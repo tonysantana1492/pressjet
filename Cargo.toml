@@ -16,7 +16,7 @@ categories = ["rendering", "text-processing"]
 
 [workspace.dependencies]
 pressjet-engine = { path = "crates/pressjet-engine", version = "0.1.0" }
-base64 = "0.22"
+base64 = "0.23"
 serde_json = { version = "1", features = ["preserve_order"] }
 sha2 = "0.11"
 
