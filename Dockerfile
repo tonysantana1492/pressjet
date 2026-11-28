@@ -3,7 +3,7 @@
 #
 # The build stage runs on the build machine's own CPU and compiles for the image's platform, so
 # the ARM64 image builds at native speed on an x86 runner instead of under emulation.
-FROM --platform=$BUILDPLATFORM rust:1.94-slim-bookworm AS build
+FROM --platform=$BUILDPLATFORM rust:1.100-slim-bookworm AS build
 ARG TARGETARCH
 WORKDIR /app
 
