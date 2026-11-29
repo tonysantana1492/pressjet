@@ -1,10 +1,10 @@
 name: Website
 on:
   pull_request:
-    paths: ['web/**', 'crates/pressjet-engine/**', 'Cargo.toml', 'Cargo.lock', 'sdks/typescript/**', 'tools/site/**', 'scripts/build-site-runtime.sh', 'bench/results/competitors-2026-11-29-summary.csv', 'scripts/check-site.py', 'llms.txt', '.github/workflows/pages.yml']
+    paths: ['web/**', 'LICENSE.md', 'LICENSES/**', 'NOTICE', 'THIRD-PARTY-LICENSES.txt', 'crates/pressjet-engine/**', 'Cargo.toml', 'Cargo.lock', 'sdks/typescript/**', 'tools/site/**', 'scripts/build-site-runtime.sh', 'bench/results/competitors-2026-11-29-summary.csv', 'scripts/check-site.py', 'llms.txt', '.github/workflows/pages.yml']
   push:
     branches: [main]
-    paths: ['web/**', 'crates/pressjet-engine/**', 'Cargo.toml', 'Cargo.lock', 'sdks/typescript/**', 'tools/site/**', 'scripts/build-site-runtime.sh', 'bench/results/competitors-2026-11-29-summary.csv', 'scripts/check-site.py', 'llms.txt', '.github/workflows/pages.yml']
+    paths: ['web/**', 'LICENSE.md', 'LICENSES/**', 'NOTICE', 'THIRD-PARTY-LICENSES.txt', 'crates/pressjet-engine/**', 'Cargo.toml', 'Cargo.lock', 'sdks/typescript/**', 'tools/site/**', 'scripts/build-site-runtime.sh', 'bench/results/competitors-2026-11-29-summary.csv', 'scripts/check-site.py', 'llms.txt', '.github/workflows/pages.yml']
   workflow_dispatch:
 permissions:
   contents: read

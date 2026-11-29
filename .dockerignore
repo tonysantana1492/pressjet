@@ -5,3 +5,9 @@
 !LICENSE.md
 !NOTICE
 !THIRD-PARTY-LICENSES.txt
+
+**/__pycache__
+**/*.pyc
+**/.env
+**/.env.*
+deploy/keys.json

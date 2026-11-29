@@ -1,7 +1,7 @@
 //! The job pool: bounded admission, one job per worker process, hard deadlines, and a result
 //! cache with in-flight deduplication.
 //!
-//! Each job runs in a separate process started from this same binary in `worker` mode. A job that
+//! Each job runs outside the HTTP process, in this binary’s `worker` mode. A job that
 //! passes its deadline has its process killed and replaced, so a document that loops or exhausts
 //! memory cannot take the HTTP process down. Workers start without the service's environment;
 //! only a sign job receives the signing identity.
@@ -9,19 +9,18 @@
 //! Cached results are kept per API key: one caller can never learn, from a fast answer, that
 //! another caller rendered the same document.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::PathBuf;
 use std::process::Stdio;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Instant;
 
 use axum::body::Bytes;
 use sha2::{Digest, Sha256};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::process::{Child, ChildStdin, ChildStdout, Command};
-use tokio::sync::{Semaphore, watch};
-use tokio::time::timeout_at;
+use tokio::sync::{Notify, Semaphore, watch};
+use tokio::time::{Instant, sleep_until, timeout_at};
 
 use pressjet_engine::Operation;
 
@@ -101,6 +100,7 @@ struct CacheEntry {
 struct Cache {
     entries: HashMap<Key, CacheEntry>,
     recency: BTreeMap<u64, Key>,
+    expirations: BTreeSet<(Instant, Key)>,
     size: usize,
     clock: u64,
 }
@@ -109,6 +109,7 @@ impl Cache {
     fn remove(&mut self, key: &Key) {
         if let Some(entry) = self.entries.remove(key) {
             self.recency.remove(&entry.order);
+            self.expirations.remove(&(entry.expires_at, *key));
             self.size -= entry.bytes.len();
         }
     }
@@ -131,39 +132,37 @@ impl Cache {
         Some(entry.bytes.clone())
     }
 
-    fn store(&mut self, key: Key, bytes: Bytes, now: Instant, config: &Config) {
-        if bytes.len() > config.cache_bytes {
-            return;
+    fn purge_expired(&mut self, now: Instant) -> Option<Instant> {
+        while let Some(&(expires_at, key)) = self.expirations.first() {
+            if expires_at > now {
+                return Some(expires_at);
+            }
+            self.remove(&key);
+        }
+        None
+    }
+
+    fn store(&mut self, key: Key, bytes: Bytes, now: Instant, config: &Config) -> bool {
+        if config.cache_bytes == 0 || config.cache_ttl.is_zero() || bytes.len() > config.cache_bytes
+        {
+            return false;
         }
 
-        let expired: Vec<Key> = self
-            .entries
-            .iter()
-            .filter(|(_, entry)| entry.expires_at <= now)
-            .map(|(key, _)| *key)
-            .collect();
-
-        for key in &expired {
-            self.remove(key);
-        }
-
+        self.purge_expired(now);
         self.remove(&key);
 
         while self.size + bytes.len() > config.cache_bytes {
-            let Some((_, oldest)) = self.recency.pop_first() else { break };
-
-            if let Some(entry) = self.entries.remove(&oldest) {
-                self.size -= entry.bytes.len();
-            }
+            let Some((_, &oldest)) = self.recency.first_key_value() else { break };
+            self.remove(&oldest);
         }
 
         self.clock += 1;
         self.size += bytes.len();
+        let expires_at = now + config.cache_ttl;
         self.recency.insert(self.clock, key);
-        self.entries.insert(
-            key,
-            CacheEntry { bytes, expires_at: now + config.cache_ttl, order: self.clock },
-        );
+        self.expirations.insert((expires_at, key));
+        self.entries.insert(key, CacheEntry { bytes, expires_at, order: self.clock });
+        true
     }
 }
 
@@ -195,15 +194,25 @@ fn check_result_frame(status: u8, length: usize, maximum: usize) -> std::io::Res
 }
 
 impl Worker {
-    fn start(executable: &PathBuf, heap_mb: usize) -> std::io::Result<Worker> {
+    fn start(
+        executable: &PathBuf,
+        heap_mb: usize,
+        sign_verification_codes: bool,
+    ) -> std::io::Result<Worker> {
         let mut command = Command::new(executable);
 
         command.arg("worker").arg(heap_mb.to_string()).env_clear();
 
-        for variable in [crate::fonts::VARIABLE, crate::fonts::VERIFICATION_KEY] {
-            if let Some(value) = std::env::var_os(variable) {
-                command.env(variable, value);
-            }
+        if let Some(directory) = std::env::var_os(crate::fonts::VARIABLE) {
+            command.env(crate::fonts::VARIABLE, directory);
+        }
+        if let Some(key) = pressjet_engine::verification_public_key() {
+            command.env(crate::fonts::VERIFICATION_PUBLIC_KEY, key);
+        }
+        if sign_verification_codes {
+            let seed = std::env::var_os(crate::fonts::VERIFICATION_KEY)
+                .ok_or_else(|| std::io::Error::other("missing verification signing key"))?;
+            command.env(crate::fonts::VERIFICATION_KEY, seed);
         }
 
         let mut child = command
@@ -268,6 +277,7 @@ struct Shared {
     slots: Semaphore,
     idle: Mutex<Vec<Worker>>,
     state: Mutex<State>,
+    cache_changed: Notify,
     queued: AtomicUsize,
     active: AtomicUsize,
     completed: AtomicU64,
@@ -290,6 +300,7 @@ impl Pool {
                 executable,
                 idle: Mutex::new(Vec::new()),
                 state: Mutex::new(State::default()),
+                cache_changed: Notify::new(),
                 queued: AtomicUsize::new(0),
                 active: AtomicUsize::new(0),
                 completed: AtomicU64::new(0),
@@ -311,13 +322,34 @@ impl Pool {
         }
     }
 
+    /// Evicts results at their deadline even when no requests are arriving.
+    pub async fn expire_cache(self) {
+        loop {
+            let deadline = {
+                let mut state = self.shared.state.lock().expect("pool state");
+                if state.closed {
+                    return;
+                }
+                state.cache.purge_expired(Instant::now())
+            };
+            if let Some(deadline) = deadline {
+                tokio::select! {
+                    _ = sleep_until(deadline) => {},
+                    _ = self.shared.cache_changed.notified() => {},
+                }
+            } else {
+                self.shared.cache_changed.notified().await;
+            }
+        }
+    }
+
     /// Starts the workers ahead of the first request, so no caller pays for a process start.
     pub fn warm(&self) {
         let shared = &self.shared;
         let mut idle = shared.idle.lock().expect("idle workers");
 
         while idle.len() < shared.config.workers {
-            match Worker::start(&shared.executable, shared.config.worker_heap_mb) {
+            match Worker::start(&shared.executable, shared.config.worker_heap_mb, false) {
                 Ok(worker) => idle.push(worker),
                 Err(_) => break,
             }
@@ -330,6 +362,7 @@ impl Pool {
 
         state.closed = true;
         state.cache = Cache::default();
+        self.shared.cache_changed.notify_one();
         self.shared.idle.lock().expect("idle workers").clear();
     }
 
@@ -343,7 +376,9 @@ impl Pool {
         admission: impl Send + 'static,
     ) -> Outcome {
         let payload = Payload { body, images: BTreeMap::new(), multipart: false };
-        self.submit_served(operation, scope, payload, admission).await.map(|(bytes, _)| bytes)
+        self.submit_served(operation, scope, false, payload, admission)
+            .await
+            .map(|(bytes, _)| bytes)
     }
 
     /// Runs a job as [`Pool::submit`] does and says how its answer was produced.
@@ -351,14 +386,20 @@ impl Pool {
         &self,
         operation: Operation,
         scope: &[u8; 32],
+        sign_verification_codes: bool,
         payload: Payload,
         admission: impl Send + 'static,
     ) -> Result<(Bytes, Served), Failure> {
         let shared = &self.shared;
+        let sign_verification_codes = sign_verification_codes
+            && operation == Operation::Generate
+            && pressjet_engine::verification_public_key().is_some();
+        let cacheable =
+            !sign_verification_codes && !matches!(operation, Operation::Sign | Operation::Verify);
         let mut digest = Sha256::new()
             .chain_update(scope)
             .chain_update(operation.path())
-            .chain_update([u8::from(payload.multipart)])
+            .chain_update([u8::from(payload.multipart), u8::from(sign_verification_codes)])
             .chain_update((payload.body.len() as u64).to_le_bytes())
             .chain_update(&payload.body);
         for (name, bytes) in &payload.images {
@@ -402,13 +443,22 @@ impl Pool {
 
                 tokio::spawn(async move {
                     let _admission = admission;
-                    let outcome = pool.run(operation, payload).await;
+                    let outcome = pool.run(operation, payload, sign_verification_codes).await;
                     let mut state = pool.shared.state.lock().expect("pool state");
 
                     state.pending.remove(&key);
 
-                    if let (Ok(bytes), false) = (&outcome, state.closed) {
-                        state.cache.store(key, bytes.clone(), Instant::now(), &pool.shared.config);
+                    if cacheable
+                        && !state.closed
+                        && let Ok(bytes) = &outcome
+                        && state.cache.store(
+                            key,
+                            bytes.clone(),
+                            Instant::now(),
+                            &pool.shared.config,
+                        )
+                    {
+                        pool.shared.cache_changed.notify_one();
                     }
 
                     drop(state);
@@ -429,7 +479,12 @@ impl Pool {
     }
 
     /// Waits for a worker and runs the job; the deadline covers the wait in the queue too.
-    async fn run(&self, operation: Operation, payload: Payload) -> Outcome {
+    async fn run(
+        &self,
+        operation: Operation,
+        payload: Payload,
+        sign_verification_codes: bool,
+    ) -> Outcome {
         let shared = &self.shared;
         let config = &shared.config;
         let deadline = tokio::time::Instant::now() + config.timeout;
@@ -447,14 +502,27 @@ impl Pool {
         {
             match crate::html::layout(config, &payload.body, deadline).await {
                 Ok(crate::html::Output::Layout(layout)) => {
-                    self.run_on_worker(Operation::Generate, &layout, &BTreeMap::new(), deadline)
-                        .await
+                    self.run_on_worker(
+                        Operation::Generate,
+                        &layout,
+                        &BTreeMap::new(),
+                        deadline,
+                        false,
+                    )
+                    .await
                 }
                 Ok(crate::html::Output::Pdf(pdf)) => Ok(pdf),
                 Err(error) => Err(error),
             }
         } else {
-            self.run_on_worker(operation, &payload.body, &payload.images, deadline).await
+            self.run_on_worker(
+                operation,
+                &payload.body,
+                &payload.images,
+                deadline,
+                sign_verification_codes,
+            )
+            .await
         };
 
         shared.active.fetch_sub(1, Ordering::Relaxed);
@@ -471,16 +539,24 @@ impl Pool {
         operation: Operation,
         body: &Bytes,
         images: &BTreeMap<String, Bytes>,
-        deadline: tokio::time::Instant,
+        deadline: Instant,
+        sign_verification_codes: bool,
     ) -> Outcome {
         let shared = &self.shared;
         let config = &shared.config;
-        let idle = shared.idle.lock().expect("idle workers").pop();
+        let carries_private_key = sign_verification_codes || operation == Operation::Sign;
+        let idle = if carries_private_key {
+            None
+        } else {
+            shared.idle.lock().expect("idle workers").pop()
+        };
 
         let mut worker = match idle {
             Some(worker) => worker,
-            None => Worker::start(&shared.executable, config.worker_heap_mb)
-                .map_err(|_| WORKER_FAILED)?,
+            None => {
+                Worker::start(&shared.executable, config.worker_heap_mb, sign_verification_codes)
+                    .map_err(|_| WORKER_FAILED)?
+            }
         };
 
         let signer = match operation {
@@ -503,7 +579,10 @@ impl Pool {
             Ok(Ok(result)) => result,
         };
 
-        if !shared.state.lock().expect("pool state").closed {
+        if !carries_private_key
+            && !config.isolate_jobs
+            && !shared.state.lock().expect("pool state").closed
+        {
             shared.idle.lock().expect("idle workers").push(worker);
         }
 
@@ -512,15 +591,15 @@ impl Pool {
             Err((status, reason)) => {
                 let reason: Arc<str> = String::from_utf8_lossy(&reason).into();
 
-                if config.log_failures {
-                    eprintln!("pressjet: {} refused: {reason:?}", operation.path());
-                }
-
                 let (status, code) = match status {
                     STATUS_REQUEST => (400, "invalid_request"),
                     STATUS_LIMIT => (422, "limit_exceeded"),
                     _ => (422, "invalid_document"),
                 };
+
+                if config.log_failures {
+                    eprintln!("pressjet: {} refused: {code}", operation.path());
+                }
 
                 Err(Failure { status, code, detail: Some(reason) })
             }
@@ -550,6 +629,7 @@ mod frame_tests {
             maximum_request_bytes: 1024,
             limits: Default::default(),
             worker_heap_mb: 64,
+            isolate_jobs: false,
             cache_bytes: 0,
             cache_ttl: timeout,
             log_failures: false,

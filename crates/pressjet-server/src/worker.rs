@@ -27,6 +27,86 @@ fn limit_memory(megabytes: usize) -> io::Result<()> {
     Ok(())
 }
 
+/// Prevent core dumps and protect server and worker memory/environments from same-UID inspection.
+#[allow(unsafe_code)]
+pub fn protect_process() -> io::Result<()> {
+    let no_core_dumps = libc::rlimit { rlim_cur: 0, rlim_max: 0 };
+    // SAFETY: the limit points to a live struct and prctl uses only scalar arguments.
+    if unsafe { libc::setrlimit(libc::RLIMIT_CORE, &no_core_dumps) } != 0
+        || cfg!(target_os = "linux") && disable_dumping() != 0
+    {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+#[allow(unsafe_code)]
+fn disable_dumping() -> libc::c_int {
+    // SAFETY: PR_SET_DUMPABLE with a zero scalar argument does not access user memory.
+    unsafe { libc::prctl(libc::PR_SET_DUMPABLE, 0, 0, 0, 0) }
+}
+
+#[cfg(not(target_os = "linux"))]
+fn disable_dumping() -> libc::c_int {
+    0
+}
+
+/// Job workers use inherited pipes and need no sockets. Block socket creation (including
+/// io_uring, which has its own socket operations) before reading any job.
+#[cfg(all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64")))]
+#[allow(unsafe_code)]
+fn restrict_network() -> io::Result<()> {
+    #[cfg(target_arch = "x86_64")]
+    const ARCH: u32 = 0xc000_003e;
+    #[cfg(target_arch = "aarch64")]
+    const ARCH: u32 = 0xc000_00b7;
+
+    let statement = |code, k| libc::sock_filter { code, jt: 0, jf: 0, k };
+    let equal = |k, jt, jf| libc::sock_filter {
+        code: (libc::BPF_JMP | libc::BPF_JEQ | libc::BPF_K) as u16,
+        jt,
+        jf,
+        k,
+    };
+    let load_word = (libc::BPF_LD | libc::BPF_W | libc::BPF_ABS) as u16;
+    let ret = (libc::BPF_RET | libc::BPF_K) as u16;
+    let mut filter = [
+        statement(load_word, 4), // seccomp_data.arch
+        equal(ARCH, 1, 0),
+        statement(ret, libc::SECCOMP_RET_KILL_PROCESS),
+        statement(load_word, 0), // seccomp_data.nr
+        #[cfg(target_arch = "x86_64")]
+        libc::sock_filter {
+            code: (libc::BPF_JMP | libc::BPF_JSET | libc::BPF_K) as u16,
+            jt: 4,
+            jf: 0,
+            k: 0x4000_0000, // x32 syscall bit
+        },
+        equal(libc::SYS_socket as u32, 3, 0),
+        equal(libc::SYS_socketpair as u32, 2, 0),
+        equal(libc::SYS_io_uring_setup as u32, 1, 0),
+        statement(ret, libc::SECCOMP_RET_ALLOW),
+        statement(ret, libc::SECCOMP_RET_ERRNO | libc::EPERM as u32),
+    ];
+    let program = libc::sock_fprog { len: filter.len() as u16, filter: filter.as_mut_ptr() };
+
+    // SAFETY: prctl copies the fixed filter from a valid stack allocation during the call.
+    if unsafe { libc::prctl(libc::PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) } != 0
+        || unsafe { libc::prctl(libc::PR_SET_SECCOMP, libc::SECCOMP_MODE_FILTER, &program) } != 0
+    {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(())
+}
+
+#[cfg(not(all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64"))))]
+fn restrict_network() -> io::Result<()> {
+    // The published server targets Linux x86_64 and aarch64. On other systems use deployment
+    // network isolation (native render workers on those systems have no seccomp filter).
+    Ok(())
+}
+
 /// Runs one job. HTML is compiled into a native document first, and a check of HTML reports
 /// what the compiler noticed with the layout report.
 pub fn run_job(
@@ -135,6 +215,7 @@ fn refusal(kind: ErrorKind, message: &str) -> Error {
 }
 
 pub fn run(heap_mb: Option<usize>) -> io::Result<()> {
+    restrict_network()?;
     if let Some(megabytes) = heap_mb {
         limit_memory(megabytes)?;
     }
@@ -162,4 +243,20 @@ pub fn run(heap_mb: Option<usize>) -> io::Result<()> {
     }
 
     Ok(())
+}
+
+#[cfg(all(test, target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64")))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_worker_cannot_open_a_socket() {
+        std::thread::spawn(|| {
+            restrict_network().unwrap();
+            let failure = std::net::TcpListener::bind("127.0.0.1:0").unwrap_err();
+            assert_eq!(failure.kind(), io::ErrorKind::PermissionDenied);
+        })
+        .join()
+        .unwrap();
+    }
 }

@@ -124,11 +124,13 @@ It prints the answer and exits 1 when the code does not hold.
 pressjet keys verification
 ```
 
-prints a new seed and its public key. Set the seed as `PRESSJET_VERIFICATION_KEY` on the server
-(and wherever `pressjet render` should sign), and publish the public key: `/v1/info` lists it as
-`verificationKey`. Without a key, codes carry no signature and `/v1/verify` can only compare
-digests. Rotating the key does not invalidate codes already printed if verifiers keep the old
-public key.
+prints a new seed and its public key. Set the seed as `PRESSJET_VERIFICATION_KEY` wherever
+`pressjet render` should sign. For HTTP generation, also grant
+[verification-code signing](self-hosting.md#verification-codes) to the trusted secret issuer's API
+key. Without the seed or grant, HTTP generation still emits unsigned codes. Publish the public key
+through a trusted channel. `/v1/info` lists it as `verificationKey`. To establish the issuer,
+check for `signature: "valid"` against that issuer's known public key. Rotating the key does not
+invalidate existing codes if verifiers keep the old public key.
 
 ## What a code does not prove
 

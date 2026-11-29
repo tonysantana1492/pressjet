@@ -16,7 +16,7 @@ use crate::keys::RateLimit;
 /// How callers prove who they are.
 pub enum Authentication {
     /// One secret key from `PRESSJET_API_KEY`, allowed every operation.
-    Single { key: String, rate_limit: Option<RateLimit> },
+    Single { key: String, rate_limit: Option<RateLimit>, sign_verification_codes: bool },
     /// A key file from `PRESSJET_API_KEYS_FILE`, re-read when it changes.
     File(PathBuf),
     /// No keys at all: only for a server that nothing untrusted can reach.
@@ -42,9 +42,10 @@ pub struct Config {
     pub maximum_request_bytes: usize,
     pub limits: Limits,
     pub worker_heap_mb: usize,
+    pub isolate_jobs: bool,
     pub cache_bytes: usize,
     pub cache_ttl: Duration,
-    /// When true, each refusal's reason is written to standard error too.
+    /// When true, write a stable error code to standard error for worker refusals.
     pub log_failures: bool,
     /// When true, one JSON line per request goes to standard output.
     pub access_log: bool,
@@ -123,7 +124,11 @@ fn authentication() -> Result<Authentication, String> {
             Err("PRESSJET_API_KEY has spaces or a line break around it; remove them".into())
         }
         (Some(key), None, false) if key.len() >= MINIMUM_SECRET_LENGTH => {
-            Ok(Authentication::Single { key, rate_limit: rate_limit()? })
+            Ok(Authentication::Single {
+                key,
+                rate_limit: rate_limit()?,
+                sign_verification_codes: flag("PRESSJET_SIGN_VERIFICATION_CODES", false)?,
+            })
         }
         (Some(_), None, false) => Err(format!(
             "PRESSJET_API_KEY must contain at least {MINIMUM_SECRET_LENGTH} characters; \
@@ -223,6 +228,7 @@ pub fn read() -> Result<Config, String> {
             )?,
         },
         worker_heap_mb: integer("PRESSJET_WORKER_HEAP_MB", 512, 64, 16_384)?,
+        isolate_jobs: flag("PRESSJET_ISOLATE_JOBS", false)?,
         cache_bytes: integer("PRESSJET_CACHE_BYTES", 64 * MIB, 0, 4096 * MIB)?,
         cache_ttl: Duration::from_millis(
             integer("PRESSJET_CACHE_TTL_MS", 60_000, 0, 3_600_000)? as u64

@@ -5,10 +5,10 @@ Pressjet uses two licenses.
 | Part | License | Why |
 | --- | --- | --- |
 | `crates/` (engine, HTML compiler and server), `services/` (the HTML reference service), the Docker images and release binaries | [FSL-1.1-ALv2](../LICENSE.md) | Lets anyone use and self-host Pressjet while keeping others from reselling it as a competing service. |
-| `sdks/`, `spec/`, `docs/`, `skills/`, `bench/`, `experiments/`, `scripts/`, `tools/`, `web/`, examples | [Apache-2.0](../LICENSES/Apache-2.0.txt) | Client code, the specification and the measurements end up in other people's work; they must be free of conditions. |
+| `sdks/`, `spec/`, `docs/`, `skills/`, `bench/`, `experiments/`, `scripts/`, `tools/`, `web/`, examples | [Apache-2.0](../LICENSES/Apache-2.0.txt) | Allows integration and redistribution of client code, the specification and measurements under Apache-2.0. |
 
-Every folder is in one row of this table; it is the only statement of which license applies
-where, and `CONTRIBUTING.md` points here.
+The table describes Pressjet-authored material. Bundled third-party files retain their original
+licenses. See [NOTICE](../NOTICE) and the provenance links below.
 
 ## What the Functional Source License allows
 
@@ -64,8 +64,12 @@ the same and asks that the font not be sold by itself.
   cargo-about, and checked in CI) is shipped in every release archive, in the Docker image under
   `/usr/share/licenses/pressjet/`, in the npm renderer package and with the browser build the
   website serves.
-- **Code taken from another project:** only the PDF417 codeword table, from the MIT-licensed
-  pdf417 crate; its notice is in the file and in `NOTICE`.
+- **PDF417 codeword table:** taken from the MIT-licensed [pdf417 crate](https://github.com/Sofiman/pdf417).
+  The [full MIT notice](../LICENSES/pdf417-MIT.txt) is included in the source and in the engine's
+  `THIRD-PARTY-LICENSES.txt` for redistribution.
+- **Anvil and Sparksuite invoice fixtures:** HTML, stylesheets and sample images from the pinned
+  upstream revisions in the [reference corpus](../experiments/html-invoices/references/README.md).
+  The copied fixtures retain their respective MIT licenses beside the files.
 - **The HTML reference service** image adds WeasyPrint and its Python dependencies (BSD, MIT,
   Apache; Pyphen under MPL 1.1 or LGPL) and Debian's Pango (LGPL 2.1 or later, as an unmodified
   shared library) and HarfBuzz. Each carries its license inside the image.

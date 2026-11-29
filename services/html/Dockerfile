@@ -14,7 +14,7 @@ COPY --from=native /native/target/release/libpressjet_html_layout.so /opt/html/p
 COPY services/html/native_rows.py /opt/html/
 # Pressjet's licenses and those of the crates in the native module; the Python packages and
 # Debian libraries carry theirs in site-packages/*.dist-info and /usr/share/doc.
-COPY LICENSE.md NOTICE services/html/THIRD-PARTY-LICENSES.txt /usr/share/licenses/pressjet-html/
+COPY LICENSE.md NOTICE LICENSES/Apache-2.0.txt services/html/THIRD-PARTY-LICENSES.txt /usr/share/licenses/pressjet-html/
 ENV XDG_CACHE_HOME=/tmp/cache
 USER 65532:65532
 ENTRYPOINT ["python","-B","/opt/html/worker.py"]

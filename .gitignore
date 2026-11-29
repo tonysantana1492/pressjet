@@ -1,1 +1,8 @@
 target/
+
+__pycache__/
+*.pyc
+.env
+.env.*
+!.env.example
+/deploy/keys.json

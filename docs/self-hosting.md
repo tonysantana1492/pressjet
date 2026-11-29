@@ -17,7 +17,11 @@ docker run -d --name pressjet -p 127.0.0.1:8080:8080 \
 `GET /health` answers `{"status":"ok"}`; the image's `HEALTHCHECK` uses `pressjet healthcheck`, so
 it works without a shell. `GET /v1/info` lists the operations, fonts and limits the server offers.
 
-Examples for Docker Compose and Kubernetes are in [deploy/](../deploy).
+Examples for Docker Compose and Kubernetes are in [deploy/](../deploy). Compose binds to loopback.
+For a remote deployment, use an HTTPS reverse proxy and keep the renderer's port off the public
+network. The Kubernetes example denies outbound traffic when the cluster's network plugin
+enforces NetworkPolicy. Build a server image from this revision and update the manifest's
+image reference before relying on the settings added after Beta 1.
 
 ## API keys
 
@@ -55,9 +59,10 @@ Each command prints the key once and the entry to add to the file:
 | `id` | Name in logs, metrics and rate limits: letters, digits, `-`, `_`, `.`; at most 64. |
 | `hash` | `sha256:` and the hex SHA-256 of the key, as `keys new` prints it. |
 | `kind` | `secret` (default) or `publishable`. |
-| `operations` | Allowed operations; default all for secret keys, `generate`, `preview` and `check` for publishable ones. A publishable key can never `sign`. |
+| `operations` | Allowed operations. The default is all for secret keys and `generate`, `preview`, `check` and `verify` for publishable keys. Only secret keys can call `sign`. |
+| `signVerificationCodes` | Let a trusted secret key emit signed verification codes via `generate` when a seed is configured. Defaults to `false`. This grant is independent of `sign`. |
 | `allowedOrigins` | Exact browser origins. Required for publishable keys; on a secret key it enables CORS answers for those origins. |
-| `rateLimit` | `perMinute` and optional `burst` (default a sixth of `perMinute`). Omit for no limit. |
+| `rateLimit` | `perMinute` and optional `burst` (default a sixth of `perMinute`). Without an entry, publishable keys allow 60 per minute with a burst of 10, and secret keys are unlimited. |
 | `maxConcurrent` | Requests this key may have in progress at once (1–8192); default `PRESSJET_MAX_CONCURRENT_PER_KEY`. |
 | `disabled` | `true` keeps the entry but stops the key from working. |
 
@@ -69,12 +74,13 @@ old one.
 **Secret and publishable keys.** Secret keys start with `pj_sk_` and belong on servers only.
 Publishable keys start with `pj_pk_` and are meant to ship inside a web page: the server accepts
 them only on requests whose `Origin` is in the key's list and only for the key's operations; only those
-answers carry `Access-Control-Allow-Origin`. Preflight requests all get the same answer, so they
-reveal nothing about which origins have keys. Give them a modest rate limit, because
-anyone can copy a key from a page.
+answers carry `Access-Control-Allow-Origin`. A non-browser HTTP client can supply its own
+`Origin`, and anyone can copy a publishable key from a page. Use an authenticated backend
+that holds a secret key when only particular users should be able to submit a job.
 
 `PRESSJET_AUTH=disabled` turns authentication off entirely. Use it only on a private network that
-nothing untrusted can reach; the server warns at start.
+nothing untrusted can reach. The server warns at start and denies both signing capabilities
+in this mode.
 
 ## Configuration
 
@@ -101,17 +107,19 @@ nothing untrusted can reach; the server warns at start.
 | `PRESSJET_MAX_NODES` | `20000` | Nodes per document. |
 | `PRESSJET_MAX_PIXELS` | 24,000,000 | Image pixels per request, counted from image dimensions. |
 | `PRESSJET_WORKER_HEAP_MB` | `512` | Memory cap of each worker process. |
+| `PRESSJET_ISOLATE_JOBS` | `false` | Give each native job its own worker process. Normal workers are reused by default. Jobs with private signing material always use disposable workers. |
 | `PRESSJET_CACHE_BYTES` | 64 MiB | Result cache size; `0` disables it. |
 | `PRESSJET_CACHE_TTL_MS` | `60000` | How long a cached result is kept. |
 | `PRESSJET_FONTS_DIR` | | A folder of `.ttf` and `.otf` files (64 at most) installed for every document at startup, in the server, its workers and the CLI. `/v1/info` lists their families. Fonts whose license forbids embedding stop the start. |
 | `PRESSJET_ACCESS_LOG` | `true` | One JSON line per request on standard output. |
-| `PRESSJET_LOG_FAILURES` | `false` | Also write each refusal's reason to standard error. |
+| `PRESSJET_LOG_FAILURES` | `false` | Write the operation and stable error code for worker refusals to standard error. |
 | `PRESSJET_METRICS_TOKEN` | | Enables `GET /metrics` behind this bearer token (32+ characters). |
 | `PRESSJET_SIGNING_P12_BASE64` | | PKCS#12 certificate and key for `/v1/sign`, base64. |
 | `PRESSJET_SIGNING_P12_PASSPHRASE` | | Its passphrase. |
 | `PRESSJET_SIGNING_LOCATION` | | Location shown by PDF readers. |
 | `PRESSJET_SIGNING_CONTACT` | | Contact shown by PDF readers. |
-| `PRESSJET_VERIFICATION_KEY` | | Seed of the Ed25519 key that signs [verification codes](verification.md), base64 (`pressjet keys verification` makes one). The server, its workers and the CLI sign with it; `/v1/info` lists the public half. |
+| `PRESSJET_VERIFICATION_KEY` | | Base64 Ed25519 seed for [verification codes](verification.md). The CLI can sign when the seed is configured. The HTTP server requires an explicit grant and lists the public half in `/v1/info`. |
+| `PRESSJET_SIGN_VERIFICATION_CODES` | `false` | Grant verification-code signing to the single secret configured via `PRESSJET_API_KEY`. For key files, set `signVerificationCodes` on each trusted issuer key. |
 
 A value out of range stops the start with a message naming the variable.
 
@@ -143,9 +151,9 @@ Benchmarks should send distinct documents, or read this header, to measure rende
 ## Observability
 
 - **Access log.** Each request writes one JSON line: time, request id, key id, operation, status,
-  duration and sizes. Document content is never logged.
+  duration and sizes. Optional worker failure diagnostics write only the operation and code.
 - **Request ids.** A safe `X-Request-Id` from the caller is kept, otherwise one is made; it is in the
-  response header, the access log and every error body.
+  response header, the access log and every error body. Use opaque request ids without customer data.
 - **Metrics.** With `PRESSJET_METRICS_TOKEN` set, `GET /metrics` serves Prometheus text: requests by
   operation and status, time spent, queue and worker gauges, cache hits.
 
@@ -153,15 +161,19 @@ Benchmarks should send distinct documents, or read this header, to measure rende
 
 - Documents are data, never code: every object is checked against closed lists of node kinds,
   properties and styles, with bounds on numbers, text, depth, nodes, pages and pixels.
-- Nothing is fetched: images arrive in the request. Nothing is read from disk while rendering; fonts
-  are compiled in.
-- Each job runs in a separate worker process started without the server's environment, with a
-  memory cap (`RLIMIT_DATA`) and a deadline after which it is killed and replaced. Only sign jobs
-  receive the signing key.
+- Resources come from the request, bundled assets or fonts loaded at startup. Document references are
+  resolved against these supplied and trusted resources.
+- Native jobs run outside the HTTP server process, with a memory cap (`RLIMIT_DATA`) and a hard
+  deadline. Linux x86-64 and ARM64 workers block socket creation before reading a job. Apply
+  deployment-level egress controls as well.
+- Workers receive only configured font and verification settings. Each job that needs a private key
+  gets its own worker, which is discarded afterward. Other workers receive only the verification
+  public key and can be reused unless `PRESSJET_ISOLATE_JOBS=true`.
 - Error details describe the request's structure (for example
   `unknown font family at /children/0/…/fontFamily`); they repeat no document content beyond the
   key names the caller wrote, shortened.
-- Cached results are kept per API key, so one tenant cannot detect another's documents by timing.
+- Result caching is partitioned per API key. Expired entries are evicted even while idle. Signing,
+  verification and generation using the verification seed are excluded from the result cache.
 - Keys are compared by their SHA-256 digests; the key file holds no usable secrets.
 
 Report vulnerabilities as described in [SECURITY.md](../SECURITY.md).
@@ -190,9 +202,12 @@ pressjet keys verification
 export PRESSJET_VERIFICATION_KEY='<the seed it printed>'
 ```
 
-A seed that cannot be read stops the start. Without one, codes carry no signature. Publish the
-public key where verifiers can find it; `/v1/info` also answers it as `verificationKey`.
-`/v1/verify` and `pressjet verify` read scanned codes back.
+The HTTP server also needs an explicit grant. With a key file, add `"signVerificationCodes": true`
+to the trusted secret issuer's entry. With a single API key, set
+`PRESSJET_SIGN_VERIFICATION_CODES=true`. Restart after setting the seed or the single-key option.
+An invalid seed prevents startup. Without the grant or seed, codes render unsigned.
+Publish the public key through a channel verifiers trust. `/v1/info` lists it as `verificationKey`.
+`/v1/verify` and `pressjet verify` can check scanned codes.
 
 ## Without Docker
 

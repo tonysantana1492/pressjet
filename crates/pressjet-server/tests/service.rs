@@ -857,19 +857,31 @@ fn signs_verification_codes_and_reads_them_back() {
     let lines: Vec<&str> =
         text.lines().filter(|line| line.starts_with("  ")).map(str::trim).collect();
     let [seed, public] = lines.as_slice() else { panic!("a seed and a public key: {text}") };
-    let server = Server::start(&[("PRESSJET_VERIFICATION_KEY", seed)]);
+    let no_grant = Server::start(&[("PRESSJET_VERIFICATION_KEY", seed)]);
+    let server = Server::start(&[
+        ("PRESSJET_VERIFICATION_KEY", seed),
+        ("PRESSJET_SIGN_VERIFICATION_CODES", "true"),
+        ("PRESSJET_ISOLATE_JOBS", "true"),
+    ]);
 
     assert_eq!(server.request("GET", "/v1/info", None, &[]).json()["verificationKey"], *public);
 
-    // Stamped documents render in the workers, which hold the same key.
+    // The deployment seed is not enough: signing requires explicit permission.
     let mut stamped = layout("Lease");
 
     stamped["properties"]["verification"] = json!({ "id": "OH-2026-0417" });
 
-    let pdf = server.post("/v1/generate", &json!({ "version": 1, "layout": stamped }));
+    let request = json!({ "version": 1, "layout": stamped });
+    let pdf = server.post("/v1/generate", &request);
+    let unsigned_pdf = no_grant.post("/v1/generate", &request);
+    let without_seed = Server::start(&[]).post("/v1/generate", &request);
 
-    assert_eq!(pdf.status, 200);
+    assert_eq!((pdf.status, unsigned_pdf.status, without_seed.status), (200, 200, 200));
     assert!(pdf.body.starts_with(b"%PDF-"));
+    assert_eq!(unsigned_pdf.body, without_seed.body);
+    assert_ne!(pdf.body, unsigned_pdf.body);
+    assert_eq!(server.post("/v1/generate", &request).header("x-pressjet-served"), "rendered");
+    assert_eq!(server.metric("pressjet_cache_bytes"), 0.0);
 
     let refused = server.post(
         "/v1/generate",
@@ -907,4 +919,19 @@ fn signs_verification_codes_and_reads_them_back() {
     );
     assert_eq!(verify("hello", &stamped).json()["valid"], false);
     assert_eq!(server.post("/v1/verify", &json!({ "version": 1 })).status, 422);
+}
+
+#[test]
+fn expired_output_is_evicted_without_another_render() {
+    let server = Server::start(&[("PRESSJET_CACHE_TTL_MS", "700")]);
+    let document = json!({ "version": 1, "layout": layout("Cache expiry") });
+
+    assert_eq!(server.post("/v1/generate", &document).status, 200);
+    assert!(server.metric("pressjet_cache_bytes") > 0.0);
+
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while server.metric("pressjet_cache_bytes") > 0.0 {
+        assert!(Instant::now() < deadline, "cached document must be released while idle");
+        thread::sleep(Duration::from_millis(50));
+    }
 }

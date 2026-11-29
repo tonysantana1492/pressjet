@@ -5,8 +5,8 @@
 //!
 //! Two kinds exist, told apart by their prefix:
 //! - `pj_sk_` secret keys, for servers. They may call every operation the file allows.
-//! - `pj_pk_` publishable keys, for browsers. They work only from the origins they list, and by
-//!   default only for `generate` and `preview`, so one copied from a web page is of little use.
+//! - `pj_pk_` publishable keys are public, rate-limited credentials for browsers. Their origins
+//!   control CORS, and they cannot use either signing capability.
 //!
 //! The key file is JSON:
 //!
@@ -52,6 +52,7 @@ pub struct Key {
     pub kind: Kind,
     /// The operations this key may call.
     pub operations: Vec<Operation>,
+    pub sign_verification_codes: bool,
     /// Exact origins such as `https://app.example.com`. Required for a publishable key.
     pub allowed_origins: Vec<String>,
     pub rate_limit: Option<RateLimit>,
@@ -171,11 +172,12 @@ fn valid_origin(origin: &str) -> bool {
 
 fn read_key(entry: &Map<String, Value>, index: usize) -> Result<(Digest32, Key), String> {
     let at = format!("keys[{index}]");
-    const FIELDS: [&str; 8] = [
+    const FIELDS: [&str; 9] = [
         "id",
         "hash",
         "kind",
         "operations",
+        "signVerificationCodes",
         "allowedOrigins",
         "rateLimit",
         "maxConcurrent",
@@ -238,7 +240,18 @@ fn read_key(entry: &Map<String, Value>, index: usize) -> Result<(Digest32, Key),
         return Err(format!("{at}: a publishable key needs allowedOrigins"));
     }
 
-    let rate_limit = read_rate_limit(entry.get("rateLimit"), &at)?;
+    let sign_verification_codes = match entry.get("signVerificationCodes") {
+        None => false,
+        Some(value) => value
+            .as_bool()
+            .ok_or_else(|| format!("{at}: signVerificationCodes must be true or false"))?,
+    };
+    if sign_verification_codes && kind == Kind::Publishable {
+        return Err(format!("{at}: a publishable key cannot sign verification codes"));
+    }
+
+    let rate_limit = read_rate_limit(entry.get("rateLimit"), &at)?
+        .or_else(|| (kind == Kind::Publishable).then_some(RateLimit { per_minute: 60, burst: 10 }));
     let maximum_concurrent = match entry.get("maxConcurrent") {
         None => None,
         Some(value) => Some(
@@ -257,6 +270,7 @@ fn read_key(entry: &Map<String, Value>, index: usize) -> Result<(Digest32, Key),
             id: id.to_owned(),
             kind,
             operations,
+            sign_verification_codes,
             allowed_origins,
             rate_limit,
             maximum_concurrent,
@@ -266,12 +280,17 @@ fn read_key(entry: &Map<String, Value>, index: usize) -> Result<(Digest32, Key),
 
 impl KeyRing {
     /// One secret key allowed every operation, as `PRESSJET_API_KEY` configures it.
-    pub fn single(secret: &str, rate_limit: Option<RateLimit>) -> KeyRing {
+    pub fn single(
+        secret: &str,
+        rate_limit: Option<RateLimit>,
+        sign_verification_codes: bool,
+    ) -> KeyRing {
         let key = Key {
             cache_scope: digest(secret),
             id: "default".into(),
             kind: Kind::Secret,
             operations: Operation::ALL.to_vec(),
+            sign_verification_codes,
             allowed_origins: Vec::new(),
             rate_limit,
             maximum_concurrent: None,
@@ -382,6 +401,29 @@ mod tests {
 
     fn file(entries: &str) -> Result<KeyRing, String> {
         KeyRing::parse(&format!("{{\"keys\":[{entries}]}}"))
+    }
+
+    #[test]
+    fn verification_signing_is_a_separate_secret_key_grant() {
+        let (secret, entry) = generate(Kind::Secret, "issuer").unwrap();
+        assert!(!file(&entry).unwrap().find(&secret).unwrap().sign_verification_codes);
+
+        let mut entry: Value = serde_json::from_str(&entry).unwrap();
+        entry["signVerificationCodes"] = true.into();
+        entry["operations"] = serde_json::json!(["generate"]);
+
+        let key = file(&entry.to_string()).unwrap().find(&secret).unwrap();
+        assert!(key.sign_verification_codes);
+        assert!(!key.allows(Operation::Sign));
+
+        let (_, browser) = generate(Kind::Publishable, "web").unwrap();
+        let mut browser: Value = serde_json::from_str(&browser).unwrap();
+        assert_eq!(
+            file(&browser.to_string()).unwrap().keys.values().next().unwrap().rate_limit,
+            Some(RateLimit { per_minute: 60, burst: 10 })
+        );
+        browser["signVerificationCodes"] = true.into();
+        assert!(file(&browser.to_string()).is_err());
     }
 
     #[test]

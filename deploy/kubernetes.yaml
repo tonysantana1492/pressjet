@@ -15,6 +15,7 @@ spec:
     metadata:
       labels: { app: pressjet }
     spec:
+      automountServiceAccountToken: false
       securityContext:
         runAsNonRoot: true
         seccompProfile: { type: RuntimeDefault }
@@ -28,6 +29,8 @@ spec:
               value: /keys/keys.json
             - name: PRESSJET_WORKERS
               value: "2"
+            - name: PRESSJET_ISOLATE_JOBS
+              value: "true"
           volumeMounts:
             - name: keys
               mountPath: /keys
@@ -59,3 +62,14 @@ spec:
   ports:
     - port: 80
       targetPort: 8080
+---
+# Requires a Kubernetes network plugin that enforces NetworkPolicy.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: pressjet-deny-egress
+spec:
+  podSelector:
+    matchLabels: { app: pressjet }
+  policyTypes: [Egress]
+  egress: []

@@ -102,8 +102,19 @@ fn main() {
             | ["keys", ..]
     );
 
-    let installed = fonts::install_from_environment()
-        .and_then(|_| fonts::install_verification_key_from_environment());
+    if matches!(words.as_slice(), [] | ["serve"] | ["worker", ..])
+        && let Err(reason) = worker::protect_process()
+    {
+        eprintln!("pressjet: could not protect process memory: {reason}");
+        std::process::exit(1);
+    }
+
+    let installed = fonts::install_from_environment().and_then(|_| {
+        if matches!(words.as_slice(), ["worker", ..]) {
+            fonts::install_verification_public_key_from_environment()?;
+        }
+        fonts::install_verification_key_from_environment()
+    });
 
     if renders && let Err(reason) = installed {
         eprintln!("pressjet: {reason}");
@@ -818,7 +829,9 @@ fn serve_from_environment() -> i32 {
     };
 
     let keys = match &config.authentication {
-        Authentication::Single { key, rate_limit } => KeyRing::single(key, *rate_limit),
+        Authentication::Single { key, rate_limit, sign_verification_codes } => {
+            KeyRing::single(key, *rate_limit, *sign_verification_codes)
+        }
         Authentication::File(path) => match KeyRing::read(path) {
             Ok(ring) => ring,
             Err(reason) => {
@@ -879,8 +892,8 @@ async fn serve(config: Arc<Config>, keys: KeyRing) -> std::io::Result<()> {
     let pool = pool::Pool::new(config.clone())?;
 
     pool.warm();
-
     let listener = tokio::net::TcpListener::bind((config.host.as_str(), config.port)).await?;
+    let cache_maintenance = tokio::spawn(pool.clone().expire_cache());
     let key_count = keys.len();
     let app = Arc::new(server::App::new(config.clone(), pool.clone(), keys));
 
@@ -905,10 +918,10 @@ async fn serve(config: Arc<Config>, keys: KeyRing) -> std::io::Result<()> {
         write_timeout: config.write_timeout,
     };
 
-    listener::serve(listener, server::router(app), limits, stop_signal()).await?;
+    let result = listener::serve(listener, server::router(app), limits, stop_signal()).await;
     pool.close();
-
-    Ok(())
+    let _ = cache_maintenance.await;
+    result
 }
 
 #[cfg(test)]

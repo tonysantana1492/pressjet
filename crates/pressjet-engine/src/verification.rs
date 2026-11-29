@@ -30,6 +30,16 @@ const POSITIONS: [&str; 7] = [
 const KEYS: [&str; 7] = ["id", "url", "format", "position", "size", "caption", "inset"];
 
 static KEY: OnceLock<SigningKey> = OnceLock::new();
+static PUBLIC_KEY: OnceLock<VerifyingKey> = OnceLock::new();
+
+/// Install a verification-only key for a process that must never sign verification codes.
+pub fn install_verification_public_key(encoded: &str) -> Result<(), String> {
+    let bytes = URL_SAFE_NO_PAD.decode(encoded).map_err(|_| "invalid verification public key")?;
+    let bytes =
+        bytes.as_slice().try_into().map_err(|_| "invalid verification public key length")?;
+    let key = VerifyingKey::from_bytes(bytes).map_err(|_| "invalid verification public key")?;
+    PUBLIC_KEY.set(key).map_err(|_| "a verification public key is already installed".into())
+}
 
 /// Installs the deployment's verification key, a 32-byte Ed25519 seed, for every later render in
 /// this process, and returns its public key (base64url). Only the first call installs.
@@ -390,7 +400,8 @@ pub fn verify(code: &str, public_key: Option<&str>, document: Option<&Value>) ->
         .and_then(|key| URL_SAFE_NO_PAD.decode(key.trim()).ok())
         .and_then(|bytes| <[u8; 32]>::try_from(bytes.as_slice()).ok())
         .and_then(|bytes| VerifyingKey::from_bytes(&bytes).ok())
-        .or_else(|| KEY.get().map(SigningKey::verifying_key));
+        .or_else(|| KEY.get().map(SigningKey::verifying_key))
+        .or_else(|| PUBLIC_KEY.get().copied());
     let signed = match (&signature, key) {
         (Some(signature), Some(key)) => {
             let message = format!("{VERSION}|{id}|{digest}|{total}");

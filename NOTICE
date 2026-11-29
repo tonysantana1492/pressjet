@@ -17,7 +17,13 @@ Fonts compiled into the engine:
 Code taken from other projects:
 - The PDF417 codeword patterns in crates/pressjet-engine/src/barcode/patterns.rs come from the
   pdf417 crate (https://github.com/Sofiman/pdf417), Copyright (c) 2023 Sofiane, under the MIT
-  License, whose full text is in that file.
+  License. The full text is in that file and in LICENSES/pdf417-MIT.txt and is appended
+  to the engine's THIRD-PARTY-LICENSES.txt for binary distributions.
+
+Experiment fixtures reproduced under their original MIT licenses:
+- Anvil Foundry Inc., invoice HTML, stylesheets and heart image.
+- Sparksuite, invoice HTML and sample logo.
+  The pinned revisions and copies of their licenses are under experiments/html-invoices/references/.
 
 Rust crates compiled into the binaries, each with its license text, are listed in
 THIRD-PARTY-LICENSES.txt (services/html/THIRD-PARTY-LICENSES.txt for the HTML reference service).

@@ -15,4 +15,6 @@
 !services/html/native/src/*.rs
 !LICENSE.md
 !NOTICE
+!LICENSES/
+!LICENSES/Apache-2.0.txt
 !services/html/THIRD-PARTY-LICENSES.txt

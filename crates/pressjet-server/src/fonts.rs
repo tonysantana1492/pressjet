@@ -45,6 +45,14 @@ fn install_from(directory: &Path) -> Result<Vec<String>, String> {
 
 /// The variable that holds the deployment's verification key: a 32-byte Ed25519 seed in base64.
 pub const VERIFICATION_KEY: &str = "PRESSJET_VERIFICATION_KEY";
+pub const VERIFICATION_PUBLIC_KEY: &str = "PRESSJET_INTERNAL_VERIFICATION_PUBLIC_KEY";
+
+pub fn install_verification_public_key_from_environment() -> Result<(), String> {
+    if let Ok(key) = std::env::var(VERIFICATION_PUBLIC_KEY) {
+        pressjet_engine::install_verification_public_key(&key)?;
+    }
+    Ok(())
+}
 
 /// Installs the verification key `PRESSJET_VERIFICATION_KEY` holds, if any, and returns its
 /// public half.

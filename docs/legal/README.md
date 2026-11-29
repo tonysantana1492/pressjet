@@ -22,8 +22,9 @@ pull request.
 
 - Request bodies and documents are held only in memory and never written to disk or a database.
   The server has no database or object storage.
-- The only copy of output is the in-memory result cache, partitioned per API key, with a TTL of
-  at most 1 hour (`PRESSJET_CACHE_TTL_MS`).
+- Eligible output may be cached in memory per API key. Entries expire and are purged at the
+  configured TTL, which defaults to 60 seconds and can be increased for self-hosted deployments.
+  Signing and verification results are excluded from this cache.
 - The access log records request id, key id, operation, status, duration and byte counts. It
   records no IP address, user agent or document content.
 - API keys are stored only as SHA-256 digests.
@@ -33,10 +34,11 @@ The drafts also commit the AWS deployment to specific settings. [retention.md](r
 lists them, and the infrastructure must match before launch:
 
 - a 60 s cache TTL;
+- a dedicated worker per job and deny-by-default outbound traffic;
 - failure logging off;
 - CloudWatch retention of 30 and 7 days;
 - ALB access logs off;
-- read-only containers;
+- read-only containers, with swap and core dumps disabled for the renderer;
 - TLS 1.2+;
 - MFA on admin accounts.
 

@@ -189,7 +189,11 @@ impl App {
                 id: "anonymous".into(),
                 cache_scope: [0; 32],
                 kind: Kind::Secret,
-                operations: Operation::ALL.to_vec(),
+                operations: Operation::ALL
+                    .into_iter()
+                    .filter(|operation| *operation != Operation::Sign)
+                    .collect(),
+                sign_verification_codes: false,
                 allowed_origins: Vec::new(),
                 rate_limit: *rate_limit,
                 maximum_concurrent: None,
@@ -217,7 +221,10 @@ impl App {
     fn operations(&self) -> Vec<&'static str> {
         Operation::ALL
             .into_iter()
-            .filter(|operation| *operation != Operation::Sign || self.config.signer.is_some())
+            .filter(|operation| {
+                *operation != Operation::Sign
+                    || (self.config.signer.is_some() && self.anonymous.is_none())
+            })
             .map(operation_name)
             .collect()
     }
@@ -440,6 +447,7 @@ impl App {
             .submit_served(
                 operation,
                 &key.cache_scope,
+                key.sign_verification_codes,
                 payload,
                 (admission, key_admission, multipart_slot),
             )

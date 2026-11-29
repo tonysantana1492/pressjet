@@ -97,17 +97,20 @@ does not allow them. This DPA lasts as long as Pressjet processes personal data 
 | Frequency | Continuous, per API request |
 | Nature of processing | Receiving, validating, laying out, rendering to PDF/PNG, signing and stamping verification codes, and returning the result |
 | Purpose | Providing the Service to Customer |
-| Retention | **Request bodies:** in memory only, for the duration of the request, never written to disk. **Output:** in an in-memory cache partitioned per API key, for at most 60 seconds (`PRESSJET_CACHE_TTL_MS=60000`), then evicted. **Access log:** request id, key id, operation, status, duration and byte counts, with no content, IP address or user agent, for 30 days. See [retention.md](retention.md) |
+| Retention | **Request bodies:** in memory until processing ends, subject to job deadlines, even if the client disconnects. **Output:** eligible results are evicted from the in-memory cache within 60 seconds (`PRESSJET_CACHE_TTL_MS=60000`), partitioned per API key. Signing and verification results are excluded from the cache. **Access log:** request id, key id, operation, status, duration and byte counts, with no content, IP address or user agent, for 30 days. See [retention.md](retention.md) |
 | Transfers to subprocessors | Hosting only, as listed in [subprocessors.md](subprocessors.md) |
 
 ## Annex II: Security measures
 
 1. **Memory-only processing.** Documents and output are never written to disk, a database or
-   object storage. Containers run with a read-only root filesystem.
-2. **Isolation.** Each document is rendered in a separate worker process with an empty environment
-   and no network access. The renderer fetches nothing and reads nothing from disk while rendering.
-   HTML rendering runs in a separate container with no network, reached only through a private
-   socket.
+   object storage. Containers run with a read-only root filesystem. The renderer runs without
+   core dumps or swap in the hosted deployment.
+2. **Isolation.** The hosted deployment sets `PRESSJET_ISOLATE_JOBS=true` for a dedicated native
+   worker per job and denies outbound network access. Worker settings are limited to configured
+   fonts and verification keys. Private verification material is available only in disposable
+   workers handling an authorized signing job. Documents use supplied or preloaded resources.
+   The HTML reference renderer runs in a separate container without a network interface and is
+   reached through a private socket.
 3. **Bounded input.** Every document property is validated against a closed schema with limits on
    size, depth, page count and time. Workers that exceed their time limit are killed.
 4. **Credentials.** API keys are stored only as SHA-256 digests, can be limited to specific

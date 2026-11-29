@@ -16,6 +16,10 @@ generate() {
   fresh=$(mktemp)
   cargo about generate --config "$root/about.toml" --manifest-path "$manifest" --fail \
     "$root/about.hbs" --output-file "$fresh"
+  if [ "$manifest" = "$root/crates/pressjet-server/Cargo.toml" ]; then
+    printf '\n%s\n\n' 'Vendored PDF417 codeword patterns (https://github.com/Sofiman/pdf417)' >> "$fresh"
+    cat "$root/LICENSES/pdf417-MIT.txt" >> "$fresh"
+  fi
   # Some upstream license files use CRLF; the repository stores LF.
   tr -d '\r' < "$fresh" > "$fresh.lf" && mv "$fresh.lf" "$fresh"
 
