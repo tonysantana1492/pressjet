@@ -39,12 +39,11 @@ python3 services/html/check.py "$result"
 pdffonts "$result/invoice.ua.pdf" | grep -E 'Archivo.*yes +yes +yes'
 chmod 755 "$result"
 validator=verapdf/cli@sha256:3252b49319482369382ab44bcc661d5f7ac6f14d0d5d84a62df2d89b936c28c0
-docker run --rm --network none -v "$result:/results:ro" "$validator" --flavour ua1 --format text /results/invoice.ua.pdf > "$result/validation.txt"
-cat "$result/validation.txt"
-grep -q '^PASS /results/invoice.ua.pdf ua1' "$result/validation.txt"
-docker run --rm --network none -v "$result:/results:ro" "$validator" --flavour ua1 --format text /results/invoice.native.ua.pdf > "$result/native-validation.txt"
-cat "$result/native-validation.txt"
-grep -q '^PASS /results/invoice.native.ua.pdf ua1' "$result/native-validation.txt"
+for name in invoice.ua invoice.native.ua lists.native.ua; do
+    docker run --rm --network none -v "$result:/results:ro" "$validator" --flavour ua1 --format text "/results/$name.pdf" > "$result/$name.validation.txt"
+    cat "$result/$name.validation.txt"
+    grep -q "^PASS /results/$name.pdf ua1" "$result/$name.validation.txt"
+done
 if [ -n "${PRESSJET_TEST_OUTPUT_DIR:-}" ]; then
     cp "$result/invoice.ua.pdf" "$PRESSJET_TEST_OUTPUT_DIR/invoice.ua.pdf"
 fi

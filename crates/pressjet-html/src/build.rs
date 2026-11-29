@@ -1600,12 +1600,28 @@ impl Context<'_> {
             set_property(value, "fixed", json!(true));
         }
 
+        let role_now = value["properties"]["role"].as_str();
         let role = match name {
             "h1" | "h2" | "h3" | "h4" | "h5" | "h6" => {
                 set_property(value, "level", json!(name[1..].parse::<u8>().unwrap_or(1)));
                 Some("heading")
             }
             "p" if value["type"] == "text" => Some("paragraph"),
+            // The items carry listItem; PDF/UA needs them inside a list element (L). A list of one
+            // item with a block display is that item's text node: the list's role wins, and the
+            // engine adds the LI.
+            "ul" | "ol" | "menu"
+                if match role_now {
+                    None => value["type"] == "view",
+                    Some(role) => role == "listItem" && value["type"] == "text",
+                } =>
+            {
+                Some("list")
+            }
+            // An li with a block, flex or grid display is one item, laid out as its display says;
+            // the engine puts its content in an LBody. An li holding only a paragraph is that
+            // paragraph's text node: the item's role wins.
+            "li" if matches!(role_now, None | Some("paragraph")) => Some("listItem"),
             "blockquote" => Some("quote"),
             "section" | "article" => Some("section"),
             "figcaption" | "caption" => Some("caption"),

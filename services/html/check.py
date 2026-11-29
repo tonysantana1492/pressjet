@@ -1,7 +1,7 @@
 """Exercise a running HTML-enabled server. Set PRESSJET_TEST_URL and PRESSJET_TEST_API_KEY.
 
 The acceptance deployment enables a 256 KiB HTML limit and disables caching.
-Poppler checks page contents and repeated headers. Pass a directory for the PDF/UA sample.
+Poppler checks page contents and repeated headers. Pass a directory for the PDF/UA samples.
 """
 
 import base64
@@ -82,11 +82,14 @@ def public_templates(engine="reference"):
 
 def native(out):
     """The default engine compiles HTML to the native tree: the same templates render, the
-    accessible invoice is tagged by the engine, and refusals arrive all at once."""
+    accessible invoice and the list sample are tagged by the engine, and refusals arrive all at
+    once."""
     public_templates("native")
     source = Path(__file__).with_name("invoice.ua.html").read_text()
     data = pdf(source, "native", profile="pdf-ua-1", fontFamily="Archivo", created="2026-11-01")
     (out / "invoice.native.ua.pdf").write_bytes(data)
+    lists = Path(__file__).with_name("lists.ua.html").read_text()
+    (out / "lists.native.ua.pdf").write_bytes(pdf(lists, "native", profile="pdf-ua-1"))
     status, body = post({"version": 1, "html": "<p><img src='a.png'><img src='b.png'></p>"}, engine="native")
     assert status == 422 and "missing_resource" in json.loads(body)["detail"], body
     status, body = post({"version": 1, "html": "<p>x</p>", "extra": 1}, engine="native")

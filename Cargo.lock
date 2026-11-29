@@ -1778,6 +1778,7 @@ dependencies = [
  "hyper",
  "hyper-util",
  "libc",
+ "lopdf",
  "multer",
  "pressjet-engine",
  "pressjet-html",

@@ -178,7 +178,9 @@ technical symbols, check marks and box drawing. Characters no face has are repor
   `paragraph`, `list`, `listItem`, `label`, `listBody`, `table`, `tableHead`, `tableBody`, `row`,
   `headerCell`, `cell`, `figure`, `caption`, `section`, `quote`, or `artifact` for decoration. A
   text without a role is a paragraph, an image a figure (with `alt`), and a view without a role is
-  transparent. Headings also become the PDF's bookmarks, tagged or not.
+  transparent. A `listItem`'s content outside its `label` and `listBody` is tagged as its body, a
+  run of other content in a `list` becomes one item, and a `listItem`, `label` or `listBody`
+  outside a `list` is placed in one. Headings also become the PDF's bookmarks, tagged or not.
 - **`conformance`** on the document asks for `pdf-a-2b` (archiving: embedded output intent, XMP
   and identification), `pdf-ua-1` (accessibility: a tag tree in reading order, with repeated
   headers, footers and watermarks as artifacts) or both. PDF/UA needs `title` and `lang`, PDF/A

@@ -244,6 +244,90 @@ fn html_binary_parts_share_request_and_pixel_budgets() {
     );
 }
 
+#[test]
+fn tagged_lists_keep_list_items_in_l_and_lbody() {
+    let server = Server::start(&[]);
+    let html = include_str!("../../../services/html/lists.ua.html");
+    let reply =
+        server.post("/v1/html", &json!({ "version": 1, "html": html, "profile": "pdf-ua-1" }));
+
+    assert_eq!(reply.status, 200, "{}", String::from_utf8_lossy(&reply.body));
+    // A default li and one whose CSS display is block or flex, or that holds only a paragraph,
+    // each give one L > LI > LBody; so does each list of one item (veraPDF 7.2-17, -19, -20).
+    assert_eq!(
+        tags(&reply.body),
+        "Document(H1 L(LI(LBody(P)) LI(LBody) LI(LBody(P)) LI(LBody) LI(LBody)) L(LI(LBody)) \
+         L(LI(LBody)))"
+    );
+
+    // Native nodes get the same structure from any list roles: a listItem's loose content goes in
+    // an LBody, a list's loose content in an LI, and a listItem or listBody outside a list in an
+    // L.
+    let text = |role: &str, value: &str| {
+        let properties = if role.is_empty() { json!({}) } else { json!({ "role": role }) };
+        node("text", properties, vec![json!(value)])
+    };
+    let view = |role: &str, children| node("view", json!({ "role": role }), children);
+    let list = view(
+        "list",
+        vec![
+            text("listItem", "Rent"),
+            view("listItem", vec![text("label", "2."), text("", "Fee")]),
+            text("", "Deposit"),
+            view("listItem", vec![text("", "Utilities"), text("listItem", "Water")]),
+        ],
+    );
+    let heading = node("text", json!({ "role": "heading", "level": 1 }), vec![json!("Lists")]);
+    let body = view("listBody", vec![text("", "Mail")]);
+    let page = node("page", json!({}), vec![heading, list, text("listItem", "Keys"), body]);
+    let document = node(
+        "document",
+        json!({ "title": "Lists", "lang": "en", "conformance": "pdf-ua-1" }),
+        vec![page],
+    );
+    let reply = server.post("/v1/generate", &json!({ "version": 1, "layout": document }));
+
+    assert_eq!(reply.status, 200, "{}", String::from_utf8_lossy(&reply.body));
+    assert_eq!(
+        tags(&reply.body),
+        "Document(H1 L(LI(LBody) LI(Lbl LBody(P)) LI(LBody(P)) LI(LBody(P L(LI(LBody))))) \
+         L(LI(LBody) LI(LBody(P))))"
+    );
+}
+
+/// A PDF's tag tree as nested structure types, `L(LI(LBody))`, without its marked content.
+fn tags(pdf: &[u8]) -> String {
+    fn types(document: &lopdf::Document, object: &lopdf::Object) -> Vec<String> {
+        match document.dereference(object).map(|(_, object)| object) {
+            Ok(lopdf::Object::Array(kids)) => {
+                kids.iter().flat_map(|kid| types(document, kid)).collect()
+            }
+            Ok(lopdf::Object::Dictionary(element)) => {
+                let Ok(name) = element.get(b"S").and_then(lopdf::Object::as_name) else {
+                    return Vec::new();
+                };
+                let name = String::from_utf8_lossy(name);
+                let kids = element.get(b"K").map(|kids| types(document, kids)).unwrap_or_default();
+
+                vec![if kids.is_empty() {
+                    name.into_owned()
+                } else {
+                    format!("{name}({})", kids.join(" "))
+                }]
+            }
+            _ => Vec::new(),
+        }
+    }
+
+    let document = lopdf::Document::load_mem(pdf).expect("a readable PDF");
+    let root =
+        document.catalog().and_then(|catalog| catalog.get(b"StructTreeRoot")).expect("a tag tree");
+    let root =
+        document.dereference(root).and_then(|(_, root)| root.as_dict()).expect("a dictionary");
+
+    types(&document, root.get(b"K").expect("a document element")).join(" ")
+}
+
 fn node(kind: &str, properties: Value, children: Vec<Value>) -> Value {
     json!({ "type": kind, "properties": properties, "children": children })
 }

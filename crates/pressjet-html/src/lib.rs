@@ -904,6 +904,45 @@ mod tests {
     }
 
     #[test]
+    fn list_items_sit_in_a_list_for_tagged_pdf() {
+        // PDF/UA-1 (veraPDF 7.2-17): an LI element must be contained in an L element.
+        let (body, _) = compiled(
+            "<ul><li>Rent</li><li>Fee</li></ul>
+             <ol><li>One<ol><li>Inner</li></ol></li><li>Two</li></ol>
+             <ul><li>Rent</li><li style='display: block'>Fee</li>
+               <li style='display: flex'><span>Deposit</span><span>Two months</span></li></ul>",
+        );
+        let lists = all(&body, &|node| node["properties"]["role"] == "list");
+
+        assert_eq!(lists.len(), 4);
+        for list in &lists {
+            let items = list["children"].as_array().expect("children");
+            assert!(!items.is_empty());
+            assert!(items.iter().all(|item| item["properties"]["role"] == "listItem"));
+        }
+
+        // An li with a block or flex display is still one list item, laid out as its display says.
+        assert_eq!(lists[3]["children"][2]["properties"]["style"]["flexDirection"], "row");
+
+        // A list laid out as a table, or as a list item, keeps that role. An li holding only a
+        // paragraph, and a list of one block item, merge into one text node that keeps the outer
+        // role.
+        let (body, _) = compiled(
+            "<ul style='display: table'><li style='display: table-row'>
+               <span style='display: table-cell'>Rent</span></li></ul>
+             <ul style='display: list-item'><li>Fee</li></ul>
+             <ul><li style='display: block'><p>Deposit</p></li><li style='display: block'><p>Keys</p></li></ul>
+             <ol><li style='display: block'>Parking</li></ol>",
+        );
+        let role = |role: &str| all(&body, &|node| node["properties"]["role"] == role).len();
+
+        assert_eq!(
+            (role("table"), role("list"), role("listItem"), role("paragraph")),
+            (1, 2, 4, 0)
+        );
+    }
+
+    #[test]
     fn a_right_float_in_a_fixed_print_box_shares_the_image_row() {
         let (body, codes) = compiled(
             "<style>header { position: fixed; top: 10pt; width: 100% }
