@@ -4,6 +4,12 @@ All notable changes are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow
 [Semantic Versioning](https://semver.org).
 
+## 0.1.0-beta.5
+
+- Added official MCP Registry package metadata for `dev.pressjet/pressjet` and the
+  server manifest for locally installed stdio clients.
+- Moved the official website and MCP setup links to [pressjet.dev](https://pressjet.dev/).
+
 ## 0.1.0-beta.4
 
 - Added `pressjet mcp` over stdio and `POST /mcp` over Streamable HTTP. Both
