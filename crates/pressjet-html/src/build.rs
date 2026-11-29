@@ -1405,7 +1405,14 @@ impl Context<'_> {
 
         self.flags(index, &mut value, &name);
 
-        Some((unwrap_plain_wrapper(value), break_after || (in_flow && trailing_break)))
+        // Only in an ordinary block: a grid or flex item gets its track width or flex size set on
+        // this box, which its child must not take instead.
+        let in_block = self.elements[index]
+            .parent
+            .is_some_and(|parent| self.style_of(parent).display() == "block");
+        let value = if in_block { unwrap_plain_wrapper(value) } else { value };
+
+        Some((value, break_after || (in_flow && trailing_break)))
     }
 
     fn plain_block(&mut self, index: usize, display: &str) -> Option<(Value, bool)> {
@@ -1482,10 +1489,12 @@ impl Context<'_> {
         // The block's own inline content has no style yet, and a lone child element that adds
         // nothing (no style, no other property) can take the block's box as well. A child with
         // styles of its own (a paragraph in a div, an absolutely placed span) keeps its box,
-        // colour, size and position inside this block instead of taking the block's.
+        // colour, size and position inside this block instead of taking the block's. A fixed
+        // child still takes the block's place: the paginator repeats a fixed node on every page
+        // only where no other block holds it.
         let only_text = children.len() == 1
             && children[0]["type"] == "text"
-            && adds_nothing(&children[0])
+            && (adds_nothing(&children[0]) || children[0]["properties"]["fixed"] == true)
             && !flex;
 
         if only_text {
@@ -1609,8 +1618,17 @@ impl Context<'_> {
 
         let role = match name {
             "h1" | "h2" | "h3" | "h4" | "h5" | "h6" => {
-                set_property(value, "level", json!(name[1..].parse::<u8>().unwrap_or(1)));
-                Some("heading")
+                // The bookmark and the tag take a heading's text from its own node: a heading
+                // whose only content kept its own node (a styled span or paragraph) is that node.
+                let lone_text = value["type"] == "view"
+                    && value["children"].as_array().is_some_and(|children| {
+                        children.len() == 1 && children[0]["type"] == "text"
+                    });
+                let heading = if lone_text { &mut value["children"][0] } else { &mut *value };
+
+                set_property(heading, "level", json!(name[1..].parse::<u8>().unwrap_or(1)));
+                set_property(heading, "role", json!("heading"));
+                None
             }
             "p" if value["type"] == "text" => Some("paragraph"),
             "blockquote" => Some("quote"),
@@ -2259,21 +2277,19 @@ fn set_style(value: &mut Value, extra: Map<String, Value>) {
     }
 }
 
-/// A text node that is a block's own inline content (no style yet), or a child element that
-/// carries no style and no other property.
-fn adds_nothing(text: &Value) -> bool {
-    let Some(properties) = text["properties"].as_object() else { return false };
+/// No style yet, or an empty style and no other property.
+fn adds_nothing(node: &Value) -> bool {
+    let Some(properties) = node["properties"].as_object() else { return false };
 
-    match properties.get("style") {
-        None => true,
-        Some(Value::Object(style)) => style.is_empty() && properties.len() == 1,
-        Some(_) => false,
-    }
+    properties
+        .get("style")
+        .is_none_or(|style| style.as_object().is_some_and(Map::is_empty) && properties.len() == 1)
 }
 
-/// A block view with no box, no role, id or other property, around one in-flow node, is left
-/// out: it changes neither layout nor the tag tree, and keeping every such wrapper could pass
-/// the renderer's 32-level nesting limit on deeply nested HTML.
+/// A block view with no box, no role, id or other property is left out around a lone text node:
+/// a wrapper at every level could pass the renderer's 32-level nesting limit on deeply nested
+/// HTML. It stays when it places the node: around an absolutely positioned node, or a percentage
+/// height or offset, which resolves against the wrapper's auto height.
 fn unwrap_plain_wrapper(value: Value) -> Value {
     let plain = value["type"] == "view"
         && value["properties"].as_object().is_some_and(|properties| {
@@ -2283,11 +2299,13 @@ fn unwrap_plain_wrapper(value: Value) -> Value {
                 })
         });
     let Some([child]) = value["children"].as_array().map(Vec::as_slice) else { return value };
-    let in_flow = child.is_object()
-        && child["properties"]["fixed"] != true
-        && !matches!(child["properties"]["style"]["position"].as_str(), Some("absolute" | "fixed"));
+    let style = &child["properties"]["style"];
+    let placed = style["position"] == "absolute"
+        || ["height", "minHeight", "maxHeight", "top", "bottom"]
+            .iter()
+            .any(|key| style[*key].as_str().is_some_and(|value| value.ends_with('%')));
 
-    if plain && in_flow { child.clone() } else { value }
+    if plain && child["type"] == "text" && !placed { child.clone() } else { value }
 }
 
 fn valid_id(id: &str) -> bool {

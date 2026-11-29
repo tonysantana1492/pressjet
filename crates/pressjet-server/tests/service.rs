@@ -229,6 +229,33 @@ fn html_renders_deeply_nested_plain_wrappers() {
 }
 
 #[test]
+fn html_grid_and_flex_items_keep_their_plain_wrappers() {
+    // A plain wrapper that is a grid or flex item takes the track width or flex size; the box
+    // inside it keeps its own width instead of taking the item's.
+    let server = Server::start(&[]);
+    let width_of = |container: &str, inner: &str| {
+        let html = format!(
+            "<!doctype html><div style='{container}'><div>{inner}</div><div>Next</div></div>"
+        );
+        let report = server.post("/v1/check", &json!({"version": 1, "html": html})).json();
+
+        assert_eq!(report["anchors"][0]["id"], "box", "{report}");
+        report["anchors"][0]["width"].as_f64().expect("a width")
+    };
+    let grid = "display: grid; grid-template-columns: 120pt 120pt";
+    let pink =
+        "<div id='box' style='width: 40pt; background-color: #fcc'><p>First</p><p>Second</p></div>";
+
+    assert_eq!(width_of(grid, pink), 40.0);
+    assert_eq!(width_of(grid, "<p id='box' style='width: 40pt'>First</p>"), 40.0);
+    // Half of its content-sized item, not of the 300 pt row.
+    assert!(
+        width_of("display: flex; width: 300pt", "<p id='box' style='width: 50%'>Second</p>")
+            < 150.0
+    );
+}
+
+#[test]
 fn html_binary_parts_share_request_and_pixel_budgets() {
     let server = Server::start(&[("PRESSJET_MAX_PIXELS", "300000")]);
     let jpeg = include_bytes!("../../../web/assets/samples/invoice-batch-first.jpg");
