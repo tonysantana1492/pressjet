@@ -4,6 +4,8 @@
 //! human `title`, and for refused documents a `detail` that names the failing place. Details come
 //! from the engine and never quote document content.
 
+mod artifacts;
+mod mcp_http;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
@@ -44,6 +46,7 @@ pub struct App {
     pub keys: RwLock<Arc<KeyRing>>,
     pub limiter: Limiter,
     pub metrics: Metrics,
+    artifacts: Mutex<artifacts::Store>,
     admitted: Arc<AtomicUsize>,
     multipart_slots: Arc<tokio::sync::Semaphore>,
     /// Requests admitted per key id, so one key cannot take every slot.
@@ -200,6 +203,7 @@ impl App {
         App {
             multipart_slots: Arc::new(tokio::sync::Semaphore::new(config.workers)),
             config,
+            artifacts: Mutex::default(),
             pool,
             keys: RwLock::new(Arc::new(keys)),
             limiter: Limiter::default(),
@@ -283,10 +287,9 @@ impl App {
     }
 
     /// Finds the key the request presents, and checks what it may do from where.
-    fn authorize(
+    fn authenticate(
         &self,
         headers: &HeaderMap,
-        operation: Operation,
         exchange: &mut Exchange,
     ) -> Result<Arc<Key>, Failure> {
         let key = match &self.anonymous {
@@ -320,10 +323,6 @@ impl App {
             return Err(Failure::new(403, "origin_not_allowed"));
         }
 
-        if !key.allows(operation) {
-            return Err(Failure::new(403, "forbidden"));
-        }
-
         Ok(key)
     }
 
@@ -351,7 +350,10 @@ impl App {
             return Err(Failure::new(405, "method_not_allowed"));
         }
 
-        let key = self.authorize(&headers, operation, exchange)?;
+        let key = self.authenticate(&headers, exchange)?;
+        if !key.allows(operation) {
+            return Err(Failure::new(403, "forbidden"));
+        }
 
         self.rate_limit(&key, exchange)?;
 
@@ -371,13 +373,7 @@ impl App {
         }
 
         let config = &self.config;
-        let key_admission = self.admit_for_key(&key)?;
-        let admitted = self.admitted.fetch_add(1, Ordering::Relaxed);
-        let admission = Admission(self.admitted.clone());
-
-        if admitted >= config.workers + config.maximum_queue {
-            return Err(Failure::new(503, "server_busy"));
-        }
+        let admission = self.admit(&key)?;
 
         // A binary upload can be larger than a JSON HTML request. Reserve a worker-sized
         // admission slot through upload and rendering, independently of the regular queue.
@@ -404,7 +400,7 @@ impl App {
                 let body = to_bytes(body, body_limit)
                     .await
                     .map_err(|_| Failure::new(413, "payload_too_large"))?;
-                Ok(Payload { body, images: Default::default(), multipart: false })
+                Ok(Payload { body, images: Default::default(), format: crate::pool::Format::Json })
             }
         })
         .await
@@ -437,12 +433,7 @@ impl App {
         });
         let (bytes, served) = self
             .pool
-            .submit_served(
-                operation,
-                &key.cache_scope,
-                payload,
-                (admission, key_admission, multipart_slot),
-            )
+            .submit_served(operation, &key.cache_scope, payload, (admission, multipart_slot))
             .await?;
 
         exchange.bytes_out = Some(bytes.len());
@@ -460,6 +451,16 @@ impl App {
         }
 
         Ok(response)
+    }
+
+    fn admit(&self, key: &Key) -> Result<(Admission, KeyAdmission), Failure> {
+        let per_key = self.admit_for_key(key)?;
+        let previous = self.admitted.fetch_add(1, Ordering::Relaxed);
+        let admission = Admission(self.admitted.clone());
+        if previous >= self.config.workers + self.config.maximum_queue {
+            return Err(Failure::new(503, "server_busy"));
+        }
+        Ok((admission, per_key))
     }
 
     /// Takes one of the key's admission slots, or refuses when it has all its share in use.
@@ -582,6 +583,11 @@ async fn handle(State(app): State<Arc<App>>, request: Request) -> Response {
         bytes_out: None,
         allow: "POST, OPTIONS",
     };
+
+    if path == "/mcp" || path.starts_with(artifacts::DOWNLOAD) {
+        let result = app.mcp_http(request, &mut exchange).await;
+        return app.finish(result.unwrap_or_else(|e| problem(&e, &exchange.request_id)), &exchange);
+    }
 
     if method == Method::OPTIONS {
         let response = app.preflight(request.headers());

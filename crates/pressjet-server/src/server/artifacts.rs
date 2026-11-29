@@ -1,0 +1,179 @@
+//! Short-lived files returned by MCP tools. Resource reads always check the credential
+//! digest and its current permission for the operation that produced the file.
+use crate::{keys::Key, pool::Failure};
+use axum::body::Bytes;
+use pressjet_engine::Operation;
+use serde_json::{Value, json};
+use std::collections::VecDeque;
+use std::time::{Duration, Instant};
+
+pub(super) const URI: &str = "pressjet://artifacts/";
+pub(super) const DOWNLOAD: &str = "/mcp/artifacts/";
+const TTL: Duration = Duration::from_secs(300);
+const MAX_FILES: usize = 256;
+const MAX_BYTES: usize = 64 << 20;
+
+#[derive(Clone)]
+pub(super) struct File {
+    pub mime: &'static str,
+    pub bytes: Bytes,
+    pub operation: Operation,
+}
+struct Entry {
+    id: String,
+    scope: [u8; 32],
+    expires: Instant,
+    file: File,
+}
+
+#[derive(Default)]
+pub(super) struct Store {
+    entries: VecDeque<Entry>,
+    size: usize,
+}
+
+impl Store {
+    fn pop(&mut self) {
+        if let Some(entry) = self.entries.pop_front() {
+            self.size -= entry.file.bytes.len();
+        }
+    }
+
+    pub fn get(&mut self, id: &str, key: &Key) -> Result<File, Failure> {
+        let now = Instant::now();
+        while self.entries.front().is_some_and(|e| e.expires <= now) {
+            self.pop();
+        }
+        self.entries
+            .iter()
+            .find(|e| e.id == id && e.scope == key.cache_scope && key.allows(e.file.operation))
+            .map(|e| e.file.clone())
+            .ok_or(Failure::new(404, "not_found"))
+    }
+
+    /// Publish the group together so every link in a multipage preview is valid at return.
+    pub fn publish(
+        &mut self,
+        scope: [u8; 32],
+        op: Operation,
+        parts: Vec<Part>,
+    ) -> Result<Value, Failure> {
+        let size: usize = parts.iter().map(|p| p.bytes.len()).sum();
+        if size > MAX_BYTES || parts.len() > MAX_FILES {
+            return Err(Failure::new(422, "limit_exceeded"));
+        }
+        let count = parts.len();
+        let mut entries = Vec::with_capacity(count);
+        let mut links = Vec::with_capacity(count);
+        let mut details = Vec::with_capacity(count);
+        let expires = Instant::now() + TTL;
+        for part in parts {
+            let mut rand = [0u8; 16];
+            getrandom::fill(&mut rand).map_err(|_| Failure::new(500, "internal_error"))?;
+            let id = format!("{:032x}", u128::from_be_bytes(rand));
+            let uri = format!("{URI}{id}");
+            let name = if let Some(page) = part.page {
+                format!("page-{}.png", page.number)
+            } else {
+                "document.pdf".to_owned()
+            };
+            let mime = if part.page.is_some() { "image/png" } else { "application/pdf" };
+            let mut detail = json!({"uri":uri,"downloadPath":format!("{DOWNLOAD}{id}"),"mimeType":mime,"bytes":part.bytes.len()});
+            if let Some(page) = part.page {
+                detail["page"] = json!(page.number);
+                detail["width"] = json!(page.width);
+                detail["height"] = json!(page.height);
+            }
+            details.push(detail);
+            links.push(json!({"type":"resource_link","name":name,"mimeType":mime,"uri":uri,"size":part.bytes.len()}));
+            entries.push(Entry {
+                id,
+                scope,
+                expires,
+                file: File { mime, bytes: part.bytes, operation: op },
+            });
+        }
+        while self.entries.len() + count > MAX_FILES || self.size + size > MAX_BYTES {
+            self.pop();
+        }
+        self.entries.extend(entries);
+        self.size += size;
+        let summary =
+            if op == Operation::Preview { json!({"pages":details}) } else { details.remove(0) };
+        Ok(json!({"structuredContent":summary,"content":links}))
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct Page {
+    number: u32,
+    width: u32,
+    height: u32,
+}
+pub(super) struct Part {
+    bytes: Bytes,
+    page: Option<Page>,
+}
+
+pub(super) fn parts(op: Operation, mut bytes: Bytes) -> Result<(Vec<Part>, Option<u32>), Failure> {
+    if op != Operation::Preview {
+        return Ok((vec![Part { bytes, page: None }], None));
+    }
+    let invalid = || Failure::new(500, "render_failed");
+    let next = |bytes: &mut Bytes| -> Result<u32, Failure> {
+        if bytes.len() < 4 {
+            return Err(invalid());
+        }
+        Ok(u32::from_le_bytes(bytes.split_to(4)[..].try_into().unwrap()))
+    };
+    let total = next(&mut bytes)?;
+    let mut parts = Vec::new();
+    while !bytes.is_empty() {
+        let page =
+            Page { number: next(&mut bytes)?, width: next(&mut bytes)?, height: next(&mut bytes)? };
+        let length = next(&mut bytes)? as usize;
+        if length > bytes.len() || parts.len() >= 8 {
+            return Err(invalid());
+        }
+        // Each PNG has its own lifetime under eviction. Avoid retaining an entire preview
+        // allocation when only its last page is still live.
+        parts.push(Part {
+            bytes: Bytes::copy_from_slice(&bytes.split_to(length)),
+            page: Some(page),
+        });
+    }
+    if parts.is_empty() {
+        return Err(invalid());
+    }
+    Ok((parts, Some(total)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::keys::KeyRing;
+
+    #[test]
+    fn evicts_old_files_and_expires_links_even_for_the_owner() {
+        let key = KeyRing::single("owner", None).find("owner").unwrap();
+        let mut store = Store::default();
+        let mut ids = Vec::new();
+        for _ in 0..=MAX_FILES {
+            let part = Part { bytes: Bytes::from_static(b"%PDF-"), page: None };
+            let result = store.publish(key.cache_scope, Operation::Generate, vec![part]).unwrap();
+            ids.push(
+                result["structuredContent"]["uri"]
+                    .as_str()
+                    .unwrap()
+                    .strip_prefix(URI)
+                    .unwrap()
+                    .to_owned(),
+            );
+        }
+        assert!(store.get(&ids[0], &key).is_err());
+        assert_eq!(store.get(&ids[1], &key).unwrap().bytes.as_ref(), b"%PDF-");
+        store.entries.front_mut().unwrap().expires = Instant::now();
+        assert!(store.get(&ids[1], &key).is_err());
+        assert_eq!(store.size, (MAX_FILES - 1) * 5);
+    }
+}
