@@ -6,14 +6,12 @@ order. Pagination, fonts, PDF encoding and layout checks run in the existing eng
 
 ## Check and render an invoice with the native CLI
 
-A source build after Beta 2 accepts an existing v1 template file and its JSON data directly.
-From the repository root, run the example with a release build:
+Install the Beta 3 CLI on Linux. From the repository root, check the template against the example data and render its PDF. [Installation guide](../beta.md#choose-an-sdk)
 
 ```sh
-cargo build --release --locked -p pressjet-server
 cd docs/agents/examples
-../../../target/release/pressjet template check invoice.template.json invoice.data.json &&
-  ../../../target/release/pressjet template render invoice.template.json invoice.data.json invoice.pdf
+pressjet template check invoice.template.json invoice.data.json &&
+  pressjet template render invoice.template.json invoice.data.json invoice.pdf
 ```
 
 The example flows 24 line items across two A5 pages, repeats the invoice number, and prints the

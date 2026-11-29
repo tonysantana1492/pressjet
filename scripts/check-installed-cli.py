@@ -1,6 +1,7 @@
 """Exercise the release CLI and its native HTML endpoint with the same fixture."""
 import json
 import os
+import re
 import signal
 import socket
 import subprocess
@@ -31,6 +32,21 @@ def check_pdf(path: Path) -> None:
 reported_version = subprocess.check_output([binary, "--version"], text=True).strip()
 if reported_version != f"pressjet {version}":
     sys.exit(f"Unexpected installed version: {reported_version}")
+
+examples = Path(__file__).resolve().parents[1] / "docs/agents/examples"
+inputs = [examples / "invoice.template.json", examples / "invoice.data.json"]
+template_report = json.loads(subprocess.check_output([binary, "template", "check", *inputs]))
+if template_report != {"ok": True, "pageCount": 2, "diagnostics": [], "omitted": 0}:
+    sys.exit(f"Template invoice failed the layout check: {template_report}")
+subprocess.run([binary, "template", "render", *inputs, "native-template.pdf"], check=True)
+invoice_text = subprocess.check_output(["pdftotext", "-layout", "native-template.pdf", "-"], text=True)
+pages = invoice_text.rstrip("\f").split("\f")
+data = json.loads(inputs[1].read_text())
+rows = re.findall(r"(Inspection \d+)\s+(\$[\d,.]+)", invoice_text)
+if (len(pages) != 2 or rows != [(item["description"], item["amount"]) for item in data["items"]]
+        or any(f"Page {i} of 2" not in page for i, page in enumerate(pages, 1))
+        or f'Total {data["total"]}' not in pages[-1]):
+    sys.exit("Template invoice PDF has incorrect pages, items, amounts or total")
 
 Path("invoice.html").write_text(invoice)
 report = subprocess.check_output([binary, "check", "invoice.html", "--json"], text=True)
@@ -77,4 +93,4 @@ with subprocess.Popen([binary, "serve"], env=env, start_new_session=True) as ser
         with suppress(ProcessLookupError):
             os.killpg(server.pid, signal.SIGTERM)
 
-print(f"{reported_version}: local HTML and native HTTP invoice verified")
+print(f"{reported_version}: two-page template, local HTML and native HTTP invoices verified")
