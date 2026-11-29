@@ -1479,7 +1479,13 @@ impl Context<'_> {
         // A normal block carries a forced break after its last in-flow child.
         // Flex and grid have their own propagation rules.
         let trailing_break = display == "block" && trailing_break;
-        let only_text = children.len() == 1 && children[0]["type"] == "text" && !flex;
+        // Only the block's own inline content has no style yet. A lone child element that
+        // compiled to a text node (a paragraph in a div, an absolutely placed span) keeps its
+        // own box, colour, size and position inside this block instead of taking the block's.
+        let only_text = children.len() == 1
+            && children[0]["type"] == "text"
+            && children[0]["properties"].get("style").is_none()
+            && !flex;
 
         if only_text {
             // A block that holds only inline content is one text node with the block's box.

@@ -1191,6 +1191,36 @@ mod tests {
     }
 
     #[test]
+    fn a_lone_child_element_keeps_its_own_styles() {
+        // A signature line with a hidden marker, and a paragraph alone in a bordered box: each
+        // child is the only content of its parent, and must not take the parent's style.
+        let (body, _) = compiled(
+            "<style>.line { height: 34pt; border-bottom: 0.75pt solid #333; position: relative }
+             .mk { position: absolute; left: 0; bottom: 2pt; font-size: 1pt; color: #fff }</style>
+             <div class='line'><span class='mk'>[[sig:t1]]</span></div>
+             <div style='border: 1pt solid #000'><p style='color: #c00; font-size: 20pt'>Red</p></div>",
+        );
+
+        let marker = all(&body, &|node| node["children"] == json!(["[[sig:t1]]"]));
+        assert_eq!(marker.len(), 1);
+        let style = &marker[0]["properties"]["style"];
+        assert_eq!(style["position"], json!("absolute"));
+        assert_eq!(style["fontSize"], json!(1.0));
+        assert_eq!(style["color"], json!("#fff"));
+        let line = all(&body, &|node| {
+            node["type"] == "view" && node["properties"]["style"]["height"] == json!(34.0)
+        });
+        assert_eq!(line.len(), 1);
+        assert_eq!(line[0]["children"][0]["children"], json!(["[[sig:t1]]"]));
+
+        let red = all(&body, &|node| node["children"] == json!(["Red"]));
+        assert_eq!(red.len(), 1);
+        assert_eq!(red[0]["properties"]["style"]["color"], json!("#c00"));
+        assert_eq!(red[0]["properties"]["style"]["fontSize"], json!(20.0));
+        assert_eq!(red[0]["properties"]["role"], json!("paragraph"));
+    }
+
+    #[test]
     fn html_keeps_the_first_anchor_and_preserves_inline_links() {
         let (body, _) = compiled(
             "<style>#chapter { color: red }</style>
