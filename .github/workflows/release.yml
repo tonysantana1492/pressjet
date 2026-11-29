@@ -6,9 +6,13 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: Existing GitHub release tag to publish to npm and PyPI
+        description: Existing GitHub release tag
         required: true
         type: string
+      publish_npm:
+        description: Publish the GitHub release packages to npm with OIDC
+        type: boolean
+        default: false
       verify_npm:
         description: Verify an npm version already published interactively
         type: boolean
@@ -234,43 +238,53 @@ jobs:
             --title "Pressjet $GITHUB_REF_NAME" --notes-file docs/release-notes.md assets/*
 
   npm:
-    needs: [version, github-release]
-    if: ${{ !cancelled() && needs.version.result == 'success' && (needs.github-release.result == 'success' || github.event_name == 'workflow_dispatch') }}
+    needs: version
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.publish_npm
     runs-on: ubuntu-24.04
+    environment: npm
     permissions:
       contents: read
       id-token: write
-    env:
-      has_token: ${{ secrets.NPM_TOKEN != '' }}
-    outputs:
-      published: ${{ steps.publish.outputs.published }}
     steps:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
-        if: env.has_token == 'true'
         with:
           node-version: 24
           registry-url: https://registry.npmjs.org
-      - if: env.has_token == 'true'
+          package-manager-cache: false
+      - name: Download and verify release artifacts
+        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          status=$(gh api "repos/$GITHUB_REPOSITORY/compare/$RELEASE_TAG...$GITHUB_SHA" --jq .status)
+          [[ "$status" == identical || "$status" == ahead ]]
+          version=${RELEASE_TAG#v}
           gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --dir assets \
-            --pattern 'pressjet-*.tgz' --pattern SHA256SUMS
-          (cd assets && sha256sum --ignore-missing --check SHA256SUMS)
-      - id: publish
-        if: env.has_token == 'true'
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+            --pattern "pressjet*-$version.tgz" --pattern SHA256SUMS
+          cd assets
+          files=( "pressjet-linux-x64-$version.tgz" "pressjet-linux-arm64-$version.tgz" "pressjet-$version.tgz" )
+          for file in "${files[@]}"; do
+            awk -v name="$file" '$2 == name { print; n++ } END { if (n != 1) exit 1 }' SHA256SUMS |
+              sha256sum --check
+          done
+      - name: Publish to npm with OIDC
+        shell: bash
         run: |
           version=${RELEASE_TAG#v}
           dist_tag=latest
           if [[ "$version" == *-* ]]; then dist_tag=beta; fi
           for package in pressjet-linux-x64 pressjet-linux-arm64 pressjet; do
-            if [[ "$(npm view "$package@$version" version)" != "$version" ]]; then
-              npm publish "assets/$package-$version.tgz" --tag "$dist_tag" --ignore-scripts --provenance --access public
+            file="assets/$package-$version.tgz"
+            if integrity=$(npm view "$package@$version" dist.integrity --prefer-online) && [[ -n "$integrity" ]]; then
+              expected="sha512-$(openssl dgst -sha512 -binary "$file" | openssl base64 -A)"
+              if [[ "$integrity" != "$expected" ]]; then
+                echo "Registry version for $package@$version differs from $file" >&2
+                exit 1
+              fi
+            else
+              npm publish "$file" --tag "$dist_tag" --ignore-scripts --access public
             fi
           done
-          echo 'published=true' >> "$GITHUB_OUTPUT"
 
   pypi:
     needs: [version, github-release]
@@ -297,7 +311,7 @@ jobs:
   registry-install:
     name: Install from registries (${{ matrix.runner }})
     needs: [npm, pypi]
-    if: ${{ !cancelled() && (needs.npm.outputs.published == 'true' || needs.pypi.result == 'success' || (inputs.verify_npm && needs.npm.result == 'success')) }}
+    if: ${{ !cancelled() && (needs.npm.result == 'success' || needs.pypi.result == 'success' || (inputs.verify_npm && needs.npm.result == 'skipped')) }}
     runs-on: ${{ matrix.runner }}
     strategy:
       matrix:
@@ -314,7 +328,7 @@ jobs:
         with:
           python-version: '3.11'
       - run: sudo apt-get update && sudo apt-get install -y poppler-utils
-      - if: needs.npm.outputs.published == 'true' || inputs.verify_npm
+      - if: needs.npm.result == 'success' || (inputs.verify_npm && needs.npm.result == 'skipped')
         run: scripts/check-sdk-install.sh npm "$RELEASE_TAG"
       - if: needs.pypi.result == 'success'
         run: scripts/check-sdk-install.sh pip "$RELEASE_TAG"
