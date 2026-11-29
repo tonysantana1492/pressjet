@@ -11,7 +11,7 @@
 </p>
 
 <p align="center">
-  <a href="https://tonysantana1492.github.io/pressjet/#playground"><img src="https://img.shields.io/badge/Playground-Try_in_browser-B54221?style=for-the-badge" alt="Try the browser playground"></a>
+  <a href="https://pressjet.dev/#playground"><img src="https://img.shields.io/badge/Playground-Try_in_browser-B54221?style=for-the-badge" alt="Try the browser playground"></a>
   <a href="https://github.com/tonysantana1492/pressjet/releases/tag/v0.1.0-beta.4"><img src="https://img.shields.io/badge/Beta_4-Downloads-245741?style=for-the-badge" alt="Download Pressjet Beta 4"></a>
   <a href="docs/self-hosting.md"><img src="https://img.shields.io/badge/Docker-Self--host-254960?style=for-the-badge" alt="Self-host Pressjet with Docker"></a>
 </p>
@@ -20,8 +20,8 @@
   <a href="#quick-start">Quick start</a> ·
   <a href="docs/document-format.md">Document format</a> ·
   <a href="#sdks">SDKs</a> ·
-  <a href="https://tonysantana1492.github.io/pressjet/#benchmarks">Interactive benchmarks</a> ·
-  <a href="https://tonysantana1492.github.io/pressjet/blog/">Blog</a>
+  <a href="https://pressjet.dev/#benchmarks">Interactive benchmarks</a> ·
+  <a href="https://pressjet.dev/blog/">Blog</a>
 </p>
 
 <p align="center">
@@ -42,7 +42,7 @@
 
 ## Measured performance
 
-**17 pages in 30.88 ms.** On a 500-item invoice, Pressjet served native JSON in 62.4–98.2% less time than Gotenberg, Browserless, dompdf, jsPDF, react-pdf and WeasyPrint, and the same invoice from HTML in 53.82 ms. These are median HTTP times from 21 warm sequential requests per configuration on one logical CPU. [Compare timings, CPU and memory](https://tonysantana1492.github.io/pressjet/#benchmarks) · [Method and data](#benchmarks)
+**17 pages in 30.88 ms.** On a 500-item invoice, Pressjet served native JSON in 62.4–98.2% less time than Gotenberg, Browserless, dompdf, jsPDF, react-pdf and WeasyPrint, and the same invoice from HTML in 53.82 ms. These are median HTTP times from 21 warm sequential requests per configuration on one logical CPU. [Compare timings, CPU and memory](https://pressjet.dev/#benchmarks) · [Method and data](#benchmarks)
 
 **A 47-page lease in 116.2 ms from the same HTML.** Gotenberg took 405.6 ms and peaked at 569 MiB;
 Pressjet peaked at 22 MiB with the same pages, text and page starts. [Migration benchmark](#moving-documents-off-gotenberg)
@@ -50,7 +50,7 @@ Pressjet peaked at 22 MiB with the same pages, text and page starts. [Migration 
 **Agents spend less with Pressjet.** Claude Code used 38.7% fewer output tokens and 29.0% less
 time, and Codex 52.8% and 45.0%, than with their own PDF code. [Agent study](#measured-pdf-exports-with-claude-code-and-codex)
 
-**20 pages in 24.4 ms over HTTP.** The batch of itemized invoices took a median of 24.4 ms from Pressjet JSON and 332.1 ms from Gotenberg HTML. At 200 pages the medians were 269.4 ms and 1,237.0 ms. [Invoice downloads](https://tonysantana1492.github.io/pressjet/?pages=200#native-benchmark) · [Benchmark and raw data](bench/invoice-batch)
+**20 pages in 24.4 ms over HTTP.** The batch of itemized invoices took a median of 24.4 ms from Pressjet JSON and 332.1 ms from Gotenberg HTML. At 200 pages the medians were 269.4 ms and 1,237.0 ms. [Invoice downloads](https://pressjet.dev/?pages=200#native-benchmark) · [Benchmark and raw data](bench/invoice-batch)
 
 ## Why Pressjet
 
@@ -368,7 +368,7 @@ lease check confirms the same text and page starts on every page.
 On the 47-page lease, moving the same HTML to Pressjet cut HTTP time by **71.4%**, CPU time by
 **71.8%** and peak memory by **96.1%** (569 MiB to 22 MiB). [Method and page-for-page check](bench/leases/README.md) ·
 [Individual requests](bench/leases/results/resources.csv) ·
-[Move one invoice off Gotenberg](https://tonysantana1492.github.io/pressjet/blog/migrate-one-invoice.html)
+[Move one invoice off Gotenberg](https://pressjet.dev/blog/migrate-one-invoice.html)
 
 ### Invoice batches
 

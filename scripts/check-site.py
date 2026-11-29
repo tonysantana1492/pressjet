@@ -6,7 +6,7 @@ from urllib.parse import unquote, urlsplit
 from xml.etree import ElementTree
 
 site = Path("web").resolve()
-public_url = "https://tonysantana1492.github.io/pressjet/"
+public_url = "https://pressjet.dev/"
 
 
 class Links(HTMLParser):

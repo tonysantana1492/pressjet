@@ -1,12 +1,12 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
-  <url><loc>https://tonysantana1492.github.io/pressjet/</loc></url>
-  <url><loc>https://tonysantana1492.github.io/pressjet/beta.html</loc></url>
-  <url><loc>https://tonysantana1492.github.io/pressjet/blog/</loc></url>
-  <url><loc>https://tonysantana1492.github.io/pressjet/blog/accessible-invoice.html</loc></url>
-  <url><loc>https://tonysantana1492.github.io/pressjet/blog/export-pdf-in-node.html</loc></url>
-  <url><loc>https://tonysantana1492.github.io/pressjet/blog/migrate-one-invoice.html</loc></url>
-  <url><loc>https://tonysantana1492.github.io/pressjet/blog/one-layout-two-hundred-labels.html</loc></url>
-  <url><loc>https://tonysantana1492.github.io/pressjet/blog/price-a-print-job.html</loc></url>
-  <url><loc>https://tonysantana1492.github.io/pressjet/blog/sign-the-final-packet.html</loc></url>
+  <url><loc>https://pressjet.dev/</loc></url>
+  <url><loc>https://pressjet.dev/beta.html</loc></url>
+  <url><loc>https://pressjet.dev/blog/</loc></url>
+  <url><loc>https://pressjet.dev/blog/accessible-invoice.html</loc></url>
+  <url><loc>https://pressjet.dev/blog/export-pdf-in-node.html</loc></url>
+  <url><loc>https://pressjet.dev/blog/migrate-one-invoice.html</loc></url>
+  <url><loc>https://pressjet.dev/blog/one-layout-two-hundred-labels.html</loc></url>
+  <url><loc>https://pressjet.dev/blog/price-a-print-job.html</loc></url>
+  <url><loc>https://pressjet.dev/blog/sign-the-final-packet.html</loc></url>
 </urlset>
