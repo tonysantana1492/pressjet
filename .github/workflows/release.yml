@@ -252,6 +252,7 @@ jobs:
           registry-url: https://registry.npmjs.org
           package-manager-cache: false
       - name: Download and verify release artifacts
+        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -267,6 +268,7 @@ jobs:
               sha256sum --check
           done
       - name: Publish to npm with OIDC
+        shell: bash
         run: |
           version=${RELEASE_TAG#v}
           dist_tag=latest
