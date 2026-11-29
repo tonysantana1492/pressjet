@@ -100,10 +100,11 @@ not, keep the tree and publish provider-safe schema profiles for structured outp
 
 ### Phase 2: MCP in the binary
 
-- `pressjet mcp` over stdio and `POST /mcp` (Streamable HTTP) on the existing server, accepting
-  both the 2026-07-28 stateless revision and the 2025-11-25 handshake.
+- Implemented in source: [`pressjet mcp` over stdio](README.md#connect-an-mcp-client-over-stdio),
+  with the 2026-07-28 stateless revision and the 2025-11-25 handshake.
+- Next: `POST /mcp` (Streamable HTTP) on the existing server.
 - Tools, one operation each, with `title` and `readOnlyHint` or `destructiveHint`:
-  `check_document` (read), `render_document` (write), `preview_pages` (read), `merge_pdfs`
+  `check_document` (read), `render_document` (write), `preview_pages` (writes local PNGs over stdio), `merge_pdfs`
   (write), `sign_pdf` (write), `authoring_guide` (read).
 - Results are small `structuredContent` plus a `resource_link` (HTTP) or a file path (stdio). No
   base64 PDF in a tool result: clients cut results at about 25,000 tokens.
