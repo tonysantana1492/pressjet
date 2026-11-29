@@ -54,6 +54,31 @@ outstanding per process. The server supports per-request discovery (2026-07-28) 
 initialize handshake (2025-11-25). Closing stdin ends the process.
 [Stdio transport](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/stdio)
 
+## Connect an MCP client over HTTP
+
+Start the source-built server with its usual authentication settings. Set the MCP client's
+Streamable HTTP URL to `http://127.0.0.1:8080/mcp` for a local server and configure its Bearer
+header with your Pressjet API key. Use the deployment's HTTPS URL when connecting remotely.
+The server responds to each POST with a single JSON reply. Both the 2026-07-28 revision and
+the sessionless 2025-11-25 initialize flow are supported.
+[Server configuration](../self-hosting.md) · [Streamable HTTP specification](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http)
+
+Call `check_document` and `render_document` with the *contents* of the invoice template and
+data in the `template` and `data` arguments, or send a native JSON object in `document`.
+Each returned PDF or PNG has a `resource_link` with a `pressjet://artifacts/…` URI. Pass that
+URI to `resources/read`, or download the raw bytes with an authenticated GET to the returned
+`structuredContent.downloadPath` on the same server. Pass a PDF URI directly to `preview_pages`,
+`merge_pdfs` or `sign_pdf`. For previews, each entry of `structuredContent.pages` contains its own
+URI and download path.
+
+Tools run with the key's existing operation permissions, rate limit and admission limits.
+Signing requires the server's certificate and permission to sign. Browser clients also need an
+origin listed for their key. Files belong to the credential that created them. With authentication
+disabled, callers share one anonymous identity. Tool calls and downloads use the server's memory.
+Each instance keeps up to 256 files or 64 MiB of artifacts for at most five minutes. Older links can
+expire sooner under pressure or on restart. Route the render and subsequent reads to the same
+instance in a multi-replica deployment, and download any file you need to retain.
+
 ## The three pieces
 
 1. **The binary.** `pressjet render doc.json -o out.pdf` writes the PDF and prints the layout

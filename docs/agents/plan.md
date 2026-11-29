@@ -102,7 +102,8 @@ not, keep the tree and publish provider-safe schema profiles for structured outp
 
 - Implemented in source: [`pressjet mcp` over stdio](README.md#connect-an-mcp-client-over-stdio),
   with the 2026-07-28 stateless revision and the 2025-11-25 handshake.
-- Next: `POST /mcp` (Streamable HTTP) on the existing server.
+- Implemented in source: [`POST /mcp` over Streamable HTTP](README.md#connect-an-mcp-client-over-http)
+  on the existing server, with scoped artifact links and authenticated downloads.
 - Tools, one operation each, with `title` and `readOnlyHint` or `destructiveHint`:
   `check_document` (read), `render_document` (write), `preview_pages` (writes local PNGs over stdio), `merge_pdfs`
   (write), `sign_pdf` (write), `authoring_guide` (read).

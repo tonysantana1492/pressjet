@@ -9,10 +9,18 @@ fn schema(properties: Value, required: &[&str]) -> Value {
     json!({"type":"object","properties":properties,"required":required,"additionalProperties":false})
 }
 
-fn catalog(signing: bool) -> Value {
-    let path =
-        json!({"type":"string","minLength":1,"description":"File in the configured workspace"});
-    let mut source = schema(json!({"document":path,"template":path,"data":path}), &[]);
+pub(crate) fn catalog(signing: bool, remote: bool) -> Vec<Value> {
+    let path = if remote {
+        json!({"type":"string","pattern":"^pressjet://artifacts/[0-9a-f]{32}$","description":"Pressjet PDF resource URI returned by this server"})
+    } else {
+        json!({"type":"string","minLength":1,"description":"File in the configured workspace"})
+    };
+    let inputs = if remote {
+        json!({"document":{"type":"object"},"template":{"type":"object"},"data":{"type":"object"}})
+    } else {
+        json!({"document":path,"template":path,"data":path})
+    };
+    let mut source = schema(inputs, &[]);
     source["oneOf"] = json!([{"required":["document"],"maxProperties":1},{"required":["template","data"],"maxProperties":2}]);
     let mut tools = Vec::new();
     let mut add = |name, title, description, input, read_only| {
@@ -38,7 +46,7 @@ fn catalog(signing: bool) -> Value {
     add(
         "preview_pages",
         "Preview PDF pages",
-        "Write PNG files for a range of pages in a workspace PDF. Defaults to the first page at 72 dpi.",
+        "Write PNG files for a range of pages in a PDF. Defaults to the first page at 72 dpi.",
         schema(
             json!({
                 "pdf":path,"firstPage":{"type":"integer","minimum":1},"count":{"type":"integer","minimum":1,"maximum":8},
@@ -51,7 +59,7 @@ fn catalog(signing: bool) -> Value {
     add(
         "merge_pdfs",
         "Merge PDFs",
-        "Combine workspace PDFs in the given order into a new file.",
+        "Combine PDFs in the given order into a new file.",
         schema(json!({"pdfs":{"type":"array","items":path,"minItems":1,"maxItems":32}}), &["pdfs"]),
         false,
     );
@@ -77,79 +85,33 @@ fn catalog(signing: bool) -> Value {
         schema(json!({"topic":{"enum":guide_topics()}}), &[]),
         true,
     );
-    json!(tools)
+    tools
 }
 
 pub(super) struct Tools {
     workspace: Workspace,
     signer: Option<Arc<Signer>>,
-    pub catalog: Value,
+    pub catalog: Vec<Value>,
 }
 
 impl Tools {
     pub fn new(workspace: Workspace, signer: Option<Arc<Signer>>) -> Self {
-        let catalog = catalog(signer.is_some());
+        let catalog = catalog(signer.is_some(), false);
         Self { workspace, signer, catalog }
     }
 
     pub fn definition(&self, name: &str) -> Option<&Value> {
-        self.catalog.as_array()?.iter().find(|tool| tool["name"] == name)
+        self.catalog.iter().find(|tool| tool["name"] == name)
     }
 
-    fn document(
+    pub fn call(
         &self,
-        args: &Value,
-        remaining: &mut usize,
-    ) -> Result<(Value, Option<Value>), String> {
-        let mut read = |key: &str| -> Result<Value, String> {
-            let name = args[key].as_str().ok_or("Expected a JSON file path")?;
-            let bytes = self.workspace.read(name, remaining)?;
-            serde_json::from_slice(&bytes).map_err(|e| {
-                format!("Invalid JSON in {key} at line {}, column {}", e.line(), e.column())
-            })
-        };
-        let (mut layout, fonts) =
-            match (args.get("document"), args.get("template"), args.get("data")) {
-                (Some(_), None, None) => {
-                    let mut value = read("document")?;
-                    if value.get("version").is_some() {
-                        if value["version"].as_f64() != Some(1.0)
-                            || value.get("layout").is_none()
-                            || value.as_object().is_none_or(|v| {
-                                v.keys()
-                                    .any(|k| !matches!(k.as_str(), "version" | "layout" | "fonts"))
-                            })
-                        {
-                            return Err(
-                                "Expected a v1 layout request with optional embedded fonts".into(),
-                            );
-                        }
-                        let fonts = value.get_mut("fonts").map(Value::take);
-                        (value["layout"].take(), fonts)
-                    } else {
-                        (value, None)
-                    }
-                }
-                (None, Some(_), Some(_)) => {
-                    (pressjet_engine::expand_template(&read("template")?, &read("data")?)?, None)
-                }
-                _ => return Err("Supply document, or both template and data".into()),
-            };
-        date_archival_layout(Some(&mut layout));
-        Ok((layout, fonts))
-    }
-
-    pub fn call(&self, name: &str, args: &Value, outputs: &mut Outputs) -> Result<Value, String> {
+        name: &str,
+        mut args: Value,
+        outputs: &mut Outputs,
+    ) -> Result<Value, String> {
         let spec = &self.definition(name).ok_or("Unknown tool")?["inputSchema"];
-        let args_map = args.as_object().ok_or("Expected an arguments object")?;
-        if args_map.keys().any(|key| spec["properties"].get(key).is_none()) {
-            return Err("Unknown tool argument".into());
-        }
-        for key in spec["required"].as_array().into_iter().flatten().filter_map(Value::as_str) {
-            if !args_map.contains_key(key) {
-                return Err(format!("Missing required argument {key}"));
-            }
-        }
+        validate(spec, &args)?;
         let mut remaining = FILE_BUDGET;
         let limits = Limits::default();
         let mut read_pdf = |name: &Value| {
@@ -162,7 +124,13 @@ impl Tools {
         };
         match name {
             "check_document" | "render_document" => {
-                let (layout, fonts) = self.document(args, &mut remaining)?;
+                let (layout, fonts) = document(&mut args, |key, input| {
+                    let name = input.as_str().ok_or("Expected a JSON file path")?;
+                    let bytes = self.workspace.read(name, &mut remaining)?;
+                    serde_json::from_slice(&bytes).map_err(|e| {
+                        format!("Invalid JSON in {key} at line {}, column {}", e.line(), e.column())
+                    })
+                })?;
                 let (layout, fonts) = (Some(&layout), fonts.as_ref());
                 if name == "check_document" {
                     return template::summary(&pressjet_engine::check_layout(
@@ -172,20 +140,7 @@ impl Tools {
                 write_pdf(outputs, pressjet_engine::generate(layout, fonts, &limits)?)
             }
             "preview_pages" => {
-                let integer = |key: &str, max: usize| -> Result<usize, String> {
-                    match args.get(key) {
-                        None => Ok(1),
-                        Some(v) => v
-                            .as_u64()
-                            .and_then(|n| usize::try_from(n).ok())
-                            .filter(|n| (1..=max).contains(n))
-                            .ok_or_else(|| format!("Invalid {key}")),
-                    }
-                };
-                let first = integer("firstPage", usize::MAX)?;
-                let count = integer("count", 8)?;
-                let scale =
-                    args.get("scale").map_or(Some(1.0), Value::as_f64).ok_or("Invalid scale")?;
+                let (first, count, scale) = preview_options(&args)?;
                 let preview = pressjet_engine::preview_pdf_pages(
                     &read_pdf(&args["pdf"])?,
                     first,
@@ -221,17 +176,90 @@ impl Tools {
                     )?,
                 )
             }
-            "authoring_guide" => match args.get("topic") {
-                None => Ok(json!({"topics":guide_topics()})),
-                Some(value) => {
-                    let topic = value
-                        .as_str()
-                        .filter(|v| guide_topics().contains(v))
-                        .ok_or("Unknown guide topic")?;
-                    Ok(json!({"topic":topic,"text":guide_section(topic)}))
-                }
-            },
+            "authoring_guide" => guide(&args),
             _ => Err("Unknown tool".into()),
+        }
+    }
+}
+
+pub(crate) fn validate(spec: &Value, args: &Value) -> Result<(), String> {
+    let args_map = args.as_object().ok_or("Expected an arguments object")?;
+    if args_map.keys().any(|key| spec["properties"].get(key).is_none()) {
+        return Err("Unknown tool argument".into());
+    }
+    for key in spec["required"].as_array().into_iter().flatten().filter_map(Value::as_str) {
+        if !args_map.contains_key(key) {
+            return Err(format!("Missing required argument {key}"));
+        }
+    }
+    Ok(())
+}
+
+pub(crate) fn document(
+    args: &mut Value,
+    mut read: impl FnMut(&str, Value) -> Result<Value, String>,
+) -> Result<(Value, Option<Value>), String> {
+    let (mut layout, fonts) = match (
+        args.get("document").is_some(),
+        args.get("template").is_some(),
+        args.get("data").is_some(),
+    ) {
+        (true, false, false) => {
+            let mut value = read("document", args["document"].take())?;
+            if value.get("version").is_some() {
+                if value["version"].as_f64() != Some(1.0)
+                    || value.get("layout").is_none()
+                    || value.as_object().is_none_or(|v| {
+                        v.keys().any(|k| !matches!(k.as_str(), "version" | "layout" | "fonts"))
+                    })
+                {
+                    return Err("Expected a v1 layout request with optional embedded fonts".into());
+                }
+                let fonts = value.get_mut("fonts").map(Value::take);
+                (value["layout"].take(), fonts)
+            } else {
+                (value, None)
+            }
+        }
+        (false, true, true) => (
+            pressjet_engine::expand_template(
+                &read("template", args["template"].take())?,
+                &read("data", args["data"].take())?,
+            )?,
+            None,
+        ),
+        _ => return Err("Supply document, or both template and data".into()),
+    };
+    date_archival_layout(Some(&mut layout));
+    Ok((layout, fonts))
+}
+
+pub(crate) fn preview_options(args: &Value) -> Result<(usize, usize, f64), String> {
+    let integer = |key: &str, max: usize| -> Result<usize, String> {
+        match args.get(key) {
+            None => Ok(1),
+            Some(v) => v
+                .as_u64()
+                .and_then(|n| usize::try_from(n).ok())
+                .filter(|n| (1..=max).contains(n))
+                .ok_or_else(|| format!("Invalid {key}")),
+        }
+    };
+    let first = integer("firstPage", usize::MAX)?;
+    let count = integer("count", 8)?;
+    let scale = args.get("scale").map_or(Some(1.0), Value::as_f64).ok_or("Invalid scale")?;
+    Ok((first, count, scale))
+}
+
+pub(crate) fn guide(args: &Value) -> Result<Value, String> {
+    match args.get("topic") {
+        None => Ok(json!({"topics":guide_topics()})),
+        Some(value) => {
+            let topic = value
+                .as_str()
+                .filter(|v| guide_topics().contains(v))
+                .ok_or("Unknown guide topic")?;
+            Ok(json!({"topic":topic,"text":guide_section(topic)}))
         }
     }
 }

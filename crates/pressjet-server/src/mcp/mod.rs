@@ -1,7 +1,8 @@
 //! MCP over newline-delimited JSON-RPC. A single render worker keeps memory bounded while
 //! the reader continues to handle discovery, pings and cancellations.
 mod files;
-mod tools;
+pub(crate) mod remote;
+pub(crate) mod tools;
 
 use std::collections::HashMap;
 use std::io::{self, BufRead, Read, Write};
@@ -13,14 +14,14 @@ use serde_json::{Value, json};
 use files::{Outputs, Workspace};
 use tools::Tools;
 
-const MODERN: &str = "2026-07-28";
-const LEGACY: &str = "2025-11-25";
-const PROTOCOL: &str = "io.modelcontextprotocol/protocolVersion";
-const CAPABILITIES: &str = "io.modelcontextprotocol/clientCapabilities";
+pub(crate) const MODERN: &str = "2026-07-28";
+pub(crate) const LEGACY: &str = "2025-11-25";
+pub(crate) const PROTOCOL: &str = "io.modelcontextprotocol/protocolVersion";
+pub(crate) const CAPABILITIES: &str = "io.modelcontextprotocol/clientCapabilities";
 const MAX_FRAME: usize = 64 * 1024;
 const MAX_PENDING: usize = 8;
 
-fn info() -> Value {
+pub(crate) fn info() -> Value {
     json!({"name":"pressjet","version":crate::VERSION})
 }
 
@@ -31,19 +32,25 @@ fn write(message: Value) -> io::Result<()> {
     output.flush()
 }
 
-fn success(id: &Value, mut result: Value, modern: bool) -> io::Result<()> {
+pub(crate) fn response(id: &Value, mut result: Value, modern: bool) -> Value {
     if modern {
         result["resultType"] = json!("complete");
         result["_meta"] = json!({"io.modelcontextprotocol/serverInfo":info()});
     }
-    write(json!({"jsonrpc":"2.0","id":id,"result":result}))
+    let mut envelope = json!({"jsonrpc":"2.0","id":id});
+    envelope["result"] = result;
+    envelope
+}
+
+fn success(id: &Value, result: Value, modern: bool) -> io::Result<()> {
+    write(response(id, result, modern))
 }
 
 fn error(id: &Value, code: i32, reason: &str) -> io::Result<()> {
     write(json!({"jsonrpc":"2.0","id":id,"error":{"code":code,"message":reason}}))
 }
 
-fn valid_id(id: &Value) -> bool {
+pub(crate) fn valid_id(id: &Value) -> bool {
     id.is_string() || id.is_i64() || id.is_u64()
 }
 
@@ -67,7 +74,7 @@ fn work(jobs: mpsc::Receiver<Job>, tools: &Tools, pending: &Pending) -> io::Resu
             }
         }
         let mut outputs = Outputs::default();
-        let value = tools.call(&job.name, &job.args, &mut outputs);
+        let value = tools.call(&job.name, job.args, &mut outputs);
         let ok = value.is_ok();
         let result = match value {
             Ok(value) => {

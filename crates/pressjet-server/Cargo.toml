@@ -21,13 +21,15 @@ pressjet-engine.workspace = true
 pressjet-html.workspace = true
 axum = "0.8"
 multer = "3"
+futures-util = { version = "0.3", default-features = false }
 base64.workspace = true
 getrandom = { version = "0.4", features = ["sys_rng"] }
 hyper = { version = "1", features = ["http1", "server"] }
 hyper-util = { version = "0.1", features = ["http1", "server", "server-graceful", "service", "tokio"] }
 libc = "0.2"
+serde = { version = "1", features = ["derive"] }
 # Template numeric bindings must round decimal input like JSON.parse.
-serde_json = { workspace = true, features = ["float_roundtrip"] }
+serde_json = { workspace = true, features = ["float_roundtrip", "raw_value"] }
 sha2.workspace = true
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "sync", "signal", "process", "io-util", "time"] }
 

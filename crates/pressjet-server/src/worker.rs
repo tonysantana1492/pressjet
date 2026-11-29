@@ -145,18 +145,28 @@ pub fn run(heap_mb: Option<usize>) -> io::Result<()> {
     while let Some(job) = read_job(&mut input)? {
         let limit = job.limits.maximum_response_bytes;
 
-        let result =
+        let result = if job.mcp {
+            crate::mcp::remote::run(
+                job.operation,
+                &job.body,
+                &job.limits,
+                job.signer.as_ref(),
+                job.images,
+            )
+            .map_err(Error::from_reason)
+        } else {
             run_job(job.operation, &job.body, &job.limits, job.signer.as_ref(), job.images)
-                .and_then(|bytes| {
-                    if bytes.len() > limit {
-                        Err(Error {
-                            kind: ErrorKind::Limit,
-                            message: "Output byte budget exceeded".to_string(),
-                        })
-                    } else {
-                        Ok(bytes)
-                    }
-                });
+        }
+        .and_then(|bytes| {
+            if bytes.len() > limit {
+                Err(Error {
+                    kind: ErrorKind::Limit,
+                    message: "Output byte budget exceeded".to_string(),
+                })
+            } else {
+                Ok(bytes)
+            }
+        });
 
         write_result(&mut output, &result)?;
     }
