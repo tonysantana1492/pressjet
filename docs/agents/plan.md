@@ -112,9 +112,12 @@ not, keep the tree and publish provider-safe schema profiles for structured outp
 - Beta 4 is published on npm and PyPI. Clean installs on Linux x86-64 and ARM64 passed both
   transport checks with both MCP revisions.
   [Registry verification](https://github.com/tonysantana1492/pressjet/actions/runs/46321908666)
-- Listing: the official MCP Registry, and one repository that is both a Claude Code marketplace
-  and a Gemini CLI extension. The Anthropic and OpenAI directories need a production remote server
-  and move to phase 4.
+- List Pressjet in the official MCP Registry. Package the local integration for Codex,
+  Claude Code and Gemini CLI. For Codex, document the stdio setup and evaluate a desktop plugin
+  that bundles the Pressjet Agent Skill and MCP configuration. Verify tool discovery and
+  multipage invoice rendering in each client.
+  [Codex MCP setup](https://learn.chatgpt.com/docs/extend/mcp?surface=cli)
+- Evaluate public listings for a hosted integration in phase 4, alongside production remote MCP.
 
 ### Phase 3: reuse
 

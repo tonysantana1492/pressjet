@@ -30,8 +30,9 @@ Pressjet keeps deterministic output, closed validation and no network access whi
 
 ## Next for AI agents
 
-- **MCP distribution.** List Pressjet in the official MCP Registry and package the local integration
-  for Claude Code and Gemini CLI.
+- **MCP distribution.** List Pressjet in the official MCP Registry and ship local integrations
+  for Codex, Claude Code and Gemini CLI. Verify tool discovery and multipage invoice rendering
+  in each client.
 - **Conformance for the open specification.** The document and layout-report schemas are public.
   Add fixtures for every diagnostic, a second implementation and structured-output schema profiles.
 
