@@ -17,6 +17,7 @@ mod html;
 mod keys;
 mod limiter;
 mod listener;
+mod mcp;
 mod metrics;
 mod pool;
 mod protocol;
@@ -76,6 +77,7 @@ Usage:
   pressjet template check <template> <data>          Check a v1 template against JSON data
   pressjet template render <template> <data> <pdf>   Write a PDF from a v1 template
   pressjet compile <file.html>      Print the native document an HTML file compiles to
+  pressjet mcp [--workspace <dir>]  Run the local MCP server over standard input and output
   pressjet guide [topic]            Print the document format guide, or one section of it
   pressjet keys new [options]       Make an API key and the line for the key file
   pressjet keys verification        Make a key that signs verification codes
@@ -120,6 +122,8 @@ fn main() {
             _ => 2,
         },
         ["worker"] => i32::from(worker::run(None).is_err()),
+        ["mcp"] => report(mcp::serve(Path::new("."))),
+        ["mcp", "--workspace", dir] => report(mcp::serve(Path::new(dir))),
         ["healthcheck"] => i32::from(!healthy()),
         ["render", rest @ ..] => report(render(rest)),
         ["check", rest @ ..] => match check(rest) {

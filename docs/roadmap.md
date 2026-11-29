@@ -26,8 +26,8 @@ Pressjet keeps deterministic output, closed validation and no network access whi
 
 ## Next for AI agents
 
-- **MCP inside the binary.** Add `pressjet mcp` over stdio and `POST /mcp` over HTTP with diagnostics
-  and file paths or resource links.
+- **MCP inside the binary.** The [stdio server](agents/README.md#connect-an-mcp-client-over-stdio)
+  is implemented in source. Next, add Streamable HTTP at `POST /mcp` with resource links.
 - **Conformance for the open specification.** The document and layout-report schemas are public.
   Add fixtures for every diagnostic, a second implementation and structured-output schema profiles.
 

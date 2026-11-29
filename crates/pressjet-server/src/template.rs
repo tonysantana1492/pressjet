@@ -31,8 +31,7 @@ fn read_json(path: &str) -> Result<Value, String> {
     serde_json::from_slice(&bytes).map_err(|err| format!("invalid JSON in {path}: {err}"))
 }
 
-fn check(layout: &Value) -> Result<bool, String> {
-    let report = pressjet_engine::check_layout(Some(layout), None, &LOCAL_LIMITS);
+pub(crate) fn summary(report: &Value) -> Result<Value, String> {
     let diagnostics = report["diagnostics"].as_array().ok_or("invalid engine report")?;
     let first: Vec<_> = ["error", "warning"]
         .into_iter()
@@ -41,10 +40,14 @@ fn check(layout: &Value) -> Result<bool, String> {
         .collect();
     let omitted =
         diagnostics.len() - first.len() + report["dropped"].as_u64().unwrap_or(0) as usize;
-    println!(
-        "{}",
-        json!({"ok":report["ok"],"pageCount":report["pageCount"],"diagnostics":first,"omitted":omitted})
-    );
+    Ok(
+        json!({"ok":report["ok"],"pageCount":report["pageCount"],"diagnostics":first,"omitted":omitted}),
+    )
+}
+
+fn check(layout: &Value) -> Result<bool, String> {
+    let report = pressjet_engine::check_layout(Some(layout), None, &LOCAL_LIMITS);
+    println!("{}", summary(&report)?);
     Ok(report["ok"] == true)
 }
 

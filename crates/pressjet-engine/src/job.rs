@@ -12,7 +12,7 @@ use crate::limits::Limits;
 use crate::merge::{merge_documents, read_pdf_list};
 use crate::operation::Operation;
 use crate::raster::rasterize;
-use crate::sign::{Signer, read_signature_details, sign_document};
+use crate::sign::{Signer, sign_pdf};
 
 const REQUEST_KEYS: [&str; 12] = [
     "version",
@@ -71,9 +71,7 @@ fn render(
         Operation::Sign => {
             let signing = signer.ok_or("No signing certificate")?;
             let pdf = decode_base64(fields.get("pdf"))?;
-            let details = read_signature_details(fields.get("signature"))?;
-
-            sign_document(&pdf, &details, signing)
+            sign_pdf(&pdf, fields.get("signature"), signing)
         }
         Operation::Rasterize => {
             let bytes = decode_base64(fields.get("bytes"))?;
