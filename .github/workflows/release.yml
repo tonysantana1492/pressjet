@@ -274,7 +274,7 @@ jobs:
           dist_tag=latest
           if [[ "$version" == *-* ]]; then dist_tag=beta; fi
           for package in pressjet-linux-x64 pressjet-linux-arm64 pressjet; do
-            file="assets/$package-$version.tgz"
+            file="./assets/$package-$version.tgz"
             if integrity=$(npm view "$package@$version" dist.integrity --prefer-online) && [[ -n "$integrity" ]]; then
               expected="sha512-$(openssl dgst -sha512 -binary "$file" | openssl base64 -A)"
               if [[ "$integrity" != "$expected" ]]; then
