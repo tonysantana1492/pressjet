@@ -5,9 +5,9 @@
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <meta
       name="description"
-      content="Download Pressjet Beta 4 for Linux and install its TypeScript, Python, Go or PHP SDK."
+      content="Download Pressjet Beta 5 for Linux and install its TypeScript, Python, Go or PHP SDK."
     />
-    <title>Install Beta 4 · Pressjet</title>
+    <title>Install Beta 5 · Pressjet</title>
     <link rel="stylesheet" href="blog/blog.css" />
     <link rel="icon" href="pressjet-icon.svg" />
     <link rel="stylesheet" href="assets/code.css" />
@@ -21,10 +21,10 @@
       property="og:url"
       content="https://pressjet.dev/beta.html"
     />
-    <meta property="og:title" content="Install Beta 4 · Pressjet" />
+    <meta property="og:title" content="Install Beta 5 · Pressjet" />
     <meta
       property="og:description"
-      content="Download Pressjet Beta 4 for Linux and install its TypeScript, Python, Go or PHP SDK."
+      content="Download Pressjet Beta 5 for Linux and install its TypeScript, Python, Go or PHP SDK."
     />
     <meta property="og:site_name" content="Pressjet" />
     <meta property="og:locale" content="en_US" />
@@ -40,10 +40,10 @@
       content="Pressjet homepage showing the folded P and a 24.4 ms median HTTP time for a 20-page invoice batch."
     />
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="twitter:title" content="Install Beta 4 · Pressjet" />
+    <meta name="twitter:title" content="Install Beta 5 · Pressjet" />
     <meta
       name="twitter:description"
-      content="Download Pressjet Beta 4 for Linux and install its TypeScript, Python, Go or PHP SDK."
+      content="Download Pressjet Beta 5 for Linux and install its TypeScript, Python, Go or PHP SDK."
     />
     <meta
       name="twitter:image"
@@ -67,15 +67,15 @@
     </header>
     <main class="wrap story">
       <div class="storyhead">
-        <div class="kicker"><span class="dot"></span>v0.1.0-beta.4</div>
-        <h1>Install Pressjet Beta 4.</h1>
+        <div class="kicker"><span class="dot"></span>v0.1.0-beta.5</div>
+        <h1>Install Pressjet Beta 5.</h1>
         <p class="lead">
           One Linux executable renders a file or serves your application. Choose
           a binary, or use an SDK to add export to an existing app.
         </p>
         <a
           class="button"
-          href="https://github.com/tonysantana1492/pressjet/releases/tag/v0.1.0-beta.4"
+          href="https://github.com/tonysantana1492/pressjet/releases/tag/v0.1.0-beta.5"
           >Open release downloads ↗</a
         >
       </div>
@@ -85,12 +85,12 @@
           <p>
             Download the archive for Linux
             <a
-              href="https://github.com/tonysantana1492/pressjet/releases/download/v0.1.0-beta.4/pressjet-v0.1.0-beta.4-x86_64-unknown-linux-musl.tar.gz"
+              href="https://github.com/tonysantana1492/pressjet/releases/download/v0.1.0-beta.5/pressjet-v0.1.0-beta.5-x86_64-unknown-linux-musl.tar.gz"
               >x86-64</a
             >
             or
             <a
-              href="https://github.com/tonysantana1492/pressjet/releases/download/v0.1.0-beta.4/pressjet-v0.1.0-beta.4-aarch64-unknown-linux-musl.tar.gz"
+              href="https://github.com/tonysantana1492/pressjet/releases/download/v0.1.0-beta.5/pressjet-v0.1.0-beta.5-aarch64-unknown-linux-musl.tar.gz"
               >ARM64</a
             >
             and its matching checksum from the release. Extract the archive and
@@ -103,16 +103,16 @@
           <h2 id="sdks">Install the SDK for your app</h2>
           <ul>
             <li>
-              <strong>Node.js 22+ / TypeScript.</strong> Run <code>npm install pressjet@0.1.0-beta.4</code>. npm selects the native renderer on Linux x64 and ARM64.
+              <strong>Node.js 22+ / TypeScript.</strong> Run <code>npm install pressjet@0.1.0-beta.5</code>. npm selects the native renderer on Linux x64 and ARM64.
             </li>
             <li>
-              <strong>Python 3.11+.</strong> Run <code>python -m pip install pressjet==0.1.0b4</code>. Linux platform wheels include the native CLI.
+              <strong>Python 3.11+.</strong> Run <code>python -m pip install pressjet==0.1.0b5</code>. Linux platform wheels include the native CLI.
             </li>
             <li>
               <strong>Go 1.26+.</strong> Pin the module with
               <code
                 >go get
-                github.com/tonysantana1492/pressjet/sdks/go@v0.1.0-beta.4</code
+                github.com/tonysantana1492/pressjet/sdks/go@v0.1.0-beta.5</code
               >.
             </li>
             <li>
@@ -148,11 +148,11 @@
             data-language="bash"
           ><code>export PRESSJET_API_KEY="$(openssl rand -hex 32)"
 docker run --rm -p 127.0.0.1:8080:8080 \
-  -e PRESSJET_API_KEY ghcr.io/tonysantana1492/pressjet:0.1.0-beta.4</code></pre>
+  -e PRESSJET_API_KEY ghcr.io/tonysantana1492/pressjet:0.1.0-beta.5</code></pre>
           <p>
             For an offline install, download the matching Docker image archive
             from the release and use <code>docker load -i FILE.tar.gz</code>.
-            Beta 4 compiles print HTML inside the API. Requests with
+            Beta 5 compiles print HTML inside the API. Requests with
             <code>"engine": "reference"</code> use the optional isolated HTML worker. The deployment guide also
             covers configuring signing certificates, API keys and
             Prometheus metrics.
