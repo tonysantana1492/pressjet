@@ -12,7 +12,7 @@
 
 <p align="center">
   <a href="https://tonysantana1492.github.io/pressjet/#playground"><img src="https://img.shields.io/badge/Playground-Try_in_browser-B54221?style=for-the-badge" alt="Try the browser playground"></a>
-  <a href="https://github.com/tonysantana1492/pressjet/releases/tag/v0.1.0-beta.3"><img src="https://img.shields.io/badge/Beta_3-Downloads-245741?style=for-the-badge" alt="Download Pressjet Beta 3"></a>
+  <a href="https://github.com/tonysantana1492/pressjet/releases/tag/v0.1.0-beta.4"><img src="https://img.shields.io/badge/Beta_4-Downloads-245741?style=for-the-badge" alt="Download Pressjet Beta 4"></a>
   <a href="docs/self-hosting.md"><img src="https://img.shields.io/badge/Docker-Self--host-254960?style=for-the-badge" alt="Self-host Pressjet with Docker"></a>
 </p>
 
@@ -104,16 +104,16 @@ Run the server:
 
 ```bash
 export PRESSJET_API_KEY="$(openssl rand -hex 32)"
-docker run -d --rm -p 127.0.0.1:8080:8080 -e PRESSJET_API_KEY ghcr.io/tonysantana1492/pressjet:0.1.0-beta.3
+docker run -d --rm -p 127.0.0.1:8080:8080 -e PRESSJET_API_KEY ghcr.io/tonysantana1492/pressjet:0.1.0-beta.4
 ```
 
 To build the image from a source checkout:
-`docker build -t ghcr.io/tonysantana1492/pressjet:0.1.0-beta.3 .`
+`docker build -t ghcr.io/tonysantana1492/pressjet:0.1.0-beta.4 .`
 
 Render from TypeScript:
 
 ```bash
-npm install pressjet@0.1.0-beta.3
+npm install pressjet@0.1.0-beta.4
 ```
 
 ```ts
@@ -168,7 +168,7 @@ Add `"verification": { "id": "OH-2026-0417", "url": "https://verify.example.com/
 | --- | --- | --- |
 | TypeScript / JavaScript | SDK tarball and matching Linux renderer for local export | [TypeScript SDK](sdks/typescript) |
 | Python | Universal wheel for Python 3.11+ | [Python SDK](sdks/python) |
-| Go | `go get github.com/tonysantana1492/pressjet/sdks/go@v0.1.0-beta.3` | [Go SDK](sdks/go) |
+| Go | `go get github.com/tonysantana1492/pressjet/sdks/go@v0.1.0-beta.4` | [Go SDK](sdks/go) |
 | PHP | ZIP as a Composer path repository | [PHP SDK](sdks/php) |
 | Other languages | HTTP + JSON | [OpenAPI](spec/openapi.yaml) |
 
@@ -207,11 +207,11 @@ One image, configured with environment variables:
 ```bash
 docker run -d -p 8080:8080 \
   -e PRESSJET_API_KEYS_FILE=/keys/keys.json -v $PWD/keys:/keys:ro \
-  ghcr.io/tonysantana1492/pressjet:0.1.0-beta.3
+  ghcr.io/tonysantana1492/pressjet:0.1.0-beta.4
 ```
 
 ```bash
-docker run --rm ghcr.io/tonysantana1492/pressjet:0.1.0-beta.3 keys new --id my-backend
+docker run --rm ghcr.io/tonysantana1492/pressjet:0.1.0-beta.4 keys new --id my-backend
 ```
 
 prints a new key and the line to add to the key file. The file is re-read when it changes, so keys

@@ -4,6 +4,15 @@ All notable changes are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow
 [Semantic Versioning](https://semver.org).
 
+## 0.1.0-beta.4
+
+- Added `pressjet mcp` over stdio and `POST /mcp` over Streamable HTTP. Both
+  transports support MCP revisions 2025-11-25 and 2026-07-28.
+- MCP tools check and render documents and v1 templates, preview PDF pages, merge PDFs,
+  and sign when a certificate is configured. HTTP tool results include temporary
+  artifact links scoped to the caller's credential.
+  [MCP setup](docs/agents/README.md#connect-an-mcp-client-over-http)
+
 ## 0.1.0-beta.3
 
 - The native CLI checks and renders v1 template files with JSON data. It uses the existing

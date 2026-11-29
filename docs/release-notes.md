@@ -1,7 +1,10 @@
-## Native templates in Pressjet Beta 3
+## MCP in Pressjet Beta 4
 
-Check a v1 template against JSON data with `pressjet template check TEMPLATE DATA`. Generate its PDF with `pressjet template render TEMPLATE DATA OUTPUT.pdf`. The CLI expands text fields, nested repetitions, embedded images and barcodes within bounded work and size limits, then passes the layout directly to the engine.
+Connect an MCP client to the native binary with `pressjet mcp` over stdio or to the server
+with `POST /mcp` over Streamable HTTP. Both transports support MCP 2025-11-25 and 2026-07-28.
+Check and render templates, preview pages, combine PDFs and sign with a configured certificate.
+HTTP tools return temporary links that require the caller's Pressjet credential.
 
-Install `pressjet@0.1.0-beta.3` with npm or `pressjet==0.1.0b3` with pip on Linux x86-64 or ARM64. The example invoice flows 24 items onto two pages. The CLI and server now round JSON decimals to the nearest binary64 value, which can affect inputs near a rounding boundary.
+Install `pressjet@0.1.0-beta.4` with npm or `pressjet==0.1.0b4` with pip on Linux x86-64 or ARM64.
 
-[Multipage invoice](https://github.com/tonysantana1492/pressjet/blob/v0.1.0-beta.3/docs/agents/templates.md) · [Installation guide](https://github.com/tonysantana1492/pressjet/blob/v0.1.0-beta.3/docs/beta.md)
+[MCP setup](https://github.com/tonysantana1492/pressjet/blob/v0.1.0-beta.4/docs/agents/README.md) · [Installation guide](https://github.com/tonysantana1492/pressjet/blob/v0.1.0-beta.4/docs/beta.md)

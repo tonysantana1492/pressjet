@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import re
+import signal
 import subprocess
 import sys
 import tempfile
@@ -141,7 +142,7 @@ with tempfile.TemporaryDirectory() as temp:
     env.update(PRESSJET_HOST="127.0.0.1",PRESSJET_PORT="0",PRESSJET_API_KEYS_FILE=str(keyfile),
                PRESSJET_WORKERS="1",PRESSJET_ACCESS_LOG="false",PRESSJET_SIGNING_P12_PASSPHRASE="pressjet-test",
                PRESSJET_SIGNING_P12_BASE64=base64.b64encode((ROOT/"spec/fixtures/test-signer.p12").read_bytes()).decode())
-    with subprocess.Popen([BINARY,"serve"],env=env,stderr=subprocess.PIPE,text=True) as server:
+    with subprocess.Popen([BINARY,"serve"],env=env,stderr=subprocess.PIPE,text=True,start_new_session=True) as server:
         try:
             started = server.stderr.readline()
             address = re.search(r"listening on (127\.0\.0\.1:\d+)", started)
@@ -149,6 +150,11 @@ with tempfile.TemporaryDirectory() as temp:
             for modern in (True, False):
                 verify("http://" + address[1], folder, modern)
         finally:
-            server.terminate()
-            server.wait(timeout=10)
+            os.killpg(server.pid, signal.SIGTERM)
+            try:
+                server.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                os.killpg(server.pid, signal.SIGKILL)
+                server.wait()
+                raise
 print("HTTP MCP verified across both revisions, six tools, artifact downloads and credential isolation.")

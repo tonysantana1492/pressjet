@@ -43,3 +43,6 @@ case "$source_kind" in
 esac
 
 python3 "$root/scripts/check-installed-cli.py" "$cli" "$version"
+
+python3 "$root/scripts/check-mcp-stdio.py" "$cli"
+python3 "$root/scripts/check-mcp-http.py" "$cli"
