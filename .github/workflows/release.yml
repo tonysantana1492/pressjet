@@ -13,8 +13,16 @@ on:
         description: Publish the GitHub release packages to npm with OIDC
         type: boolean
         default: false
+      publish_pypi:
+        description: Publish the GitHub release packages to PyPI with OIDC
+        type: boolean
+        default: false
+      verify_pypi:
+        description: Verify a PyPI version already published
+        type: boolean
+        default: false
       verify_npm:
-        description: Verify an npm version already published interactively
+        description: Verify an npm version already published
         type: boolean
         default: false
 
@@ -288,7 +296,7 @@ jobs:
 
   pypi:
     needs: [version, github-release]
-    if: ${{ !cancelled() && vars.PYPI_TRUSTED_PUBLISHING == 'true' && needs.version.result == 'success' && (needs.github-release.result == 'success' || github.event_name == 'workflow_dispatch') }}
+    if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.publish_pypi && needs.version.result == 'success' }}
     runs-on: ubuntu-24.04
     environment: pypi
     permissions:
@@ -299,6 +307,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           version=${RELEASE_TAG#v}
+          status=$(gh api "repos/$GITHUB_REPOSITORY/compare/$RELEASE_TAG...$GITHUB_SHA" --jq .status)
+          [[ "$status" == identical || "$status" == ahead ]]
           py_version=${version/-beta./b}
           gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --dir dist \
             --pattern 'pressjet-*.whl' --pattern "pressjet-$py_version.tar.gz" --pattern SHA256SUMS
@@ -311,7 +321,7 @@ jobs:
   registry-install:
     name: Install from registries (${{ matrix.runner }})
     needs: [npm, pypi]
-    if: ${{ !cancelled() && (needs.npm.result == 'success' || needs.pypi.result == 'success' || (inputs.verify_npm && needs.npm.result == 'skipped')) }}
+    if: ${{ !cancelled() && (needs.npm.result == 'success' || needs.pypi.result == 'success' || (inputs.verify_npm && needs.npm.result == 'skipped') || (inputs.verify_pypi && needs.pypi.result == 'skipped')) }}
     runs-on: ${{ matrix.runner }}
     strategy:
       matrix:
@@ -330,7 +340,7 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y poppler-utils
       - if: needs.npm.result == 'success' || (inputs.verify_npm && needs.npm.result == 'skipped')
         run: scripts/check-sdk-install.sh npm "$RELEASE_TAG"
-      - if: needs.pypi.result == 'success'
+      - if: needs.pypi.result == 'success' || (inputs.verify_pypi && needs.pypi.result == 'skipped')
         run: scripts/check-sdk-install.sh pip "$RELEASE_TAG"
 
   go:
