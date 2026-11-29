@@ -15,20 +15,23 @@ Pressjet keeps deterministic output, closed validation and no network access whi
 - **Local templates with data.** The TypeScript SDK and `pressjet-template` support bounded
   expansion and repetition. Beta 3 also checks and renders v1 templates
   directly in the native CLI, including multipage invoices. [Template guide](agents/templates.md)
-- **Beta 2 on npm and PyPI.** Clean installs from both registries were verified on Linux x86-64
-  and ARM64. The installed CLI rendered an HTML invoice locally and through the native HTTP
-  endpoint. [npm](https://www.npmjs.com/package/pressjet/v/0.1.0-beta.2) ·
-  [PyPI](https://pypi.org/project/pressjet/0.1.0b2/) · [Install the beta](beta.md)
+- **Beta 4 on npm and PyPI.** Clean installs from both public registries verified the native CLI
+  on Linux x86-64 and ARM64. Each installed CLI passed MCP stdio and Streamable HTTP checks for
+  both protocol revisions, including the multipage invoice and authenticated HTTP downloads.
+  [npm](https://www.npmjs.com/package/pressjet/v/0.1.0-beta.4) ·
+  [PyPI](https://pypi.org/project/pressjet/0.1.0b4/) ·
+  [Registry verification](https://github.com/tonysantana1492/pressjet/actions/runs/46321908666)
+- **MCP inside the binary.** Connect a local client to `pressjet mcp` or use `POST /mcp` on the server.
+  [Client setup](agents/README.md#connect-an-mcp-client-over-stdio)
 - **Releases and benchmarks.** GitHub Releases carries Linux x86-64 and ARM64 binaries and
   all four SDKs. The browser playground renders with WebAssembly, and the invoice benchmark
-  includes Dompdf and jsPDF. [GitHub release](https://github.com/tonysantana1492/pressjet/releases/tag/v0.1.0-beta.3) ·
+  includes Dompdf and jsPDF. [GitHub release](https://github.com/tonysantana1492/pressjet/releases/tag/v0.1.0-beta.4) ·
   [Invoice benchmark](../bench/competitors/README.md)
 
 ## Next for AI agents
 
-- **MCP distribution.** The [stdio server](agents/README.md#connect-an-mcp-client-over-stdio) and
-  [Streamable HTTP endpoint](agents/README.md#connect-an-mcp-client-over-http) are implemented in
-  source. Next, ship the binary and verify both transports from the public packages.
+- **MCP distribution.** List Pressjet in the official MCP Registry and package the local integration
+  for Claude Code and Gemini CLI.
 - **Conformance for the open specification.** The document and layout-report schemas are public.
   Add fixtures for every diagnostic, a second implementation and structured-output schema profiles.
 

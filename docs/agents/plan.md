@@ -109,6 +109,9 @@ not, keep the tree and publish provider-safe schema profiles for structured outp
   (write), `sign_pdf` (write), `authoring_guide` (read).
 - Results are small `structuredContent` plus a `resource_link` (HTTP) or a file path (stdio). No
   base64 PDF in a tool result: clients cut results at about 25,000 tokens.
+- Beta 4 is published on npm and PyPI. Clean installs on Linux x86-64 and ARM64 passed both
+  transport checks with both MCP revisions.
+  [Registry verification](https://github.com/tonysantana1492/pressjet/actions/runs/46321908666)
 - Listing: the official MCP Registry, and one repository that is both a Claude Code marketplace
   and a Gemini CLI extension. The Anthropic and OpenAI directories need a production remote server
   and move to phase 4.
