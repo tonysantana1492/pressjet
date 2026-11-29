@@ -214,6 +214,21 @@ fn html_binary_images_preserve_jpeg_bytes_and_cache_by_content() {
 }
 
 #[test]
+fn html_renders_deeply_nested_plain_wrappers() {
+    // 31 plain divs fit the renderer's 32-level nesting limit once they are left out, around
+    // the bare text and around a paragraph that keeps its own style.
+    let server = Server::start(&[]);
+
+    for inner in ["hello", "<p style='color: #c00'>Red</p>"] {
+        let html = format!("<!doctype html>{}{inner}{}", "<div>".repeat(31), "</div>".repeat(31));
+        let reply = server.post("/v1/html", &json!({"version": 1, "html": html}));
+
+        assert_eq!(reply.status, 200, "{}", String::from_utf8_lossy(&reply.body));
+        assert!(reply.body.starts_with(b"%PDF"));
+    }
+}
+
+#[test]
 fn html_binary_parts_share_request_and_pixel_budgets() {
     let server = Server::start(&[("PRESSJET_MAX_PIXELS", "300000")]);
     let jpeg = include_bytes!("../../../web/assets/samples/invoice-batch-first.jpg");

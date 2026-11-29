@@ -1221,6 +1221,44 @@ mod tests {
     }
 
     #[test]
+    fn plain_wrappers_are_left_out_and_a_lone_child_keeps_its_style() {
+        fn depth(node: &Value) -> usize {
+            1 + node["children"].as_array().map_or(0, |children| {
+                children.iter().filter(|child| child.is_object()).map(depth).max().unwrap_or(0)
+            })
+        }
+        let deep = |inner: &str| format!("{}{inner}{}", "<div>".repeat(31), "</div>".repeat(31));
+
+        let (bare, _) = compiled(&deep("hello"));
+        assert!(depth(&bare["layout"]) <= 4, "depth {}", depth(&bare["layout"]));
+
+        let (styled, _) = compiled(&deep("<p style='color: #c00'>Red</p>"));
+        assert!(depth(&styled["layout"]) <= 4, "depth {}", depth(&styled["layout"]));
+        let red = all(&styled, &|node| node["children"] == json!(["Red"]));
+        assert_eq!(red[0]["properties"]["style"]["color"], json!("#c00"));
+        assert_eq!(red[0]["properties"]["role"], json!("paragraph"));
+
+        // A wrapper with a box, an id or a positioned child stays.
+        let (kept, _) = compiled(
+            "<div style='border: 1pt solid #000'><p style='color: #c00'>Boxed</p></div>
+             <div id='kept'><p style='color: #c00'>Named</p></div>
+             <div><span style='position: absolute; bottom: 2pt'>Placed</span></div>",
+        );
+        let boxed = all(&kept, &|node| {
+            node["type"] == "view" && node["children"][0]["children"] == json!(["Boxed"])
+        });
+        assert_eq!(boxed.len(), 1);
+        assert_eq!(
+            all(&kept, &|node| node["properties"]["id"] == "kept")[0]["type"],
+            json!("view")
+        );
+        let placed = all(&kept, &|node| {
+            node["type"] == "view" && node["children"][0]["children"] == json!(["Placed"])
+        });
+        assert_eq!(placed.len(), 1);
+    }
+
+    #[test]
     fn html_keeps_the_first_anchor_and_preserves_inline_links() {
         let (body, _) = compiled(
             "<style>#chapter { color: red }</style>

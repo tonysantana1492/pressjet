@@ -1405,7 +1405,7 @@ impl Context<'_> {
 
         self.flags(index, &mut value, &name);
 
-        Some((value, break_after || (in_flow && trailing_break)))
+        Some((unwrap_plain_wrapper(value), break_after || (in_flow && trailing_break)))
     }
 
     fn plain_block(&mut self, index: usize, display: &str) -> Option<(Value, bool)> {
@@ -1479,12 +1479,13 @@ impl Context<'_> {
         // A normal block carries a forced break after its last in-flow child.
         // Flex and grid have their own propagation rules.
         let trailing_break = display == "block" && trailing_break;
-        // Only the block's own inline content has no style yet. A lone child element that
-        // compiled to a text node (a paragraph in a div, an absolutely placed span) keeps its
-        // own box, colour, size and position inside this block instead of taking the block's.
+        // The block's own inline content has no style yet, and a lone child element that adds
+        // nothing (no style, no other property) can take the block's box as well. A child with
+        // styles of its own (a paragraph in a div, an absolutely placed span) keeps its box,
+        // colour, size and position inside this block instead of taking the block's.
         let only_text = children.len() == 1
             && children[0]["type"] == "text"
-            && children[0]["properties"].get("style").is_none()
+            && adds_nothing(&children[0])
             && !flex;
 
         if only_text {
@@ -2256,6 +2257,37 @@ fn set_style(value: &mut Value, extra: Map<String, Value>) {
             style.extend(extra);
         }
     }
+}
+
+/// A text node that is a block's own inline content (no style yet), or a child element that
+/// carries no style and no other property.
+fn adds_nothing(text: &Value) -> bool {
+    let Some(properties) = text["properties"].as_object() else { return false };
+
+    match properties.get("style") {
+        None => true,
+        Some(Value::Object(style)) => style.is_empty() && properties.len() == 1,
+        Some(_) => false,
+    }
+}
+
+/// A block view with no box, no role, id or other property, around one in-flow node, is left
+/// out: it changes neither layout nor the tag tree, and keeping every such wrapper could pass
+/// the renderer's 32-level nesting limit on deeply nested HTML.
+fn unwrap_plain_wrapper(value: Value) -> Value {
+    let plain = value["type"] == "view"
+        && value["properties"].as_object().is_some_and(|properties| {
+            properties.len() == 1
+                && properties.get("style").and_then(Value::as_object).is_some_and(|style| {
+                    style.iter().all(|(key, value)| key == "display" && value == "block")
+                })
+        });
+    let Some([child]) = value["children"].as_array().map(Vec::as_slice) else { return value };
+    let in_flow = child.is_object()
+        && child["properties"]["fixed"] != true
+        && !matches!(child["properties"]["style"]["position"].as_str(), Some("absolute" | "fixed"));
+
+    if plain && in_flow { child.clone() } else { value }
 }
 
 fn valid_id(id: &str) -> bool {

@@ -74,7 +74,8 @@ original HTML. Measured on a synthetic lease set in [bench/leases](bench/leases/
 - **HTML:** an element that is the only content of its parent keeps its own styles. A paragraph
   alone in a bordered `div`, or an absolutely placed `span` alone in a signature line, used to
   take the parent's box and lose its colour, font size, margins and position, so hidden 1 pt
-  signature markers printed as body text.
+  signature markers printed as body text. Plain wrappers (no box, role, id or other property)
+  around one in-flow element are left out, so deeply nested HTML stays within the 32-level limit.
 - A node whose page break falls above its first line of text, such as a table row cut in its
   top padding, moves to the next page whole instead of leaving an empty piece and losing its top
   padding and border.
