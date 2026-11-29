@@ -9,6 +9,10 @@ on:
         description: Existing GitHub release tag to publish to npm and PyPI
         required: true
         type: string
+      verify_npm:
+        description: Verify an npm version already published interactively
+        type: boolean
+        default: false
 
 env:
   RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
@@ -293,7 +297,7 @@ jobs:
   registry-install:
     name: Install from registries (${{ matrix.runner }})
     needs: [npm, pypi]
-    if: ${{ !cancelled() && (needs.npm.outputs.published == 'true' || needs.pypi.result == 'success') }}
+    if: ${{ !cancelled() && (needs.npm.outputs.published == 'true' || needs.pypi.result == 'success' || (inputs.verify_npm && needs.npm.result == 'success')) }}
     runs-on: ${{ matrix.runner }}
     strategy:
       matrix:
@@ -310,7 +314,7 @@ jobs:
         with:
           python-version: '3.11'
       - run: sudo apt-get update && sudo apt-get install -y poppler-utils
-      - if: needs.npm.outputs.published == 'true'
+      - if: needs.npm.outputs.published == 'true' || inputs.verify_npm
         run: scripts/check-sdk-install.sh npm "$RELEASE_TAG"
       - if: needs.pypi.result == 'success'
         run: scripts/check-sdk-install.sh pip "$RELEASE_TAG"

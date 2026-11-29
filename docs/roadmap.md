@@ -13,7 +13,7 @@ Pressjet keeps deterministic output, closed validation and no network access whi
   reproducible benchmarks support the authoring and validation loop.
   [Agent guide](agents/README.md)
 - **Local templates with data.** The TypeScript SDK and `pressjet-template` support bounded
-  expansion and repetition. Source builds after Beta 2 also check and render v1 templates
+  expansion and repetition. Beta 3 also checks and renders v1 templates
   directly in the native CLI, including multipage invoices. [Template guide](agents/templates.md)
 - **Beta 2 on npm and PyPI.** Clean installs from both registries were verified on Linux x86-64
   and ARM64. The installed CLI rendered an HTML invoice locally and through the native HTTP
@@ -21,7 +21,7 @@ Pressjet keeps deterministic output, closed validation and no network access whi
   [PyPI](https://pypi.org/project/pressjet/0.1.0b2/) · [Install the beta](beta.md)
 - **Releases and benchmarks.** GitHub Releases carries Linux x86-64 and ARM64 binaries and
   all four SDKs. The browser playground renders with WebAssembly, and the invoice benchmark
-  includes Dompdf and jsPDF. [GitHub release](https://github.com/tonysantana1492/pressjet/releases/tag/v0.1.0-beta.2) ·
+  includes Dompdf and jsPDF. [GitHub release](https://github.com/tonysantana1492/pressjet/releases/tag/v0.1.0-beta.3) ·
   [Invoice benchmark](../bench/competitors/README.md)
 
 ## Next for AI agents

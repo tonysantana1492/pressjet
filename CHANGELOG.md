@@ -4,7 +4,7 @@ All notable changes are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow
 [Semantic Versioning](https://semver.org).
 
-## Unreleased
+## 0.1.0-beta.3
 
 - The native CLI checks and renders v1 template files with JSON data. It uses the existing
   layout engine and supports nested repetitions, text fields, embedded images and barcodes.
