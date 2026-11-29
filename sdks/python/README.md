@@ -1,5 +1,7 @@
 # Pressjet for Python
 
+<!-- mcp-name: dev.pressjet/pressjet -->
+
 **Beta 4** · [Install this SDK from the versioned GitHub release](https://github.com/tonysantana1492/pressjet/blob/v0.1.0-beta.4/docs/beta.md#choose-an-sdk).
 
 The official Python SDK for [Pressjet](https://github.com/tonysantana1492/pressjet), an open PDF

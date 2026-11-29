@@ -1,6 +1,6 @@
 # Install Pressjet Beta 4
 
-[Download v0.1.0-beta.4](https://github.com/tonysantana1492/pressjet/releases/tag/v0.1.0-beta.4) · [Benchmark explorer](https://tonysantana1492.github.io/pressjet/#benchmarks) · [Six practical guides](https://tonysantana1492.github.io/pressjet/blog/)
+[Download v0.1.0-beta.4](https://github.com/tonysantana1492/pressjet/releases/tag/v0.1.0-beta.4) · [Benchmark explorer](https://pressjet.dev/#benchmarks) · [Six practical guides](https://pressjet.dev/blog/)
 
 The GitHub prerelease distributes the Linux x86-64 and ARM64 executables, both Node renderer packages, the TypeScript/JavaScript SDK, Linux CLI wheels, a universal Python SDK wheel and a source archive, and Go and PHP SDK archives. The HTTP document format stays at version 1. Keep the binary, SDK and optional HTML worker on matching beta versions.
 
