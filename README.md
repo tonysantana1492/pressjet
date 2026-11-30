@@ -154,7 +154,19 @@ curl -s http://localhost:8080/v1/generate \
           {"type":"text","properties":{},"children":["Hello, PDF"]}]}]}}' > hello.pdf
 ```
 
-### Print an existing HTML invoice
+### Pressjet for Claude Code
+
+Install the plugin from the Pressjet marketplace on Linux x86-64 or ARM64 with Node.js 22 or newer.
+Run this command in Claude Code.
+
+```text
+/plugin install pressjet --marketplace tonysantana1492/pressjet
+```
+
+The plugin bundles the Pressjet Agent Skill and launches the pinned npm package over local MCP.
+Use `/mcp` to check the connection. [MCP setup and two-page invoice example](docs/agents/README.md#connect-an-mcp-client-over-stdio)
+
+## Print an existing HTML invoice
 
 Call `await pressjet.html(populatedHtml)`: the HTML and its print CSS compile into the native format and render with the same engine. Five lease documents print page for page as Chrome prints them ([lease benchmark](bench/leases/README.md)), with `@page` margin boxes, running headers, tables with repeated headers, `@font-face` and PDF/A-2b or PDF/UA-1 output. A WeasyPrint reference service can be added with `engine: "reference"`. [What the compiler reads](docs/html.md) · [Deployment](docs/self-hosting.md#print-existing-html)
 

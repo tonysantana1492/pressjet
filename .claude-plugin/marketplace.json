@@ -1,0 +1,12 @@
+{
+  "name": "pressjet",
+  "description": "Pressjet tools for local PDF generation in Claude Code.",
+  "owner": { "name": "Pressjet" },
+  "plugins": [
+    {
+      "name": "pressjet",
+      "source": "./",
+      "description": "Generate and check PDF invoices, reports and other documents with Pressjet."
+    }
+  ]
+}
