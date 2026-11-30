@@ -48,7 +48,7 @@ PageSize: TypeAlias = PageSizeName | str
 
 BorderStyle = Literal["solid", "dashed", "dotted", "none", "hidden"]
 
-Conformance = Literal["pdf-a-2b", "pdf-ua-1"]
+Conformance = Literal["pdf-a-2b", "pdf-a-3b", "pdf-a-4f", "pdf-ua-1", "pdf-ua-2"]
 """A standard the PDF is written to and validated against."""
 
 Role = Literal[
@@ -227,6 +227,14 @@ class VerificationSettings(_VerificationId, total=False):
     """Print the id and page number beside the code (default ``True``)."""
 
 
+class AssociatedFile(TypedDict):
+    name: str
+    mediaType: str
+    description: str
+    relationship: Literal["source", "data", "supplement"]
+    base64: str
+
+
 class DocumentProperties(TypedDict, total=False):
     title: str
     author: str
@@ -236,6 +244,7 @@ class DocumentProperties(TypedDict, total=False):
     """When the document was made, ISO 8601. Needed for PDF/A-2b; the engine reads no clock."""
     conformance: Conformance | list[Conformance]
     """Standards the PDF is written to and validated against."""
+    associatedFiles: list[AssociatedFile]
     verification: VerificationSettings
     """A verification code in the margin of every page; it never covers content."""
 
@@ -381,10 +390,26 @@ TableCell: TypeAlias = str | int | float | BlockNode | None
 """A table cell: a string, a number, ``None`` for an empty cell, or a node."""
 
 
+class FieldProperties(TypedDict, total=False):
+    kind: Required[Literal["text", "checkbox"]]
+    name: Required[str]
+    label: Required[str]
+    style: Required[Style]
+    value: str | bool
+    readOnly: bool
+    required: bool
+
+
+class FieldNode(TypedDict):
+    type: Literal["field"]
+    properties: FieldProperties
+    children: list[object]
+
+
 class PageNode(TypedDict):
     type: Literal["page"]
     properties: PageProperties
-    children: list[BlockNode]
+    children: list[BlockNode | FieldNode]
 
 
 class DocumentNode(TypedDict):

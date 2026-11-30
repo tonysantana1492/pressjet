@@ -24,7 +24,14 @@ namespace Pressjet;
  *     author?: string|null,
  *     lang?: string|null,
  *     created?: string|\DateTimeInterface|null,
- *     conformance?: 'pdf-a-2b'|'pdf-ua-1'|list<'pdf-a-2b'|'pdf-ua-1'>|null,
+ *     conformance?: 'pdf-a-2b'|'pdf-a-3b'|'pdf-a-4f'|'pdf-ua-1'|'pdf-ua-2'|list<'pdf-a-2b'|'pdf-a-3b'|'pdf-a-4f'|'pdf-ua-1'|'pdf-ua-2'>|null,
+ *     associatedFiles?: list<array{
+ *         name: string,
+ *         mediaType: string,
+ *         description: string,
+ *         relationship: 'source'|'data'|'supplement',
+ *         base64: string,
+ *     }>|null,
  *     verification?: array{
  *         id: string,
  *         url?: string,
@@ -135,11 +142,21 @@ function document(array $properties, mixed ...$pages): Document
  * } $properties `size` is LETTER (the default), A4, LEGAL or A5, optionally followed by
  *              `landscape` or `portrait` (`'A4 landscape'`), or a width and a height with
  *              units (`'210mm 297mm'`).
- * @param View|Text|Image|Barcode|Table|iterable<mixed>|null|false ...$children
+ * @param View|Text|Image|Barcode|Table|Field|iterable<mixed>|null|false ...$children
  */
 function page(array $properties, mixed ...$children): Page
 {
     return new Page($properties, $children);
+}
+
+/**
+ * Adds an interactive field directly to a page.
+ *
+ * @param array{kind: 'text'|'checkbox', name: string, label: string, style: array{width: int|float, height: int|float, ...}, value?: string|bool, readOnly?: bool, required?: bool} $properties
+ */
+function field(array $properties): Field
+{
+    return new Field($properties);
 }
 
 /**

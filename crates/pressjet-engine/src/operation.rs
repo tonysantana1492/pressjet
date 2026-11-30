@@ -12,10 +12,11 @@ pub enum Operation {
     Html = 7,
     Check = 8,
     Verify = 9,
+    TemplateRender = 10,
 }
 
 impl Operation {
-    pub const ALL: [Operation; 9] = [
+    pub const ALL: [Operation; 10] = [
         Operation::Generate,
         Operation::Draw,
         Operation::Merge,
@@ -25,6 +26,7 @@ impl Operation {
         Operation::Html,
         Operation::Check,
         Operation::Verify,
+        Operation::TemplateRender,
     ];
 
     pub fn path(self) -> &'static str {
@@ -38,11 +40,14 @@ impl Operation {
             Operation::Sign => "/v1/sign",
             Operation::Check => "/v1/check",
             Operation::Verify => "/v1/verify",
+            Operation::TemplateRender => "/v1/templates/{id}/render",
         }
     }
 
     pub fn from_path(path: &str) -> Option<Operation> {
-        Operation::ALL.into_iter().find(|operation| operation.path() == path)
+        Operation::ALL
+            .into_iter()
+            .find(|operation| *operation != Operation::TemplateRender && operation.path() == path)
     }
 
     pub fn from_code(code: u8) -> Option<Operation> {

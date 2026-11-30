@@ -40,7 +40,9 @@ const MAXIMUM_LINT_DEPTH: usize = 40;
 const SIDES: [(usize, &str); 4] =
     [(TOP, "top"), (RIGHT, "right"), (BOTTOM, "bottom"), (LEFT, "left")];
 const NODE_KEYS: [&str; 3] = ["type", "properties", "children"];
-const NODE_KINDS: [&str; 6] = ["document", "page", "view", "text", "image", "table"];
+const NODE_KINDS: [&str; 8] =
+    ["document", "page", "view", "text", "image", "barcode", "table", "field"];
+const MAXIMUM_SOURCE_FRAGMENTS: usize = 4_096;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Severity {
@@ -58,6 +60,8 @@ struct Report {
     dropped: usize,
     /// Where each named node was placed.
     anchors: Vec<Value>,
+    fragments: Vec<Value>,
+    omitted_fragments: usize,
 }
 
 struct Finding<'a> {
@@ -129,6 +133,13 @@ impl Report {
 
         if !self.anchors.is_empty() {
             report.insert("anchors".into(), Value::Array(self.anchors));
+        }
+
+        if !self.fragments.is_empty() {
+            report.insert("fragments".into(), Value::Array(self.fragments));
+        }
+        if self.omitted_fragments > 0 {
+            report.insert("omittedFragments".into(), json!(self.omitted_fragments));
         }
 
         report.insert("diagnostics".into(), Value::Array(self.diagnostics));
@@ -348,7 +359,7 @@ struct Lint<'a> {
     report: &'a mut Report,
     path: Vec<String>,
     /// Whether the document asks for PDF/UA-1, whose requirements are checked as it is read.
-    accessible: bool,
+    accessible: Option<&'static str>,
 }
 
 impl Lint<'_> {
@@ -400,7 +411,12 @@ impl Lint<'_> {
 
     /// What PDF/UA-1 needs from a node: a title and a language on the document, and alternative
     /// text on every image and figure that is not decoration.
-    fn accessibility(&mut self, kind: Option<&str>, properties: Option<&Map<String, Value>>) {
+    fn accessibility(
+        &mut self,
+        profile: &str,
+        kind: Option<&str>,
+        properties: Option<&Map<String, Value>>,
+    ) {
         let has = |key: &str| {
             properties
                 .and_then(|properties| properties.get(key))
@@ -415,7 +431,7 @@ impl Lint<'_> {
                     if !has(key) {
                         self.report.refuse(
                             &self.at(&format!("/properties/{key}")),
-                            format!("pdf-ua-1 needs {what}"),
+                            format!("{profile} needs {what}"),
                             format!("Set the document's {key}."),
                         );
                     }
@@ -428,7 +444,7 @@ impl Lint<'_> {
             {
                 self.report.refuse(
                     &self.at("/properties/alt"),
-                    "pdf-ua-1 needs alternative text for every image and figure",
+                    format!("{profile} needs alternative text for every image and figure"),
                     "Describe it in alt, or give a purely decorative image role: \"artifact\".",
                 );
             }
@@ -488,8 +504,8 @@ impl Lint<'_> {
             _ => {}
         }
 
-        if self.accessible {
-            self.accessibility(kind, node.get("properties").and_then(Value::as_object));
+        if let Some(profile) = self.accessible {
+            self.accessibility(profile, kind, node.get("properties").and_then(Value::as_object));
         }
 
         match node.get("properties").map(Value::as_object) {
@@ -675,14 +691,10 @@ fn invisible(character: char) -> bool {
         )
 }
 
-/// Scripts written right to left, which the engine would draw left to right.
-fn right_to_left(character: char) -> bool {
-    matches!(character as u32, 0x0590..=0x08FF | 0xFB1D..=0xFDFF | 0xFE70..=0xFEFC)
-}
-
 struct Inspector<'a> {
     report: &'a mut Report,
     pointers: &'a [String],
+    source: Option<&'a Value>,
     /// Text nodes already checked for glyphs: a paragraph split across pages is read once.
     read: HashSet<u32>,
     page: usize,
@@ -774,13 +786,10 @@ impl Inspector<'_> {
         let fonts = fonts();
         let mut missing: Vec<char> = Vec::new();
         let mut missing_count = 0usize;
-        let mut reversed = 0usize;
 
         for span in &text.spans {
             for character in span.text.chars().filter(|character| !invisible(*character)) {
-                if right_to_left(character) {
-                    reversed += 1;
-                } else if fonts.face_for(span.face, character).is_none() {
+                if fonts.face_for(span.face, character).is_none() {
                     missing_count += 1;
 
                     if !missing.contains(&character) && missing.len() < LISTED_CHARACTERS {
@@ -832,17 +841,6 @@ impl Inspector<'_> {
                 format!("The font family lacks the face the text asks for: {}", problems.join(" and ")),
                 "Use a weight and style the family has, or send the face with the request's fonts or install it on the server.",
                 vec![("requestedWeight", json!(asked)), ("weight", json!(drawn)), ("slanted", json!(slanted))],
-            );
-        }
-
-        if reversed > 0 {
-            self.find(
-                "unsupported_script",
-                Severity::Error,
-                node,
-                format!("{reversed} character(s) belong to a right-to-left script, which is drawn left to right and unjoined"),
-                "Right-to-left text is not supported yet. Render that text as an image.",
-                vec![("count", json!(reversed))],
             );
         }
     }
@@ -960,6 +958,25 @@ impl Inspector<'_> {
         }
 
         let rect = ink(node, x, y).mapped(self.matrix);
+        if let Some(source) = self.source
+            && let Some(pointer) = self.pointers.get(node.id as usize)
+            && source.pointer(pointer).and_then(|value| value.get("type")).is_some()
+            && node.kind != Kind::Page
+        {
+            if self.report.fragments.len() < MAXIMUM_SOURCE_FRAGMENTS {
+                self.report.fragments.push(json!({
+                    "pointer": pointer,
+                    "page": self.page,
+                    "kind": kind_name(node),
+                    "x": points(rect.left),
+                    "y": points(rect.top),
+                    "width": points(rect.right - rect.left),
+                    "height": points(rect.bottom - rect.top),
+                }));
+            } else {
+                self.report.omitted_fragments += 1;
+            }
+        }
         let mut outside = inherited;
         let whole = whole || (node.kind != Kind::Page && !node.wrap);
 
@@ -1152,10 +1169,16 @@ fn filled(page: &Node, height: f32) -> f32 {
 }
 
 /// Measures the laid-out pages and returns the summary of each.
-fn inspect(laid: &Laid, pointers: &[String], report: &mut Report) -> Vec<Value> {
+fn inspect(
+    laid: &Laid,
+    pointers: &[String],
+    source: Option<&Value>,
+    report: &mut Report,
+) -> Vec<Value> {
     let mut inspector = Inspector {
         report,
         pointers,
+        source,
         read: HashSet::new(),
         page: 0,
         sheet: Rect { left: 0.0, top: 0.0, right: 0.0, bottom: 0.0 },
@@ -1225,44 +1248,80 @@ pub fn check(layout: Option<&Value>, fonts: Option<&Value>, limits: &Limits) -> 
 
 /// Check an in-memory layout and return its report for local callers.
 pub fn check_layout(layout: Option<&Value>, fonts: Option<&Value>, limits: &Limits) -> Value {
-    crate::fonts::with_request_fonts(fonts, || Ok(check_with_fonts(layout, limits))).unwrap_or_else(|reason| {
+    check_then(layout, fonts, limits, false, |_, _| ()).0
+}
+
+pub(crate) fn checked_pdf(
+    layout: Option<&Value>,
+    fonts: Option<&Value>,
+    limits: &Limits,
+    trace: bool,
+) -> Result<(Value, Option<Vec<u8>>), String> {
+    let (report, pdf) = check_then(layout, fonts, limits, trace, |document, laid| {
+        super::paint_document(document, laid, limits)
+    });
+    Ok((report, pdf.transpose()?))
+}
+
+fn check_then<T>(
+    layout: Option<&Value>,
+    fonts: Option<&Value>,
+    limits: &Limits,
+    trace: bool,
+    when_valid: impl FnOnce(tree::Document, &Laid) -> T,
+) -> (Value, Option<T>) {
+    crate::fonts::with_request_fonts(fonts, || {
+        Ok(check_with_fonts(layout, limits, trace, when_valid))
+    }).unwrap_or_else(|reason| {
         let mut report = Report::default();
 
         report.refuse("/fonts", reason, "Send each font as { family, weight, style, src } with src a TrueType or OpenType file in base64.");
 
-        report.finish(Vec::new())
+        (report.finish(Vec::new()), None)
     })
 }
 
-fn check_with_fonts(layout: Option<&Value>, limits: &Limits) -> Value {
+fn check_with_fonts<T>(
+    layout: Option<&Value>,
+    limits: &Limits,
+    trace: bool,
+    when_valid: impl FnOnce(tree::Document, &Laid) -> T,
+) -> (Value, Option<T>) {
     let mut report = Report::default();
+    let source = trace.then_some(layout).flatten();
     let stamped = crate::verification::stamp(layout);
     let layout = stamped.as_ref().or(layout);
 
     let Some(root) = layout else {
         report.refuse("", "the request has no layout", "Send the document as \"layout\".");
 
-        return report.finish(Vec::new());
+        return (report.finish(Vec::new()), None);
     };
 
-    let accessible = root.pointer("/properties/conformance").is_some_and(|value| match value {
-        Value::String(name) => name == "pdf-ua-1",
-        Value::Array(names) => names.iter().any(|name| name == "pdf-ua-1"),
-        _ => false,
+    let conformance = root.pointer("/properties/conformance");
+    let accessible = ["pdf-ua-2", "pdf-ua-1"].into_iter().find(|profile| {
+        conformance.is_some_and(|value| {
+            value.as_str() == Some(profile)
+                || value
+                    .as_array()
+                    .is_some_and(|names| names.iter().any(|name| name.as_str() == Some(profile)))
+        })
     });
 
     Lint { report: &mut report, path: Vec::new(), accessible }.node(root, None, 0);
 
     if report.errors > 0 {
-        return report.finish(Vec::new());
+        return (report.finish(Vec::new()), None);
     }
 
-    let laid = tree::build_with_pointers(layout, limits)
-        .and_then(|(document, pointers)| Ok((lay_out(document.pages, limits)?, pointers)));
+    let laid = tree::build_with_pointers(layout, limits).and_then(|(mut document, pointers)| {
+        let laid = lay_out(std::mem::take(&mut document.pages), limits)?;
+        Ok((document, laid, pointers))
+    });
 
     match laid {
-        Ok((laid, pointers)) => {
-            let pages = inspect(&laid, &pointers, &mut report);
+        Ok((document, laid, pointers)) => {
+            let pages = inspect(&laid, &pointers, source, &mut report);
 
             report.anchors = super::anchors(&laid.pages)
                 .into_iter()
@@ -1278,12 +1337,13 @@ fn check_with_fonts(layout: Option<&Value>, limits: &Limits) -> Value {
                 })
                 .collect();
 
-            report.finish(pages)
+            let result = (report.errors == 0).then(|| when_valid(document, &laid));
+            (report.finish(pages), result)
         }
         Err(refusal) => {
             refuse(&mut report, &refusal);
 
-            report.finish(Vec::new())
+            (report.finish(Vec::new()), None)
         }
     }
 }
@@ -1673,10 +1733,10 @@ mod tests {
     }
 
     #[test]
-    fn right_to_left_text_is_reported_as_unsupported() {
+    fn available_right_to_left_glyphs_are_accepted() {
         let report = report(&document(vec![text(json!({}), "שלום")]));
 
-        assert_eq!(codes(&report), ["unsupported_script"]);
+        assert_eq!(report["ok"], true);
     }
 
     #[test]

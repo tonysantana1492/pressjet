@@ -269,3 +269,48 @@ The command measures the deployment under test. The figures below come from the 
 | 500 | JSON | 31.95 ms | 31.47 ms | 28.41 MiB |
 
 ¹ Median of per-request peaks of the container's cgroup `memory.current`, which includes the warm service and charged file cache. These samples measure one host and workload. [Summary CSV](../bench/results/competitors-2026-11-29-summary.csv)
+
+## Render a stored template
+
+The template endpoint is available in builds that advertise `template-render` in `GET /v1/info`.
+Set `PRESSJET_TEMPLATE_DIR` to an operator-owned, read-only mount. At startup the server
+loads up to 128 files named `<id>.template.json`, up to 1 MiB each and 16 MiB in total.
+IDs start with a lowercase ASCII letter or digit and can contain those characters and
+hyphens, up to 64 characters. Restart with the previous directory to revert a change.
+Secret keys with the default permissions include `template-render`. Scoped secret keys
+require that operation explicitly.
+
+Use a local candidate built by [the Compose example](../deploy/templates.compose.yml).
+
+```sh
+export PRESSJET_API_KEY="$(openssl rand -hex 32)"
+docker compose -f deploy/templates.compose.yml up --build -d
+curl --fail http://127.0.0.1:8080/health
+jq -c '{version: 1, data: .}' docs/agents/examples/invoice.data.json |
+  curl --fail -H 'Content-Type: application/json' \
+    -H "Authorization: Bearer $PRESSJET_API_KEY" \
+    --data-binary @- http://127.0.0.1:8080/v1/templates/invoice/render -o invoice.pdf
+pdfinfo invoice.pdf
+```
+
+The fixture produces two pages. The `PressJet-Template-Digest` response header identifies
+the loaded bytes. The caller supplies data only. The server applies its normal request size,
+queue, timeout and page limits.
+
+[Template guide](agents/templates.md) · [HTTP contract](../spec/openapi.yaml)
+
+## Try the local console
+
+The [local console](../services/local-console/README.md) adds a loopback interface with
+project keys, validation and activation of template revisions, and a local usage history.
+
+## Certify a PDF
+
+Add `"certify": true` to the existing signature object in `POST /v1/sign` to declare the
+document final. The signing service adds the document modification policy to the same
+certificate-backed signature. The certification option requires an unsigned PDF with
+no existing permissions dictionary. Use the [recipient PDF verifier](product-delivery/reader-acceptance.md#verify-a-delivered-pdf)
+with the recipient's public trust anchors to check signature integrity, chain trust and the
+no-edits certification policy.
+
+[PDF 32000-1 signature policy](https://opensource.adobe.com/dc-acrobat-sdk-docs/standards/pdfstandards/pdf/PDF32000_2008.pdf)

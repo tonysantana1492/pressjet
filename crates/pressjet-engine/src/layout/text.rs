@@ -8,13 +8,14 @@
 use std::ops::Range;
 use std::rc::Rc;
 
+use unicode_bidi::{BidiClass, BidiInfo, Level, bidi_class};
 use unicode_linebreak::{BreakOpportunity, linebreaks};
 
 use crate::fonts::{FaceId, fonts};
 use crate::layout::style::{Color, TextAlign};
 
 /// A stretch of text with one appearance.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Span {
     pub text: String,
     pub face: FaceId,
@@ -51,6 +52,8 @@ pub struct Glyph {
     pub start: u32,
     pub end: u32,
     pub whitespace: bool,
+    pub discretionary: bool,
+    unsafe_to_break: bool,
 }
 
 /// Consecutive glyphs of one span set in one face.
@@ -59,6 +62,7 @@ pub struct Run {
     pub span: usize,
     pub face: FaceId,
     pub glyphs: Range<usize>,
+    pub level: Level,
 }
 
 /// A place where a line may end: after glyph `glyph`, always or only when the line is full.
@@ -66,6 +70,7 @@ pub struct Run {
 struct Break {
     glyph: usize,
     mandatory: bool,
+    hyphen: bool,
 }
 
 pub struct Shaped {
@@ -74,11 +79,14 @@ pub struct Shaped {
     pub glyphs: Vec<Glyph>,
     pub runs: Vec<Run>,
     breaks: Vec<Break>,
+    paragraphs: Vec<unicode_bidi::ParagraphInfo>,
 }
 
 #[derive(Clone, Debug)]
 pub struct Line {
     pub glyphs: Range<usize>,
+    /// Line-specific glyphs when paragraph context crossed a chosen break.
+    reshaped: Option<Rc<LineShape>>,
     /// Position inside the text box; `x` already includes the alignment.
     pub x: f32,
     pub y: f32,
@@ -90,6 +98,25 @@ pub struct Line {
     pub space_stretch: f32,
     /// Whether the line ends inside a word because the word alone is wider than the line.
     pub broken_word: bool,
+    pub hyphen: bool,
+}
+
+#[derive(Debug)]
+struct LineShape {
+    glyphs: Vec<Glyph>,
+    runs: Vec<Run>,
+}
+
+impl Line {
+    pub(super) fn content<'a>(
+        &'a self,
+        paragraph: &'a Shaped,
+    ) -> (&'a [Glyph], &'a [Run], Range<usize>) {
+        self.reshaped.as_ref().map_or_else(
+            || (paragraph.glyphs.as_slice(), paragraph.runs.as_slice(), self.glyphs.clone()),
+            |shape| (shape.glyphs.as_slice(), shape.runs.as_slice(), 0..shape.glyphs.len()),
+        )
+    }
 }
 
 impl Shaped {
@@ -98,17 +125,20 @@ impl Shaped {
         let mut text = String::new();
         let mut glyphs = Vec::new();
         let mut runs = Vec::new();
+        let mut base = 0usize;
+
+        for span in &spans {
+            text.push_str(&span.text);
+        }
+        let bidi =
+            (!text.is_ascii() && text.chars().any(needs_bidi)).then(|| BidiInfo::new(&text, None));
+        let default = Level::ltr();
 
         for (index, span) in spans.iter().enumerate() {
-            let base = text.len();
-
-            text.push_str(&span.text);
-
             let mut segment_start = 0;
-            let mut segment_face = None;
-
+            let mut current = None;
             let flush = |range: Range<usize>,
-                         face: FaceId,
+                         (face, level): (FaceId, Level),
                          glyphs: &mut Vec<Glyph>,
                          runs: &mut Vec<Run>| {
                 if range.is_empty() {
@@ -116,38 +146,62 @@ impl Shaped {
                 }
 
                 let first = glyphs.len();
-
-                shape_segment(&span.text[range.clone()], base + range.start, face, span, glyphs);
-                runs.push(Run { span: index, face, glyphs: first..glyphs.len() });
+                shape_segment(
+                    &span.text[range.clone()],
+                    base + range.start,
+                    face,
+                    span,
+                    level,
+                    level
+                        .is_rtl()
+                        .then(|| (&text[..base + range.start], &text[base + range.end..])),
+                    glyphs,
+                );
+                runs.push(Run { span: index, face, glyphs: first..glyphs.len(), level });
             };
 
             for (offset, character) in span.text.char_indices() {
-                // A character the face lacks is set in the first fallback face that has it.
-                let face = if character.is_control() {
+                let level = bidi.as_ref().map_or(default, |info| info.levels[base + offset]);
+
+                if character == '\u{00ad}' {
+                    if let Some(segment) = current.take() {
+                        flush(segment_start..offset, segment, &mut glyphs, &mut runs);
+                    }
+                    segment_start = offset + character.len_utf8();
+                    let first = glyphs.len();
+                    let face = fonts.face_for(span.face, '-').unwrap_or(span.face);
+                    shape_segment("-", base + offset, face, span, level, None, &mut glyphs);
+                    glyphs[first].end = (base + segment_start) as u32;
+                    glyphs[first].discretionary = true;
+                    runs.push(Run { span: index, face, glyphs: first..glyphs.len(), level });
+                    continue;
+                }
+
+                let face = if invisible_control(character) {
                     span.face
                 } else {
                     fonts.face_for(span.face, character).unwrap_or(span.face)
                 };
-
-                match segment_face {
-                    Some(current) if current != face => {
-                        flush(segment_start..offset, current, &mut glyphs, &mut runs);
-                        segment_start = offset;
-                        segment_face = Some(face);
-                    }
-                    None => segment_face = Some(face),
-                    _ => {}
+                let next = (face, level);
+                if let Some(segment) = current
+                    && segment != next
+                {
+                    flush(segment_start..offset, segment, &mut glyphs, &mut runs);
+                    segment_start = offset;
                 }
+                current = Some(next);
             }
 
-            if let Some(face) = segment_face {
-                flush(segment_start..span.text.len(), face, &mut glyphs, &mut runs);
+            if let Some(segment) = current {
+                flush(segment_start..span.text.len(), segment, &mut glyphs, &mut runs);
             }
+            base += span.text.len();
         }
 
         let breaks = find_breaks(&text, &glyphs);
+        let paragraphs = bidi.map_or_else(Vec::new, |info| info.paragraphs);
 
-        Shaped { text, spans, glyphs, runs, breaks }
+        Shaped { text, spans, glyphs, runs, breaks, paragraphs }
     }
 
     /// The height and ascent of a line holding these glyphs.
@@ -189,75 +243,70 @@ impl Shaped {
             return Vec::new();
         }
 
-        let mut lines = Vec::new();
-        let mut start = 0usize;
-        let mut cursor = 0usize;
-        // The width up to `cursor`, and up to its last glyph that is not whitespace.
-        let mut advance = 0f32;
-        let mut inked = 0f32;
-        let mut last_break: Option<(usize, f32)> = None;
-        let mut next_break = 0usize;
         let limit = width + 0.01;
+        let mut lines = Vec::new();
+        let mut start = 0;
+        let mut next_break = 0;
 
-        let close = |range: Range<usize>, width: f32, broken_word: bool, lines: &mut Vec<Line>| {
-            let (height, ascent) = self.metrics(&range);
+        while start < self.glyphs.len() {
+            let (mut end, mut inked, mut broken_word, mut hyphen) =
+                self.choose_break(start, limit, &mut next_break);
+            let mut reshaped = self.reshape_at_breaks(start..end);
+            while let Some(shape) = &reshaped {
+                let width = line_width(&shape.glyphs, hyphen);
+                if width <= limit || self.glyphs[start].start == self.glyphs[end - 1].start {
+                    inked = width;
+                    break;
+                }
 
+                // Context removal made this line wider. Retreat to a Unicode break when
+                // possible, otherwise shorten it proportionally and keep its clusters intact.
+                let ratio = (limit / width).clamp(0.0, 0.98);
+                let shorter = start + ((end - start) as f32 * ratio) as usize;
+                let before =
+                    self.breaks.partition_point(|opportunity| opportunity.glyph <= shorter);
+                let previous = before
+                    .checked_sub(1)
+                    .and_then(|index| self.breaks.get(index))
+                    .filter(|opportunity| opportunity.glyph > start && !opportunity.mandatory);
+                let old_range = start..end;
+                if let Some(opportunity) = previous {
+                    end = opportunity.glyph;
+                    hyphen = opportunity.hyphen;
+                    broken_word = false;
+                } else {
+                    end = (start + 1..=shorter)
+                        .rev()
+                        .find(|index| self.glyphs[*index - 1].start != self.glyphs[*index].start)
+                        .unwrap_or_else(|| {
+                            start
+                                + self.glyphs[old_range]
+                                    .iter()
+                                    .take_while(|glyph| glyph.start == self.glyphs[start].start)
+                                    .count()
+                        });
+                    hyphen = false;
+                    broken_word = true;
+                }
+                next_break = self.breaks.partition_point(|opportunity| opportunity.glyph <= end);
+                inked = line_width(&self.glyphs[start..end], hyphen);
+                reshaped = self.reshape_at_breaks(start..end);
+            }
+
+            let (height, ascent) = self.metrics(&(start..end));
             lines.push(Line {
-                glyphs: range,
+                glyphs: start..end,
+                reshaped: reshaped.map(Rc::new),
                 x: 0.0,
                 y: 0.0,
-                width,
+                width: inked,
                 height,
                 ascent,
                 space_stretch: 0.0,
                 broken_word,
+                hyphen,
             });
-        };
-
-        while cursor < self.glyphs.len() {
-            let glyph = self.glyphs[cursor];
-            let next_advance = advance + glyph.advance;
-            let next_inked = if glyph.whitespace { inked } else { next_advance };
-
-            if next_inked > limit && cursor > start {
-                // The line is full: end it at the last opportunity, or inside the word if none.
-                let (end, line_width) = last_break.unwrap_or((cursor, inked));
-
-                close(start..end, line_width, last_break.is_none(), &mut lines);
-                start = end;
-                cursor = end;
-                advance = 0.0;
-                inked = 0.0;
-                last_break = None;
-
-                continue;
-            }
-
-            advance = next_advance;
-            inked = next_inked;
-            cursor += 1;
-
-            while next_break < self.breaks.len() && self.breaks[next_break].glyph < cursor {
-                next_break += 1;
-            }
-
-            if let Some(opportunity) =
-                self.breaks.get(next_break).filter(|opportunity| opportunity.glyph == cursor)
-            {
-                if opportunity.mandatory {
-                    close(start..cursor, inked, false, &mut lines);
-                    start = cursor;
-                    advance = 0.0;
-                    inked = 0.0;
-                    last_break = None;
-                } else {
-                    last_break = Some((cursor, inked));
-                }
-            }
-        }
-
-        if start < self.glyphs.len() {
-            close(start..self.glyphs.len(), inked, false, &mut lines);
+            start = end;
         }
 
         let mut y = 0.0;
@@ -279,7 +328,8 @@ impl Shaped {
                 TextAlign::Right => line.x = free,
                 TextAlign::Justify => {
                     let ends_paragraph = index + 1 == count || self.ends_with_newline(&line.glyphs);
-                    let spaces = self.inner_spaces(&line.glyphs);
+                    let (glyphs, _, range) = line.content(self);
+                    let spaces = inner_spaces(&glyphs[range]);
 
                     if !ends_paragraph && spaces > 0 {
                         line.space_stretch = free / spaces as f32;
@@ -291,25 +341,202 @@ impl Shaped {
         lines
     }
 
+    fn choose_break(
+        &self,
+        start: usize,
+        limit: f32,
+        next_break: &mut usize,
+    ) -> (usize, f32, bool, bool) {
+        let mut advance = 0.0;
+        let mut inked = 0.0;
+        let mut last_break = None;
+        for (cursor, glyph) in self.glyphs.iter().enumerate().skip(start) {
+            let next_advance = advance + if glyph.discretionary { 0.0 } else { glyph.advance };
+            let next_inked =
+                if glyph.whitespace || glyph.discretionary { inked } else { next_advance };
+            if next_inked > limit && cursor > start && self.glyphs[cursor - 1].start != glyph.start
+            {
+                if let Some((end, width, hyphen, resume)) = last_break {
+                    *next_break = resume;
+                    return (end, width, false, hyphen);
+                }
+                return (cursor, inked, true, false);
+            }
+            advance = next_advance;
+            inked = next_inked;
+
+            let end = cursor + 1;
+            while self.breaks.get(*next_break).is_some_and(|opportunity| opportunity.glyph < end) {
+                *next_break += 1;
+            }
+            if let Some(opportunity) = self.breaks.get(*next_break).filter(|b| b.glyph == end) {
+                if opportunity.mandatory {
+                    *next_break += 1;
+                    return (end, inked, false, false);
+                }
+                let width = if opportunity.hyphen { advance + glyph.advance } else { inked };
+                if width <= limit && (!opportunity.hyphen || inked > 0.0) {
+                    last_break = Some((end, width, opportunity.hyphen, *next_break + 1));
+                }
+            }
+        }
+        (self.glyphs.len(), inked, false, false)
+    }
+
+    fn unsafe_boundary(&self, index: usize) -> bool {
+        if index == 0 || index == self.glyphs.len() {
+            return false;
+        }
+        let glyph = &self.glyphs[index];
+        if glyph.unsafe_to_break {
+            return true;
+        }
+        if self.paragraphs.is_empty() {
+            return false;
+        }
+        // Style and font boundaries are shaped in separate buffers with joining context.
+        // Their first glyph may have no interior-cluster safety flag.
+        let run = self.runs.partition_point(|run| run.glyphs.end <= index);
+        self.runs[run].glyphs.start == index
+            && self.runs[run].level.is_rtl()
+            && self.runs[run - 1].level.is_rtl()
+            && !glyph.whitespace
+            && !self.glyphs[index - 1].whitespace
+    }
+
+    fn reshape_at_breaks(&self, range: Range<usize>) -> Option<LineShape> {
+        if !(self.unsafe_boundary(range.start) || self.unsafe_boundary(range.end)) {
+            return None;
+        }
+        let left = self.glyphs[range.start].start as usize;
+        let right = self.glyphs[range.end - 1].end as usize;
+        let first = self.runs.partition_point(|run| run.glyphs.end <= range.start);
+        let mut shape = LineShape { glyphs: Vec::new(), runs: Vec::new() };
+        for run in &self.runs[first..] {
+            let start = range.start.max(run.glyphs.start);
+            let end = range.end.min(run.glyphs.end);
+            if start >= end {
+                break;
+            }
+            let first_glyph = shape.glyphs.len();
+            let original = &self.glyphs[start..end];
+            let from = original[0].start as usize;
+            let to = original[original.len() - 1].end as usize;
+            if original[0].discretionary {
+                shape.glyphs.extend_from_slice(original);
+            } else {
+                shape_segment(
+                    &self.text[from..to],
+                    from,
+                    run.face,
+                    &self.spans[run.span],
+                    run.level,
+                    run.level.is_rtl().then(|| (&self.text[left..from], &self.text[to..right])),
+                    &mut shape.glyphs,
+                );
+            }
+            shape.runs.push(Run { glyphs: first_glyph..shape.glyphs.len(), ..run.clone() });
+        }
+        Some(shape)
+    }
+
+    pub(super) fn reorder_runs(
+        &self,
+        glyphs: &[Glyph],
+        runs: &[Run],
+        range: &Range<usize>,
+    ) -> Option<Vec<usize>> {
+        if self.paragraphs.is_empty() || range.is_empty() {
+            return None;
+        }
+        let offset = glyphs[range.start].start as usize;
+        let paragraph =
+            self.paragraphs.get(self.paragraphs.partition_point(|p| p.range.end <= offset))?;
+        let start = runs.partition_point(|run| run.glyphs.end <= range.start);
+        let end = runs.partition_point(|run| run.glyphs.start < range.end);
+        let whitespace =
+            glyphs[range.clone()].iter().rev().take_while(|glyph| glyph.whitespace).count();
+        let trailing_start = range.end - whitespace;
+        let levels = runs[start..end]
+            .iter()
+            .map(|run| {
+                if run.glyphs.start.max(range.start) >= trailing_start {
+                    paragraph.level
+                } else {
+                    run.level
+                }
+            })
+            .collect::<Vec<_>>();
+        Some(BidiInfo::reorder_visual(&levels).into_iter().map(|run| start + run).collect())
+    }
+
     fn ends_with_newline(&self, glyphs: &Range<usize>) -> bool {
         glyphs.end > glyphs.start
             && self.text.as_bytes()[self.glyphs[glyphs.end - 1].start as usize] == b'\n'
     }
-
-    /// The spaces of a line that are followed by more ink, which is where justification stretches.
-    fn inner_spaces(&self, glyphs: &Range<usize>) -> usize {
-        let Some(last_inked) = glyphs.clone().rev().find(|index| !self.glyphs[*index].whitespace)
-        else {
-            return 0;
-        };
-
-        (glyphs.start..last_inked).filter(|index| self.glyphs[*index].whitespace).count()
-    }
 }
 
-fn shape_segment(text: &str, base: usize, face_id: FaceId, span: &Span, glyphs: &mut Vec<Glyph>) {
+fn line_width(glyphs: &[Glyph], hyphen: bool) -> f32 {
+    let end = if hyphen {
+        glyphs.len()
+    } else {
+        glyphs
+            .iter()
+            .rposition(|glyph| !glyph.whitespace && !glyph.discretionary)
+            .map_or(0, |last| last + 1)
+    };
+    glyphs[..end]
+        .iter()
+        .enumerate()
+        .filter(|(index, glyph)| !glyph.discretionary || hyphen && index + 1 == end)
+        .map(|(_, glyph)| glyph.advance)
+        .sum()
+}
+
+/// Spaces followed by ink are the only ones justification stretches.
+fn inner_spaces(glyphs: &[Glyph]) -> usize {
+    let Some(last_inked) =
+        glyphs.iter().rposition(|glyph| !glyph.whitespace && !glyph.discretionary)
+    else {
+        return 0;
+    };
+    glyphs[..last_inked].iter().filter(|glyph| glyph.whitespace).count()
+}
+
+fn needs_bidi(character: char) -> bool {
+    !character.is_ascii()
+        && matches!(
+            bidi_class(character),
+            BidiClass::R
+                | BidiClass::AL
+                | BidiClass::AN
+                | BidiClass::RLE
+                | BidiClass::RLO
+                | BidiClass::RLI
+                | BidiClass::LRE
+                | BidiClass::LRO
+                | BidiClass::LRI
+                | BidiClass::FSI
+        )
+}
+
+pub(super) fn invisible_control(character: char) -> bool {
+    character.is_control()
+        || matches!(character, '\u{200e}' | '\u{200f}' | '\u{061c}'
+        | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+}
+
+fn shape_segment(
+    text: &str,
+    base: usize,
+    face_id: FaceId,
+    span: &Span,
+    level: Level,
+    context: Option<(&str, &str)>,
+    glyphs: &mut Vec<Glyph>,
+) {
     let face = fonts().face(face_id);
-    let shaped = fonts().shape(face_id, text);
+    let shaped = fonts().shape_run(face_id, text, level.is_rtl(), context);
     let scale = span.size / face.units_per_em;
     let infos = shaped.glyph_infos();
     let positions = shaped.glyph_positions();
@@ -318,7 +545,7 @@ fn shape_segment(text: &str, base: usize, face_id: FaceId, span: &Span, glyphs: 
     for (info, position) in infos.iter().zip(positions) {
         let start = info.cluster as usize;
         let character = text[start..].chars().next().unwrap_or(' ');
-        let control = character.is_control();
+        let control = invisible_control(character);
 
         glyphs.push(Glyph {
             id: info.glyph_id as u16,
@@ -332,17 +559,23 @@ fn shape_segment(text: &str, base: usize, face_id: FaceId, span: &Span, glyphs: 
             start: (base + start) as u32,
             end: 0,
             whitespace: character.is_whitespace(),
+            discretionary: false,
+            unsafe_to_break: info.unsafe_to_break(),
         });
     }
 
-    // Left-to-right clusters grow monotonically: a glyph covers the text up to the next cluster.
-    let end_of_text = (base + text.len()) as u32;
-
-    for index in first..glyphs.len() {
-        let start = glyphs[index].start;
-        let next = glyphs[index + 1..].iter().map(|glyph| glyph.start).find(|other| *other > start);
-
-        glyphs[index].end = next.unwrap_or(end_of_text);
+    // Line breaking uses logical order. Keep the shaper's order within each cluster.
+    if level.is_rtl() {
+        glyphs[first..].sort_by_key(|glyph| glyph.start);
+    }
+    let mut end = (base + text.len()) as u32;
+    for cluster in glyphs[first..].chunk_by_mut(|a, b| a.start == b.start).rev() {
+        let unsafe_to_break = cluster.iter().any(|glyph| glyph.unsafe_to_break);
+        for glyph in cluster.iter_mut() {
+            glyph.end = end;
+            glyph.unsafe_to_break = unsafe_to_break;
+        }
+        end = cluster[0].start;
     }
 }
 
@@ -363,7 +596,8 @@ fn find_breaks(text: &str, glyphs: &[Glyph]) -> Vec<Break> {
         let mandatory = opportunity == BreakOpportunity::Mandatory && offset < text.len();
 
         if glyph > 0 && (glyph < glyphs.len() || mandatory) {
-            breaks.push(Break { glyph, mandatory });
+            let hyphen = text[..offset].ends_with('\u{00ad}');
+            breaks.push(Break { glyph, mandatory, hyphen });
         }
     }
 
@@ -413,6 +647,85 @@ mod tests {
                 shaped.text[start..end].trim_end().to_owned()
             })
             .collect()
+    }
+
+    #[test]
+    fn mixed_direction_runs_keep_numeric_order_and_arabic_joining() {
+        let mixed = shaped("Invoice (42) مرحبا");
+        let line = &mixed.lines(f32::INFINITY, TextAlign::Left)[0];
+        assert!(mixed.reorder_runs(&mixed.glyphs, &mixed.runs, &line.glyphs).is_some());
+        assert!(mixed.runs.iter().any(|run| run.level.is_rtl()));
+        let digits = mixed
+            .glyphs
+            .iter()
+            .filter_map(|g| {
+                let text = &mixed.text[g.start as usize..g.end as usize];
+                text.as_bytes().first().filter(|b| b.is_ascii_digit()).copied()
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(&digits, b"42");
+        let joined = shaped("مرحبا");
+        let mut first = joined.spans[0].clone();
+        first.text = "مر".into();
+        let mut second = joined.spans[0].clone();
+        second.text = "حبا".into();
+        let split = Shaped::new(vec![first, second]);
+        assert_eq!(
+            joined.glyphs.iter().map(|g| g.id).collect::<Vec<_>>(),
+            split.glyphs.iter().map(|g| g.id).collect::<Vec<_>>()
+        );
+    }
+
+    #[test]
+    fn rejoins_arabic_at_each_line_edge_without_losing_source_clusters() {
+        let word = "بببببببببببب";
+        let original = shaped(word);
+        let lines = original.lines(30.0, TextAlign::Left);
+        assert!(lines.len() > 1);
+        assert!(lines.iter().all(|line| line.width <= 30.01));
+        assert!(lines.iter().all(|line| line.reshaped.is_some()));
+        let mut rebuilt = String::new();
+        for line in &lines {
+            let original_glyphs = &original.glyphs[line.glyphs.clone()];
+            let from = original_glyphs[0].start as usize;
+            let to = original_glyphs[original_glyphs.len() - 1].end as usize;
+            assert_eq!(from, rebuilt.len());
+            let source = &word[from..to];
+            rebuilt.push_str(source);
+            let isolated = shaped(source);
+            let (glyphs, _, range) = line.content(&original);
+            let drawn: Vec<_> = glyphs[range].iter().map(|glyph| glyph.id).collect();
+            let expected: Vec<_> = isolated.glyphs.iter().map(|glyph| glyph.id).collect();
+            assert_eq!(drawn, expected, "line edges must use their unjoined glyphs");
+        }
+        assert_eq!(rebuilt, word);
+    }
+
+    #[test]
+    fn a_discretionary_hyphen_only_adds_width_when_chosen() {
+        let word = shaped("re\u{00ad}make");
+        let compact = word.lines(f32::INFINITY, TextAlign::Left);
+        assert!(!compact[0].hyphen);
+        let plain = shaped("remake").lines(f32::INFINITY, TextAlign::Left);
+        assert!((compact[0].width - plain[0].width).abs() < 0.25);
+        let prefix = shaped("re-").lines(f32::INFINITY, TextAlign::Left)[0].width;
+        let wrapped = word.lines(prefix + 0.02, TextAlign::Left);
+        assert!(wrapped[0].hyphen);
+        assert!((wrapped[0].width - prefix).abs() < 0.25);
+        assert!(!word.lines(prefix - 0.05, TextAlign::Left)[0].hyphen);
+    }
+
+    #[test]
+    fn revisits_a_discretionary_boundary_after_wrapping_earlier() {
+        let mut span = shaped("mm abcdefghijkl\u{00ad}imnopqrstuvwxyz").spans[0].clone();
+        span.face = crate::fonts::fonts().resolve(crate::fonts::Family::HELVETICA, 400.0, false).0;
+        span.size = 12.0;
+        let wrapped = Shaped::new(vec![span]);
+
+        let lines = wrapped.lines(90.0, TextAlign::Left);
+        assert_eq!(&texts(&wrapped, 90.0)[..2], ["mm", "abcdefghijkl\u{00ad}"]);
+        assert!(lines[1].hyphen);
+        assert!(lines[1].width <= 90.01);
     }
 
     #[test]

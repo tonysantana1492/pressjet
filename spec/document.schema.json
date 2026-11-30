@@ -571,6 +571,10 @@
               "maxLength": 64,
               "description": "When the document was made, ISO 8601. Needed for PDF/A-2b; the engine reads no clock."
             },
+            "associatedFiles": {
+              "type": "array", "minItems": 1, "maxItems": 8,
+              "items": { "$ref": "#/$defs/associatedFile" }
+            },
             "conformance": {
               "description": "Standards the PDF is written to and validated against.",
               "oneOf": [
@@ -658,6 +662,110 @@
         }
       }
     },
+    "field": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "properties",
+        "children"
+      ],
+      "properties": {
+        "type": {
+          "const": "field"
+        },
+        "properties": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "name",
+            "label",
+            "style"
+          ],
+          "properties": {
+            "kind": {
+              "enum": [
+                "text",
+                "checkbox"
+              ]
+            },
+            "name": {
+              "type": "string",
+              "pattern": "^[a-zA-Z0-9_-]{1,64}$"
+            },
+            "label": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 150
+            },
+            "value": {
+              "type": [
+                "string",
+                "boolean"
+              ]
+            },
+            "readOnly": {
+              "type": "boolean"
+            },
+            "required": {
+              "type": "boolean"
+            },
+            "style": {
+              "allOf": [
+                {
+                  "$ref": "#/$defs/style"
+                },
+                {
+                  "required": [
+                    "width",
+                    "height"
+                  ],
+                  "properties": {
+                    "width": {
+                      "type": "number",
+                      "minimum": 12,
+                      "maximum": 750
+                    },
+                    "height": {
+                      "type": "number",
+                      "minimum": 12,
+                      "maximum": 750
+                    }
+                  }
+                }
+              ]
+            }
+          },
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "checkbox"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "value": {
+                "type": "boolean"
+              }
+            }
+          },
+          "else": {
+            "properties": {
+              "value": {
+                "type": "string",
+                "maxLength": 200
+              }
+            }
+          }
+        },
+        "children": {
+          "type": "array",
+          "maxItems": 0
+        }
+      }
+    },
     "page": {
       "type": "object",
       "description": "A page template. Content that does not fit continues on new pages of the same size and style.",
@@ -689,7 +797,7 @@
         "children": {
           "type": "array",
           "items": {
-            "$ref": "#/$defs/block"
+            "oneOf": [{ "$ref": "#/$defs/block" }, { "$ref": "#/$defs/field" }]
           }
         }
       }
@@ -1283,11 +1391,25 @@
         }
       }
     },
+    "associatedFile": {
+      "type": "object", "additionalProperties": false,
+      "required": ["name", "mediaType", "description", "relationship", "base64"],
+      "properties": {
+        "name": { "type": "string", "pattern": "^[a-zA-Z0-9_-][a-zA-Z0-9_.-]{0,127}$" },
+        "mediaType": { "type": "string" },
+        "description": { "type": "string", "minLength": 1, "maxLength": 256 },
+        "relationship": { "enum": ["source", "data", "supplement"] },
+        "base64": { "type": "string", "minLength": 4 }
+      }
+    },
     "standard": {
       "type": "string",
       "enum": [
         "pdf-a-2b",
-        "pdf-ua-1"
+        "pdf-a-3b",
+        "pdf-a-4f",
+        "pdf-ua-1",
+        "pdf-ua-2"
       ]
     }
   }

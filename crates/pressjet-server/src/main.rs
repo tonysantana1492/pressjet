@@ -12,6 +12,7 @@
 //!   can still be probed.
 
 mod config;
+mod dev;
 mod fonts;
 mod html;
 mod keys;
@@ -24,6 +25,7 @@ mod protocol;
 mod report;
 mod server;
 mod template;
+mod template_registry;
 mod worker;
 
 use std::io::{Read, Write};
@@ -76,6 +78,8 @@ Usage:
   pressjet check <file> [--json]    Report layout problems without writing a PDF
   pressjet template check <template> <data>          Check a v1 template against JSON data
   pressjet template render <template> <data> <pdf>   Write a PDF from a v1 template
+  pressjet dev <source> --data <data>               Preview a local template while editing
+  pressjet redact <input.pdf> <rectangles.json> <output.pdf>
   pressjet compile <file.html>      Print the native document an HTML file compiles to
   pressjet mcp [--workspace <dir>]  Run the local MCP server over standard input and output
   pressjet guide [topic]            Print the document format guide, or one section of it
@@ -134,6 +138,8 @@ fn main() {
             }
         },
         ["template", args @ ..] => template::command(args),
+        ["dev", args @ ..] => report(dev::command(args)),
+        ["redact", input, rectangles, output] => report(redact(input, rectangles, output)),
         ["compile", input] => report(read_request(input, false).map(|body| println!("{body}"))),
         ["guide"] => {
             println!("{}", GUIDE.trim_end());
@@ -528,13 +534,16 @@ fn layout_report(body: &Value) -> Result<Value, String> {
         pressjet_engine::run(Operation::Check, request.to_string().as_bytes(), &LOCAL_LIMITS, None)
             .map_err(|error| error.message)?;
     let mut report: Value = serde_json::from_slice(&bytes).map_err(|error| error.to_string())?;
+    append_html_diagnostics(&mut report);
+    Ok(report)
+}
+
+fn append_html_diagnostics(report: &mut Value) {
     let compiled = COMPILED.with(|found| found.borrow().clone());
 
     if let Some(diagnostics) = report["diagnostics"].as_array_mut() {
         diagnostics.splice(0..0, compiled);
     }
-
-    Ok(report)
 }
 
 /// Reads a page list such as `1,3-5` into page numbers.
@@ -621,7 +630,10 @@ fn render(arguments: &[&str]) -> Result<(), String> {
         .into_iter()
         .find(|operation| {
             keys::operation_name(*operation) == name
-                && !matches!(operation, Operation::Sign | Operation::Html)
+                && !matches!(
+                    operation,
+                    Operation::Sign | Operation::Html | Operation::TemplateRender
+                )
         })
         .ok_or_else(|| format!("unknown operation \"{name}\""))?;
     let image_prefix = option(arguments, &["--png"])?;
@@ -885,13 +897,17 @@ async fn watch_keys(app: Arc<server::App>, path: std::path::PathBuf) {
 }
 
 async fn serve(config: Arc<Config>, keys: KeyRing) -> std::io::Result<()> {
+    let templates = match std::env::var_os("PRESSJET_TEMPLATE_DIR") {
+        Some(directory) => Some(template_registry::load(Path::new(&directory))?),
+        None => None,
+    };
     let pool = pool::Pool::new(config.clone())?;
 
     pool.warm();
 
     let listener = tokio::net::TcpListener::bind((config.host.as_str(), config.port)).await?;
     let key_count = keys.len();
-    let app = Arc::new(server::App::new(config.clone(), pool.clone(), keys));
+    let app = Arc::new(server::App::new(config.clone(), pool.clone(), keys, templates));
 
     if let Authentication::File(path) = &config.authentication {
         tokio::spawn(watch_keys(app.clone(), path.clone()));
@@ -918,6 +934,41 @@ async fn serve(config: Arc<Config>, keys: KeyRing) -> std::io::Result<()> {
     pool.close();
 
     Ok(())
+}
+
+fn redact(input: &str, rectangles: &str, output: &str) -> Result<(), String> {
+    let read = |path: &str, limit: u64| -> Result<Vec<u8>, String> {
+        let mut bytes = Vec::new();
+        std::fs::File::open(path)
+            .and_then(|file| file.take(limit + 1).read_to_end(&mut bytes))
+            .map_err(|error| format!("{path}: {error}"))?;
+        if bytes.len() as u64 > limit {
+            return Err(format!("{path} exceeds its byte limit"));
+        }
+        Ok(bytes)
+    };
+    let source = read(input, 32 * 1024 * 1024)?;
+    let regions = serde_json::from_slice(&read(rectangles, 128 * 1024)?)
+        .map_err(|error| format!("invalid rectangles JSON: {error}"))?;
+    let pdf = pressjet_engine::redact_flattened(&source, &regions, &LOCAL_LIMITS)?;
+    use std::os::unix::fs::OpenOptionsExt;
+    let target = Path::new(output);
+    let folder = target.parent().ok_or("Redaction needs an output file")?;
+    let mut nonce = [0; 16];
+    getrandom::fill(&mut nonce).map_err(|error| error.to_string())?;
+    let suffix = nonce.iter().map(|byte| format!("{byte:02x}")).collect::<String>();
+    let temporary = folder.join(format!(".pressjet-redaction-{suffix}.tmp"));
+    let mut file = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(&temporary)
+        .map_err(|error| format!("{output}: {error}"))?;
+    let result = file.write_all(&pdf).and_then(|()| file.sync_all());
+    drop(file);
+    let published = result.and_then(|()| std::fs::hard_link(&temporary, target));
+    let _ = std::fs::remove_file(&temporary);
+    published.map_err(|error| format!("{output}: {error}"))
 }
 
 #[cfg(test)]

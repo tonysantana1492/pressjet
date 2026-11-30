@@ -128,13 +128,24 @@ pub struct SignatureDetails {
     pub name: String,
     pub reason: String,
     pub signing_time: OffsetDateTime,
+    certify: bool,
 }
 
-/// Only a name, a reason and a time cross the boundary; anything else is refused.
+/// Certification is an opt-in policy of the same signing operation.
 pub fn read_signature_details(value: Option<&Value>) -> Result<SignatureDetails, String> {
     let invalid = || "Invalid signature details".to_string();
-    let fields =
-        value.and_then(Value::as_object).filter(|fields| fields.len() == 3).ok_or_else(invalid)?;
+    let fields = value
+        .and_then(Value::as_object)
+        .filter(|fields| {
+            fields
+                .keys()
+                .all(|key| matches!(key.as_str(), "name" | "reason" | "signingTime" | "certify"))
+        })
+        .ok_or_else(invalid)?;
+    let certify = match fields.get("certify") {
+        None => false,
+        Some(value) => value.as_bool().ok_or_else(invalid)?,
+    };
 
     let text = |name: &str| {
         fields
@@ -148,6 +159,7 @@ pub fn read_signature_details(value: Option<&Value>) -> Result<SignatureDetails,
     };
 
     Ok(SignatureDetails {
+        certify,
         name: text("name")?,
         reason: text("reason")?,
         signing_time: fields
@@ -190,6 +202,26 @@ fn add_placeholder(
 ) -> Result<(), String> {
     let broken = || "The PDF could not be prepared for signing".to_string();
     let first_page = document.get_pages().into_values().next().ok_or("Empty PDF")?;
+    let catalog_id =
+        document.trailer.get(b"Root").and_then(Object::as_reference).map_err(|_| broken())?;
+    let catalog = document.get_dictionary(catalog_id).map_err(|_| broken())?;
+    if catalog.has(b"Perms") && details.certify {
+        return Err(
+            "Certification needs a document without an existing permissions dictionary".into()
+        );
+    }
+    if details.certify && crate::redact::signed(document) {
+        return Err("Certification must be the first signature".into());
+    }
+    if let Ok(permissions) = catalog.get(b"Perms")
+        && document
+            .dereference(permissions)
+            .ok()
+            .and_then(|(_, value)| value.as_dict().ok())
+            .is_some_and(|policy| policy.has(b"DocMDP"))
+    {
+        return Err("The document already carries a certification signature".into());
+    }
     let range = Object::Integer(RANGE_PLACEHOLDER);
     let mut signature = Dictionary::new();
 
@@ -207,7 +239,23 @@ fn add_placeholder(
     signature.set("Name", text_string(&details.name));
     signature.set("Location", text_string(&signing.location));
 
+    if details.certify {
+        let mut parameters = Dictionary::new();
+        parameters.set("Type", name("TransformParams"));
+        parameters.set("P", 1);
+        parameters.set("V", name("1.2"));
+        let mut reference = Dictionary::new();
+        reference.set("Type", name("SigRef"));
+        reference.set("TransformMethod", name("DocMDP"));
+        reference.set("TransformParams", parameters);
+        signature.set("Reference", vec![Object::Dictionary(reference)]);
+    }
     let signature_id = document.add_object(signature);
+    if details.certify {
+        let mut permissions = Dictionary::new();
+        permissions.set("DocMDP", signature_id);
+        document.get_dictionary_mut(catalog_id).map_err(|_| broken())?.set("Perms", permissions);
+    }
     let mut widget = Dictionary::new();
 
     widget.set("Type", name("Annot"));
@@ -246,8 +294,6 @@ fn add_placeholder(
 
     append(document, first_page, b"Annots")?;
 
-    let catalog_id =
-        document.trailer.get(b"Root").and_then(Object::as_reference).map_err(|_| broken())?;
     let form =
         document.get_dictionary(catalog_id).map_err(|_| broken())?.get(b"AcroForm").ok().cloned();
 
@@ -567,6 +613,41 @@ mod tests {
         assert_eq!(super::unique_offset(b"before marker after", b"marker"), Some(7));
         assert_eq!(super::unique_offset(b"twice twice", b"twice"), None);
         assert_eq!(super::unique_offset(b"absent", b"marker"), None);
+    }
+
+    #[test]
+    fn certification_marks_the_catalog_and_rejects_an_existing_signature() {
+        let (_, archive) = archive();
+        let signer = super::Signer {
+            identity: Identity::from_pkcs12(&archive, PASSPHRASE).expect("identity"),
+            location: String::new(),
+            contact: String::new(),
+        };
+        let details = read_signature_details(Some(&json!({
+            "name": "Test signer", "reason": "Final", "signingTime": "2026-11-03T12:00:00Z",
+            "certify": true
+        })))
+        .unwrap();
+        let certified = sign_document(&document(), &details, &signer).unwrap();
+        let parsed = lopdf::Document::load_mem(&certified).unwrap();
+        let permissions = parsed.catalog().unwrap().get(b"Perms").unwrap().as_dict().unwrap();
+        let reference = permissions.get(b"DocMDP").unwrap().as_reference().unwrap();
+        let signed = parsed.get_dictionary(reference).unwrap();
+        let entry = signed.get(b"Reference").unwrap().as_array().unwrap()[0].as_dict().unwrap();
+        assert_eq!(entry.get(b"TransformMethod").unwrap().as_name().unwrap(), b"DocMDP");
+        assert_eq!(
+            entry
+                .get(b"TransformParams")
+                .unwrap()
+                .as_dict()
+                .unwrap()
+                .get(b"P")
+                .unwrap()
+                .as_i64()
+                .unwrap(),
+            1
+        );
+        assert!(sign_document(&certified, &details, &signer).is_err());
     }
 
     #[test]

@@ -1,13 +1,16 @@
 //! Document generation from a layout tree: validate, lay out, paginate, paint.
 
+mod attachments;
 mod check;
 mod engine;
+mod fields;
 mod paginate;
 mod paint;
 pub mod style;
 mod table;
 pub mod text;
 pub(crate) mod tree;
+mod ua2;
 
 use std::collections::HashSet;
 use std::rc::Rc;
@@ -19,6 +22,7 @@ use crate::layout::paginate::LaidPage;
 use crate::layout::tree::{Node, PageSource};
 use crate::limits::Limits;
 
+pub(crate) use check::checked_pdf;
 pub use check::{check, check_layout, page_lines};
 
 /// The laid-out pages of a document and, for each, which page node of the request it came from.
@@ -30,6 +34,7 @@ struct Laid {
 /// Where a named node was placed: the page it first appears on (from 0) and its box there, in
 /// points from the page's top left corner.
 pub(crate) struct Anchor {
+    pub node_id: u32,
     pub name: Rc<str>,
     pub page: usize,
     pub left: f32,
@@ -54,6 +59,7 @@ pub(crate) fn anchors(pages: &[LaidPage]) -> Vec<Anchor> {
             && seen.insert(name.clone())
         {
             found.push(Anchor {
+                node_id: node.id,
                 name: name.clone(),
                 page,
                 left,
@@ -138,11 +144,30 @@ fn generate_with_fonts(
 ) -> Result<Vec<u8>, String> {
     let stamped = crate::verification::stamp(layout);
     let layout = stamped.as_ref().or(layout);
-    let tree::Document { title, author, lang, created, conformance, pages, structure } =
-        tree::build(layout, limits, assets)?;
-    let pages = lay_out(pages, limits)?.pages;
-    let info = paint::Info { title, author, lang, created, conformance };
-    let pdf = paint::write(info, &structure, &pages)?;
+    let mut document = tree::build(layout, limits, assets)?;
+    let laid = lay_out(std::mem::take(&mut document.pages), limits)?;
+    paint_document(document, &laid, limits)
+}
+
+fn paint_document(
+    document: tree::Document,
+    laid: &Laid,
+    limits: &Limits,
+) -> Result<Vec<u8>, String> {
+    let tree::Document {
+        title,
+        author,
+        lang,
+        created,
+        conformance,
+        structure,
+        has_fields,
+        attachments,
+        ..
+    } = document;
+    let info = paint::Info { title, author, lang, created, conformance, attachments };
+    let pdf = paint::write(info, &structure, &laid.pages)?;
+    let pdf = if has_fields { fields::add_widgets(&pdf, &laid.pages)? } else { pdf };
 
     if pdf.len() > limits.maximum_response_bytes {
         return Err("PDF byte budget exceeded".into());

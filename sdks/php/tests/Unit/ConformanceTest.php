@@ -8,6 +8,7 @@ use PHPUnit\Framework\TestCase;
 use Pressjet\Barcode;
 use Pressjet\DiagnosticCode;
 use Pressjet\Document;
+use Pressjet\Field;
 use Pressjet\Image;
 use Pressjet\Node;
 use Pressjet\Page;
@@ -59,6 +60,42 @@ final class ConformanceTest extends TestCase
         self::assertEquals($fixture, $built);
     }
 
+    public function testAssociatedFilesSerializeWithTheirOriginalBytes(): void
+    {
+        $file = [
+            'name' => 'invoice.json',
+            'mediaType' => 'application/json',
+            'description' => 'Original invoice data',
+            'relationship' => 'data',
+            'base64' => base64_encode('{"invoice":42}'),
+        ];
+        $document = \Pressjet\document([
+            'conformance' => 'pdf-a-3b',
+            'associatedFiles' => [$file],
+        ], new Page());
+
+        $json = json_decode($document->toJson(), true, 512, JSON_THROW_ON_ERROR);
+
+        self::assertIsArray($json);
+        self::assertIsArray($json['properties']);
+        self::assertSame([$file], $json['properties']['associatedFiles']);
+    }
+
+    public function testPagePreservesAnUncheckedField(): void
+    {
+        $field = \Pressjet\field([
+            'kind' => 'checkbox',
+            'name' => 'accept',
+            'label' => 'Accept',
+            'style' => ['width' => 18, 'height' => 18],
+            'value' => false,
+        ]);
+        $page = \Pressjet\page([], $field);
+
+        self::assertSame([$field], $page->children);
+        self::assertFalse($field->properties['value']);
+    }
+
     public function testVerificationKeysMatchTheSchema(): void
     {
         $fields = self::definition('document')->properties;
@@ -83,6 +120,7 @@ final class ConformanceTest extends TestCase
     public function testNodePropertiesMatchTheSchema(): void
     {
         $classes = [
+            'field' => Field::PROPERTIES,
             'document' => Document::PROPERTIES,
             'page' => Page::PROPERTIES,
             'view' => View::PROPERTIES,

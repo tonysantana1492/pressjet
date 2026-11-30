@@ -102,7 +102,11 @@ fn parse_hex(text: &str) -> Option<Digest32> {
 }
 
 pub fn operation_name(operation: Operation) -> &'static str {
-    operation.path().trim_start_matches("/v1/")
+    if operation == Operation::TemplateRender {
+        "template-render"
+    } else {
+        operation.path().trim_start_matches("/v1/")
+    }
 }
 
 fn operation_from_name(name: &str) -> Option<Operation> {
@@ -225,6 +229,9 @@ fn read_key(entry: &Map<String, Value>, index: usize) -> Result<(Digest32, Key),
 
     if kind == Kind::Publishable && operations.contains(&Operation::Sign) {
         return Err(format!("{at}: a publishable key cannot sign"));
+    }
+    if kind == Kind::Publishable && operations.contains(&Operation::TemplateRender) {
+        return Err(format!("{at}: a publishable key cannot render stored templates"));
     }
 
     let allowed_origins =

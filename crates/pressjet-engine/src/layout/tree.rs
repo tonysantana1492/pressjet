@@ -5,10 +5,11 @@
 //! refusal names the failing place as a JSON Pointer into the layout.
 
 use std::cell::{OnceCell, RefCell};
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::rc::Rc;
 use std::sync::Arc;
 
+use krilla::configure::Archival;
 use serde_json::{Map, Value};
 
 use crate::barcode::{Format, Spec, Symbol, encode};
@@ -246,8 +247,17 @@ impl TextBlock {
 /// The properties a node of `kind` may carry, or `None` for a kind the format does not have.
 pub(crate) fn properties_of(kind: &str) -> Option<&'static [&'static str]> {
     Some(match kind {
-        "document" => &["title", "author", "lang", "created", "conformance", "verification"],
+        "document" => &[
+            "title",
+            "author",
+            "lang",
+            "created",
+            "conformance",
+            "verification",
+            "associatedFiles",
+        ],
         "page" => &["size", "style"],
+        "field" => &["kind", "name", "label", "value", "readOnly", "required", "style"],
         "view" => &[
             "fixed",
             "hideOnFirstPage",
@@ -389,10 +399,11 @@ pub struct Structure {
 /// The standards a document is written to.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Conformance {
-    /// PDF/A-2b: self-contained for archiving.
-    pub archival: bool,
-    /// PDF/UA-1: tagged for assistive technology.
+    /// A requested archival profile.
+    pub archival: Option<Archival>,
+    /// Tagged for assistive technology.
     pub accessible: bool,
+    pub ua2: bool,
 }
 
 #[derive(Clone)]
@@ -434,6 +445,7 @@ pub struct Node {
     pub page_number_text: Option<Rc<str>>,
     pub picture: Option<Arc<Picture>>,
     pub barcode: Option<Box<Barcode>>,
+    pub(super) field: Option<Box<super::fields::Field>>,
     pub frame: Frame,
     pub lines: Vec<Line>,
     /// Set on the two halves of a text split across pages: their lines are not laid out again.
@@ -502,6 +514,8 @@ pub struct Document {
     /// When the document was made, as the request states it; the engine reads no clock.
     pub created: Option<time::OffsetDateTime>,
     pub conformance: Conformance,
+    pub has_fields: bool,
+    pub(super) attachments: Vec<krilla::embed::EmbeddedFile>,
     pub pages: Vec<PageSource>,
     /// The logical structure by node id, built only for a tagged document.
     pub structure: Vec<Option<Structure>>,
@@ -560,12 +574,27 @@ fn conformance(value: &Value) -> Option<Conformance> {
         _ => return None,
     };
     let mut result = Conformance::default();
+    if names.contains(&"pdf-ua-2") && names.len() != 1 {
+        return None;
+    }
 
     for name in names {
-        match name {
-            "pdf-a-2b" => result.archival = true,
-            "pdf-ua-1" => result.accessible = true,
+        let archival = match name {
+            "pdf-a-2b" => Some(Archival::A2_B),
+            "pdf-a-3b" => Some(Archival::A3_B),
+            "pdf-a-4f" => Some(Archival::A4F),
+            "pdf-ua-1" | "pdf-ua-2" => {
+                result.accessible = true;
+                result.ua2 = name == "pdf-ua-2";
+                None
+            }
             _ => return None,
+        };
+        if let Some(profile) = archival {
+            if result.archival.is_some_and(|other| other != profile) {
+                return None;
+            }
+            result.archival = Some(profile);
         }
     }
 
@@ -616,15 +645,40 @@ struct Builder<'a> {
     pointers: Option<Vec<String>>,
     /// The logical structure by node id, collected only for a tagged document.
     structure: Option<Vec<Option<Structure>>>,
+    ua2: bool,
     /// What a verification code's `{signature}` signs: version, id and digest.
     pub(crate) signed: Option<Rc<str>>,
     /// The ids named so far, which must be unique.
     anchors: std::collections::HashSet<String>,
+    field_names: std::collections::HashSet<String>,
+    paragraphs: HashMap<String, Rc<TextBlock>>,
+    minimum_shared_text_bytes: usize,
 }
 
 const INVALID: &str = "Invalid visual layout";
 
 impl Builder<'_> {
+    fn text_block(&mut self, spans: Vec<Span>) -> Rc<TextBlock> {
+        // Repeated pages reuse short labels as well as paragraphs. Keep the cache bounded
+        // and leave rich text and page-number substitutions on their existing paths.
+        if let [span] = spans.as_slice()
+            && (self.minimum_shared_text_bytes..=4096).contains(&span.text.len())
+        {
+            if let Some(block) = self.paragraphs.get(&span.text) {
+                // Face, size, line height, color, links and decoration all affect the result.
+                if block.spans == spans {
+                    return block.clone();
+                }
+            } else if self.paragraphs.len() < 256 {
+                let key = span.text.clone();
+                let block = TextBlock::new(spans);
+                self.paragraphs.insert(key, block.clone());
+                return block;
+            }
+        }
+        TextBlock::new(spans)
+    }
+
     fn load_picture(&mut self, source: Option<&Value>) -> Result<Arc<Picture>, String> {
         let attached = self.assets.and_then(|assets| assets.get(source?.as_str()?));
         match attached {
@@ -729,6 +783,8 @@ impl Builder<'_> {
             "keepTogether",
             "keepWithNext",
             "inlineBaseline",
+            "readOnly",
+            "required",
         ] {
             if properties.get(name).is_some_and(|value| !value.is_boolean()) {
                 return Err(self.at("expected a boolean", &format!("/properties/{name}")));
@@ -816,7 +872,7 @@ impl Builder<'_> {
             && conformance(value).is_none()
         {
             return Err(self.at(
-                "conformance is pdf-a-2b, pdf-ua-1 or a list of them",
+                "conformance is pdf-a-2b, pdf-a-3b, pdf-a-4f, pdf-ua-1, pdf-ua-2 or a compatible list",
                 "/properties/conformance",
             ));
         }
@@ -827,6 +883,13 @@ impl Builder<'_> {
 
         if !known_size {
             return Err(self.at("unknown page size", "/properties/size"));
+        }
+
+        if self.ua2
+            && properties.contains_key("id")
+            && properties.get("role").and_then(Value::as_str) != Some("heading")
+        {
+            return Err(self.at("PDF/UA-2 named destinations need a heading", "/properties/id"));
         }
 
         let hierarchy = match parent {
@@ -877,6 +940,19 @@ impl Builder<'_> {
     ) -> Result<Node, String> {
         let (kind, properties, children) = self.inspect(value, Some(parent), depth)?;
         let id = (self.nodes - 1) as u32;
+        let field = if kind == "field" {
+            if parent != "page" || !children.is_empty() || !parent_style.transform.is_empty() {
+                return Err(self.at("fields must be empty direct children of a page", ""));
+            }
+            let field = super::fields::Field::parse(properties)
+                .map_err(|error| self.at(error, "/properties"))?;
+            if !self.field_names.insert(field.name.clone()) {
+                return Err(self.at("another field has this name", "/properties/name"));
+            }
+            Some(Box::new(field))
+        } else {
+            None
+        };
         let mut style =
             Style::resolve(properties.get("style").and_then(Value::as_object), container)
                 .map_err(|reason| self.at(reason, "/properties/style"))?;
@@ -903,7 +979,7 @@ impl Builder<'_> {
             hide_on_first_page: flag("hideOnFirstPage").unwrap_or(false),
             // An image never splits across pages.
             // Images and barcodes never split across pages.
-            wrap: !matches!(kind, "image" | "barcode") && flag("wrap").unwrap_or(true),
+            wrap: !matches!(kind, "image" | "barcode" | "field") && flag("wrap").unwrap_or(true),
             keep_together: flag("keepTogether").unwrap_or(false),
             keep_with_next: flag("keepWithNext").unwrap_or(false),
             role,
@@ -919,6 +995,7 @@ impl Builder<'_> {
             page_number_text: None,
             picture: None,
             barcode: None,
+            field,
             frame: Frame::default(),
             lines: Vec::new(),
             lines_kept: false,
@@ -961,7 +1038,7 @@ impl Builder<'_> {
 
                 node.page_number_text = template.map(Rc::from);
                 node.numbered = node.page_number_text.is_some();
-                node.text = Some(TextBlock::new(spans));
+                node.text = Some(self.text_block(spans));
             }
             Kind::Page | Kind::View => {
                 for (index, child) in children.iter().enumerate() {
@@ -1232,7 +1309,11 @@ fn build_with(
         path: Vec::new(),
         pointers: with_pointers.then(Vec::new),
         structure: None,
+        ua2: false,
         anchors: std::collections::HashSet::new(),
+        field_names: std::collections::HashSet::new(),
+        paragraphs: HashMap::new(),
+        minimum_shared_text_bytes: 24,
         signed: crate::verification::current_identity(),
     };
     let root = layout.ok_or_else(|| format!("{INVALID}: the request has no layout"))?;
@@ -1240,16 +1321,41 @@ fn build_with(
     let expanded = super::table::expand(root).map_err(|reason| format!("{INVALID}: {reason}"))?;
     let root = expanded.as_ref().unwrap_or(root);
     let (_, properties, children) = builder.inspect(root, None, 0)?;
+    if children.len() > 1 {
+        builder.minimum_shared_text_bytes = 1;
+    }
     let standards = properties.get("conformance").and_then(conformance).unwrap_or_default();
 
     if standards.accessible {
         builder.structure = Some(Vec::new());
     }
+    builder.ua2 = standards.ua2;
 
-    if standards.archival && properties.get("created").is_none() {
-        return Err(builder.at("pdf-a-2b needs the document's created date", "/properties/created"));
-    }
     let text = |name: &str| properties.get(name).and_then(Value::as_str).map(str::to_owned);
+    let created = text("created").as_deref().and_then(crate::dates::parse);
+    if standards.archival.is_some() && created.is_none() {
+        return Err(
+            builder.at("archival PDF needs the document's created date", "/properties/created")
+        );
+    }
+    let attachments = match (standards.archival, properties.get("associatedFiles"), created) {
+        (Some(Archival::A3_B | Archival::A4F), Some(input), Some(date)) => {
+            super::attachments::parse(input, super::attachments::pdf_date(date))
+                .map_err(|error| builder.at(error, "/properties/associatedFiles"))?
+        }
+        (Some(Archival::A3_B | Archival::A4F), None, _) => {
+            return Err(
+                builder.at("this profile needs associated files", "/properties/associatedFiles")
+            );
+        }
+        (_, Some(_), _) => {
+            return Err(builder.at(
+                "associated files require pdf-a-3b or pdf-a-4f",
+                "/properties/associatedFiles",
+            ));
+        }
+        _ => Vec::new(),
+    };
     let mut pages = Vec::new();
 
     for (index, child) in children.iter().enumerate() {
@@ -1276,12 +1382,19 @@ fn build_with(
         return Err(format!("{INVALID}: a document needs at least one page"));
     }
 
+    if !builder.field_names.is_empty() && (standards.accessible || standards.archival.is_some()) {
+        return Err(
+            builder.at("interactive fields need default PDF output", "/properties/conformance")
+        );
+    }
     let document = Document {
         title: text("title"),
         author: text("author"),
         lang: text("lang"),
-        created: text("created").as_deref().and_then(crate::dates::parse),
+        created,
+        attachments,
         conformance: standards,
+        has_fields: !builder.field_names.is_empty(),
         pages,
         structure: builder.structure.take().unwrap_or_default(),
     };
@@ -1303,6 +1416,22 @@ mod validation_properties {
             let root = json!({"type":"document","properties":{},"children":[page]});
             assert!(build(Some(&root), &Limits::default(), None).is_err());
         }
+    }
+
+    #[test]
+    fn repeated_pages_share_short_text_only_with_the_same_style() {
+        let make_page = |size| {
+            json!({"type":"page","properties":{},"children":[
+                {"type":"text","properties":{"style":{"fontSize":size}},"children":["Invoice"]}
+            ]})
+        };
+        let root = json!({"type":"document","properties":{},"children":[
+            make_page(12), make_page(12), make_page(18)
+        ]});
+        let document = build(Some(&root), &Limits::default(), None).unwrap();
+        let block = |page: usize| document.pages[page].node.children[0].text.as_ref().unwrap();
+        assert!(Rc::ptr_eq(block(0), block(1)));
+        assert!(!Rc::ptr_eq(block(0), block(2)));
     }
 
     #[test]

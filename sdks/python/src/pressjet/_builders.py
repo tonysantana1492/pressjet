@@ -12,9 +12,10 @@ Properties left unset are omitted from the node, never sent as ``null``.
 import base64
 import math
 from collections.abc import Iterator, Sequence
-from typing import TypeAlias, cast
+from typing import Literal, TypeAlias, cast
 
 from ._types import (
+    AssociatedFile,
     BarcodeFormat,
     BarcodeNode,
     BarcodeProperties,
@@ -23,6 +24,8 @@ from ._types import (
     Conformance,
     DocumentNode,
     DocumentProperties,
+    FieldNode,
+    FieldProperties,
     ImageNode,
     ImageProperties,
     PageNode,
@@ -53,6 +56,8 @@ BlockChild: TypeAlias = BlockNode | bool | Sequence["BlockChild"] | None
 """A view, text, image, barcode or table, a skipped value (``None``/``False``), or a nested
 sequence of them."""
 
+PageContent: TypeAlias = BlockNode | FieldNode | bool | Sequence["PageContent"] | None
+
 TextChild: TypeAlias = (
     str | int | float | TextNode | ImageNode | bool | Sequence["TextChild"] | None
 )
@@ -73,6 +78,7 @@ def document(
     created: str | None = None,
     conformance: Conformance | Sequence[Conformance] | None = None,
     verification: VerificationSettings | None = None,
+    associated_files: Sequence[AssociatedFile] | None = None,
 ) -> DocumentNode:
     """The root node. Holds one or more pages; each page may flow onto several.
 
@@ -96,12 +102,14 @@ def document(
         )
     if verification is not None:
         properties["verification"] = verification
+    if associated_files is not None:
+        properties["associatedFiles"] = list(associated_files)
     children = [cast(PageNode, node) for node in _nodes(pages, frozenset({"page"}), "document")]
     return {"type": "document", "properties": properties, "children": children}
 
 
 def page(
-    *children: BlockChild,
+    *children: PageContent,
     size: PageSize | None = None,
     style: Style | None = None,
 ) -> PageNode:
@@ -115,7 +123,32 @@ def page(
         properties["size"] = size
     if style is not None:
         properties["style"] = style
-    return {"type": "page", "properties": properties, "children": _blocks(children, "page")}
+    nodes = [
+        cast(BlockNode | FieldNode, item)
+        for item in _nodes(children, _BLOCK_TYPES | {"field"}, "page")
+    ]
+    return {"type": "page", "properties": properties, "children": nodes}
+
+
+def field(
+    kind: Literal["text", "checkbox"],
+    name: str,
+    label: str,
+    *,
+    style: Style,
+    value: str | bool | None = None,
+    read_only: bool | None = None,
+    required: bool | None = None,
+) -> FieldNode:
+    """Places an interactive field on a page. Give its style a width and height in points."""
+    properties: FieldProperties = {"kind": kind, "name": name, "label": label, "style": style}
+    if value is not None:
+        properties["value"] = value
+    if read_only is not None:
+        properties["readOnly"] = read_only
+    if required is not None:
+        properties["required"] = required
+    return {"type": "field", "properties": properties, "children": []}
 
 
 def view(

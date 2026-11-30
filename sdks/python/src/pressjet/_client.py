@@ -26,6 +26,7 @@ from ._transport import (
     _encode_json,
 )
 from ._types import (
+    AssociatedFile,
     Conformance,
     DocumentNode,
     FontStyle,
@@ -68,7 +69,8 @@ class HtmlCheckOptions(TypedDict, total=False):
     images: Mapping[str, Binary]
     """Resource names mapped to PNG or JPEG bytes. No URL is fetched."""
     omitImages: Sequence[str]
-    profile: Literal["standard", "pdf-ua-1", "pdf-a-2b"]
+    profile: Literal["standard", "pdf-ua-1", "pdf-ua-2", "pdf-a-2b", "pdf-a-3b", "pdf-a-4f"]
+    associatedFiles: Sequence[AssociatedFile]
     conformance: Conformance | Sequence[Conformance]
     created: str
     """When the document was made, ISO 8601; needed for PDF/A-2b."""
@@ -339,6 +341,13 @@ class _Operations:
         return _Call("POST", "/v1/generate", body, _bytes)
 
     @staticmethod
+    def render_template(id: str, data: Mapping[str, Any]) -> _Call[bytes]:
+        if re.fullmatch(r"[a-z0-9][a-z0-9-]{0,63}", id) is None:
+            raise ValueError("Invalid template ID")
+        body = {"version": API_VERSION, "data": dict(data)}
+        return _Call("POST", f"/v1/templates/{id}/render", body, _bytes)
+
+    @staticmethod
     def html(html: str, settings: HtmlOptions | None) -> _Call[bytes]:
         return _Call("POST", "/v1/html", _html_body(html, settings), _bytes)
 
@@ -423,11 +432,20 @@ class _Operations:
         return _Call("POST", "/v1/rasterize", body, _raster)
 
     @staticmethod
-    def sign(pdf: Binary, name: str, reason: str, signing_time: datetime) -> _Call[bytes]:
+    def sign(
+        pdf: Binary, name: str, reason: str, signing_time: datetime, certify: bool
+    ) -> _Call[bytes]:
+        signature: dict[str, str | bool] = {
+            "name": name,
+            "reason": reason,
+            "signingTime": rfc3339(signing_time),
+        }
+        if certify:
+            signature["certify"] = True
         body = {
             "version": API_VERSION,
             "pdf": encode_binary(pdf),
-            "signature": {"name": name, "reason": reason, "signingTime": rfc3339(signing_time)},
+            "signature": signature,
         }
         return _Call("POST", "/v1/sign", body, _bytes)
 
@@ -494,6 +512,17 @@ class Client:
         installed ones.
         """
         return self._run(_Operations.generate(document, fonts), timeout, headers)
+
+    def render_template(
+        self,
+        id: str,
+        data: Mapping[str, Any],
+        *,
+        timeout: float | None = None,
+        headers: Mapping[str, str] | None = None,
+    ) -> bytes:
+        """Renders application data against a template installed on the server."""
+        return self._run(_Operations.render_template(id, data), timeout, headers)
 
     def html(
         self,
@@ -620,6 +649,7 @@ class Client:
         name: str,
         reason: str,
         signing_time: datetime,
+        certify: bool = False,
         timeout: float | None = None,
         headers: Mapping[str, str] | None = None,
     ) -> bytes:
@@ -628,7 +658,9 @@ class Client:
         ``signing_time`` must be timezone-aware; it is sent as RFC 3339 in UTC. A naive
         ``datetime`` raises ``ValueError`` because its moment is ambiguous.
         """
-        return self._run(_Operations.sign(pdf, name, reason, signing_time), timeout, headers)
+        return self._run(
+            _Operations.sign(pdf, name, reason, signing_time, certify), timeout, headers
+        )
 
     def info(
         self,
@@ -718,6 +750,17 @@ class AsyncClient:
     ) -> bytes:
         """Renders a document to PDF and returns its bytes."""
         return await self._run(_Operations.generate(document, fonts), timeout, headers)
+
+    async def render_template(
+        self,
+        id: str,
+        data: Mapping[str, Any],
+        *,
+        timeout: float | None = None,
+        headers: Mapping[str, str] | None = None,
+    ) -> bytes:
+        """Renders application data against a template installed on the server."""
+        return await self._run(_Operations.render_template(id, data), timeout, headers)
 
     async def html(
         self,
@@ -835,11 +878,14 @@ class AsyncClient:
         name: str,
         reason: str,
         signing_time: datetime,
+        certify: bool = False,
         timeout: float | None = None,
         headers: Mapping[str, str] | None = None,
     ) -> bytes:
         """Signs a PDF with the server's certificate; ``signing_time`` must be timezone-aware."""
-        return await self._run(_Operations.sign(pdf, name, reason, signing_time), timeout, headers)
+        return await self._run(
+            _Operations.sign(pdf, name, reason, signing_time, certify), timeout, headers
+        )
 
     async def info(
         self,

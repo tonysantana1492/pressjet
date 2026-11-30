@@ -228,3 +228,24 @@ def test_hide_on_first_page_uses_the_schema_key() -> None:
         "pageNumberText": "{pageNumber} / {totalPages}",
         "hideOnFirstPage": True,
     }
+
+
+def test_pdf_fields_and_associated_files_preserve_values() -> None:
+    checkbox = pressjet.field(
+        "checkbox", "accept", "Accept", style={"width": 18, "height": 18}, value=False
+    )
+    node = document(page(checkbox))
+    assert node["children"][0]["children"] == [checkbox]
+    assert checkbox["properties"]["value"] is False
+
+    attachment: pressjet.AssociatedFile = {
+        "name": "sample.txt",
+        "mediaType": "text/plain",
+        "description": "Source",
+        "relationship": "source",
+        "base64": "Ynl0ZXM=",
+    }
+    archive = document(
+        page(text("Archived")), conformance="pdf-a-3b", associated_files=[attachment]
+    )
+    assert archive["properties"]["associatedFiles"] == [attachment]

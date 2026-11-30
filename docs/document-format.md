@@ -186,7 +186,12 @@ technical symbols, check marks and box drawing. Characters no face has are repor
   headers, footers and watermarks as artifacts) or both. PDF/UA needs `title` and `lang`, PDF/A
   needs `created` (the engine reads no clock; the CLI fills in today). A part of a paragraph or
   table on each page stays one element. The [layout report](layout-report.md) lists what is
-  missing before rendering. Merged PDFs carry no conformance claim; signing keeps it.
+  missing before rendering. Merged PDFs carry no conformance claim.
+- **`pdf-ua-2`** opts into the PDF 2.0 accessibility profile. It requires a title, language and
+  alternative text for figures. Bookmarks and internal links target tagged headings. Use
+  `id` on a heading to name the destination. This profile is available on its own and
+  refuses interactive fields. Verify machine-checkable rules and review reading order with
+  assistive technology before delivering a document.
 - **`id`** names a node: the layout report's `anchors` say on which page and where it was placed,
   and the PDF carries it as a named destination. Name a signature line `sig:tenant` to place a
   signature box there without hidden text markers.
@@ -225,3 +230,37 @@ one to one. Differences:
 - `Link`, `Svg`, `Canvas`, `Note` and form fields are not supported yet.
 - Rendering is deterministic: the same document gives the same bytes (no creation date is written
   unless the document states `created`).
+
+## Fillable fields
+
+Place a `field` directly under a page. Use a unique name, a label, fixed width and height in
+points, and a `text` or `checkbox` kind. Text values are single-line printable ASCII in the
+current implementation. Checkboxes take a boolean. Text that exceeds the field width is clipped
+in its initial appearance. `readOnly` and `required` set the reader's editing flags.
+
+```json
+{
+  "type": "field",
+  "properties": {
+    "name": "applicant",
+    "label": "Applicant name",
+    "kind": "text",
+    "required": true,
+    "style": { "width": 180, "height": 22 }
+  },
+  "children": []
+}
+```
+
+Use default PDF output with fields. Tagged or archival output and transformed field pages are
+rejected. Viewers render and save widget edits. Verify the supported viewer in your intake workflow.
+
+## Associated files
+
+`pdf-a-3b` and `pdf-a-4f` take a `created` date and one to eight `associatedFiles` on the
+document. Each entry has a plain `name`, a `mediaType`, a human-readable `description`, a
+`relationship` of `source`, `data` or `supplement`, and a `base64` payload. The decoded
+files share a 2 MiB limit. The native HTML API also accepts `associatedFiles` when requested
+with one of those profiles.
+
+[Associated files in PDF](https://pdfa.org/files-inside-pdf)

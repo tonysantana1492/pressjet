@@ -10,6 +10,7 @@
 //! another caller rendered the same document.
 
 use std::collections::{BTreeMap, HashMap};
+use std::io::{self, IoSlice};
 use std::path::PathBuf;
 use std::process::Stdio;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
@@ -236,21 +237,46 @@ impl Worker {
         trailer: &[u8],
         maximum: usize,
     ) -> std::io::Result<Result<Vec<u8>, (u8, Vec<u8>)>> {
-        self.input.write_all(header).await?;
-        self.input.write_all(body).await?;
-        self.input.write_u32_le(images.len() as u32).await?;
-        for (name, bytes) in images {
-            self.input.write_u32_le(name.len() as u32).await?;
-            self.input.write_all(name.as_bytes()).await?;
-            self.input.write_u32_le(bytes.len() as u32).await?;
-            self.input.write_all(bytes).await?;
+        let image_count = (images.len() as u32).to_le_bytes();
+        if images.is_empty() {
+            write_parts(
+                &mut self.input,
+                &mut [
+                    IoSlice::new(header),
+                    IoSlice::new(body),
+                    IoSlice::new(&image_count),
+                    IoSlice::new(trailer),
+                ],
+            )
+            .await?;
+        } else {
+            write_parts(
+                &mut self.input,
+                &mut [IoSlice::new(header), IoSlice::new(body), IoSlice::new(&image_count)],
+            )
+            .await?;
+            for (name, bytes) in images {
+                let name_length = (name.len() as u32).to_le_bytes();
+                let image_length = (bytes.len() as u32).to_le_bytes();
+                write_parts(
+                    &mut self.input,
+                    &mut [
+                        IoSlice::new(&name_length),
+                        IoSlice::new(name.as_bytes()),
+                        IoSlice::new(&image_length),
+                        IoSlice::new(bytes),
+                    ],
+                )
+                .await?;
+            }
+            self.input.write_all(trailer).await?;
         }
-        self.input.write_all(trailer).await?;
-
         self.input.flush().await?;
 
-        let status = self.output.read_u8().await?;
-        let length = self.output.read_u32_le().await? as usize;
+        let mut frame = [0u8; 5];
+        self.output.read_exact(&mut frame).await?;
+        let [status, length @ ..] = frame;
+        let length = u32::from_le_bytes(length) as usize;
         check_result_frame(status, length, maximum)?;
         let mut payload = vec![0u8; length];
 
@@ -258,6 +284,19 @@ impl Worker {
 
         Ok(if status == STATUS_DONE { Ok(payload) } else { Err((status, payload)) })
     }
+}
+
+// Keep the wire format and avoid copying the body to join the frame fields.
+async fn write_parts(target: &mut ChildStdin, mut parts: &mut [IoSlice<'_>]) -> io::Result<()> {
+    IoSlice::advance_slices(&mut parts, 0);
+    while !parts.is_empty() {
+        let written = target.write_vectored(parts).await?;
+        if written == 0 {
+            return Err(io::ErrorKind::WriteZero.into());
+        }
+        IoSlice::advance_slices(&mut parts, written);
+    }
+    Ok(())
 }
 
 pub struct Status {

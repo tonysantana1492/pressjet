@@ -41,8 +41,29 @@ pub fn run(
     limits: &Limits,
     signer: Option<&Signer>,
 ) -> Result<Vec<u8>, Error> {
+    if operation == Operation::TemplateRender {
+        return render_template(body, limits);
+    }
+
     let request: Value = serde_json::from_slice(body)
         .map_err(|_| Error::request("The request body is not valid JSON"))?;
+    render(operation, request_fields(&request)?, limits, signer).map_err(Error::from_reason)
+}
+
+/// Checks and paints the same paginated layout using one font catalog.
+/// An invalid layout returns the diagnostic report without PDF bytes. Set
+/// `trace` to add source fragment boxes to the report for a local preview.
+pub fn check_and_generate(
+    request: &Value,
+    limits: &Limits,
+    trace: bool,
+) -> Result<(Value, Option<Vec<u8>>), Error> {
+    let fields = request_fields(request)?;
+    crate::layout::checked_pdf(fields.get("layout"), fields.get("fonts"), limits, trace)
+        .map_err(Error::from_reason)
+}
+
+fn request_fields(request: &Value) -> Result<&serde_json::Map<String, Value>, Error> {
     let fields =
         request.as_object().ok_or_else(|| Error::request("The request body must be an object"))?;
 
@@ -56,7 +77,7 @@ pub fn run(
         return Err(Error::request(format!("Unknown request field \"{short}\"")));
     }
 
-    render(operation, fields, limits, signer).map_err(Error::from_reason)
+    Ok(fields)
 }
 
 fn render(
@@ -66,6 +87,7 @@ fn render(
     signer: Option<&Signer>,
 ) -> Result<Vec<u8>, String> {
     match operation {
+        Operation::TemplateRender => unreachable!("handled before reading the native request"),
         Operation::Draw => draw_flow(fields.get("flow"), fields.get("appendPdfs"), limits),
         Operation::Merge => merge_documents(&read_pdf_list(fields.get("pdfs"), limits)?, limits),
         Operation::Sign => {
@@ -99,4 +121,19 @@ fn render(
             Ok(preview.finish(Some(&STANDARD.encode(&pdf))))
         }
     }
+}
+
+fn render_template(body: &[u8], limits: &Limits) -> Result<Vec<u8>, Error> {
+    let [template, request]: [Value; 2] = serde_json::from_slice(body)
+        .map_err(|_| Error::request("The request body is not valid JSON"))?;
+    let data = request
+        .as_object()
+        .filter(|fields| {
+            fields.len() == 2 && fields.get("version").and_then(Value::as_f64) == Some(1.0)
+        })
+        .and_then(|fields| fields.get("data"))
+        .filter(|data| data.is_object())
+        .ok_or_else(|| Error::request("Expected exactly version 1 and an object named data"))?;
+    let layout = crate::expand_template(&template, data).map_err(Error::from_reason)?;
+    generate(Some(&layout), None, limits).map_err(Error::from_reason)
 }

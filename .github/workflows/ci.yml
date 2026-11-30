@@ -91,6 +91,8 @@ jobs:
         run: timeout 90s python3 scripts/check-mcp-stdio.py target/x86_64-unknown-linux-musl/release/pressjet
       - name: Verify both MCP revisions over HTTP
         run: timeout 90s python3 scripts/check-mcp-http.py target/x86_64-unknown-linux-musl/release/pressjet
+      - name: Verify local preview, stored templates and console isolation
+        run: timeout 90s python3 scripts/check-local-delivery.py target/x86_64-unknown-linux-musl/release/pressjet
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: pressjet-binary
@@ -164,10 +166,85 @@ jobs:
           head -c 5 invoice.pdf | grep -q '%PDF-'
           docker inspect --format '{{.State.Health.Status}}' pressjet
 
+      - name: Verify read-only template rendering
+        run: python3 scripts/check-template-image.py pressjet:ci
+
       - name: Exercise the isolated HTML deployment
         run: |
           sudo apt-get update && sudo apt-get install -y poppler-utils
           services/html/check-deployment.sh pressjet:ci
+
+  pdf-readers:
+    name: PDF reader and signature interoperability
+    runs-on: ubuntu-24.04
+    needs: binary
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: pressjet-binary
+      - run: |
+          sudo apt-get update && sudo apt-get install -y libnss3-tools openssl poppler-utils
+          python3 -m venv "$RUNNER_TEMP/pdf-readers"
+          "$RUNNER_TEMP/pdf-readers/bin/pip" install pymupdf==2.2 pypdfium2==5.15.2 pyhanko==0.38.2 pypdf==7.2.0
+          chmod +x pressjet
+          py="$RUNNER_TEMP/pdf-readers/bin/python"
+          "$py" bench/pdf-profiles/check-native.py ./pressjet --artifacts "$RUNNER_TEMP/recipient-input"
+          "$py" scripts/check-pdf-readers.py ./pressjet --check-nss \
+            --certify-input "$RUNNER_TEMP/recipient-input/ua2-native.pdf" --artifacts "$RUNNER_TEMP/recipient-output"
+          docker run --rm -v "$RUNNER_TEMP/recipient-output:/fixtures:ro" \
+            verapdf/cli@sha256:3252b49319482369382ab44bcc661d5f7ac6f14d0d5d84a62df2d89b936c28c0 \
+            --flavour ua2 --format text /fixtures/certified-input.pdf
+
+  pdf-ua-2:
+    name: Native PDF/UA-2 validation
+    runs-on: ubuntu-24.04
+    needs: binary
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: pressjet-binary
+      - run: |
+          chmod +x pressjet
+          python3 -m venv "$RUNNER_TEMP/ua2-readers"
+          "$RUNNER_TEMP/ua2-readers/bin/pip" install pymupdf==2.2 pypdfium2==5.15.2
+          "$RUNNER_TEMP/ua2-readers/bin/python" bench/pdf-profiles/check-native.py ./pressjet --check-readers
+
+  redaction:
+    name: Local PDF redaction
+    runs-on: ubuntu-24.04
+    needs: binary
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: pressjet-binary
+      - run: |
+          sudo apt-get update && sudo apt-get install -y poppler-utils tesseract-ocr
+          python3 -m venv "$RUNNER_TEMP/redaction"
+          "$RUNNER_TEMP/redaction/bin/pip" install pypdf==7.2.0
+          chmod +x pressjet
+          "$RUNNER_TEMP/redaction/bin/python" scripts/check-redaction.py ./pressjet
+
+  vscode-source:
+    name: VS Code source navigation
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: 24
+      - run: npm ci --prefix tools/vscode --ignore-scripts
+      - run: node --test tools/vscode/source.test.cjs
 
   typescript:
     name: TypeScript SDK (Node ${{ matrix.node }})

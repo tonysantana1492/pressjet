@@ -66,7 +66,15 @@ export type BorderStyle = "solid" | "dashed" | "dotted" | "none" | "hidden";
 export type TextDecoration = "none" | "underline" | "line-through" | "underline line-through" | (string & {});
 
 /** A standard the PDF is written to and validated against. */
-export type PdfStandard = "pdf-a-2b" | "pdf-ua-1";
+export type PdfStandard = "pdf-a-2b" | "pdf-a-3b" | "pdf-a-4f" | "pdf-ua-1" | "pdf-ua-2";
+
+export interface AssociatedFile {
+  name: string;
+  mediaType: string;
+  description: string;
+  relationship: "source" | "data" | "supplement";
+  base64: string;
+}
 
 /**
  * A node's place in the logical structure of a tagged (PDF/UA) document. `artifact` leaves
@@ -308,6 +316,7 @@ export interface DocumentProperties {
   created?: string;
   /** The standards the PDF is written to and validated against: one, or both. */
   conformance?: PdfStandard | PdfStandard[];
+  associatedFiles?: AssociatedFile[];
   /** A verification code in the margin of every page. */
   verification?: VerificationOptions;
 }
@@ -445,7 +454,19 @@ export interface PageNode {
   /** Page size and style. */
   properties: PageProperties;
   /** The page content. */
-  children: BlockNode[];
+  children: (BlockNode | FieldNode)[];
+}
+
+export interface FieldNode {
+  type: "field";
+  properties: {
+    name: string;
+    label: string;
+    required?: boolean;
+    readOnly?: boolean;
+    style: Style & { width: number; height: number };
+  } & ({ kind: "text"; value?: string } | { kind: "checkbox"; value?: boolean });
+  children: [];
 }
 
 /** A flexbox container, like a `div`. */
@@ -513,7 +534,7 @@ export type InlineNode = string | TextNode | ImageNode;
 
 /** Any node of the document tree. */
 export type PressjetNode =
-  DocumentNode | PageNode | ViewNode | TextNode | ImageNode | BarcodeNode | TableNode;
+  DocumentNode | PageNode | ViewNode | TextNode | ImageNode | BarcodeNode | TableNode | FieldNode;
 
 /** Binary input: bytes, or a string that is already base64 or a `data:` URL (sent unchanged). */
 export type BinaryInput = Uint8Array | ArrayBuffer | string;
@@ -876,6 +897,8 @@ export interface SignatureOptions {
   reason: string;
   /** When it was signed. A `Date` is sent as RFC 3339 in UTC; a string is sent unchanged. */
   signingTime: Date | string;
+  /** Mark the document final. A reviewer can check the no-edits policy. */
+  certify?: boolean | undefined;
 }
 
 /** A TrueType or OpenType font a request may name in `fontFamily`, besides the built-in and installed ones. */
@@ -899,7 +922,8 @@ export interface HtmlOptions {
   /** Image names the HTML refers to that are left out on purpose; up to 16. */
   omitImages?: readonly string[] | undefined;
   /** The print profile. Server default `standard`. */
-  profile?: "standard" | "pdf-ua-1" | "pdf-a-2b" | undefined;
+  profile?: "standard" | PdfStandard | undefined;
+  associatedFiles?: readonly AssociatedFile[] | undefined;
   /** The standards the PDF is written to and validated against: one, or both. */
   conformance?: PdfStandard | readonly PdfStandard[] | undefined;
   /** When the document was made; needed for PDF/A-2b. A `Date` is sent as RFC 3339 in UTC; a string is sent unchanged. */

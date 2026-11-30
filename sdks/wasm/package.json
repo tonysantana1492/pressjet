@@ -1,0 +1,78 @@
+{
+  "name": "@pressjet/wasm",
+  "version": "0.1.0-beta.6",
+  "type": "module",
+  "description": "In-process Pressjet renderer for browsers and edge workers, with framework adapters.",
+  "license": "SEE LICENSE IN dist/licenses/engine.md",
+  "files": [
+    "dist",
+    "index.d.ts",
+    "frameworks",
+    "README.md",
+    "examples",
+    "preview.js",
+    "preview.d.ts"
+  ],
+  "exports": {
+    ".": {
+      "types": "./index.d.ts",
+      "import": "./dist/renderer.js"
+    },
+    "./engine.wasm": "./dist/pressjet.wasm",
+    "./react": {
+      "types": "./frameworks/react.d.ts",
+      "import": "./frameworks/react.js"
+    },
+    "./preact": {
+      "types": "./frameworks/preact.d.ts",
+      "import": "./frameworks/preact.js"
+    },
+    "./vue": {
+      "types": "./frameworks/vue.d.ts",
+      "import": "./frameworks/vue.js"
+    },
+    "./svelte": {
+      "types": "./frameworks/svelte.d.ts",
+      "import": "./frameworks/svelte.js"
+    },
+    "./preview": {
+      "types": "./preview.d.ts",
+      "import": "./preview.js"
+    }
+  },
+  "scripts": {
+    "prepack": "node scripts/stage.mjs"
+  },
+  "peerDependencies": {
+    "react": ">=18 <20",
+    "react-dom": ">=18 <20",
+    "preact": "^10",
+    "preact-render-to-string": "^6",
+    "vue": "^3",
+    "svelte": "^5"
+  },
+  "peerDependenciesMeta": {
+    "react": {
+      "optional": true
+    },
+    "react-dom": {
+      "optional": true
+    },
+    "preact": {
+      "optional": true
+    },
+    "preact-render-to-string": {
+      "optional": true
+    },
+    "vue": {
+      "optional": true
+    },
+    "svelte": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@bjorn3/browser_wasi_shim": "0.4.2",
+    "esbuild": "0.28.0"
+  }
+}
