@@ -1,7 +1,9 @@
 //! Document generation from a layout tree: validate, lay out, paginate, paint.
 
+mod attachments;
 mod check;
 mod engine;
+mod fields;
 mod paginate;
 mod paint;
 pub mod style;
@@ -138,11 +140,21 @@ fn generate_with_fonts(
 ) -> Result<Vec<u8>, String> {
     let stamped = crate::verification::stamp(layout);
     let layout = stamped.as_ref().or(layout);
-    let tree::Document { title, author, lang, created, conformance, pages, structure } =
-        tree::build(layout, limits, assets)?;
+    let tree::Document {
+        title,
+        author,
+        lang,
+        created,
+        conformance,
+        pages,
+        structure,
+        has_fields,
+        attachments,
+    } = tree::build(layout, limits, assets)?;
     let pages = lay_out(pages, limits)?.pages;
-    let info = paint::Info { title, author, lang, created, conformance };
+    let info = paint::Info { title, author, lang, created, conformance, attachments };
     let pdf = paint::write(info, &structure, &pages)?;
+    let pdf = if has_fields { fields::add_widgets(&pdf, &pages)? } else { pdf };
 
     if pdf.len() > limits.maximum_response_bytes {
         return Err("PDF byte budget exceeded".into());

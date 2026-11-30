@@ -225,3 +225,37 @@ one to one. Differences:
 - `Link`, `Svg`, `Canvas`, `Note` and form fields are not supported yet.
 - Rendering is deterministic: the same document gives the same bytes (no creation date is written
   unless the document states `created`).
+
+## Fillable fields
+
+Place a `field` directly under a page. Use a unique name, a label, fixed width and height in
+points, and a `text` or `checkbox` kind. Text values are single-line printable ASCII in the
+current implementation. Checkboxes take a boolean. Text that exceeds the field width is clipped
+in its initial appearance. `readOnly` and `required` set the reader's editing flags.
+
+```json
+{
+  "type": "field",
+  "properties": {
+    "name": "applicant",
+    "label": "Applicant name",
+    "kind": "text",
+    "required": true,
+    "style": { "width": 180, "height": 22 }
+  },
+  "children": []
+}
+```
+
+Use default PDF output with fields. Tagged or archival output and transformed field pages are
+rejected. Viewers render and save widget edits. Verify the supported viewer in your intake workflow.
+
+## Associated files
+
+`pdf-a-3b` and `pdf-a-4f` take a `created` date and one to eight `associatedFiles` on the
+document. Each entry has a plain `name`, a `mediaType`, a human-readable `description`, a
+`relationship` of `source`, `data` or `supplement`, and a `base64` payload. The decoded
+files share a 2 MiB limit. The native HTML API also accepts `associatedFiles` when requested
+with one of those profiles.
+
+[Associated files in PDF](https://pdfa.org/files-inside-pdf)

@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>PressJet worker example</title>
+</head>
+<body>
+<h1>Invoice preview</h1>
+<button>Generate invoice</button>
+<output role="status"></output>
+<div id="preview"></div>
+<script type="module">
+import { mountPreview } from "./preview.js";
+const worker = new Worker("./worker.js", { type: "module" });
+const status = document.querySelector("output");
+let id = 0;
+const pending = new Map();
+const render = (html) => new Promise((resolve, reject) => {
+  pending.set(++id, { resolve, reject });
+  worker.postMessage({ id, html });
+});
+worker.onmessage = ({ data }) => {
+  const job = pending.get(data.id);
+  if (!job) return;
+  pending.delete(data.id);
+  if (data.error) job.reject(new Error(data.error));
+  else job.resolve(data);
+};
+worker.onerror = (event) => {
+  for (const { reject } of pending.values()) reject(new Error(event.message));
+  pending.clear();
+};
+const preview = mountPreview(document.querySelector("#preview"), render, {
+  onResult(result) {
+    status.textContent = result.error ? result.error.message : "Invoice ready";
+  },
+});
+document.querySelector("button").addEventListener("click", () => {
+  status.textContent = "Generating";
+  void preview.update("<h1>Invoice 42</h1><p>Balance due: $24</p>");
+});
+window.addEventListener("pagehide", (event) => {
+  if (event.persisted) return;
+  preview.dispose();
+  worker.terminate();
+  pending.clear();
+});
+</script>
+</body>
+</html>

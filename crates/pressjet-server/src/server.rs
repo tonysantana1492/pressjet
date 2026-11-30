@@ -47,6 +47,7 @@ pub struct App {
     pub limiter: Limiter,
     pub metrics: Metrics,
     artifacts: Mutex<artifacts::Store>,
+    templates: Option<crate::template_registry::Registry>,
     admitted: Arc<AtomicUsize>,
     multipart_slots: Arc<tokio::sync::Semaphore>,
     /// Requests admitted per key id, so one key cannot take every slot.
@@ -186,7 +187,12 @@ fn header_number(value: u64) -> HeaderValue {
 }
 
 impl App {
-    pub fn new(config: Arc<Config>, pool: Pool, keys: KeyRing) -> App {
+    pub fn new(
+        config: Arc<Config>,
+        pool: Pool,
+        keys: KeyRing,
+        templates: Option<crate::template_registry::Registry>,
+    ) -> App {
         let anonymous = match &config.authentication {
             Authentication::Disabled { rate_limit } => Some(Arc::new(Key {
                 id: "anonymous".into(),
@@ -204,6 +210,7 @@ impl App {
             multipart_slots: Arc::new(tokio::sync::Semaphore::new(config.workers)),
             config,
             artifacts: Mutex::default(),
+            templates,
             pool,
             keys: RwLock::new(Arc::new(keys)),
             limiter: Limiter::default(),
@@ -222,6 +229,7 @@ impl App {
         Operation::ALL
             .into_iter()
             .filter(|operation| *operation != Operation::Sign || self.config.signer.is_some())
+            .filter(|operation| *operation != Operation::TemplateRender || self.templates.is_some())
             .map(operation_name)
             .collect()
     }
@@ -340,7 +348,10 @@ impl App {
         let method = request.method().clone();
         let headers = request.headers().clone();
 
-        let Some(operation) = Operation::from_path(&path) else {
+        let template_id = crate::template_registry::id_from_path(&path);
+        let Some(operation) =
+            template_id.map(|_| Operation::TemplateRender).or_else(|| Operation::from_path(&path))
+        else {
             return Err(Failure::new(404, "not_found"));
         };
 
@@ -356,6 +367,14 @@ impl App {
         }
 
         self.rate_limit(&key, exchange)?;
+        let template = template_id
+            .map(|id| {
+                self.templates
+                    .as_ref()
+                    .and_then(|registry| registry.get(id))
+                    .ok_or(Failure::new(404, "not_found"))
+            })
+            .transpose()?;
 
         if operation == Operation::Sign && self.config.signer.is_none() {
             return Err(Failure::new(501, "signing_not_configured"));
@@ -392,7 +411,7 @@ impl App {
         } else {
             config.maximum_request_bytes
         };
-        let payload = tokio::time::timeout(config.body_timeout, async {
+        let mut payload = tokio::time::timeout(config.body_timeout, async {
             let body = request.into_body();
             if multipart {
                 crate::html::binary_request(body, content_type, body_limit).await
@@ -419,6 +438,10 @@ impl App {
             payload.body.len()
         };
 
+        if let Some(template) = template {
+            payload.body = template.job(&payload.body);
+        }
+
         let reference = operation == Operation::Html
             && !multipart
             && crate::pool::reference_engine(&payload.body);
@@ -439,6 +462,9 @@ impl App {
         exchange.bytes_out = Some(bytes.len());
 
         let mut response = with_body(StatusCode::OK, operation.content_type(), bytes);
+        if let Some(template) = template {
+            response.headers_mut().insert("pressjet-template-digest", template.digest.clone());
+        }
 
         // Whether this answer was rendered for the request, shared with an identical request in
         // flight, or cached: benchmarks must send distinct documents to measure rendering.

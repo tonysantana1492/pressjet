@@ -12,11 +12,11 @@ use krilla::SerializeSettings;
 use krilla::action::LinkAction;
 use krilla::annotation::{LinkAnnotation, Target};
 use krilla::color::rgb;
-use krilla::configure::{Accessibility, Archival, Configuration, ConfigurationBuilder};
+use krilla::configure::{Accessibility, Configuration, ConfigurationBuilder};
 use krilla::destination::{NamedDestination, XyzDestination};
 use krilla::error::KrillaError;
 use krilla::geom::{Path, PathBuilder, Point, Rect, Transform};
-use krilla::metadata::{DateTime, Metadata};
+use krilla::metadata::Metadata;
 use krilla::num::NormalizedF32;
 use krilla::outline::{Outline, OutlineNode};
 use krilla::page::PageSettings;
@@ -469,9 +469,22 @@ fn paint_text(surface: &mut Surface, node: &Node, bounds: Bounds, tags: &mut Tag
     for line in &node.lines {
         let baseline = origin_y + line.y + line.ascent;
         let mut pen = origin_x + line.x;
-        let marked = marking.then(|| surface.start_tagged(ContentTag::Span(SpanTag::empty())));
+        let glyph_range = &shaped.glyphs[line.glyphs.clone()];
+        let order = shaped.reorder_runs(&line.glyphs);
+        let actual_text = order.as_ref().and_then(|_| {
+            Some(
+                &shaped.text[glyph_range.first()?.start as usize..glyph_range.last()?.end as usize],
+            )
+        });
+        let marked = marking.then(|| {
+            surface.start_tagged(ContentTag::Span(SpanTag::empty().with_actual_text(actual_text)))
+        });
+        let selected_hyphen =
+            line.hyphen.then(|| glyph_range.last().expect("a hyphen ends the line").start);
 
-        for run in &shaped.runs {
+        let visual_runs = order.as_deref();
+        for slot in 0..visual_runs.map_or(shaped.runs.len(), <[usize]>::len) {
+            let run = &shaped.runs[visual_runs.map_or(slot, |order| order[slot])];
             let start = run.glyphs.start.max(line.glyphs.start);
             let end = run.glyphs.end.min(line.glyphs.end);
 
@@ -484,12 +497,17 @@ fn paint_text(surface: &mut Surface, node: &Node, bounds: Bounds, tags: &mut Tag
             let run_start = pen;
             let mut glyphs = Vec::with_capacity(end - start);
 
-            for glyph in &shaped.glyphs[start..end] {
+            let mut add = |glyph: &super::text::Glyph| {
+                if glyph.discretionary && Some(glyph.start) != selected_hyphen {
+                    return;
+                }
                 let stretch = if glyph.whitespace { line.space_stretch } else { 0.0 };
                 let advance = glyph.advance + stretch;
                 let range = glyph.start as usize..glyph.end as usize;
-                let control =
-                    shaped.text[range.clone()].chars().next().is_none_or(char::is_control);
+                let control = shaped.text[range.clone()]
+                    .chars()
+                    .next()
+                    .is_none_or(super::text::invisible_control);
 
                 pen += advance;
 
@@ -509,8 +527,19 @@ fn paint_text(surface: &mut Surface, node: &Node, bounds: Bounds, tags: &mut Tag
                     range,
                     None,
                 ));
+            };
+            let slice = &shaped.glyphs[start..end];
+            if run.level.is_rtl() {
+                for cluster in slice.chunk_by(|a, b| a.start == b.start).rev() {
+                    cluster.iter().for_each(&mut add);
+                }
+            } else {
+                slice.iter().for_each(add);
             }
 
+            if glyphs.is_empty() {
+                continue;
+            }
             if let Some(background) = span.background
                 && let Some(path) = polygon(&[
                     (run_start, origin_y + line.y),
@@ -1090,13 +1119,14 @@ pub struct Info {
     pub lang: Option<String>,
     pub created: Option<time::OffsetDateTime>,
     pub conformance: Conformance,
+    pub(super) attachments: Vec<krilla::embed::EmbeddedFile>,
 }
 
 fn configuration(conformance: Conformance) -> Result<Configuration, String> {
     let mut builder = ConfigurationBuilder::new();
 
-    if conformance.archival {
-        builder = builder.with_archival_validator(Archival::A2_B);
+    if let Some(archival) = conformance.archival {
+        builder = builder.with_archival_validator(archival);
     }
 
     if conformance.accessible {
@@ -1152,6 +1182,9 @@ pub fn write(
         ..SerializeSettings::default()
     };
     let mut document = PdfDocument::new_with(settings);
+    for file in info.attachments {
+        document.embed_file(file).ok_or("Could not embed associated file")?;
+    }
     let mut tags = Tags {
         content: HashMap::new(),
         seen: HashSet::new(),
@@ -1235,16 +1268,7 @@ pub fn write(
     }
 
     if let Some(moment) = info.created {
-        let date = DateTime::new(moment.year().clamp(0, 9999) as u16)
-            .month(u8::from(moment.month()))
-            .day(moment.day())
-            .hour(moment.hour())
-            .minute(moment.minute())
-            .second(moment.second())
-            .utc_offset_hour(0)
-            .utc_offset_minute(0);
-
-        metadata = metadata.creation_date(date);
+        metadata = metadata.creation_date(super::attachments::pdf_date(moment));
     }
 
     document.set_metadata(metadata);

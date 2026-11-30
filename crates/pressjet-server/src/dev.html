@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; frame-src blob:; img-src 'self'; base-uri 'none'">
+<title>PressJet preview</title>
+<style>
+:root { color-scheme: light dark; font: 1rem system-ui; }
+body { margin: 0; display: grid; grid-template-rows: auto 1fr; height: 100dvh; }
+header { display: flex; gap: 1rem; flex-wrap: wrap; padding: .75rem 1rem; align-items: baseline; }
+pre { margin: 0 1rem; max-height: 30vh; overflow: auto; white-space: pre-wrap; }
+main { display: grid; grid-template-rows: auto 1fr; min-height: 0; }
+section { overflow: auto; padding: 1rem; }
+figure { position: relative; margin: 1rem 0; width: min(100%, var(--page-width)); }
+figure img { width: 100%; display: block; background: white; }
+figure button { position: absolute; border: 1px solid #0041c2; background: #e5efff55; color: #00266b; font: 0.75rem system-ui; padding: 0; overflow: hidden; }
+figure button:focus-visible { outline: 3px solid #c63e00; }
+[hidden] { display: none; }
+iframe { border: 0; width: 100%; height: 100%; }
+</style>
+</head>
+<body>
+<header><strong>PressJet preview</strong><span role="status">Rendering</span><button id="toggle" disabled>Inspect layout</button><a hidden download="preview.pdf">Download PDF</a></header>
+<main><pre hidden></pre><iframe title="Document preview"></iframe><section hidden aria-label="Page layout"><label>Page <select></select></label><p id="selection" role="status"></p><figure></figure></section></main>
+<script>
+const status = document.querySelector('[role=status]');
+const diagnostics = document.querySelector('pre');
+const download = document.querySelector('a');
+const frame = document.querySelector('iframe');
+const inspect = document.querySelector('#toggle');
+const overlay = document.querySelector('section');
+const select = document.querySelector('select');
+const sheet = document.querySelector('figure');
+let revision;
+let layout;
+let inspectedRevision;
+function drawPage() {
+  if (overlay.hidden || !layout) return;
+  const page = layout.pages[select.selectedIndex];
+  if (!page) return;
+  const raster = new Image();
+  raster.src = 'page/' + revision + '/' + page.number;
+  raster.alt = 'Page ' + page.number;
+  sheet.style.setProperty('--page-width', page.width + 'px');
+  sheet.replaceChildren(raster);
+  document.querySelector('#selection').textContent = '';
+  for (const anchor of layout.anchors ?? []) {
+    if (anchor.page !== page.number) continue;
+    const box = document.createElement('button');
+    box.textContent = anchor.id;
+    box.title = anchor.id;
+    for (const [attribute, value, size] of [
+      ['left', anchor.x, page.width], ['top', anchor.y, page.height],
+      ['width', anchor.width, page.width], ['height', anchor.height, page.height],
+    ]) box.style[attribute] = (value / size * 100) + '%';
+    box.onclick = () => {
+      document.querySelector('#selection').textContent = anchor.id + ' · page ' + anchor.page;
+    };
+    sheet.append(box);
+  }
+}
+select.onchange = drawPage;
+inspect.onclick = () => {
+  overlay.hidden = !overlay.hidden;
+  frame.hidden = !overlay.hidden;
+  inspect.textContent = overlay.hidden ? 'Inspect layout' : 'Show PDF';
+  drawPage();
+};
+let objectUrl;
+async function refresh() {
+  try {
+    const response = await fetch('status');
+    if (!response.ok) throw new Error('Preview session closed');
+    const next = await response.json();
+    if (next.pdfRevision !== null && next.pdfRevision !== revision) {
+      const pdf = await fetch('pdf/' + next.pdfRevision);
+      if (!pdf.ok) return;
+      const url = URL.createObjectURL(await pdf.blob());
+      frame.src = download.href = url;
+      download.hidden = false;
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+      objectUrl = url;
+      revision = next.pdfRevision;
+    }
+    if (next.pdfRevision === next.revision && next.report && inspectedRevision !== next.revision) {
+      layout = next.report;
+      inspectedRevision = next.revision;
+      inspect.disabled = false;
+      const previousPage = Math.max(select.selectedIndex, 0);
+      select.replaceChildren(...layout.pages.map(({ number }) => new Option(String(number), String(number))));
+      select.selectedIndex = Math.min(previousPage, select.length - 1);
+      drawPage();
+    }
+    status.textContent = next.error ? (objectUrl ? 'Showing last good revision' : 'Render failed')
+      : next.report ? next.report.pageCount + ' pages' : 'Rendering';
+    diagnostics.textContent = [next.error, ...(next.report?.diagnostics ?? []).map(
+      (item) => [item.code, item.pointer, item.message].filter(Boolean).join(' ')
+    )].filter(Boolean).join('\n');
+    diagnostics.hidden = !diagnostics.textContent;
+  } catch (error) {
+    status.textContent = error.message;
+  } finally {
+    setTimeout(refresh, 500);
+  }
+}
+refresh();
+</script>
+</body>
+</html>

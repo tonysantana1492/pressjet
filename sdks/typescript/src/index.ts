@@ -9,6 +9,7 @@ export {
   DEFAULT_PAGE_NUMBER_TEMPLATE,
   barcode,
   document,
+  field,
   image,
   page,
   pageNumber,

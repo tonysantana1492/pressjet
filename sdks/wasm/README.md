@@ -1,0 +1,59 @@
+# Pressjet for browsers and edge workers
+
+This ESM package runs the Pressjet Rust renderer inside the application. It accepts a native document tree or HTML with print CSS. Compile the module once and reuse the renderer. Each renderer reuses its WASI instance and font catalog, with separate in-memory input, output and diagnostics for each call. Failed renders and guests exceeding 32 MiB of linear memory are retired. Create separate renderers for separate trust boundaries. Use a Web Worker for interactive pages. Inputs are limited to 4 MiB. Supply remote images and styles as attachments or inline data.
+
+From the repository root, build the engine, prepare its runtime and create a local tarball:
+
+```sh
+cargo build --locked --release --target wasm32-wasip1 -p pressjet-engine --example browser-sdk
+npm ci --prefix sdks/wasm
+(cd sdks/wasm && npm pack)
+```
+
+Install the tarball into the consuming app. Copy the package's exported `engine.wasm` to a static URL served as `application/wasm`, or use a bundler that imports a compiled WebAssembly module.
+
+```js
+import { createRenderer } from "@pressjet/wasm";
+
+const module = await WebAssembly.compileStreaming(fetch("/assets/pressjet.wasm"));
+const renderer = createRenderer(module);
+const { pdf, diagnostics } = await renderer.renderHtml("<h1>Invoice 42</h1>");
+```
+
+On Workers that accept compiled Wasm imports:
+
+```js
+import engine from "@pressjet/wasm/engine.wasm";
+import { createRenderer } from "@pressjet/wasm";
+
+const renderer = createRenderer(engine);
+export default {
+  async fetch() {
+    const { pdf } = await renderer.renderHtml("<h1>Hello from the edge</h1>");
+    return new Response(pdf, { headers: { "Content-Type": "application/pdf" } });
+  },
+};
+```
+
+## Framework entry points
+
+Install the corresponding framework in the consuming application. The adapters use its server renderer to convert components to static HTML, then pass that HTML to the in-process Pressjet compiler. For scoped or external CSS, pass the compiled print stylesheet using `{ stylesheets: [css] }`. JavaScript event handlers and browser lifecycle hooks do not run during printing.
+
+| Import renderPdf from | Arguments following renderer | Framework dependencies |
+| --- | --- | --- |
+| @pressjet/wasm/react | React element, options? | react and react-dom |
+| @pressjet/wasm/preact | Preact VNode, options? | preact and preact-render-to-string |
+| @pressjet/wasm/vue | Vue SSR app or VNode, options? | vue |
+| @pressjet/wasm/svelte | Server-compiled Svelte component, props, options? | svelte 5 |
+
+```jsx
+import { renderPdf } from "@pressjet/wasm/react";
+
+const { pdf, diagnostics } = await renderPdf(renderer, <Invoice number="42" />, {
+  stylesheets: ["@page { size: A4 }"],
+});
+```
+
+The package contains the FSL-licensed engine and includes its third-party notices. SDK wrapper code is Apache-2.0.
+
+[Runnable examples](examples/README.md) · [Release spec](../../docs/product-delivery/02-browser-sdk.md)

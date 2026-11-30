@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'">
+<title>PressJet Console</title>
+<style>
+:root { color-scheme: light dark; font: 1rem system-ui; }
+body { max-width: 56rem; margin: 2rem auto; padding: 0 1rem; }
+label { display: grid; margin: 1rem 0; }
+input, select, textarea, button { font: inherit; padding: .45rem; }
+textarea { min-height: 10rem; resize: vertical; }
+pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+</style>
+</head>
+<body>
+<h1>PressJet Console</h1>
+<label>Credential <input id="key" type="password" autocomplete="off"></label>
+<label>Project ID <input id="project" value="billing"></label>
+<label>Template ID <input id="template" value="invoice"></label>
+<label>Action
+<select id="action">
+<option value="create">Create project</option><option value="list">List projects</option>
+<option value="key">Issue project key</option><option value="revoke">Revoke key</option>
+<option value="activate">Validate and activate template</option><option value="rollback">Activate stored revision</option>
+<option value="render">Render with project key</option><option value="usage">View project usage</option>
+</select>
+</label>
+<label id="payload-label" hidden><span id="label"></span><textarea id="payload"></textarea></label>
+<button id="run">Run</button>
+<a id="download" hidden download="invoice.pdf">Download PDF</a>
+<pre id="result" role="status"></pre>
+<script>
+const byId = (id) => document.getElementById(id);
+const details = {
+  revoke: 'Key ID',
+  activate: 'JSON with template and sample objects',
+  rollback: 'Template digest',
+  render: 'Data JSON',
+};
+byId('action').onchange = () => {
+  const detail = details[byId('action').value];
+  byId('payload-label').style.display = detail ? 'grid' : 'none';
+  byId('label').textContent = detail ?? '';
+};
+byId('action').onchange();
+let url;
+byId('run').onclick = async () => {
+  const project = encodeURIComponent(byId('project').value);
+  const template = encodeURIComponent(byId('template').value);
+  const action = byId('action').value;
+  const payload = byId('payload').value;
+  const result = byId('result');
+  const download = byId('download');
+  byId('run').disabled = true;
+  download.hidden = true;
+  if (url) URL.revokeObjectURL(url);
+  result.textContent = 'Working';
+  try {
+    const resource = '/projects/' + project;
+    const [method, path, body] = {
+      create: ['POST', '/projects', JSON.stringify({id: byId('project').value})],
+      list: ['GET', '/projects'],
+      key: ['POST', resource + '/keys'],
+      revoke: ['DELETE', resource + '/keys/' + encodeURIComponent(payload.trim())],
+      activate: ['POST', resource + '/templates/' + template, payload],
+      rollback: ['POST', resource + '/templates/' + template, JSON.stringify({digest: payload.trim()})],
+      render: ['POST', '/render/' + project + '/' + template, payload],
+      usage: ['GET', resource + '/usage'],
+    }[action];
+    const response = await fetch(path, {method, body, headers: {
+      'Content-Type': 'application/json', Authorization: 'Bearer ' + byId('key').value,
+    }});
+    if (response.ok && response.headers.get('content-type') === 'application/pdf') {
+      url = URL.createObjectURL(await response.blob());
+      download.href = url;
+      download.hidden = false;
+      result.textContent = response.headers.get('X-PressJet-Usage') === 'incomplete'
+        ? 'PDF ready. Usage record was unavailable.' : 'PDF ready';
+    } else {
+      result.textContent = JSON.stringify(await response.json(), null, 2);
+    }
+  } catch (error) {
+    result.textContent = error.message;
+  } finally {
+    byId('run').disabled = false;
+  }
+};
+</script>
+</body>
+</html>

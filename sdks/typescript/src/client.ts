@@ -313,9 +313,15 @@ export class Pressjet {
     const body = {
       version: PROTOCOL_VERSION,
       pdf: toBase64Input(pdf),
-      signature: { name: signature.name, reason: signature.reason, signingTime },
+      signature: { name: signature.name, reason: signature.reason, signingTime, certify: signature.certify },
     };
     return this.#bytes("/v1/sign", body, options);
+  }
+
+  /** Renders application data against an operator-supplied template ID. */
+  renderTemplate(id: string, data: Record<string, unknown>, options?: RequestOptions): Promise<Uint8Array> {
+    if (!/^[a-z0-9][a-z0-9-]{0,63}$/.test(id)) throw new RangeError("Invalid template ID");
+    return this.#bytes(`/v1/templates/${id}/render`, { version: PROTOCOL_VERSION, data }, options);
   }
 
   /** What the server offers and its limits (`GET /v1/info`). */

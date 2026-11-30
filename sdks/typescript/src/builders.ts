@@ -16,6 +16,7 @@ import type {
   BoxProperties,
   DocumentNode,
   DocumentProperties,
+  FieldNode,
   ImageNode,
   ImageProperties,
   InlineNode,
@@ -148,16 +149,25 @@ export function document(
     properties.created = options.created instanceof Date ? options.created.toISOString() : options.created;
   }
   if (options.conformance !== undefined) properties.conformance = options.conformance;
+  if (options.associatedFiles !== undefined) properties.associatedFiles = options.associatedFiles;
   if (options.verification !== undefined) properties.verification = options.verification;
   return { type: "document", properties, children: flattenChildren(pages) };
 }
 
 /** Builds a page template; content that does not fit continues on new pages. */
-export function page(options: PageOptions = {}, ...children: readonly Children<BlockNode>[]): PageNode {
+export function page(
+  options: PageOptions = {},
+  ...children: readonly Children<BlockNode | FieldNode>[]
+): PageNode {
   const properties: PageProperties = {};
   if (options.size !== undefined) properties.size = options.size;
   if (options.style !== undefined) properties.style = options.style;
   return { type: "page", properties, children: flattenChildren(children) };
+}
+
+/** Builds a native text or checkbox widget for a page. */
+export function field(properties: FieldNode["properties"]): FieldNode {
+  return { type: "field", properties, children: [] };
 }
 
 /** Builds a flexbox container. */

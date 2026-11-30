@@ -41,6 +41,10 @@ pub fn run(
     limits: &Limits,
     signer: Option<&Signer>,
 ) -> Result<Vec<u8>, Error> {
+    if operation == Operation::TemplateRender {
+        return render_template(body, limits);
+    }
+
     let request: Value = serde_json::from_slice(body)
         .map_err(|_| Error::request("The request body is not valid JSON"))?;
     let fields =
@@ -66,6 +70,7 @@ fn render(
     signer: Option<&Signer>,
 ) -> Result<Vec<u8>, String> {
     match operation {
+        Operation::TemplateRender => unreachable!("handled before reading the native request"),
         Operation::Draw => draw_flow(fields.get("flow"), fields.get("appendPdfs"), limits),
         Operation::Merge => merge_documents(&read_pdf_list(fields.get("pdfs"), limits)?, limits),
         Operation::Sign => {
@@ -99,4 +104,19 @@ fn render(
             Ok(preview.finish(Some(&STANDARD.encode(&pdf))))
         }
     }
+}
+
+fn render_template(body: &[u8], limits: &Limits) -> Result<Vec<u8>, Error> {
+    let [template, request]: [Value; 2] = serde_json::from_slice(body)
+        .map_err(|_| Error::request("The request body is not valid JSON"))?;
+    let data = request
+        .as_object()
+        .filter(|fields| {
+            fields.len() == 2 && fields.get("version").and_then(Value::as_f64) == Some(1.0)
+        })
+        .and_then(|fields| fields.get("data"))
+        .filter(|data| data.is_object())
+        .ok_or_else(|| Error::request("Expected exactly version 1 and an object named data"))?;
+    let layout = crate::expand_template(&template, data).map_err(Error::from_reason)?;
+    generate(Some(&layout), None, limits).map_err(Error::from_reason)
 }
