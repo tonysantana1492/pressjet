@@ -1,0 +1,6 @@
+@media print {
+  .pj-page-before { break-before: page; }
+  .pj-keep-next { break-after: avoid; }
+  .pj-keep-together { break-inside: avoid; }
+  .pj-repeat-head { display: table-header-group; }
+}

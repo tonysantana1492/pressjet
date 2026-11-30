@@ -248,7 +248,7 @@ impl<'a> Properties<'a> {
         let mut binding = None;
         let mut cost = 0;
         for (key, value) in props.into_iter().flatten() {
-            if !allowed.contains(&key.as_str()) {
+            if key == "associatedFiles" || !allowed.contains(&key.as_str()) {
                 return Err(at(
                     path,
                     &format!(
@@ -443,15 +443,24 @@ impl<'a> Instruction<'a> {
     }
 }
 
-/// Bind a v1 JSON template to application data and return an ordinary native layout.
-pub fn expand_template(template: &Value, data: &Value) -> Result<Value, String> {
+fn compile_template(template: &Value) -> Result<Instruction<'_>, String> {
     let envelope = template
         .as_object()
         .filter(|obj| obj.len() == 2 && obj.get("v").and_then(Value::as_f64) == Some(1.0))
         .and_then(|obj| obj.get("root"))
         .ok_or_else(|| at("/", "expected exactly {v:1,root:[...]}"))?;
+    Instruction::compile(envelope, "", "/root".into(), 0, &mut Budget::new())
+}
+
+/// Validate the template structure before any data becomes available.
+pub fn validate_template(template: &Value) -> Result<(), String> {
+    compile_template(template).map(|_| ())
+}
+
+/// Bind a v1 JSON template to application data and return an ordinary native layout.
+pub fn expand_template(template: &Value, data: &Value) -> Result<Value, String> {
     let data = data.as_object().ok_or_else(|| at("/", "data must be a JSON object"))?;
-    let root = Instruction::compile(envelope, "", "/root".into(), 0, &mut Budget::new())?;
+    let root = compile_template(template)?;
     let mut output = Vec::new();
     root.emit(data, &mut output, &mut Budget::new())?;
     Ok(output.pop().expect("a document emits one root"))

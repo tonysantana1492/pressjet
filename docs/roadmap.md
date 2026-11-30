@@ -67,3 +67,8 @@ Pressjet keeps deterministic output, closed validation and no network access whi
 
 A managed service with accounts and API keys, usage metering and billing, regional deployments,
 and remote MCP with OAuth and agent-scoped budgets.
+
+## Product delivery
+
+[Implementation and validation status](product-delivery/implementation.md) covers the local SDK,
+typography, template service, developer preview and advanced PDF operations.

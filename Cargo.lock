@@ -1747,6 +1747,7 @@ dependencies = [
  "krilla",
  "lopdf",
  "p12-keystore",
+ "pressjet-html",
  "qrcode",
  "rsa",
  "rustybuzz",
@@ -1755,6 +1756,7 @@ dependencies = [
  "sha2",
  "taffy",
  "time",
+ "unicode-bidi",
  "unicode-linebreak",
 ]
 

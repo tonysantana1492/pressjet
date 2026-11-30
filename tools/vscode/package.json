@@ -1,0 +1,33 @@
+{
+  "name": "pressjet-preview",
+  "displayName": "PressJet Preview",
+  "description": "Open and inspect a local PressJet preview from a trusted workspace.",
+  "version": "0.1.0",
+  "publisher": "pressjet",
+  "license": "Apache-2.0",
+  "engines": { "vscode": "^1.95.0" },
+  "categories": ["Other"],
+  "main": "./extension.cjs",
+  "capabilities": {
+    "untrustedWorkspaces": { "supported": false },
+    "virtualWorkspaces": { "supported": false }
+  },
+  "contributes": {
+    "commands": [
+      { "command": "pressjet.preview", "title": "PressJet: Open Local Preview" },
+      { "command": "pressjet.anchor", "title": "PressJet: Go to Preview Anchor" },
+      { "command": "pressjet.stop", "title": "PressJet: Stop Local Preview" }
+    ],
+    "configuration": {
+      "title": "PressJet",
+      "properties": {
+        "pressjet.binary": {
+          "type": "string",
+          "default": "pressjet",
+          "description": "PressJet executable used for the local preview. Use an absolute path or a name on PATH.",
+          "scope": "resource"
+        }
+      }
+    }
+  }
+}

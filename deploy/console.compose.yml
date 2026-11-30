@@ -1,0 +1,24 @@
+services:
+  console:
+    build:
+      context: ..
+      dockerfile: services/local-console/Dockerfile
+    ports:
+      - "127.0.0.1:8789:8789"
+    environment:
+      PRESSJET_CONSOLE_BIND: 0.0.0.0
+      PRESSJET_CONSOLE_DB: /state/console.sqlite3
+      PRESSJET_CONSOLE_KEY: ${PRESSJET_CONSOLE_KEY:?set a local console key}
+    volumes:
+      - console-state:/state
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    mem_limit: 1g
+    cpus: 2
+volumes:
+  console-state:

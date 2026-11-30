@@ -675,11 +675,6 @@ fn invisible(character: char) -> bool {
         )
 }
 
-/// Scripts written right to left, which the engine would draw left to right.
-fn right_to_left(character: char) -> bool {
-    matches!(character as u32, 0x0590..=0x08FF | 0xFB1D..=0xFDFF | 0xFE70..=0xFEFC)
-}
-
 struct Inspector<'a> {
     report: &'a mut Report,
     pointers: &'a [String],
@@ -774,13 +769,10 @@ impl Inspector<'_> {
         let fonts = fonts();
         let mut missing: Vec<char> = Vec::new();
         let mut missing_count = 0usize;
-        let mut reversed = 0usize;
 
         for span in &text.spans {
             for character in span.text.chars().filter(|character| !invisible(*character)) {
-                if right_to_left(character) {
-                    reversed += 1;
-                } else if fonts.face_for(span.face, character).is_none() {
+                if fonts.face_for(span.face, character).is_none() {
                     missing_count += 1;
 
                     if !missing.contains(&character) && missing.len() < LISTED_CHARACTERS {
@@ -832,17 +824,6 @@ impl Inspector<'_> {
                 format!("The font family lacks the face the text asks for: {}", problems.join(" and ")),
                 "Use a weight and style the family has, or send the face with the request's fonts or install it on the server.",
                 vec![("requestedWeight", json!(asked)), ("weight", json!(drawn)), ("slanted", json!(slanted))],
-            );
-        }
-
-        if reversed > 0 {
-            self.find(
-                "unsupported_script",
-                Severity::Error,
-                node,
-                format!("{reversed} character(s) belong to a right-to-left script, which is drawn left to right and unjoined"),
-                "Right-to-left text is not supported yet. Render that text as an image.",
-                vec![("count", json!(reversed))],
             );
         }
     }
@@ -1673,10 +1654,10 @@ mod tests {
     }
 
     #[test]
-    fn right_to_left_text_is_reported_as_unsupported() {
+    fn available_right_to_left_glyphs_are_accepted() {
         let report = report(&document(vec![text(json!({}), "שלום")]));
 
-        assert_eq!(codes(&report), ["unsupported_script"]);
+        assert_eq!(report["ok"], true);
     }
 
     #[test]

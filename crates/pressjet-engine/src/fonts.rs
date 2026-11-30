@@ -19,7 +19,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use krilla::text::Font;
-use rustybuzz::{Direction, GlyphBuffer, UnicodeBuffer};
+use rustybuzz::{Direction, GlyphBuffer, ShapePlan, UnicodeBuffer, script};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
@@ -70,6 +70,9 @@ impl Family {
 
 pub struct Face {
     shaper: Shaper,
+    // Immutable OpenType plans for our two most frequent left-to-right segments.
+    latin_plan: OnceLock<ShapePlan>,
+    neutral_plan: OnceLock<ShapePlan>,
     pub font: Font,
     pub units_per_em: f32,
     /// Distances from the baseline as fractions of the font size; the descent is negative.
@@ -166,6 +169,8 @@ impl Face {
 
         Some(Face {
             shaper,
+            latin_plan: OnceLock::new(),
+            neutral_plan: OnceLock::new(),
             font,
             units_per_em,
             ascent,
@@ -361,12 +366,38 @@ impl Fonts {
 
     /// Shapes left-to-right text in one face.
     pub fn shape(&self, face_id: FaceId, text: &str) -> GlyphBuffer {
+        self.shape_run(face_id, text, false, None)
+    }
+
+    pub fn shape_run(
+        &self,
+        face_id: FaceId,
+        text: &str,
+        rtl: bool,
+        context: Option<(&str, &str)>,
+    ) -> GlyphBuffer {
         let mut buffer = UnicodeBuffer::new();
-
         buffer.push_str(text);
-        buffer.set_direction(Direction::LeftToRight);
+        if let Some((before, after)) = context {
+            buffer.set_pre_context(before);
+            buffer.set_post_context(after);
+        }
+        buffer.set_direction(if rtl { Direction::RightToLeft } else { Direction::LeftToRight });
 
-        rustybuzz::shape(self.faces[face_id].shaper(), &[], buffer)
+        let face = &self.faces[face_id];
+        if rtl {
+            return rustybuzz::shape(face.shaper(), &[], buffer);
+        }
+        buffer.guess_segment_properties();
+        let (slot, script) = match buffer.script() {
+            script::LATIN => (&face.latin_plan, Some(script::LATIN)),
+            script::UNKNOWN => (&face.neutral_plan, None),
+            _ => return rustybuzz::shape(face.shaper(), &[], buffer),
+        };
+        let plan = slot.get_or_init(|| {
+            ShapePlan::new(face.shaper(), Direction::LeftToRight, script, None, &[])
+        });
+        rustybuzz::shape_with_plan(face.shaper(), plan, buffer)
     }
 
     /// Selects a face as CSS font matching does: the style first (an italic face, else an
@@ -608,6 +639,38 @@ pub fn font_families() -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::{Family, choose_weight, fonts};
+
+    #[test]
+    fn repeated_shapes_match_fresh_plans_across_faces_and_scripts() {
+        let catalog = fonts();
+        for family in [Family::HELVETICA, Family::from_name("Archivo").unwrap()] {
+            let (id, _) = catalog.resolve(family, 400.0, false);
+            for text in ["Page 12", "€ 1.234", "Ελλάδα", "office naïve", "", "42"] {
+                let mut buffer = rustybuzz::UnicodeBuffer::new();
+                buffer.push_str(text);
+                buffer.set_direction(rustybuzz::Direction::LeftToRight);
+                let expected = rustybuzz::shape(catalog.face(id).shaper(), &[], buffer);
+                let actual = catalog.shape(id, text);
+                let glyphs = |b: &rustybuzz::GlyphBuffer| {
+                    b.glyph_infos()
+                        .iter()
+                        .zip(b.glyph_positions())
+                        .map(|(g, p)| {
+                            (
+                                g.glyph_id,
+                                g.cluster,
+                                p.x_advance,
+                                p.y_advance,
+                                p.x_offset,
+                                p.y_offset,
+                            )
+                        })
+                        .collect::<Vec<_>>()
+                };
+                assert_eq!(glyphs(&actual), glyphs(&expected), "{text}");
+            }
+        }
+    }
 
     #[test]
     fn weights_and_styles_resolve_as_in_css() {

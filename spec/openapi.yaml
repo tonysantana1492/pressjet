@@ -124,11 +124,12 @@ paths:
                   description: Resource names mapped to PNG or JPEG bytes. No URL is fetched.
                   additionalProperties: { $ref: "#/components/schemas/Base64" }
                 omitImages: { type: array, maxItems: 16, items: { type: string } }
-                profile: { type: string, enum: [standard, pdf-ua-1, pdf-a-2b], default: standard }
+                associatedFiles: { type: array, items: { $ref: "./document.schema.json#/$defs/associatedFile" } }
+                profile: { type: string, enum: [standard, pdf-ua-1, pdf-a-2b, pdf-a-3b, pdf-a-4f], default: standard }
                 conformance:
                   oneOf:
-                    - { type: string, enum: [pdf-a-2b, pdf-ua-1] }
-                    - { type: array, items: { type: string, enum: [pdf-a-2b, pdf-ua-1] } }
+                    - { type: string, enum: [pdf-a-2b, pdf-a-3b, pdf-a-4f, pdf-ua-1] }
+                    - { type: array, items: { type: string, enum: [pdf-a-2b, pdf-a-3b, pdf-a-4f, pdf-ua-1] } }
                 created: { type: string, description: When the document was made (ISO 8601); needed for PDF/A-2b. }
                 lang: { type: string, description: The document's language when the HTML has no lang attribute. }
                 fontFamily: { type: string, description: Default family when the CSS names none. }
@@ -212,7 +213,8 @@ paths:
                 stylesheets: { type: array, maxItems: 8, items: { type: string } }
                 images: { type: object, additionalProperties: { $ref: "#/components/schemas/Base64" } }
                 omitImages: { type: array, items: { type: string } }
-                profile: { type: string, enum: [standard, pdf-ua-1, pdf-a-2b] }
+                associatedFiles: { type: array, items: { $ref: "./document.schema.json#/$defs/associatedFile" } }
+                profile: { type: string, enum: [standard, pdf-ua-1, pdf-a-2b, pdf-a-3b, pdf-a-4f] }
                 conformance: {}
                 created: { type: string }
                 lang: { type: string }
@@ -324,6 +326,7 @@ paths:
                     name: { type: string, minLength: 1, maxLength: 300 }
                     reason: { type: string, minLength: 1, maxLength: 300 }
                     signingTime: { type: string, format: date-time }
+                    certify: { type: boolean, description: Mark the PDF final with a certification signature. }
       responses:
         "200":
           description: The signed PDF.
@@ -365,6 +368,47 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/Verification" }
         default: { $ref: "#/components/responses/Problem" }
+  /v1/templates/{id}/render:
+    post:
+      summary: Render an operator-supplied template by ID
+      operationId: renderTemplate
+      security:
+        - apiKey: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            pattern: '^[a-z0-9][a-z0-9-]{0,63}$'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [version, data]
+              properties:
+                version: { const: 1 }
+                data: { type: object }
+      responses:
+        '200':
+          description: Rendered PDF
+          headers:
+            PressJet-Template-Digest:
+              description: Lowercase hexadecimal SHA-256 of the loaded template bytes
+              schema: { type: string, pattern: '^[a-f0-9]{64}$' }
+          content:
+            application/pdf:
+              schema: { type: string, format: binary }
+        default:
+          description: Request refused by the renderer
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+
   /v1/info:
     get:
       operationId: info
@@ -483,7 +527,7 @@ components:
         protocolVersion: { type: integer }
         operations:
           type: array
-          items: { type: string, enum: [generate, draw, merge, preview, rasterize, sign, html, check, verify] }
+          items: { type: string, enum: [generate, draw, merge, preview, rasterize, sign, html, check, verify, template-render] }
         fonts: { type: array, items: { type: string } }
         verificationKey:
           type: [string, "null"]

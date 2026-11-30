@@ -66,7 +66,7 @@ Lengths are points. "Past" an edge means by more than 0.5 pt.
 | `limit_exceeded` | error | The document passes a budget: pages, nodes or image pixels. | |
 | `ignored_value` | warning | A keyword style (`flexDirection`, `flexWrap`, `justifyContent`, `alignItems`, `alignSelf`, `textAlign`, `position`, `borderStyle`, `objectFit`) or a color whose value the format does not have. Rendering ignores it. | |
 | `missing_glyph` | error | A text node holds characters that neither its face nor the fallback faces (Liberation Sans, then DejaVu Sans) have a glyph for. | `characters` (up to 8 code points), `count` |
-| `unsupported_script` | error | A text node holds characters of a right-to-left script (U+0590 to U+08FF and the Hebrew and Arabic presentation forms). | `count` |
+| `unsupported_script` | error | Reserved for scripts whose layout the engine does not support. | `count` |
 | `outside_page` | error | A node's box, or the lines of a text node, pass an edge of the page. Reported for the outermost node that passes each edge, not for its children. | `overflow` |
 | `overflows_parent` | warning | A node in the flow passes an edge of the `view` that holds it. Absolutely positioned nodes are exempt. | `overflow` |
 | `cramped_lines` | error | A text node of more than one line whose line height is less than 85% of its font size, so lines print over one another. It happens when a `lineHeight` in points is inherited by larger text. | `lineHeight`, `fontSize` |

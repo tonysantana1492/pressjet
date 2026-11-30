@@ -25,7 +25,7 @@ use crate::css::{Declared, Length};
 pub use crate::diagnostics::{Diagnostic, Diagnostics, Severity};
 
 /// The keys an HTML request may carry.
-pub const REQUEST_KEYS: [&str; 13] = [
+pub const REQUEST_KEYS: [&str; 14] = [
     "version",
     "html",
     "stylesheets",
@@ -39,6 +39,7 @@ pub const REQUEST_KEYS: [&str; 13] = [
     "lang",
     "engine",
     "verification",
+    "associatedFiles",
 ];
 
 /// A compiled document: the native request body, and what the compiler noticed.
@@ -381,7 +382,7 @@ pub fn compile_with_images(
 
     match request.get("profile").and_then(Value::as_str) {
         Some("pdf-ua-1") => conformance.push(json!("pdf-ua-1")),
-        Some("pdf-a-2b") => conformance.push(json!("pdf-a-2b")),
+        Some(name @ ("pdf-a-2b" | "pdf-a-3b" | "pdf-a-4f")) => conformance.push(json!(name)),
         Some("standard") | None => {}
         Some(other) => {
             diagnostics_error(context.diagnostics, format!("unknown profile \"{other}\""))
@@ -404,6 +405,10 @@ pub fn compile_with_images(
 
     if let Some(verification) = request.get("verification") {
         document.insert("verification".into(), verification.clone());
+    }
+
+    if let Some(files) = request.get("associatedFiles") {
+        document.insert("associatedFiles".into(), files.clone());
     }
 
     if let Some(created) = request.get("created") {
@@ -434,7 +439,11 @@ pub fn compile_with_images(
 }
 
 fn diagnostics_error(diagnostics: &mut Diagnostics, message: String) {
-    diagnostics.error("invalid_request", message, "Use standard, pdf-ua-1 or pdf-a-2b.");
+    diagnostics.error(
+        "invalid_request",
+        message,
+        "Use standard, pdf-ua-1, pdf-a-2b, pdf-a-3b or pdf-a-4f.",
+    );
 }
 
 /// The text properties of the root element, set on the page so everything inherits them.

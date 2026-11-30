@@ -2,7 +2,7 @@
 import type { DocumentNode, PressjetNode, Style } from "./types.js";
 
 // Tables are not part of the template grammar: write them as views, or build the native node.
-type Kind = Exclude<PressjetNode["type"], "table">;
+type Kind = Exclude<PressjetNode["type"], "table" | "field">;
 type RecordValue = Record<string, unknown>;
 type ExpandedNode = { type: Kind; properties: RecordValue; children: Child[] };
 type Child = string | ExpandedNode;

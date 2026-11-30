@@ -53,7 +53,7 @@ describe("document templates", () => {
     expect(expandTemplate({ v: 1, root: compact(verified) })).toStrictEqual(verified);
   });
 
-  it("accepts every native property of every node kind", () => {
+  it("accepts the native properties supported by v1 templates", () => {
     const schema = JSON.parse(
       readFileSync(new URL("../../../spec/document.schema.json", import.meta.url), "utf8"),
     );
@@ -82,10 +82,12 @@ describe("document templates", () => {
         const rules: Record<string, { type?: string; enum?: unknown[] }> =
           schema.$defs[kind].properties.properties.properties;
         const properties = Object.fromEntries(
-          Object.entries(rules).map(([key, rule]) => [
-            key,
-            key in samples ? samples[key] : (rule.enum?.[0] ?? (rule.type === "boolean" ? true : "x")),
-          ]),
+          Object.entries(rules)
+            .filter(([key]) => key !== "associatedFiles")
+            .map(([key, rule]) => [
+              key,
+              key in samples ? samples[key] : (rule.enum?.[0] ?? (rule.type === "boolean" ? true : "x")),
+            ]),
         );
         return [kind, properties];
       }),
