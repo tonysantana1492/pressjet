@@ -164,6 +164,8 @@ Run this command in Claude Code.
 ```
 
 The plugin bundles the Pressjet Agent Skill and launches the pinned npm package over local MCP.
+npm downloads the package on first use. Pressjet processes document and template files in your
+workspace and writes PDFs there. Pressjet makes no network requests while rendering.
 Use `/mcp` to check the connection. [MCP setup and two-page invoice example](docs/agents/README.md#connect-an-mcp-client-over-stdio)
 
 ## Print an existing HTML invoice
