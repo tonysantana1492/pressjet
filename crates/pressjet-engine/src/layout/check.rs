@@ -564,7 +564,7 @@ impl Lint<'_> {
 
 /// The fix for a refusal the validator or the layout made.
 fn refusal_fix(reason: &str) -> &'static str {
-    const FIXES: [(&str, &str); 14] = [
+    const FIXES: [(&str, &str); 15] = [
         (
             "unknown font family",
             "Use Helvetica, Times-Roman, Courier or Archivo, a family installed on the server, or one sent in the request's fonts. A list such as \"Brand, Archivo, sans-serif\" takes the first it has.",
@@ -586,6 +586,10 @@ fn refusal_fix(reason: &str) -> &'static str {
         ("expected a boolean", "Use true or false, without quotes."),
         ("expected a string", "Use a string."),
         ("nesting is too deep", "Flatten the tree: at most 32 levels."),
+        (
+            "Image pixel budget exceeded",
+            "Shrink the images, split the document, or raise PRESSJET_MAX_PIXELS for the CLI or server.",
+        ),
         ("budget exceeded", "Split the document, or raise the limit on your server."),
         ("needs at least one page", "Add a page node to the document's children."),
     ];

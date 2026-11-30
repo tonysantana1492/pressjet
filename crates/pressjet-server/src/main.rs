@@ -39,7 +39,7 @@ use base64::engine::general_purpose::STANDARD;
 use pressjet_engine::{Limits, Operation};
 use serde_json::Value;
 
-use crate::config::{Authentication, Config};
+use crate::config::{Authentication, Config, local_limits};
 use crate::keys::{KeyRing, Kind};
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -52,14 +52,6 @@ const GUIDE: &str = include_str!("guide.md");
 /// agent's session, so the details stay in `GUIDE`, fetched when needed.
 #[cfg(test)]
 const SKILL: &str = include_str!("skill.md");
-
-/// The budgets of a render on this machine, where the caller is the owner of the machine.
-const LOCAL_LIMITS: Limits = Limits {
-    maximum_pages: 2_000,
-    maximum_pixels: 24_000_000,
-    maximum_nodes: 500_000,
-    maximum_response_bytes: 256 * 1024 * 1024,
-};
 
 const IMAGE_EXTENSIONS: [&str; 3] = [".png", ".jpg", ".jpeg"];
 
@@ -99,6 +91,9 @@ A <file> of '-' reads standard input. A .py, .js or .mjs file is run with python
 must print the document as JSON. A render file is either a document (a node of type
 \"document\") or a full request body with \"version\": 1. An image \"src\" may be the path of a PNG
 or JPEG file, relative to the document. `check` exits 1 when the report has errors.
+
+Local render, check, template, dev and redact commands read PRESSJET_MAX_PIXELS
+(default 24000000, range 1 to 200000000).
 
 Documentation: https://github.com/tonysantana1492/pressjet";
 
@@ -531,10 +526,10 @@ fn run_script(interpreter: &str, input: &str) -> Result<Vec<u8>, String> {
 }
 
 /// The layout report of a request body.
-fn layout_report(body: &Value) -> Result<Value, String> {
+fn layout_report(body: &Value, limits: &Limits) -> Result<Value, String> {
     let request = serde_json::json!({ "version": 1, "layout": body.get("layout"), "fonts": body.get("fonts") });
     let bytes =
-        pressjet_engine::run(Operation::Check, request.to_string().as_bytes(), &LOCAL_LIMITS, None)
+        pressjet_engine::run(Operation::Check, request.to_string().as_bytes(), limits, None)
             .map_err(|error| error.message)?;
     let mut report: Value = serde_json::from_slice(&bytes).map_err(|error| error.to_string())?;
     append_html_diagnostics(&mut report);
@@ -578,6 +573,7 @@ fn write_page_images(
     prefix: &str,
     scale: f64,
     pages: Option<&[usize]>,
+    limits: &Limits,
 ) -> Result<(), String> {
     let last = pages.and_then(|pages| pages.iter().max().copied());
     let mut options = serde_json::json!({ "scale": scale });
@@ -588,13 +584,9 @@ fn write_page_images(
 
     let request =
         serde_json::json!({ "version": 1, "layout": body.get("layout"), "options": options });
-    let bytes = pressjet_engine::run(
-        Operation::Preview,
-        request.to_string().as_bytes(),
-        &LOCAL_LIMITS,
-        None,
-    )
-    .map_err(|error| error.message)?;
+    let bytes =
+        pressjet_engine::run(Operation::Preview, request.to_string().as_bytes(), limits, None)
+            .map_err(|error| error.message)?;
     let preview: Value = serde_json::from_slice(&bytes).map_err(|error| error.to_string())?;
 
     for page in preview["pages"].as_array().into_iter().flatten() {
@@ -658,10 +650,10 @@ fn render(arguments: &[&str]) -> Result<(), String> {
         );
     }
 
+    let limits = local_limits()?;
     let body = read_request(input, arguments.contains(&"--embedded-images-only"))?;
     let subject = output.unwrap_or(input);
-    let rendered =
-        pressjet_engine::run(operation, body.to_string().as_bytes(), &LOCAL_LIMITS, None);
+    let rendered = pressjet_engine::run(operation, body.to_string().as_bytes(), &limits, None);
 
     if operation != Operation::Generate
         || (quiet && !full_text && image_prefix.is_none() && rendered.is_ok())
@@ -673,7 +665,7 @@ fn render(arguments: &[&str]) -> Result<(), String> {
 
     // A document that cannot be rendered is answered with everything wrong in it, not only the
     // first refusal.
-    let report = layout_report(&body)?;
+    let report = layout_report(&body, &limits)?;
     let summary = report::text(&report, subject);
     let bytes = rendered.map_err(|error| {
         if report["ok"] == true {
@@ -686,13 +678,13 @@ fn render(arguments: &[&str]) -> Result<(), String> {
     write_result(output, &bytes)?;
 
     if let Some(prefix) = image_prefix {
-        write_page_images(&body, prefix, scale, pages.as_deref())?;
+        write_page_images(&body, prefix, scale, pages.as_deref(), &limits)?;
     }
 
     let lines = if quiet && !full_text {
         Vec::new()
     } else {
-        pressjet_engine::page_lines(body.get("layout"), body.get("fonts"), &LOCAL_LIMITS)
+        pressjet_engine::page_lines(body.get("layout"), body.get("fonts"), &limits)
             .unwrap_or_default()
     };
 
@@ -728,7 +720,8 @@ fn check(arguments: &[&str]) -> Result<bool, String> {
     let [input] = inputs.as_slice() else {
         return Err("check needs exactly one file; see pressjet --help".into());
     };
-    let report = layout_report(&read_request(input, false)?)?;
+    let limits = local_limits()?;
+    let report = layout_report(&read_request(input, false)?, &limits)?;
 
     if arguments.contains(&"--json") {
         println!("{report}");
@@ -940,6 +933,7 @@ async fn serve(config: Arc<Config>, keys: KeyRing) -> std::io::Result<()> {
 }
 
 fn redact(input: &str, rectangles: &str, output: &str) -> Result<(), String> {
+    let limits = local_limits()?;
     let read = |path: &str, limit: u64| -> Result<Vec<u8>, String> {
         let mut bytes = Vec::new();
         std::fs::File::open(path)
@@ -953,7 +947,7 @@ fn redact(input: &str, rectangles: &str, output: &str) -> Result<(), String> {
     let source = read(input, 32 * 1024 * 1024)?;
     let regions = serde_json::from_slice(&read(rectangles, 128 * 1024)?)
         .map_err(|error| format!("invalid rectangles JSON: {error}"))?;
-    let pdf = pressjet_engine::redact_flattened(&source, &regions, &LOCAL_LIMITS)?;
+    let pdf = pressjet_engine::redact_flattened(&source, &regions, &limits)?;
     use std::os::unix::fs::OpenOptionsExt;
     let target = Path::new(output);
     let folder = target.parent().ok_or("Redaction needs an output file")?;

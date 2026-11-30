@@ -206,6 +206,14 @@ cargo build --release -p pressjet-server
 `pressjet render document.json -o document.pdf` renders a file without a server, which is handy for
 scripts and for checking a document.
 
+The local CLI uses the same `PRESSJET_MAX_PIXELS` setting for `render`, `check`, `template`,
+`dev` and `redact`. The default is 24,000,000 pixels and the accepted range is 1 to 200,000,000.
+This command raises the budget to 100 million pixels for one render.
+
+```sh
+PRESSJET_MAX_PIXELS=100000000 pressjet render photos.json -o photos.pdf
+```
+
 ## Print existing HTML
 
 `POST /v1/html` needs nothing extra: the workers compile the HTML and its CSS into the native

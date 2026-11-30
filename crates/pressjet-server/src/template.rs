@@ -4,7 +4,8 @@ use std::io::Read;
 
 use serde_json::{Value, json};
 
-use crate::{LOCAL_LIMITS, date_archival_layout, write_result};
+use crate::config::local_limits;
+use crate::{date_archival_layout, write_result};
 
 pub const HELP: &str = "pressjet template check TEMPLATE.json DATA.json
 pressjet template render TEMPLATE.json DATA.json OUTPUT.pdf
@@ -45,24 +46,21 @@ pub(crate) fn summary(report: &Value) -> Result<Value, String> {
     )
 }
 
-fn check(layout: &Value) -> Result<bool, String> {
-    let report = pressjet_engine::check_layout(Some(layout), None, &LOCAL_LIMITS);
-    println!("{}", summary(&report)?);
-    Ok(report["ok"] == true)
-}
-
 fn execute(template: &str, data: &str, output: Option<&str>) -> Result<bool, String> {
     if template == "-" && data == "-" {
         return Err("only one template input can use standard input".into());
     }
+    let limits = local_limits()?;
     let mut layout = pressjet_engine::expand_template(&read_json(template)?, &read_json(data)?)?;
     date_archival_layout(Some(&mut layout));
     if let Some(output) = output {
-        let pdf = pressjet_engine::generate(Some(&layout), None, &LOCAL_LIMITS)?;
+        let pdf = pressjet_engine::generate(Some(&layout), None, &limits)?;
         write_result((output != "-").then_some(output), &pdf)?;
         Ok(true)
     } else {
-        check(&layout)
+        let report = pressjet_engine::check_layout(Some(&layout), None, &limits);
+        println!("{}", summary(&report)?);
+        Ok(report["ok"] == true)
     }
 }
 
