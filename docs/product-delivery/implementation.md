@@ -9,7 +9,7 @@ individually.
 | 02 | Packable WebAssembly SDK, browser worker, edge isolate example and four adapters | Microsoft Edge validation and registry installation of a published build |
 | 03 | Bidirectional runs, joining context across style spans, logical text on tagged output and visible discretionary hyphens | Reader review of bilingual samples and the full typography fixture set |
 | 04 | `pressjet dev` with revision recovery, named geometry overlay, status and downloadable PDF. VS Code commands start previews and navigate to literal anchor IDs | Editor-host acceptance and source mapping for unnamed nodes, margins and inferred breaks |
-| 05 | Read-only named template registry, data-only HTTP route with digest, scoped permission, TypeScript call and Docker Compose | Build and run the release image on AMD64 and ARM64 |
+| 05 | Read-only named template registry, data-only HTTP route with digest, scoped permission, TypeScript call and Docker Compose | Build and smoke-test the final versioned images in the release workflow |
 | 06 | Invoice and dispatch gallery with generated thumbnails, browser preview component and optional print CSS | Compatibility matrix for the embedded view and print examples |
 | 07 | Loopback console with SQLite, project credentials, revision activation and usage history. The console invokes the existing CLI | Console Compose build and recovery exercise before wider use |
 | 08 | Rust example, Node.js runtime via Wasm and a Python Wasmtime example | An application pilot and packaging decisions for a crates.io release, native Node addon and Python wheel |
@@ -24,8 +24,8 @@ individually.
   the lease and repeated invoice layouts with 25, 50, 100 and 200 pages. The invoice matched
   line by line and pixel by pixel at 144 dpi. Narrow and wide justified paragraphs in English
   and Spanish also matched byte for byte.
-- The local template endpoint and an unprivileged, read-only AMD64 container using the
-  candidate executable returned the same invoice as the CLI. The console retained usage
+- The local template endpoint and unprivileged, read-only candidate containers on AMD64 and
+  emulated ARM64 returned the same invoice as the CLI. The console retained usage
   across restart, refused a cross-project key and preserved an active revision after a failed
   activation.
 - The packaged SDK ran in Chromium 157 and a local edge-worker runtime. React, Preact, Vue and
@@ -37,6 +37,32 @@ individually.
 - A test certificate validated independently. Direct byte tampering failed the signature
   check, and the validator rejected an incremental page addition. The receiving viewer still
   needs its own trust and certification check.
+
+## Optimized Linux HTTP measurements
+
+Compared the baseline at `fbc4b38` with the candidate at `6642186`. Both ran as optimized
+Linux x86-64 builds with the same Rust toolchain on one logical CPU. The table shows the
+median of seven paired runs with 200 requests per build per run. The mixed case used four
+clients and a 20% share of long invoices. Every request returned a PDF.
+
+| Workload and metric | Baseline | Candidate |
+| --- | ---: | ---: |
+| Sequential p50 | 0.884 ms | 0.870 ms |
+| Sequential p95 | 1.004 ms | 1.046 ms |
+| Sequential CPU time per PDF | 0.75 ms | 0.75 ms |
+| Sequential peak process-tree RSS | 33.8 MiB | 37.7 MiB |
+| Mixed p50 | 5.207 ms | 4.843 ms |
+| Mixed p95 | 11.931 ms | 11.284 ms |
+| Mixed CPU time per PDF | 1.35 ms | 1.30 ms |
+| Mixed throughput | 671 PDFs/s | 704 PDFs/s |
+| Mixed peak process-tree RSS | 59.8 MiB | 65.3 MiB |
+
+The sequential RSS increase is 11.7%, above the proposed investigation threshold. A separate
+five-run sample after 200 sequential renders found that anonymous proportional memory was within
+24 KiB of the baseline. File-backed proportional memory rose by about 1.9 MiB. The first optimized
+run shared the host with another build and measured lower mixed throughput. The subsequent run
+after that build completed measured higher throughput. Treat these results as local release evidence
+for the invoice workloads. The full release performance check remains open.
 
 ## Run the local checks
 
