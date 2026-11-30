@@ -15,7 +15,9 @@ matched the HTML sample, and the optional print helpers matched inline CSS byte 
 The gallery bundle includes source, sample data, previews, PDF downloads and a manifest with hashes
 for each example. The image checks compare HTTP to CLI bytes and exercise a revision change on
 restart. The local console test restores an online SQLite backup to a new database and checks
-revision, usage and revoked and cross-project credentials. The redaction check uses independent
+revision, usage and revoked and cross-project credentials. It also verifies distinct request IDs
+for repeated renders and reports a simulated usage-write failure while returning the PDF.
+The redaction check uses independent
 OCR and object inspection on 0° and 90° documents with cropping, annotations, an attachment and
 an incremental update.
 

@@ -165,9 +165,23 @@ def main():
             assert json.loads(log) == counters
             fetch(origin + "render/billing/invoice", key=credential["key"], body=data, expected=401)
             fetch(origin + "render/other/invoice", key=active_key, body=data, expected=401)
-            _, restored = fetch(origin + "render/billing/invoice", key=active_key, body=data)
+            target = origin + "render/billing/invoice"
+            headers, restored = fetch(target, key=active_key, body=data)
             assert restored == expected
-        print("SQLite restart and online backup preserved usage, credential isolation and the active revision")
+            repeated, same_pdf = fetch(target, key=active_key, body=data)
+            assert same_pdf == expected
+            assert repeated["X-Request-Id"] != headers["X-Request-Id"]
+            with contextlib.closing(sqlite3.connect(backup)) as database:
+                database.execute(
+                    "CREATE TRIGGER refused_usage BEFORE INSERT ON usage "
+                    "BEGIN SELECT RAISE(ABORT, 'test write failure'); END"
+                )
+                database.commit()
+            failed_write, pdf = fetch(target, key=active_key, body=data)
+            assert pdf == expected and failed_write["X-PressJet-Usage"] == "incomplete"
+            _, log = fetch(origin + "projects/billing/usage", key=key)
+            assert json.loads(log)["attempted"] == counters["attempted"] + 2
+        print("SQLite recovery preserved revisions, credentials and usage; a failed write was reported")
 
 
 if __name__ == "__main__":
