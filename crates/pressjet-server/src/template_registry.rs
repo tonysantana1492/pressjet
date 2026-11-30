@@ -14,6 +14,7 @@ const MAX_TOTAL_BYTES: usize = 16 * 1024 * 1024;
 pub struct Entry {
     bytes: Vec<u8>,
     pub digest: HeaderValue,
+    pub text_fields: Option<Vec<String>>,
 }
 
 impl Entry {
@@ -75,13 +76,14 @@ pub fn load(directory: &Path) -> io::Result<Registry> {
         }
         let template =
             serde_json::from_slice(&bytes).map_err(|error| invalid(&error.to_string()))?;
-        pressjet_engine::validate_template(&template).map_err(|error| invalid(&error))?;
+        let text_fields =
+            pressjet_engine::template_text_fields(&template).map_err(|error| invalid(&error))?;
         remaining -= bytes.len();
         let digest = HeaderValue::from_str(
             &Sha256::digest(&bytes).iter().map(|byte| format!("{byte:02x}")).collect::<String>(),
         )
         .expect("a digest is valid header text");
-        registry.insert(id.to_owned(), Entry { bytes, digest });
+        registry.insert(id.to_owned(), Entry { bytes, digest, text_fields });
     }
     Ok(registry)
 }

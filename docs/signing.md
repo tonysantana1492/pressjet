@@ -42,7 +42,7 @@ export PRESSJET_WORKERS=1
 target/debug/pressjet signing worker
 ```
 
-Open `http://127.0.0.1:8091`, connect with the sender key, prepare the example PDF and create the envelope for two test addresses. Open the invitation for the client, review the contract, enter a name and accept. Refresh the dashboard to get the company's turn. After the company accepts, refresh to download the PDF and CMS evidence. Participant links last seven days and can download the final pair once it is available. The project key can recover an envelope by ID.
+Open `http://127.0.0.1:8091` and connect with the sender key. Enter the contract terms and both test addresses together. Review the PDF and recipients, then send. In manual mode, the dashboard shows each invitation as its turn comes up. The signer reviews the contract, enters a name and confirms consent. The dashboard and the recipient page update as the agreement progresses, including when the PDF and evidence become available. Participant links last seven days and can download the final pair once it is available. The project key can recover an envelope by ID.
 
 A template uses two visible, distinct boxes marked `sig:cliente` and `sig:empresa`. Each box must fit inside one page and use the standard PDF profile. The pilot fits the typed name into the box using a standard PDF font with support for Spanish accents. The signer page offers a PDF download for devices that lack inline PDF viewing.
 
@@ -69,7 +69,7 @@ export PRESSJET_SIGNING_SMTP_PORT=11025
 target/debug/pressjet signing mail
 ```
 
-Click **Enviar a firmar** and open Mailpit at `http://127.0.0.1:18025`. The first invitation is
+Review the contract, click **Enviar a firmar** and open Mailpit at `http://127.0.0.1:18025`. The first invitation is
 queued with the envelope. The second is queued with the first acceptance. The worker queues both
 completion notices with publication of the two artifacts. Each recipient receives their own
 download link in the completion notice. It stays available for seven days from publication.
@@ -86,7 +86,7 @@ Sender routes use a configured project key and recipient routes use the token af
 
 | Method and path | Purpose |
 |---|---|
-| `GET /v1/signing/templates` | List available template IDs and their SHA-256 digests. |
+| `GET /v1/signing/templates` | List template IDs, SHA-256 digests and `textFields` for simple text bindings. A null field list indicates structured data. |
 | `POST /v1/signing/revisions` | Prepare from `templateId`, `templateSha256` and `data`. Send an `Idempotency-Key`. The response includes `revisionId`, `pdfSha256`, dimensions and field positions. |
 | `GET /v1/signing/revisions/{revisionId}/pdf` | Download the exact review bytes. |
 | `POST /v1/signing/envelopes` | Open an envelope with `revisionId`, `pdfSha256` and two email addresses in `recipients`, client first. |

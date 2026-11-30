@@ -28,7 +28,12 @@ pub async fn list_templates(
         .templates
         .iter()
         .filter(|(id, _)| project.templates.contains(id))
-        .map(|(id, entry)| json!({"id": id, "sha256": entry.digest.to_str().expect("hex digest")}))
+        .map(|(id, entry)| {
+            json!({
+                "id": id, "sha256": entry.digest.to_str().expect("hex digest"),
+                "textFields": entry.text_fields,
+            })
+        })
         .collect();
     Ok(Json(json!(templates)))
 }

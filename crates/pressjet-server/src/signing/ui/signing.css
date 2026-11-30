@@ -33,3 +33,10 @@ iframe { border: 1px solid #d7dfea; width: 100%; height: min(60vh, 44rem); margi
 .actions, #downloads { margin-top: .8rem; }
 .actions button, #downloads button { margin: .2rem .3rem .2rem 0; }
 #notice { min-height: 1.5em; }
+
+.form-fields { display: grid; gap: .85rem; }
+.recipients { grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr)); }
+.secondary { background: white; color: #2350a0; }
+#preview iframe { margin: .9rem 0 0; }
+#resume-tools { padding: .75rem 0; }
+summary { cursor: pointer; width: fit-content; }

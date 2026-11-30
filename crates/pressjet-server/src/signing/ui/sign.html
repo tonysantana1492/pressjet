@@ -16,17 +16,17 @@
 <p id="role"></p>
 <p id="prior"></p>
 <iframe title="Contrato para revisión" id="pdf"></iframe>
-<button type="button" id="original">Abrir el PDF</button>
+<button type="button" id="original">Descargar PDF</button>
 <form id="decision" hidden>
 <label>Nombre que aparecerá en tu firma <input id="name" autocomplete="name" maxlength="64"></label>
 <label class="check"><input id="consent" type="checkbox"><span id="consent-text"></span></label>
 <div class="actions">
 <button type="submit">Firmar contrato</button>
-<button type="button" id="decline">Rechazar</button>
+<button class="secondary" type="button" id="decline">Rechazar</button>
 </div>
 </form>
 <p id="receipt"></p>
-<button type="button" id="refresh" hidden>Actualizar estado</button>
+<button class="secondary" type="button" id="refresh" hidden>Reintentar actualización</button>
 <div id="downloads" hidden>
 <button type="button" data-download="pdf">Descargar contrato firmado</button>
 <button type="button" data-download="evidence">Descargar justificante</button>

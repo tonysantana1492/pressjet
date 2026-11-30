@@ -202,6 +202,8 @@ def mail_environment(env, url, mailbox):
 
 def preparation(url, first, second, directory):
     template = (directory / "templates/servicio.template.json").read_bytes()
+    entries = call(url, first, "GET", "/v1/signing/templates")
+    assert next(entry for entry in entries if entry["id"] == "servicio")["textFields"] == ["clausulas"]
     data = {"templateId": "servicio", "templateSha256": sha256(template).hexdigest(),
             "data": {"clausulas": "Las partes acuerdan los términos del servicio."}}
     key = {"Idempotency-Key": "same-contract"}

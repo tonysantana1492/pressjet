@@ -5,6 +5,7 @@ const api = "http://127.0.0.1:8091/v1/signing/invitation";
 const token = location.hash.slice(1);
 const byId = (id) => document.getElementById(id);
 let agreement;
+let refreshTimer;
 
 const labels = {
   open: "El contrato espera la siguiente firma.",
@@ -34,7 +35,21 @@ async function request(suffix = "", body) {
   return response;
 }
 
+function scheduleRefresh(delay) {
+  clearTimeout(refreshTimer);
+  refreshTimer = setTimeout(async () => {
+    if (document.hidden) return scheduleRefresh(delay);
+    try { await update(); }
+    catch (error) {
+      byId("refresh").hidden = false;
+      byId("status").textContent = error.message;
+      scheduleRefresh(10000);
+    }
+  }, delay);
+}
+
 async function update() {
+  clearTimeout(refreshTimer);
   agreement = await (await request()).json();
   const canSign = agreement.status === "open" && !agreement.decision;
   byId("review").hidden = !canSign;
@@ -45,7 +60,10 @@ async function update() {
   byId("disclosure").textContent = agreement.consent;
   byId("receipt-id").textContent = agreement.decision ? `Recibo ${agreement.decision.receiptId}` : "";
   byId("final-files").hidden = agreement.status !== "available";
-  byId("status").textContent = canSign ? "Revisa el documento antes de decidir." : labels[agreement.status];
+  byId("refresh").hidden = true;
+  const status = canSign ? "Revisa el documento antes de decidir." : labels[agreement.status];
+  if (byId("status").textContent !== status) byId("status").textContent = status;
+  if (agreement.decision && ["open", "finalizing"].includes(agreement.status)) scheduleRefresh(5000);
 }
 
 async function download(path, filename) {

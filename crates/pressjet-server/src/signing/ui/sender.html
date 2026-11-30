@@ -9,46 +9,64 @@
 </head>
 <body>
 <main id="sender">
-<header><p>PressJet</p><h1>Enviar a firmar</h1></header>
-<section>
+<header>
+<p>PressJet</p>
+<h1>Enviar a firmar</h1>
+<button class="secondary" type="button" id="switch-project" hidden>Cambiar proyecto</button>
+</header>
+<p role="status" id="notice"></p>
+<section id="access">
 <form id="connect">
 <label>Clave de remitente <input type="password" id="key" required autocomplete="off"></label>
 <button>Conectar</button>
 </form>
-<form id="prepare" hidden>
-<label>Plantilla <select id="template" required></select></label>
-<label>Datos de la plantilla <textarea id="data" rows="4" required>{"clausulas":"El cliente y la empresa aceptan las condiciones de este servicio de demostración."}</textarea></label>
-<button>Preparar vista previa</button>
+</section>
+<section id="compose" hidden>
+<h2>Preparar contrato</h2>
+<form id="prepare">
+<label id="template-choice">Plantilla <select id="template" required></select></label>
+<div id="template-fields" class="form-fields"></div>
+<label id="json-field" hidden>Datos de la plantilla (JSON)
+<textarea id="data" rows="5" spellcheck="false">{}</textarea></label>
+<div class="form-fields recipients">
+<label>Correo del cliente <input type="email" id="client" required></label>
+<label>Correo de la empresa <input type="email" id="company" required></label>
+</div>
+<button>Revisar contrato</button>
 </form>
 </section>
 <section id="preview" hidden>
-<h2>Revisar contrato</h2>
-<p id="fields"></p>
-<button type="button" id="original">Descargar vista previa</button>
-<form id="send">
-<label>Correo del cliente <input type="email" id="client" required></label>
-<label>Correo de la empresa <input type="email" id="company" required></label>
-<button>Enviar a firmar</button>
-</form>
+<h2 tabindex="-1" id="preview-heading">Revisar contrato</h2>
+<ol id="summary"></ol>
+<div class="actions">
+<button type="button" id="send">Enviar a firmar</button>
+<button class="secondary" type="button" id="edit">Editar datos</button>
+<button class="secondary" type="button" id="original">Descargar vista previa</button>
+</div>
 <iframe title="Vista previa del contrato" id="pdf"></iframe>
 </section>
 <section id="tracking" hidden>
-<h2>Seguimiento</h2>
-<p id="state"></p>
+<h2 tabindex="-1" id="tracking-heading">Seguimiento</h2>
+<p id="state" role="status"></p>
 <ul id="mail-status" hidden></ul>
 <a id="invitation" target="_blank" rel="noopener" hidden></a>
-<button type="button" id="refresh">Actualizar estado</button>
-<button type="button" id="revoke" hidden>Anular solicitud</button>
-<form id="resume">
-<label>ID del expediente <input id="envelope" required></label>
-<button>Consultar</button>
-</form>
+<button class="secondary" type="button" id="refresh" hidden>Reintentar actualización</button>
 <div id="downloads" hidden>
 <button type="button" data-download="pdf">Descargar contrato firmado</button>
-<button type="button" data-download="evidence">Descargar justificante</button>
+<button class="secondary" type="button" data-download="evidence">Descargar justificante</button>
+</div>
+<div class="actions">
+<button class="secondary" type="button" id="new">Nuevo contrato</button>
+<button class="secondary" type="button" id="revoke" hidden>Anular solicitud</button>
 </div>
 </section>
-<p role="status" id="notice"></p>
+<details id="resume-tools" hidden>
+<summary>Consultar otro expediente</summary>
+<form id="resume">
+<label>ID del expediente <input id="envelope" required></label>
+<button class="secondary">Consultar</button>
+</form>
+</details>
 </main>
 </body>
 </html>
