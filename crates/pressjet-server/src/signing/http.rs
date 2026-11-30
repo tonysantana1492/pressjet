@@ -1,0 +1,160 @@
+mod envelopes;
+mod revisions;
+
+use std::sync::Arc;
+
+use axum::body::{Body, Bytes, to_bytes};
+use axum::extract::{DefaultBodyLimit, Request};
+use axum::http::{HeaderMap, StatusCode, header};
+use axum::response::{IntoResponse, Response};
+use axum::routing::{get, post};
+use axum::{Json, Router, middleware};
+use serde::de::DeserializeOwned;
+use serde_json::{Value, json};
+
+use crate::keys::Kind;
+
+use super::{App, Project};
+
+const MAX_BODY: usize = 512 * 1024;
+
+pub(super) struct Failure(StatusCode, &'static str, Value);
+
+type Result<T> = std::result::Result<T, Failure>;
+
+impl Failure {
+    fn new(status: StatusCode, code: &'static str) -> Self {
+        Self(status, code, Value::Null)
+    }
+    fn bad(code: &'static str) -> Self {
+        Self::new(StatusCode::BAD_REQUEST, code)
+    }
+    fn missing() -> Self {
+        Self::new(StatusCode::NOT_FOUND, "not_found")
+    }
+    fn conflict(code: &'static str) -> Self {
+        Self::new(StatusCode::CONFLICT, code)
+    }
+    fn internal() -> Self {
+        Self::new(StatusCode::INTERNAL_SERVER_ERROR, "internal_error")
+    }
+    fn invalid(code: &'static str, details: Value) -> Self {
+        Self(StatusCode::UNPROCESSABLE_ENTITY, code, details)
+    }
+}
+
+impl IntoResponse for Failure {
+    fn into_response(self) -> Response {
+        (self.0, Json(json!({"error": {"code": self.1, "details": self.2}}))).into_response()
+    }
+}
+
+impl From<tokio_postgres::Error> for Failure {
+    fn from(_: tokio_postgres::Error) -> Self {
+        Self::internal()
+    }
+}
+
+impl From<deadpool_postgres::PoolError> for Failure {
+    fn from(_: deadpool_postgres::PoolError) -> Self {
+        Self::new(StatusCode::SERVICE_UNAVAILABLE, "database_unavailable")
+    }
+}
+
+impl From<getrandom::Error> for Failure {
+    fn from(_: getrandom::Error) -> Self {
+        Self::internal()
+    }
+}
+
+fn bearer(headers: &HeaderMap) -> Result<&str> {
+    headers
+        .get(header::AUTHORIZATION)
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.strip_prefix("Bearer "))
+        .filter(|value| !value.is_empty())
+        .ok_or_else(|| Failure::new(StatusCode::UNAUTHORIZED, "credential_required"))
+}
+
+fn project<'a>(app: &'a App, headers: &HeaderMap) -> Result<&'a Project> {
+    let key = app
+        .keys
+        .find(bearer(headers)?)
+        .ok_or_else(|| Failure::new(StatusCode::UNAUTHORIZED, "credential_invalid"))?;
+    app.projects
+        .get(&key.id)
+        .filter(|_| key.kind == Kind::Secret)
+        .ok_or_else(|| Failure::new(StatusCode::FORBIDDEN, "signing_permission_required"))
+}
+
+fn token_sha(headers: &HeaderMap) -> Result<String> {
+    let token = bearer(headers)?;
+    if token.len() != 43
+        || !token.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-' || c == b'_')
+    {
+        return Err(Failure::missing());
+    }
+    Ok(super::digest(token.as_bytes()))
+}
+
+async fn read_body<T: DeserializeOwned>(app: &App, request: Request) -> Result<(Bytes, T)> {
+    let content_type = request.headers().get(header::CONTENT_TYPE).and_then(|v| v.to_str().ok());
+    if !content_type.is_some_and(|value| value.split(';').next() == Some("application/json")) {
+        return Err(Failure::new(StatusCode::UNSUPPORTED_MEDIA_TYPE, "json_required"));
+    }
+    let body = tokio::time::timeout(app.body_timeout, to_bytes(request.into_body(), MAX_BODY))
+        .await
+        .map_err(|_| Failure::new(StatusCode::REQUEST_TIMEOUT, "body_timeout"))?
+        .map_err(|_| Failure::new(StatusCode::PAYLOAD_TOO_LARGE, "body_limit"))?;
+    let value = serde_json::from_slice(&body).map_err(|_| Failure::bad("invalid_json"))?;
+    Ok((body, value))
+}
+
+fn attachment(
+    bytes: Vec<u8>,
+    expected: &str,
+    name: &'static str,
+    media: &'static str,
+) -> Result<Response> {
+    if super::digest(&bytes) != expected {
+        return Err(Failure::internal());
+    }
+    Ok(([(header::CONTENT_TYPE, media), (header::CONTENT_DISPOSITION, name)], Body::from(bytes))
+        .into_response())
+}
+
+pub(super) fn router(app: Arc<App>) -> Router {
+    Router::new()
+        .route("/", get(|| async { page(include_str!("ui/sender.html")) }))
+        .route("/firmar", get(|| async { page(include_str!("ui/sign.html")) }))
+        .route("/signing.js", get(|| async { asset(include_str!("ui/signing.js"), "text/javascript; charset=utf-8") }))
+        .route("/signing.css", get(|| async { asset(include_str!("ui/signing.css"), "text/css; charset=utf-8") }))
+        .route("/v1/signing/templates", get(revisions::list_templates))
+        .route("/v1/signing/revisions", post(revisions::prepare))
+        .route("/v1/signing/revisions/{revision_id}/pdf", get(revisions::download))
+        .route("/v1/signing/envelopes", post(envelopes::open))
+        .route("/v1/signing/envelopes/{envelope_id}", get(envelopes::status))
+        .route("/v1/signing/envelopes/{envelope_id}/revoke", post(envelopes::revoke))
+        .route("/v1/signing/envelopes/{envelope_id}/{artifact}", get(envelopes::sender_artifact))
+        .route("/v1/signing/invitation", get(envelopes::view).post(envelopes::decide))
+        .route("/v1/signing/invitation/{artifact}", get(envelopes::participant_artifact))
+        .layer(DefaultBodyLimit::max(MAX_BODY))
+        .layer(middleware::map_response(|mut response: Response| async move {
+            let headers = response.headers_mut();
+            headers.insert(header::CACHE_CONTROL, "no-store".parse().unwrap());
+            headers.insert(header::REFERRER_POLICY, "no-referrer".parse().unwrap());
+            headers.insert(header::X_CONTENT_TYPE_OPTIONS, "nosniff".parse().unwrap());
+            headers.insert(header::CONTENT_SECURITY_POLICY,
+                "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; frame-src blob:; base-uri 'none'; frame-ancestors 'none'; form-action 'none'".parse().unwrap());
+            response
+        }))
+        .with_state(app)
+}
+
+fn page(html: &'static str) -> Response {
+    asset(html, "text/html; charset=utf-8")
+}
+
+fn asset(text: &'static str, media: &'static str) -> Response {
+    ([(header::CONTENT_TYPE, media)], text).into_response()
+}

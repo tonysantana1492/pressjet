@@ -22,8 +22,8 @@ use crate::layout::paginate::LaidPage;
 use crate::layout::tree::{Node, PageSource};
 use crate::limits::Limits;
 
-pub(crate) use check::checked_pdf;
 pub use check::{check, check_layout, page_lines};
+pub(crate) use check::{checked_pdf, checked_signing_pdf};
 
 /// The laid-out pages of a document and, for each, which page node of the request it came from.
 struct Laid {
@@ -82,6 +82,74 @@ pub(crate) fn anchors(pages: &[LaidPage]) -> Vec<Anchor> {
     }
 
     found
+}
+
+/// Signing boxes must occur once and stay whole, visible and untransformed.
+fn signing_boxes(pages: &[LaidPage]) -> Result<Value, String> {
+    fn visit(
+        node: &Node,
+        (x, y): (f32, f32),
+        page: &LaidPage,
+        number: usize,
+        restricted: bool,
+        fields: &mut [Option<Value>; 2],
+    ) -> Result<(), String> {
+        let x = x + node.frame.left;
+        let y = y + node.frame.top;
+        let restricted = restricted
+            || node.is_fixed()
+            || !node.style.transform.is_empty()
+            || node.style.opacity.is_some_and(|opacity| opacity < 1.0);
+        if let Some(anchor) = &node.anchor
+            && let Some(role) = anchor.strip_prefix("sig:")
+        {
+            let index = match role {
+                "cliente" => 0,
+                "empresa" => 1,
+                _ => return Err(format!("Unknown signing role for {anchor}")),
+            };
+            let width = node.frame.width;
+            let height = node.frame.height;
+            if restricted
+                || fields[index].is_some()
+                || !(width >= 100.0
+                    && height >= 20.0
+                    && x >= 0.0
+                    && y >= 0.0
+                    && x + width <= page.width
+                    && y + height <= page.height)
+            {
+                return Err(format!("Incompatible signing box {anchor}"));
+            }
+            fields[index] = Some(serde_json::json!({
+                "anchorId": anchor.as_ref(), "role": role, "page": number,
+                "x": x, "y": y, "width": width, "height": height,
+            }));
+        }
+        for child in &node.children {
+            visit(child, (x, y), page, number, restricted, fields)?;
+        }
+        Ok(())
+    }
+
+    let mut fields = [None, None];
+    for (index, page) in pages.iter().enumerate() {
+        visit(&page.node, (0.0, 0.0), page, index + 1, false, &mut fields)?;
+    }
+    let [client, company] = fields;
+    let client = client.ok_or("Missing signing box sig:cliente")?;
+    let company = company.ok_or("Missing signing box sig:empresa")?;
+    if client["page"] == company["page"] {
+        let n = |field: &Value, key: &str| field[key].as_f64().expect("a laid-out coordinate");
+        if n(&client, "x") < n(&company, "x") + n(&company, "width")
+            && n(&company, "x") < n(&client, "x") + n(&client, "width")
+            && n(&client, "y") < n(&company, "y") + n(&company, "height")
+            && n(&company, "y") < n(&client, "y") + n(&client, "height")
+        {
+            return Err("Signing boxes sig:cliente and sig:empresa overlap".into());
+        }
+    }
+    Ok(Value::Array(vec![client, company]))
 }
 
 /// Lays out and paginates every page node, then fills in the page numbers.

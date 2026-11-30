@@ -1,0 +1,188 @@
+//! The first-party signing pilot. Authenticated senders and invitees use distinct routes.
+
+mod database;
+mod http;
+
+use std::env;
+use std::net::Ipv4Addr;
+use std::path::Path;
+use std::sync::Arc;
+
+use axum::body::Bytes;
+use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
+use deadpool_postgres::{Manager, Pool as Database, Runtime};
+use hmac::{Hmac, KeyInit, Mac};
+use pressjet_engine::Operation;
+use serde::Deserialize;
+use sha2::{Digest, Sha256};
+use tokio_postgres::NoTls;
+
+use crate::config::{self, Authentication, Config};
+use crate::keys::KeyRing;
+use crate::pool::{Format, Payload, Pool};
+use crate::template_registry::{self, Registry};
+
+const ROLES: [&str; 2] = ["cliente", "empresa"];
+const CONSENT: &str = "He revisado esta versión del contrato y acepto firmarla electrónicamente.";
+const CONSENT_VERSION: &str = "pressjet-es-v1";
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Project {
+    project: String,
+    templates: Vec<String>,
+}
+
+struct App {
+    db: Database,
+    keys: KeyRing,
+    projects: std::collections::HashMap<String, Project>,
+    templates: Registry,
+    renderer: Pool,
+    link_secret: Vec<u8>,
+    body_timeout: std::time::Duration,
+}
+
+fn digest(bytes: &[u8]) -> String {
+    Sha256::digest(bytes).iter().map(|byte| format!("{byte:02x}")).collect::<String>()
+}
+
+fn new_id() -> Result<String, getrandom::Error> {
+    let mut bytes = [0; 24];
+    getrandom::fill(&mut bytes)?;
+    Ok(URL_SAFE_NO_PAD.encode(bytes))
+}
+
+fn invitation(secret: &[u8], id: &str) -> String {
+    let mut mac = Hmac::<Sha256>::new_from_slice(secret).expect("HMAC accepts this key length");
+    mac.update(b"pressjet-signing-invitation-v1\0");
+    mac.update(id.as_bytes());
+    URL_SAFE_NO_PAD.encode(mac.finalize().into_bytes())
+}
+
+fn position(value: i32) -> usize {
+    match value {
+        0 => 0,
+        1 => 1,
+        _ => unreachable!("the database restricts participants to positions zero and one"),
+    }
+}
+
+async fn worker_job(
+    pool: &Pool,
+    operation: Operation,
+    project: &str,
+    body: Bytes,
+) -> Result<Bytes, crate::pool::Failure> {
+    let payload = Payload { body, images: Default::default(), format: Format::Json };
+    pool.submit_served(operation, &crate::keys::digest(project), payload, ())
+        .await
+        .map(|(bytes, _)| bytes)
+}
+
+fn unbundle(bytes: Bytes) -> Option<(Bytes, Bytes)> {
+    let len = u32::from_be_bytes(bytes.get(..4)?.try_into().ok()?) as usize;
+    let end = 4usize.checked_add(len)?;
+    (end <= bytes.len()).then(|| (bytes.slice(4..end), bytes.slice(end..)))
+}
+
+fn required(name: &str) -> Result<String, String> {
+    env::var(name).map_err(|_| format!("{name} must be set"))
+}
+
+fn load_keys(config: &Config) -> Result<KeyRing, String> {
+    match &config.authentication {
+        Authentication::Single { key, rate_limit } => Ok(KeyRing::single(key, *rate_limit)),
+        Authentication::File(path) => KeyRing::read(path),
+        Authentication::Disabled { .. } => Err("The signing pilot requires API keys".into()),
+    }
+}
+
+pub fn command(mode: &str) -> Result<(), String> {
+    let mut config = config::read_signing(mode == "worker")?;
+    let mut database: tokio_postgres::Config =
+        required("PRESSJET_SIGNING_DATABASE_URL")?
+            .parse()
+            .map_err(|_| "Invalid PRESSJET_SIGNING_DATABASE_URL")?;
+    if database.get_hosts().is_empty()
+        || database.get_hosts().iter().any(|host| match host {
+            tokio_postgres::config::Host::Tcp(host) => {
+                !matches!(host.as_str(), "127.0.0.1" | "::1")
+            }
+            tokio_postgres::config::Host::Unix(_) => false,
+        })
+        || database.get_hostaddrs().iter().any(|address| !address.is_loopback())
+    {
+        return Err("The signing pilot requires PostgreSQL on loopback or a Unix socket".into());
+    }
+    database.connect_timeout(std::time::Duration::from_secs(5));
+    let db = Database::builder(Manager::new(database, NoTls))
+        .max_size(12)
+        .runtime(Runtime::Tokio1)
+        .build()
+        .map_err(|error| error.to_string())?;
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(2)
+        .enable_all()
+        .build()
+        .map_err(|error| error.to_string())?;
+    runtime.block_on(async {
+        database::initialize(&db).await.map_err(|error| error.to_string())?;
+        if mode == "worker" {
+            if config.signer.is_none() {
+                return Err("The signing worker requires a PKCS#12 identity".into());
+            }
+            // Leave time to publish before the database lease expires.
+            config.timeout = config.timeout.min(std::time::Duration::from_secs(60));
+            config.cache_bytes = 0;
+            let pool = Pool::new(Arc::new(config)).map_err(|error| error.to_string())?;
+            pool.warm();
+            tokio::select! {
+                () = crate::stop_signal() => {}
+                () = database::close_pending(&db, &pool) => {}
+            }
+            pool.close();
+            return Ok(());
+        }
+
+        let keys = load_keys(&config)?;
+        let projects = serde_json::from_str(&required("PRESSJET_SIGNING_PROJECTS")?)
+            .map_err(|_| "Invalid PRESSJET_SIGNING_PROJECTS")?;
+        let templates = template_registry::load(Path::new(&required("PRESSJET_TEMPLATE_DIR")?))
+            .map_err(|error| error.to_string())?;
+        let link_secret = URL_SAFE_NO_PAD
+            .decode(required("PRESSJET_SIGNING_LINK_SECRET")?)
+            .ok()
+            .filter(|secret| secret.len() == 32)
+            .ok_or("PRESSJET_SIGNING_LINK_SECRET must encode 32 random bytes as base64url")?;
+        let config = Arc::new(config);
+        let renderer = Pool::new(config.clone()).map_err(|error| error.to_string())?;
+        renderer.warm();
+        let app = Arc::new(App {
+            db,
+            keys,
+            projects,
+            templates,
+            renderer: renderer.clone(),
+            link_secret,
+            body_timeout: config.body_timeout,
+        });
+        let listener = tokio::net::TcpListener::bind((Ipv4Addr::LOCALHOST, config.port))
+            .await
+            .map_err(|error| error.to_string())?;
+        eprintln!(
+            "PressJet signing listening on {}",
+            listener.local_addr().map_err(|e| e.to_string())?
+        );
+        let limits = crate::listener::Limits {
+            maximum_connections: config.maximum_connections,
+            header_timeout: config.header_timeout,
+            write_timeout: config.write_timeout,
+        };
+        crate::listener::serve(listener, http::router(app), limits, crate::stop_signal())
+            .await
+            .map_err(|error| error.to_string())?;
+        renderer.close();
+        Ok(())
+    })
+}

@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Enviar a firmar · PressJet</title>
+<link rel="stylesheet" href="/signing.css">
+<script src="/signing.js" defer></script>
+</head>
+<body>
+<main id="sender">
+<header><p>PressJet</p><h1>Enviar a firmar</h1></header>
+<section>
+<form id="connect">
+<label>Clave de remitente <input type="password" id="key" required autocomplete="off"></label>
+<button>Conectar</button>
+</form>
+<form id="prepare" hidden>
+<label>Plantilla <select id="template" required></select></label>
+<label>Datos de la plantilla <textarea id="data" rows="4" required>{"clausulas":"El cliente y la empresa aceptan las condiciones de este servicio de demostración."}</textarea></label>
+<button>Preparar vista previa</button>
+</form>
+</section>
+<section id="preview" hidden>
+<h2>Revisar contrato</h2>
+<p id="fields"></p>
+<iframe title="Vista previa del contrato" id="pdf"></iframe>
+<button type="button" id="original">Descargar vista previa</button>
+<form id="send">
+<label>Correo del cliente <input type="email" id="client" required></label>
+<label>Correo de la empresa <input type="email" id="company" required></label>
+<button>Crear expediente</button>
+</form>
+</section>
+<section id="tracking" hidden>
+<h2>Seguimiento</h2>
+<p id="state"></p>
+<a id="invitation" target="_blank" rel="noopener" hidden></a>
+<button type="button" id="refresh">Actualizar estado</button>
+<button type="button" id="revoke" hidden>Anular solicitud</button>
+<form id="resume">
+<label>ID del expediente <input id="envelope" required></label>
+<button>Consultar</button>
+</form>
+<div id="downloads" hidden>
+<button type="button" data-download="pdf">Descargar contrato firmado</button>
+<button type="button" data-download="evidence">Descargar justificante</button>
+</div>
+</section>
+<p role="status" id="notice"></p>
+</main>
+</body>
+</html>

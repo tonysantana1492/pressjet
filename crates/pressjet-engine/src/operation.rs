@@ -13,6 +13,8 @@ pub enum Operation {
     Check = 8,
     Verify = 9,
     TemplateRender = 10,
+    PrepareSigning = 11,
+    SealSigning = 12,
 }
 
 impl Operation {
@@ -41,6 +43,8 @@ impl Operation {
             Operation::Check => "/v1/check",
             Operation::Verify => "/v1/verify",
             Operation::TemplateRender => "/v1/templates/{id}/render",
+            Operation::PrepareSigning => "prepare-signing",
+            Operation::SealSigning => "seal-signing",
         }
     }
 
@@ -51,7 +55,10 @@ impl Operation {
     }
 
     pub fn from_code(code: u8) -> Option<Operation> {
-        Operation::ALL.into_iter().find(|operation| *operation as u8 == code)
+        [Operation::PrepareSigning, Operation::SealSigning]
+            .into_iter()
+            .chain(Operation::ALL)
+            .find(|operation| *operation as u8 == code)
     }
 
     /// Previews, rasterized pages and layout reports travel as JSON; everything else is a PDF.

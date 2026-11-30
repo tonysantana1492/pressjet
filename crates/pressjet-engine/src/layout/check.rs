@@ -1263,6 +1263,26 @@ pub(crate) fn checked_pdf(
     Ok((report, pdf.transpose()?))
 }
 
+/// Places the signature boxes against the same laid-out pages that become the PDF.
+pub(crate) fn checked_signing_pdf(
+    layout: &Value,
+    limits: &Limits,
+) -> Result<(Value, Option<Vec<u8>>), String> {
+    let (mut report, rendered) = check_then(Some(layout), None, limits, false, |document, laid| {
+        if document.has_fields {
+            return Err("Signing templates must use static PDF content".into());
+        }
+        let fields = super::signing_boxes(&laid.pages)?;
+        let pdf = super::paint_document(document, laid, limits)?;
+        Ok::<_, String>((fields, pdf))
+    });
+    let pdf = rendered.transpose()?.map(|(fields, pdf)| {
+        report["fields"] = fields;
+        pdf
+    });
+    Ok((report, pdf))
+}
+
 fn check_then<T>(
     layout: Option<&Value>,
     fonts: Option<&Value>,

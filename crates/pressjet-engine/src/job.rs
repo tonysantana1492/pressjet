@@ -41,8 +41,14 @@ pub fn run(
     limits: &Limits,
     signer: Option<&Signer>,
 ) -> Result<Vec<u8>, Error> {
-    if operation == Operation::TemplateRender {
-        return render_template(body, limits);
+    match operation {
+        Operation::TemplateRender => return render_template(body, limits),
+        Operation::PrepareSigning => return crate::signing_flow::prepare(body, limits),
+        Operation::SealSigning => {
+            let signer = signer.ok_or_else(|| Error::request("No signing certificate"))?;
+            return crate::signing_flow::seal(body, signer).map_err(Error::from_reason);
+        }
+        _ => {}
     }
 
     let request: Value = serde_json::from_slice(body)
@@ -87,7 +93,9 @@ fn render(
     signer: Option<&Signer>,
 ) -> Result<Vec<u8>, String> {
     match operation {
-        Operation::TemplateRender => unreachable!("handled before reading the native request"),
+        Operation::TemplateRender | Operation::PrepareSigning | Operation::SealSigning => {
+            unreachable!("handled before reading the native request")
+        }
         Operation::Draw => draw_flow(fields.get("flow"), fields.get("appendPdfs"), limits),
         Operation::Merge => merge_documents(&read_pdf_list(fields.get("pdfs"), limits)?, limits),
         Operation::Sign => {

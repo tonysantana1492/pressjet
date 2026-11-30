@@ -166,6 +166,14 @@ pub(crate) fn signer() -> Result<Option<Arc<Signer>>, String> {
 }
 
 pub fn read() -> Result<Config, String> {
+    read_modes(true, true)
+}
+
+pub fn read_signing(worker: bool) -> Result<Config, String> {
+    read_modes(!worker, worker)
+}
+
+fn read_modes(authenticated: bool, signs: bool) -> Result<Config, String> {
     let processors = std::thread::available_parallelism().map_or(1, usize::from);
     let metrics_token = env::var("PRESSJET_METRICS_TOKEN").ok().filter(|token| !token.is_empty());
 
@@ -181,7 +189,11 @@ pub fn read() -> Result<Config, String> {
     Ok(Config {
         host: env::var("PRESSJET_HOST").unwrap_or_else(|_| "0.0.0.0".into()),
         port: port()?,
-        authentication: authentication()?,
+        authentication: if authenticated {
+            authentication()?
+        } else {
+            Authentication::Disabled { rate_limit: None }
+        },
         workers,
         maximum_queue,
         maximum_per_key: integer(
@@ -230,7 +242,7 @@ pub fn read() -> Result<Config, String> {
         log_failures: flag("PRESSJET_LOG_FAILURES", false)?,
         access_log: flag("PRESSJET_ACCESS_LOG", true)?,
         metrics_token,
-        signer: signer()?,
+        signer: if signs { signer()? } else { None },
         html_socket: env::var_os("PRESSJET_HTML_SOCKET").map(PathBuf::from),
     })
 }

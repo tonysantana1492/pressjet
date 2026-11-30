@@ -1,0 +1,15 @@
+{
+  "v": 1,
+  "root": ["document", {"title": "Contrato de servicio", "lang": "es"},
+    ["page", {"size": "A4", "style": {"display": "block", "padding": 45, "fontSize": 12}},
+      ["text", {"style": {"fontSize": 22, "fontWeight": "bold", "marginBottom": 15}}, "Contrato de servicio"],
+      ["text", {"style": {"marginBottom": 16}}, ["field", "clausulas"]],
+      ["view", {"wrap": false, "style": {"paddingTop": 8}},
+        ["text", {"style": {"fontWeight": "bold"}}, "Firma del cliente"],
+        ["view", {"id": "sig:cliente", "wrap": false, "style": {"width": 330, "height": 30, "borderBottomWidth": 1}}],
+        ["text", {"style": {"fontWeight": "bold", "marginTop": 14}}, "Firma de la empresa"],
+        ["view", {"id": "sig:empresa", "wrap": false, "style": {"width": 330, "height": 30, "borderBottomWidth": 1}}]
+      ]
+    ]
+  ]
+}

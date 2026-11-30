@@ -24,6 +24,7 @@ mod pool;
 mod protocol;
 mod report;
 mod server;
+mod signing;
 mod template;
 mod template_registry;
 mod worker;
@@ -65,6 +66,7 @@ const IMAGE_EXTENSIONS: [&str; 3] = [".png", ".jpg", ".jpeg"];
 const HELP: &str = "pressjet: fast PDF rendering
 
 Usage:
+  pressjet signing serve|worker     Run the local native signing pilot or its closing worker
   pressjet [serve]                  Run the HTTP server (configured by PRESSJET_* variables)
   pressjet render <file> [options]  Render a document on this machine and report layout problems
       -o, --output <file>           Where to write the result (default: standard output)
@@ -137,6 +139,7 @@ fn main() {
                 2
             }
         },
+        ["signing", mode @ ("serve" | "worker")] => report(signing::command(mode)),
         ["template", args @ ..] => template::command(args),
         ["dev", args @ ..] => report(dev::command(args)),
         ["redact", input, rectangles, output] => report(redact(input, rectangles, output)),

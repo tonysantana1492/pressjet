@@ -544,7 +544,7 @@ impl Pool {
         };
 
         let signer = match operation {
-            Operation::Sign => config.signer.as_deref(),
+            Operation::Sign | Operation::SealSigning => config.signer.as_deref(),
             _ => None,
         };
 

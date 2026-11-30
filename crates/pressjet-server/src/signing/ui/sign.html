@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Revisar y firmar · PressJet</title>
+<link rel="stylesheet" href="/signing.css">
+<script src="/signing.js" defer></script>
+</head>
+<body>
+<main id="recipient">
+<header><p>PressJet</p><h1>Revisar y firmar</h1></header>
+<p role="status" id="notice">Abriendo el contrato…</p>
+<section id="review" hidden>
+<h2>Tu contrato</h2>
+<p id="role"></p>
+<p id="prior"></p>
+<iframe title="Contrato para revisión" id="pdf"></iframe>
+<button type="button" id="original">Abrir el PDF</button>
+<form id="decision" hidden>
+<label>Nombre que aparecerá en tu firma <input id="name" autocomplete="name" maxlength="64"></label>
+<label class="check"><input id="consent" type="checkbox"><span id="consent-text"></span></label>
+<div class="actions">
+<button type="submit">Firmar contrato</button>
+<button type="button" id="decline">Rechazar</button>
+</div>
+</form>
+<p id="receipt"></p>
+<button type="button" id="refresh" hidden>Actualizar estado</button>
+<div id="downloads" hidden>
+<button type="button" data-download="pdf">Descargar contrato firmado</button>
+<button type="button" data-download="evidence">Descargar justificante</button>
+</div>
+</section>
+</main>
+</body>
+</html>

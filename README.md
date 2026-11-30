@@ -176,6 +176,11 @@ Call `await pressjet.html(populatedHtml)`: the HTML and its print CSS compile in
 
 Add `"verification": { "id": "OH-2026-0417", "url": "https://verify.example.com/check" }` to a document and every page carries a QR, PDF417 or Data Matrix code in its margin with the document id, a digest of the source, the page number and an Ed25519 signature. `/v1/verify` reads a scanned code back and says whether it matches the source. Barcodes are also a node of their own. [Barcodes and verification codes](docs/verification.md)
 
+### Try native signing locally
+
+Prepare a template, collect two ordered acceptances and download a certified PDF with signed
+evidence. [Run the local signing pilot](docs/signing.md).
+
 ## SDKs
 
 | Language | Beta installation | Source |
