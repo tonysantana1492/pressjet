@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Measure paired PressJet HTTP runs on Linux with a fixed CPU allocation."""
 import argparse
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 import hashlib
@@ -155,6 +156,13 @@ def sample_summary(samples):
     for percentile in (95, 99):
         result[f"p{percentile}Ms"] = valid[math.ceil(len(valid) * percentile / 100) - 1] if valid else None
     result["generatorCapacityDrops"] = sum(s["error"] == "generator_capacity" for s in samples)
+    result["transportErrors"] = sum(s["error"] not in (None, "generator_capacity") for s in samples)
+    # Keep successful latency, admission refusals and generator limitations visible together.
+    result["httpStatuses"] = dict(sorted(Counter(
+        str(s["status"]) for s in samples if s["status"] is not None
+    ).items()))
+    refused = sorted(s["ms"] for s in samples if s["status"] in (429, 503, 504))
+    result["p99RefusalMs"] = refused[math.ceil(len(refused) * 0.99) - 1] if refused else None
     delays = sorted(s["dispatchDelayMs"] for s in samples if s["dispatchDelayMs"] is not None)
     result["p95DispatchDelayMs"] = delays[math.ceil(len(delays) * 0.95) - 1] if delays else None
     return result
@@ -185,25 +193,28 @@ def group_metrics(group):
             "cpuStat": counters("cpu.stat")}
 
 
-def run(binary, cpu, number, clients, mixed, round_number, rate, cache_bytes, cgroup_parent, warmup):
-    with benchmark_cgroup(cgroup_parent) as group:
-        return run_server(binary, cpu, number, clients, mixed, round_number, rate, cache_bytes, group, warmup)
+def run(binary, args, round_number):
+    with benchmark_cgroup(args.cgroup_parent) as group:
+        return run_server(binary, args, round_number, group)
 
 
-def run_server(binary, cpu, number, clients, mixed, round_number, rate, cache_bytes, group, warmup):
+def run_server(binary, args, round_number, group):
     key = secrets.token_hex(24)
     with socket.socket() as reserved:
         reserved.bind(("127.0.0.1", 0))
         port = reserved.getsockname()[1]
     env = dict(os.environ, PRESSJET_HOST="127.0.0.1", PRESSJET_PORT=str(port),
-               PRESSJET_API_KEY=key, PRESSJET_WORKERS=str(min(2, clients)),
-               PRESSJET_ACCESS_LOG="false", PRESSJET_MAX_CONCURRENT_PER_KEY=str(max(2, clients)))
-    if cache_bytes is not None:
-        env["PRESSJET_CACHE_BYTES"] = str(cache_bytes)
+               PRESSJET_API_KEY=key, PRESSJET_WORKERS=str(args.workers),
+               PRESSJET_ACCESS_LOG="false", PRESSJET_MAX_CONCURRENT_PER_KEY=str(max(2, args.clients)))
+    if args.cache_bytes is not None:
+        env["PRESSJET_CACHE_BYTES"] = str(args.cache_bytes)
+    if args.queue is not None:
+        env["PRESSJET_MAX_QUEUE"] = str(args.queue)
     layout = fixture()
-    records = [body(layout, f"{round_number}.{n}", mixed and n % 5 == 0) for n in range(number)]
+    records = [body(layout, f"{round_number}.{n}", args.mixed and n % 5 == 0)
+               for n in range(args.requests)]
     started = time.perf_counter()
-    command = ["taskset", "-c", cpu, str(binary), "serve"]
+    command = ["taskset", "-c", args.cpu, str(binary), "serve"]
     if group is not None:
         join = ("import os,sys; "
                 "open(sys.argv[1], 'w').write(str(os.getpid())); os.execvp(sys.argv[2], sys.argv[2:])")
@@ -224,20 +235,21 @@ def run_server(binary, cpu, number, clients, mixed, round_number, rate, cache_by
             startup = (time.perf_counter() - started) * 1000
             if not first["valid"]:
                 raise RuntimeError(f"First render refused: {binary}")
-            for index in range(warmup):
-                if not send(port, key, body(layout, f"warmup.{index}", mixed and index % 5 == 0))["valid"]:
+            for index in range(args.warmup):
+                if not send(port, key, body(layout, f"warmup.{index}", args.mixed and index % 5 == 0))["valid"]:
                     raise RuntimeError(f"Warmup render refused: {binary}")
             before, _ = process_tree(proc.pid)
             warm_start = time.perf_counter()
-            with ThreadPoolExecutor(max_workers=clients) as pool:
-                if rate is None:
+            with ThreadPoolExecutor(max_workers=args.clients) as pool:
+                if args.arrival_rate is None:
                     samples = list(pool.map(lambda item: send(port, key, item), records))
                 else:
-                    samples = open_load(pool, port, key, records, clients, rate)
+                    samples = open_load(pool, port, key, records, args.clients, args.arrival_rate)
             elapsed = time.perf_counter() - warm_start
             after, last_rss = process_tree(proc.pid)
             resources = group_metrics(group)
             pss = process_pss(proc.pid)
+            recovery = send(port, key, body(layout, "recovery", False))
         finally:
             stop.set()
             sampler.join()
@@ -245,7 +257,7 @@ def run_server(binary, cpu, number, clients, mixed, round_number, rate, cache_by
             proc.wait(timeout=30)
 
     for index, sample in enumerate(samples):
-        sample["class"] = "long" if mixed and index % 5 == 0 else "short"
+        sample["class"] = "long" if args.mixed and index % 5 == 0 else "short"
     result = sample_summary(samples)
     return {
         "startupThroughFirstPdfMs": round(startup, 3),
@@ -255,10 +267,11 @@ def run_server(binary, cpu, number, clients, mixed, round_number, rate, cache_by
             if result["valid"] else None,
         "peakProcessTreeRssKiB": max(memory + [last_rss]),
         "cgroup": resources,
+        "recovery": recovery,
         "processTreePssKiB": pss,
         "byClass": {
             kind: sample_summary([sample for sample in samples if sample["class"] == kind])
-            for kind in (("short", "long") if mixed else ("short",))
+            for kind in (("short", "long") if args.mixed else ("short",))
         },
         "samples": samples,
     }
@@ -292,14 +305,22 @@ def main():
     parser.add_argument("--rounds", type=int, default=5)
     parser.add_argument("--requests", type=int, default=100)
     parser.add_argument("--clients", type=int, default=1)
+    parser.add_argument("--workers", type=int, help="Independent server worker count (default: up to two)")
+    parser.add_argument("--queue", type=int, help="Override the server admission queue length")
     parser.add_argument("--mixed", action="store_true")
     parser.add_argument("--warmup", type=int, default=0, help="Untimed requests after the first PDF")
     parser.add_argument("--arrival-rate", type=float, help="Open-loop schedule in arrivals per second")
     parser.add_argument("--cache-bytes", type=int, help="Override the server result-cache budget, including zero")
     parser.add_argument("--cgroup-parent", type=Path, help="Writable cgroup v2 subtree with CPU and memory enabled")
     args = parser.parse_args()
-    if min(args.requests, args.rounds, args.clients) < 1 or args.clients > 16:
-        parser.error("Use positive rounds/requests and 1 to 16 clients")
+    if min(args.requests, args.rounds, args.clients) < 1 or args.clients > 128:
+        parser.error("Use positive rounds/requests and 1 to 128 clients")
+    if args.workers is None:
+        args.workers = min(2, args.clients)
+    if not 1 <= args.workers <= 64:
+        parser.error("--workers must be between 1 and 64")
+    if args.queue is not None and not 1 <= args.queue <= 4096:
+        parser.error("--queue is outside the server's supported range")
     if args.warmup < 0:
         parser.error("--warmup cannot be negative")
     if args.arrival_rate is not None and (not math.isfinite(args.arrival_rate) or args.arrival_rate <= 0):
@@ -310,11 +331,10 @@ def main():
     runs = {label: [] for label in binaries}
     for index in range(args.rounds):
         for label in (binaries if index % 2 == 0 else reversed(binaries)):
-            runs[label].append(run(binaries[label], args.cpu, args.requests, args.clients,
-                                   args.mixed, index, args.arrival_rate, args.cache_bytes,
-                                   args.cgroup_parent, args.warmup))
+            runs[label].append(run(binaries[label], args, index))
     print(json.dumps({
-        "cpu": args.cpu, "clients": args.clients, "mixed": args.mixed,
+        "cpu": args.cpu, "clients": args.clients, "workers": args.workers,
+        "queue": args.queue, "mixed": args.mixed,
         "arrivalRate": args.arrival_rate, "cacheBytes": args.cache_bytes,
         "fixture": "invoice.document.json",
         "warmup": args.warmup,

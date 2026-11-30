@@ -21,7 +21,65 @@ The redaction check uses independent
 OCR and object inspection on 0° and 90° documents with cropping, annotations, an attachment and
 an incremental update.
 
-## Performance and fidelity
+## Beta 6 readiness follow-up
+
+### Performance and fidelity
+
+The invoice, lease and 25, 50, 100 and 200-page fixtures kept identical PDF bytes against
+release commit `d2fca62`. The invoice matched at 144 dpi. Arabic joining forms are reshaped
+at unsafe line boundaries. The regression test checks the individual line forms, preserved
+source byte ranges and measured widths.
+
+Each row shows the median of five alternating pairs of 600 requests. The optimized AMD64
+binaries used one logical CPU, separate Linux cgroups, 20 untimed warm-up requests and a
+disabled result cache. The mixed schedules sent 20% long documents using two server workers,
+a queue of six and up to 64 simultaneous load-generator connections. Sequential runs used one
+server worker and one client. The p99 covers HTTP 200 responses with a valid PDF.
+
+| Schedule | p99 before → after | Valid PDFs/s before → after | Peak RSS before → after | Cgroup peak before → after |
+| --- | ---: | ---: | ---: | ---: |
+| Sequential | 1.86 → 2.15 ms | 695 → 705 | 32.68 → 35.52 MiB | 10.68 → 10.63 MiB |
+| Mixed, 160 arrivals/s | 9.77 → 11.81 ms | 160 → 160 | 58.47 → 63.37 MiB | 21.26 → 21.35 MiB |
+| Mixed, 500 arrivals/s | 37.22 → 29.82 ms | 382 → 440 | 59.64 → 63.52 MiB | 21.84 → 21.86 MiB |
+| Mixed, 950 arrivals/s | 59.92 → 64.40 ms | 255 → 234 | 59.54 → 63.09 MiB | 21.71 → 21.61 MiB |
+
+At 160 arrivals/s, the preceding candidate returned 3,000 PDFs and the updated build returned
+2,983 PDFs and 17 HTTP 503 responses. At 500 and 950 arrivals/s, every scheduled request
+reached the server and each response was a PDF or HTTP 503. The first render after each run
+succeeded. There were zero transport errors, generator drops and OOM events. The paired
+95% bootstrap intervals for the p99 changes at all four loads span zero. The short runs
+do not establish a latency improvement across loads. Sequential anonymous PSS measured
+9.35 → 9.36 MiB and file-backed PSS rose from 14.50 to 16.07 MiB. Report process-tree RSS
+alongside cgroup memory because shared resident mappings are counted per process in RSS.
+
+A sustained pair at 950 arrivals/s ran for 60 seconds per binary. The candidate served
+18,533 PDFs and returned 38,467 HTTP 503 responses, versus 18,494 PDFs and 38,506 responses
+before the update. For valid PDFs, p99 moved from 72.78 to 67.09 ms. For 503 responses, p99
+moved from 8.18 to 6.10 ms. The cgroup peak moved from 22.25 to 22.42 MiB. Both builds
+accounted for all 57,000 arrivals, recovered on the first request after load and had zero OOM events.
+The sustained test was one pair and is an overload and recovery check.
+
+```sh
+python3 scripts/measure-product-delivery.py baseline candidate --cpu 10 \
+  --rounds 5 --requests 600 --warmup 20 --cache-bytes 0 --mixed --workers 2 \
+  --clients 64 --queue 6 --arrival-rate 950 --cgroup-parent /path/to/delegated-cgroup
+```
+
+### Reader interoperability and accessibility
+
+MuPDF and PDFium saved edits independently and reopened each other's results. The account
+name, checkbox selection, field labels and required and read-only flags survived. Poppler and
+pyHanko verified the test signature and detected altered bytes. pyHanko also rejected an
+untrusted chain and a later page insertion prohibited by the original certification policy.
+The [recipient checklist](reader-acceptance.md) covers the target reader and trust store.
+
+The native [PDF/UA-2 checks](../../bench/pdf-profiles/README.md) validate two PDFs produced
+by Pressjet, one from JSON and one from HTML. The cases cover structural destinations,
+headings, figures, lists, tables, quotations and links. The writer enables the profile per
+document. It supports PDF/UA-2 as a standalone profile with destinations at headings.
+Interactive form validation uses default PDF output.
+
+## Earlier follow-up measurements
 
 The two-page invoice, four-page lease and the 25, 50, 100 and 200-page samples matched byte for byte.
 The invoice also matched at 144 dpi. The 100-page JSON preview reached its first valid PDF in a
@@ -50,7 +108,7 @@ from −20.80% to +7.73%. Open mixed p95 changed −2.28%, with an interval from
 Sequential anonymous PSS was 18.66 MiB on both builds. Peak RSS still increased and the two
 memory methods count pages differently. A separate exploratory schedule at 500 arrivals per
 second saturated the generator and lost arrivals on both builds. The host had concurrent work
-during that run. Latency under saturation and native ARM64 performance remain release checks.
+during that run. The beta 6 saturation rerun is recorded above.
 
 ```sh
 python3 scripts/check-product-delivery.py baseline candidate --extended
@@ -67,12 +125,8 @@ python3 scripts/check-template-image.py pressjet:ci
 - VS Code 1.148 loaded the extension, registered its commands and resolved a UTF-16 source
   range in its real extension host. Full picker interaction, HTML and expanded-template source
   ranges, and synthetic margin and page-break provenance still require acceptance.
-- Extend the typography corpus before altering shaping at unsafe break points or changing
-  paragraph line breaking. The queue and build-profile experiments remain dependent on
-  a measured bottleneck.
-- Exercise fields in two interactive readers and run recipient acceptance for certification and
-  archival profiles. The [PDF/UA-2 experiment](../../bench/pdf-profiles/README.md) passed the
-  machine checks for a minimal fixture. Native production output and assistive-technology review
-  remain separate release requirements.
+- Acceptance in an actual recipient environment still requires its reader, trust store and
+  intake workflow. Assistive-technology reading order and alternative-text quality also need a
+  human review. The automated reader and PDF/UA-2 tests run in CI.
 - Package publication, a native Node addon, a Python wheel containing the engine and a
   deployed console remain pending. The console is exercised locally.
