@@ -6,7 +6,6 @@
   "homepage": "https://pressjet.dev/beta.html#mcp",
   "repository": "https://github.com/tonysantana1492/pressjet",
   "license": "SEE LICENSE IN LICENSE.md",
-  "icon": "./.claude-plugin/icon.png",
   "mcpServers": {
     "pressjet": {
       "type": "stdio",
