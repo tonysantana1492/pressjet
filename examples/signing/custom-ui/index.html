@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src http://127.0.0.1:8091; frame-src blob:; form-action 'none'; base-uri 'none'">
+<title>Revisión de contrato</title>
+<link rel="stylesheet" href="review.css">
+<script src="review.js" defer></script>
+</head>
+<body>
+<main>
+<h1>Revisión del contrato</h1>
+<p id="status" role="status">Abre el enlace de tu invitación.</p>
+<section id="review" hidden>
+  <h2 id="role"></h2>
+  <p id="previous"></p>
+  <a id="original" download="contrato.pdf">Descargar contrato para revisar</a>
+  <form id="decision" hidden>
+    <label for="name">Nombre completo</label>
+    <input id="name" autocomplete="name" maxlength="64">
+    <label class="consent"><input id="consent" type="checkbox"><span id="disclosure"></span></label>
+    <button value="accept">Firmar contrato</button>
+    <button value="decline" type="submit" formnovalidate>Rechazar</button>
+  </form>
+  <iframe id="pdf" title="Contrato para revisar"></iframe>
+</section>
+<section id="receipt" hidden>
+  <h2>Estado del contrato</h2>
+  <p id="receipt-id"></p>
+  <button id="refresh">Actualizar estado</button>
+  <div id="final-files" hidden>
+    <button id="final-pdf">Descargar PDF firmado</button>
+    <button id="evidence">Descargar justificante</button>
+  </div>
+</section>
+</main>
+</body>
+</html>

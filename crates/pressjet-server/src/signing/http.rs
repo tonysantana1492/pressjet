@@ -4,11 +4,14 @@ mod revisions;
 use std::sync::Arc;
 
 use axum::body::{Body, Bytes, to_bytes};
-use axum::extract::{DefaultBodyLimit, Request};
-use axum::http::{HeaderMap, StatusCode, header};
+use axum::extract::{DefaultBodyLimit, Request, State};
+use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
-use axum::{Json, Router, middleware};
+use axum::{
+    Json, Router,
+    middleware::{self, Next},
+};
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 
@@ -123,7 +126,100 @@ fn attachment(
         .into_response())
 }
 
+/// Scope browser-issued invitations to the UI origin stored with the envelope.
+#[derive(Clone)]
+struct InvitationOrigin(Option<String>);
+
+async fn invitation_cors(
+    State(app): State<Arc<App>>,
+    mut request: Request,
+    next: Next,
+) -> Response {
+    let allowed = request
+        .headers()
+        .get(header::ORIGIN)
+        .filter(|value| value.to_str().is_ok_and(|origin| app.signer_origins.contains(origin)))
+        .cloned();
+    let preflight = request.method() == Method::OPTIONS;
+    let can_post = request.uri().path() == "/v1/signing/invitation";
+    let mut response = if preflight {
+        let requested_method = request
+            .headers()
+            .get(header::ACCESS_CONTROL_REQUEST_METHOD)
+            .and_then(|value| value.to_str().ok());
+        let requested_headers =
+            request.headers().get(header::ACCESS_CONTROL_REQUEST_HEADERS).is_none_or(|value| {
+                value.to_str().is_ok_and(|headers| {
+                    headers.split(',').all(|name| {
+                        ["authorization", "content-type"]
+                            .iter()
+                            .any(|allowed| name.trim().eq_ignore_ascii_case(allowed))
+                    })
+                })
+            });
+        let method_allowed =
+            requested_method == Some("GET") || (requested_method == Some("POST") && can_post);
+        if allowed.is_none() || !method_allowed || !requested_headers {
+            return (
+                StatusCode::FORBIDDEN,
+                [(
+                    header::VARY,
+                    "Origin, Access-Control-Request-Method, Access-Control-Request-Headers",
+                )],
+            )
+                .into_response();
+        }
+        StatusCode::NO_CONTENT.into_response()
+    } else {
+        let cross_origin =
+            request.headers().get("sec-fetch-site").is_none_or(|value| value != "same-origin");
+        let scope = allowed
+            .as_ref()
+            .filter(|_| cross_origin)
+            .and_then(|value| value.to_str().ok())
+            .map(str::to_owned);
+        request.extensions_mut().insert(InvitationOrigin(scope));
+        next.run(request).await
+    };
+    let headers = response.headers_mut();
+    headers.append(
+        header::VARY,
+        HeaderValue::from_static(
+            "Origin, Access-Control-Request-Method, Access-Control-Request-Headers",
+        ),
+    );
+    if let Some(origin) = allowed {
+        headers.insert(header::ACCESS_CONTROL_ALLOW_ORIGIN, origin);
+        if preflight {
+            let method = if can_post { "GET, POST" } else { "GET" };
+            headers.insert(header::ACCESS_CONTROL_ALLOW_METHODS, HeaderValue::from_static(method));
+            headers.insert(
+                header::ACCESS_CONTROL_ALLOW_HEADERS,
+                HeaderValue::from_static("Authorization, Content-Type"),
+            );
+        } else {
+            headers.insert(
+                header::ACCESS_CONTROL_EXPOSE_HEADERS,
+                HeaderValue::from_static("Content-Disposition"),
+            );
+        }
+    }
+    response
+}
+
 pub(super) fn router(app: Arc<App>) -> Router {
+    let invitation = Router::new()
+        .route(
+            "/v1/signing/invitation",
+            get(envelopes::view)
+                .post(envelopes::decide)
+                .options(|| async { StatusCode::NO_CONTENT }),
+        )
+        .route(
+            "/v1/signing/invitation/{artifact}",
+            get(envelopes::participant_artifact).options(|| async { StatusCode::NO_CONTENT }),
+        )
+        .route_layer(middleware::from_fn_with_state(app.clone(), invitation_cors));
     Router::new()
         .route("/", get(|| async { page(include_str!("ui/sender.html")) }))
         .route("/firmar", get(|| async { page(include_str!("ui/sign.html")) }))
@@ -136,8 +232,7 @@ pub(super) fn router(app: Arc<App>) -> Router {
         .route("/v1/signing/envelopes/{envelope_id}", get(envelopes::status))
         .route("/v1/signing/envelopes/{envelope_id}/revoke", post(envelopes::revoke))
         .route("/v1/signing/envelopes/{envelope_id}/{artifact}", get(envelopes::sender_artifact))
-        .route("/v1/signing/invitation", get(envelopes::view).post(envelopes::decide))
-        .route("/v1/signing/invitation/{artifact}", get(envelopes::participant_artifact))
+        .merge(invitation)
         .layer(DefaultBodyLimit::max(MAX_BODY))
         .layer(middleware::map_response(|mut response: Response| async move {
             let headers = response.headers_mut();

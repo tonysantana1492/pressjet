@@ -82,7 +82,7 @@ impl LocalMail {
         let attempt: i64 = job.get(2);
         let audience = connection
             .query_opt(
-                "SELECT p.email, p.token_sha
+                "SELECT p.email, p.token_sha, e.signer_ui
              FROM signing_participants p JOIN signing_envelopes e ON e.id = p.envelope_id
              LEFT JOIN signing_artifacts a ON a.envelope_id = e.id
              WHERE p.id = $1 AND e.notify_by_email AND (
@@ -111,7 +111,11 @@ impl LocalMail {
                 // A rolling restart with a mismatched secret can be corrected before the next retry.
                 if attempt == MAX_ATTEMPTS { "failed" } else { "queued" }
             } else {
-                self.send(address, participant, kind, &token, attempt).await
+                let link = match row.get::<_, Option<&str>>(2) {
+                    Some(ui) => format!("{ui}#{token}"),
+                    None => format!("{}/firmar#{token}", self.origin),
+                };
+                self.send(address, participant, kind, &link, attempt).await
             }
         } else {
             "skipped"
@@ -134,7 +138,7 @@ impl LocalMail {
         address: &str,
         participant: &str,
         kind: &str,
-        token: &str,
+        link: &str,
         attempt: i64,
     ) -> &'static str {
         let Ok(to) = address.parse::<Mailbox>() else { return "failed" };
@@ -147,7 +151,6 @@ impl LocalMail {
             )
         };
         let from = "PressJet <notificaciones@pressjet.test>".parse().expect("fixed local sender");
-        let link = format!("{}/firmar#{token}", self.origin);
         let Ok(message) = Message::builder()
             .from(from)
             .to(to)

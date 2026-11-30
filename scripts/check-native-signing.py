@@ -25,9 +25,12 @@ from xml.etree import ElementTree
 
 
 ROOT = Path(__file__).resolve().parents[1]
+CUSTOM_UI = "http://127.0.0.1:8092/review"
+CUSTOM_ORIGIN = "http://127.0.0.1:8092"
+OTHER_ORIGIN = "http://127.0.0.1:8094"
 
 
-def call(url, token, method, path, payload=None, expected=200, headers=None):
+def call(url, token, method, path, payload=None, expected=200, headers=None, with_headers=False):
     host, port = url
     connection = HTTPConnection(host, port, timeout=20)
     request_headers = {"Authorization": f"Bearer {token}", **(headers or {})}
@@ -39,7 +42,8 @@ def call(url, token, method, path, payload=None, expected=200, headers=None):
         response = connection.getresponse()
         body = response.read()
         assert response.status == expected, (path, response.status, body[:2000])
-        return json.loads(body) if "json" in response.getheader("Content-Type", "") else body
+        result = json.loads(body) if "json" in response.getheader("Content-Type", "") else body
+        return (result, response.headers) if with_headers else result
     finally:
         connection.close()
 
@@ -132,13 +136,13 @@ class LocalInbox(ThreadingTCPServer):
         self.attempts = []
         self.lock = Lock()
 
-    def token(self, recipient, subject, origin):
+    def token(self, recipient, subject, ui):
         message = self.messages.get(timeout=15)
         assert message["To"].addresses[0].addr_spec == recipient, message["To"]
         assert str(message["Subject"]) == subject, message["Subject"]
         body = message.get_content()
-        match = re.search(r"http://127\.0\.0\.1:\d+/firmar#([A-Za-z0-9_-]{43})", body)
-        assert match and match[0].startswith(origin + "/"), body
+        match = re.search(re.escape(ui) + r"#([A-Za-z0-9_-]{43})", body)
+        assert match, body
         return match[1]
 
     def quiet(self):
@@ -224,7 +228,22 @@ def preparation(url, first, second, directory):
     return data, a, original
 
 
-def acceptances(url, first, second, revision, original, mailbox=None):
+def check_preflights(url, route):
+    headers = {"Origin": CUSTOM_ORIGIN, "Access-Control-Request-Method": "POST",
+               "Access-Control-Request-Headers": "authorization,content-type"}
+    _, allowed = call(url, "", "OPTIONS", route, expected=204, headers=headers, with_headers=True)
+    assert allowed["Access-Control-Allow-Origin"] == CUSTOM_ORIGIN
+    assert "Authorization" in allowed["Access-Control-Allow-Headers"]
+    assert "Origin" in allowed["Vary"]
+    assert not allowed.get("Access-Control-Allow-Credentials")
+    call(url, "", "OPTIONS", route, expected=403, headers=headers | {"Origin": "https://unknown.example"})
+    call(url, "", "OPTIONS", route + "/original", expected=403, headers=headers)
+    _, sender = call(url, "", "OPTIONS", "/v1/signing/envelopes",
+                     expected=405, headers=headers, with_headers=True)
+    assert not sender.get("Access-Control-Allow-Origin")
+
+
+def acceptances(url, first, second, revision, original, mailbox=None, custom_ui=False):
     body = {"revisionId": revision["revisionId"], "pdfSha256": revision["pdfSha256"],
             "recipients": ["cliente@example.test", "empresa@example.test"]}
     if mailbox:
@@ -235,6 +254,9 @@ def acceptances(url, first, second, revision, original, mailbox=None):
     path = f"/v1/signing/envelopes/{opened['envelopeId']}"
     call(url, second, "GET", path, expected=404)
     invitation = "/v1/signing/invitation"
+    invite_headers = {"Origin": CUSTOM_ORIGIN} if custom_ui else None
+    if custom_ui:
+        check_preflights(url, invitation)
     prior = None
     tokens = []
     for role, name in [("cliente", "Ana Núñez"), ("empresa", "Luis García")]:
@@ -242,42 +264,56 @@ def acceptances(url, first, second, revision, original, mailbox=None):
         if mailbox:
             assert tracking["notifyByEmail"] and tracking["invitation"] is None
             token = mailbox.token(f"{role}@example.test", "Contrato pendiente de firma",
-                                  f"http://{url[0]}:{url[1]}")
+                                  CUSTOM_UI if custom_ui else f"http://{url[0]}:{url[1]}/firmar")
             mailbox.quiet()
         else:
             assert tracking["invitation"]["role"] == role
-            token = tracking["invitation"]["path"].split("#", 1)[1]
+            link = tracking["invitation"]["url" if custom_ui else "path"]
+            assert link.startswith(CUSTOM_UI + "#" if custom_ui else "/firmar#"), link
+            token = link.split("#", 1)[1]
         tokens.append(token)
-        first_view = call(url, token, "GET", invitation)
-        assert call(url, token, "GET", invitation) == first_view
+        first_view, response_headers = call(
+            url, token, "GET", invitation, headers=invite_headers, with_headers=True,
+        )
+        if custom_ui:
+            assert response_headers["Access-Control-Allow-Origin"] == CUSTOM_ORIGIN
+            call(url, token, "GET", invitation, expected=404, headers={"Origin": OTHER_ORIGIN})
+            call(url, token, "GET", invitation + "/original", expected=404, headers={"Origin": OTHER_ORIGIN})
+        assert call(url, token, "GET", invitation, headers=invite_headers) == first_view
         assert first_view["decision"] is None and first_view["role"] == role
-        assert call(url, token, "GET", invitation + "/original") == original
+        assert call(url, token, "GET", invitation + "/original", headers=invite_headers) == original
         attempt = {"revisionId": revision["revisionId"], "pdfSha256": revision["pdfSha256"],
                    "action": "accept", "name": name, "consent": True,
                    "consentVersion": first_view["consentVersion"], "priorAcceptanceId": prior}
-        call(url, token, "POST", invitation, attempt | {"pdfSha256": "wrong"}, 409)
-        call(url, token, "POST", invitation, attempt | {"consent": False}, 422)
+        if custom_ui:
+            call(url, token, "POST", invitation, attempt, 404, {"Origin": OTHER_ORIGIN})
+        call(url, token, "POST", invitation, attempt | {"pdfSha256": "wrong"}, 409, invite_headers)
+        call(url, token, "POST", invitation, attempt | {"consent": False}, 422, invite_headers)
         with ThreadPoolExecutor(max_workers=2) as executor:
-            jobs = [executor.submit(call, url, token, "POST", invitation, attempt) for _ in range(2)]
+            jobs = [executor.submit(call, url, token, "POST", invitation, attempt, headers=invite_headers) for _ in range(2)]
             a, b = (job.result() for job in jobs)
         assert a == b
         prior = a["receiptId"]
-        call(url, token, "POST", invitation, attempt | {"name": "Otra persona"}, 409)
+        call(url, token, "POST", invitation, attempt | {"name": "Otra persona"}, 409, invite_headers)
     assert call(url, first, "GET", path)["status"] == "finalizing"
     call(url, first, "GET", path + "/pdf", expected=404)
     call(url, first, "POST", path + "/revoke", expected=409)
     return path, tokens
 
 
-def verify(url, first, path, tokens, directory, original):
+def verify(url, first, path, tokens, directory, original, custom_ui=False):
     report = call(url, first, "GET", path)
     pdf = call(url, first, "GET", path + "/pdf")
     evidence = call(url, first, "GET", path + "/evidence")
     assert sha256(pdf).hexdigest() == report["finalPdfSha256"]
     assert sha256(evidence).hexdigest() == report["evidenceSha256"]
     for token in tokens:
-        assert call(url, token, "GET", "/v1/signing/invitation/pdf") == pdf
-        assert call(url, token, "GET", "/v1/signing/invitation/evidence") == evidence
+        headers = {"Origin": CUSTOM_ORIGIN} if custom_ui else None
+        assert call(url, token, "GET", "/v1/signing/invitation/pdf", headers=headers) == pdf
+        assert call(url, token, "GET", "/v1/signing/invitation/evidence", headers=headers) == evidence
+        if custom_ui:
+            call(url, token, "GET", "/v1/signing/invitation/pdf", expected=404,
+                 headers={"Origin": OTHER_ORIGIN})
     (directory / "signed.pdf").write_bytes(pdf)
     (directory / "evidence.p7m").write_bytes(evidence)
     (directory / "original.pdf").write_bytes(original)
@@ -307,7 +343,7 @@ def verify(url, first, path, tokens, directory, original):
         assert " ".join(words) == receipt["name"], (field, words)
 
 
-def run(binary, database, directory, email=False):
+def run(binary, database, directory, email=False, custom_ui=False):
     templates = directory / "templates"
     templates.mkdir()
     fixture = templates / "servicio.template.json"
@@ -323,6 +359,11 @@ def run(binary, database, directory, email=False):
     for label, template in variants.items():
         (templates / f"bad-{label}.template.json").write_text(template)
     env, first, second = environment(directory, database)
+    if custom_ui:
+        grants = json.loads(env["PRESSJET_SIGNING_PROJECTS"])
+        grants["first"]["signerUi"] = CUSTOM_UI
+        grants["second"]["signerUi"] = OTHER_ORIGIN + "/review"
+        env["PRESSJET_SIGNING_PROJECTS"] = json.dumps(grants)
     certificate = identity(directory)
     with ExitStack() as test:
         mailbox = test.enter_context(inbox()) if email else None
@@ -332,7 +373,7 @@ def run(binary, database, directory, email=False):
             if mailbox:
                 phase.enter_context(process(binary, "mail", mail_environment(env, url, mailbox), directory))
             data, revision, original = preparation(url, first, second, directory)
-            path, tokens = acceptances(url, first, second, revision, original, mailbox)
+            path, tokens = acceptances(url, first, second, revision, original, mailbox, custom_ui)
             if mailbox:
                 mailbox.quiet()
         # The first server exits while the durable close job still awaits a worker.
@@ -356,7 +397,7 @@ def run(binary, database, directory, email=False):
                     time.sleep(.1)
                 else:
                     raise RuntimeError((directory / "worker.log").read_text())
-                verify(url, first, path, tokens, directory, original)
+                verify(url, first, path, tokens, directory, original, custom_ui)
                 if mailbox:
                     completed = set()
                     for _ in tokens:
@@ -364,7 +405,8 @@ def run(binary, database, directory, email=False):
                         recipient = message["To"].addresses[0].addr_spec
                         assert str(message["Subject"]) == "Tu contrato firmado está disponible"
                         index = ["cliente@example.test", "empresa@example.test"].index(recipient)
-                        assert f"http://{url[0]}:{url[1]}/firmar#{tokens[index]}" in message.get_content()
+                        ui = CUSTOM_UI if custom_ui else f"http://{url[0]}:{url[1]}/firmar"
+                        assert f"{ui}#{tokens[index]}" in message.get_content()
                         completed.add(recipient)
                     assert len(completed) == 2
                     mailbox.quiet()
@@ -383,14 +425,15 @@ def main():
     parser.add_argument("--binary", type=Path, required=True)
     parser.add_argument("--output", type=Path, help="Empty directory for test files and diagnostics")
     parser.add_argument("--email", action="store_true", help="Exercise SMTP with a local fixture")
+    parser.add_argument("--custom-ui", action="store_true", help="Verify scoped CORS and custom landing URLs")
     args = parser.parse_args()
     database = os.environ["PRESSJET_SIGNING_DATABASE_URL"]
     if args.output:
         args.output.mkdir(parents=True, exist_ok=False)
-        run(args.binary.resolve(), database, args.output.resolve(), args.email)
+        run(args.binary.resolve(), database, args.output.resolve(), args.email, args.custom_ui)
     else:
         with tempfile.TemporaryDirectory(prefix="pressjet-signing-") as directory:
-            run(args.binary.resolve(), database, Path(directory), args.email)
+            run(args.binary.resolve(), database, Path(directory), args.email, args.custom_ui)
 
 
 if __name__ == "__main__":

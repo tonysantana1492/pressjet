@@ -30,6 +30,8 @@ CREATE TABLE IF NOT EXISTS signing_envelopes (
     expires_at timestamptz NOT NULL DEFAULT (clock_timestamp() + interval '7 days'),
     created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
     notify_by_email boolean NOT NULL DEFAULT false,
+    signer_ui text,
+    signer_origin text,
     FOREIGN KEY (project, revision_id) REFERENCES signing_revisions(project, id),
     UNIQUE (project, revision_id)
 );
@@ -96,3 +98,13 @@ CREATE TABLE IF NOT EXISTS signing_notifications (
 
 CREATE INDEX IF NOT EXISTS signing_pending_notifications
     ON signing_notifications (claim_until, participant_id, kind) WHERE status = 'queued';
+
+DO $signing_ui_migration$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_attribute
+        WHERE attrelid = 'signing_envelopes'::regclass AND attname = 'signer_ui' AND NOT attisdropped
+    ) THEN
+        ALTER TABLE signing_envelopes ADD COLUMN signer_ui text, ADD COLUMN signer_origin text;
+    END IF;
+END
+$signing_ui_migration$;

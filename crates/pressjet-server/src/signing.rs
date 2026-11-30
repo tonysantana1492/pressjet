@@ -4,6 +4,7 @@ mod database;
 mod http;
 mod mail;
 
+use std::collections::{HashMap, HashSet};
 use std::env;
 use std::net::Ipv4Addr;
 use std::path::Path;
@@ -17,6 +18,7 @@ use pressjet_engine::Operation;
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use tokio_postgres::NoTls;
+use url::{Host, Url};
 
 use crate::config::{self, Authentication, Config};
 use crate::keys::KeyRing;
@@ -32,12 +34,51 @@ const CONSENT_VERSION: &str = "pressjet-es-v1";
 struct Project {
     project: String,
     templates: Vec<String>,
+    #[serde(default, rename = "signerUi", deserialize_with = "read_signer_ui")]
+    signer_ui: Option<SignerUi>,
+}
+
+#[derive(PartialEq, Eq)]
+struct SignerUi {
+    url: Url,
+    origin: String,
+}
+
+fn read_signer_ui<'de, D>(deserializer: D) -> Result<Option<SignerUi>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let Some(value) = Option::<String>::deserialize(deserializer)? else { return Ok(None) };
+    let error = || {
+        serde::de::Error::custom(
+            "signerUi must be a URL with HTTPS or loopback HTTP, without credentials, query or fragment",
+        )
+    };
+    let url = Url::parse(&value).map_err(|_| error())?;
+    let host = url.host().ok_or_else(error)?;
+    let loopback = match host {
+        Host::Ipv4(ip) => ip.is_loopback(),
+        Host::Ipv6(ip) => ip.is_loopback(),
+        Host::Domain(name) => name == "localhost",
+    };
+    if !(url.scheme() == "https" || (url.scheme() == "http" && loopback))
+        || !url.username().is_empty()
+        || url.password().is_some()
+        || url.query().is_some()
+        || url.fragment().is_some()
+        || url.port() == Some(0)
+    {
+        return Err(error());
+    }
+    let origin = url.origin().ascii_serialization();
+    Ok(Some(SignerUi { url, origin }))
 }
 
 struct App {
     db: Database,
     keys: KeyRing,
-    projects: std::collections::HashMap<String, Project>,
+    projects: HashMap<String, Project>,
+    signer_origins: HashSet<String>,
     templates: Registry,
     renderer: Pool,
     link_secret: Vec<u8>,
@@ -166,8 +207,21 @@ pub fn command(mode: &str) -> Result<(), String> {
         }
 
         let keys = load_keys(&config)?;
-        let projects = serde_json::from_str(&required("PRESSJET_SIGNING_PROJECTS")?)
-            .map_err(|_| "Invalid PRESSJET_SIGNING_PROJECTS")?;
+        let projects: HashMap<String, Project> =
+            serde_json::from_str(&required("PRESSJET_SIGNING_PROJECTS")?)
+                .map_err(|error| format!("Invalid PRESSJET_SIGNING_PROJECTS: {error}"))?;
+        let mut by_project = HashMap::new();
+        for grant in projects.values() {
+            if let Some(previous) = by_project.insert(&grant.project, grant.signer_ui.as_ref())
+                && previous != grant.signer_ui.as_ref()
+            {
+                return Err("All signing keys for a project must use the same signerUi".into());
+            }
+        }
+        let signer_origins = projects
+            .values()
+            .filter_map(|grant| grant.signer_ui.as_ref().map(|ui| ui.origin.clone()))
+            .collect();
         let templates = template_registry::load(Path::new(&required("PRESSJET_TEMPLATE_DIR")?))
             .map_err(|error| error.to_string())?;
         let link_secret = link_secret()?;
@@ -183,6 +237,7 @@ pub fn command(mode: &str) -> Result<(), String> {
             db,
             keys,
             projects,
+            signer_origins,
             templates,
             renderer: renderer.clone(),
             link_secret,

@@ -132,7 +132,7 @@ function sender() {
     const link = element("invitation");
     link.hidden = !data.invitation;
     if (data.invitation) {
-      link.href = data.invitation.path;
+      link.href = data.invitation.url ?? data.invitation.path;
       link.textContent = `Abrir enlace de ${data.invitation.role}`;
     } else link.removeAttribute("href");
     element("downloads").hidden = data.status !== "available";

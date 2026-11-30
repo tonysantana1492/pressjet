@@ -99,6 +99,89 @@ Sender routes use a configured project key and recipient routes use the token af
 
 The pilot stores PDFs and evidence in PostgreSQL. The final acceptance and closing job are committed together. Workers may retry the seal after a failed attempt. Only the worker with the current lease can publish, and publication commits the PDF, evidence and status together.
 
+## Bring your own interface
+
+A customer can host their own sender dashboard, signer page, or both. The signing API owns
+document preparation, recipient authorization, turn order, consent, receipts, retries and
+publication. Use the same endpoints for the built-in and custom experiences.
+
+### Sender dashboard
+
+Call the sender endpoints from your backend with the project secret. Authenticate your users in
+your own application and grant them access to the corresponding PressJet project. Keep the key
+on the backend.
+
+1. List templates, then call `POST /v1/signing/revisions` with the template ID, template hash and
+   the contract data. Reuse the same `Idempotency-Key` and request bytes on a retry.
+2. Fetch the returned `pdfUrl` through your backend for the sender to review. Show the returned
+   `fields` on the preview if your UI displays field positions.
+3. Create the envelope with the returned `revisionId` and `pdfSha256`, plus the two recipients.
+   The envelope status gives you the current turn, email status and final digests. For manual
+   delivery, use `invitation.url` for a custom page and the API-relative `invitation.path` for
+   the built-in page.
+
+### Signer page
+
+Set `signerUi` on the project grant. All keys for one project use the same URL. PressJet
+stores the URL and its exact origin on the envelope when it is created. Invitations and
+completion emails go to that page. Configure the URL with HTTPS for a hosted UI, or with HTTP
+for local loopback testing. Set the URL to the signer page and omit the query string and fragment.
+
+```sh
+export PRESSJET_SIGNING_PROJECTS='{
+  "default": {
+    "project": "pilot",
+    "templates": ["servicio"],
+    "signerUi": "http://127.0.0.1:8092/"
+  }
+}'
+```
+
+The invitation token is in the URL fragment. Read it in the browser and pass it as
+`Authorization: Bearer <token>` on the signer endpoints. Fetch the original PDF and show the
+consent wording returned by the API. On confirmation, submit the server-provided IDs and hash
+with the signer's name and consent. For a rejection send `action: "decline"`, `consent: false`
+and null for the name and consent version. The prior acceptance ID, when provided, identifies
+the earlier receipt that the signer saw.
+
+```js
+const token = location.hash.slice(1);
+const headers = { Authorization: `Bearer ${token}` };
+const api = "http://127.0.0.1:8091/v1/signing/invitation";
+const review = await (await fetch(api, { headers, credentials: "omit" })).json();
+
+// Send this only after the signer has reviewed the PDF and expressly confirmed.
+const decision = {
+  action: "accept",
+  revisionId: review.revisionId,
+  pdfSha256: review.pdfSha256,
+  priorAcceptanceId: review.priorAcceptance?.receiptId ?? null,
+  name: signerName,
+  consent: true,
+  consentVersion: review.consentVersion
+};
+const receipt = await fetch(api, {
+  method: "POST",
+  headers: { ...headers, "Content-Type": "application/json" },
+  body: JSON.stringify(decision),
+  credentials: "omit"
+});
+```
+
+The signer API allows browser requests from the configured origin and checks it against the
+envelope. Use the same bearer for `/original`, `/pdf` and `/evidence`. Poll the invitation
+status or offer refresh until it is `available`. Keep the token out of application logs and
+third-party scripts. Sender endpoints are intended for server calls.
+
+The sample signer UI runs on a separate origin and points to the pilot API on port 8091.
+From the repository root, start it and create a new envelope using the config above. For a
+different API origin, set the API URL in the example script and its `connect-src` in the HTML.
+The sample's layout and browser logic belong to the client. All authority comes from the API.
+
+```sh
+python3 -m http.server 8092 --bind 127.0.0.1 --directory examples/signing/custom-ui
+```
+
 ## Verify and test
 
 With the dependencies of `scripts/verify_recipient_pdf.py` and OpenSSL installed, check both downloaded files against a trusted public PEM certificate. The optional original checks the bytes the participants reviewed.
@@ -113,6 +196,7 @@ The integration test uses a local disposable database, synthetic addresses, an e
 ```sh
 python3 scripts/check-native-signing.py --binary target/debug/pressjet
 python3 scripts/check-native-signing.py --email --binary target/debug/pressjet
+python3 scripts/check-native-signing.py --email --custom-ui --binary target/debug/pressjet
 ```
 
 The email test uses a local SMTP fixture that rejects the first attempt temporarily. It signs
