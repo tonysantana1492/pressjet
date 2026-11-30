@@ -1351,6 +1351,90 @@ footer .wrap {
 .sourcepanel .code-frame pre {
   max-height: 36rem;
 }
+.signing-flow {
+  --flow-gap: 28px;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--flow-gap);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.signing-flow li {
+  position: relative;
+  display: grid;
+  align-content: start;
+  gap: 4px;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+.signing-flow li:not(:last-child)::before,
+.signing-flow li:not(:last-child)::after {
+  position: absolute;
+  top: 50%;
+  content: "";
+}
+.signing-flow li:not(:last-child)::before {
+  left: calc(100% + 5px);
+  width: calc(var(--flow-gap) - 10px);
+  border-top: 1px solid var(--muted);
+}
+.signing-flow li:not(:last-child)::after {
+  left: calc(100% + var(--flow-gap) - 11px);
+  width: 6px;
+  height: 6px;
+  border-top: 1px solid var(--muted);
+  border-right: 1px solid var(--muted);
+  transform: translateY(-50%) rotate(45deg);
+}
+.signing-flow li:last-child {
+  background: var(--deep);
+  color: var(--paper);
+  border-color: var(--deep);
+}
+.signing-flow li:last-child .micro {
+  color: #cdd7c9;
+}
+.signing-start,
+.signing-details {
+  margin-top: 16px;
+}
+.signing-details p,
+.signing-details ul {
+  margin: 8px 0 0;
+}
+.signing-details ul {
+  padding-inline-start: 20px;
+}
+@media (max-width: 720px) {
+  .signing-flow {
+    --flow-gap: 20px;
+    grid-template-columns: 1fr;
+  }
+  .signing-flow li {
+    grid-template-columns: 74px 1fr;
+    align-items: baseline;
+    gap: 2px 12px;
+    padding: 10px 14px;
+  }
+  .signing-flow small {
+    grid-column: 2;
+  }
+  .signing-flow li:not(:last-child)::before {
+    top: calc(100% + 5px);
+    left: 19px;
+    width: 0;
+    height: calc(var(--flow-gap) - 10px);
+    border-top: 0;
+    border-left: 1px solid var(--muted);
+  }
+  .signing-flow li:not(:last-child)::after {
+    top: calc(100% + var(--flow-gap) - 10px);
+    left: 16px;
+    transform: rotate(135deg);
+  }
+}
 #invoice-data-note {
   margin: 0 0 8px;
 }

@@ -86,7 +86,8 @@
               "PDF generation from JSON and HTML",
               "Local PDF export",
               "Self-hosted HTTP API",
-              "Digital PDF signatures"
+              "Digital PDF signatures",
+              "Local signing pilot for two recipients with signed evidence"
             ],
             "softwareVersion": "0.1.0-beta.6",
             "publisher": {
@@ -1398,6 +1399,7 @@ export default document(
                 <button id="signed" class="textbtn">
                   Download signed sample ↓
                 </button>
+                <a href="#signing">See the two-recipient signing pilot ↓</a>
               </div>
               <div class="feature-pair">
                 <article class="sourcepanel">
@@ -1741,6 +1743,41 @@ export default document(
             >Inspect the OpenAPI specification ↗</a
           >
         </p>
+      </section>
+      <section class="section" id="signing" aria-labelledby="signing-title">
+        <div class="eyebrow"><i class="square"></i> Local signing pilot</div>
+        <div class="sectionhead">
+          <h2 id="signing-title">Send for signature.</h2>
+        </div>
+        <ol class="signing-flow" role="list" aria-label="Signing workflow in order">
+          <li>
+            <span class="micro">Sender</span>
+            <strong>Prepare &amp; send</strong>
+          </li>
+          <li>
+            <span class="micro">Client</span>
+            <strong>Review &amp; accept</strong>
+          </li>
+          <li>
+            <span class="micro">Company</span>
+            <strong>Review &amp; accept</strong>
+          </li>
+          <li>
+            <span class="micro">Pressjet</span>
+            <strong>Certify agreement</strong>
+            <small>PDF + signed evidence</small>
+          </li>
+        </ol>
+        <a class="btn alt signing-start" href="https://github.com/tonysantana1492/pressjet/blob/main/docs/signing.md#start-the-pilot"
+          >Run the signing pilot ↗</a>
+        <details class="signing-details">
+          <summary>Setup and integration</summary>
+          <p class="small">Build from source with PostgreSQL and a test PKCS#12 certificate.</p>
+          <ul class="small">
+            <li><a href="https://github.com/tonysantana1492/pressjet/blob/main/docs/signing.md#bring-your-own-interface">Signing API and custom interface ↗</a></li>
+            <li><a href="https://github.com/tonysantana1492/pressjet/blob/main/docs/signing.md#verify-and-test">Verify the PDF and signed evidence ↗</a></li>
+          </ul>
+        </details>
       </section>
       <section class="section" id="playground">
         <div class="eyebrow"><span class="square"></span> Playground</div>
@@ -2142,14 +2179,22 @@ export default document(
               <a href="#formats">Compare a JSON and HTML invoice</a>
             </details>
             <details>
-              <summary>Can Pressjet digitally sign PDFs?</summary>
+              <summary>Can Pressjet send an agreement to two people for signature?</summary>
+              <p>
+                The local pilot prepares an agreement, tracks ordered
+                acceptances and produces a certified PDF with signed evidence.
+                It runs from source with PostgreSQL and a configured worker
+                certificate.
+              </p>
+              <a href="#signing">Explore the signing pilot</a>
+            </details>
+            <details>
+              <summary>Can Pressjet digitally sign a finished PDF?</summary>
               <p>
                 Yes. <code>/v1/sign</code> applies a PAdES B-B signature to the
                 finished PDF with the PKCS#12 certificate and key configured on
                 your server. Assemble the final packet before signing so the
-                signature covers the file you deliver. Your app handles signer
-                invitations and approvals. For handwritten signatures, add a
-                line or box to the template.
+                signature covers the file you deliver.
               </p>
               <a href="blog/sign-the-final-packet.html">See the signing example ↗</a>
             </details>
@@ -2270,6 +2315,7 @@ export default document(
         >
         <nav class="footer-links" aria-label="Footer">
           <a href="./#benchmarks">Benchmarks</a>
+          <a href="#signing">Signing</a>
           <a href="#faq">FAQ</a>
           <a href="blog/">Blog</a>
           <a href="beta.html">Install beta</a>
