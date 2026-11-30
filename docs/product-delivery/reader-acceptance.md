@@ -21,8 +21,8 @@ has expired.
 | `certified.pdf` | The byte range and certification policy validate. The certificate chain is trusted when using the fixture root. |
 | `changed-bytes.pdf` | Signature integrity fails. |
 | `appended-page.pdf` | Cryptographic integrity of the original revision passes and the certification policy rejects the appended page. |
-| `ua2-native.pdf` | Bookmarks with identical titles go to separate pages and internal links jump in both directions. |
-| `ua2-html.pdf` | The external link, headings, list and table can be reached in the expected reading order. |
+| `ua2-native.pdf` | Bookmarks with identical titles go to separate pages, internal links jump in both directions and image navigation reads Blue square. |
+| `ua2-html.pdf` | The external link, headings, list, table and image description can be reached in the expected reading order. |
 
 The automated check edits and saves the form in MuPDF and PDFium, then reopens the result
 in both readers to verify field values, labels and flags. PDFium also checks the rendered changes.
@@ -39,9 +39,10 @@ then the Region and Orders table headers and the row North, 42.
 
 Firefox 160.0.1 exposed those roles in order to AT-SPI. In the local Orca session, keyboard
 navigation produced speech for the Inventory heading, public inventory link, First entry and the
-table, including the Region header and the North, 42 row. For the native fixture, Firefox
-exposed the figure's alternative text as the name of a panel. Orca announced the Spanish
-headings and internal link. The keyboard sequence recorded in that session skipped the figure.
+table, including the Region header and the North, 42 row. The native fixture embeds the
+image rectangle and its alternative text in the figure tag. Focus the internal link that follows
+the image and press Shift+G in Orca to navigate to the previous image. Orca 50.3 announced
+Blue square as an image in the local test.
 [Firefox PDF accessibility](https://hacks.mozilla.org/2021/10/implementing-form-filling-and-accessibility-in-the-firefox-pdf-viewer/) · [Orca](https://orca.gnome.org/)
 
 Record the same checks in the actual recipient's reader and assistive technology. Validate the

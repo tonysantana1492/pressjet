@@ -23,7 +23,7 @@ use krilla::page::PageSettings;
 use krilla::paint::{Fill, FillRule, LineCap, LineJoin, Stroke, StrokeDash};
 use krilla::surface::Surface;
 use krilla::tagging::{
-    Artifact, ArtifactType, ContentTag, Identifier, ListNumbering, Node as TagNode, SpanTag,
+    Artifact, ArtifactType, BBox, ContentTag, Identifier, ListNumbering, Node as TagNode, SpanTag,
     TableHeaderScope, Tag, TagGroup, TagKind, TagTree,
 };
 use krilla::text::{GlyphId, KrillaGlyph};
@@ -792,8 +792,13 @@ fn paint_barcode(surface: &mut Surface, node: &Node, bounds: Bounds) {
     surface.draw_path(&path);
 }
 
-fn paint_image(surface: &mut Surface, node: &Node, bounds: Bounds) {
-    let Some(picture) = node.picture.as_ref() else { return };
+fn paint_image(
+    surface: &mut Surface,
+    node: &Node,
+    bounds: Bounds,
+    collect_bounds: bool,
+) -> Option<Rect> {
+    let picture = node.picture.as_ref()?;
     let frame = &node.frame;
     let x = bounds.x + frame.padding[LEFT] + frame.border[LEFT];
     let y = bounds.y + frame.padding[TOP] + frame.border[TOP];
@@ -809,16 +814,14 @@ fn paint_image(surface: &mut Surface, node: &Node, bounds: Bounds) {
         - frame.border[BOTTOM];
 
     if container_width <= 0.0 || container_height <= 0.0 {
-        return;
+        return None;
     }
 
     let (width, height, x_offset, y_offset) =
         object_fit(node, (container_width, container_height), (picture.width, picture.height));
-    let Some((transform, size)) = picture.placement(x + x_offset, y + y_offset, width, height)
-    else {
-        return;
-    };
-    let Some(clip) = rounded_path(bounds, corner_radii(node, bounds)) else { return };
+    let (left, top) = (x + x_offset, y + y_offset);
+    let (transform, size) = picture.placement(left, top, width, height)?;
+    let clip = rounded_path(bounds, corner_radii(node, bounds))?;
     let opacity = node.style.opacity.unwrap_or(1.0).clamp(0.0, 1.0);
 
     surface.push_clip_path(&clip, &FillRule::NonZero);
@@ -834,6 +837,17 @@ fn paint_image(surface: &mut Surface, node: &Node, bounds: Bounds) {
 
     surface.pop();
     surface.pop();
+
+    if !collect_bounds {
+        return None;
+    }
+    Rect::from_ltrb(
+        left.max(bounds.x),
+        top.max(bounds.y),
+        (left + width).min(bounds.x + bounds.width),
+        (top + height).min(bounds.y + bounds.height),
+    )
+    .and_then(|rect| rect.transform(surface.cur_transform()))
 }
 
 /// The node's `transform` as a PDF transform, about its origin.
@@ -852,6 +866,8 @@ pub struct Tags {
     seen: HashSet<u32>,
     /// Where each heading first appears, by node id: its level, text, page index and top.
     headings: HashMap<u32, Heading>,
+    /// Graphic bounds for images with a single placement.
+    figures: HashMap<u32, Option<BBox>>,
     page_index: usize,
     page_height: f32,
     links_enabled: bool,
@@ -975,15 +991,22 @@ fn paint_node(
         Kind::Image | Kind::Barcode => {
             let marked = marking.then(|| surface.start_tagged(ContentTag::Other));
 
-            if node.kind == Kind::Image {
-                paint_image(surface, node, bounds);
+            let figure = if node.kind == Kind::Image {
+                paint_image(surface, node, bounds, tags.ua2 && marking)
             } else {
                 paint_barcode(surface, node, bounds);
-            }
+                None
+            };
 
             if let Some(identifier) = marked {
                 surface.end_tagged();
                 tags.add(node.id, identifier);
+                if let Some(rect) = figure {
+                    tags.figures
+                        .entry(node.id)
+                        .and_modify(|bounds| *bounds = None)
+                        .or_insert(Some(BBox::new(tags.page_index, rect)));
+                }
             }
         }
         Kind::Page | Kind::View => {
@@ -1038,7 +1061,9 @@ fn tag_nodes(id: u32, structure: &[Option<Structure>], tags: &mut Tags) -> Vec<T
             Tag::Hn(NonZeroU16::new(u16::from(level.max(1))).unwrap_or(NonZeroU16::MIN), title)
                 .into()
         }
-        (Some(Role::Figure), _) | (None, Kind::Image | Kind::Barcode) => Tag::Figure(alt()).into(),
+        (Some(Role::Figure), _) | (None, Kind::Image | Kind::Barcode) => {
+            Tag::Figure(alt()).with_bbox(tags.figures.remove(&id).flatten()).into()
+        }
         (Some(Role::Paragraph), _) | (None, Kind::Text) => Tag::P.into(),
         (Some(Role::List), _) => Tag::L(ListNumbering::None).into(),
         (Some(Role::ListItem), _) => Tag::LI.into(),
@@ -1247,6 +1272,7 @@ pub fn write(
         content: HashMap::new(),
         seen: HashSet::new(),
         headings: HashMap::new(),
+        figures: HashMap::new(),
         page_index: 0,
         page_height: 0.0,
         links_enabled: !tagged,

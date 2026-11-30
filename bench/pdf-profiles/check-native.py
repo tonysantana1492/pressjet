@@ -4,6 +4,7 @@ import argparse
 import base64
 import json
 from pathlib import Path
+import re
 import shutil
 import struct
 import subprocess
@@ -30,7 +31,10 @@ def node(kind, properties, *children):
 
 def native():
     page = {"style": {"padding": 32}}
-    figure = node("image", {"src": image_url(), "alt": "Blue square", "style": {"width": 32, "height": 32}})
+    figure = node("image", {
+        "src": image_url(), "alt": "Blue square",
+        "style": {"width": 56, "height": 32, "objectFit": "contain", "transform": "translate(6pt, 3pt)"},
+    })
     return node("document", {"conformance": "pdf-ua-2", "title": "Native fixture", "lang": "es"},
                 node("page", page, node("text", {"role": "heading", "level": 1, "id": "inventory"}, "Inventario"),
                      node("text", {"role": "heading", "level": 2}, "Café de producción"), figure,
@@ -41,7 +45,7 @@ def native():
 
 
 def html():
-    return {"version": 1, "profile": "pdf-ua-2", "created": "2026-01-01T00:00:00Z", "html": """<!doctype html>
+    return {"version": 1, "profile": "pdf-ua-2", "created": "2026-01-01T00:00:00Z", "html": f"""<!doctype html>
 <html lang=en><head><title>Accessible inventory</title></head><body>
 <h1>Inventory</h1>
 <p>Check the <a href="https://example.org/inventory">public inventory</a> for updates.</p>
@@ -49,6 +53,7 @@ def html():
 <table><thead><tr><th>Region</th><th>Orders</th></tr></thead>
 <tbody><tr><td>North</td><td>42</td></tr></tbody></table>
 <blockquote>A production note.</blockquote>
+<img src="{image_url()}" width="32" height="32" alt="Inventory swatch">
 </body></html>"""}
 
 
@@ -67,6 +72,21 @@ def refused(binary, directory, name, request, expected):
     assert result.returncode == 1 and expected in result.stdout, (name, result.stdout, result.stderr)
 
 
+def check_figure(pdf, alt):
+    figure, = (xref for xref in range(1, pdf.xref_length())
+               if pdf.xref_get_key(xref, "S") == ("name", "/Figure"))
+    assert pdf.xref_get_key(figure, "Alt") == ("string", alt)
+    _, attributes = pdf.xref_get_key(figure, "A")
+    match = re.search(r"/BBox\s*\[([^]]+)\]", attributes)
+    assert match, attributes
+    bounds = [float(value) for value in match[1].split()]
+    page = pdf[0]
+    image, = page.get_image_info()
+    x0, y0, x1, y1 = image["bbox"]
+    expected = [x0, page.rect.height - y1, x1, page.rect.height - y0]
+    assert len(bounds) == 4 and all(abs(a - b) < 0.01 for a, b in zip(bounds, expected)), (bounds, expected)
+
+
 def check_readers(native_pdf, html_pdf):
     import pymupdf
     from pypdfium2 import PdfDocument
@@ -76,11 +96,13 @@ def check_readers(native_pdf, html_pdf):
         assert [(title, page - 1) for _, title, page in pdf.get_toc()] == headings
         assert [link["page"] for link in pdf[0].get_links()] == [1]
         assert [link["page"] for link in pdf[1].get_links()] == [0]
+        check_figure(pdf, "Blue square")
     with PdfDocument(native_pdf) as pdf:
         assert [(item.get_title(), item.get_dest().get_index()) for item in pdf.get_toc()] == headings
     with pymupdf.open(html_pdf) as pdf:
         assert [link["uri"] for link in pdf[0].get_links()] == ["https://example.org/inventory"]
-    print("MuPDF and PDFium resolved headings to both pages. MuPDF resolved internal and external links.")
+        check_figure(pdf, "Inventory swatch")
+    print("MuPDF and PDFium resolved headings to both pages. MuPDF checked links and figure geometry.")
 
 
 def main():
