@@ -1445,6 +1445,15 @@ impl Context<'_> {
 
         self.flags(index, &mut value, &name);
 
+        // Only in an ordinary block: a grid or flex item gets its track width or flex size set on
+        // this box, which its child must not take instead. A running element keeps its own rule
+        // (see plain_block).
+        let in_block = !self.is_running(index)
+            && self.elements[index]
+                .parent
+                .is_some_and(|parent| self.style_of(parent).display() == "block");
+        let value = if in_block { unwrap_plain_wrapper(value) } else { value };
+
         Some((value, break_after || (in_flow && trailing_break)))
     }
 
@@ -1519,14 +1528,33 @@ impl Context<'_> {
         // A normal block carries a forced break after its last in-flow child.
         // Flex and grid have their own propagation rules.
         let trailing_break = display == "block" && trailing_break;
+        // The block's own inline content has no style yet, and a lone child element that adds
+        // nothing (no style, no other property) can take the block's box as well. A child with
+        // styles of its own (a paragraph in a div, an absolutely placed span) keeps its box,
+        // colour, size and position inside this block instead of taking the block's. A fixed
+        // child still takes the block's place, so the paginator repeats it on every page, and so
+        // does the child of a running element, whose text style and margins running_block sets;
+        // either keeps its own node when its typography needs its own inheritance boundary.
         let only_text = children.len() == 1 && children[0]["type"] == "text" && !flex;
-        // A child text block with its own typography needs its own inheritance boundary.
-        let child_has_typography = only_text
-            && ["fontFamily", "fontSize", "fontWeight", "fontStyle", "lineHeight", "letterSpacing"]
-                .into_iter()
-                .any(|key| children[0]["properties"]["style"].get(key).is_some());
+        let merge = only_text && {
+            let child = &children[0];
+            // A child text block with its own typography needs its own inheritance boundary.
+            let child_has_typography = [
+                "fontFamily",
+                "fontSize",
+                "fontWeight",
+                "fontStyle",
+                "lineHeight",
+                "letterSpacing",
+            ]
+            .into_iter()
+            .any(|key| child["properties"]["style"].get(key).is_some());
+            let takes_place = child["properties"]["fixed"] == true || self.is_running(index);
 
-        if only_text && !child_has_typography {
+            adds_nothing(child) || (takes_place && !child_has_typography)
+        };
+
+        if merge {
             // A block that holds only inline content is one text node with the block's box.
             let mut text = children.into_iter().next()?;
 
@@ -1648,25 +1676,24 @@ impl Context<'_> {
         let role_now = value["properties"]["role"].as_str();
         let role = match name {
             "h1" | "h2" | "h3" | "h4" | "h5" | "h6" => {
-                set_property(value, "level", json!(name[1..].parse::<u8>().unwrap_or(1)));
-                Some("heading")
+                // The bookmark and the tag take a heading's text from its own node: a heading
+                // whose only content kept its own node (a styled span or paragraph) is that node.
+                let lone_text = value["type"] == "view"
+                    && value["children"].as_array().is_some_and(|children| {
+                        children.len() == 1 && children[0]["type"] == "text"
+                    });
+                let heading = if lone_text { &mut value["children"][0] } else { &mut *value };
+
+                set_property(heading, "level", json!(name[1..].parse::<u8>().unwrap_or(1)));
+                set_property(heading, "role", json!("heading"));
+                None
             }
             "p" if value["type"] == "text" => Some("paragraph"),
-            // The items carry listItem; PDF/UA needs them inside a list element (L). A list of one
-            // item with a block display is that item's text node: the list's role wins, and the
-            // engine adds the LI.
-            "ul" | "ol" | "menu"
-                if match role_now {
-                    None => value["type"] == "view",
-                    Some(role) => role == "listItem" && value["type"] == "text",
-                } =>
-            {
-                Some("list")
-            }
+            // The items carry listItem; PDF/UA needs them inside a list element (L).
+            "ul" | "ol" | "menu" if role_now.is_none() && value["type"] == "view" => Some("list"),
             // An li with a block, flex or grid display is one item, laid out as its display says;
-            // the engine puts its content in an LBody. An li holding only a paragraph is that
-            // paragraph's text node: the item's role wins.
-            "li" if matches!(role_now, None | Some("paragraph")) => Some("listItem"),
+            // the engine puts its content in an LBody.
+            "li" if role_now.is_none() => Some("listItem"),
             "blockquote" => Some("quote"),
             "section" | "article" => Some("section"),
             "figcaption" | "caption" => Some("caption"),
@@ -2311,6 +2338,37 @@ fn set_style(value: &mut Value, extra: Map<String, Value>) {
             style.extend(extra);
         }
     }
+}
+
+/// No style yet, or an empty style and no other property.
+fn adds_nothing(node: &Value) -> bool {
+    let Some(properties) = node["properties"].as_object() else { return false };
+
+    properties
+        .get("style")
+        .is_none_or(|style| style.as_object().is_some_and(Map::is_empty) && properties.len() == 1)
+}
+
+/// A block view with no box, no role, id or other property is left out around a lone text node:
+/// a wrapper at every level could pass the renderer's 32-level nesting limit on deeply nested
+/// HTML. It stays when it places the node: around an absolutely positioned node, or a percentage
+/// height or offset, which resolves against the wrapper's auto height.
+fn unwrap_plain_wrapper(value: Value) -> Value {
+    let plain = value["type"] == "view"
+        && value["properties"].as_object().is_some_and(|properties| {
+            properties.len() == 1
+                && properties.get("style").and_then(Value::as_object).is_some_and(|style| {
+                    style.iter().all(|(key, value)| key == "display" && value == "block")
+                })
+        });
+    let Some([child]) = value["children"].as_array().map(Vec::as_slice) else { return value };
+    let style = &child["properties"]["style"];
+    let placed = style["position"] == "absolute"
+        || ["height", "minHeight", "maxHeight", "top", "bottom"]
+            .iter()
+            .any(|key| style[*key].as_str().is_some_and(|value| value.ends_with('%')));
+
+    if plain && child["type"] == "text" && !placed { child.clone() } else { value }
 }
 
 fn valid_id(id: &str) -> bool {

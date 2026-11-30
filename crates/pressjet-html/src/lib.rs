@@ -931,8 +931,8 @@ mod tests {
         assert_eq!(lists[3]["children"][2]["properties"]["style"]["flexDirection"], "row");
 
         // A list laid out as a table, or as a list item, keeps that role. An li holding only a
-        // paragraph, and a list of one block item, merge into one text node that keeps the outer
-        // role.
+        // paragraph keeps the paragraph as its own node, and a list of one block item keeps the
+        // item.
         let (body, _) = compiled(
             "<ul style='display: table'><li style='display: table-row'>
                <span style='display: table-cell'>Rent</span></li></ul>
@@ -944,7 +944,7 @@ mod tests {
 
         assert_eq!(
             (role("table"), role("list"), role("listItem"), role("paragraph")),
-            (1, 2, 4, 0)
+            (1, 2, 5, 2)
         );
     }
 
@@ -1233,6 +1233,110 @@ mod tests {
             positioned_only["layout"]["children"][0]["children"][0]["children"],
             json!(["Only"])
         );
+    }
+
+    #[test]
+    fn a_lone_child_element_keeps_its_own_styles() {
+        // A signature line with a hidden marker, and a paragraph alone in a bordered box: each
+        // child is the only content of its parent, and must not take the parent's style.
+        let (body, _) = compiled(
+            "<style>.line { height: 34pt; border-bottom: 0.75pt solid #333; position: relative }
+             .mk { position: absolute; left: 0; bottom: 2pt; font-size: 1pt; color: #fff }</style>
+             <div class='line'><span class='mk'>[[sig:t1]]</span></div>
+             <div style='border: 1pt solid #000'><p style='color: #c00; font-size: 20pt'>Red</p></div>",
+        );
+
+        let marker = all(&body, &|node| node["children"] == json!(["[[sig:t1]]"]));
+        assert_eq!(marker.len(), 1);
+        let style = &marker[0]["properties"]["style"];
+        assert_eq!(style["position"], json!("absolute"));
+        assert_eq!(style["fontSize"], json!(1.0));
+        assert_eq!(style["color"], json!("#fff"));
+        let line = all(&body, &|node| {
+            node["type"] == "view" && node["properties"]["style"]["height"] == json!(34.0)
+        });
+        assert_eq!(line.len(), 1);
+        assert_eq!(line[0]["children"][0]["children"], json!(["[[sig:t1]]"]));
+
+        let red = all(&body, &|node| node["children"] == json!(["Red"]));
+        assert_eq!(red.len(), 1);
+        assert_eq!(red[0]["properties"]["style"]["color"], json!("#c00"));
+        assert_eq!(red[0]["properties"]["style"]["fontSize"], json!(20.0));
+        assert_eq!(red[0]["properties"]["role"], json!("paragraph"));
+    }
+
+    #[test]
+    fn plain_wrappers_are_left_out_and_a_lone_child_keeps_its_style() {
+        fn depth(node: &Value) -> usize {
+            1 + node["children"].as_array().map_or(0, |children| {
+                children.iter().filter(|child| child.is_object()).map(depth).max().unwrap_or(0)
+            })
+        }
+        let deep = |inner: &str| format!("{}{inner}{}", "<div>".repeat(31), "</div>".repeat(31));
+
+        let (bare, _) = compiled(&deep("hello"));
+        assert!(depth(&bare["layout"]) <= 4, "depth {}", depth(&bare["layout"]));
+
+        let (styled, _) = compiled(&deep("<p style='color: #c00'>Red</p>"));
+        assert!(depth(&styled["layout"]) <= 4, "depth {}", depth(&styled["layout"]));
+        let red = all(&styled, &|node| node["children"] == json!(["Red"]));
+        assert_eq!(red[0]["properties"]["style"]["color"], json!("#c00"));
+        assert_eq!(red[0]["properties"]["role"], json!("paragraph"));
+
+        // A wrapper with an id, around a view, a positioned element or a percentage height,
+        // stays; a fixed child takes its wrapper's place, so it repeats on every page, and so
+        // does the paragraph of a running element.
+        let (kept, _) = compiled(
+            "<style>.top { position: running(top) } .row { margin-top: 18pt }
+             .foot { position: running(foot); border-top: 1pt solid #000 }
+             @page { @top-center { content: element(top) } @bottom-center { content: element(foot) } }</style>
+             <div class='foot'><p>Footer note</p></div>
+             <div id='kept'><p style='color: #c00'>Named</p></div>
+             <div class='top'><div class='row'><p>Running</p><p>header</p></div></div>
+             <div><span style='position: absolute; bottom: 2pt'>Placed</span></div>
+             <div style='height: 200pt'><div><p style='height: 50%'>Half</p></div></div>
+             <div><div style='position: fixed; bottom: 0'>Footer</div></div><p>After</p>",
+        );
+        assert_eq!(
+            all(&kept, &|node| node["properties"]["id"] == "kept")[0]["type"],
+            json!("view")
+        );
+        let row = all(&kept, &|node| node["properties"]["style"]["marginTop"] == json!(18.0));
+        assert_eq!(row.len(), 1);
+        let note = all(&kept, &|node| node["children"] == json!(["Footer note"]));
+        assert!(note[0]["properties"]["style"]["borderTop"].is_string());
+        for text in ["Placed", "Half"] {
+            let wrapper = all(&kept, &|node| node["children"][0]["children"] == json!([text]));
+            assert_eq!(wrapper.len(), 1);
+            assert_eq!(wrapper[0]["properties"]["style"], json!({ "display": "block" }));
+        }
+        let footer = all(&kept, &|node| node["children"] == json!(["Footer"]));
+        assert_eq!(footer[0]["properties"]["fixed"], json!(true));
+        let body = all(&kept, &|node| {
+            node["children"].as_array().is_some_and(|children| children.contains(footer[0]))
+        });
+        assert!(body[0]["children"].as_array().is_some_and(|children| children.len() > 1));
+    }
+
+    #[test]
+    fn a_heading_whose_only_content_is_an_element_gives_it_the_heading() {
+        // The bookmark and the tag read a heading's text from its own node.
+        let (body, _) = compiled(
+            "<h1><span style='display: block; color: #c00'>Lease</span></h1><h2><p>Terms</p></h2>",
+        );
+
+        assert_eq!(all(&body, &|node| node["properties"]["role"] == "heading").len(), 2);
+
+        for (text, level) in [("Lease", 1), ("Terms", 2)] {
+            let heading = all(&body, &|node| node["children"] == json!([text]));
+
+            assert_eq!(heading.len(), 1);
+            assert_eq!(heading[0]["properties"]["role"], json!("heading"));
+            assert_eq!(heading[0]["properties"]["level"], json!(level));
+        }
+
+        let lease = all(&body, &|node| node["children"] == json!(["Lease"]));
+        assert_eq!(lease[0]["properties"]["style"]["color"], json!("#c00"));
     }
 
     #[test]

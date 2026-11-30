@@ -214,6 +214,48 @@ fn html_binary_images_preserve_jpeg_bytes_and_cache_by_content() {
 }
 
 #[test]
+fn html_renders_deeply_nested_plain_wrappers() {
+    // 31 plain divs fit the renderer's 32-level nesting limit once they are left out, around
+    // the bare text and around a paragraph that keeps its own style.
+    let server = Server::start(&[]);
+
+    for inner in ["hello", "<p style='color: #c00'>Red</p>"] {
+        let html = format!("<!doctype html>{}{inner}{}", "<div>".repeat(31), "</div>".repeat(31));
+        let reply = server.post("/v1/html", &json!({"version": 1, "html": html}));
+
+        assert_eq!(reply.status, 200, "{}", String::from_utf8_lossy(&reply.body));
+        assert!(reply.body.starts_with(b"%PDF"));
+    }
+}
+
+#[test]
+fn html_grid_and_flex_items_keep_their_plain_wrappers() {
+    // A plain wrapper that is a grid or flex item takes the track width or flex size; the box
+    // inside it keeps its own width instead of taking the item's.
+    let server = Server::start(&[]);
+    let width_of = |container: &str, inner: &str| {
+        let html = format!(
+            "<!doctype html><div style='{container}'><div>{inner}</div><div>Next</div></div>"
+        );
+        let report = server.post("/v1/check", &json!({"version": 1, "html": html})).json();
+
+        assert_eq!(report["anchors"][0]["id"], "box", "{report}");
+        report["anchors"][0]["width"].as_f64().expect("a width")
+    };
+    let grid = "display: grid; grid-template-columns: 120pt 120pt";
+    let pink =
+        "<div id='box' style='width: 40pt; background-color: #fcc'><p>First</p><p>Second</p></div>";
+
+    assert_eq!(width_of(grid, pink), 40.0);
+    assert_eq!(width_of(grid, "<p id='box' style='width: 40pt'>First</p>"), 40.0);
+    // Half of its content-sized item, not of the 300 pt row.
+    assert!(
+        width_of("display: flex; width: 300pt", "<p id='box' style='width: 50%'>Second</p>")
+            < 150.0
+    );
+}
+
+#[test]
 fn html_binary_parts_share_request_and_pixel_budgets() {
     let server = Server::start(&[("PRESSJET_MAX_PIXELS", "300000")]);
     let jpeg = include_bytes!("../../../web/assets/samples/invoice-batch-first.jpg");
@@ -252,12 +294,13 @@ fn tagged_lists_keep_list_items_in_l_and_lbody() {
         server.post("/v1/html", &json!({ "version": 1, "html": html, "profile": "pdf-ua-1" }));
 
     assert_eq!(reply.status, 200, "{}", String::from_utf8_lossy(&reply.body));
-    // A default li and one whose CSS display is block or flex, or that holds only a paragraph,
-    // each give one L > LI > LBody; so does each list of one item (veraPDF 7.2-17, -19, -20).
+    // A default li and one whose CSS display is block or flex are each an LI with an LBody in
+    // the L, as is the item of each one-item list; an li that holds only a paragraph keeps it as
+    // a P (veraPDF 7.2-17, -19, -20).
     assert_eq!(
         tags(&reply.body),
-        "Document(H1 L(LI(LBody(P)) LI(LBody) LI(LBody(P)) LI(LBody) LI(LBody)) L(LI(LBody)) \
-         L(LI(LBody)))"
+        "Document(H1 L(LI(LBody(P)) LI(LBody) LI(LBody(P)) LI(LBody(P)) LI(LBody(P))) \
+         L(LI(LBody)) L(LI(LBody)))"
     );
 
     // Native nodes get the same structure from any list roles: a listItem's loose content goes in
