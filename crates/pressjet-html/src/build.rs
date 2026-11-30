@@ -146,6 +146,9 @@ pub struct Computed {
     pub values: HashMap<String, String>,
     /// Font size in points.
     pub font_size: f32,
+    /// The elements whose font sizes apply to inherited CSS lengths.
+    line_height_source: usize,
+    letter_spacing_source: usize,
 }
 
 impl Computed {
@@ -187,6 +190,10 @@ pub fn compute(
         let parent = element.parent.map(|parent| computed[parent].clone());
         let parent_size = parent.as_ref().map_or(12.0, |parent| parent.font_size);
         let root_size = computed.get(1).map_or(12.0, |root| root.font_size);
+        let mut line_height_source =
+            parent.as_ref().map_or(index, |style| style.line_height_source);
+        let mut letter_spacing_source =
+            parent.as_ref().map_or(index, |style| style.letter_spacing_source);
         let mut values: HashMap<String, String> = HashMap::new();
         let environment = element
             .parent
@@ -233,6 +240,11 @@ pub fn compute(
                 continue;
             }
 
+            match name.as_str() {
+                "line-height" => line_height_source = index,
+                "letter-spacing" => letter_spacing_source = index,
+                _ => {}
+            }
             values.insert(name.clone(), value.to_owned());
         }
 
@@ -250,7 +262,7 @@ pub fn compute(
         };
 
         values.insert("font-size".to_owned(), format!("{font_size}pt"));
-        computed.push(Computed { values, font_size });
+        computed.push(Computed { values, font_size, line_height_source, letter_spacing_source });
         environments.push(environment);
     }
 
@@ -1111,11 +1123,37 @@ impl Context<'_> {
     pub fn running_block(&mut self, index: usize) -> Option<Value> {
         let (mut block, _) = self.block(index)?;
 
-        if let Some(style) = block["properties"]["style"].as_object_mut() {
+        if let Some(style) = block["properties"].get_mut("style").and_then(Value::as_object_mut) {
             for key in ["marginTop", "marginBottom", "position", "top", "bottom"] {
                 style.remove(key);
             }
         }
+
+        // The block will inherit from the page instead of its DOM parent. Write its full
+        // text style, resolving inherited lengths against the font where they were specified.
+        let mut computed = self.computed[index].clone();
+        for (name, source) in [
+            ("line-height", computed.line_height_source),
+            ("letter-spacing", computed.letter_spacing_source),
+        ] {
+            let Some(value) = computed.get(name) else { continue };
+            let font_size = self.computed[source].font_size;
+            let points = match css::length(value, font_size, self.root_size) {
+                Some(Length::Points(points)) => points,
+                Some(Length::Percent(percent)) if name == "line-height" => {
+                    font_size * percent / 100.0
+                }
+                _ => continue,
+            };
+            computed.values.insert(name.into(), format!("{points}pt"));
+        }
+
+        let mut native =
+            Native { style: Map::new(), computed: &computed, root_size: self.root_size };
+        text_style(&computed, None, &mut native);
+        // Keep the original block's alignment override, if any, or use the margin box's.
+        native.style.remove("textAlign");
+        set_style(&mut block, native.style);
 
         Some(block)
     }

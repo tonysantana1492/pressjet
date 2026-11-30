@@ -286,6 +286,12 @@ pub fn compile_with_images(
         .filter_map(|(index, style)| {
             let name = style.get("position")?.strip_prefix("running(")?.strip_suffix(')')?.trim();
 
+            if std::iter::successors(Some(index), |&index| elements[index].parent)
+                .any(|ancestor| computed[ancestor].get("display") == Some("none"))
+            {
+                return None;
+            }
+
             Some((name.to_owned(), index))
         })
         .collect();
@@ -709,7 +715,8 @@ fn margin_boxes(
             let children = if counted { Vec::new() } else { vec![json!(text)] };
             let label = match running {
                 Some(mut block) => {
-                    if let Some(object) = block["properties"]["style"].as_object_mut()
+                    if let Some(object) =
+                        block["properties"].get_mut("style").and_then(Value::as_object_mut)
                         && !object.contains_key("textAlign")
                         && let Some(align) = properties["style"].get("textAlign")
                     {
@@ -1277,6 +1284,64 @@ mod tests {
         let (_, codes) = compiled("<p style=\"font-family: Brand, sans-serif\">x</p>");
 
         assert!(codes.iter().any(|code| code.starts_with("font_substituted")));
+    }
+
+    #[test]
+    fn running_footer_keeps_the_text_style_of_its_source() {
+        let (body, codes) = compiled(
+            "<!doctype html><style>
+               @page { @bottom-right { content: element(foot); font-family: monospace } }
+               html { font-family: serif; color: red }
+               body { font-family: Archivo, sans-serif; font-size: 10pt; font-weight: 600;
+                      font-style: italic; letter-spacing: 0.2em; line-height: 150%;
+                      text-align: center }
+               .foot { position: running(foot); font-size: 8pt }
+             </style>
+             <div class='foot' style='color: #555'>Footer <br>text</div><p>Body text</p>",
+        );
+        let fixed = all(&body, &|node| node["properties"]["fixed"] == true);
+        assert!(codes.is_empty(), "{codes:?}");
+        assert_eq!(fixed.len(), 1);
+        let style = &fixed[0]["children"][0]["properties"]["style"];
+        assert_eq!(style["fontFamily"], "Archivo, sans-serif");
+        assert_eq!(style["fontSize"], 8.0);
+        assert_eq!(style["fontWeight"], 600);
+        assert_eq!(style["fontStyle"], "italic");
+        assert_eq!(style["color"], "#555");
+        assert_eq!(style["letterSpacing"], 2.0);
+        assert_eq!(style["lineHeight"], "15pt");
+        assert_eq!(style["textAlign"], "right");
+    }
+
+    #[test]
+    fn running_margin_boxes_use_visible_elements_and_accept_unstyled_images() {
+        let (body, codes) = compiled(
+            "<!doctype html><style>
+               @page {
+                 @top-center { content: element(logo) }
+                 @bottom-right { content: element(foot) }
+               }
+               .logo { position: running(logo) }
+               .foot { position: running(foot) }
+               .unused { position: running(unused) }
+               .hidden { display: none }
+             </style>
+             <img class='logo' alt='Logo' src='data:image/png;base64,\
+               iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC'>
+             <footer class='foot' style='text-align: left'>Visible footer</footer>
+             <img class='foot hidden' src='hidden-on-element.png'>
+             <div class='hidden'><img class='foot' src='hidden-by-parent.png'></div>
+             <img class='unused' src='unreferenced.png'><p>Body text</p>",
+        );
+        let fixed = all(&body, &|node| node["properties"]["fixed"] == true);
+        assert!(codes.is_empty(), "{codes:?}");
+        assert_eq!(fixed.len(), 2);
+        let logo = &fixed[0]["children"][0];
+        assert_eq!(logo["type"], "image");
+        assert!(logo["properties"]["style"].is_object());
+        let footer = &fixed[1]["children"][0];
+        assert_eq!(footer["children"][0], "Visible footer");
+        assert_eq!(footer["properties"]["style"]["textAlign"], "left");
     }
 
     #[test]
