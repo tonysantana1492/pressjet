@@ -10,10 +10,12 @@ use axum::extract::State;
 use axum::http::{HeaderMap, StatusCode, Uri, header};
 use axum::response::{IntoResponse, Response};
 use axum::{Router, routing::get};
+use pressjet_engine::Limits;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
-use crate::{LOCAL_LIMITS, append_html_diagnostics, compile_html, date_archival_layout};
+use crate::config::local_limits;
+use crate::{append_html_diagnostics, compile_html, date_archival_layout};
 
 const PAGE: &str = include_str!("dev.html");
 const INPUT_LIMIT: u64 = 4 * 1024 * 1024;
@@ -45,6 +47,7 @@ struct Snapshot {
 struct Session {
     authority: String,
     token: String,
+    limits: Limits,
     snapshot: RwLock<Snapshot>,
     raster_slot: Arc<tokio::sync::Semaphore>,
 }
@@ -73,7 +76,11 @@ impl Input {
             .collect()
     }
 
-    fn render(&self, files: &[Vec<u8>]) -> Result<(Value, Bytes, Option<Value>), String> {
+    fn render(
+        &self,
+        files: &[Vec<u8>],
+        limits: &Limits,
+    ) -> Result<(Value, Bytes, Option<Value>), String> {
         crate::COMPILED.with(|found| found.borrow_mut().clear());
         let parse =
             |bytes: &[u8]| serde_json::from_slice::<Value>(bytes).map_err(|e| e.to_string());
@@ -109,7 +116,7 @@ impl Input {
         };
         date_archival_layout(body.get_mut("layout"));
         let (mut report, pdf) =
-            pressjet_engine::check_and_generate(&body, &LOCAL_LIMITS, source.is_some())
+            pressjet_engine::check_and_generate(&body, limits, source.is_some())
                 .map_err(|error| error.message)?;
         append_html_diagnostics(&mut report);
         if let (Some(source), Some(report)) = (source.as_mut(), report.as_object_mut()) {
@@ -132,7 +139,7 @@ fn watch(input: Input, session: Arc<Session>, stopped: std::sync::mpsc::Receiver
             .map(|files| files.iter().map(Sha256::digest).collect::<Vec<_>>())
             .map_err(Clone::clone);
         if previous.as_ref() != Some(&fingerprint) {
-            let result = files.and_then(|files| input.render(&files));
+            let result = files.and_then(|files| input.render(&files, &session.limits));
             let mut snapshot = session.snapshot.write().expect("preview snapshot");
             revision += 1;
             snapshot.revision = revision;
@@ -213,9 +220,10 @@ async fn raster(session: &Session, path: &str) -> Response {
     let Ok(slot) = session.raster_slot.clone().try_acquire_owned() else {
         return StatusCode::SERVICE_UNAVAILABLE.into_response();
     };
+    let limits = session.limits;
     let result = tokio::task::spawn_blocking(move || {
         let _slot = slot;
-        pressjet_engine::preview_pdf_pages(&pdf, page, 1, 1.0, &LOCAL_LIMITS)
+        pressjet_engine::preview_pdf_pages(&pdf, page, 1, 1.0, &limits)
     })
     .await;
     match result {
@@ -275,6 +283,7 @@ pub fn command(args: &[&str]) -> Result<(), String> {
         .map_err(|error| format!("preview root: {error}"))?;
     let source = PathBuf::from(source);
     let input = Input { root, source, data, styles, mode };
+    let limits = local_limits()?;
     let mut secret = [0; 24];
     getrandom::fill(&mut secret).map_err(|e| e.to_string())?;
     let token = secret.iter().map(|byte| format!("{byte:02x}")).collect::<String>();
@@ -282,15 +291,16 @@ pub fn command(args: &[&str]) -> Result<(), String> {
         .enable_all()
         .build()
         .map_err(|e| e.to_string())?;
-    runtime.block_on(start(input, token)).map_err(|error| error.to_string())
+    runtime.block_on(start(input, token, limits)).map_err(|error| error.to_string())
 }
 
-async fn start(input: Input, token: String) -> io::Result<()> {
+async fn start(input: Input, token: String, limits: Limits) -> io::Result<()> {
     let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await?;
     let authority = listener.local_addr()?.to_string();
     let session = Arc::new(Session {
         authority,
         token,
+        limits,
         snapshot: RwLock::default(),
         raster_slot: Arc::new(tokio::sync::Semaphore::new(1)),
     });

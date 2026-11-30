@@ -882,6 +882,80 @@ fn refuses_to_start_without_keys_and_renders_on_the_command_line() {
 }
 
 #[test]
+fn local_render_and_check_share_the_configured_image_budget() {
+    use std::io::Write;
+
+    // The two distinct 637 × 900 images fit a 1.2 million pixel budget together.
+    let images = [
+        include_bytes!("../../../web/assets/samples/invoice-batch-first.jpg").as_slice(),
+        include_bytes!("../../../web/assets/samples/invoice-batch-last.jpg").as_slice(),
+    ]
+    .into_iter()
+    .map(|jpeg| {
+        let src = format!("data:image/jpeg;base64,{}", STANDARD.encode(jpeg));
+        node("image", json!({"src": src, "style": {"width": 100}}), vec![])
+    })
+    .collect();
+    let document = node("document", json!({}), vec![node("page", json!({}), images)]).to_string();
+
+    let run = |args: &[&str], pixels: Option<&str>| {
+        let mut command = Command::new(BINARY);
+        command
+            .env_clear()
+            .args(args)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        if let Some(pixels) = pixels {
+            command.env("PRESSJET_MAX_PIXELS", pixels);
+        }
+        let mut child = command.spawn().expect("the binary runs");
+        child
+            .stdin
+            .take()
+            .expect("standard input")
+            .write_all(document.as_bytes())
+            .expect("the input");
+        child.wait_with_output().expect("the command exits")
+    };
+
+    let render = ["render", "-"];
+    let check = ["check", "-", "--json"];
+    let refused = run(&render, Some("1000000"));
+    let error = String::from_utf8_lossy(&refused.stderr);
+    assert_eq!(refused.status.code(), Some(1), "{error}");
+    assert!(refused.stdout.is_empty());
+    assert!(error.contains("Image pixel budget exceeded"), "{error}");
+    assert!(error.contains("PRESSJET_MAX_PIXELS"), "{error}");
+
+    let checked = run(&check, Some("1000000"));
+    assert_eq!(checked.status.code(), Some(1));
+    let report: Value = serde_json::from_slice(&checked.stdout).expect("the check report");
+    assert_eq!(report["diagnostics"][0]["code"], "limit_exceeded");
+
+    for pixels in [None, Some("1200000")] {
+        let rendered = run(&render, pixels);
+        assert!(rendered.status.success(), "{}", String::from_utf8_lossy(&rendered.stderr));
+        assert!(rendered.stdout.starts_with(b"%PDF-"));
+
+        let checked = run(&check, pixels);
+        assert!(checked.status.success(), "{}", String::from_utf8_lossy(&checked.stderr));
+        let report: Value = serde_json::from_slice(&checked.stdout).expect("the check report");
+        assert_eq!(report["ok"], true);
+    }
+
+    let invalid = Command::new(BINARY)
+        .env_clear()
+        .env("PRESSJET_MAX_PIXELS", "200000001")
+        .args(check)
+        .stdin(Stdio::null())
+        .output()
+        .expect("check runs");
+    assert_eq!(invalid.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&invalid.stderr).contains("PRESSJET_MAX_PIXELS"));
+}
+
+#[test]
 fn speaks_plain_http_and_keeps_slow_callers_in_their_lane() {
     use std::io::Write;
     use std::net::TcpStream;

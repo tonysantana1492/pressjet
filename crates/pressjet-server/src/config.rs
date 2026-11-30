@@ -75,6 +75,20 @@ fn integer(name: &str, fallback: usize, minimum: usize, maximum: usize) -> Resul
     }
 }
 
+fn maximum_pixels() -> Result<u64, String> {
+    integer("PRESSJET_MAX_PIXELS", 24_000_000, 1, 200_000_000).map(|pixels| pixels as u64)
+}
+
+/// The budgets of a render on this machine, where the caller is the owner of the machine.
+pub(crate) fn local_limits() -> Result<Limits, String> {
+    Ok(Limits {
+        maximum_pages: 2_000,
+        maximum_pixels: maximum_pixels()?,
+        maximum_nodes: 500_000,
+        maximum_response_bytes: 256 * MIB,
+    })
+}
+
 fn flag(name: &str, fallback: bool) -> Result<bool, String> {
     match env::var(name).as_deref() {
         Err(_) => Ok(fallback),
@@ -225,7 +239,7 @@ fn read_modes(authenticated: bool, signs: bool) -> Result<Config, String> {
         maximum_request_bytes: integer("PRESSJET_MAX_REQUEST_BYTES", 20 * MIB, 1024, 256 * MIB)?,
         limits: Limits {
             maximum_pages: integer("PRESSJET_MAX_PAGES", 200, 1, 2_000)?,
-            maximum_pixels: integer("PRESSJET_MAX_PIXELS", 24_000_000, 1, 200_000_000)? as u64,
+            maximum_pixels: maximum_pixels()?,
             maximum_nodes: integer("PRESSJET_MAX_NODES", 20_000, 1, 500_000)?,
             maximum_response_bytes: integer(
                 "PRESSJET_MAX_RESPONSE_BYTES",
