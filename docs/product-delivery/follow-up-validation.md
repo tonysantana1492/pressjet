@@ -64,9 +64,9 @@ python3 scripts/check-template-image.py pressjet:ci
 ## Release checks still open
 
 - The native ARM64 image check runs in CI. The local image check used AMD64.
-- JSON fragment navigation has an automated source-range and CLI contract test. The real VS Code
-  host, HTML and expanded-template source ranges, and synthetic margin and page-break provenance
-  still require acceptance.
+- VS Code 1.148 loaded the extension, registered its commands and resolved a UTF-16 source
+  range in its real extension host. Full picker interaction, HTML and expanded-template source
+  ranges, and synthetic margin and page-break provenance still require acceptance.
 - Extend the typography corpus before altering shaping at unsafe break points or changing
   paragraph line breaking. The queue and build-profile experiments remain dependent on
   a measured bottleneck.

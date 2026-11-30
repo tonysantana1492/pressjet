@@ -127,7 +127,7 @@ pub fn redact_flattened(
         let rgb = match pixmap.try_take_rgb8(ImageAlphaType::Alpha) {
             Pixels::Rgb8(bytes) => bytes,
             Pixels::Rgba8(bytes) => {
-                bytes.chunks_exact(4).flat_map(|p| [p[0], p[1], p[2]]).collect()
+                bytes.as_chunks::<4>().0.iter().flat_map(|&[r, g, b, _]| [r, g, b]).collect()
             }
         };
         let mut image =

@@ -15,3 +15,12 @@ end the session. Close the source tab or exit the editor to release the same pro
 
 Run VS Code's Extension Development Host with `code --extensionDevelopmentPath="$(pwd)/tools/vscode"`
 from the repository root after running `npm ci --prefix tools/vscode`.
+
+To test activation and source navigation in the extension host, start VS Code with isolated
+user and extension directories.
+
+```sh
+code --user-data-dir "$(mktemp -d)" --extensions-dir "$(mktemp -d)" \
+  --extensionDevelopmentPath="$(pwd)/tools/vscode" \
+  --extensionTestsPath="$(pwd)/tools/vscode/host.test.cjs"
+```
