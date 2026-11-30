@@ -40,3 +40,130 @@ iframe { border: 1px solid #d7dfea; width: 100%; height: min(60vh, 44rem); margi
 #preview iframe { margin: .9rem 0 0; }
 #resume-tools { padding: .75rem 0; }
 summary { cursor: pointer; width: fit-content; }
+
+.brand { align-items: center; display: flex; gap: .65rem; font-size: 1.3rem; font-weight: 750; letter-spacing: -.045em; }
+.brand img { display: block; }
+.workspace-heading { align-items: baseline; display: flex; flex-wrap: wrap; justify-content: space-between; column-gap: 1rem; }
+.sign-in-view #notice, #notice:empty { display: none; }
+body:has(.sign-in-view) { background: #f7f4ed; }
+.sign-in-view {
+  display: grid;
+  align-items: center;
+  min-height: 100svh;
+  max-width: 68rem;
+  padding: clamp(.9rem, 4vw, 2.5rem);
+}
+#access {
+  display: grid;
+  grid-template-columns: minmax(0, .88fr) minmax(0, 1.12fr);
+  padding: 0;
+  margin: 0;
+  overflow: hidden;
+  border: 1px solid #e6dfd4;
+  border-radius: 1.35rem;
+  background: #fffefa;
+  box-shadow: 0 20px 70px #1b2c1f13;
+  color: #172822;
+}
+#access[hidden] { display: none; }
+.sign-in-intro {
+  background: radial-gradient(ellipse at 10% 110%, #295544 0%, transparent 67%), #172822;
+  color: #fff9ee;
+  padding: clamp(1.4rem, 4vw, 2.5rem);
+}
+.sign-in-intro .brand { font-size: 1.55rem; }
+.sign-in-intro-copy { margin: 2.4rem 0 0; }
+.sign-in-intro-copy p { margin: 0 0 .65rem; color: #bed8c4; font-size: .875rem; font-weight: 650; }
+.sign-in-intro h2 { font-size: clamp(1.7rem, 3.2vw, 2.55rem); line-height: 1.09; letter-spacing: -.05em; }
+.agreement-illustration { width: 11.3rem; height: 10.6rem; position: relative; margin: 2.2rem auto .35rem; }
+.agreement-sheet {
+  width: 8.6rem;
+  height: 10rem;
+  padding: 1.18rem 1.1rem;
+  position: absolute;
+  left: .6rem;
+  background: #fff3df;
+  border: 1px solid #f4d8b3;
+  border-radius: .7rem;
+  transform: rotate(-8deg);
+  box-shadow: 14px 13px 0 #ffffff1c;
+}
+.agreement-sheet span { display: block; height: .27rem; border-radius: .2rem; background: #a7b6a8; margin: .54rem 0; }
+.agreement-sheet span:first-child { background: #253d34; height: .45rem; width: 68%; margin: .12rem 0 1rem; }
+.agreement-sheet span:nth-child(4) { width: 60%; }
+.agreement-sheet svg { width: 5rem; color: #245b46; margin-top: .75rem; }
+.agreement-check {
+  position: absolute;
+  right: .15rem;
+  bottom: .65rem;
+  display: grid;
+  place-items: center;
+  width: 2.9rem;
+  height: 2.9rem;
+  border-radius: .8rem;
+  color: #172822;
+  background: #ff7957;
+  box-shadow: 0 6px 15px #10201655;
+}
+.agreement-check svg { width: 1.55rem; }
+.sign-in-main { padding: clamp(1.35rem, 4.5vw, 3.15rem); align-self: center; min-width: 0; }
+.sign-in-main h1 { font-size: clamp(1.75rem, 3.8vw, 2.45rem); letter-spacing: -.055em; line-height: 1.12; margin: 0 0 .85rem; }
+.sign-in-main p { color: #40534a; line-height: 1.52; margin: 0 0 1rem; }
+.sign-in-main form { gap: .9rem; }
+.sign-in-main input { background: #fffefa; border-color: #9ba9a0; min-height: 46px; }
+.sign-in-main input:focus-visible { outline-color: #466e59; }
+.sign-in-primary {
+  justify-self: stretch;
+  width: 100%;
+  min-height: 48px;
+  background: #ff6038;
+  color: #172822;
+  border-color: #d54b28;
+  font-weight: 750;
+  border-radius: .55rem;
+}
+.sign-in-primary:hover { background: #ff7957; }
+.sign-in-text-button {
+  background: transparent;
+  border-color: transparent;
+  padding-left: 0;
+  color: #275b46;
+  font-weight: 650;
+  text-align: left;
+  text-decoration: underline;
+  text-underline-offset: .18em;
+}
+.sign-in-project {
+  background: #edf3ed;
+  border: 1px solid #d7e5d9;
+  border-radius: .55rem;
+  padding: .8rem .95rem;
+  margin: 0 0 1rem;
+}
+.sign-in-project dt { color: #425b50; font-size: .83rem; font-weight: 650; }
+.sign-in-project dd { margin: .14rem 0 0; font-weight: 750; overflow-wrap: anywhere; }
+#api-access { border-top: 1px solid #e5e1d8; padding-top: 1rem; margin-top: 1.3rem; }
+#api-access summary { color: #275b46; font-weight: 700; }
+#api-access p { margin: .75rem 0 0; font-size: .93rem; }
+#api-access .secondary { background: #fffefa; border-color: #40604f; color: #254434; }
+#sign-in-feedback {
+  background: #fff1e8;
+  border: 1px solid #ebc1ad;
+  border-left: 3px solid #ac5239;
+  border-radius: .6rem;
+  padding: .8rem .95rem;
+  margin-bottom: 1rem;
+  color: #702f20;
+}
+#sign-in-feedback p { font-size: .91rem; margin: .24rem 0 0; color: #613a2d; }
+#sign-in-feedback small { display: block; font-size: .75rem; overflow-wrap: anywhere; margin-top: .5rem; }
+#sign-in-feedback small[hidden] { display: none; }
+#sign-in-new-tab { color: #702f20; font-weight: 650; margin: .2rem 0 0; }
+
+@media (max-width: 44rem) {
+  .sign-in-view { align-items: start; }
+  #access { grid-template-columns: minmax(0, 1fr); }
+  .sign-in-intro { padding: 1.2rem 1.4rem; }
+  .sign-in-intro .brand img { width: 36px; height: 36px; }
+  .sign-in-intro-copy, .agreement-illustration { display: none; }
+}

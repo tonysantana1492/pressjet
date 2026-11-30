@@ -53,6 +53,8 @@ After checking the current user's project access, your backend calls
 `POST /v1/signing/panel-links` with the project's secret key. Redirect the browser to the
 returned URL. The panel shows the project and asks the user to enter. The access link lasts
 five minutes and can start one browser session. Its fragment carries the short-lived ticket.
+If the preview opens the panel without its sign-in link, paste the full link or the code after
+`#login=` into **Sign-in link or code**.
 
 ```sh
 curl -sS -X POST http://127.0.0.1:8091/v1/signing/panel-links \
@@ -61,7 +63,7 @@ curl -sS -X POST http://127.0.0.1:8091/v1/signing/panel-links \
 
 The session lasts eight hours and the browser keeps it across reloads. The panel uses an
 HttpOnly, SameSite cookie. Set `PRESSJET_SIGNING_PANEL_ORIGIN` to the exact HTTPS origin
-when running behind a reverse proxy. The local pilot uses its bound loopback origin and supports HTTPS preview proxies that preserve the browser's same-origin Fetch Metadata headers.
+when running behind a reverse proxy. The local pilot uses its bound loopback origin and supports HTTPS preview proxies that forward browser metadata or the panel's same-origin request header.
 If you open the panel directly, entering a project key starts the same browser session.
 
 ## Send automatic invitations to a local test inbox

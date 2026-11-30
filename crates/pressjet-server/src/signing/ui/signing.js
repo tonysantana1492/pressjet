@@ -31,20 +31,37 @@ const mailStates = {
   failed: "Delivery failed",
   skipped: "Canceled",
 };
+const signInProblems = {
+  panel_link_invalid: ["This link has expired or was already used.",
+    "Open a new sign-in link from your account or ask your project admin to create one."],
+  invalid_sign_in_link: ["Check your sign-in link",
+    "Paste the full PressJet sign-in link or the 32-character code after #login=."],
+  panel_session_required: ["Your session has ended.",
+    "Use a fresh sign-in link to open your workspace again."],
+  panel_cookie_required: ["Your browser did not keep the sign-in session.",
+    "Open PressJet in a browser tab with cookies enabled and use a fresh sign-in link."],
+  credential_invalid: ["That API key did not match a project.",
+    "Check that you copied the full PressJet API key for this project, or use a sign-in link."],
+  signing_permission_required: ["This API key cannot open the signing panel.",
+    "Ask your project admin for a signing link or an API key with access to signing."],
+};
 const roleLabels = {cliente: "Client", empresa: "Company"};
 function notice(text) { element("notice").textContent = text; }
 
 async function request(path, options = {}) {
   const headers = {...options.headers};
+  if (element("sender") && options.method && options.method !== "GET") {
+    headers["X-PressJet-Panel"] = "1";
+  }
   if (credential && !headers.Authorization) headers.Authorization = `Bearer ${credential}`;
   if (options.body) headers["Content-Type"] = "application/json";
-  const response = await fetch(path, {...options, headers, cache: "no-store"});
+  const response = await fetch(path, {...options, headers, mode: "same-origin", cache: "no-store"});
   if (!response.ok) {
     const data = await response.json().catch(() => ({}));
     const code = data.error?.code;
     const details = data.error?.details;
     const suffix = typeof details === "string" ? ` ${details}` : "";
-    throw Object.assign(new Error((messages[code] ?? `Something went wrong (${response.status}).`) + suffix), {status: response.status});
+    throw Object.assign(new Error((messages[code] ?? `Something went wrong (${response.status}).`) + suffix), {status: response.status, code});
   }
   return response;
 }
@@ -69,16 +86,16 @@ async function download(path, file) {
   link.click();
   setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
-function bind(node, event, action) {
+function bind(node, event, action, feedback = (error) => notice(error?.message ?? "")) {
   node.addEventListener(event, async (e) => {
     e.preventDefault();
     if (actionPending) return;
     actionPending = true;
     const buttons = node instanceof HTMLFormElement ? node.querySelectorAll("button") : [node];
     for (const button of buttons) button.disabled = true;
-    notice("");
+    feedback();
     try { await action(); }
-    catch (error) { notice(error.message); }
+    catch (error) { feedback(error); }
     finally {
       actionPending = false;
       for (const button of buttons) button.disabled = false;
@@ -133,7 +150,8 @@ function sender() {
     for (const step of ["access", "compose", "preview", "tracking"]) {
       element(step).hidden = step !== active;
     }
-    element("switch-project").hidden = active === "access";
+    element("sender").classList.toggle("sign-in-view", active === "access");
+    element("workspace-header").hidden = active === "access";
     element("resume-tools").hidden = active === "access";
   };
   const useTemplate = () => {
@@ -224,27 +242,95 @@ function sender() {
     if (!templates.length) notice("This project has no signing templates yet.");
   };
   const openSession = "/v1/signing/panel-session";
+  const signInFeedback = (error) => {
+    element("sign-in-feedback").hidden = !error;
+    if (!error) return;
+    const browserBlocked = error.status === 403 && !signInProblems[error.code];
+    const [title, detail] = signInProblems[error.code] ?? (browserBlocked
+      ? ["This preview blocked sign-in",
+        "Open the panel in a browser tab and paste a fresh sign-in link. If the problem continues, share the reference below with your project admin."]
+      : ["Could not connect to PressJet",
+        "Check your connection and try again. If the problem continues, share the reference below with your project admin."]);
+    element("sign-in-error-title").textContent = title;
+    element("sign-in-error").textContent = detail;
+    const reference = element("sign-in-reference");
+    reference.textContent = error.status
+      ? `HTTP ${error.status}${error.code ? ` · ${error.code}` : ""}` : "";
+    reference.hidden = !reference.textContent;
+    const newTab = element("sign-in-new-tab");
+    newTab.href = location.pathname + (loginTicket ? `#login=${encodeURIComponent(loginTicket)}` : "");
+    newTab.hidden = !browserBlocked;
+  };
+  const showSignIn = (confirmProject = false) => {
+    element("sign-in-loading").hidden = true;
+    element("link-access").hidden = !confirmProject;
+    element("sign-in-options").hidden = confirmProject;
+  };
+  const checkLink = async (ticket) => {
+    loginTicket = ticket;
+    const info = await json("/v1/signing/panel-links/inspect", {
+      method: "POST", body: JSON.stringify({ticket}),
+    });
+    element("link-project").textContent = info.project;
+    element("login-link").value = "";
+    showSignIn(true);
+    element("enter").focus();
+  };
+  const ticketFromHash = (hash) => {
+    const params = new URLSearchParams(hash.slice(1));
+    return params.get("login") ?? params.get("entrar");
+  };
+  const ticketFromInput = (input) => {
+    if (/^[\w-]{32}$/.test(input)) return input;
+    if (input.startsWith("#")) return ticketFromHash(input);
+    try {
+      const url = new URL(input);
+      return ["http:", "https:"].includes(url.protocol) ? ticketFromHash(url.hash) : null;
+    } catch {
+      return null;
+    }
+  };
+  bind(element("link-form"), "submit", async () => {
+    const ticket = ticketFromInput(element("login-link").value.trim());
+    if (!ticket || !/^[\w-]{32}$/.test(ticket)) {
+      throw Object.assign(new Error(), {code: "invalid_sign_in_link"});
+    }
+    await checkLink(ticket);
+  }, signInFeedback);
+  bind(element("different-link"), "click", () => {
+    loginTicket = undefined;
+    showSignIn();
+    element("login-link").focus();
+  }, signInFeedback);
+  const finishSignIn = async () => {
+    try {
+      await enterProject();
+    } catch (error) {
+      showSignIn();
+      if (error.code === "panel_session_required") error.code = "panel_cookie_required";
+      throw error;
+    }
+  };
   bind(element("connect"), "submit", async () => {
     await json(openSession, {
       method: "POST", headers: {Authorization: `Bearer ${element("key").value.trim()}`},
     });
     element("key").value = "";
-    await enterProject();
-  });
+    await finishSignIn();
+  }, signInFeedback);
   bind(element("enter"), "click", async () => {
     try {
       await json(openSession, {method: "POST", body: JSON.stringify({ticket: loginTicket})});
     } catch (error) {
       if (error.status === 401) {
-        element("link-access").hidden = true;
-        element("sign-in-options").hidden = false;
+        loginTicket = undefined;
+        showSignIn();
       }
       throw error;
     }
     loginTicket = undefined;
-    element("link-access").hidden = true;
-    await enterProject();
-  });
+    await finishSignIn();
+  }, signInFeedback);
   bind(element("switch-project"), "click", async () => {
     await request(openSession, {method: "DELETE"});
     resetTracking();
@@ -257,9 +343,11 @@ function sender() {
     element("template-fields").replaceChildren();
     element("template").replaceChildren();
     element("envelope").value = "";
-    element("sign-in-options").hidden = false;
+    element("api-access").open = false;
+    signInFeedback();
+    showSignIn();
     show("access");
-    element("sign-in-options").querySelector("summary").focus();
+    element("login-link").focus();
   });
   bind(element("prepare"), "submit", async () => {
     const recipients = [element("client").value.trim(), element("company").value.trim()];
@@ -313,26 +401,19 @@ function sender() {
     }
   });
   downloads(base);
-  const ticketFromLink = () => {
-    const params = new URLSearchParams(location.hash.slice(1));
-    return params.get("login") ?? params.get("entrar");
-  };
   window.addEventListener("hashchange", () => {
-    if (ticketFromLink()) location.reload();
+    if (ticketFromHash(location.hash)) location.reload();
   });
   async function start() {
-    loginTicket = ticketFromLink();
-    if (loginTicket) {
+    const ticket = ticketFromHash(location.hash);
+    if (ticket) {
       history.replaceState(null, "", location.pathname + location.search);
       try {
-        const info = await json("/v1/signing/panel-links/inspect", {
-          method: "POST", body: JSON.stringify({ticket: loginTicket}),
-        });
-        element("link-project").textContent = `Project: ${info.project}`;
-        element("link-access").hidden = false;
+        await checkLink(ticket);
         return;
       } catch (error) {
-        if (error.status !== 401) throw error;
+        if (error.code !== "panel_link_invalid") throw error;
+        loginTicket = undefined;
         try {
           await enterProject();
           notice("That sign-in link is no longer active. Your current session is still active.");
@@ -345,8 +426,8 @@ function sender() {
     await enterProject();
   }
   start().catch((error) => {
-    if (error.status !== 401 || loginTicket) notice(error.message);
-    element("sign-in-options").hidden = false;
+    showSignIn();
+    if (error.code !== "panel_session_required") signInFeedback(error);
   });
 }
 

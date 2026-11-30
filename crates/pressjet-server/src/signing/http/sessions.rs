@@ -63,15 +63,19 @@ pub(super) fn require_panel_origin(app: &App, headers: &HeaderMap) -> Result<boo
     if origin == Some(app.panel_origin.as_str()) {
         return Ok(app.panel_origin.starts_with("https://"));
     }
-    // A local pilot can sit behind an HTTPS preview proxy. Accept the alternate
-    // address only when the browser attests that it sent a same-origin request.
+    // Preview proxies can strip browser metadata. The sender UI sets a
+    // same-origin request header that cross-origin browsers cannot send because
+    // the panel endpoints grant no CORS preflight. Explicit cross-site metadata
+    // and opaque origins still fail, and configured production origins stay exact.
+    let site = headers.get("sec-fetch-site");
+    let panel_header = headers.get("x-pressjet-panel").is_some_and(|value| value == "1");
+    let https_origin = origin.is_some_and(|value| {
+        url::Url::parse(value)
+            .is_ok_and(|url| url.scheme() == "https" && url.origin().ascii_serialization() == value)
+    });
     if app.allow_panel_preview
-        && headers.get("sec-fetch-site").is_some_and(|value| value == "same-origin")
-        && origin.is_some_and(|value| {
-            url::Url::parse(value).is_ok_and(|url| {
-                url.scheme() == "https" && url.origin().ascii_serialization() == value
-            })
-        })
+        && (https_origin || (origin.is_none() && panel_header))
+        && site.map_or(panel_header, |value| value == "same-origin")
     {
         return Ok(true);
     }

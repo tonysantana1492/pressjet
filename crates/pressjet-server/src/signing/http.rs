@@ -249,6 +249,9 @@ pub(super) fn router(app: Arc<App>) -> Router {
         .route_layer(middleware::from_fn_with_state(app.clone(), sender_origin));
     Router::new()
         .route("/", get(|| async { page(include_str!("ui/sender.html")) }))
+        .route("/pressjet-icon.svg", get(|| async {
+            asset(include_str!("ui/pressjet-icon.svg"), "image/svg+xml")
+        }))
         .route("/sign", get(signing_page))
         .route("/firmar", get(signing_page))
         .route("/signing.js", get(|| async { asset(include_str!("ui/signing.js"), "text/javascript; charset=utf-8") }))
@@ -266,7 +269,7 @@ pub(super) fn router(app: Arc<App>) -> Router {
             headers.insert(header::REFERRER_POLICY, "no-referrer".parse().unwrap());
             headers.insert(header::X_CONTENT_TYPE_OPTIONS, "nosniff".parse().unwrap());
             headers.insert(header::CONTENT_SECURITY_POLICY,
-                "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; frame-src blob:; base-uri 'none'; frame-ancestors 'none'; form-action 'none'".parse().unwrap());
+                "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; frame-src blob:; base-uri 'none'; frame-ancestors 'none'; form-action 'none'".parse().unwrap());
             response
         }))
         .with_state(app)

@@ -207,6 +207,8 @@ def check_panel_sessions(url, first, second, directory):
     templates = "/v1/signing/templates"
     panel = {"Origin": origin}
     assert b'<html lang="en">' in call(url, "", "GET", "/")
+    assert b"Sign-in link or code" in call(url, "", "GET", "/")
+    assert b"<svg " in call(url, "", "GET", "/pressjet-icon.svg")
     signer_page = call(url, "", "GET", "/sign")
     assert b'<html lang="en">' in signer_page
     assert call(url, "", "GET", "/firmar") == signer_page
@@ -222,6 +224,15 @@ def check_panel_sessions(url, first, second, directory):
     call(url, "", "POST", links + "/inspect", body, 403,
          {"Origin": "null", "Sec-Fetch-Site": "same-origin"})
     preview = preview_origin | {"Sec-Fetch-Site": "same-origin"}
+    marker = {"X-PressJet-Panel": "1"}
+    call(url, "", "POST", links + "/inspect", body, 403,
+         preview_origin | marker | {"Sec-Fetch-Site": "cross-site"})
+    call(url, "", "POST", links + "/inspect", body, 403, {"Origin": "null"} | marker)
+    call(url, "", "POST", links + "/inspect", body, 403, {"Origin": "http://untrusted.example"} | marker)
+    _, preflight = call(url, "", "OPTIONS", session, expected=405, with_headers=True,
+                        headers=preview_origin | {"Access-Control-Request-Method": "POST",
+                                                  "Access-Control-Request-Headers": "x-pressjet-panel"})
+    assert preflight.get("Access-Control-Allow-Origin") is None
     inspection = call(url, "", "POST", links + "/inspect", body, headers=panel)
 
     with ThreadPoolExecutor(max_workers=2) as executor:
@@ -264,7 +275,8 @@ def check_panel_sessions(url, first, second, directory):
     issued = call(url, first, "POST", links, expected=201)
     preview_body = {"ticket": issued["url"].removeprefix(prefix)}
     assert call(url, "", "POST", links + "/inspect", preview_body, headers=preview) == project
-    preview_project, headers = call(url, "", "POST", session, preview_body, headers=preview, with_headers=True)
+    assert call(url, "", "POST", links + "/inspect", preview_body, headers=preview_origin | marker) == project
+    preview_project, headers = call(url, "", "POST", session, preview_body, headers=marker, with_headers=True)
     secure_cookie = headers["Set-Cookie"]
     assert preview_project == project and secure_cookie.startswith("__Host-pressjet-panel=")
     assert all(attribute in secure_cookie for attribute in ("; Secure", "HttpOnly", "SameSite=Strict", "Path=/"))
@@ -272,7 +284,7 @@ def check_panel_sessions(url, first, second, directory):
     assert call(url, "", "GET", session, headers=preview_cookie) == project
     call(url, "", "POST", "/v1/signing/revisions", request, 403, preview_cookie | preview_origin | intent)
     call(url, "", "POST", "/v1/signing/revisions", request, 201, preview_cookie | preview | intent)
-    call(url, "", "DELETE", session, expected=204, headers=preview_cookie | preview)
+    call(url, "", "DELETE", session, expected=204, headers=preview_cookie | marker)
     call(url, "", "GET", session, expected=401, headers=preview_cookie)
     print("Verified one-time panel access, secure preview cookies, project isolation, origin checks and logout.")
 
