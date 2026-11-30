@@ -33,6 +33,7 @@ mod operation;
 mod raster;
 mod redact;
 mod sign;
+mod signing_flow;
 mod template;
 mod verification;
 
@@ -46,7 +47,8 @@ pub use operation::Operation;
 pub use raster::{PageImage, Preview, preview_pdf_pages};
 pub use redact::redact_flattened;
 pub use sign::{Identity, Signer, sign_pdf};
-pub use template::{expand_template, validate_template};
+pub use signing_flow::valid_signing_name;
+pub use template::{expand_template, template_text_fields, validate_template};
 
 /// The version of the request body format this engine reads (the `version` field).
 pub const PROTOCOL_VERSION: u32 = 1;

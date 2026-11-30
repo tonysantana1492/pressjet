@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Review and sign · PressJet</title>
+<link rel="icon" href="/pressjet-icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/signing.css">
+<script src="/signing.js" defer></script>
+</head>
+<body>
+<main id="recipient">
+<header>
+<div class="brand"><img src="/pressjet-icon.svg" alt="" width="36" height="36"><span>PressJet</span></div>
+<h1>Review and sign</h1>
+</header>
+<p role="status" id="notice">Opening your agreement…</p>
+<section id="review" hidden>
+<h2>Your agreement</h2>
+<p id="role"></p>
+<p id="prior"></p>
+<iframe title="Agreement to review" id="pdf"></iframe>
+<button type="button" id="original">Download PDF</button>
+<form id="decision" hidden>
+<label>Name to use for your signature <input id="name" autocomplete="name" maxlength="64"></label>
+<label class="check"><input id="consent" type="checkbox"><span id="consent-text"></span></label>
+<div class="actions">
+<button type="submit">Sign agreement</button>
+<button class="secondary" type="button" id="decline">Decline</button>
+</div>
+</form>
+<p id="receipt"></p>
+<button class="secondary" type="button" id="refresh" hidden>Try again</button>
+<div id="downloads" hidden>
+<button type="button" data-download="pdf">Download signed agreement</button>
+<button type="button" data-download="evidence">Download signing evidence</button>
+</div>
+</section>
+</main>
+</body>
+</html>

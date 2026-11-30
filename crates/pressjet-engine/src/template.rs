@@ -457,6 +457,28 @@ pub fn validate_template(template: &Value) -> Result<(), String> {
     compile_template(template).map(|_| ())
 }
 
+/// Lists the field names of templates that can be filled with a simple text form.
+pub fn template_text_fields(template: &Value) -> Result<Option<Vec<String>>, String> {
+    fn collect<'a>(node: &Instruction<'a>, fields: &mut Vec<&'a str>) -> bool {
+        match &node.op {
+            Op::Text(..) => true,
+            Op::Field(name) => {
+                if !fields.contains(name) {
+                    fields.push(name);
+                }
+                fields.len() <= 32
+            }
+            Op::Each(..) => false,
+            Op::Node { props, children, .. } => {
+                props.binding.is_none() && children.iter().all(|child| collect(child, fields))
+            }
+        }
+    }
+    let root = compile_template(template)?;
+    let mut fields = Vec::new();
+    Ok(collect(&root, &mut fields).then(|| fields.into_iter().map(str::to_owned).collect()))
+}
+
 /// Bind a v1 JSON template to application data and return an ordinary native layout.
 pub fn expand_template(template: &Value, data: &Value) -> Result<Value, String> {
     let data = data.as_object().ok_or_else(|| at("/", "data must be a JSON object"))?;

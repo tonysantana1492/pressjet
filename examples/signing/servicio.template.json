@@ -1,0 +1,15 @@
+{
+  "v": 1,
+  "root": ["document", {"title": "Service agreement", "lang": "en"},
+    ["page", {"size": "A4", "style": {"display": "block", "padding": 45, "fontSize": 12}},
+      ["text", {"style": {"fontSize": 22, "fontWeight": "bold", "marginBottom": 15}}, "Service agreement"],
+      ["text", {"style": {"marginBottom": 16}}, ["field", "clausulas"]],
+      ["view", {"wrap": false, "style": {"paddingTop": 8}},
+        ["text", {"style": {"fontWeight": "bold"}}, "Client signature"],
+        ["view", {"id": "sig:cliente", "wrap": false, "style": {"width": 330, "height": 30, "borderBottomWidth": 1}}],
+        ["text", {"style": {"fontWeight": "bold", "marginTop": 14}}, "Company signature"],
+        ["view", {"id": "sig:empresa", "wrap": false, "style": {"width": 330, "height": 30, "borderBottomWidth": 1}}]
+      ]
+    ]
+  ]
+}

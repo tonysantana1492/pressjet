@@ -1,0 +1,551 @@
+#!/usr/bin/env python3
+"""Exercise the local signing service with two senders, two signers and a worker restart."""
+
+import argparse
+import base64
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import ExitStack, contextmanager
+from email import policy
+from email.parser import BytesParser
+from hashlib import sha256
+from html import escape
+from http.client import HTTPConnection
+import json
+import os
+from pathlib import Path
+import re
+from queue import Empty, Queue
+import secrets
+import shutil
+import subprocess
+from socketserver import StreamRequestHandler, ThreadingTCPServer
+from threading import Lock, Thread
+import tempfile
+import time
+from xml.etree import ElementTree
+
+
+ROOT = Path(__file__).resolve().parents[1]
+CUSTOM_UI = "http://127.0.0.1:8092/review"
+CUSTOM_ORIGIN = "http://127.0.0.1:8092"
+OTHER_ORIGIN = "http://127.0.0.1:8094"
+
+
+def call(url, token, method, path, payload=None, expected=200, headers=None, with_headers=False):
+    host, port = url
+    connection = HTTPConnection(host, port, timeout=20)
+    request_headers = ({"Authorization": f"Bearer {token}"} if token else {}) | (headers or {})
+    if payload is not None:
+        payload = json.dumps(payload).encode()
+        request_headers["Content-Type"] = "application/json"
+    try:
+        connection.request(method, path, payload, request_headers)
+        response = connection.getresponse()
+        body = response.read()
+        assert response.status == expected, (path, response.status, body[:2000])
+        result = json.loads(body) if "json" in response.getheader("Content-Type", "") else body
+        return (result, response.headers) if with_headers else result
+    finally:
+        connection.close()
+
+
+def openssl(directory, *args, capture=True):
+    return subprocess.run(["openssl", *args], cwd=directory, check=True, capture_output=capture)
+
+
+def identity(directory):
+    openssl(directory, "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "2",
+            "-subj", "/CN=PressJet Local Test Root", "-addext", "basicConstraints=critical,CA:TRUE,pathlen:0",
+            "-addext", "keyUsage=critical,keyCertSign,cRLSign",
+            "-keyout", "root.key", "-out", "cert.pem")
+    openssl(directory, "req", "-new", "-newkey", "rsa:2048", "-nodes",
+            "-subj", "/CN=PressJet Local Test Seal", "-keyout", "leaf.key", "-out", "leaf.csr")
+    (directory / "leaf.ext").write_text(
+        "basicConstraints=critical,CA:FALSE\nkeyUsage=critical,digitalSignature,nonRepudiation\n"
+    )
+    openssl(directory, "x509", "-req", "-in", "leaf.csr", "-CA", "cert.pem", "-CAkey", "root.key",
+            "-set_serial", "1", "-days", "1", "-sha256", "-extfile", "leaf.ext", "-out", "leaf.pem")
+    openssl(directory, "pkcs12", "-export", "-inkey", "leaf.key", "-in", "leaf.pem",
+            "-certfile", "cert.pem", "-passout", "pass:local-fixture", "-out", "signer.p12")
+    return base64.b64encode((directory / "signer.p12").read_bytes()).decode()
+
+
+@contextmanager
+def process(binary, mode, env, directory):
+    with (directory / f"{mode}.log").open("a+b") as log:
+        start = log.tell()
+        child = subprocess.Popen([binary, "signing", mode], env=env, stdout=log, stderr=log)
+        try:
+            if mode != "serve":
+                yield child
+                return
+            for _ in range(200):
+                log.seek(start)
+                address = re.search(rb"listening on (127\.0\.0\.1):(\d+)", log.read())
+                if address:
+                    yield (address[1].decode(), int(address[2]))
+                    return
+                if child.poll() is not None:
+                    break
+                time.sleep(.05)
+            log.seek(start)
+            raise RuntimeError(log.read().decode())
+        finally:
+            if child.poll() is None:
+                child.terminate()
+                try:
+                    child.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    child.kill()
+                    child.wait()
+
+
+def environment(directory, database):
+    first = "pj_sk_" + secrets.token_urlsafe(32)
+    second = "pj_sk_" + secrets.token_urlsafe(32)
+    prefix = "trial-" + secrets.token_hex(8)
+    keys = directory / "keys.json"
+    keys.write_text(json.dumps({"keys": [
+        {"id": "first", "hash": f"sha256:{sha256(first.encode()).hexdigest()}"},
+        {"id": "second", "hash": f"sha256:{sha256(second.encode()).hexdigest()}"},
+    ]}))
+    templates = [path.name.removesuffix(".template.json")
+                 for path in (directory / "templates").glob("*.template.json")]
+    projects = {role: {"project": prefix + "-" + role, "templates": templates}
+                for role in ("first", "second")}
+    env = os.environ | {
+        "PRESSJET_API_KEYS_FILE": str(keys),
+        "PRESSJET_PORT": "0",
+        "PRESSJET_WORKERS": "1",
+        "PRESSJET_TEMPLATE_DIR": str(directory / "templates"),
+        "PRESSJET_SIGNING_PROJECTS": json.dumps(projects),
+        "PRESSJET_SIGNING_LINK_SECRET": secrets.token_urlsafe(32),
+        "PRESSJET_SIGNING_DATABASE_URL": database,
+    }
+    for key in ("PRESSJET_API_KEY", "PRESSJET_SIGNING_EMAIL", "PRESSJET_SIGNING_P12_BASE64",
+                "PRESSJET_SIGNING_P12_PASSPHRASE"):
+        env.pop(key, None)
+    return env, first, second
+
+
+class LocalInbox(ThreadingTCPServer):
+    daemon_threads = True
+
+    def __init__(self):
+        super().__init__(("127.0.0.1", 0), SmtpFixture)
+        self.messages = Queue()
+        self.attempts = []
+        self.lock = Lock()
+
+    def token(self, recipient, subject, ui):
+        message = self.messages.get(timeout=15)
+        assert message["To"].addresses[0].addr_spec == recipient, message["To"]
+        assert str(message["Subject"]) == subject, message["Subject"]
+        body = message.get_content()
+        match = re.search(re.escape(ui) + r"#([A-Za-z0-9_-]{43})", body)
+        assert match, body
+        return match[1]
+
+    def quiet(self):
+        try:
+            message = self.messages.get(timeout=.5)
+        except Empty:
+            return
+        raise AssertionError(f"Unexpected message to {message['To']}")
+
+
+class SmtpFixture(StreamRequestHandler):
+    def handle(self):
+        self.wfile.write(b"220 pressjet.test SMTP fixture\r\n")
+        while line := self.rfile.readline(65536):
+            command = line.split(None, 1)[0].upper()
+            if command == b"DATA":
+                self.wfile.write(b"354 End with a dot\r\n")
+                parts = []
+                while item := self.rfile.readline(65536):
+                    if item == b".\r\n":
+                        break
+                    parts.append(item[1:] if item.startswith(b"..") else item)
+                message = BytesParser(policy=policy.default).parsebytes(b"".join(parts))
+                with self.server.lock:
+                    self.server.attempts.append(str(message["Message-ID"]))
+                    reject_once = len(self.server.attempts) == 1
+                if reject_once:
+                    self.wfile.write(b"451 Try again later\r\n")
+                else:
+                    self.server.messages.put(message)
+                    self.wfile.write(b"250 Stored in the test inbox\r\n")
+            elif command == b"QUIT":
+                self.wfile.write(b"221 Closing\r\n")
+                return
+            else:
+                self.wfile.write(b"250 pressjet.test\r\n")
+
+
+@contextmanager
+def inbox():
+    with LocalInbox() as mailbox:
+        thread = Thread(target=mailbox.serve_forever, daemon=True)
+        thread.start()
+        try:
+            yield mailbox
+        finally:
+            mailbox.shutdown()
+            thread.join()
+
+
+def mail_environment(env, url, mailbox):
+    return env | {
+        "PRESSJET_SIGNING_ORIGIN": f"http://{url[0]}:{url[1]}",
+        "PRESSJET_SIGNING_SMTP_PORT": str(mailbox.server_address[1]),
+    }
+
+
+def check_panel_sessions(url, first, second, directory):
+    origin = f"http://{url[0]}:{url[1]}"
+    links = "/v1/signing/panel-links"
+    session = "/v1/signing/panel-session"
+    templates = "/v1/signing/templates"
+    panel = {"Origin": origin}
+    assert b'<html lang="en">' in call(url, "", "GET", "/")
+    assert b"Sign-in link or code" in call(url, "", "GET", "/")
+    assert b"<svg " in call(url, "", "GET", "/pressjet-icon.svg")
+    signer_page = call(url, "", "GET", "/sign")
+    assert b'<html lang="en">' in signer_page
+    assert call(url, "", "GET", "/firmar") == signer_page
+    for path, destination in [("/workspace", "workspace"), ("/workspace/signing", "signing")]:
+        for token in ("", first):
+            _, headers = call(url, token, "GET", path, expected=303, with_headers=True)
+            assert headers["Location"] == f"/?next={destination}"
+            assert headers["Cache-Control"] == "no-store"
+    call(url, "", "GET", templates, expected=401)
+    issued = call(url, first, "POST", links, expected=201)
+    assert issued["expiresIn"] == 300
+    prefix = origin + "/#login="
+    assert issued["url"].startswith(prefix)
+    body = {"ticket": issued["url"].removeprefix(prefix)}
+    preview_origin = {"Origin": "https://preview.example"}
+    for site in [{}, {"Sec-Fetch-Site": "same-site"}, {"Sec-Fetch-Site": "cross-site"}]:
+        call(url, "", "POST", links + "/inspect", body, 403, preview_origin | site)
+    call(url, "", "POST", links + "/inspect", body, 403,
+         {"Origin": "null", "Sec-Fetch-Site": "same-origin"})
+    preview = preview_origin | {"Sec-Fetch-Site": "same-origin"}
+    marker = {"X-PressJet-Panel": "1"}
+    call(url, "", "POST", links + "/inspect", body, 403,
+         preview_origin | marker | {"Sec-Fetch-Site": "cross-site"})
+    call(url, "", "POST", links + "/inspect", body, 403, {"Origin": "null"} | marker)
+    call(url, "", "POST", links + "/inspect", body, 403, {"Origin": "http://untrusted.example"} | marker)
+    _, preflight = call(url, "", "OPTIONS", session, expected=405, with_headers=True,
+                        headers=preview_origin | {"Access-Control-Request-Method": "POST",
+                                                  "Access-Control-Request-Headers": "x-pressjet-panel"})
+    assert preflight.get("Access-Control-Allow-Origin") is None
+    inspection = call(url, "", "POST", links + "/inspect", body, headers=panel)
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        def redeem():
+            try:
+                return call(url, "", "POST", session, body, headers=panel, with_headers=True)
+            except AssertionError as error:
+                assert error.args[0][1] == 401, error
+                return None
+
+        outcomes = list(executor.map(lambda _: redeem(), range(2)))
+    accepted = [result for result in outcomes if result is not None]
+    assert len(accepted) == 1
+    project, response_headers = accepted[0]
+    assert project == inspection
+    attributes = response_headers["Set-Cookie"]
+    assert all(attribute in attributes for attribute in ("Path=/", "HttpOnly", "SameSite=Strict", "Max-Age=28800"))
+    cookie = {"Cookie": attributes.split(";", 1)[0]}
+    call(url, "", "POST", links, expected=401, headers=cookie)
+    assert call(url, "", "GET", session, headers=cookie) == project
+    assert call(url, "", "GET", templates, headers=cookie) == call(url, first, "GET", templates)
+    workspace = call(url, "", "GET", "/workspace", headers=cookie)
+    assert b'href="/workspace/signing">Send for signature' in workspace
+    assert f'<strong>{escape(project["project"], quote=False)}</strong>'.encode() in workspace
+    sender = call(url, "", "GET", "/workspace/signing", headers=cookie)
+    assert b'<h2>Prepare agreement</h2>' in sender
+
+    template = (directory / "templates/servicio.template.json").read_bytes()
+    request = {"templateId": "servicio", "templateSha256": sha256(template).hexdigest(),
+               "data": {"clausulas": "Local session test."}}
+    intent = {"Idempotency-Key": "cookie-session-revision"}
+    call(url, "", "POST", "/v1/signing/revisions", request, 403, cookie | intent)
+    revision = call(url, "", "POST", "/v1/signing/revisions", request, 201, cookie | panel | intent)
+    assert call(url, "", "GET", revision["pdfUrl"], headers=cookie).startswith(b"%PDF-")
+    call(url, second, "GET", revision["pdfUrl"], expected=404)
+    call(url, "", "DELETE", session, expected=403, headers=cookie)
+    call(url, "", "DELETE", session, expected=204, headers=cookie | panel)
+    call(url, "", "GET", templates, expected=401, headers=cookie)
+    call(url, "", "POST", session, body, 401, panel)
+    manual, response = call(url, second, "POST", session, headers=panel, with_headers=True)
+    assert manual != project
+    other = {"Cookie": response["Set-Cookie"].split(";", 1)[0]}
+    workspace = call(url, "", "GET", "/workspace", headers=other)
+    assert f'<strong>{escape(manual["project"], quote=False)}</strong>'.encode() in workspace
+    assert f'<strong>{escape(project["project"], quote=False)}</strong>'.encode() not in workspace
+    call(url, "", "GET", "/workspace", expected=303, headers=cookie)
+    call(url, "", "GET", revision["pdfUrl"], expected=404, headers=other)
+    call(url, "", "DELETE", session, expected=204, headers=other | panel)
+    issued = call(url, first, "POST", links, expected=201)
+    preview_body = {"ticket": issued["url"].removeprefix(prefix)}
+    assert call(url, "", "POST", links + "/inspect", preview_body, headers=preview) == project
+    assert call(url, "", "POST", links + "/inspect", preview_body, headers=preview_origin | marker) == project
+    preview_project, headers = call(url, "", "POST", session, preview_body, headers=marker, with_headers=True)
+    secure_cookie = headers["Set-Cookie"]
+    assert preview_project == project and secure_cookie.startswith("__Host-pressjet-panel=")
+    assert all(attribute in secure_cookie for attribute in ("; Secure", "HttpOnly", "SameSite=Strict", "Path=/"))
+    preview_cookie = {"Cookie": secure_cookie.split(";", 1)[0]}
+    assert call(url, "", "GET", session, headers=preview_cookie) == project
+    call(url, "", "POST", "/v1/signing/revisions", request, 403, preview_cookie | preview_origin | intent)
+    call(url, "", "POST", "/v1/signing/revisions", request, 201, preview_cookie | preview | intent)
+    call(url, "", "DELETE", session, expected=204, headers=preview_cookie | marker)
+    call(url, "", "GET", session, expected=401, headers=preview_cookie)
+    print("Verified one-time panel access, secure preview cookies, project isolation, origin checks and logout.")
+
+
+def preparation(url, first, second, directory):
+    template = (directory / "templates/servicio.template.json").read_bytes()
+    entries = call(url, first, "GET", "/v1/signing/templates")
+    assert next(entry for entry in entries if entry["id"] == "servicio")["textFields"] == ["clausulas"]
+    data = {"templateId": "servicio", "templateSha256": sha256(template).hexdigest(),
+            "data": {"clausulas": "The parties agree to these service terms."}}
+    key = {"Idempotency-Key": "same-contract"}
+    path = "/v1/signing/revisions"
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        jobs = [executor.submit(call, url, first, "POST", path, data, 201, key)
+                for _ in range(2)]
+        a, b = (job.result() for job in jobs)
+    assert a == b
+    assert [field["role"] for field in a["fields"]] == ["cliente", "empresa"]
+    original = call(url, first, "GET", a["pdfUrl"])
+    assert sha256(original).hexdigest() == a["pdfSha256"]
+    call(url, second, "GET", a["pdfUrl"], expected=404)
+    call(url, first, "POST", path, data | {"data": {"clausulas": "Another agreement"}}, 409, key)
+    longer = {"clausulas": "The parties have reviewed this agreement clause in detail. " * 100}
+    long = call(url, first, "POST", path, data | {"data": longer},
+                201, {"Idempotency-Key": "long-contract"})
+    assert long["fields"][0]["page"] > a["fields"][0]["page"], long["fields"]
+    for bad_file in (directory / "templates").glob("bad-*.template.json"):
+        template_id = bad_file.name.removesuffix(".template.json")
+        call(url, first, "POST", path, data | {
+            "templateId": template_id, "templateSha256": sha256(bad_file.read_bytes()).hexdigest(),
+        }, 422, {"Idempotency-Key": template_id})
+    return data, a, original
+
+
+def check_preflights(url, route):
+    headers = {"Origin": CUSTOM_ORIGIN, "Access-Control-Request-Method": "POST",
+               "Access-Control-Request-Headers": "authorization,content-type"}
+    _, allowed = call(url, "", "OPTIONS", route, expected=204, headers=headers, with_headers=True)
+    assert allowed["Access-Control-Allow-Origin"] == CUSTOM_ORIGIN
+    assert "Authorization" in allowed["Access-Control-Allow-Headers"]
+    assert "Origin" in allowed["Vary"]
+    assert not allowed.get("Access-Control-Allow-Credentials")
+    call(url, "", "OPTIONS", route, expected=403, headers=headers | {"Origin": "https://unknown.example"})
+    call(url, "", "OPTIONS", route + "/original", expected=403, headers=headers)
+    _, sender = call(url, "", "OPTIONS", "/v1/signing/envelopes",
+                     expected=405, headers=headers, with_headers=True)
+    assert not sender.get("Access-Control-Allow-Origin")
+
+
+def acceptances(url, first, second, revision, original, mailbox=None, custom_ui=False):
+    body = {"revisionId": revision["revisionId"], "pdfSha256": revision["pdfSha256"],
+            "recipients": ["cliente@example.test", "empresa@example.test"]}
+    if mailbox:
+        call(url, first, "POST", "/v1/signing/envelopes",
+             body | {"recipients": ["cliente@example.org", "empresa@example.test"]}, 400)
+    opened = call(url, first, "POST", "/v1/signing/envelopes", body, 201)
+    assert call(url, first, "POST", "/v1/signing/envelopes", body, 201) == opened
+    path = f"/v1/signing/envelopes/{opened['envelopeId']}"
+    call(url, second, "GET", path, expected=404)
+    invitation = "/v1/signing/invitation"
+    invite_headers = {"Origin": CUSTOM_ORIGIN} if custom_ui else None
+    if custom_ui:
+        check_preflights(url, invitation)
+    prior = None
+    tokens = []
+    for role, name in [("cliente", "Ana Núñez"), ("empresa", "Luis García")]:
+        tracking = call(url, first, "GET", path)
+        if mailbox:
+            assert tracking["notifyByEmail"] and tracking["invitation"] is None
+            token = mailbox.token(f"{role}@example.test", "Agreement ready for your signature",
+                                  CUSTOM_UI if custom_ui else f"http://{url[0]}:{url[1]}/sign")
+            mailbox.quiet()
+        else:
+            assert tracking["invitation"]["role"] == role
+            link = tracking["invitation"]["url" if custom_ui else "path"]
+            assert link.startswith(CUSTOM_UI + "#" if custom_ui else "/sign#"), link
+            token = link.split("#", 1)[1]
+        tokens.append(token)
+        first_view, response_headers = call(
+            url, token, "GET", invitation, headers=invite_headers, with_headers=True,
+        )
+        if custom_ui:
+            assert response_headers["Access-Control-Allow-Origin"] == CUSTOM_ORIGIN
+            call(url, token, "GET", invitation, expected=404, headers={"Origin": OTHER_ORIGIN})
+            call(url, token, "GET", invitation + "/original", expected=404, headers={"Origin": OTHER_ORIGIN})
+        assert call(url, token, "GET", invitation, headers=invite_headers) == first_view
+        assert first_view["decision"] is None and first_view["role"] == role
+        assert call(url, token, "GET", invitation + "/original", headers=invite_headers) == original
+        attempt = {"revisionId": revision["revisionId"], "pdfSha256": revision["pdfSha256"],
+                   "action": "accept", "name": name, "consent": True,
+                   "consentVersion": first_view["consentVersion"], "priorAcceptanceId": prior}
+        if custom_ui:
+            call(url, token, "POST", invitation, attempt, 404, {"Origin": OTHER_ORIGIN})
+        call(url, token, "POST", invitation, attempt | {"pdfSha256": "wrong"}, 409, invite_headers)
+        call(url, token, "POST", invitation, attempt | {"consent": False}, 422, invite_headers)
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            jobs = [executor.submit(call, url, token, "POST", invitation, attempt, headers=invite_headers) for _ in range(2)]
+            a, b = (job.result() for job in jobs)
+        assert a == b
+        prior = a["receiptId"]
+        call(url, token, "POST", invitation, attempt | {"name": "Otra persona"}, 409, invite_headers)
+    assert call(url, first, "GET", path)["status"] == "finalizing"
+    call(url, first, "GET", path + "/pdf", expected=404)
+    call(url, first, "POST", path + "/revoke", expected=409)
+    return path, tokens
+
+
+def verify(url, first, path, tokens, directory, original, custom_ui=False):
+    report = call(url, first, "GET", path)
+    pdf = call(url, first, "GET", path + "/pdf")
+    evidence = call(url, first, "GET", path + "/evidence")
+    assert sha256(pdf).hexdigest() == report["finalPdfSha256"]
+    assert sha256(evidence).hexdigest() == report["evidenceSha256"]
+    for token in tokens:
+        headers = {"Origin": CUSTOM_ORIGIN} if custom_ui else None
+        assert call(url, token, "GET", "/v1/signing/invitation/pdf", headers=headers) == pdf
+        assert call(url, token, "GET", "/v1/signing/invitation/evidence", headers=headers) == evidence
+        if custom_ui:
+            call(url, token, "GET", "/v1/signing/invitation/pdf", expected=404,
+                 headers={"Origin": OTHER_ORIGIN})
+    (directory / "signed.pdf").write_bytes(pdf)
+    (directory / "evidence.p7m").write_bytes(evidence)
+    (directory / "original.pdf").write_bytes(original)
+    output = subprocess.check_output(["pdfsig", directory / "signed.pdf"], text=True)
+    assert "Signature is Valid" in output and "Total document signed" in output, output
+    openssl(directory, "cms", "-verify", "-binary", "-inform", "DER", "-purpose", "any",
+            "-CAfile", "cert.pem", "-in", "evidence.p7m", "-out", "evidence.json")
+    decoded = json.loads((directory / "evidence.json").read_bytes())
+    assert decoded["originalPdfSha256"] == sha256(original).hexdigest()
+    assert decoded["finalPdfSha256"] == sha256(pdf).hexdigest()
+    a, b = decoded["acceptances"]
+    assert a["role"] == "cliente" and b["role"] == "empresa"
+    assert a["consentVersion"] == b["consentVersion"] == "pressjet-en-v1"
+    assert a["consent"] == b["consent"] == (
+        "I have reviewed this version of the agreement and agree to sign it electronically."
+    )
+    assert a["name"] == "Ana Núñez" and b["name"] == "Luis García"
+    assert b["priorAcceptanceId"] == a["receiptId"]
+    assert decoded["sealedAt"] >= b["acceptedAt"]
+    xml = subprocess.check_output(["pdftotext", "-bbox", directory / "signed.pdf", "-"])
+    pages = ElementTree.fromstring(xml).findall(".//{*}page")
+    for field, receipt in zip(decoded["fields"], decoded["acceptances"], strict=True):
+        page = pages[field["page"] - 1]
+        words = [
+            word.text for word in page.findall("{*}word")
+            if field["x"] <= float(word.attrib["xMin"])
+            and field["y"] <= float(word.attrib["yMin"])
+            and float(word.attrib["xMax"]) <= field["x"] + field["width"]
+            and float(word.attrib["yMax"]) <= field["y"] + field["height"]
+        ]
+        assert " ".join(words) == receipt["name"], (field, words)
+
+
+def run(binary, database, directory, email=False, custom_ui=False):
+    templates = directory / "templates"
+    templates.mkdir()
+    fixture = templates / "servicio.template.json"
+    shutil.copyfile(ROOT / "examples/signing/servicio.template.json", fixture)
+    source = fixture.read_text()
+    variants = {
+        "fixed": source.replace('"id": "sig:empresa"', '"id": "sig:empresa", "fixed": true'),
+        "missing": source.replace("sig:empresa", "draft:empresa"),
+        "duplicate": source.replace("sig:empresa", "sig:cliente"),
+        "outside": source.replace('"width": 330', '"width": 740'),
+        "translated": source.replace('"width": 330', '"width": 330, "transform": "translate(10pt, 10pt)"'),
+    }
+    for label, template in variants.items():
+        (templates / f"bad-{label}.template.json").write_text(template)
+    env, first, second = environment(directory, database)
+    if custom_ui:
+        grants = json.loads(env["PRESSJET_SIGNING_PROJECTS"])
+        grants["first"]["signerUi"] = CUSTOM_UI
+        grants["second"]["signerUi"] = OTHER_ORIGIN + "/review"
+        env["PRESSJET_SIGNING_PROJECTS"] = json.dumps(grants)
+    certificate = identity(directory)
+    with ExitStack() as test:
+        mailbox = test.enter_context(inbox()) if email else None
+        if mailbox:
+            env["PRESSJET_SIGNING_EMAIL"] = "local"
+        with process(binary, "serve", env, directory) as url, ExitStack() as phase:
+            if mailbox:
+                phase.enter_context(process(binary, "mail", mail_environment(env, url, mailbox), directory))
+            check_panel_sessions(url, first, second, directory)
+            data, revision, original = preparation(url, first, second, directory)
+            path, tokens = acceptances(url, first, second, revision, original, mailbox, custom_ui)
+            if mailbox:
+                mailbox.quiet()
+        # The first server exits while the durable close job still awaits a worker.
+        fixture.write_text(fixture.read_text() + "\n")
+        with process(binary, "serve", env, directory) as url, ExitStack() as phase:
+            assert call(url, first, "POST", "/v1/signing/revisions", data, 201,
+                        {"Idempotency-Key": "same-contract"}) == revision
+            assert call(url, first, "GET", revision["pdfUrl"]) == original
+            call(url, first, "POST", "/v1/signing/revisions", data, 409,
+                 {"Idempotency-Key": "new-intent-after-template-update"})
+            if mailbox:
+                phase.enter_context(process(binary, "mail", mail_environment(env, url, mailbox), directory))
+            worker_env = env | {"PRESSJET_SIGNING_P12_BASE64": certificate,
+                                "PRESSJET_SIGNING_P12_PASSPHRASE": "local-fixture"}
+            with process(binary, "worker", worker_env, directory) as worker:
+                for _ in range(160):
+                    if call(url, first, "GET", path)["status"] == "available":
+                        break
+                    if worker.poll() is not None:
+                        break
+                    time.sleep(.1)
+                else:
+                    raise RuntimeError((directory / "worker.log").read_text())
+                verify(url, first, path, tokens, directory, original, custom_ui)
+                if mailbox:
+                    completed = set()
+                    for _ in tokens:
+                        message = mailbox.messages.get(timeout=15)
+                        recipient = message["To"].addresses[0].addr_spec
+                        assert str(message["Subject"]) == "Your signed agreement is ready"
+                        index = ["cliente@example.test", "empresa@example.test"].index(recipient)
+                        ui = CUSTOM_UI if custom_ui else f"http://{url[0]}:{url[1]}/sign"
+                        assert f"{ui}#{tokens[index]}" in message.get_content()
+                        completed.add(recipient)
+                    assert len(completed) == 2
+                    mailbox.quiet()
+                    assert len(mailbox.attempts) == 5 and mailbox.attempts[0] == mailbox.attempts[1]
+                    assert len(set(mailbox.attempts)) == 4
+                    status = call(url, first, "GET", path)
+                    for signer in status["participants"]:
+                        assert signer["invitationEmailStatus"] == "accepted"
+                        assert signer["completionEmailStatus"] == "accepted"
+                    print("Verified ordered email invitations, two copies and a retry with the same Message-ID.")
+    print("Verified two identical recipient packages, durable receipts, replay, restart and visible PDF signatures.")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--binary", type=Path, required=True)
+    parser.add_argument("--output", type=Path, help="Empty directory for test files and diagnostics")
+    parser.add_argument("--email", action="store_true", help="Exercise SMTP with a local fixture")
+    parser.add_argument("--custom-ui", action="store_true", help="Verify scoped CORS and custom landing URLs")
+    args = parser.parse_args()
+    database = os.environ["PRESSJET_SIGNING_DATABASE_URL"]
+    if args.output:
+        args.output.mkdir(parents=True, exist_ok=False)
+        run(args.binary.resolve(), database, args.output.resolve(), args.email, args.custom_ui)
+    else:
+        with tempfile.TemporaryDirectory(prefix="pressjet-signing-") as directory:
+            run(args.binary.resolve(), database, Path(directory), args.email, args.custom_ui)
+
+
+if __name__ == "__main__":
+    main()

@@ -222,6 +222,9 @@ fn add_placeholder(
     {
         return Err("The document already carries a certification signature".into());
     }
+    if crate::redact::signed(document) {
+        return Err("Signing would invalidate an existing signature".into());
+    }
     let range = Object::Integer(RANGE_PLACEHOLDER);
     let mut signature = Dictionary::new();
 
@@ -333,8 +336,12 @@ fn certificate_set(certificates: &[Vec<u8>]) -> Vec<u8> {
     der::item(der::CONTEXT_0, &members.concat())
 }
 
-/// CMS SignedData for `ETSI.CAdES.detached` over `content`.
-fn cades_detached_signature(content_digest: &[u8], identity: &Identity) -> Result<Vec<u8>, String> {
+/// CMS SignedData over a hash, with attached content for the agreement evidence.
+fn cms_signature(
+    content_digest: &[u8],
+    identity: &Identity,
+    content: Option<&[u8]>,
+) -> Result<Vec<u8>, String> {
     let failed = || "The document could not be signed".to_string();
     let certificate = &identity.certificates[identity.signer];
     let parts = certificate_parts(certificate).ok_or_else(failed)?;
@@ -371,15 +378,27 @@ fn cades_detached_signature(content_digest: &[u8], identity: &Identity) -> Resul
         &der::item(der::OCTET_STRING, &signature),
     ]);
 
+    let data = der::oid(OID_DATA);
+    let encapsulated = match content {
+        Some(bytes) => der::sequence(&[
+            &data,
+            &der::item(der::CONTEXT_0, &der::item(der::OCTET_STRING, bytes)),
+        ]),
+        None => der::sequence(&[&data]),
+    };
     let signed_data = der::sequence(&[
         &version,
         &der::item(der::SET, &algorithm(OID_SHA256)),
-        &der::sequence(&[&der::oid(OID_DATA)]),
+        &encapsulated,
         &certificate_set(&identity.certificates),
         &der::item(der::SET, &signer_info),
     ]);
 
     Ok(der::sequence(&[&der::oid(OID_SIGNED_DATA), &der::item(der::CONTEXT_0, &signed_data)]))
+}
+
+pub(crate) fn sign_evidence(bytes: &[u8], signer: &Signer) -> Result<Vec<u8>, String> {
+    cms_signature(&Sha256::digest(bytes), &signer.identity, Some(bytes))
 }
 
 /// The serialized placeholders must identify exactly one location in the document.
@@ -394,12 +413,19 @@ pub fn sign_document(
     details: &SignatureDetails,
     signing: &Signer,
 ) -> Result<Vec<u8>, String> {
-    let failed = || "The document could not be signed".to_string();
-    let mut document = load(pdf)?;
+    sign_loaded(load(pdf)?, pdf.len(), details, signing)
+}
 
+pub(crate) fn sign_loaded(
+    mut document: lopdf::Document,
+    input_size: usize,
+    details: &SignatureDetails,
+    signing: &Signer,
+) -> Result<Vec<u8>, String> {
+    let failed = || "The document could not be signed".to_string();
     add_placeholder(&mut document, details, signing)?;
 
-    let mut bytes = Vec::with_capacity(pdf.len() + RESERVED_BYTES * 2 + 4096);
+    let mut bytes = Vec::with_capacity(input_size + RESERVED_BYTES * 2 + 4096);
 
     document.save_to(&mut bytes).map_err(|_| failed())?;
 
@@ -428,7 +454,7 @@ pub fn sign_document(
         .chain_update(&bytes[..contents_start])
         .chain_update(&bytes[contents_end..])
         .finalize();
-    let signature = cades_detached_signature(&digest, &signing.identity)?;
+    let signature = cms_signature(&digest, &signing.identity, None)?;
 
     if signature.len() > RESERVED_BYTES {
         return Err("The signature does not fit its reserved space".into());
@@ -559,6 +585,10 @@ mod tests {
         };
         let details = read_signature_details(Some(&json!({ "name": "José García", "reason": "Delivery confirmed", "signingTime": "2026-11-03T12:00:00.000Z" }))).expect("details");
         let signed = sign_document(&document(), &details, &signing).expect("a signed PDF");
+        assert_eq!(
+            sign_document(&signed, &details, &signing).unwrap_err(),
+            "Signing would invalidate an existing signature"
+        );
         let range = numbers_after(&signed, b"/ByteRange[");
 
         assert_eq!(range.len(), 4);

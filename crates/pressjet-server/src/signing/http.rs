@@ -1,0 +1,318 @@
+mod envelopes;
+mod revisions;
+mod sessions;
+
+use std::sync::Arc;
+
+use axum::body::{Body, Bytes, to_bytes};
+use axum::extract::{DefaultBodyLimit, Request, State};
+use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header};
+use axum::response::{Html, IntoResponse, Redirect, Response};
+use axum::routing::{get, post};
+use axum::{
+    Json, Router,
+    middleware::{self, Next},
+};
+use serde::de::DeserializeOwned;
+use serde_json::{Value, json};
+
+use crate::keys::Kind;
+
+use super::{App, Project};
+
+const MAX_BODY: usize = 512 * 1024;
+
+pub(super) struct Failure(StatusCode, &'static str, Value);
+
+type Result<T> = std::result::Result<T, Failure>;
+
+impl Failure {
+    fn new(status: StatusCode, code: &'static str) -> Self {
+        Self(status, code, Value::Null)
+    }
+    fn bad(code: &'static str) -> Self {
+        Self::new(StatusCode::BAD_REQUEST, code)
+    }
+    fn missing() -> Self {
+        Self::new(StatusCode::NOT_FOUND, "not_found")
+    }
+    fn conflict(code: &'static str) -> Self {
+        Self::new(StatusCode::CONFLICT, code)
+    }
+    fn internal() -> Self {
+        Self::new(StatusCode::INTERNAL_SERVER_ERROR, "internal_error")
+    }
+    fn invalid(code: &'static str, details: Value) -> Self {
+        Self(StatusCode::UNPROCESSABLE_ENTITY, code, details)
+    }
+}
+
+impl IntoResponse for Failure {
+    fn into_response(self) -> Response {
+        (self.0, Json(json!({"error": {"code": self.1, "details": self.2}}))).into_response()
+    }
+}
+
+impl From<tokio_postgres::Error> for Failure {
+    fn from(_: tokio_postgres::Error) -> Self {
+        Self::internal()
+    }
+}
+
+impl From<deadpool_postgres::PoolError> for Failure {
+    fn from(_: deadpool_postgres::PoolError) -> Self {
+        Self::new(StatusCode::SERVICE_UNAVAILABLE, "database_unavailable")
+    }
+}
+
+impl From<getrandom::Error> for Failure {
+    fn from(_: getrandom::Error) -> Self {
+        Self::internal()
+    }
+}
+
+fn bearer(headers: &HeaderMap) -> Result<&str> {
+    headers
+        .get(header::AUTHORIZATION)
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.strip_prefix("Bearer "))
+        .filter(|value| !value.is_empty())
+        .ok_or_else(|| Failure::new(StatusCode::UNAUTHORIZED, "credential_required"))
+}
+
+fn grant<'a>(app: &'a App, key: &crate::keys::Key) -> Result<&'a Project> {
+    app.projects
+        .get(&key.id)
+        .filter(|_| key.kind == Kind::Secret)
+        .ok_or_else(|| Failure::new(StatusCode::FORBIDDEN, "signing_permission_required"))
+}
+
+async fn project<'a>(app: &'a App, headers: &HeaderMap) -> Result<&'a Project> {
+    if headers.contains_key(header::AUTHORIZATION) {
+        let key = sessions::service_key(app, headers)?;
+        grant(app, &key)
+    } else {
+        sessions::current_project(app, headers).await
+    }
+}
+
+async fn sender_origin(State(app): State<Arc<App>>, request: Request, next: Next) -> Response {
+    // Bearer authentication continues to be a server-to-server credential. Browser
+    // mutations using the cookie are scoped to the configured panel origin.
+    if !request.method().is_safe()
+        && !request.headers().contains_key(header::AUTHORIZATION)
+        && let Err(failure) = sessions::require_panel_origin(&app, request.headers())
+    {
+        return failure.into_response();
+    }
+    next.run(request).await
+}
+
+fn token_sha(headers: &HeaderMap) -> Result<String> {
+    let token = bearer(headers)?;
+    if token.len() != 43
+        || !token.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-' || c == b'_')
+    {
+        return Err(Failure::missing());
+    }
+    Ok(super::digest(token.as_bytes()))
+}
+
+async fn read_body<T: DeserializeOwned>(app: &App, request: Request) -> Result<(Bytes, T)> {
+    let content_type = request.headers().get(header::CONTENT_TYPE).and_then(|v| v.to_str().ok());
+    if !content_type.is_some_and(|value| value.split(';').next() == Some("application/json")) {
+        return Err(Failure::new(StatusCode::UNSUPPORTED_MEDIA_TYPE, "json_required"));
+    }
+    let body = tokio::time::timeout(app.body_timeout, to_bytes(request.into_body(), MAX_BODY))
+        .await
+        .map_err(|_| Failure::new(StatusCode::REQUEST_TIMEOUT, "body_timeout"))?
+        .map_err(|_| Failure::new(StatusCode::PAYLOAD_TOO_LARGE, "body_limit"))?;
+    let value = serde_json::from_slice(&body).map_err(|_| Failure::bad("invalid_json"))?;
+    Ok((body, value))
+}
+
+fn attachment(
+    bytes: Vec<u8>,
+    expected: &str,
+    name: &'static str,
+    media: &'static str,
+) -> Result<Response> {
+    if super::digest(&bytes) != expected {
+        return Err(Failure::internal());
+    }
+    Ok(([(header::CONTENT_TYPE, media), (header::CONTENT_DISPOSITION, name)], Body::from(bytes))
+        .into_response())
+}
+
+/// Scope browser-issued invitations to the UI origin stored with the envelope.
+#[derive(Clone)]
+struct InvitationOrigin(Option<String>);
+
+async fn invitation_cors(
+    State(app): State<Arc<App>>,
+    mut request: Request,
+    next: Next,
+) -> Response {
+    let allowed = request
+        .headers()
+        .get(header::ORIGIN)
+        .filter(|value| value.to_str().is_ok_and(|origin| app.signer_origins.contains(origin)))
+        .cloned();
+    let preflight = request.method() == Method::OPTIONS;
+    let can_post = request.uri().path() == "/v1/signing/invitation";
+    let mut response = if preflight {
+        let requested_method = request
+            .headers()
+            .get(header::ACCESS_CONTROL_REQUEST_METHOD)
+            .and_then(|value| value.to_str().ok());
+        let requested_headers =
+            request.headers().get(header::ACCESS_CONTROL_REQUEST_HEADERS).is_none_or(|value| {
+                value.to_str().is_ok_and(|headers| {
+                    headers.split(',').all(|name| {
+                        ["authorization", "content-type"]
+                            .iter()
+                            .any(|allowed| name.trim().eq_ignore_ascii_case(allowed))
+                    })
+                })
+            });
+        let method_allowed =
+            requested_method == Some("GET") || (requested_method == Some("POST") && can_post);
+        if allowed.is_none() || !method_allowed || !requested_headers {
+            return (
+                StatusCode::FORBIDDEN,
+                [(
+                    header::VARY,
+                    "Origin, Access-Control-Request-Method, Access-Control-Request-Headers",
+                )],
+            )
+                .into_response();
+        }
+        StatusCode::NO_CONTENT.into_response()
+    } else {
+        let cross_origin =
+            request.headers().get("sec-fetch-site").is_none_or(|value| value != "same-origin");
+        let scope = allowed
+            .as_ref()
+            .filter(|_| cross_origin)
+            .and_then(|value| value.to_str().ok())
+            .map(str::to_owned);
+        request.extensions_mut().insert(InvitationOrigin(scope));
+        next.run(request).await
+    };
+    let headers = response.headers_mut();
+    headers.append(
+        header::VARY,
+        HeaderValue::from_static(
+            "Origin, Access-Control-Request-Method, Access-Control-Request-Headers",
+        ),
+    );
+    if let Some(origin) = allowed {
+        headers.insert(header::ACCESS_CONTROL_ALLOW_ORIGIN, origin);
+        if preflight {
+            let method = if can_post { "GET, POST" } else { "GET" };
+            headers.insert(header::ACCESS_CONTROL_ALLOW_METHODS, HeaderValue::from_static(method));
+            headers.insert(
+                header::ACCESS_CONTROL_ALLOW_HEADERS,
+                HeaderValue::from_static("Authorization, Content-Type"),
+            );
+        } else {
+            headers.insert(
+                header::ACCESS_CONTROL_EXPOSE_HEADERS,
+                HeaderValue::from_static("Content-Disposition"),
+            );
+        }
+    }
+    response
+}
+
+pub(super) fn router(app: Arc<App>) -> Router {
+    let invitation = Router::new()
+        .route(
+            "/v1/signing/invitation",
+            get(envelopes::view)
+                .post(envelopes::decide)
+                .options(|| async { StatusCode::NO_CONTENT }),
+        )
+        .route(
+            "/v1/signing/invitation/{artifact}",
+            get(envelopes::participant_artifact).options(|| async { StatusCode::NO_CONTENT }),
+        )
+        .route_layer(middleware::from_fn_with_state(app.clone(), invitation_cors));
+    let sender = Router::new()
+        .route("/v1/signing/templates", get(revisions::list_templates))
+        .route("/v1/signing/revisions", post(revisions::prepare))
+        .route("/v1/signing/revisions/{revision_id}/pdf", get(revisions::download))
+        .route("/v1/signing/envelopes", post(envelopes::open))
+        .route("/v1/signing/envelopes/{envelope_id}", get(envelopes::status))
+        .route("/v1/signing/envelopes/{envelope_id}/revoke", post(envelopes::revoke))
+        .route("/v1/signing/envelopes/{envelope_id}/{artifact}", get(envelopes::sender_artifact))
+        .route_layer(middleware::from_fn_with_state(app.clone(), sender_origin));
+    Router::new()
+        .route("/", get(|| async { page(include_str!("ui/sender.html")) }))
+        .route("/workspace", get(workspace))
+        .route("/workspace/signing", get(workspace_signing))
+        .route("/pressjet-icon.svg", get(|| async {
+            asset(include_str!("ui/pressjet-icon.svg"), "image/svg+xml")
+        }))
+        .route("/sign", get(signing_page))
+        .route("/firmar", get(signing_page))
+        .route("/signing.js", get(|| async { asset(include_str!("ui/signing.js"), "text/javascript; charset=utf-8") }))
+        .route("/signing.css", get(|| async { asset(include_str!("ui/signing.css"), "text/css; charset=utf-8") }))
+        .route("/v1/signing/panel-links", post(sessions::issue))
+        .route("/v1/signing/panel-links/inspect", post(sessions::inspect))
+        .route("/v1/signing/panel-session",
+            get(sessions::current).post(sessions::open).delete(sessions::logout))
+        .merge(sender)
+        .merge(invitation)
+        .layer(DefaultBodyLimit::max(MAX_BODY))
+        .layer(middleware::map_response(|mut response: Response| async move {
+            let headers = response.headers_mut();
+            headers.insert(header::CACHE_CONTROL, "no-store".parse().unwrap());
+            headers.insert(header::REFERRER_POLICY, "no-referrer".parse().unwrap());
+            headers.insert(header::X_CONTENT_TYPE_OPTIONS, "nosniff".parse().unwrap());
+            headers.insert(header::CONTENT_SECURITY_POLICY,
+                "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; frame-src blob:; base-uri 'none'; frame-ancestors 'none'; form-action 'none'".parse().unwrap());
+            response
+        }))
+        .with_state(app)
+}
+
+async fn workspace(State(app): State<Arc<App>>, headers: HeaderMap) -> Response {
+    workspace_page(&app, &headers, "/?next=workspace", |project| {
+        // The configured project name is inserted into an HTML text node.
+        let name = project.project.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;");
+        Html(include_str!("ui/workspace.html").replacen("{{project}}", &name, 1)).into_response()
+    })
+    .await
+}
+
+async fn workspace_signing(State(app): State<Arc<App>>, headers: HeaderMap) -> Response {
+    workspace_page(&app, &headers, "/?next=signing", |_| page(include_str!("ui/sender.html"))).await
+}
+
+async fn workspace_page(
+    app: &App,
+    headers: &HeaderMap,
+    sign_in: &'static str,
+    render: impl FnOnce(&Project) -> Response,
+) -> Response {
+    match sessions::current_project(app, headers).await {
+        Ok(project) => render(project),
+        Err(Failure(StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN, ..)) => {
+            Redirect::to(sign_in).into_response()
+        }
+        Err(error) => error.into_response(),
+    }
+}
+
+async fn signing_page() -> Response {
+    page(include_str!("ui/sign.html"))
+}
+
+fn page(html: &'static str) -> Response {
+    asset(html, "text/html; charset=utf-8")
+}
+
+fn asset(text: &'static str, media: &'static str) -> Response {
+    ([(header::CONTENT_TYPE, media)], text).into_response()
+}

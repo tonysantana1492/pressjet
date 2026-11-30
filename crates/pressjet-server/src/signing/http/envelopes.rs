@@ -1,0 +1,454 @@
+use std::sync::Arc;
+
+use axum::Json;
+use axum::extract::{Extension, Path, Request, State};
+use axum::http::{HeaderMap, StatusCode};
+use axum::response::Response;
+use serde::Deserialize;
+use serde_json::{Value, json};
+
+use super::super::{
+    App, CONSENT, CONSENT_VERSION, ROLES, database, digest, invitation, mail, new_id, position,
+};
+use super::{Failure, InvitationOrigin, Result, attachment, project, read_body, token_sha};
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Open {
+    revision_id: String,
+    pdf_sha256: String,
+    recipients: [String; 2],
+}
+
+fn email_valid(email: &str) -> bool {
+    let Some((local, domain)) = email.split_once('@') else { return false };
+    email.len() <= 254
+        && !local.is_empty()
+        && !domain.is_empty()
+        && !domain.contains('@')
+        && email.bytes().all(|byte| byte.is_ascii_graphic())
+}
+
+pub async fn open(
+    State(app): State<Arc<App>>,
+    request: Request,
+) -> Result<(StatusCode, Json<Value>)> {
+    let sender = project(&app, request.headers()).await?;
+    let (_, input): (_, Open) = read_body(&app, request).await?;
+    if !input.recipients.iter().all(|email| email_valid(email))
+        || input.recipients[0].eq_ignore_ascii_case(&input.recipients[1])
+    {
+        return Err(Failure::bad("two_distinct_recipients_required"));
+    }
+    let mut connection = app.db.get().await?;
+    let tx = connection.transaction().await?;
+    let revision = tx
+        .query_opt(
+            "SELECT pdf_sha FROM signing_revisions WHERE project = $1
+                                AND id = $2 FOR UPDATE",
+            &[&sender.project, &input.revision_id],
+        )
+        .await?
+        .ok_or_else(Failure::missing)?;
+    if revision.get::<_, String>(0) != input.pdf_sha256 {
+        return Err(Failure::conflict("revision_hash_mismatch"));
+    }
+    let envelope = if let Some(row) = tx
+        .query_opt(
+            "SELECT id FROM signing_envelopes WHERE project = $1 AND revision_id = $2",
+            &[&sender.project, &input.revision_id],
+        )
+        .await?
+    {
+        let id: String = row.get(0);
+        let existing: Vec<String> = tx
+            .query(
+                "SELECT email FROM signing_participants WHERE envelope_id = $1 ORDER BY position",
+                &[&id],
+            )
+            .await?
+            .into_iter()
+            .map(|row| row.get(0))
+            .collect();
+        if existing != input.recipients {
+            return Err(Failure::conflict("revision_already_sent"));
+        }
+        id
+    } else {
+        if app.notify_by_email
+            && !input.recipients.iter().all(|address| mail::is_test_address(address))
+        {
+            return Err(Failure::bad("test_email_required"));
+        }
+        let envelope = new_id()?;
+        tx.execute(
+                "INSERT INTO signing_envelopes (id, project, revision_id, notify_by_email, signer_ui, signer_origin)
+                 VALUES ($1,$2,$3,$4,$5,$6)",
+                &[&envelope, &sender.project, &input.revision_id, &app.notify_by_email,
+                   &sender.signer_ui.as_ref().map(|ui| ui.url.as_str()),
+                   &sender.signer_ui.as_ref().map(|ui| ui.origin.as_str())],
+            )
+            .await?;
+        for (index, email) in input.recipients.into_iter().enumerate() {
+            let participant = new_id()?;
+            let token_sha = digest(invitation(&app.link_secret, &participant).as_bytes());
+            tx.execute(
+                "INSERT INTO signing_participants (id, envelope_id, position, email, token_sha)
+                        VALUES ($1,$2,$3,$4,$5)",
+                &[&participant, &envelope, &(index as i32), &email, &token_sha],
+            )
+            .await?;
+        }
+        database::enqueue_invitation(&tx, &envelope, 0).await?;
+        envelope
+    };
+    tx.commit().await?;
+    Ok((StatusCode::CREATED, Json(json!({"envelopeId": envelope}))))
+}
+
+pub async fn status(
+    State(app): State<Arc<App>>,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+) -> Result<Json<Value>> {
+    let sender = project(&app, &headers).await?;
+    let connection = app.db.get().await?;
+    // One SQL snapshot keeps the envelope and both decisions coherent while the second signer acts.
+    let rows = connection
+        .query(
+            "SELECT e.status, e.expires_at <= clock_timestamp(), e.revision_id, p.id,
+                p.email, p.position, p.decision, a.pdf_sha, a.evidence_sha, e.notify_by_email,
+                invitation.status, completion.status, e.signer_ui
+         FROM signing_envelopes e JOIN signing_participants p ON p.envelope_id = e.id
+         LEFT JOIN signing_artifacts a ON a.envelope_id = e.id
+         LEFT JOIN signing_notifications invitation ON invitation.participant_id = p.id AND invitation.kind = 'invitation'
+         LEFT JOIN signing_notifications completion ON completion.participant_id = p.id AND completion.kind = 'completion'
+         WHERE e.id = $1 AND e.project = $2 ORDER BY p.position",
+            &[&id, &sender.project],
+        )
+        .await?;
+    let row = rows.first().ok_or_else(Failure::missing)?;
+    let mut status: &str = row.get(0);
+    if status == "open" && row.get(1) {
+        status = "expired";
+    }
+    let notify_by_email: bool = row.get(9);
+    let mut next = None;
+    let participants: Vec<_> = rows
+        .iter()
+        .map(|row| {
+            let role = ROLES[position(row.get(5))];
+            let decision: Option<Value> = row.get(6);
+            if !notify_by_email && next.is_none() && status == "open" && decision.is_none() {
+                let participant: &str = row.get(3);
+                let token = invitation(&app.link_secret, participant);
+                next = Some(match row.get::<_, Option<&str>>(12) {
+                    Some(ui) => json!({"role": role, "url": format!("{ui}#{token}")}),
+                    None => json!({"role": role, "path": format!("/sign#{token}")}),
+                });
+            }
+            json!({
+                "role": role, "email": row.get::<_, &str>(4), "decision": decision,
+                "invitationEmailStatus": row.get::<_, Option<&str>>(10),
+                "completionEmailStatus": row.get::<_, Option<&str>>(11),
+            })
+        })
+        .collect();
+    Ok(Json(json!({
+        "envelopeId": id, "status": status, "revisionId": row.get::<_, &str>(2),
+        "participants": participants, "invitation": next, "notifyByEmail": notify_by_email,
+        "finalPdfSha256": row.get::<_, Option<&str>>(7),
+        "evidenceSha256": row.get::<_, Option<&str>>(8),
+    })))
+}
+
+pub async fn revoke(
+    State(app): State<Arc<App>>,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+) -> Result<Json<Value>> {
+    let sender = project(&app, &headers).await?;
+    let mut db = app.db.get().await?;
+    let tx = db.transaction().await?;
+    let row = tx
+        .query_opt(
+            "SELECT status FROM signing_envelopes WHERE id = $1 AND project = $2 FOR UPDATE",
+            &[&id, &sender.project],
+        )
+        .await?
+        .ok_or_else(Failure::missing)?;
+    match row.get::<_, &str>(0) {
+        "revoked" => {}
+        "open" => {
+            let changed = tx
+                .execute(
+                    "UPDATE signing_envelopes SET status = 'revoked'
+                 WHERE id = $1 AND expires_at > clock_timestamp()",
+                    &[&id],
+                )
+                .await?;
+            if changed == 0 {
+                return Err(Failure::conflict("envelope_expired"));
+            }
+        }
+        _ => return Err(Failure::conflict("envelope_closed")),
+    }
+    tx.commit().await?;
+    Ok(Json(json!({"status": "revoked"})))
+}
+
+pub async fn view(
+    State(app): State<Arc<App>>,
+    Extension(InvitationOrigin(origin)): Extension<InvitationOrigin>,
+    headers: HeaderMap,
+) -> Result<Json<Value>> {
+    let hash = token_sha(&headers)?;
+    let row = app.db.get().await?.query_opt(
+        "SELECT e.status, e.revision_id, r.pdf_sha, r.fields, r.pages, p.position, p.decision, prior.decision
+         FROM signing_participants p JOIN signing_envelopes e ON e.id = p.envelope_id
+         JOIN signing_revisions r ON r.id = e.revision_id AND r.project = e.project
+         JOIN signing_participants prior ON prior.envelope_id = e.id AND prior.position = 0
+         LEFT JOIN signing_artifacts a ON a.envelope_id = e.id
+         WHERE p.token_sha = $1 AND ($2::text IS NULL OR e.signer_origin = $2)
+           AND (CASE WHEN e.status = 'available' THEN a.published_at + interval '7 days'
+                     ELSE e.expires_at END) > clock_timestamp()
+           AND (p.position = 0 OR prior.decision->>'action' = 'accept')",
+        &[&hash, &origin],
+    ).await?.ok_or_else(Failure::missing)?;
+    let index = position(row.get(5));
+    let prior: Option<Value> = row.get(7);
+    let state: &str = row.get(0);
+    let decision: Option<Value> = row.get(6);
+    let prior = prior.filter(|_| index != 0).map(|value| {
+        json!({
+            "receiptId": value["receiptId"], "name": value["name"], "role": value["role"],
+        })
+    });
+    Ok(Json(json!({
+        "status": state, "revisionId": row.get::<_, &str>(1), "pdfSha256": row.get::<_, &str>(2),
+        "fields": row.get::<_, Value>(3), "pages": row.get::<_, Value>(4),
+        "role": ROLES[index], "decision": decision, "priorAcceptance": prior,
+        "consentVersion": CONSENT_VERSION, "consent": CONSENT,
+    })))
+}
+
+#[derive(Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+enum Action {
+    Accept,
+    Decline,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Decision {
+    revision_id: String,
+    pdf_sha256: String,
+    action: Action,
+    name: Option<String>,
+    prior_acceptance_id: Option<String>,
+    consent_version: Option<String>,
+    consent: bool,
+}
+
+pub async fn decide(
+    State(app): State<Arc<App>>,
+    Extension(InvitationOrigin(origin)): Extension<InvitationOrigin>,
+    request: Request,
+) -> Result<Json<Value>> {
+    let hash = token_sha(request.headers())?;
+    let (body, input): (_, Decision) = read_body(&app, request).await?;
+    let body_sha = digest(&body);
+    let mut connection = app.db.get().await?;
+    let tx = connection.transaction().await?;
+    let envelope = tx
+        .query_opt(
+            "SELECT e.id, e.status, r.id, r.pdf_sha, r.fields
+         FROM signing_envelopes e JOIN signing_participants p ON p.envelope_id = e.id
+         JOIN signing_revisions r ON r.id = e.revision_id AND r.project = e.project
+         WHERE p.token_sha = $1 AND ($2::text IS NULL OR e.signer_origin = $2)
+           AND e.expires_at > clock_timestamp() FOR UPDATE OF e",
+            &[&hash, &origin],
+        )
+        .await?
+        .ok_or_else(Failure::missing)?;
+    let id: &str = envelope.get(0);
+    let participant = tx
+        .query_one(
+            "SELECT id, position, email, decision, request_sha
+        FROM signing_participants WHERE envelope_id = $1 AND token_sha = $2",
+            &[&id, &hash],
+        )
+        .await?;
+    if let Some(receipt) = participant.get::<_, Option<Value>>(3) {
+        if participant.get::<_, Option<&str>>(4) == Some(body_sha.as_str()) {
+            return Ok(Json(receipt));
+        }
+        return Err(Failure::conflict("decision_already_recorded"));
+    }
+    if envelope.get::<_, &str>(1) != "open" {
+        return Err(Failure::conflict("envelope_closed"));
+    }
+    if input.revision_id != envelope.get::<_, &str>(2)
+        || input.pdf_sha256 != envelope.get::<_, &str>(3)
+    {
+        return Err(Failure::conflict("revision_hash_mismatch"));
+    }
+    let index = position(participant.get(1));
+    let prior: Option<String> =
+        if index == 0 {
+            None
+        } else {
+            let row = tx.query_one(
+            "SELECT decision FROM signing_participants WHERE envelope_id = $1 AND position = 0",
+            &[&id],
+        ).await?;
+            let decision: Option<Value> = row.get(0);
+            let receipt = decision
+                .as_ref()
+                .filter(|decision| decision["action"] == "accept")
+                .and_then(|decision| decision["receiptId"].as_str())
+                .ok_or_else(|| Failure::conflict("waiting_for_first_signer"))?;
+            Some(receipt.to_owned())
+        };
+    if input.prior_acceptance_id != prior {
+        return Err(Failure::conflict("prior_acceptance_changed"));
+    }
+    let name = input.name.as_deref();
+    let accept = input.action == Action::Accept;
+    if accept {
+        let fields: Value = envelope.get(4);
+        let width = fields[index]["width"].as_f64().ok_or_else(Failure::internal)?;
+        if !name.is_some_and(|name| {
+            pressjet_engine::valid_signing_name(name)
+                && (width - 12.0) >= 6.0 * 1.1 * name.chars().count() as f64
+        }) {
+            return Err(Failure::invalid("signature_name_invalid", Value::Null));
+        }
+        if !input.consent || input.consent_version.as_deref() != Some(CONSENT_VERSION) {
+            return Err(Failure::invalid("consent_required", Value::Null));
+        }
+    } else if input.consent || input.consent_version.is_some() || name.is_some() {
+        return Err(Failure::bad("decline_has_signature_values"));
+    }
+    let existing: &str = participant.get(0);
+    let now = tx.query_one(
+        "SELECT to_char(moment AT TIME ZONE 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"'), moment < expires_at
+         FROM signing_envelopes CROSS JOIN (SELECT clock_timestamp() AS moment) t WHERE id = $1",
+        &[&id],
+    ).await?;
+    if !now.get::<_, bool>(1) {
+        return Err(Failure::conflict("envelope_expired"));
+    }
+    let receipt = json!({
+        "receiptId": new_id()?, "role": ROLES[index], "action": if accept {"accept"} else {"decline"},
+        "envelopeId": id, "revisionId": input.revision_id, "pdfSha256": input.pdf_sha256,
+        "name": name, "email": participant.get::<_, &str>(2), "participantId": existing,
+        "accessMethod": "invitation-link",
+        "consentVersion": input.consent_version, "consent": accept.then_some(CONSENT),
+        "priorAcceptanceId": prior, "acceptedAt": now.get::<_, &str>(0),
+    });
+    tx.execute(
+        "UPDATE signing_participants SET decision = $1, request_sha = $2 WHERE id = $3",
+        &[&receipt, &body_sha, &existing],
+    )
+    .await?;
+    if !accept {
+        tx.execute("UPDATE signing_envelopes SET status = 'declined' WHERE id = $1", &[&id])
+            .await?;
+    } else if index == 1 {
+        tx.execute("UPDATE signing_envelopes SET status = 'finalizing' WHERE id = $1", &[&id])
+            .await?;
+        tx.execute("INSERT INTO signing_close_jobs (envelope_id) VALUES ($1)", &[&id]).await?;
+    } else {
+        database::enqueue_invitation(&tx, id, 1).await?;
+    }
+    tx.commit().await?;
+    Ok(Json(receipt))
+}
+
+pub async fn sender_artifact(
+    State(app): State<Arc<App>>,
+    Path((id, kind)): Path<(String, String)>,
+    headers: HeaderMap,
+) -> Result<Response> {
+    let sender = project(&app, &headers).await?;
+    let (columns, filename, media) = final_artifact(&kind)?;
+    let row = app
+        .db
+        .get()
+        .await?
+        .query_opt(
+            &format!(
+        "SELECT {columns} FROM signing_artifacts a JOIN signing_envelopes e ON e.id = a.envelope_id
+         WHERE e.id = $1 AND e.project = $2 AND e.status = 'available'"
+    ),
+            &[&id, &sender.project],
+        )
+        .await?
+        .ok_or_else(Failure::missing)?;
+    attachment(row.get(0), &row.get::<_, String>(1), filename, media)
+}
+
+pub async fn participant_artifact(
+    State(app): State<Arc<App>>,
+    Path(kind): Path<String>,
+    Extension(InvitationOrigin(origin)): Extension<InvitationOrigin>,
+    headers: HeaderMap,
+) -> Result<Response> {
+    let hash = token_sha(&headers)?;
+    let connection = app.db.get().await?;
+    if kind == "original" {
+        let row = connection
+            .query_opt(
+                "SELECT r.pdf, r.pdf_sha FROM signing_participants p
+             JOIN signing_envelopes e ON e.id = p.envelope_id
+             JOIN signing_revisions r ON r.id = e.revision_id AND r.project = e.project
+             JOIN signing_participants prior ON prior.envelope_id = e.id AND prior.position = 0
+             LEFT JOIN signing_artifacts a ON a.envelope_id = e.id
+             WHERE p.token_sha = $1 AND ($2::text IS NULL OR e.signer_origin = $2)
+               AND (CASE WHEN e.status = 'available' THEN a.published_at + interval '7 days'
+                         ELSE e.expires_at END) > clock_timestamp()
+               AND e.status IN ('open','finalizing','available')
+               AND (p.position = 0 OR prior.decision->>'action' = 'accept')",
+                &[&hash, &origin],
+            )
+            .await?
+            .ok_or_else(Failure::missing)?;
+        return attachment(
+            row.get(0),
+            &row.get::<_, String>(1),
+            "inline; filename=agreement.pdf",
+            "application/pdf",
+        );
+    }
+    let (columns, filename, media) = final_artifact(&kind)?;
+    let row = connection
+        .query_opt(
+            &format!(
+        "SELECT {columns} FROM signing_artifacts a JOIN signing_envelopes e ON e.id = a.envelope_id
+         JOIN signing_participants p ON p.envelope_id = e.id
+         WHERE p.token_sha = $1 AND ($2::text IS NULL OR e.signer_origin = $2)
+           AND e.status = 'available' AND p.decision->>'action' = 'accept'
+           AND a.published_at + interval '7 days' > clock_timestamp()"
+    ),
+            &[&hash, &origin],
+        )
+        .await?
+        .ok_or_else(Failure::missing)?;
+    attachment(row.get(0), &row.get::<_, String>(1), filename, media)
+}
+
+fn final_artifact(kind: &str) -> Result<(&'static str, &'static str, &'static str)> {
+    match kind {
+        "pdf" => {
+            Ok(("a.pdf, a.pdf_sha", "attachment; filename=signed-agreement.pdf", "application/pdf"))
+        }
+        "evidence" => Ok((
+            "a.evidence, a.evidence_sha",
+            "attachment; filename=signing-evidence.p7m",
+            "application/pkcs7-mime",
+        )),
+        _ => Err(Failure::missing()),
+    }
+}
