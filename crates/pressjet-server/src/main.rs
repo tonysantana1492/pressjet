@@ -989,6 +989,13 @@ mod tests {
         let body = skill.splitn(3, "---\n").nth(2).expect("front matter");
 
         assert_eq!(body.trim_start(), SKILL, "run scripts/sync-skill.sh");
+
+        let plugin_path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../plugins/claude-code/skills/pressjet-pdf/SKILL.md"
+        );
+        let plugin_skill = std::fs::read_to_string(plugin_path).expect("the plugin skill file");
+        assert_eq!(plugin_skill, skill, "run scripts/sync-skill.sh");
     }
 
     /// Every `pressjet guide <topic>` the skill sends an agent to exists.

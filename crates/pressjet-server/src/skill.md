@@ -1,5 +1,9 @@
 # PDFs with Pressjet
 
+If Pressjet MCP tools are available, call `check_document` with either a native document path or
+both `template` and `data` paths in the workspace. Fix diagnostics, then call `render_document`
+with the same inputs and return the PDF path. Call `authoring_guide` for format help.
+
 Write a Python script that prints the document as JSON, then render it. One command runs the
 script with `python3`, writes the PDF and checks it:
 
