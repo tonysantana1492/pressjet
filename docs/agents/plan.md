@@ -1,8 +1,9 @@
 # Pressjet for AI agents: plan
 
 The initial 16-session study established a baseline for the agent workflow. The follow-up
-compares the default and Pressjet configurations across 72 sessions. Phase 1 has two open
-items listed below, and the local template work in phase 3 is available in the TypeScript SDK.
+compares the default and Pressjet configurations across 72 sessions. Beta 2 ships the native CLI
+through npm and PyPI, with clean installs verified on both supported Linux architectures. The
+TypeScript SDK includes local templates with data and bounded expansion.
 [Agent benchmark](../../reports/pdf-agent-benchmark.md) · [Template authoring and scaling](../../reports/pdf-generation-tokens.md)
 
 ## Goal
@@ -76,7 +77,7 @@ repetition per cell, so it indicates and does not prove.
   judged by its own contestant.
 - Exit: a results table for Claude Code and Codex, with and without Pressjet, in the README.
 
-### Phase 1: the sandbox channel (built, two items open)
+### Phase 1: the sandbox channel
 
 | Item | Where | State |
 | --- | --- | --- |
@@ -87,7 +88,8 @@ repetition per cell, so it indicates and does not prove.
 | Agent Skill | `skills/pressjet-pdf/` | done |
 | Agent docs | `docs/agents/`, `llms.txt` | done |
 | `check()` in the four SDKs | `sdks/*` | done |
-| Binary on npm, PyPI and GitHub Releases | release workflow | not started; needs registry accounts |
+| GitHub Releases binaries for Linux x86-64 and ARM64 | release workflow | available since Beta 1 |
+| Binary on npm and PyPI | [Installation guide](../beta.md#choose-an-sdk) | published, with clean installs verified on Linux x86-64 and ARM64 |
 | A symbol fallback font (arrows, check marks, technical symbols) | `crates/pressjet-engine/fonts` | done: DejaVu Sans |
 
 Exit: an agent with only the binary and the skill produces and corrects a PDF with no server and
@@ -98,20 +100,30 @@ not, keep the tree and publish provider-safe schema profiles for structured outp
 
 ### Phase 2: MCP in the binary
 
-- `pressjet mcp` over stdio and `POST /mcp` (Streamable HTTP) on the existing server, accepting
-  both the 2026-07-28 stateless revision and the 2025-11-25 handshake.
+- Implemented in source: [`pressjet mcp` over stdio](README.md#connect-an-mcp-client-over-stdio),
+  with the 2026-07-28 stateless revision and the 2025-11-25 handshake.
+- Implemented in source: [`POST /mcp` over Streamable HTTP](README.md#connect-an-mcp-client-over-http)
+  on the existing server, with scoped artifact links and authenticated downloads.
 - Tools, one operation each, with `title` and `readOnlyHint` or `destructiveHint`:
-  `check_document` (read), `render_document` (write), `preview_pages` (read), `merge_pdfs`
+  `check_document` (read), `render_document` (write), `preview_pages` (writes local PNGs over stdio), `merge_pdfs`
   (write), `sign_pdf` (write), `authoring_guide` (read).
 - Results are small `structuredContent` plus a `resource_link` (HTTP) or a file path (stdio). No
   base64 PDF in a tool result: clients cut results at about 25,000 tokens.
-- Listing: the official MCP Registry, and one repository that is both a Claude Code marketplace
-  and a Gemini CLI extension. The Anthropic and OpenAI directories need a production remote server
-  and move to phase 4.
+- Beta 4 is published on npm and PyPI. Clean installs on Linux x86-64 and ARM64 passed both
+  transport checks with both MCP revisions.
+  [Registry verification](https://github.com/tonysantana1492/pressjet/actions/runs/46321908666)
+- List Pressjet in the official MCP Registry. Package the local integration for Codex,
+  Claude Code and Gemini CLI. For Codex, document the stdio setup and evaluate a desktop plugin
+  that bundles the Pressjet Agent Skill and MCP configuration. Verify tool discovery and
+  multipage invoice rendering in each client.
+  [Codex MCP setup](https://learn.chatgpt.com/docs/extend/mcp?surface=cli)
+- Evaluate public listings for a hosted integration in phase 4, alongside production remote MCP.
 
 ### Phase 3: reuse
 
-- Local SDK templates with data, bounded expansion and a CLI are implemented.
+- Local templates with data and bounded expansion are available through the TypeScript SDK and
+  `pressjet-template`. Beta 3 also provides `pressjet template check` and
+  `pressjet template render` for the same v1 files.
   [Authoring contract and examples](templates.md)
 - Hosted templates stored by content digest and rendered with data (`template` + `data`), so a repeated
   document spends no layout tokens. The agent designs the template once and proves it with the

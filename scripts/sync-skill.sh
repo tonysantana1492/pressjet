@@ -10,4 +10,5 @@ front=$(awk 'NR == 1 && /^---$/ { inside = 1; print; next } inside { print } ins
 
 { printf '%s\n\n' "$front"; cat "$guide"; } > "$skill.new"
 mv "$skill.new" "$skill"
+cp "$skill" "$root/plugins/claude-code/skills/pressjet-pdf/SKILL.md"
 echo "$skill"

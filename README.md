@@ -11,8 +11,8 @@
 </p>
 
 <p align="center">
-  <a href="https://tonysantana1492.github.io/pressjet/#playground"><img src="https://img.shields.io/badge/Playground-Try_in_browser-B54221?style=for-the-badge" alt="Try the browser playground"></a>
-  <a href="https://github.com/tonysantana1492/pressjet/releases/tag/v0.1.0-beta.1"><img src="https://img.shields.io/badge/Beta_1-Downloads-245741?style=for-the-badge" alt="Download Pressjet Beta 1"></a>
+  <a href="https://pressjet.dev/#playground"><img src="https://img.shields.io/badge/Playground-Try_in_browser-B54221?style=for-the-badge" alt="Try the browser playground"></a>
+  <a href="https://github.com/tonysantana1492/pressjet/releases/tag/v0.1.0-beta.5"><img src="https://img.shields.io/badge/Beta_5-Downloads-245741?style=for-the-badge" alt="Download Pressjet Beta 5"></a>
   <a href="docs/self-hosting.md"><img src="https://img.shields.io/badge/Docker-Self--host-254960?style=for-the-badge" alt="Self-host Pressjet with Docker"></a>
 </p>
 
@@ -20,8 +20,8 @@
   <a href="#quick-start">Quick start</a> ·
   <a href="docs/document-format.md">Document format</a> ·
   <a href="#sdks">SDKs</a> ·
-  <a href="https://tonysantana1492.github.io/pressjet/#benchmarks">Interactive benchmarks</a> ·
-  <a href="https://tonysantana1492.github.io/pressjet/blog/">Blog</a>
+  <a href="https://pressjet.dev/#benchmarks">Interactive benchmarks</a> ·
+  <a href="https://pressjet.dev/blog/">Blog</a>
 </p>
 
 <p align="center">
@@ -42,7 +42,7 @@
 
 ## Measured performance
 
-**17 pages in 30.88 ms.** On a 500-item invoice, Pressjet served native JSON in 62.4–98.2% less time than Gotenberg, Browserless, dompdf, jsPDF, react-pdf and WeasyPrint, and the same invoice from HTML in 53.82 ms. These are median HTTP times from 21 warm sequential requests per configuration on one logical CPU. [Compare timings, CPU and memory](https://tonysantana1492.github.io/pressjet/#benchmarks) · [Method and data](#benchmarks)
+**17 pages in 30.88 ms.** On a 500-item invoice, Pressjet served native JSON in 62.4–98.2% less time than Gotenberg, Browserless, dompdf, jsPDF, react-pdf and WeasyPrint, and the same invoice from HTML in 53.82 ms. These are median HTTP times from 21 warm sequential requests per configuration on one logical CPU. [Compare timings, CPU and memory](https://pressjet.dev/#benchmarks) · [Method and data](#benchmarks)
 
 **A 47-page lease in 116.2 ms from the same HTML.** Gotenberg took 405.6 ms and peaked at 569 MiB;
 Pressjet peaked at 22 MiB with the same pages, text and page starts. [Migration benchmark](#moving-documents-off-gotenberg)
@@ -50,7 +50,7 @@ Pressjet peaked at 22 MiB with the same pages, text and page starts. [Migration 
 **Agents spend less with Pressjet.** Claude Code used 38.7% fewer output tokens and 29.0% less
 time, and Codex 52.8% and 45.0%, than with their own PDF code. [Agent study](#measured-pdf-exports-with-claude-code-and-codex)
 
-**20 pages in 24.4 ms over HTTP.** The batch of itemized invoices took a median of 24.4 ms from Pressjet JSON and 332.1 ms from Gotenberg HTML. At 200 pages the medians were 269.4 ms and 1,237.0 ms. [Invoice downloads](https://tonysantana1492.github.io/pressjet/?pages=200#native-benchmark) · [Benchmark and raw data](bench/invoice-batch)
+**20 pages in 24.4 ms over HTTP.** The batch of itemized invoices took a median of 24.4 ms from Pressjet JSON and 332.1 ms from Gotenberg HTML. At 200 pages the medians were 269.4 ms and 1,237.0 ms. [Invoice downloads](https://pressjet.dev/?pages=200#native-benchmark) · [Benchmark and raw data](bench/invoice-batch)
 
 ## Why Pressjet
 
@@ -104,17 +104,16 @@ Run the server:
 
 ```bash
 export PRESSJET_API_KEY="$(openssl rand -hex 32)"
-docker run -d --rm -p 127.0.0.1:8080:8080 -e PRESSJET_API_KEY ghcr.io/tonysantana1492/pressjet:0.1.0-beta.1
+docker run -d --rm -p 127.0.0.1:8080:8080 -e PRESSJET_API_KEY ghcr.io/tonysantana1492/pressjet:0.1.0-beta.5
 ```
 
 To build the image from a source checkout:
-`docker build -t ghcr.io/tonysantana1492/pressjet:0.1.0-beta.1 .`
+`docker build -t ghcr.io/tonysantana1492/pressjet:0.1.0-beta.5 .`
 
 Render from TypeScript:
 
 ```bash
-release=https://github.com/tonysantana1492/pressjet/releases/download/v0.1.0-beta.1
-npm install "$release/pressjet-0.1.0-beta.1.tgz"
+npm install pressjet@0.1.0-beta.5
 ```
 
 ```ts
@@ -155,7 +154,21 @@ curl -s http://localhost:8080/v1/generate \
           {"type":"text","properties":{},"children":["Hello, PDF"]}]}]}}' > hello.pdf
 ```
 
-### Print an existing HTML invoice
+### Pressjet for Claude Code
+
+Install the plugin from the Pressjet marketplace on Linux x86-64 or ARM64 with Node.js 22 or newer.
+Run this command in Claude Code.
+
+```text
+/plugin install pressjet --marketplace tonysantana1492/pressjet
+```
+
+The plugin bundles the Pressjet Agent Skill and launches the pinned npm package over local MCP.
+npm downloads the package on first use. Pressjet processes document and template files in your
+workspace and writes PDFs there. Pressjet makes no network requests while rendering.
+Use `/mcp` to check the connection. [MCP setup and two-page invoice example](docs/agents/README.md#connect-an-mcp-client-over-stdio)
+
+## Print an existing HTML invoice
 
 Call `await pressjet.html(populatedHtml)`: the HTML and its print CSS compile into the native format and render with the same engine. Five lease documents print page for page as Chrome prints them ([lease benchmark](bench/leases/README.md)), with `@page` margin boxes, running headers, tables with repeated headers, `@font-face` and PDF/A-2b or PDF/UA-1 output. A WeasyPrint reference service can be added with `engine: "reference"`. [What the compiler reads](docs/html.md) · [Deployment](docs/self-hosting.md#print-existing-html)
 
@@ -169,7 +182,7 @@ Add `"verification": { "id": "OH-2026-0417", "url": "https://verify.example.com/
 | --- | --- | --- |
 | TypeScript / JavaScript | SDK tarball and matching Linux renderer for local export | [TypeScript SDK](sdks/typescript) |
 | Python | Universal wheel for Python 3.11+ | [Python SDK](sdks/python) |
-| Go | `go get github.com/tonysantana1492/pressjet/sdks/go@v0.1.0-beta.1` | [Go SDK](sdks/go) |
+| Go | `go get github.com/tonysantana1492/pressjet/sdks/go@v0.1.0-beta.5` | [Go SDK](sdks/go) |
 | PHP | ZIP as a Composer path repository | [PHP SDK](sdks/php) |
 | Other languages | HTTP + JSON | [OpenAPI](spec/openapi.yaml) |
 
@@ -208,11 +221,11 @@ One image, configured with environment variables:
 ```bash
 docker run -d -p 8080:8080 \
   -e PRESSJET_API_KEYS_FILE=/keys/keys.json -v $PWD/keys:/keys:ro \
-  ghcr.io/tonysantana1492/pressjet:0.1.0-beta.1
+  ghcr.io/tonysantana1492/pressjet:0.1.0-beta.5
 ```
 
 ```bash
-docker run --rm ghcr.io/tonysantana1492/pressjet:0.1.0-beta.1 keys new --id my-backend
+docker run --rm ghcr.io/tonysantana1492/pressjet:0.1.0-beta.5 keys new --id my-backend
 ```
 
 prints a new key and the line to add to the key file. The file is re-read when it changes, so keys
@@ -369,7 +382,7 @@ lease check confirms the same text and page starts on every page.
 On the 47-page lease, moving the same HTML to Pressjet cut HTTP time by **71.4%**, CPU time by
 **71.8%** and peak memory by **96.1%** (569 MiB to 22 MiB). [Method and page-for-page check](bench/leases/README.md) ·
 [Individual requests](bench/leases/results/resources.csv) ·
-[Move one invoice off Gotenberg](https://tonysantana1492.github.io/pressjet/blog/migrate-one-invoice.html)
+[Move one invoice off Gotenberg](https://pressjet.dev/blog/migrate-one-invoice.html)
 
 ### Invoice batches
 

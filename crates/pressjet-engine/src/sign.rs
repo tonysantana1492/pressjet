@@ -158,6 +158,11 @@ pub fn read_signature_details(value: Option<&Value>) -> Result<SignatureDetails,
     })
 }
 
+/// Signs a PDF using the same signature details as a v1 sign request.
+pub fn sign_pdf(bytes: &[u8], details: Option<&Value>, signer: &Signer) -> Result<Vec<u8>, String> {
+    sign_document(bytes, &read_signature_details(details)?, signer)
+}
+
 /// A PDF text string: plain when ASCII, UTF-16 with a byte order mark otherwise.
 fn text_string(text: &str) -> Object {
     if text.is_ascii() {

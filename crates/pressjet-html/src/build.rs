@@ -146,6 +146,9 @@ pub struct Computed {
     pub values: HashMap<String, String>,
     /// Font size in points.
     pub font_size: f32,
+    /// The elements whose font sizes apply to inherited CSS lengths.
+    line_height_source: usize,
+    letter_spacing_source: usize,
 }
 
 impl Computed {
@@ -158,25 +161,11 @@ impl Computed {
     }
 }
 
-/// Font sizes of the CSS keywords, in points (`medium` is 16px).
-fn keyword_size(keyword: &str) -> Option<f32> {
-    Some(match keyword {
-        "xx-small" => 7.0,
-        "x-small" => 7.5,
-        "small" => 9.75,
-        "medium" => 12.0,
-        "large" => 13.5,
-        "x-large" => 18.0,
-        "xx-large" => 24.0,
-        "xxx-large" => 36.0,
-        _ => return None,
-    })
-}
-
 /// Resolves inheritance and font sizes, parents first (elements are in document order).
 pub fn compute(
     elements: &[Element],
     declared: &[HashMap<String, Declared>],
+    default_font_family: &str,
     diagnostics: &mut Diagnostics,
 ) -> Vec<Computed> {
     let mut computed: Vec<Computed> = Vec::with_capacity(elements.len());
@@ -187,6 +176,10 @@ pub fn compute(
         let parent = element.parent.map(|parent| computed[parent].clone());
         let parent_size = parent.as_ref().map_or(12.0, |parent| parent.font_size);
         let root_size = computed.get(1).map_or(12.0, |root| root.font_size);
+        let mut line_height_source =
+            parent.as_ref().map_or(index, |style| style.line_height_source);
+        let mut letter_spacing_source =
+            parent.as_ref().map_or(index, |style| style.letter_spacing_source);
         let mut values: HashMap<String, String> = HashMap::new();
         let environment = element
             .parent
@@ -207,23 +200,33 @@ pub fn compute(
                 continue;
             }
             let value = declaration.resolved(name, &environment);
-            let value = value
-                .as_deref()
-                .unwrap_or(if INHERITED.contains(&name.as_str()) { "inherit" } else { "initial" })
-                .trim();
+            let value = value.as_deref().unwrap_or("unset").trim();
+            let keyword = match css::css_wide_keyword(value) {
+                Some("unset") if INHERITED.contains(&name.as_str()) => Some("inherit"),
+                Some("unset") => Some("initial"),
+                keyword => keyword,
+            };
 
-            if value == "inherit" {
-                if let Some(value) = parent.as_ref().and_then(|parent| parent.values.get(name)) {
-                    values.insert(name.clone(), value.clone());
+            if keyword == Some("inherit")
+                && let Some(value) = parent.as_ref().and_then(|parent| parent.values.get(name))
+            {
+                values.insert(name.clone(), value.clone());
+                continue;
+            }
+
+            let value = if matches!(keyword, Some("initial" | "inherit")) {
+                match name.as_str() {
+                    "font-family" => default_font_family,
+                    "font-size" => "medium",
+                    "font-style" | "font-weight" | "line-height" | "letter-spacing" => "normal",
+                    _ => {
+                        values.remove(name);
+                        continue;
+                    }
                 }
-
-                continue;
-            }
-
-            if matches!(value, "initial" | "unset" | "revert") {
-                values.remove(name);
-                continue;
-            }
+            } else {
+                value
+            };
 
             if !KNOWN.contains(&name.as_str()) && !HARMLESS.contains(&name.as_str()) {
                 if !ignored.contains(name) {
@@ -233,13 +236,18 @@ pub fn compute(
                 continue;
             }
 
+            match name.as_str() {
+                "line-height" => line_height_source = index,
+                "letter-spacing" => letter_spacing_source = index,
+                _ => {}
+            }
             values.insert(name.clone(), value.to_owned());
         }
 
         let font_size = match values.get("font-size").map(String::as_str) {
             Some("smaller") => parent_size / 1.2,
             Some("larger") => parent_size * 1.2,
-            Some(size) => keyword_size(size).unwrap_or_else(|| {
+            Some(size) => css::keyword_size(size).unwrap_or_else(|| {
                 match css::length(size, parent_size, root_size) {
                     Some(Length::Points(points)) => points,
                     Some(Length::Percent(percent)) => parent_size * percent / 100.0,
@@ -250,7 +258,7 @@ pub fn compute(
         };
 
         values.insert("font-size".to_owned(), format!("{font_size}pt"));
-        computed.push(Computed { values, font_size });
+        computed.push(Computed { values, font_size, line_height_source, letter_spacing_source });
         environments.push(environment);
     }
 
@@ -435,7 +443,11 @@ fn text_style(computed: &Computed, parent: Option<&Computed>, native: &mut Nativ
         let weight = match computed.get("font-weight").unwrap_or("normal") {
             "bold" | "bolder" => json!(700),
             "normal" | "lighter" => json!(400),
-            number => number.parse::<u16>().map_or(json!(400), |weight| json!(weight)),
+            number => match css::font_weight_number(number) {
+                Some(weight) if weight.fract() == 0.0 => json!(weight as u16),
+                Some(weight) => json!(weight),
+                None => json!(400),
+            },
         };
 
         native.set("fontWeight", weight);
@@ -449,8 +461,8 @@ fn text_style(computed: &Computed, parent: Option<&Computed>, native: &mut Nativ
 
     if changed("line-height") {
         let value = computed.get("line-height").unwrap_or("normal");
-        let height = if value == "normal" {
-            None
+        let height = if value.eq_ignore_ascii_case("normal") {
+            Some(json!("normal"))
         } else if let Ok(multiple) = value.parse::<f32>() {
             Some(json!(multiple))
         } else {
@@ -478,7 +490,12 @@ fn text_style(computed: &Computed, parent: Option<&Computed>, native: &mut Nativ
     }
 
     if changed("letter-spacing") {
-        native.set_length("letter-spacing", "letterSpacing");
+        if computed.get("letter-spacing").is_some_and(|value| value.eq_ignore_ascii_case("normal"))
+        {
+            native.set("letterSpacing", json!(0));
+        } else {
+            native.set_length("letter-spacing", "letterSpacing");
+        }
     }
 
     for name in ["orphans", "widows"] {
@@ -744,11 +761,8 @@ pub fn fit_print_body(
 /// relative units resolved later already scale with their containing block or font.
 pub fn scale_print_body(elements: &[Element], styles: &mut [Computed], scale: f32) {
     for (element, style) in elements.iter().zip(styles) {
-        // Browser print cells have more leading than the native text default. Keep the
-        // normal leading proportional before breaking a shrunk table into pages.
-        if matches!(element.name.as_str(), "td" | "th")
-            && matches!(style.get("line-height"), None | Some("normal"))
-        {
+        // Preserve the pagination adjustment for cells with no CSS line-height.
+        if matches!(element.name.as_str(), "td" | "th") && style.get("line-height").is_none() {
             style.values.insert("line-height".into(), "1.2".into());
         }
         style.font_size *= scale;
@@ -1111,11 +1125,37 @@ impl Context<'_> {
     pub fn running_block(&mut self, index: usize) -> Option<Value> {
         let (mut block, _) = self.block(index)?;
 
-        if let Some(style) = block["properties"]["style"].as_object_mut() {
+        if let Some(style) = block["properties"].get_mut("style").and_then(Value::as_object_mut) {
             for key in ["marginTop", "marginBottom", "position", "top", "bottom"] {
                 style.remove(key);
             }
         }
+
+        // The block will inherit from the page instead of its DOM parent. Write its full
+        // text style, resolving inherited lengths against the font where they were specified.
+        let mut computed = self.computed[index].clone();
+        for (name, source) in [
+            ("line-height", computed.line_height_source),
+            ("letter-spacing", computed.letter_spacing_source),
+        ] {
+            let Some(value) = computed.get(name) else { continue };
+            let font_size = self.computed[source].font_size;
+            let points = match css::length(value, font_size, self.root_size) {
+                Some(Length::Points(points)) => points,
+                Some(Length::Percent(percent)) if name == "line-height" => {
+                    font_size * percent / 100.0
+                }
+                _ => continue,
+            };
+            computed.values.insert(name.into(), format!("{points}pt"));
+        }
+
+        let mut native =
+            Native { style: Map::new(), computed: &computed, root_size: self.root_size };
+        text_style(&computed, None, &mut native);
+        // Keep the original block's alignment override, if any, or use the margin box's.
+        native.style.remove("textAlign");
+        set_style(&mut block, native.style);
 
         Some(block)
     }
@@ -1490,14 +1530,18 @@ impl Context<'_> {
         // nothing (no style, no other property) can take the block's box as well. A child with
         // styles of its own (a paragraph in a div, an absolutely placed span) keeps its box,
         // colour, size and position inside this block instead of taking the block's. A fixed
-        // child still takes the block's place: the paginator repeats a fixed node on every page
-        // only where no other block holds it.
-        let only_text = children.len() == 1
-            && children[0]["type"] == "text"
-            && (adds_nothing(&children[0]) || children[0]["properties"]["fixed"] == true)
-            && !flex;
+        // child still takes the block's place, so the paginator repeats it on every page, unless
+        // its own typography needs its own inheritance boundary.
+        let only_text = children.len() == 1 && children[0]["type"] == "text" && !flex;
+        let child_has_typography = only_text
+            && ["fontFamily", "fontSize", "fontWeight", "fontStyle", "lineHeight", "letterSpacing"]
+                .into_iter()
+                .any(|key| children[0]["properties"]["style"].get(key).is_some());
+        let merge = only_text
+            && (adds_nothing(&children[0])
+                || (children[0]["properties"]["fixed"] == true && !child_has_typography));
 
-        if only_text {
+        if merge {
             // A block that holds only inline content is one text node with the block's box.
             let mut text = children.into_iter().next()?;
 
@@ -1616,6 +1660,7 @@ impl Context<'_> {
             set_property(value, "fixed", json!(true));
         }
 
+        let role_now = value["properties"]["role"].as_str();
         let role = match name {
             "h1" | "h2" | "h3" | "h4" | "h5" | "h6" => {
                 // The bookmark and the tag take a heading's text from its own node: a heading
@@ -1631,6 +1676,21 @@ impl Context<'_> {
                 None
             }
             "p" if value["type"] == "text" => Some("paragraph"),
+            // The items carry listItem; PDF/UA needs them inside a list element (L). A list of one
+            // item with a block display is that item's text node: the list's role wins, and the
+            // engine adds the LI.
+            "ul" | "ol" | "menu"
+                if match role_now {
+                    None => value["type"] == "view",
+                    Some(role) => role == "listItem" && value["type"] == "text",
+                } =>
+            {
+                Some("list")
+            }
+            // An li with a block, flex or grid display is one item, laid out as its display says;
+            // the engine puts its content in an LBody. An li holding only a paragraph is that
+            // paragraph's text node: the item's role wins.
+            "li" if matches!(role_now, None | Some("paragraph")) => Some("listItem"),
             "blockquote" => Some("quote"),
             "section" | "article" => Some("section"),
             "figcaption" | "caption" => Some("caption"),

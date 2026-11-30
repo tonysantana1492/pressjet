@@ -739,3 +739,8 @@ $("#run-size").onclick = () => {
   }
   if (tabs.length) select(tabs[0], false);
 }
+
+// Collapsing the feature panels changes the position of the FAQ on initial load.
+if (location.hash === "#faq") {
+  $("#faq").scrollIntoView({ behavior: "instant" });
+}

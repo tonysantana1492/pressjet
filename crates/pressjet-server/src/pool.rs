@@ -82,10 +82,17 @@ impl Served {
 /// A finished job: the output bytes, or why there are none.
 pub type Outcome = Result<Bytes, Failure>;
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Format {
+    Json,
+    Multipart,
+    Mcp,
+}
+
 pub struct Payload {
     pub body: Bytes,
     pub images: BTreeMap<String, Bytes>,
-    pub multipart: bool,
+    pub format: Format,
 }
 
 type Key = [u8; 32];
@@ -342,7 +349,7 @@ impl Pool {
         body: Bytes,
         admission: impl Send + 'static,
     ) -> Outcome {
-        let payload = Payload { body, images: BTreeMap::new(), multipart: false };
+        let payload = Payload { body, images: BTreeMap::new(), format: Format::Json };
         self.submit_served(operation, scope, payload, admission).await.map(|(bytes, _)| bytes)
     }
 
@@ -358,7 +365,7 @@ impl Pool {
         let mut digest = Sha256::new()
             .chain_update(scope)
             .chain_update(operation.path())
-            .chain_update([u8::from(payload.multipart)])
+            .chain_update([payload.format as u8])
             .chain_update((payload.body.len() as u64).to_le_bytes())
             .chain_update(&payload.body);
         for (name, bytes) in &payload.images {
@@ -442,19 +449,32 @@ impl Pool {
         shared.active.fetch_add(1, Ordering::Relaxed);
 
         let outcome = if operation == Operation::Html
-            && !payload.multipart
+            && payload.format == Format::Json
             && reference_engine(&payload.body)
         {
             match crate::html::layout(config, &payload.body, deadline).await {
                 Ok(crate::html::Output::Layout(layout)) => {
-                    self.run_on_worker(Operation::Generate, &layout, &BTreeMap::new(), deadline)
-                        .await
+                    self.run_on_worker(
+                        Operation::Generate,
+                        &layout,
+                        &BTreeMap::new(),
+                        false,
+                        deadline,
+                    )
+                    .await
                 }
                 Ok(crate::html::Output::Pdf(pdf)) => Ok(pdf),
                 Err(error) => Err(error),
             }
         } else {
-            self.run_on_worker(operation, &payload.body, &payload.images, deadline).await
+            self.run_on_worker(
+                operation,
+                &payload.body,
+                &payload.images,
+                payload.format == Format::Mcp,
+                deadline,
+            )
+            .await
         };
 
         shared.active.fetch_sub(1, Ordering::Relaxed);
@@ -471,6 +491,7 @@ impl Pool {
         operation: Operation,
         body: &Bytes,
         images: &BTreeMap<String, Bytes>,
+        mcp: bool,
         deadline: tokio::time::Instant,
     ) -> Outcome {
         let shared = &self.shared;
@@ -488,7 +509,7 @@ impl Pool {
             _ => None,
         };
 
-        let header = encode_job_header(operation, &config.limits, body.len());
+        let header = encode_job_header(operation, &config.limits, body.len(), mcp);
         let trailer = encode_job_trailer(signer);
 
         // An expired or broken worker is dropped, which kills its process; the next job starts one.

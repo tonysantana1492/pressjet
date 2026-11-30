@@ -29,7 +29,7 @@ const manifest = {
   version,
   description: `Native Pressjet PDF renderer for Linux ${arch}`,
   license: "SEE LICENSE IN LICENSE.md",
-  repository: "github:tonysantana1492/pressjet",
+  repository: { type: "git", url: "git+https://github.com/tonysantana1492/pressjet.git" },
   os: ["linux"],
   cpu: [arch],
 };

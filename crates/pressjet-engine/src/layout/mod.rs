@@ -19,7 +19,7 @@ use crate::layout::paginate::LaidPage;
 use crate::layout::tree::{Node, PageSource};
 use crate::limits::Limits;
 
-pub use check::{check, page_lines};
+pub use check::{check, check_layout, page_lines};
 
 /// The laid-out pages of a document and, for each, which page node of the request it came from.
 struct Laid {

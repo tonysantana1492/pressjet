@@ -4,6 +4,24 @@ Use the native document schema for PDF layout and the versioned template format 
 that layout. A template expands into an ordinary document with the same properties and child
 order. Pagination, fonts, PDF encoding and layout checks run in the existing engine.
 
+## Check and render an invoice with the native CLI
+
+Install the Beta 5 CLI on Linux. From the repository root, check the template against the example data and render its PDF. [Installation guide](../beta.md#choose-an-sdk)
+
+```sh
+cd docs/agents/examples
+pressjet template check invoice.template.json invoice.data.json &&
+  pressjet template render invoice.template.json invoice.data.json invoice.pdf
+```
+
+The example flows 24 line items across two A5 pages, repeats the invoice number, and prints the
+total after the final item. The application supplies the formatted amounts and total.
+`check` returns JSON with `ok`, `pageCount`, up to three diagnostics (errors first), and
+`omitted`. The shell runs `render` only after a successful check. For a validated input,
+`render` alone runs one generation pass. Use `-` for either JSON input or for PDF output on
+stdout. The native CLI accepts up to 32 MiB per input file.
+[Invoice template](examples/invoice.template.json) · [Invoice data](examples/invoice.data.json)
+
 ## Choose what needs a model
 
 | What the application already has | What to send the model | What the model returns |
@@ -71,10 +89,10 @@ inside nested repeats. The root scope is the supplied JSON object. Field names a
 own keys. A text binding accepts a string or a finite number. Supply dates, amounts and
 identifiers as display strings when their exact formatting matters. Literal text never undergoes
 interpolation. An image can bind its `src` to `["field","logo"]`; its record supplies embedded
-base64 or a PNG/JPEG data URL. Other properties and styles are literals.
+base64 or a PNG/JPEG data URL. A barcode can bind its `value` to a string or numeric field in the same way. Other properties and styles are literals.
 
 Missing fields, invalid record types and unknown directives fail the export. An empty repeat
-emits zero children, and the final document must contain a page. The SDK bounds template depth
+emits zero children, and the final document must contain a page. Both implementations bound template depth
 to 32, template and expansion work to 500,000 steps each, and aggregate text/property size
 to 16 Mi UTF-16 units per budget. Each text child is limited to 100,000 UTF-16 units. Actual
 PDF layout and render limits also apply. The JSON Schema describes the authored structure.

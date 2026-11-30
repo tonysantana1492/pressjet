@@ -15,7 +15,10 @@ pub const STATUS_REQUEST: u8 = 1;
 pub const STATUS_DOCUMENT: u8 = 2;
 pub const STATUS_LIMIT: u8 = 3;
 
+const MCP_FLAG: u8 = 0x80;
+
 pub struct Job {
+    pub mcp: bool,
     pub operation: Operation,
     pub limits: Limits,
     pub body: Vec<u8>,
@@ -29,10 +32,15 @@ fn put_bytes(target: &mut Vec<u8>, bytes: &[u8]) {
 }
 
 /// Everything of a job frame except the body, which the caller writes right after it.
-pub fn encode_job_header(operation: Operation, limits: &Limits, body_length: usize) -> Vec<u8> {
+pub fn encode_job_header(
+    operation: Operation,
+    limits: &Limits,
+    body_length: usize,
+    mcp: bool,
+) -> Vec<u8> {
     let mut frame = Vec::with_capacity(64);
 
-    frame.push(operation as u8);
+    frame.push(operation as u8 | if mcp { MCP_FLAG } else { 0 });
     frame.extend_from_slice(&(limits.maximum_pages as u64).to_le_bytes());
     frame.extend_from_slice(&limits.maximum_pixels.to_le_bytes());
     frame.extend_from_slice(&(limits.maximum_nodes as u64).to_le_bytes());
@@ -112,7 +120,8 @@ pub fn read_job(source: &mut impl Read) -> io::Result<Option<Job>> {
         return Ok(None);
     }
 
-    let operation = Operation::from_code(code[0]).ok_or(io::ErrorKind::InvalidData)?;
+    let mcp = code[0] & MCP_FLAG != 0;
+    let operation = Operation::from_code(code[0] & !MCP_FLAG).ok_or(io::ErrorKind::InvalidData)?;
 
     let limits = Limits {
         maximum_pages: read_u64(source)? as usize,
@@ -123,7 +132,7 @@ pub fn read_job(source: &mut impl Read) -> io::Result<Option<Job>> {
 
     let body = read_bytes(source)?;
     let count = read_u32(source)? as usize;
-    if count > crate::html::MAX_ATTACHMENTS || (count > 0 && operation != Operation::Html) {
+    if count > crate::html::MAX_ATTACHMENTS || (count > 0 && !mcp && operation != Operation::Html) {
         return Err(io::ErrorKind::InvalidData.into());
     }
     let mut images = BTreeMap::new();
@@ -153,7 +162,7 @@ pub fn read_job(source: &mut impl Read) -> io::Result<Option<Job>> {
         None
     };
 
-    Ok(Some(Job { operation, limits, body, images, signer }))
+    Ok(Some(Job { mcp, operation, limits, body, images, signer }))
 }
 
 pub fn write_result(target: &mut impl Write, result: &Result<Vec<u8>, Error>) -> io::Result<()> {

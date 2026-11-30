@@ -595,7 +595,7 @@ fn span(style: &Style, text: String, background: Option<Color>, href: Option<&Rc
         color: style.color.unwrap_or(Color::BLACK),
         opacity: style.opacity,
         letter_spacing: style.letter_spacing.unwrap_or(0.0),
-        line_height: style.line_height.map(|height| height.points(size)),
+        line_height: style.line_height.and_then(|height| height.points(size)),
         background,
         href: href.cloned(),
     }

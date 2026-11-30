@@ -1,6 +1,7 @@
 {
   "name": "pressjet",
-  "version": "0.1.0-beta.1",
+  "mcpName": "dev.pressjet/pressjet",
+  "version": "0.1.0-beta.5",
   "description": "Official TypeScript and JavaScript SDK for Pressjet, the open PDF rendering service.",
   "license": "Apache-2.0",
   "repository": {
@@ -26,6 +27,7 @@
   "module": "./dist/esm/index.js",
   "types": "./dist/cjs/index.d.ts",
   "bin": {
+    "pressjet": "./bin/pressjet.mjs",
     "pressjet-template": "./bin/pressjet-template.mjs"
   },
   "exports": {

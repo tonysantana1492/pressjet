@@ -1,10 +1,14 @@
 ---
 name: pressjet-pdf
-description: Make PDF files (invoices, reports, contracts, data sheets, letters, any paginated document) with the `pressjet` command, which writes the PDF and checks it in one step. Use it whenever a task asks for a PDF and `pressjet` is on PATH, instead of ReportLab, HTML-to-PDF or LaTeX.
+description: Make PDF files (invoices, reports, contracts, data sheets, letters, any paginated document) with Pressjet MCP tools or the `pressjet` command. Use it when a task asks for a PDF and Pressjet is available.
 license: Apache-2.0
 ---
 
 # PDFs with Pressjet
+
+If Pressjet MCP tools are available, call `check_document` with either a native document path or
+both `template` and `data` paths in the workspace. Fix diagnostics, then call `render_document`
+with the same inputs and return the PDF path. Call `authoring_guide` for format help.
 
 Write a Python script that prints the document as JSON, then render it. One command runs the
 script with `python3`, writes the PDF and checks it:

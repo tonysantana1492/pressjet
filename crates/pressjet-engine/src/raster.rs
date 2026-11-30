@@ -23,17 +23,17 @@ const PDF_MIME_TYPE: &str = "application/pdf";
 const IMAGE_MIME_TYPES: [&str; 3] = ["image/png", "image/jpeg", "image/webp"];
 const PDF_MAGIC: &[u8] = b"%PDF-";
 
-struct PageImage {
-    page_number: usize,
-    width: u32,
-    height: u32,
-    png: Vec<u8>,
+pub struct PageImage {
+    pub page_number: usize,
+    pub width: u32,
+    pub height: u32,
+    pub png: Vec<u8>,
 }
 
 /// The pages of a preview, written as the JSON document the client reads.
 pub struct Preview {
-    total_pages: usize,
-    pages: Vec<PageImage>,
+    pub total_pages: usize,
+    pub pages: Vec<PageImage>,
 }
 
 impl Preview {
@@ -121,7 +121,7 @@ pub fn rasterize(
         return rasterize_image(bytes, dimension, maximum_pixels);
     }
 
-    rasterize_pdf(bytes, maximum_pages as usize, maximum_pixels, scale as f32)
+    rasterize_pdf(bytes, 1, maximum_pages as usize, maximum_pixels, scale as f32, usize::MAX)
 }
 
 /// Turns the image upright, fits it inside the square without enlarging it, and encodes PNG.
@@ -169,11 +169,38 @@ fn rasterize_image(
     })
 }
 
+/// Renders a one-based contiguous range directly to PNG bytes for local file consumers.
+pub fn preview_pdf_pages(
+    bytes: &[u8],
+    first: usize,
+    count: usize,
+    scale: f64,
+    limits: &Limits,
+) -> Result<Preview, String> {
+    if first == 0
+        || count == 0
+        || count > limits.maximum_pages
+        || !(scale > 0.0 && scale <= MAXIMUM_SCALE)
+    {
+        return Err("Invalid preview range or scale".into());
+    }
+    rasterize_pdf(
+        bytes,
+        first,
+        count,
+        limits.maximum_pixels as f64,
+        scale as f32,
+        limits.maximum_response_bytes,
+    )
+}
+
 fn rasterize_pdf(
     bytes: &[u8],
+    first: usize,
     maximum_pages: usize,
     maximum_pixels: f64,
     scale: f32,
+    mut remaining_bytes: usize,
 ) -> Result<Preview, String> {
     if !bytes.starts_with(PDF_MAGIC) {
         return Err("Invalid PDF".into());
@@ -182,13 +209,14 @@ fn rasterize_pdf(
     let pdf = Pdf::new(Arc::new(bytes.to_vec())).map_err(|_| "Invalid PDF")?;
     let pages = pdf.pages();
     let total_pages = pages.len();
-    let count = total_pages.min(maximum_pages);
+    let start = first - 1;
+    let count = total_pages.saturating_sub(start).min(maximum_pages);
 
     if count == 0 {
-        return Err("Empty PDF".into());
+        return Err(if total_pages == 0 { "Empty PDF" } else { "Page outside PDF" }.into());
     }
 
-    let oversized = pages.iter().take(count).any(|page| {
+    let oversized = pages.iter().skip(start).take(count).any(|page| {
         let (width, height) = page.render_dimensions();
 
         f64::from(width) * f64::from(height) * f64::from(scale).powi(2) > maximum_pixels
@@ -204,12 +232,14 @@ fn rasterize_pdf(
     let pixmap_settings = PixmapSettings { x_scale: scale, y_scale: scale, bg_color: WHITE };
     let mut images = Vec::with_capacity(count);
 
-    for (index, page) in pages.iter().take(count).enumerate() {
+    for (index, page) in pages.iter().skip(start).take(count).enumerate() {
         let pixmap = render(page, &cache, &interpreter, &settings, &pixmap_settings);
         let (width, height) = (u32::from(pixmap.width()), u32::from(pixmap.height()));
         let png = pixmap.into_png().map_err(|_| "PDF page has no image")?;
 
-        images.push(PageImage { page_number: index + 1, width, height, png });
+        remaining_bytes =
+            remaining_bytes.checked_sub(png.len()).ok_or("Preview byte budget exceeded")?;
+        images.push(PageImage { page_number: first + index, width, height, png });
     }
 
     Ok(Preview { total_pages, pages: images })

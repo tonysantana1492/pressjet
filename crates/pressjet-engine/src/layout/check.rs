@@ -120,7 +120,7 @@ impl Report {
         });
     }
 
-    fn finish(self, pages: Vec<Value>) -> Vec<u8> {
+    fn finish(self, pages: Vec<Value>) -> Value {
         let mut report = Map::new();
 
         report.insert("ok".into(), json!(self.errors == 0));
@@ -137,7 +137,7 @@ impl Report {
             report.insert("dropped".into(), json!(self.dropped));
         }
 
-        Value::Object(report).to_string().into_bytes()
+        Value::Object(report)
     }
 }
 
@@ -1220,6 +1220,11 @@ fn inspect(laid: &Laid, pointers: &[String], report: &mut Report) -> Vec<Value> 
 /// Reports what is wrong with the layout tree of a request, as JSON. A document that cannot be
 /// rendered is a report with errors, not a failure.
 pub fn check(layout: Option<&Value>, fonts: Option<&Value>, limits: &Limits) -> Vec<u8> {
+    check_layout(layout, fonts, limits).to_string().into_bytes()
+}
+
+/// Check an in-memory layout and return its report for local callers.
+pub fn check_layout(layout: Option<&Value>, fonts: Option<&Value>, limits: &Limits) -> Value {
     crate::fonts::with_request_fonts(fonts, || Ok(check_with_fonts(layout, limits))).unwrap_or_else(|reason| {
         let mut report = Report::default();
 
@@ -1229,7 +1234,7 @@ pub fn check(layout: Option<&Value>, fonts: Option<&Value>, limits: &Limits) -> 
     })
 }
 
-fn check_with_fonts(layout: Option<&Value>, limits: &Limits) -> Vec<u8> {
+fn check_with_fonts(layout: Option<&Value>, limits: &Limits) -> Value {
     let mut report = Report::default();
     let stamped = crate::verification::stamp(layout);
     let layout = stamped.as_ref().or(layout);

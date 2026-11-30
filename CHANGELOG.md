@@ -6,10 +6,55 @@ All notable changes are listed here. The format follows
 
 ## Unreleased
 
+- **HTML:** Running headers and footers keep the typography they inherit at their source,
+  including relative line height and letter spacing. Running images can be placed in page
+  margins without author-specified styles. Elements under `display: none` are skipped.
+- **HTML:** The CSS `font` shorthand resets omitted font style, weight and line height.
+  Invalid shorthands are ignored, and `font: revert` restores the user-agent cascade.
+  Explicit resets of weight, letter spacing and line height survive inheritance.
+- **Native layout:** `lineHeight: "normal"` restores the selected font's natural line height.
+
+## 0.1.0-beta.5
+
+- Added official MCP Registry package metadata for `dev.pressjet/pressjet` and the
+  server manifest for locally installed stdio clients.
+- Moved the official website and MCP setup links to [pressjet.dev](https://pressjet.dev/).
+
+## 0.1.0-beta.4
+
+- Added `pressjet mcp` over stdio and `POST /mcp` over Streamable HTTP. Both
+  transports support MCP revisions 2025-11-25 and 2026-07-28.
+- MCP tools check and render documents and v1 templates, preview PDF pages, merge PDFs,
+  and sign when a certificate is configured. HTTP tool results include temporary
+  artifact links scoped to the caller's credential.
+  [MCP setup](docs/agents/README.md#connect-an-mcp-client-over-http)
+
+## 0.1.0-beta.3
+
+- The native CLI checks and renders v1 template files with JSON data. It uses the existing
+  layout engine and supports nested repetitions, text fields, embedded images and barcodes.
+  [Multipage invoice example](docs/agents/templates.md#check-and-render-an-invoice-with-the-native-cli)
+- The CLI and server now round JSON decimals to the nearest binary64 value during parsing.
+  Inputs near a rounding boundary may render differently from Beta 2.
+- **HTML:** `ul`, `ol` and `menu` are tagged as lists and their `li` as list items, also an `li`
+  whose CSS `display` is block, flex or grid, so each item is an `LI` with an `LBody` inside an `L`
+  as PDF/UA-1 requires. Before, a tagged document with an HTML list failed veraPDF rule 7.2-17.
+- Tagged lists follow PDF/UA-1's list rules: content of a `listItem` outside its `label` and
+  `listBody` is tagged as an `LBody`, a run of content in a `list` that is not an item, a list or a
+  caption becomes one item, and a `listItem`, `label` or `listBody` outside a `list` is placed in
+  one. A `listItem` that held its text directly now tags it as an `LBody`; documents with the
+  other shapes failed veraPDF rules 7.2-17 to 7.2-20.
+
+## 0.1.0-beta.2
+
 Documents such as leases render page for page as Chrome prints them, from JSON or from their
 original HTML. Measured on a synthetic lease set in [bench/leases](bench/leases/README.md).
 
 ### Added
+
+- **Native CLI packages.** On Linux x86-64 and ARM64, installing the npm SDK with its platform
+  package or installing a Python platform wheel adds the `pressjet` command. The universal Python
+  wheel remains available for HTTP-only applications.
 
 - **Fewer agent turns.** `pressjet render build.py` (or `.js`, `.mjs`) runs the script with
   `python3` or `node` and renders the JSON it prints. After a clean render the report lists the

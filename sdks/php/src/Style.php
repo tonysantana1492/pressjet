@@ -13,6 +13,7 @@ namespace Pressjet;
  * `fontFamily` is any family or a CSS-style list (`"Brand, Archivo, sans-serif"`): the built-in
  * Helvetica, Times-Roman, Courier and Archivo, a family installed on the server, or one sent in
  * a request's `fonts`. The side borders (`borderTop`, ...) take a width or `"1 solid #ddd"`.
+ * Use `'normal'` for `lineHeight` to restore the font's natural line height.
  *
  * @phpstan-type StyleArray array{
  *     display?: 'flex'|'block',

@@ -974,7 +974,78 @@ fn tag_nodes(id: u32, structure: &[Option<Structure>], tags: &mut Tags) -> Vec<T
         (None, _) | (Some(Role::Artifact), _) => return children,
     };
 
-    vec![TagNode::Group(TagGroup::with_children(kind, children))]
+    vec![group(kind, children).into()]
+}
+
+/// A tag group whose children follow the list rules of `list_structure`.
+fn group(tag: impl Into<TagKind>, children: Vec<TagNode>) -> TagGroup {
+    let tag = tag.into();
+    let children = list_structure(Some(&tag), children);
+
+    TagGroup::with_children(tag, children)
+}
+
+/// The children of a group of the given kind (None for the document), arranged as PDF/UA-1's list
+/// rules require: an LI holds only Lbl and LBody (veraPDF 7.2-20), an L only L, LI and Caption
+/// (7.2-19), and LI, Lbl and LBody sit in a list (7.2-17, 7.2-18). Each run of children that
+/// breaks a rule is wrapped in an LBody, an LI or an L, whose own children follow the rules.
+fn list_structure(parent: Option<&TagKind>, children: Vec<TagNode>) -> Vec<TagNode> {
+    fn kind(node: &TagNode) -> Option<&TagKind> {
+        match node {
+            TagNode::Group(group) => Some(&group.tag),
+            TagNode::Leaf(_) => None,
+        }
+    }
+
+    match parent {
+        Some(TagKind::LI(_)) => wrap_runs(
+            children,
+            |node| !matches!(kind(node), Some(TagKind::Lbl(_) | TagKind::LBody(_))),
+            |run| group(Tag::LBody, run),
+        ),
+        Some(TagKind::L(_)) => wrap_runs(
+            children,
+            |node| {
+                !matches!(kind(node), Some(TagKind::L(_) | TagKind::LI(_) | TagKind::Caption(_)))
+            },
+            |run| group(Tag::LI, run),
+        ),
+        _ => wrap_runs(
+            children,
+            |node| matches!(kind(node), Some(TagKind::LI(_) | TagKind::Lbl(_) | TagKind::LBody(_))),
+            |run| group(Tag::L(ListNumbering::None), run),
+        ),
+    }
+}
+
+/// The children with each run of consecutive ones that `misplaced` picks replaced by `wrap`'s
+/// group.
+fn wrap_runs(
+    children: Vec<TagNode>,
+    misplaced: impl Fn(&TagNode) -> bool,
+    wrap: impl Fn(Vec<TagNode>) -> TagGroup,
+) -> Vec<TagNode> {
+    let mut result = Vec::new();
+    let mut run = Vec::new();
+
+    for child in children {
+        if misplaced(&child) {
+            run.push(child);
+            continue;
+        }
+
+        if !run.is_empty() {
+            result.push(wrap(std::mem::take(&mut run)).into());
+        }
+
+        result.push(child);
+    }
+
+    if !run.is_empty() {
+        result.push(wrap(run).into());
+    }
+
+    result
 }
 
 /// Bookmarks from the headings, nested by level, in the order they appear.
@@ -1136,10 +1207,14 @@ pub fn write(
 
         roots.dedup();
 
+        let mut nodes = Vec::new();
+
         for root in roots {
-            for node in tag_nodes(root, structure, &mut tags) {
-                tree.push(node);
-            }
+            nodes.extend(tag_nodes(root, structure, &mut tags));
+        }
+
+        for node in list_structure(None, nodes) {
+            tree.push(node);
         }
 
         document.set_tag_tree(tree);

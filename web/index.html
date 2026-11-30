@@ -8,7 +8,7 @@
     <link rel="icon" href="pressjet-icon.svg" />
     <link rel="stylesheet" href="assets/site.css" />
     <link rel="stylesheet" href="assets/code.css" />
-    <link rel="canonical" href="https://tonysantana1492.github.io/pressjet/" />
+    <link rel="canonical" href="https://pressjet.dev/" />
     <meta name="robots" content="index, follow, max-image-preview:large" />
     <meta
       name="description"
@@ -17,7 +17,7 @@
     <meta property="og:type" content="website" />
     <meta
       property="og:url"
-      content="https://tonysantana1492.github.io/pressjet/"
+      content="https://pressjet.dev/"
     />
     <meta property="og:title" content="Pressjet · 20 pages in 24.4 ms" />
     <meta
@@ -28,7 +28,7 @@
     <meta property="og:locale" content="en_US" />
     <meta
       property="og:image"
-      content="https://tonysantana1492.github.io/pressjet/assets/pressjet-social-invoice-batch.jpg"
+      content="https://pressjet.dev/assets/pressjet-social-invoice-batch.jpg"
     />
     <meta property="og:image:type" content="image/jpeg" />
     <meta property="og:image:width" content="1200" />
@@ -45,7 +45,7 @@
     />
     <meta
       name="twitter:image"
-      content="https://tonysantana1492.github.io/pressjet/assets/pressjet-social-invoice-batch.jpg"
+      content="https://pressjet.dev/assets/pressjet-social-invoice-batch.jpg"
     />
     <meta
       name="twitter:image:alt"
@@ -57,40 +57,40 @@
         "@graph": [
           {
             "@type": "WebSite",
-            "@id": "https://tonysantana1492.github.io/pressjet/#website",
-            "url": "https://tonysantana1492.github.io/pressjet/",
+            "@id": "https://pressjet.dev/#website",
+            "url": "https://pressjet.dev/",
             "name": "Pressjet",
             "inLanguage": "en",
             "publisher": {
-              "@id": "https://tonysantana1492.github.io/pressjet/#publisher"
+              "@id": "https://pressjet.dev/#publisher"
             }
           },
           {
             "@type": "Organization",
             "name": "Pressjet",
-            "url": "https://tonysantana1492.github.io/pressjet/",
+            "url": "https://pressjet.dev/",
             "sameAs": ["https://github.com/tonysantana1492/pressjet"],
-            "@id": "https://tonysantana1492.github.io/pressjet/#publisher",
-            "logo": "https://tonysantana1492.github.io/pressjet/pressjet-icon.svg"
+            "@id": "https://pressjet.dev/#publisher",
+            "logo": "https://pressjet.dev/pressjet-icon.svg"
           },
           {
             "@type": "SoftwareApplication",
-            "@id": "https://tonysantana1492.github.io/pressjet/#software",
+            "@id": "https://pressjet.dev/#software",
             "name": "Pressjet",
-            "url": "https://tonysantana1492.github.io/pressjet/",
+            "url": "https://pressjet.dev/",
             "description": "Generate PDFs from JSON or HTML with Pressjet. Run the Rust engine locally or self-host the HTTP API. Explore reproducible benchmarks and install the SDKs.",
             "applicationCategory": "DeveloperApplication",
             "operatingSystem": "Linux",
-            "downloadUrl": "https://tonysantana1492.github.io/pressjet/beta.html",
+            "downloadUrl": "https://pressjet.dev/beta.html",
             "featureList": [
               "PDF generation from JSON and HTML",
               "Local PDF export",
               "Self-hosted HTTP API",
               "Digital PDF signatures"
             ],
-            "softwareVersion": "0.1.0-beta.1",
+            "softwareVersion": "0.1.0-beta.5",
             "publisher": {
-              "@id": "https://tonysantana1492.github.io/pressjet/#publisher"
+              "@id": "https://pressjet.dev/#publisher"
             }
           }
         ]
@@ -107,6 +107,7 @@
           <a href="#benchmarks">Benchmarks</a><a href="#formats">Formats</a
           ><a class="navextra" href="#hosting">Self-host</a
           ><a class="navextra" href="#playground">Playground</a
+          ><a href="#faq">FAQ</a
           ><a href="blog/" class="blogNav">Blog</a
           ><a class="git" href="https://github.com/tonysantana1492/pressjet"
             >GitHub ↗</a
@@ -118,7 +119,7 @@
       <section class="hero">
         <div>
           <div class="eyebrow">
-            <span class="square"></span> Self-hosted PDF service · Beta 1
+            <span class="square"></span> Self-hosted PDF service · Beta 5
           </div>
           <h1>
             20 pages.<br /><em>24.4 ms<span class="period">.</span></em>
@@ -587,7 +588,7 @@
             <pre id="startup" data-language="bash">
 export PRESSJET_API_KEY="$(openssl rand -hex 32)"
 docker run --rm -p 127.0.0.1:8080:8080 \
-  -e PRESSJET_API_KEY ghcr.io/tonysantana1492/pressjet:0.1.0-beta.1</pre>
+  -e PRESSJET_API_KEY ghcr.io/tonysantana1492/pressjet:0.1.0-beta.5</pre>
 
             <p>
               In production, configure per-key permissions, rate limits, worker
@@ -2022,6 +2023,245 @@ export default document(
           </article>
         </div>
       </section>
+      <section class="section faq" id="faq" aria-labelledby="faq-title">
+        <div class="sectionhead">
+          <h2 id="faq-title">Frequently asked questions</h2>
+        </div>
+        <div class="faq-group">
+          <h3>Hosting and integration</h3>
+          <div class="faq-questions">
+            <details open>
+              <summary>Is there a hosted API, or do I run Pressjet myself?</summary>
+              <p>
+                The public beta is self-hosted. Run Pressjet on your own
+                infrastructure and point your app at your API URL. A managed
+                Pressjet API is on the roadmap.
+              </p>
+              <a href="beta.html#service">Install the beta ↗</a>
+            </details>
+            <details>
+              <summary>Do I need a server to export PDFs from my app?</summary>
+              <p>
+                You can run the Linux x64 or ARM64 binary directly, including
+                from a Node.js app with the TypeScript SDK. For a shared service,
+                call the HTTP API with an API key. SDKs are available for
+                TypeScript, Python, Go and PHP. Other languages can use HTTP and
+                JSON directly.
+              </p>
+              <a href="beta.html#sdks">Choose an SDK ↗</a>
+            </details>
+            <details>
+              <summary>What does a production deployment look like?</summary>
+              <p>
+                Run the Linux container with Docker Compose or Kubernetes and
+                put it behind an HTTPS proxy for external access. Configure
+                permissions, rate limits and concurrency per API key. Keys can
+                rotate without a restart, and the service exposes health checks
+                and Prometheus metrics. Add replicas behind a load balancer as
+                traffic grows. Rate limits apply per instance.
+              </p>
+              <a
+                href="https://github.com/tonysantana1492/pressjet/blob/main/docs/self-hosting.md"
+                >Read the self-hosting guide ↗</a
+              >
+            </details>
+            <details>
+              <summary>Where are my documents processed and stored?</summary>
+              <p>
+                On a self-hosted deployment, Pressjet processes requests in
+                memory on your infrastructure. The renderer uses submitted
+                assets and installed fonts, with no remote fetches. The result
+                cache is in memory, expires after 60 seconds by default and can
+                be disabled. Access logs record metadata such as timing and byte
+                counts. Document contents stay out of those logs.
+              </p>
+              <a
+                href="https://github.com/tonysantana1492/pressjet/blob/main/docs/self-hosting.md#security-model"
+                >Read how rendering handles data ↗</a
+              >
+            </details>
+            <details>
+              <summary>Can I use Pressjet in a commercial product?</summary>
+              <p>
+                Yes. The engine and server use the Functional Source License,
+                which allows you to self-host Pressjet and generate PDFs for
+                your own commercial product without a license fee. The license
+                restricts offering a competing PDF rendering service. The SDKs
+                and specification are Apache 2.0.
+              </p>
+              <a
+                href="https://github.com/tonysantana1492/pressjet/blob/main/docs/licensing.md"
+                >Read the licensing guide ↗</a
+              >
+            </details>
+            <details>
+              <summary>Where can I ask a question or report a problem?</summary>
+              <p>
+                Open a GitHub issue for a beta question, bug or feature request.
+                A minimal sample with fictitious data helps us reproduce a
+                rendering issue. Use the private reporting instructions for
+                security reports.
+              </p>
+              <a href="https://github.com/tonysantana1492/pressjet/issues"
+                >Go to GitHub issues ↗</a
+              >
+              <a
+                href="https://github.com/tonysantana1492/pressjet/blob/main/SECURITY.md"
+                >Report a security issue privately ↗</a
+              >
+            </details>
+          </div>
+        </div>
+        <div class="faq-group">
+          <h3>PDF features</h3>
+          <div class="faq-questions">
+            <details>
+              <summary>Can I render the HTML and CSS I already use?</summary>
+              <p>
+                Yes. Send populated HTML and print CSS, with its images and
+                fonts attached where needed. Pressjet supports features like
+                <code>@page</code>, running headers and repeated table headings.
+                Prepare dynamic content in your app before sending it. Pressjet
+                skips JavaScript and reports unsupported CSS through its layout
+                check. The published Beta 1 needs the HTML worker. Newer builds
+                render supported HTML in the main container.
+              </p>
+              <a
+                href="https://github.com/tonysantana1492/pressjet/blob/main/docs/html.md"
+                >See supported HTML and CSS ↗</a
+              >
+            </details>
+            <details>
+              <summary>Can I design reusable templates with my own fonts?</summary>
+              <p>
+                Yes. Use native JSON or JSX to build a template and fill it with
+                your app’s data. Layouts can flow across pages with repeating
+                headers, footers and page numbers. Embed licensed TrueType or
+                OpenType fonts per request or install them on the server.
+              </p>
+              <a href="#formats">Compare a JSON and HTML invoice</a>
+            </details>
+            <details>
+              <summary>Can Pressjet digitally sign PDFs?</summary>
+              <p>
+                Yes. <code>/v1/sign</code> applies a PAdES B-B signature to the
+                finished PDF with the PKCS#12 certificate and key configured on
+                your server. Assemble the final packet before signing so the
+                signature covers the file you deliver. Your app handles signer
+                invitations and approvals. For handwritten signatures, add a
+                line or box to the template.
+              </p>
+              <a href="blog/sign-the-final-packet.html">See the signing example ↗</a>
+            </details>
+            <details>
+              <summary>Can I add draft stamps or watermarks?</summary>
+              <p>
+                Yes. Add fixed text or an image to the page template to mark
+                each generated page. Use it for a DRAFT stamp, a confidential
+                label or a customer-specific copy mark. You can control its
+                position, rotation and opacity.
+              </p>
+              <a
+                href="https://github.com/tonysantana1492/pressjet/blob/main/docs/document-format.md#signature-fields-and-draft-copies"
+                >See the watermark example ↗</a
+              >
+            </details>
+            <details>
+              <summary>Can I add barcodes or verify a printed copy?</summary>
+              <p>
+                Pressjet draws QR Code, PDF417, Data Matrix and Code 128 as
+                vectors. It can also stamp each page with a verification code
+                containing a document ID, page number and source fingerprint.
+                With an Ed25519 key configured, <code>/v1/verify</code> can
+                check the code’s signature. Sign the PDF itself when you need
+                to verify the file’s integrity.
+              </p>
+              <a
+                href="https://github.com/tonysantana1492/pressjet/blob/main/docs/verification.md"
+                >Read about barcodes and verification ↗</a
+              >
+            </details>
+            <details>
+              <summary>Can I generate accessible or archival PDFs?</summary>
+              <p>
+                Pressjet supports tagged PDF/UA-1 for accessibility and PDF/A-2b
+                for archiving from native JSON and supported HTML. Supply
+                semantic headings, reading order, table headers and useful image
+                descriptions for accessible templates. Validate the finished
+                output for the profile you need.
+              </p>
+              <a href="blog/accessible-invoice.html">See a tagged invoice example ↗</a>
+            </details>
+            <details>
+              <summary>Can I merge, preview or check PDFs?</summary>
+              <p>
+                You can merge existing PDFs in order, preview a draft as PNG or
+                rasterize pages from an existing PDF. For source layouts,
+                <code>/v1/check</code> reports missing glyphs, overflow and other
+                layout problems before you deliver the document.
+              </p>
+              <a
+                href="https://github.com/tonysantana1492/pressjet/blob/main/spec/openapi.yaml"
+                >See the HTTP operations ↗</a
+              >
+            </details>
+          </div>
+        </div>
+        <div class="faq-group">
+          <h3>Performance and benchmarks</h3>
+          <div class="faq-questions">
+            <details>
+              <summary>How fast is Pressjet compared with other PDF tools?</summary>
+              <p>
+                For a 500-item invoice, Pressjet produced 17 pages in a median
+                of 30.88 ms from JSON or 53.82 ms from HTML over HTTP. The
+                published comparison includes Gotenberg, Browserless, jsPDF,
+                dompdf, WeasyPrint and react-pdf. It used 21 warm sequential
+                requests per configuration on one logical CPU with caching
+                disabled. The charts show p95, CPU time, memory and file size.
+              </p>
+              <a href="#benchmarks">Explore the benchmark results</a>
+            </details>
+            <details>
+              <summary>What happens to page breaks if I move from Gotenberg?</summary>
+              <p>
+                All five lease documents in our migration test matched
+                Gotenberg’s page count, text and page starts using the same
+                HTML. The 47-page lease took 116.2 ms with Pressjet and 405.6 ms
+                with Gotenberg at the median. Table widths and page breaks can
+                vary with the template, so check a representative export first.
+              </p>
+              <a href="#migration">See the lease migration results</a>
+            </details>
+            <details>
+              <summary>Can it handle large batches and concurrent requests?</summary>
+              <p>
+                The 200-page invoice batch took a median of 269.4 ms from JSON
+                over HTTP. A separate one-page test reached 791 documents per
+                second with eight concurrent clients on one logical CPU. The
+                server defaults to 200 pages per document. The 500-page test
+                used higher page, layout node and worker memory limits.
+              </p>
+              <a href="#native-benchmark">Explore the invoice batch</a>
+              <a
+                href="https://github.com/tonysantana1492/pressjet/blob/main/README.md#page-count-and-concurrent-clients"
+                >See page and concurrency tests ↗</a
+              >
+            </details>
+            <details>
+              <summary>Can I use Pressjet with AI agents?</summary>
+              <p>
+                Yes. An agent can author a JSON template and use the CLI’s
+                layout report to fix problems. Across four measured export tasks,
+                Claude Code used 38.7% fewer output tokens and Codex used 52.8%
+                fewer with Pressjet. Once you review a template, your app can
+                fill it with new data and render it without another model call.
+              </p>
+              <a href="#agent-results">See the agent and template results</a>
+            </details>
+          </div>
+        </div>
+      </section>
     </main>
     <footer class="site-footer">
       <div class="wrap footer-layout">
@@ -2030,8 +2270,10 @@ export default document(
         >
         <nav class="footer-links" aria-label="Footer">
           <a href="./#benchmarks">Benchmarks</a>
+          <a href="#faq">FAQ</a>
           <a href="blog/">Blog</a>
           <a href="beta.html">Install beta</a>
+          <a href="beta.html#mcp">Connect MCP</a>
           <a href="https://github.com/tonysantana1492/pressjet">GitHub ↗</a>
           <a href="https://github.com/sponsors/tonysantana1492">Sponsor</a>
         </nav>

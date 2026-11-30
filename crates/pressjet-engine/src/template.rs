@@ -1,0 +1,570 @@
+//! Authoring template v1. Compile the whole description before binding rows, including the
+//! bodies of empty repetitions. Source and output have independent work and size budgets.
+use std::borrow::Cow;
+
+use serde_json::{Map, Number, Value};
+
+use crate::layout::tree::{STYLE_KEYS, properties_of};
+
+type Object = Map<String, Value>;
+const MAX_TEXT: usize = 100_000;
+const MAX_UNITS: usize = 16 * 1024 * 1024;
+const MAX_STEPS: usize = 500_000;
+
+struct Budget {
+    steps: usize,
+    units: usize,
+}
+
+impl Budget {
+    fn new() -> Self {
+        Self { steps: MAX_STEPS, units: MAX_UNITS }
+    }
+
+    fn step(&mut self, path: &str) -> Result<(), String> {
+        self.steps = self.steps.checked_sub(1).ok_or_else(|| at(path, "work limit exceeded"))?;
+        Ok(())
+    }
+
+    fn charge(&mut self, units: usize, path: &str) -> Result<(), String> {
+        self.units = self
+            .units
+            .checked_sub(units)
+            .ok_or_else(|| at(path, "text and property size limit exceeded"))?;
+        Ok(())
+    }
+}
+
+fn at(path: &str, reason: &str) -> String {
+    format!("Pressjet template at {path}: {reason}")
+}
+
+fn units(text: &str) -> usize {
+    text.encode_utf16().count()
+}
+
+fn bounded(text: &str, max: usize) -> bool {
+    text.len() <= max || (text.len() <= 3 * max && units(text) <= max)
+}
+
+// Numeric bindings use the SDK's JavaScript Number semantics. serde_json supplies the
+// shortest round-trip digits; ECMAScript uses fixed notation from 1e-6 up to 1e21.
+fn number_text(number: &Number) -> String {
+    let n = number.as_f64().expect("finite JSON number");
+    if n == 0.0 {
+        return "0".into();
+    }
+    let shortest = Number::from_f64(n).expect("finite JSON number").to_string();
+    let Some((mantissa, exp)) = shortest.split_once('e') else {
+        return shortest.trim_end_matches(".0").to_owned();
+    };
+    let exponent: i32 = exp.parse().expect("numeric exponent");
+    if !(-6..21).contains(&exponent) {
+        return format!("{mantissa}e{exponent:+}");
+    }
+    let digits = mantissa.trim_start_matches('-').replace('.', "");
+    let point = exponent + 1;
+    let sign = if n.is_sign_negative() { "-" } else { "" };
+    if point <= 0 {
+        format!("{sign}0.{}{digits}", "0".repeat((-point) as usize))
+    } else if point as usize >= digits.len() {
+        format!("{sign}{digits}{}", "0".repeat(point as usize - digits.len()))
+    } else {
+        let (whole, fraction) = digits.split_at(point as usize);
+        format!("{sign}{whole}.{fraction}")
+    }
+}
+
+fn scalar<'a>(value: &'a Value, path: &str) -> Result<Cow<'a, str>, String> {
+    match value {
+        Value::String(text) => Ok(Cow::Borrowed(text)),
+        Value::Number(num) => Ok(Cow::Owned(number_text(num))),
+        _ => Err(at(path, "field must be a string or finite number")),
+    }
+}
+
+fn embedded_image(src: &str) -> bool {
+    let payload = src
+        .strip_prefix("data:image/png;base64,")
+        .or_else(|| src.strip_prefix("data:image/jpeg;base64,"))
+        .unwrap_or(src);
+    let body = payload.trim_end_matches('=');
+    (body.starts_with("iVBORw0KGgo") || body.starts_with("/9j/"))
+        && payload.len().is_multiple_of(4)
+        && payload.len() - body.len() <= 2
+        && body.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'/'))
+}
+
+fn field_name<'a>(value: &'a Value, path: &str) -> Result<&'a str, String> {
+    value
+        .as_str()
+        .filter(|name| bounded(name, 160))
+        .ok_or_else(|| at(path, "expected a field name of at most 160 UTF-16 units"))
+}
+
+fn lookup<'a>(row: &'a Object, key: &str, path: &str) -> Result<&'a Value, String> {
+    row.get(key).ok_or_else(|| at(path, &format!("missing JSON field {key:?}")))
+}
+
+fn integer_in(value: &Value, min: f64, max: f64) -> bool {
+    value.as_f64().is_some_and(|n| n.fract() == 0.0 && (min..=max).contains(&n))
+}
+
+// Match the authoring grammar here. The engine checks the physical dimensions of emitted pages.
+fn page_size_shape(size: &str) -> bool {
+    let mut words = size.split_whitespace();
+    let (Some(first), second, None) = (words.next(), words.next(), words.next()) else {
+        return false;
+    };
+    if crate::PAGE_SIZES.contains(&first) {
+        return matches!(second, None | Some("landscape" | "portrait"));
+    }
+    fn length(word: &str) -> bool {
+        let digits = ["pt", "px", "in", "cm", "mm"]
+            .iter()
+            .find_map(|unit| word.strip_suffix(unit))
+            .unwrap_or(word);
+        !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit() || b == b'.')
+    }
+    length(first) && second.is_some_and(length)
+}
+
+fn property_units(key: &str, value: &Value, path: &str) -> Result<usize, String> {
+    let invalid = || at(path, &format!("invalid {key} property"));
+    match key {
+        "style" | "verification" => {
+            let fields = value.as_object().ok_or_else(invalid)?;
+            let mut size = 0;
+            for (name, scalar) in fields {
+                let valid = if key == "style" {
+                    STYLE_KEYS.contains(&name.as_str())
+                        && (scalar.as_f64().is_some_and(|n| n.abs() <= 100_000.0)
+                            || scalar.as_str().is_some_and(|s| bounded(s, 160)))
+                } else {
+                    match name.as_str() {
+                        "id" | "url" | "format" | "position" => {
+                            scalar.as_str().is_some_and(|s| bounded(s, 200))
+                        }
+                        "size" | "inset" => scalar.is_number(),
+                        "caption" => scalar.is_boolean(),
+                        _ => false,
+                    }
+                };
+                if !valid {
+                    return Err(at(
+                        path,
+                        &format!(
+                            "invalid {key} entry {:?}",
+                            name.chars().take(80).collect::<String>()
+                        ),
+                    ));
+                }
+                size += name.len()
+                    + match scalar {
+                        Value::Number(n) => number_text(n).len(),
+                        Value::String(s) => units(s),
+                        Value::Bool(true) => 4,
+                        Value::Bool(false) => 5,
+                        _ => unreachable!(),
+                    };
+            }
+            Ok(size)
+        }
+        "fixed" | "hideOnFirstPage" | "wrap" | "break" | "keepTogether" | "keepWithNext"
+        | "inlineBaseline" => value.is_boolean().then_some(0).ok_or_else(invalid),
+        "level" => integer_in(value, 1.0, 6.0).then_some(1).ok_or_else(invalid),
+        "columns" => integer_in(value, 1.0, 30.0).then_some(2).ok_or_else(invalid),
+        "errorCorrection" if value.is_number() => {
+            integer_in(value, 0.0, 8.0).then_some(1).ok_or_else(invalid)
+        }
+        "conformance" if value.is_array() => {
+            let names = value.as_array().unwrap();
+            if names.len() > 2 {
+                return Err(invalid());
+            }
+            names
+                .iter()
+                .map(|name| {
+                    name.as_str().filter(|s| bounded(s, 160)).map(units).ok_or_else(invalid)
+                })
+                .sum()
+        }
+        _ => {
+            let text = value.as_str().filter(|s| bounded(s, MAX_UNITS)).ok_or_else(invalid)?;
+            match key {
+                "size" if !bounded(text, 64) || !page_size_shape(text) => Err(invalid()),
+                "src" if !embedded_image(text) => {
+                    Err(at(path, "image src must be embedded PNG or JPEG base64"))
+                }
+                "value" if text.is_empty() || !bounded(text, 4000) => Err(invalid()),
+                _ => Ok(units(text)),
+            }
+        }
+    }
+}
+
+struct Instruction<'a> {
+    path: String,
+    op: Op<'a>,
+}
+
+enum Op<'a> {
+    Text(&'a str, usize),
+    Field(&'a str),
+    Each(&'a str, Box<Instruction<'a>>),
+    Node { kind: &'a str, props: Properties<'a>, children: Vec<Instruction<'a>> },
+}
+
+struct Binding<'a> {
+    property: &'a str,
+    field: &'a str,
+    path: String,
+}
+
+fn normalize_integer(value: &mut Value) {
+    if value.is_f64()
+        && let Some(n) = value.as_f64()
+        && n.fract() == 0.0
+        && n.abs() <= 9_007_199_254_740_991.0
+    {
+        *value = Value::from(n as i64);
+    }
+}
+
+struct Properties<'a> {
+    literals: Object,
+    binding: Option<Binding<'a>>,
+    cost: usize,
+}
+
+impl<'a> Properties<'a> {
+    fn compile(
+        kind: &str,
+        props: Option<&'a Object>,
+        path: &str,
+        budget: &mut Budget,
+    ) -> Result<Self, String> {
+        let allowed = properties_of(kind).expect("validated node kind");
+        let mut binding = None;
+        let mut cost = 0;
+        for (key, value) in props.into_iter().flatten() {
+            if !allowed.contains(&key.as_str()) {
+                return Err(at(
+                    path,
+                    &format!(
+                        "unknown {kind} property {:?}",
+                        key.chars().take(80).collect::<String>()
+                    ),
+                ));
+            }
+            cost += key.len();
+            if matches!(key.as_str(), "src" | "value")
+                && let Some(tuple) = value.as_array()
+            {
+                let path = format!("{path}/1/{key}");
+                let [directive, field] = tuple.as_slice() else {
+                    return Err(at(&path, "expected a field tuple"));
+                };
+                if directive != "field" {
+                    return Err(at(&path, "expected a field tuple"));
+                }
+                let field = field_name(field, &path)?;
+                budget.step(&path)?;
+                budget.charge(units(field), &path)?;
+                binding = Some(Binding { property: key, field, path });
+            } else {
+                cost += property_units(key, value, path)?;
+            }
+        }
+        let has = |key| props.is_some_and(|p| p.contains_key(key));
+        if (kind == "image" && !has("src"))
+            || (kind == "barcode" && !(has("format") && has("value")))
+        {
+            return Err(at(path, "missing required image or barcode property"));
+        }
+        budget.charge(cost, path)?;
+        let mut literals = props.cloned().unwrap_or_default();
+        // A JSON integer written as 2.0 or 2e0 is serialized as 2 by the SDK.
+        // Native integer-only properties must see the same representation.
+        for value in literals.values_mut() {
+            match value {
+                Value::Object(fields) => fields.values_mut().for_each(normalize_integer),
+                other => normalize_integer(other),
+            }
+        }
+        if let Some(field) = &binding {
+            literals.insert(field.property.into(), Value::Null);
+        }
+        Ok(Self { literals, binding, cost })
+    }
+
+    fn bind(&self, row: &Object, path: &str, budget: &mut Budget) -> Result<Object, String> {
+        budget.charge(self.cost, path)?;
+        let mut properties = self.literals.clone();
+        if let Some(Binding { property, field, path }) = &self.binding {
+            budget.step(path)?;
+            let value = lookup(row, field, path)?;
+            let text = if *property == "src" {
+                let image =
+                    value.as_str().ok_or_else(|| at(path, "image field must be a string"))?;
+                // Accepted base64 is ASCII, so its byte length is its unit cost.
+                budget.charge(image.len(), path)?;
+                if !embedded_image(image) {
+                    return Err(at(path, "expected embedded PNG or JPEG base64"));
+                }
+                Cow::Borrowed(image)
+            } else {
+                let value = scalar(value, path)?;
+                if value.is_empty() || !bounded(&value, 4000) {
+                    return Err(at(path, "barcode value must be 1 to 4000 UTF-16 units"));
+                }
+                budget.charge(units(&value), path)?;
+                value
+            };
+            properties.insert((*property).into(), Value::String(text.into_owned()));
+        }
+        Ok(properties)
+    }
+}
+
+impl<'a> Instruction<'a> {
+    fn compile(
+        value: &'a Value,
+        parent: &str,
+        path: String,
+        depth: usize,
+        budget: &mut Budget,
+    ) -> Result<Self, String> {
+        budget.step(&path)?;
+        if depth > 32 {
+            return Err(at(&path, "nesting exceeds 32 levels"));
+        }
+        if parent == "text"
+            && let Some(text) = value.as_str()
+        {
+            if !bounded(text, MAX_TEXT) {
+                return Err(at(&path, "text child exceeds 100000 UTF-16 units"));
+            }
+            let cost = units(text);
+            budget.charge(cost, &path)?;
+            return Ok(Self { path, op: Op::Text(text, cost) });
+        }
+        let tuple =
+            value.as_array().ok_or_else(|| at(&path, "expected a node or directive tuple"))?;
+        let tag = tuple
+            .first()
+            .and_then(Value::as_str)
+            .ok_or_else(|| at(&path, "expected a tuple tag"))?;
+        let op = match (tag, tuple.as_slice()) {
+            ("field", [_, key]) if parent == "text" => Op::Field(field_name(key, &path)?),
+            ("each", [_, key, child])
+                if matches!(parent, "document" | "page" | "view" | "text") =>
+            {
+                let key = field_name(key, &path)?;
+                let child = Self::compile(child, parent, format!("{path}/2"), depth + 1, budget)?;
+                Op::Each(key, Box::new(child))
+            }
+            _ => {
+                let valid = match parent {
+                    "" => tag == "document",
+                    "document" => tag == "page",
+                    "page" | "view" => matches!(tag, "view" | "text" | "image" | "barcode"),
+                    "text" => matches!(tag, "text" | "image"),
+                    _ => false,
+                };
+                if !valid {
+                    return Err(at(&path, "unexpected node or directive"));
+                }
+                let props = tuple.get(1).and_then(Value::as_object);
+                let compiled = Properties::compile(tag, props, &path, budget)?;
+                let mut children = Vec::new();
+                for (i, child) in tuple.iter().enumerate().skip(1 + usize::from(props.is_some())) {
+                    children.push(Self::compile(
+                        child,
+                        tag,
+                        format!("{path}/{i}"),
+                        depth + 1,
+                        budget,
+                    )?);
+                }
+                Op::Node { kind: tag, props: compiled, children }
+            }
+        };
+        Ok(Self { path, op })
+    }
+
+    fn emit(&self, row: &Object, out: &mut Vec<Value>, budget: &mut Budget) -> Result<(), String> {
+        let path = &self.path;
+        budget.step(path)?;
+        match &self.op {
+            Op::Each(key, body) => {
+                let rows = lookup(row, key, path)?
+                    .as_array()
+                    .ok_or_else(|| at(path, "each field must be an array"))?;
+                if rows.len() > budget.steps {
+                    return Err(at(path, "work limit exceeded"));
+                }
+                for (i, item) in rows.iter().enumerate() {
+                    let row = item
+                        .as_object()
+                        .ok_or_else(|| at(path, &format!("row {i} must be an object")))?;
+                    body.emit(row, out, budget)?;
+                }
+            }
+            Op::Text(literal, cost) => {
+                budget.charge(*cost, path)?;
+                out.push(Value::from(*literal));
+            }
+            Op::Field(key) => {
+                let text = scalar(lookup(row, key, path)?, path)?;
+                if !bounded(&text, MAX_TEXT) {
+                    return Err(at(path, "text child exceeds 100000 UTF-16 units"));
+                }
+                budget.charge(units(&text), path)?;
+                out.push(Value::String(text.into_owned()));
+            }
+            Op::Node { kind, props, children } => {
+                let properties = props.bind(row, path, budget)?;
+                let mut expanded = Vec::new();
+                for child in children {
+                    child.emit(row, &mut expanded, budget)?;
+                }
+                if *kind == "document" && expanded.is_empty() {
+                    return Err(at(path, "document needs at least one page"));
+                }
+                out.push(Value::Object(Map::from_iter([
+                    ("type".into(), Value::String((*kind).into())),
+                    ("properties".into(), Value::Object(properties)),
+                    ("children".into(), Value::Array(expanded)),
+                ])));
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Bind a v1 JSON template to application data and return an ordinary native layout.
+pub fn expand_template(template: &Value, data: &Value) -> Result<Value, String> {
+    let envelope = template
+        .as_object()
+        .filter(|obj| obj.len() == 2 && obj.get("v").and_then(Value::as_f64) == Some(1.0))
+        .and_then(|obj| obj.get("root"))
+        .ok_or_else(|| at("/", "expected exactly {v:1,root:[...]}"))?;
+    let data = data.as_object().ok_or_else(|| at("/", "data must be a JSON object"))?;
+    let root = Instruction::compile(envelope, "", "/root".into(), 0, &mut Budget::new())?;
+    let mut output = Vec::new();
+    root.emit(data, &mut output, &mut Budget::new())?;
+    Ok(output.pop().expect("a document emits one root"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn page(child: Value) -> Value {
+        json!({"v": 1, "root": ["document", ["page", child]]})
+    }
+
+    #[test]
+    fn bindings_use_literal_keys_and_the_current_record() {
+        let template = page(json!(["each","rows",["view",
+            ["text",["field","__proto__"],["each","parts",["field","a.b"]]],
+            ["barcode",{"format":"code128","value":["field","code"]}],
+            ["image",{"src":["field","logo"]}]]]));
+        let row = json!({"__proto__":"A","parts":[{"a.b":"B"},{"a.b":0}],"code":42,"logo":"/9j/"});
+        let layout = expand_template(&template, &json!({"rows":[row]})).unwrap();
+        let children = &layout["children"][0]["children"][0]["children"];
+        assert_eq!(children[0]["children"], json!(["A", "B", "0"]));
+        assert_eq!(children[1]["properties"]["value"], "42");
+        assert_eq!(children[2]["properties"]["src"], "/9j/");
+    }
+
+    #[test]
+    fn validates_before_expanding_and_rejects_unsafe_image_sources() {
+        for child in [
+            json!(["text",{"style":{"unknown":1}}]),
+            json!(["text",{"fixed":"yes"}]),
+            json!(["text", ["view"]]),
+            json!(["image",{"src":"logo.png"}]),
+            json!(["barcode",{"format":"qr"}]),
+            json!(["image",{"src":["field","x",3]}]),
+        ] {
+            let template = page(json!(["each", "rows", child]));
+            assert!(
+                expand_template(&template, &json!({"rows":[]}))
+                    .unwrap_err()
+                    .contains("/root/1/1/2")
+            );
+        }
+        let template = page(json!(["image",{"src":["field","logo"]}]));
+        for data in [
+            json!({}),
+            json!({"logo":false}),
+            json!({"logo":"file.png"}),
+            json!({"logo":"https://example.com/img"}),
+        ] {
+            assert!(expand_template(&template, &data).unwrap_err().contains("/1/src"));
+        }
+        let empty = json!({"v":1,"root":["document",["each","rows",["page"]]]});
+        assert!(
+            expand_template(&empty, &json!({"rows":[]})).unwrap_err().contains("at least one page")
+        );
+    }
+
+    #[test]
+    fn uses_sdk_number_spelling_for_text_and_integral_properties() {
+        for (input, expected) in [
+            ("-0.0", "0"),
+            ("1.1", "1.1"),
+            ("1e-7", "1e-7"),
+            ("-1.23e-6", "-0.00000123"),
+            ("12345678901234567890", "12345678901234567000"),
+            ("1e20", "100000000000000000000"),
+            ("-1e21", "-1e+21"),
+            ("-6.12e-150", "-6.12e-150"),
+        ] {
+            let number: Number = serde_json::from_str(input).unwrap();
+            assert_eq!(number_text(&number), expected);
+        }
+        let template = page(json!(["text",{"level":2.0,"style":{"widows":3.0}}]));
+        let layout = expand_template(&template, &json!({})).unwrap();
+        assert_eq!(
+            layout["children"][0]["children"][0]["properties"],
+            json!({"level":2,"style":{"widows":3}})
+        );
+    }
+
+    #[test]
+    fn expansion_charges_each_row_for_repeated_work_and_size() {
+        let value = json!(["each","rows",["text",{"alt":"label"},["field","x"]]]);
+        let instruction =
+            Instruction::compile(&value, "page", "/root/1/1".into(), 2, &mut Budget::new())
+                .unwrap();
+        let data = json!({"rows":[{"x":"😀"},{"x":"😀"}]});
+        let row = data.as_object().unwrap();
+        // Each row costs 8 literal property units and two UTF-16 units for the field.
+        for (steps, units, reason) in [(4, 20, "work limit"), (5, 19, "size limit")] {
+            assert!(
+                instruction
+                    .emit(row, &mut Vec::new(), &mut Budget { steps, units })
+                    .unwrap_err()
+                    .contains(reason)
+            );
+        }
+        assert!(
+            instruction.emit(row, &mut Vec::new(), &mut Budget { steps: 5, units: 20 }).is_ok()
+        );
+        let mut deep = json!(["text", "x"]);
+        for _ in 0..32 {
+            deep = json!(["view", deep]);
+        }
+        assert!(expand_template(&page(deep), &json!({})).unwrap_err().contains("nesting"));
+        let template = page(json!(["text", ["field", "body"]]));
+        assert!(
+            expand_template(&template, &json!({"body":"😀".repeat(50_001)}))
+                .unwrap_err()
+                .contains("100000")
+        );
+    }
+}

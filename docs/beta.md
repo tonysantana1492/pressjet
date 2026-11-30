@@ -1,15 +1,15 @@
-# Install Pressjet Beta 1
+# Install Pressjet Beta 5
 
-[Download v0.1.0-beta.1](https://github.com/tonysantana1492/pressjet/releases/tag/v0.1.0-beta.1) · [Benchmark explorer](https://tonysantana1492.github.io/pressjet/#benchmarks) · [Six practical guides](https://tonysantana1492.github.io/pressjet/blog/)
+[Download v0.1.0-beta.5](https://github.com/tonysantana1492/pressjet/releases/tag/v0.1.0-beta.5) · [Benchmark explorer](https://pressjet.dev/#benchmarks) · [Six practical guides](https://pressjet.dev/blog/)
 
-The GitHub prerelease distributes the Linux x86-64 and ARM64 executables, both Node renderer packages, the TypeScript/JavaScript SDK, a Python wheel and source archive, and Go and PHP SDK archives. The HTTP document format stays at version 1. Keep the binary, SDK and optional HTML worker on matching beta versions.
+The GitHub prerelease distributes the Linux x86-64 and ARM64 executables, both Node renderer packages, the TypeScript/JavaScript SDK, Linux CLI wheels, a universal Python SDK wheel and a source archive, and Go and PHP SDK archives. The HTTP document format stays at version 1. Keep the binary, SDK and optional HTML worker on matching beta versions.
 
 ## Print your first PDF
 
 From a Linux shell with GitHub CLI, run:
 
 ```sh
-tag=v0.1.0-beta.1
+tag=v0.1.0-beta.5
 name="pressjet-$tag-$(uname -m)-unknown-linux-musl"
 gh release download "$tag" -R tonysantana1492/pressjet \
   -p "$name.tar.gz" -p "$name.tar.gz.sha256"
@@ -20,49 +20,74 @@ printf '%s\n' '{"type":"document","properties":{},"children":[{"type":"page","pr
 "./$name/pressjet" render hello.json -o hello.pdf
 ```
 
-The same executable can run as a service. Set a secret key of at least 32 characters, then run `"./$name/pressjet" serve`. The native OCI image is `ghcr.io/tonysantana1492/pressjet:0.1.0-beta.1`. Bind it to loopback for local testing:
+The same executable can run as a service. Set a secret key of at least 32 characters, then run `"./$name/pressjet" serve`. The native OCI image is `ghcr.io/tonysantana1492/pressjet:0.1.0-beta.5`. Bind it to loopback for local testing:
 
 ```sh
 export PRESSJET_API_KEY="$(openssl rand -hex 32)"
 docker run --rm -p 127.0.0.1:8080:8080 -e PRESSJET_API_KEY \
-  ghcr.io/tonysantana1492/pressjet:0.1.0-beta.1
+  ghcr.io/tonysantana1492/pressjet:0.1.0-beta.5
 ```
 
-For an offline or registry-free installation, download the two matching `*-image-v0.1.0-beta.1-amd64.tar.gz` (or `arm64`) release assets and run `docker load -i FILE.tar.gz` for each. They load under the same versioned image names.
+For an offline or registry-free installation, download the two matching `*-image-v0.1.0-beta.5-amd64.tar.gz` (or `arm64`) release assets and run `docker load -i FILE.tar.gz` for each. They load under the same versioned image names.
 
-For HTML, Beta 1 needs the API and the isolated `ghcr.io/tonysantana1492/pressjet-html:0.1.0-beta.1` worker deployed together. The [self-hosting guide](self-hosting.md#print-existing-html) covers the private socket, Compose build, attached resources, print CSS and PDF/UA-1. Builds after Beta 1 compile HTML inside the API with the native engine and use that service only for requests that set `"engine": "reference"`. The repository also includes [Kubernetes configuration](../deploy/kubernetes.yaml).
+## Render a template with JSON data
+
+Use the native CLI to validate a v1 template and render a paginated invoice. Run these commands from the repository root with the installed CLI on your path. [Example files](agents/examples)
+
+```sh
+cd docs/agents/examples
+pressjet template check invoice.template.json invoice.data.json &&
+  pressjet template render invoice.template.json invoice.data.json invoice.pdf
+```
+
+## Print existing HTML
+
+Beta 5 compiles print HTML natively from the CLI and API. Save a print-ready file as `invoice.html`
+and run `pressjet check invoice.html` and `pressjet render invoice.html -o invoice.pdf`. Over HTTP,
+send `{"version":1,"html":"<h1>Invoice</h1>"}` to `POST /v1/html`. The optional HTML worker serves
+requests that set `"engine": "reference"`. [Self-hosting guide](self-hosting.md#print-existing-html)
+
+Beta 5 includes MCP over stdio and Streamable HTTP. [Connect an MCP client](agents/README.md#connect-an-mcp-client-over-stdio)
 
 ## Choose an SDK
 
-**Node.js 22+ / TypeScript.** For a Linux app with local export, install the SDK and the matching platform package from the release. Use `arm64` on 64-bit ARM and `x64` on x86-64. The HTTP client can run separately from the renderer.
+**Node.js 22+ / TypeScript.** Run `npm install pressjet@0.1.0-beta.5` in
+your app. npm selects the matching renderer on Linux x64 and ARM64. The GitHub release also
+provides both archives for an offline installation.
 
 ```sh
-release=https://github.com/tonysantana1492/pressjet/releases/download/v0.1.0-beta.1
+release=https://github.com/tonysantana1492/pressjet/releases/download/v0.1.0-beta.5
 arch=$(node -p 'process.arch')
-npm install "$release/pressjet-0.1.0-beta.1.tgz" "$release/pressjet-linux-$arch-0.1.0-beta.1.tgz"
+npm install "$release/pressjet-0.1.0-beta.5.tgz" "$release/pressjet-linux-$arch-0.1.0-beta.5.tgz"
+./node_modules/.bin/pressjet --version
 printf '%s\n' '{"pages":[{"label":"First dispatch"}]}' > data.json
 ./node_modules/.bin/pressjet-template render dispatch-slips data.json dispatch.pdf
 ```
 
-**Python 3.11+.** Install the universal wheel into your virtual environment. Point the HTTP client at your running service.
+**Python 3.11+.** Run `python -m pip install pressjet==0.1.0b5` in
+your virtual environment. On Linux x86-64 and ARM64, the platform wheel installs the SDK and
+the `pressjet` command. The universal wheel contains the HTTP SDK. Both are on GitHub Releases.
 
 ```sh
-python -m pip install https://github.com/tonysantana1492/pressjet/releases/download/v0.1.0-beta.1/pressjet-0.1.0b1-py3-none-any.whl
+release=https://github.com/tonysantana1492/pressjet/releases/download/v0.1.0-beta.5
+arch=$(uname -m)
+python -m pip install "$release/pressjet-0.1.0b5-py3-none-manylinux_2_17_$arch.musllinux_1_2_$arch.whl"
+pressjet --version
 ```
 
 **Go 1.26+.** Use the module tag from your Go project.
 
 ```sh
-go get github.com/tonysantana1492/pressjet/sdks/go@v0.1.0-beta.1
+go get github.com/tonysantana1492/pressjet/sdks/go@v0.1.0-beta.5
 ```
 
 **PHP 8.3+.** With Composer and ext-curl, use the release archive as a local path repository. Set the explicit package version because the extracted directory has no Git tags.
 
 ```sh
-gh release download v0.1.0-beta.1 -R tonysantana1492/pressjet -p pressjet-php-v0.1.0-beta.1.zip
-unzip -q pressjet-php-v0.1.0-beta.1.zip -d packages/pressjet
-composer config repositories.pressjet '{"type":"path","url":"packages/pressjet","options":{"versions":{"pressjet/pressjet":"0.1.0-beta.1"}}}'
-composer require pressjet/pressjet:0.1.0-beta.1
+gh release download v0.1.0-beta.5 -R tonysantana1492/pressjet -p pressjet-php-v0.1.0-beta.5.zip
+unzip -q pressjet-php-v0.1.0-beta.5.zip -d packages/pressjet
+composer config repositories.pressjet '{"type":"path","url":"packages/pressjet","options":{"versions":{"pressjet/pressjet":"0.1.0-beta.5"}}}'
+composer require pressjet/pressjet:0.1.0-beta.5
 ```
 
 The release includes `SHA256SUMS` for all binary and SDK archives. Download it alongside your chosen files and run `sha256sum --ignore-missing -c SHA256SUMS`. Each SDK guide includes working examples for the authenticated HTTP API. [TypeScript](../sdks/typescript/README.md) · [Python](../sdks/python/README.md) · [Go](../sdks/go/README.md) · [PHP](../sdks/php/README.md)

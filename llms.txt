@@ -15,10 +15,10 @@ same guide offline.
 
 ## Get started
 
-- [Product site and playground](https://tonysantana1492.github.io/pressjet/): compare JSON and HTML requests and generate a PDF in the browser
-- [Install the beta](https://tonysantana1492.github.io/pressjet/beta.html): Linux x86-64 and ARM64 binaries, TypeScript, Go, Python and PHP SDKs
-- [Performance benchmarks](https://tonysantana1492.github.io/pressjet/#benchmarks): interactive service comparison, methodology and reproducible datasets
-- [Pressjet blog](https://tonysantana1492.github.io/pressjet/blog/): integration guides, HTML migration, signatures, PDF/UA and reusable templates
+- [Product site and playground](https://pressjet.dev/): compare JSON and HTML requests and generate a PDF in the browser
+- [Install the beta](https://pressjet.dev/beta.html): Linux x86-64 and ARM64 binaries, TypeScript, Go, Python and PHP SDKs
+- [Performance benchmarks](https://pressjet.dev/#benchmarks): interactive service comparison, methodology and reproducible datasets
+- [Pressjet blog](https://pressjet.dev/blog/): integration guides, HTML migration, signatures, PDF/UA and reusable templates
 
 ## For agents
 

@@ -82,4 +82,8 @@ When the benchmark changes, update `web/assets/native-html-rows-summary.csv` fro
 
 ## Creating a release
 
-Set the workspace and SDK versions together. For a beta, use SemVer `0.1.0-beta.1` and the equivalent Python version `0.1.0b1`. Update installation links and release notes, run `python3 scripts/check-release.py v0.1.0-beta.1` and merge the tested commit. Pushing the matching version tag builds both Linux binaries, both native Node packages, four SDK distributions, the Go submodule tag and both multi-platform images. GitHub release downloads work independently of registry credentials. A beta receives the prerelease flag and only its versioned container tags. Optional registry distribution uses the NPM_TOKEN and SPLIT_TOKEN secrets, or the PYPI_TRUSTED_PUBLISHING repository variable with a configured trusted publisher.
+Set the workspace and SDK versions together. For a beta, use SemVer `0.1.0-beta.1` and the equivalent Python version `0.1.0b1`. Update installation links and release notes, run `python3 scripts/check-release.py v0.1.0-beta.1` and merge the tested commit. Pushing the matching version tag builds both Linux binaries, both native Node packages, four SDK distributions, the Go submodule tag and both multi-platform images. GitHub release downloads work independently of registry credentials. A beta receives the prerelease flag and only its versioned container tags. The release checks a clean npm and pip install on both Linux architectures. Registry distribution
+uses the `NPM_TOKEN` secret, the `SPLIT_TOKEN` secret for the PHP mirror and the
+`PYPI_TRUSTED_PUBLISHING` repository variable with a configured PyPI publisher. To publish an
+existing GitHub release after enabling npm or PyPI, dispatch `release.yml` with that tag. This
+publishes the verified release packages and tests fresh installs from the configured registry.

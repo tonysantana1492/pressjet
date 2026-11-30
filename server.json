@@ -1,0 +1,42 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "dev.pressjet/pressjet",
+  "title": "Pressjet",
+  "description": "Validate, render, preview, merge and sign PDFs with the native Pressjet engine.",
+  "repository": {
+    "url": "https://github.com/tonysantana1492/pressjet",
+    "source": "github"
+  },
+  "websiteUrl": "https://pressjet.dev/",
+  "version": "0.1.0-beta.5",
+  "packages": [
+    {
+      "registryType": "npm",
+      "identifier": "pressjet",
+      "version": "0.1.0-beta.5",
+      "transport": {
+        "type": "stdio"
+      },
+      "packageArguments": [
+        {
+          "type": "positional",
+          "value": "mcp"
+        }
+      ]
+    },
+    {
+      "registryType": "pypi",
+      "identifier": "pressjet",
+      "version": "0.1.0b5",
+      "transport": {
+        "type": "stdio"
+      },
+      "packageArguments": [
+        {
+          "type": "positional",
+          "value": "mcp"
+        }
+      ]
+    }
+  ]
+}

@@ -265,6 +265,10 @@ fn read_key(entry: &Map<String, Value>, index: usize) -> Result<(Digest32, Key),
 }
 
 impl KeyRing {
+    pub fn allows_origin(&self, origin: &str) -> bool {
+        self.keys.values().any(|key| key.allows_origin(origin))
+    }
+
     /// One secret key allowed every operation, as `PRESSJET_API_KEY` configures it.
     pub fn single(secret: &str, rate_limit: Option<RateLimit>) -> KeyRing {
         let key = Key {

@@ -12,7 +12,7 @@ export interface LocalRenderOptions {
   signal?: AbortSignal;
 }
 
-async function installedBinary(): Promise<string> {
+export async function packagedBinary(): Promise<string | undefined> {
   if (process.platform === "linux" && (process.arch === "x64" || process.arch === "arm64")) {
     try {
       const renderer = await import(`pressjet-linux-${process.arch}`);
@@ -22,7 +22,6 @@ async function installedBinary(): Promise<string> {
       if (code !== "ERR_MODULE_NOT_FOUND" && code !== "MODULE_NOT_FOUND") throw error;
     }
   }
-  return "pressjet";
 }
 
 /** Renders a Pressjet document or JSX element to PDF bytes in a local Node.js child process. */
@@ -50,7 +49,8 @@ async function runLocal(
   }
   options.signal?.throwIfAborted();
   const body = JSON.stringify({ version: 1, layout: document });
-  const binary = options.binaryPath ?? (process.env.PRESSJET_BINARY || (await installedBinary()));
+  const binary =
+    options.binaryPath ?? (process.env.PRESSJET_BINARY || ((await packagedBinary()) ?? "pressjet"));
 
   return new Promise((resolve, reject) => {
     const child = execFile(

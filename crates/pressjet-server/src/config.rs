@@ -139,7 +139,7 @@ fn authentication() -> Result<Authentication, String> {
 }
 
 /// The certificate is read once at start, so a wrong file or passphrase fails the boot.
-fn signer() -> Result<Option<Arc<Signer>>, String> {
+pub(crate) fn signer() -> Result<Option<Arc<Signer>>, String> {
     let encoded: String = env::var("PRESSJET_SIGNING_P12_BASE64")
         .unwrap_or_default()
         .chars()
