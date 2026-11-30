@@ -38,7 +38,7 @@ mod verification;
 
 pub use error::{Error, ErrorKind};
 pub use images::ImageAssets;
-pub use job::run;
+pub use job::{check_and_generate, run};
 pub use layout::{check_layout, generate, generate_with_images};
 pub use limits::Limits;
 pub use merge::merge_documents;

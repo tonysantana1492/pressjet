@@ -466,6 +466,7 @@ fn paint_text(surface: &mut Surface, node: &Node, bounds: Bounds, tags: &mut Tag
 
     surface.set_stroke(None);
 
+    let mut first_run = 0;
     for line in &node.lines {
         let baseline = origin_y + line.y + line.ascent;
         let mut pen = origin_x + line.x;
@@ -483,8 +484,16 @@ fn paint_text(surface: &mut Surface, node: &Node, bounds: Bounds, tags: &mut Tag
             line.hyphen.then(|| glyph_range.last().expect("a hyphen ends the line").start);
 
         let visual_runs = order.as_deref();
-        for slot in 0..visual_runs.map_or(shaped.runs.len(), <[usize]>::len) {
+        // Lines are in logical order. Advance past each completed run once.
+        while shaped.runs.get(first_run).is_some_and(|run| run.glyphs.end <= line.glyphs.start) {
+            first_run += 1;
+        }
+        let slots = visual_runs.map_or(first_run..shaped.runs.len(), |runs| 0..runs.len());
+        for slot in slots {
             let run = &shaped.runs[visual_runs.map_or(slot, |order| order[slot])];
+            if visual_runs.is_none() && run.glyphs.start >= line.glyphs.end {
+                break;
+            }
             let start = run.glyphs.start.max(line.glyphs.start);
             let end = run.glyphs.end.min(line.glyphs.end);
 

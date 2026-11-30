@@ -534,13 +534,16 @@ fn layout_report(body: &Value) -> Result<Value, String> {
         pressjet_engine::run(Operation::Check, request.to_string().as_bytes(), &LOCAL_LIMITS, None)
             .map_err(|error| error.message)?;
     let mut report: Value = serde_json::from_slice(&bytes).map_err(|error| error.to_string())?;
+    append_html_diagnostics(&mut report);
+    Ok(report)
+}
+
+fn append_html_diagnostics(report: &mut Value) {
     let compiled = COMPILED.with(|found| found.borrow().clone());
 
     if let Some(diagnostics) = report["diagnostics"].as_array_mut() {
         diagnostics.splice(0..0, compiled);
     }
-
-    Ok(report)
 }
 
 /// Reads a page list such as `1,3-5` into page numbers.

@@ -13,7 +13,7 @@ use axum::{Router, routing::get};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
-use crate::{LOCAL_LIMITS, compile_html, date_archival_layout, layout_report};
+use crate::{LOCAL_LIMITS, append_html_diagnostics, compile_html, date_archival_layout};
 
 const PAGE: &str = include_str!("dev.html");
 const INPUT_LIMIT: u64 = 4 * 1024 * 1024;
@@ -38,6 +38,7 @@ struct Snapshot {
     revision: u64,
     report: Value,
     error: Option<String>,
+    source: Option<Value>,
     pdf: Option<(u64, Bytes)>,
 }
 
@@ -72,10 +73,11 @@ impl Input {
             .collect()
     }
 
-    fn render(&self, files: &[Vec<u8>]) -> Result<(Value, Bytes), String> {
+    fn render(&self, files: &[Vec<u8>]) -> Result<(Value, Bytes, Option<Value>), String> {
         crate::COMPILED.with(|found| found.borrow_mut().clear());
         let parse =
             |bytes: &[u8]| serde_json::from_slice::<Value>(bytes).map_err(|e| e.to_string());
+        let mut source = None;
         let mut body = match self.mode {
             Mode::Template => {
                 let layout =
@@ -95,30 +97,28 @@ impl Input {
             }
             Mode::Json => {
                 let value = parse(&files[0])?;
-                if value.get("version").is_some() {
-                    value
-                } else {
-                    json!({"version": 1, "layout": value})
-                }
+                let wrapped = value.get("version").is_some();
+                let hash: String =
+                    Sha256::digest(&files[0]).iter().map(|byte| format!("{byte:02x}")).collect();
+                source = Some(json!({
+                    "sha256": hash,
+                    "pointerPrefix": if wrapped { "/layout" } else { "" },
+                }));
+                if wrapped { value } else { json!({"version": 1, "layout": value}) }
             }
         };
         date_archival_layout(body.get_mut("layout"));
-        let report = layout_report(&body)?;
-        if report["ok"] != true
-            || report["diagnostics"]
-                .as_array()
-                .is_some_and(|entries| entries.iter().any(|item| item["severity"] == "error"))
-        {
-            return Ok((report, Bytes::new()));
+        let (mut report, pdf) =
+            pressjet_engine::check_and_generate(&body, &LOCAL_LIMITS, source.is_some())
+                .map_err(|error| error.message)?;
+        append_html_diagnostics(&mut report);
+        if let (Some(source), Some(report)) = (source.as_mut(), report.as_object_mut()) {
+            source["fragments"] = report.remove("fragments").unwrap_or_else(|| json!([]));
+            if let Some(omitted) = report.remove("omittedFragments") {
+                source["omittedFragments"] = omitted;
+            }
         }
-        let pdf = pressjet_engine::run(
-            pressjet_engine::Operation::Generate,
-            body.to_string().as_bytes(),
-            &LOCAL_LIMITS,
-            None,
-        )
-        .map_err(|error| error.message)?;
-        Ok((report, pdf.into()))
+        Ok((report, pdf.unwrap_or_default().into(), source))
     }
 }
 
@@ -137,16 +137,18 @@ fn watch(input: Input, session: Arc<Session>, stopped: std::sync::mpsc::Receiver
             revision += 1;
             snapshot.revision = revision;
             match result {
-                Ok((report, pdf)) => {
+                Ok((report, pdf, source)) => {
                     snapshot.error = (!pdf.starts_with(b"%PDF-"))
                         .then(|| "Fix the reported layout issues to refresh the preview.".into());
                     snapshot.report = report;
+                    snapshot.source = source;
                     if snapshot.error.is_none() {
                         snapshot.pdf = Some((revision, pdf));
                     }
                 }
                 Err(error) => {
                     snapshot.report = Value::Null;
+                    snapshot.source = None;
                     snapshot.error = Some(error);
                 }
             }
@@ -177,7 +179,7 @@ async fn serve(State(session): State<Arc<Session>>, headers: HeaderMap, uri: Uri
     let response = if let Some(path) = route.strip_prefix("/page/") {
         raster(&session, path).await
     } else {
-        document_response(&session, route)
+        document_response(&session, route, uri.query() == Some("source=1"))
     };
     let (mut parts, body) = response.into_parts();
     for (name, value) in [
@@ -226,7 +228,7 @@ async fn raster(session: &Session, path: &str) -> Response {
     }
 }
 
-fn document_response(session: &Session, route: &str) -> Response {
+fn document_response(session: &Session, route: &str, include_source: bool) -> Response {
     let snapshot = session.snapshot.read().expect("preview snapshot");
     match route {
         "/" => ([(header::CONTENT_TYPE, "text/html; charset=utf-8")], PAGE).into_response(),
@@ -235,6 +237,7 @@ fn document_response(session: &Session, route: &str) -> Response {
             "pdfRevision": snapshot.pdf.as_ref().map(|(rev, _)| rev),
             "error": snapshot.error,
             "report": snapshot.report,
+            "source": include_source.then_some(&snapshot.source).and_then(Option::as_ref),
         }))
         .into_response(),
         path => match &snapshot.pdf {

@@ -5,12 +5,13 @@ editor and run **PressJet: Open Local Preview**. A matching `.data.json` file is
 automatically. The extension opens the local preview in the default browser and keeps the process
 alive while the source document is open.
 
-Name a node with a literal `id` to jump back to it with **PressJet: Go to Preview Anchor**.
-The picker shows the page where the node first appears. For an expanded template, a repeated
-node points to its source declaration when that declaration has a literal ID.
+Run **PressJet: Go to Preview Anchor** to jump to a source declaration. For JSON layouts, the
+picker lists fragments by page and position, including repeated and unnamed nodes. Navigation
+uses the saved version that produced the visible PDF. In HTML and templates, give a node a
+literal `id` to navigate to its declaration.
 
 Set `pressjet.binary` to use a candidate binary. Run **PressJet: Stop Local Preview** to
 end the session. Close the source tab or exit the editor to release the same process.
 
 Run VS Code's Extension Development Host with `code --extensionDevelopmentPath="$(pwd)/tools/vscode"`
-from the repository root.
+from the repository root after running `npm ci --prefix tools/vscode`.

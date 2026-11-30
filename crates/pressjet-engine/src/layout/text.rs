@@ -228,7 +228,7 @@ impl Shaped {
         // The width up to `cursor`, and up to its last glyph that is not whitespace.
         let mut advance = 0f32;
         let mut inked = 0f32;
-        let mut last_break: Option<(usize, f32, bool)> = None;
+        let mut last_break: Option<(usize, f32, bool, usize)> = None;
         let mut next_break = 0usize;
         let limit = width + 0.01;
 
@@ -261,11 +261,14 @@ impl Shaped {
             if next_inked > limit && cursor > start && self.glyphs[cursor - 1].start != glyph.start
             {
                 // The line is full: end it at the last opportunity, or inside the word if none.
-                let (end, line_width, hyphen) = last_break.unwrap_or((cursor, inked, false));
+                let (end, line_width, hyphen, resume_break) =
+                    last_break.unwrap_or((cursor, inked, false, next_break));
 
                 close(start..end, line_width, last_break.is_none(), hyphen, &mut lines);
                 start = end;
                 cursor = end;
+                // A discretionary break that could not fit on this line may fit on the next.
+                next_break = resume_break;
                 advance = 0.0;
                 inked = 0.0;
                 last_break = None;
@@ -294,7 +297,7 @@ impl Shaped {
                     let line_width =
                         if opportunity.hyphen { advance + glyph.advance } else { inked };
                     if line_width <= limit && (!opportunity.hyphen || inked > 0.0) {
-                        last_break = Some((cursor, line_width, opportunity.hyphen));
+                        last_break = Some((cursor, line_width, opportunity.hyphen, next_break + 1));
                     }
                 }
             }
@@ -344,13 +347,13 @@ impl Shaped {
             self.paragraphs.get(self.paragraphs.partition_point(|p| p.range.end <= offset))?;
         let start = self.runs.partition_point(|run| run.glyphs.end <= glyphs.start);
         let end = self.runs.partition_point(|run| run.glyphs.start < glyphs.end);
+        let whitespace =
+            self.glyphs[glyphs.clone()].iter().rev().take_while(|glyph| glyph.whitespace).count();
+        let trailing_start = glyphs.end - whitespace;
         let levels = self.runs[start..end]
             .iter()
             .map(|run| {
-                let range = run.glyphs.start.max(glyphs.start)..run.glyphs.end.min(glyphs.end);
-                if self.glyphs[range.clone()].iter().all(|glyph| glyph.whitespace)
-                    && self.glyphs[range.end..glyphs.end].iter().all(|glyph| glyph.whitespace)
-                {
+                if run.glyphs.start.max(glyphs.start) >= trailing_start {
                     paragraph.level
                 } else {
                     run.level
@@ -561,6 +564,19 @@ mod tests {
         assert!(wrapped[0].hyphen);
         assert!((wrapped[0].width - prefix).abs() < 0.25);
         assert!(!word.lines(prefix - 0.05, TextAlign::Left)[0].hyphen);
+    }
+
+    #[test]
+    fn revisits_a_discretionary_boundary_after_wrapping_earlier() {
+        let mut span = shaped("mm abcdefghijkl\u{00ad}imnopqrstuvwxyz").spans[0].clone();
+        span.face = crate::fonts::fonts().resolve(crate::fonts::Family::HELVETICA, 400.0, false).0;
+        span.size = 12.0;
+        let wrapped = Shaped::new(vec![span]);
+
+        let lines = wrapped.lines(90.0, TextAlign::Left);
+        assert_eq!(&texts(&wrapped, 90.0)[..2], ["mm", "abcdefghijkl\u{00ad}"]);
+        assert!(lines[1].hyphen);
+        assert!(lines[1].width <= 90.01);
     }
 
     #[test]
