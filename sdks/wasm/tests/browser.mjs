@@ -14,9 +14,11 @@ const routes = new Map([
   ["/renderer.js", ["text/javascript", await readFile(engine)]],
   ["/pressjet.wasm", ["application/wasm", await readFile(new URL(import.meta.resolve("@pressjet/wasm/engine.wasm")))]],
 ]);
-const server = createServer((request, response) => {
+let wasmReady;
+const server = createServer(async (request, response) => {
   const route = routes.get(request.url);
   if (!route) return response.writeHead(404).end();
+  if (request.url === "/pressjet.wasm") await wasmReady;
   response.writeHead(200, { "content-type": route[0] }).end(route[1]);
 });
 await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -27,15 +29,20 @@ try {
       channel: channel === "chromium" ? undefined : channel,
       executablePath: process.env.PRESSJET_TEST_BROWSER,
     });
+    let releaseWasm;
+    wasmReady = new Promise((resolve) => { releaseWasm = resolve; });
     try {
       const page = await browser.newPage({ acceptDownloads: true });
       const errors = [];
       page.on("pageerror", (error) => errors.push(error.message));
       await page.goto("http://127.0.0.1:" + server.address().port);
-      await page.getByRole("button", { name: "Generate invoice" }).focus();
-      await page.keyboard.press("Enter");
+      const status = page.getByRole("status");
+      await page.getByRole("button", { name: "Generate invoice" }).press("Enter");
+      await status.filter({ hasText: "Generating" }).waitFor();
+      // The first request must complete even when it arrives before the WASM response.
+      releaseWasm();
       await page.waitForFunction(() => !["", "Generating"].includes(document.querySelector("output").textContent));
-      assert.equal(await page.getByRole("status").textContent(), "Invoice ready");
+      assert.equal(await status.textContent(), "Invoice ready");
       const download = page.getByRole("link", { name: "Download PDF" });
       assert.equal(await download.getAttribute("href"), await page.getByTitle("PDF preview").getAttribute("src"));
       const exported = page.waitForEvent("download");
@@ -80,6 +87,7 @@ try {
       });
       console.log(`${channel} ${browser.version()}: worker PDF, keyboard, download and revision checks passed`);
     } finally {
+      releaseWasm();
       await browser.close();
     }
   }
