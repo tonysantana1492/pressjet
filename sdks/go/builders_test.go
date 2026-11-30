@@ -261,3 +261,26 @@ func TestHideOnFirstPage(t *testing.T) {
 		`{"type":"text","properties":{"fixed":true,"hideOnFirstPage":true,`+
 			`"pageNumberText":"{pageNumber} / {totalPages}"},"children":[]}`)
 }
+
+func TestFieldAndAssociatedFileSerialize(t *testing.T) {
+	field := pressjet.Field(pressjet.FieldProps{
+		Kind: "checkbox", Name: "accept", Label: "Accept",
+		Style: &pressjet.Style{Width: pressjet.Pt(18), Height: pressjet.Pt(18)},
+		Value: false,
+	})
+	assertJSONString(t, field, `{"type":"field","properties":{"kind":"checkbox","name":"accept","label":"Accept","style":{"width":18,"height":18},"value":false},"children":[]}`)
+	var decoded pressjet.Node
+	if err := json.Unmarshal([]byte(`{"type":"field","properties":{"kind":"checkbox","value":false}}`), &decoded); err != nil {
+		t.Fatal(err)
+	}
+	if decoded.Properties.FieldValue != false {
+		t.Fatalf("unchecked field decoded as %v", decoded.Properties.FieldValue)
+	}
+	assertJSONString(t, pressjet.Document(pressjet.DocumentProps{
+		Conformance: pressjet.Conformance{pressjet.StandardPDFA3B},
+		AssociatedFiles: []pressjet.AssociatedFile{{
+			Name: "sample.txt", MediaType: "text/plain", Description: "Source",
+			Relationship: "source", Bytes: []byte("bytes"),
+		}},
+	}), `{"type":"document","properties":{"conformance":["pdf-a-3b"],"associatedFiles":[{"name":"sample.txt","mediaType":"text/plain","description":"Source","relationship":"source","base64":"Ynl0ZXM="}]},"children":[]}`)
+}

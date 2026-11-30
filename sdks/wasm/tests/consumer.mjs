@@ -43,3 +43,22 @@ await assert.rejects(renderer.renderDocument({}));
 await assert.rejects(renderer.renderHtml("a".repeat(4 * 1024 * 1024)), RangeError);
 assert.equal(text((await renderer.renderHtml("<p>Invoice 42</p>")).pdf), text(direct.pdf));
 console.log("Concurrent documents, input limit and error recovery passed");
+
+const sdk = new URL("../", import.meta.resolve("@pressjet/wasm"));
+const printCss = readFileSync(new URL("examples/print.css", sdk), "utf8");
+const withHelpers = await renderer.renderHtml(
+  '<p class="pj-keep-next">First</p><p class="pj-keep-together">Kept</p>' +
+  '<p class="pj-page-before">Second</p>' +
+  '<table><thead class="pj-repeat-head"><tr><th>Header</th></tr></thead>' +
+  '<tbody><tr><td>Cell</td></tr></tbody></table>',
+  { stylesheets: [printCss] },
+);
+const withInline = await renderer.renderHtml(
+  '<p style="break-after: avoid">First</p><p style="break-inside: avoid">Kept</p>' +
+  '<p style="break-before: page">Second</p>' +
+  '<table><thead style="display: table-header-group"><tr><th>Header</th></tr></thead>' +
+  '<tbody><tr><td>Cell</td></tr></tbody></table>',
+);
+assert.deepEqual(withHelpers.diagnostics, withInline.diagnostics);
+assert.deepEqual(withHelpers.pdf, withInline.pdf);
+console.log("Print helpers matched the equivalent inline CSS byte for byte");
