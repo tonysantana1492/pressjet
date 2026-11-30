@@ -91,3 +91,5 @@ decoded output at 35 million pixels or the configured lower limit.
 
 [Delivery plan](README.md) · [Templates over HTTP](../self-hosting.md#render-a-stored-template) ·
 [Local console](../../services/local-console/README.md) · [PDF fields and associated files](../document-format.md)
+
+[Follow-up changes and validation](follow-up-validation.md)

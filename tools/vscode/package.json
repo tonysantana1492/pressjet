@@ -5,35 +5,18 @@
   "version": "0.1.0",
   "publisher": "pressjet",
   "license": "Apache-2.0",
-  "engines": {
-    "vscode": "^1.95.0"
-  },
-  "categories": [
-    "Other"
-  ],
+  "engines": { "vscode": "^1.95.0" },
+  "categories": ["Other"],
   "main": "./extension.cjs",
   "capabilities": {
-    "untrustedWorkspaces": {
-      "supported": false
-    },
-    "virtualWorkspaces": {
-      "supported": false
-    }
+    "untrustedWorkspaces": { "supported": false },
+    "virtualWorkspaces": { "supported": false }
   },
   "contributes": {
     "commands": [
-      {
-        "command": "pressjet.preview",
-        "title": "PressJet: Open Local Preview"
-      },
-      {
-        "command": "pressjet.anchor",
-        "title": "PressJet: Go to Preview Anchor"
-      },
-      {
-        "command": "pressjet.stop",
-        "title": "PressJet: Stop Local Preview"
-      }
+      { "command": "pressjet.preview", "title": "PressJet: Open Local Preview" },
+      { "command": "pressjet.anchor", "title": "PressJet: Go to Preview Anchor" },
+      { "command": "pressjet.stop", "title": "PressJet: Stop Local Preview" }
     ],
     "configuration": {
       "title": "PressJet",
@@ -47,7 +30,5 @@
       }
     }
   },
-  "dependencies": {
-    "jsonc-parser": "3.3.1"
-  }
+  "dependencies": { "jsonc-parser": "3.3.1" }
 }
