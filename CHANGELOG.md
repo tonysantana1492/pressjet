@@ -9,6 +9,10 @@ All notable changes are listed here. The format follows
 - **HTML:** Running headers and footers keep the typography they inherit at their source,
   including relative line height and letter spacing. Running images can be placed in page
   margins without author-specified styles. Elements under `display: none` are skipped.
+- **HTML:** The CSS `font` shorthand resets omitted font style, weight and line height.
+  Invalid shorthands are ignored, and `font: revert` restores the user-agent cascade.
+  Explicit resets of weight, letter spacing and line height survive inheritance.
+- **Native layout:** `lineHeight: "normal"` restores the selected font's natural line height.
 
 ## 0.1.0-beta.5
 

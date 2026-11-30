@@ -307,7 +307,8 @@ type Style struct {
 	FontWeight    FontWeight `json:"fontWeight,omitempty"`
 	FontStyle     FontStyle  `json:"fontStyle,omitempty"`
 	LetterSpacing *Length    `json:"letterSpacing,omitempty"`
-	// LineHeight as a bare number ([Num]) multiplies the font size; a length is absolute.
+	// LineHeight as a bare number ([Num]) multiplies the font size. A length is absolute.
+	// Use Len("normal") to reset inherited line height to the font's natural metrics.
 	LineHeight     *Length        `json:"lineHeight,omitempty"`
 	TextAlign      TextAlign      `json:"textAlign,omitempty"`
 	TextDecoration TextDecoration `json:"textDecoration,omitempty"`

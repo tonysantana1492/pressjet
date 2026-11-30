@@ -129,17 +129,20 @@ pub const BOTTOM_LEFT: usize = 3;
 /// The height of a line of text.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum LineHeight {
+    /// Reset an inherited height to the natural metrics of the chosen face.
+    Normal,
     /// A multiple of the font size of the text it applies to.
     Multiple(f32),
     Points(f32),
 }
 
 impl LineHeight {
-    /// The height in points for text of `font_size`.
-    pub fn points(self, font_size: f32) -> f32 {
+    /// The height in points for text of `font_size`, if explicitly specified.
+    pub fn points(self, font_size: f32) -> Option<f32> {
         match self {
-            LineHeight::Multiple(multiple) => multiple * font_size,
-            LineHeight::Points(points) => points,
+            LineHeight::Normal => None,
+            LineHeight::Multiple(multiple) => Some(multiple * font_size),
+            LineHeight::Points(points) => Some(points),
         }
     }
 }
@@ -921,6 +924,10 @@ fn line_height(value: &Value, container: Container) -> Option<LineHeight> {
         Value::String(text) => {
             let text = text.trim();
 
+            if text == "normal" {
+                return Some(LineHeight::Normal);
+            }
+
             if let Ok(multiple) = text.parse::<f32>() {
                 return (multiple > 0.0).then_some(LineHeight::Multiple(multiple));
             }
@@ -934,7 +941,7 @@ fn line_height(value: &Value, container: Container) -> Option<LineHeight> {
         _ => None,
     };
 
-    height.filter(|height| height.points(1.0) > 0.0)
+    height.filter(|height| height.points(1.0).is_some_and(|points| points > 0.0))
 }
 
 #[cfg(test)]
@@ -1008,8 +1015,21 @@ mod tests {
         assert_eq!(height(json!({ "lineHeight": "150%" })), Some(LineHeight::Multiple(1.5)));
         assert_eq!(height(json!({ "lineHeight": "20pt" })), Some(LineHeight::Points(20.0)));
         assert_eq!(height(json!({ "lineHeight": 0 })), None);
-        assert_eq!(LineHeight::Multiple(1.5).points(22.0), 33.0);
-        assert_eq!(LineHeight::Points(20.0).points(22.0), 20.0);
+        assert_eq!(LineHeight::Multiple(1.5).points(22.0), Some(33.0));
+        assert_eq!(LineHeight::Points(20.0).points(22.0), Some(20.0));
+        assert_eq!(height(json!({ "lineHeight": "normal" })), Some(LineHeight::Normal));
+        assert_eq!(LineHeight::Normal.points(22.0), None);
+    }
+
+    #[test]
+    fn normal_line_height_blocks_an_inherited_height_and_itself_inherits() {
+        let parent = resolve(json!({ "lineHeight": 3 }));
+        let mut child = resolve(json!({ "lineHeight": "normal" }));
+        child.inherit(&parent);
+        let mut grandchild = Style::default();
+        grandchild.inherit(&child);
+        assert_eq!(child.line_height, Some(LineHeight::Normal));
+        assert_eq!(grandchild.line_height, Some(LineHeight::Normal));
     }
 
     #[test]

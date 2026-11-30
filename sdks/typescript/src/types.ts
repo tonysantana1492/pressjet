@@ -221,7 +221,7 @@ export interface Style {
   fontStyle?: "normal" | "italic" | "oblique";
   /** Extra space between letters. */
   letterSpacing?: Length;
-  /** A bare number multiplies the font size set in the same style; a length is an absolute height. */
+  /** A number multiplies the font size. A length is absolute. `"normal"` restores the font's natural line height. */
   lineHeight?: NumberOrShorthand;
   /** Horizontal alignment of text lines. */
   textAlign?: "left" | "right" | "center" | "justify";

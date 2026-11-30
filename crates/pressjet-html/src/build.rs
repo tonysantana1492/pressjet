@@ -161,25 +161,11 @@ impl Computed {
     }
 }
 
-/// Font sizes of the CSS keywords, in points (`medium` is 16px).
-fn keyword_size(keyword: &str) -> Option<f32> {
-    Some(match keyword {
-        "xx-small" => 7.0,
-        "x-small" => 7.5,
-        "small" => 9.75,
-        "medium" => 12.0,
-        "large" => 13.5,
-        "x-large" => 18.0,
-        "xx-large" => 24.0,
-        "xxx-large" => 36.0,
-        _ => return None,
-    })
-}
-
 /// Resolves inheritance and font sizes, parents first (elements are in document order).
 pub fn compute(
     elements: &[Element],
     declared: &[HashMap<String, Declared>],
+    default_font_family: &str,
     diagnostics: &mut Diagnostics,
 ) -> Vec<Computed> {
     let mut computed: Vec<Computed> = Vec::with_capacity(elements.len());
@@ -214,23 +200,33 @@ pub fn compute(
                 continue;
             }
             let value = declaration.resolved(name, &environment);
-            let value = value
-                .as_deref()
-                .unwrap_or(if INHERITED.contains(&name.as_str()) { "inherit" } else { "initial" })
-                .trim();
+            let value = value.as_deref().unwrap_or("unset").trim();
+            let keyword = match css::css_wide_keyword(value) {
+                Some("unset") if INHERITED.contains(&name.as_str()) => Some("inherit"),
+                Some("unset") => Some("initial"),
+                keyword => keyword,
+            };
 
-            if value == "inherit" {
-                if let Some(value) = parent.as_ref().and_then(|parent| parent.values.get(name)) {
-                    values.insert(name.clone(), value.clone());
+            if keyword == Some("inherit")
+                && let Some(value) = parent.as_ref().and_then(|parent| parent.values.get(name))
+            {
+                values.insert(name.clone(), value.clone());
+                continue;
+            }
+
+            let value = if matches!(keyword, Some("initial" | "inherit")) {
+                match name.as_str() {
+                    "font-family" => default_font_family,
+                    "font-size" => "medium",
+                    "font-style" | "font-weight" | "line-height" | "letter-spacing" => "normal",
+                    _ => {
+                        values.remove(name);
+                        continue;
+                    }
                 }
-
-                continue;
-            }
-
-            if matches!(value, "initial" | "unset" | "revert") {
-                values.remove(name);
-                continue;
-            }
+            } else {
+                value
+            };
 
             if !KNOWN.contains(&name.as_str()) && !HARMLESS.contains(&name.as_str()) {
                 if !ignored.contains(name) {
@@ -251,7 +247,7 @@ pub fn compute(
         let font_size = match values.get("font-size").map(String::as_str) {
             Some("smaller") => parent_size / 1.2,
             Some("larger") => parent_size * 1.2,
-            Some(size) => keyword_size(size).unwrap_or_else(|| {
+            Some(size) => css::keyword_size(size).unwrap_or_else(|| {
                 match css::length(size, parent_size, root_size) {
                     Some(Length::Points(points)) => points,
                     Some(Length::Percent(percent)) => parent_size * percent / 100.0,
@@ -447,7 +443,11 @@ fn text_style(computed: &Computed, parent: Option<&Computed>, native: &mut Nativ
         let weight = match computed.get("font-weight").unwrap_or("normal") {
             "bold" | "bolder" => json!(700),
             "normal" | "lighter" => json!(400),
-            number => number.parse::<u16>().map_or(json!(400), |weight| json!(weight)),
+            number => match css::font_weight_number(number) {
+                Some(weight) if weight.fract() == 0.0 => json!(weight as u16),
+                Some(weight) => json!(weight),
+                None => json!(400),
+            },
         };
 
         native.set("fontWeight", weight);
@@ -461,8 +461,8 @@ fn text_style(computed: &Computed, parent: Option<&Computed>, native: &mut Nativ
 
     if changed("line-height") {
         let value = computed.get("line-height").unwrap_or("normal");
-        let height = if value == "normal" {
-            None
+        let height = if value.eq_ignore_ascii_case("normal") {
+            Some(json!("normal"))
         } else if let Ok(multiple) = value.parse::<f32>() {
             Some(json!(multiple))
         } else {
@@ -490,7 +490,12 @@ fn text_style(computed: &Computed, parent: Option<&Computed>, native: &mut Nativ
     }
 
     if changed("letter-spacing") {
-        native.set_length("letter-spacing", "letterSpacing");
+        if computed.get("letter-spacing").is_some_and(|value| value.eq_ignore_ascii_case("normal"))
+        {
+            native.set("letterSpacing", json!(0));
+        } else {
+            native.set_length("letter-spacing", "letterSpacing");
+        }
     }
 
     for name in ["orphans", "widows"] {
@@ -756,11 +761,8 @@ pub fn fit_print_body(
 /// relative units resolved later already scale with their containing block or font.
 pub fn scale_print_body(elements: &[Element], styles: &mut [Computed], scale: f32) {
     for (element, style) in elements.iter().zip(styles) {
-        // Browser print cells have more leading than the native text default. Keep the
-        // normal leading proportional before breaking a shrunk table into pages.
-        if matches!(element.name.as_str(), "td" | "th")
-            && matches!(style.get("line-height"), None | Some("normal"))
-        {
+        // Preserve the pagination adjustment for cells with no CSS line-height.
+        if matches!(element.name.as_str(), "td" | "th") && style.get("line-height").is_none() {
             style.values.insert("line-height".into(), "1.2".into());
         }
         style.font_size *= scale;
@@ -1518,8 +1520,13 @@ impl Context<'_> {
         // Flex and grid have their own propagation rules.
         let trailing_break = display == "block" && trailing_break;
         let only_text = children.len() == 1 && children[0]["type"] == "text" && !flex;
+        // A child text block with its own typography needs its own inheritance boundary.
+        let child_has_typography = only_text
+            && ["fontFamily", "fontSize", "fontWeight", "fontStyle", "lineHeight", "letterSpacing"]
+                .into_iter()
+                .any(|key| children[0]["properties"]["style"].get(key).is_some());
 
-        if only_text {
+        if only_text && !child_has_typography {
             // A block that holds only inline content is one text node with the block's box.
             let mut text = children.into_iter().next()?;
 
