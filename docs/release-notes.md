@@ -8,7 +8,9 @@
   hyphens when they become available after a line break.
 
 The local console includes project credentials, template revisions and usage tracking.
-PDF/UA-2 remains a prototype with a minimal validator fixture.
+Native JSON and HTML can generate tagged PDF/UA-2 with accessible image descriptions and
+structural navigation. The recipient verifier checks signature integrity, certificate trust
+and the certification policy. CI also validates the accessible PDF after certification.
 
 [Changelog](https://github.com/tonysantana1492/pressjet/blob/v0.1.0-beta.6/CHANGELOG.md)
 · [Beta guide](https://pressjet.dev/beta.html)
