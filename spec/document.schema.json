@@ -300,7 +300,7 @@
           "$ref": "#/$defs/length"
         },
         "lineHeight": {
-          "description": "A bare number multiplies the font size set in the same style; a length is an absolute height.",
+          "description": "A bare number multiplies the font size. A length sets an absolute height. Use normal to reset inherited line height to the font's natural metrics.",
           "oneOf": [
             {
               "$ref": "#/$defs/number"

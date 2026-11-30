@@ -145,6 +145,7 @@ class Style(TypedDict, total=False):
     """``italic`` selects the family's italic face, or slants the upright one when it has none."""
     letterSpacing: Length
     lineHeight: float | str
+    """A factor, an absolute length, or ``normal`` for the font's natural line height."""
     textAlign: Literal["left", "right", "center", "justify"]
     textDecoration: str
     """``none``, ``underline``, ``line-through`` or ``underline line-through``; nested text

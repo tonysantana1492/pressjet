@@ -171,12 +171,11 @@ pub fn compile_with_images(
 
     css::cascade(&user_agent, 0, &element_index, &mut declared, &mut order);
 
+    let default_font_family = request.get("fontFamily").and_then(Value::as_str).unwrap_or("serif");
     if let Some(root) = elements.iter().position(|element| element.name == "html") {
-        let family = request.get("fontFamily").and_then(Value::as_str).unwrap_or("serif");
-
         declared[root]
             .entry("font-family".into())
-            .or_insert(Declared::new(family.to_owned(), (false, 0, [0, 0, 0], 0)));
+            .or_insert(Declared::new(default_font_family.to_owned(), (false, 0, [0, 0, 0], 0)));
     }
 
     for sheet in &rewritten {
@@ -232,7 +231,7 @@ pub fn compile_with_images(
         }
     }
 
-    let mut computed = build::compute(&elements, &declared, &mut diagnostics);
+    let mut computed = build::compute(&elements, &declared, default_font_family, &mut diagnostics);
     let root_size = elements
         .iter()
         .position(|element| element.name == "html")
@@ -285,6 +284,12 @@ pub fn compile_with_images(
         .enumerate()
         .filter_map(|(index, style)| {
             let name = style.get("position")?.strip_prefix("running(")?.strip_suffix(')')?.trim();
+
+            if std::iter::successors(Some(index), |&index| elements[index].parent)
+                .any(|ancestor| computed[ancestor].get("display") == Some("none"))
+            {
+                return None;
+            }
 
             Some((name.to_owned(), index))
         })
@@ -709,7 +714,8 @@ fn margin_boxes(
             let children = if counted { Vec::new() } else { vec![json!(text)] };
             let label = match running {
                 Some(mut block) => {
-                    if let Some(object) = block["properties"]["style"].as_object_mut()
+                    if let Some(object) =
+                        block["properties"].get_mut("style").and_then(Value::as_object_mut)
                         && !object.contains_key("textAlign")
                         && let Some(align) = properties["style"].get("textAlign")
                     {
@@ -1277,6 +1283,169 @@ mod tests {
         let (_, codes) = compiled("<p style=\"font-family: Brand, sans-serif\">x</p>");
 
         assert!(codes.iter().any(|code| code.starts_with("font_substituted")));
+    }
+
+    #[test]
+    fn running_footer_keeps_the_text_style_of_its_source() {
+        let (body, codes) = compiled(
+            "<!doctype html><style>
+               @page { @bottom-right { content: element(foot); font-family: monospace } }
+               html { font-family: serif; color: red }
+               body { font-family: Archivo, sans-serif; font-size: 10pt; font-weight: 600;
+                      font-style: italic; letter-spacing: 0.2em; line-height: 150%;
+                      text-align: center }
+               .foot { position: running(foot); font-size: 8pt }
+             </style>
+             <div class='foot' style='color: #555'>Footer <br>text</div><p>Body text</p>",
+        );
+        let fixed = all(&body, &|node| node["properties"]["fixed"] == true);
+        assert!(codes.is_empty(), "{codes:?}");
+        assert_eq!(fixed.len(), 1);
+        let style = &fixed[0]["children"][0]["properties"]["style"];
+        assert_eq!(style["fontFamily"], "Archivo, sans-serif");
+        assert_eq!(style["fontSize"], 8.0);
+        assert_eq!(style["fontWeight"], 600);
+        assert_eq!(style["fontStyle"], "italic");
+        assert_eq!(style["color"], "#555");
+        assert_eq!(style["letterSpacing"], 2.0);
+        assert_eq!(style["lineHeight"], "15pt");
+        assert_eq!(style["textAlign"], "right");
+    }
+
+    #[test]
+    fn the_font_shorthand_resets_omitted_values_in_flow_and_in_a_margin_box() {
+        let (body, codes) = compiled(
+            "<!doctype html><style>
+               @page { @bottom-left { content: element(foot) } }
+               body { font-family: Archivo, sans-serif; font-weight: 700;
+                      font-style: italic; line-height: 2 }
+               .foot { position: running(foot); font: 8pt Archivo, sans-serif }
+               p { --caption-font: 8pt Archivo, sans-serif; font: var(--caption-font) }
+             </style>
+             <footer class='foot'>Margin label<br>Second line</footer><p>Body label</p>",
+        );
+        assert!(codes.is_empty(), "{codes:?}");
+        for label in ["Margin label", "Body label"] {
+            let text = all(&body, &|node| node["children"][0] == label);
+            assert_eq!(text.len(), 1, "{label}");
+            let style = &text[0]["properties"]["style"];
+            assert_eq!(style["fontSize"], 8.0);
+            assert_eq!(style["fontWeight"], 400);
+            assert_eq!(style["fontStyle"], "normal");
+            assert_eq!(style["lineHeight"], "normal");
+        }
+    }
+
+    #[test]
+    fn the_font_shorthand_respects_inherit_revert_and_invalid_values() {
+        let (body, codes) = compiled(
+            "<!doctype html><style>
+               html { font: inherit }
+               body { font-size: 14pt; font-weight: 600; line-height: 2 }
+               th { vertical-align: top }
+               .regular { font: 10pt serif }
+               .rollback { font: 10pt serif; font: revert }
+               .invalid { font-weight: 500; font: nonsense 10pt serif }
+               .reset { font: initial }
+               .inherited { font: 9pt serif; font: var(--missing, revert) }
+             </style><table><tr>
+               <th class='regular'>Regular</th><th class='rollback'>UA bold</th>
+               <th class='invalid'>Earlier rule</th>
+             </tr></table><p class='reset'>Initial values</p><p class='inherited'>Inherited values</p>",
+        );
+        assert!(codes.is_empty(), "{codes:?}");
+        assert_eq!(body["layout"]["children"][0]["properties"]["style"]["fontFamily"], "serif");
+        for (label, weight, size, leading) in [
+            ("Regular", json!(400), json!(10.0), json!("normal")),
+            ("UA bold", json!(700), Value::Null, Value::Null),
+            ("Earlier rule", json!(500), Value::Null, Value::Null),
+            ("Initial values", json!(400), json!(12.0), json!("normal")),
+            ("Inherited values", Value::Null, Value::Null, Value::Null),
+        ] {
+            let text = all(&body, &|node| node["children"][0] == label);
+            assert_eq!(text.len(), 1, "{label}");
+            let style = &text[0]["properties"]["style"];
+            assert_eq!(style["fontWeight"], weight, "{label}");
+            assert_eq!(style["fontSize"], size, "{label}");
+            assert_eq!(style["lineHeight"], leading, "{label}");
+        }
+    }
+
+    #[test]
+    fn css_text_resets_survive_inheritance_and_styled_blocks() {
+        let (body, codes) = compiled(
+            "<!doctype html><style>
+               @page { @bottom-left { content: element(foot) } }
+               body { font-family: Archivo, sans-serif; font-weight: 700;
+                      letter-spacing: 2pt; line-height: 3 }
+               .foot { position: running(foot) }
+               .reset { line-height: normal }
+             </style>
+             <p>Spaced <span style='letter-spacing: normal'>unspaced</span>
+               <span style='font-weight: initial'>regular</span></p>
+             <p class='reset'>Body line<br>Second line</p>
+             <footer class='foot'><p class='reset'>Footer line<br>Second line</p></footer>",
+        );
+        assert!(codes.is_empty(), "{codes:?}");
+        for (label, key, value) in [
+            ("unspaced", "letterSpacing", json!(0)),
+            ("regular", "fontWeight", json!(400)),
+            ("Body line", "lineHeight", json!("normal")),
+            ("Footer line", "lineHeight", json!("normal")),
+        ] {
+            let text = all(&body, &|node| node["children"][0] == label);
+            assert_eq!(text.len(), 1, "{label}");
+            assert_eq!(text[0]["properties"]["style"][key], value, "{label}");
+        }
+        let fixed = all(&body, &|node| node["properties"]["fixed"] == true);
+        assert_eq!(fixed[0]["children"][0]["properties"]["style"]["lineHeight"], 3.0);
+    }
+
+    #[test]
+    fn scaled_table_cells_preserve_a_font_shorthand_line_height_reset() {
+        let (body, codes) = compiled(
+            "<!doctype html><style>
+               @page { size: Letter; margin: 36pt }
+               body { width: 1080pt; height: 900pt; line-height: 2 }
+               td { vertical-align: top; font: 14pt serif }
+             </style><table><tr><td>Scaled cell</td></tr></table>",
+        );
+        assert!(codes.is_empty(), "{codes:?}");
+        let cells = all(&body, &|node| node["properties"]["role"] == "cell");
+        let style = &cells[0]["properties"]["style"];
+        assert_eq!(style["fontSize"], 7.0);
+        assert_eq!(style["lineHeight"], "normal");
+    }
+
+    #[test]
+    fn running_margin_boxes_use_visible_elements_and_accept_unstyled_images() {
+        let (body, codes) = compiled(
+            "<!doctype html><style>
+               @page {
+                 @top-center { content: element(logo) }
+                 @bottom-right { content: element(foot) }
+               }
+               .logo { position: running(logo) }
+               .foot { position: running(foot) }
+               .unused { position: running(unused) }
+               .hidden { display: none }
+             </style>
+             <img class='logo' alt='Logo' src='data:image/png;base64,\
+               iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC'>
+             <footer class='foot' style='text-align: left'>Visible footer</footer>
+             <img class='foot hidden' src='hidden-on-element.png'>
+             <div class='hidden'><img class='foot' src='hidden-by-parent.png'></div>
+             <img class='unused' src='unreferenced.png'><p>Body text</p>",
+        );
+        let fixed = all(&body, &|node| node["properties"]["fixed"] == true);
+        assert!(codes.is_empty(), "{codes:?}");
+        assert_eq!(fixed.len(), 2);
+        let logo = &fixed[0]["children"][0];
+        assert_eq!(logo["type"], "image");
+        assert!(logo["properties"]["style"].is_object());
+        let footer = &fixed[1]["children"][0];
+        assert_eq!(footer["children"][0], "Visible footer");
+        assert_eq!(footer["properties"]["style"]["textAlign"], "left");
     }
 
     #[test]

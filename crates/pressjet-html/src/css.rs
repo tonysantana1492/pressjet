@@ -58,6 +58,7 @@ center { text-align: center }
 pub struct Declared {
     pub value: String,
     pending: Option<Rc<Pending>>,
+    user_agent: Option<String>,
     /// Importance, origin, specificity and order: the later and higher wins.
     pub rank: (bool, u8, [u8; 3], usize),
 }
@@ -72,21 +73,27 @@ struct Pending {
 
 impl Declared {
     pub fn new(value: String, rank: Rank) -> Self {
-        Self { value, pending: None, rank }
+        Self { value, pending: None, user_agent: None, rank }
     }
 
     pub fn resolved(&self, name: &str, variables: &Variables<'_>) -> Option<Cow<'_, str>> {
-        if let Some(pending) = &self.pending {
+        let value = if let Some(pending) = &self.pending {
             let value = variables.resolve(&pending.value)?;
-            return expand(&pending.name, &value)
+            expand(&pending.name, &value)
                 .into_iter()
-                .find_map(|(key, value)| (key == name).then_some(Cow::Owned(value)));
-        }
-
-        if self.value.contains("var(") {
-            variables.resolve(&self.value).map(Cow::Owned)
+                .find_map(|(key, value)| (key == name).then_some(Cow::Owned(value)))?
+        } else if self.value.contains("var(") {
+            Cow::Owned(variables.resolve(&self.value)?)
         } else {
-            Some(Cow::Borrowed(&self.value))
+            Cow::Borrowed(self.value.as_str())
+        };
+
+        // Inline styles and style sheets share the author origin.
+        match css_wide_keyword(value.trim()) {
+            Some("revert" | "revert-layer") => {
+                Some(Cow::Borrowed(self.user_agent.as_deref().unwrap_or("unset")))
+            }
+            _ => Some(value),
         }
     }
 }
@@ -248,8 +255,21 @@ fn declare(declared: &mut HashMap<String, Declared>, name: &str, value: &str, ra
         _ => value,
     };
     for (name, value) in expand(&name, expansion) {
-        if declared.get(&name).is_none_or(|existing| existing.rank <= rank) {
-            declared.insert(name, Declared { value, pending: pending.clone(), rank });
+        let mut next = Declared::new(value, rank);
+        next.pending = pending.clone();
+        if let Some(existing) = declared.get_mut(&name) {
+            if existing.rank <= rank {
+                if rank.1 != 0 {
+                    next.user_agent = if existing.rank.1 == 0 {
+                        Some(std::mem::take(&mut existing.value))
+                    } else {
+                        existing.user_agent.take()
+                    };
+                }
+                *existing = next;
+            }
+        } else {
+            declared.insert(name, next);
         }
     }
 }
@@ -563,7 +583,7 @@ pub fn expand(name: &str, value: &str) -> Vec<(String, String)> {
                 .map(|color| vec![("background-color".to_owned(), color.clone())])
                 .unwrap_or_default()
         }
-        "font" => font_shorthand(&parts),
+        "font" => font_shorthand(value),
         "flex" => {
             let (grow, shrink, basis) =
                 match parts.iter().map(String::as_str).collect::<Vec<_>>().as_slice() {
@@ -621,43 +641,156 @@ pub fn expand(name: &str, value: &str) -> Vec<(String, String)> {
     }
 }
 
-fn font_shorthand(parts: &[String]) -> Vec<(String, String)> {
-    let mut found = Vec::new();
-    let mut index = 0;
+const FONT_LONGHANDS: [&str; 5] =
+    ["font-style", "font-weight", "font-size", "line-height", "font-family"];
 
-    while index < parts.len() {
-        let part = parts[index].as_str();
+pub fn css_wide_keyword(value: &str) -> Option<&'static str> {
+    ["inherit", "initial", "unset", "revert", "revert-layer"]
+        .into_iter()
+        .find(|keyword| value.eq_ignore_ascii_case(keyword))
+}
 
-        if matches!(part, "italic" | "oblique") {
-            found.push(("font-style".to_owned(), part.to_owned()));
-        } else if matches!(part, "bold" | "bolder" | "lighter") || part.parse::<u16>().is_ok() {
-            found.push(("font-weight".to_owned(), part.to_owned()));
-        } else if matches!(part, "normal" | "small-caps") {
+fn font_shorthand(value: &str) -> Vec<(String, String)> {
+    let value = value.trim();
+    let values = if let Some(keyword) = css_wide_keyword(value) {
+        [keyword; 5]
+    } else if let Some(values) = font_components(value) {
+        values
+    } else {
+        return Vec::new();
+    };
+
+    FONT_LONGHANDS
+        .into_iter()
+        .zip(values)
+        .map(|(name, value)| {
+            let value =
+                if name == "font-family" { value.to_owned() } else { value.to_ascii_lowercase() };
+            (name.to_owned(), value)
+        })
+        .collect()
+}
+
+fn font_components(mut rest: &str) -> Option<[&str; 5]> {
+    let mut style = None;
+    let mut weight = None;
+    let mut variant = false;
+    let mut width = false;
+    let mut normals = 0;
+    let size = loop {
+        let part = font_token(&mut rest);
+        let keyword = part.to_ascii_lowercase();
+        if keyword_size(&keyword).is_some()
+            || matches!(keyword.as_str(), "smaller" | "larger")
+            || nonnegative_font_length(part)
+        {
+            break part;
+        }
+
+        match keyword.as_str() {
+            "italic" | "oblique" if style.is_none() => style = Some(part),
+            "bold" | "bolder" | "lighter" if weight.is_none() => weight = Some(part),
+            _ if weight.is_none() && font_weight_number(part).is_some() => weight = Some(part),
+            "small-caps" if !variant => variant = true,
+            "ultra-condensed" | "extra-condensed" | "condensed" | "semi-condensed"
+            | "semi-expanded" | "expanded" | "extra-expanded" | "ultra-expanded"
+                if !width =>
+            {
+                width = true;
+            }
+            "normal" if normals < 4 => normals += 1,
+            _ => return None,
+        }
+    };
+
+    if normals
+        + [style.is_some(), weight.is_some(), variant, width].into_iter().filter(|set| *set).count()
+        > 4
+    {
+        return None;
+    }
+
+    let leading = if let Some(after_slash) = rest.strip_prefix('/') {
+        rest = after_slash.trim_start();
+        let value = font_token(&mut rest);
+        if !value.eq_ignore_ascii_case("normal")
+            && !value.parse::<f32>().is_ok_and(|number| number.is_finite() && number >= 0.0)
+            && !nonnegative_font_length(value)
+        {
+            return None;
+        }
+        value
+    } else {
+        "normal"
+    };
+
+    valid_font_families(rest).then_some([
+        style.unwrap_or("normal"),
+        weight.unwrap_or("normal"),
+        size,
+        leading,
+        rest,
+    ])
+}
+
+fn font_token<'a>(rest: &mut &'a str) -> &'a str {
+    let end = rest.find(|c: char| c.is_ascii_whitespace() || c == '/').unwrap_or(rest.len());
+    let token = &rest[..end];
+    *rest = rest[end..].trim_start();
+    token
+}
+
+fn nonnegative_font_length(value: &str) -> bool {
+    matches!(length(value, 12.0, 12.0),
+        Some(Length::Points(points) | Length::Percent(points)) if points.is_finite() && points >= 0.0)
+}
+
+pub fn font_weight_number(value: &str) -> Option<f64> {
+    value.parse::<f64>().ok().filter(|weight| (1.0..=1000.0).contains(weight))
+}
+
+/// A font family is a quoted string or a run of identifiers. Commas separate families,
+/// except inside a quoted name.
+fn valid_font_families(mut families: &str) -> bool {
+    loop {
+        let next = families.trim_start();
+        if let Some(quote) = next.chars().next().filter(|c| matches!(c, '\'' | '"')) {
+            let mut escaped = false;
+            let end = next[1..].char_indices().find_map(|(index, c)| {
+                if std::mem::take(&mut escaped) {
+                    return None;
+                }
+                escaped = c == '\\';
+                (c == quote).then_some(index + 2)
+            });
+            let Some(end) = end else { return false };
+            families = next[end..].trim_start();
         } else {
-            break;
+            let end = next.find(',').unwrap_or(next.len());
+            let words = next[..end].trim_end();
+            if words.is_empty()
+                || words.split_ascii_whitespace().any(|word| {
+                    let start = word.strip_prefix('-').unwrap_or(word);
+                    let name_char = |c: char| {
+                        c.is_ascii_alphabetic() || matches!(c, '_' | '\\') || !c.is_ascii()
+                    };
+                    !start.starts_with(|c| name_char(c) || c == '-')
+                        || !word.chars().all(|c| name_char(c) || c.is_ascii_digit() || c == '-')
+                        || css_wide_keyword(word).is_some()
+                        || word.eq_ignore_ascii_case("default")
+                })
+            {
+                return false;
+            }
+            families = &next[end..];
         }
 
-        index += 1;
+        if families.is_empty() {
+            return true;
+        }
+        let Some(rest) = families.strip_prefix(',') else { return false };
+        families = rest;
     }
-
-    if let Some(size) = parts.get(index) {
-        let (size, line_height) =
-            size.split_once('/').map_or((size.as_str(), None), |(a, b)| (a, Some(b)));
-
-        found.push(("font-size".to_owned(), size.to_owned()));
-
-        if let Some(line_height) = line_height {
-            found.push(("line-height".to_owned(), line_height.to_owned()));
-        }
-
-        let family = parts[index + 1..].join(" ");
-
-        if !family.is_empty() {
-            found.push(("font-family".to_owned(), family));
-        }
-    }
-
-    found
 }
 
 /// The parts of a value separated by spaces, keeping functions such as `rgb(1, 2, 3)` whole.
@@ -766,6 +899,21 @@ fn roman(mut number: usize) -> String {
     }
 
     text
+}
+
+/// Font sizes of the CSS keywords, in points (`medium` is 16px).
+pub fn keyword_size(keyword: &str) -> Option<f32> {
+    Some(match keyword {
+        "xx-small" => 7.0,
+        "x-small" => 7.5,
+        "small" => 9.75,
+        "medium" => 12.0,
+        "large" => 13.5,
+        "x-large" => 18.0,
+        "xx-large" => 24.0,
+        "xxx-large" => 36.0,
+        _ => return None,
+    })
 }
 
 /// A length resolved to points, or a percentage of the containing block, or `auto`.
@@ -994,7 +1142,28 @@ pub fn inline(text: &str, declared: &mut HashMap<String, Declared>, order: &mut 
 
 #[cfg(test)]
 mod tests {
-    use super::{ElementIndex, Matched};
+    use super::{ElementIndex, Matched, expand};
+
+    #[test]
+    fn font_shorthand_only_expands_valid_declarations() {
+        let longs = expand("font", r#"italic small-caps 525.5 12pt / 150% "Archivo", sans-serif"#);
+        let values: Vec<&str> = longs.iter().map(|(_, value)| value.as_str()).collect();
+        assert_eq!(values, ["italic", "525.5", "12pt", "150%", "\"Archivo\", sans-serif"]);
+
+        for shorthand in [
+            "italic",
+            "italic 12pt",
+            "invalid 12pt Arial",
+            "12pt / Arial",
+            "12pt / -2 Arial",
+            "12pt Arial,",
+            "12pt \"unclosed",
+            "italic oblique 12pt Arial",
+            "1200 12pt Arial",
+        ] {
+            assert!(expand("font", shorthand).is_empty(), "{shorthand}");
+        }
+    }
 
     #[test]
     fn indexed_selectors_match_the_same_elements_as_a_full_scan() {
