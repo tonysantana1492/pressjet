@@ -1,38 +1,38 @@
 <!doctype html>
-<html lang="es">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="no-referrer">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src http://127.0.0.1:8091; frame-src blob:; form-action 'none'; base-uri 'none'">
-<title>Revisión de contrato</title>
+<title>Review agreement</title>
 <link rel="stylesheet" href="review.css">
 <script src="review.js" defer></script>
 </head>
 <body>
 <main>
-<h1>Revisión del contrato</h1>
-<p id="status" role="status">Abre el enlace de tu invitación.</p>
+<h1>Review the agreement</h1>
+<p id="status" role="status">Open the link in your invitation.</p>
 <section id="review" hidden>
   <h2 id="role"></h2>
   <p id="previous"></p>
-  <a id="original" download="contrato.pdf">Descargar contrato para revisar</a>
+  <a id="original" download="agreement.pdf">Download agreement for review</a>
   <form id="decision" hidden>
-    <label for="name">Nombre completo</label>
+    <label for="name">Full name</label>
     <input id="name" autocomplete="name" maxlength="64">
     <label class="consent"><input id="consent" type="checkbox"><span id="disclosure"></span></label>
-    <button value="accept">Firmar contrato</button>
-    <button value="decline" type="submit" formnovalidate>Rechazar</button>
+    <button value="accept">Sign agreement</button>
+    <button value="decline" type="submit" formnovalidate>Decline</button>
   </form>
-  <iframe id="pdf" title="Contrato para revisar"></iframe>
+  <iframe id="pdf" title="Agreement for review"></iframe>
 </section>
 <section id="receipt" hidden>
-  <h2>Estado del contrato</h2>
+  <h2>Agreement status</h2>
   <p id="receipt-id"></p>
-  <button id="refresh" hidden>Reintentar actualización</button>
+  <button id="refresh" hidden>Try again</button>
   <div id="final-files" hidden>
-    <button id="final-pdf">Descargar PDF firmado</button>
-    <button id="evidence">Descargar justificante</button>
+    <button id="final-pdf">Download signed PDF</button>
+    <button id="evidence">Download signing evidence</button>
   </div>
 </section>
 </main>

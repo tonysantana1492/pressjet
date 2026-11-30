@@ -33,15 +33,11 @@ fn token_is_well_formed(token: &str) -> bool {
         && token.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_')
 }
 
-fn secure(app: &App) -> bool {
-    app.panel_origin.starts_with("https://")
+fn cookie_name(secure: bool) -> &'static str {
+    if secure { "__Host-pressjet-panel" } else { "pressjet-panel" }
 }
 
-fn cookie_name(app: &App) -> &'static str {
-    if secure(app) { "__Host-pressjet-panel" } else { "pressjet-panel" }
-}
-
-fn cookie_token<'a>(app: &App, headers: &'a HeaderMap) -> Option<&'a str> {
+fn cookie_token(headers: &HeaderMap, secure: bool) -> Option<&str> {
     headers
         .get_all(header::COOKIE)
         .iter()
@@ -49,24 +45,35 @@ fn cookie_token<'a>(app: &App, headers: &'a HeaderMap) -> Option<&'a str> {
         .flat_map(|value| value.split(';'))
         .filter_map(|part| part.trim().split_once('='))
         .find_map(|(name, token)| {
-            (name == cookie_name(app) && token_is_well_formed(token)).then_some(token)
+            (name == cookie_name(secure) && token_is_well_formed(token)).then_some(token)
         })
 }
 
-fn cookie(app: &App, token: &str, seconds: i32) -> HeaderValue {
-    let transport = if secure(app) { "; Secure" } else { "" };
+fn cookie(secure: bool, token: &str, seconds: i32) -> HeaderValue {
+    let transport = if secure { "; Secure" } else { "" };
     HeaderValue::from_str(&format!(
         "{}={token}; Path=/; HttpOnly; SameSite=Strict; Max-Age={seconds}{transport}",
-        cookie_name(app),
+        cookie_name(secure),
     ))
     .expect("panel tokens are base64url")
 }
 
-pub(super) fn require_panel_origin(app: &App, headers: &HeaderMap) -> Result<()> {
-    if headers.get(header::ORIGIN).and_then(|value| value.to_str().ok())
-        == Some(app.panel_origin.as_str())
+pub(super) fn require_panel_origin(app: &App, headers: &HeaderMap) -> Result<bool> {
+    let origin = headers.get(header::ORIGIN).and_then(|value| value.to_str().ok());
+    if origin == Some(app.panel_origin.as_str()) {
+        return Ok(app.panel_origin.starts_with("https://"));
+    }
+    // A local pilot can sit behind an HTTPS preview proxy. Accept the alternate
+    // address only when the browser attests that it sent a same-origin request.
+    if app.allow_panel_preview
+        && headers.get("sec-fetch-site").is_some_and(|value| value == "same-origin")
+        && origin.is_some_and(|value| {
+            url::Url::parse(value).is_ok_and(|url| {
+                url.scheme() == "https" && url.origin().ascii_serialization() == value
+            })
+        })
     {
-        return Ok(());
+        return Ok(true);
     }
     Err(Failure::new(StatusCode::FORBIDDEN, "panel_origin_required"))
 }
@@ -83,7 +90,14 @@ fn stored_grant<'a>(app: &'a App, row: &tokio_postgres::Row) -> Result<(&'a Proj
 }
 
 pub(super) async fn current_project<'a>(app: &'a App, headers: &HeaderMap) -> Result<&'a Project> {
-    let token = cookie_token(app, headers).ok_or_else(|| unauthorized(LOGIN_NEEDED))?;
+    let token = cookie_token(headers, true)
+        .filter(|_| app.allow_panel_preview || app.panel_origin.starts_with("https://"))
+        .or_else(|| {
+            (!app.panel_origin.starts_with("https://"))
+                .then(|| cookie_token(headers, false))
+                .flatten()
+        })
+        .ok_or_else(|| unauthorized(LOGIN_NEEDED))?;
     let row = app
         .db
         .get()
@@ -133,7 +147,7 @@ pub(super) async fn issue(
     Ok((
         StatusCode::CREATED,
         Json(json!({
-            "url": format!("{}/#entrar={ticket}", app.panel_origin),
+            "url": format!("{}/#login={ticket}", app.panel_origin),
             "expiresIn": TICKET_SECONDS,
         })),
     ))
@@ -166,8 +180,8 @@ pub(super) async fn current(
 }
 
 pub(super) async fn open(State(app): State<Arc<App>>, request: Request) -> Result<Response> {
-    require_panel_origin(&app, request.headers())?;
-    let previous = cookie_token(&app, request.headers()).map(|token| digest(token.as_bytes()));
+    let secure = require_panel_origin(&app, request.headers())?;
+    let previous = cookie_token(request.headers(), secure).map(|token| digest(token.as_bytes()));
     let key = if request.headers().contains_key(header::AUTHORIZATION) {
         Some(service_key(&app, request.headers())?)
     } else {
@@ -206,15 +220,15 @@ pub(super) async fn open(State(app): State<Arc<App>>, request: Request) -> Resul
     .await?;
     tx.commit().await?;
     Ok((
-        [(header::SET_COOKIE, cookie(&app, &token, SESSION_SECONDS))],
+        [(header::SET_COOKIE, cookie(secure, &token, SESSION_SECONDS))],
         Json(json!({"project": project.project})),
     )
         .into_response())
 }
 
 pub(super) async fn logout(State(app): State<Arc<App>>, headers: HeaderMap) -> Result<Response> {
-    require_panel_origin(&app, &headers)?;
-    if let Some(token) = cookie_token(&app, &headers) {
+    let secure = require_panel_origin(&app, &headers)?;
+    if let Some(token) = cookie_token(&headers, secure) {
         app.db
             .get()
             .await?
@@ -224,5 +238,5 @@ pub(super) async fn logout(State(app): State<Arc<App>>, headers: HeaderMap) -> R
             )
             .await?;
     }
-    Ok((StatusCode::NO_CONTENT, [(header::SET_COOKIE, cookie(&app, "", 0))]).into_response())
+    Ok((StatusCode::NO_CONTENT, [(header::SET_COOKIE, cookie(secure, "", 0))]).into_response())
 }

@@ -8,13 +8,15 @@ let agreement;
 let refreshTimer;
 
 const labels = {
-  open: "El contrato espera la siguiente firma.",
-  finalizing: "Firmas registradas. La copia final se está preparando.",
-  available: "El contrato firmado está disponible.",
-  declined: "Se rechazó el contrato.",
-  revoked: "El remitente anuló la solicitud.",
-  expired: "La solicitud venció.",
+  open: "Waiting for the next signature.",
+  finalizing: "All signatures are recorded. The signed copy is being prepared.",
+  available: "The signed agreement is ready.",
+  declined: "The agreement was declined.",
+  revoked: "The sender canceled this request.",
+  expired: "This request has expired.",
 };
+
+const roleLabels = {cliente: "Client", empresa: "Company"};
 
 async function request(suffix = "", body) {
   const headers = { Authorization: `Bearer ${token}` };
@@ -28,9 +30,9 @@ async function request(suffix = "", body) {
   });
   if (!response.ok) {
     const code = (await response.json().catch(() => ({}))).error?.code;
-    throw new Error(code === "consent_required" ? "Confirma tu consentimiento para firmar."
-      : code === "signature_name_invalid" ? "Corrige el nombre de la firma."
-      : "El contrato o la acción solicitada ya no está disponible.");
+    throw new Error(code === "consent_required" ? "Confirm that you agree to sign."
+      : code === "signature_name_invalid" ? "Check the name to use on your signature."
+      : "This agreement or action is no longer available.");
   }
   return response;
 }
@@ -54,14 +56,14 @@ async function update() {
   const canSign = agreement.status === "open" && !agreement.decision;
   byId("review").hidden = !canSign;
   byId("receipt").hidden = canSign;
-  byId("role").textContent = `Firma de ${agreement.role}`;
+  byId("role").textContent = `${roleLabels[agreement.role]} signature`;
   byId("previous").textContent = agreement.priorAcceptance
-    ? `${agreement.priorAcceptance.name} ya aceptó esta versión.` : "";
+    ? `${agreement.priorAcceptance.name} has already signed this version.` : "";
   byId("disclosure").textContent = agreement.consent;
-  byId("receipt-id").textContent = agreement.decision ? `Recibo ${agreement.decision.receiptId}` : "";
+  byId("receipt-id").textContent = agreement.decision ? `Receipt ${agreement.decision.receiptId}` : "";
   byId("final-files").hidden = agreement.status !== "available";
   byId("refresh").hidden = true;
-  const status = canSign ? "Revisa el documento antes de decidir." : labels[agreement.status];
+  const status = canSign ? "Review the agreement before signing or declining." : labels[agreement.status];
   if (byId("status").textContent !== status) byId("status").textContent = status;
   if (agreement.decision && ["open", "finalizing"].includes(agreement.status)) scheduleRefresh(5000);
 }
@@ -110,13 +112,13 @@ bind(byId("decision"), "submit", async (event) => {
     consent: accept && byId("consent").checked,
     consentVersion: accept ? agreement.consentVersion : null,
   })).json();
-  byId("receipt-id").textContent = `Recibo ${receipt.receiptId}`;
+  byId("receipt-id").textContent = `Receipt ${receipt.receiptId}`;
   byId("review").hidden = true;
   byId("receipt").hidden = false;
   await update();
 });
 
 bind(byId("refresh"), "click", update);
-bind(byId("final-pdf"), "click", () => download("/pdf", "contrato-firmado.pdf"));
-bind(byId("evidence"), "click", () => download("/evidence", "justificante.p7m"));
+bind(byId("final-pdf"), "click", () => download("/pdf", "signed-agreement.pdf"));
+bind(byId("evidence"), "click", () => download("/evidence", "signing-evidence.p7m"));
 start().catch((error) => { byId("status").textContent = error.message; });

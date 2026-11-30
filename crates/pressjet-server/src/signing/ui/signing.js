@@ -6,31 +6,32 @@ let previewUrl;
 let actionPending = false;
 
 const messages = {
-  open: "Esperando la siguiente firma.",
-  finalizing: "La última firma está registrada. Preparando la copia final.",
-  available: "El contrato firmado y su justificante están disponibles.",
-  declined: "Se rechazó el contrato.",
-  revoked: "El remitente anuló la solicitud.",
-  expired: "La solicitud ha vencido.",
-  not_found: "El expediente o enlace ya no está disponible.",
-  panel_link_invalid: "Este enlace ya se usó o caducó. Solicita uno nuevo.",
-  panel_session_required: "Tu sesión del panel ya no está disponible. Vuelve a entrar.",
-  panel_origin_required: "Abre el panel desde su dirección habitual para continuar.",
-  credential_invalid: "La clave del remitente no es válida.",
-  signature_name_invalid: "Usa un nombre más corto o corrige los caracteres.",
-  test_email_required: "Usa dos direcciones de prueba con un dominio terminado en .test.",
-  consent_required: "Confirma que has revisado el contrato y aceptas firmarlo.",
-  layout_invalid: "La plantilla tiene errores de maquetación.",
-  two_distinct_recipients_required: "Introduce dos correos distintos.",
-  revision_already_sent: "El contrato ya se envió a otros destinatarios. Revisa los datos para preparar una nueva versión.",
-  incompatible_template: "Los campos de firma de la plantilla requieren corrección.",
+  open: "Waiting for the next signature.",
+  finalizing: "All signatures are recorded. The signed copy is being prepared.",
+  available: "The signed agreement and signing evidence are ready.",
+  declined: "The agreement was declined.",
+  revoked: "The sender canceled this request.",
+  expired: "This request has expired.",
+  not_found: "This agreement or link is no longer available.",
+  panel_link_invalid: "This sign-in link has expired or was already used.",
+  panel_session_required: "Your session has ended. Sign in again.",
+  panel_origin_required: "Open your sign-in link in a browser tab to continue.",
+  credential_invalid: "The project API key is invalid.",
+  signature_name_invalid: "Enter a shorter name or remove unsupported characters.",
+  test_email_required: "Use two test email addresses ending in .test.",
+  consent_required: "Confirm that you have reviewed the agreement and agree to sign it.",
+  layout_invalid: "The template has layout errors.",
+  two_distinct_recipients_required: "Enter two different email addresses.",
+  revision_already_sent: "This agreement was already sent to different recipients. Review the details to prepare a new revision.",
+  incompatible_template: "Fix the signature fields in this template.",
 };
 const mailStates = {
-  queued: "En cola",
-  accepted: "Aceptado por el servidor de correo",
-  failed: "Error de envío",
-  skipped: "Cancelado",
+  queued: "Queued",
+  accepted: "Accepted by the mail server",
+  failed: "Delivery failed",
+  skipped: "Canceled",
 };
+const roleLabels = {cliente: "Client", empresa: "Company"};
 function notice(text) { element("notice").textContent = text; }
 
 async function request(path, options = {}) {
@@ -43,7 +44,7 @@ async function request(path, options = {}) {
     const code = data.error?.code;
     const details = data.error?.details;
     const suffix = typeof details === "string" ? ` ${details}` : "";
-    throw Object.assign(new Error((messages[code] ?? `No se pudo completar la operación (${response.status}).`) + suffix), {status: response.status});
+    throw Object.assign(new Error((messages[code] ?? `Something went wrong (${response.status}).`) + suffix), {status: response.status});
   }
   return response;
 }
@@ -88,7 +89,7 @@ function downloads(base) {
   for (const button of document.querySelectorAll("[data-download]")) {
     const kind = button.dataset.download;
     bind(button, "click", () => download(`${base()}/${kind}`,
-      kind === "pdf" ? "contrato-firmado.pdf" : "justificante.p7m"));
+      kind === "pdf" ? "signed-agreement.pdf" : "signing-evidence.p7m"));
   }
 }
 
@@ -141,7 +142,7 @@ function sender() {
       const label = document.createElement("label");
       const readable = key.replace(/[_-]+/g, " ");
       label.textContent = key === "clausulas"
-        ? "Cláusulas del contrato"
+        ? "Agreement terms"
         : readable.charAt(0).toUpperCase() + readable.slice(1);
       const input = document.createElement("textarea");
       input.name = key;
@@ -163,15 +164,15 @@ function sender() {
       const state = element("state");
       const waiting = data.participants.find((participant) => !participant.decision);
       const copy = data.status === "open" && waiting
-        ? `Esperando la firma de ${waiting.email}.`
+        ? `Waiting for ${waiting.email} to sign.`
         : messages[data.status];
       if (state.textContent !== copy) state.textContent = copy;
       const mailStatus = element("mail-status");
       mailStatus.replaceChildren(...data.participants.map((participant) => {
         const item = document.createElement("li");
-        const invite = mailStates[participant.invitationEmailStatus] ?? "Esperando turno";
+        const invite = mailStates[participant.invitationEmailStatus] ?? "Waiting for previous signer";
         const copy = mailStates[participant.completionEmailStatus];
-        item.textContent = `${participant.email} · Invitación: ${invite}${copy ? ` · Copia: ${copy}` : ""}`;
+        item.textContent = `${participant.email} · Invitation: ${invite}${copy ? ` · Signed copy: ${copy}` : ""}`;
         return item;
       }));
       mailStatus.hidden = !data.notifyByEmail;
@@ -179,7 +180,7 @@ function sender() {
       link.hidden = !data.invitation;
       if (data.invitation) {
         link.href = data.invitation.url ?? data.invitation.path;
-        link.textContent = `Abrir enlace de ${data.invitation.role}`;
+        link.textContent = `Open ${roleLabels[data.invitation.role].toLowerCase()} invitation`;
       } else link.removeAttribute("href");
       element("downloads").hidden = data.status !== "available";
       element("revoke").hidden = data.status !== "open";
@@ -213,14 +214,14 @@ function sender() {
   const enterProject = async () => {
     templates = await json("/v1/signing/templates");
     const options = templates.map((entry) => new Option(
-      entry.id === "servicio" ? "Contrato de servicio" : entry.id, entry.id,
+      entry.id === "servicio" ? "Service agreement" : entry.id, entry.id,
     ));
     element("template").replaceChildren(...options);
     element("template-choice").hidden = templates.length === 1;
     element("prepare").hidden = !templates.length;
     useTemplate();
     show("compose");
-    if (!templates.length) notice("Este proyecto aún no tiene plantillas de firma.");
+    if (!templates.length) notice("This project has no signing templates yet.");
   };
   const openSession = "/v1/signing/panel-session";
   bind(element("connect"), "submit", async () => {
@@ -236,7 +237,7 @@ function sender() {
     } catch (error) {
       if (error.status === 401) {
         element("link-access").hidden = true;
-        element("connect").hidden = false;
+        element("sign-in-options").hidden = false;
       }
       throw error;
     }
@@ -256,9 +257,9 @@ function sender() {
     element("template-fields").replaceChildren();
     element("template").replaceChildren();
     element("envelope").value = "";
-    element("connect").hidden = false;
+    element("sign-in-options").hidden = false;
     show("access");
-    element("key").focus();
+    element("sign-in-options").querySelector("summary").focus();
   });
   bind(element("prepare"), "submit", async () => {
     const recipients = [element("client").value.trim(), element("company").value.trim()];
@@ -279,14 +280,14 @@ function sender() {
       const item = document.createElement("li");
       const role = index === 0 ? "cliente" : "empresa";
       const field = revision.fields.find((field) => field.role === role);
-      item.textContent = `${email} · ${role} · Página ${field.page}`;
+      item.textContent = `${email} · ${roleLabels[role]} · Page ${field.page}`;
       return item;
     }));
     show("preview");
     element("preview-heading").focus();
   });
   bind(element("edit"), "click", () => show("compose"));
-  bind(element("original"), "click", () => download(draft.revision.pdfUrl, "contrato.pdf"));
+  bind(element("original"), "click", () => download(draft.revision.pdfUrl, "agreement.pdf"));
   bind(element("send"), "click", async () => {
     const {revision, recipients} = draft;
     const result = await json("/v1/signing/envelopes", {method: "POST", body: JSON.stringify({
@@ -306,28 +307,35 @@ function sender() {
   bind(element("resume"), "submit", () => track(element("envelope").value.trim()));
   bind(element("refresh"), "click", () => follow.start());
   bind(element("revoke"), "click", async () => {
-    if (confirm("¿Anular las invitaciones de este contrato?")) {
+    if (confirm("Cancel the signature request for this agreement?")) {
       await json(`${base()}/revoke`, {method: "POST"});
       await follow.start();
     }
   });
   downloads(base);
+  const ticketFromLink = () => {
+    const params = new URLSearchParams(location.hash.slice(1));
+    return params.get("login") ?? params.get("entrar");
+  };
+  window.addEventListener("hashchange", () => {
+    if (ticketFromLink()) location.reload();
+  });
   async function start() {
-    loginTicket = new URLSearchParams(location.hash.slice(1)).get("entrar");
+    loginTicket = ticketFromLink();
     if (loginTicket) {
       history.replaceState(null, "", location.pathname + location.search);
       try {
         const info = await json("/v1/signing/panel-links/inspect", {
           method: "POST", body: JSON.stringify({ticket: loginTicket}),
         });
-        element("link-project").textContent = `Vas a entrar en el proyecto ${info.project}.`;
+        element("link-project").textContent = `Project: ${info.project}`;
         element("link-access").hidden = false;
         return;
       } catch (error) {
         if (error.status !== 401) throw error;
         try {
           await enterProject();
-          notice("El enlace ya no está activo. Tu sesión del panel sigue abierta.");
+          notice("That sign-in link is no longer active. Your current session is still active.");
           return;
         } catch {
           throw error;
@@ -338,7 +346,7 @@ function sender() {
   }
   start().catch((error) => {
     if (error.status !== 401 || loginTicket) notice(error.message);
-    element("connect").hidden = false;
+    element("sign-in-options").hidden = false;
   });
 }
 
@@ -351,8 +359,8 @@ async function recipient() {
     () => json(base),
     async (data) => {
       view = data;
-      element("role").textContent = `Firmas como ${view.role}. Tu campo está en la página ${view.fields.find((field) => field.role === view.role).page}.`;
-      element("prior").textContent = view.priorAcceptance ? `El cliente ${view.priorAcceptance.name} ya aceptó esta revisión.` : "";
+      element("role").textContent = `You are signing as the ${roleLabels[view.role].toLowerCase()}. Your signature goes on page ${view.fields.find((field) => field.role === view.role).page}.`;
+      element("prior").textContent = view.priorAcceptance ? `${view.priorAcceptance.name} has already signed this version.` : "";
       element("consent-text").textContent = view.consent;
       const canReview = view.status === "open" && !view.decision;
       element("decision").hidden = !canReview || !pdfReady;
@@ -360,7 +368,7 @@ async function recipient() {
       element("original").hidden = !["open", "finalizing", "available"].includes(view.status);
       element("refresh").hidden = true;
       element("downloads").hidden = view.status !== "available";
-      element("receipt").textContent = view.decision ? `Recibo ${view.decision.receiptId}` : "";
+      element("receipt").textContent = view.decision ? `Receipt ${view.decision.receiptId}` : "";
       const status = canReview ? "" : (messages[view.status] ?? "");
       if (element("notice").textContent !== status) notice(status);
       element("review").hidden = false;
@@ -383,14 +391,14 @@ async function recipient() {
       consent: accept && element("consent").checked,
     });
     const receipt = await json(base, {method: "POST", body});
-    element("receipt").textContent = `Recibo ${receipt.receiptId}`;
+    element("receipt").textContent = `Receipt ${receipt.receiptId}`;
     element("decision").hidden = true;
     await follow.start();
   };
   bind(element("decision"), "submit", () => decide("accept"));
   bind(element("decline"), "click", () => decide("decline"));
   bind(element("refresh"), "click", () => follow.start());
-  bind(element("original"), "click", () => download(`${base}/original`, "contrato.pdf"));
+  bind(element("original"), "click", () => download(`${base}/original`, "agreement.pdf"));
   downloads(() => base);
   await follow.start();
 }

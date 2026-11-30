@@ -42,7 +42,7 @@ export PRESSJET_WORKERS=1
 target/debug/pressjet signing worker
 ```
 
-Open `http://127.0.0.1:8091` and connect with the sender key. Enter the contract terms and both test addresses together. Review the PDF and recipients, then send. In manual mode, the dashboard shows each invitation as its turn comes up. The signer reviews the contract, enters a name and confirms consent. The dashboard and the recipient page update as the agreement progresses, including when the PDF and evidence become available. Participant links last seven days and can download the final pair once it is available. The project key can recover an envelope by ID.
+Open the sign-in link from your account or use the project API key under **Use a project API key** at `http://127.0.0.1:8091`. Enter the contract terms and both test addresses together. Review the PDF and recipients, then send. In manual mode, the dashboard shows each invitation as its turn comes up. The signer reviews the contract, enters a name and confirms consent. The dashboard and the recipient page update as the agreement progresses, including when the PDF and evidence become available. Participant links last seven days and can download the final pair once it is available. The project key can recover an envelope by ID.
 
 A template uses two visible, distinct boxes marked `sig:cliente` and `sig:empresa`. Each box must fit inside one page and use the standard PDF profile. The pilot fits the typed name into the box using a standard PDF font with support for Spanish accents. The signer page offers a PDF download for devices that lack inline PDF viewing.
 
@@ -61,7 +61,7 @@ curl -sS -X POST http://127.0.0.1:8091/v1/signing/panel-links \
 
 The session lasts eight hours and the browser keeps it across reloads. The panel uses an
 HttpOnly, SameSite cookie. Set `PRESSJET_SIGNING_PANEL_ORIGIN` to the exact HTTPS origin
-when running behind a reverse proxy. The local pilot uses its bound loopback origin.
+when running behind a reverse proxy. The local pilot uses its bound loopback origin and supports HTTPS preview proxies that preserve the browser's same-origin Fetch Metadata headers.
 If you open the panel directly, entering a project key starts the same browser session.
 
 ## Send automatic invitations to a local test inbox
@@ -87,7 +87,7 @@ export PRESSJET_SIGNING_SMTP_PORT=11025
 target/debug/pressjet signing mail
 ```
 
-Review the contract, click **Enviar a firmar** and open Mailpit at `http://127.0.0.1:18025`. The first invitation is
+Review the contract, click **Send for signature** and open Mailpit at `http://127.0.0.1:18025`. The first invitation is
 queued with the envelope. The second is queued with the first acceptance. The worker queues both
 completion notices with publication of the two artifacts. Each recipient receives their own
 download link in the completion notice. It stays available for seven days from publication.
@@ -205,8 +205,8 @@ python3 -m http.server 8092 --bind 127.0.0.1 --directory examples/signing/custom
 With the dependencies of `scripts/verify_recipient_pdf.py` and OpenSSL installed, check both downloaded files against a trusted public PEM certificate. The optional original checks the bytes the participants reviewed.
 
 ```sh
-python3 scripts/verify_signing_agreement.py contrato-firmado.pdf justificante.p7m \
-  --trust-anchor root.pem --original contrato.pdf
+python3 scripts/verify_signing_agreement.py signed-agreement.pdf signing-evidence.p7m \
+  --trust-anchor root.pem --original agreement.pdf
 ```
 
 The integration test uses a local disposable database, synthetic addresses, an ephemeral certificate, OpenSSL and Poppler. It tests concurrent retries, project boundaries, the original PDF hash, a restart with closing work pending, the visible names and the signed agreement evidence.

@@ -249,7 +249,8 @@ pub(super) fn router(app: Arc<App>) -> Router {
         .route_layer(middleware::from_fn_with_state(app.clone(), sender_origin));
     Router::new()
         .route("/", get(|| async { page(include_str!("ui/sender.html")) }))
-        .route("/firmar", get(|| async { page(include_str!("ui/sign.html")) }))
+        .route("/sign", get(signing_page))
+        .route("/firmar", get(signing_page))
         .route("/signing.js", get(|| async { asset(include_str!("ui/signing.js"), "text/javascript; charset=utf-8") }))
         .route("/signing.css", get(|| async { asset(include_str!("ui/signing.css"), "text/css; charset=utf-8") }))
         .route("/v1/signing/panel-links", post(sessions::issue))
@@ -269,6 +270,10 @@ pub(super) fn router(app: Arc<App>) -> Router {
             response
         }))
         .with_state(app)
+}
+
+async fn signing_page() -> Response {
+    page(include_str!("ui/sign.html"))
 }
 
 fn page(html: &'static str) -> Response {

@@ -1,9 +1,9 @@
 <!doctype html>
-<html lang="es">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Enviar a firmar · PressJet</title>
+<title>Send for signature · PressJet</title>
 <link rel="stylesheet" href="/signing.css">
 <script src="/signing.js" defer></script>
 </head>
@@ -11,64 +11,70 @@
 <main id="sender">
 <header>
 <p>PressJet</p>
-<h1>Enviar a firmar</h1>
-<button class="secondary" type="button" id="switch-project" hidden>Cerrar sesión</button>
+<h1>Send for signature</h1>
+<button class="secondary" type="button" id="switch-project" hidden>Sign out</button>
 </header>
 <p role="status" id="notice"></p>
 <section id="access">
 <div id="link-access" hidden>
 <p id="link-project"></p>
-<button type="button" id="enter">Entrar al proyecto</button>
+<button type="button" id="enter">Open signing panel</button>
 </div>
-<form id="connect" hidden>
-<label>Clave de remitente <input type="password" id="key" required autocomplete="off"></label>
-<button>Conectar</button>
+<div id="sign-in-options" hidden>
+<p>Open the signing panel from your account or ask your project admin for a new sign-in link.</p>
+<details>
+<summary>Use a project API key</summary>
+<form id="connect">
+<label>Project API key <input type="password" id="key" required autocomplete="off"></label>
+<button>Sign in</button>
 </form>
+</details>
+</div>
 </section>
 <section id="compose" hidden>
-<h2>Preparar contrato</h2>
+<h2>Prepare agreement</h2>
 <form id="prepare">
-<label id="template-choice">Plantilla <select id="template" required></select></label>
+<label id="template-choice">Template <select id="template" required></select></label>
 <div id="template-fields" class="form-fields"></div>
-<label id="json-field" hidden>Datos de la plantilla (JSON)
+<label id="json-field" hidden>Template data (JSON)
 <textarea id="data" rows="5" spellcheck="false">{}</textarea></label>
 <div class="form-fields recipients">
-<label>Correo del cliente <input type="email" id="client" required></label>
-<label>Correo de la empresa <input type="email" id="company" required></label>
+<label>Client email <input type="email" id="client" required></label>
+<label>Company email <input type="email" id="company" required></label>
 </div>
-<button>Revisar contrato</button>
+<button>Review agreement</button>
 </form>
 </section>
 <section id="preview" hidden>
-<h2 tabindex="-1" id="preview-heading">Revisar contrato</h2>
+<h2 tabindex="-1" id="preview-heading">Review agreement</h2>
 <ol id="summary"></ol>
 <div class="actions">
-<button type="button" id="send">Enviar a firmar</button>
-<button class="secondary" type="button" id="edit">Editar datos</button>
-<button class="secondary" type="button" id="original">Descargar vista previa</button>
+<button type="button" id="send">Send for signature</button>
+<button class="secondary" type="button" id="edit">Edit details</button>
+<button class="secondary" type="button" id="original">Download preview</button>
 </div>
-<iframe title="Vista previa del contrato" id="pdf"></iframe>
+<iframe title="Agreement preview" id="pdf"></iframe>
 </section>
 <section id="tracking" hidden>
-<h2 tabindex="-1" id="tracking-heading">Seguimiento</h2>
+<h2 tabindex="-1" id="tracking-heading">Track signatures</h2>
 <p id="state" role="status"></p>
 <ul id="mail-status" hidden></ul>
 <a id="invitation" target="_blank" rel="noopener" hidden></a>
-<button class="secondary" type="button" id="refresh" hidden>Reintentar actualización</button>
+<button class="secondary" type="button" id="refresh" hidden>Try again</button>
 <div id="downloads" hidden>
-<button type="button" data-download="pdf">Descargar contrato firmado</button>
-<button class="secondary" type="button" data-download="evidence">Descargar justificante</button>
+<button type="button" data-download="pdf">Download signed agreement</button>
+<button class="secondary" type="button" data-download="evidence">Download signing evidence</button>
 </div>
 <div class="actions">
-<button class="secondary" type="button" id="new">Nuevo contrato</button>
-<button class="secondary" type="button" id="revoke" hidden>Anular solicitud</button>
+<button class="secondary" type="button" id="new">New agreement</button>
+<button class="secondary" type="button" id="revoke" hidden>Cancel request</button>
 </div>
 </section>
 <details id="resume-tools" hidden>
-<summary>Consultar otro expediente</summary>
+<summary>Find another agreement</summary>
 <form id="resume">
-<label>ID del expediente <input id="envelope" required></label>
-<button class="secondary">Consultar</button>
+<label>Envelope ID <input id="envelope" required></label>
+<button class="secondary">Find</button>
 </form>
 </details>
 </main>

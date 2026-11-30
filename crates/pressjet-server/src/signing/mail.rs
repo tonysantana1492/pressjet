@@ -113,7 +113,7 @@ impl LocalMail {
             } else {
                 let link = match row.get::<_, Option<&str>>(2) {
                     Some(ui) => format!("{ui}#{token}"),
-                    None => format!("{}/firmar#{token}", self.origin),
+                    None => format!("{}/sign#{token}", self.origin),
                 };
                 self.send(address, participant, kind, &link, attempt).await
             }
@@ -143,14 +143,14 @@ impl LocalMail {
     ) -> &'static str {
         let Ok(to) = address.parse::<Mailbox>() else { return "failed" };
         let (subject, action) = if kind == "invitation" {
-            ("Contrato pendiente de firma", "Revisa y firma el contrato en este enlace")
+            ("Agreement ready for your signature", "Review and sign the agreement at this link")
         } else {
             (
-                "Tu contrato firmado está disponible",
-                "Descarga el contrato sellado y su justificante",
+                "Your signed agreement is ready",
+                "Download the signed agreement and its signing evidence",
             )
         };
-        let from = "PressJet <notificaciones@pressjet.test>".parse().expect("fixed local sender");
+        let from = "PressJet <notifications@pressjet.test>".parse().expect("fixed local sender");
         let Ok(message) = Message::builder()
             .from(from)
             .to(to)

@@ -144,7 +144,7 @@ pub async fn status(
                 let token = invitation(&app.link_secret, participant);
                 next = Some(match row.get::<_, Option<&str>>(12) {
                     Some(ui) => json!({"role": role, "url": format!("{ui}#{token}")}),
-                    None => json!({"role": role, "path": format!("/firmar#{token}")}),
+                    None => json!({"role": role, "path": format!("/sign#{token}")}),
                 });
             }
             json!({
@@ -418,7 +418,7 @@ pub async fn participant_artifact(
         return attachment(
             row.get(0),
             &row.get::<_, String>(1),
-            "inline; filename=contrato.pdf",
+            "inline; filename=agreement.pdf",
             "application/pdf",
         );
     }
@@ -442,11 +442,11 @@ pub async fn participant_artifact(
 fn final_artifact(kind: &str) -> Result<(&'static str, &'static str, &'static str)> {
     match kind {
         "pdf" => {
-            Ok(("a.pdf, a.pdf_sha", "attachment; filename=contrato-firmado.pdf", "application/pdf"))
+            Ok(("a.pdf, a.pdf_sha", "attachment; filename=signed-agreement.pdf", "application/pdf"))
         }
         "evidence" => Ok((
             "a.evidence, a.evidence_sha",
-            "attachment; filename=justificante.p7m",
+            "attachment; filename=signing-evidence.p7m",
             "application/pkcs7-mime",
         )),
         _ => Err(Failure::missing()),

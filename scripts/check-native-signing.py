@@ -206,13 +206,22 @@ def check_panel_sessions(url, first, second, directory):
     session = "/v1/signing/panel-session"
     templates = "/v1/signing/templates"
     panel = {"Origin": origin}
+    assert b'<html lang="en">' in call(url, "", "GET", "/")
+    signer_page = call(url, "", "GET", "/sign")
+    assert b'<html lang="en">' in signer_page
+    assert call(url, "", "GET", "/firmar") == signer_page
     call(url, "", "GET", templates, expected=401)
     issued = call(url, first, "POST", links, expected=201)
     assert issued["expiresIn"] == 300
-    prefix = origin + "/#entrar="
+    prefix = origin + "/#login="
     assert issued["url"].startswith(prefix)
     body = {"ticket": issued["url"].removeprefix(prefix)}
-    call(url, "", "POST", links + "/inspect", body, 403, {"Origin": "https://other.example"})
+    preview_origin = {"Origin": "https://preview.example"}
+    for site in [{}, {"Sec-Fetch-Site": "same-site"}, {"Sec-Fetch-Site": "cross-site"}]:
+        call(url, "", "POST", links + "/inspect", body, 403, preview_origin | site)
+    call(url, "", "POST", links + "/inspect", body, 403,
+         {"Origin": "null", "Sec-Fetch-Site": "same-origin"})
+    preview = preview_origin | {"Sec-Fetch-Site": "same-origin"}
     inspection = call(url, "", "POST", links + "/inspect", body, headers=panel)
 
     with ThreadPoolExecutor(max_workers=2) as executor:
@@ -237,7 +246,7 @@ def check_panel_sessions(url, first, second, directory):
 
     template = (directory / "templates/servicio.template.json").read_bytes()
     request = {"templateId": "servicio", "templateSha256": sha256(template).hexdigest(),
-               "data": {"clausulas": "Sesión de prueba local."}}
+               "data": {"clausulas": "Local session test."}}
     intent = {"Idempotency-Key": "cookie-session-revision"}
     call(url, "", "POST", "/v1/signing/revisions", request, 403, cookie | intent)
     revision = call(url, "", "POST", "/v1/signing/revisions", request, 201, cookie | panel | intent)
@@ -252,7 +261,20 @@ def check_panel_sessions(url, first, second, directory):
     other = {"Cookie": response["Set-Cookie"].split(";", 1)[0]}
     call(url, "", "GET", revision["pdfUrl"], expected=404, headers=other)
     call(url, "", "DELETE", session, expected=204, headers=other | panel)
-    print("Verified single-use project access, browser cookies, isolated projects, origin checks and logout.")
+    issued = call(url, first, "POST", links, expected=201)
+    preview_body = {"ticket": issued["url"].removeprefix(prefix)}
+    assert call(url, "", "POST", links + "/inspect", preview_body, headers=preview) == project
+    preview_project, headers = call(url, "", "POST", session, preview_body, headers=preview, with_headers=True)
+    secure_cookie = headers["Set-Cookie"]
+    assert preview_project == project and secure_cookie.startswith("__Host-pressjet-panel=")
+    assert all(attribute in secure_cookie for attribute in ("; Secure", "HttpOnly", "SameSite=Strict", "Path=/"))
+    preview_cookie = {"Cookie": secure_cookie.split(";", 1)[0]}
+    assert call(url, "", "GET", session, headers=preview_cookie) == project
+    call(url, "", "POST", "/v1/signing/revisions", request, 403, preview_cookie | preview_origin | intent)
+    call(url, "", "POST", "/v1/signing/revisions", request, 201, preview_cookie | preview | intent)
+    call(url, "", "DELETE", session, expected=204, headers=preview_cookie | preview)
+    call(url, "", "GET", session, expected=401, headers=preview_cookie)
+    print("Verified one-time panel access, secure preview cookies, project isolation, origin checks and logout.")
 
 
 def preparation(url, first, second, directory):
@@ -260,7 +282,7 @@ def preparation(url, first, second, directory):
     entries = call(url, first, "GET", "/v1/signing/templates")
     assert next(entry for entry in entries if entry["id"] == "servicio")["textFields"] == ["clausulas"]
     data = {"templateId": "servicio", "templateSha256": sha256(template).hexdigest(),
-            "data": {"clausulas": "Las partes acuerdan los términos del servicio."}}
+            "data": {"clausulas": "The parties agree to these service terms."}}
     key = {"Idempotency-Key": "same-contract"}
     path = "/v1/signing/revisions"
     with ThreadPoolExecutor(max_workers=2) as executor:
@@ -272,8 +294,8 @@ def preparation(url, first, second, directory):
     original = call(url, first, "GET", a["pdfUrl"])
     assert sha256(original).hexdigest() == a["pdfSha256"]
     call(url, second, "GET", a["pdfUrl"], expected=404)
-    call(url, first, "POST", path, data | {"data": {"clausulas": "Otro contrato"}}, 409, key)
-    longer = {"clausulas": "Las partes han revisado esta cláusula del contrato con detalle. " * 100}
+    call(url, first, "POST", path, data | {"data": {"clausulas": "Another agreement"}}, 409, key)
+    longer = {"clausulas": "The parties have reviewed this agreement clause in detail. " * 100}
     long = call(url, first, "POST", path, data | {"data": longer},
                 201, {"Idempotency-Key": "long-contract"})
     assert long["fields"][0]["page"] > a["fields"][0]["page"], long["fields"]
@@ -320,13 +342,13 @@ def acceptances(url, first, second, revision, original, mailbox=None, custom_ui=
         tracking = call(url, first, "GET", path)
         if mailbox:
             assert tracking["notifyByEmail"] and tracking["invitation"] is None
-            token = mailbox.token(f"{role}@example.test", "Contrato pendiente de firma",
-                                  CUSTOM_UI if custom_ui else f"http://{url[0]}:{url[1]}/firmar")
+            token = mailbox.token(f"{role}@example.test", "Agreement ready for your signature",
+                                  CUSTOM_UI if custom_ui else f"http://{url[0]}:{url[1]}/sign")
             mailbox.quiet()
         else:
             assert tracking["invitation"]["role"] == role
             link = tracking["invitation"]["url" if custom_ui else "path"]
-            assert link.startswith(CUSTOM_UI + "#" if custom_ui else "/firmar#"), link
+            assert link.startswith(CUSTOM_UI + "#" if custom_ui else "/sign#"), link
             token = link.split("#", 1)[1]
         tokens.append(token)
         first_view, response_headers = call(
@@ -383,6 +405,10 @@ def verify(url, first, path, tokens, directory, original, custom_ui=False):
     assert decoded["finalPdfSha256"] == sha256(pdf).hexdigest()
     a, b = decoded["acceptances"]
     assert a["role"] == "cliente" and b["role"] == "empresa"
+    assert a["consentVersion"] == b["consentVersion"] == "pressjet-en-v1"
+    assert a["consent"] == b["consent"] == (
+        "I have reviewed this version of the agreement and agree to sign it electronically."
+    )
     assert a["name"] == "Ana Núñez" and b["name"] == "Luis García"
     assert b["priorAcceptanceId"] == a["receiptId"]
     assert decoded["sealedAt"] >= b["acceptedAt"]
@@ -461,9 +487,9 @@ def run(binary, database, directory, email=False, custom_ui=False):
                     for _ in tokens:
                         message = mailbox.messages.get(timeout=15)
                         recipient = message["To"].addresses[0].addr_spec
-                        assert str(message["Subject"]) == "Tu contrato firmado está disponible"
+                        assert str(message["Subject"]) == "Your signed agreement is ready"
                         index = ["cliente@example.test", "empresa@example.test"].index(recipient)
-                        ui = CUSTOM_UI if custom_ui else f"http://{url[0]}:{url[1]}/firmar"
+                        ui = CUSTOM_UI if custom_ui else f"http://{url[0]}:{url[1]}/sign"
                         assert f"{ui}#{tokens[index]}" in message.get_content()
                         completed.add(recipient)
                     assert len(completed) == 2

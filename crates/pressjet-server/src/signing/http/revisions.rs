@@ -162,7 +162,7 @@ pub async fn download(
     attachment(
         row.get(0),
         &row.get::<_, String>(1),
-        "inline; filename=contrato.pdf",
+        "inline; filename=agreement.pdf",
         "application/pdf",
     )
 }

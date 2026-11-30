@@ -26,8 +26,9 @@ use crate::pool::{Format, Payload, Pool};
 use crate::template_registry::{self, Registry};
 
 const ROLES: [&str; 2] = ["cliente", "empresa"];
-const CONSENT: &str = "He revisado esta versión del contrato y acepto firmarla electrónicamente.";
-const CONSENT_VERSION: &str = "pressjet-es-v1";
+const CONSENT: &str =
+    "I have reviewed this version of the agreement and agree to sign it electronically.";
+const CONSENT_VERSION: &str = "pressjet-en-v1";
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -80,6 +81,7 @@ struct App {
     projects: HashMap<String, Project>,
     signer_origins: HashSet<String>,
     panel_origin: String,
+    allow_panel_preview: bool,
     templates: Registry,
     renderer: Pool,
     link_secret: Vec<u8>,
@@ -152,9 +154,9 @@ fn link_secret() -> Result<Vec<u8>, String> {
         })
 }
 
-fn panel_origin(local_port: u16) -> Result<String, String> {
+fn panel_origin(local_port: u16) -> Result<(String, bool), String> {
     let Ok(value) = env::var("PRESSJET_SIGNING_PANEL_ORIGIN") else {
-        return Ok(format!("http://127.0.0.1:{local_port}"));
+        return Ok((format!("http://127.0.0.1:{local_port}"), true));
     };
     let invalid =
         || "PRESSJET_SIGNING_PANEL_ORIGIN must be an HTTPS or loopback HTTP origin".to_owned();
@@ -168,7 +170,7 @@ fn panel_origin(local_port: u16) -> Result<String, String> {
     {
         return Err(invalid());
     }
-    Ok(origin)
+    Ok((origin, false))
 }
 
 pub fn command(mode: &str) -> Result<(), String> {
@@ -257,13 +259,14 @@ pub fn command(mode: &str) -> Result<(), String> {
             .await
             .map_err(|error| error.to_string())?;
         let bound = listener.local_addr().map_err(|error| error.to_string())?;
-        let panel_origin = panel_origin(bound.port())?;
+        let (panel_origin, allow_panel_preview) = panel_origin(bound.port())?;
         let app = Arc::new(App {
             db,
             keys,
             projects,
             signer_origins,
             panel_origin,
+            allow_panel_preview,
             templates,
             renderer: renderer.clone(),
             link_secret,
