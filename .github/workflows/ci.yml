@@ -190,7 +190,13 @@ jobs:
           python3 -m venv "$RUNNER_TEMP/pdf-readers"
           "$RUNNER_TEMP/pdf-readers/bin/pip" install pymupdf==2.2 pypdfium2==5.15.2 pyhanko==0.38.2 pypdf==7.2.0
           chmod +x pressjet
-          "$RUNNER_TEMP/pdf-readers/bin/python" scripts/check-pdf-readers.py ./pressjet --check-nss
+          py="$RUNNER_TEMP/pdf-readers/bin/python"
+          "$py" bench/pdf-profiles/check-native.py ./pressjet --artifacts "$RUNNER_TEMP/recipient-input"
+          "$py" scripts/check-pdf-readers.py ./pressjet --check-nss \
+            --certify-input "$RUNNER_TEMP/recipient-input/ua2-native.pdf" --artifacts "$RUNNER_TEMP/recipient-output"
+          docker run --rm -v "$RUNNER_TEMP/recipient-output:/fixtures:ro" \
+            verapdf/cli@sha256:3252b49319482369382ab44bcc661d5f7ac6f14d0d5d84a62df2d89b936c28c0 \
+            --flavour ua2 --format text /fixtures/certified-input.pdf
 
   pdf-ua-2:
     name: Native PDF/UA-2 validation

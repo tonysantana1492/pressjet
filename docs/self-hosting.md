@@ -309,7 +309,8 @@ project keys, validation and activation of template revisions, and a local usage
 Add `"certify": true` to the existing signature object in `POST /v1/sign` to declare the
 document final. The signing service adds the document modification policy to the same
 certificate-backed signature. The certification option requires an unsigned PDF with
-no existing permissions dictionary. Check the recipient's trust configuration as well
-as the signature and edit policy in their PDF viewer.
+no existing permissions dictionary. Use the [recipient PDF verifier](product-delivery/reader-acceptance.md#verify-a-delivered-pdf)
+with the recipient's public trust anchors to check signature integrity, chain trust and the
+no-edits certification policy.
 
 [PDF 32000-1 signature policy](https://opensource.adobe.com/dc-acrobat-sdk-docs/standards/pdfstandards/pdf/PDF32000_2008.pdf)

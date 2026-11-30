@@ -12,6 +12,7 @@ from pathlib import Path
 import secrets
 import shutil
 import subprocess
+import sys
 from tempfile import TemporaryDirectory
 from urllib.request import Request, urlopen
 
@@ -23,6 +24,9 @@ from pyhanko.pdf_utils.reader import PdfFileReader
 from pyhanko.sign.validation import validate_pdf_signature
 from pyhanko_certvalidator import ValidationContext
 from pypdf import PdfWriter
+
+
+CERTIFICATION_REASON = "Pressjet fixture certification"
 
 
 def field(kind, name, label, value, **flags):
@@ -186,13 +190,11 @@ def signature_status(data, roots):
     return validate_pdf_signature(signature, ValidationContext(trust_roots=roots, allow_fetching=False))
 
 
-def check_signatures(binary, edited, directory):
+def certify_fixture(binary, source, directory):
     identity = test_certificate(directory)
-    root = x509.Certificate.load(pem.unarmor((directory / "root.pem").read_bytes())[2])
-    reason = "Pressjet fixture certification"
     with signing_server(binary, identity) as (url, key):
-        body = {"version": 1, "pdf": base64.b64encode(edited.read_bytes()).decode(), "signature": {
-            "name": "Pressjet Fixture Signer", "reason": reason, "certify": True,
+        body = {"version": 1, "pdf": base64.b64encode(source.read_bytes()).decode(), "signature": {
+            "name": "Pressjet Fixture Signer", "reason": CERTIFICATION_REASON, "certify": True,
             "signingTime": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         }}
         request = Request(url, data=json.dumps(body).encode(), headers={
@@ -203,6 +205,24 @@ def check_signatures(binary, edited, directory):
 
     signed = directory / "certified.pdf"
     signed.write_bytes(data)
+    return signed
+
+
+def check_recipient_signature(pdf, root, accepted):
+    verifier = Path(__file__).with_name("verify_recipient_pdf.py")
+    result = subprocess.run([sys.executable, verifier, pdf, "--trust-anchor", root,
+                             "--require-certification"], capture_output=True, text=True)
+    report = json.loads(result.stdout)
+    assert result.returncode == (0 if accepted else 1) and report["accepted"] == accepted, report
+    if accepted:
+        signature, = report["signatures"]
+        assert signature["authorSignature"] and signature["coverage"] == "ENTIRE_FILE", report
+
+
+def check_signatures(binary, edited, directory):
+    signed = certify_fixture(binary, edited, directory)
+    data = signed.read_bytes()
+    root = x509.Certificate.load(pem.unarmor((directory / "root.pem").read_bytes())[2])
     status = signature_status(data, [root])
     assert status.intact and status.valid and status.trusted and status.docmdp_ok, status
     unknown_signer = signature_status(data, [])
@@ -210,7 +230,7 @@ def check_signatures(binary, edited, directory):
     tool = subprocess.run(["pdfsig", "-nocert", signed], capture_output=True, text=True, check=True)
     assert "Signature is Valid" in tool.stdout, tool.stdout
 
-    marker = reason.encode()
+    marker = CERTIFICATION_REASON.encode()
     assert data.count(marker) == 1
     tampered = data.replace(marker, b"x" + marker[1:], 1)
     bad = signature_status(tampered, [root])
@@ -227,8 +247,12 @@ def check_signatures(binary, edited, directory):
     assert changed.getvalue().startswith(data)
     revision = signature_status(changed.getvalue(), [root])
     assert revision.intact and revision.valid and not revision.docmdp_ok, revision
-    (directory / "appended-page.pdf").write_bytes(changed.getvalue())
-    print("Poppler and pyHanko verified certification and rejected altered bytes. pyHanko also rejected an appended page.")
+    appended = directory / "appended-page.pdf"
+    appended.write_bytes(changed.getvalue())
+
+    for pdf, accepted in ((signed, True), (tampered_path, False), (appended, False), (edited, False)):
+        check_recipient_signature(pdf, directory / "root.pem", accepted)
+    print("The recipient verifier accepted the certified PDF and rejected unsigned or modified copies.")
 
 
 def check_nss_trust(directory):
@@ -251,6 +275,7 @@ def main():
     parser.add_argument("binary", type=Path)
     parser.add_argument("--artifacts", type=Path, help="Save synthetic recipient fixtures in a new folder")
     parser.add_argument("--check-nss", action="store_true", help="Verify recipient trust with Poppler and certutil")
+    parser.add_argument("--certify-input", type=Path, help="Also certify an unsigned PDF with a fixture key")
     args = parser.parse_args()
     binary = args.binary.resolve()
     with TemporaryDirectory(prefix="pressjet-pdf-readers-") as path:
@@ -264,11 +289,21 @@ def main():
         check_signatures(binary, edited, directory)
         if args.check_nss:
             check_nss_trust(directory)
+        if args.certify_input:
+            extra = directory / "additional-certification"
+            extra.mkdir()
+            certified = certify_fixture(binary, args.certify_input, extra)
+            check_recipient_signature(certified, extra / "root.pem", True)
+            check_recipient_signature(directory / "certified.pdf", extra / "root.pem", False)
+            print("The recipient verifier accepted the additionally certified PDF.")
         if args.artifacts:
             args.artifacts.mkdir(parents=True)
             for name in ("fields.pdf", "edited.pdf", "edited-pdfium.pdf", "certified.pdf", "changed-bytes.pdf",
                          "appended-page.pdf", "root.pem"):
                 shutil.copyfile(directory / name, args.artifacts / name)
+            if args.certify_input:
+                shutil.copyfile(certified, args.artifacts / "certified-input.pdf")
+                shutil.copyfile(extra / "root.pem", args.artifacts / "certified-input-root.pem")
 
 
 if __name__ == "__main__":
