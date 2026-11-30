@@ -186,11 +186,11 @@ jobs:
         with:
           name: pressjet-binary
       - run: |
-          sudo apt-get update && sudo apt-get install -y openssl poppler-utils
+          sudo apt-get update && sudo apt-get install -y libnss3-tools openssl poppler-utils
           python3 -m venv "$RUNNER_TEMP/pdf-readers"
           "$RUNNER_TEMP/pdf-readers/bin/pip" install pymupdf==2.2 pypdfium2==5.15.2 pyhanko==0.38.2 pypdf==7.2.0
           chmod +x pressjet
-          "$RUNNER_TEMP/pdf-readers/bin/python" scripts/check-pdf-readers.py ./pressjet
+          "$RUNNER_TEMP/pdf-readers/bin/python" scripts/check-pdf-readers.py ./pressjet --check-nss
 
   pdf-ua-2:
     name: Native PDF/UA-2 validation

@@ -231,10 +231,26 @@ def check_signatures(binary, edited, directory):
     print("Poppler and pyHanko verified certification and rejected altered bytes. pyHanko also rejected an appended page.")
 
 
+def check_nss_trust(directory):
+    store = directory / "recipient-nss"
+    store.mkdir()
+    database = f"sql:{store}"
+    subprocess.run(["certutil", "-N", "--empty-password", "-d", database], check=True)
+    command = ["pdfsig", "-nssdir", store, directory / "certified.pdf"]
+    before = subprocess.run(command, capture_output=True, text=True, check=True).stdout
+    assert "Signature is Valid" in before and "Certificate issuer isn't Trusted" in before, before
+    subprocess.run(["certutil", "-A", "-d", database, "-n", "Pressjet fixture root",
+                    "-t", "CT,C,C", "-i", directory / "root.pem"], check=True)
+    after = subprocess.run(command, capture_output=True, text=True, check=True).stdout
+    assert "Signature is Valid" in after and "Certificate is Trusted" in after, after
+    print("Poppler verified the certificate chain after adding the fixture root to the isolated NSS store.")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("binary", type=Path)
     parser.add_argument("--artifacts", type=Path, help="Save synthetic recipient fixtures in a new folder")
+    parser.add_argument("--check-nss", action="store_true", help="Verify recipient trust with Poppler and certutil")
     args = parser.parse_args()
     binary = args.binary.resolve()
     with TemporaryDirectory(prefix="pressjet-pdf-readers-") as path:
@@ -246,6 +262,8 @@ def main():
         edited = directory / "edited.pdf"
         check_fields(source, edited, directory / "edited-pdfium.pdf")
         check_signatures(binary, edited, directory)
+        if args.check_nss:
+            check_nss_trust(directory)
         if args.artifacts:
             args.artifacts.mkdir(parents=True)
             for name in ("fields.pdf", "edited.pdf", "edited-pdfium.pdf", "certified.pdf", "changed-bytes.pdf",

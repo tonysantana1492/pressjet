@@ -1,10 +1,11 @@
 # Reader and recipient acceptance
 
 Use the release candidate to generate synthetic fixtures, with the Python reader packages
-listed in the PDF interoperability CI job and OpenSSL and Poppler available on PATH.
+listed in the PDF interoperability CI job and OpenSSL, Poppler and NSS `certutil` available on PATH.
 
 ```sh
-python3 scripts/check-pdf-readers.py target/release/pressjet --artifacts /tmp/pressjet-recipient-fixtures
+python3 scripts/check-pdf-readers.py target/release/pressjet --check-nss \
+  --artifacts /tmp/pressjet-recipient-fixtures
 python3 bench/pdf-profiles/check-native.py target/release/pressjet --check-readers \
   --artifacts /tmp/pressjet-recipient-fixtures
 ```
@@ -24,7 +25,25 @@ has expired.
 | `ua2-html.pdf` | The external link, headings, list and table can be reached in the expected reading order. |
 
 The automated check edits and saves the form in MuPDF and PDFium, then reopens the result
-in both readers to verify field values, labels and flags. PDFium also checks the rendered changes. Poppler checks signature integrity and pyHanko checks
-both trust and the certification policy. Final recipient acceptance uses the receiving site's
-actual document intake, reader, signing trust and assistive technology settings.
+in both readers to verify field values, labels and flags. PDFium also checks the rendered changes.
+Poppler checks the signature and tests certificate trust before and after the fixture root is
+imported into a temporary NSS store. pyHanko checks trust and the certification policy.
 [Poppler tools](https://poppler.freedesktop.org/) · [pyHanko validation](https://docs.pyhanko.eu/en/latest/lib-guide/validation/)
+
+## Firefox and Orca on Linux
+
+Open `ua2-html.pdf` with Firefox's built-in PDF viewer and focus the page content. With Orca
+running, navigate to the heading, link, list and table using its structural navigation commands.
+The expected reading order is Inventory, the public inventory link, First entry and Second entry,
+then the Region and Orders table headers and the row North, 42.
+
+Firefox 160.0.1 exposed those roles in order to AT-SPI. In the local Orca session, keyboard
+navigation produced speech for the Inventory heading, public inventory link, First entry and the
+table, including the Region header and the North, 42 row. For the native fixture, Firefox
+exposed the figure's alternative text as the name of a panel. Orca announced the Spanish
+headings and internal link. The keyboard sequence recorded in that session skipped the figure.
+[Firefox PDF accessibility](https://hacks.mozilla.org/2021/10/implementing-form-filling-and-accessibility-in-the-firefox-pdf-viewer/) · [Orca](https://orca.gnome.org/)
+
+Record the same checks in the actual recipient's reader and assistive technology. Validate the
+signing chain against the recipient's trust store using an approved signing identity and record
+the result through the recipient's normal intake workflow.

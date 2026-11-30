@@ -652,15 +652,17 @@ struct Builder<'a> {
     anchors: std::collections::HashSet<String>,
     field_names: std::collections::HashSet<String>,
     paragraphs: HashMap<String, Rc<TextBlock>>,
+    minimum_shared_text_bytes: usize,
 }
 
 const INVALID: &str = "Invalid visual layout";
 
 impl Builder<'_> {
     fn text_block(&mut self, spans: Vec<Span>) -> Rc<TextBlock> {
-        // Keep the lookup bounded and skip short labels, variable page numbers and rich text.
+        // Repeated pages reuse short labels as well as paragraphs. Keep the cache bounded
+        // and leave rich text and page-number substitutions on their existing paths.
         if let [span] = spans.as_slice()
-            && (24..=4096).contains(&span.text.len())
+            && (self.minimum_shared_text_bytes..=4096).contains(&span.text.len())
         {
             if let Some(block) = self.paragraphs.get(&span.text) {
                 // Face, size, line height, color, links and decoration all affect the result.
@@ -1311,6 +1313,7 @@ fn build_with(
         anchors: std::collections::HashSet::new(),
         field_names: std::collections::HashSet::new(),
         paragraphs: HashMap::new(),
+        minimum_shared_text_bytes: 24,
         signed: crate::verification::current_identity(),
     };
     let root = layout.ok_or_else(|| format!("{INVALID}: the request has no layout"))?;
@@ -1318,6 +1321,9 @@ fn build_with(
     let expanded = super::table::expand(root).map_err(|reason| format!("{INVALID}: {reason}"))?;
     let root = expanded.as_ref().unwrap_or(root);
     let (_, properties, children) = builder.inspect(root, None, 0)?;
+    if children.len() > 1 {
+        builder.minimum_shared_text_bytes = 1;
+    }
     let standards = properties.get("conformance").and_then(conformance).unwrap_or_default();
 
     if standards.accessible {
@@ -1410,6 +1416,22 @@ mod validation_properties {
             let root = json!({"type":"document","properties":{},"children":[page]});
             assert!(build(Some(&root), &Limits::default(), None).is_err());
         }
+    }
+
+    #[test]
+    fn repeated_pages_share_short_text_only_with_the_same_style() {
+        let make_page = |size| {
+            json!({"type":"page","properties":{},"children":[
+                {"type":"text","properties":{"style":{"fontSize":size}},"children":["Invoice"]}
+            ]})
+        };
+        let root = json!({"type":"document","properties":{},"children":[
+            make_page(12), make_page(12), make_page(18)
+        ]});
+        let document = build(Some(&root), &Limits::default(), None).unwrap();
+        let block = |page: usize| document.pages[page].node.children[0].text.as_ref().unwrap();
+        assert!(Rc::ptr_eq(block(0), block(1)));
+        assert!(!Rc::ptr_eq(block(0), block(2)));
     }
 
     #[test]

@@ -67,6 +67,24 @@ python3 scripts/measure-product-delivery.py baseline candidate --cpu 10 \
   --clients 64 --queue 6 --arrival-rate 950 --cgroup-parent /path/to/delegated-cgroup
 ```
 
+### Worker communication and repeated text
+
+The HTTP server batches worker frame fields with vectored pipe writes. Multipage documents
+reuse the shaped text and measured line breaks for identical single-span labels and paragraphs.
+The same invoice, lease and 25–200 page fixtures matched `8c66ecb` byte for byte.
+
+At 950 mixed arrivals/s, five alternating pairs of 600 requests moved median p99 from
+34.50 to 32.94 ms and median throughput from 420 to 427 valid PDFs/s. The paired
+95% interval for the p99 change was −15.31% to +34.21%. The median cgroup peak moved
+from 21.63 to 21.51 MiB. Two alternating 30-second pairs at the same rate moved median p99
+from 55.85 to 58.50 ms, with 20,818 valid PDFs before and 20,594 after across both runs.
+All 57,000 requests per binary got a PDF or HTTP 503. There were zero transport errors,
+generator drops and OOM events. Both binaries rendered the first request after every run.
+
+The short sequential runs showed p99 at 2.33 → 2.92 ms and RSS at 30.75 → 35.31 MiB.
+Their cgroup peak was 10.70 → 10.74 MiB. The paired p99 interval spanned −33.88% to
++92.04%. The short and sustained measurements do not establish a general performance improvement.
+
 ### Reader interoperability and accessibility
 
 MuPDF and PDFium saved edits independently and reopened each other's results. The account
@@ -127,8 +145,8 @@ python3 scripts/check-template-image.py pressjet:ci
 - VS Code 1.148 loaded the extension, registered its commands and resolved a UTF-16 source
   range in its real extension host. Full picker interaction, HTML and expanded-template source
   ranges, and synthetic margin and page-break provenance still require acceptance.
-- Acceptance in an actual recipient environment still requires its reader, trust store and
-  intake workflow. Assistive-technology reading order and alternative-text quality also need a
-  human review. The automated reader and PDF/UA-2 tests run in CI.
+- The [recipient checklist](reader-acceptance.md) records the local Firefox and Orca session and
+  the temporary Poppler trust-store check. Recipient sign-off requires the actual reader,
+  assistive technology, trust store and document intake workflow.
 - Package publication, a native Node addon, a Python wheel containing the engine and a
   deployed console remain pending. The console is exercised locally.
