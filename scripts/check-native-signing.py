@@ -4,16 +4,21 @@
 import argparse
 import base64
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
+from email import policy
+from email.parser import BytesParser
 from hashlib import sha256
 from http.client import HTTPConnection
 import json
 import os
 from pathlib import Path
 import re
+from queue import Empty, Queue
 import secrets
 import shutil
 import subprocess
+from socketserver import StreamRequestHandler, ThreadingTCPServer
+from threading import Lock, Thread
 import tempfile
 import time
 from xml.etree import ElementTree
@@ -66,7 +71,7 @@ def process(binary, mode, env, directory):
         start = log.tell()
         child = subprocess.Popen([binary, "signing", mode], env=env, stdout=log, stderr=log)
         try:
-            if mode == "worker":
+            if mode != "serve":
                 yield child
                 return
             for _ in range(200):
@@ -112,9 +117,83 @@ def environment(directory, database):
         "PRESSJET_SIGNING_LINK_SECRET": secrets.token_urlsafe(32),
         "PRESSJET_SIGNING_DATABASE_URL": database,
     }
-    for key in ("PRESSJET_API_KEY", "PRESSJET_SIGNING_P12_BASE64", "PRESSJET_SIGNING_P12_PASSPHRASE"):
+    for key in ("PRESSJET_API_KEY", "PRESSJET_SIGNING_EMAIL", "PRESSJET_SIGNING_P12_BASE64",
+                "PRESSJET_SIGNING_P12_PASSPHRASE"):
         env.pop(key, None)
     return env, first, second
+
+
+class LocalInbox(ThreadingTCPServer):
+    daemon_threads = True
+
+    def __init__(self):
+        super().__init__(("127.0.0.1", 0), SmtpFixture)
+        self.messages = Queue()
+        self.attempts = []
+        self.lock = Lock()
+
+    def token(self, recipient, subject, origin):
+        message = self.messages.get(timeout=15)
+        assert message["To"].addresses[0].addr_spec == recipient, message["To"]
+        assert str(message["Subject"]) == subject, message["Subject"]
+        body = message.get_content()
+        match = re.search(r"http://127\.0\.0\.1:\d+/firmar#([A-Za-z0-9_-]{43})", body)
+        assert match and match[0].startswith(origin + "/"), body
+        return match[1]
+
+    def quiet(self):
+        try:
+            message = self.messages.get(timeout=.5)
+        except Empty:
+            return
+        raise AssertionError(f"Unexpected message to {message['To']}")
+
+
+class SmtpFixture(StreamRequestHandler):
+    def handle(self):
+        self.wfile.write(b"220 pressjet.test SMTP fixture\r\n")
+        while line := self.rfile.readline(65536):
+            command = line.split(None, 1)[0].upper()
+            if command == b"DATA":
+                self.wfile.write(b"354 End with a dot\r\n")
+                parts = []
+                while item := self.rfile.readline(65536):
+                    if item == b".\r\n":
+                        break
+                    parts.append(item[1:] if item.startswith(b"..") else item)
+                message = BytesParser(policy=policy.default).parsebytes(b"".join(parts))
+                with self.server.lock:
+                    self.server.attempts.append(str(message["Message-ID"]))
+                    reject_once = len(self.server.attempts) == 1
+                if reject_once:
+                    self.wfile.write(b"451 Try again later\r\n")
+                else:
+                    self.server.messages.put(message)
+                    self.wfile.write(b"250 Stored in the test inbox\r\n")
+            elif command == b"QUIT":
+                self.wfile.write(b"221 Closing\r\n")
+                return
+            else:
+                self.wfile.write(b"250 pressjet.test\r\n")
+
+
+@contextmanager
+def inbox():
+    with LocalInbox() as mailbox:
+        thread = Thread(target=mailbox.serve_forever, daemon=True)
+        thread.start()
+        try:
+            yield mailbox
+        finally:
+            mailbox.shutdown()
+            thread.join()
+
+
+def mail_environment(env, url, mailbox):
+    return env | {
+        "PRESSJET_SIGNING_ORIGIN": f"http://{url[0]}:{url[1]}",
+        "PRESSJET_SIGNING_SMTP_PORT": str(mailbox.server_address[1]),
+    }
 
 
 def preparation(url, first, second, directory):
@@ -145,9 +224,12 @@ def preparation(url, first, second, directory):
     return data, a, original
 
 
-def acceptances(url, first, second, revision, original):
+def acceptances(url, first, second, revision, original, mailbox=None):
     body = {"revisionId": revision["revisionId"], "pdfSha256": revision["pdfSha256"],
             "recipients": ["cliente@example.test", "empresa@example.test"]}
+    if mailbox:
+        call(url, first, "POST", "/v1/signing/envelopes",
+             body | {"recipients": ["cliente@example.org", "empresa@example.test"]}, 400)
     opened = call(url, first, "POST", "/v1/signing/envelopes", body, 201)
     assert call(url, first, "POST", "/v1/signing/envelopes", body, 201) == opened
     path = f"/v1/signing/envelopes/{opened['envelopeId']}"
@@ -157,8 +239,14 @@ def acceptances(url, first, second, revision, original):
     tokens = []
     for role, name in [("cliente", "Ana Núñez"), ("empresa", "Luis García")]:
         tracking = call(url, first, "GET", path)
-        assert tracking["invitation"]["role"] == role
-        token = tracking["invitation"]["path"].split("#", 1)[1]
+        if mailbox:
+            assert tracking["notifyByEmail"] and tracking["invitation"] is None
+            token = mailbox.token(f"{role}@example.test", "Contrato pendiente de firma",
+                                  f"http://{url[0]}:{url[1]}")
+            mailbox.quiet()
+        else:
+            assert tracking["invitation"]["role"] == role
+            token = tracking["invitation"]["path"].split("#", 1)[1]
         tokens.append(token)
         first_view = call(url, token, "GET", invitation)
         assert call(url, token, "GET", invitation) == first_view
@@ -219,7 +307,7 @@ def verify(url, first, path, tokens, directory, original):
         assert " ".join(words) == receipt["name"], (field, words)
 
 
-def run(binary, database, directory):
+def run(binary, database, directory, email=False):
     templates = directory / "templates"
     templates.mkdir()
     fixture = templates / "servicio.template.json"
@@ -236,29 +324,57 @@ def run(binary, database, directory):
         (templates / f"bad-{label}.template.json").write_text(template)
     env, first, second = environment(directory, database)
     certificate = identity(directory)
-    with process(binary, "serve", env, directory) as url:
-        data, revision, original = preparation(url, first, second, directory)
-        path, tokens = acceptances(url, first, second, revision, original)
-    # The first server exits while the durable close job still awaits a worker.
-    fixture.write_text(fixture.read_text() + "\n")
-    with process(binary, "serve", env, directory) as url:
-        assert call(url, first, "POST", "/v1/signing/revisions", data, 201,
-                    {"Idempotency-Key": "same-contract"}) == revision
-        assert call(url, first, "GET", revision["pdfUrl"]) == original
-        call(url, first, "POST", "/v1/signing/revisions", data, 409,
-             {"Idempotency-Key": "new-intent-after-template-update"})
-        worker_env = env | {"PRESSJET_SIGNING_P12_BASE64": certificate,
-                            "PRESSJET_SIGNING_P12_PASSPHRASE": "local-fixture"}
-        with process(binary, "worker", worker_env, directory) as worker:
-            for _ in range(160):
-                if call(url, first, "GET", path)["status"] == "available":
-                    break
-                if worker.poll() is not None:
-                    break
-                time.sleep(.1)
-            else:
-                raise RuntimeError((directory / "worker.log").read_text())
-            verify(url, first, path, tokens, directory, original)
+    with ExitStack() as test:
+        mailbox = test.enter_context(inbox()) if email else None
+        if mailbox:
+            env["PRESSJET_SIGNING_EMAIL"] = "local"
+        with process(binary, "serve", env, directory) as url, ExitStack() as phase:
+            if mailbox:
+                phase.enter_context(process(binary, "mail", mail_environment(env, url, mailbox), directory))
+            data, revision, original = preparation(url, first, second, directory)
+            path, tokens = acceptances(url, first, second, revision, original, mailbox)
+            if mailbox:
+                mailbox.quiet()
+        # The first server exits while the durable close job still awaits a worker.
+        fixture.write_text(fixture.read_text() + "\n")
+        with process(binary, "serve", env, directory) as url, ExitStack() as phase:
+            assert call(url, first, "POST", "/v1/signing/revisions", data, 201,
+                        {"Idempotency-Key": "same-contract"}) == revision
+            assert call(url, first, "GET", revision["pdfUrl"]) == original
+            call(url, first, "POST", "/v1/signing/revisions", data, 409,
+                 {"Idempotency-Key": "new-intent-after-template-update"})
+            if mailbox:
+                phase.enter_context(process(binary, "mail", mail_environment(env, url, mailbox), directory))
+            worker_env = env | {"PRESSJET_SIGNING_P12_BASE64": certificate,
+                                "PRESSJET_SIGNING_P12_PASSPHRASE": "local-fixture"}
+            with process(binary, "worker", worker_env, directory) as worker:
+                for _ in range(160):
+                    if call(url, first, "GET", path)["status"] == "available":
+                        break
+                    if worker.poll() is not None:
+                        break
+                    time.sleep(.1)
+                else:
+                    raise RuntimeError((directory / "worker.log").read_text())
+                verify(url, first, path, tokens, directory, original)
+                if mailbox:
+                    completed = set()
+                    for _ in tokens:
+                        message = mailbox.messages.get(timeout=15)
+                        recipient = message["To"].addresses[0].addr_spec
+                        assert str(message["Subject"]) == "Tu contrato firmado está disponible"
+                        index = ["cliente@example.test", "empresa@example.test"].index(recipient)
+                        assert f"http://{url[0]}:{url[1]}/firmar#{tokens[index]}" in message.get_content()
+                        completed.add(recipient)
+                    assert len(completed) == 2
+                    mailbox.quiet()
+                    assert len(mailbox.attempts) == 5 and mailbox.attempts[0] == mailbox.attempts[1]
+                    assert len(set(mailbox.attempts)) == 4
+                    status = call(url, first, "GET", path)
+                    for signer in status["participants"]:
+                        assert signer["invitationEmailStatus"] == "accepted"
+                        assert signer["completionEmailStatus"] == "accepted"
+                    print("Verified ordered email invitations, two copies and a retry with the same Message-ID.")
     print("Verified two identical recipient packages, durable receipts, replay, restart and visible PDF signatures.")
 
 
@@ -266,14 +382,15 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--binary", type=Path, required=True)
     parser.add_argument("--output", type=Path, help="Empty directory for test files and diagnostics")
+    parser.add_argument("--email", action="store_true", help="Exercise SMTP with a local fixture")
     args = parser.parse_args()
     database = os.environ["PRESSJET_SIGNING_DATABASE_URL"]
     if args.output:
         args.output.mkdir(parents=True, exist_ok=False)
-        run(args.binary.resolve(), database, args.output.resolve())
+        run(args.binary.resolve(), database, args.output.resolve(), args.email)
     else:
         with tempfile.TemporaryDirectory(prefix="pressjet-signing-") as directory:
-            run(args.binary.resolve(), database, Path(directory))
+            run(args.binary.resolve(), database, Path(directory), args.email)
 
 
 if __name__ == "__main__":

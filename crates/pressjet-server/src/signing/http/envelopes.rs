@@ -7,7 +7,9 @@ use axum::response::Response;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use super::super::{App, CONSENT, CONSENT_VERSION, ROLES, digest, invitation, new_id, position};
+use super::super::{
+    App, CONSENT, CONSENT_VERSION, ROLES, database, digest, invitation, mail, new_id, position,
+};
 use super::{Failure, Result, attachment, project, read_body, token_sha};
 
 #[derive(Deserialize)]
@@ -69,10 +71,16 @@ pub async fn open(
             }
             id
         } else {
+            if app.notify_by_email
+                && !input.recipients.iter().all(|address| mail::is_test_address(address))
+            {
+                return Err(Failure::bad("test_email_required"));
+            }
             let envelope = new_id()?;
             tx.execute(
-                "INSERT INTO signing_envelopes (id, project, revision_id) VALUES ($1,$2,$3)",
-                &[&envelope, &sender.project, &input.revision_id],
+                "INSERT INTO signing_envelopes (id, project, revision_id, notify_by_email)
+                 VALUES ($1,$2,$3,$4)",
+                &[&envelope, &sender.project, &input.revision_id, &app.notify_by_email],
             )
             .await?;
             for (index, email) in input.recipients.into_iter().enumerate() {
@@ -85,6 +93,7 @@ pub async fn open(
                 )
                 .await?;
             }
+            database::enqueue_invitation(&tx, &envelope, 0).await?;
             envelope
         };
     tx.commit().await?;
@@ -102,9 +111,12 @@ pub async fn status(
     let rows = connection
         .query(
             "SELECT e.status, e.expires_at <= clock_timestamp(), e.revision_id, p.id,
-                p.email, p.position, p.decision, a.pdf_sha, a.evidence_sha
+                p.email, p.position, p.decision, a.pdf_sha, a.evidence_sha, e.notify_by_email,
+                invitation.status, completion.status
          FROM signing_envelopes e JOIN signing_participants p ON p.envelope_id = e.id
          LEFT JOIN signing_artifacts a ON a.envelope_id = e.id
+         LEFT JOIN signing_notifications invitation ON invitation.participant_id = p.id AND invitation.kind = 'invitation'
+         LEFT JOIN signing_notifications completion ON completion.participant_id = p.id AND completion.kind = 'completion'
          WHERE e.id = $1 AND e.project = $2 ORDER BY p.position",
             &[&id, &sender.project],
         )
@@ -114,23 +126,28 @@ pub async fn status(
     if status == "open" && row.get(1) {
         status = "expired";
     }
+    let notify_by_email: bool = row.get(9);
     let mut next = None;
     let participants: Vec<_> = rows
         .iter()
         .map(|row| {
             let role = ROLES[position(row.get(5))];
             let decision: Option<Value> = row.get(6);
-            if next.is_none() && status == "open" && decision.is_none() {
+            if !notify_by_email && next.is_none() && status == "open" && decision.is_none() {
                 let participant: &str = row.get(3);
                 let token = invitation(&app.link_secret, participant);
                 next = Some(json!({"role": role, "path": format!("/firmar#{token}")}));
             }
-            json!({"role": role, "email": row.get::<_, &str>(4), "decision": decision})
+            json!({
+                "role": role, "email": row.get::<_, &str>(4), "decision": decision,
+                "invitationEmailStatus": row.get::<_, Option<&str>>(10),
+                "completionEmailStatus": row.get::<_, Option<&str>>(11),
+            })
         })
         .collect();
     Ok(Json(json!({
         "envelopeId": id, "status": status, "revisionId": row.get::<_, &str>(2),
-        "participants": participants, "invitation": next,
+        "participants": participants, "invitation": next, "notifyByEmail": notify_by_email,
         "finalPdfSha256": row.get::<_, Option<&str>>(7),
         "evidenceSha256": row.get::<_, Option<&str>>(8),
     })))
@@ -178,7 +195,10 @@ pub async fn view(State(app): State<Arc<App>>, headers: HeaderMap) -> Result<Jso
          FROM signing_participants p JOIN signing_envelopes e ON e.id = p.envelope_id
          JOIN signing_revisions r ON r.id = e.revision_id AND r.project = e.project
          JOIN signing_participants prior ON prior.envelope_id = e.id AND prior.position = 0
-         WHERE p.token_sha = $1 AND e.expires_at > clock_timestamp()
+         LEFT JOIN signing_artifacts a ON a.envelope_id = e.id
+         WHERE p.token_sha = $1
+           AND (CASE WHEN e.status = 'available' THEN a.published_at + interval '7 days'
+                     ELSE e.expires_at END) > clock_timestamp()
            AND (p.position = 0 OR prior.decision->>'action' = 'accept')",
         &[&hash],
     ).await?.ok_or_else(Failure::missing)?;
@@ -322,6 +342,8 @@ pub async fn decide(State(app): State<Arc<App>>, request: Request) -> Result<Jso
         tx.execute("UPDATE signing_envelopes SET status = 'finalizing' WHERE id = $1", &[&id])
             .await?;
         tx.execute("INSERT INTO signing_close_jobs (envelope_id) VALUES ($1)", &[&id]).await?;
+    } else {
+        database::enqueue_invitation(&tx, id, 1).await?;
     }
     tx.commit().await?;
     Ok(Json(receipt))
@@ -364,7 +386,10 @@ pub async fn participant_artifact(
              JOIN signing_envelopes e ON e.id = p.envelope_id
              JOIN signing_revisions r ON r.id = e.revision_id AND r.project = e.project
              JOIN signing_participants prior ON prior.envelope_id = e.id AND prior.position = 0
-             WHERE p.token_sha = $1 AND e.expires_at > clock_timestamp()
+             LEFT JOIN signing_artifacts a ON a.envelope_id = e.id
+             WHERE p.token_sha = $1
+               AND (CASE WHEN e.status = 'available' THEN a.published_at + interval '7 days'
+                         ELSE e.expires_at END) > clock_timestamp()
                AND e.status IN ('open','finalizing','available')
                AND (p.position = 0 OR prior.decision->>'action' = 'accept')",
                 &[&hash],
@@ -385,7 +410,7 @@ pub async fn participant_artifact(
         "SELECT {columns} FROM signing_artifacts a JOIN signing_envelopes e ON e.id = a.envelope_id
          JOIN signing_participants p ON p.envelope_id = e.id
          WHERE p.token_sha = $1 AND e.status = 'available' AND p.decision->>'action' = 'accept'
-           AND e.expires_at > clock_timestamp()"
+           AND a.published_at + interval '7 days' > clock_timestamp()"
     ),
             &[&hash],
         )

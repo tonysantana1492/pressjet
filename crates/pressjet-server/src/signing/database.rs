@@ -19,6 +19,23 @@ pub async fn initialize(db: &Database) -> Result<(), Box<dyn std::error::Error>>
     Ok(())
 }
 
+pub async fn enqueue_invitation(
+    tx: &deadpool_postgres::Transaction<'_>,
+    envelope: &str,
+    position: i32,
+) -> Result<(), tokio_postgres::Error> {
+    tx.execute(
+        "INSERT INTO signing_notifications (participant_id, kind)
+         SELECT p.id, 'invitation'
+         FROM signing_participants p JOIN signing_envelopes e ON e.id = p.envelope_id
+         WHERE e.id = $1 AND p.position = $2 AND e.notify_by_email
+         ON CONFLICT DO NOTHING",
+        &[&envelope, &position],
+    )
+    .await?;
+    Ok(())
+}
+
 pub async fn close_pending(db: &Database, pool: &Pool) {
     let mut tick = tokio::time::interval(Duration::from_millis(250));
     tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
@@ -92,6 +109,15 @@ async fn close_one(db: &Database, pool: &Pool) -> Result<(), Box<dyn std::error:
     ).await? != 1 {
         return Err("the agreement was not ready for publication".into());
     }
+    tx.execute(
+        "INSERT INTO signing_notifications (participant_id, kind)
+         SELECT p.id, 'completion'
+         FROM signing_participants p JOIN signing_envelopes e ON e.id = p.envelope_id
+         WHERE e.id = $1 AND e.notify_by_email
+         ON CONFLICT DO NOTHING",
+        &[&id],
+    )
+    .await?;
     tx.commit().await?;
     Ok(())
 }

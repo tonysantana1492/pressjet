@@ -169,8 +169,8 @@ pub fn read() -> Result<Config, String> {
     read_modes(true, true)
 }
 
-pub fn read_signing(worker: bool) -> Result<Config, String> {
-    read_modes(!worker, worker)
+pub fn read_signing(serve: bool, worker: bool) -> Result<Config, String> {
+    read_modes(serve, worker)
 }
 
 fn read_modes(authenticated: bool, signs: bool) -> Result<Config, String> {

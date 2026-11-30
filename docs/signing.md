@@ -1,8 +1,8 @@
 # Local native signing pilot
 
-PressJet prepares a native contract template, opens an envelope for two people and records their electronic acceptances in order. The sender can open each invitation from the local dashboard. After the second acceptance, a separate Rust worker adds both visible names, certifies the PDF once and publishes it with signed evidence.
+PressJet prepares a native contract template, opens an envelope for two people and records their electronic acceptances in order. The sender can open each invitation from the local dashboard or send it to a local test inbox. After the second acceptance, a separate Rust worker adds both visible names, certifies the PDF once and publishes it with signed evidence.
 
-Use synthetic contracts and a test certificate. The HTTP listener binds to loopback, the PostgreSQL connection uses loopback or a Unix socket, and invitations are exposed through the authorized sender's dashboard. The invitation proves access to the link. The organizational certificate seals the resulting PDF and evidence.
+Use synthetic contracts and a test certificate. The HTTP listener binds to loopback, the PostgreSQL connection uses loopback or a Unix socket, and the email worker uses a loopback SMTP test server. The invitation proves access to the link. The organizational certificate seals the resulting PDF and evidence.
 
 ## Start the pilot
 
@@ -46,6 +46,40 @@ Open `http://127.0.0.1:8091`, connect with the sender key, prepare the example P
 
 A template uses two visible, distinct boxes marked `sig:cliente` and `sig:empresa`. Each box must fit inside one page and use the standard PDF profile. The pilot fits the typed name into the box using a standard PDF font with support for Spanish accents. The signer page offers a PDF download for devices that lack inline PDF viewing.
 
+## Send automatic invitations to a local test inbox
+
+Start Mailpit on unused loopback ports. Mailpit captures messages for testing.
+
+```sh
+docker run --rm -d --name pressjet-signing-inbox \
+  -p 127.0.0.1:11025:1025 -p 127.0.0.1:18025:8025 axllent/mailpit:v1.30.6
+```
+
+Set `PRESSJET_SIGNING_EMAIL=local` in the API terminal before starting the server. Keep the same
+link secret if restarting. Use two distinct addresses ending in `.test`, for example
+`cliente@example.test` and `empresa@example.test`.
+
+Start the mail worker in a third terminal with the same database URL and
+`PRESSJET_SIGNING_LINK_SECRET` as the API. Give it the origin of the signing page and the Mailpit
+SMTP port.
+
+```sh
+export PRESSJET_SIGNING_ORIGIN=http://127.0.0.1:8091
+export PRESSJET_SIGNING_SMTP_PORT=11025
+target/debug/pressjet signing mail
+```
+
+Click **Enviar a firmar** and open Mailpit at `http://127.0.0.1:18025`. The first invitation is
+queued with the envelope. The second is queued with the first acceptance. The worker queues both
+completion notices with publication of the two artifacts. Each recipient receives their own
+download link in the completion notice. It stays available for seven days from publication.
+
+The sender sees SMTP acceptance, queued work or failed delivery in the dashboard. A temporary
+failure retries with the same Message-ID and link. If the SMTP server accepted a message and the
+worker lost the reply, the inbox may show a second copy of the same invitation. A repeated
+invitation returns the same signing receipt. Agreements already created in dashboard mode keep
+that setting.
+
 ## HTTP entry points
 
 Sender routes use a configured project key and recipient routes use the token after the invitation URL fragment as an authorization bearer. Opening the page and reading the agreement are separate from the submission that records consent.
@@ -56,7 +90,7 @@ Sender routes use a configured project key and recipient routes use the token af
 | `POST /v1/signing/revisions` | Prepare from `templateId`, `templateSha256` and `data`. Send an `Idempotency-Key`. The response includes `revisionId`, `pdfSha256`, dimensions and field positions. |
 | `GET /v1/signing/revisions/{revisionId}/pdf` | Download the exact review bytes. |
 | `POST /v1/signing/envelopes` | Open an envelope with `revisionId`, `pdfSha256` and two email addresses in `recipients`, client first. |
-| `GET /v1/signing/envelopes/{envelopeId}` | Read the status, current local invitation and final digests. |
+| `GET /v1/signing/envelopes/{envelopeId}` | Read agreement and mail status, the manual invitation when configured, and final digests. |
 | `POST /v1/signing/envelopes/{envelopeId}/revoke` | Revoke an open request. |
 | `GET /v1/signing/envelopes/{envelopeId}/{pdf,evidence}` | Download either published artifact as the sender. |
 | `GET /v1/signing/invitation` | Retrieve the review metadata, consent and prior acceptance, if applicable. |
@@ -78,4 +112,8 @@ The integration test uses a local disposable database, synthetic addresses, an e
 
 ```sh
 python3 scripts/check-native-signing.py --binary target/debug/pressjet
+python3 scripts/check-native-signing.py --email --binary target/debug/pressjet
 ```
+
+The email test uses a local SMTP fixture that rejects the first attempt temporarily. It signs
+from the received links, checks the two completion notices and verifies the downloaded files.

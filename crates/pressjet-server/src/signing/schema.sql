@@ -29,6 +29,7 @@ CREATE TABLE IF NOT EXISTS signing_envelopes (
         CHECK (status IN ('open', 'declined', 'revoked', 'expired', 'finalizing', 'available')),
     expires_at timestamptz NOT NULL DEFAULT (clock_timestamp() + interval '7 days'),
     created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    notify_by_email boolean NOT NULL DEFAULT false,
     FOREIGN KEY (project, revision_id) REFERENCES signing_revisions(project, id),
     UNIQUE (project, revision_id)
 );
@@ -60,5 +61,38 @@ CREATE TABLE IF NOT EXISTS signing_artifacts (
     pdf bytea NOT NULL,
     evidence bytea NOT NULL,
     pdf_sha text NOT NULL,
-    evidence_sha text NOT NULL
+    evidence_sha text NOT NULL,
+    published_at timestamptz NOT NULL DEFAULT clock_timestamp()
 );
+
+DO $signing_mail_migration$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_attribute
+        WHERE attrelid = 'signing_envelopes'::regclass AND attname = 'notify_by_email' AND NOT attisdropped
+    ) THEN
+        ALTER TABLE signing_envelopes ADD COLUMN notify_by_email boolean NOT NULL DEFAULT false;
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_attribute
+        WHERE attrelid = 'signing_artifacts'::regclass AND attname = 'published_at' AND NOT attisdropped
+    ) THEN
+        ALTER TABLE signing_artifacts ADD COLUMN published_at timestamptz;
+        -- Old invites retain their original expiry. New copies get seven days from publication.
+        UPDATE signing_artifacts a SET published_at = e.expires_at - interval '7 days'
+        FROM signing_envelopes e WHERE e.id = a.envelope_id;
+        ALTER TABLE signing_artifacts ALTER COLUMN published_at SET DEFAULT clock_timestamp();
+        ALTER TABLE signing_artifacts ALTER COLUMN published_at SET NOT NULL;
+    END IF;
+END
+$signing_mail_migration$;
+
+CREATE TABLE IF NOT EXISTS signing_notifications (
+    participant_id text NOT NULL REFERENCES signing_participants(id),
+    kind text NOT NULL CHECK (kind IN ('invitation', 'completion')),
+    status text NOT NULL DEFAULT 'queued' CHECK (status IN ('queued', 'accepted', 'failed', 'skipped')),
+    attempt bigint NOT NULL DEFAULT 0,
+    claim_until timestamptz NOT NULL DEFAULT clock_timestamp(),
+    PRIMARY KEY (participant_id, kind)
+);
+
+CREATE INDEX IF NOT EXISTS signing_pending_notifications
+    ON signing_notifications (claim_until, participant_id, kind) WHERE status = 'queued';

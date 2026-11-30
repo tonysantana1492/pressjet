@@ -14,9 +14,16 @@ const messages = {
   not_found: "El expediente o enlace ya no está disponible.",
   credential_invalid: "La clave del remitente no es válida.",
   signature_name_invalid: "Usa un nombre más corto o corrige los caracteres.",
+  test_email_required: "Usa dos direcciones de prueba con un dominio terminado en .test.",
   consent_required: "Confirma que has revisado el contrato y aceptas firmarlo.",
   layout_invalid: "La plantilla tiene errores de maquetación.",
   incompatible_template: "Los campos de firma de la plantilla requieren corrección.",
+};
+const mailStates = {
+  queued: "En cola",
+  accepted: "Aceptado por el servidor de correo",
+  failed: "Error de envío",
+  skipped: "Cancelado",
 };
 function notice(text) { element("notice").textContent = text; }
 
@@ -82,6 +89,8 @@ function sender() {
     element("revoke").hidden = true;
     element("downloads").hidden = true;
     element("state").textContent = "";
+    element("mail-status").hidden = true;
+    element("mail-status").replaceChildren();
     id = undefined;
     credential = element("key").value.trim();
     templates = await json("/v1/signing/templates");
@@ -111,6 +120,15 @@ function sender() {
     if (!id) throw new Error("Introduce el ID del expediente.");
     const data = await json(base());
     element("state").textContent = messages[data.status];
+    const mailStatus = element("mail-status");
+    mailStatus.replaceChildren(...data.participants.map((participant) => {
+      const item = document.createElement("li");
+      const invite = mailStates[participant.invitationEmailStatus] ?? "Esperando turno";
+      const copy = mailStates[participant.completionEmailStatus];
+      item.textContent = `${participant.email} · Invitación: ${invite}${copy ? ` · Copia: ${copy}` : ""}`;
+      return item;
+    }));
+    mailStatus.hidden = !data.notifyByEmail;
     const link = element("invitation");
     link.hidden = !data.invitation;
     if (data.invitation) {
@@ -149,7 +167,10 @@ async function recipient() {
     element("role").textContent = `Firmas como ${view.role}. Tu campo está en la página ${view.fields.find((field) => field.role === view.role).page}.`;
     element("prior").textContent = view.priorAcceptance ? `El cliente ${view.priorAcceptance.name} ya aceptó esta revisión.` : "";
     element("consent-text").textContent = view.consent;
-    element("decision").hidden = view.status !== "open" || !!view.decision;
+    const canReview = view.status === "open" && !view.decision;
+    element("decision").hidden = !canReview;
+    element("pdf").hidden = !canReview;
+    element("original").hidden = !["open", "finalizing", "available"].includes(view.status);
     element("refresh").hidden = !view.decision;
     element("downloads").hidden = view.status !== "available";
     element("receipt").textContent = view.decision ? `Recibo ${view.decision.receiptId}` : "";
@@ -176,12 +197,7 @@ async function recipient() {
   bind(element("original"), "click", () => download(`${base}/original`, "contrato.pdf"));
   downloads(() => base);
   await update();
-  if (["open", "finalizing", "available"].includes(view.status)) {
-    await showPdf(`${base}/original`);
-  } else {
-    element("original").hidden = true;
-    element("pdf").hidden = true;
-  }
+  if (!element("pdf").hidden) await showPdf(`${base}/original`);
 }
 
 if (element("sender")) sender();

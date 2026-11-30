@@ -24,17 +24,18 @@
 <section id="preview" hidden>
 <h2>Revisar contrato</h2>
 <p id="fields"></p>
-<iframe title="Vista previa del contrato" id="pdf"></iframe>
 <button type="button" id="original">Descargar vista previa</button>
 <form id="send">
 <label>Correo del cliente <input type="email" id="client" required></label>
 <label>Correo de la empresa <input type="email" id="company" required></label>
-<button>Crear expediente</button>
+<button>Enviar a firmar</button>
 </form>
+<iframe title="Vista previa del contrato" id="pdf"></iframe>
 </section>
 <section id="tracking" hidden>
 <h2>Seguimiento</h2>
 <p id="state"></p>
+<ul id="mail-status" hidden></ul>
 <a id="invitation" target="_blank" rel="noopener" hidden></a>
 <button type="button" id="refresh">Actualizar estado</button>
 <button type="button" id="revoke" hidden>Anular solicitud</button>

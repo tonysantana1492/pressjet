@@ -2,6 +2,7 @@
 
 mod database;
 mod http;
+mod mail;
 
 use std::env;
 use std::net::Ipv4Addr;
@@ -41,6 +42,7 @@ struct App {
     renderer: Pool,
     link_secret: Vec<u8>,
     body_timeout: std::time::Duration,
+    notify_by_email: bool,
 }
 
 fn digest(bytes: &[u8]) -> String {
@@ -98,8 +100,18 @@ fn load_keys(config: &Config) -> Result<KeyRing, String> {
     }
 }
 
+fn link_secret() -> Result<Vec<u8>, String> {
+    URL_SAFE_NO_PAD
+        .decode(required("PRESSJET_SIGNING_LINK_SECRET")?)
+        .ok()
+        .filter(|secret| secret.len() == 32)
+        .ok_or_else(|| {
+            "PRESSJET_SIGNING_LINK_SECRET must encode 32 random bytes as base64url".into()
+        })
+}
+
 pub fn command(mode: &str) -> Result<(), String> {
-    let mut config = config::read_signing(mode == "worker")?;
+    let mut config = config::read_signing(mode == "serve", mode == "worker")?;
     let mut database: tokio_postgres::Config =
         required("PRESSJET_SIGNING_DATABASE_URL")?
             .parse()
@@ -128,6 +140,14 @@ pub fn command(mode: &str) -> Result<(), String> {
         .map_err(|error| error.to_string())?;
     runtime.block_on(async {
         database::initialize(&db).await.map_err(|error| error.to_string())?;
+        if mode == "mail" {
+            let mail = mail::LocalMail::from_environment(link_secret()?)?;
+            tokio::select! {
+                () = crate::stop_signal() => {}
+                () = mail.run(&db) => {}
+            }
+            return Ok(());
+        }
         if mode == "worker" {
             if config.signer.is_none() {
                 return Err("The signing worker requires a PKCS#12 identity".into());
@@ -150,11 +170,12 @@ pub fn command(mode: &str) -> Result<(), String> {
             .map_err(|_| "Invalid PRESSJET_SIGNING_PROJECTS")?;
         let templates = template_registry::load(Path::new(&required("PRESSJET_TEMPLATE_DIR")?))
             .map_err(|error| error.to_string())?;
-        let link_secret = URL_SAFE_NO_PAD
-            .decode(required("PRESSJET_SIGNING_LINK_SECRET")?)
-            .ok()
-            .filter(|secret| secret.len() == 32)
-            .ok_or("PRESSJET_SIGNING_LINK_SECRET must encode 32 random bytes as base64url")?;
+        let link_secret = link_secret()?;
+        let notify_by_email = match env::var("PRESSJET_SIGNING_EMAIL").as_deref() {
+            Err(_) | Ok("off") => false,
+            Ok("local") => true,
+            Ok(_) => return Err("PRESSJET_SIGNING_EMAIL must be off or local".into()),
+        };
         let config = Arc::new(config);
         let renderer = Pool::new(config.clone()).map_err(|error| error.to_string())?;
         renderer.warm();
@@ -166,6 +187,7 @@ pub fn command(mode: &str) -> Result<(), String> {
             renderer: renderer.clone(),
             link_secret,
             body_timeout: config.body_timeout,
+            notify_by_email,
         });
         let listener = tokio::net::TcpListener::bind((Ipv4Addr::LOCALHOST, config.port))
             .await
