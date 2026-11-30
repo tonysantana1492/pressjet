@@ -1676,21 +1676,11 @@ impl Context<'_> {
                 None
             }
             "p" if value["type"] == "text" => Some("paragraph"),
-            // The items carry listItem; PDF/UA needs them inside a list element (L). A list of one
-            // item with a block display is that item's text node: the list's role wins, and the
-            // engine adds the LI.
-            "ul" | "ol" | "menu"
-                if match role_now {
-                    None => value["type"] == "view",
-                    Some(role) => role == "listItem" && value["type"] == "text",
-                } =>
-            {
-                Some("list")
-            }
+            // The items carry listItem; PDF/UA needs them inside a list element (L).
+            "ul" | "ol" | "menu" if role_now.is_none() && value["type"] == "view" => Some("list"),
             // An li with a block, flex or grid display is one item, laid out as its display says;
-            // the engine puts its content in an LBody. An li holding only a paragraph is that
-            // paragraph's text node: the item's role wins.
-            "li" if matches!(role_now, None | Some("paragraph")) => Some("listItem"),
+            // the engine puts its content in an LBody.
+            "li" if role_now.is_none() => Some("listItem"),
             "blockquote" => Some("quote"),
             "section" | "article" => Some("section"),
             "figcaption" | "caption" => Some("caption"),

@@ -294,12 +294,13 @@ fn tagged_lists_keep_list_items_in_l_and_lbody() {
         server.post("/v1/html", &json!({ "version": 1, "html": html, "profile": "pdf-ua-1" }));
 
     assert_eq!(reply.status, 200, "{}", String::from_utf8_lossy(&reply.body));
-    // A default li and one whose CSS display is block or flex, or that holds only a paragraph,
-    // each give one L > LI > LBody; so does each list of one item (veraPDF 7.2-17, -19, -20).
+    // A default li and one whose CSS display is block or flex are each an LI with an LBody in
+    // the L, as is the item of each one-item list; an li that holds only a paragraph keeps it as
+    // a P (veraPDF 7.2-17, -19, -20).
     assert_eq!(
         tags(&reply.body),
-        "Document(H1 L(LI(LBody(P)) LI(LBody) LI(LBody(P)) LI(LBody) LI(LBody)) L(LI(LBody)) \
-         L(LI(LBody)))"
+        "Document(H1 L(LI(LBody(P)) LI(LBody) LI(LBody(P)) LI(LBody(P)) LI(LBody(P))) \
+         L(LI(LBody)) L(LI(LBody)))"
     );
 
     // Native nodes get the same structure from any list roles: a listItem's loose content goes in

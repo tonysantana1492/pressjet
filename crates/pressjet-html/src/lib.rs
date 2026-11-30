@@ -931,8 +931,8 @@ mod tests {
         assert_eq!(lists[3]["children"][2]["properties"]["style"]["flexDirection"], "row");
 
         // A list laid out as a table, or as a list item, keeps that role. An li holding only a
-        // paragraph, and a list of one block item, merge into one text node that keeps the outer
-        // role.
+        // paragraph keeps the paragraph as its own node, and a list of one block item keeps the
+        // item.
         let (body, _) = compiled(
             "<ul style='display: table'><li style='display: table-row'>
                <span style='display: table-cell'>Rent</span></li></ul>
@@ -944,7 +944,7 @@ mod tests {
 
         assert_eq!(
             (role("table"), role("list"), role("listItem"), role("paragraph")),
-            (1, 2, 4, 0)
+            (1, 2, 5, 2)
         );
     }
 
