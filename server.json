@@ -8,12 +8,12 @@
     "source": "github"
   },
   "websiteUrl": "https://pressjet.dev/",
-  "version": "0.1.0-beta.5",
+  "version": "0.1.0-beta.6",
   "packages": [
     {
       "registryType": "npm",
       "identifier": "pressjet",
-      "version": "0.1.0-beta.5",
+      "version": "0.1.0-beta.6",
       "transport": {
         "type": "stdio"
       },
@@ -27,7 +27,7 @@
     {
       "registryType": "pypi",
       "identifier": "pressjet",
-      "version": "0.1.0b5",
+      "version": "0.1.0b6",
       "transport": {
         "type": "stdio"
       },

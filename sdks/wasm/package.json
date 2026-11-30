@@ -1,6 +1,6 @@
 {
   "name": "@pressjet/wasm",
-  "version": "0.1.0-beta.5",
+  "version": "0.1.0-beta.6",
   "type": "module",
   "description": "In-process Pressjet renderer for browsers and edge workers, with framework adapters.",
   "license": "SEE LICENSE IN dist/licenses/engine.md",

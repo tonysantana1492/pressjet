@@ -4,8 +4,23 @@ All notable changes are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow
 [Semantic Versioning](https://semver.org).
 
-## Unreleased
+## 0.1.0-beta.6
 
+### Added
+
+- Browser and edge rendering with the WebAssembly SDK and adapters for React, Preact, Vue and Svelte.
+- Local live preview, source navigation for JSON documents in VS Code and reproducible template gallery bundles.
+- Stored templates over HTTP and a local console for testing credentials, revisions and usage.
+- PDF form fields, PDF/A-3b and PDF/A-4f attachments, local redaction and document certification.
+
+### Fixed
+
+- **HTML:** an element that is the only content of its parent keeps its own styles. A paragraph
+  alone in a bordered `div`, or an absolutely placed `span` alone in a signature line, used to
+  take the parent's box and lose its colour, font size, margins and position, so hidden 1 pt
+  signature markers printed as body text. In ordinary block flow, a plain wrapper (no box, role,
+  id or other property) around such an element is left out, so deeply nested plain wrappers stay
+  within the 32-level limit.
 - **HTML:** Running headers and footers keep the typography they inherit at their source,
   including relative line height and letter spacing. Running images can be placed in page
   margins without author-specified styles. Elements under `display: none` are skipped.
@@ -13,6 +28,9 @@ All notable changes are listed here. The format follows
   Invalid shorthands are ignored, and `font: revert` restores the user-agent cascade.
   Explicit resets of weight, letter spacing and line height survive inheritance.
 - **Native layout:** `lineHeight: "normal"` restores the selected font's natural line height.
+
+- **Text layout:** a discretionary hyphen remains available after an earlier line break.
+- **PHP SDK:** associated files use the same document properties as the API schema.
 
 ## 0.1.0-beta.5
 
@@ -116,12 +134,6 @@ original HTML. Measured on a synthetic lease set in [bench/leases](bench/leases/
 
 ### Fixed
 
-- **HTML:** an element that is the only content of its parent keeps its own styles. A paragraph
-  alone in a bordered `div`, or an absolutely placed `span` alone in a signature line, used to
-  take the parent's box and lose its colour, font size, margins and position, so hidden 1 pt
-  signature markers printed as body text. In ordinary block flow, a plain wrapper (no box, role,
-  id or other property) around such an element is left out, so deeply nested plain wrappers stay
-  within the 32-level limit.
 - A node whose page break falls above its first line of text, such as a table row cut in its
   top padding, moves to the next page whole instead of leaving an empty piece and losing its top
   padding and border.

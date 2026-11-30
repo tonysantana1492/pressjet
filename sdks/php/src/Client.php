@@ -73,7 +73,7 @@ use Pressjet\Internal\Time;
  */
 class Client
 {
-    public const VERSION = '0.1.0-beta.5';
+    public const VERSION = '0.1.0-beta.6';
     public const DEFAULT_BASE_URL = 'http://localhost:8080';
     public const DEFAULT_TIMEOUT = 60.0;
     public const DEFAULT_MAX_RETRIES = 2;

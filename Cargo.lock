@@ -1734,7 +1734,7 @@ checksum = "925383efa346730478fb4838dbe9137d2a47675ad789c546d150a6e1dd4ab31c"
 
 [[package]]
 name = "pressjet-engine"
-version = "0.1.0-beta.5"
+version = "0.1.0-beta.6"
 dependencies = [
  "barcoders",
  "base64 0.23.1",
@@ -1762,7 +1762,7 @@ dependencies = [
 
 [[package]]
 name = "pressjet-html"
-version = "0.1.0-beta.5"
+version = "0.1.0-beta.6"
 dependencies = [
  "html5ever",
  "markup5ever_rcdom",
@@ -1772,7 +1772,7 @@ dependencies = [
 
 [[package]]
 name = "pressjet-server"
-version = "0.1.0-beta.5"
+version = "0.1.0-beta.6"
 dependencies = [
  "axum",
  "base64 0.23.1",
