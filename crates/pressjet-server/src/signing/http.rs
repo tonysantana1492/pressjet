@@ -7,7 +7,7 @@ use std::sync::Arc;
 use axum::body::{Body, Bytes, to_bytes};
 use axum::extract::{DefaultBodyLimit, Request, State};
 use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header};
-use axum::response::{IntoResponse, Response};
+use axum::response::{Html, IntoResponse, Redirect, Response};
 use axum::routing::{get, post};
 use axum::{
     Json, Router,
@@ -249,6 +249,8 @@ pub(super) fn router(app: Arc<App>) -> Router {
         .route_layer(middleware::from_fn_with_state(app.clone(), sender_origin));
     Router::new()
         .route("/", get(|| async { page(include_str!("ui/sender.html")) }))
+        .route("/workspace", get(workspace))
+        .route("/workspace/signing", get(workspace_signing))
         .route("/pressjet-icon.svg", get(|| async {
             asset(include_str!("ui/pressjet-icon.svg"), "image/svg+xml")
         }))
@@ -273,6 +275,34 @@ pub(super) fn router(app: Arc<App>) -> Router {
             response
         }))
         .with_state(app)
+}
+
+async fn workspace(State(app): State<Arc<App>>, headers: HeaderMap) -> Response {
+    workspace_page(&app, &headers, "/?next=workspace", |project| {
+        // The configured project name is inserted into an HTML text node.
+        let name = project.project.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;");
+        Html(include_str!("ui/workspace.html").replacen("{{project}}", &name, 1)).into_response()
+    })
+    .await
+}
+
+async fn workspace_signing(State(app): State<Arc<App>>, headers: HeaderMap) -> Response {
+    workspace_page(&app, &headers, "/?next=signing", |_| page(include_str!("ui/sender.html"))).await
+}
+
+async fn workspace_page(
+    app: &App,
+    headers: &HeaderMap,
+    sign_in: &'static str,
+    render: impl FnOnce(&Project) -> Response,
+) -> Response {
+    match sessions::current_project(app, headers).await {
+        Ok(project) => render(project),
+        Err(Failure(StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN, ..)) => {
+            Redirect::to(sign_in).into_response()
+        }
+        Err(error) => error.into_response(),
+    }
 }
 
 async fn signing_page() -> Response {

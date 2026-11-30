@@ -46,6 +46,16 @@ Open the sign-in link from your account or use the project API key under **Use a
 
 A template uses two visible, distinct boxes marked `sig:cliente` and `sig:empresa`. Each box must fit inside one page and use the standard PDF profile. The pilot fits the typed name into the box using a standard PDF font with support for Spanish accents. The signer page offers a PDF download for devices that lack inline PDF viewing.
 
+## Open signing from the PressJet workspace
+
+Visit `http://127.0.0.1:8091/workspace` in the pilot. After signing in to the project, select
+**Send for signature**. The workspace and signing panel share the project's browser session.
+A signed-in user can move between them without entering a key or opening a separate link.
+
+An existing panel link can land in the workspace by setting the query parameter
+`next=workspace` before its `#login=` fragment. Links without this parameter open the signing
+panel directly.
+
 ## Open the panel from your application
 
 If people already sign in to your application, add a button that calls your backend.

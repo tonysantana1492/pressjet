@@ -4,6 +4,7 @@ const element = (id) => document.getElementById(id);
 let credential;
 let previewUrl;
 let actionPending = false;
+const panelSession = "/v1/signing/panel-session";
 
 const messages = {
   open: "Waiting for the next signature.",
@@ -50,7 +51,7 @@ function notice(text) { element("notice").textContent = text; }
 
 async function request(path, options = {}) {
   const headers = {...options.headers};
-  if (element("sender") && options.method && options.method !== "GET") {
+  if ((element("sender") || element("workspace")) && options.method && options.method !== "GET") {
     headers["X-PressJet-Panel"] = "1";
   }
   if (credential && !headers.Authorization) headers.Authorization = `Bearer ${credential}`;
@@ -137,6 +138,13 @@ function monitor(read, render, onError) {
   return {stop, start() { stop(); return tick(generation, false); }};
 }
 
+function workspace() {
+  bind(element("workspace-sign-out"), "click", async () => {
+    await request(panelSession, {method: "DELETE"});
+    location.replace("/?next=workspace");
+  });
+}
+
 function sender() {
   let draft;
   let intent;
@@ -145,6 +153,9 @@ function sender() {
   let templates = [];
   let id;
   let loginTicket;
+  const next = location.pathname === "/" ? new URLSearchParams(location.search).get("next") : null;
+  const destination = new Map([["workspace", "/workspace"], ["signing", "/workspace/signing"]]).get(next);
+  if (destination === "/workspace") element("enter").textContent = "Continue to workspace";
   const base = () => `/v1/signing/envelopes/${encodeURIComponent(id)}`;
   const show = (active) => {
     for (const step of ["access", "compose", "preview", "tracking"]) {
@@ -230,6 +241,11 @@ function sender() {
 
   element("template").addEventListener("change", useTemplate);
   const enterProject = async () => {
+    if (destination) {
+      await json(panelSession);
+      location.replace(destination);
+      return;
+    }
     templates = await json("/v1/signing/templates");
     const options = templates.map((entry) => new Option(
       entry.id === "servicio" ? "Service agreement" : entry.id, entry.id,
@@ -241,7 +257,6 @@ function sender() {
     show("compose");
     if (!templates.length) notice("This project has no signing templates yet.");
   };
-  const openSession = "/v1/signing/panel-session";
   const signInFeedback = (error) => {
     element("sign-in-feedback").hidden = !error;
     if (!error) return;
@@ -312,7 +327,7 @@ function sender() {
     }
   };
   bind(element("connect"), "submit", async () => {
-    await json(openSession, {
+    await json(panelSession, {
       method: "POST", headers: {Authorization: `Bearer ${element("key").value.trim()}`},
     });
     element("key").value = "";
@@ -320,7 +335,7 @@ function sender() {
   }, signInFeedback);
   bind(element("enter"), "click", async () => {
     try {
-      await json(openSession, {method: "POST", body: JSON.stringify({ticket: loginTicket})});
+      await json(panelSession, {method: "POST", body: JSON.stringify({ticket: loginTicket})});
     } catch (error) {
       if (error.status === 401) {
         loginTicket = undefined;
@@ -332,7 +347,11 @@ function sender() {
     await finishSignIn();
   }, signInFeedback);
   bind(element("switch-project"), "click", async () => {
-    await request(openSession, {method: "DELETE"});
+    await request(panelSession, {method: "DELETE"});
+    if (location.pathname === "/workspace/signing") {
+      location.replace("/?next=workspace");
+      return;
+    }
     resetTracking();
     id = undefined;
     credential = undefined;
@@ -484,5 +503,11 @@ async function recipient() {
   await follow.start();
 }
 
+if (location.pathname === "/workspace" || location.pathname === "/workspace/signing") {
+  window.addEventListener("pageshow", (event) => {
+    if (event.persisted) location.reload();
+  });
+}
+if (element("workspace")) workspace();
 if (element("sender")) sender();
 if (element("recipient")) recipient().catch((error) => notice(error.message));

@@ -167,3 +167,43 @@ body:has(.sign-in-view) { background: #f7f4ed; }
   .sign-in-intro .brand img { width: 36px; height: 36px; }
   .sign-in-intro-copy, .agreement-illustration { display: none; }
 }
+
+.workspace-actions { align-items: center; display: flex; flex-wrap: wrap; gap: .75rem; }
+.workspace-actions a { margin-right: 0; }
+#workspace { max-width: 46rem; padding-top: clamp(1.5rem, 6vw, 4.5rem); }
+#workspace h1 { margin: 1.4rem 0 .45rem; letter-spacing: -.045em; }
+#workspace .workspace-project { color: #526458; font-weight: 500; margin: 0 0 1.7rem; overflow-wrap: anywhere; }
+.workspace-project strong { color: #172822; margin-left: .28rem; }
+.workspace-card {
+  align-items: start;
+  background: #fffefa;
+  border-color: #e6dfd4;
+  display: grid;
+  gap: 1rem;
+  grid-template-columns: auto minmax(0, 1fr);
+  color: #172822;
+}
+.workspace-card h2 { margin: 0 0 .35rem; letter-spacing: -.03em; }
+.workspace-card p { color: #40534a; line-height: 1.5; margin: 0 0 1.05rem; }
+.workspace-card-icon {
+  display: grid;
+  place-items: center;
+  width: 3rem;
+  height: 3rem;
+  background: #f5ebdc;
+  color: #204e3d;
+  border-radius: .7rem;
+}
+.workspace-card-icon svg { width: 1.7rem; }
+.workspace-cta {
+  margin: 0;
+  background: #ff6038;
+  border: 1px solid #d54b28;
+  border-radius: .55rem;
+  color: #172822;
+  font-weight: 750;
+  min-height: 44px;
+  padding: .65rem .95rem;
+  text-decoration: none;
+}
+.workspace-cta:hover { background: #ff7957; }

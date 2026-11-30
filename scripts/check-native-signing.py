@@ -8,6 +8,7 @@ from contextlib import ExitStack, contextmanager
 from email import policy
 from email.parser import BytesParser
 from hashlib import sha256
+from html import escape
 from http.client import HTTPConnection
 import json
 import os
@@ -212,6 +213,11 @@ def check_panel_sessions(url, first, second, directory):
     signer_page = call(url, "", "GET", "/sign")
     assert b'<html lang="en">' in signer_page
     assert call(url, "", "GET", "/firmar") == signer_page
+    for path, destination in [("/workspace", "workspace"), ("/workspace/signing", "signing")]:
+        for token in ("", first):
+            _, headers = call(url, token, "GET", path, expected=303, with_headers=True)
+            assert headers["Location"] == f"/?next={destination}"
+            assert headers["Cache-Control"] == "no-store"
     call(url, "", "GET", templates, expected=401)
     issued = call(url, first, "POST", links, expected=201)
     assert issued["expiresIn"] == 300
@@ -254,6 +260,11 @@ def check_panel_sessions(url, first, second, directory):
     call(url, "", "POST", links, expected=401, headers=cookie)
     assert call(url, "", "GET", session, headers=cookie) == project
     assert call(url, "", "GET", templates, headers=cookie) == call(url, first, "GET", templates)
+    workspace = call(url, "", "GET", "/workspace", headers=cookie)
+    assert b'href="/workspace/signing">Send for signature' in workspace
+    assert f'<strong>{escape(project["project"], quote=False)}</strong>'.encode() in workspace
+    sender = call(url, "", "GET", "/workspace/signing", headers=cookie)
+    assert b'<h2>Prepare agreement</h2>' in sender
 
     template = (directory / "templates/servicio.template.json").read_bytes()
     request = {"templateId": "servicio", "templateSha256": sha256(template).hexdigest(),
@@ -270,6 +281,10 @@ def check_panel_sessions(url, first, second, directory):
     manual, response = call(url, second, "POST", session, headers=panel, with_headers=True)
     assert manual != project
     other = {"Cookie": response["Set-Cookie"].split(";", 1)[0]}
+    workspace = call(url, "", "GET", "/workspace", headers=other)
+    assert f'<strong>{escape(manual["project"], quote=False)}</strong>'.encode() in workspace
+    assert f'<strong>{escape(project["project"], quote=False)}</strong>'.encode() not in workspace
+    call(url, "", "GET", "/workspace", expected=303, headers=cookie)
     call(url, "", "GET", revision["pdfUrl"], expected=404, headers=other)
     call(url, "", "DELETE", session, expected=204, headers=other | panel)
     issued = call(url, first, "POST", links, expected=201)

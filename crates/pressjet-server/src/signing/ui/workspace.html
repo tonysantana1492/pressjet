@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Workspace · PressJet</title>
+<link rel="icon" href="/pressjet-icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/signing.css">
+<script src="/signing.js" defer></script>
+</head>
+<body>
+<main id="workspace">
+<header>
+<div class="workspace-heading">
+<div class="brand"><img src="/pressjet-icon.svg" alt="" width="36" height="36"><span>PressJet</span></div>
+<button type="button" class="secondary" id="workspace-sign-out">Sign out</button>
+</div>
+<h1>Workspace</h1>
+<p class="workspace-project">Project <strong>{{project}}</strong></p>
+</header>
+<p id="notice" role="status"></p>
+<section class="workspace-card" aria-labelledby="workspace-signing-title">
+<div class="workspace-card-icon" aria-hidden="true">
+<svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+<path d="M6 4h14l5 5v19H6zM20 4v6h5M10 13h10M10 17h10m-10 7c3-3 4 1 7-1l3-1"/>
+</svg>
+</div>
+<div>
+<h2 id="workspace-signing-title">Electronic signatures</h2>
+<p>Prepare an agreement, send it to your recipients, and track their signatures.</p>
+<a class="workspace-cta" href="/workspace/signing">Send for signature</a>
+</div>
+</section>
+</main>
+</body>
+</html>
