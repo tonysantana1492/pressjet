@@ -401,8 +401,9 @@ pub struct Structure {
 pub struct Conformance {
     /// A requested archival profile.
     pub archival: Option<Archival>,
-    /// PDF/UA-1: tagged for assistive technology.
+    /// Tagged for assistive technology.
     pub accessible: bool,
+    pub ua2: bool,
 }
 
 #[derive(Clone)]
@@ -573,14 +574,18 @@ fn conformance(value: &Value) -> Option<Conformance> {
         _ => return None,
     };
     let mut result = Conformance::default();
+    if names.contains(&"pdf-ua-2") && names.len() != 1 {
+        return None;
+    }
 
     for name in names {
         let archival = match name {
             "pdf-a-2b" => Some(Archival::A2_B),
             "pdf-a-3b" => Some(Archival::A3_B),
             "pdf-a-4f" => Some(Archival::A4F),
-            "pdf-ua-1" => {
+            "pdf-ua-1" | "pdf-ua-2" => {
                 result.accessible = true;
+                result.ua2 = name == "pdf-ua-2";
                 None
             }
             _ => return None,
@@ -640,6 +645,7 @@ struct Builder<'a> {
     pointers: Option<Vec<String>>,
     /// The logical structure by node id, collected only for a tagged document.
     structure: Option<Vec<Option<Structure>>>,
+    ua2: bool,
     /// What a verification code's `{signature}` signs: version, id and digest.
     pub(crate) signed: Option<Rc<str>>,
     /// The ids named so far, which must be unique.
@@ -864,7 +870,7 @@ impl Builder<'_> {
             && conformance(value).is_none()
         {
             return Err(self.at(
-                "conformance is pdf-a-2b, pdf-a-3b, pdf-a-4f, pdf-ua-1 or a compatible list",
+                "conformance is pdf-a-2b, pdf-a-3b, pdf-a-4f, pdf-ua-1, pdf-ua-2 or a compatible list",
                 "/properties/conformance",
             ));
         }
@@ -875,6 +881,13 @@ impl Builder<'_> {
 
         if !known_size {
             return Err(self.at("unknown page size", "/properties/size"));
+        }
+
+        if self.ua2
+            && properties.contains_key("id")
+            && properties.get("role").and_then(Value::as_str) != Some("heading")
+        {
+            return Err(self.at("PDF/UA-2 named destinations need a heading", "/properties/id"));
         }
 
         let hierarchy = match parent {
@@ -1294,6 +1307,7 @@ fn build_with(
         path: Vec::new(),
         pointers: with_pointers.then(Vec::new),
         structure: None,
+        ua2: false,
         anchors: std::collections::HashSet::new(),
         field_names: std::collections::HashSet::new(),
         paragraphs: HashMap::new(),
@@ -1309,6 +1323,7 @@ fn build_with(
     if standards.accessible {
         builder.structure = Some(Vec::new());
     }
+    builder.ua2 = standards.ua2;
 
     let text = |name: &str| properties.get(name).and_then(Value::as_str).map(str::to_owned);
     let created = text("created").as_deref().and_then(crate::dates::parse);

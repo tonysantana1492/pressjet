@@ -10,6 +10,7 @@ pub mod style;
 mod table;
 pub mod text;
 pub(crate) mod tree;
+mod ua2;
 
 use std::collections::HashSet;
 use std::rc::Rc;
@@ -33,6 +34,7 @@ struct Laid {
 /// Where a named node was placed: the page it first appears on (from 0) and its box there, in
 /// points from the page's top left corner.
 pub(crate) struct Anchor {
+    pub node_id: u32,
     pub name: Rc<str>,
     pub page: usize,
     pub left: f32,
@@ -57,6 +59,7 @@ pub(crate) fn anchors(pages: &[LaidPage]) -> Vec<Anchor> {
             && seen.insert(name.clone())
         {
             found.push(Anchor {
+                node_id: node.id,
                 name: name.clone(),
                 page,
                 left,

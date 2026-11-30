@@ -69,7 +69,7 @@ class HtmlCheckOptions(TypedDict, total=False):
     images: Mapping[str, Binary]
     """Resource names mapped to PNG or JPEG bytes. No URL is fetched."""
     omitImages: Sequence[str]
-    profile: Literal["standard", "pdf-ua-1", "pdf-a-2b", "pdf-a-3b", "pdf-a-4f"]
+    profile: Literal["standard", "pdf-ua-1", "pdf-ua-2", "pdf-a-2b", "pdf-a-3b", "pdf-a-4f"]
     associatedFiles: Sequence[AssociatedFile]
     conformance: Conformance | Sequence[Conformance]
     created: str

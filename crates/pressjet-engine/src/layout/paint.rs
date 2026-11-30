@@ -10,7 +10,7 @@ use std::rc::Rc;
 use krilla::Document as PdfDocument;
 use krilla::SerializeSettings;
 use krilla::action::LinkAction;
-use krilla::annotation::{LinkAnnotation, Target};
+use krilla::annotation::{Annotation, LinkAnnotation, Target};
 use krilla::color::rgb;
 use krilla::configure::{Accessibility, Configuration, ConfigurationBuilder};
 use krilla::destination::{NamedDestination, XyzDestination};
@@ -466,18 +466,20 @@ fn paint_text(surface: &mut Surface, node: &Node, bounds: Bounds, tags: &mut Tag
 
     surface.set_stroke(None);
 
+    let tagged_links = marking && tags.ua2 && shaped.spans.iter().any(|span| span.href.is_some());
     let mut first_run = 0;
     for line in &node.lines {
         let baseline = origin_y + line.y + line.ascent;
         let mut pen = origin_x + line.x;
-        let glyph_range = &shaped.glyphs[line.glyphs.clone()];
-        let order = shaped.reorder_runs(&line.glyphs);
+        let (glyphs, runs, range) = line.content(shaped);
+        let glyph_range = &glyphs[range.clone()];
+        let order = shaped.reorder_runs(glyphs, runs, &range);
         let actual_text = order.as_ref().and_then(|_| {
             Some(
                 &shaped.text[glyph_range.first()?.start as usize..glyph_range.last()?.end as usize],
             )
         });
-        let marked = marking.then(|| {
+        let marked = (marking && !tagged_links).then(|| {
             surface.start_tagged(ContentTag::Span(SpanTag::empty().with_actual_text(actual_text)))
         });
         let selected_hyphen =
@@ -488,14 +490,17 @@ fn paint_text(surface: &mut Surface, node: &Node, bounds: Bounds, tags: &mut Tag
         while shaped.runs.get(first_run).is_some_and(|run| run.glyphs.end <= line.glyphs.start) {
             first_run += 1;
         }
-        let slots = visual_runs.map_or(first_run..shaped.runs.len(), |runs| 0..runs.len());
+        let first = if std::ptr::eq(runs, shaped.runs.as_slice()) { first_run } else { 0 };
+        let slots = visual_runs.map_or(first..runs.len(), |runs| 0..runs.len());
+        let mut tagged_runs = Vec::new();
         for slot in slots {
-            let run = &shaped.runs[visual_runs.map_or(slot, |order| order[slot])];
-            if visual_runs.is_none() && run.glyphs.start >= line.glyphs.end {
+            let logical_slot = visual_runs.map_or(slot, |order| order[slot]);
+            let run = &runs[logical_slot];
+            if visual_runs.is_none() && run.glyphs.start >= range.end {
                 break;
             }
-            let start = run.glyphs.start.max(line.glyphs.start);
-            let end = run.glyphs.end.min(line.glyphs.end);
+            let start = run.glyphs.start.max(range.start);
+            let end = run.glyphs.end.min(range.end);
 
             if start >= end {
                 continue;
@@ -504,6 +509,7 @@ fn paint_text(surface: &mut Surface, node: &Node, bounds: Bounds, tags: &mut Tag
             let span = &shaped.spans[run.span];
             let face = fonts.face(run.face);
             let run_start = pen;
+            let slice = &glyphs[start..end];
             let mut glyphs = Vec::with_capacity(end - start);
 
             let mut add = |glyph: &super::text::Glyph| {
@@ -537,7 +543,6 @@ fn paint_text(surface: &mut Surface, node: &Node, bounds: Bounds, tags: &mut Tag
                     None,
                 ));
             };
-            let slice = &shaped.glyphs[start..end];
             if run.level.is_rtl() {
                 for cluster in slice.chunk_by(|a, b| a.start == b.start).rev() {
                     cluster.iter().for_each(&mut add);
@@ -549,6 +554,14 @@ fn paint_text(surface: &mut Surface, node: &Node, bounds: Bounds, tags: &mut Tag
             if glyphs.is_empty() {
                 continue;
             }
+            let tagged_run = tagged_links.then(|| {
+                let text =
+                    &shaped.text[slice[0].start as usize..slice[slice.len() - 1].end as usize];
+                let actual = order.is_some().then_some(text);
+                let identifier = surface
+                    .start_tagged(ContentTag::Span(SpanTag::empty().with_actual_text(actual)));
+                (identifier, text)
+            });
             if let Some(background) = span.background
                 && let Some(path) = polygon(&[
                     (run_start, origin_y + line.y),
@@ -591,14 +604,16 @@ fn paint_text(surface: &mut Surface, node: &Node, bounds: Bounds, tags: &mut Tag
                 surface.pop();
             }
 
-            if tags.links_enabled
+            let link = if (tags.links_enabled || tagged_links)
                 && let Some(href) = &span.href
                 && let Some(rect) =
                     Rect::from_xywh(run_start, origin_y + line.y, pen - run_start, line.height)
                         .and_then(|rect| rect.transform(surface.cur_transform()))
             {
-                tags.links.push((rect, Rc::clone(href)));
-            }
+                Some((rect, Rc::clone(href)))
+            } else {
+                None
+            };
 
             let decorations = [
                 (span.decoration.underline, face.underline),
@@ -620,8 +635,29 @@ fn paint_text(surface: &mut Surface, node: &Node, bounds: Bounds, tags: &mut Tag
                     surface.draw_path(&path);
                 }
             }
+            if let Some((identifier, run_text)) = tagged_run {
+                surface.end_tagged();
+                tagged_runs.push((
+                    logical_slot,
+                    identifier,
+                    link.map(|(rect, href)| (rect, href, run_text.trim().to_owned())),
+                ));
+            } else if let Some((rect, href)) = link {
+                tags.links.push(Link { rect, href, marked: None });
+            }
         }
 
+        tagged_runs.sort_unstable_by_key(|run| run.0);
+        for (_, identifier, link) in tagged_runs {
+            if let Some((rect, href, label)) = link {
+                let content = tags.content.entry(node.id).or_default();
+                let index = content.len();
+                content.push(group(Tag::Link, vec![identifier.into()]).into());
+                tags.links.push(Link { rect, href, marked: Some((node.id, index, label)) });
+            } else {
+                tags.add(node.id, identifier);
+            }
+        }
         if let Some(identifier) = marked {
             surface.end_tagged();
 
@@ -811,7 +847,7 @@ fn transform_matrix(style: &Style, bounds: Bounds) -> Option<Transform> {
 /// The marked content of a tagged document, by node id, and what the painting has met so far.
 /// Headings are collected for the bookmarks whether or not the document is tagged.
 pub struct Tags {
-    content: HashMap<u32, Vec<Identifier>>,
+    content: HashMap<u32, Vec<TagNode>>,
     /// Repeated nodes already painted once: their later copies are pagination artifacts.
     seen: HashSet<u32>,
     /// Where each heading first appears, by node id: its level, text, page index and top.
@@ -819,14 +855,21 @@ pub struct Tags {
     page_index: usize,
     page_height: f32,
     links_enabled: bool,
-    links: Vec<(Rect, Rc<str>)>,
+    ua2: bool,
+    links: Vec<Link>,
+}
+
+struct Link {
+    rect: Rect,
+    href: Rc<str>,
+    marked: Option<(u32, usize, String)>,
 }
 
 type Heading = (u8, String, usize, f32);
 
 impl Tags {
     fn add(&mut self, id: u32, identifier: Identifier) {
-        self.content.entry(id).or_default().push(identifier);
+        self.content.entry(id).or_default().push(identifier.into());
     }
 
     fn heading(&mut self, node: &Node, top: f32) {
@@ -969,8 +1012,7 @@ fn tag_nodes(id: u32, structure: &[Option<Structure>], tags: &mut Tags) -> Vec<T
         return Vec::new();
     }
 
-    let mut children: Vec<TagNode> =
-        tags.content.remove(&id).unwrap_or_default().into_iter().map(TagNode::from).collect();
+    let mut children = tags.content.remove(&id).unwrap_or_default();
 
     for child in &entry.children {
         children.extend(tag_nodes(*child, structure, tags));
@@ -989,7 +1031,9 @@ fn tag_nodes(id: u32, structure: &[Option<Structure>], tags: &mut Tags) -> Vec<T
     };
     let kind: TagKind = match (entry.role, entry.kind) {
         (Some(Role::Heading(level)), _) => {
-            let title = tags.headings.get(&id).map(|heading| heading.1.clone());
+            let title = tags.headings.get(&id).map(|heading| {
+                if tags.ua2 { super::ua2::heading_token(id) } else { heading.1.clone() }
+            });
 
             Tag::Hn(NonZeroU16::new(u16::from(level.max(1))).unwrap_or(NonZeroU16::MIN), title)
                 .into()
@@ -1087,10 +1131,14 @@ fn wrap_runs(
 }
 
 /// Bookmarks from the headings, nested by level, in the order they appear.
-fn outline(headings: &HashMap<u32, Heading>) -> Outline {
-    let mut ordered: Vec<&Heading> = headings.values().collect();
+fn outline(headings: &HashMap<u32, Heading>, ua2: bool) -> Outline {
+    let mut ordered: Vec<_> = headings.iter().collect();
 
-    ordered.sort_by(|a, b| a.2.cmp(&b.2).then(a.3.total_cmp(&b.3)));
+    ordered.sort_by(|(a_id, a), (b_id, b)| {
+        a.2.cmp(&b.2)
+            .then(a.3.total_cmp(&b.3))
+            .then_with(|| if ua2 { a_id.cmp(b_id) } else { std::cmp::Ordering::Equal })
+    });
 
     // The open bookmarks with their levels; a heading closes those at its level or deeper.
     let mut open: Vec<(u8, OutlineNode)> = Vec::new();
@@ -1104,14 +1152,15 @@ fn outline(headings: &HashMap<u32, Heading>) -> Outline {
         }
     };
 
-    for (level, text, page, top) in ordered {
+    for (&id, (level, text, page, top)) in ordered {
         while open.last().is_some_and(|(open_level, _)| open_level >= level) {
             close(&mut open, &mut outline);
         }
 
         let destination = XyzDestination::new(*page, Point::from_xy(0.0, *top));
 
-        open.push((*level, OutlineNode::new(text.clone(), destination)));
+        let title = if ua2 { super::ua2::heading_token(id) } else { text.clone() };
+        open.push((*level, OutlineNode::new(title, destination)));
     }
 
     while !open.is_empty() {
@@ -1201,12 +1250,14 @@ pub fn write(
         page_index: 0,
         page_height: 0.0,
         links_enabled: !tagged,
+        ua2: info.conformance.ua2,
         links: Vec::new(),
     };
     let destinations = anchors(pages);
     let by_name: HashMap<_, _> =
         destinations.iter().map(|anchor| (anchor.name.as_ref(), anchor)).collect();
 
+    let mut tagged_annotations = Vec::new();
     for (index, page) in pages.iter().enumerate() {
         let settings = PageSettings::from_wh(page.width, page.height).ok_or("Invalid page size")?;
         let mut pdf_page = document.start_page_with(settings);
@@ -1216,31 +1267,61 @@ pub fn write(
         tags.page_height = page.height;
         paint_node(&mut surface, &page.node, 0.0, 0.0, &mut tags, tagged);
         surface.finish();
-        for (rect, href) in tags.links.drain(..) {
-            let target = if let Some(name) = href.strip_prefix('#') {
-                let Some(anchor) = by_name.get(name) else { continue };
+        for (annotation, link) in tags.links.drain(..).enumerate() {
+            let mut heading = None;
+            let target = if let Some(name) = link.href.strip_prefix('#') {
+                let Some(anchor) = by_name.get(name) else {
+                    if tags.ua2 {
+                        return Err(format!("PDF/UA-2 link has no heading destination: {name}"));
+                    }
+                    continue;
+                };
+                if tags.ua2 {
+                    heading = Some(anchor.node_id);
+                }
                 let destination =
                     XyzDestination::new(anchor.page, Point::from_xy(anchor.left, anchor.top));
                 Target::Destination(destination.into())
             } else {
-                Target::Action(LinkAction::new(href.to_string()).into())
+                Target::Action(LinkAction::new(link.href.to_string()).into())
             };
-            pdf_page.add_annotation(LinkAnnotation::new(rect, target).into());
+            let link_annotation = LinkAnnotation::new(link.rect, target);
+            if let Some((node, slot, mut label)) = link.marked {
+                if label.is_empty() {
+                    label = link.href.to_string();
+                }
+                let identifier = pdf_page
+                    .add_tagged_annotation(Annotation::new_link(link_annotation, Some(label)));
+                let Some(TagNode::Group(link)) =
+                    tags.content.get_mut(&node).and_then(|groups| groups.get_mut(slot))
+                else {
+                    return Err("Could not associate a PDF/UA-2 annotation with its content".into());
+                };
+                link.push(identifier);
+                tagged_annotations.push(super::ua2::LinkAnnotation {
+                    page: index,
+                    index: annotation,
+                    heading,
+                });
+            } else {
+                pdf_page.add_annotation(link_annotation.into());
+            }
         }
         pdf_page.finish();
     }
 
     if !tags.headings.is_empty() {
-        document.set_outline(outline(&tags.headings));
+        document.set_outline(outline(&tags.headings, tags.ua2));
     }
 
     // Every named node is a named destination, so a PDF reader finds where it was placed.
-    for anchor in destinations {
-        let destination = XyzDestination::new(anchor.page, Point::from_xy(anchor.left, anchor.top));
-
-        let named = NamedDestination::new(anchor.name.to_string(), destination);
-
-        document.register_named_destination(named).ok_or("Two nodes have the same id")?;
+    if !tags.ua2 {
+        for anchor in &destinations {
+            let destination =
+                XyzDestination::new(anchor.page, Point::from_xy(anchor.left, anchor.top));
+            let named = NamedDestination::new(anchor.name.to_string(), destination);
+            document.register_named_destination(named).ok_or("Two nodes have the same id")?;
+        }
     }
 
     if tagged {
@@ -1281,5 +1362,12 @@ pub fn write(
     }
 
     document.set_metadata(metadata);
-    document.finish().map_err(refusal)
+    let pdf = document.finish().map_err(refusal)?;
+    if tags.ua2 {
+        let headings =
+            tags.headings.into_iter().map(|(id, (_, title, _, _))| (id, title)).collect();
+        super::ua2::finish(&pdf, &headings, &destinations, &tagged_annotations)
+    } else {
+        Ok(pdf)
+    }
 }

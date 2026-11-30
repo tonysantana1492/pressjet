@@ -416,6 +416,7 @@ const (
 	ProfileStandard = "standard"
 	// ProfilePDFUA1 needs semantic HTML, a title and a language.
 	ProfilePDFUA1 = "pdf-ua-1"
+	ProfilePDFUA2 = "pdf-ua-2"
 	// ProfilePDFA2B needs a creation date.
 	ProfilePDFA2B = "pdf-a-2b"
 	ProfilePDFA3B = "pdf-a-3b"

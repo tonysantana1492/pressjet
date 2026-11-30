@@ -381,7 +381,7 @@ pub fn compile_with_images(
     let mut conformance = Vec::new();
 
     match request.get("profile").and_then(Value::as_str) {
-        Some("pdf-ua-1") => conformance.push(json!("pdf-ua-1")),
+        Some(name @ ("pdf-ua-1" | "pdf-ua-2")) => conformance.push(json!(name)),
         Some(name @ ("pdf-a-2b" | "pdf-a-3b" | "pdf-a-4f")) => conformance.push(json!(name)),
         Some("standard") | None => {}
         Some(other) => {
@@ -442,7 +442,7 @@ fn diagnostics_error(diagnostics: &mut Diagnostics, message: String) {
     diagnostics.error(
         "invalid_request",
         message,
-        "Use standard, pdf-ua-1, pdf-a-2b, pdf-a-3b or pdf-a-4f.",
+        "Use standard, pdf-ua-1, pdf-ua-2, pdf-a-2b, pdf-a-3b or pdf-a-4f.",
     );
 }
 

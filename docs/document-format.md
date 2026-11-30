@@ -186,7 +186,12 @@ technical symbols, check marks and box drawing. Characters no face has are repor
   headers, footers and watermarks as artifacts) or both. PDF/UA needs `title` and `lang`, PDF/A
   needs `created` (the engine reads no clock; the CLI fills in today). A part of a paragraph or
   table on each page stays one element. The [layout report](layout-report.md) lists what is
-  missing before rendering. Merged PDFs carry no conformance claim; signing keeps it.
+  missing before rendering. Merged PDFs carry no conformance claim.
+- **`pdf-ua-2`** opts into the PDF 2.0 accessibility profile. It requires a title, language and
+  alternative text for figures. Bookmarks and internal links target tagged headings. Use
+  `id` on a heading to name the destination. This profile is available on its own and
+  refuses interactive fields. Verify machine-checkable rules and review reading order with
+  assistive technology before delivering a document.
 - **`id`** names a node: the layout report's `anchors` say on which page and where it was placed,
   and the PDF carries it as a named destination. Name a signature line `sig:tenant` to place a
   signature box there without hidden text markers.

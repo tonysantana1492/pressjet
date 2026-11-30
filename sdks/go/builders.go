@@ -71,6 +71,8 @@ const (
 	StandardPDFA4F Standard = "pdf-a-4f"
 	// StandardPDFUA1 is PDF/UA-1, for accessibility; it needs a title and a language.
 	StandardPDFUA1 Standard = "pdf-ua-1"
+	// StandardPDFUA2 is PDF 2.0 accessibility and needs a title and language.
+	StandardPDFUA2 Standard = "pdf-ua-2"
 )
 
 // Conformance lists the standards a PDF is written to and validated against. It is sent as an

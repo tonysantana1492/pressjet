@@ -12,6 +12,7 @@ All notable changes are listed here. The format follows
 - Local live preview, source navigation for JSON documents in VS Code and reproducible template gallery bundles.
 - Stored templates over HTTP and a local console for testing credentials, revisions and usage.
 - PDF form fields, PDF/A-3b and PDF/A-4f attachments, local redaction and document certification.
+- Opt-in PDF/UA-2 output for tagged PDF 2.0 documents with structural destinations.
 
 ### Fixed
 
@@ -30,6 +31,7 @@ All notable changes are listed here. The format follows
 - **Native layout:** `lineHeight: "normal"` restores the selected font's natural line height.
 
 - **Text layout:** a discretionary hyphen remains available after an earlier line break.
+  Complex runs are reshaped at contextual line boundaries so letters use the appropriate joining forms.
 - **PHP SDK:** associated files use the same document properties as the API schema.
 
 ## 0.1.0-beta.5

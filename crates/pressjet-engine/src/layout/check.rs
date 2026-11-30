@@ -359,7 +359,7 @@ struct Lint<'a> {
     report: &'a mut Report,
     path: Vec<String>,
     /// Whether the document asks for PDF/UA-1, whose requirements are checked as it is read.
-    accessible: bool,
+    accessible: Option<&'static str>,
 }
 
 impl Lint<'_> {
@@ -411,7 +411,12 @@ impl Lint<'_> {
 
     /// What PDF/UA-1 needs from a node: a title and a language on the document, and alternative
     /// text on every image and figure that is not decoration.
-    fn accessibility(&mut self, kind: Option<&str>, properties: Option<&Map<String, Value>>) {
+    fn accessibility(
+        &mut self,
+        profile: &str,
+        kind: Option<&str>,
+        properties: Option<&Map<String, Value>>,
+    ) {
         let has = |key: &str| {
             properties
                 .and_then(|properties| properties.get(key))
@@ -426,7 +431,7 @@ impl Lint<'_> {
                     if !has(key) {
                         self.report.refuse(
                             &self.at(&format!("/properties/{key}")),
-                            format!("pdf-ua-1 needs {what}"),
+                            format!("{profile} needs {what}"),
                             format!("Set the document's {key}."),
                         );
                     }
@@ -439,7 +444,7 @@ impl Lint<'_> {
             {
                 self.report.refuse(
                     &self.at("/properties/alt"),
-                    "pdf-ua-1 needs alternative text for every image and figure",
+                    format!("{profile} needs alternative text for every image and figure"),
                     "Describe it in alt, or give a purely decorative image role: \"artifact\".",
                 );
             }
@@ -499,8 +504,8 @@ impl Lint<'_> {
             _ => {}
         }
 
-        if self.accessible {
-            self.accessibility(kind, node.get("properties").and_then(Value::as_object));
+        if let Some(profile) = self.accessible {
+            self.accessibility(profile, kind, node.get("properties").and_then(Value::as_object));
         }
 
         match node.get("properties").map(Value::as_object) {
@@ -1293,10 +1298,14 @@ fn check_with_fonts<T>(
         return (report.finish(Vec::new()), None);
     };
 
-    let accessible = root.pointer("/properties/conformance").is_some_and(|value| match value {
-        Value::String(name) => name == "pdf-ua-1",
-        Value::Array(names) => names.iter().any(|name| name == "pdf-ua-1"),
-        _ => false,
+    let conformance = root.pointer("/properties/conformance");
+    let accessible = ["pdf-ua-2", "pdf-ua-1"].into_iter().find(|profile| {
+        conformance.is_some_and(|value| {
+            value.as_str() == Some(profile)
+                || value
+                    .as_array()
+                    .is_some_and(|names| names.iter().any(|name| name.as_str() == Some(profile)))
+        })
     });
 
     Lint { report: &mut report, path: Vec::new(), accessible }.node(root, None, 0);
