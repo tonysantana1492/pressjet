@@ -1284,10 +1284,13 @@ mod tests {
         assert_eq!(red[0]["properties"]["role"], json!("paragraph"));
 
         // A wrapper with an id, around a view, a positioned element or a percentage height,
-        // stays; a fixed child takes its wrapper's place, so it repeats on every page.
+        // stays; a fixed child takes its wrapper's place, so it repeats on every page, and so
+        // does the paragraph of a running element.
         let (kept, _) = compiled(
             "<style>.top { position: running(top) } .row { margin-top: 18pt }
-             @page { @top-center { content: element(top) } }</style>
+             .foot { position: running(foot); border-top: 1pt solid #000 }
+             @page { @top-center { content: element(top) } @bottom-center { content: element(foot) } }</style>
+             <div class='foot'><p>Footer note</p></div>
              <div id='kept'><p style='color: #c00'>Named</p></div>
              <div class='top'><div class='row'><p>Running</p><p>header</p></div></div>
              <div><span style='position: absolute; bottom: 2pt'>Placed</span></div>
@@ -1300,6 +1303,8 @@ mod tests {
         );
         let row = all(&kept, &|node| node["properties"]["style"]["marginTop"] == json!(18.0));
         assert_eq!(row.len(), 1);
+        let note = all(&kept, &|node| node["children"] == json!(["Footer note"]));
+        assert!(note[0]["properties"]["style"]["borderTop"].is_string());
         for text in ["Placed", "Half"] {
             let wrapper = all(&kept, &|node| node["children"][0]["children"] == json!([text]));
             assert_eq!(wrapper.len(), 1);

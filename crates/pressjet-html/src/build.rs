@@ -1446,10 +1446,12 @@ impl Context<'_> {
         self.flags(index, &mut value, &name);
 
         // Only in an ordinary block: a grid or flex item gets its track width or flex size set on
-        // this box, which its child must not take instead.
-        let in_block = self.elements[index]
-            .parent
-            .is_some_and(|parent| self.style_of(parent).display() == "block");
+        // this box, which its child must not take instead. A running element keeps its own rule
+        // (see plain_block).
+        let in_block = !self.is_running(index)
+            && self.elements[index]
+                .parent
+                .is_some_and(|parent| self.style_of(parent).display() == "block");
         let value = if in_block { unwrap_plain_wrapper(value) } else { value };
 
         Some((value, break_after || (in_flow && trailing_break)))
@@ -1530,16 +1532,27 @@ impl Context<'_> {
         // nothing (no style, no other property) can take the block's box as well. A child with
         // styles of its own (a paragraph in a div, an absolutely placed span) keeps its box,
         // colour, size and position inside this block instead of taking the block's. A fixed
-        // child still takes the block's place, so the paginator repeats it on every page, unless
-        // its own typography needs its own inheritance boundary.
+        // child still takes the block's place, so the paginator repeats it on every page, and so
+        // does the child of a running element, whose text style and margins running_block sets;
+        // either keeps its own node when its typography needs its own inheritance boundary.
         let only_text = children.len() == 1 && children[0]["type"] == "text" && !flex;
-        let child_has_typography = only_text
-            && ["fontFamily", "fontSize", "fontWeight", "fontStyle", "lineHeight", "letterSpacing"]
-                .into_iter()
-                .any(|key| children[0]["properties"]["style"].get(key).is_some());
-        let merge = only_text
-            && (adds_nothing(&children[0])
-                || (children[0]["properties"]["fixed"] == true && !child_has_typography));
+        let merge = only_text && {
+            let child = &children[0];
+            // A child text block with its own typography needs its own inheritance boundary.
+            let child_has_typography = [
+                "fontFamily",
+                "fontSize",
+                "fontWeight",
+                "fontStyle",
+                "lineHeight",
+                "letterSpacing",
+            ]
+            .into_iter()
+            .any(|key| child["properties"]["style"].get(key).is_some());
+            let takes_place = child["properties"]["fixed"] == true || self.is_running(index);
+
+            adds_nothing(child) || (takes_place && !child_has_typography)
+        };
 
         if merge {
             // A block that holds only inline content is one text node with the block's box.
