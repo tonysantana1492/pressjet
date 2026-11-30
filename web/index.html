@@ -9,6 +9,7 @@
     <link rel="stylesheet" href="assets/site.css" />
     <link rel="stylesheet" href="assets/code.css" />
     <link rel="canonical" href="https://pressjet.dev/" />
+    <link rel="alternate" type="application/rss+xml" title="Pressjet Blog" href="blog/feed.xml" />
     <meta name="robots" content="index, follow, max-image-preview:large" />
     <meta
       name="description"
@@ -19,10 +20,10 @@
       property="og:url"
       content="https://pressjet.dev/"
     />
-    <meta property="og:title" content="Pressjet · 20 pages in 24.4 ms" />
+    <meta property="og:title" content="Pressjet · Generate PDFs from JSON and HTML" />
     <meta
       property="og:description"
-      content="Render a 20-page invoice batch in a median of 24.4 ms over HTTP. Compare Pressjet with Gotenberg and download sample invoices."
+      content="Generate invoices, reports and other PDFs from native JSON or HTML with print CSS. Run Pressjet locally or self-host the API."
     />
     <meta property="og:site_name" content="Pressjet" />
     <meta property="og:locale" content="en_US" />
@@ -38,10 +39,10 @@
       content="Pressjet homepage showing the folded P and a 24.4 ms median HTTP time for a 20-page invoice batch."
     />
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="twitter:title" content="Pressjet · 20 pages in 24.4 ms" />
+    <meta name="twitter:title" content="Pressjet · Generate PDFs from JSON and HTML" />
     <meta
       name="twitter:description"
-      content="Render a 20-page invoice batch in a median of 24.4 ms over HTTP. Compare Pressjet with Gotenberg and download sample invoices."
+      content="Generate invoices, reports and other PDFs from native JSON or HTML with print CSS. Run Pressjet locally or self-host the API."
     />
     <meta
       name="twitter:image"
@@ -117,19 +118,23 @@
       </div>
     </header>
     <main class="wrap" id="top">
-      <section class="hero">
+      <section class="hero home-hero">
         <div>
           <div class="eyebrow">
             <span class="square"></span> Self-hosted PDF service · Beta 6
           </div>
           <h1>
-            20 pages.<br /><em>24.4 ms<span class="period">.</span></em>
+            Generate PDFs from <em>JSON and HTML<span class="period">.</span></em>
           </h1>
 
           <p class="intro">
-            Median HTTP time for an invoice batch with itemized tables and
-            embedded logos. The same batch took
-            <strong>332.1 ms with Gotenberg HTML</strong>.
+            Build PDFs from application data or print existing HTML with CSS.
+            Run the Rust engine locally or self-host the HTTP API.
+          </p>
+          <p class="hero-benchmark">
+            <a href="#native-benchmark"><strong>20 pages in 24.4 ms.</strong></a>
+            The same invoice batch took 332.1 ms with Gotenberg HTML. Both are
+            median HTTP times on one logical CPU.
           </p>
           <div class="scale-links" aria-label="Large document samples">
             <a href="assets/samples/invoice-batch-100.pdf" download
@@ -624,6 +629,7 @@ docker run --rm -p 127.0.0.1:8080:8080 \
             Switch between the native document tree and the HTML source for
             Invoice 1042, with eight line items, a purchase order, discount, tax
             and a deposit. Each preview is rendered by its own endpoint.
+            <a href="html-to-pdf/">Convert HTML to PDF ↗</a>
           </p>
         </div>
         <div class="formatgrid">
@@ -1399,6 +1405,7 @@ export default document(
                 <button id="signed" class="textbtn">
                   Download signed sample ↓
                 </button>
+                <a href="digital-signatures/">Digital signature API ↗</a>
                 <a href="#signing">See the two-recipient signing pilot ↓</a>
               </div>
               <div class="feature-pair">
@@ -1774,6 +1781,7 @@ export default document(
           <summary>Setup and integration</summary>
           <p class="small">Build from source with PostgreSQL and a test PKCS#12 certificate.</p>
           <ul class="small">
+            <li><a href="digital-signatures/">Digitally sign a PDF through the API</a></li>
             <li><a href="https://github.com/tonysantana1492/pressjet/blob/main/docs/signing.md#bring-your-own-interface">Signing API and custom interface ↗</a></li>
             <li><a href="https://github.com/tonysantana1492/pressjet/blob/main/docs/signing.md#verify-and-test">Verify the PDF and signed evidence ↗</a></li>
           </ul>
@@ -2315,6 +2323,7 @@ export default document(
         >
         <nav class="footer-links" aria-label="Footer">
           <a href="./#benchmarks">Benchmarks</a>
+          <a href="html-to-pdf/">HTML to PDF</a>
           <a href="#signing">Signing</a>
           <a href="#faq">FAQ</a>
           <a href="blog/">Blog</a>

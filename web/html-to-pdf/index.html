@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#f7f5ee" />
+    <title>HTML to PDF Generator and API · Pressjet</title>
+    <meta name="description" content="Convert HTML and print CSS to PDF with the Pressjet CLI or self-hosted API. Set page sizes, repeat table headers and download a sample invoice." />
+    <meta name="robots" content="index, follow, max-image-preview:large" />
+    <link rel="canonical" href="https://pressjet.dev/html-to-pdf/" />
+    <link rel="icon" href="../pressjet-icon.svg" />
+    <link rel="stylesheet" href="../assets/site.css" />
+    <link rel="stylesheet" href="../assets/code.css" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Pressjet" />
+    <meta property="og:url" content="https://pressjet.dev/html-to-pdf/" />
+    <meta property="og:title" content="HTML to PDF Generator and API · Pressjet" />
+    <meta property="og:description" content="Convert HTML and print CSS to PDF with the Pressjet CLI or self-hosted API." />
+    <meta property="og:image" content="https://pressjet.dev/assets/invoice-html.png" />
+    <meta property="og:image:alt" content="An itemized invoice that Pressjet rendered from HTML." />
+    <meta name="twitter:card" content="summary" />
+    <meta name="twitter:title" content="HTML to PDF Generator and API · Pressjet" />
+    <meta name="twitter:description" content="Convert HTML and print CSS to PDF with the Pressjet CLI or self-hosted API." />
+    <meta name="twitter:image" content="https://pressjet.dev/assets/invoice-html.png" />
+    <meta name="twitter:image:alt" content="An itemized invoice that Pressjet rendered from HTML." />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "BreadcrumbList",
+        "itemListElement": [
+          {"@type": "ListItem", "position": 1, "name": "Pressjet", "item": "https://pressjet.dev/"},
+          {"@type": "ListItem", "position": 2, "name": "HTML to PDF", "item": "https://pressjet.dev/html-to-pdf/"}
+        ]
+      }
+    </script>
+  </head>
+  <body>
+    <header>
+      <div class="wrap">
+        <a class="brand" href="../"><img src="../pressjet-icon.svg" alt="" />Pressjet</a>
+        <nav aria-label="Navigation">
+          <a href="../#benchmarks">Benchmarks</a>
+          <a href="../blog/">Blog</a>
+          <a href="../beta.html">Install beta</a>
+        </nav>
+      </div>
+    </header>
+    <main class="wrap">
+      <section class="hero guide-hero">
+        <div>
+          <nav class="guide-breadcrumb micro" aria-label="Breadcrumb">
+            <a href="../">Pressjet</a><span aria-hidden="true">/</span><span aria-current="page">HTML to PDF</span>
+          </nav>
+          <h1>Convert HTML to <em>PDF<span class="period">.</span></em></h1>
+          <p class="intro">Generate invoices, contracts and reports from HTML and print CSS. Run the Pressjet CLI on Linux or send HTML to your self-hosted API.</p>
+          <div class="cta">
+            <a class="btn" href="#api">See the API example ↓</a>
+            <a class="btn alt" href="../assets/invoice-html.pdf" download>Download sample PDF ↓</a>
+          </div>
+        </div>
+        <figure class="guide-proof">
+          <img src="../assets/invoice-html.png" width="743" height="1050" alt="Sample PDF invoice with an itemized table, balance due and page footer" />
+        </figure>
+      </section>
+      <section class="section guide-section" id="api" aria-labelledby="api-title">
+        <div class="sectionhead"><h2 id="api-title">Render through the HTML API</h2></div>
+        <div class="benchgrid">
+          <article class="panel">
+            <h3>POST /v1/html</h3>
+            <p>Send populated HTML to your service. Pressjet returns the PDF in the response.</p>
+            <pre><code>curl --fail-with-body http://localhost:8080/v1/html \
+  -H "Authorization: Bearer $PRESSJET_API_KEY" \
+  -H 'Content-Type: application/json' \
+  --data '{
+    "version": 1,
+    "html": "&lt;style&gt;@page { size: A4 }&lt;/style&gt;&lt;h1&gt;Invoice 42&lt;/h1&gt;"
+  }' \
+  --output invoice.pdf</code></pre>
+            <a href="https://github.com/tonysantana1492/pressjet/blob/main/docs/html.md">Read the HTML API guide ↗</a>
+          </article>
+          <article class="panel">
+            <h3>Render a local file</h3>
+            <p>The Linux CLI reads a local HTML file and its referenced local assets.</p>
+            <pre><code>pressjet render invoice.html -o invoice.pdf</code></pre>
+            <a href="../beta.html">Install the CLI</a>
+          </article>
+        </div>
+      </section>
+      <section class="section guide-section" aria-labelledby="print-title">
+        <div class="sectionhead"><h2 id="print-title">Control the printed page</h2></div>
+        <div class="benchgrid">
+          <article class="panel">
+            <h3>Page sizes, breaks and tables</h3>
+            <p>Use <code>@page</code> for page size and margins, CSS page breaks to keep sections together, and <code>&lt;thead&gt;</code> for repeated table headings. Supply images and fonts with the request. Render dynamic content before sending the HTML.</p>
+            <a href="https://github.com/tonysantana1492/pressjet/blob/main/docs/html.md#what-the-compiler-reads">See supported print CSS ↗</a>
+          </article>
+          <article class="panel">
+            <h3>Compare a real invoice</h3>
+            <p>Inspect the same invoice in HTML and native JSON, or see how pagination and text carried over from Gotenberg in the lease tests.</p>
+            <a href="../#formats">Compare HTML and JSON</a> · <a href="../blog/migrate-one-invoice.html">Read the migration guide</a>
+          </article>
+        </div>
+      </section>
+    </main>
+    <footer class="site-footer">
+      <div class="wrap footer-layout">
+        <a class="brand" href="../"><img src="../pressjet-icon.svg" alt="" />Pressjet</a>
+        <nav class="footer-links" aria-label="Footer">
+          <a href="../#benchmarks">Benchmarks</a>
+          <a href="../digital-signatures/">Digital signatures</a>
+          <a href="../blog/">Blog</a>
+          <a href="../beta.html">Install beta</a>
+        </nav>
+      </div>
+    </footer>
+  </body>
+</html>
