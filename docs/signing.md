@@ -18,7 +18,7 @@ docker run --rm -d --name pressjet-signing-db \
 docker exec pressjet-signing-db pg_isready -U pressjet -d pressjet_signing
 ```
 
-In the terminal for the API, set the database URL and sender configuration. Enter the value of `PRESSJET_API_KEY` in the dashboard.
+In the terminal for the API, set the database URL and sender configuration. You can use this key once to start a browser session, or issue an access link from your backend.
 
 ```sh
 export PRESSJET_SIGNING_DATABASE_URL='host=127.0.0.1 port=55432 dbname=pressjet_signing user=pressjet password=local-pilot'
@@ -45,6 +45,24 @@ target/debug/pressjet signing worker
 Open `http://127.0.0.1:8091` and connect with the sender key. Enter the contract terms and both test addresses together. Review the PDF and recipients, then send. In manual mode, the dashboard shows each invitation as its turn comes up. The signer reviews the contract, enters a name and confirms consent. The dashboard and the recipient page update as the agreement progresses, including when the PDF and evidence become available. Participant links last seven days and can download the final pair once it is available. The project key can recover an envelope by ID.
 
 A template uses two visible, distinct boxes marked `sig:cliente` and `sig:empresa`. Each box must fit inside one page and use the standard PDF profile. The pilot fits the typed name into the box using a standard PDF font with support for Spanish accents. The signer page offers a PDF download for devices that lack inline PDF viewing.
+
+## Open the panel from your application
+
+If people already sign in to your application, add a button that calls your backend.
+After checking the current user's project access, your backend calls
+`POST /v1/signing/panel-links` with the project's secret key. Redirect the browser to the
+returned URL. The panel shows the project and asks the user to enter. The access link lasts
+five minutes and can start one browser session. Its fragment carries the short-lived ticket.
+
+```sh
+curl -sS -X POST http://127.0.0.1:8091/v1/signing/panel-links \
+  -H "Authorization: Bearer $PRESSJET_API_KEY"
+```
+
+The session lasts eight hours and the browser keeps it across reloads. The panel uses an
+HttpOnly, SameSite cookie. Set `PRESSJET_SIGNING_PANEL_ORIGIN` to the exact HTTPS origin
+when running behind a reverse proxy. The local pilot uses its bound loopback origin.
+If you open the panel directly, entering a project key starts the same browser session.
 
 ## Send automatic invitations to a local test inbox
 
@@ -82,7 +100,7 @@ that setting.
 
 ## HTTP entry points
 
-Sender routes use a configured project key and recipient routes use the token after the invitation URL fragment as an authorization bearer. Opening the page and reading the agreement are separate from the submission that records consent.
+Sender routes accept a configured project key or a browser panel session. Recipient routes use the token after the invitation URL fragment as an authorization bearer. Opening the page and reading the agreement are separate from the submission that records consent.
 
 | Method and path | Purpose |
 |---|---|

@@ -359,6 +359,10 @@ impl KeyRing {
         (!self.require_prefix || secret.starts_with(expected)).then(|| key.clone())
     }
 
+    pub(crate) fn find_digest(&self, digest: &Digest32) -> Option<&Key> {
+        self.keys.get(digest).map(Arc::as_ref)
+    }
+
     pub fn len(&self) -> usize {
         self.keys.len()
     }

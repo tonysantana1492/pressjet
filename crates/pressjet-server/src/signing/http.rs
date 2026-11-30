@@ -1,5 +1,6 @@
 mod envelopes;
 mod revisions;
+mod sessions;
 
 use std::sync::Arc;
 
@@ -79,15 +80,32 @@ fn bearer(headers: &HeaderMap) -> Result<&str> {
         .ok_or_else(|| Failure::new(StatusCode::UNAUTHORIZED, "credential_required"))
 }
 
-fn project<'a>(app: &'a App, headers: &HeaderMap) -> Result<&'a Project> {
-    let key = app
-        .keys
-        .find(bearer(headers)?)
-        .ok_or_else(|| Failure::new(StatusCode::UNAUTHORIZED, "credential_invalid"))?;
+fn grant<'a>(app: &'a App, key: &crate::keys::Key) -> Result<&'a Project> {
     app.projects
         .get(&key.id)
         .filter(|_| key.kind == Kind::Secret)
         .ok_or_else(|| Failure::new(StatusCode::FORBIDDEN, "signing_permission_required"))
+}
+
+async fn project<'a>(app: &'a App, headers: &HeaderMap) -> Result<&'a Project> {
+    if headers.contains_key(header::AUTHORIZATION) {
+        let key = sessions::service_key(app, headers)?;
+        grant(app, &key)
+    } else {
+        sessions::current_project(app, headers).await
+    }
+}
+
+async fn sender_origin(State(app): State<Arc<App>>, request: Request, next: Next) -> Response {
+    // Bearer authentication continues to be a server-to-server credential. Browser
+    // mutations using the cookie are scoped to the configured panel origin.
+    if !request.method().is_safe()
+        && !request.headers().contains_key(header::AUTHORIZATION)
+        && let Err(failure) = sessions::require_panel_origin(&app, request.headers())
+    {
+        return failure.into_response();
+    }
+    next.run(request).await
 }
 
 fn token_sha(headers: &HeaderMap) -> Result<String> {
@@ -220,11 +238,7 @@ pub(super) fn router(app: Arc<App>) -> Router {
             get(envelopes::participant_artifact).options(|| async { StatusCode::NO_CONTENT }),
         )
         .route_layer(middleware::from_fn_with_state(app.clone(), invitation_cors));
-    Router::new()
-        .route("/", get(|| async { page(include_str!("ui/sender.html")) }))
-        .route("/firmar", get(|| async { page(include_str!("ui/sign.html")) }))
-        .route("/signing.js", get(|| async { asset(include_str!("ui/signing.js"), "text/javascript; charset=utf-8") }))
-        .route("/signing.css", get(|| async { asset(include_str!("ui/signing.css"), "text/css; charset=utf-8") }))
+    let sender = Router::new()
         .route("/v1/signing/templates", get(revisions::list_templates))
         .route("/v1/signing/revisions", post(revisions::prepare))
         .route("/v1/signing/revisions/{revision_id}/pdf", get(revisions::download))
@@ -232,6 +246,17 @@ pub(super) fn router(app: Arc<App>) -> Router {
         .route("/v1/signing/envelopes/{envelope_id}", get(envelopes::status))
         .route("/v1/signing/envelopes/{envelope_id}/revoke", post(envelopes::revoke))
         .route("/v1/signing/envelopes/{envelope_id}/{artifact}", get(envelopes::sender_artifact))
+        .route_layer(middleware::from_fn_with_state(app.clone(), sender_origin));
+    Router::new()
+        .route("/", get(|| async { page(include_str!("ui/sender.html")) }))
+        .route("/firmar", get(|| async { page(include_str!("ui/sign.html")) }))
+        .route("/signing.js", get(|| async { asset(include_str!("ui/signing.js"), "text/javascript; charset=utf-8") }))
+        .route("/signing.css", get(|| async { asset(include_str!("ui/signing.css"), "text/css; charset=utf-8") }))
+        .route("/v1/signing/panel-links", post(sessions::issue))
+        .route("/v1/signing/panel-links/inspect", post(sessions::inspect))
+        .route("/v1/signing/panel-session",
+            get(sessions::current).post(sessions::open).delete(sessions::logout))
+        .merge(sender)
         .merge(invitation)
         .layer(DefaultBodyLimit::max(MAX_BODY))
         .layer(middleware::map_response(|mut response: Response| async move {

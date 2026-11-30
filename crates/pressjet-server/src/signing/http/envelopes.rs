@@ -33,7 +33,7 @@ pub async fn open(
     State(app): State<Arc<App>>,
     request: Request,
 ) -> Result<(StatusCode, Json<Value>)> {
-    let sender = project(&app, request.headers())?;
+    let sender = project(&app, request.headers()).await?;
     let (_, input): (_, Open) = read_body(&app, request).await?;
     if !input.recipients.iter().all(|email| email_valid(email))
         || input.recipients[0].eq_ignore_ascii_case(&input.recipients[1])
@@ -111,7 +111,7 @@ pub async fn status(
     Path(id): Path<String>,
     headers: HeaderMap,
 ) -> Result<Json<Value>> {
-    let sender = project(&app, &headers)?;
+    let sender = project(&app, &headers).await?;
     let connection = app.db.get().await?;
     // One SQL snapshot keeps the envelope and both decisions coherent while the second signer acts.
     let rows = connection
@@ -167,7 +167,7 @@ pub async fn revoke(
     Path(id): Path<String>,
     headers: HeaderMap,
 ) -> Result<Json<Value>> {
-    let sender = project(&app, &headers)?;
+    let sender = project(&app, &headers).await?;
     let mut db = app.db.get().await?;
     let tx = db.transaction().await?;
     let row = tx
@@ -372,7 +372,7 @@ pub async fn sender_artifact(
     Path((id, kind)): Path<(String, String)>,
     headers: HeaderMap,
 ) -> Result<Response> {
-    let sender = project(&app, &headers)?;
+    let sender = project(&app, &headers).await?;
     let (columns, filename, media) = final_artifact(&kind)?;
     let row = app
         .db

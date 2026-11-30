@@ -108,3 +108,13 @@ BEGIN
     END IF;
 END
 $signing_ui_migration$;
+
+CREATE TABLE IF NOT EXISTS signing_panel_tokens (
+    token_sha text PRIMARY KEY,
+    key_digest bytea NOT NULL CHECK (octet_length(key_digest) = 32),
+    project text NOT NULL,
+    kind text NOT NULL CHECK (kind IN ('ticket', 'session')),
+    expires_at timestamptz NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS signing_panel_expiry ON signing_panel_tokens (expires_at);

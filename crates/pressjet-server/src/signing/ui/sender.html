@@ -12,11 +12,15 @@
 <header>
 <p>PressJet</p>
 <h1>Enviar a firmar</h1>
-<button class="secondary" type="button" id="switch-project" hidden>Cambiar proyecto</button>
+<button class="secondary" type="button" id="switch-project" hidden>Cerrar sesión</button>
 </header>
 <p role="status" id="notice"></p>
 <section id="access">
-<form id="connect">
+<div id="link-access" hidden>
+<p id="link-project"></p>
+<button type="button" id="enter">Entrar al proyecto</button>
+</div>
+<form id="connect" hidden>
 <label>Clave de remitente <input type="password" id="key" required autocomplete="off"></label>
 <button>Conectar</button>
 </form>

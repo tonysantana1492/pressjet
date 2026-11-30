@@ -79,6 +79,7 @@ struct App {
     keys: KeyRing,
     projects: HashMap<String, Project>,
     signer_origins: HashSet<String>,
+    panel_origin: String,
     templates: Registry,
     renderer: Pool,
     link_secret: Vec<u8>,
@@ -149,6 +150,25 @@ fn link_secret() -> Result<Vec<u8>, String> {
         .ok_or_else(|| {
             "PRESSJET_SIGNING_LINK_SECRET must encode 32 random bytes as base64url".into()
         })
+}
+
+fn panel_origin(local_port: u16) -> Result<String, String> {
+    let Ok(value) = env::var("PRESSJET_SIGNING_PANEL_ORIGIN") else {
+        return Ok(format!("http://127.0.0.1:{local_port}"));
+    };
+    let invalid =
+        || "PRESSJET_SIGNING_PANEL_ORIGIN must be an HTTPS or loopback HTTP origin".to_owned();
+    let url = Url::parse(&value).map_err(|_| invalid())?;
+    let origin = url.origin().ascii_serialization();
+    if value.trim_end_matches('/') != origin
+        || !(url.scheme() == "https"
+            || (url.scheme() == "http"
+                && matches!(url.host_str(), Some("127.0.0.1" | "localhost" | "[::1]"))))
+        || url.port() == Some(0)
+    {
+        return Err(invalid());
+    }
+    Ok(origin)
 }
 
 pub fn command(mode: &str) -> Result<(), String> {
@@ -233,24 +253,24 @@ pub fn command(mode: &str) -> Result<(), String> {
         let config = Arc::new(config);
         let renderer = Pool::new(config.clone()).map_err(|error| error.to_string())?;
         renderer.warm();
+        let listener = tokio::net::TcpListener::bind((Ipv4Addr::LOCALHOST, config.port))
+            .await
+            .map_err(|error| error.to_string())?;
+        let bound = listener.local_addr().map_err(|error| error.to_string())?;
+        let panel_origin = panel_origin(bound.port())?;
         let app = Arc::new(App {
             db,
             keys,
             projects,
             signer_origins,
+            panel_origin,
             templates,
             renderer: renderer.clone(),
             link_secret,
             body_timeout: config.body_timeout,
             notify_by_email,
         });
-        let listener = tokio::net::TcpListener::bind((Ipv4Addr::LOCALHOST, config.port))
-            .await
-            .map_err(|error| error.to_string())?;
-        eprintln!(
-            "PressJet signing listening on {}",
-            listener.local_addr().map_err(|e| e.to_string())?
-        );
+        eprintln!("PressJet signing listening on {bound}");
         let limits = crate::listener::Limits {
             maximum_connections: config.maximum_connections,
             header_timeout: config.header_timeout,

@@ -13,6 +13,9 @@ const messages = {
   revoked: "El remitente anuló la solicitud.",
   expired: "La solicitud ha vencido.",
   not_found: "El expediente o enlace ya no está disponible.",
+  panel_link_invalid: "Este enlace ya se usó o caducó. Solicita uno nuevo.",
+  panel_session_required: "Tu sesión del panel ya no está disponible. Vuelve a entrar.",
+  panel_origin_required: "Abre el panel desde su dirección habitual para continuar.",
   credential_invalid: "La clave del remitente no es válida.",
   signature_name_invalid: "Usa un nombre más corto o corrige los caracteres.",
   test_email_required: "Usa dos direcciones de prueba con un dominio terminado en .test.",
@@ -31,7 +34,8 @@ const mailStates = {
 function notice(text) { element("notice").textContent = text; }
 
 async function request(path, options = {}) {
-  const headers = {Authorization: `Bearer ${credential}`, ...options.headers};
+  const headers = {...options.headers};
+  if (credential && !headers.Authorization) headers.Authorization = `Bearer ${credential}`;
   if (options.body) headers["Content-Type"] = "application/json";
   const response = await fetch(path, {...options, headers, cache: "no-store"});
   if (!response.ok) {
@@ -122,6 +126,7 @@ function sender() {
   let template;
   let templates = [];
   let id;
+  let loginTicket;
   const base = () => `/v1/signing/envelopes/${encodeURIComponent(id)}`;
   const show = (active) => {
     for (const step of ["access", "compose", "preview", "tracking"]) {
@@ -205,10 +210,8 @@ function sender() {
   };
 
   element("template").addEventListener("change", useTemplate);
-  bind(element("connect"), "submit", async () => {
-    credential = element("key").value.trim();
+  const enterProject = async () => {
     templates = await json("/v1/signing/templates");
-    element("key").value = "";
     const options = templates.map((entry) => new Option(
       entry.id === "servicio" ? "Contrato de servicio" : entry.id, entry.id,
     ));
@@ -218,8 +221,31 @@ function sender() {
     useTemplate();
     show("compose");
     if (!templates.length) notice("Este proyecto aún no tiene plantillas de firma.");
+  };
+  const openSession = "/v1/signing/panel-session";
+  bind(element("connect"), "submit", async () => {
+    await json(openSession, {
+      method: "POST", headers: {Authorization: `Bearer ${element("key").value.trim()}`},
+    });
+    element("key").value = "";
+    await enterProject();
   });
-  bind(element("switch-project"), "click", () => {
+  bind(element("enter"), "click", async () => {
+    try {
+      await json(openSession, {method: "POST", body: JSON.stringify({ticket: loginTicket})});
+    } catch (error) {
+      if (error.status === 401) {
+        element("link-access").hidden = true;
+        element("connect").hidden = false;
+      }
+      throw error;
+    }
+    loginTicket = undefined;
+    element("link-access").hidden = true;
+    await enterProject();
+  });
+  bind(element("switch-project"), "click", async () => {
+    await request(openSession, {method: "DELETE"});
     resetTracking();
     id = undefined;
     credential = undefined;
@@ -230,6 +256,7 @@ function sender() {
     element("template-fields").replaceChildren();
     element("template").replaceChildren();
     element("envelope").value = "";
+    element("connect").hidden = false;
     show("access");
     element("key").focus();
   });
@@ -285,6 +312,34 @@ function sender() {
     }
   });
   downloads(base);
+  async function start() {
+    loginTicket = new URLSearchParams(location.hash.slice(1)).get("entrar");
+    if (loginTicket) {
+      history.replaceState(null, "", location.pathname + location.search);
+      try {
+        const info = await json("/v1/signing/panel-links/inspect", {
+          method: "POST", body: JSON.stringify({ticket: loginTicket}),
+        });
+        element("link-project").textContent = `Vas a entrar en el proyecto ${info.project}.`;
+        element("link-access").hidden = false;
+        return;
+      } catch (error) {
+        if (error.status !== 401) throw error;
+        try {
+          await enterProject();
+          notice("El enlace ya no está activo. Tu sesión del panel sigue abierta.");
+          return;
+        } catch {
+          throw error;
+        }
+      }
+    }
+    await enterProject();
+  }
+  start().catch((error) => {
+    if (error.status !== 401 || loginTicket) notice(error.message);
+    element("connect").hidden = false;
+  });
 }
 
 async function recipient() {

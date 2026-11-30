@@ -33,7 +33,7 @@ OTHER_ORIGIN = "http://127.0.0.1:8094"
 def call(url, token, method, path, payload=None, expected=200, headers=None, with_headers=False):
     host, port = url
     connection = HTTPConnection(host, port, timeout=20)
-    request_headers = {"Authorization": f"Bearer {token}", **(headers or {})}
+    request_headers = ({"Authorization": f"Bearer {token}"} if token else {}) | (headers or {})
     if payload is not None:
         payload = json.dumps(payload).encode()
         request_headers["Content-Type"] = "application/json"
@@ -198,6 +198,61 @@ def mail_environment(env, url, mailbox):
         "PRESSJET_SIGNING_ORIGIN": f"http://{url[0]}:{url[1]}",
         "PRESSJET_SIGNING_SMTP_PORT": str(mailbox.server_address[1]),
     }
+
+
+def check_panel_sessions(url, first, second, directory):
+    origin = f"http://{url[0]}:{url[1]}"
+    links = "/v1/signing/panel-links"
+    session = "/v1/signing/panel-session"
+    templates = "/v1/signing/templates"
+    panel = {"Origin": origin}
+    call(url, "", "GET", templates, expected=401)
+    issued = call(url, first, "POST", links, expected=201)
+    assert issued["expiresIn"] == 300
+    prefix = origin + "/#entrar="
+    assert issued["url"].startswith(prefix)
+    body = {"ticket": issued["url"].removeprefix(prefix)}
+    call(url, "", "POST", links + "/inspect", body, 403, {"Origin": "https://other.example"})
+    inspection = call(url, "", "POST", links + "/inspect", body, headers=panel)
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        def redeem():
+            try:
+                return call(url, "", "POST", session, body, headers=panel, with_headers=True)
+            except AssertionError as error:
+                assert error.args[0][1] == 401, error
+                return None
+
+        outcomes = list(executor.map(lambda _: redeem(), range(2)))
+    accepted = [result for result in outcomes if result is not None]
+    assert len(accepted) == 1
+    project, response_headers = accepted[0]
+    assert project == inspection
+    attributes = response_headers["Set-Cookie"]
+    assert all(attribute in attributes for attribute in ("Path=/", "HttpOnly", "SameSite=Strict", "Max-Age=28800"))
+    cookie = {"Cookie": attributes.split(";", 1)[0]}
+    call(url, "", "POST", links, expected=401, headers=cookie)
+    assert call(url, "", "GET", session, headers=cookie) == project
+    assert call(url, "", "GET", templates, headers=cookie) == call(url, first, "GET", templates)
+
+    template = (directory / "templates/servicio.template.json").read_bytes()
+    request = {"templateId": "servicio", "templateSha256": sha256(template).hexdigest(),
+               "data": {"clausulas": "Sesión de prueba local."}}
+    intent = {"Idempotency-Key": "cookie-session-revision"}
+    call(url, "", "POST", "/v1/signing/revisions", request, 403, cookie | intent)
+    revision = call(url, "", "POST", "/v1/signing/revisions", request, 201, cookie | panel | intent)
+    assert call(url, "", "GET", revision["pdfUrl"], headers=cookie).startswith(b"%PDF-")
+    call(url, second, "GET", revision["pdfUrl"], expected=404)
+    call(url, "", "DELETE", session, expected=403, headers=cookie)
+    call(url, "", "DELETE", session, expected=204, headers=cookie | panel)
+    call(url, "", "GET", templates, expected=401, headers=cookie)
+    call(url, "", "POST", session, body, 401, panel)
+    manual, response = call(url, second, "POST", session, headers=panel, with_headers=True)
+    assert manual != project
+    other = {"Cookie": response["Set-Cookie"].split(";", 1)[0]}
+    call(url, "", "GET", revision["pdfUrl"], expected=404, headers=other)
+    call(url, "", "DELETE", session, expected=204, headers=other | panel)
+    print("Verified single-use project access, browser cookies, isolated projects, origin checks and logout.")
 
 
 def preparation(url, first, second, directory):
@@ -374,6 +429,7 @@ def run(binary, database, directory, email=False, custom_ui=False):
         with process(binary, "serve", env, directory) as url, ExitStack() as phase:
             if mailbox:
                 phase.enter_context(process(binary, "mail", mail_environment(env, url, mailbox), directory))
+            check_panel_sessions(url, first, second, directory)
             data, revision, original = preparation(url, first, second, directory)
             path, tokens = acceptances(url, first, second, revision, original, mailbox, custom_ui)
             if mailbox:

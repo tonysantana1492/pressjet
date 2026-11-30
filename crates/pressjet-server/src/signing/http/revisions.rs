@@ -23,7 +23,7 @@ pub async fn list_templates(
     State(app): State<Arc<App>>,
     headers: HeaderMap,
 ) -> Result<Json<Value>> {
-    let project = project(&app, &headers)?;
+    let project = project(&app, &headers).await?;
     let templates: Vec<_> = app
         .templates
         .iter()
@@ -42,7 +42,7 @@ pub async fn prepare(
     State(app): State<Arc<App>>,
     request: Request,
 ) -> Result<(StatusCode, Json<Value>)> {
-    let sender = project(&app, request.headers())?;
+    let sender = project(&app, request.headers()).await?;
     let intent = request
         .headers()
         .get("idempotency-key")
@@ -148,7 +148,7 @@ pub async fn download(
     Path(revision): Path<String>,
     headers: HeaderMap,
 ) -> Result<Response> {
-    let sender = project(&app, &headers)?;
+    let sender = project(&app, &headers).await?;
     let row = app
         .db
         .get()
