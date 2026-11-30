@@ -1674,3 +1674,47 @@ footer .wrap {
     padding-bottom: 8px;
   }
 }
+
+.home-hero h1,
+.guide-hero h1 {
+  font-size: clamp(42px, 4.7vw, 72px);
+  letter-spacing: -0.065em;
+  line-height: 0.99;
+}
+.home-hero h1 em,
+.guide-hero h1 em {
+  letter-spacing: -0.055em;
+}
+.hero-benchmark {
+  max-width: 440px;
+  margin-top: 14px;
+  color: var(--muted);
+  font-size: 14px;
+}
+.hero-benchmark a {
+  color: var(--ink);
+}
+.guide-breadcrumb {
+  flex-wrap: wrap;
+  gap: 8px;
+  color: var(--muted);
+}
+.guide-proof {
+  display: grid;
+  justify-items: center;
+  margin: 0;
+  padding: clamp(16px, 3vw, 32px);
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: #e9eddf;
+}
+.guide-proof img {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: 420px;
+  object-fit: contain;
+}
+.guide-section .panel p {
+  margin-top: 8px;
+}

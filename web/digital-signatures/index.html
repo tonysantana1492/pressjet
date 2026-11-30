@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#f7f5ee" />
+    <title>PDF Digital Signature API for PAdES · Pressjet</title>
+    <meta name="description" content="Digitally sign finished PDFs with PAdES B-B using the self-hosted Pressjet API and your PKCS#12 certificate. See an API example and learn how to verify the signed PDF." />
+    <meta name="robots" content="index, follow, max-image-preview:large" />
+    <link rel="canonical" href="https://pressjet.dev/digital-signatures/" />
+    <link rel="icon" href="../pressjet-icon.svg" />
+    <link rel="stylesheet" href="../assets/site.css" />
+    <link rel="stylesheet" href="../assets/code.css" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Pressjet" />
+    <meta property="og:url" content="https://pressjet.dev/digital-signatures/" />
+    <meta property="og:title" content="PDF Digital Signature API for PAdES · Pressjet" />
+    <meta property="og:description" content="Apply a PAdES B-B signature to a finished PDF with your PKCS#12 certificate and the self-hosted Pressjet API." />
+    <meta property="og:image" content="https://pressjet.dev/assets/features/signature.png" />
+    <meta property="og:image:alt" content="A sample lease approval PDF with a signature line." />
+    <meta name="twitter:card" content="summary" />
+    <meta name="twitter:title" content="PDF Digital Signature API for PAdES · Pressjet" />
+    <meta name="twitter:description" content="Apply a PAdES B-B signature to a finished PDF with your PKCS#12 certificate and the self-hosted Pressjet API." />
+    <meta name="twitter:image" content="https://pressjet.dev/assets/features/signature.png" />
+    <meta name="twitter:image:alt" content="A sample lease approval PDF with a signature line." />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "BreadcrumbList",
+        "itemListElement": [
+          {"@type": "ListItem", "position": 1, "name": "Pressjet", "item": "https://pressjet.dev/"},
+          {"@type": "ListItem", "position": 2, "name": "Digital signatures", "item": "https://pressjet.dev/digital-signatures/"}
+        ]
+      }
+    </script>
+  </head>
+  <body>
+    <header>
+      <div class="wrap">
+        <a class="brand" href="../"><img src="../pressjet-icon.svg" alt="" />Pressjet</a>
+        <nav aria-label="Navigation">
+          <a href="../#benchmarks">Benchmarks</a>
+          <a href="../blog/">Blog</a>
+          <a href="../beta.html">Install beta</a>
+        </nav>
+      </div>
+    </header>
+    <main class="wrap">
+      <section class="hero guide-hero">
+        <div>
+          <nav class="guide-breadcrumb micro" aria-label="Breadcrumb">
+            <a href="../">Pressjet</a><span aria-hidden="true">/</span><span aria-current="page">Digital signatures</span>
+          </nav>
+          <h1>Digitally sign PDFs with <em>PAdES<span class="period">.</span></em></h1>
+          <p class="intro">Apply a PAdES B-B signature to a finished PDF with the self-hosted Pressjet API and your organization’s PKCS#12 certificate.</p>
+          <div class="cta">
+            <a class="btn" href="#api">See the API example ↓</a>
+            <a class="btn alt" href="../blog/samples/signed-invoice.pdf" download>Download signed test PDF ↓</a>
+          </div>
+        </div>
+        <figure class="guide-proof">
+          <img src="../assets/features/signature.png" width="840" height="440" alt="Sample lease approval PDF with a signature line under the agreement text" />
+        </figure>
+      </section>
+      <section class="section guide-section" id="api" aria-labelledby="api-title">
+        <div class="sectionhead"><h2 id="api-title">Sign the finished PDF</h2></div>
+        <div class="benchgrid">
+          <article class="panel">
+            <h3>POST /v1/sign</h3>
+            <p>Configure the server’s signing certificate, then submit the assembled PDF and signing details. This Node.js example saves the signed PDF.</p>
+            <pre><code>import { readFile, writeFile } from "node:fs/promises";
+
+const pdf = await readFile("agreement.pdf", "base64");
+const response = await fetch("http://localhost:8080/v1/sign", {
+  method: "POST",
+  headers: {
+    Authorization: "Bearer " + process.env.PRESSJET_API_KEY,
+    "Content-Type": "application/json",
+  },
+  body: JSON.stringify({
+    version: 1,
+    pdf,
+    signature: {
+      name: "Example Organization",
+      reason: "Agreement approval",
+      signingTime: new Date().toISOString(),
+    },
+  }),
+});
+if (!response.ok) throw new Error(await response.text());
+await writeFile("signed-agreement.pdf", Buffer.from(await response.arrayBuffer()));</code></pre>
+            <a href="https://github.com/tonysantana1492/pressjet/blob/main/docs/self-hosting.md#signing">Configure the signing certificate ↗</a>
+          </article>
+          <article class="panel">
+            <h3>Verify the signature and certificate</h3>
+            <p>Use a PDF reader or Poppler’s <code>pdfsig</code> to inspect the signature. Check that the signature covers the expected document and that the recipient trusts the certificate chain. The sample uses a self-signed test certificate.</p>
+            <pre><code>pdfsig signed-agreement.pdf</code></pre>
+            <a href="../blog/sign-the-final-packet.html">See how to sign and verify a packet</a>
+          </article>
+        </div>
+      </section>
+      <section class="section guide-section" aria-labelledby="pilot-title">
+        <div class="sectionhead"><h2 id="pilot-title">Collect two acceptances</h2></div>
+        <p class="intro">The local signing pilot sends an agreement to a client and a company signer in order, then publishes the certified PDF and signed evidence. Build it from source with PostgreSQL and a signing worker.</p>
+        <div class="cta">
+          <a class="btn" href="../#signing">See the signing workflow</a>
+          <a class="btn alt" href="https://github.com/tonysantana1492/pressjet/blob/main/docs/signing.md">Read the pilot setup ↗</a>
+        </div>
+      </section>
+    </main>
+    <footer class="site-footer">
+      <div class="wrap footer-layout">
+        <a class="brand" href="../"><img src="../pressjet-icon.svg" alt="" />Pressjet</a>
+        <nav class="footer-links" aria-label="Footer">
+          <a href="../#benchmarks">Benchmarks</a>
+          <a href="../html-to-pdf/">HTML to PDF</a>
+          <a href="../blog/">Blog</a>
+          <a href="../beta.html">Install beta</a>
+        </nav>
+      </div>
+    </footer>
+  </body>
+</html>

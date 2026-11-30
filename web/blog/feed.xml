@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss xmlns:atom="http://www.w3.org/2005/Atom" version="2.0">
+  <channel>
+    <title>Pressjet Blog</title>
+    <link>https://pressjet.dev/blog/</link>
+    <description>Guides to generating, printing, and signing PDFs with Pressjet.</description>
+    <language>en</language>
+    <atom:link href="https://pressjet.dev/blog/feed.xml" rel="self" type="application/rss+xml" />
+    <item>
+      <title>Sign the packet after the last merge</title>
+      <link>https://pressjet.dev/blog/sign-the-final-packet.html</link>
+      <guid isPermaLink="true">https://pressjet.dev/blog/sign-the-final-packet.html</guid>
+      <description>Assemble an invoice and its terms, apply a PAdES signature, and verify the file you deliver.</description>
+      <pubDate>Sat, 28 Nov 2026 00:00:00 GMT</pubDate>
+    </item>
+    <item>
+      <title>What does a 17-page invoice cost to print?</title>
+      <link>https://pressjet.dev/blog/price-a-print-job.html</link>
+      <guid isPermaLink="true">https://pressjet.dev/blog/price-a-print-job.html</guid>
+      <description>Read wall time, CPU, memory and PDF size together before you choose a renderer.</description>
+      <pubDate>Sat, 28 Nov 2026 00:00:00 GMT</pubDate>
+    </item>
+    <item>
+      <title>One layout, 200 shipping labels</title>
+      <link>https://pressjet.dev/blog/one-layout-two-hundred-labels.html</link>
+      <guid isPermaLink="true">https://pressjet.dev/blog/one-layout-two-hundred-labels.html</guid>
+      <description>Let the model design a page once. Let the application supply the other 199 records.</description>
+      <pubDate>Sat, 28 Nov 2026 00:00:00 GMT</pubDate>
+    </item>
+    <item>
+      <title>Move one invoice off Gotenberg</title>
+      <link>https://pressjet.dev/blog/migrate-one-invoice.html</link>
+      <guid isPermaLink="true">https://pressjet.dev/blog/migrate-one-invoice.html</guid>
+      <description>Keep the HTML, switch one export, and use a real invoice to decide when to move the rest.</description>
+      <pubDate>Sat, 28 Nov 2026 00:00:00 GMT</pubDate>
+    </item>
+    <item>
+      <title>Put Export PDF inside a Node app</title>
+      <link>https://pressjet.dev/blog/export-pdf-in-node.html</link>
+      <guid isPermaLink="true">https://pressjet.dev/blog/export-pdf-in-node.html</guid>
+      <description>Build a packing slip from application data and hand the resulting bytes to the user.</description>
+      <pubDate>Sat, 28 Nov 2026 00:00:00 GMT</pubDate>
+    </item>
+    <item>
+      <title>Give every invoice amount a column header</title>
+      <link>https://pressjet.dev/blog/accessible-invoice.html</link>
+      <guid isPermaLink="true">https://pressjet.dev/blog/accessible-invoice.html</guid>
+      <description>Carry the meaning of an HTML table into a tagged PDF, then check the reading order.</description>
+      <pubDate>Sat, 28 Nov 2026 00:00:00 GMT</pubDate>
+    </item>
+  </channel>
+</rss>

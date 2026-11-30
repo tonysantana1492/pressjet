@@ -28,6 +28,8 @@ same guide offline.
 
 ## Reference
 
+- [HTML-to-PDF API](https://pressjet.dev/html-to-pdf/): print populated HTML and CSS from the CLI or HTTP API
+- [Digital signature API](https://pressjet.dev/digital-signatures/): sign and verify PDFs with PAdES and find the two-recipient pilot
 - [Document format](https://raw.githubusercontent.com/tonysantana1492/pressjet/main/docs/document-format.md): nodes, pagination, styles, fonts, limits
 - [Barcodes and verification codes](https://raw.githubusercontent.com/tonysantana1492/pressjet/main/docs/verification.md): QR, PDF417, Data Matrix and Code 128 nodes; signed per-page codes and /v1/verify
 - [Document schema](https://raw.githubusercontent.com/tonysantana1492/pressjet/main/spec/document.schema.json): JSON Schema 2020-12

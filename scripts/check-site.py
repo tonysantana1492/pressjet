@@ -1,8 +1,10 @@
 """Verify static links, search metadata and benchmark data before deploying."""
 from csv import DictReader
+from email.utils import parsedate_to_datetime
 from html.parser import HTMLParser
 from pathlib import Path
-from urllib.parse import unquote, urlsplit
+from urllib.parse import unquote, urljoin, urlsplit
+from urllib.robotparser import RobotFileParser
 from xml.etree import ElementTree
 
 site = Path("web").resolve()
@@ -15,6 +17,7 @@ class Links(HTMLParser):
         self.links = []
         self.ids = set()
         self.canonical = []
+        self.feeds = []
         self.engines = []
         self.meta = {}
 
@@ -28,6 +31,8 @@ class Links(HTMLParser):
             self.engines.append(attrs["data-engine"])
         if tag == "link" and attrs.get("rel") == "canonical":
             self.canonical.append(attrs["href"])
+        if tag == "link" and attrs.get("rel") == "alternate" and attrs.get("type") == "application/rss+xml":
+            self.feeds.append(attrs["href"])
         if tag == "meta":
             key = attrs.get("property", attrs.get("name"))
             if key and "content" in attrs:
@@ -54,6 +59,29 @@ entries = sitemap.findall("{*}url/{*}loc")
 assert len(entries) == len(canonical_urls), "Sitemap has missing or duplicate URLs"
 assert {entry.text for entry in entries} == canonical_urls, "Sitemap URLs must match canonicals"
 
+robots = RobotFileParser()
+robots.parse((site / "robots.txt").read_text().splitlines())
+assert robots.site_maps() == [urljoin(public_url, "sitemap.xml")], "robots.txt must advertise the sitemap"
+assert all(robots.can_fetch("Googlebot", url) for url in canonical_urls), "robots.txt blocks a sitemap URL"
+
+blog_url = urljoin(public_url, "blog/")
+feed_url = urljoin(blog_url, "feed.xml")
+feed = ElementTree.parse(site / "blog/feed.xml").getroot()
+assert feed.tag == "rss" and feed.get("version") == "2.0", "The blog feed must use RSS 2.0"
+channel = feed.find("channel")
+assert channel is not None and channel.findtext("link") == blog_url, "The feed must link to the blog"
+self_link = channel.find("{http://www.w3.org/2005/Atom}link[@rel='self']")
+assert self_link is not None and self_link.get("href") == feed_url, "The feed must declare its canonical URL"
+articles = {url for url in canonical_urls if url.startswith(blog_url) and url != blog_url}
+items = channel.findall("item")
+assert len(items) == len(articles) and {item.findtext("link") for item in items} == articles, "RSS must list every blog article once"
+for item in items:
+    assert item.findtext("title") and item.findtext("description"), "Each RSS entry needs a title and description"
+    assert item.findtext("guid") == item.findtext("link"), "Each RSS entry needs a stable canonical GUID"
+    assert parsedate_to_datetime(item.findtext("pubDate")).tzinfo, "RSS dates need a time zone"
+for page in (site / "index.html", site / "blog/index.html"):
+    assert [urljoin(pages[page].canonical[0], href) for href in pages[page].feeds] == [feed_url], f"{page} must advertise the blog feed"
+
 for path, page in pages.items():
     for link in page.links:
         url = urlsplit(link)
@@ -73,4 +101,4 @@ with benchmark_data.open(newline="") as source:
         key=lambda row: float(row["median_latency_ms"]),
     )
 assert pages[site / "index.html"].engines == [row["engine"] for row in fallback], "The static ranking must match the published 500-item benchmark"
-print(f"Checked links and metadata for {len(pages)} pages, the sitemap and benchmark CSV.")
+print(f"Checked links and metadata for {len(pages)} pages, robots.txt, the sitemap, RSS and benchmark CSV.")
