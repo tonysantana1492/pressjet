@@ -145,17 +145,34 @@ fn structure_bookmarks(
         let node = heading_id(entry, b"Title").ok_or(INVALID)?;
         let target = *targets.get(&node).ok_or(INVALID)?;
         let title = headings.get(&node).ok_or(INVALID)?;
-        let mut destination = entry
-            .get(b"Dest")
-            .and_then(|object| pdf.dereference(object))
-            .and_then(|(_, object)| object.as_array())
-            .map_err(|_| INVALID)?
-            .clone();
-        *destination.first_mut().ok_or(INVALID)? = Object::Reference(target);
-        let entry = pdf.get_dictionary_mut(id).map_err(|_| INVALID)?;
-        entry.set("Dest", destination);
-        entry.set("Title", text_string(title));
+        structure_action(pdf, id, target)?;
+        pdf.get_dictionary_mut(id).map_err(|_| INVALID)?.set("Title", text_string(title));
     }
+    Ok(())
+}
+
+fn structure_action(pdf: &mut Document, id: ObjectId, target: ObjectId) -> Result<(), String> {
+    let page_destination = pdf
+        .get_dictionary(id)
+        .and_then(|entry| entry.get(b"Dest"))
+        .and_then(|object| pdf.dereference(object))
+        .and_then(|(_, object)| object.as_array())
+        .map_err(|_| INVALID)?
+        .clone();
+    let mut structure_destination = page_destination.clone();
+    *structure_destination.first_mut().ok_or(INVALID)? = Object::Reference(target);
+
+    let entry = pdf.get_dictionary_mut(id).map_err(|_| INVALID)?;
+    entry.remove(b"Dest");
+    // GoTo carries both the logical target and the exact position for older viewers.
+    entry.set(
+        "A",
+        dictionary! {
+            "S" => Object::Name(b"GoTo".to_vec()),
+            "D" => page_destination,
+            "SD" => structure_destination,
+        },
+    );
     Ok(())
 }
 
@@ -196,10 +213,11 @@ fn structure_links(
                 .map_err(|_| INVALID)?;
             let annotation =
                 annotation.get(link.index).ok_or(INVALID)?.as_reference().map_err(|_| INVALID)?;
-            let entry = pdf.get_dictionary_mut(annotation).map_err(|_| INVALID)?;
             if let Some(heading) = link.heading {
-                entry.remove(b"A");
-                entry.set("Dest", destination(heading, targets)?);
+                let target = *targets
+                    .get(&heading)
+                    .ok_or("A PDF/UA-2 destination needs a visible tagged heading")?;
+                structure_action(pdf, annotation, target)?;
             }
             pdf.get_dictionary_mut(page)
                 .map_err(|_| INVALID)?

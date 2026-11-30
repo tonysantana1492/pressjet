@@ -30,8 +30,8 @@ release commit `d2fca62`. The invoice matched at 144 dpi. Arabic joining forms a
 at unsafe line boundaries. The regression test checks the individual line forms, preserved
 source byte ranges and measured widths.
 
-Each row shows the median of five alternating pairs of 600 requests. The optimized AMD64
-binaries used one logical CPU, separate Linux cgroups, 20 untimed warm-up requests and a
+Each row compares `d2fca62` and `09a4402` and shows the median of five alternating pairs
+of 600 requests. The optimized AMD64 binaries used one logical CPU, separate Linux cgroups, 20 untimed warm-up requests and a
 disabled result cache. The mixed schedules sent 20% long documents using two server workers,
 a queue of six and up to 64 simultaneous load-generator connections. Sequential runs used one
 server worker and one client. The p99 covers HTTP 200 responses with a valid PDF.
@@ -57,7 +57,9 @@ A sustained pair at 950 arrivals/s ran for 60 seconds per binary. The candidate 
 before the update. For valid PDFs, p99 moved from 72.78 to 67.09 ms. For 503 responses, p99
 moved from 8.18 to 6.10 ms. The cgroup peak moved from 22.25 to 22.42 MiB. Both builds
 accounted for all 57,000 arrivals, recovered on the first request after load and had zero OOM events.
-The sustained test was one pair and is an overload and recovery check.
+The sustained test was one pair and is an overload and recovery check. A separate 60-second
+pair at 160 arrivals/s returned all 9,600 PDFs on both builds. The p99 increased from 12.46 to
+20.55 ms in that pair.
 
 ```sh
 python3 scripts/measure-product-delivery.py baseline candidate --cpu 10 \
@@ -75,8 +77,8 @@ The [recipient checklist](reader-acceptance.md) covers the target reader and tru
 
 The native [PDF/UA-2 checks](../../bench/pdf-profiles/README.md) validate two PDFs produced
 by Pressjet, one from JSON and one from HTML. The cases cover structural destinations,
-headings, figures, lists, tables, quotations and links. The writer enables the profile per
-document. It supports PDF/UA-2 as a standalone profile with destinations at headings.
+headings, figures, lists, tables, quotations and links. MuPDF and PDFium also resolve the
+correct page for repeated bookmark titles. The writer enables the profile per document. It supports PDF/UA-2 as a standalone profile with destinations at headings.
 Interactive form validation uses default PDF output.
 
 ## Earlier follow-up measurements

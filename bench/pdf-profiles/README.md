@@ -4,12 +4,14 @@ Run the independent machine checks for the production entry points:
 
 ```sh
 python3 bench/pdf-profiles/check-native.py target/release/pressjet
+python3 bench/pdf-profiles/check-native.py target/release/pressjet --check-readers
 ```
 
 The suite renders native JSON and HTML fixtures with multiple pages, repeated heading titles,
 figures, lists, tables, quotations and links. It uses a pinned veraPDF image and also checks
-rejection of a missing alternative description and incompatible profile combinations.
-Machine validation is complemented by human reading-order and assistive-technology review.
+rejection of a missing alternative description, a destination on a non-heading node and
+incompatible profile combinations. The reader checks use the MuPDF and PDFium Python
+packages to verify bookmarks and links. Machine validation is complemented by human reading-order and assistive-technology review.
 [veraPDF validation](https://docs.verapdf.org/validation/)
 
 ## Original writer experiment

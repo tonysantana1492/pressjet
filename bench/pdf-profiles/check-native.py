@@ -4,6 +4,7 @@ import argparse
 import base64
 import json
 from pathlib import Path
+import shutil
 import struct
 import subprocess
 from tempfile import TemporaryDirectory
@@ -32,8 +33,10 @@ def native():
     figure = node("image", {"src": image_url(), "alt": "Blue square", "style": {"width": 32, "height": 32}})
     return node("document", {"conformance": "pdf-ua-2", "title": "Native fixture", "lang": "es"},
                 node("page", page, node("text", {"role": "heading", "level": 1, "id": "inventory"}, "Inventario"),
-                     node("text", {"role": "heading", "level": 2}, "Café de producción"), figure),
-                node("page", page, node("text", {"role": "heading", "level": 2}, "Café de producción"),
+                     node("text", {"role": "heading", "level": 2}, "Café de producción"), figure,
+                     node("text", {"href": "#details"}, "Go to the second page.")),
+                node("page", page, node("text", {"role": "heading", "level": 2, "id": "details"},
+                                        "Café de producción"),
                      node("text", {"href": "#inventory"}, "Return to the inventory.")))
 
 
@@ -64,10 +67,28 @@ def refused(binary, directory, name, request, expected):
     assert result.returncode == 1 and expected in result.stdout, (name, result.stdout, result.stderr)
 
 
+def check_readers(native_pdf, html_pdf):
+    import pymupdf
+    from pypdfium2 import PdfDocument
+
+    headings = [("Inventario", 0), ("Café de producción", 0), ("Café de producción", 1)]
+    with pymupdf.open(native_pdf) as pdf:
+        assert [(title, page - 1) for _, title, page in pdf.get_toc()] == headings
+        assert [link["page"] for link in pdf[0].get_links()] == [1]
+        assert [link["page"] for link in pdf[1].get_links()] == [0]
+    with PdfDocument(native_pdf) as pdf:
+        assert [(item.get_title(), item.get_dest().get_index()) for item in pdf.get_toc()] == headings
+    with pymupdf.open(html_pdf) as pdf:
+        assert [link["uri"] for link in pdf[0].get_links()] == ["https://example.org/inventory"]
+    print("MuPDF and PDFium resolved headings to both pages. MuPDF resolved internal and external links.")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("binary", type=Path)
     parser.add_argument("--verapdf", default=VERAPDF, help="Docker image for veraPDF")
+    parser.add_argument("--check-readers", action="store_true", help="Verify navigation in MuPDF and PDFium")
+    parser.add_argument("--artifacts", type=Path, help="Save the verified PDFs in this folder")
     args = parser.parse_args()
     binary = args.binary.resolve()
     with TemporaryDirectory(prefix="pressjet-ua2-") as folder:
@@ -99,6 +120,12 @@ def main():
             result, = job["validationResult"]
             assert result["compliant"], result["details"]
             print(f"{job['itemDetails']['name']}: veraPDF accepted PDF/UA-2")
+        if args.check_readers:
+            check_readers(*outputs)
+        if args.artifacts:
+            args.artifacts.mkdir(parents=True, exist_ok=True)
+            for output in outputs:
+                shutil.copyfile(output, args.artifacts / f"ua2-{output.name}")
 
 
 if __name__ == "__main__":

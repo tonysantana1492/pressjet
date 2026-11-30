@@ -205,7 +205,9 @@ jobs:
           name: pressjet-binary
       - run: |
           chmod +x pressjet
-          python3 bench/pdf-profiles/check-native.py ./pressjet
+          python3 -m venv "$RUNNER_TEMP/ua2-readers"
+          "$RUNNER_TEMP/ua2-readers/bin/pip" install pymupdf==2.2 pypdfium2==5.15.2
+          "$RUNNER_TEMP/ua2-readers/bin/python" bench/pdf-profiles/check-native.py ./pressjet --check-readers
 
   redaction:
     name: Local PDF redaction
