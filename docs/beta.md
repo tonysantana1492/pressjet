@@ -81,10 +81,21 @@ pressjet --version
 go get github.com/tonysantana1492/pressjet/sdks/go@v0.1.0-beta.6
 ```
 
+To install the SDK from the GitHub archive, run these commands in your Go module:
+
+```sh
+gh release download v0.1.0-beta.6 -R tonysantana1492/pressjet -p pressjet-go-v0.1.0-beta.6.zip
+mkdir -p packages/pressjet-go
+unzip -q pressjet-go-v0.1.0-beta.6.zip -d packages/pressjet-go
+go mod edit -require=github.com/tonysantana1492/pressjet/sdks/go@v0.1.0-beta.6 \
+  -replace=github.com/tonysantana1492/pressjet/sdks/go=./packages/pressjet-go
+```
+
 **PHP 8.3+.** With Composer and ext-curl, use the release archive as a local path repository. Set the explicit package version because the extracted directory has no Git tags.
 
 ```sh
 gh release download v0.1.0-beta.6 -R tonysantana1492/pressjet -p pressjet-php-v0.1.0-beta.6.zip
+mkdir -p packages/pressjet
 unzip -q pressjet-php-v0.1.0-beta.6.zip -d packages/pressjet
 composer config repositories.pressjet '{"type":"path","url":"packages/pressjet","options":{"versions":{"pressjet/pressjet":"0.1.0-beta.6"}}}'
 composer require pressjet/pressjet:0.1.0-beta.6
