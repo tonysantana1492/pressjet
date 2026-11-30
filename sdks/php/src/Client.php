@@ -29,6 +29,7 @@ use Pressjet\Internal\Time;
  * backing off from 0.5 s, doubling each time with ±25% jitter, capped at 8 s, and never past
  * the timeout.
  *
+ * @phpstan-import-type AssociatedFile from Document
  * @phpstan-import-type VerificationSettings from Document
  * @phpstan-type RasterOptions array{
  *     scale?: int|float,
@@ -47,8 +48,9 @@ use Pressjet\Internal\Time;
  *     stylesheets?: list<string>,
  *     images?: array<string, string|Base64>,
  *     omitImages?: list<string>,
- *     profile?: 'standard'|'pdf-ua-1'|'pdf-a-2b',
- *     conformance?: 'pdf-a-2b'|'pdf-ua-1'|list<'pdf-a-2b'|'pdf-ua-1'>,
+ *     profile?: 'standard'|'pdf-ua-1'|'pdf-a-2b'|'pdf-a-3b'|'pdf-a-4f',
+ *     conformance?: 'pdf-a-2b'|'pdf-a-3b'|'pdf-a-4f'|'pdf-ua-1'|list<'pdf-a-2b'|'pdf-a-3b'|'pdf-a-4f'|'pdf-ua-1'>,
+ *     associatedFiles?: list<AssociatedFile>,
  *     created?: string|\DateTimeInterface,
  *     lang?: string,
  *     fontFamily?: string,
@@ -60,8 +62,9 @@ use Pressjet\Internal\Time;
  *     stylesheets?: list<string>,
  *     images?: array<string, string|Base64>,
  *     omitImages?: list<string>,
- *     profile?: 'standard'|'pdf-ua-1'|'pdf-a-2b',
- *     conformance?: 'pdf-a-2b'|'pdf-ua-1'|list<'pdf-a-2b'|'pdf-ua-1'>,
+ *     profile?: 'standard'|'pdf-ua-1'|'pdf-a-2b'|'pdf-a-3b'|'pdf-a-4f',
+ *     conformance?: 'pdf-a-2b'|'pdf-a-3b'|'pdf-a-4f'|'pdf-ua-1'|list<'pdf-a-2b'|'pdf-a-3b'|'pdf-a-4f'|'pdf-ua-1'>,
+ *     associatedFiles?: list<AssociatedFile>,
  *     created?: string|\DateTimeInterface,
  *     lang?: string,
  *     fontFamily?: string,
@@ -155,6 +158,20 @@ class Client
     public function generate(Document $document, ?RequestOptions $options = null, array $fonts = []): string
     {
         return $this->post('/v1/generate', ['layout' => $document] + self::fonts($fonts), $options)->body;
+    }
+
+    /**
+     * Renders application data against a template installed on the server.
+     *
+     * @param array<string, mixed> $data
+     */
+    public function renderTemplate(string $id, array $data, ?RequestOptions $options = null): string
+    {
+        if (preg_match('/\A[a-z0-9][a-z0-9-]{0,63}\z/', $id) !== 1) {
+            throw new \InvalidArgumentException('Invalid template ID');
+        }
+
+        return $this->post("/v1/templates/{$id}/render", ['data' => (object) $data], $options)->body;
     }
 
     /**
@@ -363,6 +380,7 @@ class Client
      * @param string $name Who signs.
      * @param string $reason Why.
      * @param \DateTimeInterface $signingTime Sent as RFC 3339 in UTC.
+     * @param bool $certify Mark the document final with a certification signature.
      *
      * @return string The signed PDF file contents.
      *
@@ -374,6 +392,7 @@ class Client
         string $reason,
         \DateTimeInterface $signingTime,
         ?RequestOptions $options = null,
+        bool $certify = false,
     ): string {
         return $this->post('/v1/sign', [
             'pdf' => Base64::of($pdf),
@@ -381,7 +400,7 @@ class Client
                 'name' => $name,
                 'reason' => $reason,
                 'signingTime' => Time::rfc3339($signingTime),
-            ],
+            ] + ($certify ? ['certify' => true] : []),
         ], $options)->body;
     }
 

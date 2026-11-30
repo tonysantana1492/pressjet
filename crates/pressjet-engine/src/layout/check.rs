@@ -40,7 +40,9 @@ const MAXIMUM_LINT_DEPTH: usize = 40;
 const SIDES: [(usize, &str); 4] =
     [(TOP, "top"), (RIGHT, "right"), (BOTTOM, "bottom"), (LEFT, "left")];
 const NODE_KEYS: [&str; 3] = ["type", "properties", "children"];
-const NODE_KINDS: [&str; 6] = ["document", "page", "view", "text", "image", "table"];
+const NODE_KINDS: [&str; 8] =
+    ["document", "page", "view", "text", "image", "barcode", "table", "field"];
+const MAXIMUM_SOURCE_FRAGMENTS: usize = 4_096;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Severity {
@@ -58,6 +60,8 @@ struct Report {
     dropped: usize,
     /// Where each named node was placed.
     anchors: Vec<Value>,
+    fragments: Vec<Value>,
+    omitted_fragments: usize,
 }
 
 struct Finding<'a> {
@@ -129,6 +133,13 @@ impl Report {
 
         if !self.anchors.is_empty() {
             report.insert("anchors".into(), Value::Array(self.anchors));
+        }
+
+        if !self.fragments.is_empty() {
+            report.insert("fragments".into(), Value::Array(self.fragments));
+        }
+        if self.omitted_fragments > 0 {
+            report.insert("omittedFragments".into(), json!(self.omitted_fragments));
         }
 
         report.insert("diagnostics".into(), Value::Array(self.diagnostics));
@@ -678,6 +689,7 @@ fn invisible(character: char) -> bool {
 struct Inspector<'a> {
     report: &'a mut Report,
     pointers: &'a [String],
+    source: Option<&'a Value>,
     /// Text nodes already checked for glyphs: a paragraph split across pages is read once.
     read: HashSet<u32>,
     page: usize,
@@ -941,6 +953,25 @@ impl Inspector<'_> {
         }
 
         let rect = ink(node, x, y).mapped(self.matrix);
+        if let Some(source) = self.source
+            && let Some(pointer) = self.pointers.get(node.id as usize)
+            && source.pointer(pointer).and_then(|value| value.get("type")).is_some()
+            && node.kind != Kind::Page
+        {
+            if self.report.fragments.len() < MAXIMUM_SOURCE_FRAGMENTS {
+                self.report.fragments.push(json!({
+                    "pointer": pointer,
+                    "page": self.page,
+                    "kind": kind_name(node),
+                    "x": points(rect.left),
+                    "y": points(rect.top),
+                    "width": points(rect.right - rect.left),
+                    "height": points(rect.bottom - rect.top),
+                }));
+            } else {
+                self.report.omitted_fragments += 1;
+            }
+        }
         let mut outside = inherited;
         let whole = whole || (node.kind != Kind::Page && !node.wrap);
 
@@ -1133,10 +1164,16 @@ fn filled(page: &Node, height: f32) -> f32 {
 }
 
 /// Measures the laid-out pages and returns the summary of each.
-fn inspect(laid: &Laid, pointers: &[String], report: &mut Report) -> Vec<Value> {
+fn inspect(
+    laid: &Laid,
+    pointers: &[String],
+    source: Option<&Value>,
+    report: &mut Report,
+) -> Vec<Value> {
     let mut inspector = Inspector {
         report,
         pointers,
+        source,
         read: HashSet::new(),
         page: 0,
         sheet: Rect { left: 0.0, top: 0.0, right: 0.0, bottom: 0.0 },
@@ -1206,24 +1243,54 @@ pub fn check(layout: Option<&Value>, fonts: Option<&Value>, limits: &Limits) -> 
 
 /// Check an in-memory layout and return its report for local callers.
 pub fn check_layout(layout: Option<&Value>, fonts: Option<&Value>, limits: &Limits) -> Value {
-    crate::fonts::with_request_fonts(fonts, || Ok(check_with_fonts(layout, limits))).unwrap_or_else(|reason| {
+    check_then(layout, fonts, limits, false, |_, _| ()).0
+}
+
+pub(crate) fn checked_pdf(
+    layout: Option<&Value>,
+    fonts: Option<&Value>,
+    limits: &Limits,
+    trace: bool,
+) -> Result<(Value, Option<Vec<u8>>), String> {
+    let (report, pdf) = check_then(layout, fonts, limits, trace, |document, laid| {
+        super::paint_document(document, laid, limits)
+    });
+    Ok((report, pdf.transpose()?))
+}
+
+fn check_then<T>(
+    layout: Option<&Value>,
+    fonts: Option<&Value>,
+    limits: &Limits,
+    trace: bool,
+    when_valid: impl FnOnce(tree::Document, &Laid) -> T,
+) -> (Value, Option<T>) {
+    crate::fonts::with_request_fonts(fonts, || {
+        Ok(check_with_fonts(layout, limits, trace, when_valid))
+    }).unwrap_or_else(|reason| {
         let mut report = Report::default();
 
         report.refuse("/fonts", reason, "Send each font as { family, weight, style, src } with src a TrueType or OpenType file in base64.");
 
-        report.finish(Vec::new())
+        (report.finish(Vec::new()), None)
     })
 }
 
-fn check_with_fonts(layout: Option<&Value>, limits: &Limits) -> Value {
+fn check_with_fonts<T>(
+    layout: Option<&Value>,
+    limits: &Limits,
+    trace: bool,
+    when_valid: impl FnOnce(tree::Document, &Laid) -> T,
+) -> (Value, Option<T>) {
     let mut report = Report::default();
+    let source = trace.then_some(layout).flatten();
     let stamped = crate::verification::stamp(layout);
     let layout = stamped.as_ref().or(layout);
 
     let Some(root) = layout else {
         report.refuse("", "the request has no layout", "Send the document as \"layout\".");
 
-        return report.finish(Vec::new());
+        return (report.finish(Vec::new()), None);
     };
 
     let accessible = root.pointer("/properties/conformance").is_some_and(|value| match value {
@@ -1235,15 +1302,17 @@ fn check_with_fonts(layout: Option<&Value>, limits: &Limits) -> Value {
     Lint { report: &mut report, path: Vec::new(), accessible }.node(root, None, 0);
 
     if report.errors > 0 {
-        return report.finish(Vec::new());
+        return (report.finish(Vec::new()), None);
     }
 
-    let laid = tree::build_with_pointers(layout, limits)
-        .and_then(|(document, pointers)| Ok((lay_out(document.pages, limits)?, pointers)));
+    let laid = tree::build_with_pointers(layout, limits).and_then(|(mut document, pointers)| {
+        let laid = lay_out(std::mem::take(&mut document.pages), limits)?;
+        Ok((document, laid, pointers))
+    });
 
     match laid {
-        Ok((laid, pointers)) => {
-            let pages = inspect(&laid, &pointers, &mut report);
+        Ok((document, laid, pointers)) => {
+            let pages = inspect(&laid, &pointers, source, &mut report);
 
             report.anchors = super::anchors(&laid.pages)
                 .into_iter()
@@ -1259,12 +1328,13 @@ fn check_with_fonts(layout: Option<&Value>, limits: &Limits) -> Value {
                 })
                 .collect();
 
-            report.finish(pages)
+            let result = (report.errors == 0).then(|| when_valid(document, &laid));
+            (report.finish(pages), result)
         }
         Err(refusal) => {
             refuse(&mut report, &refusal);
 
-            report.finish(Vec::new())
+            (report.finish(Vec::new()), None)
         }
     }
 }

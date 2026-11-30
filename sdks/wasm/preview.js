@@ -16,8 +16,6 @@ export function mountPreview(container, render, { onResult = () => {} } = {}) {
     async update(input) {
       if (disposed) return;
       const current = ++revision;
-      download.hidden = true;
-      download.removeAttribute("href");
       let result;
       try {
         result = await render(input);

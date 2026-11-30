@@ -21,6 +21,7 @@ use crate::layout::paginate::LaidPage;
 use crate::layout::tree::{Node, PageSource};
 use crate::limits::Limits;
 
+pub(crate) use check::checked_pdf;
 pub use check::{check, check_layout, page_lines};
 
 /// The laid-out pages of a document and, for each, which page node of the request it came from.
@@ -140,21 +141,30 @@ fn generate_with_fonts(
 ) -> Result<Vec<u8>, String> {
     let stamped = crate::verification::stamp(layout);
     let layout = stamped.as_ref().or(layout);
+    let mut document = tree::build(layout, limits, assets)?;
+    let laid = lay_out(std::mem::take(&mut document.pages), limits)?;
+    paint_document(document, &laid, limits)
+}
+
+fn paint_document(
+    document: tree::Document,
+    laid: &Laid,
+    limits: &Limits,
+) -> Result<Vec<u8>, String> {
     let tree::Document {
         title,
         author,
         lang,
         created,
         conformance,
-        pages,
         structure,
         has_fields,
         attachments,
-    } = tree::build(layout, limits, assets)?;
-    let pages = lay_out(pages, limits)?.pages;
+        ..
+    } = document;
     let info = paint::Info { title, author, lang, created, conformance, attachments };
-    let pdf = paint::write(info, &structure, &pages)?;
-    let pdf = if has_fields { fields::add_widgets(&pdf, &pages)? } else { pdf };
+    let pdf = paint::write(info, &structure, &laid.pages)?;
+    let pdf = if has_fields { fields::add_widgets(&pdf, &laid.pages)? } else { pdf };
 
     if pdf.len() > limits.maximum_response_bytes {
         return Err("PDF byte budget exceeded".into());

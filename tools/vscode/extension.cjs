@@ -2,6 +2,7 @@ const vscode = require("vscode");
 const { execFile, spawn } = require("node:child_process");
 const { dirname, join } = require("node:path");
 const { promisify } = require("node:util");
+const { fragmentRange } = require("./source.cjs");
 
 const run = promisify(execFile);
 const sessions = new Map();
@@ -85,20 +86,33 @@ function activate(context) {
     const active = vscode.window.activeTextEditor?.document.uri.fsPath;
     const session = sessions.get(active) ?? sessions.values().next().value;
     if (!session) throw new Error("Open a PressJet preview first");
-    const response = await fetch(session.url + "status", { signal: AbortSignal.timeout(3000) });
+    const response = await fetch(session.url + "status?source=1", { signal: AbortSignal.timeout(3000) });
     if (!response.ok) throw new Error("The preview session has closed");
     const status = await response.json();
-    const choices = (status.report?.anchors ?? []).map((item) => ({ label: item.id, description: "Page " + item.page }));
-    if (!choices.length) throw new Error("Add an id to a document node to navigate to it");
-    const choice = await vscode.window.showQuickPick(choices, { title: "PressJet preview anchors" });
+    if (status.revision !== status.pdfRevision) throw new Error("Save a valid revision before navigating its preview");
+    const fragments = status.source?.fragments ?? [];
+    const choices = fragments.length
+      ? fragments.map((item) => ({
+        label: item.kind,
+        description: `Page ${item.page} · ${item.x}, ${item.y} pt`,
+        detail: item.pointer,
+        pointer: item.pointer,
+      }))
+      : (status.report?.anchors ?? []).map((item) => ({ label: item.id, description: "Page " + item.page }));
+    if (!choices.length) throw new Error("The preview has no source fragments or named anchors");
+    const choice = await vscode.window.showQuickPick(choices, { title: "PressJet preview source" });
     if (!choice) return;
     const document = await vscode.workspace.openTextDocument(session.uri);
-    const location = sourceLocation(document.getText(), choice.label);
-    if (location === undefined) throw new Error("The expanded anchor has no matching literal ID in this source");
+    const text = document.getText();
+    const offset = choice.pointer === undefined ? sourceLocation(text, choice.label) : undefined;
+    const range = choice.pointer === undefined
+      ? (offset === undefined ? undefined : { start: offset, end: offset })
+      : fragmentRange(text, status.source, choice.pointer);
+    if (!range) throw new Error("The selected fragment has no matching declaration in this source");
     const editor = await vscode.window.showTextDocument(document);
-    const position = document.positionAt(location);
-    editor.revealRange(new vscode.Range(position, position));
-    editor.selection = new vscode.Selection(position, position);
+    const selection = new vscode.Selection(document.positionAt(range.start), document.positionAt(range.end));
+    editor.revealRange(selection);
+    editor.selection = selection;
   });
 
   context.subscriptions.push(output,

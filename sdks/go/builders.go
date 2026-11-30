@@ -67,6 +67,8 @@ type Standard string
 const (
 	// StandardPDFA2B is PDF/A-2b, for archiving; it needs a creation date.
 	StandardPDFA2B Standard = "pdf-a-2b"
+	StandardPDFA3B Standard = "pdf-a-3b"
+	StandardPDFA4F Standard = "pdf-a-4f"
 	// StandardPDFUA1 is PDF/UA-1, for accessibility; it needs a title and a language.
 	StandardPDFUA1 Standard = "pdf-ua-1"
 )
@@ -215,7 +217,14 @@ type Properties struct {
 	// Conformance lists the standards the PDF is written to and validated against.
 	Conformance Conformance `json:"conformance,omitempty"`
 	// Verification prints a verification code on every page of the document.
-	Verification *Verification `json:"verification,omitempty"`
+	Verification    *Verification    `json:"verification,omitempty"`
+	AssociatedFiles []AssociatedFile `json:"associatedFiles,omitempty"`
+	Kind            string           `json:"kind,omitempty"`
+	Name            string           `json:"name,omitempty"`
+	Label           string           `json:"label,omitempty"`
+	FieldValue      any              `json:"-"`
+	ReadOnly        bool             `json:"readOnly,omitempty"`
+	Required        bool             `json:"required,omitempty"`
 	// Size applies to a page.
 	Size  PageSize `json:"size,omitempty"`
 	Style *Style   `json:"style,omitempty"`
@@ -275,6 +284,12 @@ type Properties struct {
 // MarshalJSON writes TableColumns as the "columns" property when they are set.
 func (p Properties) MarshalJSON() ([]byte, error) {
 	type plain Properties
+	if p.Kind != "" {
+		return json.Marshal(struct {
+			plain
+			Value any `json:"value,omitempty"`
+		}{plain(p), p.FieldValue})
+	}
 	if p.TableColumns == nil {
 		return json.Marshal(plain(p))
 	}
@@ -282,6 +297,22 @@ func (p Properties) MarshalJSON() ([]byte, error) {
 		plain
 		Columns []TableColumn `json:"columns"`
 	}{plain(p), p.TableColumns})
+}
+
+// UnmarshalJSON preserves checkbox booleans and the existing barcode string value.
+func (p *Properties) UnmarshalJSON(data []byte) error {
+	type plain Properties
+	decoded := struct {
+		*plain
+		Value json.RawMessage `json:"value"`
+	}{plain: (*plain)(p)}
+	if err := json.Unmarshal(data, &decoded); err != nil || decoded.Value == nil {
+		return err
+	}
+	if p.Kind != "" {
+		return json.Unmarshal(decoded.Value, &p.FieldValue)
+	}
+	return json.Unmarshal(decoded.Value, &p.Value)
 }
 
 // TableColumn is a column of a [Table].
@@ -307,6 +338,29 @@ func (n Node) MarshalJSON() ([]byte, error) {
 	return json.Marshal(plain(n))
 }
 
+// AssociatedFile embeds a file in a PDF/A-3b or PDF/A-4f document.
+type AssociatedFile struct {
+	Name        string `json:"name"`
+	MediaType   string `json:"mediaType"`
+	Description string `json:"description"`
+	// Relationship is source, data, or supplement.
+	Relationship string `json:"relationship"`
+	// Bytes are sent as standard base64.
+	Bytes []byte `json:"base64"`
+}
+
+// FieldProps are the properties of a page-level interactive PDF field.
+type FieldProps struct {
+	Kind  string
+	Name  string
+	Label string
+	Style *Style
+	// Value is a string for text fields or a bool for checkboxes.
+	Value    any
+	ReadOnly bool
+	Required bool
+}
+
 // DocumentProps are the properties of [Document].
 type DocumentProps struct {
 	Title  string
@@ -318,7 +372,8 @@ type DocumentProps struct {
 	Created     string
 	Conformance Conformance
 	// Verification prints a verification code on every page.
-	Verification *Verification
+	Verification    *Verification
+	AssociatedFiles []AssociatedFile
 }
 
 // PageProps are the properties of [Page].
@@ -436,6 +491,7 @@ func Document(props DocumentProps, pages ...any) *Node {
 		Properties: Properties{
 			Title: props.Title, Author: props.Author, Lang: props.Lang, Created: props.Created,
 			Conformance: props.Conformance, Verification: props.Verification,
+			AssociatedFiles: props.AssociatedFiles,
 		},
 		Children: children(pages),
 	}
@@ -448,6 +504,17 @@ func Page(props PageProps, nodes ...any) *Node {
 		Type:       NodePage,
 		Properties: Properties{Size: props.Size, Style: props.Style},
 		Children:   children(nodes),
+	}
+}
+
+// Field places an interactive text field or checkbox directly on a page.
+func Field(props FieldProps) *Node {
+	return &Node{
+		Type: "field",
+		Properties: Properties{
+			Kind: props.Kind, Name: props.Name, Label: props.Label,
+			Style: props.Style, FieldValue: props.Value, ReadOnly: props.ReadOnly, Required: props.Required,
+		},
 	}
 }
 

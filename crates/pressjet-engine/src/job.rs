@@ -47,6 +47,23 @@ pub fn run(
 
     let request: Value = serde_json::from_slice(body)
         .map_err(|_| Error::request("The request body is not valid JSON"))?;
+    render(operation, request_fields(&request)?, limits, signer).map_err(Error::from_reason)
+}
+
+/// Checks and paints the same paginated layout using one font catalog.
+/// An invalid layout returns the diagnostic report without PDF bytes. Set
+/// `trace` to add source fragment boxes to the report for a local preview.
+pub fn check_and_generate(
+    request: &Value,
+    limits: &Limits,
+    trace: bool,
+) -> Result<(Value, Option<Vec<u8>>), Error> {
+    let fields = request_fields(request)?;
+    crate::layout::checked_pdf(fields.get("layout"), fields.get("fonts"), limits, trace)
+        .map_err(Error::from_reason)
+}
+
+fn request_fields(request: &Value) -> Result<&serde_json::Map<String, Value>, Error> {
     let fields =
         request.as_object().ok_or_else(|| Error::request("The request body must be an object"))?;
 
@@ -60,7 +77,7 @@ pub fn run(
         return Err(Error::request(format!("Unknown request field \"{short}\"")));
     }
 
-    render(operation, fields, limits, signer).map_err(Error::from_reason)
+    Ok(fields)
 }
 
 fn render(

@@ -320,6 +320,8 @@ type SignatureDetails struct {
 	Name        string
 	Reason      string
 	SigningTime time.Time
+	// Certify marks the document final with a certification signature.
+	Certify bool
 }
 
 // ServerInfo is what a server offers and its limits.
@@ -416,6 +418,8 @@ const (
 	ProfilePDFUA1 = "pdf-ua-1"
 	// ProfilePDFA2B needs a creation date.
 	ProfilePDFA2B = "pdf-a-2b"
+	ProfilePDFA3B = "pdf-a-3b"
+	ProfilePDFA4F = "pdf-a-4f"
 )
 
 // HTMLOptions configures the HTML printer. Images contain raw PNG or JPEG bytes; no URL is
@@ -427,7 +431,8 @@ type HTMLOptions struct {
 	// Profile is one of the Profile constants; the server default is [ProfileStandard].
 	Profile string `json:"profile,omitempty"`
 	// Conformance lists the standards the PDF is written to and validated against.
-	Conformance Conformance `json:"conformance,omitempty"`
+	Conformance     Conformance      `json:"conformance,omitempty"`
+	AssociatedFiles []AssociatedFile `json:"associatedFiles,omitempty"`
 	// Created is when the document was made, ISO 8601; PDF/A-2b needs it.
 	Created string `json:"created,omitempty"`
 	// Lang is the document's language when the HTML has no lang attribute.
@@ -678,12 +683,27 @@ func (c *Client) Sign(ctx context.Context, pdf []byte, signature SignatureDetail
 	return c.send(ctx, http.MethodPost, "/v1/sign", map[string]any{
 		"version": protocolVersion,
 		"pdf":     encodeSource(pdf),
-		"signature": map[string]string{
-			"name":        signature.Name,
-			"reason":      signature.Reason,
-			"signingTime": signingTime.UTC().Format(time.RFC3339),
-		},
+		"signature": struct {
+			Name        string `json:"name"`
+			Reason      string `json:"reason"`
+			SigningTime string `json:"signingTime"`
+			Certify     bool   `json:"certify,omitempty"`
+		}{signature.Name, signature.Reason, signingTime.UTC().Format(time.RFC3339), signature.Certify},
 	})
+}
+
+var templateID = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,63}$`)
+
+// RenderTemplate renders application data against a template installed on the server.
+func (c *Client) RenderTemplate(ctx context.Context, id string, data map[string]any) ([]byte, error) {
+	if !templateID.MatchString(id) {
+		return nil, errors.New("invalid template ID")
+	}
+	if data == nil {
+		data = map[string]any{}
+	}
+	return c.send(ctx, http.MethodPost, "/v1/templates/"+id+"/render",
+		map[string]any{"version": protocolVersion, "data": data})
 }
 
 // Info returns what the server offers and its limits.

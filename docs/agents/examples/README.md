@@ -12,7 +12,10 @@ Copy a template and its sample data into a new directory. Use the same files wit
 `pressjet template check TEMPLATE.json DATA.json` and `pressjet template render TEMPLATE.json DATA.json output.pdf`.
 Then open them with `pressjet dev TEMPLATE.json --data DATA.json`.
 
-Run `scripts/build-template-gallery.sh` to regenerate the previews with a candidate binary.
+Run `PRESSJET_BINARY=/path/to/pressjet scripts/build-template-gallery.sh target/template-gallery`
+to build the gallery from a candidate. Each manifest names the renderer version, expected page count,
+licenses and SHA-256 digests for the source, sample data, thumbnail and downloadable PDF. The release
+workflow builds the same bundle with the packaged executable.
 The sample data is synthetic. The source and preview images are distributed under the repository's license.
 
 [Template guide](../templates.md) · [Browser examples](../../../sdks/wasm/examples/README.md)

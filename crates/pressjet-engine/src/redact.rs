@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use hayro::hayro_interpret::InterpreterSettings;
 use hayro::hayro_syntax::Pdf;
-use hayro::vello_cpu::color::palette::css::WHITE;
+use hayro::vello_cpu::{Pixels, color::palette::css::WHITE, peniko::ImageAlphaType};
 use hayro::{PixmapSettings, RenderCache, RenderSettings, render};
 use lopdf::content::{Content, Operation};
 use lopdf::{Document, Object, Stream, dictionary};
@@ -121,13 +121,17 @@ pub fn redact_flattened(
     let mut remaining = limits.maximum_response_bytes;
     for (index, page) in pages.iter().enumerate() {
         let (width, height) = page.render_dimensions();
-        let png = render(page, &cache, &interpreter, &settings, &pixmap)
-            .into_png()
-            .map_err(|_| "Unable to rasterize page")?;
-        let mut image = image::load_from_memory_with_format(&png, image::ImageFormat::Png)
-            .map_err(|_| "Unable to decode page pixels")?
-            .to_rgb8();
-        let (columns, rows) = image.dimensions();
+        let pixmap = render(page, &cache, &interpreter, &settings, &pixmap);
+        let (columns, rows) = (u32::from(pixmap.width()), u32::from(pixmap.height()));
+        // Use the same straight-alpha conversion as PNG output, without encoding or decoding it.
+        let rgb = match pixmap.try_take_rgb8(ImageAlphaType::Alpha) {
+            Pixels::Rgb8(bytes) => bytes,
+            Pixels::Rgba8(bytes) => {
+                bytes.as_chunks::<4>().0.iter().flat_map(|&[r, g, b, _]| [r, g, b]).collect()
+            }
+        };
+        let mut image =
+            image::RgbImage::from_raw(columns, rows, rgb).ok_or("Unexpected raster dimensions")?;
         for area in regions.iter().filter(|area| area.page == index + 1) {
             let sx = f64::from(columns) / f64::from(width);
             let sy = f64::from(rows) / f64::from(height);

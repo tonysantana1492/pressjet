@@ -9,6 +9,13 @@ use Pressjet\Internal\Time;
 /**
  * The root of a document: one or more pages. Pass it to {@see Client::generate()}.
  *
+ * @phpstan-type AssociatedFile array{
+ *     name: string,
+ *     mediaType: string,
+ *     description: string,
+ *     relationship: 'source'|'data'|'supplement',
+ *     base64: string,
+ * }
  * @phpstan-type VerificationSettings array{
  *     id: string,
  *     url?: string,
@@ -21,14 +28,14 @@ use Pressjet\Internal\Time;
  */
 final class Document extends Node
 {
-    public const PROPERTIES = ['title', 'author', 'lang', 'created', 'conformance', 'verification'];
+    public const PROPERTIES = ['title', 'author', 'lang', 'created', 'conformance', 'verification', 'associatedFiles'];
     public const VERIFICATION_KEYS = ['id', 'url', 'format', 'position', 'size', 'caption', 'inset'];
 
     /**
      * @param array<mixed> $properties `title`, `author`, `lang` (a language tag such as `en`),
      *                                 `created` (ISO 8601, or a {@see \DateTimeInterface} sent as
-     *                                 RFC 3339 in UTC), `conformance` (`pdf-a-2b`, `pdf-ua-1`
-     *                                 or a list of them) and `verification` (a code on every
+     *                                 RFC 3339 in UTC), `conformance`, `associatedFiles` (for
+     *                                 PDF/A-3b or PDF/A-4f) and `verification` (a code on every
      *                                 page that {@see Client::verify()} reads back).
      * @param iterable<mixed> $pages {@see Page} nodes; nested lists are flattened.
      */

@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path
 import secrets
+import sqlite3
 import subprocess
 import tempfile
 import time
@@ -53,11 +54,11 @@ def fetch(url, *, key=None, method=None, body=None, expected=200):
         return dict(response.headers.items()), content
 
 
-def poll(origin, condition):
+def poll(origin, condition, *, source=False):
     deadline = time.monotonic() + 20
     state = None
     while time.monotonic() < deadline:
-        _, body = fetch(origin + "status")
+        _, body = fetch(origin + ("status?source=1" if source else "status"))
         state = json.loads(body)
         if condition(state):
             return state
@@ -106,6 +107,27 @@ def main():
             assert repaired["pdfRevision"] > initial["pdfRevision"]
         print("CLI preview kept the last valid revision and recovered after repair")
 
+        layout = folder / "anonymous.json"
+        paragraph = {"type": "text", "properties": {}, "children": ["Repeated"]}
+        contents = {"type": "document", "properties": {"title": "😀"}, "children": [
+            {"type": "page", "properties": {}, "children": [paragraph, paragraph]},
+        ]}
+        layout.write_bytes(json.dumps({"version": 1, "layout": contents}, ensure_ascii=False, indent=2)
+                           .replace("\n", "\r\n").encode())
+        with launch([binary, "dev", layout, "--json"], cwd=folder) as origin:
+            state = poll(origin, lambda state: state["pdfRevision"] is not None, source=True)
+            assert state["source"]["sha256"] == hashlib.sha256(layout.read_bytes()).hexdigest()
+            assert state["source"]["pointerPrefix"] == "/layout"
+            first, second = state["source"]["fragments"]
+            assert json.loads(fetch(origin + "status")[1])["source"] is None
+            assert first["pointer"] == "/children/0/children/0"
+            assert second["pointer"] == "/children/0/children/1"
+            assert first["page"] == second["page"] == 1 and first["y"] < second["y"]
+            layout.write_text("{")
+            stale = poll(origin, lambda state: state["error"] is not None, source=True)
+            assert stale["source"] is None and stale["pdfRevision"] == state["pdfRevision"]
+        print("JSON preview traced duplicate anonymous declarations and identified stale revisions")
+
         console = ROOT / "services" / "local-console" / "app.py"
         settings = {"PRESSJET_BINARY": binary, "PRESSJET_CONSOLE_KEY": key,
                     "PRESSJET_CONSOLE_PORT": "0", "PRESSJET_CONSOLE_DB": str(folder / "console.sqlite3")}
@@ -126,11 +148,40 @@ def main():
             fetch(render, key=credential["key"], body={}, expected=422)
             fetch(origin + "projects/billing/keys/" + credential["id"], key=key, method="DELETE")
             fetch(render, key=credential["key"], body=data, expected=401)
+            _, active_key = fetch(origin + "projects/billing/keys", key=key, method="POST", expected=201)
+            active_key = json.loads(active_key)["key"]
+            backup = folder / "backup" / "restore.sqlite3"
+            backup.parent.mkdir()
+            with contextlib.closing(sqlite3.connect(settings["PRESSJET_CONSOLE_DB"])) as source:
+                with contextlib.closing(sqlite3.connect(backup)) as destination:
+                    source.backup(destination)
+                    assert destination.execute("PRAGMA integrity_check").fetchone() == ("ok",)
         with launch(["python3", console], environment=settings) as origin:
             _, log = fetch(origin + "projects/billing/usage", key=key)
             counters = json.loads(log)
             assert (counters["attempted"], counters["succeeded"], counters["failed"]) == (2, 1, 1)
-        print("Console enforced project isolation, kept valid revisions and restored usage after restart")
+        with launch(["python3", console], environment=settings | {"PRESSJET_CONSOLE_DB": str(backup)}) as origin:
+            _, log = fetch(origin + "projects/billing/usage", key=key)
+            assert json.loads(log) == counters
+            fetch(origin + "render/billing/invoice", key=credential["key"], body=data, expected=401)
+            fetch(origin + "render/other/invoice", key=active_key, body=data, expected=401)
+            target = origin + "render/billing/invoice"
+            headers, restored = fetch(target, key=active_key, body=data)
+            assert restored == expected
+            repeated, same_pdf = fetch(target, key=active_key, body=data)
+            assert same_pdf == expected
+            assert repeated["X-Request-Id"] != headers["X-Request-Id"]
+            with contextlib.closing(sqlite3.connect(backup)) as database:
+                database.execute(
+                    "CREATE TRIGGER refused_usage BEFORE INSERT ON usage "
+                    "BEGIN SELECT RAISE(ABORT, 'test write failure'); END"
+                )
+                database.commit()
+            failed_write, pdf = fetch(target, key=active_key, body=data)
+            assert pdf == expected and failed_write["X-PressJet-Usage"] == "incomplete"
+            _, log = fetch(origin + "projects/billing/usage", key=key)
+            assert json.loads(log)["attempted"] == counters["attempted"] + 2
+        print("SQLite recovery preserved revisions, credentials and usage; a failed write was reported")
 
 
 if __name__ == "__main__":

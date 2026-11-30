@@ -785,7 +785,7 @@ fn bounds_queued_work_ends_expired_jobs_and_recovers() {
                 let server = &server;
 
                 scope.spawn(move || {
-                    // The requests arrive in order: one runs, one waits, one finds no room.
+                    // Stagger the requests while allowing the scheduler to choose which arrives first.
                     thread::sleep(Duration::from_millis(index as u64 * 15));
                     server.post("/v1/preview", body).status
                 })
