@@ -3,7 +3,7 @@
 # Keys live in deploy/keys.json (copy keys.example.json and add entries from `pressjet keys new`).
 services:
   pressjet:
-    image: ghcr.io/tonysantana1492/pressjet:0.1.0-beta.5
+    image: ghcr.io/tonysantana1492/pressjet:0.1.0-beta.6
     restart: unless-stopped
     ports:
       - "8080:8080"

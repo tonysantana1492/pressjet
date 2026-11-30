@@ -11,7 +11,7 @@ export PRESSJET_API_KEY="$(openssl rand -hex 32)"
 docker run -d --name pressjet -p 127.0.0.1:8080:8080 \
   --read-only --memory 1g --cpus 2 \
   -e PRESSJET_API_KEY \
-  ghcr.io/tonysantana1492/pressjet:0.1.0-beta.5
+  ghcr.io/tonysantana1492/pressjet:0.1.0-beta.6
 ```
 
 `GET /health` answers `{"status":"ok"}`; the image's `HEALTHCHECK` uses `pressjet healthcheck`, so
