@@ -4154,7 +4154,7 @@ Used by:
   - salsa20 0.11.0 <https://github.com/RustCrypto/stream-ciphers>
   - scrypt 0.12.0 <https://github.com/RustCrypto/password-hashes>
   - sha1 0.11.0 <https://github.com/RustCrypto/hashes>
-  - sha2 0.11.2 <https://github.com/RustCrypto/hashes>
+  - sha2 0.11.3 <https://github.com/RustCrypto/hashes>
   - signature 3.0.0 <https://github.com/RustCrypto/traits>
   - spki 0.8.1 <https://github.com/RustCrypto/formats>
   - universal-hash 0.6.1 <https://github.com/RustCrypto/traits>
