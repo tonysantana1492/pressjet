@@ -5,7 +5,7 @@
   "plugins": [
     {
       "name": "pressjet",
-      "source": "./",
+      "source": "./plugins/claude-code",
       "description": "Generate and check PDF invoices, reports and other documents with Pressjet."
     }
   ]
