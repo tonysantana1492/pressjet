@@ -62,8 +62,12 @@ The package contains the FSL-licensed engine and includes its third-party notice
 
 ## Publish a tagged package
 
-The release workflow builds, tests and attaches the SDK tarball to GitHub Releases. To publish
-it to npm, configure a [trusted publisher](https://docs.npmjs.com/trusted-publishers/) for
-`@pressjet/wasm` with repository `tonysantana1492/pressjet`, workflow `release.yml`, and environment
-`npm`. Run the Release workflow on `main` with the release tag and `publish_wasm` enabled. The job
-checks the release checksum, uses the `beta` dist-tag for prereleases and tests a clean npm install.
+The release workflow builds, tests and attaches the SDK tarball to GitHub Releases, then queues npm
+publication on `main`. The [trusted publisher](https://docs.npmjs.com/trusted-publishers/) for
+`@pressjet/wasm` uses repository `tonysantana1492/pressjet`, workflow `release.yml` and environment
+`npm` with direct publishing enabled. The job checks the release checksum, uses the `beta` dist-tag
+for prereleases and renders a PDF after installing the published package.
+
+To retry for an existing GitHub release, run the Release workflow on `main` with the release tag and
+`publish_wasm` enabled. A rerun checks the registry checksum and OIDC connection if the version
+is already available.

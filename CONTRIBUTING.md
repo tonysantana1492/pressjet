@@ -95,7 +95,8 @@ tag and both multi-platform images. GitHub release downloads work independently 
 credentials. Beta tags create a GitHub prerelease and versioned container tags. The release
 checks clean npm and pip installs from the release archives on both Linux architectures.
 
-The npm and PyPI jobs use OpenID Connect (OIDC) trusted publishers. For an existing GitHub
-release, dispatch `release.yml` on `main` with its tag. Enable `publish_npm` for the Node SDK
-and native packages, `publish_wasm` for the WASM SDK, or `publish_pypi` for the Python SDK.
-The PHP mirror uses the optional `SPLIT_TOKEN` secret.
+The npm and PyPI jobs use OpenID Connect (OIDC) trusted publishers. After the GitHub release
+is created, the release workflow queues WASM publication on `main`. To retry WASM publication
+for an existing release, dispatch `release.yml` on `main` with its tag and `publish_wasm`
+enabled. Use `publish_npm` for the Node SDK and native packages or `publish_pypi` for the
+Python SDK. The PHP mirror uses the optional `SPLIT_TOKEN` secret.

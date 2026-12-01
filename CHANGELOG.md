@@ -6,6 +6,10 @@ All notable changes are listed here. The format follows
 
 ## Unreleased
 
+### Changed
+
+- GitHub releases queue verified npm publication of the WebAssembly SDK through a trusted publisher.
+
 ## 0.1.0-beta.7
 
 ### Added
