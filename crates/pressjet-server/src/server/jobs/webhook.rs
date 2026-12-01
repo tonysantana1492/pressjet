@@ -11,6 +11,7 @@ use tokio::sync::Notify;
 use url::Url;
 
 const MAX_ATTEMPTS: i32 = 5;
+const REQUEST_TIMEOUT: Duration = Duration::from_secs(5);
 
 #[derive(Clone, Default)]
 pub(super) struct Targets(Arc<HashMap<String, Target>>);
@@ -87,7 +88,7 @@ fn send(agent: &ureq::Agent, target: &Target, id: &str, state: &str) -> bool {
 
 pub(super) async fn deliver(database: Pool, targets: Targets, outbox: Arc<Notify>) {
     let agent: ureq::Agent = ureq::Agent::config_builder()
-        .timeout_global(Some(Duration::from_secs(5)))
+        .timeout_global(Some(REQUEST_TIMEOUT))
         .max_redirects(0)
         .proxy(None)
         .build()
@@ -115,16 +116,17 @@ async fn deliver_one(
     agent: &ureq::Agent,
 ) -> Result<bool, Box<dyn std::error::Error + Send + Sync>> {
     let client = database.get().await?;
+    let lease = REQUEST_TIMEOUT.as_secs_f64() + 5.0;
     let Some(row) = client.query_opt(
         "WITH next AS (
              SELECT id FROM pressjet_jobs WHERE webhook_state IN ('queued','sending')
                AND webhook_ready_at <= clock_timestamp()
              ORDER BY webhook_ready_at, id LIMIT 1 FOR UPDATE SKIP LOCKED
          ) UPDATE pressjet_jobs j SET webhook_state = 'sending', webhook_attempts = webhook_attempts + 1,
-             webhook_ready_at = clock_timestamp() + interval '20 seconds'
+             webhook_ready_at = clock_timestamp() + make_interval(secs => $1)
          FROM next WHERE j.id = next.id
          RETURNING j.id, j.project, j.state, j.webhook_attempts",
-         &[],
+        &[&lease],
     ).await? else { return Ok(false) };
     let id: String = row.get("id");
     let project: &str = row.get("project");

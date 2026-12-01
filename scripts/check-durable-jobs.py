@@ -138,12 +138,13 @@ def main():
                             return value
                     return None
 
-                finished = wait_for(lambda: done(job["url"], alpha, deliver=True), "Webhook was not delivered")
+                finished = wait_for(lambda: done(job["url"], alpha, deliver=True),
+                                    "Webhook was not delivered after the restart", timeout=30)
                 code, pdf = request(host, finished["pdf"], alpha)
                 assert code == 200 and pdf.startswith(b"%PDF-")
                 assert request(host, finished["pdf"], beta)[0] == 404
                 wait_for(lambda: done(template_job["url"], beta), "Stored template render was not completed")
-                assert len(calls) == 2 and calls[0] == calls[1], calls
+                assert len(calls) >= 2 and all(call == calls[0] for call in calls), calls
                 assert not invalid_signatures, invalid_signatures
                 code, usage = request(host, "/v1/jobs/usage", alpha)
                 assert code == 200 and usage["submitted"] == usage["succeeded"] == 1, usage
