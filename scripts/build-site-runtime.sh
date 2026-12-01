@@ -1,16 +1,19 @@
 #!/usr/bin/env bash
 # Prepare the files served by the static PDF playground. Run from the repository root.
 set -euo pipefail
-wasm=${1:-target/wasm32-wasip1/release/examples/browser-render.wasm}
+wasm=${1:-target/wasm32-wasip1/release/examples/browser_sdk.wasm}
 runtime=web/assets/runtime
 mkdir -p "$runtime/wasi" "$runtime/licenses"
-npm ci --prefix tools/site --ignore-scripts --no-audit --no-fund
+npm ci --prefix tools/site --include=dev --ignore-scripts --no-audit --no-fund
 shim=tools/site/node_modules/@bjorn3/browser_wasi_shim
 cp "$shim"/dist/*.js "$runtime/wasi/"
 cp "$shim/LICENSE-MIT" "$runtime/licenses/wasi-shim.txt"
 cp LICENSE.md "$runtime/licenses/engine.md"
 cp NOTICE THIRD-PARTY-LICENSES.txt LICENSES/Apache-2.0.txt crates/pressjet-engine/fonts/*.txt "$runtime/licenses/"
 cp "$wasm" "$runtime/pressjet.wasm"
+# One module fetch starts the browser renderer and its in-memory WASI host.
+NODE_PATH="$PWD/tools/site/node_modules" tools/site/node_modules/.bin/esbuild sdks/wasm/renderer.js \
+  --bundle --format=esm --minify --target=es2022 --outfile="$runtime/renderer.js"
 cp sdks/typescript/dist/esm/template.js "$runtime/template.js"
 
 # Serve the syntax highlighter locally with only the grammars the site uses.

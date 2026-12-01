@@ -1,11 +1,11 @@
 {
-  "date": "2026-11-29",
+  "date": "2026-11-30",
   "host": "Linux x86-64, Intel Core i7-1265U",
   "logical_cpus": 1,
   "memory_limit_mib_per_engine": 1024,
   "warmups_per_engine": 1,
   "measured_requests_per_engine": 7,
-  "pressjet": "0.1.0-beta.1, built from the feat/agent-token-efficiency branch",
+  "pressjet": "0.1.0-beta.1, static release binary built from the working tree on bench/jspdf",
   "gotenberg": "9.10.3",
   "pressjet_max_nodes": 25000,
   "metric": "HTTP round trip including PDF download (curl time_total)",
@@ -14,54 +14,56 @@
     "20": {
       "Pressjet JSON": {
         "samples_ms": [
-          28.483999999999998,
-          24.413,
-          24.352,
-          25.385,
-          23.796999999999997,
-          21.955,
-          22.427
+          34.079,
+          36.571,
+          45.683,
+          42.867000000000004,
+          34.11,
+          33.709999999999994,
+          37.54600000000001
         ],
-        "median_ms": 24.352
+        "median_ms": 36.571
       },
       "Gotenberg HTML": {
         "samples_ms": [
-          334.42100000000005,
-          343.75,
-          324.01000000000005,
-          332.052,
-          314.168,
-          383.67400000000004,
-          282.058
+          403.65099999999995,
+          493.0,
+          519.716,
+          484.467,
+          411.17900000000003,
+          425.195,
+          424.29299999999995
         ],
-        "median_ms": 332.052
+        "median_ms": 425.195
       }
     },
     "200": {
       "Pressjet JSON": {
         "samples_ms": [
-          265.724,
-          311.433,
-          252.309,
-          259.88899999999995,
-          269.385,
-          364.36600000000004,
-          277.145
+          276.078,
+          253.09599999999998,
+          243.117,
+          243.376,
+          346.86899999999997,
+          413.263,
+          301.635
         ],
-        "median_ms": 269.385
+        "median_ms": 276.078
       },
       "Gotenberg HTML": {
         "samples_ms": [
-          1410.468,
-          1601.7820000000002,
-          1076.114,
-          1134.475,
-          1064.239,
-          1236.963,
-          1623.212
+          1697.805,
+          1190.209,
+          1379.205,
+          1632.863,
+          1453.52,
+          1358.476,
+          1668.849
         ],
-        "median_ms": 1236.963
+        "median_ms": 1453.52
       }
     }
-  }
+  },
+  "pressjet_binary_sha256": "c375141db2bb89c2e569e30b47f723f2c13d2245e9e6df4e436c9353b7f73257",
+  "logical_cpu_affinity": "2"
 }

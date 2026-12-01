@@ -21,6 +21,8 @@ To rebuild the references, render each `.html` from `build.py` with Gotenberg 8.
 files from `crates/pressjet-engine/fonts` installed under `/usr/local/share/fonts`, posting it to
 `/forms/chromium/convert/html` with `preferCssPageSize=true`.
 
+The CI check also matches each signature target to its page in the Chromium reference. A separate 80-row table crosses page boundaries. The check reads the printed item and amount coordinates, verifies repeated column headers and the final authorization, and uses rasterized pages to check for visible ink at each word.
+
 ## Results
 
 "Page starts" counts the pages that begin with the same three words as Chromium's page of that
