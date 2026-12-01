@@ -1,21 +1,19 @@
 # PressJet documentation
 
-Generate PDFs from the HTML you already have or from a structured document. Run PressJet inside your app, in the browser, or as an HTTP API you host.
+Generate PDFs from print-ready HTML or a structured document. Run PressJet from the command line, in a browser, or as an HTTP API you host.
 
 [Generate your first PDF](quickstart.md){ .md-button .md-button--primary }
 [Open the playground](https://pressjet.dev/#playground){ .md-button }
 
-## Choose how to run PressJet
-
-| If you want to | Start here |
+| I want to… | Start here |
 | --- | --- |
-| Export a PDF from a script or a Linux app | [Install the CLI or a local SDK](beta.md) |
-| Give multiple apps a shared PDF service | [Run the Docker image](self-hosting.md) |
-| Render without an API server in a browser or edge worker | [Use the WebAssembly SDK](sdks.md#browser-and-edge) |
+| Print HTML from an existing application | [HTML and print CSS](html.md) |
+| Replace my current PDF renderer | [Choose a migration guide](migrate-to-pressjet.md) |
+| Start from a real document | [Browse the template gallery](examples/index.md) |
+| Add PDF exports to a backend | [HTTP API](http-api.md) · [SDKs](sdks.md) |
+| Run PressJet in my own infrastructure | [Self-host PressJet](self-hosting.md) |
+| Fix missing text, fonts, or page breaks | [Troubleshoot a render](guides/troubleshooting.md) |
 
-## Build your document
+## Where to run it
 
-- **Start from HTML.** [Print an existing invoice, report, or label](html.md) using print CSS. Check the [migration guide](migrate-to-pressjet.md) if you already use Puppeteer or react-pdf.
-- **Start from data.** [Use a template](templates.md) if the same layout needs to serve many records, or build the [document tree](document-format.md) in your application.
-- **Integrate with a service.** [Use the HTTP API](http-api.md) from any language, or choose an [SDK](sdks.md).
-- **Diagnose the result.** Use [layout diagnostics](layout-report.md) for page breaks, missing glyphs, and other rendering findings. Use the [error reference](errors.md) for failed requests.
+Use the [CLI](beta.md#print-your-first-pdf) for scripts and local files. Use an [HTTP server](self-hosting.md#run-it) when multiple applications need the same rendering service. Use the [WebAssembly SDK](guides/browser.md) when your application needs to render in a browser or edge worker. The [deployment comparison](run-modes.md) explains the trade-offs.

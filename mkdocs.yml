@@ -12,11 +12,15 @@ theme:
   palette:
     - media: "(prefers-color-scheme: light)"
       scheme: default
+      primary: custom
+      accent: custom
       toggle:
         icon: material/weather-night
         name: Switch to dark mode
     - media: "(prefers-color-scheme: dark)"
       scheme: slate
+      primary: custom
+      accent: custom
       toggle:
         icon: material/weather-sunny
         name: Switch to light mode
@@ -24,32 +28,57 @@ theme:
     - content.action.edit
     - content.code.copy
     - navigation.footer
+    - navigation.path
+    - toc.integrate
     - search.highlight
 nav:
   - Overview: index.md
-  - Get started:
+  - Start here:
       - Generate your first PDF: quickstart.md
+      - Choose where to run PressJet: run-modes.md
       - Install PressJet: beta.md
       - SDKs: sdks.md
-  - Guides:
-      - Print HTML and CSS: html.md
-      - Render a template with data: templates.md
-      - Migrate an existing document: migrate-to-pressjet.md
-      - Use PressJet with AI agents: agents/README.md
+  - Build documents:
+      - HTML and print CSS: html.md
+      - Pagination and repeating headers: guides/pagination.md
+      - Fonts and images: guides/resources.md
+      - Accessible and archival PDFs: guides/pdf-profiles.md
       - Add barcodes and verification: verification.md
-  - Deploy:
+  - Templates and examples:
+      - Template gallery: examples/index.md
+      - Invoice with JSON data: templates.md
+      - Paginated statement: examples/statement.md
+      - Shipping labels: examples/shipping-labels.md
+      - Author a template: agents/templates.md
+  - Migrate to PressJet:
+      - Plan a migration: migrate-to-pressjet.md
+      - Puppeteer and Playwright: migrations/chromium.md
+      - Gotenberg: migrations/gotenberg.md
+      - WeasyPrint: migrations/weasyprint.md
+      - wkhtmltopdf: migrations/wkhtmltopdf.md
+      - Dompdf: migrations/dompdf.md
+      - react-pdf: migrations/react-pdf.md
+      - Forme: migrations/forme.md
+      - Verify PDFs before switching: migrations/verify.md
+  - Integrate:
+      - HTTP API overview: http-api.md
+      - Render and preview: api/render.md
+      - Check a document: api/check.md
+      - Merge, rasterize, and sign: api/operations.md
+      - Browser and edge: guides/browser.md
+      - AI agents and MCP: agents/README.md
+  - Deploy and operate:
       - Self-host PressJet: self-hosting.md
+      - Troubleshoot a deployment: guides/troubleshooting.md
       - Durable render jobs pilot: durable-jobs.md
       - Native signing pilot: signing.md
   - Reference:
-      - HTTP API: http-api.md
       - Document format: document-format.md
       - Layout diagnostics: layout-report.md
       - Error codes: errors.md
       - Release notes: release-notes.md
 not_in_nav: |
   /agents/examples/README.md
-  /agents/templates.md
   /legal/**
   /licensing.md
   /architecture.md
@@ -71,6 +100,7 @@ markdown_extensions:
   - pymdownx.superfences
   - toc:
       permalink: true
+      toc_depth: 2
 extra_css:
   - assets/docs.css
 validation:
