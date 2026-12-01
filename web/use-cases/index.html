@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="theme-color" content="#f7f5ee" />
+    <title>PressJet use cases · Invoices, contracts, labels and accessible PDFs</title>
+    <link rel="icon" href="../pressjet-icon.svg" />
+    <link rel="preload" href="../assets/fonts/Geist-Variable.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="stylesheet" href="../assets/site.css" />
+    <link rel="canonical" href="https://pressjet.dev/use-cases/" />
+    <meta name="description" content="What teams build with PressJet: invoices and statements, signed contracts, shipping labels with barcodes, accessible PDFs, printed HTML and PDF export in the browser." />
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content="https://pressjet.dev/use-cases/" />
+    <meta property="og:title" content="PressJet use cases · Invoices, contracts, labels and accessible PDFs" />
+    <meta property="og:description" content="What teams build with PressJet: invoices and statements, signed contracts, shipping labels with barcodes, accessible PDFs, printed HTML and PDF export in the browser." />
+    <meta property="og:site_name" content="PressJet" />
+    <meta property="og:image" content="https://pressjet.dev/assets/pressjet-social-invoice-batch.jpg" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:image" content="https://pressjet.dev/assets/pressjet-social-invoice-batch.jpg" />
+  </head>
+  <body data-nav="use-cases">
+    <!-- site-header -->
+    <a class="skip" href="#main">Skip to content</a>
+    <header class="site-header">
+      <div class="bar">
+        <a class="brand" href="../"><img src="../pressjet-icon.svg" alt="" width="34" height="34" />PressJet</a>
+        <nav class="site-nav" aria-label="Main"><a href="../benchmarks/">Benchmarks</a><a href="../use-cases/" aria-current="page">Use cases</a><a href="../features/">Features</a><a href="../signing/">Signing</a><a href="../playground/">Playground</a><a href="https://pressjet.dev/docs/">Docs</a><a href="../blog/">Blog</a></nav>
+        <div class="header-actions">
+          <a class="gh" href="https://github.com/tonysantana1492/pressjet">GitHub ↗</a>
+          <a class="btn ink sm" href="../get-started/">Get started</a>
+          <button class="menu-toggle" type="button" aria-expanded="false" aria-controls="mobile-menu" aria-label="Open menu"><svg class="open" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg><svg class="close" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+        </div>
+      </div>
+      <nav class="mobile-menu" id="mobile-menu" aria-label="Main menu" hidden><a class="item" href="../benchmarks/">Benchmarks</a><a class="item" href="../use-cases/" aria-current="page">Use cases</a><a class="item" href="../features/">Features</a><a class="item" href="../signing/">Signing</a><a class="item" href="../playground/">Playground</a><a class="item" href="https://pressjet.dev/docs/">Docs</a><a class="item" href="../blog/">Blog</a><div class="row"><a class="btn sm" href="https://github.com/tonysantana1492/pressjet">GitHub ↗</a><a class="btn sm" href="../beta.html">Install beta</a></div></nav>
+    </header>
+    <!-- /site-header -->
+    <main id="main">
+      <section class="wrap stack page-head" style="gap: 24px; padding-bottom: 24px">
+        <span class="kicker">Use cases</span>
+        <h1 class="display" style="font-size: clamp(42px, 5vw, 68px); max-width: 900px">From one invoice to <em>ten thousand labels</em><span class="dot">.</span></h1>
+        <div class="pills" role="radiogroup" aria-label="Filter by team" id="teams" hidden>
+          <button type="button" role="radio" aria-checked="true" data-team="all">All teams</button>
+          <button type="button" role="radio" aria-checked="false" data-team="Finance">Finance</button>
+          <button type="button" role="radio" aria-checked="false" data-team="Legal">Legal</button>
+          <button type="button" role="radio" aria-checked="false" data-team="Logistics">Logistics</button>
+          <button type="button" role="radio" aria-checked="false" data-team="Developers">Developers</button>
+          <button type="button" role="radio" aria-checked="false" data-team="Product teams">Product teams</button>
+        </div>
+      </section>
+
+      <section class="wrap stack" style="gap: 20px; padding-top: 24px; padding-bottom: 80px" id="cases">
+        <article class="card case" id="invoices" data-teams="Finance Developers">
+          <div class="visual" style="--bg: #203932; --fg: #f2efe6"><svg class="icon s64" style="--f: #f2efe6; --b: rgba(255, 255, 255, 0.32); --w: #203932" aria-hidden="true"><use href="../assets/icons.svg#invoice" /></svg><span class="big">36.6 ms</span><span class="cap">20-page invoice batch, median over HTTP</span></div>
+          <div class="text">
+            <div class="row" style="gap: 8px"><span class="tag">Finance</span><span class="tag">Developers</span></div>
+            <h2>Invoices and statements</h2>
+            <p>Send billing data as JSON and get invoices with totals, repeating headers and page numbers. Move off a headless browser one invoice at a time.</p>
+            <div class="io"><div><span>You send</span><code>invoice.json</code></div><div><span>You get</span><code>invoice.pdf · PDF/A</code></div></div>
+            <div class="row" style="gap: 16px"><a class="btn ink sm" href="https://pressjet.dev/docs/templates/">Invoice guide →</a><a class="link" href="../blog/migrate-one-invoice.html">Read: Move one invoice off Gotenberg</a></div>
+          </div>
+        </article>
+        <article class="card case" id="contracts" data-teams="Legal Sales">
+          <div class="visual" style="--bg: #ff6038; --fg: #152722"><svg class="icon s64" style="--f: #152722; --b: rgba(255, 255, 255, 0.4); --w: #ff6038" aria-hidden="true"><use href="../assets/icons.svg#signature" /></svg><span class="big">Signed</span><span class="cap">sealed with proof</span></div>
+          <div class="text">
+            <div class="row" style="gap: 8px"><span class="tag">Legal</span><span class="tag">Sales</span></div>
+            <h2>Contracts that get signed</h2>
+            <p>Generate the agreement, send it to each signer in order, and get one sealed PDF with the evidence file. No third-party e-sign service.</p>
+            <div class="io"><div><span>You send</span><code>agreement.template.json</code></div><div><span>You get</span><code>signed PDF + evidence</code></div></div>
+            <div class="row" style="gap: 16px"><a class="btn ink sm" href="../signing/">How signing works →</a><a class="link" href="../blog/sign-the-final-packet.html">Read: Sign the packet after the last merge</a></div>
+          </div>
+        </article>
+        <article class="card case" id="labels" data-teams="Logistics">
+          <div class="visual" style="--bg: #efece3; --fg: #152722"><svg class="icon s64" style="--f: #152722; --b: rgba(21, 39, 34, 0.14); --w: #efece3" aria-hidden="true"><use href="../assets/icons.svg#barcode" /></svg><span class="big">200</span><span class="cap">shipping labels, one layout</span></div>
+          <div class="text">
+            <div class="row" style="gap: 8px"><span class="tag">Logistics</span></div>
+            <h2>Labels, tickets and barcodes</h2>
+            <p>One label layout repeated over a sheet, with QR, PDF417, Data Matrix or Code 128 drawn as vectors that stay sharp at any size.</p>
+            <div class="io"><div><span>You send</span><code>labels.json</code></div><div><span>You get</span><code>labels.pdf · A4 or 4×6</code></div></div>
+            <div class="row" style="gap: 16px"><a class="btn ink sm" href="https://pressjet.dev/docs/examples/shipping-labels/">Label example →</a><a class="link" href="../blog/one-layout-two-hundred-labels.html">Read: One layout, 200 shipping labels</a></div>
+          </div>
+        </article>
+        <article class="card case" id="accessible" data-teams="Public sector Finance">
+          <div class="visual" style="--bg: #e5eefb; --fg: #152722"><svg class="icon s64" style="--f: #1d4f91; --b: rgba(255, 255, 255, 0.7); --w: #e5eefb" aria-hidden="true"><use href="../assets/icons.svg#accessibility" /></svg><span class="big">PDF/UA</span><span class="cap">tagged for screen readers</span></div>
+          <div class="text">
+            <div class="row" style="gap: 8px"><span class="tag">Public sector</span><span class="tag">Finance</span></div>
+            <h2>Accessible, archivable documents</h2>
+            <p>Ask for PDF/UA-1 or PDF/A-2b and PressJet builds the tag tree and embeds fonts, color profile and metadata.</p>
+            <div class="io"><div><span>You send</span><code>{"conformance": ["pdf-ua-1"]}</code></div><div><span>You get</span><code>a tagged PDF</code></div></div>
+            <div class="row" style="gap: 16px"><a class="btn ink sm" href="https://pressjet.dev/docs/guides/pdf-profiles/">PDF profiles →</a><a class="link" href="../blog/accessible-invoice.html">Read: Give every invoice amount a column header</a></div>
+          </div>
+        </article>
+        <article class="card case" id="html" data-teams="Developers">
+          <div class="visual" style="--bg: #152722; --fg: #f2efe6"><svg class="icon s64" style="--f: #f2efe6; --b: rgba(255, 255, 255, 0.25); --w: #152722" aria-hidden="true"><use href="../assets/icons.svg#render" /></svg><span class="big">@page</span><span class="cap">the print CSS you have</span></div>
+          <div class="text">
+            <div class="row" style="gap: 8px"><span class="tag">Developers</span></div>
+            <h2>Print the HTML you already have</h2>
+            <p>Send your existing HTML and print CSS: page sizes, margins, counters, repeated table headers. Replace wkhtmltopdf or Puppeteer.</p>
+            <div class="io"><div><span>You send</span><code>page.html + print.css</code></div><div><span>You get</span><code>a PDF with page numbers</code></div></div>
+            <div class="row" style="gap: 16px"><a class="btn ink sm" href="../html-to-pdf/">HTML to PDF →</a><a class="link" href="../blog/price-a-print-job.html">Read: What does a 17-page invoice cost to print?</a></div>
+          </div>
+        </article>
+        <article class="card case" id="browser" data-teams="Product teams Developers">
+          <div class="visual" style="--bg: #f1e9dc; --fg: #152722"><svg class="icon s64" style="--f: #152722; --b: rgba(255, 96, 56, 0.35); --w: #f1e9dc" aria-hidden="true"><use href="../assets/icons.svg#code" /></svg><span class="big">Offline</span><span class="cap">WebAssembly in the browser</span></div>
+          <div class="text">
+            <div class="row" style="gap: 8px"><span class="tag">Product teams</span><span class="tag">Developers</span></div>
+            <h2>PDF export inside your app</h2>
+            <p>Run the same engine in the browser for live previews and offline exports, with React, Preact, Vue and Svelte helpers.</p>
+            <div class="io"><div><span>You send</span><code>@pressjet/wasm</code></div><div><span>You get</span><code>PDF bytes in the browser</code></div></div>
+            <div class="row" style="gap: 16px"><a class="btn ink sm" href="https://pressjet.dev/docs/guides/browser/">Browser guide →</a><a class="link" href="../blog/export-pdf-in-node.html">Read: Put Export PDF inside a Node app</a></div>
+          </div>
+        </article>
+        <p class="muted" id="no-cases" hidden>No use case for that team yet.</p>
+      </section>
+    </main>
+    <!-- site-footer -->
+    <footer class="site-footer">
+      <div class="wrap">
+        <div class="footer-cols">
+          <div class="footer-about">
+            <a class="brand" href="../"><img src="../pressjet-icon.svg" alt="" width="30" height="30" />PressJet</a>
+            <span>A self-hosted engine that turns JSON and HTML into signed, accessible PDFs.</span>
+          </div>
+          <nav aria-label="Product"><b>Product</b><a href="../features/">Features</a><a href="../signing/">Signing</a><a href="../benchmarks/">Benchmarks</a><a href="../playground/">Playground</a><a href="../template-builder/">Template builder</a></nav>
+          <nav aria-label="Developers"><b>Developers</b><a href="../get-started/">Get started</a><a href="../beta.html">Install beta</a><a href="https://pressjet.dev/docs/">Docs</a><a href="../html-to-pdf/">HTML to PDF</a><a href="https://github.com/tonysantana1492/pressjet">GitHub</a></nav>
+          <nav aria-label="Learn"><b>Learn</b><a href="../use-cases/">Use cases</a><a href="../digital-signatures/">Digital signatures</a><a href="../blog/">Blog</a><a href="https://github.com/sponsors/tonysantana1492">Sponsor</a></nav>
+        </div>
+        <div class="footer-base"><span>© 2026 Tony Santana. PressJet is a project by Tony Santana.</span><a href="../assets/NOTICES.txt">Logo and font notices</a></div>
+      </div>
+    </footer>
+    <!-- /site-footer -->
+    <script type="module" src="../assets/common.js"></script>
+    <script type="module">
+      const buttons = [...document.querySelectorAll("#teams button")];
+      const cases = [...document.querySelectorAll("#cases .case")];
+      document.getElementById("teams").hidden = false;
+      for (const button of buttons) {
+        button.addEventListener("click", () => {
+          const team = button.dataset.team;
+          for (const other of buttons) other.setAttribute("aria-checked", String(other === button));
+          for (const item of cases) item.hidden = team !== "all" && !item.dataset.teams.includes(team);
+        });
+      }
+    </script>
+  </body>
+</html>

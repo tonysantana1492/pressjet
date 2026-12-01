@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="theme-color" content="#f7f5ee" />
+    <title>PressJet playground · Render PDFs in your browser</title>
+    <link rel="icon" href="../pressjet-icon.svg" />
+    <link rel="preload" href="../assets/fonts/Geist-Variable.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="stylesheet" href="../assets/site.css" />
+    <link rel="canonical" href="https://pressjet.dev/playground/" />
+    <meta name="description" content="Edit an invoice, dispatch slip, brief or agenda as JSON or HTML and render it to PDF with the PressJet WebAssembly engine, without uploading anything." />
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content="https://pressjet.dev/playground/" />
+    <meta property="og:title" content="PressJet playground · Render PDFs in your browser" />
+    <meta property="og:description" content="Edit an invoice, dispatch slip, brief or agenda as JSON or HTML and render it to PDF with the PressJet WebAssembly engine, without uploading anything." />
+    <meta property="og:site_name" content="PressJet" />
+    <meta property="og:image" content="https://pressjet.dev/assets/pressjet-social-invoice-batch.jpg" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:image" content="https://pressjet.dev/assets/pressjet-social-invoice-batch.jpg" />
+  </head>
+  <body data-nav="playground">
+    <!-- site-header -->
+    <a class="skip" href="#main">Skip to content</a>
+    <header class="site-header">
+      <div class="bar">
+        <a class="brand" href="../"><img src="../pressjet-icon.svg" alt="" width="34" height="34" />PressJet</a>
+        <nav class="site-nav" aria-label="Main"><a href="../benchmarks/">Benchmarks</a><a href="../use-cases/">Use cases</a><a href="../features/">Features</a><a href="../signing/">Signing</a><a href="../playground/" aria-current="page">Playground</a><a href="https://pressjet.dev/docs/">Docs</a><a href="../blog/">Blog</a></nav>
+        <div class="header-actions">
+          <a class="gh" href="https://github.com/tonysantana1492/pressjet">GitHub ↗</a>
+          <a class="btn ink sm" href="../get-started/">Get started</a>
+          <button class="menu-toggle" type="button" aria-expanded="false" aria-controls="mobile-menu" aria-label="Open menu"><svg class="open" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg><svg class="close" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+        </div>
+      </div>
+      <nav class="mobile-menu" id="mobile-menu" aria-label="Main menu" hidden><a class="item" href="../benchmarks/">Benchmarks</a><a class="item" href="../use-cases/">Use cases</a><a class="item" href="../features/">Features</a><a class="item" href="../signing/">Signing</a><a class="item" href="../playground/" aria-current="page">Playground</a><a class="item" href="https://pressjet.dev/docs/">Docs</a><a class="item" href="../blog/">Blog</a><div class="row"><a class="btn sm" href="https://github.com/tonysantana1492/pressjet">GitHub ↗</a><a class="btn sm" href="../beta.html">Install beta</a></div></nav>
+    </header>
+    <!-- /site-header -->
+    <main id="main" class="pg">
+      <div class="pg-bar">
+        <h1>Playground</h1>
+        <div class="seg" role="tablist" aria-label="Example" id="examples"></div>
+        <div class="seg" role="group" aria-label="Input" id="inputs">
+          <button type="button" aria-pressed="false" data-input="html">HTML</button>
+          <button type="button" aria-pressed="true" data-input="json">JSON</button>
+        </div>
+        <span class="grow"></span>
+        <span class="note"><svg class="icon s20 tone-pine" aria-hidden="true"><use href="../assets/icons.svg#lock" /></svg>Runs in your browser</span>
+        <label class="btn sm" style="cursor: pointer">Upload file<input type="file" id="upload" accept=".html,.htm,.json,text/html,application/json" class="sr-only" /></label>
+        <button type="button" class="btn accent" id="render"><svg class="icon s20 tone-ink" aria-hidden="true"><use href="../assets/icons.svg#play" /></svg><span>Render</span></button>
+      </div>
+      <div class="pg-main">
+        <div class="pg-editor">
+          <div class="file" id="file-name">invoice.data.json</div>
+          <textarea id="source" aria-label="Document source" spellcheck="false" maxlength="2000000"></textarea>
+        </div>
+        <div class="pg-preview">
+          <div class="head"><b>Preview</b><span id="page-info">A4</span><button type="button" class="btn xs" id="download" disabled>Download PDF</button></div>
+          <div class="stage" id="stage">
+            <img id="proof" alt="" />
+            <div class="busy" id="busy" hidden><span>Rendering…</span></div>
+          </div>
+        </div>
+      </div>
+      <div class="pg-status" role="status">
+        <span class="led" id="led"></span>
+        <span id="status-text">Sample preview · press Render to run the engine here</span>
+        <span id="status-pages"></span>
+        <span id="status-diag"></span>
+        <a href="../features/">What can I use here?</a>
+      </div>
+    </main>
+    <!-- site-footer -->
+    <footer class="site-footer">
+      <div class="wrap">
+        <div class="footer-cols">
+          <div class="footer-about">
+            <a class="brand" href="../"><img src="../pressjet-icon.svg" alt="" width="30" height="30" />PressJet</a>
+            <span>A self-hosted engine that turns JSON and HTML into signed, accessible PDFs.</span>
+          </div>
+          <nav aria-label="Product"><b>Product</b><a href="../features/">Features</a><a href="../signing/">Signing</a><a href="../benchmarks/">Benchmarks</a><a href="../playground/">Playground</a><a href="../template-builder/">Template builder</a></nav>
+          <nav aria-label="Developers"><b>Developers</b><a href="../get-started/">Get started</a><a href="../beta.html">Install beta</a><a href="https://pressjet.dev/docs/">Docs</a><a href="../html-to-pdf/">HTML to PDF</a><a href="https://github.com/tonysantana1492/pressjet">GitHub</a></nav>
+          <nav aria-label="Learn"><b>Learn</b><a href="../use-cases/">Use cases</a><a href="../digital-signatures/">Digital signatures</a><a href="../blog/">Blog</a><a href="https://github.com/sponsors/tonysantana1492">Sponsor</a></nav>
+        </div>
+        <div class="footer-base"><span>© 2026 Tony Santana. PressJet is a project by Tony Santana.</span><a href="../assets/NOTICES.txt">Logo and font notices</a></div>
+      </div>
+    </footer>
+    <!-- /site-footer -->
+    <script type="module" src="../assets/common.js"></script>
+    <script type="module" src="../assets/playground.js"></script>
+  </body>
+</html>

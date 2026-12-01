@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="theme-color" content="#f7f5ee" />
+    <title>PressJet features · Layout, barcodes, signatures and PDF standards</title>
+    <link rel="icon" href="../pressjet-icon.svg" />
+    <link rel="preload" href="../assets/fonts/Geist-Variable.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="stylesheet" href="../assets/site.css" />
+    <link rel="canonical" href="https://pressjet.dev/features/" />
+    <meta name="description" content="Flexbox layout, print HTML, pagination, vector barcodes, page verification, PAdES signatures, PDF/A and PDF/UA, layout checks and an MCP server, in one engine." />
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content="https://pressjet.dev/features/" />
+    <meta property="og:title" content="PressJet features · Layout, barcodes, signatures and PDF standards" />
+    <meta property="og:description" content="Flexbox layout, print HTML, pagination, vector barcodes, page verification, PAdES signatures, PDF/A and PDF/UA, layout checks and an MCP server, in one engine." />
+    <meta property="og:site_name" content="PressJet" />
+    <meta property="og:image" content="https://pressjet.dev/assets/pressjet-social-invoice-batch.jpg" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:image" content="https://pressjet.dev/assets/pressjet-social-invoice-batch.jpg" />
+  </head>
+  <body data-nav="features">
+    <!-- site-header -->
+    <a class="skip" href="#main">Skip to content</a>
+    <header class="site-header">
+      <div class="bar">
+        <a class="brand" href="../"><img src="../pressjet-icon.svg" alt="" width="34" height="34" />PressJet</a>
+        <nav class="site-nav" aria-label="Main"><a href="../benchmarks/">Benchmarks</a><a href="../use-cases/">Use cases</a><a href="../features/" aria-current="page">Features</a><a href="../signing/">Signing</a><a href="../playground/">Playground</a><a href="https://pressjet.dev/docs/">Docs</a><a href="../blog/">Blog</a></nav>
+        <div class="header-actions">
+          <a class="gh" href="https://github.com/tonysantana1492/pressjet">GitHub ↗</a>
+          <a class="btn ink sm" href="../get-started/">Get started</a>
+          <button class="menu-toggle" type="button" aria-expanded="false" aria-controls="mobile-menu" aria-label="Open menu"><svg class="open" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg><svg class="close" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+        </div>
+      </div>
+      <nav class="mobile-menu" id="mobile-menu" aria-label="Main menu" hidden><a class="item" href="../benchmarks/">Benchmarks</a><a class="item" href="../use-cases/">Use cases</a><a class="item" href="../features/" aria-current="page">Features</a><a class="item" href="../signing/">Signing</a><a class="item" href="../playground/">Playground</a><a class="item" href="https://pressjet.dev/docs/">Docs</a><a class="item" href="../blog/">Blog</a><div class="row"><a class="btn sm" href="https://github.com/tonysantana1492/pressjet">GitHub ↗</a><a class="btn sm" href="../beta.html">Install beta</a></div></nav>
+    </header>
+    <!-- /site-header -->
+    <main id="main">
+      <section class="wrap split page-head" style="gap: 24px">
+        <div class="stack" style="gap: 14px; max-width: 720px">
+          <span class="kicker">Features</span>
+          <h1 class="display" style="font-size: clamp(42px, 5vw, 68px)">Everything a document <em>needs</em><span class="dot">.</span></h1>
+          <p class="lede">Layout, pages, barcodes, signatures and standards, in one engine. No plugins to install. Every sample below is a real PressJet render.</p>
+        </div>
+        <nav class="pills" aria-label="Feature groups">
+          <a href="#layout"><svg class="icon s26 tone-sky" aria-hidden="true"><use href="../assets/icons.svg#template" /></svg>Layout and pages</a>
+          <a href="#codes"><svg class="icon s26 tone-plum" aria-hidden="true"><use href="../assets/icons.svg#barcode" /></svg>Marks and codes</a>
+          <a href="#trust"><svg class="icon s26 tone-green" aria-hidden="true"><use href="../assets/icons.svg#seal" /></svg>Trust and standards</a>
+          <a href="#quality"><svg class="icon s26 tone-sun" aria-hidden="true"><use href="../assets/icons.svg#verify" /></svg>Quality checks</a>
+          <a href="#agents"><svg class="icon s26 tone-ember" aria-hidden="true"><use href="../assets/icons.svg#ai" /></svg>Agents and editors</a>
+        </nav>
+      </section>
+
+      <section class="wrap stack" id="layout" style="padding-block: 32px; gap: 18px">
+        <div class="group-head"><svg class="icon s34 tone-sky" aria-hidden="true"><use href="../assets/icons.svg#template" /></svg><h2>Layout and pages</h2><p>Boxes, HTML and page flow</p></div>
+        <div class="grid-cards">
+          <article class="card feature-card"><div class="art"><img src="../assets/features/layout.png" alt="Invoice laid out with rows, columns and gaps, rendered by PressJet" loading="lazy" /></div><div class="body"><span class="kicker" style="font-size: 12px">Flexbox · Native documents</span><b class="title">Lay out with boxes, not coordinates</b><span class="muted">Rows, columns, gaps, borders, rounded corners and colors, with the same Flexbox rules as the web. Text wraps and every box sizes itself.</span><code>{"flexDirection": "row", "gap": 12}</code></div></article>
+          <article class="card feature-card"><div class="art"><img src="../assets/features/html.png" alt="Printed HTML page with page size, margins and a counter, rendered by PressJet" loading="lazy" /></div><div class="body"><span class="kicker" style="font-size: 12px">Print HTML</span><b class="title">Print the HTML you already have</b><span class="muted">@page sizes and margins, repeated table headers, @font-face, page counters and break rules. It compiles to the same engine.</span><code>@page { size: A4; margin: 18mm }</code></div></article>
+          <article class="card feature-card"><div class="art"><img src="../assets/features/pagination.png" alt="Three pages with a repeated header and page numbers, rendered by PressJet" loading="lazy" /></div><div class="body"><span class="kicker" style="font-size: 12px">Headers · Footers · Page numbers</span><b class="title">Flow across pages on its own</b><span class="muted">Content continues onto as many pages as it needs. Fixed nodes repeat on every page, and pageNumber prints the page count.</span><code>{"pageNumberText": "Page {pageNumber} of {totalPages}"}</code></div></article>
+          <article class="card feature-card"><div class="art"><img src="../assets/features/typography.png" alt="Type specimen with Archivo, Times and Courier, rendered by PressJet" loading="lazy" /></div><div class="body"><span class="kicker" style="font-size: 12px">Fonts · Styles · Justify</span><b class="title">Set type with care</b><span class="muted">Archivo, Helvetica, Times and Courier are built in, with real bold and italics. Send your own fonts or install them on the server.</span><code>{"fontFamily": "Archivo", "fontWeight": 700}</code></div></article>
+        </div>
+      </section>
+
+      <section class="wrap stack" id="codes" style="padding-block: 32px; gap: 18px">
+        <div class="group-head"><svg class="icon s34 tone-plum" aria-hidden="true"><use href="../assets/icons.svg#barcode" /></svg><h2>Marks and codes</h2><p>Watermarks, barcodes and per-page proof</p></div>
+        <div class="grid-cards">
+          <article class="card feature-card"><div class="art"><img src="../assets/features/watermark.png" alt="Page with a rotated, translucent DRAFT watermark, rendered by PressJet" loading="lazy" /></div><div class="body"><span class="kicker" style="font-size: 12px">Fixed · Rotated · Translucent</span><b class="title">Mark drafts and copies</b><span class="muted">A fixed node with an absolute position, opacity and a transform sits behind the content of every page.</span><code>{"opacity": 0.12, "transform": "rotate(-35deg)"}</code></div></article>
+          <article class="card feature-card"><div class="art"><div class="codes" style="max-width: 320px"><figure><img src="../assets/barcodes/qr.svg" alt="QR code" width="46" height="46" /><figcaption>QR</figcaption></figure><figure><img src="../assets/barcodes/pdf417.svg" alt="PDF417 code" width="138" height="46" /><figcaption>PDF417</figcaption></figure><figure><img src="../assets/barcodes/datamatrix.svg" alt="Data Matrix code" width="46" height="46" /><figcaption>Data Matrix</figcaption></figure><figure><img src="../assets/barcodes/code128.svg" alt="Code 128 barcode" width="138" height="46" /><figcaption>Code 128</figcaption></figure></div></div><div class="body"><span class="kicker" style="font-size: 12px">QR · PDF417 · Data Matrix · Code 128</span><b class="title">Draw barcodes as vectors</b><span class="muted">Symbols are drawn as shapes, not images, so they stay sharp at any print size. Values may hold the page number.</span><code>{"format": "qr", "value": "https://…"}</code></div></article>
+          <article class="card feature-card"><div class="art"><img src="../assets/features/verification.png" alt="Page with a signed verification code in its margin, rendered by PressJet" loading="lazy" /></div><div class="body"><span class="kicker" style="font-size: 12px">Signed · Per page</span><b class="title">Prove where a page came from</b><span class="muted">Every page carries a code with the document id, a digest and the page number, signed with Ed25519. /v1/verify reads a scanned code back.</span><code>POST /v1/verify</code></div></article>
+        </div>
+      </section>
+
+      <section class="wrap stack" id="trust" style="padding-block: 32px; gap: 18px">
+        <div class="group-head"><svg class="icon s34 tone-green" aria-hidden="true"><use href="../assets/icons.svg#seal" /></svg><h2>Trust and standards</h2><p>Signatures, archives and accessibility</p></div>
+        <div class="grid-cards">
+          <article class="card feature-card"><div class="art"><img src="../assets/features/signature.png" alt="Signed agreement page with a signature line, rendered by PressJet" loading="lazy" /></div><div class="body"><span class="kicker" style="font-size: 12px">PAdES B-B · RSA · SHA-256</span><b class="title">Sign the finished PDF</b><span class="muted">Add a PAdES signature with your PKCS#12 certificate, or send it to people with PressJet Sign.</span><code>POST /v1/sign</code></div></article>
+          <article class="card feature-card"><div class="art"><img src="../assets/features/standards.png" alt="Tagged invoice for PDF/UA and PDF/A, rendered by PressJet" loading="lazy" /></div><div class="body"><span class="kicker" style="font-size: 12px">Archival · Accessible</span><b class="title">Meet archival and accessibility standards</b><span class="muted">PDF/A-2b, PDF/UA-1 or both. Roles build the tag tree screen readers follow; fonts, color profile and metadata are embedded.</span><code>{"conformance": ["pdf-a-2b", "pdf-ua-1"]}</code></div></article>
+        </div>
+      </section>
+
+      <section class="wrap stack" id="quality" style="padding-block: 32px; gap: 18px">
+        <div class="group-head"><svg class="icon s34 tone-sun" aria-hidden="true"><use href="../assets/icons.svg#verify" /></svg><h2>Quality checks</h2><p>Find problems before anyone sees them</p></div>
+        <div class="grid-cards">
+          <article class="card feature-card"><div class="art" aria-hidden="true"><div class="stack" style="gap: 6px; width: 240px"><span class="tag" style="background: #fbf0d4; color: #7a4f00; font-family: var(--mono)">overflows_parent · page 1</span><span class="tag" style="background: #fbf0d4; color: #7a4f00; font-family: var(--mono)">missing_glyph · page 2</span><span class="tag" style="background: #e5eefb; color: #1d4f91; font-family: var(--mono)">stranded_heading · page 2</span></div></div><div class="body"><span class="kicker" style="font-size: 12px">Check before printing</span><b class="title">Catch problems before anyone sees them</b><span class="muted">Missing glyphs, broken words, overflowing boxes and stranded headings. Each finding points to its node and says how to fix it.</span><code>POST /v1/check</code></div></article>
+          <article class="card feature-card"><div class="art" aria-hidden="true"><div class="page-mini" style="width: 150px; height: 130px; padding: 12px; gap: 6px"><span style="height: 30px; border-radius: 3px; background: repeating-linear-gradient(135deg, rgba(21, 39, 34, 0.035) 0 8px, rgba(21, 39, 34, 0.07) 8px 16px)"></span><span style="height: 44px; border-radius: 3px; background: repeating-linear-gradient(135deg, rgba(21, 39, 34, 0.035) 0 8px, rgba(21, 39, 34, 0.07) 8px 16px)"></span><span style="height: 18px; border-radius: 3px; background: repeating-linear-gradient(135deg, rgba(21, 39, 34, 0.035) 0 8px, rgba(21, 39, 34, 0.07) 8px 16px)"></span></div></div><div class="body"><span class="kicker" style="font-size: 12px">The report, as JSON</span><b class="title">A layout report you can read</b><span class="muted">Every box, page and anchor with its position, so tests and tools can check the output.</span><code>{"pages": [{"boxes": […]}]}</code></div></article>
+        </div>
+      </section>
+
+      <section class="wrap stack" id="agents" style="padding-block: 32px; gap: 18px">
+        <div class="group-head"><svg class="icon s34 tone-ember" aria-hidden="true"><use href="../assets/icons.svg#ai" /></svg><h2>Agents and editors</h2><p>MCP, Claude Code and VS Code</p></div>
+        <div class="grid-cards">
+          <article class="card feature-card"><div class="art" aria-hidden="true"><div class="row" style="gap: 6px; justify-content: center; width: 250px"><code class="chip">authoring_guide</code><code class="chip">check_document</code><code class="chip">render_document</code><code class="chip">preview_pages</code><code class="chip">merge_pdfs</code><code class="chip" style="background: var(--ink); color: var(--cream)">sign_pdf</code></div></div><div class="body"><span class="kicker" style="font-size: 12px">MCP · stdio and HTTP</span><b class="title">An MCP server for any agent</b><span class="muted">Agents validate, render, preview, merge and sign PDFs locally. Listed in the MCP Registry as dev.pressjet/pressjet.</span><code>pressjet mcp</code></div></article>
+          <article class="card feature-card"><div class="art" aria-hidden="true"><div class="stack" style="gap: 8px; width: 220px"><span class="small">Output tokens per export, Claude Code</span><span style="height: 14px; border-radius: 0 7px 7px 0; background: #8a948f"></span><span style="height: 14px; width: 61%; border-radius: 0 7px 7px 0; background: var(--accent)"></span><span class="mono" style="font-size: 11px">2,441 → 1,497</span></div></div><div class="body"><span class="kicker" style="font-size: 12px">Claude Code plugin</span><b class="title">Fewer tokens per PDF</b><span class="muted">With the plugin, Claude Code used 38.7% fewer output tokens and 29% less time per export. Codex: 52.8% and 45%.</span><code>/plugin install pressjet --marketplace tonysantana1492/pressjet</code></div></article>
+          <article class="card feature-card"><div class="art" aria-hidden="true"><div style="display: flex; width: 220px; height: 120px; border-radius: 10px; overflow: hidden; box-shadow: 0 8px 20px rgba(21, 39, 34, 0.15)"><span style="width: 60%; background: var(--ink)"></span><span style="width: 40%; background: var(--surface); box-shadow: inset 3px 0 0 var(--accent)"></span></div></div><div class="body"><span class="kicker" style="font-size: 12px">VS Code</span><b class="title">Live preview in your editor</b><span class="muted">PressJet Preview opens a live preview as you save and jumps from a page to its source.</span><code>PressJet: Open Local Preview</code></div></article>
+        </div>
+      </section>
+
+      <section class="wrap" style="padding-top: 48px; padding-bottom: 80px">
+        <div class="cta-box">
+          <h2 class="h3" style="max-width: 620px">Try every feature in the <em>playground</em>.</h2>
+          <a class="btn accent lg" href="../playground/">Open the playground →</a>
+        </div>
+      </section>
+    </main>
+    <!-- site-footer -->
+    <footer class="site-footer">
+      <div class="wrap">
+        <div class="footer-cols">
+          <div class="footer-about">
+            <a class="brand" href="../"><img src="../pressjet-icon.svg" alt="" width="30" height="30" />PressJet</a>
+            <span>A self-hosted engine that turns JSON and HTML into signed, accessible PDFs.</span>
+          </div>
+          <nav aria-label="Product"><b>Product</b><a href="../features/">Features</a><a href="../signing/">Signing</a><a href="../benchmarks/">Benchmarks</a><a href="../playground/">Playground</a><a href="../template-builder/">Template builder</a></nav>
+          <nav aria-label="Developers"><b>Developers</b><a href="../get-started/">Get started</a><a href="../beta.html">Install beta</a><a href="https://pressjet.dev/docs/">Docs</a><a href="../html-to-pdf/">HTML to PDF</a><a href="https://github.com/tonysantana1492/pressjet">GitHub</a></nav>
+          <nav aria-label="Learn"><b>Learn</b><a href="../use-cases/">Use cases</a><a href="../digital-signatures/">Digital signatures</a><a href="../blog/">Blog</a><a href="https://github.com/sponsors/tonysantana1492">Sponsor</a></nav>
+        </div>
+        <div class="footer-base"><span>© 2026 Tony Santana. PressJet is a project by Tony Santana.</span><a href="../assets/NOTICES.txt">Logo and font notices</a></div>
+      </div>
+    </footer>
+    <!-- /site-footer -->
+    <script type="module" src="../assets/common.js"></script>
+  </body>
+</html>

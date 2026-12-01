@@ -2,179 +2,137 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta
-      name="description"
-      content="Six practical guides to exporting PDFs with Pressjet."
-    />
-    <title>Field notes · Pressjet Blog</title>
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="theme-color" content="#f7f5ee" />
+    <title>Field notes · PressJet Blog</title>
     <link rel="icon" href="../pressjet-icon.svg" />
-    <link rel="stylesheet" href="blog.css" />
-    <link rel="stylesheet" href="../assets/code.css" />
-    <link
-      rel="canonical"
-      href="https://pressjet.dev/blog/"
-    />
-    <link rel="alternate" type="application/rss+xml" title="Pressjet Blog" href="feed.xml" />
+    <link rel="preload" href="../assets/fonts/Geist-Variable.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="stylesheet" href="../assets/site.css" />
+    <link rel="canonical" href="https://pressjet.dev/blog/" />
+    <link rel="alternate" type="application/rss+xml" title="PressJet Blog" href="feed.xml" />
     <meta name="robots" content="index, follow, max-image-preview:large" />
+    <meta name="description" content="Six practical guides to exporting PDFs with PressJet: migrations, accessibility, performance, integrations and signing." />
     <meta property="og:type" content="website" />
-    <meta
-      property="og:url"
-      content="https://pressjet.dev/blog/"
-    />
-    <meta property="og:title" content="Field notes · Pressjet Blog" />
-    <meta
-      property="og:description"
-      content="Six practical guides to exporting PDFs with Pressjet."
-    />
-    <meta property="og:site_name" content="Pressjet" />
+    <meta property="og:url" content="https://pressjet.dev/blog/" />
+    <meta property="og:title" content="Field notes · PressJet Blog" />
+    <meta property="og:description" content="Six practical guides to exporting PDFs with PressJet." />
+    <meta property="og:site_name" content="PressJet" />
     <meta property="og:locale" content="en_US" />
-    <meta
-      property="og:image"
-      content="https://pressjet.dev/assets/pressjet-social-invoice-batch.jpg"
-    />
+    <meta property="og:image" content="https://pressjet.dev/assets/pressjet-social-invoice-batch.jpg" />
     <meta property="og:image:type" content="image/jpeg" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
-    <meta
-      property="og:image:alt"
-      content="Pressjet homepage showing the folded P and a 24.4 ms median HTTP time for a 20-page invoice batch."
-    />
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="twitter:title" content="Field notes · Pressjet Blog" />
-    <meta
-      name="twitter:description"
-      content="Six practical guides to exporting PDFs with Pressjet."
-    />
-    <meta
-      name="twitter:image"
-      content="https://pressjet.dev/assets/pressjet-social-invoice-batch.jpg"
-    />
-    <meta
-      name="twitter:image:alt"
-      content="Pressjet homepage showing the folded P and a 24.4 ms median HTTP time for a 20-page invoice batch."
-    />
+    <meta name="twitter:title" content="Field notes · PressJet Blog" />
+    <meta name="twitter:description" content="Six practical guides to exporting PDFs with PressJet." />
+    <meta name="twitter:image" content="https://pressjet.dev/assets/pressjet-social-invoice-batch.jpg" />
   </head>
-  <body>
-    <header>
-      <div class="wrap head">
-        <a class="brand" href="../"
-          ><img alt="" src="../pressjet-icon.svg" />Pressjet</a
-        >
-        <nav aria-label="Main navigation">
-          <a href="../">Product</a
-          ><a class="perf" href="../#benchmarks">Benchmarks</a
-          ><a href="./">Blog</a>
-        </nav>
+  <body data-nav="blog">
+    <!-- site-header -->
+    <a class="skip" href="#main">Skip to content</a>
+    <header class="site-header">
+      <div class="bar">
+        <a class="brand" href="../"><img src="../pressjet-icon.svg" alt="" width="34" height="34" />PressJet</a>
+        <nav class="site-nav" aria-label="Main"><a href="../benchmarks/">Benchmarks</a><a href="../use-cases/">Use cases</a><a href="../features/">Features</a><a href="../signing/">Signing</a><a href="../playground/">Playground</a><a href="https://pressjet.dev/docs/">Docs</a><a href="../blog/" aria-current="page">Blog</a></nav>
+        <div class="header-actions">
+          <a class="gh" href="https://github.com/tonysantana1492/pressjet">GitHub ↗</a>
+          <a class="btn ink sm" href="../get-started/">Get started</a>
+          <button class="menu-toggle" type="button" aria-expanded="false" aria-controls="mobile-menu" aria-label="Open menu"><svg class="open" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg><svg class="close" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+        </div>
       </div>
+      <nav class="mobile-menu" id="mobile-menu" aria-label="Main menu" hidden><a class="item" href="../benchmarks/">Benchmarks</a><a class="item" href="../use-cases/">Use cases</a><a class="item" href="../features/">Features</a><a class="item" href="../signing/">Signing</a><a class="item" href="../playground/">Playground</a><a class="item" href="https://pressjet.dev/docs/">Docs</a><a class="item" href="../blog/" aria-current="page">Blog</a><div class="row"><a class="btn sm" href="https://github.com/tonysantana1492/pressjet">GitHub ↗</a><a class="btn sm" href="../beta.html">Install beta</a></div></nav>
     </header>
-    <main class="wrap">
-      <div class="mast">
-        <div class="kicker"><span class="dot"></span>Pressjet blog</div>
-        <h1>Field <em>notes.</em></h1>
-        <p>Practical guides for the people who build, print and ship PDFs.</p>
-        <p><a href="feed.xml">Subscribe via RSS</a></p>
-      </div>
-      <section class="feature" aria-label="Featured article">
-        <figure class="art" aria-label="Two print proofs of invoice 1042">
-          <img src="../assets/invoice-html.png" alt="" /><img
-            src="../assets/invoice-json.png"
-            alt=""
-          /><span>INVOICE 1042 &nbsp; / &nbsp; MIGRATION PROOFS</span>
-        </figure>
-        <div>
-          <div class="kicker">Migration</div>
-          <h2>
-            <a class="titlelink" href="migrate-one-invoice.html"
-              >Move one invoice off Gotenberg</a
-            >
-          </h2>
-          <p>
-            Keep the HTML, switch one export, and use a real invoice to decide
-            when to move the rest.
-          </p>
-          <a href="migrate-one-invoice.html" class="button"
-            >Read the migration guide ↗</a
-          >
+    <!-- /site-header -->
+    <main id="main">
+      <section class="wrap split page-head" style="gap: 20px">
+        <div class="stack" style="gap: 12px">
+          <span class="kicker">Blog · field notes</span>
+          <h1 class="display" style="font-size: clamp(42px, 5vw, 64px)">Real documents, <em>real numbers</em><span class="dot">.</span></h1>
+        </div>
+        <div class="row" style="flex: 1 1 300px; max-width: 420px; gap: 10px">
+          <label class="search"><svg class="icon s22 tone-pine" aria-hidden="true"><use href="../assets/icons.svg#search" /></svg><input type="search" id="search" aria-label="Search posts" placeholder="Search posts" /></label>
+          <a class="btn sm" href="feed.xml"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#a83214" stroke-width="2.4" aria-hidden="true"><path d="M5 19a1 1 0 1 0 0-.01M5 12a7 7 0 0 1 7 7M5 5a14 14 0 0 1 14 14" /></svg>RSS</a>
         </div>
       </section>
-      <section class="library" aria-label="More articles">
-        <article class="card">
-          <div class="kicker">AI &amp; templates</div>
-          <h3>
-            <a class="titlelink" href="one-layout-two-hundred-labels.html"
-              >One layout, 200 shipping labels</a
-            >
-          </h3>
-          <p>
-            Let the model design a page once. Let the application supply the
-            other 199 records.
-          </p>
-        </article>
-        <article class="card">
-          <div class="kicker">Performance</div>
-          <h3>
-            <a class="titlelink" href="price-a-print-job.html"
-              >What does a 17-page invoice cost to print?</a
-            >
-          </h3>
-          <p>
-            Read wall time, CPU, memory and PDF size together before you choose
-            a renderer.
-          </p>
-        </article>
-        <article class="card">
-          <div class="kicker">Integration</div>
-          <h3>
-            <a class="titlelink" href="export-pdf-in-node.html"
-              >Put Export PDF inside a Node app</a
-            >
-          </h3>
-          <p>
-            Build a packing slip from application data and hand the resulting
-            bytes to the user.
-          </p>
-        </article>
-        <article class="card">
-          <div class="kicker">Accessibility</div>
-          <h3>
-            <a class="titlelink" href="accessible-invoice.html"
-              >Give every invoice amount a column header</a
-            >
-          </h3>
-          <p>
-            Carry the meaning of an HTML table into a tagged PDF, then check the
-            reading order.
-          </p>
-        </article>
-        <article class="card">
-          <div class="kicker">Digital signatures</div>
-          <h3>
-            <a class="titlelink" href="sign-the-final-packet.html"
-              >Sign the packet after the last merge</a
-            >
-          </h3>
-          <p>
-            Assemble an invoice and its terms, apply a PAdES signature, and
-            verify the file you deliver.
-          </p>
-        </article>
+
+      <section class="wrap" style="padding-bottom: 24px">
+        <a class="feature-post" href="sign-the-final-packet.html">
+          <div class="art" aria-hidden="true">
+            <div class="page-mini">
+              <span style="font-size: 10px; font-weight: 700; letter-spacing: 0.08em; color: var(--ink)">PACKET · FINAL</span>
+              <i class="ln" style="height: 4px"></i><i class="ln" style="height: 4px"></i><i class="ln w70" style="height: 4px"></i>
+              <span class="tag ok" style="margin-top: auto; border-radius: 8px; font-size: 11px; font-weight: 700">Signed after the last merge</span>
+            </div>
+          </div>
+          <div class="text">
+            <span class="tag" style="align-self: flex-start; background: var(--accent); color: var(--ink)">Digital signatures</span>
+            <h2>Sign the packet after the last merge</h2>
+            <p>Assemble an invoice and its terms, apply a PAdES signature, and verify the file you deliver.</p>
+            <span style="color: var(--peach); font-weight: 600">Read the post →</span>
+          </div>
+        </a>
+      </section>
+
+      <section class="wrap stack" style="gap: 20px; padding-top: 24px; padding-bottom: 80px">
+        <div class="pills" role="radiogroup" aria-label="Topic" id="topics" hidden>
+          <button type="button" role="radio" aria-checked="true" data-topic="all">All posts</button>
+          <button type="button" role="radio" aria-checked="false" data-topic="Migration">Migration</button>
+          <button type="button" role="radio" aria-checked="false" data-topic="Accessibility">Accessibility</button>
+          <button type="button" role="radio" aria-checked="false" data-topic="Performance">Performance</button>
+          <button type="button" role="radio" aria-checked="false" data-topic="Integration">Integration</button>
+          <button type="button" role="radio" aria-checked="false" data-topic="AI &amp; templates">AI &amp; templates</button>
+        </div>
+        <div class="grid-cards" id="posts">
+          <a class="card post-card" href="migrate-one-invoice.html" data-topic="Migration"><div class="cover" aria-hidden="true" style="--bg: #203932; --fg: #f2efe6">HTML → PDF</div><div class="body"><span class="topic">Migration</span><b>Move one invoice off Gotenberg</b><span>Keep the HTML, switch one export, and use a real invoice to decide when to move the rest.</span></div></a>
+          <a class="card post-card" href="one-layout-two-hundred-labels.html" data-topic="AI &amp; templates"><div class="cover" aria-hidden="true" style="--bg: #efece3; --fg: #152722">200</div><div class="body"><span class="topic">AI &amp; templates</span><b>One layout, 200 shipping labels</b><span>Let the model design a page once. Let the application supply the other 199 records.</span></div></a>
+          <a class="card post-card" href="accessible-invoice.html" data-topic="Accessibility"><div class="cover" aria-hidden="true" style="--bg: #e5eefb; --fg: #152722">PDF/UA</div><div class="body"><span class="topic">Accessibility</span><b>Give every invoice amount a column header</b><span>Carry the meaning of an HTML table into a tagged PDF, then check the reading order.</span></div></a>
+          <a class="card post-card" href="export-pdf-in-node.html" data-topic="Integration"><div class="cover" aria-hidden="true" style="--bg: #152722; --fg: #ffb199">Node</div><div class="body"><span class="topic">Integration</span><b>Put Export PDF inside a Node app</b><span>Build a packing slip from application data and hand the resulting bytes to the user.</span></div></a>
+          <a class="card post-card" href="price-a-print-job.html" data-topic="Performance"><div class="cover" aria-hidden="true" style="--bg: #ffe6dc; --fg: #152722">17 pages</div><div class="body"><span class="topic">Performance</span><b>What does a 17-page invoice cost to print?</b><span>Read wall time, CPU, memory and PDF size together before you choose a renderer.</span></div></a>
+        </div>
+        <p class="muted" id="empty" hidden>No posts match. Try another word.</p>
       </section>
     </main>
+    <!-- site-footer -->
     <footer class="site-footer">
-      <div class="wrap footer-layout">
-        <a class="brand" href="../"
-          ><img src="../pressjet-icon.svg" alt="" />Pressjet</a
-        >
-        <nav class="footer-links" aria-label="Footer">
-          <a href="../#benchmarks">Benchmarks</a>
-          <a href="./">Blog</a>
-          <a href="../beta.html">Install beta</a>
-          <a href="https://github.com/tonysantana1492/pressjet">GitHub ↗</a>
-          <a href="https://github.com/sponsors/tonysantana1492">Sponsor</a>
-        </nav>
-        <p class="footer-copyright">© 2026 Tony Santana. Pressjet is a project by Tony Santana.</p>
+      <div class="wrap">
+        <div class="footer-cols">
+          <div class="footer-about">
+            <a class="brand" href="../"><img src="../pressjet-icon.svg" alt="" width="30" height="30" />PressJet</a>
+            <span>A self-hosted engine that turns JSON and HTML into signed, accessible PDFs.</span>
+          </div>
+          <nav aria-label="Product"><b>Product</b><a href="../features/">Features</a><a href="../signing/">Signing</a><a href="../benchmarks/">Benchmarks</a><a href="../playground/">Playground</a><a href="../template-builder/">Template builder</a></nav>
+          <nav aria-label="Developers"><b>Developers</b><a href="../get-started/">Get started</a><a href="../beta.html">Install beta</a><a href="https://pressjet.dev/docs/">Docs</a><a href="../html-to-pdf/">HTML to PDF</a><a href="https://github.com/tonysantana1492/pressjet">GitHub</a></nav>
+          <nav aria-label="Learn"><b>Learn</b><a href="../use-cases/">Use cases</a><a href="../digital-signatures/">Digital signatures</a><a href="../blog/">Blog</a><a href="https://github.com/sponsors/tonysantana1492">Sponsor</a></nav>
+        </div>
+        <div class="footer-base"><span>© 2026 Tony Santana. PressJet is a project by Tony Santana.</span><a href="../assets/NOTICES.txt">Logo and font notices</a></div>
       </div>
     </footer>
+    <!-- /site-footer -->
+    <script type="module" src="../assets/common.js"></script>
+    <script type="module">
+      const posts = [...document.querySelectorAll("#posts .post-card")];
+      const buttons = [...document.querySelectorAll("#topics button")];
+      const search = document.getElementById("search");
+      let topic = "all";
+      const apply = () => {
+        const words = search.value.trim().toLowerCase();
+        let shown = 0;
+        for (const post of posts) {
+          const visible = (topic === "all" || post.dataset.topic === topic) && post.textContent.toLowerCase().includes(words);
+          post.hidden = !visible;
+          shown += visible;
+        }
+        document.getElementById("empty").hidden = shown > 0;
+      };
+      document.getElementById("topics").hidden = false;
+      for (const button of buttons) {
+        button.addEventListener("click", () => {
+          topic = button.dataset.topic;
+          for (const other of buttons) other.setAttribute("aria-checked", String(other === button));
+          apply();
+        });
+      }
+      search.addEventListener("input", apply);
+    </script>
   </body>
 </html>

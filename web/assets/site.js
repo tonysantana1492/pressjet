@@ -1,766 +1,328 @@
-import { updateCode } from "./code.js";
-import { prepareInvoiceData } from "./invoice-data.js";
+// Home page: benchmark chart, agent study, and the in-browser render playground.
+// Every figure comes from the published data files in this folder.
+import { tabGroup } from "./common.js";
+import { renderOnDevice, batchHtml, pagesPerSecondFraction } from "./render.js";
+import { barRows, engines, fmt, parseCsv, readAsset } from "./bench.js";
 
-async function readAsset(name, type = "json") {
-  const response = await fetch(new URL(name, import.meta.url));
-  if (!response.ok) throw new Error("Could not load " + name);
-  return response[type]();
-}
-const [examples, invoiceBenchmark, invoice, footprint, csv] = await Promise.all(
-  [
-    readAsset("examples.json"),
-    readAsset("invoice-batch-metrics.json"),
-    readAsset("invoices.json"),
-    readAsset("image-sizes.json"),
-    readAsset("service-benchmark-summary.csv", "text"),
-  ],
-);
-const metrics = invoiceBenchmark.measurements;
-const [header, ...records] = csv.trim().split(/\r?\n/);
-const columns = header.split(",");
-const serviceRows = records.map((line) =>
-  Object.fromEntries(
-    line
-      .split(",")
-      .map((v, i) => [columns[i], columns[i] === "engine" ? v : Number(v)]),
-  ),
-);
-function downloadFile(url, filename) {
-  const a = document.createElement("a");
-  a.download = filename;
-  a.href = url;
-  document.body.append(a);
-  a.click();
-  a.remove();
-}
-const $ = (s) => document.querySelector(s);
-let active,
-  busy = false;
-const make = (tag, text) => {
-  const e = document.createElement(tag);
-  if (text !== undefined) e.textContent = text;
-  return e;
-};
-function save(blob, name) {
-  const u = URL.createObjectURL(blob),
-    a = make("a");
-  a.href = u;
-  a.download = name;
-  document.body.append(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(u), 10000);
-}
-const saveJSON = (v, n) =>
-  save(new Blob([JSON.stringify(v, null, 2)], { type: "application/json" }), n);
-function previewDoc(el, d) {
-  el.replaceChildren();
-  el.append(make("h3", d.title), make("p", d.intro));
-  d.sections.forEach((s) => {
-    const row = make("div");
-    row.append(make("h4", s.label), make("p", s.example));
-    el.append(row);
-  });
-}
-function selectSample(i) {
-  if (busy) return;
-  active = examples[i];
-  $("#brief").value = active.prompt;
-  $("#live-data").value = JSON.stringify(active.input ?? active.data, null, 2);
-  $("#sheet").className = "sheet";
-  const images = active.images ?? [active.image];
-  const navigation = $("#preview-pages");
-  navigation.replaceChildren();
-  const showPage = (index) => {
-    const image = make("img");
-    image.src = images[index];
-    image.alt = active.name + " · Page " + (index + 1);
-    const proof = make("a");
-    proof.href = images[index];
-    proof.target = "_blank";
-    proof.rel = "noopener";
-    proof.setAttribute("aria-label", "Open full-size preview of " + image.alt);
-    proof.append(image);
-    $("#sheet").replaceChildren(proof);
-    $("#previewLabel").textContent =
-      "Native PDF / A4 · " + (index + 1) + " of " + images.length;
-    for (const [page, button] of Array.from(navigation.children).entries()) {
-      button.setAttribute("aria-pressed", String(page === index));
-    }
-  };
-  if (images.length > 1) {
-    for (const [index] of images.entries()) {
-      const button = make("button", "Page " + (index + 1));
-      button.type = "button";
-      button.className = "pill";
-      button.onclick = () => showPage(index);
-      navigation.append(button);
+const $ = (selector) => document.querySelector(selector);
+const svgNS = "http://www.w3.org/2000/svg";
+
+// ---------------------------------------------------------------- Benchmarks
+function scalingChart(rows) {
+  const xs = { 1: 90, 100: 385, 500: 680 };
+  const y = (v) => 320 - (Math.log10(v) / Math.log10(5000)) * 300;
+  const color = (id) => (id === "pressjet" ? "#ff6038" : id === "pressjet-html" ? "#ffb199" : "#6f8179");
+  const order = ["gotenberg", "browserless", "dompdf", "weasyprint", "react-pdf", "jspdf", "pressjet-html", "pressjet"];
+  let svg = `<svg class="lines-chart" viewBox="0 0 820 360" role="img" aria-label="Median time by invoice size on a log scale. PressJet JSON is the fastest at every size."><title>Median time by invoice size</title>`;
+  for (const v of [1, 10, 100, 1000]) {
+    svg += `<line x1="70" x2="700" y1="${y(v)}" y2="${y(v)}" stroke="#2f4a41"/><text x="60" y="${y(v) + 4}" text-anchor="end" fill="#9fb0a9" font-size="12" font-family="Geist Mono, monospace">${v >= 1000 ? "1 s" : v + " ms"}</text>`;
+  }
+  svg += `<g fill="#9fb0a9" font-size="12" font-family="Geist, sans-serif"><text x="90" y="350">1 item</text><text x="385" y="350" text-anchor="middle">100 items</text><text x="680" y="350" text-anchor="end">500 items</text></g>`;
+  for (const id of order) {
+    const points = rows.filter((row) => row.engine === id).sort((a, b) => a.rows - b.rows);
+    const hi = id.startsWith("pressjet");
+    svg += `<polyline fill="none" stroke="${color(id)}" stroke-width="${hi ? 3 : 1.5}" stroke-linejoin="round" points="${points.map((p) => xs[p.rows] + "," + y(p.median_latency_ms).toFixed(1)).join(" ")}"/>`;
+    for (const p of points) {
+      svg += `<circle cx="${xs[p.rows]}" cy="${y(p.median_latency_ms).toFixed(1)}" r="${hi ? 5 : 4}" fill="${color(id)}" stroke="#19302a" stroke-width="2"><title>${engines[id].name}, ${p.rows} ${p.rows === 1 ? "item" : "items"}: ${fmt(p.median_latency_ms)} ms</title></circle>`;
     }
   }
-  showPage(0);
-  $("#pdf").textContent = "Download sample PDF ↓";
-  updateCode($("#code"), JSON.stringify(active.template, null, 2), "json");
-  $("#invoice-data-note").hidden = active.kind !== "invoice";
-  $("#status").textContent =
-    active.kind === "invoice"
-      ? "Edit quantities, prices, tax or deposit. Pressjet recalculates the balance when you render."
-      : "Edit the sample data or draft a template with your browser's local model.";
-  [...$("#samples").children].forEach((b, j) =>
-    b.setAttribute("aria-pressed", String(i === j)),
+  const at500 = (id) => rows.find((row) => row.engine === id && row.rows === 500).median_latency_ms;
+  svg += `<g font-size="13" font-weight="600" font-family="Geist, sans-serif"><text x="712" y="${y(at500("pressjet")) + 18}" fill="#ffb199">PressJet JSON</text><text x="712" y="${y(at500("react-pdf")) - 4}" fill="#c8d2cd">react-pdf</text><text x="712" y="${y(at500("gotenberg")) + 4}" fill="#c8d2cd">Gotenberg</text></g></svg>`;
+  return svg;
+}
+
+async function benchmarks() {
+  const tabs = $("#metric-tabs");
+  if (!tabs) return;
+  const rows = parseCsv(await readAsset("service-benchmark-summary.csv", "text"));
+  const at500 = rows.filter((row) => row.rows === 500);
+  const metrics = {
+    time: ["median_latency_ms", "ms", "Median time per invoice", "HTTP round trip with PDF download · lower is better"],
+    cpu: ["median_cpu_ms", "ms", "CPU time per invoice", "Processor time spent per request · lower is better"],
+    ram: ["median_peak_sampled_mib", "MiB", "Peak memory while rendering", "Highest sampled RAM per engine · lower is better"],
+    scale: [null, "ms", "Time as the invoice grows", "1, 100 and 500 items · log scale · lower is better"],
+  };
+  const show = (metric) => {
+    const [key, unit, title, sub] = metrics[metric];
+    $("#chart-title").textContent = title;
+    $("#chart-sub").textContent = sub;
+    $("#bars").hidden = !key;
+    $("#lines").hidden = !!key;
+    if (key) barRows($("#bars"), at500, key, unit, metric === "ram");
+    else $("#lines").innerHTML = scalingChart(rows);
+  };
+  tabs.hidden = false;
+  const buttons = [...tabs.querySelectorAll("button")];
+  for (const button of buttons) {
+    button.addEventListener("click", () => {
+      for (const other of buttons) other.setAttribute("aria-selected", String(other === button));
+      show(button.dataset.metric);
+    });
+  }
+}
+
+// ---------------------------------------------------------------- Gauge
+function drawTicks(group, fraction, animate) {
+  const n = 41;
+  group.replaceChildren();
+  for (let i = 0; i < n; i++) {
+    const f = i / (n - 1);
+    const a = Math.PI - f * Math.PI;
+    const major = i % 5 === 0;
+    const r1 = major ? 112 : 118;
+    const line = document.createElementNS(svgNS, "line");
+    line.setAttribute("x1", (160 + r1 * Math.cos(a)).toFixed(1));
+    line.setAttribute("y1", (160 - r1 * Math.sin(a)).toFixed(1));
+    line.setAttribute("x2", (160 + 132 * Math.cos(a)).toFixed(1));
+    line.setAttribute("y2", (160 - 132 * Math.sin(a)).toFixed(1));
+    line.setAttribute("stroke", f <= fraction ? (f > 0.8 ? "#ffb199" : "#ff6038") : "#22372f");
+    line.setAttribute("stroke-width", major ? 3 : 2);
+    line.setAttribute("stroke-linecap", "round");
+    if (animate) line.style.animation = `pj-tick 3.2s ease-out ${(f * 1.4).toFixed(2)}s infinite both`;
+    group.append(line);
+  }
+}
+
+async function demoGauge() {
+  const svg = $(".demo-gauge");
+  if (!svg) return;
+  const http = await readAsset("invoice-batch-http.json");
+  const ours = http.pages["200"]["Pressjet JSON"].median_ms;
+  const g = document.createElementNS(svgNS, "g");
+  drawTicks(g, 0.93, true);
+  for (const line of g.children) line.setAttribute("stroke", "#ff6038");
+  svg.append(g);
+  svg.insertAdjacentHTML(
+    "beforeend",
+    `<path d="M 52 160 A 108 108 0 0 1 268 160" fill="none" stroke="#2f4a41"/><text x="160" y="132" text-anchor="middle" fill="#f2efe6" font-size="34" font-weight="600" font-family="Geist Mono, monospace">${ours.toFixed(1)}</text><text x="160" y="152" text-anchor="middle" fill="#9fb0a9" font-size="11" font-family="Geist Mono, monospace" letter-spacing="2">MS · 200 PAGES</text>`,
   );
 }
-examples.forEach((s, i) => {
-  const b = make("button", s.name);
-  b.className = "pill";
-  b.type = "button";
-  b.onclick = () => selectSample(i);
-  $("#samples").append(b);
-});
-selectSample(0);
-$("#pdf").onclick = () => {
-  if (active.pdf) {
-    downloadFile(active.pdf, active.name + ".pdf");
-  } else $("#render-live").click();
-};
-$("#template").onclick = () => saveJSON(active.template, "template.json");
-$("#data").onclick = () => saveJSON(active.data, "data.json");
-const schema = {
-  type: "object",
-  properties: {
-    title: { type: "string" },
-    intro: { type: "string" },
-    sections: {
-      type: "array",
-      items: {
-        type: "object",
-        properties: { label: { type: "string" }, example: { type: "string" } },
-        required: ["label", "example"],
-        additionalProperties: false,
-      },
-    },
+
+// ---------------------------------------------------------------- Agents
+// bench/agents/results/2026-11-29-phase2/README.md: means over 20 sessions per side.
+const agentStudy = {
+  claude: {
+    base: [2441, 19.9],
+    pj: [1497, 14.1],
+    stats: [
+      ["Output tokens", "−38.7%", "2,441 → 1,497 per export"],
+      ["Session time", "−29.0%", "19.9 s → 14.1 s"],
+      ["Total input", "−11.7%", "120,178 → 106,155 tokens"],
+      ["PDFs passing", "20/20", "Every PressJet PDF passed its checks"],
+    ],
+    tasks: [["Invoice", 15, 39, 28], ["Report", 1, 47, 38], ["Data sheet", 22, 47, 36], ["Contract", 9, 20, 13]],
   },
-  required: ["title", "intro", "sections"],
-  additionalProperties: false,
+  codex: {
+    base: [2178, 51.9],
+    pj: [1028, 28.5],
+    stats: [
+      ["Output tokens", "−52.8%", "2,178 → 1,028 per export"],
+      ["Session time", "−45.0%", "51.9 s → 28.5 s"],
+      ["Total input", "−37.5%", "139,288 → 86,998 tokens"],
+      ["PDFs passing", "20/20", "Default workflow: 19/20"],
+    ],
+    tasks: [["Invoice", 45, 62, 54], ["Report", 44, 55, 47], ["Data sheet", 21, 46, 38], ["Contract", 34, 43, 36]],
+  },
 };
-const validText = (s, n) =>
-  typeof s === "string" && s.trim().length > 0 && s.length <= n;
-function compile(d) {
-  if (
-    !validText(d.title, 64) ||
-    !validText(d.intro, 160) ||
-    !Array.isArray(d.sections) ||
-    !d.sections.length ||
-    d.sections.length > 5 ||
-    !d.sections.every(
-      (s) => s && validText(s.label, 48) && validText(s.example, 140),
-    )
-  )
-    throw Error("shape");
-  const data = { intro: d.intro },
-    text = (s, style) => ["text", { style }, s];
-  const page = [
-    "page",
-    {
-      size: "A4",
-      style: { padding: 46, fontFamily: "Helvetica", color: "#202020" },
-    },
-    text(d.title, { fontSize: 30, fontWeight: "bold", marginBottom: 12 }),
-    text(["field", "intro"], { fontSize: 13, marginBottom: 14 }),
-  ];
-  d.sections.forEach((s, i) => {
-    const k = "section" + (i + 1);
-    data[k] = s.example;
-    page.push([
-      "view",
-      {
-        style: {
-          borderTopWidth: 1,
-          borderTopColor: "#d0d0d0",
-          paddingTop: 8,
-          marginBottom: 12,
-        },
-      },
-      text(s.label, { fontSize: 14, fontWeight: "bold" }),
-      text(["field", k], { fontSize: 12, marginTop: 4 }),
-    ]);
-  });
-  return {
-    template: { v: 1, root: ["document", { title: d.title }, page] },
-    data,
+
+function agents() {
+  const tabs = $("#agent-tabs");
+  if (!tabs) return;
+  let agent = "claude";
+  let measure = "out";
+  const restart = () => {
+    const race = $("#race");
+    race.replaceWith(race.cloneNode(true));
   };
+  const renderTasks = () => {
+    const column = { in: 1, out: 2, time: 3 }[measure];
+    $("#task-bars").innerHTML = agentStudy[agent].tasks
+      .map((task) => `<div class="task"><b>${task[0]}</b><span class="alone"></span><span class="lbl">alone</span><span class="with" style="width:${100 - task[column]}%"></span><span class="delta">−${task[column]}%</span></div>`)
+      .join("");
+  };
+  const renderAgent = () => {
+    const study = agentStudy[agent];
+    const set = (key, value) => (document.querySelector(`[data-k="${key}"]`).textContent = value);
+    set("base-tokens", study.base[0].toLocaleString("en-US"));
+    set("base-time", study.base[1] + " s");
+    set("pj-tokens", study.pj[0].toLocaleString("en-US"));
+    set("pj-time", study.pj[1] + " s");
+    document.querySelector('[data-k="pj-tokens-bar"]').style.width = Math.round((study.pj[0] / study.base[0]) * 100) + "%";
+    document.querySelector('[data-k="pj-time-bar"]').style.width = Math.round((study.pj[1] / study.base[1]) * 100) + "%";
+    $("#agent-stats").innerHTML = study.stats
+      .map(([label, big, detail]) => `<div class="stat"><span class="label">${label}</span><span class="big">${big}</span><span class="detail">${detail}</span></div>`)
+      .join("");
+    renderTasks();
+    restart();
+  };
+  const wire = (list, attribute, apply) => {
+    const buttons = [...list.querySelectorAll("button")];
+    for (const button of buttons)
+      button.addEventListener("click", () => {
+        for (const other of buttons) other.setAttribute("aria-selected", String(other === button));
+        apply(button.dataset[attribute]);
+      });
+  };
+  wire(tabs, "agent", (value) => {
+    agent = value;
+    renderAgent();
+  });
+  wire($("#task-tabs"), "task", (value) => {
+    measure = value;
+    renderTasks();
+  });
+  $("#replay").addEventListener("click", restart);
 }
-const opts = {
-  expectedInputs: [{ type: "text", languages: ["en"] }],
-  expectedOutputs: [{ type: "text", languages: ["en"] }],
-};
-function offlineBrief(brief) {
-  const kinds = [
-    /invoice|factura/i,
-    /dispatch|shipment|delivery slip|packing|albar[aá]n|env[ií]o/i,
-    /project|brief|proyecto/i,
-    /meeting|agenda|reuni[oó]n/i,
-  ];
-  const found = kinds
-    .map((k, i) => (k.test(brief) ? i : -1))
-    .filter((i) => i >= 0);
-  if (found.length !== 1) {
-    $("#status").textContent =
-      "Offline sample matcher: try an invoice, a dispatch slip, a project brief or a meeting agenda. New layouts require a supported local model.";
-    return;
-  }
-  busy = false;
-  selectSample(found[0]);
-  $("#brief").value = brief;
-  $("#status").textContent =
-    "Offline sample match · " +
-    active.name +
-    ". This is a prepared template. Download its native PDF or reuse its JSON.";
-}
-$("#form").onsubmit = async (e) => {
-  e.preventDefault();
-  if (busy) return;
-  const status = $("#status"),
-    brief = $("#brief").value.trim();
-  if (!brief) return;
-  const lm = globalThis.LanguageModel;
-  if (!lm) {
-    offlineBrief(brief);
-    return;
-  }
-  busy = true;
-  $("#generate").disabled = true;
-  $("#brief").disabled = true;
-  [...$("#samples").children].forEach((b) => (b.disabled = true));
-  let session;
-  try {
-    const v = await lm.availability(opts);
-    if (v === "unavailable") {
-      offlineBrief(brief);
+
+// ---------------------------------------------------------------- Playground
+async function playground() {
+  const renderButton = $("#render");
+  if (!renderButton) return;
+  const [examples, invoices, http] = await Promise.all([
+    readAsset("examples.json"),
+    readAsset("invoices.json"),
+    readAsset("invoice-batch-http.json"),
+  ]);
+  const invoice = examples.find((example) => example.kind === "invoice");
+  $("#html-source").value = invoices.html.body.html;
+  $("#json-source").value = JSON.stringify(invoice.input, null, 2);
+  const source = tabGroup(document.querySelector('[data-tabs="source"]'));
+
+  let uploaded = null;
+  const file = $("#file");
+  const drop = $("#drop");
+  const accept = async (picked) => {
+    if (!picked) return;
+    if (picked.size > 2 * 1024 * 1024) {
+      $("#caption").textContent = "That file is over 2 MB. Try a smaller invoice.";
       return;
     }
-    status.textContent =
-      v === "available"
-        ? "Drafting a template on this device…"
-        : "Preparing the browser model. The first download can take a few minutes…";
-    session = await lm.create({
-      ...opts,
-      monitor(m) {
-        m.addEventListener("downloadprogress", (e) => {
-          if (e.total)
-            status.textContent =
-              "Downloading the local model · " +
-              Math.round((100 * e.loaded) / e.total) +
-              "%";
-        });
-      },
-    });
-    status.textContent = "Drafting a template on this device…";
-    const reply = await session.prompt(
-      "Design a reusable English document for this brief. Give a title of at most 60 characters, an intro of at most 150 characters, and 2 to 4 sections. Each section has a concise label and short fictional sample text under 120 characters. Brief: " +
-        brief,
-      { responseConstraint: schema },
-    );
-    const d = JSON.parse(reply),
-      modelDoc = compile(d);
-    active = modelDoc;
-    $("#live-data").value = JSON.stringify(
-      active.input ?? active.data,
-      null,
-      2,
-    );
-    $("#sheet").className = "sheet custom";
-    $("#preview-pages").replaceChildren();
-    $("#invoice-data-note").hidden = true;
-    previewDoc($("#sheet"), d);
-    previewDoc($("#printout"), d);
-    $("#previewLabel").textContent = "Browser layout preview / A4";
-    $("#pdf").textContent = "Render draft PDF ↓";
-    updateCode($("#code"), JSON.stringify(active.template, null, 2), "json");
-    [...$("#samples").children].forEach((b) =>
-      b.setAttribute("aria-pressed", "false"),
-    );
-    status.textContent =
-      "Drafted on this device. Export the PDF with the Pressjet engine or download the template and data.";
-  } catch (err) {
-    status.textContent =
-      "The local model could not complete this brief. Try a shorter request or choose a sample.";
-  } finally {
-    session?.destroy();
-    busy = false;
-    $("#generate").disabled = false;
-    $("#brief").disabled = false;
-    [...$("#samples").children].forEach((b) => (b.disabled = false));
-  }
-};
-const agents = {
-  Codex: [
-    2178.05,
-    1027.85,
-    "52.8%",
-    "Total input fell 37.5% and session time 45.0%. All 20 Pressjet PDFs passed.",
-  ],
-  "Claude Code": [
-    2440.95,
-    1496.75,
-    "38.7%",
-    "Total input fell 11.7% and session time 29.0%. All 20 Pressjet PDFs passed.",
-  ],
-};
-function agentChart() {
-  const [a, b, s, n] = agents[$("#agent").value];
-  $("#saving").textContent = s;
-  $("#agentNote").textContent = n;
-  const bars = $("#bars");
-  bars.replaceChildren();
-  [a, b].forEach((v, i) => {
-    const label = make("div");
-    label.className = "barlabel";
-    label.append(
-      make("span", i ? "Pressjet" : "Default"),
-      make(
-        "b",
-        v.toLocaleString("en-US", { maximumFractionDigits: 1 }) + " tokens",
-      ),
-    );
-    const bar = make("div");
-    bar.className = "bar" + (i ? " ac" : "");
-    const fill = make("i");
-    fill.style.width = (v / Math.max(a, b)) * 100 + "%";
-    bar.append(fill);
-    bars.append(label, bar);
-  });
-}
-$("#agent").onchange = agentChart;
-agentChart();
-function perf() {
-  const idx = Number($("#pages").value),
-    r = metrics[idx],
-    k = $("#metric").value,
-    unit = k === "ms" ? "ms" : "MiB";
-  $("#reading").textContent =
-    r[k].toLocaleString("en-US", {
-      minimumFractionDigits: 1,
-      maximumFractionDigits: 1,
-    }) +
-    " " +
-    unit;
-  $("#renderLabel").textContent =
-    (k === "ms" ? "Median wall time" : "Median peak RSS") +
-    " · " +
-    r.pages +
-    (r.pages === 1 ? " physical page" : " physical pages");
-  $("#pages").setAttribute("aria-valuetext", r.pages + " pages");
-  const p = metrics.map((d, j) => [
-    9 + j * 83,
-    70 - (55 * d[k]) / Math.max(...metrics.map((m) => m[k])),
-  ]);
-  const svg = $("#trace");
-  svg.replaceChildren();
-  function add(tag, attrs) {
-    const n = document.createElementNS("http://www.w3.org/2000/svg", tag);
-    for (const [key, value] of Object.entries(attrs))
-      n.setAttribute(key, value);
-    svg.append(n);
-    return n;
-  }
-  for (const y of [15, 42, 70])
-    add("line", { x1: 8, x2: 343, y1: y, y2: y, stroke: "#ccd3c5" });
-  add("polyline", {
-    points: p.map((pt) => pt.join(",")).join(" "),
-    fill: "none",
-    stroke: "#455f50",
-    "stroke-width": 2,
-  });
-  p.forEach(([x, y], j) => {
-    const n = add("circle", {
-      cx: x,
-      cy: y,
-      r: j === idx ? 5.8 : 3.5,
-      fill: j === idx ? "#b73919" : "#526957",
-    });
-    n.style.cursor = "pointer";
-    n.onclick = () => {
-      $("#pages").value = j;
-      perf();
-    };
-    const t = document.createElementNS(n.namespaceURI, "title");
-    t.textContent = metrics[j].pages + " pages, " + metrics[j][k] + " " + unit;
-    n.append(t);
-  });
-  svg.setAttribute(
-    "aria-label",
-    "Median " +
-      (k === "ms" ? "elapsed time" : "peak memory") +
-      " at 1, 10, 50, 100 and 200 pages: " +
-      metrics.map((m) => m[k] + " " + unit).join(", "),
-  );
-}
-const selectedPages = Number(new URLSearchParams(location.search).get("pages"));
-const selectedSize = metrics.findIndex(
-  (entry) => entry.pages === selectedPages,
-);
-if (selectedSize !== -1) $("#pages").value = selectedSize;
-$("#pages").oninput = perf;
-$("#metric").onchange = perf;
-perf();
-$("#raw").onclick = () =>
-  downloadFile(
-    "assets/invoice-batch-metrics.json",
-    "invoice-batch-metrics.json",
-  );
-const engineNames = {
-  pressjet: "Pressjet JSON",
-  "pressjet-html": "Pressjet HTML",
-  gotenberg: "Gotenberg",
-  browserless: "Browserless",
-  weasyprint: "WeasyPrint",
-  "react-pdf": "react-pdf",
-  dompdf: "dompdf",
-  jspdf: "jsPDF",
-};
-const measures = {
-  median_latency_ms: ["Median HTTP time", "ms", "time"],
-  p95_latency_ms: ["p95 HTTP time", "ms", "time"],
-  median_cpu_ms: ["CPU time per request", "ms", "CPU time"],
-  median_peak_sampled_mib: ["Median sampled peak RAM", "MiB", "peak RAM"],
-  median_pdf_kib: ["Median output file size", "KiB", "PDF size"],
-};
-const pretty = (n, places = 2) =>
-  Number(n).toLocaleString("en-US", { maximumFractionDigits: places });
-function barRow(label, value, maximum, formatted, classes) {
-  const row = make("div");
-  row.className = "raceRow " + classes;
-  const track = make("span"),
-    fill = make("i");
-  track.className = "track";
-  fill.style.width = (value / maximum) * 100 + "%";
-  track.append(fill);
-  row.append(make("span", label), track, make("b", formatted));
-  return row;
-}
-const peers = [...new Set(serviceRows.map((row) => row.engine))].filter(
-  (engine) => engine !== "pressjet" && engine !== "pressjet-html",
-);
-function comparisonNote(value, other) {
-  const percent = (100 * (value - other)) / other;
-  const rounded = pretty(Math.abs(percent), 1);
-  if (Math.abs(percent) < 0.05) return "Even (to 0.1%)";
-  return rounded + "% " + (percent < 0 ? "lower" : "higher");
-}
-function compareRow(
-  id,
-  value,
-  maximum,
-  unit,
-  focus,
-  baseline,
-  places,
-  name = engineNames[id] ?? id,
-) {
-  const row = barRow(
-    name,
-    value,
-    maximum,
-    pretty(value, places) + " " + unit,
-    id === focus ? "pj hot" : "",
-  );
-  const note = make(
-    "span",
-    id === focus ? "Reference" : comparisonNote(baseline, value),
-  );
-  note.className =
-    "versus" + (id === focus ? " neutral" : baseline > value ? " higher" : "");
-  row.append(note);
-  row.dataset.engine = id;
-  if (new URLSearchParams(location.search).get("peer") === id)
-    row.classList.add("selected");
-  return row;
-}
-function serviceChart() {
-  const k = $("#measure").value,
-    id = $("#focus").value,
-    size = Number($("#workload").value);
-  const rows = serviceRows
-    .filter(
-      (r) => r.rows === size && (r.engine === id || peers.includes(r.engine)),
-    )
-    .sort((a, b) => a[k] - b[k]);
-  const a = rows.find((r) => r.engine === id)[k],
-    unit = measures[k][1],
-    pages = { 1: 1, 100: 4, 500: 17 }[size];
-  $("#focusName").textContent = engineNames[id];
-  $("#readingService").textContent = pretty(a) + " " + unit;
-  $("#metricName").textContent = measures[k][0];
-  $("#contextService").textContent =
-    size +
-    " invoice " +
-    (size === 1 ? "item" : "items") +
-    " · " +
-    pages +
-    " printed " +
-    (pages === 1 ? "page" : "pages");
-  $("#formatNote").textContent =
-    "Gotenberg, Browserless and WeasyPrint render the invoice HTML. dompdf uses an HTML table, jsPDF builds the invoice with AutoTable, and react-pdf builds React components. " +
-    (id === "pressjet"
-      ? "Pressjet renders the equivalent native JSON tree."
-      : "Pressjet compiles the same HTML in its API.");
-  $("#chartTitle").textContent = measures[k][0];
-  $("#vsLegend").textContent =
-    "Percentages show how much lower or higher " +
-    engineNames[id] +
-    " measured relative to each competitor.";
-  $("#rank").replaceChildren(
-    ...rows.map((r) =>
-      compareRow(r.engine, r[k], rows.at(-1)[k], unit, id, a, 2),
-    ),
-  );
-}
-const params = new URLSearchParams(location.search);
-const selectors = { input: "focus", items: "workload", metric: "measure" };
-for (const [key, id] of Object.entries(selectors)) {
-  const control = document.getElementById(id),
-    value = params.get(key);
-  if ([...control.options].some((option) => option.value === value))
-    control.value = value;
-  control.addEventListener("change", () => {
-    params.set(key, control.value);
-    history.replaceState(null, "", "?" + params.toString() + "#benchmarks");
-    serviceChart();
-  });
-}
-serviceChart();
-$("#share").addEventListener("click", async () => {
-  const link = new URL(location.href);
-  link.hash = "benchmarks";
-  for (const [key, id] of Object.entries(selectors))
-    link.searchParams.set(key, document.getElementById(id).value);
-  try {
-    await navigator.clipboard.writeText(link.href);
-    $("#share").textContent = "Link copied ✓";
-  } catch {
-    location.href = link.href;
-    $("#share").textContent = "Copy the address in your browser";
-  }
-});
-function imageChart() {
-  const k = $("#sizeMode").value,
-    id = "pressjet";
-  const entries = [id, ...peers]
-    .filter((engine) => Number.isFinite(footprint[engine]?.[k]))
-    .map((engine) => [engine, footprint[engine][k] / 1048576])
-    .sort((a, b) => a[1] - b[1]);
-  const a = entries.find((r) => r[0] === id)[1];
-  $("#imageCompareKey").textContent =
-    "Pressjet image (JSON and HTML) relative to each competitor";
-  $("#imagechart").replaceChildren(
-    ...entries.map(([engine, v]) =>
-      compareRow(
-        engine,
-        v,
-        entries.at(-1)[1],
-        "MiB",
-        id,
-        a,
-        1,
-        engine === id ? "Pressjet" : engineNames[engine],
-      ),
-    ),
-  );
-}
-$("#sizeMode").onchange = imageChart;
-imageChart();
-$("#imagesRaw").onclick = () =>
-  saveJSON(
-    {
-      date: "2026-11-29",
-      platform: "linux/amd64",
-      units: "bytes",
-      method:
-        "Docker Engine GET /images/{name}/json?manifests=1. Select the available linux/amd64 image manifest. Content = Size.Content. Unpacked = ImageData.Size.Unpacked. The Pressjet image serves both JSON and HTML.",
-      images: footprint,
-    },
-    "container-image-sizes.json",
-  );
-
-let format = "json";
-function showFormat(f) {
-  format = f;
-  const a = invoice[f],
-    html = f === "html";
-  $("#jsonTab").setAttribute("aria-pressed", String(!html));
-  $("#htmlTab").setAttribute("aria-pressed", String(html));
-  $("#endpoint").textContent = "POST " + a.path;
-  $("#fmtDesc").textContent = html
-    ? "Populated markup and print CSS, compiled by the Pressjet API."
-    : "The invoice uses native text and views for the line-item table, billing details and totals.";
-  updateCode(
-    $("#sourcecode"),
-    html ? a.body.html : JSON.stringify(a.body, null, 2),
-    html ? "xml" : "json",
-  );
-  $("#proof").src = a.image;
-  $("#open-proof").href = a.image;
-  $("#proof").alt =
-    "Invoice 1042 rendered from " + (html ? "HTML" : "native JSON");
-  $("#bytecount").textContent = pretty(a.bytes / 1024, 1) + " KiB · PDF";
-}
-$("#jsonTab").onclick = () => showFormat("json");
-$("#htmlTab").onclick = () => showFormat("html");
-showFormat("json");
-$("#examplePDF").onclick = () =>
-  downloadFile(invoice[format].pdf, "invoice-1042-" + format + ".pdf");
-$("#signed").onclick = () =>
-  downloadFile(invoice.signed, "invoice-1042-test-signed.pdf");
-$("#getrequest").onclick = () =>
-  saveJSON(invoice[format].body, "invoice-1042-" + format + "-request.json");
-let idleRenderWorker;
-function renderOnDevice(request) {
-  return new Promise((resolve, reject) => {
-    const worker = idleRenderWorker ?? new Worker(new URL("./render-worker.js", import.meta.url), {
-      type: "module",
-    });
-    idleRenderWorker = undefined;
-    const finish = (reuse = false) => {
-      clearTimeout(timer);
-      worker.onmessage = null;
-      worker.onerror = null;
-      if (reuse && !idleRenderWorker) idleRenderWorker = worker;
-      else worker.terminate();
-    };
-    const timer = setTimeout(() => {
-      finish();
-      reject(Error("The local render timed out. Try fewer records."));
-    }, 60000);
-    worker.onerror = () => {
-      finish();
-      reject(
-        Error("Could not start the browser renderer. Reload and try again."),
-      );
-    };
-    worker.onmessage = ({ data: result }) => {
-      finish(!result.error);
-      if (result.error) reject(Error(result.error));
-      else resolve(result);
-    };
-    worker.postMessage(request);
-  });
-}
-async function exportOnDevice(button, status, values, filename) {
-  button.disabled = true;
-  status.textContent = "Loading the local engine and rendering…";
-  try {
-    const { pdf, elapsed, diagnostics } = await renderOnDevice(await values());
-    save(new Blob([pdf], { type: "application/pdf" }), filename);
-    status.textContent =
-      "Rendered on your device in " +
-      elapsed.toFixed(1) +
-      " ms · " +
-      (pdf.byteLength / 1024).toFixed(1) +
-      " KiB. Time excludes engine download and compilation." +
-      (diagnostics?.length ? " " + diagnostics[0].message : "");
-  } catch (error) {
-    status.textContent = error.message;
-  } finally {
-    button.disabled = false;
-  }
-}
-$("#html-form").onsubmit = (event) => {
-  event.preventDefault();
-  const html = $("#live-html").value;
-  if (!html.trim()) {
-    $("#html-status").textContent = "Enter some HTML to render.";
-    return;
-  }
-  exportOnDevice(
-    $("#render-html"),
-    $("#html-status"),
-    () => ({ html }),
-    "pressjet-html.pdf",
-  );
-};
-$("#render-live").onclick = () =>
-  exportOnDevice(
-    $("#render-live"),
-    $("#status"),
-    () => {
-      const data = JSON.parse($("#live-data").value);
-      return {
-        template: active.template,
-        data: active.kind === "invoice" ? prepareInvoiceData(data) : data,
-      };
-    },
-    "pressjet-export.pdf",
-  );
-$("#run-size").onclick = () => {
-  const count = metrics[Number($("#pages").value)].pages;
-  exportOnDevice(
-    $("#run-size"),
-    $("#run-result"),
-    async () => ({
-      invoiceBatch: {
-        pages: count,
-        sample: examples.find((example) => example.kind === "invoice"),
-        logo: await readAsset("invoice-batch-mark.json"),
-      },
-    }),
-    `invoice-batch-${count}.pdf`,
-  );
-};
-
-// Feature showcase: one panel at a time, chosen by its tab or the arrow keys. Without
-// JavaScript every panel stays visible.
-{
-  const tabs = [...document.querySelectorAll('.feature-tabs [role="tab"]')];
-  // Bring a tab into view inside its own strip only. scrollIntoView would also scroll the
-  // page, and on page load that pulled visitors away from the header.
-  const reveal = (tab) => {
-    const strip = tab.parentElement;
-    const offset =
-      tab.getBoundingClientRect().left - strip.getBoundingClientRect().left;
-    strip.scrollTo({
-      left:
-        strip.scrollLeft + offset - (strip.clientWidth - tab.offsetWidth) / 2,
-      behavior: "smooth",
-    });
+    uploaded = { name: picked.name, html: await picked.text() };
+    $("#file-name").textContent = picked.name;
+    $("#file-size").textContent = (picked.size / 1024).toFixed(1) + " KB · HTML";
+    drop.hidden = true;
+    $("#file-ready").hidden = false;
   };
-  const select = (chosen, focus) => {
-    for (const tab of tabs) {
-      const selected = tab === chosen;
-      tab.setAttribute("aria-selected", String(selected));
-      tab.tabIndex = selected ? 0 : -1;
-      document.getElementById(tab.getAttribute("aria-controls")).hidden =
-        !selected;
+  file.addEventListener("change", () => accept(file.files[0]));
+  drop.addEventListener("dragover", (event) => {
+    event.preventDefault();
+    drop.classList.add("over");
+  });
+  drop.addEventListener("dragleave", () => drop.classList.remove("over"));
+  drop.addEventListener("drop", (event) => {
+    event.preventDefault();
+    drop.classList.remove("over");
+    accept(event.dataTransfer.files[0]);
+  });
+  $("#file-change").addEventListener("click", () => {
+    uploaded = null;
+    file.value = "";
+    drop.hidden = false;
+    $("#file-ready").hidden = true;
+    file.click();
+  });
+
+  let pages = 20;
+  const radios = [...document.querySelectorAll("#batch button")];
+  for (const radio of radios)
+    radio.addEventListener("click", () => {
+      for (const other of radios) other.setAttribute("aria-checked", String(other === radio));
+      pages = Number(radio.dataset.pages);
+    });
+
+  const ticks = $("#ticks");
+  const needle = $("#needle");
+  const setGauge = (fraction) => {
+    drawTicks(ticks, fraction, false);
+    needle.style.transform = `rotate(${-90 + fraction * 180}deg)`;
+  };
+  setGauge(0);
+
+  let lastUrl;
+  renderButton.addEventListener("click", async () => {
+    const label = renderButton.querySelector("span");
+    renderButton.disabled = true;
+    label.textContent = "Rendering…";
+    $("#clock-state").textContent = "RENDERING";
+    $("#vs").hidden = true;
+    $("#result-actions").hidden = true;
+    $("#progress").hidden = false;
+    const bar = $("#progress i");
+    bar.style.width = "0";
+    $("#caption").textContent = `Rendering ${pages} pages in your browser…`;
+    const started = performance.now();
+    let sweep = 0;
+    const timer = setInterval(() => {
+      sweep = Math.min(0.9, sweep + 0.04);
+      setGauge(sweep);
+      bar.style.width = sweep * 100 + "%";
+      $("#readout").textContent = (performance.now() - started).toFixed(1);
+    }, 60);
+    try {
+      let request;
+      const mode = source.value;
+      if (mode === "json") {
+        const input = JSON.parse($("#json-source").value);
+        request = { invoiceBatch: { pages, sample: { ...invoice, input }, logo: await readAsset("invoice-batch-mark.json") } };
+      } else {
+        const html = mode === "upload" ? uploaded?.html ?? invoices.html.body.html : $("#html-source").value;
+        request = { html: batchHtml(html, pages) };
+      }
+      const { pdf, elapsed } = await renderOnDevice(request);
+      clearInterval(timer);
+      const fraction = pagesPerSecondFraction(pages, elapsed);
+      setGauge(fraction);
+      bar.style.width = "100%";
+      $("#readout").textContent = elapsed.toFixed(1);
+      $("#clock-state").textContent = "DONE";
+      const server = http.pages[String(pages)];
+      const ours = server["Pressjet JSON"].median_ms;
+      const theirs = server["Gotenberg HTML"].median_ms;
+      $("#caption").textContent = `${pages} pages rendered in your browser in ${fmt(elapsed, 1)} ms of engine time.`;
+      const max = Math.max(elapsed, ours, theirs);
+      $("#vs-you").style.width = Math.max(3, (elapsed / max) * 100) + "%";
+      $("#vs-pj").style.width = Math.max(3, (ours / max) * 100) + "%";
+      $("#vs-you-ms").textContent = fmt(elapsed, 1) + " ms";
+      $("#vs-pj-ms").textContent = fmt(ours, 1) + " ms";
+      $("#vs-them-ms").textContent = fmt(theirs, 1) + " ms";
+      $("#vs").hidden = false;
+      if (lastUrl) URL.revokeObjectURL(lastUrl);
+      lastUrl = URL.createObjectURL(new Blob([pdf], { type: "application/pdf" }));
+      $("#open-pdf").href = lastUrl;
+      $("#result-actions").hidden = false;
+      $("#sample-kicker").textContent = `Your PDF · ${pages} pages in ${fmt(elapsed, 1)} ms`;
+      $("#sample-badge").textContent = `${pages} pages · ${fmt(elapsed, 1)} ms`;
+      label.textContent = "Render again";
+    } catch (error) {
+      clearInterval(timer);
+      setGauge(0);
+      $("#clock-state").textContent = "ERROR";
+      $("#caption").textContent =
+        error instanceof SyntaxError
+          ? "The JSON is not valid: " + error.message
+          : /node budget/.test(error.message)
+            ? `This HTML repeated ${pages} times has more elements than the browser build accepts. Try the 20-page batch, or JSON for 200 pages.`
+            : error.message;
+      label.textContent = "Render PDF";
+    } finally {
+      $("#progress").hidden = true;
+      renderButton.disabled = false;
     }
-    if (focus) chosen.focus({ preventScroll: true });
-  };
-  for (const tab of tabs) {
-    tab.addEventListener("click", () => {
-      select(tab, false);
-      reveal(tab);
-    });
-    tab.addEventListener("keydown", (event) => {
-      const index = tabs.indexOf(tab);
-      const step = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[
-        event.key
-      ];
-      const target =
-        event.key === "Home"
-          ? tabs[0]
-          : event.key === "End"
-            ? tabs.at(-1)
-            : step
-              ? tabs[(index + step + tabs.length) % tabs.length]
-              : null;
-      if (!target) return;
-      event.preventDefault();
-      select(target, true);
-      reveal(target);
-    });
-  }
-  if (tabs.length) select(tabs[0], false);
+  });
+  $("#download").addEventListener("click", () => {
+    const a = document.createElement("a");
+    a.href = lastUrl;
+    a.download = `pressjet-batch-${pages}.pdf`;
+    document.body.append(a);
+    a.click();
+    a.remove();
+  });
 }
 
-// Collapsing the feature panels changes the position of the FAQ on initial load.
-if (location.hash === "#faq") {
-  $("#faq").scrollIntoView({ behavior: "instant" });
+if ($("#metric-tabs")) {
+  for (const task of [benchmarks, demoGauge, agents, playground]) {
+    Promise.resolve()
+      .then(task)
+      .catch((error) => console.error(error));
+  }
 }
