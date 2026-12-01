@@ -125,4 +125,9 @@ $("#upload").addEventListener("change", async (event) => {
   event.target.value = "";
 });
 
-choose(example, "json");
+// Links can open a sample directly: ?example=invoice|dispatch-slip|project-brief|meeting-agenda&input=html|json
+const params = new URLSearchParams(location.search);
+const wanted = examples.find((item) => slug(item.kind === "invoice" ? "invoice" : item.name) === params.get("example")) ?? example;
+const startMode = params.get("input") === "html" && wanted.kind === "invoice" ? "html" : "json";
+choose(wanted, startMode);
+if (params.has("example")) render();

@@ -3134,3 +3134,17 @@ a:hover > .ext {
     transition: none;
   }
 }
+
+/* A feature card reached from a link is briefly highlighted. */
+.feature-card {
+  scroll-margin-top: 96px;
+}
+.feature-card:target {
+  animation: pj-target 2.4s ease-out;
+}
+@keyframes pj-target {
+  0%,
+  40% {
+    box-shadow: 0 0 0 3px var(--accent), 0 18px 40px rgba(255, 96, 56, 0.25);
+  }
+}
