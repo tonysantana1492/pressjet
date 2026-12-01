@@ -125,7 +125,7 @@ async fn deliver_one(
          FROM next WHERE j.id = next.id
          RETURNING j.id, j.project, j.state, j.webhook_attempts",
          &[],
-    ).await? else { return Ok(()) };
+    ).await? else { return Ok(false) };
     let id: String = row.get("id");
     let project: &str = row.get("project");
     let state: String = row.get("state");
