@@ -24,7 +24,7 @@ const CHILDREN: Record<Kind, readonly Kind[]> = {
 };
 const BOX_KEYS = ["style", "wrap", "break", "fixed", "hideOnFirstPage", "keepWithNext", "role", "alt", "id"];
 const PROPERTIES: Record<Kind, readonly string[]> = {
-  document: ["title", "author", "lang", "created", "conformance", "verification"],
+  document: ["title", "author", "lang", "created", "conformance", "verification", "facturX"],
   page: ["size", "style"],
   view: [...BOX_KEYS, "keepTogether", "level"],
   text: [...BOX_KEYS, "keepTogether", "level", "pageNumberText", "href"],

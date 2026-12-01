@@ -23,7 +23,11 @@ paired median favored Forme, and the Sparksuite paired median was near parity de
 medians above. These short runs establish reproduction cases for optimization.
 
 The PressJet release omitted the SVG logo in the report. The visual check excluded that fixture
-from the published-version speed comparison. The new inline SVG path is part of the candidate.
+from the published-version speed comparison. The candidate at `c06e22e` passed the logo and
+swatch checks on every page in Node and Chrome. In the short Chrome verification, the warm
+sample median for the SVG report was 11.0 ms for PressJet and 14.2 ms for Forme over six samples
+per engine. The candidate still trailed Forme on Anvil in the short Node verification.
+[Candidate Chrome observations](candidate-chrome.jsonl) · [Candidate Node observations](candidate-node.jsonl)
 
 At an offered 12 requests per second in the mixed Node lane, both engines returned 90 validated
 PDFs. PressJet delivered a median of 11.78 PDFs/s across three runs and Forme delivered 5.27.

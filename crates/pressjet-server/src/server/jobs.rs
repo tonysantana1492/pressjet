@@ -318,12 +318,7 @@ impl Jobs {
             let data = row
                 .and_then(|row| row.get::<_, Option<Vec<u8>>>(0))
                 .ok_or(Failure::new(404, "not_found"))?;
-            let mut response = with_body(StatusCode::OK, "application/pdf", data);
-            response.headers_mut().insert(
-                axum::http::header::CACHE_CONTROL,
-                axum::http::HeaderValue::from_static("private, no-store"),
-            );
-            return Ok(response);
+            return Ok(with_body(StatusCode::OK, "application/pdf", data));
         }
         let row = client.query_opt(
             "SELECT id, state, attempts, template_digest, error, webhook_state FROM pressjet_jobs

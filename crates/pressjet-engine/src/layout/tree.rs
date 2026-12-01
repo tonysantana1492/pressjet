@@ -1371,7 +1371,7 @@ fn build_with(
         for key in ["title", "lang"] {
             if text(key).is_none_or(|value| value.trim().is_empty()) {
                 return Err(
-                    builder.at(&format!("pdf-ua-2 needs {key}"), &format!("/properties/{key}"))
+                    builder.at(format!("pdf-ua-2 needs {key}"), &format!("/properties/{key}"))
                 );
             }
         }
