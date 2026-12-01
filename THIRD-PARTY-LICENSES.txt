@@ -3905,7 +3905,6 @@ Used by:
   - svgtypes 0.16.2 <https://github.com/linebender/svgtypes>
   - tendril 0.5.1 <https://github.com/servo/html5ever>
   - tokio-postgres 0.7.18 <https://github.com/rust-postgres/rust-postgres>
-  - ttf-parser 0.25.1 <https://github.com/harfbuzz/ttf-parser>
   - unicode-bidi 0.3.18 <https://github.com/servo/unicode-bidi>
   - unicode-normalization 0.1.26 <https://github.com/unicode-rs/unicode-normalization>
   - unicode-properties 0.1.5 <https://github.com/unicode-rs/unicode-properties>

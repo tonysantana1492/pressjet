@@ -190,6 +190,7 @@ export function text(options: TextOptions = {}, ...children: readonly Children<T
   if (options.keepTogether !== undefined) properties.keepTogether = options.keepTogether;
   if (options.level !== undefined) properties.level = options.level;
   if (options.href !== undefined) properties.href = options.href;
+  if (options.floatExclusion !== undefined) properties.floatExclusion = options.floatExclusion;
   return { type: "text", properties, children: inline };
 }
 

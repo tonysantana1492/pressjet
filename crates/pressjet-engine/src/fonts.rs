@@ -26,6 +26,7 @@ use krilla::text::{Font, GlyphId, KrillaGlyph};
 
 use serde_json::Value;
 use sha2::{Digest, Sha256};
+use skrifa::{MetadataProvider, charmap::Charmap, raw::TableProvider, string::StringId};
 
 self_cell::self_cell!(
     /// A shaping face over font bytes it owns.
@@ -38,7 +39,8 @@ self_cell::self_cell!(
 );
 
 struct ShapingFace<'a> {
-    metrics: ttf_parser::Face<'a>,
+    metrics: skrifa::FontRef<'a>,
+    charmap: Charmap<'a>,
     font: FontRef<'a>,
     shaper: ShaperData,
 }
@@ -83,6 +85,7 @@ pub struct Face {
     neutral_plan: OnceLock<ShapePlan>,
     pub font: Font,
     pub units_per_em: f32,
+    inline_metrics: (f32, f32),
     /// Distances from the baseline as fractions of the font size; the descent is negative.
     pub ascent: f32,
     pub descent: f32,
@@ -104,12 +107,12 @@ impl Face {
         face.shaper.shaper(&face.font).build()
     }
 
-    fn metrics(&self) -> &ttf_parser::Face<'_> {
-        &self.faces.borrow_dependent().metrics
+    fn charmap(&self) -> &Charmap<'_> {
+        &self.faces.borrow_dependent().charmap
     }
 
     pub fn space_glyph(&self) -> u32 {
-        self.metrics().glyph_index(' ').map_or(0, |id| u32::from(id.0))
+        self.charmap().map(' ').map_or(0, |id| id.to_u32())
     }
 
     pub fn flow_glyphs(&self, text: &str) -> Vec<KrillaGlyph> {
@@ -150,10 +153,10 @@ impl Face {
     /// own metrics rather than the standard-PDF metrics used to shape native text.
     pub fn inline_descent(&self, size: f32, line_height: Option<f32>) -> f32 {
         const CSS_PIXEL: f32 = 0.75;
-        let metrics = self.metrics().tables().hhea;
+        let (ascent, descent) = self.inline_metrics;
         let scale = size / (self.units_per_em * CSS_PIXEL);
-        let ascent = (f32::from(metrics.ascender) * scale).ceil();
-        let descent = (-f32::from(metrics.descender) * scale).ceil();
+        let ascent = (ascent * scale).ceil();
+        let descent = (-descent * scale).ceil();
 
         let below = match line_height {
             Some(height) => {
@@ -171,7 +174,7 @@ impl Face {
     pub fn covers(&self, character: char) -> bool {
         match self.ascii.get(character as usize) {
             Some(covered) => *covered,
-            None => self.metrics().glyph_index(character).is_some(),
+            None => self.charmap().map(character).is_some_and(|id| id.to_u32() != 0),
         }
     }
 
@@ -183,41 +186,44 @@ impl Face {
         standard_metrics: Option<(f32, f32)>,
     ) -> Option<Face> {
         let faces = FontFaces::try_new(data.clone(), |data| {
-            let metrics = ttf_parser::Face::parse(data, 0).map_err(|_| ())?;
+            let metrics = skrifa::FontRef::new(data).map_err(|_| ())?;
+            let charmap = metrics.charmap();
             let font = FontRef::new(data).map_err(|_| ())?;
             let shaper = ShaperData::new(&font);
-            Ok::<_, ()>(ShapingFace { metrics, font, shaper })
+            Ok::<_, ()>(ShapingFace { metrics, charmap, font, shaper })
         })
         .ok()?;
-        let face = &faces.borrow_dependent().metrics;
-        let units_per_em = f32::from(face.units_per_em());
+        let face = faces.borrow_dependent();
+        let font = &face.metrics;
+        let units_per_em = f32::from(font.head().ok()?.units_per_em());
+        if units_per_em == 0.0 {
+            return None;
+        }
+        let hhea = font.hhea().ok()?;
+        let ascender = f32::from(hhea.ascender().to_i16());
+        let descender = f32::from(hhea.descender().to_i16());
 
         let (ascent, descent, line_gap) = match standard_metrics {
             Some((ascent, descent)) => (ascent / 1000.0, descent / 1000.0, 0.0),
-            None => {
-                let table = face.tables().hhea;
-
-                (
-                    f32::from(table.ascender) / units_per_em,
-                    f32::from(table.descender) / units_per_em,
-                    f32::from(table.line_gap) / units_per_em,
-                )
-            }
+            None => (
+                ascender / units_per_em,
+                descender / units_per_em,
+                f32::from(hhea.line_gap().to_i16()) / units_per_em,
+            ),
         };
 
-        let metrics = |found: Option<ttf_parser::LineMetrics>, fallback: (f32, f32)| {
-            found.map_or(fallback, |line| {
-                (
-                    f32::from(line.position) / units_per_em,
-                    f32::from(line.thickness).max(1.0) / units_per_em,
-                )
-            })
+        let metrics = |position: i16, thickness: i16| {
+            (f32::from(position) / units_per_em, f32::from(thickness).max(1.0) / units_per_em)
         };
-        let underline = metrics(face.underline_metrics(), (-0.1, 0.05));
-        let strikeout = metrics(face.strikeout_metrics(), (0.3, 0.05));
+        let underline = font.post().ok().map_or((-0.1, 0.05), |post| {
+            metrics(post.underline_position().to_i16(), post.underline_thickness().to_i16())
+        });
+        let strikeout = font
+            .os2()
+            .ok()
+            .map_or((0.3, 0.05), |os2| metrics(os2.y_strikeout_position(), os2.y_strikeout_size()));
         let ascii = std::array::from_fn(|code| {
-            char::from_u32(code as u32)
-                .is_some_and(|character| face.glyph_index(character).is_some())
+            face.charmap.map(code as u32).is_some_and(|id| id.to_u32() != 0)
         });
         let bytes: Arc<dyn AsRef<[u8]> + Send + Sync> = Arc::new(data);
         let font = Font::new(bytes.into(), 0)?;
@@ -228,6 +234,7 @@ impl Face {
             neutral_plan: OnceLock::new(),
             font,
             units_per_em,
+            inline_metrics: (ascender, descender),
             ascent,
             descent,
             line_gap,
@@ -543,23 +550,24 @@ fn cached_face(
 /// What a font file says about itself: its family name, weight and whether it is italic. Fonts
 /// whose license forbids embedding them in a document are refused.
 fn describe(data: &[u8]) -> Result<(String, f32, bool), String> {
-    let face = ttf_parser::Face::parse(data, 0).map_err(|_| "a font could not be read")?;
-
-    if face.permissions() == Some(ttf_parser::Permissions::Restricted) {
+    let face = skrifa::FontRef::new(data).map_err(|_| "a font could not be read")?;
+    let os2 = face.os2().ok();
+    if os2.as_ref().is_some_and(|table| {
+        let flags = table.fs_type() & 0xF;
+        if table.version() <= 2 { flags != 0 && flags & 0xC == 0 } else { flags == 2 }
+    }) {
         return Err("a font's license does not allow embedding it".into());
     }
 
-    let name = |id: u16| {
-        face.names()
-            .into_iter()
-            .filter(|name| name.name_id == id && name.is_unicode())
-            .find_map(|name| name.to_string())
-    };
-    let family = name(ttf_parser::name_id::TYPOGRAPHIC_FAMILY)
-        .or_else(|| name(ttf_parser::name_id::FAMILY))
+    let name = |id| face.localized_strings(id).next().map(|value| value.to_string());
+    let family = name(StringId::TYPOGRAPHIC_FAMILY_NAME)
+        .or_else(|| name(StringId::FAMILY_NAME))
         .ok_or("a font has no family name")?;
-
-    Ok((family, f32::from(face.weight().to_number()), face.is_italic()))
+    let weight = os2.as_ref().map_or(400, |table| table.us_weight_class());
+    let italic = os2.is_some_and(|table| {
+        table.fs_selection().contains(skrifa::raw::tables::os2::SelectionFlags::ITALIC)
+    }) || face.post().is_ok_and(|post| post.italic_angle().to_bits() != 0);
+    Ok((family, f32::from(weight), italic))
 }
 
 fn read_added(

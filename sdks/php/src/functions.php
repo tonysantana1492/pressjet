@@ -352,6 +352,7 @@ function view(array $properties, mixed ...$children): View
  *     break?: bool|null,
  *     pageNumberText?: string|null,
  *     href?: string|null,
+ *     floatExclusion?: array{side: 'left'|'right', width: int|float, height: int|float}|null,
  *     keepWithNext?: bool|null,
  *     keepTogether?: bool|null,
  *     role?: 'heading'|'paragraph'|'list'|'listItem'|'label'|'listBody'|'table'|'tableHead'|'tableBody'|'row'|'headerCell'|'cell'|'figure'|'caption'|'section'|'quote'|'artifact'|null,
