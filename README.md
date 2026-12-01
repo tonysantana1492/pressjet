@@ -42,7 +42,7 @@
 
 ## Measured performance
 
-**17 pages in 30.88 ms.** On a 500-item invoice, Pressjet served native JSON in 62.4–98.2% less time than Gotenberg, Browserless, dompdf, jsPDF, react-pdf and WeasyPrint, and the same invoice from HTML in 53.82 ms. These are median HTTP times from 21 warm sequential requests per configuration on one logical CPU. [Compare timings, CPU and memory](https://pressjet.dev/#benchmarks) · [Method and data](#benchmarks)
+**17 pages in 52.73 ms.** On a 500-item invoice, Pressjet served native JSON in 60.5–97.9% less time than Gotenberg, Browserless, dompdf, jsPDF, react-pdf and WeasyPrint, and the same invoice from HTML in 108.21 ms. These are median HTTP times from 21 warm sequential requests per configuration on one logical CPU. [Compare timings, CPU and memory](https://pressjet.dev/#benchmarks) · [Method and data](#benchmarks)
 
 **A 47-page lease in 116.2 ms from the same HTML.** Gotenberg took 405.6 ms and peaked at 569 MiB;
 Pressjet peaked at 22 MiB with the same pages, text and page starts. [Migration benchmark](#moving-documents-off-gotenberg)
@@ -50,7 +50,7 @@ Pressjet peaked at 22 MiB with the same pages, text and page starts. [Migration 
 **Agents spend less with Pressjet.** Claude Code used 38.7% fewer output tokens and 29.0% less
 time, and Codex 52.8% and 45.0%, than with their own PDF code. [Agent study](#measured-pdf-exports-with-claude-code-and-codex)
 
-**20 pages in 24.4 ms over HTTP.** The batch of itemized invoices took a median of 24.4 ms from Pressjet JSON and 332.1 ms from Gotenberg HTML. At 200 pages the medians were 269.4 ms and 1,237.0 ms. [Invoice downloads](https://pressjet.dev/?pages=200#native-benchmark) · [Benchmark and raw data](bench/invoice-batch)
+**20 pages in 36.6 ms over HTTP.** The batch of itemized invoices took a median of 36.6 ms from Pressjet JSON and 425.2 ms from Gotenberg HTML. At 200 pages the medians were 276.1 ms and 1,453.5 ms. [Invoice downloads](https://pressjet.dev/?pages=200#native-benchmark) · [Benchmark and raw data](bench/invoice-batch)
 
 ## Why Pressjet
 
@@ -183,6 +183,8 @@ Prepare a template, collect two ordered acceptances and download a certified PDF
 evidence. [Run the local signing pilot](docs/signing.md).
 
 ## SDKs
+
+The [local WASM package](sdks/wasm/README.md) renders HTML or native documents in browsers and edge workers, with React, Preact, Vue and Svelte entry points. The [local Compose setup](docs/self-hosting.md#local-api-and-website) serves the HTTP API and benchmark site on loopback.
 
 | Language | Beta installation | Source |
 | --- | --- | --- |
@@ -317,8 +319,7 @@ design needs separate review.
 
 ## Benchmarks
 
-Measured on 29 November 2026 with the binary built from this source, on an Intel Core i7-1265U
-running Linux. Each service ran in its own container with one pinned logical CPU and 1 GiB. CPU
+The service comparison below was recorded on 30 November 2026 on Linux with an Intel Core i7-1265U. The benchmark worktree supplied the Pressjet binary for this run. Earlier experiments are dated below. Each service ran in its own container with one pinned logical CPU and 1 GiB. CPU
 time and memory come from each container's cgroup v2 counters; memory is sampled every 5 ms, so
 shorter peaks can be missed.
 
@@ -337,43 +338,35 @@ The 500-item invoice (17 pages; dompdf laid it out on 18):
 
 | Renderer | Median (ms) | p95 (ms) | CPU (ms) | Peak RAM (MiB) | PDF (KiB) |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Pressjet JSON | 30.88 | 48.46 | 30.29 | 27.53 | 63.3 |
-| Pressjet HTML | 53.82 | 79.28 | 53.39 | 27.34 | 70.7 |
-| jsPDF 4.2.1 | 82.12 | 131.53 | 80.69 | 48.63 | 357.4 |
-| Gotenberg 9.10.3 | 344.16 | 412.84 | 343.41 | 456.28 | 53.1 |
-| Browserless Chromium 2.64.4 | 584.34 | 748.78 | 550.95 | 810.52 | 375.2 |
-| dompdf 3.1.6 | 694.65 | 1,089.43 | 691.15 | 100.38 | 32.9 |
-| WeasyPrint 70.0 | 1,730.39 | 2,588.69 | 1,689.33 | 107.86 | 50.7 |
-| react-pdf 4.9.2 | 1,739.83 | 2,509.94 | 1,709.27 | 129.32 | 48.7 |
-
-With native JSON, Pressjet took **62.4% less time than jsPDF and 91.0% to 98.2% less** than the
-other five services; from the same HTML, 34.5% less than jsPDF and 84.4% to 96.9% less than the
-rest. Its peak memory was 27.5 MiB against 48.6 to 810.5 MiB for the others. dompdf and react-pdf
-wrote the smallest files, and jsPDF one of the largest.
+| Pressjet JSON | 52.73 | 92.91 | 51.97 | 25.65 | 63.3 |
+| Pressjet HTML | 108.21 | 192.86 | 107.26 | 25.65 | 63.5 |
+| jsPDF 4.2.1 | 133.56 | 206.17 | 130.26 | 47.01 | 357.4 |
+| Gotenberg 9.10.3 | 536.87 | 666.30 | 534.96 | 573.20 | 53.1 |
+| Browserless Chromium 2.64.4 | 804.84 | 1,225.72 | 800.47 | 817.73 | 375.2 |
+| dompdf 3.1.6 | 902.41 | 1,647.87 | 897.26 | 94.64 | 32.9 |
+| WeasyPrint 70.0 | 2,419.25 | 4,225.06 | 2,405.10 | 117.82 | 50.7 |
+| react-pdf 4.9.2 | 2,524.93 | 3,872.35 | 2,469.60 | 173.69 | 48.7 |
 
 | Renderer | 1 item · 1 page | 100 items · 4 pages | 500 items · 17 pages |
 | --- | ---: | ---: | ---: |
-| Pressjet JSON | 1.87 ms | 7.77 ms | 30.88 ms |
-| Pressjet HTML | 2.53 ms | 13.19 ms | 53.82 ms |
-| jsPDF 4.2.1 | 3.09 ms | 23.58 ms | 82.12 ms |
-| Gotenberg 9.10.3 | 247.72 ms | 282.96 ms | 344.16 ms |
-| Browserless Chromium 2.64.4 | 409.19 ms | 473.95 ms | 584.34 ms |
-| dompdf 3.1.6 | 7.24 ms | 100.13 ms | 694.65 ms |
-| WeasyPrint 70.0 | 220.51 ms | 549.68 ms | 1,730.39 ms |
-| react-pdf 4.9.2 | 12.30 ms | 236.22 ms | 1,739.83 ms |
+| Pressjet JSON | 5.38 ms | 18.52 ms | 52.73 ms |
+| Pressjet HTML | 6.19 ms | 35.03 ms | 108.21 ms |
+| jsPDF 4.2.1 | 5.55 ms | 48.59 ms | 133.56 ms |
+| Gotenberg 9.10.3 | 525.77 ms | 536.97 ms | 536.87 ms |
+| Browserless Chromium 2.64.4 | 800.32 ms | 879.86 ms | 804.84 ms |
+| dompdf 3.1.6 | 17.36 ms | 210.80 ms | 902.41 ms |
+| WeasyPrint 70.0 | 519.68 ms | 1,269.03 ms | 2,419.25 ms |
+| react-pdf 4.9.2 | 30.60 ms | 462.62 ms | 2,524.93 ms |
 
-jsPDF, dompdf and react-pdf are fast at one page; dompdf and react-pdf slow down most as the
-document grows. The browser-based services spend about 250 to 410 ms even on one page.
+![HTTP time, CPU time, CPU use and peak RAM for eight rendering paths at 1, 100 and 500 invoice items](bench/results/competitors-2026-11-30.png)
 
-![HTTP time, CPU time, CPU use and peak RAM for eight rendering paths at 1, 100 and 500 invoice items](bench/results/competitors-2026-11-29.png)
-
-[Every request](bench/results/competitors-2026-11-29.csv) ·
-[Medians and p95](bench/results/competitors-2026-11-29-summary.csv) ·
+[Every request](bench/results/competitors-2026-11-30.csv) ·
+[Medians and p95](bench/results/competitors-2026-11-30-summary.csv) ·
 [Method and reproduction](bench/competitors/README.md)
 
 ### Moving documents off Gotenberg
 
-Five lease documents were printed from the same HTML and CSS by Gotenberg 8.39 (Chromium 156) and
+On 29 November 2026, five lease documents were printed from the same HTML and CSS by Gotenberg 8.39 (Chromium 156) and
 by Pressjet, and from native JSON by Pressjet. Each cell shows the median HTTP time, CPU time and
 sampled peak memory of seven warm requests. Every Pressjet PDF had Chromium's page count, and the
 lease check confirms the same text and page starts on every page.
@@ -395,12 +388,12 @@ On the 47-page lease, moving the same HTML to Pressjet cut HTTP time by **71.4%*
 
 A batch of synthetic invoices, one per page with 6 to 8 line items and an embedded logo, went to
 Pressjet as JSON and to Gotenberg 9.10.3 as equivalent HTML. Medians of seven requests after a
-warm-up: **20 pages in 24.4 ms with Pressjet and 332.1 ms with Gotenberg; 200 pages in 269.4 ms
-and 1,237.0 ms.** [Benchmark and raw data](bench/invoice-batch/README.md)
+warm-up: **20 pages in 36.6 ms with Pressjet and 425.2 ms with Gotenberg; 200 pages in 276.1 ms
+and 1,453.5 ms.** [Benchmark and raw data](bench/invoice-batch/README.md)
 
 ### Page count and concurrent clients
 
-The same synthetic invoice at growing lengths, Pressjet from JSON and Gotenberg 9.10.3 from HTML,
+On 29 November 2026, the same synthetic invoice at growing lengths, Pressjet from JSON and Gotenberg 9.10.3 from HTML,
 five requests per size (median), each a different document so no cache answered:
 
 | Pages | Pressjet | Pressjet CPU per page | Gotenberg 9.10.3 |

@@ -16,6 +16,7 @@ import sys
 import tempfile
 
 from compare import compare
+from invoice_check import check_invoice
 
 HERE = pathlib.Path(__file__).resolve().parent
 NAMES = ["notice", "addendum", "lease10", "lease20", "lease50"]
@@ -41,6 +42,8 @@ def main():
         out.chmod(0o755)
         subprocess.run([sys.executable, str(HERE / "build.py"), str(out)], check=True)
 
+        check_invoice(arguments.binary, out)
+
         for name in NAMES:
             reference = HERE / "reference" / f"{name}.pdf"
             sources = {"html": out / f"{name}.html", "json": out / f"{name}.json", "port": out / f"{name}.port.json"}
@@ -60,6 +63,7 @@ def main():
                         for what, wrong in [
                             (f"{pages} pages, not {expected}", pages != expected),
                             ("different text", not result["same_text"]),
+                            ("different signature targets or pages", not result["same_signature_pages"]),
                             (f"{starts} of {total} page starts", starts != total),
                             (f"{footers} of {pages_with} footers", footers != pages_with),
                             (f"{result['stranded_headings']} stranded headings", result["stranded_headings"]),

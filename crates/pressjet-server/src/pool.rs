@@ -15,13 +15,13 @@ use std::path::PathBuf;
 use std::process::Stdio;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use axum::body::Bytes;
 use sha2::{Digest, Sha256};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::process::{Child, ChildStdin, ChildStdout, Command};
-use tokio::sync::{Semaphore, watch};
+use tokio::sync::{AcquireError, Semaphore, SemaphorePermit, watch};
 use tokio::time::timeout_at;
 
 use pressjet_engine::Operation;
@@ -65,7 +65,7 @@ const LOST: Failure = Failure::new(500, "internal_error");
 /// that was rendering at the same time, or taken from the result cache.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Served {
-    Rendered,
+    Rendered(JobTiming),
     Shared,
     Cache,
 }
@@ -73,7 +73,7 @@ pub enum Served {
 impl Served {
     pub fn name(self) -> &'static str {
         match self {
-            Served::Rendered => "rendered",
+            Served::Rendered(_) => "rendered",
             Served::Shared => "shared",
             Served::Cache => "cache",
         }
@@ -89,6 +89,14 @@ pub enum Format {
     Multipart,
     Mcp,
 }
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct JobTiming {
+    pub queue: Duration,
+    pub render: Duration,
+}
+
+type TimedOutcome = Result<(Bytes, JobTiming), Failure>;
 
 pub struct Payload {
     pub body: Bytes,
@@ -178,7 +186,7 @@ impl Cache {
 #[derive(Default)]
 struct State {
     cache: Cache,
-    pending: HashMap<Key, watch::Receiver<Option<Outcome>>>,
+    pending: HashMap<Key, watch::Receiver<Option<TimedOutcome>>>,
     closed: bool,
 }
 
@@ -312,6 +320,7 @@ struct Shared {
     config: Arc<Config>,
     executable: PathBuf,
     slots: Semaphore,
+    short_slot: Option<Semaphore>,
     idle: Mutex<Vec<Worker>>,
     state: Mutex<State>,
     queued: AtomicUsize,
@@ -325,13 +334,36 @@ pub struct Pool {
     shared: Arc<Shared>,
 }
 
+impl Shared {
+    async fn acquire_slot(
+        &self,
+        small: bool,
+        queued_at: Instant,
+    ) -> Result<SemaphorePermit<'_>, AcquireError> {
+        if small && let Some(spare) = &self.short_slot {
+            // Stay in the regular FIFO while waiting for the extra slot to become eligible.
+            tokio::select! {
+                biased;
+                permit = self.slots.acquire() => permit,
+                permit = async {
+                    tokio::time::sleep_until((queued_at + self.config.short_wait).into()).await;
+                    spare.acquire().await
+                } => permit,
+            }
+        } else {
+            self.slots.acquire().await
+        }
+    }
+}
+
 impl Pool {
     pub fn new(config: Arc<Config>) -> std::io::Result<Pool> {
         let executable = std::env::current_exe()?;
 
         Ok(Pool {
             shared: Arc::new(Shared {
-                slots: Semaphore::new(config.workers),
+                slots: Semaphore::new(config.workers - usize::from(!config.short_wait.is_zero())),
+                short_slot: (!config.short_wait.is_zero()).then(|| Semaphore::new(1)),
                 config,
                 executable,
                 idle: Mutex::new(Vec::new()),
@@ -415,7 +447,7 @@ impl Pool {
         }
         let key: Key = digest.finalize().into();
 
-        let mut served = Served::Rendered;
+        let mut shared_job = false;
         let mut receiver = {
             let mut state = shared.state.lock().expect("pool state");
 
@@ -431,7 +463,7 @@ impl Pool {
 
             // An identical job already in flight answers this request too.
             if let Some(receiver) = state.pending.get(&key) {
-                served = Served::Shared;
+                shared_job = true;
                 receiver.clone()
             } else {
                 if state.pending.len() >= shared.config.maximum_queue + shared.config.workers {
@@ -446,14 +478,15 @@ impl Pool {
                 // The job runs detached: a caller that disconnects cannot leave a worker half read.
                 let pool = self.clone();
 
+                let queued_at = Instant::now();
                 tokio::spawn(async move {
                     let _admission = admission;
-                    let outcome = pool.run(operation, payload).await;
+                    let outcome = pool.run(operation, payload, queued_at).await;
                     let mut state = pool.shared.state.lock().expect("pool state");
 
                     state.pending.remove(&key);
 
-                    if let (Ok(bytes), false) = (&outcome, state.closed) {
+                    if let (Ok((bytes, _)), false) = (&outcome, state.closed) {
                         state.cache.store(key, bytes.clone(), Instant::now(), &pool.shared.config);
                     }
 
@@ -471,20 +504,33 @@ impl Pool {
             Err(_) => None,
         };
 
-        outcome.unwrap_or(Err(LOST)).map(|bytes| (bytes, served))
+        let (bytes, timing) = outcome.unwrap_or(Err(LOST))?;
+        Ok((bytes, if shared_job { Served::Shared } else { Served::Rendered(timing) }))
     }
 
     /// Waits for a worker and runs the job; the deadline covers the wait in the queue too.
-    async fn run(&self, operation: Operation, payload: Payload) -> Outcome {
+    async fn run(
+        &self,
+        operation: Operation,
+        payload: Payload,
+        queued_at: Instant,
+    ) -> TimedOutcome {
         let shared = &self.shared;
         let config = &shared.config;
-        let deadline = tokio::time::Instant::now() + config.timeout;
-        let slot = timeout_at(deadline, shared.slots.acquire()).await;
+        let deadline = tokio::time::Instant::from_std(queued_at) + config.timeout;
+        let small = shared.short_slot.is_some()
+            && matches!(operation, Operation::Html | Operation::Generate)
+            && payload.format == Format::Json
+            && payload.images.is_empty()
+            && payload.body.len() <= 16 * 1024
+            && (operation != Operation::Html || !reference_engine(&payload.body));
+        let slot = timeout_at(deadline, shared.acquire_slot(small, queued_at)).await;
 
         shared.queued.fetch_sub(1, Ordering::Relaxed);
 
         let Ok(Ok(_slot)) = slot else { return Err(TIMEOUT) };
 
+        let started = Instant::now();
         shared.active.fetch_add(1, Ordering::Relaxed);
 
         let outcome = if operation == Operation::Html
@@ -522,7 +568,9 @@ impl Pool {
             shared.completed.fetch_add(1, Ordering::Relaxed);
         }
 
-        outcome
+        outcome.map(|bytes| {
+            (bytes, JobTiming { queue: started - queued_at, render: started.elapsed() })
+        })
     }
 
     async fn run_on_worker(
@@ -592,14 +640,14 @@ impl Pool {
 mod frame_tests {
     use super::*;
 
-    #[tokio::test]
-    async fn detached_work_keeps_its_reservation_and_counts_toward_capacity() {
-        let timeout = std::time::Duration::from_secs(5);
-        let pool = Pool::new(Arc::new(Config {
+    fn test_pool(workers: usize, short_wait: Duration) -> Pool {
+        let timeout = Duration::from_secs(5);
+        Pool::new(Arc::new(Config {
             host: "127.0.0.1".into(),
             port: 0,
             authentication: crate::config::Authentication::Disabled { rate_limit: None },
-            workers: 1,
+            workers,
+            short_wait,
             maximum_queue: 1,
             maximum_per_key: 1,
             maximum_connections: 1,
@@ -618,7 +666,43 @@ mod frame_tests {
             signer: None,
             html_socket: None,
         }))
-        .unwrap();
+        .unwrap()
+    }
+
+    #[tokio::test]
+    async fn spare_slot_preserves_the_regular_queue_and_worker_limit() {
+        let delay = Duration::from_secs(5);
+        let pool = test_pool(2, delay);
+        let shared = &pool.shared;
+        let now = Instant::now();
+        let primary = shared.acquire_slot(false, now).await.unwrap();
+        let mut new_short = Box::pin(shared.acquire_slot(true, now));
+        let mut old_large = Box::pin(shared.acquire_slot(false, now - delay));
+        tokio::select! {
+            biased;
+            _ = &mut new_short => panic!("a fresh request must wait"),
+            _ = &mut old_large => panic!("a large request must wait in the regular queue"),
+            _ = std::future::ready(()) => {}
+        }
+        let spare = shared.acquire_slot(true, now - delay).await.unwrap();
+        let mut late = Box::pin(shared.acquire_slot(true, now - delay));
+        tokio::select! {
+            biased;
+            _ = &mut late => panic!("both slots are occupied"),
+            _ = std::future::ready(()) => {}
+        }
+        drop(primary);
+        let regular = new_short.await.unwrap();
+        drop(regular);
+        let _large = old_large.await.unwrap();
+        drop(spare);
+        let _late = late.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn detached_work_keeps_its_reservation_and_counts_toward_capacity() {
+        let timeout = Duration::from_secs(5);
+        let pool = test_pool(1, Duration::ZERO);
         let _held = pool.shared.slots.acquire().await.unwrap();
         let reservation = Arc::new(());
         let observed = Arc::downgrade(&reservation);

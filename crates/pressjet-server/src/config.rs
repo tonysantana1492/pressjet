@@ -28,6 +28,7 @@ pub struct Config {
     pub port: u16,
     pub authentication: Authentication,
     pub workers: usize,
+    pub short_wait: Duration,
     pub maximum_queue: usize,
     /// Requests one key may have admitted at once, unless its key-file entry says otherwise.
     pub maximum_per_key: usize,
@@ -198,6 +199,10 @@ fn read_modes(authenticated: bool, signs: bool) -> Result<Config, String> {
     }
 
     let workers = integer("PRESSJET_WORKERS", processors, 1, 64)?;
+    let short_wait = integer("PRESSJET_SHORT_JOB_WAIT_MS", 0, 0, 60_000)?;
+    if short_wait > 0 && workers < 2 {
+        return Err("PRESSJET_SHORT_JOB_WAIT_MS needs at least two PRESSJET_WORKERS".into());
+    }
     let maximum_queue = integer("PRESSJET_MAX_QUEUE", 32, 1, 4096)?;
 
     Ok(Config {
@@ -209,6 +214,7 @@ fn read_modes(authenticated: bool, signs: bool) -> Result<Config, String> {
             Authentication::Disabled { rate_limit: None }
         },
         workers,
+        short_wait: Duration::from_millis(short_wait as u64),
         maximum_queue,
         maximum_per_key: integer(
             "PRESSJET_MAX_CONCURRENT_PER_KEY",

@@ -245,6 +245,10 @@ impl TextBlock {
                 .fold(0.0, f32::max);
             let natural_height = lines.last().map_or(0.0, |line| line.y + line.height);
 
+            // A shared paragraph can appear in many columns of different widths.
+            if broken.len() == 8 {
+                broken.remove(0);
+            }
             broken.push(Broken { width: key, align, lines, natural_width, natural_height });
             broken.len() - 1
         });
@@ -1600,6 +1604,33 @@ fn build_with(
 mod validation_properties {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn repeated_paragraphs_keep_their_appearance_links_and_line_breaks() {
+        let content =
+            "Repeated words in a paragraph with enough text to wrap across several lines.";
+        let text =
+            |properties| json!({"type":"text", "properties":properties, "children":[content]});
+        let page = json!({"type":"page", "properties":{}, "children":[
+            text(json!({})), text(json!({"style":{"width":120}})),
+            text(json!({"style":{"color":"red"}})), text(json!({"href":"https://example.com"}))
+        ]});
+        let layout = json!({"type":"document","properties":{},"children":[page]});
+        let doc = build(Some(&layout), &Limits::default(), None).unwrap();
+        let blocks = &doc.pages[0].node.children;
+        let block = |i: usize| blocks[i].text.as_ref().unwrap();
+        assert!(Rc::ptr_eq(block(0), block(1)));
+        assert!(!Rc::ptr_eq(block(0), block(2)));
+        assert!(!Rc::ptr_eq(block(0), block(3)));
+
+        let align = TextAlign::Left;
+        let narrow = block(0).natural_size(72.0, align);
+        assert!(narrow.1 > block(1).natural_size(250.0, align).1);
+        for width in 100..120 {
+            block(1).natural_size(width as f32, TextAlign::Right);
+        }
+        assert_eq!(narrow, block(0).natural_size(72.0, align));
+    }
 
     #[test]
     fn properties_belong_to_their_schema_node() {

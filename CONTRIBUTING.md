@@ -70,7 +70,7 @@ To prepare the site locally with Rust 1.100, Node 22+ and pnpm:
 
 ```sh
 rustup target add wasm32-wasip1
-cargo build --release --locked --target wasm32-wasip1 -p pressjet-engine --example browser-render
+cargo build --release --locked --target wasm32-wasip1 -p pressjet-engine --example browser-sdk
 (cd sdks/typescript && pnpm install --frozen-lockfile && pnpm build)
 scripts/build-site-runtime.sh
 python3 scripts/check-site.py

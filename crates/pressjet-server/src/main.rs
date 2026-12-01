@@ -11,6 +11,11 @@
 //! - `pressjet healthcheck` asks the running server for its health, so an image without a shell
 //!   can still be probed.
 
+// Reuse heap segments in the static Linux worker during glyph layout and stream compression.
+#[cfg(target_env = "musl")]
+#[global_allocator]
+static ALLOCATOR: dlmalloc::GlobalDlmalloc = dlmalloc::GlobalDlmalloc;
+
 mod config;
 mod dev;
 mod fonts;

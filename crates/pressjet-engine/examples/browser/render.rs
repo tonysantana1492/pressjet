@@ -1,6 +1,6 @@
 use std::io::{self, Read, Write};
 
-use pressjet_engine::{Limits, Operation, run};
+use pressjet_engine::{Limits, generate_request};
 
 pub fn render(html: bool) -> Result<(), Box<dyn std::error::Error>> {
     const MAX_REQUEST_BYTES: usize = 4 * 1024 * 1024;
@@ -25,7 +25,7 @@ pub fn render(html: bool) -> Result<(), Box<dyn std::error::Error>> {
     } else {
         value
     };
-    let pdf = run(Operation::Generate, &serde_json::to_vec(&body)?, &limits, None)?;
+    let pdf = generate_request(&body, &limits)?;
     let mut output = io::stdout().lock();
     output.write_all(&pdf)?;
     output.flush()?;

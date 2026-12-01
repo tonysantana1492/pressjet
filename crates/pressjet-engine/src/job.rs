@@ -69,6 +69,13 @@ pub fn check_and_generate(
         .map_err(Error::from_reason)
 }
 
+/// Generates a PDF from a parsed versioned request. Generation-only clients can omit
+/// the sign, rasterize and merge implementations from their linked module.
+pub fn generate_request(request: &Value, limits: &Limits) -> Result<Vec<u8>, Error> {
+    let fields = request_fields(request)?;
+    generate(fields.get("layout"), fields.get("fonts"), limits).map_err(Error::from_reason)
+}
+
 fn request_fields(request: &Value) -> Result<&serde_json::Map<String, Value>, Error> {
     let fields =
         request.as_object().ok_or_else(|| Error::request("The request body must be an object"))?;

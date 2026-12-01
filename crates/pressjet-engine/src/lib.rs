@@ -44,7 +44,7 @@ pub use acroform::{FormError, export_form_values, import_form_values};
 pub use error::{Error, ErrorKind};
 pub use form_flatten::flatten_form;
 pub use images::ImageAssets;
-pub use job::{check_and_generate, run};
+pub use job::{check_and_generate, generate_request, run};
 pub use layout::{check_layout, generate, generate_with_images};
 pub use limits::Limits;
 pub use merge::merge_documents;

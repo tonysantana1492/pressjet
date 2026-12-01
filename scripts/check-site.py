@@ -97,7 +97,7 @@ for path, page in pages.items():
         if url.fragment and target in pages:
             assert unquote(url.fragment) in pages[target].ids, f"{path}: {link}"
 benchmark_data = site / "assets/service-benchmark-summary.csv"
-assert benchmark_data.read_bytes() == Path("bench/results/competitors-2026-11-29-summary.csv").read_bytes()
+assert benchmark_data.read_bytes() == Path("bench/results/competitors-2026-11-30-summary.csv").read_bytes()
 with benchmark_data.open(newline="") as source:
     fallback = sorted(
         (row for row in DictReader(source) if row["rows"] == "500" and row["engine"] != "pressjet-html"),

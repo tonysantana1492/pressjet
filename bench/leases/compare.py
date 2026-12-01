@@ -89,11 +89,15 @@ def justified(pages):
     return round(reached / total, 3) if total else None
 
 
-def destinations(pdf):
-    """The named destinations of signature places, as `pdfinfo -dests` lists them."""
-    listed = subprocess.run(["pdfinfo", "-dests", pdf], capture_output=True, text=True, check=True).stdout
-
-    return len(re.findall(r'"(?:sig|dmg):', listed))
+def signature_pages(pages, pdf):
+    """Named signature targets, including their page and any duplicate occurrences."""
+    markers = sorted((number, name) for number, page in enumerate(pages, 1)
+                     for *_, text in page for name in re.findall(r"\[\[((?:sig|dmg):[a-z0-9]+)\]\]", text))
+    if markers:
+        return markers
+    listed = subprocess.check_output(["pdfinfo", "-dests", pdf], text=True)
+    return sorted((int(page), name) for page, name in
+                  re.findall(r'^\s*(\d+)\s+.*"((?:sig|dmg):[^"]+)"$', listed, re.M))
 
 
 def compare(reference, candidate):
@@ -109,6 +113,7 @@ def compare(reference, candidate):
         and HEADING.match(b[-1][3].strip())
     )
 
+    markers = signature_pages(got, candidate)
     return {
         "file": candidate,
         "pages": [total, len(ref)],
@@ -117,7 +122,8 @@ def compare(reference, candidate):
         "footers": [footers, total],
         "stranded_headings": stranded,
         "justified": [justified(got), justified(ref)],
-        "markers": sum(line[3].count("[[") for page in got for line in page) or destinations(candidate),
+        "markers": len(markers),
+        "same_signature_pages": markers == signature_pages(ref, reference),
     }
 
 

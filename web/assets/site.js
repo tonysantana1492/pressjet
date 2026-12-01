@@ -613,14 +613,19 @@ $("#signed").onclick = () =>
   downloadFile(invoice.signed, "invoice-1042-test-signed.pdf");
 $("#getrequest").onclick = () =>
   saveJSON(invoice[format].body, "invoice-1042-" + format + "-request.json");
+let idleRenderWorker;
 function renderOnDevice(request) {
   return new Promise((resolve, reject) => {
-    const worker = new Worker(new URL("./render-worker.js", import.meta.url), {
+    const worker = idleRenderWorker ?? new Worker(new URL("./render-worker.js", import.meta.url), {
       type: "module",
     });
-    const finish = () => {
+    idleRenderWorker = undefined;
+    const finish = (reuse = false) => {
       clearTimeout(timer);
-      worker.terminate();
+      worker.onmessage = null;
+      worker.onerror = null;
+      if (reuse && !idleRenderWorker) idleRenderWorker = worker;
+      else worker.terminate();
     };
     const timer = setTimeout(() => {
       finish();
@@ -633,7 +638,7 @@ function renderOnDevice(request) {
       );
     };
     worker.onmessage = ({ data: result }) => {
-      finish();
+      finish(!result.error);
       if (result.error) reject(Error(result.error));
       else resolve(result);
     };
@@ -644,20 +649,35 @@ async function exportOnDevice(button, status, values, filename) {
   button.disabled = true;
   status.textContent = "Loading the local engine and rendering…";
   try {
-    const { pdf, elapsed } = await renderOnDevice(await values());
+    const { pdf, elapsed, diagnostics } = await renderOnDevice(await values());
     save(new Blob([pdf], { type: "application/pdf" }), filename);
     status.textContent =
       "Rendered on your device in " +
       elapsed.toFixed(1) +
       " ms · " +
       (pdf.byteLength / 1024).toFixed(1) +
-      " KiB. Time excludes engine download and compilation.";
+      " KiB. Time excludes engine download and compilation." +
+      (diagnostics?.length ? " " + diagnostics[0].message : "");
   } catch (error) {
     status.textContent = error.message;
   } finally {
     button.disabled = false;
   }
 }
+$("#html-form").onsubmit = (event) => {
+  event.preventDefault();
+  const html = $("#live-html").value;
+  if (!html.trim()) {
+    $("#html-status").textContent = "Enter some HTML to render.";
+    return;
+  }
+  exportOnDevice(
+    $("#render-html"),
+    $("#html-status"),
+    () => ({ html }),
+    "pressjet-html.pdf",
+  );
+};
 $("#render-live").onclick = () =>
   exportOnDevice(
     $("#render-live"),
