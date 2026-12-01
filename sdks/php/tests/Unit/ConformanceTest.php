@@ -115,6 +115,21 @@ final class ConformanceTest extends TestCase
         self::assertStringContainsString('"appearance":{}', $json);
     }
 
+    public function testRadioFieldKeepsItsGroupAndOptionNames(): void
+    {
+        $field = \Pressjet\field([
+            'kind' => 'radio',
+            'name' => 'contact',
+            'label' => 'Contacto preferido',
+            'option' => 'email',
+            'optionLabel' => 'Correo',
+            'style' => ['width' => 18, 'height' => 18],
+        ]);
+
+        self::assertSame('Contacto preferido', $field->properties['label']);
+        self::assertSame('Correo', $field->properties['optionLabel']);
+    }
+
     public function testVerificationKeysMatchTheSchema(): void
     {
         $fields = self::definition('document')->properties;

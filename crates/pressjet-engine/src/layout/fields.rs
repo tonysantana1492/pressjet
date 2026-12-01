@@ -451,11 +451,12 @@ pub(super) fn add_widgets(
                 "Type" => name("Annot"), "Subtype" => name("Widget"), "F" => 4, "P" => id,
                 "Rect" => vec![x.into(), y.into(), (x+width).into(), (y+height).into()],
             };
-            let widget_label = match &field.kind {
-                Kind::Radio { option_label: Some(label), .. } => label,
-                _ => &field.label,
+            let option_label = match &field.kind {
+                Kind::Radio { option_label, .. } => option_label.as_deref(),
+                _ => None,
             };
-            if tagged {
+            let widget_label = option_label.unwrap_or(&field.label);
+            if tagged || option_label.is_some() {
                 widget.set("Contents", text_string(widget_label));
             }
             let mut look = Dictionary::new();

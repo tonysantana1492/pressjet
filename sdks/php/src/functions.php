@@ -163,6 +163,7 @@ function page(array $properties, mixed ...$children): Page
  *     readOnly?: bool,
  *     required?: bool,
  *     option?: string,
+ *     optionLabel?: string,
  *     options?: list<string|array{value: string, label: string}>,
  *     multiple?: bool,
  *     tabIndex?: int,

@@ -281,6 +281,8 @@ def check_html_form(binary, directory):
     assert fields["applicant"]["/V"] == "José García"
     assert fields["notes"]["/V"] == "Primera línea\nSegunda línea"
     assert fields["contact"]["/V"] == "/email"
+    assert fields["contact"]["/TU"] == "Contacto preferido"
+    assert {reference.get_object()["/Contents"] for reference in fields["contact"]["/Kids"]} == {"Correo", "Teléfono"}
     assert fields["language"]["/V"] == "es"
     assert fields["services"]["/V"] == ["housing", "transport"]
     assert "/V" not in fields["approval"]

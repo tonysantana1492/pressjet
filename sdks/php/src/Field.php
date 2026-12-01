@@ -9,7 +9,7 @@ final class Field extends Node
 {
     public const PROPERTIES = [
         'kind', 'name', 'label', 'style', 'value', 'readOnly', 'required',
-        'defaultValue', 'option', 'options', 'multiple', 'tabIndex', 'break', 'appearance',
+        'defaultValue', 'option', 'optionLabel', 'options', 'multiple', 'tabIndex', 'break', 'appearance',
     ];
 
     /** @param array<mixed> $properties */
