@@ -41,6 +41,9 @@ the first set of PDF/UA improvements.
   test timed out during startup in the earlier parallel run and passed in the serial rerun.
 - The redaction regression script passed OCR, PDF object inspection, and CLI workflow
   checks against native source files with incremental revisions at 0° and 90° rotations.
+- MuPDF and PDFium edited and reopened the same form, preserving values, labels, and flags.
+  The recipient verifier accepted the certified fixture and rejected unsigned and modified
+  copies.
 - Cargo packaged and verified the SDK, engine, and HTML archives together in a release
   staging copy. An external Cargo project also compiled and ran the SDK example as a path
   dependency. The workspace retains its existing private publication policy.
@@ -77,6 +80,8 @@ byte budget. Both produced the same output.
   contain the editor, its existing worker entry point, and its WASM integration check.
 - `bench/pdf-profiles/check-native.py`, `.github/workflows`, `docs`, and `mkdocs.yml`
   include the fixture validation, release checks, and public usage and signing guides.
+- `Dockerfile` includes the SDK manifest and stub in the server image's dependency cache
+  stage. Cargo verified the resulting manifest-only workspace with `--locked`.
 
 The new approval operation accepts only predeclared unsigned fields without lock rules.
 Signed documents remain protected from full-document rewrites. The redaction regression
