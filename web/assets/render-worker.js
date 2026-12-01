@@ -13,7 +13,7 @@ self.onmessage = async ({ data: request }) => {
   try {
     const module = await modulePromise;
     const started = performance.now();
-    const maxInputBytes = (request.invoiceBatch ? 4 : 2) * 1024 * 1024;
+    const maxInputBytes = (request.layout || request.invoiceBatch ? 4 : 2) * 1024 * 1024;
     if (inputLimit !== maxInputBytes) {
       renderer = createRenderer(module, { maxInputBytes });
       inputLimit = maxInputBytes;
@@ -21,14 +21,14 @@ self.onmessage = async ({ data: request }) => {
     const { pdf, diagnostics } = typeof request.html === "string"
       ? await renderer.renderHtml(request.html)
       : await renderer.renderDocument(
-          request.invoiceBatch
+          request.layout ?? (request.invoiceBatch
             ? invoiceBatchLayout(
                 request.invoiceBatch.pages,
                 request.invoiceBatch.sample,
                 request.invoiceBatch.logo,
                 expandTemplate,
               )
-            : expandTemplate(request.template, request.data),
+            : expandTemplate(request.template, request.data)),
         );
     const elapsed = performance.now() - started;
     self.postMessage({ pdf, elapsed, diagnostics }, [pdf.buffer]);

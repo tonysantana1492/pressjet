@@ -189,10 +189,12 @@ technical symbols, check marks and box drawing. Characters no face has are repor
   transparent. A `listItem`'s content outside its `label` and `listBody` is tagged as its body, a
   run of other content in a `list` becomes one item, and a `listItem`, `label` or `listBody`
   outside a `list` is placed in one. Headings also become the PDF's bookmarks, tagged or not.
-  Set `lang` on a view or text block to override the document language for that content.
+  Set `lang` on a view, text block or inline text node to override the document language for that content.
   A `headerCell` can specify `headerScope` as `row`, `column`, or `both` (default `column`).
   Set `columnSpan` when the cell's layout spans multiple columns. This property describes the
-  logical table and leaves cell sizing to the layout.
+  logical table and leaves cell sizing to the layout. Native row-spanning cells can similarly
+  declare `rowSpan`. A `headerCell` can supply a `tableHeaderId`. Specify associations with
+  `headers`, an array of IDs that must resolve inside the same logical table.
 - **`conformance`** on the document asks for `pdf-a-2b` (archiving: embedded output intent, XMP
   and identification), `pdf-ua-1` (accessibility: a tag tree in reading order, with repeated
   headers, footers and watermarks as artifacts) or both. PDF/UA needs `title` and `lang`, PDF/A

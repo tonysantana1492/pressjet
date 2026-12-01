@@ -4,6 +4,7 @@ Choose a client for the language you already use. HTTP clients call a [PressJet 
 
 | SDK | Run options | Start here |
 | --- | --- | --- |
+| Rust | Native in-process Cargo library | [Rust SDK](guides/rust.md) |
 | JavaScript / TypeScript | HTTP client or local Node.js renderer on supported Linux architectures | [TypeScript SDK](../sdks/typescript/README.md) |
 | Python | HTTP client. Linux platform wheels also install the CLI. | [Python SDK](../sdks/python/README.md) |
 | Go | HTTP client | [Go SDK](../sdks/go/README.md) |

@@ -231,3 +231,12 @@ python3 scripts/check-native-signing.py --email --custom-ui --binary target/debu
 
 The email test uses a local SMTP fixture that rejects the first attempt temporarily. It signs
 from the received links, checks the two completion notices and verifies the downloaded files.
+
+## Sequential native approvals
+
+In a native Rust application, declare one empty signature widget per reviewer and use the
+[Cargo SDK's approval sequence](guides/rust.md#collect-sequential-approvals). Each approval fills
+one widget in an incremental revision. The original revision and all earlier signatures remain
+byte-for-byte intact. Keep the approval state in memory until the sequence finishes. This API
+handles approvals without certification. Signature verification and trust decisions remain part
+of delivery.

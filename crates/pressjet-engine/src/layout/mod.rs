@@ -10,6 +10,7 @@ mod paginate;
 mod paint;
 pub mod style;
 mod table;
+mod table_tags;
 pub mod text;
 pub(crate) mod tree;
 mod ua2;
@@ -206,6 +207,19 @@ pub fn generate_with_images(
     assets: Option<&ImageAssets>,
 ) -> Result<Vec<u8>, String> {
     crate::fonts::with_request_fonts(fonts, || generate_with_fonts(layout, limits, assets))
+}
+
+/// Renders with caller-owned compressed images and font data alongside inline request fonts.
+pub fn generate_with_resources(
+    layout: &Value,
+    fonts: &crate::FontCatalog,
+    inline_fonts: Option<&Value>,
+    limits: &Limits,
+    assets: &ImageAssets,
+) -> Result<Vec<u8>, String> {
+    crate::fonts::with_font_catalog(Some(fonts), inline_fonts, || {
+        generate_with_fonts(Some(layout), limits, Some(assets))
+    })
 }
 
 fn generate_with_fonts(

@@ -721,9 +721,19 @@ enum Inline {
     Span {
         style: Map<String, Value>,
         href: Option<String>,
+        lang: Option<String>,
         children: Vec<Inline>,
     },
     Break,
+}
+
+fn element_language(lang: Option<&str>) -> Option<&str> {
+    lang.map(str::trim).filter(|value| {
+        (2..=35).contains(&value.len())
+            && value.split('-').all(|part| {
+                !part.is_empty() && part.bytes().all(|byte| byte.is_ascii_alphanumeric())
+            })
+    })
 }
 
 fn is_block(display: &str) -> bool {
@@ -1410,7 +1420,8 @@ impl Context<'_> {
             .map(str::trim)
             .filter(|href| supported_href(href))
             .map(str::to_owned);
-        Inline::Span { style, href, children }
+        let lang = element_language(self.elements[index].attribute("lang")).map(str::to_owned);
+        Inline::Span { style, href, lang, children }
     }
 
     fn transform(&self, index: usize, text: &str) -> String {
@@ -1518,7 +1529,7 @@ impl Context<'_> {
 
                 (!text.is_empty()).then(|| json!(text))
             }
-            Inline::Span { style, href, children: items } => {
+            Inline::Span { style, href, lang, children: items } => {
                 let children: Vec<Value> = items
                     .into_iter()
                     .filter_map(|item| self.inline_value(item, preserve, last_space, parent))
@@ -1531,6 +1542,9 @@ impl Context<'_> {
                 let mut properties = with_style(style);
                 if let Some(href) = href {
                     properties.insert("href".into(), json!(href));
+                }
+                if let Some(lang) = lang {
+                    properties.insert("lang".into(), json!(lang));
                 }
 
                 Some(node("text", properties, children))
@@ -1755,12 +1769,7 @@ impl Context<'_> {
         };
 
         self.flags(index, &mut value, &name);
-        if let Some(lang) = self.elements[index].attribute("lang")
-            && (2..=35).contains(&lang.len())
-            && lang.split('-').all(|part| {
-                !part.is_empty() && part.bytes().all(|byte| byte.is_ascii_alphanumeric())
-            })
-        {
+        if let Some(lang) = element_language(self.elements[index].attribute("lang")) {
             set_property(&mut value, "lang", json!(lang));
         }
 
@@ -2405,6 +2414,20 @@ impl Context<'_> {
         let element = &self.elements[cell];
         let header = element.name == "th";
         let column_span = span(element);
+        let header_id = header
+            .then(|| element.attribute("id"))
+            .flatten()
+            .filter(|name| {
+                (1..=64).contains(&name.len())
+                    && name
+                        .bytes()
+                        .all(|byte| byte.is_ascii_alphanumeric() || b"_.:-".contains(&byte))
+            })
+            .map(str::to_owned);
+        let headers = element
+            .attribute("headers")
+            .map(|value| value.split_ascii_whitespace().map(str::to_owned).collect::<Vec<_>>())
+            .filter(|names| !names.is_empty());
         let header_scope = if header {
             match element.attribute("scope") {
                 Some("row" | "rowgroup") => Some("row"),
@@ -2457,6 +2480,12 @@ impl Context<'_> {
         }
         if column_span > 1 {
             set_property(&mut value, "columnSpan", json!(column_span));
+        }
+        if let Some(id) = header_id {
+            set_property(&mut value, "tableHeaderId", json!(id));
+        }
+        if let Some(headers) = headers {
+            set_property(&mut value, "headers", json!(headers));
         }
 
         Some(value)
@@ -2796,7 +2825,9 @@ fn flatten_images(items: Vec<Inline>) -> Vec<Inline> {
 
     for item in items {
         match item {
-            Inline::Span { style, href, children: inner } if inner.iter().any(contains_image) => {
+            Inline::Span { style, href, lang, children: inner }
+                if inner.iter().any(contains_image) =>
+            {
                 let mut pending = Vec::new();
 
                 for piece in flatten_images(inner) {
@@ -2805,6 +2836,7 @@ fn flatten_images(items: Vec<Inline>) -> Vec<Inline> {
                             out.push(Inline::Span {
                                 style: style.clone(),
                                 href: href.clone(),
+                                lang: lang.clone(),
                                 children: std::mem::take(&mut pending),
                             });
                         }
@@ -2816,7 +2848,7 @@ fn flatten_images(items: Vec<Inline>) -> Vec<Inline> {
                 }
 
                 if !pending.is_empty() {
-                    out.push(Inline::Span { style, href, children: pending });
+                    out.push(Inline::Span { style, href, lang, children: pending });
                 }
             }
             other => out.push(other),

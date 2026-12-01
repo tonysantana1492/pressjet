@@ -45,6 +45,7 @@ nav:
       - Accessible and archival PDFs: guides/pdf-profiles.md
       - Add barcodes and verification: verification.md
   - Templates and examples:
+      - Visual template builder: guides/visual-templates.md
       - Template gallery: examples/index.md
       - Invoice with JSON data: templates.md
       - Paginated statement: examples/statement.md
@@ -66,6 +67,7 @@ nav:
       - Check a document: api/check.md
       - Merge, rasterize, and sign: api/operations.md
       - Permanently redact a PDF: guides/redaction.md
+      - Native Rust SDK: guides/rust.md
       - Browser and edge: guides/browser.md
       - AI agents and MCP: agents/README.md
   - Deploy and operate:

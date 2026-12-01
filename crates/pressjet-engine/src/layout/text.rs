@@ -32,6 +32,7 @@ pub struct Span {
     pub background: Option<Color>,
     pub decoration: Decoration,
     pub href: Option<Rc<str>>,
+    pub lang: Option<Rc<str>>,
 }
 
 /// Lines drawn with the text, as CSS `text-decoration-line`.
@@ -651,6 +652,7 @@ mod tests {
             line_height: None,
             background: None,
             href: None,
+            lang: None,
         }])
     }
 

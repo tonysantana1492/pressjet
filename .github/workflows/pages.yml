@@ -3,7 +3,7 @@ on:
   pull_request:
     paths: ['web/**', 'docs/**', 'mkdocs.yml', 'tools/docs/**', 'spec/**', 'crates/pressjet-engine/**', 'Cargo.toml', 'Cargo.lock', 'sdks/typescript/**', 'tools/site/**', 'scripts/build-site-runtime.sh', 'scripts/check-site.py', 'llms.txt', '.github/workflows/pages.yml', 'bench/competitors/forme_table.py', 'crates/pressjet-html/**', 'sdks/wasm/**', 'bench/results/competitors-*-summary.csv']
   push:
-    branches: [main]
+    branches: [main, release/beta-8]
     paths: ['web/**', 'docs/**', 'mkdocs.yml', 'tools/docs/**', 'spec/**', 'crates/pressjet-engine/**', 'Cargo.toml', 'Cargo.lock', 'sdks/typescript/**', 'tools/site/**', 'scripts/build-site-runtime.sh', 'scripts/check-site.py', 'llms.txt', '.github/workflows/pages.yml', 'bench/competitors/forme_table.py', 'crates/pressjet-html/**', 'sdks/wasm/**', 'bench/results/competitors-*-summary.csv']
   workflow_dispatch:
 permissions:
@@ -36,6 +36,7 @@ jobs:
           python3 bench/competitors/forme_table.py --check
           python3 scripts/check-site.py
           node tools/site/check-render.mjs
+          node tools/site/check-builder.mjs
       - name: Build documentation
         env:
           PRESSJET_DOCS_URL: https://pressjet.dev/docs/

@@ -340,6 +340,7 @@ fn built_in() -> &'static [Arc<Face>] {
 }
 
 /// A face read from font bytes that are not embedded, before it joins a catalog.
+#[derive(Clone)]
 struct Added {
     family: String,
     weight: f32,
@@ -365,20 +366,87 @@ pub fn fonts() -> Rc<Fonts> {
     })
 }
 
-/// Runs `render` with a catalog that adds `extra` (a request's `fonts`) to the embedded and
-/// installed faces, then restores the previous one.
+/// Immutable, caller-owned font data that can be reused across requests.
+#[derive(Default)]
+pub struct FontCatalog {
+    faces: Vec<Added>,
+    bytes: usize,
+}
+
+impl FontCatalog {
+    /// Validates and stores one face, returning its effective family name.
+    pub fn add(
+        &mut self,
+        bytes: Vec<u8>,
+        family: Option<&str>,
+        weight: Option<f32>,
+        italic: Option<bool>,
+    ) -> Result<String, String> {
+        let size = self
+            .bytes
+            .checked_add(bytes.len())
+            .filter(|total| *total <= MAXIMUM_REQUEST_FONT_BYTES)
+            .ok_or("fonts exceed 24 MiB")?;
+        if self.faces.len() >= MAXIMUM_REQUEST_FACES {
+            return Err(format!("at most {MAXIMUM_REQUEST_FACES} fonts per request"));
+        }
+        if weight.is_some_and(|weight| !(1.0..=1000.0).contains(&weight)) {
+            return Err("font weight is a number from 1 to 1000".into());
+        }
+        let face = read_added(bytes, family, weight, italic)?;
+        let family = face.family.clone();
+        self.faces.push(face);
+        self.bytes = size;
+        Ok(family)
+    }
+
+    /// Returns the total size of the registered font programs.
+    pub fn byte_len(&self) -> usize {
+        self.bytes
+    }
+
+    /// Returns the family names of the faces added to this catalog.
+    pub fn families(&self) -> impl Iterator<Item = &str> {
+        self.faces.iter().map(|face| face.family.as_str())
+    }
+}
+
+/// Runs `render` with the request font catalog and restores the previous context.
 pub fn with_request_fonts<T>(
     extra: Option<&Value>,
     render: impl FnOnce() -> Result<T, String>,
 ) -> Result<T, String> {
-    let added = read_request_fonts(extra)?;
+    with_font_catalog(None, extra, render)
+}
+
+pub(crate) fn with_font_catalog<T>(
+    catalog: Option<&FontCatalog>,
+    extra: Option<&Value>,
+    render: impl FnOnce() -> Result<T, String>,
+) -> Result<T, String> {
+    let mut added = read_request_fonts(extra)?;
+    if let Some(catalog) = catalog {
+        if added.len() + catalog.faces.len() > MAXIMUM_REQUEST_FACES {
+            return Err(format!("at most {MAXIMUM_REQUEST_FACES} fonts per request"));
+        }
+        if catalog.bytes + added.iter().map(|face| face.data.len()).sum::<usize>()
+            > MAXIMUM_REQUEST_FONT_BYTES
+        {
+            return Err("fonts exceed 24 MiB".into());
+        }
+        added.extend(catalog.faces.iter().cloned());
+    }
     let catalog = Rc::new(Fonts::new(&added)?);
-    let previous = CURRENT.with(|current| current.replace(Some(catalog)));
-    let result = render();
 
-    CURRENT.with(|current| current.replace(previous));
-
-    result
+    // Restore the caller's catalog on errors, nested calls, and unwinding in an embedding app.
+    struct Restore(Option<Rc<Fonts>>);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            CURRENT.with(|current| current.replace(self.0.take()));
+        }
+    }
+    let _restore = Restore(CURRENT.with(|current| current.replace(Some(catalog))));
+    render()
 }
 
 impl Fonts {

@@ -310,6 +310,9 @@ pub(crate) fn properties_of(kind: &str) -> Option<&'static [&'static str]> {
             "lang",
             "headerScope",
             "columnSpan",
+            "rowSpan",
+            "tableHeaderId",
+            "headers",
             "level",
             "alt",
             "id",
@@ -328,6 +331,9 @@ pub(crate) fn properties_of(kind: &str) -> Option<&'static [&'static str]> {
             "lang",
             "headerScope",
             "columnSpan",
+            "rowSpan",
+            "tableHeaderId",
+            "headers",
             "level",
             "alt",
             "id",
@@ -457,6 +463,7 @@ pub struct Structure {
     pub field: bool,
     pub header_scope: Option<TableHeaderScope>,
     pub column_span: Option<NonZeroU32>,
+    pub(super) table_cell: Option<Box<super::table_tags::Cell>>,
     pub lang: Option<String>,
     pub children: Vec<u32>,
 }
@@ -558,7 +565,7 @@ impl Node {
                 .replace("{pageNumber}", &page_number.to_string())
                 .replace("{totalPages}", &total_pages.to_string());
 
-            self.text = Some(TextBlock::new(vec![span(&self.style, text, None, None)]));
+            self.text = Some(TextBlock::new(vec![span(&self.style, text, None, None, None)]));
             self.lines.clear();
             self.lines_kept = false;
             changed = true;
@@ -688,7 +695,13 @@ fn quoted(key: &str) -> String {
     format!("\"{short}\"")
 }
 
-fn span(style: &Style, text: String, background: Option<Color>, href: Option<&Rc<str>>) -> Span {
+fn span(
+    style: &Style,
+    text: String,
+    background: Option<Color>,
+    href: Option<&Rc<str>>,
+    lang: Option<&Rc<str>>,
+) -> Span {
     let family = style.font_family.unwrap_or(Family::HELVETICA);
     let weight = style.font_weight.unwrap_or(400.0);
     let size = style.font_size.unwrap_or(DEFAULT_FONT_SIZE);
@@ -707,7 +720,15 @@ fn span(style: &Style, text: String, background: Option<Color>, href: Option<&Rc
         line_height: style.line_height.and_then(|height| height.points(size)),
         background,
         href: href.cloned(),
+        lang: lang.cloned(),
     }
+}
+
+struct InlineStyle<'a> {
+    style: &'a Style,
+    background: Option<Color>,
+    href: Option<&'a Rc<str>>,
+    lang: Option<&'a Rc<str>>,
 }
 
 /// The kind, properties and children of a node that passed inspection.
@@ -1102,6 +1123,9 @@ impl Builder<'_> {
             None => None,
         };
 
+        let mut table_cell = super::table_tags::Cell::read(properties, role)
+            .map_err(|(reason, suffix)| self.at(reason, &format!("/properties{suffix}")))?;
+
         let mut node = Node {
             id,
             kind: match kind {
@@ -1173,7 +1197,7 @@ impl Builder<'_> {
                 if flag("inlineBaseline") == Some(true)
                     && let Length::Points(margin) = node.style.margin[BOTTOM]
                 {
-                    let font = span(parent_style, String::new(), None, None);
+                    let font = span(parent_style, String::new(), None, None, None);
                     let descent =
                         fonts().face(font.face).inline_descent(font.size, font.line_height);
                     node.style.margin[BOTTOM] = Length::Points(margin + descent);
@@ -1183,7 +1207,17 @@ impl Builder<'_> {
                 let mut spans = Vec::new();
 
                 let href = properties.get("href").and_then(Value::as_str).map(Rc::from);
-                self.spans(children, &node.style, None, href.as_ref(), depth, &mut spans)?;
+                self.spans(
+                    children,
+                    &InlineStyle {
+                        style: &node.style,
+                        background: None,
+                        href: href.as_ref(),
+                        lang: None,
+                    },
+                    depth,
+                    &mut spans,
+                )?;
 
                 let template = properties
                     .get("pageNumberText")
@@ -1262,6 +1296,7 @@ impl Builder<'_> {
                         field: node.field.is_some(),
                         header_scope,
                         column_span,
+                        table_cell: table_cell.take(),
                         lang: properties.get("lang").and_then(Value::as_str).map(str::to_owned),
                         children: children.iter().map(|child| child.id).collect(),
                     };
@@ -1294,6 +1329,7 @@ impl Builder<'_> {
                 field: false,
                 header_scope,
                 column_span,
+                table_cell,
                 lang: properties.get("lang").and_then(Value::as_str).map(str::to_owned),
                 children: Vec::new(),
             };
@@ -1386,16 +1422,12 @@ impl Builder<'_> {
     fn spans(
         &mut self,
         children: &[Value],
-        style: &Style,
-        background: Option<Color>,
-        href: Option<&Rc<str>>,
+        style: &InlineStyle<'_>,
         depth: usize,
         spans: &mut Vec<Span>,
     ) -> Result<(), String> {
         for (index, child) in children.iter().enumerate() {
-            self.within(index, |builder| {
-                builder.span_child(child, style, background, href, depth, spans)
-            })?;
+            self.within(index, |builder| builder.span_child(child, style, depth, spans))?;
         }
 
         Ok(())
@@ -1404,9 +1436,7 @@ impl Builder<'_> {
     fn span_child(
         &mut self,
         child: &Value,
-        style: &Style,
-        background: Option<Color>,
-        href: Option<&Rc<str>>,
+        style: &InlineStyle<'_>,
         depth: usize,
         spans: &mut Vec<Span>,
     ) -> Result<(), String> {
@@ -1416,7 +1446,13 @@ impl Builder<'_> {
             }
 
             if !text.is_empty() {
-                spans.push(span(style, text.to_owned(), background, href));
+                spans.push(span(
+                    style.style,
+                    text.to_owned(),
+                    style.background,
+                    style.href,
+                    style.lang,
+                ));
             }
 
             return Ok(());
@@ -1428,7 +1464,7 @@ impl Builder<'_> {
             Style::resolve(properties.get("style").and_then(Value::as_object), container)
                 .map_err(|reason| self.at(reason, "/properties/style"))?;
 
-        nested_style.inherit(style);
+        nested_style.inherit(style.style);
 
         match kind {
             "image" => {
@@ -1436,14 +1472,16 @@ impl Builder<'_> {
                     .map_err(|reason| self.at(reason, "/properties/src"))?;
             }
             "text" => {
-                let background = nested_style.background.or(background);
                 let local_href = properties.get("href").and_then(Value::as_str).map(Rc::from);
-
+                let local_lang = properties.get("lang").and_then(Value::as_str).map(Rc::from);
                 self.spans(
                     nested,
-                    &nested_style,
-                    background,
-                    local_href.as_ref().or(href),
+                    &InlineStyle {
+                        style: &nested_style,
+                        background: nested_style.background.or(style.background),
+                        href: local_href.as_ref().or(style.href),
+                        lang: local_lang.as_ref().or(style.lang),
+                    },
                     depth + 1,
                     spans,
                 )?;
@@ -1642,6 +1680,9 @@ fn build_with(
             "interactive fields cannot be combined with an archival profile",
             "/properties/conformance",
         ));
+    }
+    if let Some(structure) = builder.structure.as_mut() {
+        super::table_tags::resolve(structure, pages.iter().map(|page| page.node.id))?;
     }
     let document = Document {
         title: text("title"),

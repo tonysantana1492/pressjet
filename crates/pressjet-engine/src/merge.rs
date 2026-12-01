@@ -120,6 +120,15 @@ fn copy_pages(target: &mut Document, mut source: Document, parent: ObjectId) -> 
 /// Copies pages into a fresh PDF. Inputs with signature evidence or document permissions
 /// are refused because rewriting them would change the signed byte ranges.
 pub fn merge_documents(documents: &[Vec<u8>], limits: &Limits) -> Result<Vec<u8>, String> {
+    merge_inputs(documents, limits)
+}
+
+/// Merges borrowed in-memory PDFs using the same signature and resource checks.
+pub fn merge_pdf_slices(documents: &[&[u8]], limits: &Limits) -> Result<Vec<u8>, String> {
+    merge_inputs(documents, limits)
+}
+
+fn merge_inputs(documents: &[impl AsRef<[u8]>], limits: &Limits) -> Result<Vec<u8>, String> {
     if documents.is_empty() || documents.len() > limits.maximum_pages {
         return Err("Invalid PDF document count".into());
     }
@@ -129,7 +138,7 @@ pub fn merge_documents(documents: &[Vec<u8>], limits: &Limits) -> Result<Vec<u8>
     let mut kids: Vec<Object> = Vec::new();
 
     for bytes in documents {
-        let source = load(bytes)?;
+        let source = load(bytes.as_ref())?;
         if crate::pdf_signature::protected_by_signature(&source) {
             return Err("Merging requires unsigned PDFs".into());
         }

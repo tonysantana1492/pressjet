@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, release/beta-8]
   pull_request:
 
 permissions:
@@ -33,6 +33,7 @@ jobs:
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - run: cargo test --workspace --locked
       - run: cargo package --locked --package pressjet-engine
+      - run: cargo package --locked --package pressjet --list
       - name: Check the isolated HTML layout engine
         working-directory: services/html/native
         env:

@@ -466,7 +466,8 @@ fn paint_text(surface: &mut Surface, node: &Node, bounds: Bounds, tags: &mut Tag
 
     surface.set_stroke(None);
 
-    let tagged_links = marking && shaped.spans.iter().any(|span| span.href.is_some());
+    let tagged_runs_needed =
+        marking && shaped.spans.iter().any(|span| span.href.is_some() || span.lang.is_some());
     let mut first_run = 0;
     for line in &node.lines {
         let baseline = origin_y + line.y + line.ascent;
@@ -479,7 +480,7 @@ fn paint_text(surface: &mut Surface, node: &Node, bounds: Bounds, tags: &mut Tag
                 &shaped.text[glyph_range.first()?.start as usize..glyph_range.last()?.end as usize],
             )
         });
-        let marked = (marking && !tagged_links).then(|| {
+        let marked = (marking && !tagged_runs_needed).then(|| {
             surface.start_tagged(ContentTag::Span(SpanTag::empty().with_actual_text(actual_text)))
         });
         let selected_hyphen =
@@ -550,7 +551,7 @@ fn paint_text(surface: &mut Surface, node: &Node, bounds: Bounds, tags: &mut Tag
             if glyphs.is_empty() {
                 continue;
             }
-            let tagged_run = tagged_links.then(|| {
+            let tagged_run = tagged_runs_needed.then(|| {
                 let text =
                     &shaped.text[slice[0].start as usize..slice[slice.len() - 1].end as usize];
                 let actual = order.is_some().then_some(text);
@@ -600,7 +601,7 @@ fn paint_text(surface: &mut Surface, node: &Node, bounds: Bounds, tags: &mut Tag
                 surface.pop();
             }
 
-            let link = if (tags.links_enabled || tagged_links)
+            let link = if (tags.links_enabled || tagged_runs_needed)
                 && let Some(href) = &span.href
                 && let Some(rect) =
                     Rect::from_xywh(run_start, origin_y + line.y, pen - run_start, line.height)
@@ -636,6 +637,7 @@ fn paint_text(surface: &mut Surface, node: &Node, bounds: Bounds, tags: &mut Tag
                 tagged_runs.push((
                     logical_slot,
                     identifier,
+                    span.lang.as_deref(),
                     link.map(|(rect, href)| (rect, href, run_text.trim().to_owned())),
                 ));
             } else if let Some((rect, href)) = link {
@@ -644,12 +646,20 @@ fn paint_text(surface: &mut Surface, node: &Node, bounds: Bounds, tags: &mut Tag
         }
 
         tagged_runs.sort_unstable_by_key(|run| run.0);
-        for (_, identifier, link) in tagged_runs {
+        for (_, identifier, lang, link) in tagged_runs {
             if let Some((rect, href, label)) = link {
                 let content = tags.content.entry(node.id).or_default();
                 let index = content.len();
-                content.push(group(Tag::Link, vec![identifier.into()]).into());
+                content.push(
+                    group(Tag::Link.with_lang(lang.map(str::to_owned)), vec![identifier.into()])
+                        .into(),
+                );
                 tags.links.push(Link { rect, href, marked: Some((node.id, index, label)) });
+            } else if let Some(lang) = lang {
+                tags.content.entry(node.id).or_default().push(
+                    group(Tag::Span.with_lang(Some(lang.to_owned())), vec![identifier.into()])
+                        .into(),
+                );
             } else {
                 tags.add(node.id, identifier);
             }
@@ -1073,7 +1083,7 @@ fn tag_nodes(id: u32, structure: &[Option<Structure>], tags: &mut Tags) -> Vec<T
         children.extend(tag_nodes(*child, structure, tags));
     }
 
-    if children.is_empty() {
+    if children.is_empty() && entry.table_cell.is_none() {
         return Vec::new();
     }
 
@@ -1106,11 +1116,23 @@ fn tag_nodes(id: u32, structure: &[Option<Structure>], tags: &mut Tags) -> Vec<T
         (Some(Role::TableBody), _) => Tag::TBody.into(),
         (Some(Role::Row), _) => Tag::TR.into(),
         (Some(Role::HeaderCell), _) => {
-            Tag::TH(entry.header_scope.unwrap_or(TableHeaderScope::Column))
-                .with_col_span(entry.column_span)
-                .into()
+            let mut tag = Tag::TH(entry.header_scope.unwrap_or(TableHeaderScope::Column))
+                .with_col_span(entry.column_span);
+            if let Some(cell) = &entry.table_cell {
+                tag = tag.with_row_span(cell.row_span).with_headers(cell.references());
+                if cell.name.is_some() {
+                    tag = tag.with_id(Some(super::table_tags::tag_id(id)));
+                }
+            }
+            tag.into()
         }
-        (Some(Role::Cell), _) => Tag::TD.with_col_span(entry.column_span).into(),
+        (Some(Role::Cell), _) => {
+            let mut tag = Tag::TD.with_col_span(entry.column_span);
+            if let Some(cell) = &entry.table_cell {
+                tag = tag.with_row_span(cell.row_span).with_headers(cell.references());
+            }
+            tag.into()
+        }
         (Some(Role::Caption), _) => Tag::Caption.into(),
         (Some(Role::Section), _) => Tag::Section.into(),
         (Some(Role::Quote), _) => Tag::BlockQuote.into(),

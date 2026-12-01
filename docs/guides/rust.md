@@ -1,0 +1,50 @@
+# Render and edit PDFs in Rust
+
+Add the in-process SDK as a Cargo dependency.
+
+```toml
+[dependencies]
+pressjet = { git = "https://github.com/tonysantana1492/pressjet", branch = "release/beta-8" }
+```
+
+```rust
+use pressjet::{Accessibility, Html, Renderer};
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let renderer = Renderer::default();
+    let html = "<!doctype html><html lang='en'><title>Invoice</title><h1>Invoice</h1>";
+    let document = renderer.render_html(Html {
+        html,
+        stylesheets: &["h1 { font-family: Helvetica; margin-bottom: 1em }"],
+        accessibility: Accessibility::PdfUa2,
+    })?;
+    std::fs::write("invoice.pdf", document.pdf)?;
+    Ok(())
+}
+```
+
+Pass `Limits` to `Renderer::new` and choose `with_maximum_input_bytes` for the workload.
+Register a compressed image with `add_image` and a font with `add_font`. The renderer
+resolves named image sources against its resources. HTML can also carry embedded images and
+inline CSS. Resource access belongs to the caller, so the SDK never fetches a URL or reads a path.
+
+For interactive forms, render the native tree or HTML controls and call `form_values` or
+`fill_form`. `flatten_form` accepts supported unsigned untagged forms. `merge` borrows PDF
+slices and refuses signed inputs. Redaction uses a plan and preview bound to the original bytes.
+`sign` uses a caller-supplied identity and ISO 8601 time. Use typed errors to distinguish invalid
+documents, operation failures, and budget limits. See the runnable [in-memory example](../../crates/pressjet/examples/in-memory.rs)
+and the [redaction guide](redaction.md).
+
+## Collect sequential approvals
+
+Declare a separate empty signature field for each approval on the original PDF. Start with
+`Renderer::start_approvals`, call `approve` with each field name and signing identity, then
+consume the chain with `into_bytes`. The caller owns the chain for the duration of the
+workflow. Each step creates an incremental revision and preserves all earlier signed bytes.
+This API covers approvals of supported unlocked fields on a single unsigned source revision.
+Certification and resumed external revisions require their own workflow. The in-memory
+example can write a PDF approved by two separate PKCS#12 identities.
+
+The SDK and each dependency have version and licensing metadata in their Cargo manifests.
+The engine and HTML packages must be available in the selected registry before publishing the
+SDK there. The Git installation works directly from the release branch.

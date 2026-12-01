@@ -24,8 +24,9 @@ widget references to that same structure. Test keyboard navigation, labels, valu
 with a PDF reader and assistive technology.
 
 Specify row and column header scopes with HTML `th scope="row"` or `th scope="col"`. PressJet
-records those relationships and the `colspan` values it uses for layout. Use `lang` on a block
-element to identify a passage whose language differs from the document's. In native documents,
+records those relationships and the `colspan` values it uses for layout. For complex associations,
+give each `th` an `id` and list the associated IDs in the cell's `headers` attribute. Use
+`lang` on a block or an inline element for a passage in another language. In native documents,
 use the corresponding [structure properties](../document-format.md#structure-standards-and-anchors).
 
 ## Archive and validate the output

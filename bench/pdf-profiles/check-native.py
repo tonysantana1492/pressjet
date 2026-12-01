@@ -61,13 +61,13 @@ def html():
 def widget_fixture(profile):
     example = Path(__file__).resolve().parents[2] / "examples/forms/intake.html"
     source = example.read_text() + """
-<p lang="en">A supplementary note and <a href="https://example.org/help">form help</a>.</p>
+<p lang="en">A supplementary note with <span lang="fr">du texte</span> and <a href="https://example.org/help">form help</a>.</p>
 <table>
   <thead>
     <tr><th scope="col" colspan="2">Coverage</th></tr>
-    <tr><th scope="col">Option</th><th scope="col">Status</th></tr>
+    <tr><th scope="col">Option</th><th scope="col" id="status">Status</th></tr>
   </thead>
-  <tbody><tr><th scope="row">Medical</th><td>Active</td></tr></tbody>
+  <tbody><tr><th scope="row" id="medical">Medical</th><td headers="medical status">Active</td></tr></tbody>
 </table>
 <h2 style="break-before: page">Seguimiento</h2>
 <label for="reference">Referencia</label>
@@ -116,6 +116,8 @@ def check_widgets(path):
     headers = []
     languages = []
     logical_order = []
+    header_ids = set()
+    cell_headers = []
     pending = [root.raw_get("/K")]
     while pending:
         item = pending.pop().get_object()
@@ -128,16 +130,23 @@ def check_widgets(path):
             languages.append(item["/Lang"])
         if item.get("/S") == "/Form":
             logical_order.append(item["/K"].raw_get("/Obj").idnum)
-        if item.get("/S") == "/TH":
+        if item.get("/S") == "/TH" and "/ID" in item:
+            header_ids.add(item["/ID"])
+        if item.get("/S") in ("/TH", "/TD") and "/A" in item:
             attributes = item["/A"]
             if not isinstance(attributes, list):
                 attributes = [attributes]
-            headers.extend(attribute.get_object() for attribute in attributes
-                           if attribute.get_object().get("/O") == "/Table")
+            tables = [attribute.get_object() for attribute in attributes
+                      if attribute.get_object().get("/O") == "/Table"]
+            if item["/S"] == "/TH":
+                headers.extend(tables)
+            for table in tables:
+                cell_headers.extend(table.get("/Headers", []))
         if "/K" in item:
             pending.append(item.raw_get("/K"))
     assert logical_order == widget_order
-    assert "en" in languages
+    assert {"en", "fr"} <= set(languages)
+    assert len(cell_headers) == 2 and set(cell_headers) == header_ids
     assert any(header["/Scope"] == "/Row" for header in headers)
     assert any(header["/Scope"] == "/Column" and header.get("/ColSpan") == 2 for header in headers)
 
@@ -258,6 +267,12 @@ def main():
         check_profile("ua2", [*outputs, *combined, with_file])
         check_profile("4", combined)
         check_profile("4f", [with_file])
+        unresolved = widget_fixture("pdf-ua-2")
+        unresolved["html"] = unresolved["html"].replace('headers="medical status"', 'headers="missing"')
+        refused(binary, directory, "unresolved-table", unresolved, "header reference must resolve")
+        cycle = widget_fixture("pdf-ua-2")
+        cycle["html"] = cycle["html"].replace('id="status"', 'id="status" headers="status"')
+        refused(binary, directory, "table-cycle", cycle, "references contain a cycle")
         widgets = []
         for version in [1, 2]:
             output = render(binary, directory, f"ua{version}-widgets", widget_fixture(f"pdf-ua-{version}"))

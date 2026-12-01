@@ -45,16 +45,16 @@ pub use error::{Error, ErrorKind};
 pub use form_flatten::flatten_form;
 pub use images::ImageAssets;
 pub use job::{check_and_generate, generate_request, run};
-pub use layout::{check_layout, generate, generate_with_images};
+pub use layout::{check_layout, generate, generate_with_images, generate_with_resources};
 pub use limits::Limits;
-pub use merge::merge_documents;
+pub use merge::{merge_documents, merge_pdf_slices};
 pub use operation::Operation;
 pub use raster::{PageImage, Preview, preview_pdf_pages};
 pub use redact::{
     RedactionError, RedactionPageReview, RedactionPlan, RedactionRegion, RedactionReviewReason,
     apply_redaction, plan_redaction, preview_redaction, redact_flattened,
 };
-pub use sign::{Identity, Signer, sign_pdf};
+pub use sign::{ApprovalChain, Identity, Signer, sign_pdf};
 pub use signing_flow::valid_signing_name;
 pub use template::{expand_template, template_text_fields, validate_template};
 
@@ -63,7 +63,7 @@ pub const PROTOCOL_VERSION: u32 = 1;
 
 /// The font families every document may name in `fontFamily`: the embedded ones, then those
 /// installed with [`install_fonts`]. A request may add its own with `fonts`.
-pub use fonts::{font_families, install_fonts};
+pub use fonts::{FontCatalog, font_families, install_fonts};
 /// Verification codes: the installed key and reading a scanned code.
 pub use verification::{digest, install_verification_key, verification_public_key, verify};
 
