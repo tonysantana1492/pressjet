@@ -92,10 +92,12 @@
 
 .columns {
   display: grid;
-  grid-template-columns: minmax(0, 720px) minmax(200px, 260px);
-  justify-content: space-between;
-  gap: 56px;
+  grid-template-columns: minmax(0, 1fr) 320px;
+  gap: 64px;
   align-items: start;
+}
+.columns > .prose {
+  max-width: 780px;
 }
 .prose {
   min-width: 0;
@@ -215,8 +217,6 @@
 }
 
 .toc {
-  position: sticky;
-  top: 90px;
   display: flex;
   flex-direction: column;
   gap: 4px;
@@ -281,13 +281,131 @@
   font-size: 14px;
 }
 
-@media (max-width: 899px) {
-  .columns {
+/* Header with a cover card on the right */
+.storyhead.has-cover {
+  max-width: none;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 320px;
+  gap: 64px;
+  align-items: end;
+}
+.storyhead-text {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+.story-cover {
+  border-radius: 20px;
+  overflow: hidden;
+  background: var(--surface);
+  box-shadow: var(--rest);
+}
+.cover-art {
+  height: 150px;
+  display: flex;
+  align-items: flex-end;
+  padding: 18px 20px;
+  background: var(--bg);
+  color: var(--fg);
+  font: italic 44px/1 var(--serif);
+  letter-spacing: -0.03em;
+}
+.story-cover dl {
+  margin: 0;
+  padding: 6px 20px 12px;
+}
+.story-cover dl div {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 9px 0;
+  font-size: 14px;
+}
+.story-cover dl div + div {
+  box-shadow: 0 -1px 0 var(--wash);
+}
+.story-cover dt {
+  color: var(--muted);
+}
+.story-cover dd {
+  margin: 0;
+  font-weight: 600;
+}
+
+/* Right column: contents, a try-it card and related articles */
+.story-side {
+  position: sticky;
+  top: 90px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.side-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 18px;
+  border-radius: 18px;
+  background: var(--surface);
+  box-shadow: var(--rest);
+  font-size: 14px;
+}
+.side-card b {
+  font-size: 15px;
+}
+.side-card.try {
+  background: var(--deep);
+  color: var(--cream);
+  box-shadow: none;
+}
+.side-card.try span {
+  color: var(--mist);
+  line-height: 1.5;
+}
+.side-card.try .btn {
+  align-self: flex-start;
+  margin-top: 6px;
+  background: var(--cream);
+  color: var(--ink);
+}
+.side-card.related a {
+  padding: 8px 10px;
+  margin-inline: -10px;
+  border-radius: 10px;
+  color: var(--ink);
+  line-height: 1.35;
+  text-decoration: none;
+}
+.side-card.related a:hover {
+  background: var(--chip);
+}
+.side-card.related a::after {
+  content: " →";
+  color: var(--accent-ink);
+}
+
+@media (max-width: 999px) {
+  .columns,
+  .storyhead.has-cover {
     grid-template-columns: minmax(0, 1fr);
     gap: 32px;
   }
-  .toc {
+  .story-side {
     position: static;
+  }
+  .story-cover {
+    display: grid;
+    grid-template-columns: 140px minmax(0, 1fr);
+  }
+  .cover-art {
+    height: auto;
+    min-height: 120px;
+    font-size: 30px;
+  }
+}
+@media (max-width: 899px) {
+  .toc {
     order: -1;
   }
 }

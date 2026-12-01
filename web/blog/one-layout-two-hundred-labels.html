@@ -108,7 +108,8 @@
     </header>
     <!-- /site-header -->
     <main id="main" class="wrap story">
-      <div class="storyhead">
+      <div class="storyhead has-cover">
+        <div class="storyhead-text">
         <a class="back" href="./">All articles</a>
         <div class="kicker"><span class="dot"></span>AI &amp; templates</div>
         <h1>One layout, 200 shipping labels</h1>
@@ -116,6 +117,15 @@
           Let the model design a page once. Let the application supply the other
           199 records.
         </p>
+      </div>
+        <aside class="story-cover" aria-label="About this article">
+          <div class="cover-art" style="--bg: #efece3; --fg: #152722" aria-hidden="true"><span>200</span></div>
+          <dl>
+            <div><dt>Topic</dt><dd>AI &amp; templates</dd></div>
+            <div><dt>Published</dt><dd><time datetime="2026-11-28">28 Nov 2026</time></dd></div>
+            <div><dt>Reading time</dt><dd>2 min</dd></div>
+          </dl>
+        </aside>
       </div>
       <div class="columns">
         <article class="prose" aria-label="One layout, 200 shipping labels">
@@ -232,13 +242,17 @@ await writeFile("boxes.pdf", pdf);</code></pre>
             >
           </p>
         </article>
-        <aside class="toc">
+        <div class="story-side">
+          <aside class="toc">
           <div class="kicker">In this article</div>
           <a href="#section-1">Give the model a field contract</a
           ><a href="#section-2"
             >Choose the denominator before quoting a saving</a
           >
         </aside>
+          <div class="side-card try"><b>Try it yourself</b><span>Runs in your browser with the PressJet engine. Nothing is uploaded.</span><a class="btn ink sm" href="../#playground">Run a 200-page batch →</a></div>
+          <nav class="side-card related" aria-label="More articles"><b>More articles</b><a href="accessible-invoice.html"><span>Give every invoice amount a column header</span></a><a href="export-pdf-in-node.html"><span>Put Export PDF inside a Node app</span></a></nav>
+        </div>
       </div>
       <div class="entryfoot">
         <span>Read next</span

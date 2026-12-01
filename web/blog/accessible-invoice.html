@@ -108,7 +108,8 @@
     </header>
     <!-- /site-header -->
     <main id="main" class="wrap story">
-      <div class="storyhead">
+      <div class="storyhead has-cover">
+        <div class="storyhead-text">
         <a class="back" href="./">All articles</a>
         <div class="kicker"><span class="dot"></span>Accessibility</div>
         <h1>Give every invoice amount a column header</h1>
@@ -116,6 +117,15 @@
           Carry the meaning of an HTML table into a tagged PDF, then check the
           reading order.
         </p>
+      </div>
+        <aside class="story-cover" aria-label="About this article">
+          <div class="cover-art" style="--bg: #e5eefb; --fg: #152722" aria-hidden="true"><span>PDF/UA</span></div>
+          <dl>
+            <div><dt>Topic</dt><dd>Accessibility</dd></div>
+            <div><dt>Published</dt><dd><time datetime="2026-11-28">28 Nov 2026</time></dd></div>
+            <div><dt>Reading time</dt><dd>2 min</dd></div>
+          </dl>
+        </aside>
       </div>
       <div class="columns">
         <article
@@ -280,11 +290,15 @@ file_put_contents('accessible-invoice.pdf', $client-&gt;html($html, ['profile' =
             >
           </p>
         </article>
-        <aside class="toc">
+        <div class="story-side">
+          <aside class="toc">
           <div class="kicker">In this article</div>
           <a href="#section-1">Put structure into the markup</a
           ><a href="#section-2">Inspect a page break with a reader</a>
         </aside>
+          <div class="side-card try"><b>Try it yourself</b><span>Runs in your browser with the PressJet engine. Nothing is uploaded.</span><a class="btn ink sm" href="../playground/">Render the sample invoice →</a></div>
+          <nav class="side-card related" aria-label="More articles"><b>More articles</b><a href="export-pdf-in-node.html"><span>Put Export PDF inside a Node app</span></a><a href="price-a-print-job.html"><span>What does a 17-page invoice cost to print?</span></a></nav>
+        </div>
       </div>
       <div class="entryfoot">
         <span>Read next</span
