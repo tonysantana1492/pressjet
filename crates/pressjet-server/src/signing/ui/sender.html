@@ -77,21 +77,19 @@
 <div id="template-fields" class="form-fields"></div>
 <label id="json-field" hidden>Template data (JSON)
 <textarea id="data" rows="5" spellcheck="false">{}</textarea></label>
-<div class="form-fields recipients">
-<label>Client email <input type="email" id="client" required></label>
-<label>Company email <input type="email" id="company" required></label>
-</div>
 <button>Review agreement</button>
 </form>
 </section>
 <section id="preview" hidden>
 <h2 tabindex="-1" id="preview-heading">Review agreement</h2>
-<ol id="summary"></ol>
+<form id="recipients-form">
+<div id="recipients" class="form-fields recipients"></div>
 <div class="actions">
-<button type="button" id="send">Send for signature</button>
+<button type="submit" id="send">Send for signature</button>
 <button class="secondary" type="button" id="edit">Edit details</button>
 <button class="secondary" type="button" id="original">Download preview</button>
 </div>
+</form>
 <iframe title="Agreement preview" id="pdf"></iframe>
 </section>
 <section id="tracking" hidden>

@@ -1281,7 +1281,7 @@ pub(crate) fn checked_signing_pdf(
         Ok::<_, String>((fields, pdf))
     });
     let pdf = rendered.transpose()?.map(|(fields, pdf)| {
-        report["fields"] = fields;
+        report["fields"] = json!(fields);
         pdf
     });
     Ok((report, pdf))

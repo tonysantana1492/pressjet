@@ -28,6 +28,7 @@ use crate::images::ImageAssets;
 use crate::layout::paginate::LaidPage;
 use crate::layout::tree::{Node, PageSource};
 use crate::limits::Limits;
+use crate::signing_flow::{MAX_SIGNING_MARKS, MAX_SIGNING_PARTICIPANTS, SigningField, SigningMark};
 
 pub use check::{check, check_layout, page_lines};
 pub(crate) use check::{checked_pdf, checked_signing_pdf};
@@ -91,15 +92,49 @@ pub(crate) fn anchors(pages: &[LaidPage]) -> Vec<Anchor> {
     found
 }
 
+fn signing_anchor(anchor: &str) -> Option<(usize, String, SigningMark)> {
+    let mut parts = anchor.strip_prefix("sig:")?.split(':');
+    let slot = parts.next()?;
+    let (number, role) = match slot {
+        "cliente" => (1, slot.to_owned()),
+        "empresa" => (2, slot.to_owned()),
+        slot => {
+            let number: usize = slot.parse().ok()?;
+            if !(1..=MAX_SIGNING_PARTICIPANTS).contains(&number) || number.to_string() != slot {
+                return None;
+            }
+            (number, format!("signer-{number}"))
+        }
+    };
+    let mark = if let Some(mark) = parts.next() {
+        let id = parts.next()?;
+        if parts.next().is_some()
+            || id.is_empty()
+            || id.len() > 32
+            || !id.bytes().all(|byte| byte.is_ascii_alphanumeric() || b"-_".contains(&byte))
+        {
+            return None;
+        }
+        match mark {
+            "signature" => SigningMark::Signature,
+            "initials" => SigningMark::Initials,
+            _ => return None,
+        }
+    } else {
+        SigningMark::Signature
+    };
+    Some((number, role, mark))
+}
+
 /// Signing boxes must occur once and stay whole, visible and untransformed.
-fn signing_boxes(pages: &[LaidPage]) -> Result<Value, String> {
+fn signing_boxes(pages: &[LaidPage]) -> Result<Vec<SigningField>, String> {
     fn visit(
         node: &Node,
         (x, y): (f32, f32),
         page: &LaidPage,
         number: usize,
         restricted: bool,
-        fields: &mut [Option<Value>; 2],
+        fields: &mut Vec<(usize, SigningField)>,
     ) -> Result<(), String> {
         let x = x + node.frame.left;
         let y = y + node.frame.top;
@@ -108,18 +143,15 @@ fn signing_boxes(pages: &[LaidPage]) -> Result<Value, String> {
             || !node.style.transform.is_empty()
             || node.style.opacity.is_some_and(|opacity| opacity < 1.0);
         if let Some(anchor) = &node.anchor
-            && let Some(role) = anchor.strip_prefix("sig:")
+            && anchor.starts_with("sig:")
         {
-            let index = match role {
-                "cliente" => 0,
-                "empresa" => 1,
-                _ => return Err(format!("Unknown signing role for {anchor}")),
-            };
+            let (slot, role, mark) =
+                signing_anchor(anchor).ok_or_else(|| format!("Invalid signing anchor {anchor}"))?;
             let width = node.frame.width;
             let height = node.frame.height;
-            if restricted
-                || fields[index].is_some()
-                || !(width >= 100.0
+            if fields.len() >= MAX_SIGNING_MARKS
+                || restricted
+                || !(width >= mark.minimum_width()
                     && height >= 20.0
                     && x >= 0.0
                     && y >= 0.0
@@ -128,10 +160,19 @@ fn signing_boxes(pages: &[LaidPage]) -> Result<Value, String> {
             {
                 return Err(format!("Incompatible signing box {anchor}"));
             }
-            fields[index] = Some(serde_json::json!({
-                "anchorId": anchor.as_ref(), "role": role, "page": number,
-                "x": x, "y": y, "width": width, "height": height,
-            }));
+            fields.push((
+                slot,
+                SigningField {
+                    anchor_id: anchor.to_string(),
+                    role,
+                    mark,
+                    page: number,
+                    x,
+                    y,
+                    width,
+                    height,
+                },
+            ));
         }
         for child in &node.children {
             visit(child, (x, y), page, number, restricted, fields)?;
@@ -139,24 +180,49 @@ fn signing_boxes(pages: &[LaidPage]) -> Result<Value, String> {
         Ok(())
     }
 
-    let mut fields = [None, None];
+    let mut fields = Vec::new();
     for (index, page) in pages.iter().enumerate() {
         visit(&page.node, (0.0, 0.0), page, index + 1, false, &mut fields)?;
     }
-    let [client, company] = fields;
-    let client = client.ok_or("Missing signing box sig:cliente")?;
-    let company = company.ok_or("Missing signing box sig:empresa")?;
-    if client["page"] == company["page"] {
-        let n = |field: &Value, key: &str| field[key].as_f64().expect("a laid-out coordinate");
-        if n(&client, "x") < n(&company, "x") + n(&company, "width")
-            && n(&company, "x") < n(&client, "x") + n(&client, "width")
-            && n(&client, "y") < n(&company, "y") + n(&company, "height")
-            && n(&company, "y") < n(&client, "y") + n(&client, "height")
-        {
-            return Err("Signing boxes sig:cliente and sig:empresa overlap".into());
+    if fields.is_empty() {
+        return Err("The template has no signing boxes".into());
+    }
+    let mut seen = HashSet::new();
+    for (index, (_, field)) in fields.iter().enumerate() {
+        if !seen.insert(&field.anchor_id) {
+            return Err(format!("Duplicate signing box {}", field.anchor_id));
+        }
+        for (_, other) in &fields[..index] {
+            if field.page == other.page
+                && field.x < other.x + other.width
+                && other.x < field.x + field.width
+                && field.y < other.y + other.height
+                && other.y < field.y + field.height
+            {
+                return Err(format!(
+                    "Signing boxes {} and {} overlap",
+                    other.anchor_id, field.anchor_id
+                ));
+            }
         }
     }
-    Ok(Value::Array(vec![client, company]))
+    fields.sort_by_key(|(slot, _)| *slot);
+    if fields[0].1.role == "cliente" && fields.last().is_some_and(|(slot, _)| *slot == 1) {
+        return Err("Missing signing box sig:empresa".into());
+    }
+    for (index, group) in fields.chunk_by(|(a, _), (b, _)| a == b).enumerate() {
+        let (slot, first) = &group[0];
+        if *slot != index + 1 {
+            return Err(format!("Missing signing boxes for signer {}", index + 1));
+        }
+        if group.iter().any(|(_, field)| field.role != first.role) {
+            return Err(format!("Conflicting signing roles for signer {slot}"));
+        }
+        if !group.iter().any(|(_, field)| field.mark == SigningMark::Signature) {
+            return Err(format!("Missing full signature box for signer {slot}"));
+        }
+    }
+    Ok(fields.into_iter().map(|(_, field)| field).collect())
 }
 
 /// Lays out and paginates every page node, then fills in the page numbers.
@@ -275,6 +341,23 @@ fn paint_document(
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn signing_anchors_keep_legacy_roles_and_bound_numbered_marks() {
+        assert_eq!(
+            super::signing_anchor("sig:cliente"),
+            Some((1, "cliente".into(), super::SigningMark::Signature))
+        );
+        assert_eq!(
+            super::signing_anchor("sig:32:initials:page-4"),
+            Some((32, "signer-32".into(), super::SigningMark::Initials))
+        );
+        for anchor in
+            ["sig:0", "sig:01", "sig:33", "sig:1:initials", "sig:1:signature:", "sig:1:other:p1"]
+        {
+            assert!(super::signing_anchor(anchor).is_none(), "{anchor}");
+        }
+    }
     use serde_json::{Value, json};
 
     use super::generate;

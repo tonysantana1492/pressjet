@@ -89,7 +89,7 @@
               "WebAssembly SDK for browsers and edge workers",
               "Self-hosted HTTP API",
               "Digital PDF signatures",
-              "Local signing pilot for two recipients with signed evidence"
+              "Ordered signatures from multiple recipients with signed evidence"
             ],
             "softwareVersion": "0.1.0-beta.7",
             "publisher": {
@@ -1552,7 +1552,7 @@ export default document(
                   Download signed sample ↓
                 </button>
                 <a href="digital-signatures/">Digital signature API ↗</a>
-                <a href="#signing">See the two-recipient signing pilot ↓</a>
+                <a href="#signing">See the signing pilot ↓</a>
               </div>
               <div class="feature-pair">
                 <article class="sourcepanel">
@@ -2376,9 +2376,9 @@ const { pdf } = await renderer.renderHtml("&lt;h1&gt;Invoice 42&lt;/h1&gt;");</p
               <a href="#formats">Compare a JSON and HTML invoice</a>
             </details>
             <details>
-              <summary>Can Pressjet send an agreement to two people for signature?</summary>
+              <summary>Can Pressjet send an agreement to multiple signers?</summary>
               <p>
-                The local pilot prepares an agreement, tracks ordered
+                The local pilot supports up to 32 signers, tracks ordered
                 acceptances and produces a certified PDF with signed evidence.
                 It runs from source with PostgreSQL and a configured worker
                 certificate.

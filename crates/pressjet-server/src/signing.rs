@@ -26,7 +26,6 @@ use crate::keys::KeyRing;
 use crate::pool::{Format, Payload, Pool};
 use crate::template_registry::{self, Registry};
 
-const ROLES: [&str; 2] = ["cliente", "empresa"];
 const CONSENT: &str =
     "I have reviewed this version of the agreement and agree to sign it electronically.";
 const CONSENT_VERSION: &str = "pressjet-en-v1";
@@ -106,14 +105,6 @@ fn invitation(secret: &[u8], id: &str) -> String {
     mac.update(b"pressjet-signing-invitation-v1\0");
     mac.update(id.as_bytes());
     URL_SAFE_NO_PAD.encode(mac.finalize().into_bytes())
-}
-
-fn position(value: i32) -> usize {
-    match value {
-        0 => 0,
-        1 => 1,
-        _ => unreachable!("the database restricts participants to positions zero and one"),
-    }
 }
 
 async fn worker_job(

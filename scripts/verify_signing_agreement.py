@@ -44,20 +44,29 @@ def check(pdf, evidence, trust_anchor, original):
     original_hash = signed["originalPdfSha256"]
     if original and original_hash != digest(original):
         raise ValueError("The original PDF does not match the recorded review.")
-    first, second = signed["acceptances"]
-    if [first["role"], second["role"]] != ["cliente", "empresa"]:
-        raise ValueError("Unexpected signing roles.")
-    if first["priorAcceptanceId"] is not None or second["priorAcceptanceId"] != first["receiptId"]:
-        raise ValueError("The second receipt does not reference the first acceptance.")
-    for receipt in (first, second):
+    fields = signed["fields"]
+    roles = list(dict.fromkeys(field["role"] for field in fields))
+    receipts = signed["acceptances"]
+    if not roles or [receipt["role"] for receipt in receipts] != roles:
+        raise ValueError("The signing roles must match the prepared fields in order.")
+    if len(receipts) != len({receipt["participantId"] for receipt in receipts}):
+        raise ValueError("Each signer must have a distinct participant ID.")
+    if len(receipts) != len({receipt["receiptId"] for receipt in receipts}):
+        raise ValueError("Each acceptance must have a distinct receipt ID.")
+    previous = None
+    for receipt in receipts:
+        if receipt["priorAcceptanceId"] != previous:
+            raise ValueError("The acceptance sequence does not link to the previous receipt.")
+        previous = receipt["receiptId"]
         if (receipt["envelopeId"] != signed["envelopeId"]
                 or receipt["revisionId"] != signed["revisionId"]
                 or receipt["pdfSha256"] != original_hash
                 or receipt["action"] != "accept"
                 or not receipt["consentVersion"] or not receipt["consent"]):
             raise ValueError("A receipt does not match the recorded agreement.")
-    if first["participantId"] == second["participantId"] or first["receiptId"] == second["receiptId"]:
-        raise ValueError("The agreement must contain two distinct acceptances.")
+    initials_roles = {field["role"] for field in fields if field.get("mark") == "initials"}
+    if any(not receipt.get("initials") for receipt in receipts if receipt["role"] in initials_roles):
+        raise ValueError("An acceptance is missing the initials for its prepared fields.")
     return {"accepted": True, "pdf": report, "evidence": signed}
 
 

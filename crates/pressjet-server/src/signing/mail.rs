@@ -90,7 +90,7 @@ impl LocalMail {
                  AND e.expires_at > clock_timestamp()
                  AND (p.position = 0 OR EXISTS (
                     SELECT 1 FROM signing_participants prior WHERE prior.envelope_id = e.id
-                      AND prior.position = 0 AND prior.decision->>'action' = 'accept'
+                      AND prior.position = p.position - 1 AND prior.decision->>'action' = 'accept'
                  ))) OR
                ($2 = 'completion' AND e.status = 'available' AND p.decision->>'action' = 'accept'
                   AND a.published_at + interval '7 days' > clock_timestamp())

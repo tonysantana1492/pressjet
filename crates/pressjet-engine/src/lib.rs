@@ -56,6 +56,8 @@ pub use redact::{
 };
 pub use sign::{ApprovalChain, Identity, Signer, sign_pdf};
 pub use signing_flow::valid_signing_name;
+#[doc(hidden)]
+pub use signing_flow::{MAX_SIGNING_PARTICIPANTS, SigningField, SigningMark};
 pub use template::{expand_template, template_text_fields, validate_template};
 
 /// The version of the request body format this engine reads (the `version` field).

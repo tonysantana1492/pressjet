@@ -19,10 +19,14 @@ const messages = {
   panel_origin_required: "Open your sign-in link in a browser tab to continue.",
   credential_invalid: "The project API key is invalid.",
   signature_name_invalid: "Enter a shorter name or remove unsupported characters.",
-  test_email_required: "Use two test email addresses ending in .test.",
+  test_email_required: "Use test email addresses ending in .test.",
+  signer_count_invalid: "The agreement has an invalid number of signers.",
+  recipient_count_mismatch: "Enter the email address for every signer shown in the agreement.",
+  waiting_for_previous_signer: "This invitation opens when the previous signer accepts.",
+  signature_initials_invalid: "Enter initials that fit in the marked boxes.",
   consent_required: "Confirm that you have reviewed the agreement and agree to sign it.",
   layout_invalid: "The template has layout errors.",
-  two_distinct_recipients_required: "Enter two different email addresses.",
+  distinct_recipients_required: "Enter a different email address for each signer.",
   revision_already_sent: "This agreement was already sent to different recipients. Review the details to prepare a new revision.",
   incompatible_template: "Fix the signature fields in this template.",
 };
@@ -46,7 +50,20 @@ const signInProblems = {
   signing_permission_required: ["This API key cannot open the signing panel.",
     "Ask your project admin for a signing link or an API key with access to signing."],
 };
-const roleLabels = {cliente: "Client", empresa: "Company"};
+function roleLabel(role) {
+  if (role === "cliente") return "Client";
+  if (role === "empresa") return "Company";
+  return `Signer ${role.replace(/^signer-/, "")}`;
+}
+
+function placements(fields) {
+  return ["signature", "initials"].flatMap((mark) => {
+    const pages = [...new Set(fields.filter((field) => (field.mark ?? "signature") === mark)
+      .map((field) => field.page))];
+    const label = mark === "signature" ? "Signature" : "Initials";
+    return pages.length ? [`${label} · page${pages.length === 1 ? "" : "s"} ${pages.join(", ")}`] : [];
+  }).join(" · ");
+}
 function notice(text) { element("notice").textContent = text; }
 
 async function request(path, options = {}) {
@@ -209,7 +226,7 @@ function sender() {
       link.hidden = !data.invitation;
       if (data.invitation) {
         link.href = data.invitation.url ?? data.invitation.path;
-        link.textContent = `Open ${roleLabels[data.invitation.role].toLowerCase()} invitation`;
+        link.textContent = `Open invitation for ${roleLabel(data.invitation.role)}`;
       } else link.removeAttribute("href");
       element("downloads").hidden = data.status !== "available";
       element("revoke").hidden = data.status !== "open";
@@ -359,6 +376,7 @@ function sender() {
     draft = undefined;
     previous = undefined;
     element("prepare").reset();
+    element("recipients").replaceChildren();
     element("template-fields").replaceChildren();
     element("template").replaceChildren();
     element("envelope").value = "";
@@ -369,37 +387,54 @@ function sender() {
     element("login-link").focus();
   });
   bind(element("prepare"), "submit", async () => {
-    const recipients = [element("client").value.trim(), element("company").value.trim()];
-    if (recipients[0].toLowerCase() === recipients[1].toLowerCase()) {
-      throw new Error(messages.two_distinct_recipients_required);
-    }
     const data = Array.isArray(template.textFields)
       ? Object.fromEntries([...element("template-fields").querySelectorAll("textarea")].map((input) => [input.name, input.value.trim()]))
       : JSON.parse(element("data").value);
     const body = JSON.stringify({templateId: template.id, templateSha256: template.sha256, data});
-    const requestKey = JSON.stringify([body, recipients]);
-    if (requestKey !== previous) intent = crypto.randomUUID();
-    previous = requestKey;
+    if (body !== previous) intent = crypto.randomUUID();
+    previous = body;
     const revision = await json("/v1/signing/revisions", {method: "POST", headers: {"Idempotency-Key": intent}, body});
     await showPdf(revision.pdfUrl);
-    draft = {revision, recipients};
-    element("summary").replaceChildren(...recipients.map((email, index) => {
-      const item = document.createElement("li");
-      const role = index === 0 ? "cliente" : "empresa";
-      const field = revision.fields.find((field) => field.role === role);
-      item.textContent = `${email} · ${roleLabels[role]} · Page ${field.page}`;
-      return item;
+    const roles = [...new Set(revision.fields.map((field) => field.role))];
+    const recipients = element("recipients");
+    const previousEmails = new Map([...recipients.querySelectorAll("input")]
+      .map((input) => [input.name, input.value]));
+    recipients.replaceChildren(...roles.map((role) => {
+      const label = document.createElement("label");
+      label.textContent = `${roleLabel(role)} email`;
+      const input = document.createElement("input");
+      input.type = "email";
+      input.name = role;
+      input.maxLength = 254;
+      input.required = true;
+      input.value = previousEmails.get(role) ?? "";
+      const pages = document.createElement("small");
+      pages.textContent = placements(revision.fields.filter((field) => field.role === role));
+      label.append(input, pages);
+      return label;
     }));
+    draft = {revision};
     show("preview");
     element("preview-heading").focus();
   });
   bind(element("edit"), "click", () => show("compose"));
   bind(element("original"), "click", () => download(draft.revision.pdfUrl, "agreement.pdf"));
-  bind(element("send"), "click", async () => {
-    const {revision, recipients} = draft;
-    const result = await json("/v1/signing/envelopes", {method: "POST", body: JSON.stringify({
-      revisionId: revision.revisionId, pdfSha256: revision.pdfSha256, recipients,
-    })});
+  bind(element("recipients-form"), "submit", async () => {
+    const {revision} = draft;
+    const recipients = [...element("recipients").querySelectorAll("input")]
+      .map((input) => input.value.trim());
+    if (new Set(recipients.map((email) => email.toLowerCase())).size !== recipients.length) {
+      throw new Error(messages.distinct_recipients_required);
+    }
+    let result;
+    try {
+      result = await json("/v1/signing/envelopes", {method: "POST", body: JSON.stringify({
+        revisionId: revision.revisionId, pdfSha256: revision.pdfSha256, recipients,
+      })});
+    } catch (error) {
+      if (error.code === "revision_already_sent") previous = undefined;
+      throw error;
+    }
     clearPreview();
     await track(result.envelopeId);
   });
@@ -408,6 +443,7 @@ function sender() {
     draft = undefined;
     previous = undefined;
     element("prepare").reset();
+    element("recipients").replaceChildren();
     useTemplate();
     show("compose");
   });
@@ -459,7 +495,11 @@ async function recipient() {
     () => json(base),
     async (data) => {
       view = data;
-      element("role").textContent = `You are signing as the ${roleLabels[view.role].toLowerCase()}. Your signature goes on page ${view.fields.find((field) => field.role === view.role).page}.`;
+      const fields = view.fields.filter((field) => field.role === view.role);
+      element("role").textContent = `${roleLabel(view.role)} · ${placements(fields)}`;
+      const needsInitials = fields.some((field) => field.mark === "initials");
+      element("initials-field").hidden = !needsInitials;
+      element("initials").required = needsInitials;
       element("prior").textContent = view.priorAcceptance ? `${view.priorAcceptance.name} has already signed this version.` : "";
       element("consent-text").textContent = view.consent;
       const canReview = view.status === "open" && !view.decision;
@@ -486,6 +526,7 @@ async function recipient() {
     const body = JSON.stringify({
       revisionId: view.revisionId, pdfSha256: view.pdfSha256, action,
       name: accept ? element("name").value.trim() : null,
+      initials: accept && element("initials").required ? element("initials").value.trim() : null,
       priorAcceptanceId: view.priorAcceptance?.receiptId ?? null,
       consentVersion: accept ? view.consentVersion : null,
       consent: accept && element("consent").checked,

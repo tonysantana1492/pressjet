@@ -1,6 +1,9 @@
 # Local native signing pilot
 
-PressJet prepares a native contract template, opens an envelope for two people and records their electronic acceptances in order. The sender can open each invitation from the local dashboard or send it to a local test inbox. After the second acceptance, a separate Rust worker adds both visible names, certifies the PDF once and publishes it with signed evidence.
+PressJet prepares a native contract template and records electronic acceptances in order
+for up to 32 signers. The sender can open each invitation from the local dashboard or send it to a
+local test inbox. After the last acceptance, a Rust worker places each signer's marks, certifies
+the PDF once, and publishes it with signed evidence.
 
 Use synthetic contracts and a test certificate. The HTTP listener binds to loopback, the PostgreSQL connection uses loopback or a Unix socket, and the email worker uses a loopback SMTP test server. The invitation proves access to the link. The organizational certificate seals the resulting PDF and evidence.
 
@@ -42,9 +45,36 @@ export PRESSJET_WORKERS=1
 target/debug/pressjet signing worker
 ```
 
-Open the sign-in link from your account or use the project API key under **Use a project API key** at `http://127.0.0.1:8091`. Enter the contract terms and both test addresses together. Review the PDF and recipients, then send. In manual mode, the dashboard shows each invitation as its turn comes up. The signer reviews the contract, enters a name and confirms consent. The dashboard and the recipient page update as the agreement progresses, including when the PDF and evidence become available. Participant links last seven days and can download the final pair once it is available. The project key can recover an envelope by ID.
+Open the sign-in link from your account or use the project API key under **Use a project API key** at `http://127.0.0.1:8091`. Enter the contract terms and review the PDF. Enter the email address for each signer shown in the review, then send. In manual mode, the dashboard shows each invitation as its turn comes up. The signer reviews the contract, enters a name and confirms consent. The dashboard and the recipient page update as the agreement progresses, including when the PDF and evidence become available. Participant links last seven days and can download the final pair once it is available. The project key can recover an envelope by ID.
 
-A template uses two visible, distinct boxes marked `sig:cliente` and `sig:empresa`. Each box must fit inside one page and use the standard PDF profile. The pilot fits the typed name into the box using a standard PDF font with support for Spanish accents. The signer page offers a PDF download for devices that lack inline PDF viewing.
+### Place signatures and initials on multiple pages
+
+Number the signers in invitation order, starting at 1. Give each signer at least one full
+signature box and add as many initials or additional signature boxes as the agreement needs,
+up to 256 boxes total. The existing `sig:cliente` and `sig:empresa` template still maps to
+the first and second signer.
+
+- `sig:1` places the first signer's full name.
+- `sig:1:initials:page-1` places the first signer's initials. Use a distinct suffix on each page.
+- `sig:1:signature:last-page` places that signer's name in another location.
+- `sig:2`, `sig:3`, and later numbers identify additional signers.
+
+Each box must fit on one page and must not overlap another signing box. The template uses the
+standard PDF profile. Each person reviews the same PDF and accepts once for all of their marks.
+They enter initials when their boxes call for them. The signer page lists the relevant pages and
+offers a PDF download.
+
+Generate a five-page example with initials on the first four pages and signatures on the fifth.
+Register the generated template ID in the project grant and supply text for each `page_1`
+through `page_5` field.
+
+```sh
+python3 examples/signing/multi-page-template.py --signers 4 --pages 5 \
+  > examples/signing/four-signers.template.json
+```
+
+Update the signing server and its mail and closing workers together before using numbered
+templates. PostgreSQL upgrades existing two-signer envelopes when the signing service starts.
 
 ## Open signing from the PressJet workspace
 
@@ -86,7 +116,7 @@ docker run --rm -d --name pressjet-signing-inbox \
 ```
 
 Set `PRESSJET_SIGNING_EMAIL=local` in the API terminal before starting the server. Keep the same
-link secret if restarting. Use two distinct addresses ending in `.test`, for example
+link secret if restarting. Use a distinct address ending in `.test` for each signer, for example
 `cliente@example.test` and `empresa@example.test`.
 
 Start the mail worker in a third terminal with the same database URL and
@@ -100,8 +130,9 @@ target/debug/pressjet signing mail
 ```
 
 Review the contract, click **Send for signature** and open Mailpit at `http://127.0.0.1:18025`. The first invitation is
-queued with the envelope. The second is queued with the first acceptance. The worker queues both
-completion notices with publication of the two artifacts. Each recipient receives their own
+queued with the envelope. Each later invitation is queued with the previous acceptance. The
+worker queues a completion notice for every signer when it publishes the artifacts. Each recipient
+receives their own
 download link in the completion notice. It stays available for seven days from publication.
 
 The sender sees SMTP acceptance, queued work or failed delivery in the dashboard. A temporary
@@ -119,12 +150,12 @@ Sender routes accept a configured project key or a browser panel session. Recipi
 | `GET /v1/signing/templates` | List template IDs, SHA-256 digests and `textFields` for simple text bindings. A null field list indicates structured data. |
 | `POST /v1/signing/revisions` | Prepare from `templateId`, `templateSha256` and `data`. Send an `Idempotency-Key`. The response includes `revisionId`, `pdfSha256`, dimensions and field positions. |
 | `GET /v1/signing/revisions/{revisionId}/pdf` | Download the exact review bytes. |
-| `POST /v1/signing/envelopes` | Open an envelope with `revisionId`, `pdfSha256` and two email addresses in `recipients`, client first. |
+| `POST /v1/signing/envelopes` | Open an envelope with `revisionId`, `pdfSha256` and one email in `recipients` for each template signer, in order. |
 | `GET /v1/signing/envelopes/{envelopeId}` | Read agreement and mail status, the manual invitation when configured, and final digests. |
 | `POST /v1/signing/envelopes/{envelopeId}/revoke` | Revoke an open request. |
 | `GET /v1/signing/envelopes/{envelopeId}/{pdf,evidence}` | Download either published artifact as the sender. |
 | `GET /v1/signing/invitation` | Retrieve the review metadata, consent and prior acceptance, if applicable. |
-| `POST /v1/signing/invitation` | Send the review ID and hash, action, consent, name and prior acceptance ID. Follow the exact request shape in the browser client. |
+| `POST /v1/signing/invitation` | Send the review ID and hash, action, consent, name, prior acceptance ID and initials when the signer has initials boxes. Follow the exact request shape in the browser client. |
 | `GET /v1/signing/invitation/{original,pdf,evidence}` | Download the original review, final PDF or CMS evidence as the recipient. |
 
 The pilot stores PDFs and evidence in PostgreSQL. The final acceptance and closing job are committed together. Workers may retry the seal after a failed attempt. Only the worker with the current lease can publish, and publication commits the PDF, evidence and status together.
@@ -144,7 +175,7 @@ source address controlled by the operator. The server accepts the header only fr
 configured peer and records the source as `trusted-proxy`. An absent or invalid header from
 the trusted proxy produces null IP fields.
 
-The sender and the invited signers can download the completed CMS evidence with both
+The sender and the invited signers can download the completed CMS evidence with all
 receipts. Identical retries return the first recorded receipt. Earlier receipts may lack
 the network and browser fields.
 
@@ -164,7 +195,7 @@ on the backend.
    the contract data. Reuse the same `Idempotency-Key` and request bytes on a retry.
 2. Fetch the returned `pdfUrl` through your backend for the sender to review. Show the returned
    `fields` on the preview if your UI displays field positions.
-3. Create the envelope with the returned `revisionId` and `pdfSha256`, plus the two recipients.
+3. Create the envelope with the returned `revisionId` and `pdfSha256`, plus one recipient for each distinct role in `fields`, in the returned order.
    The envelope status gives you the current turn, email status and final digests. For manual
    delivery, use `invitation.url` for a custom page and the API-relative `invitation.path` for
    the built-in page.
@@ -209,6 +240,9 @@ const decision = {
   consent: true,
   consentVersion: review.consentVersion
 };
+if (review.fields.some((field) => field.role === review.role && field.mark === "initials")) {
+  decision.initials = signerInitials;
+}
 const receipt = await fetch(api, {
   method: "POST",
   headers: { ...headers, "Content-Type": "application/json" },
@@ -245,11 +279,11 @@ The integration test uses a local disposable database, synthetic addresses, an e
 ```sh
 python3 scripts/check-native-signing.py --binary target/debug/pressjet
 python3 scripts/check-native-signing.py --email --binary target/debug/pressjet
-python3 scripts/check-native-signing.py --email --custom-ui --trusted-proxy --binary target/debug/pressjet
+python3 scripts/check-native-signing.py --signers 4 --email --custom-ui --trusted-proxy --binary target/debug/pressjet
 ```
 
 The email test uses a local SMTP fixture that rejects the first attempt temporarily. It signs
-from the received links, checks the two completion notices and verifies the downloaded files.
+from the received links, checks all completion notices and verifies the downloaded files.
 
 ## Sequential native approvals
 

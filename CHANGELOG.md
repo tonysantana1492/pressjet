@@ -12,6 +12,7 @@ All notable changes are listed here. The format follows
 - Wrap the next ordinary HTML paragraph around one explicitly sized left or right float.
 - Render supported react-pdf components directly with `@pressjet/wasm/react-pdf`.
 - Record the signer IP address and reported browser in acceptance receipts and signed evidence.
+- Support up to 32 ordered signers, with multiple visible signature and initials boxes per signer.
 
 ### Changed
 

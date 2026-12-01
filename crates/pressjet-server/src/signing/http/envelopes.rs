@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::net::{IpAddr, SocketAddr};
 use std::sync::Arc;
 
@@ -5,12 +6,11 @@ use axum::Json;
 use axum::extract::{ConnectInfo, Extension, Path, Request, State};
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::Response;
+use pressjet_engine::{MAX_SIGNING_PARTICIPANTS, SigningField, SigningMark};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use super::super::{
-    App, CONSENT, CONSENT_VERSION, ROLES, database, digest, invitation, mail, new_id, position,
-};
+use super::super::{App, CONSENT, CONSENT_VERSION, database, digest, invitation, mail, new_id};
 use super::{Failure, InvitationOrigin, Result, attachment, project, read_body, token_sha};
 
 #[derive(Deserialize)]
@@ -18,7 +18,7 @@ use super::{Failure, InvitationOrigin, Result, attachment, project, read_body, t
 struct Open {
     revision_id: String,
     pdf_sha256: String,
-    recipients: [String; 2],
+    recipients: Vec<String>,
 }
 
 fn email_valid(email: &str) -> bool {
@@ -30,22 +30,35 @@ fn email_valid(email: &str) -> bool {
         && email.bytes().all(|byte| byte.is_ascii_graphic())
 }
 
+fn stored_fields(value: Value) -> Result<Vec<SigningField>> {
+    serde_json::from_value(value).map_err(|_| Failure::internal())
+}
+
 pub async fn open(
     State(app): State<Arc<App>>,
     request: Request,
 ) -> Result<(StatusCode, Json<Value>)> {
     let sender = project(&app, request.headers()).await?;
     let (_, input): (_, Open) = read_body(&app, request).await?;
-    if !input.recipients.iter().all(|email| email_valid(email))
-        || input.recipients[0].eq_ignore_ascii_case(&input.recipients[1])
+    if !(1..=MAX_SIGNING_PARTICIPANTS).contains(&input.recipients.len()) {
+        return Err(Failure::invalid(
+            "signer_count_invalid",
+            json!({"max": MAX_SIGNING_PARTICIPANTS}),
+        ));
+    }
+    let mut emails = HashSet::new();
+    if !input
+        .recipients
+        .iter()
+        .all(|email| email_valid(email) && emails.insert(email.to_ascii_lowercase()))
     {
-        return Err(Failure::bad("two_distinct_recipients_required"));
+        return Err(Failure::bad("distinct_recipients_required"));
     }
     let mut connection = app.db.get().await?;
     let tx = connection.transaction().await?;
     let revision = tx
         .query_opt(
-            "SELECT pdf_sha FROM signing_revisions WHERE project = $1
+            "SELECT pdf_sha, fields FROM signing_revisions WHERE project = $1
                                 AND id = $2 FOR UPDATE",
             &[&sender.project, &input.revision_id],
         )
@@ -53,6 +66,12 @@ pub async fn open(
         .ok_or_else(Failure::missing)?;
     if revision.get::<_, String>(0) != input.pdf_sha256 {
         return Err(Failure::conflict("revision_hash_mismatch"));
+    }
+    let fields = stored_fields(revision.get(1))?;
+    let roles: Vec<_> =
+        fields.chunk_by(|a, b| a.role == b.role).map(|group| &group[0].role).collect();
+    if roles.len() != input.recipients.len() {
+        return Err(Failure::invalid("recipient_count_mismatch", json!({"expected": roles.len()})));
     }
     let envelope = if let Some(row) = tx
         .query_opt(
@@ -90,13 +109,13 @@ pub async fn open(
                    &sender.signer_ui.as_ref().map(|ui| ui.origin.as_str())],
             )
             .await?;
-        for (index, email) in input.recipients.into_iter().enumerate() {
+        for (index, (email, role)) in input.recipients.iter().zip(roles).enumerate() {
             let participant = new_id()?;
             let token_sha = digest(invitation(&app.link_secret, &participant).as_bytes());
             tx.execute(
-                "INSERT INTO signing_participants (id, envelope_id, position, email, token_sha)
-                        VALUES ($1,$2,$3,$4,$5)",
-                &[&participant, &envelope, &(index as i32), &email, &token_sha],
+                "INSERT INTO signing_participants (id, envelope_id, position, email, token_sha, signing_role)
+                        VALUES ($1,$2,$3,$4,$5,$6)",
+                &[&participant, &envelope, &(index as i32), email, &token_sha, role],
             )
             .await?;
         }
@@ -118,7 +137,7 @@ pub async fn status(
     let rows = connection
         .query(
             "SELECT e.status, e.expires_at <= clock_timestamp(), e.revision_id, p.id,
-                p.email, p.position, p.decision, a.pdf_sha, a.evidence_sha, e.notify_by_email,
+                p.email, p.signing_role, p.decision, a.pdf_sha, a.evidence_sha, e.notify_by_email,
                 invitation.status, completion.status, e.signer_ui
          FROM signing_envelopes e JOIN signing_participants p ON p.envelope_id = e.id
          LEFT JOIN signing_artifacts a ON a.envelope_id = e.id
@@ -138,7 +157,7 @@ pub async fn status(
     let participants: Vec<_> = rows
         .iter()
         .map(|row| {
-            let role = ROLES[position(row.get(5))];
+            let role: &str = row.get(5);
             let decision: Option<Value> = row.get(6);
             if !notify_by_email && next.is_none() && status == "open" && decision.is_none() {
                 let participant: &str = row.get(3);
@@ -205,10 +224,10 @@ pub async fn view(
 ) -> Result<Json<Value>> {
     let hash = token_sha(&headers)?;
     let row = app.db.get().await?.query_opt(
-        "SELECT e.status, e.revision_id, r.pdf_sha, r.fields, r.pages, p.position, p.decision, prior.decision
+        "SELECT e.status, e.revision_id, r.pdf_sha, r.fields, r.pages, p.signing_role, p.decision, prior.decision
          FROM signing_participants p JOIN signing_envelopes e ON e.id = p.envelope_id
          JOIN signing_revisions r ON r.id = e.revision_id AND r.project = e.project
-         JOIN signing_participants prior ON prior.envelope_id = e.id AND prior.position = 0
+         LEFT JOIN signing_participants prior ON prior.envelope_id = e.id AND prior.position = p.position - 1
          LEFT JOIN signing_artifacts a ON a.envelope_id = e.id
          WHERE p.token_sha = $1 AND ($2::text IS NULL OR e.signer_origin = $2)
            AND (CASE WHEN e.status = 'available' THEN a.published_at + interval '7 days'
@@ -216,11 +235,11 @@ pub async fn view(
            AND (p.position = 0 OR prior.decision->>'action' = 'accept')",
         &[&hash, &origin],
     ).await?.ok_or_else(Failure::missing)?;
-    let index = position(row.get(5));
+    let role: &str = row.get(5);
     let prior: Option<Value> = row.get(7);
     let state: &str = row.get(0);
     let decision: Option<Value> = row.get(6);
-    let prior = prior.filter(|_| index != 0).map(|value| {
+    let prior = prior.map(|value| {
         json!({
             "receiptId": value["receiptId"], "name": value["name"], "role": value["role"],
         })
@@ -228,7 +247,7 @@ pub async fn view(
     Ok(Json(json!({
         "status": state, "revisionId": row.get::<_, &str>(1), "pdfSha256": row.get::<_, &str>(2),
         "fields": row.get::<_, Value>(3), "pages": row.get::<_, Value>(4),
-        "role": ROLES[index], "decision": decision, "priorAcceptance": prior,
+        "role": role, "decision": decision, "priorAcceptance": prior,
         "consentVersion": CONSENT_VERSION, "consent": CONSENT,
     })))
 }
@@ -247,6 +266,7 @@ struct Decision {
     pdf_sha256: String,
     action: Action,
     name: Option<String>,
+    initials: Option<String>,
     prior_acceptance_id: Option<String>,
     consent_version: Option<String>,
     consent: bool,
@@ -304,8 +324,13 @@ pub async fn decide(
     let id: &str = envelope.get(0);
     let participant = tx
         .query_one(
-            "SELECT id, position, email, decision, request_sha
-        FROM signing_participants WHERE envelope_id = $1 AND token_sha = $2",
+            "SELECT p.id, p.position, p.email, p.decision, p.request_sha, p.signing_role, prior.decision,
+                    EXISTS (SELECT 1 FROM signing_participants next
+                        WHERE next.envelope_id = p.envelope_id AND next.position = p.position + 1)
+             FROM signing_participants p
+             LEFT JOIN signing_participants prior
+               ON prior.envelope_id = p.envelope_id AND prior.position = p.position - 1
+             WHERE p.envelope_id = $1 AND p.token_sha = $2",
             &[&id, &hash],
         )
         .await?;
@@ -323,41 +348,52 @@ pub async fn decide(
     {
         return Err(Failure::conflict("revision_hash_mismatch"));
     }
-    let index = position(participant.get(1));
-    let prior: Option<String> =
-        if index == 0 {
-            None
-        } else {
-            let row = tx.query_one(
-            "SELECT decision FROM signing_participants WHERE envelope_id = $1 AND position = 0",
-            &[&id],
-        ).await?;
-            let decision: Option<Value> = row.get(0);
-            let receipt = decision
-                .as_ref()
-                .filter(|decision| decision["action"] == "accept")
-                .and_then(|decision| decision["receiptId"].as_str())
-                .ok_or_else(|| Failure::conflict("waiting_for_first_signer"))?;
-            Some(receipt.to_owned())
-        };
-    if input.prior_acceptance_id != prior {
+    let index: i32 = participant.get(1);
+    let previous: Option<Value> = participant.get(6);
+    let prior = previous
+        .as_ref()
+        .filter(|decision| decision["action"] == "accept")
+        .and_then(|decision| decision["receiptId"].as_str());
+    if index != 0 && prior.is_none() {
+        return Err(Failure::conflict("waiting_for_previous_signer"));
+    }
+    if input.prior_acceptance_id.as_deref() != prior {
         return Err(Failure::conflict("prior_acceptance_changed"));
     }
+    let role: &str = participant.get(5);
     let name = input.name.as_deref();
+    let initials = input.initials.as_deref();
     let accept = input.action == Action::Accept;
     if accept {
-        let fields: Value = envelope.get(4);
-        let width = fields[index]["width"].as_f64().ok_or_else(Failure::internal)?;
-        if !name.is_some_and(|name| {
-            pressjet_engine::valid_signing_name(name)
-                && (width - 12.0) >= 6.0 * 1.1 * name.chars().count() as f64
-        }) {
-            return Err(Failure::invalid("signature_name_invalid", Value::Null));
+        let fields = stored_fields(envelope.get(4))?;
+        let mut marks = fields.iter().filter(|field| field.role == role).peekable();
+        if marks.peek().is_none() {
+            return Err(Failure::internal());
+        }
+        let mut uses_initials = false;
+        for field in marks {
+            let (value, error) = match field.mark {
+                SigningMark::Signature => (name, "signature_name_invalid"),
+                SigningMark::Initials => {
+                    uses_initials = true;
+                    (initials, "signature_initials_invalid")
+                }
+            };
+            if !value.is_some_and(|value| field.fits_text(value)) {
+                return Err(Failure::invalid(error, Value::Null));
+            }
+        }
+        if !uses_initials && initials.is_some() {
+            return Err(Failure::invalid("signature_initials_invalid", Value::Null));
         }
         if !input.consent || input.consent_version.as_deref() != Some(CONSENT_VERSION) {
             return Err(Failure::invalid("consent_required", Value::Null));
         }
-    } else if input.consent || input.consent_version.is_some() || name.is_some() {
+    } else if input.consent
+        || input.consent_version.is_some()
+        || name.is_some()
+        || initials.is_some()
+    {
         return Err(Failure::bad("decline_has_signature_values"));
     }
     let existing: &str = participant.get(0);
@@ -370,7 +406,7 @@ pub async fn decide(
         return Err(Failure::conflict("envelope_expired"));
     }
     let mut receipt = json!({
-        "receiptId": new_id()?, "role": ROLES[index], "action": if accept {"accept"} else {"decline"},
+        "receiptId": new_id()?, "role": role, "action": if accept {"accept"} else {"decline"},
         "envelopeId": id, "revisionId": input.revision_id, "pdfSha256": input.pdf_sha256,
         "name": name, "email": participant.get::<_, &str>(2), "participantId": existing,
         "accessMethod": "invitation-link",
@@ -378,6 +414,9 @@ pub async fn decide(
         "priorAcceptanceId": prior, "acceptedAt": now.get::<_, &str>(0),
     });
     if accept {
+        if let Some(initials) = initials {
+            receipt["initials"] = json!(initials);
+        }
         receipt["ipAddress"] = json!(address.map(|(ip, _)| ip));
         receipt["ipAddressSource"] = json!(address.map(|(_, source)| source));
         receipt["userAgent"] = json!(user_agent);
@@ -390,12 +429,12 @@ pub async fn decide(
     if !accept {
         tx.execute("UPDATE signing_envelopes SET status = 'declined' WHERE id = $1", &[&id])
             .await?;
-    } else if index == 1 {
+    } else if participant.get::<_, bool>(7) {
+        database::enqueue_invitation(&tx, id, index + 1).await?;
+    } else {
         tx.execute("UPDATE signing_envelopes SET status = 'finalizing' WHERE id = $1", &[&id])
             .await?;
         tx.execute("INSERT INTO signing_close_jobs (envelope_id) VALUES ($1)", &[&id]).await?;
-    } else {
-        database::enqueue_invitation(&tx, id, 1).await?;
     }
     tx.commit().await?;
     Ok(Json(receipt))
@@ -438,7 +477,7 @@ pub async fn participant_artifact(
                 "SELECT r.pdf, r.pdf_sha FROM signing_participants p
              JOIN signing_envelopes e ON e.id = p.envelope_id
              JOIN signing_revisions r ON r.id = e.revision_id AND r.project = e.project
-             JOIN signing_participants prior ON prior.envelope_id = e.id AND prior.position = 0
+             LEFT JOIN signing_participants prior ON prior.envelope_id = e.id AND prior.position = p.position - 1
              LEFT JOIN signing_artifacts a ON a.envelope_id = e.id
              WHERE p.token_sha = $1 AND ($2::text IS NULL OR e.signer_origin = $2)
                AND (CASE WHEN e.status = 'available' THEN a.published_at + interval '7 days'
