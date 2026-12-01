@@ -6,10 +6,12 @@
 
 use std::cell::{OnceCell, RefCell};
 use std::collections::{HashMap, VecDeque};
+use std::num::NonZeroU32;
 use std::rc::Rc;
 use std::sync::Arc;
 
 use krilla::configure::Archival;
+use krilla::tagging::TableHeaderScope;
 use serde_json::{Map, Value};
 
 use crate::barcode::{Format, Spec, Symbol, encode};
@@ -305,6 +307,9 @@ pub(crate) fn properties_of(kind: &str) -> Option<&'static [&'static str]> {
             "keepTogether",
             "keepWithNext",
             "role",
+            "lang",
+            "headerScope",
+            "columnSpan",
             "level",
             "alt",
             "id",
@@ -320,6 +325,9 @@ pub(crate) fn properties_of(kind: &str) -> Option<&'static [&'static str]> {
             "keepWithNext",
             "keepTogether",
             "role",
+            "lang",
+            "headerScope",
+            "columnSpan",
             "level",
             "alt",
             "id",
@@ -446,6 +454,10 @@ pub struct Structure {
     pub kind: Kind,
     pub role: Option<Role>,
     pub alt: Option<String>,
+    pub field: bool,
+    pub header_scope: Option<TableHeaderScope>,
+    pub column_span: Option<NonZeroU32>,
+    pub lang: Option<String>,
     pub children: Vec<u32>,
 }
 
@@ -1052,6 +1064,44 @@ impl Builder<'_> {
             .and_then(Value::as_str)
             .and_then(|name| Role::parse(name, level));
 
+        let header_scope = match properties.get("headerScope") {
+            Some(value) if role == Some(Role::HeaderCell) => Some(match value.as_str() {
+                Some("row") => TableHeaderScope::Row,
+                Some("column") => TableHeaderScope::Column,
+                Some("both") => TableHeaderScope::Both,
+                _ => {
+                    return Err(self
+                        .at("headerScope must be row, column or both", "/properties/headerScope"));
+                }
+            }),
+            Some(_) => {
+                return Err(
+                    self.at("headerScope requires a headerCell node", "/properties/headerScope")
+                );
+            }
+            None => None,
+        };
+        let column_span = match properties.get("columnSpan") {
+            Some(value) if matches!(role, Some(Role::HeaderCell | Role::Cell)) => Some(
+                value
+                    .as_u64()
+                    .filter(|value| (1..=64).contains(value))
+                    .and_then(|value| NonZeroU32::new(value as u32))
+                    .ok_or_else(|| {
+                        self.at(
+                            "columnSpan must be an integer from 1 to 64",
+                            "/properties/columnSpan",
+                        )
+                    })?,
+            ),
+            Some(_) => {
+                return Err(
+                    self.at("columnSpan requires a table cell node", "/properties/columnSpan")
+                );
+            }
+            None => None,
+        };
+
         let mut node = Node {
             id,
             kind: match kind {
@@ -1209,6 +1259,10 @@ impl Builder<'_> {
                         kind: node.kind,
                         role,
                         alt: properties.get("alt").and_then(Value::as_str).map(str::to_owned),
+                        field: node.field.is_some(),
+                        header_scope,
+                        column_span,
+                        lang: properties.get("lang").and_then(Value::as_str).map(str::to_owned),
                         children: children.iter().map(|child| child.id).collect(),
                     };
 
@@ -1237,6 +1291,10 @@ impl Builder<'_> {
                 kind: node.kind,
                 role,
                 alt: properties.get("alt").and_then(Value::as_str).map(str::to_owned),
+                field: false,
+                header_scope,
+                column_span,
+                lang: properties.get("lang").and_then(Value::as_str).map(str::to_owned),
                 children: Vec::new(),
             };
 
@@ -1579,10 +1637,11 @@ fn build_with(
         return Err(format!("{INVALID}: a document needs at least one page"));
     }
 
-    if !builder.fields.is_empty() && (standards.accessible || standards.archival.is_some()) {
-        return Err(
-            builder.at("interactive fields need default PDF output", "/properties/conformance")
-        );
+    if !builder.fields.is_empty() && standards.archival.is_some() {
+        return Err(builder.at(
+            "interactive fields cannot be combined with an archival profile",
+            "/properties/conformance",
+        ));
     }
     let document = Document {
         title: text("title"),

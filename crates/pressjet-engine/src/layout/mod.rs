@@ -237,9 +237,17 @@ fn paint_document(
         factur_x,
         ..
     } = document;
-    let info = paint::Info { title, author, lang, created, conformance, attachments, factur_x };
+    let info = paint::Info {
+        title,
+        author,
+        lang,
+        created,
+        conformance,
+        attachments,
+        factur_x,
+        has_fields,
+    };
     let pdf = paint::write(info, &structure, &laid.pages)?;
-    let pdf = if has_fields { fields::add_widgets(&pdf, &laid.pages)? } else { pdf };
 
     if pdf.len() > limits.maximum_response_bytes {
         return Err("PDF byte budget exceeded".into());
@@ -274,6 +282,84 @@ mod tests {
         );
 
         node("document", json!({ "title": "Fixture" }), vec![page])
+    }
+
+    #[test]
+    fn accessible_forms_keep_their_tags_and_values_after_editing() {
+        use lopdf::Object;
+
+        let control = |name: &str, order: u8| {
+            node(
+                "field",
+                json!({
+                    "name": name, "label": name, "kind": "text", "value": "José",
+                    "tabIndex": order, "style": {"width": 120, "height": 24}
+                }),
+                vec![],
+            )
+        };
+        for profile in ["pdf-ua-1", "pdf-ua-2"] {
+            let heading =
+                node("text", json!({"role": "heading", "level": 1}), vec![json!("Intake")]);
+            let mut layout = document(vec![heading, control("Applicant", 1), control("City", 2)]);
+            layout["properties"]["lang"] = json!("es");
+            layout["properties"]["conformance"] = json!(profile);
+            let pdf = generate(Some(&layout), None, &LIMITS).unwrap();
+            let edited = crate::import_form_values(
+                &pdf,
+                &json!({
+                    "version": 1, "values": {"Applicant": "Ana García"}
+                }),
+                &LIMITS,
+            )
+            .unwrap();
+            assert_eq!(
+                crate::export_form_values(&edited, &LIMITS).unwrap()["values"]["Applicant"],
+                "Ana García"
+            );
+
+            let output = lopdf::Document::load_mem(&edited).unwrap();
+            assert_eq!(output.version, if profile == "pdf-ua-1" { "1.7" } else { "2.0" });
+            let page_id = output.get_pages()[&1];
+            let page = output.get_dictionary(page_id).unwrap();
+            assert_eq!(page.get(b"Tabs").unwrap().as_name().unwrap(), b"S");
+            let structure = output
+                .catalog()
+                .unwrap()
+                .get_deref(b"StructTreeRoot", &output)
+                .unwrap()
+                .as_dict()
+                .unwrap();
+            let number_tree = structure.get(b"ParentTree").unwrap().as_dict().unwrap();
+            let entries = number_tree.get(b"Nums").unwrap().as_array().unwrap();
+            let annotations = page.get(b"Annots").unwrap().as_array().unwrap();
+            for reference in annotations {
+                let widget = output.get_dictionary(reference.as_reference().unwrap()).unwrap();
+                let key = widget.get(b"StructParent").unwrap().as_i64().unwrap();
+                let tag = entries
+                    .as_chunks::<2>()
+                    .0
+                    .iter()
+                    .find(|pair| pair[0] == Object::Integer(key))
+                    .unwrap();
+                let tag = output.get_dictionary(tag[1].as_reference().unwrap()).unwrap();
+                assert_eq!(tag.get(b"S").unwrap().as_name().unwrap(), b"Form");
+                let object = tag.get(b"K").unwrap().as_dict().unwrap();
+                assert_eq!(object.get(b"Obj").unwrap(), reference);
+                assert_eq!(object.get(b"Pg").unwrap(), &Object::Reference(page_id));
+            }
+            assert!(matches!(
+                crate::flatten_form(&edited, &LIMITS),
+                Err(crate::FormError::UnsupportedForm)
+            ));
+
+            layout["children"][0]["children"][1]["properties"]["tabIndex"] = json!(3);
+            assert!(
+                generate(Some(&layout), None, &LIMITS)
+                    .unwrap_err()
+                    .contains("document reading order")
+            );
+        }
     }
 
     fn page_count(pdf: &[u8]) -> usize {

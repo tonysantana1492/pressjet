@@ -1063,6 +1063,9 @@ fn tag_nodes(id: u32, structure: &[Option<Structure>], tags: &mut Tags) -> Vec<T
     if entry.role == Some(Role::Artifact) {
         return Vec::new();
     }
+    if entry.field {
+        return vec![TagGroup::new(super::fields::form_tag(id)).into()];
+    }
 
     let mut children = tags.content.remove(&id).unwrap_or_default();
 
@@ -1081,7 +1084,7 @@ fn tag_nodes(id: u32, structure: &[Option<Structure>], tags: &mut Tags) -> Vec<T
             _ => None,
         })
     };
-    let kind: TagKind = match (entry.role, entry.kind) {
+    let mut kind: TagKind = match (entry.role, entry.kind) {
         (Some(Role::Heading(level)), _) => {
             let title = tags.headings.get(&id).map(|heading| {
                 if tags.ua2 { super::ua2::heading_token(id) } else { heading.1.clone() }
@@ -1102,13 +1105,19 @@ fn tag_nodes(id: u32, structure: &[Option<Structure>], tags: &mut Tags) -> Vec<T
         (Some(Role::TableHead), _) => Tag::THead.into(),
         (Some(Role::TableBody), _) => Tag::TBody.into(),
         (Some(Role::Row), _) => Tag::TR.into(),
-        (Some(Role::HeaderCell), _) => Tag::TH(TableHeaderScope::Column).into(),
-        (Some(Role::Cell), _) => Tag::TD.into(),
+        (Some(Role::HeaderCell), _) => {
+            Tag::TH(entry.header_scope.unwrap_or(TableHeaderScope::Column))
+                .with_col_span(entry.column_span)
+                .into()
+        }
+        (Some(Role::Cell), _) => Tag::TD.with_col_span(entry.column_span).into(),
         (Some(Role::Caption), _) => Tag::Caption.into(),
         (Some(Role::Section), _) => Tag::Section.into(),
         (Some(Role::Quote), _) => Tag::BlockQuote.into(),
+        (None, _) if entry.lang.is_some() => Tag::Div.into(),
         (None, _) | (Some(Role::Artifact), _) => return children,
     };
+    kind.as_any_mut().set_lang(entry.lang.clone());
 
     vec![group(kind, children).into()]
 }
@@ -1233,6 +1242,7 @@ pub struct Info {
     pub conformance: Conformance,
     pub(super) attachments: Vec<krilla::embed::EmbeddedFile>,
     pub(super) factur_x: Option<super::factur_x::Profile>,
+    pub(super) has_fields: bool,
 }
 
 fn configuration(conformance: Conformance) -> Result<Configuration, String> {
@@ -1418,14 +1428,27 @@ pub fn write(
     }
 
     document.set_metadata(metadata);
-    let pdf = document.finish().map_err(refusal)?;
+    let bytes = document.finish().map_err(refusal)?;
+    if let Some(profile) = info.factur_x
+        && !tags.ua2
+    {
+        return super::factur_x::finish(&bytes, profile);
+    }
+    if !tags.ua2 && !info.has_fields {
+        return Ok(bytes);
+    }
+
+    // Each post-processing feature can share this parsed object graph and final serialization.
+    let mut pdf = crate::merge::load(&bytes)?;
     if tags.ua2 {
         let headings =
             tags.headings.into_iter().map(|(id, (_, title, _, _))| (id, title)).collect();
-        super::ua2::finish(&pdf, &headings, &destinations, &tagged_annotations)
-    } else if let Some(profile) = info.factur_x {
-        super::factur_x::finish(&pdf, profile)
-    } else {
-        Ok(pdf)
+        super::ua2::finish(&mut pdf, &headings, &destinations, &tagged_annotations)?;
     }
+    if info.has_fields {
+        super::fields::add_widgets(&mut pdf, pages, tagged)?;
+    }
+    let mut result = Vec::new();
+    pdf.save_to(&mut result).map_err(|_| "Could not save the PDF structure")?;
+    Ok(result)
 }

@@ -154,7 +154,9 @@ for a blank signature field. Write a `label` with a matching `for` and `id`, or 
 unless they share an explicit `aria-label`. Set `required`, `readonly`, `checked`,
 `selected`, `multiple` and positive `tabindex` as needed. CSS can set widget dimensions
 in points. The PDF carries form values and appearances. Form actions and JavaScript are
-ignored by the renderer.
+ignored by the renderer. For `pdf-ua-1` and `pdf-ua-2`, keyboard traversal follows the
+logical order of the form in the document. If you supply `tabindex`, use values that
+follow that order.
 
 Render the [intake example](../examples/forms/intake.html) with the native CLI.
 

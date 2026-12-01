@@ -3,6 +3,7 @@
 import argparse
 import base64
 import json
+from functools import partial
 from pathlib import Path
 import re
 import shutil
@@ -57,6 +58,90 @@ def html():
 </body></html>"""}
 
 
+def widget_fixture(profile):
+    example = Path(__file__).resolve().parents[2] / "examples/forms/intake.html"
+    source = example.read_text() + """
+<p lang="en">A supplementary note and <a href="https://example.org/help">form help</a>.</p>
+<table>
+  <thead>
+    <tr><th scope="col" colspan="2">Coverage</th></tr>
+    <tr><th scope="col">Option</th><th scope="col">Status</th></tr>
+  </thead>
+  <tbody><tr><th scope="row">Medical</th><td>Active</td></tr></tbody>
+</table>
+<h2 style="break-before: page">Seguimiento</h2>
+<label for="reference">Referencia</label>
+<input id="reference" name="reference" value="2026-A">
+"""
+    return {"version": 1, "profile": profile, "html": source}
+
+
+def check_widgets(path):
+    from pypdf import PdfReader
+
+    pdf = PdfReader(path, strict=True)
+    root = pdf.root_object["/StructTreeRoot"]
+    numbers = root["/ParentTree"]["/Nums"]
+    parent = dict(zip(numbers[::2], numbers[1::2]))
+    forms = set()
+    widget_order = []
+    assert len(pdf.pages) == 2
+    linked = False
+    for page in pdf.pages:
+        annotations = page.get("/Annots", [])
+        widgets = [ref for ref in annotations if ref.get_object()["/Subtype"] == "/Widget"]
+        for ref in annotations:
+            annotation = ref.get_object()
+            if annotation["/Subtype"] == "/Link":
+                element = parent[annotation["/StructParent"]].get_object()
+                assert element["/S"] == "/Link"
+                linked = True
+        if widgets:
+            assert page["/Tabs"] == "/S"
+        for ref in widgets:
+            widget_order.append(ref.idnum)
+            widget = ref.get_object()
+            field = widget.get("/Parent", widget)
+            label = field.get_object()["/TU"]
+            assert label.strip() and widget["/Contents"] == label
+            element = parent[widget["/StructParent"]]
+            form = element.get_object()
+            forms.add(element.idnum)
+            assert form["/S"] == "/Form"
+            assert form["/K"]["/Type"] == "/OBJR"
+            assert form["/K"].raw_get("/Obj") == ref
+            assert form["/K"].raw_get("/Pg") == page.indirect_reference
+    assert linked and len(forms) == 9
+
+    headers = []
+    languages = []
+    logical_order = []
+    pending = [root.raw_get("/K")]
+    while pending:
+        item = pending.pop().get_object()
+        if isinstance(item, list):
+            pending.extend(reversed(item))
+            continue
+        if not isinstance(item, dict):
+            continue
+        if "/Lang" in item:
+            languages.append(item["/Lang"])
+        if item.get("/S") == "/Form":
+            logical_order.append(item["/K"].raw_get("/Obj").idnum)
+        if item.get("/S") == "/TH":
+            attributes = item["/A"]
+            if not isinstance(attributes, list):
+                attributes = [attributes]
+            headers.extend(attribute.get_object() for attribute in attributes
+                           if attribute.get_object().get("/O") == "/Table")
+        if "/K" in item:
+            pending.append(item.raw_get("/K"))
+    assert logical_order == widget_order
+    assert "en" in languages
+    assert any(header["/Scope"] == "/Row" for header in headers)
+    assert any(header["/Scope"] == "/Column" and header.get("/ColSpan") == 2 for header in headers)
+
+
 def render(binary, directory, name, request):
     source = directory / f"{name}.json"
     source.write_text(json.dumps(request))
@@ -105,12 +190,14 @@ def check_readers(native_pdf, html_pdf):
     print("MuPDF and PDFium resolved headings to both pages. MuPDF checked links and figure geometry.")
 
 
-def validate(directory, image, profile, outputs):
-    result = subprocess.run(
-        ["docker", "run", "--rm", "--tmpfs", "/tmp:rw,size=128m", "-v", f"{directory}:/fixtures:ro", image,
-         "--flavour", profile, "--format", "json", *[f"/fixtures/{p.name}" for p in outputs]],
-        capture_output=True, text=True,
-    )
+def validate(directory, image, profile, outputs, executable=None):
+    arguments = ["--flavour", profile, "--format", "json"]
+    if executable:
+        command = [executable, *arguments, *outputs]
+    else:
+        command = ["docker", "run", "--rm", "--tmpfs", "/tmp:rw,size=128m", "-v", f"{directory}:/fixtures:ro",
+                   image, *arguments, *[f"/fixtures/{p.name}" for p in outputs]]
+    result = subprocess.run(command, capture_output=True, text=True, check=False)
     assert result.stdout.startswith("{"), result.stderr
     jobs = json.loads(result.stdout)["report"]["jobs"]
     assert len(jobs) == len(outputs), jobs
@@ -127,6 +214,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("binary", type=Path)
     parser.add_argument("--verapdf", default=VERAPDF, help="Docker image for veraPDF")
+    parser.add_argument("--verapdf-executable", type=Path, help="Use an installed veraPDF CLI")
     parser.add_argument("--check-readers", action="store_true", help="Verify navigation in MuPDF and PDFium")
     parser.add_argument("--artifacts", type=Path, help="Save the verified PDFs in this folder")
     args = parser.parse_args()
@@ -166,9 +254,17 @@ def main():
         with_file = render(binary, directory, "native-archive-file", combined_native)
         for output in [*outputs, *combined, with_file]:
             assert output.read_bytes().startswith(b"%PDF-2.0"), output.name
-        validate(directory, args.verapdf, "ua2", [*outputs, *combined, with_file])
-        validate(directory, args.verapdf, "4", combined)
-        validate(directory, args.verapdf, "4f", [with_file])
+        check_profile = partial(validate, directory, args.verapdf, executable=args.verapdf_executable)
+        check_profile("ua2", [*outputs, *combined, with_file])
+        check_profile("4", combined)
+        check_profile("4f", [with_file])
+        widgets = []
+        for version in [1, 2]:
+            output = render(binary, directory, f"ua{version}-widgets", widget_fixture(f"pdf-ua-{version}"))
+            check_profile(f"ua{version}", [output])
+            if args.check_readers:
+                check_widgets(output)
+            widgets.append(output)
         if args.check_readers:
             check_readers(*outputs)
             check_readers(*combined)
@@ -179,6 +275,8 @@ def main():
             args.artifacts.mkdir(parents=True, exist_ok=True)
             for output in [*outputs, *combined, with_file]:
                 shutil.copyfile(output, args.artifacts / f"ua2-{output.name}")
+            for output in widgets:
+                shutil.copyfile(output, args.artifacts / output.name)
 
 
 if __name__ == "__main__":

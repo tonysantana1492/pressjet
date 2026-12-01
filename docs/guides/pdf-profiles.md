@@ -16,6 +16,18 @@ Send a profile alongside the document. This request asks for PDF/UA-1.
 }
 ```
 
+## Tag forms, tables and language changes
+
+For PDF/UA forms, use a visible label associated with each control. Set the order in the HTML
+or native tree so keyboard focus follows the surrounding labels and content. PressJet adds the
+widget references to that same structure. Test keyboard navigation, labels, values and choices
+with a PDF reader and assistive technology.
+
+Specify row and column header scopes with HTML `th scope="row"` or `th scope="col"`. PressJet
+records those relationships and the `colspan` values it uses for layout. Use `lang` on a block
+element to identify a passage whose language differs from the document's. In native documents,
+use the corresponding [structure properties](../document-format.md#structure-standards-and-anchors).
+
 ## Archive and validate the output
 
 See [HTML profile values and combined conformance](../html.md). Supply a creation date when requesting archival output, for example `"created": "2026-11-30T15:30:00Z"`. Run veraPDF with the applicable profile and review reading order and alternative text in a PDF reader with assistive technology. Validate sample outputs that cover tables, inline images, and all template variants.

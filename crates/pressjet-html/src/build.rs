@@ -1755,6 +1755,14 @@ impl Context<'_> {
         };
 
         self.flags(index, &mut value, &name);
+        if let Some(lang) = self.elements[index].attribute("lang")
+            && (2..=35).contains(&lang.len())
+            && lang.split('-').all(|part| {
+                !part.is_empty() && part.bytes().all(|byte| byte.is_ascii_alphanumeric())
+            })
+        {
+            set_property(&mut value, "lang", json!(lang));
+        }
 
         // Only in an ordinary block: a grid or flex item gets its track width or flex size set on
         // this box, which its child must not take instead. A running element keeps its own rule
@@ -2396,6 +2404,16 @@ impl Context<'_> {
     ) -> Option<Value> {
         let element = &self.elements[cell];
         let header = element.name == "th";
+        let column_span = span(element);
+        let header_scope = if header {
+            match element.attribute("scope") {
+                Some("row" | "rowgroup") => Some("row"),
+                Some("col" | "colgroup") => Some("column"),
+                _ => None,
+            }
+        } else {
+            None
+        };
         let mut value = match self.plain_block(cell, "block") {
             Some((value, _)) => value,
             None => {
@@ -2433,6 +2451,13 @@ impl Context<'_> {
         }
 
         set_property(&mut value, "role", json!(if header { "headerCell" } else { "cell" }));
+
+        if let Some(scope) = header_scope {
+            set_property(&mut value, "headerScope", json!(scope));
+        }
+        if column_span > 1 {
+            set_property(&mut value, "columnSpan", json!(column_span));
+        }
 
         Some(value)
     }

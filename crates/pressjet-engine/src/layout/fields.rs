@@ -1,5 +1,8 @@
+mod accessibility;
+
 use std::collections::{HashMap, HashSet};
 
+use krilla::tagging::{Tag, TagKind};
 use lopdf::{Dictionary, Document, Object, ObjectId, dictionary, text_string};
 use serde_json::{Map, Value};
 
@@ -364,21 +367,38 @@ fn annotations(document: &Document, page: ObjectId) -> Result<Vec<Object>, Strin
     }
 }
 
-pub(super) fn add_widgets(pdf: &[u8], pages: &[LaidPage]) -> Result<Vec<u8>, String> {
+pub(super) fn form_tag(node: u32) -> TagKind {
+    let id = format!("{}{node}", accessibility::FORM_ID);
+    Tag::Form.with_id(Some(id.bytes().into())).into()
+}
+
+pub(super) fn add_widgets(
+    document: &mut Document,
+    pages: &[LaidPage],
+    tagged: bool,
+) -> Result<(), String> {
     let invalid = || "Unable to attach PDF fields".to_owned();
-    let mut document = crate::merge::load(pdf)?;
+    let mut tags = tagged.then(|| accessibility::WidgetTags::new(document)).transpose()?;
     let catalog =
         document.trailer.get(b"Root").and_then(Object::as_reference).map_err(|_| invalid())?;
-    let font = document.add_object(dictionary! {
-        "Type" => name("Font"), "Subtype" => name("Type1"), "BaseFont" => name("Helvetica"),
-        "Encoding" => name("WinAnsiEncoding")
-    });
+    let font = if tagged {
+        accessibility::embed_font(document)?
+    } else {
+        document.add_object(dictionary! {
+            "Type" => name("Font"), "Subtype" => name("Type1"), "BaseFont" => name("Helvetica"),
+            "Encoding" => name("WinAnsiEncoding")
+        })
+    };
     let resources = dictionary! { "Font" => dictionary! { "Helvetica" => font } };
     let mut fields = Vec::new();
     let mut radio_parents = HashMap::new();
     let mut signature_fields = false;
     let mut seen = HashSet::new();
-    for (id, page) in document.get_pages().into_values().zip(pages) {
+    let page_ids = document.get_pages();
+    if page_ids.len() != pages.len() {
+        return Err(invalid());
+    }
+    for (id, page) in page_ids.into_values().zip(pages) {
         let mut widgets = Vec::new();
         placed(&page.node, 0.0, 0.0, false, &mut widgets)?;
         if widgets.is_empty() {
@@ -392,7 +412,10 @@ pub(super) fn add_widgets(pdf: &[u8], pages: &[LaidPage]) -> Result<Vec<u8>, Str
             )
         });
         let custom_order = widgets.iter().any(|placed| placed.field.tab_index.is_some());
-        let mut annotations = annotations(&document, id)?;
+        if tagged && !widgets.is_sorted_by_key(|widget| widget.id) {
+            return Err("PDF/UA field tabIndex must follow the document reading order".into());
+        }
+        let mut annotations = annotations(document, id)?;
         for Placed { id: node, field, x, top, size } in widgets {
             let BoxSize { width, height } = size;
             if !seen.insert(node) {
@@ -415,6 +438,9 @@ pub(super) fn add_widgets(pdf: &[u8], pages: &[LaidPage]) -> Result<Vec<u8>, Str
                 "Type" => name("Annot"), "Subtype" => name("Widget"), "F" => 4, "P" => id,
                 "Rect" => vec![x.into(), y.into(), (x+width).into(), (y+height).into()],
             };
+            if tagged {
+                widget.set("Contents", text_string(&field.label));
+            }
             let mut look = Dictionary::new();
             if let Some(background) = field.appearance.background {
                 look.set("BG", color(background));
@@ -437,10 +463,7 @@ pub(super) fn add_widgets(pdf: &[u8], pages: &[LaidPage]) -> Result<Vec<u8>, Str
                     if *multiline {
                         widget.set("Ff", field.flags | MULTILINE);
                     }
-                    appearance(
-                        &mut document,
-                        Marks::Lines(value.split('\n').collect(), *multiline),
-                    )?
+                    appearance(document, Marks::Lines(value.split('\n').collect(), *multiline))?
                 }
                 Kind::Checkbox { value, default } => {
                     let state = |checked| name(if checked { "Yes" } else { "Off" });
@@ -449,8 +472,8 @@ pub(super) fn add_widgets(pdf: &[u8], pages: &[LaidPage]) -> Result<Vec<u8>, Str
                     widget.set("DV", state(*default));
                     widget.set("AS", state(*value));
                     Object::Dictionary(dictionary! {
-                        "Yes" => appearance(&mut document, Marks::Check)?,
-                        "Off" => appearance(&mut document, Marks::Empty)?,
+                        "Yes" => appearance(document, Marks::Check)?,
+                        "Off" => appearance(document, Marks::Empty)?,
                     })
                 }
                 Kind::Radio { option, value, default } => {
@@ -474,9 +497,8 @@ pub(super) fn add_widgets(pdf: &[u8], pages: &[LaidPage]) -> Result<Vec<u8>, Str
                     widget.set("AS", name(if *value { option } else { "Off" }));
                     widget.set("Parent", parent_id);
                     parent = Some(parent_id);
-                    let mut states =
-                        dictionary! { "Off" => appearance(&mut document, Marks::Empty)? };
-                    states.set(option.as_str(), appearance(&mut document, Marks::Radio)?);
+                    let mut states = dictionary! { "Off" => appearance(document, Marks::Empty)? };
+                    states.set(option.as_str(), appearance(document, Marks::Radio)?);
                     Object::Dictionary(states)
                 }
                 Kind::Choice { combo, multiple, options, value, default } => {
@@ -528,16 +550,20 @@ pub(super) fn add_widgets(pdf: &[u8], pages: &[LaidPage]) -> Result<Vec<u8>, Str
                     } else {
                         Marks::Options(options, value)
                     };
-                    appearance(&mut document, marks)?
+                    appearance(document, marks)?
                 }
                 Kind::Signature => {
                     signature_fields = true;
                     widget.set("FT", name("Sig"));
-                    appearance(&mut document, Marks::Empty)?
+                    appearance(document, Marks::Empty)?
                 }
             };
             widget.set("AP", dictionary! { "N" => normal });
-            let reference = Object::Reference(document.add_object(widget));
+            let widget = document.add_object(widget);
+            if let Some(tags) = &mut tags {
+                tags.attach(document, node, id, widget)?;
+            }
+            let reference = Object::Reference(widget);
             annotations.push(reference.clone());
             if let Some(parent) = parent {
                 document
@@ -550,11 +576,13 @@ pub(super) fn add_widgets(pdf: &[u8], pages: &[LaidPage]) -> Result<Vec<u8>, Str
                 fields.push(reference);
             }
         }
-        if custom_order {
+        if custom_order && !tagged {
             document.version = "2.0".into();
         }
         let page = document.get_dictionary_mut(id).map_err(|_| invalid())?;
-        if custom_order {
+        if tagged {
+            page.set("Tabs", name("S"));
+        } else if custom_order {
             page.set("Tabs", name("A"));
         }
         page.set("Annots", annotations);
@@ -567,7 +595,8 @@ pub(super) fn add_widgets(pdf: &[u8], pages: &[LaidPage]) -> Result<Vec<u8>, Str
     }
     let acro = document.add_object(acro);
     document.get_dictionary_mut(catalog).map_err(|_| invalid())?.set("AcroForm", acro);
-    let mut result = Vec::new();
-    document.save_to(&mut result).map_err(|_| invalid())?;
-    Ok(result)
+    if let Some(tags) = tags {
+        tags.finish(document)?;
+    }
+    Ok(())
 }

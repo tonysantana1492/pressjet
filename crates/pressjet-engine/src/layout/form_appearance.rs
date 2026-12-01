@@ -289,7 +289,10 @@ pub(crate) fn refresh_appearance(
         .get_deref(b"Helvetica", document)
         .and_then(Object::as_dict)
         .map_err(|_| unsupported)?;
-    if !font.get(b"BaseFont").and_then(Object::as_name).is_ok_and(|name| name == b"Helvetica")
+    if !font
+        .get(b"BaseFont")
+        .and_then(Object::as_name)
+        .is_ok_and(|name| matches!(name, b"Helvetica" | b"LiberationSans"))
         || !font
             .get(b"Encoding")
             .and_then(Object::as_name)

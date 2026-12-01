@@ -189,6 +189,10 @@ technical symbols, check marks and box drawing. Characters no face has are repor
   transparent. A `listItem`'s content outside its `label` and `listBody` is tagged as its body, a
   run of other content in a `list` becomes one item, and a `listItem`, `label` or `listBody`
   outside a `list` is placed in one. Headings also become the PDF's bookmarks, tagged or not.
+  Set `lang` on a view or text block to override the document language for that content.
+  A `headerCell` can specify `headerScope` as `row`, `column`, or `both` (default `column`).
+  Set `columnSpan` when the cell's layout spans multiple columns. This property describes the
+  logical table and leaves cell sizing to the layout.
 - **`conformance`** on the document asks for `pdf-a-2b` (archiving: embedded output intent, XMP
   and identification), `pdf-ua-1` (accessibility: a tag tree in reading order, with repeated
   headers, footers and watermarks as artifacts) or both. PDF/UA needs `title` and `lang`, PDF/A
@@ -198,8 +202,9 @@ technical symbols, check marks and box drawing. Characters no face has are repor
 - **`pdf-ua-2`** opts into the PDF 2.0 accessibility profile. It requires a title, language and
   alternative text for figures. Bookmarks and internal links target tagged headings. Use
   `id` on a heading to name the destination. Combine it with `pdf-a-4` for archival output,
-  or `pdf-a-4f` when attaching associated files. These profiles refuse interactive fields. Verify machine-checkable rules and review reading order with
-  assistive technology before delivering a document.
+  or `pdf-a-4f` when attaching associated files. Archival output currently refuses interactive
+  fields. Verify machine-checkable rules and review reading order with assistive technology before
+  delivering a document.
 - **`id`** names a node: the layout report's `anchors` say on which page and where it was placed,
   and the PDF carries it as a named destination. Name a signature line `sig:tenant` to place a
   signature box there without hidden text markers.
@@ -275,8 +280,10 @@ with explicit tab order use PDF 2.0 annotation-array order.
 }
 ```
 
-Use default PDF output with fields. Tagged or archival profiles reject interactive fields.
-Readers vary in editing, keyboard navigation and signing support.
+Fields are available in default PDF output and the `pdf-ua-1` and `pdf-ua-2` profiles.
+With PDF/UA, fields take their place in the structure tree and tab in the document's
+logical order. Explicit `tabIndex` values must agree with that order. Give every field
+a meaningful label. Readers vary in editing, keyboard navigation and signing support.
 
 In Rust, `export_form_values` reads field values from PDF bytes. `import_form_values`
 takes a partial `{"version":1,"values":{...}}` map and returns a new PDF after all
@@ -284,8 +291,8 @@ requested changes pass validation. Use qualified names such as `applicant.addres
 for hierarchical forms. A checkbox is a boolean, a radio value is an option identifier
 or `null`, and a multiple-selection list returns an array of export strings.
 The import uses each button's existing on/off appearances. Text and choice editing
-supports the Helvetica/WinAnsi default appearance Pressjet writes and compatible external
-forms. Unsupported appearances, XFA and changes to read-only values return typed errors.
+supports Pressjet's WinAnsi default appearances and compatible external forms. Pressjet
+embeds a WinAnsi font and includes its Unicode mapping for PDF/UA appearances. Unsupported appearances, XFA and changes to read-only values return typed errors.
 
 `flatten_form` paints saved widget appearances into an unsigned, untagged PDF and
 removes the form while retaining other annotations. A required visible appearance that

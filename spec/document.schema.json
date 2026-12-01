@@ -1156,6 +1156,23 @@
               ],
               "description": "The node's place in the logical structure of a tagged (PDF/UA) document; artifact leaves decoration out of it."
             },
+            "headerScope": {
+              "enum": ["row", "column", "both"],
+              "description": "The direction of the associations for a headerCell node."
+            },
+            "columnSpan": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 64,
+              "description": "The number of columns occupied by a table cell in the tagged structure."
+            },
+            "lang": {
+              "type": "string",
+              "minLength": 2,
+              "maxLength": 35,
+              "pattern": "^[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*$",
+              "description": "The language of this tagged block."
+            },
             "level": {
               "type": "integer",
               "minimum": 1,
@@ -1273,6 +1290,23 @@
                 "artifact"
               ],
               "description": "The node's place in the logical structure of a tagged (PDF/UA) document; artifact leaves decoration out of it."
+            },
+            "lang": {
+              "type": "string",
+              "minLength": 2,
+              "maxLength": 35,
+              "pattern": "^[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*$",
+              "description": "The language of this tagged block."
+            },
+            "headerScope": {
+              "enum": ["row", "column", "both"],
+              "description": "The direction of the associations for a headerCell node."
+            },
+            "columnSpan": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 64,
+              "description": "The number of columns occupied by a table cell in the tagged structure."
             },
             "level": {
               "type": "integer",

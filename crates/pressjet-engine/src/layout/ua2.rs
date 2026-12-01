@@ -33,12 +33,11 @@ fn namespace(pdf: &mut Document, uri: &str) -> ObjectId {
 }
 
 pub(super) fn finish(
-    bytes: &[u8],
+    pdf: &mut Document,
     headings: &HashMap<u32, String>,
     anchors: &[super::Anchor],
     links: &[LinkAnnotation],
-) -> Result<Vec<u8>, String> {
-    let mut pdf = Document::load_mem(bytes).map_err(|_| INVALID)?;
+) -> Result<(), String> {
     pdf.version = "2.0".into();
 
     let catalog = pdf.catalog().map_err(|_| INVALID)?;
@@ -57,8 +56,8 @@ pub(super) fn finish(
         .map_err(|_| INVALID)?
         .set("DisplayDocTitle", true);
 
-    let standard = namespace(&mut pdf, NAMESPACE_20);
-    let legacy = namespace(&mut pdf, NAMESPACE_17);
+    let standard = namespace(pdf, NAMESPACE_20);
+    let legacy = namespace(pdf, NAMESPACE_17);
     let mut uses_legacy = false;
     let mut targets = HashMap::new();
 
@@ -73,7 +72,7 @@ pub(super) fn finish(
             b"Document" | b"Part" | b"Sect" | b"Div" | b"P" | b"Span" | b"Figure" | b"L"
             | b"LI" | b"Lbl" | b"LBody" | b"Table" | b"THead" | b"TBody" | b"TR" | b"TH"
             | b"TD" | b"Caption" | b"H" | b"H1" | b"H2" | b"H3" | b"H4" | b"H5" | b"H6"
-            | b"Link" => standard,
+            | b"Link" | b"Form" => standard,
             b"BlockQuote" => {
                 uses_legacy = true;
                 legacy
@@ -104,9 +103,9 @@ pub(super) fn finish(
     root.remove(b"RoleMap");
 
     if let Some(outline) = outline {
-        structure_bookmarks(&mut pdf, outline, headings, &targets)?;
+        structure_bookmarks(pdf, outline, headings, &targets)?;
     }
-    structure_links(&mut pdf, anchors, links, &targets)?;
+    structure_links(pdf, anchors, links, &targets)?;
 
     let stream =
         pdf.get_object_mut(metadata).and_then(Object::as_stream_mut).map_err(|_| INVALID)?;
@@ -131,9 +130,7 @@ pub(super) fn finish(
         return Err(INVALID.into());
     };
     stream.set_plain_content(xmp.into_bytes());
-    let mut result = Vec::new();
-    pdf.save_to(&mut result).map_err(|_| INVALID)?;
-    Ok(result)
+    Ok(())
 }
 
 fn structure_bookmarks(
