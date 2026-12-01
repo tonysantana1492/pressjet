@@ -1,66 +1,508 @@
-//! Flatten bounded documents to new page images with selected pixels removed.
+//! Plan and apply redactions to bounded PDFs. Redaction output is built from fresh page pixels.
 
+mod history;
+mod index;
+mod pixels;
+
+use std::collections::BTreeSet;
+use std::fmt;
 use std::sync::Arc;
 
-use hayro::hayro_interpret::InterpreterSettings;
+use hayro::hayro_interpret::kurbo::Rect;
 use hayro::hayro_syntax::Pdf;
-use hayro::vello_cpu::{Pixels, color::palette::css::WHITE, peniko::ImageAlphaType};
-use hayro::{PixmapSettings, RenderCache, RenderSettings, render};
-use lopdf::content::{Content, Operation};
-use lopdf::{Document, Object, Stream, dictionary};
+use regex::{Regex, RegexBuilder};
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use sha2::{Digest, Sha256};
+use unicode_normalization::UnicodeNormalization;
 
 use crate::limits::Limits;
 
-const SCALE: f32 = 2.0;
+const SCALE: f64 = 2.0;
+const PLAN_VERSION: u8 = 1;
+const POLICY: &str = "fresh-image-only-pdf-144dpi-v1";
 const MAX_PAGES: usize = 20;
 const MAX_RECTS: usize = 256;
+const MAX_SELECTORS: usize = 32;
+const MAX_INPUT: usize = 32 * 1024 * 1024;
 
-#[derive(Debug)]
-struct Region {
-    page: usize,
-    x: f64,
-    y: f64,
-    width: f64,
-    height: f64,
+/// A refusal to plan, preview or apply a redaction.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum RedactionError {
+    InvalidPdf,
+    ProtectedPdf,
+    InvalidRequest,
+    InvalidPattern,
+    InvalidPlan,
+    SourceChanged,
+    ReviewRequired,
+    NoMatches,
+    InvalidRegion,
+    LimitExceeded,
+    IncompleteRender,
+    OutputError,
 }
 
-fn regions(value: &Value) -> Result<Vec<Region>, String> {
-    let entries = value
-        .as_array()
-        .filter(|list| !list.is_empty() && list.len() <= MAX_RECTS)
-        .ok_or("Send 1 to 256 redaction rectangles")?;
-    entries
-        .iter()
-        .map(|entry| {
-            let message = || "Each region needs page, x, y, width and height".to_owned();
-            let fields =
-                entry.as_object().filter(|fields| fields.len() == 5).ok_or_else(message)?;
-            let point = |key: &str| {
-                fields
-                    .get(key)
-                    .and_then(Value::as_f64)
-                    .filter(|n| n.is_finite() && *n >= 0.0)
-                    .ok_or_else(message)
-            };
-            let page = fields
-                .get("page")
-                .and_then(Value::as_u64)
-                .filter(|page| (1..=MAX_PAGES as u64).contains(page))
-                .ok_or_else(message)?;
-            let region = Region {
-                page: page as usize,
-                x: point("x")?,
-                y: point("y")?,
-                width: point("width")?,
-                height: point("height")?,
-            };
-            if region.width == 0.0 || region.height == 0.0 {
-                return Err("Redaction rectangles must have positive dimensions".into());
+impl fmt::Display for RedactionError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::InvalidPdf => "Invalid or unsupported PDF",
+            Self::ProtectedPdf => "Redaction requires an unsigned PDF",
+            Self::InvalidRequest => "Invalid redaction selectors or reviewed pages",
+            Self::InvalidPattern => "Unsupported or empty-matching redaction pattern",
+            Self::InvalidPlan => "Invalid redaction plan or policy version",
+            Self::SourceChanged => "The PDF does not match the reviewed redaction plan",
+            Self::ReviewRequired => "Review the flagged pages and rebuild the redaction plan",
+            Self::NoMatches => {
+                "A redaction selector has no match; replace it with a reviewed region"
             }
-            Ok(region)
+            Self::InvalidRegion => {
+                "A redaction rectangle falls outside its page or has invalid dimensions"
+            }
+            Self::LimitExceeded => "Redaction budget exceeded",
+            Self::IncompleteRender => "The PDF could not be rendered completely",
+            Self::OutputError => "Unable to encode the redacted PDF",
         })
-        .collect()
+    }
+}
+
+impl std::error::Error for RedactionError {}
+
+type Result<T> = std::result::Result<T, RedactionError>;
+
+/// One-based page and displayed top-left coordinates in PDF points.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct RedactionRegion {
+    pub page: usize,
+    pub x: f64,
+    pub y: f64,
+    pub width: f64,
+    pub height: f64,
+}
+
+impl RedactionRegion {
+    fn from_bounds(page: usize, bounds: Rect) -> Self {
+        Self { page, x: bounds.x0, y: bounds.y0, width: bounds.width(), height: bounds.height() }
+    }
+}
+
+/// The reason a page requires manual verification before a plan can be applied.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum RedactionReviewReason {
+    NoSearchableText,
+    RasterTextPossible,
+    UnmappedText,
+    AmbiguousTextOrder,
+    IncompleteInterpretation,
+    AlternateText,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct RedactionPageReview {
+    pub page: usize,
+    pub reason: RedactionReviewReason,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Request {
+    version: u8,
+    selectors: Vec<Selector>,
+    #[serde(default)]
+    reviewed_pages: Vec<usize>,
+    #[serde(default)]
+    scrub_metadata: bool,
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "type", rename_all = "camelCase", deny_unknown_fields)]
+enum Selector {
+    Rectangle {
+        page: usize,
+        x: f64,
+        y: f64,
+        width: f64,
+        height: f64,
+    },
+    Page {
+        page: usize,
+    },
+    /// Without an occurrence, selects every image encountered on the page.
+    Image {
+        page: usize,
+        occurrence: Option<usize>,
+    },
+    Text {
+        text: String,
+        page: Option<usize>,
+    },
+    Regex {
+        pattern: String,
+        page: Option<usize>,
+    },
+}
+
+impl Selector {
+    fn page(&self) -> Option<usize> {
+        match self {
+            Self::Rectangle { page, .. } | Self::Page { page } | Self::Image { page, .. } => {
+                Some(*page)
+            }
+            Self::Text { page, .. } | Self::Regex { page, .. } => *page,
+        }
+    }
+
+    fn text(&self) -> bool {
+        matches!(self, Self::Text { .. } | Self::Regex { .. })
+    }
+}
+
+/// A serializable redaction plan. It contains coordinates and review status, without search terms
+/// or extracted text. The plan ID detects edits and binds the policy and original PDF digest.
+/// Keep the plan in the same trust boundary as the original and the reviewed preview.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct RedactionPlan {
+    plan_id: String,
+    details: PlanDetails,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct PlanDetails {
+    version: u8,
+    policy: String,
+    source_sha256: String,
+    total_pages: usize,
+    regions: Vec<RedactionRegion>,
+    review: Vec<RedactionPageReview>,
+    reviewed_pages: BTreeSet<usize>,
+    unmatched_selectors: Vec<usize>,
+    scrub_metadata: bool,
+}
+
+impl RedactionPlan {
+    pub fn id(&self) -> &str {
+        &self.plan_id
+    }
+    pub fn regions(&self) -> &[RedactionRegion] {
+        &self.details.regions
+    }
+    pub fn review(&self) -> &[RedactionPageReview] {
+        &self.details.review
+    }
+    /// One-based indexes into the request's selector array.
+    pub fn unmatched_selectors(&self) -> &[usize] {
+        &self.details.unmatched_selectors
+    }
+
+    fn validate(&self, bytes: &[u8]) -> Result<()> {
+        if self.details.version != PLAN_VERSION
+            || self.details.policy != POLICY
+            || fingerprint(&self.details)? != self.plan_id
+        {
+            return Err(RedactionError::InvalidPlan);
+        }
+        if bytes.len() > MAX_INPUT {
+            return Err(RedactionError::LimitExceeded);
+        }
+        if hash(bytes) != self.details.source_sha256 {
+            return Err(RedactionError::SourceChanged);
+        }
+        Ok(())
+    }
+}
+
+fn hash(bytes: &[u8]) -> String {
+    Sha256::digest(bytes).iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+fn fingerprint(details: &PlanDetails) -> Result<String> {
+    serde_json::to_vec(details).map(|bytes| hash(&bytes)).map_err(|_| RedactionError::InvalidPlan)
+}
+
+#[derive(Clone, Copy)]
+struct PageSize {
+    width: f64,
+    height: f64,
+    unit: f64,
+    columns: u16,
+    rows: u16,
+}
+
+impl PageSize {
+    fn bounds(self) -> Rect {
+        Rect::new(0.0, 0.0, self.width, self.height)
+    }
+}
+
+struct Source {
+    pdf: Pdf,
+    sizes: Vec<PageSize>,
+}
+
+impl Source {
+    fn open(bytes: &[u8], limits: &Limits) -> Result<Self> {
+        if bytes.len() > MAX_INPUT {
+            return Err(RedactionError::LimitExceeded);
+        }
+        let document = crate::merge::load(bytes).map_err(|_| RedactionError::InvalidPdf)?;
+        history::require_unsigned(bytes, &document)?;
+        let ids = document.get_pages();
+        if ids.is_empty() {
+            return Err(RedactionError::InvalidPdf);
+        }
+        if ids.len() > limits.maximum_pages.min(MAX_PAGES) {
+            return Err(RedactionError::LimitExceeded);
+        }
+        let units = ids
+            .into_values()
+            .map(|id| {
+                let page = document.get_dictionary(id).map_err(|_| RedactionError::InvalidPdf)?;
+                let Ok(value) = page.get(b"UserUnit") else { return Ok((id, 1.0)) };
+                document
+                    .dereference(value)
+                    .and_then(|(_, value)| value.as_float())
+                    .ok()
+                    .filter(|unit| *unit > 0.0 && *unit <= 75_000.0)
+                    .map(|unit| (id, f64::from(unit)))
+                    .ok_or(RedactionError::InvalidPdf)
+            })
+            .collect::<Result<Vec<_>>>()?;
+        drop(document);
+        let pdf = Pdf::new(Arc::new(bytes.to_vec())).map_err(|_| RedactionError::InvalidPdf)?;
+        if pdf.pages().len() != units.len() {
+            return Err(RedactionError::InvalidPdf);
+        }
+        let mut pixels = limits.maximum_pixels.min(35_000_000);
+        let sizes = pdf
+            .pages()
+            .iter()
+            .zip(units)
+            .map(|(page, (id, unit))| {
+                if !page.raw().obj_id().is_some_and(|object| {
+                    (object.obj_number, object.gen_number) == (id.0, i32::from(id.1))
+                }) {
+                    return Err(RedactionError::InvalidPdf);
+                }
+                let (width, height) = page.render_dimensions();
+                let (width, height) = (f64::from(width) * unit, f64::from(height) * unit);
+                if !(1.0..=2000.0).contains(&width) || !(1.0..=2000.0).contains(&height) {
+                    return Err(RedactionError::LimitExceeded);
+                }
+                let (columns, rows) =
+                    ((width * SCALE).ceil() as u16, (height * SCALE).ceil() as u16);
+                pixels = pixels
+                    .checked_sub(u64::from(columns) * u64::from(rows))
+                    .ok_or(RedactionError::LimitExceeded)?;
+                Ok(PageSize { width, height, unit, columns, rows })
+            })
+            .collect::<Result<Vec<_>>>()?;
+        Ok(Self { pdf, sizes })
+    }
+
+    fn validate_regions(&self, regions: &[RedactionRegion]) -> Result<()> {
+        if regions.len() > MAX_RECTS {
+            return Err(RedactionError::LimitExceeded);
+        }
+        for region in regions {
+            let size =
+                self.sizes.get(region.page.wrapping_sub(1)).ok_or(RedactionError::InvalidRegion)?;
+            if !(region.x >= 0.0
+                && region.y >= 0.0
+                && region.width > 0.0
+                && region.height > 0.0
+                && region.width <= size.width
+                && region.height <= size.height
+                && region.x + region.width <= size.width + 1e-8
+                && region.y + region.height <= size.height + 1e-8)
+            {
+                return Err(RedactionError::InvalidRegion);
+            }
+        }
+        Ok(())
+    }
+}
+
+fn pattern(selector: &Selector) -> Result<Option<Regex>> {
+    let input = match selector {
+        Selector::Text { text, .. } => {
+            if text.len() > 512 {
+                return Err(RedactionError::LimitExceeded);
+            }
+            let normalized = text.nfkc().collect::<String>();
+            normalized.split_whitespace().map(regex::escape).collect::<Vec<_>>().join(r"\s+")
+        }
+        Selector::Regex { pattern, .. } => {
+            if pattern.len() > 512 {
+                return Err(RedactionError::LimitExceeded);
+            }
+            pattern.clone()
+        }
+        _ => return Ok(None),
+    };
+    let pattern = RegexBuilder::new(&input)
+        .size_limit(512 * 1024)
+        .dfa_size_limit(256 * 1024)
+        .nest_limit(32)
+        .build()
+        .map_err(|_| RedactionError::InvalidPattern)?;
+    if pattern.is_match("") {
+        return Err(RedactionError::InvalidPattern);
+    }
+    Ok(Some(pattern))
+}
+
+/// Resolves a version-1 selector request against the supplied PDF. Inspect its preview before
+/// applying the plan. Regions are always clipped to the displayed crop box.
+pub fn plan_redaction(bytes: &[u8], request: &Value, limits: &Limits) -> Result<RedactionPlan> {
+    let request: Request =
+        Request::deserialize(request).map_err(|_| RedactionError::InvalidRequest)?;
+    if request.version != PLAN_VERSION
+        || (request.selectors.is_empty() && !request.scrub_metadata)
+        || request.selectors.len() > MAX_SELECTORS
+        || request.reviewed_pages.len() > MAX_PAGES
+    {
+        return Err(RedactionError::InvalidRequest);
+    }
+    let patterns = request.selectors.iter().map(pattern).collect::<Result<Vec<_>>>()?;
+    let source = Source::open(bytes, limits)?;
+    let total_pages = source.sizes.len();
+    if request
+        .selectors
+        .iter()
+        .filter_map(Selector::page)
+        .chain(request.reviewed_pages.iter().copied())
+        .any(|page| !(1..=total_pages).contains(&page))
+    {
+        return Err(RedactionError::InvalidRegion);
+    }
+
+    let mut regions = Vec::new();
+    let mut review = Vec::new();
+    let mut matched = vec![false; request.selectors.len()];
+    let cache = hayro::hayro_interpret::InterpreterCache::new();
+    let mut glyph_budget = limits.maximum_nodes.saturating_mul(32).min(250_000);
+    for (i, (page, size)) in source.pdf.pages().iter().zip(&source.sizes).enumerate() {
+        let page_number = i + 1;
+        let selected = request
+            .selectors
+            .iter()
+            .enumerate()
+            .filter(|(_, selector)| selector.page().is_none_or(|page| page == page_number));
+        let text = selected.clone().any(|(_, selector)| selector.text());
+        let images =
+            selected.clone().any(|(_, selector)| matches!(selector, Selector::Image { .. }));
+        let entire_page =
+            selected.clone().any(|(_, selector)| matches!(selector, Selector::Page { .. }));
+        let index = (text || images)
+            .then(|| index::scan(page, *size, &cache, text, images, &mut glyph_budget))
+            .transpose()?;
+        for (selector_index, selector) in selected {
+            let before = regions.len();
+            match selector {
+                Selector::Page { .. } => {
+                    regions.push(RedactionRegion::from_bounds(page_number, size.bounds()))
+                }
+                Selector::Rectangle { x, y, width, height, .. } => {
+                    regions.push(RedactionRegion {
+                        page: page_number,
+                        x: *x,
+                        y: *y,
+                        width: *width,
+                        height: *height,
+                    });
+                }
+                Selector::Image { occurrence, .. } => {
+                    if *occurrence == Some(0) {
+                        return Err(RedactionError::InvalidRequest);
+                    }
+                    let index = index.as_ref().ok_or(RedactionError::InvalidPlan)?;
+                    for (n, bounds) in index.images.iter().enumerate() {
+                        if occurrence.is_none_or(|occurrence| occurrence == n + 1) {
+                            regions.push(RedactionRegion::from_bounds(page_number, *bounds));
+                        }
+                    }
+                }
+                Selector::Text { .. } | Selector::Regex { .. } => {
+                    let index = index.as_ref().ok_or(RedactionError::InvalidPlan)?;
+                    let pattern =
+                        patterns[selector_index].as_ref().ok_or(RedactionError::InvalidPlan)?;
+                    index.select(pattern, page_number, &mut regions)?;
+                }
+            }
+            if regions.len() > MAX_RECTS {
+                return Err(RedactionError::LimitExceeded);
+            }
+            matched[selector_index] |= regions.len() != before;
+        }
+        if let Some(index) = index
+            && !entire_page
+        {
+            review.extend(
+                index
+                    .review
+                    .into_iter()
+                    .map(|reason| RedactionPageReview { page: page_number, reason }),
+            );
+        }
+    }
+    source.validate_regions(&regions)?;
+    let details = PlanDetails {
+        version: PLAN_VERSION,
+        policy: POLICY.to_owned(),
+        source_sha256: hash(bytes),
+        total_pages,
+        regions,
+        review,
+        reviewed_pages: request.reviewed_pages.into_iter().collect(),
+        unmatched_selectors: matched
+            .iter()
+            .enumerate()
+            .filter_map(|(i, matched)| (!matched).then_some(i + 1))
+            .collect(),
+        scrub_metadata: request.scrub_metadata,
+    };
+    Ok(RedactionPlan { plan_id: fingerprint(&details)?, details })
+}
+
+/// Renders all pages using the proposed masks and adds a preview banner. This preview can still
+/// contain unselected sensitive material and is intended for local inspection.
+pub fn preview_redaction(bytes: &[u8], plan: &RedactionPlan, limits: &Limits) -> Result<Vec<u8>> {
+    plan.validate(bytes)?;
+    render_plan(bytes, plan, limits, true)
+}
+
+/// Applies a reviewed plan to its original PDF. Untouched pages are also rebuilt as raster images.
+pub fn apply_redaction(bytes: &[u8], plan: &RedactionPlan, limits: &Limits) -> Result<Vec<u8>> {
+    plan.validate(bytes)?;
+    if !plan.details.unmatched_selectors.is_empty()
+        || (plan.details.regions.is_empty() && !plan.details.scrub_metadata)
+    {
+        return Err(RedactionError::NoMatches);
+    }
+    if plan.details.review.iter().any(|entry| !plan.details.reviewed_pages.contains(&entry.page)) {
+        return Err(RedactionError::ReviewRequired);
+    }
+    render_plan(bytes, plan, limits, false)
+}
+
+fn render_plan(
+    bytes: &[u8],
+    plan: &RedactionPlan,
+    limits: &Limits,
+    preview: bool,
+) -> Result<Vec<u8>> {
+    let source = Source::open(bytes, limits)?;
+    if source.sizes.len() != plan.details.total_pages {
+        return Err(RedactionError::InvalidPlan);
+    }
+    source.validate_regions(&plan.details.regions)?;
+    pixels::write(&source, &plan.details.regions, limits, preview)
 }
 
 /// Returns a fresh, image-only PDF. Rectangles use displayed top-left page coordinates in points.
@@ -68,122 +510,15 @@ pub fn redact_flattened(
     bytes: &[u8],
     rectangles: &Value,
     limits: &Limits,
-) -> Result<Vec<u8>, String> {
-    let regions = regions(rectangles)?;
-    let input = crate::merge::load(bytes)?;
-    if crate::pdf_signature::protected_by_signature(&input) {
-        return Err("Redaction requires an unsigned PDF".into());
-    }
-    let original_count = input.get_pages().len();
-    drop(input);
-
-    let source = Pdf::new(Arc::new(bytes.to_vec())).map_err(|_| "Invalid PDF")?;
-    let pages = source.pages();
-    if pages.is_empty()
-        || pages.len() != original_count
-        || pages.len() > limits.maximum_pages.min(MAX_PAGES)
-    {
-        return Err("PDF page count exceeds the supported range or cannot be read".into());
-    }
-
-    let mut pixels = limits.maximum_pixels.min(35_000_000);
-    for (index, page) in pages.iter().enumerate() {
-        let (width, height) = page.render_dimensions();
-        if !(1.0..=2000.0).contains(&width) || !(1.0..=2000.0).contains(&height) {
-            return Err("Redaction requires page sides between 1 and 2000 points".into());
-        }
-        let count = (width * SCALE).ceil() as u64 * (height * SCALE).ceil() as u64;
-        pixels = pixels.checked_sub(count).ok_or("Redaction pixel budget exceeded")?;
-        if regions.iter().filter(|area| area.page == index + 1).any(|area| {
-            area.x + area.width > f64::from(width) || area.y + area.height > f64::from(height)
-        }) {
-            return Err("Redaction rectangle falls outside its page".into());
-        }
-    }
-    if regions.iter().any(|area| area.page > pages.len()) {
-        return Err("Redaction page is outside the PDF".into());
-    }
-
-    let cache = RenderCache::new();
-    let interpreter = InterpreterSettings::default();
-    let settings = RenderSettings::default();
-    let pixmap = PixmapSettings { x_scale: SCALE, y_scale: SCALE, bg_color: WHITE };
-    let mut output = Document::with_version("1.7");
-    let parent = output.new_object_id();
-    let mut children = Vec::new();
-    let mut remaining = limits.maximum_response_bytes;
-    for (index, page) in pages.iter().enumerate() {
-        let (width, height) = page.render_dimensions();
-        let pixmap = render(page, &cache, &interpreter, &settings, &pixmap);
-        let (columns, rows) = (u32::from(pixmap.width()), u32::from(pixmap.height()));
-        // Use the same straight-alpha conversion as PNG output, without encoding or decoding it.
-        let rgb = match pixmap.try_take_rgb8(ImageAlphaType::Alpha) {
-            Pixels::Rgb8(bytes) => bytes,
-            Pixels::Rgba8(bytes) => {
-                bytes.as_chunks::<4>().0.iter().flat_map(|&[r, g, b, _]| [r, g, b]).collect()
-            }
-        };
-        let mut image =
-            image::RgbImage::from_raw(columns, rows, rgb).ok_or("Unexpected raster dimensions")?;
-        for area in regions.iter().filter(|area| area.page == index + 1) {
-            let sx = f64::from(columns) / f64::from(width);
-            let sy = f64::from(rows) / f64::from(height);
-            let left = (area.x * sx).floor() as u32;
-            let top = (area.y * sy).floor() as u32;
-            let right = ((area.x + area.width) * sx).ceil() as u32;
-            let bottom = ((area.y + area.height) * sy).ceil() as u32;
-            for y in top..bottom.min(rows) {
-                for x in left..right.min(columns) {
-                    image.put_pixel(x, y, image::Rgb([0, 0, 0]));
-                }
-            }
-        }
-        let mut bitmap = Stream::new(
-            dictionary! {
-                "Type" => "XObject", "Subtype" => "Image",
-                "Width" => i64::from(columns), "Height" => i64::from(rows),
-                "ColorSpace" => "DeviceRGB", "BitsPerComponent" => 8
-            },
-            image.into_raw(),
-        );
-        bitmap.compress().map_err(|_| "Unable to encode the redacted page")?;
-        remaining =
-            remaining.checked_sub(bitmap.content.len()).ok_or("Redaction byte budget exceeded")?;
-        let picture = output.add_object(bitmap);
-        let operations = Content {
-            operations: vec![
-                Operation::new("q", vec![]),
-                Operation::new(
-                    "cm",
-                    vec![width.into(), 0.into(), 0.into(), height.into(), 0.into(), 0.into()],
-                ),
-                Operation::new("Do", vec![Object::Name(b"PageImage".to_vec())]),
-                Operation::new("Q", vec![]),
-            ],
-        }
-        .encode()
-        .map_err(|_| "Unable to encode the redacted page")?;
-        let stream = output.add_object(Stream::new(dictionary! {}, operations));
-        let id = output.add_object(dictionary! {
-            "Type" => "Page", "Parent" => parent,
-            "MediaBox" => vec![0.into(), 0.into(), width.into(), height.into()],
-            "Contents" => stream,
-            "Resources" => dictionary! { "XObject" => dictionary! { "PageImage" => picture } }
-        });
-        children.push(Object::Reference(id));
-    }
-    output.objects.insert(
-        parent,
-        Object::Dictionary(dictionary! {
-            "Type" => "Pages", "Count" => children.len() as i64, "Kids" => children
-        }),
-    );
-    let catalog = output.add_object(dictionary! { "Type" => "Catalog", "Pages" => parent });
-    output.trailer.set("Root", catalog);
-    let mut redacted = Vec::new();
-    output.save_to(&mut redacted).map_err(|_| "Unable to write redacted PDF")?;
-    if redacted.len() > limits.maximum_response_bytes {
-        return Err("Redaction byte budget exceeded".into());
-    }
-    Ok(redacted)
+) -> std::result::Result<Vec<u8>, String> {
+    let regions = <Vec<RedactionRegion>>::deserialize(rectangles)
+        .ok()
+        .filter(|regions| !regions.is_empty() && regions.len() <= MAX_RECTS)
+        .ok_or("Send 1 to 256 redaction rectangles, each with page, x, y, width and height")?;
+    let source = Source::open(bytes, limits).map_err(|e| e.to_string())?;
+    source.validate_regions(&regions).map_err(|e| e.to_string())?;
+    pixels::write(&source, &regions, limits, false).map_err(|e| e.to_string())
 }
+
+#[cfg(test)]
+mod tests;
