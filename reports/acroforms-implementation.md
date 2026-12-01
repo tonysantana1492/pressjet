@@ -1,6 +1,6 @@
 # Protección de firmas y formularios PDF
 
-La rama local `feat/pdf-forms` se basa en `origin/release/beta-8` (`c05ef88`) en el worktree `/home/tony/pressjet-pdf-forms`. La implementación y las mediciones originales partieron de `cd689d3`. El worktree de `bench/jspdf` conserva sus cambios locales. Las dos entregas realizadas son la protección para las operaciones que reescriben documentos y la ampliación de AcroForms.
+La rama local `feat/pdf-forms` se basa en `origin/release/beta-8` (`c48b93f`) en el worktree `/home/tony/pressjet-pdf-forms`. La implementación y las mediciones originales partieron de `cd689d3`. El worktree de `bench/jspdf` conserva sus cambios locales. Las dos entregas realizadas son la protección para las operaciones que reescriben documentos y la ampliación de AcroForms.
 
 ## Implementación
 

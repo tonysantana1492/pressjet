@@ -352,6 +352,7 @@ function view(array $properties, mixed ...$children): View
  *     break?: bool|null,
  *     pageNumberText?: string|null,
  *     href?: string|null,
+ *     floatExclusion?: array{side: 'left'|'right', width: int|float, height: int|float}|null,
  *     keepWithNext?: bool|null,
  *     keepTogether?: bool|null,
  *     role?: 'heading'|'paragraph'|'list'|'listItem'|'label'|'listBody'|'table'|'tableHead'|'tableBody'|'row'|'headerCell'|'cell'|'figure'|'caption'|'section'|'quote'|'artifact'|null,
@@ -471,6 +472,7 @@ function image(
     ?string $id = null,
     ?bool $hideOnFirstPage = null,
     ?bool $inlineBaseline = null,
+    ?string $href = null,
 ): Image {
     return new Image(
         src: $src,
@@ -485,6 +487,7 @@ function image(
         id: $id,
         hideOnFirstPage: $hideOnFirstPage,
         inlineBaseline: $inlineBaseline,
+        href: $href,
     );
 }
 

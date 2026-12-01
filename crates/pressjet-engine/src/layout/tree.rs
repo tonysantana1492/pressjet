@@ -205,11 +205,16 @@ pub struct TextBlock {
     pub spans: Vec<Span>,
     shaped: OnceCell<Shaped>,
     broken: RefCell<Vec<Broken>>,
+    float: Option<super::text::FloatExclusion>,
 }
 
 impl TextBlock {
     pub fn new(spans: Vec<Span>) -> Rc<TextBlock> {
-        Rc::new(TextBlock { spans, shaped: OnceCell::new(), broken: RefCell::new(Vec::new()) })
+        Rc::new(Self::with_float(spans, None))
+    }
+
+    fn with_float(spans: Vec<Span>, float: Option<super::text::FloatExclusion>) -> Self {
+        Self { spans, shaped: OnceCell::new(), broken: RefCell::new(Vec::new()), float }
     }
 
     pub fn shaped(&self) -> &Shaped {
@@ -223,9 +228,22 @@ impl TextBlock {
         let found = broken.iter().position(|entry| entry.width == key && entry.align == align);
 
         let index = found.unwrap_or_else(|| {
-            let lines = self.shaped().lines(width, align);
-            let natural_width = lines.iter().map(|line| line.width).fold(0.0, f32::max);
-            let natural_height = lines.iter().map(|line| line.height).sum();
+            let lines = if self.float.is_some() {
+                self.shaped().lines_with_float(width, align, self.float)
+            } else {
+                self.shaped().lines(width, align)
+            };
+            let natural_width = lines
+                .iter()
+                .map(|line| {
+                    let inset = self
+                        .float
+                        .filter(|float| width.is_finite() && line.y < float.height)
+                        .map_or(0.0, |float| float.width);
+                    line.width + inset
+                })
+                .fold(0.0, f32::max);
+            let natural_height = lines.last().map_or(0.0, |line| line.y + line.height);
 
             broken.push(Broken { width: key, align, lines, natural_width, natural_height });
             broken.len() - 1
@@ -294,10 +312,24 @@ pub(crate) fn properties_of(kind: &str) -> Option<&'static [&'static str]> {
             "break",
             "style",
             "pageNumberText",
+            "floatExclusion",
             "keepWithNext",
             "keepTogether",
             "role",
             "level",
+            "alt",
+            "id",
+            "href",
+        ],
+        "svg" => &[
+            "fixed",
+            "hideOnFirstPage",
+            "wrap",
+            "break",
+            "style",
+            "src",
+            "keepWithNext",
+            "role",
             "alt",
             "id",
             "href",
@@ -314,6 +346,7 @@ pub(crate) fn properties_of(kind: &str) -> Option<&'static [&'static str]> {
             "alt",
             "id",
             "inlineBaseline",
+            "href",
         ],
         "barcode" => &[
             "fixed",
@@ -422,6 +455,11 @@ pub struct Conformance {
     pub ua2: bool,
 }
 
+pub(super) struct ImageLink {
+    pub href: Rc<str>,
+    pub label: String,
+}
+
 #[derive(Clone)]
 pub struct Node {
     /// The node's place in the order the request was read, which names it in a layout report.
@@ -460,6 +498,8 @@ pub struct Node {
     /// Text that names the page: `{pageNumber}` and `{totalPages}` are filled in per page.
     pub page_number_text: Option<Rc<str>>,
     pub picture: Option<Arc<Picture>>,
+    pub(super) vector: Option<Rc<super::vector::Vector>>,
+    pub(super) image_link: Option<Rc<ImageLink>>,
     pub barcode: Option<Box<Barcode>>,
     pub(super) field: Option<Box<super::fields::Field>>,
     pub frame: Frame,
@@ -662,6 +702,7 @@ struct Builder<'a> {
     assets: Option<&'a ImageAssets>,
     budget: PixelBudget,
     pictures: HashMap<String, Arc<Picture>>,
+    vector_segments: usize,
     nodes: usize,
     pages: usize,
     /// The JSON Pointer of the node being read, one segment per entry.
@@ -858,7 +899,7 @@ impl Builder<'_> {
         }
 
         if let Some(href) = properties.get("href")
-            && !href.as_str().is_some_and(valid_text_href)
+            && !href.as_str().is_some_and(valid_href)
         {
             return Err(self.at("expected an HTTP(S) URL or a #destination", "/properties/href"));
         }
@@ -949,10 +990,17 @@ impl Builder<'_> {
             }
         }
 
-        if kind == "image"
+        if matches!(kind, "image" | "svg")
             && !(children.is_empty() && properties.get("src").is_some_and(Value::is_string))
         {
-            return Err(self.at("an image needs a src and no children", ""));
+            return Err(self.at(
+                if kind == "svg" {
+                    "an svg needs a src and no children"
+                } else {
+                    "an image needs a src and no children"
+                },
+                "",
+            ));
         }
 
         if kind == "barcode"
@@ -1005,15 +1053,15 @@ impl Builder<'_> {
             kind: match kind {
                 "page" => Kind::Page,
                 "text" => Kind::Text,
-                "image" => Kind::Image,
+                "image" | "svg" => Kind::Image,
                 "barcode" => Kind::Barcode,
                 _ => Kind::View,
             },
             fixed: flag("fixed"),
             hide_on_first_page: flag("hideOnFirstPage").unwrap_or(false),
-            // An image never splits across pages.
-            // Images and barcodes never split across pages.
-            wrap: !matches!(kind, "image" | "barcode" | "field") && flag("wrap").unwrap_or(true),
+            // Artwork, barcodes and form fields never split across pages.
+            wrap: !matches!(kind, "image" | "svg" | "barcode" | "field")
+                && flag("wrap").unwrap_or(true),
             keep_together: flag("keepTogether").unwrap_or(false),
             keep_with_next: flag("keepWithNext").unwrap_or(false),
             role,
@@ -1028,6 +1076,8 @@ impl Builder<'_> {
             text: None,
             page_number_text: None,
             picture: None,
+            vector: None,
+            image_link: None,
             barcode: None,
             field,
             frame: Frame::default(),
@@ -1045,11 +1095,27 @@ impl Builder<'_> {
                 node.barcode = Some(Box::new(barcode));
             }
             Kind::Image => {
-                let picture = self
-                    .load_picture(properties.get("src"))
-                    .map_err(|reason| self.at(reason, "/properties/src"))?;
-
-                node.picture = Some(picture);
+                if kind == "svg" {
+                    let source = properties["src"].as_str().expect("validated SVG source");
+                    let vector = super::vector::Vector::parse(source, &mut self.vector_segments)
+                        .map_err(|reason| self.at(reason, "/properties/src"))?;
+                    node.vector = Some(Rc::new(vector));
+                } else {
+                    node.picture = Some(
+                        self.load_picture(properties.get("src"))
+                            .map_err(|reason| self.at(reason, "/properties/src"))?,
+                    );
+                }
+                node.image_link = properties.get("href").and_then(Value::as_str).map(|href| {
+                    Rc::new(ImageLink {
+                        href: Rc::from(href),
+                        label: properties
+                            .get("alt")
+                            .and_then(Value::as_str)
+                            .unwrap_or("")
+                            .to_owned(),
+                    })
+                });
                 if flag("inlineBaseline") == Some(true)
                     && let Length::Points(margin) = node.style.margin[BOTTOM]
                 {
@@ -1072,7 +1138,43 @@ impl Builder<'_> {
 
                 node.page_number_text = template.map(Rc::from);
                 node.numbered = node.page_number_text.is_some();
-                node.text = Some(self.text_block(spans));
+                let float = properties
+                    .get("floatExclusion")
+                    .map(|value| {
+                        let valid = |number: Option<f64>| {
+                            number.filter(|n| *n > 0.0 && *n <= 2_000.0).map(|n| n as f32)
+                        };
+                        let fields = value.as_object().filter(|fields| fields.len() == 3);
+                        fields
+                            .and_then(|fields| {
+                                let left = match fields.get("side")?.as_str()? {
+                                    "left" => true,
+                                    "right" => false,
+                                    _ => return None,
+                                };
+                                let width = valid(fields.get("width")?.as_f64())?;
+                                let height = valid(fields.get("height")?.as_f64())?;
+                                Some(super::text::FloatExclusion { left, width, height })
+                            })
+                            .ok_or_else(|| {
+                                self.at(
+                                    "invalid text float exclusion",
+                                    "/properties/floatExclusion",
+                                )
+                            })
+                    })
+                    .transpose()?;
+                node.text = Some(if let Some(float) = float {
+                    if node.numbered {
+                        return Err(self.at(
+                            "a page-number text node cannot wrap around a float",
+                            "/properties/floatExclusion",
+                        ));
+                    }
+                    Rc::new(TextBlock::with_float(spans, Some(float)))
+                } else {
+                    self.text_block(spans)
+                });
             }
             Kind::Page | Kind::View => {
                 for (index, child) in children.iter().enumerate() {
@@ -1291,7 +1393,7 @@ impl Builder<'_> {
     }
 }
 
-fn valid_text_href(href: &str) -> bool {
+fn valid_href(href: &str) -> bool {
     if let Some(id) = href.strip_prefix('#') {
         return (1..=64).contains(&id.len())
             && id.bytes().all(|byte| byte.is_ascii_alphanumeric() || b"_.:-".contains(&byte));
@@ -1349,6 +1451,7 @@ fn build_with(
         assets,
         budget: PixelBudget::new(limits.maximum_pixels),
         pictures: HashMap::new(),
+        vector_segments: super::vector::MAXIMUM_SEGMENTS,
         nodes: 0,
         pages: 0,
         path: Vec::new(),

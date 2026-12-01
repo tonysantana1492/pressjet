@@ -61,6 +61,7 @@ describe("document templates", () => {
       style: {},
       src: INVOICE_PNG_BASE64,
       size: "A4 landscape",
+      floatExclusion: { side: "left", width: 20, height: 40 },
       conformance: ["pdf-a-2b", "pdf-ua-1"],
       id: "terms.title",
       level: 2,

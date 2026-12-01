@@ -234,6 +234,7 @@ def image(
     alt: str | None = None,
     id: str | None = None,
     inline_baseline: bool | None = None,
+    href: str | None = None,
 ) -> ImageNode:
     """A PNG or JPEG image, never split across pages.
 
@@ -242,6 +243,8 @@ def image(
     ``alt`` is its alternative text; the other properties are as for ``view``.
     """
     properties: ImageProperties = {"src": encode_binary(src)}
+    if href is not None:
+        properties["href"] = href
     if inline_baseline is not None:
         properties["inlineBaseline"] = inline_baseline
     _set_block_properties(

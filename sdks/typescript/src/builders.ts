@@ -63,6 +63,8 @@ export type TextOptions = Options<Omit<TextProperties, "pageNumberText">>;
 
 /** Options of {@link image}. */
 export interface ImageOptions extends BoxOptions {
+  /** HTTP(S) URL or a named destination starting with `#`. */
+  href?: string | undefined;
   /** Reserve the parent font's descent after this inline image. */
   inlineBaseline?: boolean | undefined;
   /** Bytes, base64 or a `data:` URL. Bytes are sent as standard padded base64. */
@@ -188,6 +190,7 @@ export function text(options: TextOptions = {}, ...children: readonly Children<T
   if (options.keepTogether !== undefined) properties.keepTogether = options.keepTogether;
   if (options.level !== undefined) properties.level = options.level;
   if (options.href !== undefined) properties.href = options.href;
+  if (options.floatExclusion !== undefined) properties.floatExclusion = options.floatExclusion;
   return { type: "text", properties, children: inline };
 }
 
@@ -195,6 +198,7 @@ export function text(options: TextOptions = {}, ...children: readonly Children<T
 export function image(options: ImageOptions): ImageNode {
   const properties: ImageProperties = { src: toBase64Input(options.src), ...boxProperties(options) };
   if (options.inlineBaseline !== undefined) properties.inlineBaseline = options.inlineBaseline;
+  if (options.href !== undefined) properties.href = options.href;
   return {
     type: "image",
     properties,

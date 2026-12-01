@@ -13,6 +13,7 @@ mod table;
 pub mod text;
 pub(crate) mod tree;
 mod ua2;
+mod vector;
 
 use std::collections::HashSet;
 use std::rc::Rc;
@@ -469,6 +470,84 @@ mod tests {
             generate(Some(&document(vec![link("javascript:alert(1)", "Unsafe")])), None, &LIMITS,)
                 .is_err()
         );
+    }
+
+    #[test]
+    fn svg_nodes_paint_vectors_and_refuse_embedded_images() {
+        let graphic = |source: &str| node("svg", json!({ "src": source }), vec![]);
+        let svg = "<svg xmlns='http://www.w3.org/2000/svg' width='96' height='40'>
+            <g transform='translate(4 3)'><path fill='red' d='M 0 0 C 10 0 20 10 20 20 Z'/></g>
+            </svg>";
+        let pdf = generate(Some(&document(vec![graphic(svg)])), None, &LIMITS).unwrap();
+        let pdf = lopdf::Document::load_mem(&pdf).unwrap();
+        let content = pdf.get_page_content(pdf.get_pages()[&1]);
+        let parsed = lopdf::content::Content::decode(&content).unwrap();
+        assert!(parsed.operations.iter().any(|op| op.operator == "c"));
+        assert!(parsed.operations.iter().any(|op| op.operator == "f"));
+        assert!(!pdf.objects.values().any(|object| {
+            object.as_stream().ok().is_some_and(|stream| {
+                stream.dict.get(b"Subtype").ok().and_then(|value| value.as_name().ok())
+                    == Some(b"Image")
+            })
+        }));
+
+        let external = "<svg xmlns='http://www.w3.org/2000/svg'><image href='https://example.org/img.png'/></svg>";
+        assert!(generate(Some(&document(vec![graphic(external)])), None, &LIMITS).is_err());
+    }
+
+    #[test]
+    fn image_links_include_annotation_labels_in_accessible_pdfs() {
+        use base64::{Engine, engine::general_purpose::STANDARD};
+
+        let mut bytes = std::io::Cursor::new(Vec::new());
+        image::RgbImage::from_pixel(10, 10, image::Rgb([0, 0, 0]))
+            .write_to(&mut bytes, image::ImageFormat::Png)
+            .unwrap();
+        let logo = node(
+            "image",
+            json!({
+                "src": STANDARD.encode(bytes.into_inner()),
+                "alt": "PressJet documentation",
+                "href": "https://pressjet.dev/",
+                "style": { "width": 32, "height": 32 }
+            }),
+            vec![],
+        );
+        for profile in ["standard", "pdf-ua-1", "pdf-ua-2"] {
+            let mut layout = document(vec![
+                node(
+                    "text",
+                    json!({ "role": "heading", "level": 1 }),
+                    vec![json!("Linked artwork")],
+                ),
+                logo.clone(),
+                node(
+                    "text",
+                    json!({ "href": "https://pressjet.dev/" }),
+                    vec![json!("Open the guide")],
+                ),
+            ]);
+            layout["properties"] = json!({ "title": "Fixture", "lang": "en" });
+            if profile != "standard" {
+                layout["properties"]["conformance"] = json!(profile);
+            }
+            let pdf = generate(Some(&layout), None, &LIMITS)
+                .unwrap_or_else(|error| panic!("{profile}: {error}"));
+            let pdf = lopdf::Document::load_mem(&pdf).unwrap();
+            let links = pdf.get_page_annotations(pdf.get_pages()[&1]).unwrap();
+            assert_eq!(links.len(), 2, "{profile}");
+            for link in &links {
+                let action = link.get(b"A").unwrap().as_dict().unwrap();
+                assert_eq!(action.get(b"URI").unwrap().as_str().unwrap(), b"https://pressjet.dev/");
+                assert_eq!(link.has(b"StructParent"), profile != "standard");
+            }
+            if profile != "standard" {
+                assert_eq!(
+                    links[0].get(b"Contents").unwrap().as_str().unwrap(),
+                    b"PressJet documentation"
+                );
+            }
+        }
     }
 
     #[test]

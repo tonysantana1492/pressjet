@@ -1072,6 +1072,9 @@
           "$ref": "#/$defs/image"
         },
         {
+          "$ref": "#/$defs/svg"
+        },
+        {
           "$ref": "#/$defs/barcode"
         },
         {
@@ -1217,6 +1220,17 @@
               "type": "boolean",
               "description": "Start this node on a new page."
             },
+            "floatExclusion": {
+              "type": "object",
+              "description": "A rectangular exclusion at the top of the text block, in points.",
+              "additionalProperties": false,
+              "required": ["side", "width", "height"],
+              "properties": {
+                "side": { "enum": ["left", "right"] },
+                "width": { "type": "number", "exclusiveMinimum": 0, "maximum": 2000 },
+                "height": { "type": "number", "exclusiveMinimum": 0, "maximum": 2000 }
+              }
+            },
             "pageNumberText": {
               "type": "string",
               "description": "Replaces the children with this template; {pageNumber} and {totalPages} are filled in."
@@ -1297,6 +1311,104 @@
         }
       }
     },
+    "svg": {
+      "type": "object",
+      "description": "Self-contained artwork rendered as PDF vector paths.",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "properties",
+        "children"
+      ],
+      "properties": {
+        "type": {
+          "const": "svg"
+        },
+        "properties": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "src"
+          ],
+          "properties": {
+            "style": {
+              "$ref": "#/$defs/style"
+            },
+            "fixed": {
+              "type": "boolean",
+              "description": "Repeat on every page the parent spans (headers, footers)."
+            },
+            "hideOnFirstPage": {
+              "type": "boolean",
+              "default": false,
+              "description": "With fixed: true, leave the node off the first page it would repeat on, such as a running header that starts on page 2."
+            },
+            "wrap": {
+              "type": "boolean",
+              "default": true,
+              "description": "false keeps the node on one page, moving it whole to the next."
+            },
+            "break": {
+              "type": "boolean",
+              "description": "Start this node on a new page."
+            },
+            "src": {
+              "type": "string",
+              "maxLength": 131072,
+              "description": "Inline SVG markup with basic vector shapes and solid paints."
+            },
+            "href": {
+              "type": "string",
+              "maxLength": 2048,
+              "pattern": "^(https?://[!-~]+|#[A-Za-z0-9_.:-]{1,64})$",
+              "description": "An HTTP(S) URL or a named destination for the visible image."
+            },
+            "keepWithNext": {
+              "type": "boolean",
+              "default": false,
+              "description": "No page break between this node and the start of the next one (CSS break-after: avoid)."
+            },
+            "role": {
+              "type": "string",
+              "enum": [
+                "heading",
+                "paragraph",
+                "list",
+                "listItem",
+                "label",
+                "listBody",
+                "table",
+                "tableHead",
+                "tableBody",
+                "row",
+                "headerCell",
+                "cell",
+                "figure",
+                "caption",
+                "section",
+                "quote",
+                "artifact"
+              ],
+              "description": "The node's place in the logical structure of a tagged (PDF/UA) document; artifact leaves decoration out of it."
+            },
+            "alt": {
+              "type": "string",
+              "maxLength": 2000,
+              "description": "Alternative text of an image or figure."
+            },
+            "id": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_.:-]{1,64}$",
+              "description": "A unique name: the layout report lists where the node was placed, and the PDF carries it as a named destination."
+            }
+          }
+        },
+        "children": {
+          "type": "array",
+          "maxItems": 0
+        }
+      }
+    },
     "image": {
       "type": "object",
       "description": "A raster image. Never split across pages.",
@@ -1341,6 +1453,12 @@
             "src": {
               "type": "string",
               "description": "PNG or JPEG bytes as base64, or a data: URL. Never fetched from a network."
+            },
+            "href": {
+              "type": "string",
+              "maxLength": 2048,
+              "pattern": "^(https?://[!-~]+|#[A-Za-z0-9_.:-]{1,64})$",
+              "description": "An HTTP(S) URL or a named destination for the visible image."
             },
             "inlineBaseline": {
               "type": "boolean",

@@ -40,8 +40,8 @@ const MAXIMUM_LINT_DEPTH: usize = 40;
 const SIDES: [(usize, &str); 4] =
     [(TOP, "top"), (RIGHT, "right"), (BOTTOM, "bottom"), (LEFT, "left")];
 const NODE_KEYS: [&str; 3] = ["type", "properties", "children"];
-const NODE_KINDS: [&str; 8] =
-    ["document", "page", "view", "text", "image", "barcode", "table", "field"];
+const NODE_KINDS: [&str; 9] =
+    ["document", "page", "view", "text", "image", "svg", "barcode", "table", "field"];
 const MAXIMUM_SOURCE_FRAGMENTS: usize = 4_096;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -259,9 +259,9 @@ fn kind_advice(kind: &str) -> String {
             "Use \"text\"; nested text nodes are spans with their own style."
         }
         "img" | "picture" | "logo" => "Use \"image\" with a base64 \"src\".",
-        "link" | "a" => "Links are not supported yet. Write the address as text.",
-        "svg" | "canvas" | "line" | "rect" | "path" | "hr" | "divider" | "chart" => {
-            "Vector drawing is not supported. Draw a rule as a view with a height and a backgroundColor, and charts as a PNG image."
+        "link" | "a" => "Set href in the properties of a text, image, or svg node.",
+        "canvas" | "line" | "rect" | "path" | "hr" | "divider" | "chart" => {
+            "Use an svg node with outlined vector artwork in src."
         }
         "br" | "spacer" => "Use \"\\n\" inside a string, or a view with a height.",
         "pagenumber" => "Use a text node with the pageNumberText property.",
@@ -308,7 +308,7 @@ fn property_advice(key: &str, kind: &str, allowed: &[&str]) -> String {
     }
 
     let known = match key {
-        "source" | "href" | "url" | "uri" | "data" if kind == "image" => "Rename it to \"src\".",
+        "source" | "url" | "uri" | "data" if kind == "image" => "Rename it to \"src\".",
         "orientation" | "landscape" => {
             "Pages are portrait. Choose a size: LETTER, A4, LEGAL or A5."
         }
@@ -437,8 +437,8 @@ impl Lint<'_> {
                     }
                 }
             }
-            Some("image" | "view" | "text")
-                if (kind == Some("image") || role == Some("figure"))
+            Some("image" | "svg" | "view" | "text")
+                if (matches!(kind, Some("image" | "svg")) || role == Some("figure"))
                     && role != Some("artifact")
                     && !has("alt") =>
             {

@@ -12,7 +12,6 @@ use krilla::metadata::{DateTime, Metadata};
 use krilla::num::NormalizedF32;
 use krilla::page::PageSettings;
 use krilla::paint::{Fill, FillRule};
-use krilla::text::TextDirection;
 use serde_json::{Map, Value};
 use time::OffsetDateTime;
 
@@ -474,13 +473,14 @@ fn write(flow: &Flow, pages: &[Vec<Mark>]) -> Result<Vec<u8>, String> {
             match mark {
                 Mark::Text { text, face, size, x, y, color } => {
                     surface.set_fill(Some(ink(*color)));
-                    surface.draw_text(
+                    let face = fonts.face(*face);
+                    surface.draw_glyphs(
                         Point::from_xy(*x, flow.height - y),
-                        fonts.face(*face).font.clone(),
-                        *size,
+                        &face.flow_glyphs(text),
+                        face.font.clone(),
                         text,
+                        *size,
                         false,
-                        TextDirection::Auto,
                     );
                 }
                 Mark::Image { picture, x, y, width, height } => {
