@@ -51,7 +51,7 @@ Beta 6 includes MCP over stdio and Streamable HTTP. [Connect an MCP client](agen
 
 ## Choose an SDK
 
-**Node.js 22+ / TypeScript.** Run `npm install pressjet@0.1.0-beta.6` in
+**Node.js 22+ / TypeScript.** Run `npm install pressjet@beta` to install the current beta, or pin `pressjet@0.1.0-beta.6` in
 your app. npm selects the matching renderer on Linux x64 and ARM64. The GitHub release also
 provides both archives for an offline installation.
 

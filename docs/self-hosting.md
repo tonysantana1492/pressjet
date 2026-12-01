@@ -322,3 +322,7 @@ with the recipient's public trust anchors to check signature integrity, chain tr
 no-edits certification policy.
 
 [PDF 32000-1 signature policy](https://opensource.adobe.com/dc-acrobat-sdk-docs/standards/pdfstandards/pdf/PDF32000_2008.pdf)
+
+## Durable rendering jobs
+
+Enable the [durable jobs pilot](durable-jobs.md) for HTML and stored templates with PostgreSQL.

@@ -149,6 +149,7 @@ export function document(
     properties.created = options.created instanceof Date ? options.created.toISOString() : options.created;
   }
   if (options.conformance !== undefined) properties.conformance = options.conformance;
+  if (options.facturX !== undefined) properties.facturX = options.facturX;
   if (options.associatedFiles !== undefined) properties.associatedFiles = options.associatedFiles;
   if (options.verification !== undefined) properties.verification = options.verification;
   return { type: "document", properties, children: flattenChildren(pages) };

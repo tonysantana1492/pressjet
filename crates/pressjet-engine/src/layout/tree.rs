@@ -255,6 +255,7 @@ pub(crate) fn properties_of(kind: &str) -> Option<&'static [&'static str]> {
             "conformance",
             "verification",
             "associatedFiles",
+            "facturX",
         ],
         "page" => &["size", "style"],
         "field" => &["kind", "name", "label", "value", "readOnly", "required", "style"],
@@ -516,6 +517,7 @@ pub struct Document {
     pub conformance: Conformance,
     pub has_fields: bool,
     pub(super) attachments: Vec<krilla::embed::EmbeddedFile>,
+    pub(super) factur_x: Option<super::factur_x::Profile>,
     pub pages: Vec<PageSource>,
     /// The logical structure by node id, built only for a tagged document.
     pub structure: Vec<Option<Structure>>,
@@ -574,18 +576,19 @@ fn conformance(value: &Value) -> Option<Conformance> {
         _ => return None,
     };
     let mut result = Conformance::default();
-    if names.contains(&"pdf-ua-2") && names.len() != 1 {
-        return None;
-    }
-
     for name in names {
         let archival = match name {
             "pdf-a-2b" => Some(Archival::A2_B),
             "pdf-a-3b" => Some(Archival::A3_B),
+            "pdf-a-4" => Some(Archival::A4),
             "pdf-a-4f" => Some(Archival::A4F),
             "pdf-ua-1" | "pdf-ua-2" => {
+                let ua2 = name == "pdf-ua-2";
+                if result.accessible && result.ua2 != ua2 {
+                    return None;
+                }
                 result.accessible = true;
-                result.ua2 = name == "pdf-ua-2";
+                result.ua2 = ua2;
                 None
             }
             _ => return None,
@@ -598,6 +601,12 @@ fn conformance(value: &Value) -> Option<Conformance> {
         }
     }
 
+    if result.accessible
+        && let Some(archival) = result.archival
+        && result.ua2 != matches!(archival, Archival::A4 | Archival::A4F)
+    {
+        return None;
+    }
     Some(result)
 }
 
@@ -637,6 +646,7 @@ struct Builder<'a> {
     limits: &'a Limits,
     assets: Option<&'a ImageAssets>,
     budget: PixelBudget,
+    pictures: HashMap<String, Arc<Picture>>,
     nodes: usize,
     pages: usize,
     /// The JSON Pointer of the node being read, one segment per entry.
@@ -680,11 +690,22 @@ impl Builder<'_> {
     }
 
     fn load_picture(&mut self, source: Option<&Value>) -> Result<Arc<Picture>, String> {
+        let key = source.and_then(Value::as_str).filter(|text| text.len() <= 128 * 1024);
+        if let Some(picture) = key.and_then(|text| self.pictures.get(text)) {
+            self.budget.count_again(picture)?;
+            return Ok(picture.clone());
+        }
         let attached = self.assets.and_then(|assets| assets.get(source?.as_str()?));
-        match attached {
+        let picture = match attached {
             Some(bytes) => self.budget.admit_shared(bytes.clone()),
             None => decode_base64(source).and_then(|bytes| self.budget.admit(bytes)),
+        }?;
+        if let Some(key) = key
+            && self.pictures.len() < 16
+        {
+            self.pictures.insert(key.to_owned(), picture.clone());
         }
+        Ok(picture)
     }
 
     fn pointer(&self) -> String {
@@ -872,7 +893,7 @@ impl Builder<'_> {
             && conformance(value).is_none()
         {
             return Err(self.at(
-                "conformance is pdf-a-2b, pdf-a-3b, pdf-a-4f, pdf-ua-1, pdf-ua-2 or a compatible list",
+                "conformance is pdf-a-2b, pdf-a-3b, pdf-a-4, pdf-a-4f, pdf-ua-1, pdf-ua-2 or a compatible list",
                 "/properties/conformance",
             ));
         }
@@ -1080,6 +1101,16 @@ impl Builder<'_> {
             }
         }
 
+        if self.ua2
+            && role != Some(Role::Artifact)
+            && (node.kind == Kind::Image || role == Some(Role::Figure))
+            && properties.get("alt").and_then(Value::as_str).is_none_or(|alt| alt.trim().is_empty())
+        {
+            return Err(self.at(
+                "pdf-ua-2 needs alternative text for every image and figure",
+                "/properties/alt",
+            ));
+        }
         if let Some(structure) = self.structure.as_mut()
             && matches!(node.kind, Kind::Text | Kind::Image | Kind::Barcode)
         {
@@ -1304,6 +1335,7 @@ fn build_with(
         limits,
         assets,
         budget: PixelBudget::new(limits.maximum_pixels),
+        pictures: HashMap::new(),
         nodes: 0,
         pages: 0,
         path: Vec::new(),
@@ -1330,20 +1362,48 @@ fn build_with(
         builder.structure = Some(Vec::new());
     }
     builder.ua2 = standards.ua2;
+    if standards.archival.is_some() {
+        builder.budget.disable_interpolation();
+    }
 
     let text = |name: &str| properties.get(name).and_then(Value::as_str).map(str::to_owned);
+    if standards.ua2 {
+        for key in ["title", "lang"] {
+            if text(key).is_none_or(|value| value.trim().is_empty()) {
+                return Err(
+                    builder.at(&format!("pdf-ua-2 needs {key}"), &format!("/properties/{key}"))
+                );
+            }
+        }
+    }
     let created = text("created").as_deref().and_then(crate::dates::parse);
     if standards.archival.is_some() && created.is_none() {
         return Err(
             builder.at("archival PDF needs the document's created date", "/properties/created")
         );
     }
-    let attachments = match (standards.archival, properties.get("associatedFiles"), created) {
+    let invoice = properties
+        .get("facturX")
+        .map(|xml| {
+            if standards.archival != Some(Archival::A3_B) {
+                return Err(builder.at("facturX requires pdf-a-3b", "/properties/facturX"));
+            }
+            let xml = xml.as_str().ok_or_else(|| {
+                builder.at("facturX must be a UTF-8 XML string", "/properties/facturX")
+            })?;
+            let date = created.map(super::attachments::pdf_date).ok_or_else(|| {
+                builder.at("facturX requires the document's created date", "/properties/created")
+            })?;
+            super::factur_x::invoice(xml, date)
+                .map_err(|error| builder.at(error, "/properties/facturX"))
+        })
+        .transpose()?;
+    let mut attachments = match (standards.archival, properties.get("associatedFiles"), created) {
         (Some(Archival::A3_B | Archival::A4F), Some(input), Some(date)) => {
             super::attachments::parse(input, super::attachments::pdf_date(date))
                 .map_err(|error| builder.at(error, "/properties/associatedFiles"))?
         }
-        (Some(Archival::A3_B | Archival::A4F), None, _) => {
+        (Some(Archival::A3_B | Archival::A4F), None, _) if invoice.is_none() => {
             return Err(
                 builder.at("this profile needs associated files", "/properties/associatedFiles")
             );
@@ -1355,6 +1415,23 @@ fn build_with(
             ));
         }
         _ => Vec::new(),
+    };
+    let factur_x = if let Some((profile, xml)) = invoice {
+        if attachments.len() >= 8 || attachments.iter().any(|file| file.path == xml.path) {
+            return Err(builder.at(
+                "facturX reserves one associated file named factur-x.xml",
+                "/properties/associatedFiles",
+            ));
+        }
+        let total = attachments.iter().map(|file| file.data.as_ref().len()).sum::<usize>();
+        if total + xml.data.as_ref().len() > super::attachments::MAX_BYTES {
+            return Err(builder
+                .at("associated files exceed the 2 MiB budget", "/properties/associatedFiles"));
+        }
+        attachments.push(xml);
+        Some(profile)
+    } else {
+        None
     };
     let mut pages = Vec::new();
 
@@ -1393,6 +1470,7 @@ fn build_with(
         lang: text("lang"),
         created,
         attachments,
+        factur_x,
         conformance: standards,
         has_fields: !builder.field_names.is_empty(),
         pages,
@@ -1432,6 +1510,30 @@ mod validation_properties {
         let block = |page: usize| document.pages[page].node.children[0].text.as_ref().unwrap();
         assert!(Rc::ptr_eq(block(0), block(1)));
         assert!(!Rc::ptr_eq(block(0), block(2)));
+    }
+
+    #[test]
+    fn repeated_images_reuse_the_picture_and_still_count_toward_the_pixel_budget() {
+        let image = json!({"type":"image","properties":{
+            "src":"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z9AAAAOBAYCirZaBAAAAAElFTkSuQmCC"
+        },"children":[]});
+        let root = json!({"type":"document","properties":{},"children":[
+            {"type":"page","properties":{},"children":[image, image]}
+        ]});
+        let mut limits = Limits { maximum_pixels: 2, ..Limits::default() };
+        let document = build(Some(&root), &limits, None).unwrap();
+        let images = &document.pages[0].node.children;
+        assert!(Arc::ptr_eq(
+            images[0].picture.as_ref().unwrap(),
+            images[1].picture.as_ref().unwrap()
+        ));
+        limits.maximum_pixels = 1;
+        assert!(
+            build(Some(&root), &limits, None)
+                .err()
+                .unwrap()
+                .contains("Image pixel budget exceeded")
+        );
     }
 
     #[test]

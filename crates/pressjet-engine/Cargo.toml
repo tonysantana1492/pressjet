@@ -26,6 +26,7 @@ lopdf.workspace = true
 p12-keystore = "0.4"
 qrcode = { version = "0.15", default-features = false }
 rsa = { version = "0.10", features = ["pkcs1v15"] }
+roxmltree = "0.21"
 rustybuzz = "0.20"
 self_cell = "1"
 serde_json.workspace = true

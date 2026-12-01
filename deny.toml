@@ -22,11 +22,16 @@ allow = [
   "BSD-2-Clause",
   "BSD-3-Clause",
   "BSL-1.0",
+  "ISC",
   "MIT",
   "Unicode-3.0",
   "Unlicense",
   "Zlib",
 ]
+
+[[licenses.exceptions]]
+name = "webpki-roots"
+allow = ["CDLA-Permissive-2.0"]
 
 # Pressjet's own crates are under FSL-1.1-ALv2 (LICENSE.md), which the SPDX list cargo-deny uses
 # does not name; they are not published to a registry, so the check skips them.

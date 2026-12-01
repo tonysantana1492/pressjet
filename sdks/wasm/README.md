@@ -2,6 +2,8 @@
 
 This ESM package runs the Pressjet Rust renderer inside the application. It accepts a native document tree or HTML with print CSS. Compile the module once and reuse the renderer. Each renderer reuses its WASI instance and font catalog, with separate in-memory input, output and diagnostics for each call. Failed renders and guests exceeding 32 MiB of linear memory are retired. Create separate renderers for separate trust boundaries. Use a Web Worker for interactive pages. Inputs are limited to 4 MiB. Supply remote images and styles as attachments or inline data.
 
+Choose the `pressjet-wasm-*.tgz` asset from [GitHub Releases](https://github.com/tonysantana1492/pressjet/releases) and install it with `npm install /path/to/pressjet-wasm-VERSION.tgz`.
+
 From the repository root, build the engine, prepare its runtime and create a local tarball:
 
 ```sh

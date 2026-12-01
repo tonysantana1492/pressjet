@@ -571,6 +571,10 @@
               "maxLength": 64,
               "description": "When the document was made, ISO 8601. Needed for PDF/A-2b; the engine reads no clock."
             },
+            "facturX": {
+              "type": "string", "minLength": 1, "maxLength": 2097152,
+              "description": "UTF-8 CrossIndustryInvoice XML to embed as factur-x.xml with PDF/A-3b."
+            },
             "associatedFiles": {
               "type": "array", "minItems": 1, "maxItems": 8,
               "items": { "$ref": "#/$defs/associatedFile" }
@@ -1407,6 +1411,7 @@
       "enum": [
         "pdf-a-2b",
         "pdf-a-3b",
+        "pdf-a-4",
         "pdf-a-4f",
         "pdf-ua-1",
         "pdf-ua-2"

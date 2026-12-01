@@ -572,6 +572,7 @@ pub struct Context<'a> {
     pub initial_positioned: Vec<Value>,
     pub anchor_ids: HashMap<&'a str, usize>,
     pub placed_floats: HashSet<usize>,
+    pub svg_pixels_remaining: u32,
 }
 
 /// Stand-ins for the page counters in generated text, replaced when the text is written.
@@ -994,8 +995,7 @@ impl Context<'_> {
 
                     if self.elements[child].name == "br" {
                         run.push(Inline::Break);
-                    } else if self.elements[child].name == "img" && display != "block" && !absolute
-                    {
+                    } else if self.elements[child].is_image() && display != "block" && !absolute {
                         if let Some(image) = self.inline_image(child) {
                             run.push(Inline::Image(image));
                         }
@@ -1207,7 +1207,7 @@ impl Context<'_> {
             match child {
                 Child::Element(child) if self.is_running(child) => {}
                 Child::Element(child)
-                    if self.elements[child].name == "img"
+                    if self.elements[child].is_image()
                         && self.style_of(child).display() != "none" =>
                 {
                     if let Some(image) = self.inline_image(child) {
@@ -1361,8 +1361,29 @@ impl Context<'_> {
 
     fn image(&mut self, index: usize) -> Option<Value> {
         let element = &self.elements[index];
+        let svg = if let Some(markup) = &element.svg {
+            let rendered = markup
+                .as_deref()
+                .map_err(|reason| *reason)
+                .and_then(|value| crate::svg::rasterize(value, &mut self.svg_pixels_remaining));
+            match rendered {
+                Ok(image) => Some(image),
+                Err(message) => {
+                    self.diagnostics.error(
+                        "unsupported_svg",
+                        message.to_owned(),
+                        "Convert the artwork to paths or attach a PNG.",
+                    );
+                    return None;
+                }
+            }
+        } else {
+            None
+        };
         let source = element.attribute("src").unwrap_or_default().to_owned();
-        let data = if let Some((_, data)) = source.split_once(";base64,") {
+        let data = if let Some((png, _, _)) = &svg {
+            Some(png.clone())
+        } else if let Some((_, data)) = source.split_once(";base64,") {
             Some(data.to_owned())
         } else {
             self.images.get(&source).or_else(|| self.image_references.get(&source)).cloned()
@@ -1386,7 +1407,10 @@ impl Context<'_> {
 
         for (attribute, key) in [("width", "width"), ("height", "height")] {
             if !style.contains_key(key)
-                && let Some(points) = image_attribute_length(element, attribute)
+                && let Some(points) = image_attribute_length(element, attribute).or_else(|| {
+                    svg.as_ref()
+                        .map(|(_, width, height)| if key == "width" { *width } else { *height })
+                })
             {
                 style.insert(key.into(), json!(round(points)));
             }
@@ -1398,7 +1422,16 @@ impl Context<'_> {
 
         properties.insert("src".into(), json!(data));
 
-        match element.attribute("alt") {
+        let alt = if svg.is_some() {
+            if element.attribute("aria-hidden") == Some("true") {
+                Some("")
+            } else {
+                element.attribute("aria-label").or_else(|| element.attribute("title"))
+            }
+        } else {
+            element.attribute("alt")
+        };
+        match alt {
             Some("") => {
                 properties.insert("role".into(), json!("artifact"));
             }
@@ -1430,7 +1463,7 @@ impl Context<'_> {
         let in_flow = is_in_flow(style);
         let break_after = in_flow && is_forced_break(style.get("break-after"));
 
-        if name == "img" {
+        if self.elements[index].is_image() {
             return self.image(index).map(|image| (image, break_after));
         }
 
@@ -1605,7 +1638,7 @@ impl Context<'_> {
         let (image, floated) = match children.next() {
             None => (None, first),
             Some(Child::Element(second))
-                if self.elements[first].name == "img"
+                if self.elements[first].is_image()
                     && self.style_of(first).display() == "inline"
                     && matches!(self.style_of(first).get("position"), None | Some("static"))
                     && matches!(self.style_of(first).get("float"), None | Some("none")) =>
@@ -2153,7 +2186,7 @@ impl Context<'_> {
                     let style = self.style_of(*child);
                     if style.display() == "none" || !is_in_flow(style) {
                         0.0
-                    } else if element.name == "img" && style.display() == "inline" {
+                    } else if element.is_image() && style.display() == "inline" {
                         // The CSS length parser also uses half the font size for one ch.
                         self.image_width_hint(*child) / (cell_font_size * 0.5).max(1.0)
                     } else {

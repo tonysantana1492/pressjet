@@ -16,6 +16,7 @@ cargo = tomllib.loads((root / "Cargo.toml").read_text())
 checks = {
     "Cargo": cargo["workspace"]["package"]["version"] == version,
     "Node": json.loads((root / "sdks/typescript/package.json").read_text())["version"] == version,
+    "WASM": json.loads((root / "sdks/wasm/package.json").read_text())["version"] == version,
     "TypeScript": f'VERSION = "{version}"' in (root / "sdks/typescript/src/version.ts").read_text(),
     "Go": f'Version = "{version}"' in (root / "sdks/go/doc.go").read_text(),
     "PHP": f"VERSION = '{version}'" in (root / "sdks/php/src/Client.php").read_text(),

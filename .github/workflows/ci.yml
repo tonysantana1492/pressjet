@@ -215,6 +215,58 @@ jobs:
           "$RUNNER_TEMP/ua2-readers/bin/pip" install pymupdf==2.2 pypdfium2==5.15.2
           "$RUNNER_TEMP/ua2-readers/bin/python" bench/pdf-profiles/check-native.py ./pressjet --check-readers
 
+  durable-jobs:
+    name: Durable jobs and webhook delivery
+    runs-on: ubuntu-24.04
+    needs: binary
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: pressjet
+          POSTGRES_DB: pressjet_jobs
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+          - 5432/tcp
+        options: >-
+          --health-cmd "pg_isready -U pressjet -d pressjet_jobs"
+          --health-interval 2s --health-timeout 2s --health-retries 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: pressjet-binary
+      - env:
+          PRESSJET_JOBS_DATABASE_URL: host=127.0.0.1 port=${{ job.services.postgres.ports['5432'] }} user=pressjet dbname=pressjet_jobs
+        run: |
+          chmod +x pressjet
+          python3 scripts/check-durable-jobs.py ./pressjet
+
+  factur-x:
+    name: Factur-X PDF and XML validation
+    runs-on: ubuntu-24.04
+    needs: binary
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: pressjet-binary
+      - run: |
+          chmod +x pressjet
+          sudo apt-get install -y --no-install-recommends poppler-utils
+          curl -fsSL https://github.com/ZUGFeRD/mustangproject/releases/download/core-2.26.0/Mustang-CLI-2.26.0.jar -o "$RUNNER_TEMP/mustang.jar"
+          curl -fsSL https://raw.githubusercontent.com/ZUGFeRD/mustangproject/core-2.26.0/library/src/test/resources/factur-x.xml -o "$RUNNER_TEMP/invoice.xml"
+          (cd "$RUNNER_TEMP" && sha256sum --check <<'SUMS'
+          42d7868cb68264874a7b8cab4c3587b03b23ccc7cd72373da917f66758bb9736  mustang.jar
+          b2c843bfec9ddd6c94a7827247ea9deebbc7095429755c52df3c0c0dba55edbc  invoice.xml
+          SUMS
+          )
+          python3 bench/pdf-profiles/check-factur-x.py ./pressjet "$RUNNER_TEMP/invoice.xml" "$RUNNER_TEMP/mustang.jar"
+
   redaction:
     name: Local PDF redaction
     runs-on: ubuntu-24.04

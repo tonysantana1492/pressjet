@@ -420,6 +420,7 @@ const (
 	// ProfilePDFA2B needs a creation date.
 	ProfilePDFA2B = "pdf-a-2b"
 	ProfilePDFA3B = "pdf-a-3b"
+	ProfilePDFA4  = "pdf-a-4"
 	ProfilePDFA4F = "pdf-a-4f"
 )
 
@@ -434,6 +435,7 @@ type HTMLOptions struct {
 	// Conformance lists the standards the PDF is written to and validated against.
 	Conformance     Conformance      `json:"conformance,omitempty"`
 	AssociatedFiles []AssociatedFile `json:"associatedFiles,omitempty"`
+	FacturX         string           `json:"facturX,omitempty"`
 	// Created is when the document was made, ISO 8601; PDF/A-2b needs it.
 	Created string `json:"created,omitempty"`
 	// Lang is the document's language when the HTML has no lang attribute.

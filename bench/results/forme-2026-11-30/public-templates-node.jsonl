@@ -1,0 +1,72 @@
+{"runtime":"v24.22.1","version":"0.1.0-beta.6","engine":"pressjet","fixture":"public-sparksuite","round":0,"sample":0,"ms":594.460548,"bytes":36433,"warnings":[{"code":"ignored_css","severity":"warning","pointer":"","message":"the property box-shadow has no effect in print and is ignored","fix":"Remove it, or use a property the print profile reads."},{"code":"font_substituted","severity":"warning","pointer":"","message":"the font helvetica neue is not available; helvetica is used","fix":"Install the font on the server (PRESSJET_FONTS_DIR), send it in the request's fonts, or add it with @font-face."}]}
+{"runtime":"v24.22.1","version":"0.1.0-beta.6","engine":"pressjet","fixture":"public-sparksuite","round":0,"sample":1,"ms":113.91506400000003,"cpuMs":113.83,"bytes":36433}
+{"runtime":"v24.22.1","version":"0.1.0-beta.6","engine":"pressjet","fixture":"public-sparksuite","round":0,"sample":2,"ms":119.87058200000001,"cpuMs":119.878,"bytes":36433}
+{"runtime":"v24.22.1","version":"0.1.0-beta.6","engine":"pressjet","fixture":"public-sparksuite","round":0,"sample":3,"ms":107.77235399999995,"cpuMs":107.756,"bytes":36433}
+{"runtime":"v24.22.1","version":"0.1.0-beta.6","engine":"pressjet","fixture":"public-sparksuite","round":0,"sample":4,"ms":119.733522,"cpuMs":119.737,"bytes":36433}
+{"runtime":"v24.22.1","version":"0.1.0-beta.6","engine":"pressjet","fixture":"public-sparksuite","round":0,"sample":5,"ms":120.78576700000008,"cpuMs":120.761,"bytes":36433}
+{"runtime":"v24.22.1","version":"0.34.1","engine":"forme","fixture":"public-sparksuite","round":0,"sample":0,"ms":791.2268280000001,"bytes":15410,"warnings":["unsupported property: box-shadow"]}
+{"runtime":"v24.22.1","version":"0.34.1","engine":"forme","fixture":"public-sparksuite","round":0,"sample":1,"ms":103.27885000000015,"cpuMs":103.289,"bytes":15410}
+{"runtime":"v24.22.1","version":"0.34.1","engine":"forme","fixture":"public-sparksuite","round":0,"sample":2,"ms":118.79503400000021,"cpuMs":118.794,"bytes":15410}
+{"runtime":"v24.22.1","version":"0.34.1","engine":"forme","fixture":"public-sparksuite","round":0,"sample":3,"ms":167.02939300000025,"cpuMs":164.046,"bytes":15410}
+{"runtime":"v24.22.1","version":"0.34.1","engine":"forme","fixture":"public-sparksuite","round":0,"sample":4,"ms":161.96237500000007,"cpuMs":161.966,"bytes":15410}
+{"runtime":"v24.22.1","version":"0.34.1","engine":"forme","fixture":"public-sparksuite","round":0,"sample":5,"ms":111.7143860000001,"cpuMs":111.413,"bytes":15410}
+{"runtime":"v24.22.1","version":"0.34.1","engine":"forme","fixture":"public-sparksuite","round":1,"sample":0,"ms":69.57981999999993,"bytes":15410,"warnings":["unsupported property: box-shadow"]}
+{"runtime":"v24.22.1","version":"0.34.1","engine":"forme","fixture":"public-sparksuite","round":1,"sample":1,"ms":83.18554300000005,"cpuMs":83.187,"bytes":15410}
+{"runtime":"v24.22.1","version":"0.34.1","engine":"forme","fixture":"public-sparksuite","round":1,"sample":2,"ms":50.103266000000076,"cpuMs":50.111,"bytes":15410}
+{"runtime":"v24.22.1","version":"0.34.1","engine":"forme","fixture":"public-sparksuite","round":1,"sample":3,"ms":55.9662830000002,"cpuMs":55.958,"bytes":15410}
+{"runtime":"v24.22.1","version":"0.34.1","engine":"forme","fixture":"public-sparksuite","round":1,"sample":4,"ms":49.5476520000002,"cpuMs":49.562,"bytes":15410}
+{"runtime":"v24.22.1","version":"0.34.1","engine":"forme","fixture":"public-sparksuite","round":1,"sample":5,"ms":66.27070599999979,"cpuMs":66.281,"bytes":15410}
+{"runtime":"v24.22.1","version":"0.1.0-beta.6","engine":"pressjet","fixture":"public-sparksuite","round":1,"sample":0,"ms":563.9769259999998,"bytes":36433,"warnings":[{"code":"ignored_css","severity":"warning","pointer":"","message":"the property box-shadow has no effect in print and is ignored","fix":"Remove it, or use a property the print profile reads."},{"code":"font_substituted","severity":"warning","pointer":"","message":"the font helvetica neue is not available; helvetica is used","fix":"Install the font on the server (PRESSJET_FONTS_DIR), send it in the request's fonts, or add it with @font-face."}]}
+{"runtime":"v24.22.1","version":"0.1.0-beta.6","engine":"pressjet","fixture":"public-sparksuite","round":1,"sample":1,"ms":119.72339499999998,"cpuMs":119.72,"bytes":36433}
+{"runtime":"v24.22.1","version":"0.1.0-beta.6","engine":"pressjet","fixture":"public-sparksuite","round":1,"sample":2,"ms":135.80813099999978,"cpuMs":135.796,"bytes":36433}
+{"runtime":"v24.22.1","version":"0.1.0-beta.6","engine":"pressjet","fixture":"public-sparksuite","round":1,"sample":3,"ms":105.75003200000083,"cpuMs":105.755,"bytes":36433}
+{"runtime":"v24.22.1","version":"0.1.0-beta.6","engine":"pressjet","fixture":"public-sparksuite","round":1,"sample":4,"ms":123.67851400000018,"cpuMs":123.685,"bytes":36433}
+{"runtime":"v24.22.1","version":"0.1.0-beta.6","engine":"pressjet","fixture":"public-sparksuite","round":1,"sample":5,"ms":119.75988299999972,"cpuMs":119.756,"bytes":36433}
+{"runtime":"v24.22.1","version":"0.1.0-beta.6","engine":"pressjet","fixture":"public-sparksuite","round":2,"sample":0,"ms":353.21324600000025,"bytes":36433,"warnings":[{"code":"ignored_css","severity":"warning","pointer":"","message":"the property box-shadow has no effect in print and is ignored","fix":"Remove it, or use a property the print profile reads."},{"code":"font_substituted","severity":"warning","pointer":"","message":"the font helvetica neue is not available; helvetica is used","fix":"Install the font on the server (PRESSJET_FONTS_DIR), send it in the request's fonts, or add it with @font-face."}]}
+{"runtime":"v24.22.1","version":"0.1.0-beta.6","engine":"pressjet","fixture":"public-sparksuite","round":2,"sample":1,"ms":93.78295000000071,"cpuMs":93.782,"bytes":36433}
+{"runtime":"v24.22.1","version":"0.1.0-beta.6","engine":"pressjet","fixture":"public-sparksuite","round":2,"sample":2,"ms":96.19410700000026,"cpuMs":96.192,"bytes":36433}
+{"runtime":"v24.22.1","version":"0.1.0-beta.6","engine":"pressjet","fixture":"public-sparksuite","round":2,"sample":3,"ms":50.94704499999989,"cpuMs":50.954,"bytes":36433}
+{"runtime":"v24.22.1","version":"0.1.0-beta.6","engine":"pressjet","fixture":"public-sparksuite","round":2,"sample":4,"ms":43.9428310000003,"cpuMs":43.951,"bytes":36433}
+{"runtime":"v24.22.1","version":"0.1.0-beta.6","engine":"pressjet","fixture":"public-sparksuite","round":2,"sample":5,"ms":42.62245200000052,"cpuMs":42.631,"bytes":36433}
+{"runtime":"v24.22.1","version":"0.34.1","engine":"forme","fixture":"public-sparksuite","round":2,"sample":0,"ms":84.43800100000044,"bytes":15410,"warnings":["unsupported property: box-shadow"]}
+{"runtime":"v24.22.1","version":"0.34.1","engine":"forme","fixture":"public-sparksuite","round":2,"sample":1,"ms":71.16169300000001,"cpuMs":71.163,"bytes":15410}
+{"runtime":"v24.22.1","version":"0.34.1","engine":"forme","fixture":"public-sparksuite","round":2,"sample":2,"ms":72.04814299999998,"cpuMs":72.037,"bytes":15410}
+{"runtime":"v24.22.1","version":"0.34.1","engine":"forme","fixture":"public-sparksuite","round":2,"sample":3,"ms":75.29362399999991,"cpuMs":75.302,"bytes":15410}
+{"runtime":"v24.22.1","version":"0.34.1","engine":"forme","fixture":"public-sparksuite","round":2,"sample":4,"ms":49.24949800000013,"cpuMs":49.265,"bytes":15410}
+{"runtime":"v24.22.1","version":"0.34.1","engine":"forme","fixture":"public-sparksuite","round":2,"sample":5,"ms":39.767117999999755,"cpuMs":39.773,"bytes":15410}
+{"runtime":"v24.22.1","version":"0.34.1","engine":"forme","fixture":"public-anvil","round":0,"sample":0,"ms":49.21299199999976,"bytes":4297,"warnings":["unsupported display value 'inline-block' (treated as block)","position: running() (running elements) is not supported — the element is removed from flow per spec; use @page margin boxes for running headers/footers (×2)","unsupported selector syntax (selector skipped): pseudo-element ('::before', '::after', ...) (×2)","unsupported property: content (×2)","unsupported content() component: Function(\"element\") (×2)"]}
+{"runtime":"v24.22.1","version":"0.34.1","engine":"forme","fixture":"public-anvil","round":0,"sample":1,"ms":23.638613999999507,"cpuMs":23.645,"bytes":4297}
+{"runtime":"v24.22.1","version":"0.34.1","engine":"forme","fixture":"public-anvil","round":0,"sample":2,"ms":22.876126000000113,"cpuMs":22.884,"bytes":4297}
+{"runtime":"v24.22.1","version":"0.34.1","engine":"forme","fixture":"public-anvil","round":0,"sample":3,"ms":34.48660699999982,"cpuMs":34.495,"bytes":4297}
+{"runtime":"v24.22.1","version":"0.34.1","engine":"forme","fixture":"public-anvil","round":0,"sample":4,"ms":31.837204000000384,"cpuMs":31.846,"bytes":4297}
+{"runtime":"v24.22.1","version":"0.34.1","engine":"forme","fixture":"public-anvil","round":0,"sample":5,"ms":31.077508999999736,"cpuMs":31.086,"bytes":4297}
+{"runtime":"v24.22.1","version":"0.1.0-beta.6","engine":"pressjet","fixture":"public-anvil","round":0,"sample":0,"ms":771.9684670000006,"bytes":27493,"warnings":[]}
+{"runtime":"v24.22.1","version":"0.1.0-beta.6","engine":"pressjet","fixture":"public-anvil","round":0,"sample":1,"ms":120.60433000000012,"cpuMs":120.587,"bytes":27493}
+{"runtime":"v24.22.1","version":"0.1.0-beta.6","engine":"pressjet","fixture":"public-anvil","round":0,"sample":2,"ms":119.28557199999977,"cpuMs":119.291,"bytes":27493}
+{"runtime":"v24.22.1","version":"0.1.0-beta.6","engine":"pressjet","fixture":"public-anvil","round":0,"sample":3,"ms":105.03491500000018,"cpuMs":105.04,"bytes":27493}
+{"runtime":"v24.22.1","version":"0.1.0-beta.6","engine":"pressjet","fixture":"public-anvil","round":0,"sample":4,"ms":106.49261500000011,"cpuMs":106.498,"bytes":27493}
+{"runtime":"v24.22.1","version":"0.1.0-beta.6","engine":"pressjet","fixture":"public-anvil","round":0,"sample":5,"ms":119.03670299999976,"cpuMs":119.053,"bytes":27493}
+{"runtime":"v24.22.1","version":"0.1.0-beta.6","engine":"pressjet","fixture":"public-anvil","round":1,"sample":0,"ms":214.4281579999997,"bytes":27493,"warnings":[]}
+{"runtime":"v24.22.1","version":"0.1.0-beta.6","engine":"pressjet","fixture":"public-anvil","round":1,"sample":1,"ms":39.812073000000055,"cpuMs":39.594,"bytes":27493}
+{"runtime":"v24.22.1","version":"0.1.0-beta.6","engine":"pressjet","fixture":"public-anvil","round":1,"sample":2,"ms":56.400690999999824,"cpuMs":56.408,"bytes":27493}
+{"runtime":"v24.22.1","version":"0.1.0-beta.6","engine":"pressjet","fixture":"public-anvil","round":1,"sample":3,"ms":69.2657590000008,"cpuMs":69.272,"bytes":27493}
+{"runtime":"v24.22.1","version":"0.1.0-beta.6","engine":"pressjet","fixture":"public-anvil","round":1,"sample":4,"ms":42.53305799999998,"cpuMs":42.542,"bytes":27493}
+{"runtime":"v24.22.1","version":"0.1.0-beta.6","engine":"pressjet","fixture":"public-anvil","round":1,"sample":5,"ms":72.09089700000095,"cpuMs":71.869,"bytes":27493}
+{"runtime":"v24.22.1","version":"0.34.1","engine":"forme","fixture":"public-anvil","round":1,"sample":0,"ms":59.03507999999965,"bytes":4297,"warnings":["unsupported display value 'inline-block' (treated as block)","position: running() (running elements) is not supported — the element is removed from flow per spec; use @page margin boxes for running headers/footers (×2)","unsupported selector syntax (selector skipped): pseudo-element ('::before', '::after', ...) (×2)","unsupported property: content (×2)","unsupported content() component: Function(\"element\") (×2)"]}
+{"runtime":"v24.22.1","version":"0.34.1","engine":"forme","fixture":"public-anvil","round":1,"sample":1,"ms":23.230483999999706,"cpuMs":23.229,"bytes":4297}
+{"runtime":"v24.22.1","version":"0.34.1","engine":"forme","fixture":"public-anvil","round":1,"sample":2,"ms":20.081680999999662,"cpuMs":20.088,"bytes":4297}
+{"runtime":"v24.22.1","version":"0.34.1","engine":"forme","fixture":"public-anvil","round":1,"sample":3,"ms":20.69335300000057,"cpuMs":20.702,"bytes":4297}
+{"runtime":"v24.22.1","version":"0.34.1","engine":"forme","fixture":"public-anvil","round":1,"sample":4,"ms":16.247432000000117,"cpuMs":16.256,"bytes":4297}
+{"runtime":"v24.22.1","version":"0.34.1","engine":"forme","fixture":"public-anvil","round":1,"sample":5,"ms":22.56223299999874,"cpuMs":22.572,"bytes":4297}
+{"runtime":"v24.22.1","version":"0.34.1","engine":"forme","fixture":"public-anvil","round":2,"sample":0,"ms":21.83879799999886,"bytes":4297,"warnings":["unsupported display value 'inline-block' (treated as block)","position: running() (running elements) is not supported — the element is removed from flow per spec; use @page margin boxes for running headers/footers (×2)","unsupported selector syntax (selector skipped): pseudo-element ('::before', '::after', ...) (×2)","unsupported property: content (×2)","unsupported content() component: Function(\"element\") (×2)"]}
+{"runtime":"v24.22.1","version":"0.34.1","engine":"forme","fixture":"public-anvil","round":2,"sample":1,"ms":38.20046299999922,"cpuMs":38.203,"bytes":4297}
+{"runtime":"v24.22.1","version":"0.34.1","engine":"forme","fixture":"public-anvil","round":2,"sample":2,"ms":49.920061999999234,"cpuMs":49.928,"bytes":4297}
+{"runtime":"v24.22.1","version":"0.34.1","engine":"forme","fixture":"public-anvil","round":2,"sample":3,"ms":56.221089000000575,"cpuMs":56.227,"bytes":4297}
+{"runtime":"v24.22.1","version":"0.34.1","engine":"forme","fixture":"public-anvil","round":2,"sample":4,"ms":46.75597799999923,"cpuMs":46.764,"bytes":4297}
+{"runtime":"v24.22.1","version":"0.34.1","engine":"forme","fixture":"public-anvil","round":2,"sample":5,"ms":39.04494999999952,"cpuMs":39.052,"bytes":4297}
+{"runtime":"v24.22.1","version":"0.1.0-beta.6","engine":"pressjet","fixture":"public-anvil","round":2,"sample":0,"ms":278.285163999999,"bytes":27493,"warnings":[]}
+{"runtime":"v24.22.1","version":"0.1.0-beta.6","engine":"pressjet","fixture":"public-anvil","round":2,"sample":1,"ms":55.09874900000068,"cpuMs":55.095,"bytes":27493}
+{"runtime":"v24.22.1","version":"0.1.0-beta.6","engine":"pressjet","fixture":"public-anvil","round":2,"sample":2,"ms":49.029490999999325,"cpuMs":49.028,"bytes":27493}
+{"runtime":"v24.22.1","version":"0.1.0-beta.6","engine":"pressjet","fixture":"public-anvil","round":2,"sample":3,"ms":62.57824199999959,"cpuMs":62.585,"bytes":27493}
+{"runtime":"v24.22.1","version":"0.1.0-beta.6","engine":"pressjet","fixture":"public-anvil","round":2,"sample":4,"ms":61.93821899999966,"cpuMs":61.945,"bytes":27493}
+{"runtime":"v24.22.1","version":"0.1.0-beta.6","engine":"pressjet","fixture":"public-anvil","round":2,"sample":5,"ms":52.01162100000147,"cpuMs":52.02,"bytes":27493}

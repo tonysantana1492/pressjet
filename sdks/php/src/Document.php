@@ -28,7 +28,7 @@ use Pressjet\Internal\Time;
  */
 final class Document extends Node
 {
-    public const PROPERTIES = ['title', 'author', 'lang', 'created', 'conformance', 'verification', 'associatedFiles'];
+    public const PROPERTIES = ['title', 'author', 'lang', 'created', 'conformance', 'verification', 'facturX', 'associatedFiles'];
     public const VERIFICATION_KEYS = ['id', 'url', 'format', 'position', 'size', 'caption', 'inset'];
 
     /**

@@ -189,8 +189,8 @@ technical symbols, check marks and box drawing. Characters no face has are repor
   missing before rendering. Merged PDFs carry no conformance claim.
 - **`pdf-ua-2`** opts into the PDF 2.0 accessibility profile. It requires a title, language and
   alternative text for figures. Bookmarks and internal links target tagged headings. Use
-  `id` on a heading to name the destination. This profile is available on its own and
-  refuses interactive fields. Verify machine-checkable rules and review reading order with
+  `id` on a heading to name the destination. Combine it with `pdf-a-4` for archival output,
+  or `pdf-a-4f` when attaching associated files. These profiles refuse interactive fields. Verify machine-checkable rules and review reading order with
   assistive technology before delivering a document.
 - **`id`** names a node: the layout report's `anchors` say on which page and where it was placed,
   and the PDF carries it as a named destination. Name a signature line `sig:tenant` to place a

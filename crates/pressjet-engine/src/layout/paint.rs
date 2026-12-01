@@ -1203,6 +1203,7 @@ pub struct Info {
     pub created: Option<time::OffsetDateTime>,
     pub conformance: Conformance,
     pub(super) attachments: Vec<krilla::embed::EmbeddedFile>,
+    pub(super) factur_x: Option<super::factur_x::Profile>,
 }
 
 fn configuration(conformance: Conformance) -> Result<Configuration, String> {
@@ -1212,7 +1213,7 @@ fn configuration(conformance: Conformance) -> Result<Configuration, String> {
         builder = builder.with_archival_validator(archival);
     }
 
-    if conformance.accessible {
+    if conformance.accessible && !(conformance.ua2 && conformance.archival.is_some()) {
         builder = builder.with_accessibility_validator(Accessibility::UA1);
     }
 
@@ -1393,6 +1394,8 @@ pub fn write(
         let headings =
             tags.headings.into_iter().map(|(id, (_, title, _, _))| (id, title)).collect();
         super::ua2::finish(&pdf, &headings, &destinations, &tagged_annotations)
+    } else if let Some(profile) = info.factur_x {
+        super::factur_x::finish(&pdf, profile)
     } else {
         Ok(pdf)
     }

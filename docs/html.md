@@ -12,7 +12,9 @@ pressjet compile lease.html > lease.json     # the native document, to keep as a
 
 Over HTTP, `POST /v1/html` takes `{ "version": 1, "html": "…" }` with optional `stylesheets`,
 `images` (names mapped to base64), `omitImages`, `fontFamily` (the default family), `fonts`,
-`profile` (`pdf-ua-1`, `pdf-a-2b`), `conformance`, `created` and `lang`. `POST /v1/check` takes the
+`profile` (`pdf-ua-1`, `pdf-ua-2`, `pdf-a-2b`, `pdf-a-3b`, `pdf-a-4`, `pdf-a-4f`),
+`conformance`, `created` and `lang`. For accessible PDF 2.0 archival output, send
+`"conformance":["pdf-ua-2","pdf-a-4"]` with a document title, a language and a creation date. `POST /v1/check` takes the
 same body and answers with every finding at once. Nothing is fetched from the network.
 
 ## Binary images
@@ -65,7 +67,9 @@ The server admits up to one in-flight binary upload or render per worker.
   `::before` and `::after` content with strings, `attr()` and the page counters; `break-before`,
   `break-after` and `break-inside` (and the `page-break-*` names); `@media print`.
 - **Fonts and images.** `@font-face` with an embedded `data:` URL or an attached file; images
-  as attachments or `data:` URLs, in blocks or in a line of text.
+  as attachments or `data:` URLs, in blocks or in a line of text. Inline SVG shapes and paths
+  render as raster images in the PDF. Use `aria-label` or an SVG `title` for an informative
+  graphic, or `aria-hidden="true"` for decoration. Convert SVG text to paths before rendering.
 - **Structure.** Headings, paragraphs, lists, tables, header cells, sections, captions and image
   alternatives carry their roles, so `profile: "pdf-ua-1"` writes a tagged PDF from ordinary
   semantic HTML.
@@ -116,3 +120,24 @@ A deployment can also run the optional WeasyPrint service ([self-hosting](self-h
 ask for it with `"engine": "reference"`, to compare. It accepts a stricter profile and is slower;
 its refusals list every element, property and font it refused. The `x-pressjet-engine` response
 header says which engine printed a PDF.
+
+## Factur-X and ZUGFeRD invoices
+
+Send `facturX` as the UTF-8 CrossIndustryInvoice XML string with `pdf-a-3b` and a
+creation date. PressJet embeds the XML as `factur-x.xml`, sets its relationship and writes
+the XMP schema from the guideline ID. The supported profiles are MINIMUM, BASIC WL, BASIC,
+EN 16931 and EXTENDED. Add `pdf-ua-1` to generate an accessible carrier document.
+Validate invoice business rules and agreement between the XML and the visible PDF in your
+billing workflow. The engine checks XML structure and the guideline ID.
+
+```js
+import { readFile } from "node:fs/promises";
+import { Pressjet } from "pressjet";
+
+const client = new Pressjet({ apiKey: process.env.PRESSJET_API_KEY });
+const pdf = await client.html(await readFile("invoice.html", "utf8"), {
+  conformance: ["pdf-a-3b", "pdf-ua-1"],
+  created: "2026-11-30T15:30:00Z",
+  facturX: await readFile("invoice.xml", "utf8"),
+});
+```

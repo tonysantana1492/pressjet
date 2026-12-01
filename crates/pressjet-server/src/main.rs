@@ -903,7 +903,9 @@ async fn serve(config: Arc<Config>, keys: KeyRing) -> std::io::Result<()> {
 
     let listener = tokio::net::TcpListener::bind((config.host.as_str(), config.port)).await?;
     let key_count = keys.len();
-    let app = Arc::new(server::App::new(config.clone(), pool.clone(), keys, templates));
+    let mut app = server::App::new(config.clone(), pool.clone(), keys, templates);
+    app.start_jobs().await?;
+    let app = Arc::new(app);
 
     if let Authentication::File(path) = &config.authentication {
         tokio::spawn(watch_keys(app.clone(), path.clone()));

@@ -68,6 +68,7 @@ const (
 	// StandardPDFA2B is PDF/A-2b, for archiving; it needs a creation date.
 	StandardPDFA2B Standard = "pdf-a-2b"
 	StandardPDFA3B Standard = "pdf-a-3b"
+	StandardPDFA4  Standard = "pdf-a-4"
 	StandardPDFA4F Standard = "pdf-a-4f"
 	// StandardPDFUA1 is PDF/UA-1, for accessibility; it needs a title and a language.
 	StandardPDFUA1 Standard = "pdf-ua-1"
@@ -221,6 +222,7 @@ type Properties struct {
 	// Verification prints a verification code on every page of the document.
 	Verification    *Verification    `json:"verification,omitempty"`
 	AssociatedFiles []AssociatedFile `json:"associatedFiles,omitempty"`
+	FacturX         string           `json:"facturX,omitempty"`
 	Kind            string           `json:"kind,omitempty"`
 	Name            string           `json:"name,omitempty"`
 	Label           string           `json:"label,omitempty"`
@@ -376,6 +378,7 @@ type DocumentProps struct {
 	// Verification prints a verification code on every page.
 	Verification    *Verification
 	AssociatedFiles []AssociatedFile
+	FacturX         string
 }
 
 // PageProps are the properties of [Page].
@@ -493,7 +496,7 @@ func Document(props DocumentProps, pages ...any) *Node {
 		Properties: Properties{
 			Title: props.Title, Author: props.Author, Lang: props.Lang, Created: props.Created,
 			Conformance: props.Conformance, Verification: props.Verification,
-			AssociatedFiles: props.AssociatedFiles,
+			AssociatedFiles: props.AssociatedFiles, FacturX: props.FacturX,
 		},
 		Children: children(pages),
 	}
