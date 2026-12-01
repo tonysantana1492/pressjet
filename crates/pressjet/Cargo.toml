@@ -11,7 +11,7 @@ publish.workspace = true
 keywords.workspace = true
 categories.workspace = true
 homepage = "https://pressjet.dev"
-documentation = "https://docs.pressjet.dev/guides/rust/"
+documentation = "https://pressjet.dev/docs/guides/rust/"
 readme = "README.md"
 include = ["src/**", "examples/**", "README.md", "../../LICENSE.md"]
 
