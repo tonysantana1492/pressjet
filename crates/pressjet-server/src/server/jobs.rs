@@ -403,7 +403,7 @@ async fn render_one(
     outbox: &Notify,
 ) -> Result<bool, Box<dyn std::error::Error + Send + Sync>> {
     let client = database.get().await?;
-    let lease = (timeout.as_secs() + 30) as f64;
+    let lease = timeout.as_secs_f64() + 5.0;
     let Some(job) = client
         .query_opt(
             "WITH next AS (

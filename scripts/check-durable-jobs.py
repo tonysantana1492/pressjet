@@ -112,7 +112,7 @@ def main():
             env = {**os.environ, "PRESSJET_PORT": "0", "PRESSJET_HOST": "127.0.0.1",
                    "PRESSJET_API_KEYS_FILE": str(keys), "PRESSJET_JOBS_WEBHOOKS_FILE": str(webhooks),
                    "PRESSJET_TEMPLATE_DIR": str(templates), "PRESSJET_WORKERS": "1",
-                   "PRESSJET_ACCESS_LOG": "false"}
+                   "PRESSJET_ACCESS_LOG": "false", "PRESSJET_TIMEOUT_MS": "5000"}
             env.pop("PRESSJET_API_KEY", None)
             with api(args.binary.resolve(), env) as host:
                 payload = {"version": 1, "html": "<h1>Asynchronous invoice</h1>"}
