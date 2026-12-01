@@ -51,6 +51,7 @@ a:hover { color: var(--accent-ink-hover); }
 
 /* Dual-tone icons */
 .pj-icon { flex: none; }
+.pj-search-icon { flex: none; color: var(--muted); }
 .pjf { fill: var(--f); }
 .pjb { fill: var(--b); }
 .pjw { fill: var(--w); }
