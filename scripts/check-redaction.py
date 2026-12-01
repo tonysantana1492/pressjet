@@ -9,6 +9,7 @@ import xml.etree.ElementTree as ET
 
 from pypdf import PdfReader, PdfWriter
 from pypdf.annotations import Text
+from pypdf.generic import ArrayObject, DecodedStreamObject, DictionaryObject, NameObject, TextStringObject
 
 
 SECRET = "SECRET-8492"
@@ -16,6 +17,10 @@ VISIBLE = "Visible adjacent note"
 META = "PRIVATE-METADATA-763"
 ATTACHMENT = "PRIVATE-ATTACHMENT-541"
 ANNOTATION = "PRIVATE-ANNOTATION-213"
+HIDDEN = "PRIVATE-LAYER-992"
+OBSOLETE = "OBSOLETE-REVISION-356"
+MARKERS = (SECRET, META, ATTACHMENT, ANNOTATION, HIDDEN, OBSOLETE)
+
 
 
 def run(*command):
@@ -47,21 +52,114 @@ def rectangle(pdf):
     return {"page": 1, "x": x1 - 3, "y": y1 - 3, "width": x2 - x1 + 6, "height": y2 - y1 + 6}
 
 
-def verify(binary, tesseract, source, target, region, rotation):
-    text = ocr(source, tesseract, rotation)
-    assert SECRET in text and VISIBLE in text, (source, text)
-    region.write_text(json.dumps([rectangle(source)]))
-    run(binary, "redact", source, region, target)
+def verify_output(qpdf, tesseract, target, rotation):
     text = ocr(target, tesseract, rotation)
-    assert SECRET not in text and VISIBLE in text, (target, text)
+    assert SECRET not in text and HIDDEN not in text and VISIBLE in text, (target, text)
     assert not run("pdftotext", target, "-").strip()
+    run(qpdf, "--check", target)
 
-    pdf = PdfReader(target)
+    pdf = PdfReader(target, strict=True)
     assert len(pdf.pages) == 1 and not pdf.metadata
     assert not pdf.attachments and "/Annots" not in pdf.pages[0]
+    assert set(pdf.root_object) == {"/Type", "/Pages"}
+    assert not pdf.pages[0]["/Resources"].get("/Font")
     operations = [operator for _, operator in pdf.pages[0].get_contents().operations]
     assert operations == [b"q", b"cm", b"Do", b"Q"]
-    assert all(marker.encode() not in target.read_bytes() for marker in (SECRET, META, ATTACHMENT, ANNOTATION))
+    graph = json.loads(run(qpdf, "--json", "--json-stream-data=none", target))["qpdf"][1]
+    for marker in MARKERS:
+        encoded = marker.encode()
+        assert encoded not in target.read_bytes()
+        assert marker not in json.dumps(graph)
+        for object_id in pdf.xref.get(0, {}):
+            if not object_id:
+                continue
+            obj = pdf.get_object(object_id)
+            if hasattr(obj, "get_data"):
+                assert encoded not in obj.get_data()
+    assert target.read_bytes().count(b"%%EOF") == 1
+
+
+def seed_hidden_layer(writer):
+    layer = writer._add_object(DictionaryObject({
+        NameObject("/Type"): NameObject("/OCG"),
+        NameObject("/Name"): TextStringObject(HIDDEN),
+    }))
+    writer.root_object[NameObject("/OCProperties")] = DictionaryObject({
+        NameObject("/OCGs"): ArrayObject([layer]),
+        NameObject("/D"): DictionaryObject({NameObject("/OFF"): ArrayObject([layer])}),
+    })
+    page = writer.pages[0]
+    page["/Resources"][NameObject("/Properties")] = DictionaryObject({NameObject("/Private"): layer})
+    font = writer._add_object(DictionaryObject({
+        NameObject("/Type"): NameObject("/Font"),
+        NameObject("/Subtype"): NameObject("/Type1"),
+        NameObject("/BaseFont"): NameObject("/Helvetica"),
+    }))
+    page["/Resources"]["/Font"][NameObject("/FixtureHidden")] = font
+    hidden = DecodedStreamObject()
+    hidden.set_data(b"/OC /Private BDC BT /FixtureHidden 26 Tf 60 340 Td (" +
+                    HIDDEN.encode() + b") Tj ET EMC\n")
+    contents = page.raw_get("/Contents")
+    page[NameObject("/Contents")] = ArrayObject([contents, writer._add_object(hidden)])
+
+
+def plan_workflow(binary, qpdf, tesseract, source, directory, rotation, signed):
+    selected = directory / f"selectors-{rotation}.json"
+    plan = directory / f"plan-{rotation}.json"
+    preview = directory / f"preview-{rotation}.pdf"
+    target = directory / f"applied-{rotation}.pdf"
+    selector = {"type": "text", "text": SECRET} if rotation == 0 else {
+        "type": "regex", "pattern": r"SECRET-[0-9]{4}",
+    }
+    selected.write_text(json.dumps({"version": 1, "selectors": [selector]}))
+    run(binary, "redact", "plan", source, selected, plan)
+    details = json.loads(plan.read_bytes())["details"]
+    assert len(details["regions"]) == 1 and not details["unmatchedSelectors"]
+    assert all(marker.encode() not in plan.read_bytes() for marker in MARKERS)
+    run(binary, "redact", "preview", source, plan, preview)
+    assert run("pdftotext", preview, "-").strip() == b"REDACTION PREVIEW"
+    run(binary, "redact", "apply", source, plan, target)
+    verify_output(qpdf, tesseract, target, rotation)
+    for file in (plan, preview, target):
+        assert file.stat().st_mode & 0o077 == 0
+
+    changed = directory / f"changed-{rotation}.pdf"
+    changed.write_bytes(source.read_bytes() + b"\n")
+    unmatched = directory / f"unmatched-plan-{rotation}.json"
+    selected.write_text(json.dumps({"version": 1, "selectors": [{"type": "text", "text": "ABSENT-MARKER"}]}))
+    run(binary, "redact", "plan", source, selected, unmatched)
+    assert json.loads(unmatched.read_bytes())["details"]["unmatchedSelectors"] == [1]
+
+    blocked = directory / f"blocked-{rotation}.json"
+    failed = subprocess.run([binary, "redact", "plan", signed, selected, blocked], capture_output=True)
+    assert failed.returncode and b"requires an unsigned PDF" in failed.stderr and not blocked.exists()
+
+    batch = directory / f"batch-{rotation}.json"
+    copied = directory / f"batch-output-{rotation}.pdf"
+    batch.write_text(json.dumps({"version": 1, "jobs": [
+        {"input": source.name, "plan": plan.name, "output": copied.name},
+        {"input": changed.name, "plan": plan.name, "output": f"unapproved-{rotation}.pdf"},
+        {"input": source.name, "plan": plan.name, "output": copied.name},
+        {"input": source.name, "plan": unmatched.name, "output": f"missing-{rotation}.pdf"},
+    ]}))
+    completed = subprocess.run([binary, "redact", "batch", batch], capture_output=True)
+    assert completed.returncode == 1
+    assert json.loads(completed.stdout)["jobs"] == [
+        {"job": 1}, {"job": 2, "error": "redaction_refused"},
+        {"job": 3, "error": "output_error"}, {"job": 4, "error": "redaction_refused"},
+    ]
+    assert not (directory / f"unapproved-{rotation}.pdf").exists()
+    assert not (directory / f"missing-{rotation}.pdf").exists()
+    assert copied.read_bytes() == target.read_bytes()
+    assert not list(directory.glob(".pressjet-redaction-*.tmp"))
+
+
+def verify(binary, qpdf, tesseract, source, target, region, rotation):
+    text = ocr(source, tesseract, rotation)
+    assert SECRET in text and VISIBLE in text and HIDDEN not in text, (source, text)
+    region.write_text(json.dumps([rectangle(source)]))
+    run(binary, "redact", source, region, target)
+    verify_output(qpdf, tesseract, target, rotation)
     before = target.read_bytes()
     region.write_text('[{"page":2,"x":1,"y":1,"width":1,"height":1}]')
     missing = target.with_name("invalid.pdf")
@@ -75,8 +173,10 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("binary", type=Path)
     parser.add_argument("--tesseract", default="tesseract")
+    parser.add_argument("--qpdf", default="qpdf")
     args = parser.parse_args()
     binary = args.binary.resolve()
+    signed = Path(__file__).resolve().parents[1] / "web/blog/samples/signed-invoice.pdf"
 
     with tempfile.TemporaryDirectory(prefix="pressjet-redaction-") as folder:
         directory = Path(folder)
@@ -100,14 +200,23 @@ def main():
                 writer.pages[0].cropbox.upper_right = (604, 783)
             writer.add_attachment("original.txt", ATTACHMENT.encode())
             writer.add_annotation(0, Text(rect=(400, 400, 420, 420), text=ANNOTATION))
+            seed_hidden_layer(writer)
+            writer.add_metadata({"/Subject": OBSOLETE})
             writer.write(seed)
             writer = PdfWriter(seed, incremental=True)
             writer.add_metadata({"/Subject": META})
             source = directory / f"source-{rotation}.pdf"
             writer.write(source)
             assert source.read_bytes().startswith(seed.read_bytes())
-            verify(binary, args.tesseract, source, directory / f"redacted-{rotation}.pdf", directory / "region.json", rotation)
-            print(f"OCR and structure passed for the {rotation}° source with an incremental update")
+            writer = PdfWriter(clone_from=seed)
+            writer.root_object["/OCProperties"]["/D"][NameObject("/OFF")] = ArrayObject()
+            shown = directory / f"layer-visible-{rotation}.pdf"
+            writer.write(shown)
+            assert HIDDEN in ocr(shown, args.tesseract, rotation)
+            verify(binary, args.qpdf, args.tesseract, source, directory / f"redacted-{rotation}.pdf",
+                   directory / "region.json", rotation)
+            plan_workflow(binary, args.qpdf, args.tesseract, source, directory, rotation, signed)
+            print(f"OCR, PDF structure and CLI workflows passed for the {rotation}° source with an incremental update")
 
 
 if __name__ == "__main__":

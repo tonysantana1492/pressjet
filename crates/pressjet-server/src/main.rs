@@ -27,6 +27,7 @@ mod mcp;
 mod metrics;
 mod pool;
 mod protocol;
+mod redaction;
 mod report;
 mod server;
 mod signing;
@@ -78,6 +79,10 @@ Usage:
   pressjet template check <template> <data>          Check a v1 template against JSON data
   pressjet template render <template> <data> <pdf>   Write a PDF from a v1 template
   pressjet dev <source> --data <data>               Preview a local template while editing
+  pressjet redact plan <input.pdf> <selectors.json> <plan.json>
+  pressjet redact preview <input.pdf> <plan.json> <preview.pdf>
+  pressjet redact apply <input.pdf> <plan.json> <output.pdf>
+  pressjet redact batch <manifest.json>
   pressjet redact <input.pdf> <rectangles.json> <output.pdf>
   pressjet compile <file.html>      Print the native document an HTML file compiles to
   pressjet mcp [--workspace <dir>]  Run the local MCP server over standard input and output
@@ -142,7 +147,9 @@ fn main() {
         ["signing", mode @ ("serve" | "worker" | "mail")] => report(signing::command(mode)),
         ["template", args @ ..] => template::command(args),
         ["dev", args @ ..] => report(dev::command(args)),
-        ["redact", input, rectangles, output] => report(redact(input, rectangles, output)),
+        ["redact", arguments @ ..] => {
+            report(local_limits().and_then(|limits| redaction::run(arguments, &limits)))
+        }
         ["compile", input] => report(read_request(input, false).map(|body| println!("{body}"))),
         ["guide"] => {
             println!("{}", GUIDE.trim_end());
@@ -937,42 +944,6 @@ async fn serve(config: Arc<Config>, keys: KeyRing) -> std::io::Result<()> {
     pool.close();
 
     Ok(())
-}
-
-fn redact(input: &str, rectangles: &str, output: &str) -> Result<(), String> {
-    let limits = local_limits()?;
-    let read = |path: &str, limit: u64| -> Result<Vec<u8>, String> {
-        let mut bytes = Vec::new();
-        std::fs::File::open(path)
-            .and_then(|file| file.take(limit + 1).read_to_end(&mut bytes))
-            .map_err(|error| format!("{path}: {error}"))?;
-        if bytes.len() as u64 > limit {
-            return Err(format!("{path} exceeds its byte limit"));
-        }
-        Ok(bytes)
-    };
-    let source = read(input, 32 * 1024 * 1024)?;
-    let regions = serde_json::from_slice(&read(rectangles, 128 * 1024)?)
-        .map_err(|error| format!("invalid rectangles JSON: {error}"))?;
-    let pdf = pressjet_engine::redact_flattened(&source, &regions, &limits)?;
-    use std::os::unix::fs::OpenOptionsExt;
-    let target = Path::new(output);
-    let folder = target.parent().ok_or("Redaction needs an output file")?;
-    let mut nonce = [0; 16];
-    getrandom::fill(&mut nonce).map_err(|error| error.to_string())?;
-    let suffix = nonce.iter().map(|byte| format!("{byte:02x}")).collect::<String>();
-    let temporary = folder.join(format!(".pressjet-redaction-{suffix}.tmp"));
-    let mut file = std::fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .mode(0o600)
-        .open(&temporary)
-        .map_err(|error| format!("{output}: {error}"))?;
-    let result = file.write_all(&pdf).and_then(|()| file.sync_all());
-    drop(file);
-    let published = result.and_then(|()| std::fs::hard_link(&temporary, target));
-    let _ = std::fs::remove_file(&temporary);
-    published.map_err(|error| format!("{output}: {error}"))
 }
 
 #[cfg(test)]

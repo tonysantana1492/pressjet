@@ -3892,6 +3892,9 @@ Used by:
   - png 0.18.1 <https://github.com/image-rs/image-png>
   - postgres-protocol 0.6.12 <https://github.com/rust-postgres/rust-postgres>
   - postgres-types 0.2.14 <https://github.com/rust-postgres/rust-postgres>
+  - regex-automata 0.4.19 <https://github.com/rust-lang/regex>
+  - regex-syntax 0.8.12 <https://github.com/rust-lang/regex>
+  - regex 1.13.2 <https://github.com/rust-lang/regex>
   - ring 0.17.14 <https://github.com/briansmith/ring>
   - roxmltree 0.21.2 <https://github.com/RazrFalcon/roxmltree>
   - rusticata-macros 4.1.0 <https://github.com/rusticata/rusticata-macros.git>
@@ -7158,6 +7161,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 MIT License (MIT)
 
 Used by:
+  - aho-corasick 1.1.5 <https://github.com/BurntSushi/aho-corasick>
   - byteorder-lite 0.1.0 <https://github.com/image-rs/byteorder-lite>
   - byteorder 1.5.0 <https://github.com/BurntSushi/byteorder>
   - memchr 2.8.3 <https://github.com/BurntSushi/memchr>
