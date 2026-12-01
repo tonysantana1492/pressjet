@@ -32,7 +32,7 @@ For an offline or registry-free installation, download the two matching `*-image
 
 ## Render a template with JSON data
 
-Use the native CLI to validate a v1 template and render a paginated invoice. Run these commands from the repository root with the installed CLI on your path. [Example files](agents/examples)
+Use the native CLI to validate a v1 template and render a paginated invoice. Run these commands from the repository root with the installed CLI on your path. [Example files](agents/examples/README.md)
 
 ```sh
 cd docs/agents/examples

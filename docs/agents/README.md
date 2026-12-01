@@ -28,7 +28,7 @@ that use an `mcpServers` setting, replace the two absolute paths in this example
 }
 ```
 
-The workspace defaults to the launch directory. Copy the [invoice template and data](examples/)
+The workspace defaults to the launch directory. Copy the [invoice template and data](examples/README.md)
 into it. Call `check_document` with the arguments below to get the page count, up to three
 diagnostics, and the number omitted. Pass the same arguments to `render_document` for a new PDF.
 
@@ -120,5 +120,5 @@ without Pressjet and publishes every transcript, every PDF and the checks that j
 
 ## What comes next
 
-[plan.md](plan.md): MCP inside the binary, hosted template storage, and the open specification of the
+[plan.md](https://github.com/tonysantana1492/pressjet/blob/main/docs/agents/plan.md): MCP inside the binary, hosted template storage, and the open specification of the
 document format and the layout report.

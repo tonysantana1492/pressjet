@@ -1,0 +1,80 @@
+site_name: PressJet Docs
+site_description: Generate, preview, and deploy PDFs with PressJet.
+site_url: !ENV [PRESSJET_DOCS_URL, "https://docs.pressjet.dev/"]
+repo_url: https://github.com/tonysantana1492/pressjet
+repo_name: PressJet
+edit_uri: edit/main/docs/
+theme:
+  name: material
+  logo: assets/pressjet.svg
+  favicon: assets/pressjet.svg
+  font: false
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      toggle:
+        icon: material/weather-night
+        name: Switch to dark mode
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      toggle:
+        icon: material/weather-sunny
+        name: Switch to light mode
+  features:
+    - content.action.edit
+    - content.code.copy
+    - navigation.footer
+    - search.highlight
+nav:
+  - Overview: index.md
+  - Get started:
+      - Generate your first PDF: quickstart.md
+      - Install PressJet: beta.md
+      - SDKs: sdks.md
+  - Guides:
+      - Print HTML and CSS: html.md
+      - Render a template with data: templates.md
+      - Migrate an existing document: migrate-to-pressjet.md
+      - Use PressJet with AI agents: agents/README.md
+      - Add barcodes and verification: verification.md
+  - Deploy:
+      - Self-host PressJet: self-hosting.md
+      - Durable render jobs pilot: durable-jobs.md
+      - Native signing pilot: signing.md
+  - Reference:
+      - HTTP API: http-api.md
+      - Document format: document-format.md
+      - Layout diagnostics: layout-report.md
+      - Error codes: errors.md
+      - Release notes: release-notes.md
+not_in_nav: |
+  /agents/examples/README.md
+  /agents/templates.md
+  /legal/**
+  /licensing.md
+  /architecture.md
+  /sdk-design.md
+  /roadmap.md
+  /product-delivery/reader-acceptance.md
+exclude_docs: |
+  /agents/plan.md
+  /product-delivery/*.md
+  !/product-delivery/reader-acceptance.md
+hooks:
+  - tools/docs/repository_links.py
+plugins:
+  - search
+markdown_extensions:
+  - admonition
+  - attr_list
+  - pymdownx.highlight
+  - pymdownx.superfences
+  - toc:
+      permalink: true
+extra_css:
+  - assets/docs.css
+validation:
+  links:
+    unrecognized_links: warn
+    not_found: warn
+    anchors: warn
