@@ -101,3 +101,16 @@ uses the `NPM_TOKEN` secret, the `SPLIT_TOKEN` secret for the PHP mirror and the
 `PYPI_TRUSTED_PUBLISHING` repository variable with a configured PyPI publisher. To publish an
 existing GitHub release after enabling npm or PyPI, dispatch `release.yml` with that tag. This
 publishes the verified release packages and tests fresh installs from the configured registry.
+
+When a release tag includes the Rust SDK, GitHub Actions builds and attaches the
+`pressjet-engine`, `pressjet-html`, and `pressjet` crates. Dispatch `release.yml`
+from `main` with that tag and `publish_crates` to publish the verified archives
+with crates.io Trusted Publishing. The workflow verifies installation on Linux
+AMD64 and ARM64. Use `verify_crates` with the tag to repeat those checks.
+
+To verify the OIDC exchange by itself, dispatch the workflow from `main` with
+`verify_crates_oidc`. This mode takes no tag and does not publish any packages.
+
+```sh
+gh workflow run release.yml --ref main -f verify_crates_oidc=true
+```
