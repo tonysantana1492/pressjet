@@ -136,13 +136,46 @@ a:hover > .pj-ext { opacity: 1; transform: translate(1px, -1px); }
   display: flex; flex-direction: column; gap: 6px;
   font-size: 12px; font-weight: 600; color: var(--muted);
 }
-.pj-lang select {
-  min-height: 38px; padding: 0 34px 0 14px;
-  border: 0; border-radius: 999px; background-color: var(--wash);
-  font: 600 14px var(--sans); color: var(--ink);
-  appearance: none; cursor: pointer;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath d='M2.5 4.5 6 8l3.5-3.5' fill='none' stroke='%234a5a54' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
-  background-repeat: no-repeat; background-position: right 14px center;
+.pj-lang[hidden] { display: none; }
+
+/* Styled select: assets/select.js keeps the native element underneath. The open list matches the website. */
+.pj-select { position: relative; display: block; font: 600 14px/1 var(--sans); }
+.pj-select-native { position: absolute; inset: 0; opacity: 0; pointer-events: none; }
+.pj-select-button {
+  display: flex; align-items: center; justify-content: space-between; gap: 18px;
+  width: 100%; min-height: 38px; padding: 0 12px 0 14px;
+  border: 0; border-radius: 999px; background: var(--wash);
+  color: var(--ink); font: inherit; cursor: pointer;
+  transition: background-color .15s ease, box-shadow .15s ease;
+}
+.pj-select-button:hover { background: var(--wash-strong); }
+.pj-select-button[aria-expanded="true"], .pj-select-button:focus-visible {
+  outline: none; background: var(--wash-strong); box-shadow: 0 0 0 3px rgba(21, 39, 34, .1);
+}
+.pj-select-button svg { width: 16px; height: 16px; flex: none; color: var(--muted); transition: transform .18s ease; }
+.pj-select-button[aria-expanded="true"] svg { transform: rotate(180deg); }
+.pj-select-list {
+  position: absolute; z-index: 20; top: calc(100% + 6px); left: 0;
+  min-width: 100%; max-height: 280px; overflow-y: auto;
+  margin: 0; padding: 6px; list-style: none;
+  border: 1px solid #e6e1d5; border-radius: 14px; background: var(--surface);
+  box-shadow: 0 16px 36px rgba(21, 39, 34, .16), 0 2px 6px rgba(21, 39, 34, .06);
+  outline: none; transform-origin: top; animation: pj-select-in .14s ease-out;
+}
+.pj-select.up .pj-select-list { top: auto; bottom: calc(100% + 6px); transform-origin: bottom; }
+.pj-select-list[hidden] { display: none; }
+.pj-select-list [role="option"] {
+  display: flex; align-items: center; justify-content: space-between; gap: 16px;
+  min-height: 36px; padding: 0 10px 0 12px; border-radius: 9px;
+  color: var(--ink); font-weight: 500; white-space: nowrap; cursor: pointer;
+}
+.pj-select-list [role="option"].active { background: var(--inline-code); }
+.pj-select-list [role="option"] svg { width: 16px; height: 16px; flex: none; color: var(--accent-ink); visibility: hidden; }
+.pj-select-list [role="option"][aria-selected="true"] { font-weight: 650; }
+.pj-select-list [role="option"][aria-selected="true"] svg { visibility: visible; }
+@keyframes pj-select-in { from { opacity: 0; transform: translateY(-4px) scale(.98); } }
+@media (prefers-reduced-motion: reduce) {
+  .pj-select-list, .pj-select-button svg { animation: none; transition: none; }
 }
 
 .pj-nav { display: flex; flex-direction: column; gap: 4px; }

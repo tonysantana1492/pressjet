@@ -119,8 +119,13 @@
       const label = labels.find((item) => item.textContent.trim() === language);
       if (label) document.getElementById(label.htmlFor).checked = true;
     }
-    if (select && [...select.options].some((option) => option.value === language)) select.value = language;
+    if (select && [...select.options].some((option) => option.value === language)) {
+      select.value = language;
+      select.dispatchEvent(new Event("pj-select-sync"));
+    }
   };
+  // The selector only does something on pages with code tabs.
+  if (select && !document.querySelector(".pj-code-tabs")) select.closest(".pj-lang").hidden = true;
   const saved = store.get("pj-lang");
   if (saved) applyLanguage(saved);
   select?.addEventListener("change", () => { store.set("pj-lang", select.value); applyLanguage(select.value); });

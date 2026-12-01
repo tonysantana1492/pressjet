@@ -60,14 +60,15 @@
 
   <div class="pj-shell">
     <aside class="pj-sidebar" id="pj-sidebar" aria-label="Documentation">
-      {%- if config.extra.code_languages %}
-      <label class="pj-lang">Show code for
+      {%- if config.extra.code_languages and page and page.content and 'tabbed-set' in page.content %}
+      <div class="pj-lang">
+        <label for="pj-lang-select">Show code for</label>
         <select id="pj-lang-select">
           {%- for language in config.extra.code_languages %}
           <option value="{{ language }}">{{ language }}</option>
           {%- endfor %}
         </select>
-      </label>
+      </div>
       {%- endif %}
       <nav class="pj-nav" aria-label="Pages">
         {%- for item in nav %}
@@ -156,6 +157,7 @@
     <p class="pj-search__status" role="status"></p>
   </dialog>
 
+  <script src="{{ 'assets/select.js'|url }}" defer></script>
   <script src="{{ 'assets/docs.js'|url }}" defer></script>
   {%- for script in config.extra_javascript %}
   {{ script|script_tag }}
