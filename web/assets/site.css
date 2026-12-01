@@ -963,7 +963,7 @@ a.card:hover {
 }
 .metric-tabs button {
   min-height: 52px;
-  padding: 0 18px 0 10px;
+  padding: 0 20px 0 16px;
   border: 0;
   border-radius: 999px;
   background: var(--deep-2);
@@ -1093,9 +1093,87 @@ a.card:hover {
   color: var(--cream);
 }
 .lines-chart {
-  width: 100%;
-  height: auto;
   display: block;
+  max-width: 100%;
+  font-family: var(--sans);
+}
+.lines-chart .grid {
+  stroke: rgba(255, 255, 255, 0.1);
+}
+.lines-chart .grid.minor {
+  stroke: rgba(255, 255, 255, 0.04);
+}
+.lines-chart .guide {
+  stroke: rgba(255, 255, 255, 0.06);
+  stroke-dasharray: 2 4;
+}
+.lines-chart .axis {
+  fill: var(--sage);
+  font: 400 12px var(--mono);
+}
+.lines-chart polyline {
+  fill: none;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+.lines-chart .hit {
+  stroke: transparent;
+  stroke-width: 14;
+}
+.lines-chart .series {
+  transition: opacity 0.15s ease;
+  outline: none;
+}
+.lines-chart .series:not(.hot) polyline:first-child {
+  opacity: 0.7;
+}
+.lines-chart:has(.series:hover, .series:focus) .series:not(:hover, :focus) {
+  opacity: 0.18;
+}
+.lines-chart .series:hover polyline:first-child,
+.lines-chart .series:focus polyline:first-child {
+  opacity: 1;
+}
+.lines-chart .point-value {
+  fill: var(--cream);
+  font: 500 11px var(--mono);
+  opacity: 0;
+  transition: opacity 0.15s ease;
+}
+.lines-chart .series:hover .point-value,
+.lines-chart .series:focus .point-value {
+  opacity: 1;
+}
+.lines-chart .leader {
+  fill: none;
+  stroke: rgba(255, 255, 255, 0.18);
+}
+.lines-chart .end-label {
+  font-size: 13px;
+}
+.lines-chart .end-label .name {
+  font-weight: 600;
+}
+.lines-chart .end-label .value {
+  font: 400 12px var(--mono);
+  fill: var(--sage);
+}
+@media (max-width: 639px) {
+  .lines-chart .end-label {
+    font-size: 11px;
+  }
+  .lines-chart .axis {
+    font-size: 10.5px;
+  }
+}
+.metric-tabs .tab-icon {
+  width: 20px;
+  height: 20px;
+  flex: none;
+  color: var(--peach);
+}
+.metric-tabs button[aria-selected="true"] .tab-icon {
+  color: var(--accent-ink);
 }
 .chart-foot {
   display: flex;
@@ -1195,13 +1273,16 @@ a.card:hover {
   font-size: 18px;
 }
 .step p {
-  margin: 0;
+  margin: 0 0 4px;
   font-size: 14px;
   line-height: 1.5;
   color: var(--muted);
 }
+.timeline .step {
+  flex: 1;
+}
 .step .tag {
-  margin-top: 4px;
+  margin-top: auto;
   font-family: var(--mono);
   font-weight: 400;
   font-size: 11px;

@@ -8,27 +8,65 @@ const $ = (selector) => document.querySelector(selector);
 const svgNS = "http://www.w3.org/2000/svg";
 
 // ---------------------------------------------------------------- Benchmarks
-function scalingChart(rows) {
-  const xs = { 1: 90, 100: 385, 500: 680 };
-  const y = (v) => 320 - (Math.log10(v) / Math.log10(5000)) * 300;
-  const color = (id) => (id === "pressjet" ? "#ff6038" : id === "pressjet-html" ? "#ffb199" : "#6f8179");
-  const order = ["gotenberg", "browserless", "dompdf", "weasyprint", "react-pdf", "jspdf", "pressjet-html", "pressjet"];
-  let svg = `<svg class="lines-chart" viewBox="0 0 820 360" role="img" aria-label="Median time by invoice size on a log scale. PressJet JSON is the fastest at every size."><title>Median time by invoice size</title>`;
-  for (const v of [1, 10, 100, 1000]) {
-    svg += `<line x1="70" x2="700" y1="${y(v)}" y2="${y(v)}" stroke="#2f4a41"/><text x="60" y="${y(v) + 4}" text-anchor="end" fill="#9fb0a9" font-size="12" font-family="Geist Mono, monospace">${v >= 1000 ? "1 s" : v + " ms"}</text>`;
+// Slope chart of median time against invoice size, log scale, sized to its container so
+// text stays legible on phones. Every renderer is labelled at its 500-item value.
+function scalingChart(target, rows) {
+  const width = Math.max(320, target.clientWidth);
+  const narrow = width < 640;
+  const height = narrow ? 340 : 420;
+  const m = { top: 20, right: narrow ? 118 : 190, bottom: 44, left: narrow ? 50 : 64 };
+  const plotW = width - m.left - m.right;
+  const plotH = height - m.top - m.bottom;
+  const sizes = [1, 100, 500];
+  const x = (i) => m.left + (plotW * i) / (sizes.length - 1);
+  const [lo, hi] = [Math.log10(2), Math.log10(5000)];
+  const y = (v) => m.top + plotH - ((Math.log10(v) - lo) / (hi - lo)) * plotH;
+  const order = ["gotenberg", "browserless", "weasyprint", "react-pdf", "dompdf", "jspdf", "pressjet-html", "pressjet"];
+  const color = (id) => (id === "pressjet" ? "#ff6038" : id === "pressjet-html" ? "#ffb199" : "#8fa39b");
+  const ms = (v) => (v >= 1000 ? fmt(v / 1000, 2) + " s" : v >= 100 ? Math.round(v) + " ms" : fmt(v, 1) + " ms");
+  const series = order.map((id) => ({
+    id,
+    name: engines[id].name,
+    points: sizes.map((size) => rows.find((row) => row.engine === id && row.rows === size).median_latency_ms),
+  }));
+
+  // Spread the end labels so they never overlap, keeping them as close to their line as possible.
+  const gap = narrow ? 15 : 18;
+  const labels = series.map((s) => ({ s, y: y(s.points[2]) })).sort((a, b) => a.y - b.y);
+  for (let i = 1; i < labels.length; i++) labels[i].y = Math.max(labels[i].y, labels[i - 1].y + gap);
+  const overflow = labels.at(-1).y - (m.top + plotH);
+  if (overflow > 0) for (const label of labels) label.y -= overflow;
+  for (let i = labels.length - 2; i >= 0; i--) labels[i].y = Math.min(labels[i].y, labels[i + 1].y - gap);
+
+  let svg = `<svg class="lines-chart" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" role="img" aria-labelledby="lines-title lines-desc"><title id="lines-title">Median time by invoice size</title><desc id="lines-desc">Log scale from 1 to 500 invoice items. ${series
+    .map((s) => `${s.name}: ${s.points.map(ms).join(", ")}`)
+    .join("; ")}.</desc>`;
+  const ticks = [[2, ""], [10, "10 ms"], [100, "100 ms"], [1000, "1 s"], [5000, "5 s"]];
+  for (const [v, text] of ticks) {
+    svg += `<line class="grid" x1="${m.left}" x2="${m.left + plotW}" y1="${y(v)}" y2="${y(v)}"/>`;
+    if (text) svg += `<text class="axis" x="${m.left - 12}" y="${y(v) + 4}" text-anchor="end">${text}</text>`;
   }
-  svg += `<g fill="#9fb0a9" font-size="12" font-family="Geist, sans-serif"><text x="90" y="350">1 item</text><text x="385" y="350" text-anchor="middle">100 items</text><text x="680" y="350" text-anchor="end">500 items</text></g>`;
-  for (const id of order) {
-    const points = rows.filter((row) => row.engine === id).sort((a, b) => a.rows - b.rows);
-    const hi = id.startsWith("pressjet");
-    svg += `<polyline fill="none" stroke="${color(id)}" stroke-width="${hi ? 3 : 1.5}" stroke-linejoin="round" points="${points.map((p) => xs[p.rows] + "," + y(p.median_latency_ms).toFixed(1)).join(" ")}"/>`;
-    for (const p of points) {
-      svg += `<circle cx="${xs[p.rows]}" cy="${y(p.median_latency_ms).toFixed(1)}" r="${hi ? 5 : 4}" fill="${color(id)}" stroke="#19302a" stroke-width="2"><title>${engines[id].name}, ${p.rows} ${p.rows === 1 ? "item" : "items"}: ${fmt(p.median_latency_ms)} ms</title></circle>`;
-    }
+  for (const v of [20, 50, 200, 500, 2000]) svg += `<line class="grid minor" x1="${m.left}" x2="${m.left + plotW}" y1="${y(v)}" y2="${y(v)}"/>`;
+  sizes.forEach((size, i) => {
+    svg += `<line class="guide" x1="${x(i)}" x2="${x(i)}" y1="${m.top}" y2="${m.top + plotH}"/>`;
+    svg += `<text class="axis" x="${x(i)}" y="${height - 16}" text-anchor="${i === 0 ? "start" : i === 2 ? "end" : "middle"}">${narrow && i < 2 ? size : size === 1 ? "1 item" : size + " items"}</text>`;
+  });
+  for (const s of series) {
+    const hot = s.id.startsWith("pressjet");
+    const label = labels.find((l) => l.s === s);
+    const endX = x(2);
+    svg += `<g class="series${hot ? " hot" : ""}" tabindex="0" aria-label="${s.name}">`;
+    svg += `<polyline points="${s.points.map((v, i) => x(i) + "," + y(v).toFixed(1)).join(" ")}" stroke="${color(s.id)}" stroke-width="${hot ? 3 : 1.75}"/>`;
+    svg += `<polyline class="hit" points="${s.points.map((v, i) => x(i) + "," + y(v).toFixed(1)).join(" ")}"/>`;
+    s.points.forEach((v, i) => {
+      svg += `<circle cx="${x(i)}" cy="${y(v).toFixed(1)}" r="${hot ? 4.5 : 3.5}" fill="${color(s.id)}"><title>${s.name}, ${sizes[i] === 1 ? "1 item" : sizes[i] + " items"}: ${fmt(v)} ms</title></circle>`;
+      svg += `<text class="point-value" x="${x(i)}" y="${(y(v) - 10).toFixed(1)}" text-anchor="${i === 0 ? "start" : i === 2 ? "end" : "middle"}">${ms(v)}</text>`;
+    });
+    svg += `<path class="leader" d="M${endX + 6},${y(s.points[2]).toFixed(1)} L${endX + 14},${label.y.toFixed(1)}"/>`;
+    svg += `<text class="end-label" x="${endX + 18}" y="${(label.y + 4).toFixed(1)}" fill="${hot ? color(s.id) : "#c8d2cd"}"><tspan class="name">${s.name}</tspan>${narrow ? "" : `<tspan class="value" dx="8">${ms(s.points[2])}</tspan>`}</text>`;
+    svg += `</g>`;
   }
-  const at500 = (id) => rows.find((row) => row.engine === id && row.rows === 500).median_latency_ms;
-  svg += `<g font-size="13" font-weight="600" font-family="Geist, sans-serif"><text x="712" y="${y(at500("pressjet")) + 18}" fill="#ffb199">PressJet JSON</text><text x="712" y="${y(at500("react-pdf")) - 4}" fill="#c8d2cd">react-pdf</text><text x="712" y="${y(at500("gotenberg")) + 4}" fill="#c8d2cd">Gotenberg</text></g></svg>`;
-  return svg;
+  target.innerHTML = svg + "</svg>";
 }
 
 async function benchmarks() {
@@ -49,8 +87,11 @@ async function benchmarks() {
     $("#bars").hidden = !key;
     $("#lines").hidden = !!key;
     if (key) barRows($("#bars"), at500, key, unit, metric === "ram");
-    else $("#lines").innerHTML = scalingChart(rows);
+    else scalingChart($("#lines"), rows);
   };
+  new ResizeObserver(() => {
+    if (!$("#lines").hidden) scalingChart($("#lines"), rows);
+  }).observe($("#lines").parentElement);
   tabs.hidden = false;
   const buttons = [...tabs.querySelectorAll("button")];
   for (const button of buttons) {
