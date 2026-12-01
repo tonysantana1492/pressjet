@@ -551,7 +551,9 @@ a.card:hover {
   font: 400 13.5px/1.6 var(--mono);
 }
 .cmd .prompt {
-  color: var(--accent);
+  color: var(--slate);
+  align-self: flex-start;
+  user-select: none;
 }
 .cmd .text {
   flex: 1;
