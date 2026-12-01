@@ -30,8 +30,10 @@ function sampleSource() {
   if (input === "html") return invoices.html.body.html;
   return JSON.stringify(example.input ?? example.data, null, 2);
 }
+let started = false;
 function choose(item, mode) {
-  drafts.set(key(), source.value);
+  if (started) drafts.set(key(), source.value);
+  started = true;
   example = item;
   input = mode;
   [...exampleList.children].forEach((button, index) => button.setAttribute("aria-selected", String(examples[index] === item)));
