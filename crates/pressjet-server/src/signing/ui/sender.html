@@ -2,7 +2,8 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#f6f3ec">
 <title>Send for signature · PressJet</title>
 <link rel="icon" href="/pressjet-icon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/signing.css">
@@ -10,56 +11,45 @@
 </head>
 <body>
 <main id="sender" class="sign-in-view">
-<header id="workspace-header" hidden>
-<div class="brand"><img src="/pressjet-icon.svg" alt="" width="36" height="36"><span>PressJet</span></div>
-<div class="workspace-heading">
-<h1>Send for signature</h1>
-<div class="workspace-actions">
-<a href="/workspace">Back to workspace</a>
+<header id="workspace-header" class="app-top" hidden>
+<div class="brand"><img src="/pressjet-icon.svg" alt="" width="36" height="36"><span class="brand-sub"><b>PressJet Sign</b><span>Send for signature</span></span></div>
+<span class="spacer"></span>
+<nav aria-label="Workspace">
+<a class="hide-sm" href="/workspace">Workspace</a>
 <button class="secondary" type="button" id="switch-project">Sign out</button>
-</div>
-</div>
+</nav>
 </header>
-<p role="status" id="notice"></p>
-<section id="access" aria-labelledby="sign-in-title">
-<aside class="sign-in-intro" aria-labelledby="sign-in-intro-title">
-<div class="brand"><img src="/pressjet-icon.svg" alt="" width="44" height="44"><span>PressJet</span></div>
-<div class="sign-in-intro-copy">
-<p>Electronic signatures</p>
-<h2 id="sign-in-intro-title">Send an agreement.<br>Track every signature.</h2>
-</div>
-<div class="agreement-illustration" aria-hidden="true">
-<div class="agreement-sheet">
-<span></span><span></span><span></span><span></span>
-<svg viewBox="0 0 96 34" fill="none"><path d="M3 27c18-1 17-26 9-22-6 4-5 21 7 17 10-3 15-18 10-15-4 3-7 17 2 16 10-1 18-13 20-14-1 4-5 13 0 13 6-1 11-8 13-9 1 4 0 7 6 6 8-1 13-4 23-4" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
-</div>
-<div class="agreement-check"><svg viewBox="0 0 24 24" fill="none"><path d="m5 12 4 4L19 6" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
-</div>
+
+<section id="access" class="signin" aria-labelledby="sign-in-title">
+<aside class="signin-art" aria-labelledby="sign-in-intro-title">
+<div class="brand"><img src="/pressjet-icon.svg" alt="" width="44" height="44"><span>PressJet Sign</span></div>
+<div class="stack-art" aria-hidden="true"><span class="sheet back1"></span><span class="sheet back2"></span><span class="sheet front"><i></i><i></i><i></i><i></i><i></i><span class="sign-line"></span></span></div>
+<h2 id="sign-in-intro-title">Send an agreement.<em>Watch it get signed.</em></h2>
 </aside>
-<div class="sign-in-main">
+<div class="signin-main">
 <h1 id="sign-in-title">Sign in to your workspace</h1>
 <p id="sign-in-loading" role="status">Checking your session…</p>
-<div id="sign-in-feedback" role="alert" hidden>
+<div id="sign-in-feedback" class="feedback" role="alert" hidden>
 <strong id="sign-in-error-title"></strong>
 <p id="sign-in-error"></p>
 <small id="sign-in-reference" hidden></small>
 <a id="sign-in-new-tab" href="/" target="_blank" rel="noopener" hidden>Open in a new tab</a>
 </div>
-<div id="link-access" hidden>
+<div id="link-access" class="panel" hidden>
 <p>Your sign-in link is ready. Confirm the project to continue.</p>
-<dl class="sign-in-project"><dt>Project</dt><dd id="link-project"></dd></dl>
-<button type="button" class="sign-in-primary" id="enter">Open signing panel</button>
-<button type="button" class="sign-in-text-button" id="different-link">Use a different link</button>
+<dl class="project-chip"><span class="avatar done" aria-hidden="true">✓</span><div><dt>Project</dt><dd id="link-project"></dd></div></dl>
+<button type="button" class="primary wide" id="enter">Open signing panel</button>
+<button type="button" class="ghost" id="different-link">Use a different link</button>
 </div>
-<div id="sign-in-options" hidden>
+<div id="sign-in-options" class="panel" hidden>
 <p>Use the sign-in link from your account or project admin. Each link works once and expires in 5 minutes.</p>
 <form id="link-form">
 <label>Sign-in link or code
 <input id="login-link" type="text" autocomplete="off" autocapitalize="none" spellcheck="false" inputmode="url" placeholder="Paste your link or code" required>
 </label>
-<button class="sign-in-primary">Continue</button>
+<button class="primary wide">Continue</button>
 </form>
-<details id="api-access">
+<details id="api-access" class="more">
 <summary>Use a project API key</summary>
 <p>For project admins. Paste the PressJet API key for this project.</p>
 <form id="connect">
@@ -70,50 +60,67 @@
 </div>
 </div>
 </section>
-<section id="compose" hidden>
-<h2>Prepare agreement</h2>
-<form id="prepare">
+
+<div class="app-main" id="flow" hidden>
+<ol class="steps" id="steps" aria-label="Steps">
+<li data-step="compose"><span class="n">1</span>Details</li>
+<li data-step="preview"><span class="n">2</span>Signers</li>
+<li data-step="tracking"><span class="n">3</span>Track</li>
+</ol>
+<p role="status" id="notice" class="notice-bar"></p>
+
+<section id="compose" class="panel" hidden>
+<div class="page-title"><h2>Prepare agreement</h2><p>Pick the template and fill in the terms. You'll see the PDF before anything is sent.</p></div>
+<form id="prepare" class="card">
 <label id="template-choice">Template <select id="template" required></select></label>
 <div id="template-fields" class="form-fields"></div>
 <label id="json-field" hidden>Template data (JSON)
-<textarea id="data" rows="5" spellcheck="false">{}</textarea></label>
-<button>Review agreement</button>
+<textarea id="data" class="code" rows="5" spellcheck="false">{}</textarea></label>
+<div class="actions"><button class="push">Review agreement</button></div>
 </form>
 </section>
-<section id="preview" hidden>
-<h2 tabindex="-1" id="preview-heading">Review agreement</h2>
-<form id="recipients-form">
-<div id="recipients" class="form-fields recipients"></div>
+
+<section id="preview" class="split" hidden>
+<div class="panel">
+<div class="page-title"><h2 tabindex="-1" id="preview-heading">Who needs <em>to sign?</em></h2><p>Each signer gets their own link, one after another, in this order.</p></div>
+<form id="recipients-form" class="panel">
+<div id="recipients" class="recipients"></div>
 <div class="actions">
-<button type="submit" id="send">Send for signature</button>
-<button class="secondary" type="button" id="edit">Edit details</button>
+<button class="secondary" type="button" id="edit">Back</button>
 <button class="secondary" type="button" id="original">Download preview</button>
+<button type="submit" class="primary push" id="send">Send for signature</button>
 </div>
 </form>
-<iframe title="Agreement preview" id="pdf"></iframe>
+</div>
+<div class="preview-pane"><span class="kicker">Preview</span><iframe title="Agreement preview" id="pdf"></iframe></div>
 </section>
-<section id="tracking" hidden>
-<h2 tabindex="-1" id="tracking-heading">Track signatures</h2>
-<p id="state" role="status"></p>
-<ul id="mail-status" hidden></ul>
-<a id="invitation" target="_blank" rel="noopener" hidden></a>
-<button class="secondary" type="button" id="refresh" hidden>Try again</button>
-<div id="downloads" hidden>
-<button type="button" data-download="pdf">Download signed agreement</button>
+
+<section id="tracking" class="panel" hidden>
+<div class="sent" id="sent-banner"><svg class="pj-icon green" width="40" height="40" viewBox="0 0 48 48" aria-hidden="true"><circle class="b" cx="28" cy="28" r="17"/><circle class="f" cx="21" cy="21" r="17"/><path class="ws" d="M13 21.5l5.5 5.5 10-10.5" stroke-width="4.5"/></svg><div><b>Sent.</b><span>We email each signer when it's their turn.</span></div></div>
+<div class="page-title"><h2 tabindex="-1" id="tracking-heading">Track signatures</h2>
+<div class="progress" id="progress" hidden><span class="bar"><i id="progress-bar"></i></span><span id="progress-text"></span></div>
+<p id="state" role="status"></p></div>
+<ul id="mail-status" class="people"></ul>
+<a id="invitation" class="button secondary" target="_blank" rel="noopener" hidden></a>
+<div id="downloads" class="actions" hidden>
+<button type="button" class="primary" data-download="pdf">Download signed agreement</button>
 <button class="secondary" type="button" data-download="evidence">Download signing evidence</button>
 </div>
 <div class="actions">
-<button class="secondary" type="button" id="new">New agreement</button>
-<button class="secondary" type="button" id="revoke" hidden>Cancel request</button>
+<button type="button" id="new">New agreement</button>
+<button class="secondary" type="button" id="refresh" hidden>Try again</button>
+<button class="ghost push" type="button" id="revoke" hidden>Cancel request</button>
 </div>
 </section>
-<details id="resume-tools" hidden>
+
+<details id="resume-tools" class="more" hidden>
 <summary>Find another agreement</summary>
-<form id="resume">
-<label>Envelope ID <input id="envelope" required></label>
+<form id="resume" class="find">
+<label class="find">Envelope ID <input id="envelope" required></label>
 <button class="secondary">Find</button>
 </form>
 </details>
+</div>
 </main>
 </body>
 </html>
