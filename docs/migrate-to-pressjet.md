@@ -1,8 +1,22 @@
-# Migrate printed HTML or react-pdf to Pressjet
+# Plan a migration to PressJet
 
 Start with a document people already receive. Keep its CSS, fonts and images beside it, and save
 reference PDFs for representative inputs. Include the longest document and a case with repeated
 table headers.
+
+## Choose the guide for your renderer
+
+| Current renderer | Starting point |
+| --- | --- |
+| Puppeteer or Playwright | [Capture print-ready HTML and replace the browser PDF call](migrations/chromium.md) |
+| Gotenberg | [Move Chromium HTML routes to the PressJet HTTP API](migrations/gotenberg.md) |
+| WeasyPrint | [Keep print CSS and map paged-media behavior](migrations/weasyprint.md) |
+| wkhtmltopdf | [Move print options from command flags into CSS](migrations/wkhtmltopdf.md) |
+| Dompdf | [Keep PHP rendering and replace the PDF export step](migrations/dompdf.md) |
+| react-pdf | [Map document components and validate pagination](migrations/react-pdf.md) |
+| Forme | [Move HTML, JSX, or a hosted render workflow](migrations/forme.md) |
+
+Use [the verification checklist](migrations/verify.md) to compare output and decide whether each template is ready to switch.
 
 ## From Puppeteer
 
@@ -38,11 +52,11 @@ const { pdf, diagnostics } = await renderPdf(renderer, <Invoice data={data} />, 
 ## Run both comparisons
 
 Use a shell with Node.js and Poppler. Download the WASM tarball from the
-[GitHub release](https://github.com/tonysantana1492/pressjet/releases/tag/v0.1.0-beta.6) and
+[GitHub release](https://github.com/tonysantana1492/pressjet/releases/tag/v0.1.0-beta.7) and
 install it alongside the renderers in a clean directory.
 
 ```sh
-npm install react react-dom puppeteer-core @react-pdf/renderer /path/to/pressjet-wasm-0.1.0-beta.6.tgz
+npm install react react-dom puppeteer-core @react-pdf/renderer /path/to/pressjet-wasm-0.1.0-beta.7.tgz
 cp /path/to/pressjet/examples/migration/render.mjs .
 mkdir -p puppeteer react-pdf
 CHROME_PATH=/path/to/chrome node render.mjs puppeteer puppeteer

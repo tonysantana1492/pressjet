@@ -42,6 +42,9 @@ class Links(HTMLParser):
 pages = {}
 canonical_urls = set()
 for path in site.rglob("*.html"):
+    # MkDocs validates its generated documentation independently.
+    if path.is_relative_to(site / "docs"):
+        continue
     parser = Links()
     parser.feed(path.read_text())
     pages[path] = parser

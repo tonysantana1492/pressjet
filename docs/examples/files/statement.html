@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Account statement</title>
+  <style>
+    @page {
+      size: A5;
+      margin: 18mm 15mm 16mm;
+      @top-left { content: element(statement-header); }
+      @bottom-right { content: "Page " counter(page) " of " counter(pages); }
+    }
+    body { margin: 0; font-family: Helvetica, sans-serif; font-size: 10pt; }
+    .running-header { position: running(statement-header); font-weight: bold; }
+    table { width: 100%; border-collapse: collapse; }
+    th, td { border-bottom: 1px solid #b7c8bf; padding: 7pt 4pt; }
+    th { text-align: left; background: #e5eee9; }
+    .amount { text-align: right; }
+    .total { break-inside: avoid; text-align: right; font-weight: bold; }
+  </style>
+</head>
+<body>
+  <div class="running-header">Northline Supply | Account 2048</div>
+  <h1>Account statement</h1>
+  <p>Activity for November 2026</p>
+  <table>
+    <thead><tr><th scope="col">Date</th><th scope="col">Item</th><th scope="col" class="amount">Amount</th></tr></thead>
+    <tbody>
+      <tr><td>Nov 01</td><td>Order NL-7001</td><td class="amount">$25.00</td></tr>
+      <tr><td>Nov 02</td><td>Order NL-7002</td><td class="amount">$25.00</td></tr>
+      <tr><td>Nov 03</td><td>Order NL-7003</td><td class="amount">$25.00</td></tr>
+      <tr><td>Nov 04</td><td>Order NL-7004</td><td class="amount">$25.00</td></tr>
+      <tr><td>Nov 05</td><td>Order NL-7005</td><td class="amount">$25.00</td></tr>
+      <tr><td>Nov 06</td><td>Order NL-7006</td><td class="amount">$25.00</td></tr>
+      <tr><td>Nov 07</td><td>Order NL-7007</td><td class="amount">$25.00</td></tr>
+      <tr><td>Nov 08</td><td>Order NL-7008</td><td class="amount">$25.00</td></tr>
+      <tr><td>Nov 09</td><td>Order NL-7009</td><td class="amount">$25.00</td></tr>
+      <tr><td>Nov 10</td><td>Order NL-7010</td><td class="amount">$25.00</td></tr>
+      <tr><td>Nov 11</td><td>Order NL-7011</td><td class="amount">$25.00</td></tr>
+      <tr><td>Nov 12</td><td>Order NL-7012</td><td class="amount">$25.00</td></tr>
+      <tr><td>Nov 13</td><td>Order NL-7013</td><td class="amount">$25.00</td></tr>
+      <tr><td>Nov 14</td><td>Order NL-7014</td><td class="amount">$25.00</td></tr>
+      <tr><td>Nov 15</td><td>Order NL-7015</td><td class="amount">$25.00</td></tr>
+      <tr><td>Nov 16</td><td>Order NL-7016</td><td class="amount">$25.00</td></tr>
+      <tr><td>Nov 17</td><td>Order NL-7017</td><td class="amount">$25.00</td></tr>
+      <tr><td>Nov 18</td><td>Order NL-7018</td><td class="amount">$25.00</td></tr>
+      <tr><td>Nov 19</td><td>Order NL-7019</td><td class="amount">$25.00</td></tr>
+      <tr><td>Nov 20</td><td>Order NL-7020</td><td class="amount">$25.00</td></tr>
+      <tr><td>Nov 21</td><td>Order NL-7021</td><td class="amount">$25.00</td></tr>
+      <tr><td>Nov 22</td><td>Order NL-7022</td><td class="amount">$25.00</td></tr>
+    </tbody>
+  </table>
+  <p class="total">Total due $550.00</p>
+</body>
+</html>
