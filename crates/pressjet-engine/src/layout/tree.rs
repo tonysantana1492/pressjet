@@ -292,6 +292,7 @@ pub(crate) fn properties_of(kind: &str) -> Option<&'static [&'static str]> {
             "required",
             "style",
             "option",
+            "optionLabel",
             "options",
             "multiple",
             "tabIndex",

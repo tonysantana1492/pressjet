@@ -1125,6 +1125,23 @@ mod tests {
     }
 
     #[test]
+    fn radios_preserve_the_group_name_and_individual_option_names() {
+        let (body, _) = compiled(
+            "<fieldset><legend>Contacto preferido</legend>
+              <label for='mail'>Correo</label>
+              <input type='radio' name='contact' id='mail' value='mail' checked>
+              <input type='radio' name='contact' value='phone' aria-label='Teléfono'>
+             </fieldset>",
+        );
+        let fields = all(&body, &|node| node["type"] == "field");
+        assert_eq!(fields.len(), 2);
+        assert_eq!(fields[0]["properties"]["label"], "Contacto preferido");
+        assert_eq!(fields[1]["properties"]["label"], "Contacto preferido");
+        assert_eq!(fields[0]["properties"]["optionLabel"], "Correo");
+        assert_eq!(fields[1]["properties"]["optionLabel"], "Teléfono");
+    }
+
+    #[test]
     fn inherited_variables_resolve_nested_fallbacks_with_author_importance() {
         let (body, _) = compiled(
             "<style>

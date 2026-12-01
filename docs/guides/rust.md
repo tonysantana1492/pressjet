@@ -45,6 +45,21 @@ This API covers approvals of supported unlocked fields on a single unsigned sour
 Certification and resumed external revisions require their own workflow. The in-memory
 example can write a PDF approved by two separate PKCS#12 identities.
 
+## Package the SDK for release
+
+The release script builds and verifies the `pressjet-engine`, `pressjet-html`, and
+`pressjet` crates from the current Git commit. Supply the Cargo release version and
+an output directory. The script writes the source commit and SHA-256 checksums with
+the archives.
+
+```sh
+scripts/package-rust-sdk.sh 0.1.0-beta.8 ./dist/rust-sdk
+```
+
+Append `--publish` for a registry release after authenticating Cargo with the
+account that owns the release. The release build uses a staging workspace, and the
+three library crates carry the requested version together.
+
 The SDK and each dependency have version and licensing metadata in their Cargo manifests.
 The engine and HTML packages must be available in the selected registry before publishing the
 SDK there. The Git installation works directly from the release branch.

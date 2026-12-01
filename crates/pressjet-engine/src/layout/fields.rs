@@ -31,6 +31,7 @@ enum Kind {
     },
     Radio {
         option: String,
+        option_label: Option<String>,
         value: bool,
         default: bool,
     },
@@ -63,6 +64,14 @@ fn identifier(value: &str) -> bool {
         && value.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
 }
 
+fn field_label(value: &Value) -> Option<&str> {
+    value.as_str().filter(|label| {
+        !label.trim().is_empty()
+            && label.chars().count() <= 150
+            && !label.chars().any(char::is_control)
+    })
+}
+
 impl Field {
     pub(super) fn parse(properties: &Map<String, Value>) -> Result<Self, &'static str> {
         let name = properties
@@ -72,12 +81,7 @@ impl Field {
             .ok_or("field name needs 1 to 64 letters, digits, hyphens or underscores")?;
         let label = properties
             .get("label")
-            .and_then(Value::as_str)
-            .filter(|label| {
-                !label.trim().is_empty()
-                    && label.chars().count() <= 150
-                    && !label.chars().any(char::is_control)
-            })
+            .and_then(field_label)
             .ok_or("field label needs 1 to 150 printable characters")?;
         let style =
             properties.get("style").and_then(Value::as_object).ok_or("field needs a style")?;
@@ -93,6 +97,7 @@ impl Field {
         let kind = properties.get("kind").and_then(Value::as_str).ok_or("field needs a kind")?;
         for (property, applicable) in [
             ("option", kind == "radio"),
+            ("optionLabel", kind == "radio"),
             ("options", matches!(kind, "dropdown" | "listbox")),
             ("multiple", kind == "listbox"),
         ] {
@@ -137,7 +142,15 @@ impl Field {
                         .filter(|option| *option != "Off" && identifier(option))
                         .ok_or("radio widgets need an option identifier other than Off")?
                         .to_owned();
-                    Kind::Radio { option, value, default }
+                    let option_label = properties
+                        .get("optionLabel")
+                        .map(|value| {
+                            field_label(value)
+                                .map(str::to_owned)
+                                .ok_or("radio option label needs 1 to 150 printable characters")
+                        })
+                        .transpose()?;
+                    Kind::Radio { option, option_label, value, default }
                 } else {
                     Kind::Checkbox { value, default }
                 }
@@ -261,7 +274,7 @@ impl Roster {
 
     pub(super) fn register(&mut self, field: &Field) -> Result<(), &'static str> {
         let radio = match &field.kind {
-            Kind::Radio { option, value, default } => Some((option, *value, *default)),
+            Kind::Radio { option, value, default, .. } => Some((option, *value, *default)),
             _ => None,
         };
         use std::collections::hash_map::Entry;
@@ -438,8 +451,12 @@ pub(super) fn add_widgets(
                 "Type" => name("Annot"), "Subtype" => name("Widget"), "F" => 4, "P" => id,
                 "Rect" => vec![x.into(), y.into(), (x+width).into(), (y+height).into()],
             };
+            let widget_label = match &field.kind {
+                Kind::Radio { option_label: Some(label), .. } => label,
+                _ => &field.label,
+            };
             if tagged {
-                widget.set("Contents", text_string(&field.label));
+                widget.set("Contents", text_string(widget_label));
             }
             let mut look = Dictionary::new();
             if let Some(background) = field.appearance.background {
@@ -476,7 +493,7 @@ pub(super) fn add_widgets(
                         "Off" => appearance(document, Marks::Empty)?,
                     })
                 }
-                Kind::Radio { option, value, default } => {
+                Kind::Radio { option, value, default, .. } => {
                     let parent_id =
                         *radio_parents.entry(field.name.as_str()).or_insert_with(|| {
                             let mut parent = dictionary! { "FT" => name("Btn"), "V" => name("Off"),
@@ -561,7 +578,7 @@ pub(super) fn add_widgets(
             widget.set("AP", dictionary! { "N" => normal });
             let widget = document.add_object(widget);
             if let Some(tags) = &mut tags {
-                tags.attach(document, node, id, widget, &field.label)?;
+                tags.attach(document, node, id, widget, widget_label)?;
             }
             let reference = Object::Reference(widget);
             annotations.push(reference.clone());

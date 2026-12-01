@@ -23,6 +23,12 @@ or native tree so keyboard focus follows the surrounding labels and content. Pre
 widget references to that same structure. Test keyboard navigation, labels, values and choices
 with a PDF reader and assistive technology.
 
+For radio groups in HTML, place the inputs in a `fieldset` with a `legend` and give each input
+its own associated label. Pressjet carries the group name and option names into the PDF. In
+native layouts, use `label` for the group and `optionLabel` for each option. Some reader and
+screen reader combinations announce a control's role and state without its label, so include
+these controls in keyboard checks.
+
 Specify row and column header scopes with HTML `th scope="row"` or `th scope="col"`. PressJet
 uses `rowspan` and `colspan` for both layout and table tags. A zero row span extends through
 the remaining rows of its group. Rows joined by a span stay on one page, so keep each joined

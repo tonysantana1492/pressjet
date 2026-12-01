@@ -262,7 +262,7 @@ the widget is clipped in its initial appearance.
 |---|---|
 | `text`, `multiline` | String of up to 200 characters. Multiline accepts line breaks. |
 | `checkbox` | Boolean. |
-| `radio` | Boolean per widget. Use the same name, label and flags for a group. Give each widget a distinct `option` identifier. At most one widget can be selected and at most one can be the default. |
+| `radio` | Boolean per widget. Use the same name, group `label` and flags. Give each widget a distinct `option` identifier and use `optionLabel` to name it for assistive technology. At most one widget can be selected and at most one can be the default. |
 | `dropdown`, `listbox` | An option's export string. A listbox with `multiple: true` takes an array of distinct export strings. Supply 1 to 100 `options` as strings or objects with `value` and `label` keys. |
 | `signature` | Omit the value. A compatible PDF reader can sign the field. |
 

@@ -484,7 +484,11 @@ export interface FieldNode {
     required?: boolean;
     readOnly?: boolean;
     style: Style & { width: number; height: number };
-  } & ({ kind: "text"; value?: string } | { kind: "checkbox"; value?: boolean });
+  } & (
+    | { kind: "text"; value?: string }
+    | { kind: "checkbox"; value?: boolean }
+    | { kind: "radio"; option: string; optionLabel?: string; value?: boolean; defaultValue?: boolean }
+  );
   children: [];
 }
 

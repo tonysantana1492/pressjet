@@ -138,3 +138,21 @@ took 34.48 ms of elapsed time at a median peak RSS of 37,772 KiB in the same set
 Acrobat verification requires an available Acrobat environment. crates.io publication requires
 an account authorized to release the SDK and its engine and HTML dependencies. The existing
 Cargo Git dependency on `release/beta-8` is available in the meantime.
+
+## Radio option names and registry packaging
+
+HTML `fieldset` groups write a group tooltip and an independent label for each option.
+The field name and option identifiers remain stable for value import/export. The PDF/UA-1
+and PDF/UA-2 fixtures preserve `Contacto preferido` as the field tooltip and `Correo`
+and `Teléfono` as their widget and structure labels. The fixtures also retain the
+`Consentimiento` checkbox label. The independent veraPDF profiles accepted the interactive
+and flattened outputs.
+
+Firefox 160.0.1 renders the radio and checkbox labels on their PDF.js annotation sections.
+The focusable inputs inside those sections have no `aria-label`. The text inputs in the
+same PDF receive their label directly. This explains the observed Orca announcements of
+the button state without its name during keyboard navigation. [PDF.js annotation layer](https://github.com/mozilla/pdf.js/blob/master/src/display/annotation_layer.js)
+
+The Rust release script builds the three Cargo packages from a committed source snapshot.
+It verifies their build together and writes checksums and the source commit alongside
+the archives. Publishing uses an authenticated Cargo session.

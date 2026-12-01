@@ -771,6 +771,12 @@
               "type": "string",
               "pattern": "^(?!Off$)[a-zA-Z0-9_-]{1,64}$"
             },
+            "optionLabel": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 150,
+              "description": "Accessible name of this radio option. The label property still names the group."
+            },
             "options": {
               "type": "array",
               "minItems": 1,
@@ -922,11 +928,7 @@
                 ]
               },
               "else": {
-                "not": {
-                  "required": [
-                    "option"
-                  ]
-                }
+                "not": {"anyOf": [{"required": ["option"]}, {"required": ["optionLabel"]}]}
               }
             },
             {

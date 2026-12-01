@@ -189,6 +189,7 @@ def check_widgets(path):
     numbers = root["/ParentTree"]["/Nums"]
     parent = dict(zip(numbers[::2], numbers[1::2]))
     forms = set()
+    option_labels = set()
     widget_order = []
     assert len(pdf.pages) == 2
     linked = False
@@ -208,7 +209,12 @@ def check_widgets(path):
             widget = ref.get_object()
             field = widget.get("/Parent", widget)
             label = field.get_object()["/TU"]
-            assert label.strip() and widget["/Contents"] == label
+            assert label.strip() and widget["/Contents"].strip()
+            if field.get_object()["/T"] == "contact":
+                assert label == "Contacto preferido"
+                option_labels.add(widget["/Contents"])
+            else:
+                assert widget["/Contents"] == label
             element = parent[widget["/StructParent"]]
             form = element.get_object()
             forms.add(element.idnum)
@@ -218,6 +224,7 @@ def check_widgets(path):
             assert form["/K"].raw_get("/Obj") == ref
             assert form["/K"].raw_get("/Pg") == page.indirect_reference
     assert linked and len(forms) == 9
+    assert option_labels == {"Correo", "Teléfono"}
 
     headers = []
     languages = []

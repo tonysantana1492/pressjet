@@ -168,7 +168,7 @@ export function page(
   return { type: "page", properties, children: flattenChildren(children) };
 }
 
-/** Builds a native text or checkbox widget for a page. */
+/** Builds a native text, checkbox or radio widget for a page. */
 export function field(properties: FieldNode["properties"]): FieldNode {
   return { type: "field", properties, children: [] };
 }

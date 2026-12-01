@@ -1656,20 +1656,43 @@ impl Context<'_> {
         Some(image)
     }
 
-    /// A native block and whether its following sibling must start a new page.
+    fn radio_group_label(&self, index: usize) -> Option<String> {
+        let mut ancestor = self.elements[index].parent;
+        while let Some(index) = ancestor {
+            let element = &self.elements[index];
+            if element.name == "fieldset" {
+                let label =
+                    element.attribute("aria-label").filter(|label| !label.trim().is_empty());
+                let text = label.map(str::to_owned).or_else(|| {
+                    let legend = element.children.iter().find_map(|child| match child {
+                        Child::Element(id) if self.elements[*id].name == "legend" => Some(*id),
+                        _ => None,
+                    })?;
+                    Some(element_text(self.elements, legend))
+                })?;
+                let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+                return (!text.is_empty()).then_some(text);
+            }
+            ancestor = element.parent;
+        }
+        None
+    }
+
+    /// Translate a printed HTML control into an interactive PDF field.
     fn form_field(&self, index: usize, kind: &str) -> Value {
         let element = &self.elements[index];
         let attr = |name| element.attribute(name);
         let name = attr("name").expect("named field");
-        let label = attr("aria-label")
-            .filter(|label| !label.trim().is_empty())
-            .or_else(|| {
-                (kind != "radio")
-                    .then(|| attr("id").and_then(|id| self.labels.get(id).map(String::as_str)))
-                    .flatten()
-            })
-            .filter(|label| !label.is_empty())
-            .unwrap_or(name);
+        let explicit_label = attr("aria-label").filter(|label| !label.trim().is_empty());
+        let linked_label = attr("id")
+            .and_then(|id| self.labels.get(id).map(String::as_str))
+            .filter(|label| !label.is_empty());
+        let group_label = (kind == "radio").then(|| self.radio_group_label(index)).flatten();
+        let label = if kind == "radio" {
+            group_label.as_deref().or(explicit_label).unwrap_or(name)
+        } else {
+            explicit_label.or(linked_label).unwrap_or(name)
+        };
         let computed = &self.computed[index];
         let mut style = box_style(computed, self.root_size, None);
         let (width, height) = match kind {
@@ -1696,6 +1719,11 @@ impl Context<'_> {
                 properties["value"] = json!(attr("checked").is_some());
                 if kind == "radio" {
                     properties["option"] = json!(attr("value").unwrap_or("on"));
+                    if let Some(option_label) =
+                        explicit_label.filter(|option| *option != label).or(linked_label)
+                    {
+                        properties["optionLabel"] = json!(option_label);
+                    }
                 }
             }
             "dropdown" | "listbox" => {
