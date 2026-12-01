@@ -1,3 +1,7 @@
+---
+badge: Pilot
+---
+
 # Durable render API pilot
 
 Enable jobs alongside the regular PressJet API by setting `PRESSJET_JOBS_DATABASE_URL` to a
