@@ -28,7 +28,7 @@ const PROPERTIES: Record<Kind, readonly string[]> = {
   page: ["size", "style"],
   view: [...BOX_KEYS, "keepTogether", "level"],
   text: [...BOX_KEYS, "keepTogether", "level", "pageNumberText", "href"],
-  image: [...BOX_KEYS, "src", "inlineBaseline"],
+  image: [...BOX_KEYS, "src", "inlineBaseline", "href"],
   barcode: [...BOX_KEYS, "format", "value", "errorCorrection", "columns"],
 };
 // The keys of the document's `verification` object and the JSON type of each.

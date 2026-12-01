@@ -378,6 +378,8 @@ export interface TextProperties extends BoxProperties {
 
 /** Properties of an {@link ImageNode}. */
 export interface ImageProperties extends BoxProperties {
+  /** HTTP(S) URL or a named destination starting with `#`. */
+  href?: string;
   /** Reserve the parent font's descent after this inline image. */
   inlineBaseline?: boolean;
   /** PNG or JPEG bytes as base64, or a `data:` URL. Never fetched from a network. */

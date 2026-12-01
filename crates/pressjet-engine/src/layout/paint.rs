@@ -466,7 +466,7 @@ fn paint_text(surface: &mut Surface, node: &Node, bounds: Bounds, tags: &mut Tag
 
     surface.set_stroke(None);
 
-    let tagged_links = marking && tags.ua2 && shaped.spans.iter().any(|span| span.href.is_some());
+    let tagged_links = marking && shaped.spans.iter().any(|span| span.href.is_some());
     let mut first_run = 0;
     for line in &node.lines {
         let baseline = origin_y + line.y + line.ascent;
@@ -527,11 +527,7 @@ fn paint_text(surface: &mut Surface, node: &Node, bounds: Bounds, tags: &mut Tag
                 pen += advance;
 
                 // A line break has no shape of its own; drawing it would show the missing-glyph box.
-                let id = if control {
-                    face.shaper().glyph_index(' ').map_or(0, |id| u32::from(id.0))
-                } else {
-                    u32::from(glyph.id)
-                };
+                let id = if control { face.space_glyph() } else { u32::from(glyph.id) };
 
                 glyphs.push(KrillaGlyph::new(
                     GlyphId::new(id),
@@ -798,7 +794,11 @@ fn paint_image(
     bounds: Bounds,
     collect_bounds: bool,
 ) -> Option<Rect> {
-    let picture = node.picture.as_ref()?;
+    let picture = node.picture.as_deref();
+    let vector = node.vector.as_deref();
+    let size = picture
+        .map(|picture| (picture.width, picture.height))
+        .or_else(|| vector.map(super::vector::Vector::size))?;
     let frame = &node.frame;
     let x = bounds.x + frame.padding[LEFT] + frame.border[LEFT];
     let y = bounds.y + frame.padding[TOP] + frame.border[TOP];
@@ -818,25 +818,37 @@ fn paint_image(
     }
 
     let (width, height, x_offset, y_offset) =
-        object_fit(node, (container_width, container_height), (picture.width, picture.height));
+        object_fit(node, (container_width, container_height), size);
     let (left, top) = (x + x_offset, y + y_offset);
-    let (transform, size) = picture.placement(left, top, width, height)?;
     let clip = rounded_path(bounds, corner_radii(node, bounds))?;
     let opacity = node.style.opacity.unwrap_or(1.0).clamp(0.0, 1.0);
 
-    surface.push_clip_path(&clip, &FillRule::NonZero);
-    surface.push_transform(&transform);
-
-    if opacity < 1.0 {
-        surface.push_opacity(NormalizedF32::new(opacity).unwrap_or(NormalizedF32::ONE));
-        surface.draw_image(picture.image.clone(), size);
+    if let Some(picture) = picture {
+        let (transform, size) = picture.placement(left, top, width, height)?;
+        surface.push_clip_path(&clip, &FillRule::NonZero);
+        surface.push_transform(&transform);
+        if opacity < 1.0 {
+            surface.push_opacity(NormalizedF32::new(opacity).unwrap_or(NormalizedF32::ONE));
+            surface.draw_image(picture.image.clone(), size);
+            surface.pop();
+        } else {
+            surface.draw_image(picture.image.clone(), size);
+        }
         surface.pop();
-    } else {
-        surface.draw_image(picture.image.clone(), size);
+        surface.pop();
+    } else if let Some(vector) = vector {
+        surface.push_clip_path(&clip, &FillRule::NonZero);
+        if opacity < 1.0 {
+            surface.push_opacity(NormalizedF32::new(opacity).unwrap_or(NormalizedF32::ONE));
+            surface.push_isolated();
+        }
+        vector.paint(surface, left, top, width, height);
+        if opacity < 1.0 {
+            surface.pop();
+            surface.pop();
+        }
+        surface.pop();
     }
-
-    surface.pop();
-    surface.pop();
 
     if !collect_bounds {
         return None;
@@ -991,22 +1003,39 @@ fn paint_node(
         Kind::Image | Kind::Barcode => {
             let marked = marking.then(|| surface.start_tagged(ContentTag::Other));
 
+            let image_link = node.image_link.as_deref().filter(|_| marking || tags.links_enabled);
             let figure = if node.kind == Kind::Image {
-                paint_image(surface, node, bounds, tags.ua2 && marking)
+                paint_image(surface, node, bounds, (tags.ua2 && marking) || image_link.is_some())
             } else {
                 paint_barcode(surface, node, bounds);
                 None
             };
 
+            let link = figure.zip(image_link);
             if let Some(identifier) = marked {
                 surface.end_tagged();
-                tags.add(node.id, identifier);
-                if let Some(rect) = figure {
+                if let Some((rect, link)) = link {
+                    let content = tags.content.entry(node.id).or_default();
+                    let slot = content.len();
+                    content.push(group(Tag::Link, vec![identifier.into()]).into());
+                    tags.links.push(Link {
+                        rect,
+                        href: Rc::clone(&link.href),
+                        marked: Some((node.id, slot, link.label.clone())),
+                    });
+                } else {
+                    tags.add(node.id, identifier);
+                }
+                if tags.ua2
+                    && let Some(rect) = figure
+                {
                     tags.figures
                         .entry(node.id)
                         .and_modify(|bounds| *bounds = None)
                         .or_insert(Some(BBox::new(tags.page_index, rect)));
                 }
+            } else if let Some((rect, link)) = link {
+                tags.links.push(Link { rect, href: Rc::clone(&link.href), marked: None });
             }
         }
         Kind::Page | Kind::View => {
@@ -1322,7 +1351,7 @@ pub fn write(
                 let Some(TagNode::Group(link)) =
                     tags.content.get_mut(&node).and_then(|groups| groups.get_mut(slot))
                 else {
-                    return Err("Could not associate a PDF/UA-2 annotation with its content".into());
+                    return Err("Could not associate a PDF/UA annotation with its content".into());
                 };
                 link.push(identifier);
                 tagged_annotations.push(super::ua2::LinkAnnotation {

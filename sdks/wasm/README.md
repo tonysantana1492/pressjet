@@ -60,6 +60,23 @@ The package contains the FSL-licensed engine and includes its third-party notice
 
 [Runnable examples](examples/README.md) · [Release spec](../../docs/product-delivery/02-browser-sdk.md)
 
+### Render existing react-pdf components
+
+Install `@react-pdf/renderer` 4.9.2 or newer in the 4.x series and import `renderPdf` from
+`@pressjet/wasm/react-pdf`. Pass it the existing `<Document>` element and the initialized
+PressJet renderer. React reconciles your components, and PressJet lays out and writes the PDF.
+
+```js
+import { renderPdf } from "@pressjet/wasm/react-pdf";
+
+const { pdf, diagnostics } = await renderPdf(renderer, <ExistingInvoice data={invoice} />);
+```
+
+The adapter supports `Document`, `Page`, `View`, `Text`, `Link` and PNG or JPEG data-URL
+`Image` elements. Use A4, A5, Letter, Legal or custom dimensions in points and styles
+supported by the native document format. Dynamic `render` callbacks and other primitives require react-pdf's
+own renderer. Check typography and page breaks with your fixtures before migrating.
+
 ## Publish a tagged package
 
 The release workflow builds, tests and attaches the SDK tarball to GitHub Releases, then queues npm

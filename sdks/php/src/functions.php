@@ -471,6 +471,7 @@ function image(
     ?string $id = null,
     ?bool $hideOnFirstPage = null,
     ?bool $inlineBaseline = null,
+    ?string $href = null,
 ): Image {
     return new Image(
         src: $src,
@@ -485,6 +486,7 @@ function image(
         id: $id,
         hideOnFirstPage: $hideOnFirstPage,
         inlineBaseline: $inlineBaseline,
+        href: $href,
     );
 }
 

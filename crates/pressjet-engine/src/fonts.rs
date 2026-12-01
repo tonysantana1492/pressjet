@@ -18,14 +18,18 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
-use krilla::text::Font;
-use rustybuzz::{Direction, GlyphBuffer, ShapePlan, UnicodeBuffer, script};
+use harfrust::{
+    Direction, FontRef, GlyphBuffer, ShapeOptions, ShapePlan, Shaper, ShaperData, UnicodeBuffer,
+    script,
+};
+use krilla::text::{Font, GlyphId, KrillaGlyph};
+
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
 self_cell::self_cell!(
     /// A shaping face over font bytes it owns.
-    struct Shaper {
+    struct FontFaces {
         owner: Arc<[u8]>,
 
         #[covariant]
@@ -33,7 +37,11 @@ self_cell::self_cell!(
     }
 );
 
-type ShapingFace<'a> = rustybuzz::Face<'a>;
+struct ShapingFace<'a> {
+    metrics: ttf_parser::Face<'a>,
+    font: FontRef<'a>,
+    shaper: ShaperData,
+}
 
 /// A font family of the catalog a document renders with: an index into its family names.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -69,7 +77,7 @@ impl Family {
 }
 
 pub struct Face {
-    shaper: Shaper,
+    faces: FontFaces,
     // Immutable OpenType plans for our two most frequent left-to-right segments.
     latin_plan: OnceLock<ShapePlan>,
     neutral_plan: OnceLock<ShapePlan>,
@@ -91,15 +99,58 @@ pub struct Face {
 }
 
 impl Face {
-    pub fn shaper(&self) -> &rustybuzz::Face<'_> {
-        self.shaper.borrow_dependent()
+    fn shaper(&self) -> Shaper<'_> {
+        let face = self.faces.borrow_dependent();
+        face.shaper.shaper(&face.font).build()
+    }
+
+    fn metrics(&self) -> &ttf_parser::Face<'_> {
+        &self.faces.borrow_dependent().metrics
+    }
+
+    pub fn space_glyph(&self) -> u32 {
+        self.metrics().glyph_index(' ').map_or(0, |id| u32::from(id.0))
+    }
+
+    pub fn flow_glyphs(&self, text: &str) -> Vec<KrillaGlyph> {
+        let mut buffer = UnicodeBuffer::new();
+        buffer.push_str(text);
+        buffer.guess_segment_properties();
+        let rtl = buffer.direction() == Direction::RightToLeft;
+        let shaped = self.shaper().shape(buffer, ShapeOptions::new());
+        let positions = shaped.glyph_positions();
+        let mut groups = shaped.glyph_infos().chunk_by(|a, b| a.cluster == b.cluster).peekable();
+        let mut glyphs = Vec::with_capacity(positions.len());
+        let mut previous = text.len();
+        while let Some(group) = groups.next() {
+            let start = group[0].cluster as usize;
+            let end = if rtl {
+                std::mem::replace(&mut previous, start)
+            } else {
+                groups.peek().map_or(text.len(), |next| next[0].cluster as usize)
+            };
+            let offset = glyphs.len();
+            let units = self.units_per_em;
+            glyphs.extend(group.iter().zip(&positions[offset..]).map(|(info, pos)| {
+                KrillaGlyph::new(
+                    GlyphId::new(info.glyph_id),
+                    pos.x_advance as f32 / units,
+                    pos.x_offset as f32 / units,
+                    pos.y_offset as f32 / units,
+                    pos.y_advance as f32 / units,
+                    start..end,
+                    None,
+                )
+            }));
+        }
+        glyphs
     }
 
     /// The part of a CSS line box below its baseline, in points. Use the face's
     /// own metrics rather than the standard-PDF metrics used to shape native text.
     pub fn inline_descent(&self, size: f32, line_height: Option<f32>) -> f32 {
         const CSS_PIXEL: f32 = 0.75;
-        let metrics = self.shaper().tables().hhea;
+        let metrics = self.metrics().tables().hhea;
         let scale = size / (self.units_per_em * CSS_PIXEL);
         let ascent = (f32::from(metrics.ascender) * scale).ceil();
         let descent = (-f32::from(metrics.descender) * scale).ceil();
@@ -120,7 +171,7 @@ impl Face {
     pub fn covers(&self, character: char) -> bool {
         match self.ascii.get(character as usize) {
             Some(covered) => *covered,
-            None => self.shaper().glyph_index(character).is_some(),
+            None => self.metrics().glyph_index(character).is_some(),
         }
     }
 
@@ -131,11 +182,15 @@ impl Face {
         italic: bool,
         standard_metrics: Option<(f32, f32)>,
     ) -> Option<Face> {
-        let shaper =
-            Shaper::try_new(data.clone(), |data| rustybuzz::Face::from_slice(data, 0).ok_or(()))
-                .ok()?;
-        let face = shaper.borrow_dependent();
-        let units_per_em = face.units_per_em() as f32;
+        let faces = FontFaces::try_new(data.clone(), |data| {
+            let metrics = ttf_parser::Face::parse(data, 0).map_err(|_| ())?;
+            let font = FontRef::new(data).map_err(|_| ())?;
+            let shaper = ShaperData::new(&font);
+            Ok::<_, ()>(ShapingFace { metrics, font, shaper })
+        })
+        .ok()?;
+        let face = &faces.borrow_dependent().metrics;
+        let units_per_em = f32::from(face.units_per_em());
 
         let (ascent, descent, line_gap) = match standard_metrics {
             Some((ascent, descent)) => (ascent / 1000.0, descent / 1000.0, 0.0),
@@ -150,7 +205,7 @@ impl Face {
             }
         };
 
-        let metrics = |found: Option<rustybuzz::ttf_parser::LineMetrics>, fallback: (f32, f32)| {
+        let metrics = |found: Option<ttf_parser::LineMetrics>, fallback: (f32, f32)| {
             found.map_or(fallback, |line| {
                 (
                     f32::from(line.position) / units_per_em,
@@ -168,7 +223,7 @@ impl Face {
         let font = Font::new(bytes.into(), 0)?;
 
         Some(Face {
-            shaper,
+            faces,
             latin_plan: OnceLock::new(),
             neutral_plan: OnceLock::new(),
             font,
@@ -383,21 +438,21 @@ impl Fonts {
             buffer.set_post_context(after);
         }
         buffer.set_direction(if rtl { Direction::RightToLeft } else { Direction::LeftToRight });
+        buffer.guess_segment_properties();
 
         let face = &self.faces[face_id];
+        let shaper = face.shaper();
         if rtl {
-            return rustybuzz::shape(face.shaper(), &[], buffer);
+            return shaper.shape(buffer, ShapeOptions::new());
         }
-        buffer.guess_segment_properties();
         let (slot, script) = match buffer.script() {
             script::LATIN => (&face.latin_plan, Some(script::LATIN)),
             script::UNKNOWN => (&face.neutral_plan, None),
-            _ => return rustybuzz::shape(face.shaper(), &[], buffer),
+            _ => return shaper.shape(buffer, ShapeOptions::new()),
         };
-        let plan = slot.get_or_init(|| {
-            ShapePlan::new(face.shaper(), Direction::LeftToRight, script, None, &[])
-        });
-        rustybuzz::shape_with_plan(face.shaper(), plan, buffer)
+        let plan =
+            slot.get_or_init(|| ShapePlan::new(&shaper, Direction::LeftToRight, script, None, &[]));
+        shaper.shape(buffer, ShapeOptions::new().plan(Some(plan)))
     }
 
     /// Selects a face as CSS font matching does: the style first (an italic face, else an
@@ -488,10 +543,9 @@ fn cached_face(
 /// What a font file says about itself: its family name, weight and whether it is italic. Fonts
 /// whose license forbids embedding them in a document are refused.
 fn describe(data: &[u8]) -> Result<(String, f32, bool), String> {
-    let face =
-        rustybuzz::ttf_parser::Face::parse(data, 0).map_err(|_| "a font could not be read")?;
+    let face = ttf_parser::Face::parse(data, 0).map_err(|_| "a font could not be read")?;
 
-    if face.permissions() == Some(rustybuzz::ttf_parser::Permissions::Restricted) {
+    if face.permissions() == Some(ttf_parser::Permissions::Restricted) {
         return Err("a font's license does not allow embedding it".into());
     }
 
@@ -501,8 +555,8 @@ fn describe(data: &[u8]) -> Result<(String, f32, bool), String> {
             .filter(|name| name.name_id == id && name.is_unicode())
             .find_map(|name| name.to_string())
     };
-    let family = name(rustybuzz::ttf_parser::name_id::TYPOGRAPHIC_FAMILY)
-        .or_else(|| name(rustybuzz::ttf_parser::name_id::FAMILY))
+    let family = name(ttf_parser::name_id::TYPOGRAPHIC_FAMILY)
+        .or_else(|| name(ttf_parser::name_id::FAMILY))
         .ok_or("a font has no family name")?;
 
     Ok((family, f32::from(face.weight().to_number()), face.is_italic()))
@@ -646,12 +700,14 @@ mod tests {
         for family in [Family::HELVETICA, Family::from_name("Archivo").unwrap()] {
             let (id, _) = catalog.resolve(family, 400.0, false);
             for text in ["Page 12", "€ 1.234", "Ελλάδα", "office naïve", "", "42"] {
-                let mut buffer = rustybuzz::UnicodeBuffer::new();
+                let mut buffer = harfrust::UnicodeBuffer::new();
                 buffer.push_str(text);
-                buffer.set_direction(rustybuzz::Direction::LeftToRight);
-                let expected = rustybuzz::shape(catalog.face(id).shaper(), &[], buffer);
+                buffer.set_direction(harfrust::Direction::LeftToRight);
+                buffer.guess_segment_properties();
+                let expected =
+                    catalog.face(id).shaper().shape(buffer, harfrust::ShapeOptions::new());
                 let actual = catalog.shape(id, text);
-                let glyphs = |b: &rustybuzz::GlyphBuffer| {
+                let glyphs = |b: &harfrust::GlyphBuffer| {
                     b.glyph_infos()
                         .iter()
                         .zip(b.glyph_positions())
