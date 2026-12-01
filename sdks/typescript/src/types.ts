@@ -356,24 +356,34 @@ export interface BoxProperties {
   id?: string;
 }
 
-/** Properties of a {@link ViewNode}. */
-export interface ViewProperties extends BoxProperties {
-  /** Move the view together when it fits on a page. Taller views may split. */
+interface TaggedBlockProperties extends BoxProperties {
+  /** Keep the block on one page when it fits. Taller blocks may split. */
   keepTogether?: boolean;
   /** A heading's level. */
   level?: HeadingLevel;
+  /** Language of this block or text span. */
+  lang?: string;
+  /** Which neighboring cells a header describes. */
+  headerScope?: "row" | "column" | "both";
+  /** Number of columns this tagged cell occupies. */
+  columnSpan?: number;
+  /** Number of rows this tagged cell occupies in the author-supplied layout. */
+  rowSpan?: number;
+  /** Identifier of this header within its table. */
+  tableHeaderId?: string;
+  /** Header identifiers associated with this cell in the same table. */
+  headers?: readonly string[];
 }
 
+/** Properties of a {@link ViewNode}. */
+export interface ViewProperties extends TaggedBlockProperties {}
+
 /** Properties of a {@link TextNode}. */
-export interface TextProperties extends BoxProperties {
+export interface TextProperties extends TaggedBlockProperties {
   /** Space reserved beside the first lines of the text, in points. */
   floatExclusion?: { side: "left" | "right"; width: number; height: number };
   /** An HTTP(S) URL or a named destination starting with #. */
   href?: string;
-  /** Keep the text on one page when it fits; taller text still breaks. */
-  keepTogether?: boolean;
-  /** A heading's level. */
-  level?: HeadingLevel;
   /** Replaces the children with this template; `{pageNumber}` and `{totalPages}` are filled in. */
   pageNumberText?: string;
 }

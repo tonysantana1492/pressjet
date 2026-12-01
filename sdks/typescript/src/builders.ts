@@ -173,12 +173,22 @@ export function field(properties: FieldNode["properties"]): FieldNode {
   return { type: "field", properties, children: [] };
 }
 
-/** Builds a flexbox container. */
-export function view(options: ViewOptions = {}, ...children: readonly Children<BlockNode>[]): ViewNode {
+function taggedBlockProperties(options: ViewOptions): ViewProperties {
   const properties: ViewProperties = boxProperties(options);
   if (options.keepTogether !== undefined) properties.keepTogether = options.keepTogether;
   if (options.level !== undefined) properties.level = options.level;
-  return { type: "view", properties, children: flattenChildren(children) };
+  if (options.lang !== undefined) properties.lang = options.lang;
+  if (options.headerScope !== undefined) properties.headerScope = options.headerScope;
+  if (options.columnSpan !== undefined) properties.columnSpan = options.columnSpan;
+  if (options.rowSpan !== undefined) properties.rowSpan = options.rowSpan;
+  if (options.tableHeaderId !== undefined) properties.tableHeaderId = options.tableHeaderId;
+  if (options.headers !== undefined) properties.headers = options.headers;
+  return properties;
+}
+
+/** Builds a flexbox container. */
+export function view(options: ViewOptions = {}, ...children: readonly Children<BlockNode>[]): ViewNode {
+  return { type: "view", properties: taggedBlockProperties(options), children: flattenChildren(children) };
 }
 
 /** Builds a paragraph, or a span when nested in another text. Numbers become strings. */
@@ -186,9 +196,7 @@ export function text(options: TextOptions = {}, ...children: readonly Children<T
   const inline: InlineNode[] = flattenChildren(children).map((child) =>
     typeof child === "number" ? String(child) : child,
   );
-  const properties: TextProperties = boxProperties(options);
-  if (options.keepTogether !== undefined) properties.keepTogether = options.keepTogether;
-  if (options.level !== undefined) properties.level = options.level;
+  const properties: TextProperties = taggedBlockProperties(options);
   if (options.href !== undefined) properties.href = options.href;
   if (options.floatExclusion !== undefined) properties.floatExclusion = options.floatExclusion;
   return { type: "text", properties, children: inline };

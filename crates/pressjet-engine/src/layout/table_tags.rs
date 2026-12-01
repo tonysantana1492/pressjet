@@ -15,7 +15,7 @@ pub(super) struct Cell {
     resolved: Vec<u32>,
 }
 
-fn header_name(value: &Value) -> Option<&str> {
+pub(crate) fn header_name(value: &Value) -> Option<&str> {
     value.as_str().filter(|name| {
         (1..=64).contains(&name.len())
             && name.bytes().all(|byte| byte.is_ascii_alphanumeric() || b"_.:-".contains(&byte))

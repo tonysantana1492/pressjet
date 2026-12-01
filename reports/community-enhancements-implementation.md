@@ -9,7 +9,8 @@ the first set of PDF/UA improvements.
 - The HTML compiler and tagged painter preserve inline language changes and explicit table
   header associations. Header IDs are scoped to their logical table. The writer checks
   duplicates, unknown targets and cycles before emitting references. Native layouts can
-  declare semantic row spans.
+  declare semantic row spans. The Rust and TypeScript template compilers preserve the
+  same table attributes. TypeScript and PHP view and text builders expose the attributes directly.
 - The `pressjet` Cargo SDK takes borrowed PDFs and caller-owned images and binary fonts.
   It exposes native and HTML rendering, forms and accessibility, templates, merge, signing
   and redaction with typed errors. It reuses the engine and HTML compiler and introduces no
@@ -30,15 +31,19 @@ the first set of PDF/UA improvements.
   language tags, and forward and reverse links between the structure tree and PDF widgets.
 - The SDK example rendered and filled a tagged intake form, generated a redaction preview,
   signed, and saved two sequential approvals by different synthetic PKCS#12 identities.
-  Poppler `pdfsig` verified both signatures. veraPDF accepted the form before and after the
-  two approval revisions. Certificate trust in a real deployment depends on the recipient.
+  Poppler `pdfsig` verified both signatures. The recipient verifier also accepted both
+  approval revisions with the synthetic trust anchors. veraPDF accepted the form before
+  and after the approvals. Certificate trust in a real deployment depends on the recipient.
 - Chromium's built-in PDF viewer displayed the builder preview. The browser check exercised
   drag-and-drop, keyboard reorder, form and signature fields, table insertion, JSON import
   and export, and a byte-for-byte match between preview and download. The existing browser
   worker also re-rendered the 1- and 200-page invoice examples.
-- The serial workspace run passed 220 tests, including the doctest, SDK integration tests,
+- The serial workspace run passed 221 tests, including the doctest, SDK integration tests,
   signed-input rejection regressions, and the service startup and queue tests. One service
   test timed out during startup in the earlier parallel run and passed in the serial rerun.
+- The TypeScript SDK passed all 94 tests, including the tests against a live native server
+  and the signing workflow with a synthetic certificate.
+- PHPStan passed and the PHP SDK passed all 104 PHPUnit tests against a live native server.
 - The redaction regression script passed OCR, PDF object inspection, and CLI workflow
   checks against native source files with incremental revisions at 0° and 90° rotations.
 - MuPDF and PDFium edited and reopened the same form, preserving values, labels, and flags.
@@ -56,15 +61,15 @@ warmups. Here are the medians of the full CLI operation, including startup and f
 
 | Measurement | Before (`d1439cb`) | This update |
 | --- | ---: | ---: |
-| Elapsed time | 90.53 ms | 90.81 ms |
-| User + system CPU time | 80 ms | 80 ms |
-| Peak RSS | 44,308 KiB | 46,600 KiB |
+| Elapsed time | 98.95 ms | 99.48 ms |
+| User + system CPU time | 98.06 ms | 98.85 ms |
+| Peak RSS | 44,188 KiB | 47,000 KiB |
 | PDF size | 90,683 bytes | 90,683 bytes |
 
 All runs emitted identical PDF bytes, with SHA-256
 `08931f48f6c12d6feb3408ff458acee5b2f5c0d16330678c048eca6b74392160`.
 The input SHA-256 was `be808d4687654c72a4c2ebb01fd25ec45763c9641bead9c9f64d30fb24d78b82`.
-The CPU counter reports in 10 ms increments. Peak RSS increased by 2.24 MiB (about 5.2%).
+Peak RSS increased by 2.75 MiB (about 6.4%).
 These measurements cover local development builds. Run
 `cargo run -p pressjet --example compare-render -- path/to/invoice-batch-20.json` to compare
 the entry points in process. In the same development environment their medians over 21
@@ -76,12 +81,14 @@ byte budget. Both produced the same output.
 - `crates/pressjet-engine`, `crates/pressjet-html`, and `spec/document.schema.json` contain
   the paint, table, language, resource, merge, and approval changes.
 - `crates/pressjet` contains the SDK, its integration tests, and the executable examples.
+- `sdks/typescript` and `sdks/php` include the updated authoring properties and schema checks.
 - `web/template-builder`, `web/assets/render-worker.js`, and `tools/site/check-builder.mjs`
   contain the editor, its existing worker entry point, and its WASM integration check.
 - `bench/pdf-profiles/check-native.py`, `.github/workflows`, `docs`, and `mkdocs.yml`
   include the fixture validation, release checks, and public usage and signing guides.
 - `Dockerfile` includes the SDK manifest and stub in the server image's dependency cache
-  stage. Cargo verified the resulting manifest-only workspace with `--locked`.
+  stage. Cargo verified the resulting manifest-only workspace with `--locked` and the
+  AMD64 Docker image built successfully.
 
 The new approval operation accepts only predeclared unsigned fields without lock rules.
 Signed documents remain protected from full-document rewrites. The redaction regression

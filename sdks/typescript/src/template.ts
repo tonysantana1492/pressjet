@@ -23,11 +23,22 @@ const CHILDREN: Record<Kind, readonly Kind[]> = {
   barcode: [],
 };
 const BOX_KEYS = ["style", "wrap", "break", "fixed", "hideOnFirstPage", "keepWithNext", "role", "alt", "id"];
+const TAGGED_BLOCK_KEYS = [
+  "keepTogether",
+  "level",
+  "lang",
+  "headerScope",
+  "columnSpan",
+  "rowSpan",
+  "tableHeaderId",
+  "headers",
+];
+const HEADER_NAME = /^[A-Za-z0-9_.:-]{1,64}$/;
 const PROPERTIES: Record<Kind, readonly string[]> = {
   document: ["title", "author", "lang", "created", "conformance", "verification", "facturX"],
   page: ["size", "style"],
-  view: [...BOX_KEYS, "keepTogether", "level"],
-  text: [...BOX_KEYS, "keepTogether", "level", "pageNumberText", "href", "floatExclusion"],
+  view: [...BOX_KEYS, ...TAGGED_BLOCK_KEYS],
+  text: [...BOX_KEYS, ...TAGGED_BLOCK_KEYS, "pageNumberText", "href", "floatExclusion"],
   image: [...BOX_KEYS, "src", "inlineBaseline", "href"],
   barcode: [...BOX_KEYS, "format", "value", "errorCorrection", "columns"],
 };
@@ -246,6 +257,26 @@ function readProperties(
       }
       units += 1;
       props[key] = value;
+    } else if (key === "columnSpan" || key === "rowSpan") {
+      if (typeof value !== "number" || !Number.isInteger(value) || value < 1 || value > 64) {
+        fail(path, `${key} must be an integer from 1 to 64`);
+      }
+      units += 2;
+      props[key] = value;
+    } else if (key === "headers") {
+      if (!Array.isArray(value) || value.length < 1 || value.length > 64) {
+        fail(path, "headers must list 1 to 64 distinct header names");
+      }
+      const names = new Set<string>();
+      for (let index = 0; index < value.length; index++) {
+        const name = own(value, index, path);
+        if (typeof name !== "string" || !HEADER_NAME.test(name) || names.has(name)) {
+          fail(path, "headers must list 1 to 64 distinct header names");
+        }
+        names.add(name);
+        units += name.length;
+      }
+      props[key] = [...names];
     } else if (key === "conformance" && Array.isArray(value)) {
       if (value.length > 2) fail(path, "conformance lists at most 2 standards");
       const standards: string[] = [];
@@ -306,6 +337,10 @@ function readProperties(
       if (key === "size" && (value.length > 64 || !PAGE_SIZE.test(value))) fail(path, "unknown page size");
       if (key === "src" && !embeddedImage(value)) fail(path, "image src must be embedded base64");
       if (key === "value") barcodeValue(value, path);
+      if (key === "tableHeaderId" && !HEADER_NAME.test(value)) fail(path, "invalid table header name");
+      if (key === "headerScope" && !["row", "column", "both"].includes(value)) {
+        fail(path, "headerScope must be row, column or both");
+      }
       units += value.length;
       props[key] = value;
     }

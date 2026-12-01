@@ -19,6 +19,12 @@ final class View extends Node
         'keepWithNext',
         'role',
         'level',
+        'lang',
+        'headerScope',
+        'columnSpan',
+        'rowSpan',
+        'tableHeaderId',
+        'headers',
         'alt',
         'id',
     ];

@@ -11,6 +11,7 @@ mod paint;
 pub mod style;
 mod table;
 mod table_tags;
+pub(crate) use table_tags::header_name as table_header_name;
 pub mod text;
 pub(crate) mod tree;
 mod ua2;
