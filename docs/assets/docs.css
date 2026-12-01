@@ -1,0 +1,65 @@
+:root {
+  --md-text-font: system-ui, sans-serif;
+  --md-code-font: ui-monospace, SFMono-Regular, Consolas, monospace;
+}
+
+[data-md-color-primary="custom"] {
+  --md-primary-fg-color: #203832;
+  --md-typeset-a-color: #286456;
+}
+
+[data-md-color-accent="custom"] {
+  --md-accent-fg-color: #a4381f;
+}
+
+[data-md-color-scheme="slate"][data-md-color-primary="custom"] {
+  --md-primary-fg-color: #203832;
+  --md-hue: 159;
+  --md-accent-fg-color: #ff9a80;
+  --md-typeset-a-color: #a5d4bd;
+}
+
+.md-header__button.md-logo img {
+  border-radius: .22rem;
+}
+
+.md-typeset h1 {
+  color: var(--md-default-fg-color);
+  font-weight: 720;
+  letter-spacing: -.025em;
+}
+
+.md-typeset h2 {
+  font-weight: 660;
+}
+
+.md-typeset a:hover {
+  text-decoration: underline;
+}
+
+.md-typeset blockquote {
+  border-left-color: var(--md-typeset-a-color);
+}
+
+.md-nav--primary > .md-nav__list > .md-nav__item > .md-nav__link {
+  font-weight: 640;
+}
+
+.md-nav--primary .md-nav__link--active {
+  font-weight: 670;
+}
+
+.md-nav--primary .md-nav--secondary {
+  border-inline-start: 1px solid var(--md-default-fg-color--lightest);
+  margin-inline-start: .6rem;
+}
+
+@media screen and (min-width: 76.25em) {
+  .md-sidebar--primary {
+    width: 15rem;
+  }
+
+  .md-content {
+    max-width: 48rem;
+  }
+}
