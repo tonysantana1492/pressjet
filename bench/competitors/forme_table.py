@@ -71,7 +71,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check", action="store_true")
     args = parser.parse_args()
-    path = ROOT / "web/index.html"
+    path = ROOT / "web/benchmarks/index.html"
     html = path.read_text()
     updated = html
     assets = ROOT / "web/assets"

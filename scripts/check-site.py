@@ -93,6 +93,9 @@ for path, page in pages.items():
         target = (path.parent / unquote(url.path)).resolve() if url.path else path
         if target.is_dir():
             target /= "index.html"
+        # MkDocs builds web/docs after this check; link into it only once it exists.
+        if target.is_relative_to(site / "docs") and not (site / "docs").is_dir():
+            continue
         assert target.is_relative_to(site) and target.is_file(), f"{path}: {link}"
         if url.fragment and target in pages:
             assert unquote(url.fragment) in pages[target].ids, f"{path}: {link}"

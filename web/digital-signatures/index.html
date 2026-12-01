@@ -9,6 +9,7 @@
     <meta name="robots" content="index, follow, max-image-preview:large" />
     <link rel="canonical" href="https://pressjet.dev/digital-signatures/" />
     <link rel="icon" href="../pressjet-icon.svg" />
+    <link rel="preload" href="../assets/fonts/Geist-Variable.woff2" as="font" type="font/woff2" crossorigin />
     <link rel="stylesheet" href="../assets/site.css" />
     <link rel="stylesheet" href="../assets/code.css" />
     <meta property="og:type" content="website" />
@@ -34,18 +35,23 @@
       }
     </script>
   </head>
-  <body>
-    <header>
-      <div class="wrap">
-        <a class="brand" href="../"><img src="../pressjet-icon.svg" alt="" />Pressjet</a>
-        <nav aria-label="Navigation">
-          <a href="../#benchmarks">Benchmarks</a>
-          <a href="../blog/">Blog</a>
-          <a href="../beta.html">Install beta</a>
-        </nav>
+  <body data-nav="">
+    <!-- site-header -->
+    <a class="skip" href="#main">Skip to content</a>
+    <header class="site-header">
+      <div class="bar">
+        <a class="brand" href="../"><img src="../pressjet-icon.svg" alt="" width="34" height="34" />PressJet</a>
+        <nav class="site-nav" aria-label="Main"><a href="../benchmarks/">Benchmarks</a><a href="../use-cases/">Use cases</a><a href="../features/">Features</a><a href="../signing/">Signing</a><a href="../playground/">Playground</a><a href="../docs/">Docs</a><a href="../blog/">Blog</a></nav>
+        <div class="header-actions">
+          <a class="gh" href="https://github.com/tonysantana1492/pressjet">GitHub<span class="ext" aria-hidden="true"></span></a>
+          <a class="btn ink sm" href="../get-started/">Get started</a>
+          <button class="menu-toggle" type="button" aria-expanded="false" aria-controls="mobile-menu" aria-label="Open menu"><svg class="open" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg><svg class="close" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+        </div>
       </div>
+      <nav class="mobile-menu" id="mobile-menu" aria-label="Main menu" hidden><a class="item" href="../benchmarks/">Benchmarks</a><a class="item" href="../use-cases/">Use cases</a><a class="item" href="../features/">Features</a><a class="item" href="../signing/">Signing</a><a class="item" href="../playground/">Playground</a><a class="item" href="../docs/">Docs</a><a class="item" href="../blog/">Blog</a><div class="row"><a class="btn sm" href="https://github.com/tonysantana1492/pressjet">GitHub<span class="ext" aria-hidden="true"></span></a><a class="btn sm" href="../beta.html">Install beta</a></div></nav>
     </header>
-    <main class="wrap">
+    <!-- /site-header -->
+    <main id="main" class="wrap">
       <section class="hero guide-hero">
         <div>
           <nav class="guide-breadcrumb micro" aria-label="Breadcrumb">
@@ -89,7 +95,7 @@ const response = await fetch("http://localhost:8080/v1/sign", {
 });
 if (!response.ok) throw new Error(await response.text());
 await writeFile("signed-agreement.pdf", Buffer.from(await response.arrayBuffer()));</code></pre>
-            <a href="https://github.com/tonysantana1492/pressjet/blob/main/docs/self-hosting.md#signing">Configure the signing certificate ↗</a>
+            <a href="../docs/self-hosting/#signing">Configure the signing certificate<span class="ext" aria-hidden="true"></span></a>
           </article>
           <article class="panel">
             <h3>Verify the signature and certificate</h3>
@@ -103,21 +109,27 @@ await writeFile("signed-agreement.pdf", Buffer.from(await response.arrayBuffer()
         <div class="sectionhead"><h2 id="pilot-title">Collect ordered acceptances</h2></div>
         <p class="intro">The local signing pilot sends an agreement to up to 32 signers in order, then publishes the certified PDF and signed evidence. Build it from source with PostgreSQL and a signing worker.</p>
         <div class="cta">
-          <a class="btn" href="../#signing">See the signing workflow</a>
-          <a class="btn alt" href="https://github.com/tonysantana1492/pressjet/blob/main/docs/signing.md">Read the pilot setup ↗</a>
+          <a class="btn" href="../signing/">See the signing workflow</a>
+          <a class="btn alt" href="../docs/signing/">Read the pilot setup<span class="ext" aria-hidden="true"></span></a>
         </div>
       </section>
     </main>
+    <!-- site-footer -->
     <footer class="site-footer">
-      <div class="wrap footer-layout">
-        <a class="brand" href="../"><img src="../pressjet-icon.svg" alt="" />Pressjet</a>
-        <nav class="footer-links" aria-label="Footer">
-          <a href="../#benchmarks">Benchmarks</a>
-          <a href="../html-to-pdf/">HTML to PDF</a>
-          <a href="../blog/">Blog</a>
-          <a href="../beta.html">Install beta</a>
-        </nav>
+      <div class="wrap">
+        <div class="footer-cols">
+          <div class="footer-about">
+            <a class="brand" href="../"><img src="../pressjet-icon.svg" alt="" width="30" height="30" />PressJet</a>
+            <span>A self-hosted engine that turns JSON and HTML into signed, accessible PDFs.</span>
+          </div>
+          <nav aria-label="Product"><b>Product</b><a href="../features/">Features</a><a href="../signing/">Signing</a><a href="../benchmarks/">Benchmarks</a><a href="../playground/">Playground</a><a href="../template-builder/">Template builder</a></nav>
+          <nav aria-label="Developers"><b>Developers</b><a href="../get-started/">Get started</a><a href="../beta.html">Install beta</a><a href="../docs/">Docs</a><a href="../html-to-pdf/">HTML to PDF</a><a href="https://github.com/tonysantana1492/pressjet">GitHub</a></nav>
+          <nav aria-label="Learn"><b>Learn</b><a href="../use-cases/">Use cases</a><a href="../digital-signatures/">Digital signatures</a><a href="../blog/">Blog</a><a href="https://github.com/sponsors/tonysantana1492">Sponsor</a></nav>
+        </div>
+        <div class="footer-base"><span>© 2026 Tony Santana. PressJet is a project by Tony Santana.</span><a href="../assets/NOTICES.txt">Logo and font notices</a></div>
       </div>
     </footer>
+    <!-- /site-footer -->
+    <script type="module" src="../assets/common.js"></script>
   </body>
 </html>
