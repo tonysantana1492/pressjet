@@ -272,9 +272,15 @@
   letter-spacing: -0.03em;
   text-decoration: none;
 }
+.entryfoot .titlelink {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+}
 .entryfoot .titlelink::after {
-  content: " →";
-  color: var(--accent);
+  width: 20px;
+  height: 20px;
+  background: var(--accent);
 }
 .entryfoot a:last-child {
   color: var(--mist);
@@ -370,6 +376,10 @@
   color: var(--ink);
 }
 .side-card.related a {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
   padding: 8px 10px;
   margin-inline: -10px;
   border-radius: 10px;
@@ -380,9 +390,20 @@
 .side-card.related a:hover {
   background: var(--chip);
 }
-.side-card.related a::after {
-  content: " →";
-  color: var(--accent-ink);
+.side-card.related a::after,
+.entryfoot .titlelink::after {
+  content: "";
+  flex: none;
+  width: 16px;
+  height: 16px;
+  background: var(--accent-ink);
+  -webkit-mask: url('data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path d="M3 8h10M9 4l4 4-4 4" fill="none" stroke="black" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>') center / contain no-repeat;
+  mask: url('data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path d="M3 8h10M9 4l4 4-4 4" fill="none" stroke="black" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>') center / contain no-repeat;
+  transition: transform 0.15s ease;
+}
+.side-card.related a:hover::after,
+.entryfoot .titlelink:hover::after {
+  transform: translateX(3px);
 }
 
 @media (max-width: 999px) {

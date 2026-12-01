@@ -3169,3 +3169,10 @@ a:hover > .ext {
 .code-editor .monaco-editor .overflow-guard {
   border-radius: inherit;
 }
+
+.search-icon {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  color: var(--muted);
+}
