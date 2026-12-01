@@ -29,10 +29,11 @@ names it and its place (`invalid_document`, see [errors](errors.md)). Nothing is
 | Node | Properties | Children |
 | --- | --- | --- |
 | `document` | `title`, `author`, `lang`, `created`, `conformance`, `verification` | one or more `page` |
-| `page` | `size`, `style` | `view`, `text`, `image`, `barcode`, `table` |
-| `view` | `style`, `fixed`, `hideOnFirstPage`, `wrap`, `break`, `keepTogether`, `keepWithNext`, `role`, `level`, `alt`, `id` | `view`, `text`, `image`, `barcode`, `table` |
+| `page` | `size`, `style` | `view`, `text`, `image`, `svg`, `barcode`, `table` |
+| `view` | `style`, `fixed`, `hideOnFirstPage`, `wrap`, `break`, `keepTogether`, `keepWithNext`, `role`, `level`, `alt`, `id` | `view`, `text`, `image`, `svg`, `barcode`, `table` |
 | `text` | `style`, `fixed`, `hideOnFirstPage`, `wrap`, `break`, `keepTogether`, `keepWithNext`, `pageNumberText`, `role`, `level`, `alt`, `id` | strings, `text`, `image` |
-| `image` | `src` (required), `style`, `fixed`, `hideOnFirstPage`, `wrap`, `break`, `keepWithNext`, `role`, `alt`, `id` | none |
+| `image` | `src` (required), `style`, `fixed`, `hideOnFirstPage`, `wrap`, `break`, `keepWithNext`, `role`, `alt`, `id`, `href` | none |
+| `svg` | `src` (required), `style`, `fixed`, `hideOnFirstPage`, `break`, `keepWithNext`, `role`, `alt`, `id`, `href` | none |
 | `barcode` | `format` and `value` (required), `errorCorrection`, `columns`, `style`, `fixed`, `hideOnFirstPage`, `wrap`, `break`, `keepWithNext`, `role`, `alt`, `id` | none |
 | `table` | `columns` (required), `rows`, `style`, `headerStyle`, `rowStyle`, `repeatHeader`, `keepWithNext`, `break`, `id` | none |
 
@@ -43,8 +44,15 @@ names it and its place (`invalid_document`, see [errors](errors.md)). Nothing is
   (bold words in a sentence). Text inherits `color`, `fontFamily`, `fontSize`, `fontWeight`,
   `letterSpacing`, `lineHeight`, `textAlign` and `opacity` from its ancestors. An `image` inside a
   `text` node is accepted and checked, but not drawn yet; put images in a `view`.
+  An optional `floatExclusion` names a rectangular exclusion with `side`, `width` and `height`.
+  The dimensions are in points. Position the float separately from the text node.
 - **`image`** `src` is PNG or JPEG bytes as base64, or a `data:` URL. Images are never fetched from
   the network. JPEG camera orientation is honored.
+  Use `href` to link the visible image to an HTTP(S) URL or a named destination. Linked
+  images in PDF/UA use their alternative text to label the annotation.
+- **`svg`** takes SVG markup in `src`. Basic shapes and outlined paths with solid fills and strokes
+  remain vector graphics in the PDF. Use the SVG namespace and supply a viewBox or dimensions.
+  Text, raster images, gradients, masks and filters are outside this native SVG profile.
 - **`barcode`** draws a QR, PDF417, Data Matrix or Code 128 symbol as vectors; `value` may hold
   `{pageNumber}` and `{totalPages}`. The document property **`verification`** stamps every page
   with a code that names the document, its source and the page. See

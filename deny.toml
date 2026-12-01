@@ -6,11 +6,6 @@ all-features = true
 [advisories]
 version = 2
 yanked = "deny"
-ignore = [
-  # rustybuzz is unmaintained (its successor is harfrust). It is not a vulnerability, Krilla
-  # still depends on it, and no safe upgrade exists yet; see docs/roadmap.md.
-  { id = "RUSTSEC-2026-0206", reason = "unmaintained, no vulnerability; migration tracked in the roadmap" },
-]
 
 [licenses]
 version = 2

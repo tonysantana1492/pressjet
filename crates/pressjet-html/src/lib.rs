@@ -1381,6 +1381,37 @@ mod tests {
     }
 
     #[test]
+    fn a_sized_left_or_right_float_wraps_the_next_paragraph() {
+        for side in ["left", "right"] {
+            let (body, diagnostics) = compiled(&format!(
+                "<div><div style='float:{side}; width:48pt; height:31pt; background:red'></div>
+                 <p style='margin:0'>The first lines share space with the float.</p></div>"
+            ));
+            let text = all(&body, &|node| node["properties"].get("floatExclusion").is_some());
+            assert_eq!(text.len(), 1, "{diagnostics:?}");
+            assert_eq!(
+                text[0]["properties"]["floatExclusion"],
+                json!({
+                    "side": side, "width": 48.0, "height": 31.0
+                })
+            );
+            assert!(!diagnostics.iter().any(|value| value.contains("float")));
+        }
+    }
+
+    #[test]
+    fn image_link_uses_the_ancestor_anchor() {
+        let (body, _) = compiled(
+            "<p><a href='https://example.org'><span><img src='data:image/png;base64,AAAA' alt='Logo'></span></a>
+             <a href='javascript:alert(1)'><img src='data:image/png;base64,AAAA' alt='Unsafe'></a></p>",
+        );
+        let images = all(&body, &|node| node["type"] == "image");
+        assert_eq!(images.len(), 2);
+        assert_eq!(images[0]["properties"]["href"], "https://example.org");
+        assert!(images[1]["properties"].get("href").is_none());
+    }
+
+    #[test]
     fn grids_become_rows_of_their_column_tracks() {
         let (body, _) = compiled(
             "<div style='display:grid; grid-template-columns: 1fr 2fr; gap: 2pt 14pt'><div>a</div><div>b</div><div>c</div></div>",

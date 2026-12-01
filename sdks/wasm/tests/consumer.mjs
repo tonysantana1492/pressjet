@@ -4,6 +4,8 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { createRenderer } from "@pressjet/wasm";
 import { mountPreview } from "@pressjet/wasm/preview";
 import React from "react";
+import { Document, Link, Page, StyleSheet, Text, View } from "@react-pdf/renderer";
+import { renderPdf as renderReactPdf, toDocument } from "@pressjet/wasm/react-pdf";
 import { h as preact } from "preact";
 import { compile } from "svelte/compiler";
 import { createSSRApp, h } from "vue";
@@ -32,6 +34,31 @@ for (const [name, args] of Object.entries(inputs)) {
   assert.deepEqual(result.diagnostics, direct.diagnostics, name);
   console.log(name, "matched plain HTML");
 }
+const hReact = React.createElement;
+const reactPdfStyles = StyleSheet.create({ label: { fontSize: 16 } });
+const Line = ({ label }) => hReact(View, null,
+  hReact(Text, { style: [reactPdfStyles.label, { fontWeight: 700 }] }, label));
+const reactPdf = hReact(Document, { title: "Dispatch", language: "en" },
+  hReact(Page, null,
+    hReact(Line, { label: "Dispatch 42" }),
+    hReact(Link, { src: "https://example.org" }, "Manual")),
+  hReact(Page, { size: "LETTER" }, hReact(Text, null, "Second page")));
+const native = await toDocument(reactPdf);
+assert.equal(native.children[0].children[0].children[0].properties.style.fontWeight, 700);
+const reactPdfResult = await renderReactPdf(renderer, reactPdf);
+const pageText = text(reactPdfResult.pdf).trim().split("\f");
+assert.equal(pageText.length, 2);
+assert.match(pageText[0], /Dispatch 42/);
+assert.match(pageText[0], /Manual/);
+assert.match(pageText[1], /Second page/);
+assert.deepEqual(reactPdfResult.diagnostics, []);
+const landscape = await toDocument(hReact(Document, null,
+  hReact(Page, { orientation: "landscape" })));
+assert.equal(landscape.children[0].properties.size, "A4 landscape");
+await assert.rejects(() => toDocument(hReact(Document, null,
+  hReact(Page, { size: "A7" }))), /positive page dimensions/);
+console.log("react-pdf rendered custom components and two native pages");
+
 const [one, two] = await Promise.all([
   renderer.renderHtml("<p>Project Alpha</p>"),
   renderer.renderHtml("<p>Project Beta</p>"),

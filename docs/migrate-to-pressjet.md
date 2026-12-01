@@ -35,6 +35,9 @@ last rows on each page, and page-edge headers. Move material differences into te
 
 ## From react-pdf
 
+Use the [react-pdf adapter](../sdks/wasm/README.md#render-existing-react-pdf-components) with
+existing component trees that use the supported native styles and primitives.
+
 Keep the invoice data and component boundaries. Use semantic HTML to express the layout
 through the React WASM adapter. Map the document to an `html` element with a language and title,
 page boundaries to print CSS, headings and paragraphs to their HTML elements, and repeated

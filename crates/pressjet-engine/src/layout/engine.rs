@@ -362,7 +362,7 @@ fn measure_text(
     let (natural_width, natural_height) = if node.lines_kept {
         let widest = node.lines.iter().map(|line| line.width).fold(0.0, f32::max);
 
-        (widest, node.lines.iter().map(|line| line.height).sum())
+        (widest, node.lines.last().map_or(0.0, |line| line.y + line.height))
     } else {
         node.text.as_ref().map_or((0.0, 0.0), |text| text.natural_size(width, node.text_align()))
     };
@@ -382,9 +382,10 @@ fn measure_image(
     page_padding: f32,
 ) -> Size<f32> {
     // A barcode's natural size is one point per module, quiet zone included.
-    let (natural_width, natural_height) = match (&node.picture, &node.barcode) {
-        (Some(picture), _) => (picture.width, picture.height),
-        (None, Some(barcode)) => {
+    let (natural_width, natural_height) = match (&node.picture, &node.vector, &node.barcode) {
+        (Some(picture), _, _) => (picture.width, picture.height),
+        (_, Some(vector), _) => vector.size(),
+        (_, _, Some(barcode)) => {
             let symbol = &barcode.symbol;
             let width = (symbol.columns + 2 * symbol.quiet) as f32;
 

@@ -366,6 +366,8 @@ export interface ViewProperties extends BoxProperties {
 
 /** Properties of a {@link TextNode}. */
 export interface TextProperties extends BoxProperties {
+  /** Space reserved beside the first lines of the text, in points. */
+  floatExclusion?: { side: "left" | "right"; width: number; height: number };
   /** An HTTP(S) URL or a named destination starting with #. */
   href?: string;
   /** Keep the text on one page when it fits; taller text still breaks. */
@@ -378,6 +380,8 @@ export interface TextProperties extends BoxProperties {
 
 /** Properties of an {@link ImageNode}. */
 export interface ImageProperties extends BoxProperties {
+  /** HTTP(S) URL or a named destination starting with `#`. */
+  href?: string;
   /** Reserve the parent font's descent after this inline image. */
   inlineBaseline?: boolean;
   /** PNG or JPEG bytes as base64, or a `data:` URL. Never fetched from a network. */

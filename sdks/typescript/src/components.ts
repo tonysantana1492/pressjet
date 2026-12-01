@@ -8,7 +8,6 @@
 import {
   type BarcodeOptions,
   barcode,
-  type BoxOptions,
   type TextOptions,
   type ViewOptions,
   DEFAULT_PAGE_NUMBER_TEMPLATE,
@@ -16,6 +15,7 @@ import {
   document,
   flattenChildren,
   image,
+  type ImageOptions,
   type PageOptions,
   page,
   pageNumber,
@@ -26,7 +26,6 @@ import {
 } from "./builders.js";
 import type {
   BarcodeNode,
-  BinaryInput,
   BlockNode,
   DocumentNode,
   ImageNode,
@@ -70,10 +69,7 @@ export interface ViewProps extends ViewOptions, ChildrenProps {}
 export interface TextProps extends TextOptions, ChildrenProps {}
 
 /** Props of {@link Image}. */
-export interface ImageProps extends BoxOptions {
-  /** Bytes, base64 or a `data:` URL. */
-  src: BinaryInput;
-}
+export interface ImageProps extends ImageOptions {}
 
 /** Props of {@link Barcode}. */
 export interface BarcodeProps extends BarcodeOptions {}
