@@ -176,6 +176,14 @@
               </div>
               <div class="legend"><span><i class="pj"></i>PressJet JSON</span><span><i class="pjh"></i>PressJet HTML</span><span><i></i>Other renderers</span></div>
             </div>
+            <div class="scale-bar" id="scale-controls" hidden>
+              <div class="seg dark" role="radiogroup" aria-label="Invoice size" id="scale-sizes">
+                <button type="button" role="radio" aria-checked="true" data-size="1">1 item</button>
+                <button type="button" role="radio" aria-checked="false" data-size="100">100 items</button>
+                <button type="button" role="radio" aria-checked="false" data-size="500">500 items</button>
+              </div>
+              <p class="scale-insight" id="scale-insight" aria-live="polite"></p>
+            </div>
             <ol class="bars" id="bars" aria-labelledby="chart-title">
               <li data-engine="pressjet" title="PressJet JSON: 52.73 ms"><span class="who"><span class="logo pj"><img src="pressjet-icon.svg" alt="" /></span><b>PressJet JSON</b></span><span class="track"><i class="fill pj" style="width: 2.09%"></i></span><span class="val">52.73 ms</span></li>
               <li data-input="html" title="PressJet HTML: 108.21 ms"><span class="who"><span class="logo pj"><img src="pressjet-icon.svg" alt="" /></span><b>PressJet HTML</b></span><span class="track"><i class="fill pjh" style="width: 4.29%"></i></span><span class="val">108.21 ms</span></li>
@@ -186,9 +194,9 @@
               <li data-engine="weasyprint" title="WeasyPrint: 2,419.25 ms"><span class="who"><span class="logo"><img src="assets/logos/weasyprint.svg" alt="" /></span>WeasyPrint</span><span class="track"><i class="fill" style="width: 95.82%"></i></span><span class="val">2,419.25 ms</span></li>
               <li data-engine="react-pdf" title="react-pdf: 2,524.93 ms"><span class="who"><span class="logo"><img src="assets/logos/react-pdf.png" alt="" /></span>react-pdf</span><span class="track"><i class="fill" style="width: 100%"></i></span><span class="val">2,524.93 ms</span></li>
             </ol>
-            <div id="lines" hidden></div>
+
             <div class="chart-foot">
-              <span>Medians of 21 HTTP requests per engine, one logical CPU, 1 GiB limit, same invoice data. Hover a bar or a dot for its value.</span>
+              <span>Medians of 21 HTTP requests per engine, one logical CPU, 1 GiB limit, same invoice data. Hover a bar for its value.</span>
               <a href="benchmarks/">Method, raw data and table view →</a>
             </div>
           </div>

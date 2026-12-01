@@ -1029,8 +1029,7 @@ a.card:hover {
   gap: 14px;
   align-items: center;
 }
-.bars .who,
-.db-row .who {
+.bars .who {
   display: flex;
   align-items: center;
   gap: 10px;
@@ -1038,8 +1037,7 @@ a.card:hover {
   font-size: 14px;
   color: var(--mist);
 }
-.bars .who b,
-.db-row .who b {
+.bars .who b {
   font-weight: 650;
   color: var(--cream);
 }
@@ -1097,180 +1095,24 @@ a.card:hover {
   text-align: right;
   color: var(--cream);
 }
-/* Scaling: range ("dumbbell") chart */
-.dumbbell {
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-}
-.db-key {
+/* Scaling: invoice size switch above the bars */
+.scale-bar {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px 18px;
-  font-size: 13px;
+  gap: 12px 20px;
+}
+.scale-insight {
+  margin: 0;
+  flex: 1 1 320px;
+  font-size: 14px;
+  line-height: 1.5;
   color: var(--mist);
 }
-.db-key span {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-.db-key .db-dot {
-  position: static;
-  transform: none;
-}
-.db-key .db-note {
-  margin-left: auto;
-  color: var(--sage);
-}
-.db-rows {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-.db-row,
-.db-axis {
-  display: grid;
-  grid-template-columns: minmax(130px, 190px) minmax(0, 1fr) minmax(150px, auto);
-  gap: 16px;
-  align-items: center;
-}
-.db-row {
-  min-height: 44px;
-  padding: 4px 0;
-  border-radius: 12px;
-  transition: background-color 0.15s ease;
-}
-.db-row:hover {
-  background: rgba(255, 255, 255, 0.04);
-}
-.db-row .who {
-  padding-left: 8px;
-}
-.db-track {
-  position: relative;
-  height: 28px;
-}
-.db-tick {
-  position: absolute;
-  top: -8px;
-  bottom: -8px;
-  width: 1px;
-  background: rgba(255, 255, 255, 0.07);
-}
-.db-range {
-  position: absolute;
-  top: 50%;
-  height: 8px;
-  margin-top: -4px;
-  border-radius: 999px;
-  background: linear-gradient(90deg, rgba(185, 198, 192, 0.18), rgba(185, 198, 192, 0.55));
-  transform-origin: left;
-  animation: pj-grow 0.9s cubic-bezier(0.2, 0.8, 0.2, 1) both;
-}
-.db-row.pj .db-range {
-  height: 10px;
-  margin-top: -5px;
-  background: linear-gradient(90deg, rgba(255, 177, 153, 0.35), #ff6038);
-  box-shadow: 0 0 18px rgba(255, 96, 56, 0.45);
-}
-.db-row.pjh .db-range {
-  background: linear-gradient(90deg, rgba(255, 177, 153, 0.2), rgba(255, 177, 153, 0.75));
-}
-.db-dot {
-  position: absolute;
-  top: 50%;
-  width: 12px;
-  height: 12px;
-  border-radius: 50%;
-  transform: translate(-50%, -50%);
-  box-sizing: border-box;
-  display: inline-block;
-}
-.db-dot.s0 {
-  background: var(--deep-3);
-  border: 2px solid #b9c6c0;
-}
-.db-dot.s1 {
-  background: #8fa39b;
-}
-.db-dot.s2 {
-  background: #e6ece9;
-  box-shadow: 0 0 0 3px rgba(230, 236, 233, 0.15);
-}
-.db-row.pj .db-dot.s0,
-.db-row.pjh .db-dot.s0 {
-  border-color: var(--peach);
-}
-.db-row.pj .db-dot.s1,
-.db-row.pjh .db-dot.s1 {
-  background: #ff9a75;
-}
-.db-row.pj .db-dot.s2 {
-  background: var(--accent);
-  box-shadow: 0 0 0 4px rgba(255, 96, 56, 0.25), 0 0 14px rgba(255, 96, 56, 0.7);
-}
-.db-row.pjh .db-dot.s2 {
-  background: var(--peach);
-}
-.db-val {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 2px;
-  padding-right: 8px;
-  text-align: right;
-}
-.db-val b {
-  font: 600 14px/1 var(--mono);
-  color: var(--cream);
-}
-.db-row.pj .db-val b {
+.scale-insight b {
   color: var(--accent);
-}
-.db-val small {
-  font: 400 11.5px/1.2 var(--mono);
-  color: var(--sage);
-}
-.db-scale {
-  position: relative;
-  height: 16px;
-}
-.db-scale span {
-  position: absolute;
-  transform: translateX(-50%);
-  font: 400 12px/1 var(--mono);
-  color: var(--sage);
-  white-space: nowrap;
-}
-@media (max-width: 759px) {
-  .db-row,
-  .db-axis {
-    grid-template-columns: minmax(0, 1fr) auto;
-    gap: 6px 10px;
-  }
-  .db-row .db-track,
-  .db-axis .db-scale {
-    grid-column: 1 / -1;
-    grid-row: 2;
-  }
-  .db-axis .who,
-  .db-axis > span:last-child {
-    display: none;
-  }
-  .db-row .db-track {
-    margin-inline: 8px;
-  }
-  .db-axis .db-scale {
-    margin-inline: 8px;
-  }
-  .db-key .db-note {
-    margin-left: 0;
-  }
+  font-family: var(--mono);
+  font-weight: 600;
 }
 /* Gradient bars */
 .track {

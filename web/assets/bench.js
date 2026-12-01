@@ -30,9 +30,9 @@ export function parseCsv(text) {
   );
 }
 
-export function barRows(list, rows, key, unit, dashed) {
+export function barRows(list, rows, key, unit, dashed, fixedMax) {
   const sorted = rows.slice().sort((a, b) => a[key] - b[key]);
-  const max = sorted.at(-1)[key];
+  const max = fixedMax ?? sorted.at(-1)[key];
   const base = rows.find((row) => row.engine === "pressjet")[key];
   list.replaceChildren(
     ...sorted.map((row, index) => {

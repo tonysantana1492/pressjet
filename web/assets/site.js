@@ -2,72 +2,56 @@
 // Every figure comes from the published data files in this folder.
 import { tabGroup } from "./common.js";
 import { renderOnDevice, batchHtml, pagesPerSecondFraction } from "./render.js";
-import { asset, barRows, engines, fmt, parseCsv, readAsset } from "./bench.js";
+import { barRows, fmt, parseCsv, readAsset } from "./bench.js";
 
 const $ = (selector) => document.querySelector(selector);
 const svgNS = "http://www.w3.org/2000/svg";
 
 // ---------------------------------------------------------------- Benchmarks
-// Scaling chart: one row per renderer on a log time axis. Dots mark the median at 1, 100 and
-// 500 invoice items and a bar joins them, so each renderer's whole range is visible at once.
-function scalingChart(target, rows) {
-  const sizes = [1, 100, 500];
-  const [lo, hi] = [Math.log10(2), Math.log10(5000)];
-  const pos = (v) => (((Math.log10(v) - lo) / (hi - lo)) * 100).toFixed(2) + "%";
-  const ms = (v) => (v >= 1000 ? fmt(v / 1000, 2) + " s" : v >= 100 ? Math.round(v) + " ms" : fmt(v, 1) + " ms");
-  const ticks = [[10, "10 ms"], [100, "100 ms"], [1000, "1 s"]];
-  const grid = ticks.map(([v]) => `<i class="db-tick" style="left:${pos(v)}"></i>`).join("");
-  const series = Object.keys(engines)
-    .map((id) => ({ id, ...engines[id], points: sizes.map((size) => rows.find((r) => r.engine === id && r.rows === size).median_latency_ms) }))
-    .sort((a, b) => a.points[2] - b.points[2]);
-  const rowsHtml = series
-    .map((s) => {
-      const [a, , c] = s.points;
-      const low = Math.min(...s.points);
-      const high = Math.max(...s.points);
-      const tone = s.kind ?? "other";
-      const dots = s.points
-        .map((v, i) => `<i class="db-dot s${i}" style="left:${pos(v)}" title="${s.name}, ${sizes[i] === 1 ? "1 item" : sizes[i] + " items"}: ${fmt(v)} ms"></i>`)
-        .join("");
-      const name = s.kind ? `<b>${s.name}</b>` : s.name;
-      return `<li class="db-row ${tone}"><span class="who"><span class="logo${s.kind ? " pj" : ""}"><img src="${asset(s.logo)}" alt=""></span>${name}</span><span class="db-track">${grid}<i class="db-range" style="left:${pos(low)};width:calc(${pos(high)} - ${pos(low)})"></i>${dots}</span><span class="db-val"><b>${ms(c)}</b><small>${ms(a)} at 1 item · ${(c / a).toFixed(1)}×</small></span></li>`;
-    })
-    .join("");
-  const axis = ticks.map(([v, label]) => `<span style="left:${pos(v)}">${label}</span>`).join("");
-  target.innerHTML = `<div class="dumbbell">
-    <div class="db-key"><span><i class="db-dot s0"></i>1 item</span><span><i class="db-dot s1"></i>100 items</span><span><i class="db-dot s2"></i>500 items</span><span class="db-note">Log scale · the bar spans each renderer's range</span></div>
-    <ol class="db-rows" aria-label="Median time at 1, 100 and 500 invoice items">${rowsHtml}</ol>
-    <div class="db-axis" aria-hidden="true"><span class="who"></span><span class="db-scale">${axis}</span><span></span></div>
-  </div>`;
-}
-
 async function benchmarks() {
   const tabs = $("#metric-tabs");
   if (!tabs) return;
   const rows = parseCsv(await readAsset("service-benchmark-summary.csv", "text"));
-  const at500 = rows.filter((row) => row.rows === 500);
+  const at = (size) => rows.filter((row) => row.rows === size);
   const metrics = {
-    time: ["median_latency_ms", "ms", "Median time per invoice", "HTTP round trip with PDF download · lower is better"],
-    cpu: ["median_cpu_ms", "ms", "CPU time per invoice", "Processor time spent per request · lower is better"],
-    ram: ["median_peak_sampled_mib", "MiB", "Peak memory while rendering", "Highest sampled RAM per engine · lower is better"],
-    scale: [null, "ms", "Time as the invoice grows", "1, 100 and 500 items · log scale · lower is better"],
+    time: ["median_latency_ms", "ms", "Median time per invoice", "500-item invoice · HTTP round trip with PDF download · lower is better"],
+    cpu: ["median_cpu_ms", "ms", "CPU time per invoice", "500-item invoice · processor time per request · lower is better"],
+    ram: ["median_peak_sampled_mib", "MiB", "Peak memory while rendering", "500-item invoice · highest sampled RAM · lower is better"],
+    scale: ["median_latency_ms", "ms", "Time as the invoice grows", "Pick an invoice size · every size uses the same scale · lower is better"],
   };
-  const show = (metric) => {
+  // One scale for every size, so the bars visibly grow with the invoice.
+  const longest = Math.max(...rows.map((row) => row.median_latency_ms));
+  let metric = "time";
+  let size = 1;
+  const ms = (v) => (v >= 1000 ? fmt(v / 1000, 2) + " s" : fmt(v) + " ms");
+  const show = () => {
     const [key, unit, title, sub] = metrics[metric];
+    const scale = metric === "scale";
     $("#chart-title").textContent = title;
     $("#chart-sub").textContent = sub;
-    $("#bars").hidden = !key;
-    $("#lines").hidden = !!key;
-    if (key) barRows($("#bars"), at500, key, unit, metric === "ram");
-    else scalingChart($("#lines"), rows);
+    $("#scale-controls").hidden = !scale;
+    if (!scale) return barRows($("#bars"), at(500), key, unit, metric === "ram");
+    const data = at(size);
+    barRows($("#bars"), data, key, unit, false, longest);
+    const of = (id) => data.find((row) => row.engine === id).median_latency_ms;
+    const items = size === 1 ? "1 item" : size + " items";
+    $("#scale-insight").innerHTML = `With ${items}, PressJet JSON takes <b>${ms(of("pressjet"))}</b>. ${size === 1 ? `Gotenberg already takes ${ms(of("gotenberg"))} for a one-line invoice.` : `Gotenberg takes ${ms(of("gotenberg"))}, about the same as for a single item.`}`;
   };
-
   tabs.hidden = false;
   const buttons = [...tabs.querySelectorAll("button")];
   for (const button of buttons) {
     button.addEventListener("click", () => {
       for (const other of buttons) other.setAttribute("aria-selected", String(other === button));
-      show(button.dataset.metric);
+      metric = button.dataset.metric;
+      show();
+    });
+  }
+  const sizeButtons = [...document.querySelectorAll("#scale-sizes button")];
+  for (const button of sizeButtons) {
+    button.addEventListener("click", () => {
+      for (const other of sizeButtons) other.setAttribute("aria-checked", String(other === button));
+      size = Number(button.dataset.size);
+      show();
     });
   }
 }
