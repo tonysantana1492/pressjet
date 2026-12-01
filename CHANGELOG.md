@@ -6,9 +6,20 @@ All notable changes are listed here. The format follows
 
 ## Unreleased
 
+### Added
+
+- Add native SVG artwork using basic vector shapes, paths and solid paints.
+- Wrap the next ordinary HTML paragraph around one explicitly sized left or right float.
+- Render supported react-pdf components directly with `@pressjet/wasm/react-pdf`.
+
 ### Changed
 
 - GitHub releases queue verified npm publication of the WebAssembly SDK through a trusted publisher.
+- Shape document and flow text with HarfRust.
+
+### Fixed
+
+- Preserve links on images and emit tagged link annotations in PDF/UA output.
 
 ## 0.1.0-beta.7
 

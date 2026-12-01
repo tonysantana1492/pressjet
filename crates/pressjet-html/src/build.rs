@@ -922,6 +922,92 @@ impl Context<'_> {
         (total <= 100.0).then_some(pair)
     }
 
+    /// One explicitly sized float followed by an ordinary paragraph.
+    fn floating_paragraph(&mut self, floated: usize, next: usize) -> Option<Value> {
+        let float_style = self.style_of(floated);
+        let side = match float_style.get("float")? {
+            "left" => "left",
+            "right" => "right",
+            _ => return None,
+        };
+        let paragraph = self.style_of(next);
+        if self.elements[next].name != "p"
+            || paragraph.display() != "block"
+            || !is_in_flow(paragraph)
+            || !matches!(paragraph.get("clear"), None | Some("none"))
+            || !matches!(float_style.get("position"), None | Some("static"))
+            || !matches!(float_style.get("clear"), None | Some("none"))
+            || paragraph.get("width").is_some()
+            || ["break-before", "break-after"].into_iter().any(|key| {
+                is_forced_break(float_style.get(key)) || is_forced_break(paragraph.get(key))
+            })
+        {
+            return None;
+        }
+
+        let (mut artwork, false) = self.block(floated)? else { return None };
+        let (mut text, false) = self.block(next)? else { return None };
+        if text["type"] != "text" || text["properties"].get("pageNumberText").is_some() {
+            return None;
+        }
+        let art_style = artwork["properties"]["style"].as_object()?;
+        let text_style = text["properties"]["style"].as_object()?;
+        let dimension = |style: &Map<String, Value>, key| {
+            style.get(key).map_or(Some(0.0), |value| value.as_f64()).filter(|n| *n >= 0.0)
+        };
+        if [art_style, text_style].into_iter().any(|style| {
+            style.iter().any(|(key, value)| {
+                (key.starts_with("padding") || key.starts_with("border"))
+                    && value.as_f64() != Some(0.0)
+            })
+        }) || has_paint(text_style)
+            || dimension(text_style, "marginLeft")? != 0.0
+            || dimension(text_style, "marginRight")? != 0.0
+        {
+            return None;
+        }
+        let width = dimension(art_style, "width")?;
+        let height = dimension(art_style, "height")?;
+        let total_width =
+            width + dimension(art_style, "marginLeft")? + dimension(art_style, "marginRight")?;
+        let total_height =
+            height + dimension(art_style, "marginTop")? + dimension(art_style, "marginBottom")?;
+        let exclusion_height = total_height - dimension(text_style, "marginTop")?;
+        if width == 0.0
+            || height == 0.0
+            || total_width > 2000.0
+            || total_height > 2000.0
+            || exclusion_height <= 0.0
+        {
+            return None;
+        }
+
+        set_style(
+            &mut artwork,
+            Map::from_iter([
+                ("position".into(), json!("absolute")),
+                (side.into(), json!(0)),
+                ("top".into(), json!(0)),
+            ]),
+        );
+        set_property(
+            &mut text,
+            "floatExclusion",
+            json!({
+                "side": side, "width": total_width, "height": exclusion_height,
+            }),
+        );
+        self.placed_floats.insert(floated);
+        Some(node(
+            "view",
+            Map::from_iter([
+                ("style".into(), json!({ "minHeight": total_height })),
+                ("keepTogether".into(), json!(true)),
+            ]),
+            vec![artwork, text],
+        ))
+    }
+
     /// The native children and any forced break after the last in-flow child.
     fn block_children(&mut self, index: usize) -> (Vec<Value>, bool) {
         let mut output = Vec::new();
@@ -989,6 +1075,27 @@ impl Context<'_> {
                             }
                             self.placed_floats.extend([left, right]);
                             output.push(row);
+                            continue;
+                        }
+                    }
+
+                    if self.style_of(index).display() == "block"
+                        && matches!(self.style_of(child).get("float"), Some("left" | "right"))
+                        && run.iter().all(|item| matches!(item, Inline::Text(text) if text.chars().all(is_collapsible_space)))
+                    {
+                        while matches!(children.peek(), Some(Child::Text(text)) if text.chars().all(is_collapsible_space)) {
+                            children.next();
+                        }
+                        if let Some(Child::Element(next)) = children.peek()
+                            && let Some(mut wrapped) = self.floating_paragraph(child, *next)
+                        {
+                            children.next();
+                            run.clear();
+                            if pending_break {
+                                set_property(&mut wrapped, "break", json!(true));
+                                pending_break = false;
+                            }
+                            output.push(wrapped);
                             continue;
                         }
                     }
@@ -1421,6 +1528,14 @@ impl Context<'_> {
         let mut properties = with_style(style);
 
         properties.insert("src".into(), json!(data));
+        let anchor = std::iter::successors(element.parent, |&parent| self.elements[parent].parent)
+            .map(|parent| &self.elements[parent])
+            .find(|parent| parent.name == "a");
+        if let Some(href) =
+            anchor.and_then(|anchor| anchor.attribute("href")).filter(|href| supported_href(href))
+        {
+            properties.insert("href".into(), json!(href));
+        }
 
         let alt = if svg.is_some() {
             if element.attribute("aria-hidden") == Some("true") {

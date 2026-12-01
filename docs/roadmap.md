@@ -38,17 +38,24 @@ Pressjet keeps deterministic output, closed validation and no network access whi
 
 [Agent plan](https://github.com/tonysantana1492/pressjet/blob/main/docs/agents/plan.md)
 
+## Engine
+
+- **PDF links.** Text and images can carry HTTP(S) and internal links. PDF/UA output
+  includes tagged annotations. [Document format](document-format.md#nodes)
+- **HTML float wrapping.** A sized float can share the first lines of the following ordinary
+  paragraph. [HTML print profile](html.md)
+- **Native SVG.** The `svg` node draws basic shapes and solid paths as vectors.
+  [Document format](document-format.md#nodes)
+- **HarfRust.** The document engine and flow renderer use the same shaper.
+- **react-pdf adapter.** Render supported `@react-pdf/renderer` component trees through the
+  WASM SDK. [Migration guide](migrate-to-pressjet.md#from-react-pdf)
+
 ## Next for the engine
 
-- **Links on images and in PDF/UA.** Extend the existing text links to those outputs.
-- **Floats and inline images.** Extend the limited HTML float support to text wrapping, and paint
-  images inside a line of native text.
-- **SVG and vector graphics.** Add an `svg` node for logos and charts.
-- **Text shaping on harfrust.** Move from rustybuzz together with Krilla and remove the
-  RUSTSEC-2026-0206 advisory exception.
-- **react-pdf adapter.** Render an existing `@react-pdf/renderer` element tree through Pressjet.
-- **Engine distribution.** Publish the engine to crates.io and package the WebAssembly build for
-  browser and edge integrations.
+- **Engine distribution.** Publish the verified `pressjet-engine` package to crates.io.
+- **Inline layout.** Extend float wrapping to more block configurations, and paint images inside
+  a line of native text.
+- **SVG coverage.** Expand the native vector profile beyond solid outlines and basic shapes.
 
 ## Later
 

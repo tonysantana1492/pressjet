@@ -16,6 +16,7 @@ final class Text extends Node
         'wrap',
         'break',
         'pageNumberText',
+        'floatExclusion',
         'keepWithNext',
         'keepTogether',
         'role',

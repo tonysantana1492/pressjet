@@ -27,8 +27,8 @@ const PROPERTIES: Record<Kind, readonly string[]> = {
   document: ["title", "author", "lang", "created", "conformance", "verification", "facturX"],
   page: ["size", "style"],
   view: [...BOX_KEYS, "keepTogether", "level"],
-  text: [...BOX_KEYS, "keepTogether", "level", "pageNumberText", "href"],
-  image: [...BOX_KEYS, "src", "inlineBaseline"],
+  text: [...BOX_KEYS, "keepTogether", "level", "pageNumberText", "href", "floatExclusion"],
+  image: [...BOX_KEYS, "src", "inlineBaseline", "href"],
   barcode: [...BOX_KEYS, "format", "value", "errorCorrection", "columns"],
 };
 // The keys of the document's `verification` object and the JSON type of each.
@@ -228,6 +228,18 @@ function readProperties(
     } else if (BOOLEAN_KEYS.has(key)) {
       if (typeof value !== "boolean") fail(path, `${key} must be a boolean`);
       props[key] = value;
+    } else if (key === "floatExclusion") {
+      if (!record(value) || Object.keys(value).length !== 3) fail(path, "invalid float exclusion");
+      const side = own(value, "side", path);
+      const width = own(value, "width", path);
+      const height = own(value, "height", path);
+      const dimension = (number: unknown): number is number =>
+        typeof number === "number" && number > 0 && number <= 2000;
+      if ((side !== "left" && side !== "right") || !dimension(width) || !dimension(height)) {
+        fail(path, "invalid float exclusion");
+      }
+      units += side.length + String(width).length + String(height).length;
+      props.floatExclusion = { side, width, height };
     } else if (key === "level") {
       if (typeof value !== "number" || !Number.isInteger(value) || value < 1 || value > 6) {
         fail(path, "level must be an integer from 1 to 6");

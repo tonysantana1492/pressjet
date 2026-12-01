@@ -298,6 +298,7 @@ class _ImageSource(TypedDict):
 
 
 class ImageProperties(_ImageSource, BlockProperties, total=False):
+    href: str
     inlineBaseline: bool
 
 
