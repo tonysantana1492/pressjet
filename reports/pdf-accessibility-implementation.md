@@ -24,6 +24,11 @@ The veraPDF 1.30.4 CLI from the pinned CI image checks the generated PDF/UA-1 an
 python3 bench/pdf-profiles/check-native.py ./pressjet --check-readers
 ```
 
+An isolated Firefox 160.0.1 session exposed text-entry, checkbox, radio, combo-box and list-box
+roles to AT-SPI for the PDF/UA-2 fixture. Several expected field labels appeared on containing
+landmarks. The individual control names observed through AT-SPI were empty, so this inspection
+does not establish that a screen reader announces each label during keyboard interaction.
+
 ## Rendering benchmark
 
 The earlier 20-page North Quay Supply JSON fixture, with input SHA-256
@@ -43,8 +48,8 @@ under controlled load is needed to estimate production latency.
 
 ## Remaining coverage
 
-Review real documents with Acrobat and assistive technology, including reader keyboard traversal
-and announcement of individual radio choices. Inline language changes, row spans and explicit
+Review real documents with Acrobat and assistive technology, including reader keyboard traversal,
+announcement of field labels and announcement of individual radio choices. Inline language changes, row spans and explicit
 header-ID associations require further work. Form flattening for tagged inputs retains its
 existing refusal until the static representation can preserve structure. Combined archival
 profiles continue to refuse interactive fields.
