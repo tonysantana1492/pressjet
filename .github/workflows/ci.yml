@@ -33,6 +33,7 @@ jobs:
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - run: cargo test --workspace --locked
       - name: Build and verify the Rust SDK packages
+        if: hashFiles('crates/pressjet/Cargo.toml') != ''
         run: |
           version=$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["workspace"]["package"]["version"])')
           CARGO_TARGET_DIR="$PWD/target" scripts/package-rust-sdk.sh "$version" "$RUNNER_TEMP/rust-sdk"

@@ -121,8 +121,9 @@ publisher for `pressjet-engine`, `pressjet-html` and `pressjet` on crates.io. Th
 checks the archive hashes before publishing and tests a registry installation on both Linux
 architectures. Use `verify_crates` to repeat the installation check separately.
 
-For the first `0.1.0-beta.8` Rust release, dispatch `release.yml` on `release/beta-8` with
-`tag=v0.1.0-beta.8` and `bootstrap_crates` enabled to verify and archive the packages. Also
-enable `publish_crates` to upload that version using the `CARGO_REGISTRY_TOKEN` secret in the
-`crates-io` environment. Once all three crates are registered, configure their trusted
-publishers and remove the bootstrap token.
+To verify the OIDC exchange by itself, dispatch the workflow from `main` with
+`verify_crates_oidc`. This mode takes no tag and does not publish any packages.
+
+```sh
+gh workflow run release.yml --ref main -f verify_crates_oidc=true
+```
