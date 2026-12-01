@@ -55,7 +55,7 @@
     {%- if config.extra.version %}
     <span class="pj-version" title="Documentation for this release">v{{ config.extra.version }}</span>
     {%- endif %}
-    <a class="pj-github" href="{{ config.repo_url }}">GitHub <span aria-hidden="true">↗</span></a>
+    <a class="pj-github" href="{{ config.repo_url }}">GitHub<span class="pj-ext" aria-hidden="true"></span></a>
   </header>
 
   <div class="pj-shell">
@@ -104,7 +104,7 @@
             {%- if not page.is_homepage %}<span aria-hidden="true">/</span><b aria-current="page">{{ page.title }}</b>{% endif %}
           </nav>
           {%- if page.edit_url %}
-          <a class="pj-edit" href="{{ page.edit_url }}">Edit this page</a>
+          <a class="pj-edit" href="{{ page.edit_url }}">Edit this page<span class="pj-ext" aria-hidden="true"></span></a>
           {%- endif %}
         </div>
         {%- endif %}
@@ -137,9 +137,9 @@
       </ul>
       {%- endif %}
       <div class="pj-toc__links">
-        <a href="{{ config.repo_url }}/issues">Ask a question <span aria-hidden="true">↗</span></a>
+        <a href="{{ config.repo_url }}/issues">Ask a question<span class="pj-ext" aria-hidden="true"></span></a>
         {%- if page.edit_url %}
-        <a href="{{ page.edit_url }}">Edit on GitHub <span aria-hidden="true">↗</span></a>
+        <a href="{{ page.edit_url }}">Edit on GitHub<span class="pj-ext" aria-hidden="true"></span></a>
         {%- endif %}
       </div>
     </aside>
