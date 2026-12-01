@@ -1,10 +1,10 @@
 # Render and edit PDFs in Rust
 
-Add the in-process SDK as a Cargo dependency.
+Add the in-process SDK from [crates.io](https://crates.io/crates/pressjet/0.1.0-beta.8).
 
 ```toml
 [dependencies]
-pressjet = { git = "https://github.com/tonysantana1492/pressjet", branch = "release/beta-8" }
+pressjet = "=0.1.0-beta.8"
 ```
 
 ```rust
