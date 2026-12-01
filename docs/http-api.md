@@ -6,6 +6,12 @@ The PressJet API runs on your own deployment. For the examples below, use the lo
 
 Pass `Authorization: Bearer <key>` with requests to protected routes. JSON requests set `Content-Type: application/json` and include `"version":1`. The [OpenAPI contract](../spec/openapi.yaml) describes request fields, operations, response types, and authentication. See [API keys](self-hosting.md#api-keys) for permissions and rotation.
 
+## Examples by operation
+
+- [Render HTML or a native document, and get a PNG preview](api/render.md).
+- [Check layout before rendering](api/check.md).
+- [Merge, rasterize, or sign an existing PDF](api/operations.md).
+
 ## Choose an endpoint
 
 | Method and path | Use it to |
