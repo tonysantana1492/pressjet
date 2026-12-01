@@ -169,7 +169,8 @@ a:hover > .pj-ext { opacity: 1; transform: translate(1px, -1px); }
 }
 .pj-group__items a > span:first-child { flex: 1; }
 .pj-group__items a:hover, .pj-nav__page:hover { background: var(--wash); color: var(--ink); }
-.pj-group__items a[aria-current], .pj-nav__page[aria-current] { background: var(--current); color: var(--accent-ink-hover); font-weight: 600; }
+.pj-group__items a[aria-current], .pj-nav__page[aria-current],
+.pj-group__items a[aria-current]:hover, .pj-nav__page[aria-current]:hover { background: none; color: var(--accent-ink); font-weight: 600; }
 .pj-badge {
   flex: none; font-size: 10px; font-weight: 700; padding: 1px 7px; border-radius: 999px;
   background: #ece9e1; color: var(--muted);
