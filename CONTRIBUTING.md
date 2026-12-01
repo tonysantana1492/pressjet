@@ -80,6 +80,20 @@ python3 -m http.server 8000 --bind 127.0.0.1 --directory web
 
 When the benchmark changes, update `web/assets/native-html-rows-summary.csv` from the audited benchmark summary, then review the four homepage figures and accompanying copy. The Pages workflow checks local links, data parity and 1/200-page renders before deploying main.
 
+## Documentation site
+
+Public documentation lives in `docs/` as Markdown. Update `mkdocs.yml` when adding a page to
+the navigation. Keep Markdown links relative so the docs also work on GitHub.
+
+```sh
+python -m pip install -r tools/docs/requirements.txt
+python -m mkdocs serve
+python -m mkdocs build --strict
+```
+
+The Website workflow builds the same Markdown for the product site's `/docs/` path. The
+custom domain uses a separate Pages deployment because GitHub Pages assigns one domain per site.
+
 ## Creating a release
 
 Set the workspace and SDK versions together. For a beta, use SemVer `0.1.0-beta.1` and the equivalent Python version `0.1.0b1`. Update installation links and release notes, run `python3 scripts/check-release.py v0.1.0-beta.1` and merge the tested commit. Pushing the matching version tag builds both Linux binaries, both native Node packages, four SDK distributions, the Go submodule tag and both multi-platform images. GitHub release downloads work independently of registry credentials. A beta receives the prerelease flag and only its versioned container tags. The release checks a clean npm and pip install on both Linux architectures. Registry distribution

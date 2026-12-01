@@ -1,1 +1,6 @@
 target/
+
+# Generated documentation
+/site/
+/web/docs/
+__pycache__/

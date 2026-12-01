@@ -36,7 +36,7 @@ Pressjet keeps deterministic output, closed validation and no network access whi
 - **Conformance for the open specification.** The document and layout-report schemas are public.
   Add fixtures for every diagnostic, a second implementation and structured-output schema profiles.
 
-[Agent plan](agents/plan.md)
+[Agent plan](https://github.com/tonysantana1492/pressjet/blob/main/docs/agents/plan.md)
 
 ## Next for the engine
 
@@ -70,5 +70,5 @@ and remote MCP with OAuth and agent-scoped budgets.
 
 ## Product delivery
 
-[Implementation and validation status](product-delivery/implementation.md) covers the local SDK,
+[Implementation and validation status](https://github.com/tonysantana1492/pressjet/blob/main/docs/product-delivery/implementation.md) covers the local SDK,
 typography, template service, developer preview and advanced PDF operations.
