@@ -1,4 +1,5 @@
-// Behaviour shared by every page: the mobile menu, copy buttons, tab groups and filters.
+// Behaviour shared by every page: the mobile menu, copy buttons, tab groups, filters and selects.
+import "./select.js";
 // Pages work without it: menus fall back to the footer links and every tab panel stays visible.
 
 const menuButton = document.querySelector(".menu-toggle");

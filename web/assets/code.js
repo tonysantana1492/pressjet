@@ -1,4 +1,3 @@
-import "./select.js";
 import highlight from "./runtime/highlight/core.min.js";
 import bash from "./runtime/highlight/languages/bash.min.js";
 import go from "./runtime/highlight/languages/go.min.js";
