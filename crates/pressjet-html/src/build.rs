@@ -570,9 +570,70 @@ pub struct Context<'a> {
     pub initial_page_margins: [f32; 4],
     pub initial_page_content_height: f32,
     pub initial_positioned: Vec<Value>,
+    pub labels: HashMap<&'a str, String>,
     pub anchor_ids: HashMap<&'a str, usize>,
     pub placed_floats: HashSet<usize>,
     pub svg_pixels_remaining: u32,
+}
+
+/// Gets element text without markup or script/style content.
+fn element_text(elements: &[Element], index: usize) -> String {
+    let mut output = String::new();
+    let mut children: Vec<_> = elements[index].children.iter().rev().collect();
+    while let Some(child) = children.pop() {
+        match child {
+            Child::Text(text) => output.push_str(text),
+            Child::Element(index)
+                if !matches!(elements[*index].name.as_str(), "script" | "style") =>
+            {
+                children.extend(elements[*index].children.iter().rev());
+            }
+            Child::Element(_) => {}
+        }
+    }
+    output
+}
+
+pub fn field_labels(elements: &[Element]) -> HashMap<&str, String> {
+    let mut labels = HashMap::new();
+    for (index, element) in elements.iter().enumerate() {
+        if element.name == "label"
+            && let Some(target) = element.attribute("for")
+        {
+            labels.entry(target).or_insert_with(|| {
+                element_text(elements, index).split_whitespace().collect::<Vec<_>>().join(" ")
+            });
+        }
+    }
+    labels
+}
+
+fn field_kind(element: &Element) -> Option<&'static str> {
+    element.attribute("name").filter(|value| !value.is_empty())?;
+    match element.name.as_str() {
+        "textarea" => Some("multiline"),
+        "select"
+            if element.attribute("multiple").is_some()
+                || element
+                    .attribute("size")
+                    .and_then(|size| size.parse::<u16>().ok())
+                    .is_some_and(|size| size > 1) =>
+        {
+            Some("listbox")
+        }
+        "select" => Some("dropdown"),
+        "input" => {
+            match element.attribute("type").unwrap_or("text").to_ascii_lowercase().as_str() {
+                "text" | "email" | "search" | "tel" | "url" => Some("text"),
+                "checkbox" => Some("checkbox"),
+                "radio" => Some("radio"),
+                "hidden" | "password" | "file" => None,
+                _ => None,
+            }
+        }
+        "pressjet-signature" => Some("signature"),
+        _ => None,
+    }
 }
 
 /// Stand-ins for the page counters in generated text, replaced when the text is written.
@@ -1100,7 +1161,16 @@ impl Context<'_> {
                         }
                     }
 
-                    if self.elements[child].name == "br" {
+                    if field_kind(&self.elements[child]).is_some() {
+                        self.flush_block_run(index, &mut run, &mut output, &mut pending_break);
+                        if let Some((mut field, break_after)) = self.block(child) {
+                            if pending_break {
+                                set_property(&mut field, "break", json!(true));
+                            }
+                            pending_break = break_after;
+                            output.push(field);
+                        }
+                    } else if self.elements[child].name == "br" {
                         run.push(Inline::Break);
                     } else if self.elements[child].is_image() && display != "block" && !absolute {
                         if let Some(image) = self.inline_image(child) {
@@ -1272,7 +1342,9 @@ impl Context<'_> {
             Child::Element(child) => {
                 let display = self.style_of(*child).display();
 
-                (is_block(display) && display != "inline-block") || self.has_block_child(*child)
+                (is_block(display) && display != "inline-block")
+                    || field_kind(&self.elements[*child]).is_some()
+                    || self.has_block_child(*child)
             }
             Child::Text(_) => false,
         })
@@ -1571,12 +1643,103 @@ impl Context<'_> {
     }
 
     /// A native block and whether its following sibling must start a new page.
+    fn form_field(&self, index: usize, kind: &str) -> Value {
+        let element = &self.elements[index];
+        let attr = |name| element.attribute(name);
+        let name = attr("name").expect("named field");
+        let label = attr("aria-label")
+            .filter(|label| !label.trim().is_empty())
+            .or_else(|| {
+                (kind != "radio")
+                    .then(|| attr("id").and_then(|id| self.labels.get(id).map(String::as_str)))
+                    .flatten()
+            })
+            .filter(|label| !label.is_empty())
+            .unwrap_or(name);
+        let computed = &self.computed[index];
+        let mut style = box_style(computed, self.root_size, None);
+        let (width, height) = match kind {
+            "checkbox" | "radio" => (18, 18),
+            "multiline" | "listbox" => (180, 62),
+            _ => (180, 22),
+        };
+        style.entry("width").or_insert(json!(width));
+        style.entry("height").or_insert(json!(height));
+        let mut properties = json!({
+            "name": name, "label": label, "kind": kind, "style": style,
+            "readOnly": attr("readonly").is_some() || attr("disabled").is_some(),
+            "required": attr("required").is_some(),
+        });
+        if let Some(order) =
+            attr("tabindex").and_then(|value| value.parse::<u16>().ok()).filter(|order| *order > 0)
+        {
+            properties["tabIndex"] = json!(order);
+        }
+        match kind {
+            "text" => properties["value"] = json!(attr("value").unwrap_or("")),
+            "multiline" => properties["value"] = json!(element_text(self.elements, index)),
+            "checkbox" | "radio" => {
+                properties["value"] = json!(attr("checked").is_some());
+                if kind == "radio" {
+                    properties["option"] = json!(attr("value").unwrap_or("on"));
+                }
+            }
+            "dropdown" | "listbox" => {
+                let mut options = Vec::new();
+                let mut selected = Vec::new();
+                let mut children: Vec<_> = element.children.iter().rev().collect();
+                while let Some(child) = children.pop() {
+                    let Child::Element(index) = child else { continue };
+                    let option = &self.elements[*index];
+                    if option.name == "optgroup" && option.attribute("disabled").is_none() {
+                        children.extend(option.children.iter().rev());
+                    } else if option.name == "option" && option.attribute("disabled").is_none() {
+                        let content = element_text(self.elements, *index);
+                        let text = content.split_whitespace().collect::<Vec<_>>().join(" ");
+                        let value = option.attribute("value").unwrap_or(&text);
+                        let label = option.attribute("label").unwrap_or(&text);
+                        if option.attribute("selected").is_some() {
+                            selected.push(value.to_owned());
+                        }
+                        options.push(json!({ "value": value, "label": label }));
+                    }
+                }
+                if attr("multiple").is_some() {
+                    properties["multiple"] = json!(true);
+                    properties["value"] = json!(selected);
+                } else if let Some(value) =
+                    selected.last().cloned().map(Value::String).or_else(|| {
+                        (kind == "dropdown")
+                            .then(|| options.first().map(|option| option["value"].clone()))
+                            .flatten()
+                    })
+                {
+                    properties["value"] = value;
+                }
+                properties["options"] = json!(options);
+            }
+            _ => {}
+        }
+        node("field", properties.as_object().expect("field properties").clone(), Vec::new())
+    }
+
     pub fn block(&mut self, index: usize) -> Option<(Value, bool)> {
         let name = self.elements[index].name.clone();
         let display = self.style_of(index).display().to_owned();
         let style = self.style_of(index);
         let in_flow = is_in_flow(style);
         let break_after = in_flow && is_forced_break(style.get("break-after"));
+
+        if let Some(kind) = field_kind(&self.elements[index]) {
+            if style.get("visibility") == Some("hidden") || display == "none" {
+                return None;
+            }
+            let mut value = self.form_field(index, kind);
+            if is_forced_break(style.get("break-before")) {
+                set_property(&mut value, "break", json!(true));
+            }
+            return Some((value, break_after));
+        }
 
         if self.elements[index].is_image() {
             return self.image(index).map(|image| (image, break_after));

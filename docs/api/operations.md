@@ -4,7 +4,10 @@ These endpoints operate on existing files. The JSON contract uses base64 for bin
 
 ## Merge PDFs
 
-Send the PDFs in the order you want their pages to appear.
+Send unsigned PDFs in the order you want their pages to appear. Both `/v1/merge` and
+`/v1/draw` with `appendPdfs` return HTTP 422 with code `invalid_document` if an input has
+a digital signature or a PDF permissions dictionary. Flatten form fields before merging
+if their appearance must be retained. Assemble the packet before signing.
 
 ```bash
 first="$(base64 < invoice.pdf | tr -d '\n')"

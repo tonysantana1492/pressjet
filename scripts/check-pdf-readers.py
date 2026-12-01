@@ -23,7 +23,7 @@ from pypdfium2 import raw
 from pyhanko.pdf_utils.reader import PdfFileReader
 from pyhanko.sign.validation import validate_pdf_signature
 from pyhanko_certvalidator import ValidationContext
-from pypdf import PdfWriter
+from pypdf import PdfReader, PdfWriter
 
 
 CERTIFICATION_REASON = "Pressjet fixture certification"
@@ -270,6 +270,31 @@ def check_nss_trust(directory):
     print("Poppler verified the certificate chain after adding the fixture root to the isolated NSS store.")
 
 
+
+def check_html_form(binary, directory):
+    sample = Path(__file__).resolve().parent.parent / "examples" / "forms" / "intake.html"
+    output = directory / "intake.pdf"
+    subprocess.run([binary, "render", sample, "--quiet", "-o", output], check=True)
+
+    fields = PdfReader(output).get_fields()
+    assert set(fields) == {"applicant", "notes", "consent", "contact", "language", "services", "approval"}
+    assert fields["applicant"]["/V"] == "José García"
+    assert fields["notes"]["/V"] == "Primera línea\nSegunda línea"
+    assert fields["contact"]["/V"] == "/email"
+    assert fields["language"]["/V"] == "es"
+    assert fields["services"]["/V"] == ["housing", "transport"]
+    assert "/V" not in fields["approval"]
+
+    pdfium, _ = pdfium_read(output)
+    assert set(pdfium) == set(fields)
+    assert pdfium["applicant"][0] == "José García"
+    with pymupdf.open(output) as pdf:
+        widgets = [widget for page in pdf for widget in page.widgets()]
+        assert sorted(widget.field_type_string for widget in widgets) == [
+            "CheckBox", "ComboBox", "ListBox", "RadioButton", "RadioButton", "Signature", "Text", "Text",
+        ]
+    print("pypdf, PDFium and MuPDF opened the HTML example and read its interactive fields.")
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("binary", type=Path)
@@ -286,6 +311,7 @@ def main():
         subprocess.run([binary, "render", layout, "--quiet", "-o", source], check=True)
         edited = directory / "edited.pdf"
         check_fields(source, edited, directory / "edited-pdfium.pdf")
+        check_html_form(binary, directory)
         check_signatures(binary, edited, directory)
         if args.check_nss:
             check_nss_trust(directory)

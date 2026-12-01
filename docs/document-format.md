@@ -235,17 +235,32 @@ one to one. Differences:
 - Rows stay whole across page breaks when they fit on the next page; react-pdf splits them.
 - Standard fonts are embedded (with the same metrics), so PDFs are slightly larger and look the
   same everywhere.
-- `Link`, `Svg`, `Canvas`, `Note` and form fields are not supported yet.
+- The layout format uses its own node types for links and fillable fields. It does not accept react-pdf `Svg`, `Canvas` or `Note` nodes.
 - Rendering is deterministic: the same document gives the same bytes (no creation date is written
   unless the document states `created`).
 
 ## Fillable fields
 
-Place a `field` directly under a page. Use a unique name, a label, fixed width and height in
-points, and a `text` or `checkbox` kind. Text values are single-line printable ASCII in the
-current implementation. Checkboxes take a boolean. Text that exceeds the field width is clipped
-in its initial appearance. `readOnly` and `required` set the reader's editing flags.
+Place a `field` inside a page or an untransformed, non-repeating view. Give it a name,
+a label, a kind and numeric width and height in points. Names use letters, digits, hyphens
+or underscores. Field labels support Unicode. Text values and option labels use WinAnsi
+for editable appearances, including accents such as `é` and `ñ`. Text that does not fit
+the widget is clipped in its initial appearance.
 
+| Kind | Value |
+|---|---|
+| `text`, `multiline` | String of up to 200 characters. Multiline accepts line breaks. |
+| `checkbox` | Boolean. |
+| `radio` | Boolean per widget. Use the same name, label and flags for a group. Give each widget a distinct `option` identifier. At most one widget can be selected and at most one can be the default. |
+| `dropdown`, `listbox` | An option's export string. A listbox with `multiple: true` takes an array of distinct export strings. Supply 1 to 100 `options` as strings or objects with `value` and `label` keys. |
+| `signature` | Omit the value. A compatible PDF reader can sign the field. |
+
+Set `readOnly` and `required` to apply reader flags. `defaultValue` sets the reset
+value independently from `value`. Supplying just one uses it for both.
+`appearance` accepts `fontSize`, `borderWidth`, `backgroundColor`, `borderColor`
+and `textColor`. Colors are three RGB components between 0 and 1.
+On each page, positive `tabIndex` values sort widgets before unordered widgets. Pages
+with explicit tab order use PDF 2.0 annotation-array order.
 ```json
 {
   "type": "field",
@@ -260,8 +275,27 @@ in its initial appearance. `readOnly` and `required` set the reader's editing fl
 }
 ```
 
-Use default PDF output with fields. Tagged or archival output and transformed field pages are
-rejected. Viewers render and save widget edits. Verify the supported viewer in your intake workflow.
+Use default PDF output with fields. Tagged or archival profiles reject interactive fields.
+Readers vary in editing, keyboard navigation and signing support.
+
+In Rust, `export_form_values` reads field values from PDF bytes. `import_form_values`
+takes a partial `{"version":1,"values":{...}}` map and returns a new PDF after all
+requested changes pass validation. Use qualified names such as `applicant.address`
+for hierarchical forms. A checkbox is a boolean, a radio value is an option identifier
+or `null`, and a multiple-selection list returns an array of export strings.
+The import uses each button's existing on/off appearances. Text and choice editing
+supports the Helvetica/WinAnsi default appearance Pressjet writes and compatible external
+forms. Unsupported appearances, XFA and changes to read-only values return typed errors.
+
+`flatten_form` paints saved widget appearances into an unsigned, untagged PDF and
+removes the form while retaining other annotations. A required visible appearance that
+cannot be applied causes an error. Import and flatten reject signed PDFs and files with
+PDF permission restrictions. Run the [native example](../crates/pressjet-engine/examples/acroform.rs)
+to render, fill and flatten a form.
+
+```sh
+cargo run -p pressjet-engine --example acroform -- ./target/form-example
+```
 
 ## Associated files
 

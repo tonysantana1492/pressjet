@@ -210,7 +210,7 @@ fn add_placeholder(
             "Certification needs a document without an existing permissions dictionary".into()
         );
     }
-    if details.certify && crate::redact::signed(document) {
+    if details.certify && crate::pdf_signature::has_signature(document) {
         return Err("Certification must be the first signature".into());
     }
     if let Ok(permissions) = catalog.get(b"Perms")
@@ -222,7 +222,7 @@ fn add_placeholder(
     {
         return Err("The document already carries a certification signature".into());
     }
-    if crate::redact::signed(document) {
+    if crate::pdf_signature::protected_by_signature(document) {
         return Err("Signing would invalidate an existing signature".into());
     }
     let range = Object::Integer(RANGE_PLACEHOLDER);
@@ -589,6 +589,21 @@ mod tests {
             sign_document(&signed, &details, &signing).unwrap_err(),
             "Signing would invalidate an existing signature"
         );
+        let unsigned = document();
+        for inputs in [
+            &[signed.clone()][..],
+            &[signed.clone(), unsigned.clone()],
+            &[unsigned, signed.clone()],
+        ] {
+            assert_eq!(
+                crate::merge::merge_documents(
+                    inputs,
+                    &crate::Limits { maximum_pages: 8, ..crate::Limits::default() }
+                )
+                .unwrap_err(),
+                "Merging requires unsigned PDFs"
+            );
+        }
         let range = numbers_after(&signed, b"/ByteRange[");
 
         assert_eq!(range.len(), 4);

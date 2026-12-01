@@ -379,6 +379,106 @@ fn node(kind: &str, properties: Value, children: Vec<Value>) -> Value {
     json!({ "type": kind, "properties": properties, "children": children })
 }
 
+#[test]
+fn merge_and_draw_refuse_signed_inputs() {
+    let server = Server::start(&[]);
+    let signed = STANDARD.encode(include_bytes!("../../../web/blog/samples/signed-invoice.pdf"));
+    let document = json!({
+        "page": { "width": 200, "height": 300, "margin": 20 },
+        "defaults": { "size": 12, "gap": 18 },
+        "commands": [{ "type": "text", "text": "Cover page" }]
+    });
+    let unsigned = server.post("/v1/draw", &json!({ "version": 1, "flow": document }));
+    assert_eq!(unsigned.status, 200);
+    let unsigned = STANDARD.encode(unsigned.body);
+
+    let merge = server.post("/v1/merge", &json!({ "version": 1, "pdfs": [unsigned, signed] }));
+    let append = server.post(
+        "/v1/draw",
+        &json!({
+            "version": 1, "flow": document, "appendPdfs": [unsigned, signed]
+        }),
+    );
+    for reply in [merge, append] {
+        assert_eq!(reply.status, 422);
+        assert_eq!(reply.json()["code"], "invalid_document");
+        assert_eq!(reply.header("content-type"), "application/problem+json");
+        assert_eq!(reply.json()["detail"], "Merging requires unsigned PDFs");
+    }
+}
+
+#[test]
+fn html_returns_real_interactive_form_fields() {
+    let server = Server::start(&[]);
+    let html = include_str!("../../../examples/forms/intake.html");
+    let reply = server.post("/v1/html", &json!({ "version": 1, "html": html }));
+    assert_eq!(reply.status, 200, "{}", String::from_utf8_lossy(&reply.body));
+    let pdf = lopdf::Document::load_mem(&reply.body).expect("a PDF");
+    let resolve = |value| pdf.dereference(value).unwrap().1.as_dict().unwrap();
+    let acro = resolve(pdf.catalog().unwrap().get(b"AcroForm").unwrap());
+    let fields = acro.get(b"Fields").unwrap().as_array().unwrap();
+    let fields: std::collections::HashMap<_, _> = fields
+        .iter()
+        .map(|value| {
+            let field = resolve(value);
+            let name = lopdf::decode_text_string(field.get(b"T").unwrap()).unwrap();
+            (name, field)
+        })
+        .collect();
+    let flags = |name: &str| fields[name].get(b"Ff").unwrap().as_i64().unwrap();
+    let value = |name: &str| fields[name].get(b"V").unwrap();
+    assert_eq!(fields.len(), 7);
+    assert_eq!(lopdf::decode_text_string(value("applicant")).unwrap(), "José García");
+    assert_eq!(lopdf::decode_text_string(value("notes")).unwrap(), "Primera línea\nSegunda línea");
+    assert_ne!(flags("applicant") & 2, 0);
+    assert_ne!(flags("notes") & (1 << 12), 0);
+    assert_eq!(value("consent").as_name().unwrap(), b"Off");
+    assert_eq!(value("contact").as_name().unwrap(), b"email");
+    assert_ne!(flags("contact") & (1 << 15), 0);
+    let kids = fields["contact"].get(b"Kids").unwrap().as_array().unwrap();
+    assert_eq!(kids.len(), 2);
+    assert_eq!(resolve(&kids[1]).get(b"AS").unwrap().as_name().unwrap(), b"Off");
+    assert_eq!(lopdf::decode_text_string(value("language")).unwrap(), "es");
+    assert_ne!(flags("language") & (1 << 17), 0);
+    assert_eq!(value("services").as_array().unwrap().len(), 2);
+    assert_ne!(flags("services") & (1 << 21), 0);
+    assert_eq!(fields["approval"].get(b"FT").unwrap().as_name().unwrap(), b"Sig");
+    assert!(!fields["approval"].has(b"V"));
+    assert_eq!(pdf.version, "2.0");
+    let first_page = pdf.get_dictionary(pdf.get_pages()[&1]).unwrap();
+    assert_eq!(first_page.get(b"Tabs").unwrap().as_name().unwrap(), b"A");
+
+    let limits = pressjet_engine::Limits::default();
+    let edits = json!({ "version": 1, "values": {
+        "applicant": "Ana Pérez", "consent": true, "contact": "phone",
+        "language": "en", "services": ["school"]
+    }});
+    let updated = pressjet_engine::import_form_values(&reply.body, &edits, &limits).unwrap();
+    let values = pressjet_engine::export_form_values(&updated, &limits).unwrap();
+    for (name, value) in edits["values"].as_object().unwrap() {
+        assert_eq!(&values["values"][name], value);
+    }
+    let flattened = pressjet_engine::flatten_form(&updated, &limits).unwrap();
+    assert_eq!(
+        pressjet_engine::export_form_values(&flattened, &limits).unwrap()["values"],
+        json!({})
+    );
+    let flattened = lopdf::Document::load_mem(&flattened).unwrap();
+    let page = flattened.get_pages()[&1];
+    assert!(!flattened.get_dictionary(page).unwrap().has(b"Annots"));
+    assert!(flattened.get_page_contents(page).len() > 1);
+
+    let signed = include_bytes!("../../../web/blog/samples/signed-invoice.pdf");
+    assert_eq!(
+        pressjet_engine::import_form_values(signed, &edits, &limits),
+        Err(pressjet_engine::FormError::ProtectedPdf)
+    );
+    assert_eq!(
+        pressjet_engine::flatten_form(signed, &limits),
+        Err(pressjet_engine::FormError::ProtectedPdf)
+    );
+}
+
 fn layout(text: &str) -> Value {
     let page = node(
         "page",

@@ -143,3 +143,23 @@ const pdf = await client.html(await readFile("invoice.html", "utf8"), {
   facturX: await readFile("invoice.xml", "utf8"),
 });
 ```
+
+## Fillable controls
+
+Use named `input`, `textarea` and `select` controls in the native HTML renderer.
+Text inputs, checkboxes, radio groups, textareas, dropdowns and list boxes become
+AcroForm widgets. Use `<pressjet-signature name="approval" aria-label="Approval"></pressjet-signature>`
+for a blank signature field. Write a `label` with a matching `for` and `id`, or use
+`aria-label` to name a control. Radio widgets use their shared `name` as the group label
+unless they share an explicit `aria-label`. Set `required`, `readonly`, `checked`,
+`selected`, `multiple` and positive `tabindex` as needed. CSS can set widget dimensions
+in points. The PDF carries form values and appearances. Form actions and JavaScript are
+ignored by the renderer.
+
+Render the [intake example](../examples/forms/intake.html) with the native CLI.
+
+```sh
+pressjet render examples/forms/intake.html -o intake.pdf
+```
+
+See [fillable fields](document-format.md#fillable-fields) for the supported geometry and encoding.
