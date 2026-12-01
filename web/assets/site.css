@@ -1671,7 +1671,6 @@ a.card:hover {
   border-radius: 18px;
   border: 0;
   background: var(--paper);
-  background-image: repeating-linear-gradient(135deg, rgba(21, 39, 34, 0.025) 0 10px, rgba(21, 39, 34, 0.05) 10px 20px);
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -3012,4 +3011,22 @@ a.card:hover {
 .more .table-scroll,
 .more [style*="overflow-x"] {
   overflow-x: auto;
+}
+
+.glyph {
+  width: 16px;
+  height: 16px;
+  flex: none;
+}
+.drop-icon {
+  width: 32px;
+  height: 32px;
+  color: var(--muted);
+}
+.drop:hover .drop-icon,
+.drop.over .drop-icon {
+  color: var(--ink);
+}
+.drop:hover {
+  background: var(--sand);
 }
