@@ -26,6 +26,74 @@ python3 bench/html-pagination.py --pressjet target/release/pressjet \
   --seed 48127 --cases 24 --output /tmp/pressjet-page-breaks --check
 ```
 
+## Results on November 30, 2026
+
+The service comparison was repeated using the current checkout’s static release binary
+(`c375141db2bb89c2e569e30b47f723f2c13d2245e9e6df4e436c9353b7f73257`), the same three invoice sizes,
+and the same seven renderer deployments. Each container was pinned to logical CPU 2 on the
+Intel Core i7-1265U host with 1 GiB of memory. There was one warm-up and 21 measured requests
+per size and rendering path, with cache disabled. All 504 measured PDFs passed the item, amount,
+total and page-footer checks.
+
+At 500 items, Pressjet JSON measured 52.73 ms median HTTP time, 51.97 ms CPU and 25.65 MiB of
+sampled peak RAM. Pressjet HTML measured 108.21 ms, 107.26 ms CPU and 25.65 MiB. All renderers
+had higher 500-item median times than in the previous run on this development host. Use the
+paired same-session measurements below to compare builds.
+
+[Every request](../results/competitors-2026-11-30.csv) ·
+[Medians and p95](../results/competitors-2026-11-30-summary.csv) ·
+[Driver output](../results/competitors-2026-11-30.jsonl)
+
+```bash
+scripts/build-binary.sh
+export PRESSJET_API_KEY=pj_sk_local_benchmark_fixture_only BENCH_CPU=2
+compose=(docker compose -f bench/competitors/compose.yaml)
+"${compose[@]}" up -d --build pressjet gotenberg browserless weasyprint react-pdf dompdf jspdf
+for engine in native chrome browserless weasy react dompdf jspdf; do
+  docker update --cpuset-cpus "$BENCH_CPU" "pj-bench-$engine"
+done
+python3 bench/compare.py --both-inputs --rows 1 100 500 --samples 21 \
+  --resource-csv samples.csv > latency.jsonl
+```
+
+Use the plotting command below to summarize `samples.csv` and reproduce the chart.
+
+### Compare Pressjet builds in the same session
+
+The previous binary is the paragraph-reuse build from the November 29 queue trial
+(`245cd0bcb608aacb4a2297ca1be21db777a493b2ab74470912f12dcd9ac7cbc0`). The paired run started both
+builds in fresh containers with the same CPU, memory, one worker and disabled cache. At 500
+items, median JSON HTTP time went from 51.56 to 36.64 ms and HTML from 104.72 to 76.45 ms. CPU
+time went from 50.84 to 35.89 ms for JSON and from 104.11 to 75.79 ms for HTML. Sampled container
+peak RAM went from 22.10 to 25.89 MiB for JSON and from 21.62 to 25.90 MiB for HTML. Container
+memory includes the charged file cache.
+
+With `BASELINE` set to the absolute path to the earlier static binary and `PRESSJET_BINARY` set
+to the current static binary, start Pressjet with the base Compose file above. Both binaries need
+access to the benchmark’s private network and the same test key.
+
+```bash
+docker run -d --name pj-bench-previous --network pj-invoice-bench \
+  --cpuset-cpus "$BENCH_CPU" --cpus 1 --memory 1g --memory-swap 1g \
+  --user 65534:65534 -e PRESSJET_API_KEY -e PRESSJET_WORKERS=1 \
+  -e PRESSJET_CACHE_BYTES=0 -e PRESSJET_ACCESS_LOG=false \
+  -v "$BASELINE:/bench/pressjet:ro" --entrypoint /bench/pressjet \
+  python:3.13-slim@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7
+python3 bench/compare.py --both-inputs --pressjet-baseline pj-bench-previous \
+  --engines pressjet-baseline-json pressjet-baseline-html pressjet pressjet-html \
+  --samples 21 --resource-csv paired-invoices.csv
+docker rm -f pj-bench-previous
+```
+
+The November 30 mixed-load rerun kept the same CPU and memory limits. The previous build used
+one FIFO worker. The current build used two workers and a 115 ms wait for small jobs. The
+current build reached 80.5 PDFs/s (previous 64.7). The invoice p95 stayed below 150 ms in all
+12 rounds (previous 5 of 12), with a worst observed invoice p95 of 147.7 ms. Both builds
+produced identical output. Reproduce with the 115 ms `worker_matrix.py` commands below.
+
+[Paired invoice requests](../../web/assets/pressjet-build-rerun.csv) ·
+[Paired mixed-load rounds](../../web/assets/pressjet-mixed-rerun.jsonl)
+
 ## Results on November 29, 2026
 
 Eight paths rendered the same invoice at 1, 100 and 500 line items: Pressjet from native JSON
@@ -167,3 +235,59 @@ Set `PRESSJET_BINARY` to an absolute path to use an existing static release bina
 ### Forme
 
 [Run the paired PressJet/Forme suite](forme/README.md) for native CLI, Node/WASM, Chromium and mixed load.
+
+### Paired Forme HTML benchmark
+
+The Forme comparison on the site uses an independent run of the native HTTP server, Pressjet WASM and @formepdf/html 0.34.1. Both WASM engines use the same Node adapter and Docker base. The adapter uses the package defaults. Page counts and output sizes differ. Each response is checked for ordered items, amounts, total and numbered footers. CPU and memory include each complete container.
+
+From the repository root, with a release binary at target/static/release/pressjet and the [WASM SDK staged](../../sdks/wasm/README.md):
+
+```bash
+export BENCH_CPU=2 PRESSJET_API_KEY="$(openssl rand -hex 32)"
+docker compose -f bench/competitors/compose.yaml up -d --build pressjet forme pressjet-wasm
+docker update --cpuset-cpus "$BENCH_CPU" pj-bench-native
+python3 bench/compare.py --both-inputs --engines pressjet-html forme pressjet-wasm --warmups 10 --samples 21 --resource-csv web/assets/forme-http.csv
+```
+
+The [individual requests](../../web/assets/forme-http.csv) correspond to the paired table on the website. The p95 is the nearest-rank percentile.
+
+For the controlled invoice, the driver supplies the same Archivo TTF through each public font-registration interface. Twenty line items fit on each full page. The HTML inserts explicit breaks and page labels. Poppler verifies exactly which items fall on each page, their printed currency symbols and accents, and the embedded face in every response. Compare timings within each workload.
+
+```bash
+python3 bench/compare.py --both-inputs --engines pressjet-html forme pressjet-wasm --matched-pages --warmups 10 --samples 21 --resource-csv web/assets/forme-matched.csv
+```
+
+The mixed-load experiments use eight closed-loop clients and 96 requests per round. Every eighth job is a 47-page lease with repeated clauses. The other 84 jobs are one-line invoices. A nonprinting HTML comment gives each concurrent request a distinct job key. The driver requires a fresh render, checks every PDF against the validated warm-up, and measures until the final PDF arrives. The server reports worker wait and render time separately. CPU and sampled peak RAM include both services in the reserved-worker experiment.
+
+On Linux with Docker, cgroup v2 and Poppler, build the static binary with `scripts/build-binary.sh` and create the `pj-invoice-bench` network with the comparison compose file above. The matrix runner starts temporary containers with the result cache disabled, one pinned CPU and a 1 GiB memory limit. Each invocation runs six rounds per configuration and rotates their order. The published engine A/B includes a second independent invocation with fresh containers. Choose an available logical CPU with `--cpu`. The engine A/B uses two static binaries with the timing header, one from before paragraph reuse and one from after. The raw download includes their SHA-256 digests and the runs in execution order.
+
+```bash
+python3 bench/competitors/worker_matrix.py "$BASELINE" > workers.jsonl
+python3 bench/competitors/worker_matrix.py "$BASELINE" --split > reservation.jsonl
+python3 bench/competitors/worker_matrix.py "$BASELINE" --candidate target/static/release/pressjet > engine.jsonl
+python3 bench/competitors/worker_matrix.py "$BASELINE" --candidate target/static/release/pressjet --first-round 7 > replication.jsonl
+cat workers.jsonl reservation.jsonl engine.jsonl replication.jsonl > web/assets/pressjet-mixed.jsonl
+python3 bench/competitors/forme_table.py
+```
+
+The later queue trials use the paragraph-reuse binary as their baseline. The invoice title is fixed across binaries, and fresh nonprinting job identifiers prevent cache hits. The driver verifies each completed PDF and compares the warm-up SHA-256 digests across binaries. The raw measurements include actual CPU affinity, quota, worker count, wait threshold, CPU throttling and sampled memory. The passing single-CPU configuration uses two workers, with one available to small requests after 115 ms. The independent two-CPU experiment uses three workers and a 60 ms wait.
+
+```bash
+for r in 1 7; do
+  python3 bench/competitors/worker_matrix.py "$BASELINE" --candidate target/static/release/pressjet \
+    --cpu 2 --candidate-workers 2 --candidate-short-wait 115 --first-round "$r" > "latency-$r.jsonl"
+done
+python3 bench/competitors/check_tail.py latency-1.jsonl latency-7.jsonl
+```
+
+The check requires invoice p95 below 150 ms in every round, median lease p95 at or below the paired baseline, and median throughput at or above the baseline. It also checks PDF identity across the runs. Results apply to this document mix, client count and hardware.
+
+To measure the first PDF in Microsoft Edge, supply the browser executable. The driver opens nine fresh contexts per engine, rotates their order and serves uncompressed modules over loopback HTTP with caching disabled. First-PDF time includes loading the SDK, compiling WASM and rendering. Seven subsequent renders in each context measure warm latency. Browser startup is outside both timers.
+
+```bash
+npm install --prefix /tmp/pressjet-browser-bench --ignore-scripts playwright-core@1.65.1 @formepdf/html@0.34.1
+NODE_PATH=/tmp/pressjet-browser-bench/node_modules node bench/competitors/browser_latency.mjs /path/to/msedge > web/assets/forme-edge.jsonl
+python3 bench/competitors/forme_table.py
+```
+
+Set `BASELINE_SDK_DIR` to an earlier staged Pressjet SDK directory to include it in this comparison.

@@ -48,6 +48,25 @@ services:
     build:
       context: .
       dockerfile: Dompdf.Dockerfile
+  forme:
+    <<: *limits
+    container_name: pj-bench-forme
+    cpuset: "${BENCH_CPU:-0}"
+    build:
+      context: .
+      dockerfile: Forme.Dockerfile
+  pressjet-wasm:
+    <<: *limits
+    profiles: [wasm]
+    container_name: pj-bench-wasm
+    cpuset: "${BENCH_CPU:-0}"
+    build:
+      context: .
+      dockerfile: Forme.Dockerfile
+    environment:
+      RENDERER: pressjet-wasm
+    volumes:
+      - ../../sdks/wasm:/opt/pressjet:ro
   jspdf:
     <<: *limits
     container_name: pj-bench-jspdf

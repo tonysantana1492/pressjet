@@ -483,6 +483,17 @@ impl App {
         // flight, or cached: benchmarks must send distinct documents to measure rendering.
         response.headers_mut().insert("x-pressjet-served", HeaderValue::from_static(served.name()));
 
+        if let crate::pool::Served::Rendered(timing) = served {
+            let header = format!(
+                "queue;dur={:.3}, render;dur={:.3}",
+                timing.queue.as_secs_f64() * 1000.0,
+                timing.render.as_secs_f64() * 1000.0,
+            );
+            response
+                .headers_mut()
+                .insert("server-timing", header.parse().expect("numeric timings"));
+        }
+
         if let Some(engine) = engine {
             // Which layout engine printed an HTML document: the native compiler or the reference
             // service.

@@ -88,6 +88,7 @@ nothing untrusted can reach; the server warns at start.
 | `PRESSJET_RATE_LIMIT_PER_MINUTE` | `0` (none) | Rate limit for `PRESSJET_API_KEY` or a server without keys. |
 | `PRESSJET_RATE_LIMIT_BURST` | a sixth of the above | Burst for that limit. |
 | `PRESSJET_WORKERS` | CPU count | Worker processes, one job each at a time. |
+| `PRESSJET_SHORT_JOB_WAIT_MS` | `0` | With at least two workers, a positive value reserves one worker for small jobs whose queue wait reaches this age in milliseconds. Zero enables the regular FIFO pool for all workers. |
 | `PRESSJET_MAX_QUEUE` | `32` | Requests that may wait for a worker before new ones get `503 server_busy`. |
 | `PRESSJET_MAX_CONCURRENT_PER_KEY` | half of workers + queue | Requests one key may have in progress at once, so one caller cannot take every slot. |
 | `PRESSJET_MAX_CONNECTIONS` | `1024` | Open connections at once; more wait in the kernel's queue. |
@@ -117,9 +118,15 @@ A value out of range stops the start with a message naming the variable.
 
 Every successful response says how it was produced in `x-pressjet-served`: `rendered`, `shared`
 (an identical request was rendering at the same moment and its result answered both) or `cache`.
-Benchmarks should send distinct documents, or read this header, to measure rendering.
+Benchmarks should send distinct requests and verify this header to measure rendering.
+Fresh renders also include `Server-Timing`. The `queue` duration covers admission to the job pool
+through acquiring a worker slot. The `render` duration covers wall time holding that slot,
+including worker communication and any reference service call. Both are in milliseconds.
+HTTP upload, authorization, job hashing and response transfer fall outside these two intervals.
 
 ## Sizing and scaling
+
+When a mixed workload needs a latency target, `PRESSJET_SHORT_JOB_WAIT_MS` lets small native HTML and generate requests keep their place in the regular queue while waiting to use the reserved worker. Eligibility uses a JSON body of at most 16 KiB. Body size is a scheduling estimate. Multipart requests, reference renders and other operations use the regular workers. The pool enforces the configured worker count, queue limit, per-key admission and job deadline across both paths.
 
 - A worker renders one job at a time, so `PRESSJET_WORKERS` equal to the CPUs is right for most
   loads. A worker may grow up to `PRESSJET_WORKER_HEAP_MB`; a 500-page invoice needed
@@ -326,3 +333,18 @@ no-edits certification policy.
 ## Durable rendering jobs
 
 Enable the [durable jobs pilot](durable-jobs.md) for HTML and stored templates with PostgreSQL.
+
+## Local API and website
+
+From the repository root:
+
+```sh
+export PRESSJET_API_KEY="$(openssl rand -hex 32)"
+docker compose -f deploy/local.compose.yml up --build -d
+curl -fsS http://127.0.0.1:8787/health
+curl -fsS http://127.0.0.1:8787/v1/html \
+  -H "Authorization: Bearer $PRESSJET_API_KEY" -H 'Content-Type: application/json' \
+  -d '{"version":1,"html":"<p>Local invoice</p>"}' -o invoice.pdf
+```
+
+Open the benchmark at http://127.0.0.1:4173/#forme. The website serves files from the local web directory. Build the playground assets with the [WASM package instructions](../sdks/wasm/README.md). Both ports bind to loopback. The local API uses a 1 GiB limit, one logical CPU, two workers and a 115 ms small-job wait. `PRESSJET_LOCAL_CPUSET` chooses a logical CPU available to Docker (default `0`). `PRESSJET_LOCAL_CPUS` controls the CPU quota. When changing the worker count, set `PRESSJET_LOCAL_WORKERS` and `PRESSJET_LOCAL_SHORT_WAIT_MS` together. For a single FIFO worker, set them to `1` and `0` respectively. Set `PRESSJET_LOCAL_MEMORY` to change the memory limit. Use the same environment with `docker compose -f deploy/local.compose.yml down` to stop the demo.

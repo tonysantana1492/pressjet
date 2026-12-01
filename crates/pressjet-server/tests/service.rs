@@ -207,8 +207,12 @@ fn html_binary_images_preserve_jpeg_bytes_and_cache_by_content() {
 
     let cached = server.post_html_files("another-boundary", &manifest, &[(name, first)]);
     assert_eq!(cached.header("x-pressjet-served"), "cache");
+    assert_eq!(cached.header("server-timing"), "");
     let changed = server.post_html_files("documents", &manifest, &[(name, last)]);
     assert_eq!(changed.header("x-pressjet-served"), "rendered");
+    let (wait, render) = changed.header("server-timing").split_once(", ").unwrap();
+    assert!(wait.strip_prefix("queue;dur=").unwrap().parse::<f64>().unwrap() >= 0.0);
+    assert!(render.strip_prefix("render;dur=").unwrap().parse::<f64>().unwrap() > 0.0);
     assert_ne!(changed.body, binary.body);
     assert!(changed.body.windows(last.len()).any(|bytes| bytes == last));
 }

@@ -1,0 +1,21 @@
+name: pressjet-local
+services:
+  api:
+    image: ${PRESSJET_LOCAL_IMAGE:-pressjet:local-api}
+    build:
+      context: ..
+    cpuset: ${PRESSJET_LOCAL_CPUSET:-0}
+    cpus: ${PRESSJET_LOCAL_CPUS:-1}
+    mem_limit: ${PRESSJET_LOCAL_MEMORY:-1g}
+    environment:
+      PRESSJET_WORKERS: ${PRESSJET_LOCAL_WORKERS:-2}
+      PRESSJET_SHORT_JOB_WAIT_MS: ${PRESSJET_LOCAL_SHORT_WAIT_MS:-115}
+      PRESSJET_API_KEY: ${PRESSJET_API_KEY:?Set a local API key of at least 32 characters}
+    ports:
+      - "127.0.0.1:8787:8080"
+  website:
+    image: nginx:1.28-alpine
+    ports:
+      - "127.0.0.1:4173:80"
+    volumes:
+      - ../web:/usr/share/nginx/html:ro

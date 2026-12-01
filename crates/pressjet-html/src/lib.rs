@@ -711,7 +711,18 @@ fn margin_boxes(
                     "font-weight" => {
                         style.insert(
                             "fontWeight".into(),
-                            json!(if value == "bold" { "bold".to_owned() } else { value.clone() }),
+                            json!(match value.as_str() {
+                                "bolder" => "bold",
+                                "lighter" => "normal",
+                                weight => weight,
+                            }),
+                        );
+                    }
+                    "font-style" => {
+                        let italic = matches!(value.as_str(), "italic" | "oblique");
+                        style.insert(
+                            "fontStyle".into(),
+                            json!(if italic { "italic" } else { "normal" }),
                         );
                     }
                     "text-align" => {
@@ -877,6 +888,20 @@ mod tests {
             content_text("\"Page \" counter(page) \" of \" counter(pages)"),
             ("Page {pageNumber} of {totalPages}".to_owned(), true)
         );
+    }
+
+    #[test]
+    fn margin_box_font_shorthand_respects_declaration_order() {
+        let (body, _) = compiled(
+            "<style>@page { @bottom-left { content: counter(page); font-weight: bold;
+             font: italic 8pt Helvetica, sans-serif; font-size: 7pt } }</style><p>Invoice</p>",
+        );
+        let footer = all(&body, &|node| node["properties"]["pageNumberText"] == "{pageNumber}");
+        let style = &footer[0]["properties"]["style"];
+        assert_eq!(style["fontFamily"], "Helvetica, sans-serif");
+        assert_eq!(style["fontSize"], 7.0);
+        assert_eq!(style["fontWeight"], "normal");
+        assert_eq!(style["fontStyle"], "italic");
     }
 
     #[test]

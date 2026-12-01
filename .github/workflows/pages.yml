@@ -1,10 +1,10 @@
 name: Website
 on:
   pull_request:
-    paths: ['web/**', 'docs/**', 'mkdocs.yml', 'tools/docs/**', 'spec/**', 'crates/pressjet-engine/**', 'Cargo.toml', 'Cargo.lock', 'sdks/typescript/**', 'tools/site/**', 'scripts/build-site-runtime.sh', 'bench/results/competitors-2026-11-29-summary.csv', 'scripts/check-site.py', 'llms.txt', '.github/workflows/pages.yml']
+    paths: ['web/**', 'docs/**', 'mkdocs.yml', 'tools/docs/**', 'spec/**', 'crates/pressjet-engine/**', 'Cargo.toml', 'Cargo.lock', 'sdks/typescript/**', 'tools/site/**', 'scripts/build-site-runtime.sh', 'scripts/check-site.py', 'llms.txt', '.github/workflows/pages.yml', 'bench/competitors/forme_table.py', 'crates/pressjet-html/**', 'sdks/wasm/**', 'bench/results/competitors-*-summary.csv']
   push:
     branches: [main]
-    paths: ['web/**', 'docs/**', 'mkdocs.yml', 'tools/docs/**', 'spec/**', 'crates/pressjet-engine/**', 'Cargo.toml', 'Cargo.lock', 'sdks/typescript/**', 'tools/site/**', 'scripts/build-site-runtime.sh', 'bench/results/competitors-2026-11-29-summary.csv', 'scripts/check-site.py', 'llms.txt', '.github/workflows/pages.yml']
+    paths: ['web/**', 'docs/**', 'mkdocs.yml', 'tools/docs/**', 'spec/**', 'crates/pressjet-engine/**', 'Cargo.toml', 'Cargo.lock', 'sdks/typescript/**', 'tools/site/**', 'scripts/build-site-runtime.sh', 'scripts/check-site.py', 'llms.txt', '.github/workflows/pages.yml', 'bench/competitors/forme_table.py', 'crates/pressjet-html/**', 'sdks/wasm/**', 'bench/results/competitors-*-summary.csv']
   workflow_dispatch:
 permissions:
   contents: read
@@ -29,10 +29,11 @@ jobs:
         with:
           python-version: '3.12'
       - run: |
-          cargo build --release --locked --target wasm32-wasip1 -p pressjet-engine --example browser-render
+          cargo build --release --locked --target wasm32-wasip1 -p pressjet-engine --example browser-sdk
           (cd sdks/typescript && pnpm install --frozen-lockfile && pnpm build)
           scripts/build-site-runtime.sh
           cp llms.txt web/llms.txt
+          python3 bench/competitors/forme_table.py --check
           python3 scripts/check-site.py
           node tools/site/check-render.mjs
       - name: Build documentation

@@ -13,7 +13,7 @@
     <meta name="robots" content="index, follow, max-image-preview:large" />
     <meta
       name="description"
-      content="Generate PDFs from JSON or HTML with Pressjet. Run the Rust engine locally or self-host the HTTP API. Explore reproducible benchmarks and install the SDKs."
+      content="Generate PDFs from JSON or HTML with Pressjet. Try the WebAssembly SDK in your browser, self-host the HTTP API and explore reproducible benchmarks."
     />
     <meta property="og:type" content="website" />
     <meta
@@ -36,7 +36,7 @@
     <meta property="og:image:height" content="630" />
     <meta
       property="og:image:alt"
-      content="Pressjet homepage showing the folded P and a 24.4 ms median HTTP time for a 20-page invoice batch."
+      content="Pressjet homepage showing the folded P and a 36.6 ms median HTTP time for a 20-page invoice batch."
     />
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:title" content="Pressjet · Generate PDFs from JSON and HTML" />
@@ -50,7 +50,7 @@
     />
     <meta
       name="twitter:image:alt"
-      content="Pressjet homepage showing the folded P and a 24.4 ms median HTTP time for a 20-page invoice batch."
+      content="Pressjet homepage showing the folded P and a 36.6 ms median HTTP time for a 20-page invoice batch."
     />
     <script type="application/ld+json">
       {
@@ -86,6 +86,7 @@
             "featureList": [
               "PDF generation from JSON and HTML",
               "Local PDF export",
+              "WebAssembly SDK for browsers and edge workers",
               "Self-hosted HTTP API",
               "Digital PDF signatures",
               "Local signing pilot for two recipients with signed evidence"
@@ -108,6 +109,7 @@
         <nav aria-label="Navigation">
           <a href="#benchmarks">Benchmarks</a><a href="#formats">Formats</a
           ><a class="navextra" href="#hosting">Self-host</a
+          ><a class="navextra" href="#wasm">Browser &amp; edge</a
           ><a class="navextra" href="#playground">Playground</a
           ><a href="#faq">FAQ</a
           ><a href="blog/" class="blogNav">Blog</a
@@ -132,8 +134,8 @@
             Run the Rust engine locally or self-host the HTTP API.
           </p>
           <p class="hero-benchmark">
-            <a href="#native-benchmark"><strong>20 pages in 24.4 ms.</strong></a>
-            The same invoice batch took 332.1 ms with Gotenberg HTML. Both are
+            <a href="#native-benchmark"><strong>20 pages in 36.6 ms.</strong></a>
+            The same invoice batch took 425.2 ms with Gotenberg HTML. Both are
             median HTTP times on one logical CPU.
           </p>
           <div class="scale-links" aria-label="Large document samples">
@@ -274,52 +276,52 @@
         </figure>
       </section>
       <div class="service-lead">
-        <strong>30.88 ms over HTTP</strong> for a 17-page invoice from native
-        JSON. The same 500 items took 53.82 ms from HTML through the same API.
+        <strong>52.73 ms over HTTP</strong> for a 17-page invoice from native
+        JSON. The same 500 items took 108.21 ms from HTML through the same API.
       </div>
       <div
         class="stats headquartet"
         aria-label="Native JSON median HTTP time compared with each competitor on the 500-item invoice"
       >
         <a class="stat" href="?peer=jspdf#benchmarks"
-          ><span class="competitor">jsPDF</span><b>62.4%</b
+          ><span class="competitor">jsPDF</span><b>60.5%</b
           ><span
-            >less time with Pressjet JSON<br /><strong>82.12 ms</strong>
+            >less time with Pressjet JSON<br /><strong>133.56 ms</strong>
             competitor median</span
           ></a
         >
         <a class="stat" href="?peer=gotenberg#benchmarks"
-          ><span class="competitor">Gotenberg</span><b>91.0%</b
+          ><span class="competitor">Gotenberg</span><b>90.2%</b
           ><span
-            >less time with Pressjet JSON<br /><strong>344.16 ms</strong>
+            >less time with Pressjet JSON<br /><strong>536.87 ms</strong>
             competitor median</span
           ></a
         >
         <a class="stat" href="?peer=browserless#benchmarks"
-          ><span class="competitor">Browserless</span><b>94.7%</b
+          ><span class="competitor">Browserless</span><b>93.4%</b
           ><span
-            >less time with Pressjet JSON<br /><strong>584.34 ms</strong>
+            >less time with Pressjet JSON<br /><strong>804.84 ms</strong>
             competitor median</span
           ></a
         >
         <a class="stat" href="?peer=dompdf#benchmarks"
-          ><span class="competitor">dompdf</span><b>95.6%</b
+          ><span class="competitor">dompdf</span><b>94.2%</b
           ><span
-            >less time with Pressjet JSON<br /><strong>694.65 ms</strong>
-            competitor median</span
-          ></a
-        >
-        <a class="stat" href="?peer=react-pdf#benchmarks"
-          ><span class="competitor">react-pdf</span><b>98.2%</b
-          ><span
-            >less time with Pressjet JSON<br /><strong>1,739.83 ms</strong>
+            >less time with Pressjet JSON<br /><strong>902.41 ms</strong>
             competitor median</span
           ></a
         >
         <a class="stat" href="?peer=weasyprint#benchmarks"
-          ><span class="competitor">WeasyPrint</span><b>98.2%</b
+          ><span class="competitor">WeasyPrint</span><b>97.8%</b
           ><span
-            >less time with Pressjet JSON<br /><strong>1,730.39 ms</strong>
+            >less time with Pressjet JSON<br /><strong>2,419.25 ms</strong>
+            competitor median</span
+          ></a
+        >
+        <a class="stat" href="?peer=react-pdf#benchmarks"
+          ><span class="competitor">react-pdf</span><b>97.9%</b
+          ><span
+            >less time with Pressjet JSON<br /><strong>2,524.93 ms</strong>
             competitor median</span
           ></a
         >
@@ -331,6 +333,8 @@
           <p>
             One invoice, the same line items and totals. Compare the HTTP round
             trip, CPU time, memory and file you get back.
+            <a href="#before-after">Compare Pressjet versions ↓</a>
+            <a href="#forme">Compare Pressjet HTML with Forme ↓</a>
           </p>
         </div>
         <div class="race">
@@ -366,7 +370,7 @@
           <div class="racedata">
             <div class="racesummary" aria-live="polite">
               <span class="micro" id="focusName">Pressjet JSON</span
-              ><strong id="readingService">30.88 ms</strong>
+              ><strong id="readingService">52.73 ms</strong>
               <h3 id="metricName">Median HTTP time</h3>
               <p id="contextService">500 invoice items · 17 printed pages</p>
               <div class="swatch"></div>
@@ -389,38 +393,38 @@
               <div id="rank">
                 <div class="raceRow pj hot" data-engine="pressjet">
                   <span>Pressjet JSON</span
-                  ><span class="track"><i style="width: 1.7749%"></i></span
-                  ><b>30.88 ms</b><span class="versus neutral">Reference</span>
+                  ><span class="track"><i style="width: 2.0884%"></i></span
+                  ><b>52.73 ms</b><span class="versus neutral">Reference</span>
                 </div>
                 <div class="raceRow" data-engine="jspdf">
                   <span>jsPDF</span
-                  ><span class="track"><i style="width: 4.72%"></i></span
-                  ><b>82.12 ms</b><span class="versus">62.4% lower</span>
+                  ><span class="track"><i style="width: 5.2897%"></i></span
+                  ><b>133.56 ms</b><span class="versus">60.5% lower</span>
                 </div>
                 <div class="raceRow" data-engine="gotenberg">
                   <span>Gotenberg</span
-                  ><span class="track"><i style="width: 19.7812%"></i></span
-                  ><b>344.16 ms</b><span class="versus">91.0% lower</span>
+                  ><span class="track"><i style="width: 21.2628%"></i></span
+                  ><b>536.87 ms</b><span class="versus">90.2% lower</span>
                 </div>
                 <div class="raceRow" data-engine="browserless">
                   <span>Browserless</span
-                  ><span class="track"><i style="width: 33.586%"></i></span
-                  ><b>584.34 ms</b><span class="versus">94.7% lower</span>
+                  ><span class="track"><i style="width: 31.8757%"></i></span
+                  ><b>804.84 ms</b><span class="versus">93.4% lower</span>
                 </div>
                 <div class="raceRow" data-engine="dompdf">
                   <span>dompdf</span
-                  ><span class="track"><i style="width: 39.9263%"></i></span
-                  ><b>694.65 ms</b><span class="versus">95.6% lower</span>
+                  ><span class="track"><i style="width: 35.7400%"></i></span
+                  ><b>902.41 ms</b><span class="versus">94.2% lower</span>
                 </div>
                 <div class="raceRow" data-engine="weasyprint">
                   <span>WeasyPrint</span
-                  ><span class="track"><i style="width: 99.4574%"></i></span
-                  ><b>1,730.39 ms</b><span class="versus">98.2% lower</span>
+                  ><span class="track"><i style="width: 95.8145%"></i></span
+                  ><b>2,419.25 ms</b><span class="versus">97.8% lower</span>
                 </div>
                 <div class="raceRow" data-engine="react-pdf">
                   <span>react-pdf</span
-                  ><span class="track"><i style="width: 100%"></i></span
-                  ><b>1,739.83 ms</b><span class="versus">98.2% lower</span>
+                  ><span class="track"><i style="width: 100.0000%"></i></span
+                  ><b>2,524.93 ms</b><span class="versus">97.9% lower</span>
                 </div>
               </div>
             </div>
@@ -436,11 +440,13 @@
         <details class="method">
           <summary>How to read and reproduce these results</summary>
           <p>
-            On November 29, 2026, one client rotated through renderers on an
-            Intel Core i7-1265U. HTTP time includes reading the finished PDF.
+            On November 30, 2026, one client rotated through renderers on an
+            Intel Core i7-1265U development host. HTTP time includes reading
+            the finished PDF.
             CPU covers the service and its children. The RAM metric is the
             median of each request’s sampled peak, including the warm service
             and charged file cache. Sampling every 5 ms can miss shorter peaks.
+            For the change between Pressjet builds, use the paired rerun below.
           </p>
           <p>
             Gotenberg 9.10.3, Browserless Chromium 2.64.4, WeasyPrint 70.0 and
@@ -464,7 +470,7 @@
           >
           ·
           <a
-            href="https://github.com/tonysantana1492/pressjet/blob/main/bench/results/competitors-2026-11-29.csv"
+            href="https://github.com/tonysantana1492/pressjet/blob/main/bench/results/competitors-2026-11-30.csv"
             >Individual requests ↗</a
           >
           ·
@@ -472,6 +478,130 @@
             >Download summary CSV ↓</a
           >
         </details>
+        <article class="panel migration" id="before-after">
+          <h3>Pressjet before and after</h3>
+          <p class="small">
+            On November 30, both builds ran in fresh containers on the same
+            logical CPU with 1 GiB, one worker and the result cache disabled.
+            These are 21 measured requests per build and input for the 500-item
+            invoice. The download includes 1- and 100-item invoices as well.
+          </p>
+          <div style="overflow-x:auto"><table>
+            <thead><tr><th>Items</th><th>Build and input</th><th>Pages</th><th>Median HTTP (ms)</th><th>p95 HTTP (ms)</th><th>Median CPU (ms)</th><th>Sampled peak RAM (MiB)</th><th>PDF (KiB)</th></tr></thead>
+            <tbody id="pressjet-build-rerun">
+              <tr><td>500</td><td>Previous JSON</td><td>17</td><td>51.56</td><td>67.32</td><td>50.84</td><td>22.1</td><td>63.3</td></tr>
+              <tr><td>500</td><td>Current JSON</td><td>17</td><td>36.64</td><td>45.28</td><td>35.89</td><td>25.9</td><td>63.3</td></tr>
+              <tr><td>500</td><td>Previous HTML</td><td>17</td><td>104.72</td><td>117.57</td><td>104.11</td><td>21.6</td><td>63.5</td></tr>
+              <tr><td>500</td><td>Current HTML</td><td>17</td><td>76.45</td><td>99.89</td><td>75.79</td><td>25.9</td><td>63.5</td></tr>
+            </tbody>
+          </table></div>
+          <a href="assets/pressjet-build-rerun.csv" download>Download paired invoice measurements ↓</a>
+          <h4>Eight clients sending invoices and leases</h4>
+          <p class="small">
+            In 12 paired rounds, the previous build used one FIFO worker. The
+            current build used two workers on the same CPU quota, with one
+            reserved for small jobs after 115 ms in the queue. Every round rendered
+            84 invoices and twelve 47-page leases. Both builds produced the same PDFs.
+          </p>
+          <div style="overflow-x:auto"><table>
+            <thead><tr><th scope="col">Metric</th><th scope="col">Previous build</th><th scope="col">Current build</th></tr></thead>
+            <tbody>
+              <tr><th scope="row">PDFs/s</th><td>64.7</td><td>80.5</td></tr>
+              <tr><th scope="row">Invoice p95, median (ms)</th><td>152.0</td><td>121.6</td></tr>
+              <tr><th scope="row">Rounds with invoice p95 below 150 ms</th><td>5/12</td><td>12/12</td></tr>
+              <tr><th scope="row">Lease p95, median (ms)</th><td>193.0</td><td>172.4</td></tr>
+              <tr><th scope="row">CPU per PDF (ms)</th><td>15.4</td><td>12.4</td></tr>
+              <tr><th scope="row">Sampled peak RAM (MiB)</th><td>17.6</td><td>27.6</td></tr>
+            </tbody>
+          </table></div>
+          <a href="assets/pressjet-mixed-rerun.jsonl" download>Download paired load measurements ↓</a>
+        </article>
+        <article class="panel migration" id="forme">
+          <h3>Pressjet and Forme on the same HTML invoice</h3>
+          <p class="small">All three deployments received identical HTML in rotating order. All three printed every item, amount, total and page footer. Their font defaults and pagination produced different page counts and file sizes.</p>
+          <div style="overflow-x:auto"><table>
+            <thead><tr><th>Items</th><th>Renderer</th><th>Pages</th><th>Median HTTP (ms)</th><th>p95 HTTP (ms)</th><th>Median CPU (ms)</th><th>Median peak RAM (MiB)</th><th>PDF (KiB)</th></tr></thead>
+            <tbody id="forme-measurements">
+              <tr><td>1</td><td>Pressjet native</td><td>1</td><td>4.93</td><td>9.92</td><td>3.05</td><td>25.7</td><td>26.5</td></tr>
+              <tr><td>1</td><td>Pressjet Node/WASM</td><td>1</td><td>9.93</td><td>20.58</td><td>6.61</td><td>139.6</td><td>26.5</td></tr>
+              <tr><td>1</td><td>Forme Node/WASM</td><td>1</td><td>12.00</td><td>20.87</td><td>9.91</td><td>116.1</td><td>4.1</td></tr>
+              <tr><td>100</td><td>Pressjet native</td><td>4</td><td>22.36</td><td>32.77</td><td>21.87</td><td>25.5</td><td>36.1</td></tr>
+              <tr><td>100</td><td>Pressjet Node/WASM</td><td>4</td><td>27.31</td><td>40.95</td><td>26.20</td><td>143.4</td><td>36.1</td></tr>
+              <tr><td>100</td><td>Forme Node/WASM</td><td>7</td><td>116.50</td><td>221.66</td><td>115.79</td><td>130.8</td><td>10.5</td></tr>
+              <tr><td>500</td><td>Pressjet native</td><td>17</td><td>94.73</td><td>183.77</td><td>92.49</td><td>25.7</td><td>63.5</td></tr>
+              <tr><td>500</td><td>Pressjet Node/WASM</td><td>17</td><td>102.22</td><td>161.27</td><td>90.47</td><td>158.7</td><td>63.5</td></tr>
+              <tr><td>500</td><td>Forme Node/WASM</td><td>34</td><td>309.41</td><td>566.60</td><td>308.18</td><td>148.1</td><td>37.5</td></tr>
+            </tbody>
+          </table></div>
+          <p class="small">On November 30, 2026, 21 measured requests per size followed 10 warm-ups. Each container had one pinned logical CPU and 1 GiB. Both WASM packages ran through the same persistent Node HTTP adapter. Forme used @formepdf/html 0.34.1. The native Pressjet server ran with its result cache disabled. The host was an Intel Core i7-1265U. RAM includes the entire warm container and was sampled every 5 ms.</p>
+          <a href="assets/forme-http.csv" download>Download individual measurements ↓</a>
+          <details>
+            <summary>Compare the same typeface and page breaks</summary>
+            <p class="small">A second invoice specifies 20 items per page and sends the same Archivo TrueType file to each renderer. Every PDF was checked for embedded Archivo, the items on each page, accents, currency symbols, amounts and page labels.</p>
+            <div style="overflow-x:auto"><table>
+              <thead><tr><th>Items</th><th>Renderer</th><th>Pages</th><th>Median HTTP (ms)</th><th>p95 HTTP (ms)</th><th>Median CPU (ms)</th><th>Median peak RAM (MiB)</th><th>PDF (KiB)</th></tr></thead>
+              <tbody id="forme-matched">
+              <tr><td>1</td><td>Pressjet native</td><td>1</td><td>2.01</td><td>2.17</td><td>1.60</td><td>25.9</td><td>6.0</td></tr>
+              <tr><td>1</td><td>Pressjet Node/WASM</td><td>1</td><td>3.75</td><td>6.71</td><td>3.40</td><td>162.2</td><td>6.0</td></tr>
+              <tr><td>1</td><td>Forme Node/WASM</td><td>1</td><td>6.53</td><td>11.51</td><td>6.08</td><td>148.6</td><td>5.3</td></tr>
+              <tr><td>100</td><td>Pressjet native</td><td>5</td><td>7.46</td><td>10.09</td><td>6.62</td><td>26.0</td><td>10.3</td></tr>
+              <tr><td>100</td><td>Pressjet Node/WASM</td><td>5</td><td>8.79</td><td>15.54</td><td>8.29</td><td>165.6</td><td>10.3</td></tr>
+              <tr><td>100</td><td>Forme Node/WASM</td><td>5</td><td>21.05</td><td>34.40</td><td>20.52</td><td>148.4</td><td>9.2</td></tr>
+              <tr><td>500</td><td>Pressjet native</td><td>25</td><td>33.43</td><td>56.33</td><td>32.64</td><td>25.8</td><td>25.8</td></tr>
+              <tr><td>500</td><td>Pressjet Node/WASM</td><td>25</td><td>34.97</td><td>76.14</td><td>33.47</td><td>166.7</td><td>25.8</td></tr>
+              <tr><td>500</td><td>Forme Node/WASM</td><td>25</td><td>93.69</td><td>154.06</td><td>93.10</td><td>148.2</td><td>23.3</td></tr>
+              </tbody>
+            </table></div>
+            <a href="assets/forme-matched.csv" download>Download matched-page measurements ↓</a>
+          </details>
+          <details>
+            <summary>First PDF in Chrome</summary>
+            <p class="small">One-line invoice in Chrome 157.0.8103.38 on November 30. Each engine ran in nine fresh browser contexts. The first PDF includes uncached SDK loading over localhost, compilation and rendering. Warm latency covers seven subsequent renders per context.</p>
+            <table>
+              <thead><tr><th>Renderer</th><th>First PDF median (ms)</th><th>Warm median (ms)</th></tr></thead>
+              <tbody id="forme-browser">
+              <tr><td>Pressjet WASM</td><td>175.3</td><td>6.4</td></tr>
+              <tr><td>Forme WASM</td><td>171.0</td><td>12.3</td></tr>
+              </tbody>
+            </table>
+            <a href="assets/forme-chrome.jsonl" download>Download Chrome measurements ↓</a>
+            · <a href="assets/forme-edge.jsonl" download>Download November 29 Edge measurements ↓</a>
+          </details>
+          <details>
+            <summary>November 29 worker and queue experiments</summary>
+            <p class="small">Eight concurrent clients shared one pinned CPU and 1 GiB. Each round rendered 84 invoices and 12 leases of 47 pages. Each request had a distinct job key and every PDF matched its validated reference. Values are medians across six rounds per configuration for worker count and reservation, and twelve for paragraph reuse. Compare rows within each experiment.</p>
+            <div style="overflow-x:auto"><table>
+              <thead><tr><th>Experiment</th><th>Configuration</th><th>PDFs/s</th><th>Invoice p95 (ms)</th><th>Invoice queue p95 (ms)</th><th>Lease p95 (ms)</th><th>CPU per PDF (ms)</th><th>Peak RAM (MiB)</th></tr></thead>
+              <tbody id="pressjet-mixed">
+              <tr><td>Worker count</td><td>1 shared</td><td>44.4</td><td>230.2</td><td>224.2</td><td>334.9</td><td>22.7</td><td>22.3</td></tr>
+              <tr><td>Worker count</td><td>2 shared</td><td>36.5</td><td>410.6</td><td>396.0</td><td>506.7</td><td>27.3</td><td>40.7</td></tr>
+              <tr><td>Worker count</td><td>4 shared</td><td>37.7</td><td>429.8</td><td>401.8</td><td>890.4</td><td>26.4</td><td>77.0</td></tr>
+              <tr><td>Reservation</td><td>1 shared</td><td>47.8</td><td>255.1</td><td>250.2</td><td>330.8</td><td>20.9</td><td>22.4</td></tr>
+              <tr><td>Reservation</td><td>1 per document type</td><td>43.1</td><td>51.1</td><td>39.0</td><td>1360.4</td><td>23.3</td><td>32.7</td></tr>
+              <tr><td>Paragraph reuse</td><td>Before, 1 worker</td><td>44.8</td><td>223.0</td><td>216.6</td><td>317.6</td><td>22.3</td><td>22.3</td></tr>
+              <tr><td>Paragraph reuse</td><td>After, 1 worker</td><td>63.2</td><td>145.1</td><td>139.6</td><td>200.3</td><td>15.8</td><td>17.6</td></tr>
+              </tbody>
+            </table></div>
+            <p class="small" id="pressjet-mixed-summary">After enabling paragraph reuse, the invoice p95 was below 150 ms in 8 of 12 rounds. It ranged from 105 to 210 ms. The leases in this workload repeat standard clauses.</p>
+            <a href="assets/pressjet-mixed.jsonl" download>Download load measurements ↓</a>
+            <h4>Can invoices stay below 150 ms in every round?</h4>
+            <p class="small">Each trial alternated the previous one-worker server with the candidate. Both rendered the same PDFs under a 1 GiB limit. The CPU column gives each container's CPU quota. Worker wait is the age at which small documents become eligible for the extra worker. A value of zero uses the regular queue.</p>
+            <div style="overflow-x:auto"><table>
+              <thead><tr><th>Trial</th><th>Version</th><th>CPUs</th><th>Workers</th><th>Worker wait (ms)</th><th>Rounds below 150 ms</th><th>Invoice p95, median (ms)</th><th>Invoice p95, worst (ms)</th><th>Lease p95, median (ms)</th><th>PDFs/s</th><th>Peak RAM (MiB)</th></tr></thead>
+              <tbody id="pressjet-tail">
+              <tr><td>100 ms wait</td><td>baseline</td><td>1</td><td>1</td><td>0</td><td>5/12</td><td>162.9</td><td>306.3</td><td>206.6</td><td>58.2</td><td>17.4</td></tr>
+              <tr><td>100 ms wait</td><td>candidate</td><td>1</td><td>2</td><td>100</td><td>12/12</td><td>119.0</td><td>127.8</td><td>232.2</td><td>70.9</td><td>27.8</td></tr>
+              <tr><td>Two CPUs</td><td>baseline</td><td>1</td><td>1</td><td>0</td><td>5/12</td><td>151.5</td><td>254.6</td><td>192.2</td><td>60.8</td><td>17.4</td></tr>
+              <tr><td>Two CPUs</td><td>candidate</td><td>2</td><td>3</td><td>60</td><td>12/12</td><td>76.8</td><td>90.2</td><td>136.0</td><td>142.5</td><td>45.2</td></tr>
+              <tr><td>115 ms wait</td><td>baseline</td><td>1</td><td>1</td><td>0</td><td>5/12</td><td>164.5</td><td>272.4</td><td>221.1</td><td>63.0</td><td>17.5</td></tr>
+              <tr><td>115 ms wait</td><td>candidate</td><td>1</td><td>2</td><td>115</td><td>12/12</td><td>122.8</td><td>137.4</td><td>150.5</td><td>78.9</td><td>27.8</td></tr>
+              </tbody>
+            </table></div>
+            <a href="assets/pressjet-tail.jsonl" download>Download paired latency trials ↓</a>
+            <p class="small" id="pressjet-local-tail">Local API, result cache enabled and every response freshly rendered. With a one-CPU quota and unrestricted affinity, 11 of 12 rounds passed (worst invoice p95 158.4 ms). Pinned to one logical CPU, 12 of 12 rounds passed (worst invoice p95 146.3 ms).</p>
+            <a href="assets/pressjet-tail-local.jsonl" download>Download local API verification ↓</a>
+          </details>
+        </article>
         <article class="panel migration" id="migration">
           <h3>Move documents off Gotenberg</h3>
           <p class="small">
@@ -610,6 +740,21 @@ docker run --rm -p 127.0.0.1:8080:8080 \
               href="https://github.com/tonysantana1492/pressjet/tree/main/deploy"
               >Compose and Kubernetes ↗</a
             >
+            <details>
+              <summary>Run the API and website from source</summary>
+              <pre data-language="bash">export PRESSJET_API_KEY="$(openssl rand -hex 32)"
+docker compose -f deploy/local.compose.yml up --build -d</pre>
+              <p>
+                The API listens on port 8787 and the website on port 4173,
+                both on loopback. Fresh renders report queue and render time
+                in the <code>Server-Timing</code> header. The local profile
+                keeps one worker available for small jobs after 115 ms in the
+                queue. Set <code>PRESSJET_SHORT_JOB_WAIT_MS</code> to enable
+                this option on another deployment with at least two workers.
+              </p>
+              <a href="https://github.com/tonysantana1492/pressjet/blob/main/docs/self-hosting.md#local-api-and-website"
+                >Local setup and configuration ↗</a>
+            </details>
             <div class="license">
               Engine and server · FSL-1.1-ALv2<br />SDKs and specification ·
               Apache 2.0 &nbsp;
@@ -1787,6 +1932,48 @@ export default document(
           </ul>
         </details>
       </section>
+      <section class="section" id="wasm">
+        <div class="eyebrow"><i class="square"></i> WebAssembly SDK</div>
+        <div class="sectionhead">
+          <h2>Render in the browser or at the edge.</h2>
+          <p>
+            The source-built <code>@pressjet/wasm</code> package renders native
+            JSON and HTML with print CSS. Compile the engine once and reuse the
+            renderer across exports.
+          </p>
+        </div>
+        <div class="benchgrid">
+          <article class="panel">
+            <h3>Render your HTML</h3>
+            <form id="html-form">
+              <label for="live-html">HTML and print CSS</label>
+              <textarea id="live-html" rows="9" maxlength="64000" spellcheck="false" required>&lt;style&gt;
+  @page { size: A5; margin: 22mm }
+  body { font: 11pt Helvetica, sans-serif }
+&lt;/style&gt;
+&lt;h1&gt;Invoice 42&lt;/h1&gt;
+&lt;p&gt;Freight and handling · $120.00&lt;/p&gt;</textarea>
+              <button type="submit" class="btn alt" id="render-html">Download PDF ↓</button>
+              <p class="small" id="html-status" role="status"></p>
+            </form>
+            <p class="small">The browser downloads the engine on first use. The HTML stays on your device.</p>
+          </article>
+          <article class="panel">
+            <h3>Use it in your app</h3>
+            <pre data-language="javascript">import { createRenderer } from "@pressjet/wasm";
+
+const engine = await WebAssembly.compileStreaming(
+  fetch("/assets/pressjet.wasm")
+);
+const renderer = createRenderer(engine);
+const { pdf } = await renderer.renderHtml("&lt;h1&gt;Invoice 42&lt;/h1&gt;");</pre>
+            <p>React, Preact, Vue and Svelte adapters turn components into static HTML for printing.</p>
+            <a href="https://github.com/tonysantana1492/pressjet/tree/main/sdks/wasm"
+              >Build the WASM package and see framework examples ↗</a>
+            · <a href="#forme">See WASM benchmarks ↓</a>
+          </article>
+        </div>
+      </section>
       <section class="section" id="playground">
         <div class="eyebrow"><span class="square"></span> Playground</div>
         <div class="sectionhead">
@@ -1823,7 +2010,7 @@ export default document(
               </button>
               <p class="small">
                 The first render loads the beta engine and its embedded fonts
-                (about 13 MB). Your data stays on this device.
+                (about 11 MB). Your data stays on this device.
               </p>
             </details>
             <div class="filebar">
@@ -1892,7 +2079,7 @@ export default document(
                 <option value="mib">Peak memory</option>
               </select>
             </div>
-            <p class="vbig" id="reading">1,313.0 ms</p>
+            <p class="vbig" id="reading">1,121.6 ms</p>
             <p class="small" id="renderLabel">
               Median wall time · 200 physical pages
             </p>
@@ -1931,9 +2118,9 @@ export default document(
             </p>
             <p class="small workload-note">
               In the HTTP trial, the 200-page batch took
-              <strong>269.4 ms with Pressjet JSON</strong> and
-              <strong>1,237.0 ms with Gotenberg HTML</strong>. Each result is
-              the median of seven measured requests on one logical CPU. Both
+              <strong>276.1 ms with Pressjet JSON</strong> and
+              <strong>1,453.5 ms with Gotenberg HTML</strong>. Each result is
+              the median of seven measured requests on one logical CPU on 30 November 2026. Both
               PDFs contained the same invoice data and an embedded logo on every
               page.
               <a href="assets/invoice-batch-http.json" download
@@ -1972,8 +2159,8 @@ export default document(
             <details>
               <summary>Measurement details &amp; raw data</summary>
               <p class="note">
-                On 29 November 2026, the Pressjet CLI built from the current
-                source (version 0.1.0-beta.1) on Linux x64, pinned to one
+                On 30 November 2026, the Pressjet CLI ran the current release
+                build (version 0.1.0-beta.1) on Linux x64, pinned to one
                 logical CPU on an Intel Core i7-1265U. Each size had one warm-up
                 and nine measured runs with a fresh CLI process. Wall time
                 includes reading the prepared JSON and writing the PDF. Peak RSS
@@ -2087,12 +2274,13 @@ export default document(
             <details>
               <summary>Do I need a server to export PDFs from my app?</summary>
               <p>
-                You can run the Linux x64 or ARM64 binary directly, including
-                from a Node.js app with the TypeScript SDK. For a shared service,
+                The WebAssembly SDK runs in browsers and compatible edge
+                workers. On Linux x64 or ARM64, you can also run the binary
+                directly, including from a Node.js app. For a shared service,
                 call the HTTP API with an API key. SDKs are available for
-                TypeScript, Python, Go and PHP. Other languages can use HTTP and
-                JSON directly.
+                TypeScript, Python, Go and PHP.
               </p>
+              <a href="#wasm">Try the browser renderer</a>
               <a href="beta.html#sdks">Choose an SDK ↗</a>
             </details>
             <details>
@@ -2267,7 +2455,7 @@ export default document(
               <summary>How fast is Pressjet compared with other PDF tools?</summary>
               <p>
                 For a 500-item invoice, Pressjet produced 17 pages in a median
-                of 30.88 ms from JSON or 53.82 ms from HTML over HTTP. The
+                of 52.73 ms from JSON or 108.21 ms from HTML over HTTP. The
                 published comparison includes Gotenberg, Browserless, jsPDF,
                 dompdf, WeasyPrint and react-pdf. It used 21 warm sequential
                 requests per configuration on one logical CPU with caching
@@ -2289,8 +2477,8 @@ export default document(
             <details>
               <summary>Can it handle large batches and concurrent requests?</summary>
               <p>
-                The 200-page invoice batch took a median of 269.4 ms from JSON
-                over HTTP. A separate one-page test reached 791 documents per
+                The 200-page invoice batch took a median of 276.1 ms from JSON
+                over HTTP. A November 29 one-page test reached 791 documents per
                 second with eight concurrent clients on one logical CPU. The
                 server defaults to 200 pages per document. The 500-page test
                 used higher page, layout node and worker memory limits.
