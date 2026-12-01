@@ -2,7 +2,7 @@
   <img src="web/pressjet-icon.svg" width="96" height="96" alt="Pressjet folded P">
 </p>
 
-<h1 align="center">Pressjet</h1>
+[Documentation](https://pressjet.dev/docs/) · <h1 align="center">Pressjet</h1>
 
 <p align="center">
   <strong>Generate PDFs from JSON or HTML with a Rust engine.</strong><br>

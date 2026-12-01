@@ -80,6 +80,20 @@ python3 -m http.server 8000 --bind 127.0.0.1 --directory web
 
 When the benchmark changes, update `web/assets/native-html-rows-summary.csv` from the audited benchmark summary, then review the four homepage figures and accompanying copy. The Pages workflow checks local links, data parity and 1/200-page renders before deploying main.
 
+## Documentation site
+
+Public documentation lives in `docs/` as Markdown. Update `mkdocs.yml` when adding a page to
+the navigation. Keep Markdown links relative so the docs also work on GitHub.
+
+```sh
+python -m pip install -r tools/docs/requirements.txt
+python -m mkdocs serve
+python -m mkdocs build --strict
+```
+
+The Website workflow builds the same Markdown for the product site's `/docs/` path. The
+custom domain uses a separate Pages deployment because GitHub Pages assigns one domain per site.
+
 ## Creating a release
 
 Use the draft release PR checklist to track the changes planned for the next version. Record
