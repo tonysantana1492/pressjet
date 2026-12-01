@@ -124,12 +124,13 @@ paths:
                   description: Resource names mapped to PNG or JPEG bytes. No URL is fetched.
                   additionalProperties: { $ref: "#/components/schemas/Base64" }
                 omitImages: { type: array, maxItems: 16, items: { type: string } }
+                facturX: { type: string, minLength: 1, maxLength: 2097152 }
                 associatedFiles: { type: array, items: { $ref: "./document.schema.json#/$defs/associatedFile" } }
-                profile: { type: string, enum: [standard, pdf-ua-1, pdf-ua-2, pdf-a-2b, pdf-a-3b, pdf-a-4f], default: standard }
+                profile: { type: string, enum: [standard, pdf-ua-1, pdf-ua-2, pdf-a-2b, pdf-a-3b, pdf-a-4, pdf-a-4f], default: standard }
                 conformance:
                   oneOf:
-                    - { type: string, enum: [pdf-a-2b, pdf-a-3b, pdf-a-4f, pdf-ua-1, pdf-ua-2] }
-                    - { type: array, items: { type: string, enum: [pdf-a-2b, pdf-a-3b, pdf-a-4f, pdf-ua-1, pdf-ua-2] } }
+                    - { type: string, enum: [pdf-a-2b, pdf-a-3b, pdf-a-4, pdf-a-4f, pdf-ua-1, pdf-ua-2] }
+                    - { type: array, items: { type: string, enum: [pdf-a-2b, pdf-a-3b, pdf-a-4, pdf-a-4f, pdf-ua-1, pdf-ua-2] } }
                 created: { type: string, description: When the document was made (ISO 8601); needed for PDF/A-2b. }
                 lang: { type: string, description: The document's language when the HTML has no lang attribute. }
                 fontFamily: { type: string, description: Default family when the CSS names none. }
@@ -213,8 +214,9 @@ paths:
                 stylesheets: { type: array, maxItems: 8, items: { type: string } }
                 images: { type: object, additionalProperties: { $ref: "#/components/schemas/Base64" } }
                 omitImages: { type: array, items: { type: string } }
+                facturX: { type: string, minLength: 1, maxLength: 2097152 }
                 associatedFiles: { type: array, items: { $ref: "./document.schema.json#/$defs/associatedFile" } }
-                profile: { type: string, enum: [standard, pdf-ua-1, pdf-ua-2, pdf-a-2b, pdf-a-3b, pdf-a-4f] }
+                profile: { type: string, enum: [standard, pdf-ua-1, pdf-ua-2, pdf-a-2b, pdf-a-3b, pdf-a-4, pdf-a-4f] }
                 conformance: {}
                 created: { type: string }
                 lang: { type: string }
@@ -435,7 +437,95 @@ paths:
                 properties:
                   status: { const: ok }
                   version: { type: string }
+  /v1/jobs:
+    post:
+      operationId: enqueueHtml
+      summary: Enqueue native HTML rendering for the authenticated project
+      parameters:
+        - $ref: "#/components/parameters/JobIdempotency"
+      requestBody:
+        description: HTML with the native engine as a JSON request.
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/paths/~1v1~1html/post/requestBody/content/application~1json/schema"
+      responses:
+        "202": { $ref: "#/components/responses/RenderJob" }
+        "200": { $ref: "#/components/responses/RenderJob" }
+        default: { $ref: "#/components/responses/Problem" }
+  /v1/templates/{id}/jobs:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+    post:
+      operationId: enqueueTemplate
+      summary: Enqueue a stored template revision with its data
+      parameters:
+        - $ref: "#/components/parameters/JobIdempotency"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [version, data]
+              properties:
+                version: { $ref: "#/components/schemas/Version" }
+                data: { type: object }
+      responses:
+        "202": { $ref: "#/components/responses/RenderJob" }
+        "200": { $ref: "#/components/responses/RenderJob" }
+        default: { $ref: "#/components/responses/Problem" }
+  /v1/jobs/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+    get:
+      operationId: renderJob
+      summary: Get the status of a render job
+      responses:
+        "200": { $ref: "#/components/responses/RenderJob" }
+        default: { $ref: "#/components/responses/Problem" }
+  /v1/jobs/{id}/pdf:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+    get:
+      operationId: downloadRenderJob
+      summary: Download a completed project's PDF
+      responses:
+        "200":
+          description: The rendered PDF
+          content:
+            application/pdf:
+              schema: { type: string, format: binary }
+        default: { $ref: "#/components/responses/Problem" }
+  /v1/jobs/usage:
+    get:
+      operationId: renderJobUsage
+      summary: Current UTC day's render job counts and project limits
+      responses:
+        "200":
+          description: Usage and limits
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [period, submitted, succeeded, failed, submissionLimit, activeLimit]
+                properties:
+                  period: { const: today-utc }
+                  submitted: { type: integer }
+                  succeeded: { type: integer }
+                  failed: { type: integer }
+                  submissionLimit: { type: integer }
+                  activeLimit: { type: integer }
+        default: { $ref: "#/components/responses/Problem" }
 components:
+  parameters:
+    JobIdempotency:
+      name: Idempotency-Key
+      in: header
+      required: true
+      schema: { type: string, pattern: '^[A-Za-z0-9._-]{1,128}$' }
   securitySchemes:
     apiKey:
       type: http
@@ -579,6 +669,9 @@ components:
             - html_not_configured
             - signing_not_configured
             - invalid_request
+            - invalid_idempotency_key
+            - idempotency_conflict
+            - job_quota
             - invalid_document
             - limit_exceeded
             - render_timeout
@@ -589,6 +682,22 @@ components:
           description: For invalid requests and documents, what is wrong and where (a JSON Pointer).
         requestId: { type: string }
   responses:
+    RenderJob:
+      description: Persisted job status and associated URLs
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [id, status, attempts, templateDigest, error, webhook, url, pdf]
+            properties:
+              id: { type: string }
+              status: { enum: [queued, running, succeeded, failed] }
+              attempts: { type: integer }
+              templateDigest: { type: [string, "null"] }
+              error: { type: [string, "null"] }
+              webhook: { enum: [queued, sending, delivered, failed, null] }
+              url: { type: string }
+              pdf: { type: [string, "null"] }
     Problem:
       description: A refusal.
       headers:

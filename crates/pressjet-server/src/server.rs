@@ -5,6 +5,7 @@
 //! from the engine and never quote document content.
 
 mod artifacts;
+mod jobs;
 mod mcp_http;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -48,6 +49,7 @@ pub struct App {
     pub metrics: Metrics,
     artifacts: Mutex<artifacts::Store>,
     templates: Option<crate::template_registry::Registry>,
+    jobs: Option<jobs::Jobs>,
     admitted: Arc<AtomicUsize>,
     multipart_slots: Arc<tokio::sync::Semaphore>,
     /// Requests admitted per key id, so one key cannot take every slot.
@@ -115,6 +117,9 @@ fn title(code: &str) -> &'static str {
         "shutting_down" => "The server is shutting down; retry shortly",
         "html_not_configured" => "This server has no HTML layout service",
         "signing_not_configured" => "This server has no signing certificate",
+        "invalid_idempotency_key" => "Supply an Idempotency-Key header",
+        "idempotency_conflict" => "This idempotency key already identifies a different request",
+        "job_quota" => "This project has reached its asynchronous rendering quota",
         "invalid_request" => "The request is malformed",
         "invalid_document" => "The document cannot be rendered",
         "limit_exceeded" => "The document exceeds a server limit",
@@ -211,6 +216,7 @@ impl App {
             config,
             artifacts: Mutex::default(),
             templates,
+            jobs: None,
             pool,
             keys: RwLock::new(Arc::new(keys)),
             limiter: Limiter::default(),
@@ -219,6 +225,13 @@ impl App {
             admitted_per_key: Arc::default(),
             anonymous,
         }
+    }
+
+    pub async fn start_jobs(&mut self) -> std::io::Result<()> {
+        self.jobs =
+            jobs::configure(&self.config.authentication, self.pool.clone(), self.config.timeout)
+                .await?;
+        Ok(())
     }
 
     fn key_ring(&self) -> Arc<KeyRing> {
@@ -633,7 +646,12 @@ async fn handle(State(app): State<Arc<App>>, request: Request) -> Response {
         return app.finish(response, &exchange);
     }
 
-    let response = match app.render(request, &mut exchange).await {
+    let result = if jobs::matches(path) {
+        app.jobs_response(request, &mut exchange).await
+    } else {
+        app.render(request, &mut exchange).await
+    };
+    let response = match result {
         Ok(response) => response,
         Err(failure) => problem(&failure, &exchange.request_id),
     };

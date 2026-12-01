@@ -105,6 +105,24 @@ def check_readers(native_pdf, html_pdf):
     print("MuPDF and PDFium resolved headings to both pages. MuPDF checked links and figure geometry.")
 
 
+def validate(directory, image, profile, outputs):
+    result = subprocess.run(
+        ["docker", "run", "--rm", "--tmpfs", "/tmp:rw,size=128m", "-v", f"{directory}:/fixtures:ro", image,
+         "--flavour", profile, "--format", "json", *[f"/fixtures/{p.name}" for p in outputs]],
+        capture_output=True, text=True,
+    )
+    assert result.stdout.startswith("{"), result.stderr
+    jobs = json.loads(result.stdout)["report"]["jobs"]
+    assert len(jobs) == len(outputs), jobs
+    for job in jobs:
+        validation, = job["validationResult"]
+        if not validation["compliant"]:
+            failed = [(item["clause"], item["description"]) for item in
+                      validation["details"].get("ruleSummaries", []) if item["ruleStatus"] == "FAILED"]
+            raise AssertionError((job["itemDetails"]["name"], profile, failed))
+        print(f"{job['itemDetails']['name']}: veraPDF accepted profile {profile}")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("binary", type=Path)
@@ -129,24 +147,37 @@ def main():
         unsupported = native()
         unsupported["properties"]["conformance"] = ["pdf-ua-2", "pdf-a-2b"]
         refused(binary, directory, "incompatible", unsupported, "conformance")
-        for output in outputs:
-            assert output.read_bytes().startswith(b"%PDF-2.0"), output.name
-        result = subprocess.run(
-            ["docker", "run", "--rm", "-v", f"{directory}:/fixtures:ro", args.verapdf,
-             "--flavour", "ua2", "--format", "json", *[f"/fixtures/{p.name}" for p in outputs]],
-            capture_output=True, text=True, check=True,
+        combined_native = native()
+        combined_native["properties"].update(
+            conformance=["pdf-a-4", "pdf-ua-2"], created="2026-01-01T00:00:00Z",
         )
-        jobs = json.loads(result.stdout)["report"]["jobs"]
-        assert len(jobs) == len(outputs), jobs
-        for job in jobs:
-            result, = job["validationResult"]
-            assert result["compliant"], result["details"]
-            print(f"{job['itemDetails']['name']}: veraPDF accepted PDF/UA-2")
+        combined_html = html()
+        combined_html["conformance"] = "pdf-a-4"
+        combined = [
+            render(binary, directory, "native-archive", combined_native),
+            render(binary, directory, "html-archive", combined_html),
+        ]
+        file_contents = b"Data for the accessible archive\n"
+        combined_native["properties"]["conformance"] = ["pdf-ua-2", "pdf-a-4f"]
+        combined_native["properties"]["associatedFiles"] = [{
+            "name": "source.txt", "mediaType": "text/plain", "description": "Source text",
+            "relationship": "source", "base64": base64.b64encode(file_contents).decode(),
+        }]
+        with_file = render(binary, directory, "native-archive-file", combined_native)
+        for output in [*outputs, *combined, with_file]:
+            assert output.read_bytes().startswith(b"%PDF-2.0"), output.name
+        validate(directory, args.verapdf, "ua2", [*outputs, *combined, with_file])
+        validate(directory, args.verapdf, "4", combined)
+        validate(directory, args.verapdf, "4f", [with_file])
         if args.check_readers:
             check_readers(*outputs)
+            check_readers(*combined)
+            import pymupdf
+            with pymupdf.open(with_file) as pdf:
+                assert pdf.embfile_get("source.txt") == file_contents
         if args.artifacts:
             args.artifacts.mkdir(parents=True, exist_ok=True)
-            for output in outputs:
+            for output in [*outputs, *combined, with_file]:
                 shutil.copyfile(output, args.artifacts / f"ua2-{output.name}")
 
 

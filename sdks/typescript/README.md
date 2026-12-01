@@ -1,6 +1,6 @@
 # pressjet
 
-**Beta 6** · [Install this SDK from the versioned GitHub release](https://github.com/tonysantana1492/pressjet/blob/main/docs/beta.md#choose-an-sdk).
+**Beta 7** · [Install this SDK from the versioned GitHub release](https://github.com/tonysantana1492/pressjet/blob/main/docs/beta.md#choose-an-sdk).
 
 The official TypeScript and JavaScript SDK for [Pressjet](https://github.com/tonysantana1492/pressjet),
 the open PDF rendering service. Build documents with plain functions or JSX, and render, preview,
@@ -13,8 +13,8 @@ merge, rasterize and sign PDFs on a Pressjet server.
 ## Install
 
 ```sh
-release=https://github.com/tonysantana1492/pressjet/releases/download/v0.1.0-beta.6
-npm install "$release/pressjet-0.1.0-beta.6.tgz"
+release=https://github.com/tonysantana1492/pressjet/releases/download/v0.1.0-beta.7
+npm install "$release/pressjet-0.1.0-beta.7.tgz"
 ```
 
 ## Export a PDF locally in Node.js
@@ -35,7 +35,7 @@ For local rendering on Linux, also install the platform package from the same re
 
 ```sh
 arch=$(node -p 'process.arch')
-npm install "$release/pressjet-linux-$arch-0.1.0-beta.6.tgz"
+npm install "$release/pressjet-linux-$arch-0.1.0-beta.7.tgz"
 ```
 
 Keep optional dependencies enabled when installing. When bundling a Node app, keep the SDK and its native

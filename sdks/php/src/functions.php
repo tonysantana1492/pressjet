@@ -24,7 +24,8 @@ namespace Pressjet;
  *     author?: string|null,
  *     lang?: string|null,
  *     created?: string|\DateTimeInterface|null,
- *     conformance?: 'pdf-a-2b'|'pdf-a-3b'|'pdf-a-4f'|'pdf-ua-1'|'pdf-ua-2'|list<'pdf-a-2b'|'pdf-a-3b'|'pdf-a-4f'|'pdf-ua-1'|'pdf-ua-2'>|null,
+ *     conformance?: 'pdf-a-2b'|'pdf-a-3b'|'pdf-a-4'|'pdf-a-4f'|'pdf-ua-1'|'pdf-ua-2'|list<'pdf-a-2b'|'pdf-a-3b'|'pdf-a-4'|'pdf-a-4f'|'pdf-ua-1'|'pdf-ua-2'>|null,
+ *     facturX?: string,
  *     associatedFiles?: list<array{
  *         name: string,
  *         mediaType: string,

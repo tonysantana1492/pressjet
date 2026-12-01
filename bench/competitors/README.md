@@ -163,3 +163,7 @@ python3 -m venv /tmp/pressjet-plot-env
 To reproduce the published graphic from its exact inputs, replace the first argument to `plot_resources.py` with `bench/results/invoice-resources-2026-11-27.csv`.
 
 Set `PRESSJET_BINARY` to an absolute path to use an existing static release binary. Image digests, npm dependencies and Python package versions are pinned in this directory. Debian system packages are resolved when building the WeasyPrint adapter. The page-count and concurrent-client tests use [bench.py](../bench.py); their 29 November results are in [page-scaling-2026-11-29.jsonl](../results/page-scaling-2026-11-29.jsonl).
+
+### Forme
+
+[Run the paired PressJet/Forme suite](forme/README.md) for native CLI, Node/WASM, Chromium and mixed load.

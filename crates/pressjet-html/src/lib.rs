@@ -14,6 +14,7 @@ mod css;
 mod diagnostics;
 mod dom;
 mod selectors;
+mod svg;
 
 use std::collections::HashMap;
 
@@ -25,7 +26,7 @@ use crate::css::{Declared, Length};
 pub use crate::diagnostics::{Diagnostic, Diagnostics, Severity};
 
 /// The keys an HTML request may carry.
-pub const REQUEST_KEYS: [&str; 14] = [
+pub const REQUEST_KEYS: [&str; 15] = [
     "version",
     "html",
     "stylesheets",
@@ -34,6 +35,7 @@ pub const REQUEST_KEYS: [&str; 14] = [
     "fontFamily",
     "fonts",
     "profile",
+    "facturX",
     "conformance",
     "created",
     "lang",
@@ -320,6 +322,7 @@ pub fn compile_with_images(
         initial_positioned: Vec::new(),
         anchor_ids,
         placed_floats: Default::default(),
+        svg_pixels_remaining: 8_000_000,
     };
     let mut children = margin_boxes(&pages, &page, root_size, &computed, html_index, &mut context);
 
@@ -382,7 +385,9 @@ pub fn compile_with_images(
 
     match request.get("profile").and_then(Value::as_str) {
         Some(name @ ("pdf-ua-1" | "pdf-ua-2")) => conformance.push(json!(name)),
-        Some(name @ ("pdf-a-2b" | "pdf-a-3b" | "pdf-a-4f")) => conformance.push(json!(name)),
+        Some(name @ ("pdf-a-2b" | "pdf-a-3b" | "pdf-a-4" | "pdf-a-4f")) => {
+            conformance.push(json!(name))
+        }
         Some("standard") | None => {}
         Some(other) => {
             diagnostics_error(context.diagnostics, format!("unknown profile \"{other}\""))
@@ -409,6 +414,10 @@ pub fn compile_with_images(
 
     if let Some(files) = request.get("associatedFiles") {
         document.insert("associatedFiles".into(), files.clone());
+    }
+
+    if let Some(invoice) = request.get("facturX") {
+        document.insert("facturX".into(), invoice.clone());
     }
 
     if let Some(created) = request.get("created") {
@@ -442,7 +451,7 @@ fn diagnostics_error(diagnostics: &mut Diagnostics, message: String) {
     diagnostics.error(
         "invalid_request",
         message,
-        "Use standard, pdf-ua-1, pdf-ua-2, pdf-a-2b, pdf-a-3b or pdf-a-4f.",
+        "Use standard, pdf-ua-1, pdf-ua-2, pdf-a-2b, pdf-a-3b, pdf-a-4 or pdf-a-4f.",
     );
 }
 

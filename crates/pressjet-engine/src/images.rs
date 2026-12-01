@@ -68,6 +68,7 @@ pub struct Picture {
     pub width: f32,
     pub height: f32,
     orientation: Orientation,
+    pixels: u64,
 }
 
 impl Picture {
@@ -100,11 +101,16 @@ impl Picture {
 pub struct PixelBudget {
     used: u64,
     maximum: u64,
+    interpolate: bool,
 }
 
 impl PixelBudget {
     pub fn new(maximum: u64) -> Self {
-        PixelBudget { used: 0, maximum }
+        PixelBudget { used: 0, maximum, interpolate: true }
+    }
+
+    pub(crate) fn disable_interpolation(&mut self) {
+        self.interpolate = false;
     }
 
     /// Reads the format and size from the header, charges the budget, and prepares the image for
@@ -134,17 +140,14 @@ impl PixelBudget {
 
         drop(decoder);
 
-        self.used += u64::from(stored_width) * u64::from(stored_height);
-
-        if self.used > self.maximum {
-            return Err("Image pixel budget exceeded".into());
-        }
+        let pixels = u64::from(stored_width) * u64::from(stored_height);
+        self.charge(pixels)?;
 
         let data: Arc<dyn AsRef<[u8]> + Send + Sync> = bytes;
 
         let image = match format {
-            ImageFormat::Png => Image::from_png(data.into(), true),
-            ImageFormat::Jpeg => Image::from_jpeg(data.into(), true),
+            ImageFormat::Png => Image::from_png(data.into(), self.interpolate),
+            ImageFormat::Jpeg => Image::from_jpeg(data.into(), self.interpolate),
             _ => return Err("Embedded images must be PNG or JPEG".into()),
         }
         .map_err(|_| unreadable())?;
@@ -161,7 +164,26 @@ impl PixelBudget {
         let (width, height) =
             if turned { (stored_height, stored_width) } else { (stored_width, stored_height) };
 
-        Ok(Arc::new(Picture { image, width: width as f32, height: height as f32, orientation }))
+        Ok(Arc::new(Picture {
+            image,
+            width: width as f32,
+            height: height as f32,
+            orientation,
+            pixels,
+        }))
+    }
+
+    pub(crate) fn count_again(&mut self, picture: &Picture) -> Result<(), String> {
+        self.charge(picture.pixels)
+    }
+
+    fn charge(&mut self, pixels: u64) -> Result<(), String> {
+        self.used = self
+            .used
+            .checked_add(pixels)
+            .filter(|used| *used <= self.maximum)
+            .ok_or("Image pixel budget exceeded")?;
+        Ok(())
     }
 }
 

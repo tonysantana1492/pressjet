@@ -2,6 +2,8 @@
 
 This ESM package runs the Pressjet Rust renderer inside the application. It accepts a native document tree or HTML with print CSS. Compile the module once and reuse the renderer. Each renderer reuses its WASI instance and font catalog, with separate in-memory input, output and diagnostics for each call. Failed renders and guests exceeding 32 MiB of linear memory are retired. Create separate renderers for separate trust boundaries. Use a Web Worker for interactive pages. Inputs are limited to 4 MiB. Supply remote images and styles as attachments or inline data.
 
+Choose the `pressjet-wasm-*.tgz` asset from [GitHub Releases](https://github.com/tonysantana1492/pressjet/releases) and install it with `npm install /path/to/pressjet-wasm-VERSION.tgz`.
+
 From the repository root, build the engine, prepare its runtime and create a local tarball:
 
 ```sh
@@ -57,3 +59,11 @@ const { pdf, diagnostics } = await renderPdf(renderer, <Invoice number="42" />, 
 The package contains the FSL-licensed engine and includes its third-party notices. SDK wrapper code is Apache-2.0.
 
 [Runnable examples](examples/README.md) · [Release spec](../../docs/product-delivery/02-browser-sdk.md)
+
+## Publish a tagged package
+
+The release workflow builds, tests and attaches the SDK tarball to GitHub Releases. To publish
+it to npm, configure a [trusted publisher](https://docs.npmjs.com/trusted-publishers/) for
+`@pressjet/wasm` with repository `tonysantana1492/pressjet`, workflow `release.yml`, and environment
+`npm`. Run the Release workflow on `main` with the release tag and `publish_wasm` enabled. The job
+checks the release checksum, uses the `beta` dist-tag for prereleases and tests a clean npm install.

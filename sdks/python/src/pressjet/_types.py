@@ -48,7 +48,7 @@ PageSize: TypeAlias = PageSizeName | str
 
 BorderStyle = Literal["solid", "dashed", "dotted", "none", "hidden"]
 
-Conformance = Literal["pdf-a-2b", "pdf-a-3b", "pdf-a-4f", "pdf-ua-1", "pdf-ua-2"]
+Conformance = Literal["pdf-a-2b", "pdf-a-3b", "pdf-a-4", "pdf-a-4f", "pdf-ua-1", "pdf-ua-2"]
 """A standard the PDF is written to and validated against."""
 
 Role = Literal[
@@ -245,6 +245,7 @@ class DocumentProperties(TypedDict, total=False):
     conformance: Conformance | list[Conformance]
     """Standards the PDF is written to and validated against."""
     associatedFiles: list[AssociatedFile]
+    facturX: str
     verification: VerificationSettings
     """A verification code in the margin of every page; it never covers content."""
 

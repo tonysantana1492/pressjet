@@ -6,7 +6,7 @@ use krilla::embed::{AssociationKind, EmbeddedFile, MimeType};
 use krilla::metadata::DateTime;
 use serde_json::Value;
 
-const MAX_BYTES: usize = 2 * 1024 * 1024;
+pub(super) const MAX_BYTES: usize = 2 * 1024 * 1024;
 
 pub(super) fn parse(input: &Value, date: DateTime) -> Result<Vec<EmbeddedFile>, &'static str> {
     let files = input

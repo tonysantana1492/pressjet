@@ -1,0 +1,36 @@
+services:
+  postgres:
+    image: postgres:17-alpine
+    command: ["postgres", "-c", "listen_addresses="]
+    environment:
+      POSTGRES_USER: pressjet
+      POSTGRES_DB: pressjet_jobs
+      POSTGRES_PASSWORD: ${PRESSJET_JOBS_POSTGRES_PASSWORD:?Set PRESSJET_JOBS_POSTGRES_PASSWORD}
+      POSTGRES_INITDB_ARGS: "--auth-local=scram-sha-256"
+    volumes:
+      - jobs-db:/var/lib/postgresql/data
+      - jobs-socket:/var/run/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h /var/run/postgresql -U pressjet -d pressjet_jobs"]
+      interval: 2s
+      timeout: 2s
+      retries: 15
+  pressjet:
+    build:
+      context: ..
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      PRESSJET_API_KEYS_FILE: /etc/pressjet/keys.json
+      PRESSJET_JOBS_DATABASE_URL: "host=/var/run/postgresql user=pressjet dbname=pressjet_jobs password=${PRESSJET_JOBS_POSTGRES_PASSWORD:?Set PRESSJET_JOBS_POSTGRES_PASSWORD}"
+      PRESSJET_TEMPLATE_DIR: /srv/templates
+    volumes:
+      - jobs-socket:/var/run/postgresql
+      - ${PRESSJET_PILOT_KEYS_FILE:?Set PRESSJET_PILOT_KEYS_FILE}:/etc/pressjet/keys.json:ro
+      - ../docs/agents/examples:/srv/templates:ro
+    ports:
+      - "127.0.0.1:${PRESSJET_PILOT_PORT:-8092}:8080"
+volumes:
+  jobs-db:
+  jobs-socket:

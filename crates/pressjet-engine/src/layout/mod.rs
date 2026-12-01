@@ -3,6 +3,7 @@
 mod attachments;
 mod check;
 mod engine;
+mod factur_x;
 mod fields;
 mod paginate;
 mod paint;
@@ -231,9 +232,10 @@ fn paint_document(
         structure,
         has_fields,
         attachments,
+        factur_x,
         ..
     } = document;
-    let info = paint::Info { title, author, lang, created, conformance, attachments };
+    let info = paint::Info { title, author, lang, created, conformance, attachments, factur_x };
     let pdf = paint::write(info, &structure, &laid.pages)?;
     let pdf = if has_fields { fields::add_widgets(&pdf, &laid.pages)? } else { pdf };
 

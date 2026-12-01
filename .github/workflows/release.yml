@@ -13,6 +13,10 @@ on:
         description: Publish the GitHub release packages to npm with OIDC
         type: boolean
         default: false
+      publish_wasm:
+        description: Publish the GitHub release WebAssembly SDK to npm with OIDC
+        type: boolean
+        default: false
       publish_pypi:
         description: Publish the GitHub release packages to PyPI with OIDC
         type: boolean
@@ -232,8 +236,13 @@ jobs:
               "$image@$(cat "$component-amd64")" "$image@$(cat "$component-arm64")"
           done
 
+  wasm-asset:
+    if: github.event_name == 'push'
+    needs: version
+    uses: ./.github/workflows/wasm-preview.yml
+
   github-release:
-    needs: [sdk-assets, sdk-install, image-index, go]
+    needs: [sdk-assets, sdk-install, image-index, go, wasm-asset]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -257,10 +266,20 @@ jobs:
         with:
           name: template-gallery
           path: assets
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: pressjet-wasm-preview
+          path: wasm-asset
       - env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          (cd assets && sha256sum -- *.tar.gz *.tgz *.whl *.zip > SHA256SUMS)
+          wasm="pressjet-wasm-${RELEASE_TAG#v}.tgz"
+          cp "wasm-asset/$wasm" assets/
+          (
+            cd assets
+            sha256sum -- "$wasm" > "$wasm.sha256"
+            sha256sum -- *.tar.gz *.tgz *.whl *.zip > SHA256SUMS
+          )
           flags=()
           if [[ "$GITHUB_REF_NAME" == *-* ]]; then flags+=(--prerelease --latest=false); fi
           gh release create "$GITHUB_REF_NAME" --verify-tag "${flags[@]}" \
@@ -314,6 +333,65 @@ jobs:
               npm publish "$file" --tag "$dist_tag" --ignore-scripts --access public
             fi
           done
+
+  npm-wasm:
+    needs: version
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.publish_wasm
+    runs-on: ubuntu-24.04
+    environment: npm
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+          package-manager-cache: false
+      - name: Verify the GitHub release tarball and publish with OIDC
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          status=$(gh api "repos/$GITHUB_REPOSITORY/compare/$RELEASE_TAG...$GITHUB_SHA" --jq .status)
+          [[ "$status" == identical || "$status" == ahead ]]
+          version=${RELEASE_TAG#v}
+          package=@pressjet/wasm
+          file=pressjet-wasm-$version.tgz
+          gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --dir assets \
+            --pattern "$file" --pattern "$file.sha256" --pattern SHA256SUMS
+          cd assets
+          if [[ -f "$file.sha256" ]]; then
+            manifest="$file.sha256"
+          else
+            manifest=SHA256SUMS
+          fi
+          awk -v name="$file" '$2 == name { print; n++ } END { if (n != 1) exit 1 }' "$manifest" |
+            sha256sum --check
+          [[ "$(tar -xOzf "$file" package/package.json | jq -r .name)" == "$package" ]]
+          [[ "$(tar -xOzf "$file" package/package.json | jq -r .version)" == "$version" ]]
+          expected="sha512-$(openssl dgst -sha512 -binary "$file" | openssl base64 -A)"
+          integrity=$(npm view "$package@$version" dist.integrity --prefer-online || true)
+          if [[ -z "$integrity" ]]; then
+            dist_tag=latest
+            if [[ "$version" == *-* ]]; then dist_tag=beta; fi
+            npm publish "./$file" --tag "$dist_tag" --ignore-scripts --access public
+          else
+            [[ "$integrity" == "$expected" ]]
+          fi
+      - name: Verify a clean public installation
+        run: |
+          cd "$RUNNER_TEMP"
+          npm install --no-audit --no-fund --ignore-scripts "@pressjet/wasm@${RELEASE_TAG#v}"
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import { readFile } from 'node:fs/promises';
+          import { createRenderer } from '@pressjet/wasm';
+          const wasm = await readFile(new URL(import.meta.resolve('@pressjet/wasm/engine.wasm')));
+          const renderer = createRenderer(await WebAssembly.compile(wasm));
+          const { pdf } = await renderer.renderHtml('<p>Pressjet release check</p>');
+          assert.equal(Buffer.from(pdf.subarray(0, 5)).toString(), '%PDF-');
+          JS
 
   pypi:
     needs: [version, github-release]

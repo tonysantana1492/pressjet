@@ -3,7 +3,7 @@ resolver = "2"
 members = ["crates/pressjet-engine", "crates/pressjet-html", "crates/pressjet-server"]
 
 [workspace.package]
-version = "0.1.0-beta.6"
+version = "0.1.0-beta.7"
 edition = "2024"
 rust-version = "1.100"
 license-file = "LICENSE.md"
@@ -14,8 +14,8 @@ keywords = ["pdf", "layout", "flexbox", "render", "document"]
 categories = ["rendering", "text-processing"]
 
 [workspace.dependencies]
-pressjet-engine = { path = "crates/pressjet-engine", version = "0.1.0-beta.6" }
-pressjet-html = { path = "crates/pressjet-html", version = "0.1.0-beta.6" }
+pressjet-engine = { path = "crates/pressjet-engine", version = "0.1.0-beta.7" }
+pressjet-html = { path = "crates/pressjet-html", version = "0.1.0-beta.7" }
 base64 = "0.23"
 serde_json = { version = "1", features = ["preserve_order"] }
 sha2 = "0.11"

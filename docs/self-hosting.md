@@ -11,7 +11,7 @@ export PRESSJET_API_KEY="$(openssl rand -hex 32)"
 docker run -d --name pressjet -p 127.0.0.1:8080:8080 \
   --read-only --memory 1g --cpus 2 \
   -e PRESSJET_API_KEY \
-  ghcr.io/tonysantana1492/pressjet:0.1.0-beta.6
+  ghcr.io/tonysantana1492/pressjet:0.1.0-beta.7
 ```
 
 `GET /health` answers `{"status":"ok"}`; the image's `HEALTHCHECK` uses `pressjet healthcheck`, so
@@ -322,3 +322,7 @@ with the recipient's public trust anchors to check signature integrity, chain tr
 no-edits certification policy.
 
 [PDF 32000-1 signature policy](https://opensource.adobe.com/dc-acrobat-sdk-docs/standards/pdfstandards/pdf/PDF32000_2008.pdf)
+
+## Durable rendering jobs
+
+Enable the [durable jobs pilot](durable-jobs.md) for HTML and stored templates with PostgreSQL.

@@ -1,16 +1,12 @@
-## Pressjet Beta 6
+## Pressjet Beta 7
 
-- Render in the browser with the WebAssembly SDK and React, Preact, Vue or Svelte.
-- Preview documents locally, navigate JSON source in VS Code and render stored templates over HTTP.
-- Generate interactive PDF fields and archival PDFs with attachments. Redact PDFs locally and
-  certify documents with a configured signing certificate.
-- Preserve styles on an element that is its parent's only content and render discretionary
-  hyphens when they become available after a line break.
+- Generate an accessible PDF/UA-2 archive with PDF/A-4 or PDF/A-4f from native JSON or HTML.
+- Embed Factur-X invoice XML in a PDF/A-3b document, with optional PDF/UA-1 tagging.
+- Run self-hosted render jobs with PostgreSQL, per-project limits, idempotency and signed webhook
+  retries. A job keeps the template revision it was submitted with and recovers after a worker restart.
+- Render SVG in WebAssembly across Node.js, the browser and edge workers. Reuse decoded images
+  on documents that repeat the same assets.
+- Compare the published Forme measurements and try the migration examples for Puppeteer and react-pdf.
 
-The local console includes project credentials, template revisions and usage tracking.
-Native JSON and HTML can generate tagged PDF/UA-2 with accessible image descriptions and
-structural navigation. The recipient verifier checks signature integrity, certificate trust
-and the certification policy. CI also validates the accessible PDF after certification.
-
-[Changelog](https://github.com/tonysantana1492/pressjet/blob/v0.1.0-beta.6/CHANGELOG.md)
+[Changelog](https://github.com/tonysantana1492/pressjet/blob/v0.1.0-beta.7/CHANGELOG.md)
 · [Beta guide](https://pressjet.dev/beta.html)

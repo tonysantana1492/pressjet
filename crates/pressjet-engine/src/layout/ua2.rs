@@ -47,6 +47,16 @@ pub(super) fn finish(
     let metadata = catalog.get(b"Metadata").and_then(Object::as_reference).map_err(|_| INVALID)?;
     let outline = catalog.get(b"Outlines").and_then(Object::as_reference).ok();
 
+    let catalog = pdf.catalog_mut().map_err(|_| INVALID)?;
+    if !catalog.has(b"ViewerPreferences") {
+        catalog.set("ViewerPreferences", Dictionary::new());
+    }
+    catalog
+        .get_mut(b"ViewerPreferences")
+        .and_then(Object::as_dict_mut)
+        .map_err(|_| INVALID)?
+        .set("DisplayDocTitle", true);
+
     let standard = namespace(&mut pdf, NAMESPACE_20);
     let legacy = namespace(&mut pdf, NAMESPACE_17);
     let mut uses_legacy = false;
@@ -102,19 +112,25 @@ pub(super) fn finish(
         pdf.get_object_mut(metadata).and_then(Object::as_stream_mut).map_err(|_| INVALID)?;
     let data = stream.get_plain_content_with_limit(1 << 20).map_err(|_| INVALID)?;
     let xmp = String::from_utf8(data).map_err(|_| INVALID)?;
-    if !xmp.contains("<pdfuaid:part>1</pdfuaid:part>")
-        || !xmp.contains("<pdf:PDFVersion>1.7</pdf:PDFVersion>")
+    const IDENTIFICATION: &str = "<pdfuaid:part>2</pdfuaid:part><pdfuaid:rev>2024</pdfuaid:rev>";
+    let xmp = if xmp.contains("<pdfuaid:part>1</pdfuaid:part>")
+        && xmp.contains("<pdf:PDFVersion>1.7</pdf:PDFVersion>")
     {
-        return Err(INVALID.into());
-    }
-    stream.set_plain_content(
-        xmp.replace(
-            "<pdfuaid:part>1</pdfuaid:part>",
-            "<pdfuaid:part>2</pdfuaid:part><pdfuaid:rev>2024</pdfuaid:rev>",
+        xmp.replace("<pdfuaid:part>1</pdfuaid:part>", IDENTIFICATION)
+            .replace("<pdf:PDFVersion>1.7</pdf:PDFVersion>", "<pdf:PDFVersion>2.0</pdf:PDFVersion>")
+    } else if xmp.contains("<pdfaid:part>4</pdfaid:part>")
+        && xmp.contains("<pdf:PDFVersion>2.0</pdf:PDFVersion>")
+        && xmp.contains("</rdf:RDF>")
+    {
+        xmp.replacen(
+            "</rdf:RDF>",
+            &format!("<rdf:Description rdf:about=\"\" xmlns:pdfuaid=\"http://www.aiim.org/pdfua/ns/id/\">{IDENTIFICATION}</rdf:Description></rdf:RDF>"),
+            1,
         )
-        .replace("<pdf:PDFVersion>1.7</pdf:PDFVersion>", "<pdf:PDFVersion>2.0</pdf:PDFVersion>")
-        .into_bytes(),
-    );
+    } else {
+        return Err(INVALID.into());
+    };
+    stream.set_plain_content(xmp.into_bytes());
     let mut result = Vec::new();
     pdf.save_to(&mut result).map_err(|_| INVALID)?;
     Ok(result)
@@ -196,9 +212,15 @@ fn structure_links(
             names.push(Object::string_literal(anchor.name.as_ref()));
             names.push(destination(anchor.node_id, targets)?);
         }
-        pdf.catalog_mut()
+        let catalog = pdf.catalog_mut().map_err(|_| INVALID)?;
+        if !catalog.has(b"Names") {
+            catalog.set("Names", Dictionary::new());
+        }
+        catalog
+            .get_mut(b"Names")
+            .and_then(Object::as_dict_mut)
             .map_err(|_| INVALID)?
-            .set("Names", dictionary! { "Dests" => dictionary! { "Names" => names } });
+            .set("Dests", dictionary! { "Names" => names });
     }
 
     if !links.is_empty() {

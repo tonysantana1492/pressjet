@@ -79,6 +79,7 @@ def document(
     conformance: Conformance | Sequence[Conformance] | None = None,
     verification: VerificationSettings | None = None,
     associated_files: Sequence[AssociatedFile] | None = None,
+    factur_x: str | None = None,
 ) -> DocumentNode:
     """The root node. Holds one or more pages; each page may flow onto several.
 
@@ -102,6 +103,8 @@ def document(
         )
     if verification is not None:
         properties["verification"] = verification
+    if factur_x is not None:
+        properties["facturX"] = factur_x
     if associated_files is not None:
         properties["associatedFiles"] = list(associated_files)
     children = [cast(PageNode, node) for node in _nodes(pages, frozenset({"page"}), "document")]

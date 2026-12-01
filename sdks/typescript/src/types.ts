@@ -66,7 +66,7 @@ export type BorderStyle = "solid" | "dashed" | "dotted" | "none" | "hidden";
 export type TextDecoration = "none" | "underline" | "line-through" | "underline line-through" | (string & {});
 
 /** A standard the PDF is written to and validated against. */
-export type PdfStandard = "pdf-a-2b" | "pdf-a-3b" | "pdf-a-4f" | "pdf-ua-1" | "pdf-ua-2";
+export type PdfStandard = "pdf-a-2b" | "pdf-a-3b" | "pdf-a-4" | "pdf-a-4f" | "pdf-ua-1" | "pdf-ua-2";
 
 export interface AssociatedFile {
   name: string;
@@ -316,6 +316,8 @@ export interface DocumentProperties {
   created?: string;
   /** The standards the PDF is written to and validated against: one, or both. */
   conformance?: PdfStandard | PdfStandard[];
+  /** Factur-X CrossIndustryInvoice XML for PDF/A-3b. */
+  facturX?: string;
   associatedFiles?: AssociatedFile[];
   /** A verification code in the margin of every page. */
   verification?: VerificationOptions;
@@ -923,6 +925,8 @@ export interface HtmlOptions {
   omitImages?: readonly string[] | undefined;
   /** The print profile. Server default `standard`. */
   profile?: "standard" | PdfStandard | undefined;
+  /** Factur-X CrossIndustryInvoice XML for PDF/A-3b. */
+  facturX?: string;
   associatedFiles?: readonly AssociatedFile[] | undefined;
   /** The standards the PDF is written to and validated against: one, or both. */
   conformance?: PdfStandard | readonly PdfStandard[] | undefined;
