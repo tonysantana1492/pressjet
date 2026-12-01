@@ -153,7 +153,28 @@ function page(array $properties, mixed ...$children): Page
 /**
  * Adds an interactive field directly to a page.
  *
- * @param array{kind: 'text'|'checkbox', name: string, label: string, style: array{width: int|float, height: int|float, ...}, value?: string|bool, readOnly?: bool, required?: bool} $properties
+ * @param array{
+ *     kind: 'text'|'multiline'|'checkbox'|'radio'|'dropdown'|'listbox'|'signature',
+ *     name: string,
+ *     label: string,
+ *     style: array{width: int|float, height: int|float, ...},
+ *     value?: string|bool|list<string>,
+ *     defaultValue?: string|bool|list<string>,
+ *     readOnly?: bool,
+ *     required?: bool,
+ *     option?: string,
+ *     options?: list<string|array{value: string, label: string}>,
+ *     multiple?: bool,
+ *     tabIndex?: int,
+ *     break?: bool,
+ *     appearance?: array{
+ *         fontSize?: int|float,
+ *         borderWidth?: int|float,
+ *         backgroundColor?: array{int|float, int|float, int|float},
+ *         borderColor?: array{int|float, int|float, int|float},
+ *         textColor?: array{int|float, int|float, int|float}
+ *     }
+ * } $properties
  */
 function field(array $properties): Field
 {

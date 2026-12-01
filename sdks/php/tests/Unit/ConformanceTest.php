@@ -96,6 +96,25 @@ final class ConformanceTest extends TestCase
         self::assertFalse($field->properties['value']);
     }
 
+    public function testChoiceFieldPreservesOptionsAndEmptyAppearance(): void
+    {
+        $field = \Pressjet\field([
+            'kind' => 'listbox',
+            'name' => 'delivery',
+            'label' => 'Delivery options',
+            'style' => ['width' => 100, 'height' => 40],
+            'options' => [['value' => 'email', 'label' => 'Email'], 'Print'],
+            'multiple' => true,
+            'defaultValue' => ['email'],
+            'appearance' => [],
+        ]);
+
+        $json = $field->toJson();
+        self::assertStringContainsString('"options":[{"value":"email","label":"Email"},"Print"]', $json);
+        self::assertStringContainsString('"defaultValue":["email"]', $json);
+        self::assertStringContainsString('"appearance":{}', $json);
+    }
+
     public function testVerificationKeysMatchTheSchema(): void
     {
         $fields = self::definition('document')->properties;
