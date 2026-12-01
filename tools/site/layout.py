@@ -50,12 +50,12 @@ def header(prefix, active):
         <a class="brand" href="{prefix or './'}"><img src="{prefix}pressjet-icon.svg" alt="" width="34" height="34" />PressJet</a>
         <nav class="site-nav" aria-label="Main">{links('')}</nav>
         <div class="header-actions">
-          <a class="gh" href="{github}">GitHub ↗</a>
+          <a class="gh" href="{github}">GitHub<span class="ext" aria-hidden="true"></span></a>
           <a class="btn ink sm" href="{prefix}get-started/">Get started</a>
           <button class="menu-toggle" type="button" aria-expanded="false" aria-controls="mobile-menu" aria-label="Open menu">{menu_icon}</button>
         </div>
       </div>
-      <nav class="mobile-menu" id="mobile-menu" aria-label="Main menu" hidden>{links(' class="item"')}<div class="row"><a class="btn sm" href="{github}">GitHub ↗</a><a class="btn sm" href="{prefix}beta.html">Install beta</a></div></nav>
+      <nav class="mobile-menu" id="mobile-menu" aria-label="Main menu" hidden>{links(' class="item"')}<div class="row"><a class="btn sm" href="{github}">GitHub<span class="ext" aria-hidden="true"></span></a><a class="btn sm" href="{prefix}beta.html">Install beta</a></div></nav>
     </header>"""
 
 
