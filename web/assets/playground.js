@@ -3,11 +3,23 @@
 import { readAsset } from "./bench.js";
 import { prepareInvoiceData } from "./invoice-data.js";
 import { renderOnDevice } from "./render.js";
+import { createEditor } from "./editor.js";
 
 const $ = (selector) => document.querySelector(selector);
 const [examples, invoices] = await Promise.all([readAsset("examples.json"), readAsset("invoices.json")]);
 const slug = (name) => name.toLowerCase().replace(/[^a-z]+/g, "-");
-const source = $("#source");
+const textarea = $("#source");
+// Monaco replaces the textarea once it loads; until then (or if it fails) the textarea is used.
+let monaco;
+const source = {
+  get value() {
+    return monaco ? monaco.value : textarea.value;
+  },
+  set value(text) {
+    if (monaco) monaco.value = text;
+    else textarea.value = text;
+  },
+};
 let example = examples[0];
 let input = "json";
 const drafts = new Map();
@@ -44,6 +56,7 @@ function choose(item, mode) {
     button.setAttribute("aria-pressed", String(button.dataset.input === mode));
   }
   source.value = drafts.get(key()) ?? sampleSource();
+  if (monaco) monaco.language = mode === "html" ? "html" : "json";
   $("#file-name").textContent = mode === "html" ? "invoice.html" : slug(item.name) + ".data.json";
   showSample();
 }
@@ -104,7 +117,7 @@ async function render() {
   }
 }
 $("#render").addEventListener("click", render);
-source.addEventListener("keydown", (event) => {
+textarea.addEventListener("keydown", (event) => {
   if ((event.metaKey || event.ctrlKey) && event.key === "Enter") render();
 });
 $("#download").addEventListener("click", () => {
@@ -131,3 +144,11 @@ const wanted = examples.find((item) => slug(item.kind === "invoice" ? "invoice" 
 const startMode = params.get("input") === "html" && wanted.kind === "invoice" ? "html" : "json";
 choose(wanted, startMode);
 if (params.has("example")) render();
+
+createEditor(textarea, { language: input === "html" ? "html" : "json", minimap: innerWidth > 1100 })
+  .then((editor) => {
+    editor.value = textarea.value;
+    monaco = editor;
+    editor.onRun(render);
+  })
+  .catch((error) => console.warn(error));

@@ -2,6 +2,7 @@
 // Every figure comes from the published data files in this folder.
 import { tabGroup } from "./common.js";
 import { renderOnDevice, batchHtml, pagesPerSecondFraction } from "./render.js";
+import { createEditor } from "./editor.js";
 import { barRows, fmt, parseCsv, readAsset } from "./bench.js";
 
 const $ = (selector) => document.querySelector(selector);
@@ -181,6 +182,9 @@ async function playground() {
   const invoice = examples.find((example) => example.kind === "invoice");
   $("#html-source").value = invoices.html.body.html;
   $("#json-source").value = JSON.stringify(invoice.input, null, 2);
+  for (const [id, language] of [["#html-source", "html"], ["#json-source", "json"]]) {
+    createEditor($(id), { language }).catch((error) => console.warn(error));
+  }
   // The browser engine caps a document at 25,000 nodes: 200 HTML copies exceed it, JSON fits.
   const limitBatch = (mode) => {
     const big = document.querySelector('#batch [data-pages="200"]');

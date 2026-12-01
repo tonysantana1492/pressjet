@@ -27,3 +27,9 @@ in fonts/OFL-Geist.txt. Taken from the geist npm package, version 1.4.2.
 Barcodes (web/assets/barcodes/)
 -------------------------------
 Rendered by the PressJet engine and converted to SVG with Poppler's pdftocairo.
+
+Code editor (assets/runtime/monaco/)
+------------------------------------
+Monaco Editor 0.52.2, copyright Microsoft Corporation, MIT license. Installed
+from npm by scripts/build-site-runtime.sh; the license is copied to
+assets/runtime/licenses/monaco-editor.txt.

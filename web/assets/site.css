@@ -3148,3 +3148,24 @@ a:hover > .ext {
     box-shadow: 0 0 0 3px var(--accent), 0 18px 40px rgba(255, 96, 56, 0.25);
   }
 }
+
+/* Monaco editors (assets/editor.js) */
+.code-editor {
+  width: 100%;
+  min-height: 240px;
+  border-radius: 18px;
+  overflow: hidden;
+  background: var(--ink);
+}
+.play .code-editor {
+  height: 320px;
+}
+.pg-editor .code-editor {
+  flex: 1;
+  min-height: 520px;
+  border-radius: 0;
+}
+.code-editor .monaco-editor,
+.code-editor .monaco-editor .overflow-guard {
+  border-radius: inherit;
+}

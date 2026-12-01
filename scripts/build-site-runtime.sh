@@ -24,3 +24,11 @@ for language in bash go javascript json php python typescript xml; do
   cp "$highlight/es/languages/$language.min.js" "$runtime/highlight/languages/"
 done
 cp "$highlight/LICENSE" "$runtime/licenses/highlight.js.txt"
+
+# Serve the Monaco editor locally for the playground editors.
+monaco=tools/site/node_modules/monaco-editor
+rm -rf "$runtime/monaco"
+mkdir -p "$runtime/monaco"
+cp -r "$monaco/min/vs" "$runtime/monaco/vs"
+rm -f "$runtime"/monaco/vs/nls.messages.*.js
+cp "$monaco/LICENSE" "$runtime/licenses/monaco-editor.txt"
