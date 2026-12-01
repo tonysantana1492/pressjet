@@ -8,65 +8,125 @@ const $ = (selector) => document.querySelector(selector);
 const svgNS = "http://www.w3.org/2000/svg";
 
 // ---------------------------------------------------------------- Benchmarks
-// Slope chart of median time against invoice size, log scale, sized to its container so
-// text stays legible on phones. Every renderer is labelled at its 500-item value.
+// Scaling chart: median time against invoice size on a log scale. Sized to its container so
+// text stays legible on phones; a crosshair tooltip lists every renderer at each size.
 function scalingChart(target, rows) {
   const width = Math.max(320, target.clientWidth);
   const narrow = width < 640;
-  const height = narrow ? 340 : 420;
-  const m = { top: 20, right: narrow ? 118 : 190, bottom: 44, left: narrow ? 50 : 64 };
+  const height = narrow ? 360 : 440;
+  const m = { top: 28, right: narrow ? 112 : 200, bottom: 44, left: narrow ? 46 : 62 };
   const plotW = width - m.left - m.right;
   const plotH = height - m.top - m.bottom;
   const sizes = [1, 100, 500];
   const x = (i) => m.left + (plotW * i) / (sizes.length - 1);
   const [lo, hi] = [Math.log10(2), Math.log10(5000)];
   const y = (v) => m.top + plotH - ((Math.log10(v) - lo) / (hi - lo)) * plotH;
-  const order = ["gotenberg", "browserless", "weasyprint", "react-pdf", "dompdf", "jspdf", "pressjet-html", "pressjet"];
-  const color = (id) => (id === "pressjet" ? "#ff6038" : id === "pressjet-html" ? "#ffb199" : "#8fa39b");
   const ms = (v) => (v >= 1000 ? fmt(v / 1000, 2) + " s" : v >= 100 ? Math.round(v) + " ms" : fmt(v, 1) + " ms");
+  const order = ["gotenberg", "browserless", "weasyprint", "react-pdf", "dompdf", "jspdf", "pressjet-html", "pressjet"];
   const series = order.map((id) => ({
     id,
     name: engines[id].name,
+    hot: id.startsWith("pressjet"),
     points: sizes.map((size) => rows.find((row) => row.engine === id && row.rows === size).median_latency_ms),
   }));
+  const coords = (s) => s.points.map((v, i) => [x(i), y(v)]);
+  // Smooth curve through the points (Catmull-Rom as cubic Bézier).
+  const curve = (pts) => {
+    let d = `M${pts[0][0]},${pts[0][1].toFixed(1)}`;
+    for (let i = 0; i < pts.length - 1; i++) {
+      const [p0, p1, p2, p3] = [pts[i - 1] ?? pts[i], pts[i], pts[i + 1], pts[i + 2] ?? pts[i + 1]];
+      const c1 = [p1[0] + (p2[0] - p0[0]) / 6, p1[1] + (p2[1] - p0[1]) / 6];
+      const c2 = [p2[0] - (p3[0] - p1[0]) / 6, p2[1] - (p3[1] - p1[1]) / 6];
+      d += ` C${c1[0].toFixed(1)},${c1[1].toFixed(1)} ${c2[0].toFixed(1)},${c2[1].toFixed(1)} ${p2[0]},${p2[1].toFixed(1)}`;
+    }
+    return d;
+  };
 
-  // Spread the end labels so they never overlap, keeping them as close to their line as possible.
-  const gap = narrow ? 15 : 18;
+  // End labels, spread so they never overlap.
+  const gap = narrow ? 20 : 24;
   const labels = series.map((s) => ({ s, y: y(s.points[2]) })).sort((a, b) => a.y - b.y);
   for (let i = 1; i < labels.length; i++) labels[i].y = Math.max(labels[i].y, labels[i - 1].y + gap);
   const overflow = labels.at(-1).y - (m.top + plotH);
   if (overflow > 0) for (const label of labels) label.y -= overflow;
   for (let i = labels.length - 2; i >= 0; i--) labels[i].y = Math.min(labels[i].y, labels[i + 1].y - gap);
 
+  const pj = series.find((s) => s.id === "pressjet");
+  const slowest = series.reduce((a, b) => (b.points[2] > a.points[2] ? b : a));
+  const factor = (slowest.points[2] / pj.points[2]).toFixed(1);
+
   let svg = `<svg class="lines-chart" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" role="img" aria-labelledby="lines-title lines-desc"><title id="lines-title">Median time by invoice size</title><desc id="lines-desc">Log scale from 1 to 500 invoice items. ${series
     .map((s) => `${s.name}: ${s.points.map(ms).join(", ")}`)
-    .join("; ")}.</desc>`;
-  const ticks = [[2, ""], [10, "10 ms"], [100, "100 ms"], [1000, "1 s"], [5000, "5 s"]];
-  for (const [v, text] of ticks) {
-    svg += `<line class="grid" x1="${m.left}" x2="${m.left + plotW}" y1="${y(v)}" y2="${y(v)}"/>`;
-    if (text) svg += `<text class="axis" x="${m.left - 12}" y="${y(v) + 4}" text-anchor="end">${text}</text>`;
+    .join("; ")}.</desc>
+  <defs>
+    <linearGradient id="g-pj" x1="0" x2="1"><stop offset="0" stop-color="#ffb199"/><stop offset=".55" stop-color="#ff7a4d"/><stop offset="1" stop-color="#ff4b2b"/></linearGradient>
+    <linearGradient id="g-pj-area" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#ff6038" stop-opacity=".28"/><stop offset="1" stop-color="#ff6038" stop-opacity="0"/></linearGradient>
+    <linearGradient id="g-other" x1="0" x2="1"><stop offset="0" stop-color="#8fa39b" stop-opacity=".25"/><stop offset="1" stop-color="#b9c6c0" stop-opacity=".85"/></linearGradient>
+    <filter id="f-glow" x="-20%" y="-50%" width="140%" height="200%"><feGaussianBlur stdDeviation="5" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+    <clipPath id="c-plot"><rect x="${m.left}" y="${m.top - 8}" width="${plotW + 8}" height="${plotH + 8}"/></clipPath>
+  </defs>
+`;
+  for (const [v, text] of [[10, "10 ms"], [100, "100 ms"], [1000, "1 s"], [5000, "5 s"]]) {
+    svg += `<line class="grid" x1="${m.left}" x2="${m.left + plotW}" y1="${y(v)}" y2="${y(v)}"/><text class="axis" x="${m.left - 12}" y="${y(v) + 4}" text-anchor="end">${text}</text>`;
   }
-  for (const v of [20, 50, 200, 500, 2000]) svg += `<line class="grid minor" x1="${m.left}" x2="${m.left + plotW}" y1="${y(v)}" y2="${y(v)}"/>`;
   sizes.forEach((size, i) => {
-    svg += `<line class="guide" x1="${x(i)}" x2="${x(i)}" y1="${m.top}" y2="${m.top + plotH}"/>`;
-    svg += `<text class="axis" x="${x(i)}" y="${height - 16}" text-anchor="${i === 0 ? "start" : i === 2 ? "end" : "middle"}">${narrow && i < 2 ? size : size === 1 ? "1 item" : size + " items"}</text>`;
+    svg += `<text class="axis" x="${x(i)}" y="${height - 14}" text-anchor="${i === 0 ? "start" : i === 2 ? "end" : "middle"}">${narrow && i < 2 ? size : size === 1 ? "1 item" : size + " items"}</text>`;
   });
+  svg += `<line class="crosshair" x1="0" x2="0" y1="${m.top}" y2="${m.top + plotH}" opacity="0"/>`;
+  svg += `<g clip-path="url(#c-plot)">`;
+  const area = coords(pj);
+  svg += `<path class="area" d="${curve(area)} L${x(2)},${m.top + plotH} L${x(0)},${m.top + plotH} Z" fill="url(#g-pj-area)"/>`;
   for (const s of series) {
-    const hot = s.id.startsWith("pressjet");
-    const label = labels.find((l) => l.s === s);
-    const endX = x(2);
-    svg += `<g class="series${hot ? " hot" : ""}" tabindex="0" aria-label="${s.name}">`;
-    svg += `<polyline points="${s.points.map((v, i) => x(i) + "," + y(v).toFixed(1)).join(" ")}" stroke="${color(s.id)}" stroke-width="${hot ? 3 : 1.75}"/>`;
-    svg += `<polyline class="hit" points="${s.points.map((v, i) => x(i) + "," + y(v).toFixed(1)).join(" ")}"/>`;
-    s.points.forEach((v, i) => {
-      svg += `<circle cx="${x(i)}" cy="${y(v).toFixed(1)}" r="${hot ? 4.5 : 3.5}" fill="${color(s.id)}"><title>${s.name}, ${sizes[i] === 1 ? "1 item" : sizes[i] + " items"}: ${fmt(v)} ms</title></circle>`;
-      svg += `<text class="point-value" x="${x(i)}" y="${(y(v) - 10).toFixed(1)}" text-anchor="${i === 0 ? "start" : i === 2 ? "end" : "middle"}">${ms(v)}</text>`;
+    const stroke = s.id === "pressjet" ? "url(#g-pj)" : s.id === "pressjet-html" ? "#ffb199" : "url(#g-other)";
+    svg += `<g class="series${s.hot ? " hot" : ""}" data-id="${s.id}"><path class="line" pathLength="1" d="${curve(coords(s))}" stroke="${stroke}" stroke-width="${s.id === "pressjet" ? 4 : s.hot ? 2.5 : 1.6}"${s.id === "pressjet" ? ' filter="url(#f-glow)"' : ""}/>`;
+    coords(s).forEach(([cx, cy]) => {
+      svg += `<circle cx="${cx}" cy="${cy.toFixed(1)}" r="${s.id === "pressjet" ? 5 : s.hot ? 4 : 3}" class="dot" style="--c:${s.id === "pressjet" ? "#ff6038" : s.id === "pressjet-html" ? "#ffb199" : "#b9c6c0"}"/>`;
     });
-    svg += `<path class="leader" d="M${endX + 6},${y(s.points[2]).toFixed(1)} L${endX + 14},${label.y.toFixed(1)}"/>`;
-    svg += `<text class="end-label" x="${endX + 18}" y="${(label.y + 4).toFixed(1)}" fill="${hot ? color(s.id) : "#c8d2cd"}"><tspan class="name">${s.name}</tspan>${narrow ? "" : `<tspan class="value" dx="8">${ms(s.points[2])}</tspan>`}</text>`;
     svg += `</g>`;
   }
-  target.innerHTML = svg + "</svg>";
+  svg += `</g>`;
+  // Callout: how far apart the fastest and slowest renderers are at 500 items.
+  const bx = x(2) - (narrow ? 22 : 34);
+  const [y1, y2] = [y(slowest.points[2]), y(pj.points[2])];
+  const cw = narrow ? 104 : 132;
+  const ch = narrow ? 44 : 52;
+  const cy = (y1 + y2) / 2;
+  svg += `<g class="callout"><path d="M${bx + 6},${y1} H${bx} V${y2} H${bx + 6}"/><path d="M${bx},${cy} H${bx - 10}"/><rect x="${bx - 10 - cw}" y="${cy - ch / 2}" width="${cw}" height="${ch}" rx="14"/><text x="${bx - 10 - cw / 2}" y="${cy - (narrow ? 2 : 3)}" text-anchor="middle"><tspan class="big">${factor}×</tspan><tspan x="${bx - 10 - cw / 2}" dy="${narrow ? 15 : 18}">faster than ${slowest.name}</tspan></text></g>`;
+  for (const { s, y: ly } of labels) {
+    const cy = y(s.points[2]);
+    const text = narrow ? s.name : `${s.name}  ${ms(s.points[2])}`;
+    const w = text.length * (narrow ? 6.4 : 7.1) + 20;
+    svg += `<g class="pill${s.id === "pressjet" ? " pj" : s.id === "pressjet-html" ? " pjh" : ""}" data-id="${s.id}"><path class="leader" d="M${x(2) + 6},${cy.toFixed(1)} C${x(2) + 14},${cy.toFixed(1)} ${x(2) + 8},${ly.toFixed(1)} ${x(2) + 16},${ly.toFixed(1)}"/><rect x="${x(2) + 16}" y="${(ly - 10).toFixed(1)}" width="${w.toFixed(0)}" height="20" rx="10"/><text x="${x(2) + 26}" y="${(ly + 4).toFixed(1)}">${narrow ? s.name : `<tspan class="name">${s.name}</tspan><tspan class="value" dx="8">${ms(s.points[2])}</tspan>`}</text></g>`;
+  }
+  svg += `<rect class="hover-zone" x="${m.left - 20}" y="${m.top}" width="${plotW + 40}" height="${plotH}" fill="transparent"/></svg>`;
+  target.innerHTML = svg + `<div class="chart-tip" hidden></div>`;
+
+  // Crosshair tooltip: snap to the nearest invoice size.
+  const el = target.querySelector("svg");
+  const tip = target.querySelector(".chart-tip");
+  const cross = el.querySelector(".crosshair");
+  const show = (i) => {
+    cross.setAttribute("x1", x(i));
+    cross.setAttribute("x2", x(i));
+    cross.setAttribute("opacity", "1");
+    const sorted = series.slice().sort((a, b) => a.points[i] - b.points[i]);
+    tip.innerHTML =
+      `<b>${sizes[i] === 1 ? "1 item" : sizes[i] + " items"}</b>` +
+      sorted
+        .map((s) => `<span class="${s.hot ? (s.id === "pressjet" ? "pj" : "pjh") : ""}"><i></i>${s.name}<em>${ms(s.points[i])}${s.id === "pressjet" ? "" : " · " + (s.points[i] / pj.points[i]).toFixed(1) + "×"}</em></span>`)
+        .join("");
+    tip.hidden = false;
+    const left = Math.min(Math.max(x(i) - tip.offsetWidth / 2, 0), width - tip.offsetWidth);
+    tip.style.left = left + "px";
+  };
+  el.querySelector(".hover-zone").addEventListener("pointermove", (event) => {
+    const box = el.getBoundingClientRect();
+    const px = event.clientX - box.left;
+    show(Math.round(Math.min(2, Math.max(0, ((px - m.left) / plotW) * 2))));
+  });
+  el.querySelector(".hover-zone").addEventListener("pointerleave", () => {
+    tip.hidden = true;
+    cross.setAttribute("opacity", "0");
+  });
 }
 
 async function benchmarks() {

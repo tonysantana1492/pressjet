@@ -1085,7 +1085,8 @@ a.card:hover {
   background: var(--peach);
 }
 .fill.dashed {
-  background-image: repeating-linear-gradient(90deg, transparent 0 10px, var(--deep-3) 10px 12px);
+  -webkit-mask: repeating-linear-gradient(90deg, #000 0 10px, transparent 10px 12px);
+  mask: repeating-linear-gradient(90deg, #000 0 10px, transparent 10px 12px);
 }
 .bars .val {
   font: 400 14px/1 var(--mono);
@@ -1096,75 +1097,200 @@ a.card:hover {
   display: block;
   max-width: 100%;
   font-family: var(--sans);
+  overflow: visible;
+}
+#lines {
+  position: relative;
 }
 .lines-chart .grid {
-  stroke: rgba(255, 255, 255, 0.1);
-}
-.lines-chart .grid.minor {
-  stroke: rgba(255, 255, 255, 0.04);
-}
-.lines-chart .guide {
-  stroke: rgba(255, 255, 255, 0.06);
-  stroke-dasharray: 2 4;
+  stroke: rgba(255, 255, 255, 0.08);
+  stroke-dasharray: 2 6;
 }
 .lines-chart .axis {
   fill: var(--sage);
   font: 400 12px var(--mono);
 }
-.lines-chart polyline {
-  fill: none;
-  stroke-linejoin: round;
-  stroke-linecap: round;
-}
-.lines-chart .hit {
-  stroke: transparent;
-  stroke-width: 14;
-}
-.lines-chart .series {
-  transition: opacity 0.15s ease;
-  outline: none;
-}
-.lines-chart .series:not(.hot) polyline:first-child {
-  opacity: 0.7;
-}
-.lines-chart:has(.series:hover, .series:focus) .series:not(:hover, :focus) {
-  opacity: 0.18;
-}
-.lines-chart .series:hover polyline:first-child,
-.lines-chart .series:focus polyline:first-child {
-  opacity: 1;
-}
-.lines-chart .point-value {
-  fill: var(--cream);
+.lines-chart .zone {
+  fill: rgba(255, 177, 153, 0.55);
   font: 500 11px var(--mono);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.lines-chart .line {
+  fill: none;
+  stroke-linecap: round;
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  animation: pj-draw-line 1.4s cubic-bezier(0.3, 0.7, 0.2, 1) forwards;
+}
+.lines-chart .series:not(.hot) .line {
+  animation-delay: 0.1s;
+}
+.lines-chart .series.hot .line {
+  animation-delay: 0.35s;
+}
+.lines-chart .area {
   opacity: 0;
+  animation: pj-fade 0.9s ease 0.9s forwards;
+}
+.lines-chart .dot {
+  fill: var(--deep-3);
+  stroke: var(--c);
+  stroke-width: 2;
+  opacity: 0;
+  animation: pj-fade 0.4s ease 1.2s forwards;
+}
+.lines-chart .series.hot .dot {
+  fill: var(--c);
+  stroke: var(--deep-3);
+}
+.lines-chart .crosshair {
+  stroke: rgba(255, 255, 255, 0.35);
+  stroke-dasharray: 3 4;
   transition: opacity 0.15s ease;
 }
-.lines-chart .series:hover .point-value,
-.lines-chart .series:focus .point-value {
-  opacity: 1;
+.lines-chart .callout {
+  opacity: 0;
+  animation: pj-fade 0.6s ease 1.5s forwards;
+}
+.lines-chart .callout rect {
+  fill: #0f1d18;
+  stroke: rgba(255, 177, 153, 0.35);
+}
+.lines-chart .callout path {
+  fill: none;
+  stroke: var(--peach);
+  stroke-width: 1.5;
+}
+.lines-chart .callout text {
+  fill: var(--mist);
+  font: 400 12px var(--sans);
+}
+.lines-chart .callout .big {
+  fill: var(--cream);
+  font: 700 26px var(--display);
+  letter-spacing: -0.04em;
+}
+.lines-chart .pill rect {
+  fill: rgba(255, 255, 255, 0.07);
+}
+.lines-chart .pill text {
+  fill: var(--mist);
+  font-size: 12.5px;
+}
+.lines-chart .pill .name {
+  font-weight: 600;
+}
+.lines-chart .pill .value {
+  font: 400 11.5px var(--mono);
+  fill: var(--sage);
+}
+.lines-chart .pill.pj rect {
+  fill: var(--accent);
+}
+.lines-chart .pill.pj text,
+.lines-chart .pill.pj .value {
+  fill: var(--ink);
+}
+.lines-chart .pill.pjh rect {
+  fill: rgba(255, 177, 153, 0.18);
+}
+.lines-chart .pill.pjh text {
+  fill: var(--peach);
 }
 .lines-chart .leader {
   fill: none;
-  stroke: rgba(255, 255, 255, 0.18);
+  stroke: rgba(255, 255, 255, 0.2);
 }
-.lines-chart .end-label {
+.chart-tip {
+  position: absolute;
+  top: 0;
+  z-index: 2;
+  min-width: 220px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: rgba(15, 29, 24, 0.94);
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
+  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.35);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 12.5px;
+  color: var(--mist);
+  pointer-events: none;
+}
+.chart-tip b {
+  color: var(--cream);
   font-size: 13px;
+  margin-bottom: 2px;
 }
-.lines-chart .end-label .name {
+.chart-tip span {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.chart-tip i {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #8fa39b;
+  flex: none;
+}
+.chart-tip .pj i {
+  background: var(--accent);
+  box-shadow: 0 0 8px var(--accent);
+}
+.chart-tip .pjh i {
+  background: var(--peach);
+}
+.chart-tip .pj {
+  color: var(--cream);
   font-weight: 600;
 }
-.lines-chart .end-label .value {
-  font: 400 12px var(--mono);
-  fill: var(--sage);
+.chart-tip em {
+  margin-left: auto;
+  padding-left: 16px;
+  font: normal 400 12px var(--mono);
+  color: var(--cream);
 }
 @media (max-width: 639px) {
-  .lines-chart .end-label {
+  .lines-chart .pill text {
     font-size: 11px;
   }
   .lines-chart .axis {
     font-size: 10.5px;
   }
+  .lines-chart .callout .big {
+    font-size: 20px;
+  }
+  .lines-chart .callout text {
+    font-size: 10.5px;
+  }
+}
+@keyframes pj-draw-line {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+@keyframes pj-fade {
+  to {
+    opacity: 1;
+  }
+}
+/* Gradient bars */
+.track {
+  background: rgba(0, 0, 0, 0.22);
+}
+.fill {
+  background: linear-gradient(90deg, rgba(143, 163, 155, 0.35), #8fa39b);
+}
+.fill.pj {
+  background: linear-gradient(90deg, #ffb199, #ff6038 55%, #ff4b2b);
+  box-shadow: 0 0 16px rgba(255, 96, 56, 0.55);
+}
+.fill.pjh {
+  background: linear-gradient(90deg, #ffe1d6, #ffb199);
 }
 .metric-tabs .tab-icon {
   width: 20px;
@@ -3029,4 +3155,15 @@ a.card:hover {
 }
 .drop:hover {
   background: var(--sand);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lines-chart .line {
+    stroke-dashoffset: 0;
+  }
+  .lines-chart .area,
+  .lines-chart .dot,
+  .lines-chart .callout {
+    opacity: 1;
+  }
 }
