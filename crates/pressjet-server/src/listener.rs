@@ -4,6 +4,7 @@
 
 mod write_timeout;
 
+use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -26,10 +27,10 @@ pub struct Limits {
     pub write_timeout: Duration,
 }
 
-/// Serves `router` until `stop` completes, then lets open requests finish for up to 30 seconds.
+/// Builds a router for each peer and lets open requests drain for up to 30 seconds after `stop`.
 pub async fn serve(
     listener: TcpListener,
-    router: Router,
+    router: impl Fn(SocketAddr) -> Router,
     limits: Limits,
     stop: impl std::future::Future<Output = ()>,
 ) -> std::io::Result<()> {
@@ -47,10 +48,10 @@ pub async fn serve(
             slot = slots.clone().acquire_owned() => slot.expect("the connection limit stays open"),
         };
 
-        let stream = tokio::select! {
+        let (stream, peer) = tokio::select! {
             _ = &mut stop => break,
             accepted = listener.accept() => match accepted {
-                Ok((stream, _)) => stream,
+                Ok(connection) => connection,
                 // Running out of descriptors or a reset before accept: try again shortly.
                 Err(_) => {
                     tokio::time::sleep(Duration::from_millis(50)).await;
@@ -61,7 +62,7 @@ pub async fn serve(
 
         let _ = stream.set_nodelay(true);
 
-        let service = TowerToHyperService::new(router.clone());
+        let service = TowerToHyperService::new(router(peer));
         let stream = write_timeout::WriteTimeout::new(stream, limits.write_timeout);
         let connection = builder.serve_connection(TokioIo::new(stream), service);
         let watched = graceful.watch(connection);

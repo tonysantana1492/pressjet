@@ -947,7 +947,8 @@ async fn serve(config: Arc<Config>, keys: KeyRing) -> std::io::Result<()> {
         write_timeout: config.write_timeout,
     };
 
-    listener::serve(listener, server::router(app), limits, stop_signal()).await?;
+    let router = server::router(app);
+    listener::serve(listener, |_| router.clone(), limits, stop_signal()).await?;
     pool.close();
 
     Ok(())

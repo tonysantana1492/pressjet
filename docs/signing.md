@@ -129,6 +129,25 @@ Sender routes accept a configured project key or a browser panel session. Recipi
 
 The pilot stores PDFs and evidence in PostgreSQL. The final acceptance and closing job are committed together. Workers may retry the seal after a failed attempt. Only the worker with the current lease can publish, and publication commits the PDF, evidence and status together.
 
+## Acceptance receipts and signed evidence
+
+Every acceptance records the signer name, invited email, participant ID, role, consent,
+document hash and `acceptedAt` from the database clock in UTC. New receipts also include
+`ipAddress`, `ipAddressSource` and `userAgent`. The user agent is the value reported by the
+client, up to 512 bytes. An unavailable user agent is recorded as null.
+
+By default, `ipAddress` comes from the TCP connection and `ipAddressSource` is `connection`.
+When a reverse proxy runs in front of the signing service, set
+`PRESSJET_SIGNING_TRUSTED_PROXY_IP` to the exact loopback IPv4 address it uses to connect.
+Configure that proxy to overwrite `X-Real-IP` with one client IPv4 or IPv6 address. Use a proxy
+source address controlled by the operator. The server accepts the header only from that
+configured peer and records the source as `trusted-proxy`. An absent or invalid header from
+the trusted proxy produces null IP fields.
+
+The sender and the invited signers can download the completed CMS evidence with both
+receipts. Identical retries return the first recorded receipt. Earlier receipts may lack
+the network and browser fields.
+
 ## Bring your own interface
 
 A customer can host their own sender dashboard, signer page, or both. The signing API owns
@@ -226,7 +245,7 @@ The integration test uses a local disposable database, synthetic addresses, an e
 ```sh
 python3 scripts/check-native-signing.py --binary target/debug/pressjet
 python3 scripts/check-native-signing.py --email --binary target/debug/pressjet
-python3 scripts/check-native-signing.py --email --custom-ui --binary target/debug/pressjet
+python3 scripts/check-native-signing.py --email --custom-ui --trusted-proxy --binary target/debug/pressjet
 ```
 
 The email test uses a local SMTP fixture that rejects the first attempt temporarily. It signs

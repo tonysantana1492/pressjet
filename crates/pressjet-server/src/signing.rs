@@ -6,11 +6,12 @@ mod mail;
 
 use std::collections::{HashMap, HashSet};
 use std::env;
-use std::net::Ipv4Addr;
+use std::net::{IpAddr, Ipv4Addr};
 use std::path::Path;
 use std::sync::Arc;
 
 use axum::body::Bytes;
+use axum::extract::ConnectInfo;
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use deadpool_postgres::{Manager, Pool as Database, Runtime};
 use hmac::{Hmac, KeyInit, Mac};
@@ -86,6 +87,7 @@ struct App {
     renderer: Pool,
     link_secret: Vec<u8>,
     body_timeout: std::time::Duration,
+    trusted_proxy_ip: Option<IpAddr>,
     notify_by_email: bool,
 }
 
@@ -252,6 +254,16 @@ pub fn command(mode: &str) -> Result<(), String> {
             Ok("local") => true,
             Ok(_) => return Err("PRESSJET_SIGNING_EMAIL must be off or local".into()),
         };
+        let trusted_proxy_ip =
+            match env::var("PRESSJET_SIGNING_TRUSTED_PROXY_IP") {
+                Ok(value) => Some(IpAddr::V4(
+                    value.parse::<Ipv4Addr>().ok().filter(Ipv4Addr::is_loopback).ok_or(
+                        "PRESSJET_SIGNING_TRUSTED_PROXY_IP must be one loopback IPv4 address",
+                    )?,
+                )),
+                Err(env::VarError::NotPresent) => None,
+                Err(_) => return Err("Invalid PRESSJET_SIGNING_TRUSTED_PROXY_IP".into()),
+            };
         let config = Arc::new(config);
         let renderer = Pool::new(config.clone()).map_err(|error| error.to_string())?;
         renderer.warm();
@@ -271,6 +283,7 @@ pub fn command(mode: &str) -> Result<(), String> {
             renderer: renderer.clone(),
             link_secret,
             body_timeout: config.body_timeout,
+            trusted_proxy_ip,
             notify_by_email,
         });
         eprintln!("PressJet signing listening on {bound}");
@@ -279,9 +292,15 @@ pub fn command(mode: &str) -> Result<(), String> {
             header_timeout: config.header_timeout,
             write_timeout: config.write_timeout,
         };
-        crate::listener::serve(listener, http::router(app), limits, crate::stop_signal())
-            .await
-            .map_err(|error| error.to_string())?;
+        let router = http::router(app);
+        crate::listener::serve(
+            listener,
+            |peer| router.clone().layer(axum::Extension(ConnectInfo(peer))),
+            limits,
+            crate::stop_signal(),
+        )
+        .await
+        .map_err(|error| error.to_string())?;
         renderer.close();
         Ok(())
     })

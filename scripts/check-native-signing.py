@@ -5,6 +5,7 @@ import argparse
 import base64
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack, contextmanager
+from datetime import datetime, timedelta
 from email import policy
 from email.parser import BytesParser
 from hashlib import sha256
@@ -31,9 +32,10 @@ CUSTOM_ORIGIN = "http://127.0.0.1:8092"
 OTHER_ORIGIN = "http://127.0.0.1:8094"
 
 
-def call(url, token, method, path, payload=None, expected=200, headers=None, with_headers=False):
+def call(url, token, method, path, payload=None, expected=200, headers=None, with_headers=False,
+         source_address=None):
     host, port = url
-    connection = HTTPConnection(host, port, timeout=20)
+    connection = HTTPConnection(host, port, timeout=20, source_address=source_address)
     request_headers = ({"Authorization": f"Bearer {token}"} if token else {}) | (headers or {})
     if payload is not None:
         payload = json.dumps(payload).encode()
@@ -123,7 +125,7 @@ def environment(directory, database):
         "PRESSJET_SIGNING_DATABASE_URL": database,
     }
     for key in ("PRESSJET_API_KEY", "PRESSJET_SIGNING_EMAIL", "PRESSJET_SIGNING_P12_BASE64",
-                "PRESSJET_SIGNING_P12_PASSPHRASE"):
+                "PRESSJET_SIGNING_P12_PASSPHRASE", "PRESSJET_SIGNING_TRUSTED_PROXY_IP"):
         env.pop(key, None)
     return env, first, second
 
@@ -349,7 +351,7 @@ def check_preflights(url, route):
     assert not sender.get("Access-Control-Allow-Origin")
 
 
-def acceptances(url, first, second, revision, original, mailbox=None, custom_ui=False):
+def acceptances(url, first, second, revision, original, mailbox=None, custom_ui=False, trusted_proxy=False):
     body = {"revisionId": revision["revisionId"], "pdfSha256": revision["pdfSha256"],
             "recipients": ["cliente@example.test", "empresa@example.test"]}
     if mailbox:
@@ -365,7 +367,12 @@ def acceptances(url, first, second, revision, original, mailbox=None, custom_ui=
         check_preflights(url, invitation)
     prior = None
     tokens = []
-    for role, name in [("cliente", "Ana Núñez"), ("empresa", "Luis García")]:
+    receipts = []
+    signers = [
+        ("cliente", "Ana Núñez", "127.0.0.1", "Mozilla/5.0 PressJet-Firefox-Fixture/1"),
+        ("empresa", "Luis García", "127.0.0.2", "Mozilla/5.0 PressJet-Chromium-Fixture/1"),
+    ]
+    for role, name, source_ip, browser in signers:
         tracking = call(url, first, "GET", path)
         if mailbox:
             assert tracking["notifyByEmail"] and tracking["invitation"] is None
@@ -387,6 +394,8 @@ def acceptances(url, first, second, revision, original, mailbox=None, custom_ui=
             call(url, token, "GET", invitation + "/original", expected=404, headers={"Origin": OTHER_ORIGIN})
         assert call(url, token, "GET", invitation, headers=invite_headers) == first_view
         assert first_view["decision"] is None and first_view["role"] == role
+        if prior:
+            assert set(first_view["priorAcceptance"]) == {"receiptId", "name", "role"}
         assert call(url, token, "GET", invitation + "/original", headers=invite_headers) == original
         attempt = {"revisionId": revision["revisionId"], "pdfSha256": revision["pdfSha256"],
                    "action": "accept", "name": name, "consent": True,
@@ -395,19 +404,42 @@ def acceptances(url, first, second, revision, original, mailbox=None, custom_ui=
             call(url, token, "POST", invitation, attempt, 404, {"Origin": OTHER_ORIGIN})
         call(url, token, "POST", invitation, attempt | {"pdfSha256": "wrong"}, 409, invite_headers)
         call(url, token, "POST", invitation, attempt | {"consent": False}, 422, invite_headers)
+        call(url, token, "POST", invitation, attempt | {"ipAddress": "203.0.113.1"}, 400, invite_headers)
+        source_address = (source_ip, 0)
+        from_proxy = trusted_proxy and role == "empresa"
+        forwarded_ip = "2001:db8::42" if from_proxy else "203.0.113.1"
+        signing_headers = (invite_headers or {}) | {
+            "User-Agent": browser,
+            "X-Real-IP": forwarded_ip,
+            "X-Forwarded-For": "192.0.2.50",
+            "Forwarded": "for=192.0.2.51",
+        }
         with ThreadPoolExecutor(max_workers=2) as executor:
-            jobs = [executor.submit(call, url, token, "POST", invitation, attempt, headers=invite_headers) for _ in range(2)]
+            jobs = [
+                executor.submit(call, url, token, "POST", invitation, attempt,
+                                headers=signing_headers, source_address=source_address)
+                for _ in range(2)
+            ]
             a, b = (job.result() for job in jobs)
         assert a == b
+        assert a["ipAddress"] == (forwarded_ip if from_proxy else source_ip)
+        assert a["ipAddressSource"] == ("trusted-proxy" if from_proxy else "connection")
+        assert a["userAgent"] == browser
+        assert a["acceptedAt"].endswith("Z")
+        assert datetime.fromisoformat(a["acceptedAt"]).utcoffset() == timedelta(0)
+        replay = call(url, token, "POST", invitation, attempt,
+                      headers=(invite_headers or {}) | {"User-Agent": "Changed on retry"})
+        assert replay == a
+        receipts.append(a)
         prior = a["receiptId"]
         call(url, token, "POST", invitation, attempt | {"name": "Otra persona"}, 409, invite_headers)
     assert call(url, first, "GET", path)["status"] == "finalizing"
     call(url, first, "GET", path + "/pdf", expected=404)
     call(url, first, "POST", path + "/revoke", expected=409)
-    return path, tokens
+    return path, tokens, receipts
 
 
-def verify(url, first, path, tokens, directory, original, custom_ui=False):
+def verify(url, first, path, tokens, receipts, directory, original, custom_ui=False):
     report = call(url, first, "GET", path)
     pdf = call(url, first, "GET", path + "/pdf")
     evidence = call(url, first, "GET", path + "/evidence")
@@ -430,6 +462,7 @@ def verify(url, first, path, tokens, directory, original, custom_ui=False):
     decoded = json.loads((directory / "evidence.json").read_bytes())
     assert decoded["originalPdfSha256"] == sha256(original).hexdigest()
     assert decoded["finalPdfSha256"] == sha256(pdf).hexdigest()
+    assert decoded["acceptances"] == receipts
     a, b = decoded["acceptances"]
     assert a["role"] == "cliente" and b["role"] == "empresa"
     assert a["consentVersion"] == b["consentVersion"] == "pressjet-en-v1"
@@ -453,7 +486,7 @@ def verify(url, first, path, tokens, directory, original, custom_ui=False):
         assert " ".join(words) == receipt["name"], (field, words)
 
 
-def run(binary, database, directory, email=False, custom_ui=False):
+def run(binary, database, directory, email=False, custom_ui=False, trusted_proxy=False):
     templates = directory / "templates"
     templates.mkdir()
     fixture = templates / "servicio.template.json"
@@ -469,6 +502,8 @@ def run(binary, database, directory, email=False, custom_ui=False):
     for label, template in variants.items():
         (templates / f"bad-{label}.template.json").write_text(template)
     env, first, second = environment(directory, database)
+    if trusted_proxy:
+        env["PRESSJET_SIGNING_TRUSTED_PROXY_IP"] = "127.0.0.2"
     if custom_ui:
         grants = json.loads(env["PRESSJET_SIGNING_PROJECTS"])
         grants["first"]["signerUi"] = CUSTOM_UI
@@ -484,7 +519,9 @@ def run(binary, database, directory, email=False, custom_ui=False):
                 phase.enter_context(process(binary, "mail", mail_environment(env, url, mailbox), directory))
             check_panel_sessions(url, first, second, directory)
             data, revision, original = preparation(url, first, second, directory)
-            path, tokens = acceptances(url, first, second, revision, original, mailbox, custom_ui)
+            path, tokens, receipts = acceptances(
+                url, first, second, revision, original, mailbox, custom_ui, trusted_proxy,
+            )
             if mailbox:
                 mailbox.quiet()
         # The first server exits while the durable close job still awaits a worker.
@@ -508,7 +545,7 @@ def run(binary, database, directory, email=False, custom_ui=False):
                     time.sleep(.1)
                 else:
                     raise RuntimeError((directory / "worker.log").read_text())
-                verify(url, first, path, tokens, directory, original, custom_ui)
+                verify(url, first, path, tokens, receipts, directory, original, custom_ui)
                 if mailbox:
                     completed = set()
                     for _ in tokens:
@@ -528,7 +565,7 @@ def run(binary, database, directory, email=False, custom_ui=False):
                         assert signer["invitationEmailStatus"] == "accepted"
                         assert signer["completionEmailStatus"] == "accepted"
                     print("Verified ordered email invitations, two copies and a retry with the same Message-ID.")
-    print("Verified two identical recipient packages, durable receipts, replay, restart and visible PDF signatures.")
+    print("Verified signed IP and browser evidence, UTC receipts, replay, restart and visible PDF signatures.")
 
 
 def main():
@@ -537,14 +574,15 @@ def main():
     parser.add_argument("--output", type=Path, help="Empty directory for test files and diagnostics")
     parser.add_argument("--email", action="store_true", help="Exercise SMTP with a local fixture")
     parser.add_argument("--custom-ui", action="store_true", help="Verify scoped CORS and custom landing URLs")
+    parser.add_argument("--trusted-proxy", action="store_true", help="Verify trusted client IP forwarding")
     args = parser.parse_args()
     database = os.environ["PRESSJET_SIGNING_DATABASE_URL"]
     if args.output:
         args.output.mkdir(parents=True, exist_ok=False)
-        run(args.binary.resolve(), database, args.output.resolve(), args.email, args.custom_ui)
+        run(args.binary.resolve(), database, args.output.resolve(), args.email, args.custom_ui, args.trusted_proxy)
     else:
         with tempfile.TemporaryDirectory(prefix="pressjet-signing-") as directory:
-            run(args.binary.resolve(), database, Path(directory), args.email, args.custom_ui)
+            run(args.binary.resolve(), database, Path(directory), args.email, args.custom_ui, args.trusted_proxy)
 
 
 if __name__ == "__main__":

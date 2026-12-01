@@ -11,6 +11,7 @@ All notable changes are listed here. The format follows
 - Add native SVG artwork using basic vector shapes, paths and solid paints.
 - Wrap the next ordinary HTML paragraph around one explicitly sized left or right float.
 - Render supported react-pdf components directly with `@pressjet/wasm/react-pdf`.
+- Record the signer IP address and reported browser in acceptance receipts and signed evidence.
 
 ### Changed
 

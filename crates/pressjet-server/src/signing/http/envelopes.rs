@@ -1,8 +1,9 @@
+use std::net::{IpAddr, SocketAddr};
 use std::sync::Arc;
 
 use axum::Json;
-use axum::extract::{Extension, Path, Request, State};
-use axum::http::{HeaderMap, StatusCode};
+use axum::extract::{ConnectInfo, Extension, Path, Request, State};
+use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::Response;
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -251,12 +252,40 @@ struct Decision {
     consent: bool,
 }
 
+fn client_ip(
+    peer: IpAddr,
+    trusted_proxy: Option<IpAddr>,
+    headers: &HeaderMap,
+) -> Option<(IpAddr, &'static str)> {
+    if trusted_proxy != Some(peer) {
+        return Some((peer, "connection"));
+    }
+    // The trusted proxy replaces X-Real-IP with one address. Never accept a client-supplied chain.
+    let mut values = headers.get_all("x-real-ip").iter();
+    let value = values.next()?.to_str().ok()?;
+    if values.next().is_some() {
+        return None;
+    }
+    value.parse().ok().map(|ip| (ip, "trusted-proxy"))
+}
+
+fn reported_user_agent(headers: &HeaderMap) -> Option<&str> {
+    headers
+        .get(header::USER_AGENT)
+        .and_then(|value| value.to_str().ok())
+        .map(str::trim)
+        .filter(|value| !value.is_empty() && value.len() <= 512)
+}
+
 pub async fn decide(
     State(app): State<Arc<App>>,
     Extension(InvitationOrigin(origin)): Extension<InvitationOrigin>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
     request: Request,
 ) -> Result<Json<Value>> {
     let hash = token_sha(request.headers())?;
+    let address = client_ip(peer.ip(), app.trusted_proxy_ip, request.headers());
+    let user_agent = reported_user_agent(request.headers()).map(str::to_owned);
     let (body, input): (_, Decision) = read_body(&app, request).await?;
     let body_sha = digest(&body);
     let mut connection = app.db.get().await?;
@@ -340,7 +369,7 @@ pub async fn decide(
     if !now.get::<_, bool>(1) {
         return Err(Failure::conflict("envelope_expired"));
     }
-    let receipt = json!({
+    let mut receipt = json!({
         "receiptId": new_id()?, "role": ROLES[index], "action": if accept {"accept"} else {"decline"},
         "envelopeId": id, "revisionId": input.revision_id, "pdfSha256": input.pdf_sha256,
         "name": name, "email": participant.get::<_, &str>(2), "participantId": existing,
@@ -348,6 +377,11 @@ pub async fn decide(
         "consentVersion": input.consent_version, "consent": accept.then_some(CONSENT),
         "priorAcceptanceId": prior, "acceptedAt": now.get::<_, &str>(0),
     });
+    if accept {
+        receipt["ipAddress"] = json!(address.map(|(ip, _)| ip));
+        receipt["ipAddressSource"] = json!(address.map(|(_, source)| source));
+        receipt["userAgent"] = json!(user_agent);
+    }
     tx.execute(
         "UPDATE signing_participants SET decision = $1, request_sha = $2 WHERE id = $3",
         &[&receipt, &body_sha, &existing],
@@ -450,5 +484,43 @@ fn final_artifact(kind: &str) -> Result<(&'static str, &'static str, &'static st
             "application/pkcs7-mime",
         )),
         _ => Err(Failure::missing()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axum::http::HeaderValue;
+
+    #[test]
+    fn client_ip_accepts_only_a_single_address_from_the_configured_proxy() {
+        let direct = "127.0.0.1".parse().unwrap();
+        let proxy = "127.0.0.2".parse().unwrap();
+        let mut headers = HeaderMap::new();
+        headers.insert("x-forwarded-for", HeaderValue::from_static("198.51.100.1"));
+        assert_eq!(client_ip(proxy, Some(proxy), &headers), None);
+        headers.insert("x-real-ip", HeaderValue::from_static("2001:db8::42"));
+        assert_eq!(client_ip(direct, Some(proxy), &headers), Some((direct, "connection")));
+        assert_eq!(client_ip(proxy, None, &headers), Some((proxy, "connection")));
+        assert_eq!(
+            client_ip(proxy, Some(proxy), &headers),
+            Some(("2001:db8::42".parse().unwrap(), "trusted-proxy"))
+        );
+        headers.append("x-real-ip", HeaderValue::from_static("198.51.100.2"));
+        assert_eq!(client_ip(proxy, Some(proxy), &headers), None);
+        headers.insert("x-real-ip", HeaderValue::from_static("198.51.100.1, 198.51.100.2"));
+        assert_eq!(client_ip(proxy, Some(proxy), &headers), None);
+    }
+
+    #[test]
+    fn reported_user_agent_omits_missing_empty_and_oversized_values() {
+        let mut headers = HeaderMap::new();
+        assert_eq!(reported_user_agent(&headers), None);
+        headers.insert(header::USER_AGENT, HeaderValue::from_static(" "));
+        assert_eq!(reported_user_agent(&headers), None);
+        headers.insert(header::USER_AGENT, HeaderValue::from_str(&"a".repeat(513)).unwrap());
+        assert_eq!(reported_user_agent(&headers), None);
+        headers.insert(header::USER_AGENT, HeaderValue::from_static("Mozilla/5.0 TestBrowser/1"));
+        assert_eq!(reported_user_agent(&headers), Some("Mozilla/5.0 TestBrowser/1"));
     }
 }
