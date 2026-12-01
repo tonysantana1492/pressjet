@@ -74,6 +74,11 @@ Methods (each takes per-call options to override the timeout and add headers, wh
 | `info()` | `GET /v1/info` | the server's capabilities |
 | `health()` | `GET /health` | `{ status, version }` |
 
+Send unsigned PDFs in the order you want their pages to appear. Both `/v1/merge` and
+`/v1/draw` with `appendPdfs` return HTTP 422 with code `invalid_document` if an input has
+a digital signature or a PDF permissions dictionary. Flatten form fields before merging
+if their appearance must be retained. Assemble the packet before signing.
+
 Binary inputs accept the language's byte type; the SDK base64-encodes them. A string input is
 passed through unchanged (it is already base64 or a `data:` URL). `signingTime` accepts the
 language's date-time type and is sent as RFC 3339 in UTC. The answer's page images are decoded from

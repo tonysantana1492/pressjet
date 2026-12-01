@@ -320,6 +320,7 @@ pub fn compile_with_images(
         initial_page_margins: page.margins,
         initial_page_content_height: page.height - page.margins[0] - page.margins[2],
         initial_positioned: Vec::new(),
+        labels: build::field_labels(&elements),
         anchor_ids,
         placed_floats: Default::default(),
         svg_pixels_remaining: 8_000_000,

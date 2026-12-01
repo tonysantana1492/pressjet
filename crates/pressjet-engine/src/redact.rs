@@ -63,13 +63,6 @@ fn regions(value: &Value) -> Result<Vec<Region>, String> {
         .collect()
 }
 
-pub(crate) fn signed(document: &Document) -> bool {
-    document.objects.values().filter_map(|object| object.as_dict().ok()).any(|entry| {
-        entry.has(b"ByteRange")
-            || entry.get(b"Type").and_then(Object::as_name).is_ok_and(|n| n == b"Sig")
-    })
-}
-
 /// Returns a fresh, image-only PDF. Rectangles use displayed top-left page coordinates in points.
 pub fn redact_flattened(
     bytes: &[u8],
@@ -78,7 +71,7 @@ pub fn redact_flattened(
 ) -> Result<Vec<u8>, String> {
     let regions = regions(rectangles)?;
     let input = crate::merge::load(bytes)?;
-    if signed(&input) || input.catalog().ok().is_some_and(|catalog| catalog.has(b"Perms")) {
+    if crate::pdf_signature::protected_by_signature(&input) {
         return Err("Redaction requires an unsigned PDF".into());
     }
     let original_count = input.get_pages().len();

@@ -258,7 +258,22 @@ pub(crate) fn properties_of(kind: &str) -> Option<&'static [&'static str]> {
             "facturX",
         ],
         "page" => &["size", "style"],
-        "field" => &["kind", "name", "label", "value", "readOnly", "required", "style"],
+        "field" => &[
+            "kind",
+            "name",
+            "label",
+            "value",
+            "defaultValue",
+            "readOnly",
+            "required",
+            "style",
+            "option",
+            "options",
+            "multiple",
+            "tabIndex",
+            "appearance",
+            "break",
+        ],
         "view" => &[
             "fixed",
             "hideOnFirstPage",
@@ -660,7 +675,7 @@ struct Builder<'a> {
     pub(crate) signed: Option<Rc<str>>,
     /// The ids named so far, which must be unique.
     anchors: std::collections::HashSet<String>,
-    field_names: std::collections::HashSet<String>,
+    fields: super::fields::Roster,
     paragraphs: HashMap<String, Rc<TextBlock>>,
     minimum_shared_text_bytes: usize,
 }
@@ -962,14 +977,12 @@ impl Builder<'_> {
         let (kind, properties, children) = self.inspect(value, Some(parent), depth)?;
         let id = (self.nodes - 1) as u32;
         let field = if kind == "field" {
-            if parent != "page" || !children.is_empty() || !parent_style.transform.is_empty() {
-                return Err(self.at("fields must be empty direct children of a page", ""));
+            if !children.is_empty() {
+                return Err(self.at("fields must be empty", ""));
             }
             let field = super::fields::Field::parse(properties)
                 .map_err(|error| self.at(error, "/properties"))?;
-            if !self.field_names.insert(field.name.clone()) {
-                return Err(self.at("another field has this name", "/properties/name"));
-            }
+            self.fields.register(&field).map_err(|error| self.at(error, "/properties/name"))?;
             Some(Box::new(field))
         } else {
             None
@@ -1343,7 +1356,7 @@ fn build_with(
         structure: None,
         ua2: false,
         anchors: std::collections::HashSet::new(),
-        field_names: std::collections::HashSet::new(),
+        fields: super::fields::Roster::default(),
         paragraphs: HashMap::new(),
         minimum_shared_text_bytes: 24,
         signed: crate::verification::current_identity(),
@@ -1459,7 +1472,7 @@ fn build_with(
         return Err(format!("{INVALID}: a document needs at least one page"));
     }
 
-    if !builder.field_names.is_empty() && (standards.accessible || standards.archival.is_some()) {
+    if !builder.fields.is_empty() && (standards.accessible || standards.archival.is_some()) {
         return Err(
             builder.at("interactive fields need default PDF output", "/properties/conformance")
         );
@@ -1472,7 +1485,7 @@ fn build_with(
         attachments,
         factur_x,
         conformance: standards,
-        has_fields: !builder.field_names.is_empty(),
+        has_fields: !builder.fields.is_empty(),
         pages,
         structure: builder.structure.take().unwrap_or_default(),
     };

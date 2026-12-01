@@ -18,18 +18,21 @@
 //! assert!(pdf.starts_with(b"%PDF-"));
 //! ```
 
+mod acroform;
 mod barcode;
 mod dates;
 mod der;
 mod error;
 mod flow;
 mod fonts;
+mod form_flatten;
 mod images;
 mod job;
 mod layout;
 mod limits;
 mod merge;
 mod operation;
+mod pdf_signature;
 mod raster;
 mod redact;
 mod sign;
@@ -37,7 +40,9 @@ mod signing_flow;
 mod template;
 mod verification;
 
+pub use acroform::{FormError, export_form_values, import_form_values};
 pub use error::{Error, ErrorKind};
+pub use form_flatten::flatten_form;
 pub use images::ImageAssets;
 pub use job::{check_and_generate, run};
 pub use layout::{check_layout, generate, generate_with_images};

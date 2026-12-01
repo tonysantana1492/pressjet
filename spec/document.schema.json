@@ -691,7 +691,12 @@
             "kind": {
               "enum": [
                 "text",
-                "checkbox"
+                "multiline",
+                "checkbox",
+                "radio",
+                "dropdown",
+                "listbox",
+                "signature"
               ]
             },
             "name": {
@@ -706,8 +711,16 @@
             "value": {
               "type": [
                 "string",
-                "boolean"
-              ]
+                "boolean",
+                "array"
+              ],
+              "maxLength": 200,
+              "maxItems": 100,
+              "uniqueItems": true,
+              "items": {
+                "type": "string",
+                "maxLength": 200
+              }
             },
             "readOnly": {
               "type": "boolean"
@@ -739,30 +752,271 @@
                   }
                 }
               ]
-            }
-          },
-          "if": {
-            "properties": {
-              "kind": {
-                "const": "checkbox"
-              }
-            }
-          },
-          "then": {
-            "properties": {
-              "value": {
-                "type": "boolean"
-              }
-            }
-          },
-          "else": {
-            "properties": {
-              "value": {
+            },
+            "defaultValue": {
+              "type": [
+                "string",
+                "boolean",
+                "array"
+              ],
+              "maxLength": 200,
+              "maxItems": 100,
+              "uniqueItems": true,
+              "items": {
                 "type": "string",
                 "maxLength": 200
               }
+            },
+            "option": {
+              "type": "string",
+              "pattern": "^(?!Off$)[a-zA-Z0-9_-]{1,64}$"
+            },
+            "options": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 100,
+              "items": {
+                "oneOf": [
+                  {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "value",
+                      "label"
+                    ],
+                    "properties": {
+                      "value": {
+                        "type": "string",
+                        "maxLength": 200
+                      },
+                      "label": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200
+                      }
+                    }
+                  }
+                ]
+              }
+            },
+            "multiple": {
+              "type": "boolean"
+            },
+            "tabIndex": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 65535
+            },
+            "break": {
+              "type": "boolean"
+            },
+            "appearance": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "fontSize": {
+                  "type": "number",
+                  "minimum": 4,
+                  "maximum": 42
+                },
+                "borderWidth": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 5
+                },
+                "backgroundColor": {
+                  "type": "array",
+                  "minItems": 3,
+                  "maxItems": 3,
+                  "items": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1
+                  }
+                },
+                "borderColor": {
+                  "type": "array",
+                  "minItems": 3,
+                  "maxItems": 3,
+                  "items": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1
+                  }
+                },
+                "textColor": {
+                  "type": "array",
+                  "minItems": 3,
+                  "maxItems": 3,
+                  "items": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1
+                  }
+                }
+              }
             }
-          }
+          },
+          "allOf": [
+            {
+              "if": {
+                "properties": {
+                  "kind": {
+                    "enum": [
+                      "checkbox",
+                      "radio"
+                    ]
+                  }
+                }
+              },
+              "then": {
+                "properties": {
+                  "value": {
+                    "type": "boolean"
+                  },
+                  "defaultValue": {
+                    "type": "boolean"
+                  }
+                }
+              }
+            },
+            {
+              "if": {
+                "properties": {
+                  "kind": {
+                    "enum": [
+                      "text",
+                      "multiline",
+                      "dropdown"
+                    ]
+                  }
+                }
+              },
+              "then": {
+                "properties": {
+                  "value": {
+                    "type": "string"
+                  },
+                  "defaultValue": {
+                    "type": "string"
+                  }
+                }
+              }
+            },
+            {
+              "if": {
+                "properties": {
+                  "kind": {
+                    "const": "radio"
+                  }
+                }
+              },
+              "then": {
+                "required": [
+                  "option"
+                ]
+              },
+              "else": {
+                "not": {
+                  "required": [
+                    "option"
+                  ]
+                }
+              }
+            },
+            {
+              "if": {
+                "properties": {
+                  "kind": {
+                    "enum": [
+                      "dropdown",
+                      "listbox"
+                    ]
+                  }
+                }
+              },
+              "then": {
+                "required": [
+                  "options"
+                ]
+              },
+              "else": {
+                "not": {
+                  "required": [
+                    "options"
+                  ]
+                }
+              }
+            },
+            {
+              "if": {
+                "properties": {
+                  "kind": {
+                    "const": "listbox"
+                  }
+                }
+              },
+              "then": {
+                "if": {
+                  "required": [
+                    "multiple"
+                  ],
+                  "properties": {
+                    "multiple": {
+                      "const": true
+                    }
+                  }
+                },
+                "then": {
+                  "properties": {
+                    "value": {
+                      "type": "array"
+                    },
+                    "defaultValue": {
+                      "type": "array"
+                    }
+                  }
+                },
+                "else": {
+                  "properties": {
+                    "value": {
+                      "type": "string"
+                    },
+                    "defaultValue": {
+                      "type": "string"
+                    }
+                  }
+                }
+              },
+              "else": {
+                "not": {
+                  "required": [
+                    "multiple"
+                  ]
+                }
+              }
+            },
+            {
+              "if": {
+                "properties": {
+                  "kind": {
+                    "const": "signature"
+                  }
+                }
+              },
+              "then": {
+                "properties": {
+                  "value": false,
+                  "defaultValue": false
+                }
+              }
+            }
+          ]
         },
         "children": {
           "type": "array",
@@ -801,7 +1055,7 @@
         "children": {
           "type": "array",
           "items": {
-            "oneOf": [{ "$ref": "#/$defs/block" }, { "$ref": "#/$defs/field" }]
+            "$ref": "#/$defs/block"
           }
         }
       }
@@ -822,6 +1076,9 @@
         },
         {
           "$ref": "#/$defs/table"
+        },
+        {
+          "$ref": "#/$defs/field"
         }
       ]
     },
