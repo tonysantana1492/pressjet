@@ -1103,6 +1103,28 @@ mod tests {
     }
 
     #[test]
+    fn table_spans_stop_at_the_row_group_and_share_column_tracks() {
+        let (body, _) = compiled(
+            "<table><thead><tr><th width='80'>Group</th><th>First</th><th>Second</th></tr></thead>
+             <tbody><tr><th rowspan='0'>North</th><td colspan='2'>Both</td></tr>
+             <tr><td>A</td><td>B</td></tr></tbody>
+             <tbody><tr><th rowspan='8'>South</th><td>C</td><td>D</td></tr></tbody></table>",
+        );
+        let groups = all(&body, &|node| node["properties"].get("tableColumns").is_some());
+        assert_eq!(groups.len(), 3);
+        assert_eq!(groups[0]["properties"]["fixed"], true);
+        assert_eq!(groups[0]["properties"]["tableColumns"][0], "60pt");
+        assert_eq!(
+            groups[0]["properties"]["tableColumns"],
+            groups[2]["properties"]["tableColumns"]
+        );
+        assert_eq!(groups[1]["children"].as_array().unwrap().len(), 2);
+        assert_eq!(groups[1]["children"][0]["children"][0]["properties"]["rowSpan"], 2);
+        assert_eq!(groups[1]["children"][0]["children"][1]["properties"]["columnSpan"], 2);
+        assert!(groups[2]["children"][0]["children"][0]["properties"].get("rowSpan").is_none());
+    }
+
+    #[test]
     fn inherited_variables_resolve_nested_fallbacks_with_author_importance() {
         let (body, _) = compiled(
             "<style>

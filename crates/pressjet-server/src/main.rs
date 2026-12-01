@@ -84,6 +84,7 @@ Usage:
   pressjet redact apply <input.pdf> <plan.json> <output.pdf>
   pressjet redact batch <manifest.json>
   pressjet redact <input.pdf> <rectangles.json> <output.pdf>
+  pressjet form flatten <input.pdf> <output.pdf>  Paint an unsigned form into static page content
   pressjet compile <file.html>      Print the native document an HTML file compiles to
   pressjet mcp [--workspace <dir>]  Run the local MCP server over standard input and output
   pressjet guide [topic]            Print the document format guide, or one section of it
@@ -150,6 +151,12 @@ fn main() {
         ["redact", arguments @ ..] => {
             report(local_limits().and_then(|limits| redaction::run(arguments, &limits)))
         }
+        ["form", "flatten", input, output] => report(local_limits().and_then(|limits| {
+            let pdf = redaction::read_pdf(Path::new(input))?;
+            let bytes =
+                pressjet_engine::flatten_form(&pdf, &limits).map_err(|error| error.to_string())?;
+            redaction::publish(Path::new(output), &bytes)
+        })),
         ["compile", input] => report(read_request(input, false).map(|body| println!("{body}"))),
         ["guide"] => {
             println!("{}", GUIDE.trim_end());

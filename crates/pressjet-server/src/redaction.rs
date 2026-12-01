@@ -54,6 +54,10 @@ fn read(path: &Path, limit: u64) -> Result<Vec<u8>, String> {
     Ok(bytes)
 }
 
+pub(super) fn read_pdf(path: &Path) -> Result<Vec<u8>, String> {
+    read(path, MAX_PDF)
+}
+
 fn read_json<T: serde::de::DeserializeOwned>(path: &Path) -> Result<T, String> {
     serde_json::from_slice(&read(path, MAX_JSON)?).map_err(|error| {
         format!(
@@ -65,8 +69,8 @@ fn read_json<T: serde::de::DeserializeOwned>(path: &Path) -> Result<T, String> {
     })
 }
 
-fn publish(target: &Path, bytes: &[u8]) -> Result<(), String> {
-    let folder = target.parent().ok_or("Redaction needs an output file")?;
+pub(super) fn publish(target: &Path, bytes: &[u8]) -> Result<(), String> {
+    let folder = target.parent().ok_or("An output file is required")?;
     let mut nonce = [0; 16];
     getrandom::fill(&mut nonce).map_err(|error| error.to_string())?;
     let suffix = nonce.iter().map(|byte| format!("{byte:02x}")).collect::<String>();

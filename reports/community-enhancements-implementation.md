@@ -99,9 +99,25 @@ fixtures and profiles.
 
 ## Scope still requiring verification or implementation
 
-Manual Acrobat and screen-reader announcement tests remain open. Native row-span tags
-represent row geometry supplied by the layout author. HTML row-span layout and tagged form
-flattening need additional work. The native approval chain remains in memory and does not
-resume arbitrary externally modified PDFs. The deployed signing pilot retains its existing
-invitations, consent, evidence, and distribution workflow. Registry publication and a
-public website deployment are separate release actions.
+The native approval chain starts from one unsigned revision with predeclared fields.
+The deployed signing pilot retains its invitations, consent, evidence, and distribution workflow.
+
+## Follow-up on Beta 8
+
+- The HTML compiler places `rowspan` and `colspan` cells on native Taffy grid tracks.
+  Only tables with effective row spans use this layout. A zero span extends to the end
+  of its HTML row group. Joined rows move together across page breaks and header groups
+  repeat. A joined group that exceeds the printable area returns a layout error.
+- Tagged flattening keeps each widget's place in its existing PDF structure tree.
+  It converts the widget's object reference to a marked-content reference, writes back
+  the page's parent-tree mapping, and retains the `PrintField` label, role, and control
+  state. A tagged widget without usable structure or an appearance returns a typed error.
+  Signature and permission checks still run before any document rewrite.
+- The native profile validator renders HTML spanning tables and flattens multipage forms
+  through the CLI. veraPDF accepted both outputs under PDF/UA-1 and PDF/UA-2. MuPDF checked
+  physical cell alignment, the spanning cell background, repeated headers, and the
+  flattened text. pypdf checked the structure tree and the retained links.
+
+Acrobat verification requires an available Acrobat environment. crates.io publication requires
+an account authorized to release the SDK and its engine and HTML dependencies. The existing
+Cargo Git dependency on `release/beta-8` is available in the meantime.

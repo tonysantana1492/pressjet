@@ -5,7 +5,7 @@ use std::{borrow::Cow, collections::HashSet};
 use serde_json::{Map, Number, Value};
 
 use crate::layout::{
-    table_header_name,
+    table_column_units, table_header_name,
     tree::{STYLE_KEYS, properties_of},
 };
 
@@ -177,6 +177,7 @@ fn property_units(key: &str, value: &Value, path: &str) -> Result<usize, String>
         | "inlineBaseline" => value.is_boolean().then_some(0).ok_or_else(invalid),
         "level" => integer_in(value, 1.0, 6.0).then_some(1).ok_or_else(invalid),
         "columnSpan" | "rowSpan" => integer_in(value, 1.0, 64.0).then_some(2).ok_or_else(invalid),
+        "tableColumns" => table_column_units(value).ok_or_else(invalid),
         "tableHeaderId" => table_header_name(value).map(str::len).ok_or_else(invalid),
         "headers" => {
             let entries = value

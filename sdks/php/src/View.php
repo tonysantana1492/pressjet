@@ -16,6 +16,7 @@ final class View extends Node
         'wrap',
         'break',
         'keepTogether',
+        'tableColumns',
         'keepWithNext',
         'role',
         'level',

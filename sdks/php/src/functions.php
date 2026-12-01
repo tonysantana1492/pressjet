@@ -270,6 +270,7 @@ function field(array $properties): Field
  *     keepWithNext?: bool|null,
  *     role?: 'heading'|'paragraph'|'list'|'listItem'|'label'|'listBody'|'table'|'tableHead'|'tableBody'|'row'|'headerCell'|'cell'|'figure'|'caption'|'section'|'quote'|'artifact'|null,
  *     level?: int|null,
+ *     tableColumns?: list<int|float|string>|null,
  *     lang?: string|null,
  *     headerScope?: 'row'|'column'|'both'|null,
  *     columnSpan?: int|null,

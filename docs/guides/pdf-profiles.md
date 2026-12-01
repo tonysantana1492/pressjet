@@ -24,10 +24,17 @@ widget references to that same structure. Test keyboard navigation, labels, valu
 with a PDF reader and assistive technology.
 
 Specify row and column header scopes with HTML `th scope="row"` or `th scope="col"`. PressJet
-records those relationships and the `colspan` values it uses for layout. For complex associations,
+uses `rowspan` and `colspan` for both layout and table tags. A zero row span extends through
+the remaining rows of its group. Rows joined by a span stay on one page, so keep each joined
+group short enough to fit in the printable area. For complex associations,
 give each `th` an `id` and list the associated IDs in the cell's `headers` attribute. Use
 `lang` on a block or an inline element for a passage in another language. In native documents,
 use the corresponding [structure properties](../document-format.md#structure-standards-and-anchors).
+
+To distribute a static copy of an unsigned form, use `pressjet form flatten input.pdf output.pdf`
+or the Rust `flatten_form` API. The static field keeps its position in the structure tree and
+retains a description and its selected state where applicable. PDF/UA validation applies to the
+output again after any subsequent edit.
 
 ## Archive and validate the output
 

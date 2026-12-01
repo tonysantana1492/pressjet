@@ -29,7 +29,7 @@ resolves named image sources against its resources. HTML can also carry embedded
 inline CSS. Resource access belongs to the caller, so the SDK never fetches a URL or reads a path.
 
 For interactive forms, render the native tree or HTML controls and call `form_values` or
-`fill_form`. `flatten_form` accepts supported unsigned untagged forms. `merge` borrows PDF
+`fill_form`. `flatten_form` accepts supported unsigned forms and preserves field reading order in tagged documents. `merge` borrows PDF
 slices and refuses signed inputs. Redaction uses a plan and preview bound to the original bytes.
 `sign` uses a caller-supplied identity and ISO 8601 time. Use typed errors to distinguish invalid
 documents, operation failures, and budget limits. See the runnable [in-memory example](../../crates/pressjet/examples/in-memory.rs)

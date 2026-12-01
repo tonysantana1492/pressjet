@@ -561,7 +561,7 @@ pub(super) fn add_widgets(
             widget.set("AP", dictionary! { "N" => normal });
             let widget = document.add_object(widget);
             if let Some(tags) = &mut tags {
-                tags.attach(document, node, id, widget)?;
+                tags.attach(document, node, id, widget, &field.label)?;
             }
             let reference = Object::Reference(widget);
             annotations.push(reference.clone());

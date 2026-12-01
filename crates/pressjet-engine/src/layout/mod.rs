@@ -10,6 +10,8 @@ mod paginate;
 mod paint;
 pub mod style;
 mod table;
+mod table_grid;
+pub(crate) use table_grid::column_units as table_column_units;
 mod table_tags;
 pub(crate) use table_tags::header_name as table_header_name;
 pub mod text;
@@ -363,10 +365,31 @@ mod tests {
                 assert_eq!(object.get(b"Obj").unwrap(), reference);
                 assert_eq!(object.get(b"Pg").unwrap(), &Object::Reference(page_id));
             }
-            assert!(matches!(
-                crate::flatten_form(&edited, &LIMITS),
-                Err(crate::FormError::UnsupportedForm)
-            ));
+            let flat = crate::flatten_form(&edited, &LIMITS).unwrap();
+            let flat = lopdf::Document::load_mem(&flat).unwrap();
+            assert!(!flat.catalog().unwrap().has(b"AcroForm"));
+            let flat_page = flat.get_dictionary(page_id).unwrap();
+            assert!(!flat_page.has(b"Annots"));
+            let page_key = flat_page.get(b"StructParents").unwrap();
+            let structure = flat
+                .catalog()
+                .unwrap()
+                .get_deref(b"StructTreeRoot", &flat)
+                .unwrap()
+                .as_dict()
+                .unwrap();
+            let tree = structure.get_deref(b"ParentTree", &flat).unwrap().as_dict().unwrap();
+            let entries = tree.get(b"Nums").unwrap().as_array().unwrap();
+            assert_eq!(entries.len(), 2);
+            assert_eq!(&entries[0], page_key);
+            let parents = entries[1].as_array().unwrap();
+            for (mcid, reference) in parents.iter().enumerate().rev().take(2) {
+                let tag = flat.get_dictionary(reference.as_reference().unwrap()).unwrap();
+                assert_eq!(tag.get(b"S").unwrap(), &Object::from("Form"));
+                let reference = tag.get(b"K").unwrap().as_dict().unwrap();
+                assert_eq!(reference.get(b"Type").unwrap(), &Object::from("MCR"));
+                assert_eq!(reference.get(b"MCID").unwrap(), &Object::Integer(mcid as i64));
+            }
 
             layout["children"][0]["children"][1]["properties"]["tabIndex"] = json!(3);
             assert!(

@@ -2256,11 +2256,31 @@ impl Context<'_> {
                     .collect()
             })
             .collect();
-        let columns = cells
-            .iter()
-            .map(|row| row.iter().map(|cell| span(&self.elements[*cell])).sum::<usize>())
-            .max()
-            .unwrap_or(0);
+        let grid = if cells.iter().flatten().any(|cell| row_span(&self.elements[*cell]) != 1) {
+            match TableGrid::place(&rows, &cells, self.elements) {
+                Ok(grid) => grid,
+                Err(reason) => {
+                    self.diagnostics.error(
+                        "html-table-grid",
+                        reason.into(),
+                        "Check the table row and column spans.",
+                    );
+                    return None;
+                }
+            }
+        } else {
+            None
+        };
+        let columns = grid.as_ref().map_or_else(
+            || {
+                cells
+                    .iter()
+                    .map(|row| row.iter().map(|cell| span(&self.elements[*cell])).sum::<usize>())
+                    .max()
+                    .unwrap_or(0)
+            },
+            |grid| grid.columns,
+        );
 
         if columns == 0 {
             return None;
@@ -2272,11 +2292,14 @@ impl Context<'_> {
         let mut fixed = vec![None; columns];
         let mut width_hints = vec![None; columns];
 
-        for row in &cells {
+        for (row_index, row) in cells.iter().enumerate() {
             let mut column = 0;
 
-            for cell in row {
+            for (cell_index, cell) in row.iter().enumerate() {
                 let spans = span(&self.elements[*cell]);
+                if let Some(grid) = &grid {
+                    column = grid.rows[row_index][cell_index].column;
+                }
 
                 if spans == 1 && column < columns {
                     let length = self.table_content_weight(*cell, self.style_of(*cell).font_size);
@@ -2300,6 +2323,18 @@ impl Context<'_> {
             }
         }
 
+        let grid_tracks = grid.as_ref().map(|_| {
+            fixed
+                .iter()
+                .zip(&width_hints)
+                .zip(&weights)
+                .map(|((width, hint), weight)| match width.or(*hint) {
+                    Some(Length::Points(points)) => json!(format!("{}pt", round(points))),
+                    Some(Length::Percent(percent)) => json!(format!("{percent}%")),
+                    Some(Length::Auto) | None => json!(round(*weight)),
+                })
+                .collect::<Vec<_>>()
+        });
         let widths: Vec<Option<Value>> = fixed
             .into_iter()
             .zip(width_hints)
@@ -2333,13 +2368,15 @@ impl Context<'_> {
             native_rows.push(value);
         }
 
+        let mut grid_rows = Vec::new();
+        let mut grid_end = 0;
         for (row_index, ((row, header), row_cells)) in rows.iter().zip(&cells).enumerate() {
             let row_computed = self.computed[*row].clone();
             let mut row_style = box_style(&row_computed, self.root_size, Some(&computed));
 
             row_style.insert("flexDirection".into(), json!("row"));
 
-            if spacing > 0.0 {
+            if spacing > 0.0 && grid.is_none() {
                 row_style.insert("gap".into(), json!(format!("0 {spacing}")));
                 row_style.insert("paddingHorizontal".into(), json!(spacing));
                 row_style.insert("marginTop".into(), json!(spacing));
@@ -2348,8 +2385,14 @@ impl Context<'_> {
             let mut column = 0;
             let mut native_cells = Vec::new();
 
-            for cell in row_cells {
+            grid_end = grid_end.max(row_index + 1);
+            for (cell_index, cell) in row_cells.iter().enumerate() {
                 let spans = span(&self.elements[*cell]);
+                let position = grid.as_ref().map(|grid| &grid.rows[row_index][cell_index]);
+                if let Some(position) = position {
+                    column = position.column;
+                    grid_end = grid_end.max(row_index + position.height);
+                }
                 let mut value = self.cell(
                     *cell,
                     collapse,
@@ -2359,7 +2402,16 @@ impl Context<'_> {
                 )?;
                 let mut size = Map::new();
 
-                if spans == 1
+                if let Some(position) = position {
+                    if position.height > 1 {
+                        set_property(&mut value, "rowSpan", json!(position.height));
+                    }
+                    if let Some(style) =
+                        value["properties"].get_mut("style").and_then(Value::as_object_mut)
+                    {
+                        style.remove("width");
+                    }
+                } else if spans == 1
                     && let Some(width) = &widths[column.min(columns - 1)]
                 {
                     size.insert("width".into(), width.clone());
@@ -2379,7 +2431,7 @@ impl Context<'_> {
 
             properties.insert("role".into(), json!("row"));
 
-            if *header {
+            if *header && grid.is_none() {
                 properties.insert("fixed".into(), json!(true));
             }
 
@@ -2387,7 +2439,27 @@ impl Context<'_> {
                 properties.insert("wrap".into(), json!(false));
             }
 
-            native_rows.push(node("view", properties, native_cells));
+            let row = node("view", properties, native_cells);
+            if let Some(tracks) = &grid_tracks {
+                grid_rows.push(row);
+                if row_index + 1 == grid_end {
+                    let mut group = Map::new();
+                    if spacing > 0.0 {
+                        group.insert("gap".into(), json!(spacing));
+                        group.insert("paddingHorizontal".into(), json!(spacing));
+                        group.insert("marginTop".into(), json!(spacing));
+                    }
+                    let mut properties = with_style(group);
+                    properties.insert("wrap".into(), json!(false));
+                    properties.insert("tableColumns".into(), json!(tracks));
+                    if *header {
+                        properties.insert("fixed".into(), json!(true));
+                    }
+                    native_rows.push(node("view", properties, std::mem::take(&mut grid_rows)));
+                }
+            } else {
+                native_rows.push(row);
+            }
         }
 
         style.insert("display".into(), json!("block"));
@@ -2615,6 +2687,77 @@ fn is_box_key(key: &str) -> bool {
 
 fn span(element: &Element) -> usize {
     element.attribute("colspan").and_then(|value| value.parse().ok()).unwrap_or(1).clamp(1, 64)
+}
+
+fn row_span(element: &Element) -> usize {
+    if !matches!(element.name.as_str(), "td" | "th") {
+        return 1;
+    }
+    element.attribute("rowspan").and_then(|value| value.trim().parse().ok()).unwrap_or(1)
+}
+
+struct TablePosition {
+    column: usize,
+    height: usize,
+}
+
+struct TableGrid {
+    columns: usize,
+    rows: Vec<Vec<TablePosition>>,
+}
+
+impl TableGrid {
+    fn place(
+        rows: &[(usize, bool)],
+        cells: &[Vec<usize>],
+        elements: &[Element],
+    ) -> Result<Option<Self>, &'static str> {
+        const MAX_COLUMNS: usize = 256;
+        let mut group_ends = vec![rows.len(); rows.len()];
+        for (index, pair) in rows.windows(2).enumerate().rev() {
+            group_ends[index] = if elements[pair[0].0].parent == elements[pair[1].0].parent {
+                group_ends[index + 1]
+            } else {
+                index + 1
+            };
+        }
+        let mut occupied = [0; MAX_COLUMNS];
+        let mut widest = 0;
+        let mut spanning = false;
+        let mut positions = Vec::with_capacity(rows.len());
+        for (index, cells) in cells.iter().enumerate() {
+            let group_remaining = group_ends[index] - index;
+            let mut next = 0;
+            let mut row = Vec::with_capacity(cells.len().min(MAX_COLUMNS));
+            for cell in cells {
+                let element = &elements[*cell];
+                let height = match row_span(element) {
+                    0 => group_remaining,
+                    span => span.min(group_remaining),
+                };
+                if height > 64 {
+                    return Err("A table cell may span at most 64 rows.");
+                }
+                spanning |= height > 1;
+                while occupied.get(next).is_some_and(|until| *until > index) {
+                    next += 1;
+                }
+                let end = next + span(element);
+                let slots = occupied
+                    .get_mut(next..end)
+                    .ok_or("A table with row spans may have at most 256 columns.")?;
+                if slots.iter().any(|until| *until > index) {
+                    return Err("The table has overlapping cells.");
+                }
+                slots.fill(index + height);
+                row.push(TablePosition { column: next, height });
+                widest = widest.max(end);
+                next = end;
+            }
+            positions.push(row);
+        }
+        Ok(spanning.then_some(Self { columns: widest, rows: positions }))
+    }
 }
 
 fn image_attribute_length(element: &Element, attribute: &str) -> Option<f32> {

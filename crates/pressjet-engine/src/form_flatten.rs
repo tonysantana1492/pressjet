@@ -7,7 +7,9 @@ use std::collections::HashSet;
 use crate::Limits;
 use crate::acroform::{self, FormError, Result, optional, widget};
 
-/// Flattens an unsigned, untagged AcroForm using the saved widget appearances.
+mod tags;
+
+/// Flattens an unsigned AcroForm using the saved widget appearances.
 /// Hidden widgets and widgets with neither a screen nor a print appearance are removed. Fails when a visible
 /// widget has no usable normal appearance.
 pub fn flatten_form(pdf: &[u8], limits: &Limits) -> Result<Vec<u8>> {
@@ -19,25 +21,30 @@ pub fn flatten_form(pdf: &[u8], limits: &Limits) -> Result<Vec<u8>> {
             Err(FormError::LimitExceeded)
         };
     }
-    let catalog = document.catalog().map_err(|_| FormError::InvalidPdf)?;
-    if catalog.has(b"StructTreeRoot") {
-        return Err(FormError::UnsupportedForm);
-    }
     let root = document
         .trailer
         .get(b"Root")
         .and_then(Object::as_reference)
         .map_err(|_| FormError::InvalidPdf)?;
     let mut remaining = limits.maximum_nodes;
+    let mut tags = tags::Tree::read(&document, &mut remaining)?;
     for page in document.get_pages().into_values() {
-        flatten_page(&mut document, page, &mut remaining)?;
+        flatten_page(&mut document, page, &mut remaining, tags.as_mut())?;
+    }
+    if let Some(tags) = tags {
+        tags.write(&mut document)?;
     }
     document.get_dictionary_mut(root).map_err(|_| FormError::InvalidPdf)?.remove(b"AcroForm");
     document.prune_objects();
     acroform::save(document, limits)
 }
 
-fn flatten_page(document: &mut Document, page: ObjectId, remaining: &mut usize) -> Result<()> {
+fn flatten_page(
+    document: &mut Document,
+    page: ObjectId,
+    remaining: &mut usize,
+    mut tags: Option<&mut tags::Tree>,
+) -> Result<()> {
     let dictionary = document.get_dictionary(page).map_err(|_| FormError::InvalidPdf)?;
     let Some(annotations) = optional(document, dictionary, b"Annots")? else { return Ok(()) };
     let annotations = annotations.as_array().map_err(|_| FormError::InvalidForm)?;
@@ -45,11 +52,17 @@ fn flatten_page(document: &mut Document, page: ObjectId, remaining: &mut usize) 
     let mut kept = Vec::new();
     let mut appearances = Vec::new();
     for annotation in annotations {
-        let (_, object) = document.dereference(annotation).map_err(|_| FormError::InvalidForm)?;
+        let (id, object) = document.dereference(annotation).map_err(|_| FormError::InvalidForm)?;
         let dictionary = object.as_dict().map_err(|_| FormError::InvalidForm)?;
         if widget(dictionary) {
-            if let Some(appearance) = paint_widget(document, dictionary)? {
+            if let Some(mut appearance) = paint_widget(document, dictionary)? {
+                if let Some(tree) = tags.as_deref_mut() {
+                    let id = id.ok_or(FormError::UnsupportedForm)?;
+                    appearance.mark = Some(tree.prepare(document, page, id, dictionary)?);
+                }
                 appearances.push(appearance);
+            } else if tags.is_some() && dictionary.has(b"StructParent") {
+                return Err(FormError::UnsupportedForm);
             }
         } else {
             kept.push(annotation.clone());
@@ -57,6 +70,9 @@ fn flatten_page(document: &mut Document, page: ObjectId, remaining: &mut usize) 
     }
     if annotations.len() == kept.len() {
         return Ok(());
+    }
+    if let Some(tree) = tags {
+        tree.apply(document, page, &appearances)?;
     }
     if !appearances.is_empty() {
         paint_page(document, page, appearances)?;
@@ -73,6 +89,7 @@ fn flatten_page(document: &mut Document, page: ObjectId, remaining: &mut usize) 
 struct Paint {
     appearance: Object,
     matrix: [f32; 6],
+    mark: Option<tags::Mark>,
 }
 
 fn numbers<const N: usize>(value: Option<&Object>) -> Result<[f32; N]> {
@@ -143,7 +160,7 @@ fn paint_widget(document: &Document, widget: &Dictionary) -> Result<Option<Paint
     }
     let appearance =
         id.map(Object::Reference).unwrap_or_else(|| Object::Stream(appearance.clone()));
-    Ok(Some(Paint { appearance, matrix }))
+    Ok(Some(Paint { appearance, matrix, mark: None }))
 }
 
 fn paint_page(document: &mut Document, page: ObjectId, appearances: Vec<Paint>) -> Result<()> {
@@ -175,12 +192,22 @@ fn paint_page(document: &mut Document, page: ObjectId, appearances: Vec<Paint>) 
             stream => document.add_object(stream),
         };
         xobjects.set(name.clone(), appearance);
+        if let Some(mark) = &paint.mark {
+            let properties = lopdf::dictionary! {"MCID" => mark.mcid};
+            operations.push(Operation::new(
+                "BDC",
+                vec![Object::Name(b"Form".to_vec()), Object::Dictionary(properties)],
+            ));
+        }
         operations.extend([
             Operation::new("q", vec![]),
             Operation::new("cm", paint.matrix.into_iter().map(Object::Real).collect()),
             Operation::new("Do", vec![Object::Name(name)]),
             Operation::new("Q", vec![]),
         ]);
+        if paint.mark.is_some() {
+            operations.push(Operation::new("EMC", vec![]));
+        }
     }
     resources.set("XObject", xobjects);
     let prefix = document.add_object(Stream::new(Dictionary::new(), b"q\n".to_vec()));

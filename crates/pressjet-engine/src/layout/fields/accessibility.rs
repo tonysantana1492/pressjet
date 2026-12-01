@@ -70,10 +70,13 @@ impl WidgetTags {
         node: u32,
         page: ObjectId,
         widget: ObjectId,
+        label: &str,
     ) -> Result<(), String> {
         let tag = self.forms.remove(&node).ok_or(INVALID)?;
         let element = pdf.get_dictionary_mut(tag).map_err(|_| INVALID)?;
         element.set("Pg", page);
+        // Readers can use the structure label directly on the widget they expose to AT.
+        element.set("Alt", lopdf::text_string(label));
         element.set("K", dictionary! { "Type" => "OBJR", "Obj" => widget, "Pg" => page });
         pdf.get_dictionary_mut(widget).map_err(|_| INVALID)?.set("StructParent", self.next);
         self.entries.extend([self.next.into(), tag.into()]);

@@ -188,7 +188,9 @@ function taggedBlockProperties(options: ViewOptions): ViewProperties {
 
 /** Builds a flexbox container. */
 export function view(options: ViewOptions = {}, ...children: readonly Children<BlockNode>[]): ViewNode {
-  return { type: "view", properties: taggedBlockProperties(options), children: flattenChildren(children) };
+  const properties = taggedBlockProperties(options);
+  if (options.tableColumns !== undefined) properties.tableColumns = options.tableColumns;
+  return { type: "view", properties, children: flattenChildren(children) };
 }
 
 /** Builds a paragraph, or a span when nested in another text. Numbers become strings. */

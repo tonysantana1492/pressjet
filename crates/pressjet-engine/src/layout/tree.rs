@@ -305,6 +305,7 @@ pub(crate) fn properties_of(kind: &str) -> Option<&'static [&'static str]> {
             "break",
             "style",
             "keepTogether",
+            "tableColumns",
             "keepWithNext",
             "role",
             "lang",
@@ -525,6 +526,8 @@ pub struct Node {
     pub(super) image_link: Option<Rc<ImageLink>>,
     pub barcode: Option<Box<Barcode>>,
     pub(super) field: Option<Box<super::fields::Field>>,
+    pub(super) table_grid: Option<Rc<super::table_grid::Grid>>,
+    pub(super) has_table_grid: bool,
     pub frame: Frame,
     pub lines: Vec<Line>,
     /// Set on the two halves of a text split across pages: their lines are not laid out again.
@@ -1072,6 +1075,14 @@ impl Builder<'_> {
         } else {
             None
         };
+        let table_grid = properties
+            .get("tableColumns")
+            .map(|columns| super::table_grid::Grid::read(columns, children).map(Rc::new))
+            .transpose()
+            .map_err(|reason| self.at(reason, "/properties/tableColumns"))?;
+        if table_grid.is_some() && properties.get("wrap") != Some(&Value::Bool(false)) {
+            return Err(self.at("a table row grid needs wrap: false", "/properties/wrap"));
+        }
         let mut style =
             Style::resolve(properties.get("style").and_then(Value::as_object), container)
                 .map_err(|reason| self.at(reason, "/properties/style"))?;
@@ -1158,6 +1169,8 @@ impl Builder<'_> {
             image_link: None,
             barcode: None,
             field,
+            has_table_grid: table_grid.is_some(),
+            table_grid,
             frame: Frame::default(),
             lines: Vec::new(),
             lines_kept: false,
@@ -1275,14 +1288,27 @@ impl Builder<'_> {
                         builder.node(child, kind, style, container, depth + 1)
                     })?;
 
+                    node.has_table_grid |= child.has_table_grid;
                     node.children.push_back(child);
                 }
 
                 out_of_flow_first(&mut node.children);
-                node.breaks_inside = node
-                    .children
-                    .iter()
-                    .any(|child| (child.page_break && !child.is_fixed()) || child.breaks_inside);
+                if node.table_grid.is_some()
+                    && node.children.iter().any(|row| {
+                        row.style.absolute
+                            || row.is_fixed()
+                            || row
+                                .children
+                                .iter()
+                                .any(|cell| cell.style.absolute || cell.is_fixed())
+                    })
+                {
+                    return Err(self.at("table rows and cells must be in flow", "/children"));
+                }
+                node.breaks_inside = node.table_grid.is_none()
+                    && node.children.iter().any(|child| {
+                        (child.page_break && !child.is_fixed()) || child.breaks_inside
+                    });
 
                 if let Some(structure) = self.structure.as_mut() {
                     let mut children: Vec<&Node> = node.children.iter().collect();

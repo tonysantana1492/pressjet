@@ -64,6 +64,7 @@ describe("document templates", () => {
       floatExclusion: { side: "left", width: 20, height: 40 },
       columnSpan: 2,
       rowSpan: 1,
+      tableColumns: [1, "30%", "25pt"],
       tableHeaderId: "date",
       headers: ["total", "period"],
       conformance: ["pdf-a-2b", "pdf-ua-1"],

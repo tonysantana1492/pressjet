@@ -8,9 +8,10 @@ fn main() -> Result<(), Box<dyn Error>> {
     let out = PathBuf::from(env::args_os().nth(1).ok_or("Pass an output directory")?);
     fs::create_dir_all(&out)?;
     let limits = Limits::default();
-    let layout = json!({
+    let mut layout = json!({
         "type": "document", "properties": { "title": "Intake" }, "children": [{
             "type": "page", "properties": { "style": { "padding": 24, "gap": 10 } }, "children": [
+                { "type": "text", "properties": { "role": "heading", "level": 1 }, "children": ["Intake"] },
                 { "type": "field", "properties": {
                     "kind": "multiline", "name": "notes", "label": "Initial notes",
                     "defaultValue": "No notes", "style": {"width": 200, "height": 36},
@@ -23,6 +24,10 @@ fn main() -> Result<(), Box<dyn Error>> {
             ]
         }]
     });
+    if let Some(profile) = env::args().nth(2) {
+        layout["properties"]["conformance"] = json!(profile);
+        layout["properties"]["lang"] = json!("en");
+    }
     let input = generate(Some(&layout), None, &limits)?;
     fs::write(out.join("intake.pdf"), &input)?;
     let edits =

@@ -376,7 +376,10 @@ interface TaggedBlockProperties extends BoxProperties {
 }
 
 /** Properties of a {@link ViewNode}. */
-export interface ViewProperties extends TaggedBlockProperties {}
+export interface ViewProperties extends TaggedBlockProperties {
+  /** Column tracks for a group of table rows. Requires `wrap: false`. */
+  tableColumns?: readonly (number | `${number}pt` | `${number}%`)[];
+}
 
 /** Properties of a {@link TextNode}. */
 export interface TextProperties extends TaggedBlockProperties {

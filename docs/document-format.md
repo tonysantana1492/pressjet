@@ -195,6 +195,10 @@ technical symbols, check marks and box drawing. Characters no face has are repor
   logical table and leaves cell sizing to the layout. Native row-spanning cells can similarly
   declare `rowSpan`. A `headerCell` can supply a `tableHeaderId`. Specify associations with
   `headers`, an array of IDs that must resolve inside the same logical table.
+- **`tableColumns`** on a view with `wrap: false` lays out its `row` children on shared tracks.
+  Each row contains `cell` or `headerCell` children. Use positive weights, point lengths such
+  as `"96pt"`, or percentages such as `"30%"` for the tracks. Cell spans determine their
+  positions. The view stays together across page breaks.
 - **`conformance`** on the document asks for `pdf-a-2b` (archiving: embedded output intent, XMP
   and identification), `pdf-ua-1` (accessibility: a tag tree in reading order, with repeated
   headers, footers and watermarks as artifacts) or both. PDF/UA needs `title` and `lang`, PDF/A
@@ -296,14 +300,16 @@ The import uses each button's existing on/off appearances. Text and choice editi
 supports Pressjet's WinAnsi default appearances and compatible external forms. Pressjet
 embeds a WinAnsi font and includes its Unicode mapping for PDF/UA appearances. Unsupported appearances, XFA and changes to read-only values return typed errors.
 
-`flatten_form` paints saved widget appearances into an unsigned, untagged PDF and
-removes the form while retaining other annotations. A required visible appearance that
-cannot be applied causes an error. Import and flatten reject signed PDFs and files with
-PDF permission restrictions. Run the [native example](../crates/pressjet-engine/examples/acroform.rs)
-to render, fill and flatten a form.
+`flatten_form` paints saved widget appearances into an unsigned PDF and removes the
+form while retaining other annotations. In a tagged PDF the static fields keep their
+place in the reading order and carry `PrintField` attributes. Missing appearances,
+widget relationships the engine cannot preserve, and signed or protected inputs cause
+an error. Run the [native example](../crates/pressjet-engine/examples/acroform.rs) to
+render, fill and flatten a form. From the CLI, `pressjet form flatten input.pdf output.pdf`
+writes to a new file.
 
 ```sh
-cargo run -p pressjet-engine --example acroform -- ./target/form-example
+cargo run -p pressjet-engine --example acroform -- ./target/form-example pdf-ua-2
 ```
 
 ## Associated files

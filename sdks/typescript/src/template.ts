@@ -37,7 +37,7 @@ const HEADER_NAME = /^[A-Za-z0-9_.:-]{1,64}$/;
 const PROPERTIES: Record<Kind, readonly string[]> = {
   document: ["title", "author", "lang", "created", "conformance", "verification", "facturX"],
   page: ["size", "style"],
-  view: [...BOX_KEYS, ...TAGGED_BLOCK_KEYS],
+  view: [...BOX_KEYS, ...TAGGED_BLOCK_KEYS, "tableColumns"],
   text: [...BOX_KEYS, ...TAGGED_BLOCK_KEYS, "pageNumberText", "href", "floatExclusion"],
   image: [...BOX_KEYS, "src", "inlineBaseline", "href"],
   barcode: [...BOX_KEYS, "format", "value", "errorCorrection", "columns"],
@@ -263,6 +263,27 @@ function readProperties(
       }
       units += 2;
       props[key] = value;
+    } else if (key === "tableColumns") {
+      if (!Array.isArray(value) || value.length < 1 || value.length > 256) {
+        fail(path, "a table grid needs 1 to 256 columns");
+      }
+      const tracks: (number | string)[] = [];
+      for (let index = 0; index < value.length; index++) {
+        const track = own(value, index, path);
+        if (typeof track === "number" && track >= 0.01 && track <= 10_000) {
+          units += 10;
+        } else if (
+          typeof track === "string" &&
+          /^\d+(?:\.\d+)?(?:pt|%)$/.test(track) &&
+          Number.parseFloat(track) <= (track.endsWith("%") ? 100 : 100_000)
+        ) {
+          units += track.length;
+        } else {
+          fail(path, "a table column is a positive track weight, point length or percentage");
+        }
+        tracks.push(track);
+      }
+      props[key] = tracks;
     } else if (key === "headers") {
       if (!Array.isArray(value) || value.length < 1 || value.length > 64) {
         fail(path, "headers must list 1 to 64 distinct header names");

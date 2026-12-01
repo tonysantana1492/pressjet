@@ -47,7 +47,9 @@ jobs:
         with:
           path: web
   deploy:
-    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    if: >-
+      (github.ref == 'refs/heads/main' && github.event_name != 'pull_request') ||
+      (github.ref == 'refs/heads/release/beta-8' && github.event_name == 'workflow_dispatch')
     needs: check
     runs-on: ubuntu-24.04
     environment:
