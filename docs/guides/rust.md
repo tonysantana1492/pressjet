@@ -63,3 +63,7 @@ three library crates carry the requested version together.
 The SDK and each dependency have version and licensing metadata in their Cargo manifests.
 The engine and HTML packages must be available in the selected registry before publishing the
 SDK there. The Git installation works directly from the release branch.
+
+GitHub Actions verifies the three packages in CI and attaches them to tagged GitHub releases.
+See the [release workflow in the repository](https://github.com/tonysantana1492/pressjet/blob/release/beta-8/CONTRIBUTING.md#creating-a-release)
+for crates.io publication and the clean-install check.

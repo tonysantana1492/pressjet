@@ -104,13 +104,25 @@ and update the installation links and release notes. For a beta, use a SemVer ve
 `python3 scripts/check-release.py v0.1.0-beta.1` with the intended tag, then merge the tested
 release commit.
 
-Pushing the matching version tag builds both Linux binaries, the SDK archives, the Go submodule
+Pushing the matching version tag builds both Linux binaries, the SDK archives and Rust crates, the Go submodule
 tag and both multi-platform images. GitHub release downloads work independently of registry
 credentials. Beta tags create a GitHub prerelease and versioned container tags. The release
 checks clean npm and pip installs from the release archives on both Linux architectures.
 
-The npm and PyPI jobs use OpenID Connect (OIDC) trusted publishers. After the GitHub release
+The npm, PyPI and crates.io jobs use OpenID Connect (OIDC) trusted publishers. After the GitHub release
 is created, the release workflow queues WASM publication on `main`. To retry WASM publication
 for an existing release, dispatch `release.yml` on `main` with its tag and `publish_wasm`
 enabled. Use `publish_npm` for the Node SDK and native packages or `publish_pypi` for the
 Python SDK. The PHP mirror uses the optional `SPLIT_TOKEN` secret.
+
+Use `publish_crates` on `main` to publish the Rust packages of an existing GitHub release.
+Configure the `crates-io` environment, repository and `release.yml` workflow as a trusted
+publisher for `pressjet-engine`, `pressjet-html` and `pressjet` on crates.io. The release job
+checks the archive hashes before publishing and tests a registry installation on both Linux
+architectures. Use `verify_crates` to repeat the installation check separately.
+
+For the first `0.1.0-beta.8` Rust release, dispatch `release.yml` on `release/beta-8` with
+`tag=v0.1.0-beta.8` and `bootstrap_crates` enabled to verify and archive the packages. Also
+enable `publish_crates` to upload that version using the `CARGO_REGISTRY_TOKEN` secret in the
+`crates-io` environment. Once all three crates are registered, configure their trusted
+publishers and remove the bootstrap token.

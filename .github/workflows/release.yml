@@ -21,6 +21,18 @@ on:
         description: Publish the GitHub release packages to PyPI with OIDC
         type: boolean
         default: false
+      publish_crates:
+        description: Publish the Rust SDK packages to crates.io
+        type: boolean
+        default: false
+      bootstrap_crates:
+        description: Prepare the first Rust release from release/beta-8 (tag input v0.1.0-beta.8)
+        type: boolean
+        default: false
+      verify_crates:
+        description: Verify a Rust SDK version already published to crates.io
+        type: boolean
+        default: false
       verify_pypi:
         description: Verify a PyPI version already published
         type: boolean
@@ -41,6 +53,7 @@ permissions:
 
 jobs:
   version:
+    if: ${{ !inputs.bootstrap_crates }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -48,6 +61,26 @@ jobs:
           ref: refs/tags/${{ env.RELEASE_TAG }}
           persist-credentials: false
       - run: python3 scripts/check-release.py "$RELEASE_TAG"
+
+  rust-sdk:
+    name: Package Rust SDK
+    needs: version
+    if: >-
+      ${{ !cancelled() &&
+          ((github.event_name == 'push' && needs.version.result == 'success') ||
+           (github.event_name == 'workflow_dispatch' && inputs.bootstrap_crates &&
+            github.ref == 'refs/heads/release/beta-8' && inputs.tag == 'v0.1.0-beta.8')) }}
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@d5e4d57b030548f435d0befec15ff413a2c60eff # 1.100
+      - run: scripts/package-rust-sdk.sh "${RELEASE_TAG#v}" rust-assets
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: rust-sdk
+          path: rust-assets/*
 
   binaries:
     if: github.event_name == 'push'
@@ -242,7 +275,7 @@ jobs:
     uses: ./.github/workflows/wasm-preview.yml
 
   github-release:
-    needs: [sdk-assets, sdk-install, image-index, go, wasm-asset]
+    needs: [sdk-assets, sdk-install, image-index, go, wasm-asset, rust-sdk]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -270,15 +303,20 @@ jobs:
         with:
           name: pressjet-wasm-preview
           path: wasm-asset
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: rust-sdk
+          path: rust-asset
       - env:
           GH_TOKEN: ${{ github.token }}
         run: |
           wasm="pressjet-wasm-${RELEASE_TAG#v}.tgz"
           cp "wasm-asset/$wasm" assets/
+          cp rust-asset/*.crate assets/
           (
             cd assets
             sha256sum -- "$wasm" > "$wasm.sha256"
-            sha256sum -- *.tar.gz *.tgz *.whl *.zip > SHA256SUMS
+            sha256sum -- *.tar.gz *.tgz *.whl *.zip *.crate > SHA256SUMS
           )
           flags=()
           if [[ "$GITHUB_REF_NAME" == *-* ]]; then flags+=(--prerelease --latest=false); fi
@@ -486,6 +524,86 @@ jobs:
       - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086
         with:
           skip-existing: true
+
+  crates:
+    name: Publish to crates.io
+    needs: [version, rust-sdk]
+    if: >-
+      ${{ !cancelled() && github.event_name == 'workflow_dispatch' && inputs.publish_crates &&
+          ((!inputs.bootstrap_crates && github.ref == 'refs/heads/main' && needs.version.result == 'success') ||
+           (inputs.bootstrap_crates && github.ref == 'refs/heads/release/beta-8' &&
+            inputs.tag == 'v0.1.0-beta.8' && needs.rust-sdk.result == 'success')) }}
+    runs-on: ubuntu-24.04
+    environment: crates-io
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ inputs.bootstrap_crates && github.sha || format('refs/tags/{0}', env.RELEASE_TAG) }}
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@d5e4d57b030548f435d0befec15ff413a2c60eff # 1.100
+      - if: inputs.bootstrap_crates
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: rust-sdk
+          path: rust-expected
+      - name: Download crates from the GitHub release
+        if: ${{ !inputs.bootstrap_crates }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          source=$(git rev-parse HEAD)
+          status=$(gh api "repos/$GITHUB_REPOSITORY/compare/$source...$GITHUB_SHA" --jq .status)
+          [[ "$status" == identical || "$status" == ahead ]]
+          gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --dir rust-expected \
+            --pattern "pressjet*-${RELEASE_TAG#v}.crate" --pattern SHA256SUMS
+      - name: Verify the three release archives
+        run: |
+          cd rust-expected
+          if [[ -f SOURCE_COMMIT ]]; then
+            [[ "$(cat SOURCE_COMMIT)" == "$(git rev-parse HEAD)" ]]
+          fi
+          for name in pressjet-engine pressjet-html pressjet; do
+            file="$name-${RELEASE_TAG#v}.crate"
+            awk -v name="$file" '$2 == name { print; n++ } END { if (n != 1) exit 1 }' SHA256SUMS |
+              sha256sum --check
+          done
+      - if: ${{ !inputs.bootstrap_crates }}
+        id: crates-auth
+        uses: rust-lang/crates-io-auth-action@c6f97d42243bad5fab37ca0427f495c86d5b1a18 # v1.0.5
+      - name: Publish verified Rust packages
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ inputs.bootstrap_crates && secrets.CARGO_REGISTRY_TOKEN || steps.crates-auth.outputs.token }}
+        run: |
+          if [[ -z "$CARGO_REGISTRY_TOKEN" ]]; then
+            echo 'Configure the CARGO_REGISTRY_TOKEN secret in the crates-io environment for the first publication.' >&2
+            exit 1
+          fi
+          export PRESSJET_EXPECTED_CRATES="$PWD/rust-expected"
+          scripts/package-rust-sdk.sh "${RELEASE_TAG#v}" rust-final --publish
+
+  rust-registry-install:
+    name: Install from crates.io (${{ matrix.runner }})
+    needs: [version, crates]
+    if: >-
+      ${{ !cancelled() && github.event_name == 'workflow_dispatch' &&
+          (needs.crates.result == 'success' ||
+           (inputs.verify_crates && needs.crates.result == 'skipped' &&
+            ((github.ref == 'refs/heads/main' && needs.version.result == 'success') ||
+             (github.ref == 'refs/heads/release/beta-8' && inputs.bootstrap_crates && inputs.tag == 'v0.1.0-beta.8')))) }}
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ inputs.bootstrap_crates && github.sha || format('refs/tags/{0}', env.RELEASE_TAG) }}
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@d5e4d57b030548f435d0befec15ff413a2c60eff # 1.100
+      - run: scripts/check-rust-sdk-install.sh "${RELEASE_TAG#v}"
 
   registry-install:
     name: Install from registries (${{ matrix.runner }})
