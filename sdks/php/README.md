@@ -1,6 +1,6 @@
 # Pressjet for PHP
 
-**Beta 6** · [Install this SDK from the versioned GitHub release](https://github.com/tonysantana1492/pressjet/blob/main/docs/beta.md#choose-an-sdk).
+**Beta 7** · [Install this SDK from the versioned GitHub release](https://github.com/tonysantana1492/pressjet/blob/main/docs/beta.md#choose-an-sdk).
 
 The official PHP SDK for [Pressjet](https://github.com/tonysantana1492/pressjet), the open PDF
 rendering service. It gives you builders for document trees and a client for the Pressjet HTTP API.

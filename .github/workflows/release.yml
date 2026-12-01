@@ -273,8 +273,13 @@ jobs:
       - env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          cp wasm-asset/pressjet-wasm-"${RELEASE_TAG#v}".tgz assets/
-          (cd assets && sha256sum -- *.tar.gz *.tgz *.whl *.zip > SHA256SUMS)
+          wasm="pressjet-wasm-${RELEASE_TAG#v}.tgz"
+          cp "wasm-asset/$wasm" assets/
+          (
+            cd assets
+            sha256sum -- "$wasm" > "$wasm.sha256"
+            sha256sum -- *.tar.gz *.tgz *.whl *.zip > SHA256SUMS
+          )
           flags=()
           if [[ "$GITHUB_REF_NAME" == *-* ]]; then flags+=(--prerelease --latest=false); fi
           gh release create "$GITHUB_REF_NAME" --verify-tag "${flags[@]}" \

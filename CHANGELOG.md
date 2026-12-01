@@ -6,9 +6,22 @@ All notable changes are listed here. The format follows
 
 ## Unreleased
 
+## 0.1.0-beta.7
+
+### Added
+
+- Generate PDF/UA-2 together with PDF/A-4 or PDF/A-4f from native JSON and HTML. Validate both
+  profiles and check structure, navigation and image alternatives across PDF readers.
+- Package Factur-X invoices as PDF/A-3b from native JSON or HTML, with optional PDF/UA-1 tags.
+- Run durable render jobs backed by PostgreSQL, with project quotas, idempotent submissions,
+  template revision snapshots, usage tracking and signed webhook delivery.
+- Render SVG vector images in the WebAssembly SDK across Node.js, browsers and edge workers.
+- Run paired benchmarks against Forme and follow migrations from Puppeteer and react-pdf.
+
 ### Fixed
 
 - The local CLI honors `PRESSJET_MAX_PIXELS` for image-heavy documents, previews and redaction.
+- Repeated images reuse decoded resources while still counting each occurrence toward the pixel limit.
 
 ## 0.1.0-beta.6
 
