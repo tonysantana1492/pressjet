@@ -1029,7 +1029,8 @@ a.card:hover {
   gap: 14px;
   align-items: center;
 }
-.bars .who {
+.bars .who,
+.db-row .who {
   display: flex;
   align-items: center;
   gap: 10px;
@@ -1037,7 +1038,8 @@ a.card:hover {
   font-size: 14px;
   color: var(--mist);
 }
-.bars .who b {
+.bars .who b,
+.db-row .who b {
   font-weight: 650;
   color: var(--cream);
 }
@@ -1095,189 +1097,179 @@ a.card:hover {
   text-align: right;
   color: var(--cream);
 }
-.lines-chart {
-  display: block;
-  max-width: 100%;
-  font-family: var(--sans);
-  overflow: visible;
-}
-#lines {
-  position: relative;
-}
-.lines-chart .grid {
-  stroke: rgba(255, 255, 255, 0.08);
-  stroke-dasharray: 2 6;
-}
-.lines-chart .axis {
-  fill: var(--sage);
-  font: 400 12px var(--mono);
-}
-.lines-chart .zone {
-  fill: rgba(255, 177, 153, 0.55);
-  font: 500 11px var(--mono);
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-}
-.lines-chart .line {
-  fill: none;
-  stroke-linecap: round;
-  stroke-dasharray: 1;
-  stroke-dashoffset: 1;
-  animation: pj-draw-line 1.4s cubic-bezier(0.3, 0.7, 0.2, 1) forwards;
-}
-.lines-chart .series:not(.hot) .line {
-  animation-delay: 0.1s;
-}
-.lines-chart .series.hot .line {
-  animation-delay: 0.35s;
-}
-.lines-chart .area {
-  opacity: 0;
-  animation: pj-fade 0.9s ease 0.9s forwards;
-}
-.lines-chart .dot {
-  fill: var(--deep-3);
-  stroke: var(--c);
-  stroke-width: 2;
-  opacity: 0;
-  animation: pj-fade 0.4s ease 1.2s forwards;
-}
-.lines-chart .series.hot .dot {
-  fill: var(--c);
-  stroke: var(--deep-3);
-}
-.lines-chart .crosshair {
-  stroke: rgba(255, 255, 255, 0.35);
-  stroke-dasharray: 3 4;
-  transition: opacity 0.15s ease;
-}
-.lines-chart .callout {
-  opacity: 0;
-  animation: pj-fade 0.6s ease 1.5s forwards;
-}
-.lines-chart .callout rect {
-  fill: #0f1d18;
-  stroke: rgba(255, 177, 153, 0.35);
-}
-.lines-chart .callout path {
-  fill: none;
-  stroke: var(--peach);
-  stroke-width: 1.5;
-}
-.lines-chart .callout text {
-  fill: var(--mist);
-  font: 400 12px var(--sans);
-}
-.lines-chart .callout .big {
-  fill: var(--cream);
-  font: 700 26px var(--display);
-  letter-spacing: -0.04em;
-}
-.lines-chart .pill rect {
-  fill: rgba(255, 255, 255, 0.07);
-}
-.lines-chart .pill text {
-  fill: var(--mist);
-  font-size: 12.5px;
-}
-.lines-chart .pill .name {
-  font-weight: 600;
-}
-.lines-chart .pill .value {
-  font: 400 11.5px var(--mono);
-  fill: var(--sage);
-}
-.lines-chart .pill.pj rect {
-  fill: var(--accent);
-}
-.lines-chart .pill.pj text,
-.lines-chart .pill.pj .value {
-  fill: var(--ink);
-}
-.lines-chart .pill.pjh rect {
-  fill: rgba(255, 177, 153, 0.18);
-}
-.lines-chart .pill.pjh text {
-  fill: var(--peach);
-}
-.lines-chart .leader {
-  fill: none;
-  stroke: rgba(255, 255, 255, 0.2);
-}
-.chart-tip {
-  position: absolute;
-  top: 0;
-  z-index: 2;
-  min-width: 220px;
-  padding: 12px 14px;
-  border-radius: 14px;
-  background: rgba(15, 29, 24, 0.94);
-  -webkit-backdrop-filter: blur(6px);
-  backdrop-filter: blur(6px);
-  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.35);
+/* Scaling: range ("dumbbell") chart */
+.dumbbell {
   display: flex;
   flex-direction: column;
-  gap: 5px;
-  font-size: 12.5px;
-  color: var(--mist);
-  pointer-events: none;
+  gap: 14px;
 }
-.chart-tip b {
-  color: var(--cream);
+.db-key {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 18px;
   font-size: 13px;
-  margin-bottom: 2px;
+  color: var(--mist);
 }
-.chart-tip span {
+.db-key span {
   display: flex;
   align-items: center;
   gap: 8px;
 }
-.chart-tip i {
-  width: 8px;
+.db-key .db-dot {
+  position: static;
+  transform: none;
+}
+.db-key .db-note {
+  margin-left: auto;
+  color: var(--sage);
+}
+.db-rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.db-row,
+.db-axis {
+  display: grid;
+  grid-template-columns: minmax(130px, 190px) minmax(0, 1fr) minmax(150px, auto);
+  gap: 16px;
+  align-items: center;
+}
+.db-row {
+  min-height: 44px;
+  padding: 4px 0;
+  border-radius: 12px;
+  transition: background-color 0.15s ease;
+}
+.db-row:hover {
+  background: rgba(255, 255, 255, 0.04);
+}
+.db-row .who {
+  padding-left: 8px;
+}
+.db-track {
+  position: relative;
+  height: 28px;
+}
+.db-tick {
+  position: absolute;
+  top: -8px;
+  bottom: -8px;
+  width: 1px;
+  background: rgba(255, 255, 255, 0.07);
+}
+.db-range {
+  position: absolute;
+  top: 50%;
   height: 8px;
+  margin-top: -4px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, rgba(185, 198, 192, 0.18), rgba(185, 198, 192, 0.55));
+  transform-origin: left;
+  animation: pj-grow 0.9s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+.db-row.pj .db-range {
+  height: 10px;
+  margin-top: -5px;
+  background: linear-gradient(90deg, rgba(255, 177, 153, 0.35), #ff6038);
+  box-shadow: 0 0 18px rgba(255, 96, 56, 0.45);
+}
+.db-row.pjh .db-range {
+  background: linear-gradient(90deg, rgba(255, 177, 153, 0.2), rgba(255, 177, 153, 0.75));
+}
+.db-dot {
+  position: absolute;
+  top: 50%;
+  width: 12px;
+  height: 12px;
   border-radius: 50%;
+  transform: translate(-50%, -50%);
+  box-sizing: border-box;
+  display: inline-block;
+}
+.db-dot.s0 {
+  background: var(--deep-3);
+  border: 2px solid #b9c6c0;
+}
+.db-dot.s1 {
   background: #8fa39b;
-  flex: none;
 }
-.chart-tip .pj i {
+.db-dot.s2 {
+  background: #e6ece9;
+  box-shadow: 0 0 0 3px rgba(230, 236, 233, 0.15);
+}
+.db-row.pj .db-dot.s0,
+.db-row.pjh .db-dot.s0 {
+  border-color: var(--peach);
+}
+.db-row.pj .db-dot.s1,
+.db-row.pjh .db-dot.s1 {
+  background: #ff9a75;
+}
+.db-row.pj .db-dot.s2 {
   background: var(--accent);
-  box-shadow: 0 0 8px var(--accent);
+  box-shadow: 0 0 0 4px rgba(255, 96, 56, 0.25), 0 0 14px rgba(255, 96, 56, 0.7);
 }
-.chart-tip .pjh i {
+.db-row.pjh .db-dot.s2 {
   background: var(--peach);
 }
-.chart-tip .pj {
+.db-val {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+  padding-right: 8px;
+  text-align: right;
+}
+.db-val b {
+  font: 600 14px/1 var(--mono);
   color: var(--cream);
-  font-weight: 600;
 }
-.chart-tip em {
-  margin-left: auto;
-  padding-left: 16px;
-  font: normal 400 12px var(--mono);
-  color: var(--cream);
+.db-row.pj .db-val b {
+  color: var(--accent);
 }
-@media (max-width: 639px) {
-  .lines-chart .pill text {
-    font-size: 11px;
-  }
-  .lines-chart .axis {
-    font-size: 10.5px;
-  }
-  .lines-chart .callout .big {
-    font-size: 20px;
-  }
-  .lines-chart .callout text {
-    font-size: 10.5px;
-  }
+.db-val small {
+  font: 400 11.5px/1.2 var(--mono);
+  color: var(--sage);
 }
-@keyframes pj-draw-line {
-  to {
-    stroke-dashoffset: 0;
-  }
+.db-scale {
+  position: relative;
+  height: 16px;
 }
-@keyframes pj-fade {
-  to {
-    opacity: 1;
+.db-scale span {
+  position: absolute;
+  transform: translateX(-50%);
+  font: 400 12px/1 var(--mono);
+  color: var(--sage);
+  white-space: nowrap;
+}
+@media (max-width: 759px) {
+  .db-row,
+  .db-axis {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 6px 10px;
+  }
+  .db-row .db-track,
+  .db-axis .db-scale {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+  .db-axis .who,
+  .db-axis > span:last-child {
+    display: none;
+  }
+  .db-row .db-track {
+    margin-inline: 8px;
+  }
+  .db-axis .db-scale {
+    margin-inline: 8px;
+  }
+  .db-key .db-note {
+    margin-left: 0;
   }
 }
 /* Gradient bars */
@@ -3159,16 +3151,6 @@ a.card:hover {
   background: var(--sand);
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .lines-chart .line {
-    stroke-dashoffset: 0;
-  }
-  .lines-chart .area,
-  .lines-chart .dot,
-  .lines-chart .callout {
-    opacity: 1;
-  }
-}
 
 .radios button:disabled {
   opacity: 0.45;
