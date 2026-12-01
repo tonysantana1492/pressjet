@@ -463,6 +463,7 @@
                 <button type="button" role="radio" aria-checked="true" data-pages="20">20-page invoice batch</button>
                 <button type="button" role="radio" aria-checked="false" data-pages="200">200-page invoice batch</button>
               </div>
+              <span class="small" id="batch-note" hidden>200 pages runs with the JSON source. In the browser the engine accepts up to 25,000 elements per document, and 200 copies of an HTML invoice go past that.</span>
             </div>
             <button type="button" class="btn accent lg wide" id="render"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M8 5.5v13a1 1 0 0 0 1.5.86l10.6-6.5a1 1 0 0 0 0-1.72L9.5 4.64A1 1 0 0 0 8 5.5z"/></svg><span>Render PDF</span></button>
           </div>

@@ -287,7 +287,15 @@ async function playground() {
   const invoice = examples.find((example) => example.kind === "invoice");
   $("#html-source").value = invoices.html.body.html;
   $("#json-source").value = JSON.stringify(invoice.input, null, 2);
-  const source = tabGroup(document.querySelector('[data-tabs="source"]'));
+  // The browser engine caps a document at 25,000 nodes: 200 HTML copies exceed it, JSON fits.
+  const limitBatch = (mode) => {
+    const big = document.querySelector('#batch [data-pages="200"]');
+    const htmlSource = mode !== "json";
+    big.disabled = htmlSource;
+    $("#batch-note").hidden = !htmlSource;
+    if (htmlSource && big.getAttribute("aria-checked") === "true") document.querySelector('#batch [data-pages="20"]').click();
+  };
+  const source = tabGroup(document.querySelector('[data-tabs="source"]'), (mode) => limitBatch(mode));
 
   let uploaded = null;
   const file = $("#file");
@@ -397,6 +405,7 @@ async function playground() {
     } catch (error) {
       clearInterval(timer);
       setGauge(0);
+      $("#readout").textContent = "0.0";
       $("#clock-state").textContent = "ERROR";
       $("#caption").textContent =
         error instanceof SyntaxError

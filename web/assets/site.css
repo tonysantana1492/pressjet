@@ -3169,3 +3169,8 @@ a.card:hover {
     opacity: 1;
   }
 }
+
+.radios button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
