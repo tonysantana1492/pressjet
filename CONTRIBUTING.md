@@ -82,8 +82,20 @@ When the benchmark changes, update `web/assets/native-html-rows-summary.csv` fro
 
 ## Creating a release
 
-Set the workspace and SDK versions together. For a beta, use SemVer `0.1.0-beta.1` and the equivalent Python version `0.1.0b1`. Update installation links and release notes, run `python3 scripts/check-release.py v0.1.0-beta.1` and merge the tested commit. Pushing the matching version tag builds both Linux binaries, both native Node packages, four SDK distributions, the Go submodule tag and both multi-platform images. GitHub release downloads work independently of registry credentials. A beta receives the prerelease flag and only its versioned container tags. The release checks a clean npm and pip install on both Linux architectures. Registry distribution
-uses the `NPM_TOKEN` secret, the `SPLIT_TOKEN` secret for the PHP mirror and the
-`PYPI_TRUSTED_PUBLISHING` repository variable with a configured PyPI publisher. To publish an
-existing GitHub release after enabling npm or PyPI, dispatch `release.yml` with that tag. This
-publishes the verified release packages and tests fresh installs from the configured registry.
+Use the draft release PR checklist to track the changes planned for the next version. Record
+landed changes under `Unreleased` in `CHANGELOG.md`. Before merging the release PR, set the
+workspace and SDK versions together, move the changelog entries into the new version section,
+and update the installation links and release notes. For a beta, use a SemVer version such as
+`0.1.0-beta.1` and the corresponding Python version `0.1.0b1`. Run
+`python3 scripts/check-release.py v0.1.0-beta.1` with the intended tag, then merge the tested
+release commit.
+
+Pushing the matching version tag builds both Linux binaries, the SDK archives, the Go submodule
+tag and both multi-platform images. GitHub release downloads work independently of registry
+credentials. Beta tags create a GitHub prerelease and versioned container tags. The release
+checks clean npm and pip installs from the release archives on both Linux architectures.
+
+The npm and PyPI jobs use OpenID Connect (OIDC) trusted publishers. For an existing GitHub
+release, dispatch `release.yml` on `main` with its tag. Enable `publish_npm` for the Node SDK
+and native packages, `publish_wasm` for the WASM SDK, or `publish_pypi` for the Python SDK.
+The PHP mirror uses the optional `SPLIT_TOKEN` secret.
