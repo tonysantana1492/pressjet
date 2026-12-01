@@ -25,14 +25,14 @@
     <header class="site-header">
       <div class="bar">
         <a class="brand" href="../"><img src="../pressjet-icon.svg" alt="" width="34" height="34" />PressJet</a>
-        <nav class="site-nav" aria-label="Main"><a href="../benchmarks/">Benchmarks</a><a href="../use-cases/" aria-current="page">Use cases</a><a href="../features/">Features</a><a href="../signing/">Signing</a><a href="../playground/">Playground</a><a href="https://pressjet.dev/docs/">Docs</a><a href="../blog/">Blog</a></nav>
+        <nav class="site-nav" aria-label="Main"><a href="../benchmarks/">Benchmarks</a><a href="../use-cases/" aria-current="page">Use cases</a><a href="../features/">Features</a><a href="../signing/">Signing</a><a href="../playground/">Playground</a><a href="../docs/">Docs</a><a href="../blog/">Blog</a></nav>
         <div class="header-actions">
           <a class="gh" href="https://github.com/tonysantana1492/pressjet">GitHub<span class="ext" aria-hidden="true"></span></a>
           <a class="btn ink sm" href="../get-started/">Get started</a>
           <button class="menu-toggle" type="button" aria-expanded="false" aria-controls="mobile-menu" aria-label="Open menu"><svg class="open" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg><svg class="close" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
         </div>
       </div>
-      <nav class="mobile-menu" id="mobile-menu" aria-label="Main menu" hidden><a class="item" href="../benchmarks/">Benchmarks</a><a class="item" href="../use-cases/" aria-current="page">Use cases</a><a class="item" href="../features/">Features</a><a class="item" href="../signing/">Signing</a><a class="item" href="../playground/">Playground</a><a class="item" href="https://pressjet.dev/docs/">Docs</a><a class="item" href="../blog/">Blog</a><div class="row"><a class="btn sm" href="https://github.com/tonysantana1492/pressjet">GitHub<span class="ext" aria-hidden="true"></span></a><a class="btn sm" href="../beta.html">Install beta</a></div></nav>
+      <nav class="mobile-menu" id="mobile-menu" aria-label="Main menu" hidden><a class="item" href="../benchmarks/">Benchmarks</a><a class="item" href="../use-cases/" aria-current="page">Use cases</a><a class="item" href="../features/">Features</a><a class="item" href="../signing/">Signing</a><a class="item" href="../playground/">Playground</a><a class="item" href="../docs/">Docs</a><a class="item" href="../blog/">Blog</a><div class="row"><a class="btn sm" href="https://github.com/tonysantana1492/pressjet">GitHub<span class="ext" aria-hidden="true"></span></a><a class="btn sm" href="../beta.html">Install beta</a></div></nav>
     </header>
     <!-- /site-header -->
     <main id="main">
@@ -57,7 +57,7 @@
             <h2>Invoices and statements</h2>
             <p>Send billing data as JSON and get invoices with totals, repeating headers and page numbers. Move off a headless browser one invoice at a time.</p>
             <div class="io"><div><span>You send</span><code>invoice.json</code></div><div><span>You get</span><code>invoice.pdf · PDF/A</code></div></div>
-            <div class="row" style="gap: 16px"><a class="btn ink sm" href="https://pressjet.dev/docs/templates/">Invoice guide →</a><a class="link" href="../blog/migrate-one-invoice.html">Read: Move one invoice off Gotenberg</a></div>
+            <div class="row" style="gap: 16px"><a class="btn ink sm" href="../docs/templates/">Invoice guide →</a><a class="link" href="../blog/migrate-one-invoice.html">Read: Move one invoice off Gotenberg</a></div>
           </div>
         </article>
         <article class="card case" id="contracts" data-teams="Legal Sales">
@@ -77,7 +77,7 @@
             <h2>Labels, tickets and barcodes</h2>
             <p>One label layout repeated over a sheet, with QR, PDF417, Data Matrix or Code 128 drawn as vectors that stay sharp at any size.</p>
             <div class="io"><div><span>You send</span><code>labels.json</code></div><div><span>You get</span><code>labels.pdf · A4 or 4×6</code></div></div>
-            <div class="row" style="gap: 16px"><a class="btn ink sm" href="https://pressjet.dev/docs/examples/shipping-labels/">Label example →</a><a class="link" href="../blog/one-layout-two-hundred-labels.html">Read: One layout, 200 shipping labels</a></div>
+            <div class="row" style="gap: 16px"><a class="btn ink sm" href="../docs/examples/shipping-labels/">Label example →</a><a class="link" href="../blog/one-layout-two-hundred-labels.html">Read: One layout, 200 shipping labels</a></div>
           </div>
         </article>
         <article class="card case" id="accessible" data-teams="Public sector Finance">
@@ -87,7 +87,7 @@
             <h2>Accessible, archivable documents</h2>
             <p>Ask for PDF/UA-1 or PDF/A-2b and PressJet builds the tag tree and embeds fonts, color profile and metadata.</p>
             <div class="io"><div><span>You send</span><code>{"conformance": ["pdf-ua-1"]}</code></div><div><span>You get</span><code>a tagged PDF</code></div></div>
-            <div class="row" style="gap: 16px"><a class="btn ink sm" href="https://pressjet.dev/docs/guides/pdf-profiles/">PDF profiles →</a><a class="link" href="../blog/accessible-invoice.html">Read: Give every invoice amount a column header</a></div>
+            <div class="row" style="gap: 16px"><a class="btn ink sm" href="../docs/guides/pdf-profiles/">PDF profiles →</a><a class="link" href="../blog/accessible-invoice.html">Read: Give every invoice amount a column header</a></div>
           </div>
         </article>
         <article class="card case" id="html" data-teams="Developers">
@@ -107,7 +107,7 @@
             <h2>PDF export inside your app</h2>
             <p>Run the same engine in the browser for live previews and offline exports, with React, Preact, Vue and Svelte helpers.</p>
             <div class="io"><div><span>You send</span><code>@pressjet/wasm</code></div><div><span>You get</span><code>PDF bytes in the browser</code></div></div>
-            <div class="row" style="gap: 16px"><a class="btn ink sm" href="https://pressjet.dev/docs/guides/browser/">Browser guide →</a><a class="link" href="../blog/export-pdf-in-node.html">Read: Put Export PDF inside a Node app</a></div>
+            <div class="row" style="gap: 16px"><a class="btn ink sm" href="../docs/guides/browser/">Browser guide →</a><a class="link" href="../blog/export-pdf-in-node.html">Read: Put Export PDF inside a Node app</a></div>
           </div>
         </article>
         <p class="muted" id="no-cases" hidden>No use case for that team yet.</p>
@@ -122,7 +122,7 @@
             <span>A self-hosted engine that turns JSON and HTML into signed, accessible PDFs.</span>
           </div>
           <nav aria-label="Product"><b>Product</b><a href="../features/">Features</a><a href="../signing/">Signing</a><a href="../benchmarks/">Benchmarks</a><a href="../playground/">Playground</a><a href="../template-builder/">Template builder</a></nav>
-          <nav aria-label="Developers"><b>Developers</b><a href="../get-started/">Get started</a><a href="../beta.html">Install beta</a><a href="https://pressjet.dev/docs/">Docs</a><a href="../html-to-pdf/">HTML to PDF</a><a href="https://github.com/tonysantana1492/pressjet">GitHub</a></nav>
+          <nav aria-label="Developers"><b>Developers</b><a href="../get-started/">Get started</a><a href="../beta.html">Install beta</a><a href="../docs/">Docs</a><a href="../html-to-pdf/">HTML to PDF</a><a href="https://github.com/tonysantana1492/pressjet">GitHub</a></nav>
           <nav aria-label="Learn"><b>Learn</b><a href="../use-cases/">Use cases</a><a href="../digital-signatures/">Digital signatures</a><a href="../blog/">Blog</a><a href="https://github.com/sponsors/tonysantana1492">Sponsor</a></nav>
         </div>
         <div class="footer-base"><span>© 2026 Tony Santana. PressJet is a project by Tony Santana.</span><a href="../assets/NOTICES.txt">Logo and font notices</a></div>

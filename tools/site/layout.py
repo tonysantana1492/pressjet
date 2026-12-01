@@ -14,7 +14,7 @@ from pathlib import Path
 
 site = Path("web")
 github = "https://github.com/tonysantana1492/pressjet"
-docs = "https://pressjet.dev/docs/"
+docs = "docs/"
 nav = [
     ("benchmarks", "Benchmarks", "benchmarks/"),
     ("use-cases", "Use cases", "use-cases/"),
