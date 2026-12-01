@@ -385,6 +385,8 @@ def main():
             spans = render(binary, directory, f"ua{version}-rowspans", spans_fixture(f"pdf-ua-{version}"))
             flattened = directory / f"ua{version}-flattened.pdf"
             subprocess.run([binary, "form", "flatten", output, flattened], check=True)
+            # veraPDF runs under a separate container UID. Only the synthetic fixture is shared.
+            flattened.chmod(0o644)
             check_profile(f"ua{version}", [output, spans, flattened])
             if args.check_readers:
                 check_widgets(output)
