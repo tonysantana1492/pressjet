@@ -117,6 +117,23 @@ The deployed signing pilot retains its invitations, consent, evidence, and distr
   through the CLI. veraPDF accepted both outputs under PDF/UA-1 and PDF/UA-2. MuPDF checked
   physical cell alignment, the spanning cell background, repeated headers, and the
   flattened text. pypdf checked the structure tree and the retained links.
+- Firefox 160 with Orca announced the names of the `Nombre`, `Notas`, and `Referencia`
+  fields during keyboard navigation after the form tags received their labels. Orca also
+  announced the states of checkbox and radio controls, with incomplete label announcements
+  for those controls in this session.
+- The serial Rust suite passed 222 tests. The TypeScript and PHP suites passed 94 and 104
+  tests against the local server. Cargo packaged and built all three SDK archives in an
+  isolated publication workspace.
+- GitHub Pages deployed the visual editor and Rust guide from the release branch. The
+  browser test on the public editor verified drag-and-drop, keyboard reorder, form fields,
+  JSON import/export, and identical preview and download bytes.
+  [Deployment](https://github.com/tonysantana1492/pressjet/actions/runs/46667044697)
+
+The same 20-page invoice still produced identical bytes before and after this update.
+In a pinned-CPU run of 15 samples per development binary, median elapsed time went from
+91.73 ms to 90.36 ms, CPU time from 91.32 ms to 89.98 ms, and peak RSS from 42,012 KiB
+to 47,176 KiB. The last difference is about 5.0 MiB. The new multipage rowspan fixture
+took 34.48 ms of elapsed time at a median peak RSS of 37,772 KiB in the same setup.
 
 Acrobat verification requires an available Acrobat environment. crates.io publication requires
 an account authorized to release the SDK and its engine and HTML dependencies. The existing
