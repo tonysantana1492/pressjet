@@ -18,8 +18,10 @@ import argparse
 import base64
 import hashlib
 import json
+import socket
 import sqlite3
 import struct
+import subprocess
 import sys
 import tempfile
 import urllib.error
@@ -29,6 +31,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 PDF_PATH = ROOT / "spec" / "fixtures" / "stamp" / "reportlab.pdf"
+SIGNER_P12 = ROOT / "spec" / "fixtures" / "test-signer.p12"
+SIGNER_PASSPHRASE = "pressjet-test"
+VERIFIER = ROOT / "scripts" / "verify_signing_agreement.py"
 SIGNERS = ["ana@example.test", "luis@example.test"]
 FIELDS = [
     {"role": "cliente", "mark": "signature", "page": 1, "x": 50, "y": 20, "width": 200, "height": 20},
@@ -38,6 +43,13 @@ FIELDS = [
 
 class StepFailed(Exception):
     pass
+
+
+CURRENT = ["start"]
+
+
+def step(name):
+    CURRENT[0] = name
 
 
 def check(condition, step, message):
@@ -66,19 +78,24 @@ class Client:
     def __init__(self, server, key):
         self.server = server.rstrip("/")
         self.key = key
+        self.last_raw = ""
 
     def call(self, route, payload, step):
+        CURRENT[0] = step
         request = urllib.request.Request(
             f"{self.server}/v1/signing/{route}", json.dumps(payload).encode(), method="POST",
             headers={"Authorization": f"Bearer {self.key}", "Content-Type": "application/json"})
         try:
             with urllib.request.urlopen(request, timeout=60) as response:
-                return json.loads(response.read())
+                self.last_raw = response.read().decode()
+                return json.loads(self.last_raw)
         except urllib.error.HTTPError as error:
             raise StepFailed(f"{step}: /v1/signing/{route} answered {error.code}: "
                              f"{error.read()[:600].decode(errors='replace')}") from None
         except urllib.error.URLError as error:
             raise StepFailed(f"{step}: /v1/signing/{route} unreachable: {error.reason}") from None
+        except (socket.timeout, ConnectionResetError, OSError) as error:
+            raise StepFailed(f"{step}: /v1/signing/{route} failed: {type(error).__name__}: {error}") from None
 
 
 class Store:
@@ -150,10 +167,13 @@ def run(args):
     out.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="signing-library-") as directory:
         store = Store(Path(directory) / "integrator.sqlite")
-        return flow(client, store, out)
+        try:
+            return flow(client, store, out, Path(directory))
+        finally:
+            store.db.close()
 
 
-def flow(client, store, out):
+def flow(client, store, out, workdir):
     # 1. An own PDF, kept by hash.
     original = PDF_PATH.read_bytes()
     original_sha = store.put_file(original)
@@ -165,6 +185,11 @@ def flow(client, store, out):
     opened = client.call("open", {"revision": revision, "recipients": SIGNERS}, "open")
     envelope_id = opened["envelope"]["envelopeId"]
     check(store.save_open(opened) == 1, "open", "insert-if-absent did not insert")
+    # The stored text is the integrator's own serialisation, not the bytes PressJet returned.
+    stored_text = store.db.execute("SELECT body FROM envelopes WHERE id = ?", (envelope_id,)).fetchone()[0]
+    check(stored_text != client.last_raw and stored_text not in client.last_raw, "open",
+          "the stored envelope text equals PressJet's raw response text; re-serialisation is not exercised")
+    check(store.load(envelope_id) == opened["envelope"], "open", "the re-serialised envelope differs semantically")
     check(store.save_open(opened) == 0, "open", "a second insert was not ignored")
     check(opened["envelope"]["version"] == 1 and len(store.events(envelope_id)) == 1,
           "open", "expected version 1 with one event")
@@ -195,7 +220,9 @@ def flow(client, store, out):
         return envelope, result
 
     # 3. Signer 1 decides with a drawn PNG.
-    drawn = png(60, 20, (20, 40, 160))
+    step("decide signer 1")
+    drawn_sha = store.put_file(png(60, 20, (20, 40, 160)))
+    drawn = store.get_file(drawn_sha)
     before, first = decide(SIGNERS[0], {"action": "accept", "name": "Ana Ruiz"}, "decide signer 1",
                            signatureImage=b64(drawn))
     check(first["transition"] is not None, "decide signer 1", "no transition on the first decision")
@@ -227,7 +254,7 @@ def flow(client, store, out):
     version_before_seal = envelope["version"]
     # The drawn images are the integrator's to keep; seal takes them back.
     sealed = client.call("seal", {"envelope": envelope, "pdf": b64(store.get_file(original_sha)),
-                                  "images": [b64(drawn)]}, "seal")
+                                  "images": [b64(store.get_file(drawn_sha))]}, "seal")
     check(store.update(sealed["transition"], version_before_seal) == 1, "seal", "optimistic update changed no row")
     sealed_pdf = base64.b64decode(sealed["pdf"])
     evidence = base64.b64decode(sealed["evidence"])
@@ -249,12 +276,15 @@ def flow(client, store, out):
     check(store.events(envelope_id) == events, "conflict", "a rejected update appended events")
     check(store.load(envelope_id) == final, "conflict", "a rejected update changed the envelope")
 
+    step("artifacts")
     # Artifacts for the offline verifier.
     (out / "original.pdf").write_bytes(store.get_file(original_sha))
     (out / "sealed.pdf").write_bytes(store.get_file(sealed_sha))
     (out / "evidence.p7m").write_bytes(store.get_file(evidence_sha))
     (out / "envelope.json").write_text(Store.text(final))
     (out / "events.json").write_text(json.dumps(events, sort_keys=True, indent=1))
+
+    offline = verify_offline(out, workdir)
 
     return {
         "ok": True,
@@ -266,11 +296,35 @@ def flow(client, store, out):
         "lostResponseRepeatedReceipt": True,
         "staleUpdateRows": stale,
         "verify": verdict,
+        "offlineVerifier": offline,
         "originalSha256": original_sha,
         "sealedSha256": sealed_sha,
         "evidenceSha256": evidence_sha,
         "out": str(out),
     }
+
+
+def verify_offline(out, workdir):
+    """Last step: the offline verifier checks this script's own output, chain included."""
+    step("offline verifier")
+    anchor = workdir / "root.pem"
+    command = ["openssl", "pkcs12", "-in", str(SIGNER_P12), "-passin", f"pass:{SIGNER_PASSPHRASE}", "-nokeys"]
+    result = subprocess.run(command, capture_output=True)
+    if result.returncode:  # OpenSSL 3 needs -legacy for older PKCS#12 encryption
+        result = subprocess.run(command + ["-legacy"], capture_output=True)
+    check(result.returncode == 0 and result.stdout, "offline verifier",
+          "could not extract the trust anchor from the test signer")
+    anchor.write_bytes(result.stdout)
+    result = subprocess.run(
+        [sys.executable, "-B", str(VERIFIER), str(out / "sealed.pdf"), str(out / "evidence.p7m"),
+         "--trust-anchor", str(anchor), "--original", str(out / "original.pdf"),
+         "--events", str(out / "events.json")],
+        capture_output=True, text=True)
+    check(result.returncode == 0, "offline verifier",
+          f"the verifier rejected the output: {(result.stdout or result.stderr)[:600]}")
+    report = json.loads(result.stdout)
+    check(report.get("accepted") is True, "offline verifier", "the verifier did not accept")
+    return {"accepted": True, "events": report["chain"]["events"]}
 
 
 def main():
@@ -283,6 +337,9 @@ def main():
         summary = run(args)
     except StepFailed as error:
         print(f"FAILED at {error}", file=sys.stderr)
+        return 1
+    except (socket.timeout, ConnectionResetError, sqlite3.Error, OSError) as error:
+        print(f"FAILED at {CURRENT[0]}: {type(error).__name__}: {error}", file=sys.stderr)
         return 1
     except (KeyError, TypeError, ValueError) as error:
         print(f"FAILED unexpected response shape: {type(error).__name__}: {error}", file=sys.stderr)
