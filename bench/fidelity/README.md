@@ -67,7 +67,8 @@ tree `pressjet compile <file.html>` prints on stdout.
 - `check <bin> --require tree` is for tasks that change only the HTML compiler (`pressjet-html`):
   it compares only the compiled tree of every `html` fixture, ignoring the PDF, so a refactor of
   the compiler proves the document tree it hands to the engine is unchanged. Fixtures that are
-  not html print `ok not an html fixture`. A tree that differs prints `fail tree <new> != <old>`;
+  not html print `ok not an html fixture`. Only compile's stdout is hashed (its stderr diagnostics
+  are not part of the tree), and a compile that prints nothing is an `error`. A tree that differs prints `fail tree <new> != <old>`;
   `$FIDELITY_OUT/golden/candidate/<id>.tree.json` holds the candidate's tree to diff against
   `golden/record-1/<id>.tree.json` from the last `record`.
 - `accept-bytes <bin>` updates `pdf` for fixtures that pass `visual` and leaves the rest, exiting

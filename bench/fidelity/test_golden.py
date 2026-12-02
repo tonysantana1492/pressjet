@@ -57,6 +57,11 @@ FAKE_RENDERER = textwrap.dedent("""\
     if MODE == "fail":
         sys.stderr.write("pressjet: the layout cannot be built\\nsecond line\\n")
         sys.exit(1)
+    if MODE == "empty_tree" and out is None:
+        sys.exit(0)  # compile succeeds and prints nothing
+    if MODE == "bytes_compile_fails" and out is None:
+        sys.stderr.write("pressjet: cannot compile\\n")
+        sys.exit(1)
     scene = json.load(open(source))
     page = scene["pages"][0]
     if MODE == "tree":
@@ -405,6 +410,27 @@ class GateTest(unittest.TestCase):
         self.assertNotEqual(self.tree_entry()["tree"], json.loads(before)["fixtures"]["page"]["tree"])
         self.assertEqual(self.check("tree", "tree")[0], 0)
         self.assertEqual(self.check("tree", "bytes")[0], 0)
+
+    def test_an_empty_compile_output_is_an_error(self):
+        self.with_html_fixture()
+        code, output, _ = self.run_tool("record", self.renderer("empty_tree"))
+        self.assertEqual(code, 1, output)
+        self.assertEqual(self.line(output, "page"), "page error compile printed nothing")
+        self.assertFalse(self.golden.exists())
+        self.record()
+        code, output, _ = self.check("empty_tree", "tree")
+        self.assertEqual(code, 1, output)
+        self.assertEqual(self.line(output, "page"), "page error compile printed nothing")
+
+    def test_accept_bytes_keeps_the_pdf_hash_when_the_tree_cannot_be_compiled(self):
+        self.with_html_fixture()
+        self.record()
+        before = json.loads(self.golden.read_text())["fixtures"]
+        code, output, _ = self.run_tool("accept-bytes", self.renderer("bytes_compile_fails"))
+        self.assertEqual(code, 1, output)
+        after = json.loads(self.golden.read_text())["fixtures"]
+        self.assertEqual(after["page"], before["page"])
+        self.assertNotEqual(after["fx"]["pdf"], before["fx"]["pdf"])  # the other fixture was taken
 
     def test_accept_visual_takes_the_candidates_tree(self):
         self.with_html_fixture()

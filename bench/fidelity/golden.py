@@ -250,6 +250,8 @@ class Gate:
         result, error = self.run(binary, [binary, "compile", fixture["path"]])
         if error:
             return None, error
+        if not result.stdout.strip():
+            return None, "compile printed nothing"
         target = self.out / "golden" / role / f"{fixture['id']}.tree.json"
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(result.stdout)
@@ -401,18 +403,21 @@ class Gate:
                 failed = True
                 continue
             entry = golden["fixtures"][fixture["id"]]
-            if detail != "bytes":
-                entry["pdf"] = sha256(candidate)
-                changed = True
+            # The tree moves only together with a PDF that passed, never on its own; when it
+            # cannot be compiled the fixture is left as it was.
+            digest = None
             if fixture["kind"] == "html":
-                # The tree moves only together with a PDF that passed, never on its own.
                 digest, error = self.tree(binary, fixture, "candidate")
                 if error:
                     print(f"{fixture['id']} error tree: {error}")
                     failed = True
-                elif entry.get("tree") != digest:
-                    entry["tree"] = digest
-                    changed = True
+                    continue
+            if detail != "bytes":
+                entry["pdf"] = sha256(candidate)
+                changed = True
+            if digest is not None and entry.get("tree") != digest:
+                entry["tree"] = digest
+                changed = True
         if changed:
             self.save(golden)
         return 1 if failed else 0
