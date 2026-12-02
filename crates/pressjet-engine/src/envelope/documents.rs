@@ -4,6 +4,7 @@
 
 use std::collections::HashMap;
 
+use lopdf::{Dictionary, Document, Object};
 use serde_json::{Value, json};
 
 use super::canonical::{check_envelope, sha256_hex};
@@ -13,7 +14,9 @@ use super::{
     Envelope, EnvelopeError, EventKind, Instant, KeyRing, SigningMark, Transition, effects,
 };
 use crate::limits::Limits;
-use crate::sign::{Signer, read_signature_details, sign_document, sign_evidence};
+use crate::merge::load;
+use crate::pdf_signature::protected_by_signature;
+use crate::sign::{SUB_FILTER, Signer, read_signature_details, sign_document, sign_evidence};
 use crate::stamp::{
     MAX_STAMP_IMAGE_PIXELS, StampContent, StampError, StampMark, StampRequest, stamp_with,
 };
@@ -21,6 +24,7 @@ use crate::stamp::{
 /// Up to 32 signers, each with a drawn signature and drawn initials.
 pub const MAX_SEAL_IMAGES: usize = 64;
 
+const DEFAULT_VOID_LABEL: &str = "VOIDED";
 const CERTIFICATE_NAME: &str = "PressJet";
 const CERTIFICATE_REASON: &str = "Final document following the recorded acceptances";
 
@@ -177,4 +181,232 @@ pub(crate) fn evidence_v2(envelope: &Envelope, sealed_at: Instant) -> Value {
         "fields": revision.fields,
         "acceptances": acceptances,
     })
+}
+
+/// Issues a copy of the agreement's own PDF with the watermark on every page, certified with
+/// the organisation's certificate. Allowed once the agreement can no longer complete: declined,
+/// revoked, voided, or open past its expiry. The envelope is not changed.
+pub fn void_copy(
+    envelope: &Envelope,
+    pdf: &[u8],
+    label: Option<&str>,
+    signer: &Signer,
+    now: Instant,
+    keys: &KeyRing,
+    limits: &Limits,
+) -> Result<Vec<u8>, EnvelopeError> {
+    check_envelope(envelope, keys)?;
+    let allowed = match envelope.status {
+        Status::Declined | Status::Revoked | Status::Voided => true,
+        Status::Open => now >= envelope.expires_at,
+        _ => false,
+    };
+    if !allowed {
+        return Err(EnvelopeError::EnvelopeClosed);
+    }
+    let expected = match (&envelope.status, &envelope.final_) {
+        (Status::Voided, Some(final_)) => &final_.pdf_sha256,
+        (Status::Voided, None) => return Err(EnvelopeError::EnvelopeClosed),
+        _ => &envelope.revision.pdf_sha256,
+    };
+    if sha256_hex(pdf) != *expected {
+        return Err(EnvelopeError::RevisionHashMismatch);
+    }
+    let source = if envelope.status == Status::Voided {
+        strip_pressjet_certification(pdf)?
+    } else {
+        pdf.to_vec()
+    };
+    let request = StampRequest {
+        images: &[],
+        marks: &[],
+        watermark: Some(label.unwrap_or(DEFAULT_VOID_LABEL)),
+    };
+    let stamped = stamp_with(
+        &source,
+        &request,
+        limits,
+        MAX_SEAL_IMAGES,
+        MAX_SEAL_IMAGES as u64 * MAX_STAMP_IMAGE_PIXELS,
+    )
+    .map_err(EnvelopeError::Document)?;
+
+    let write_failed = |_: String| EnvelopeError::Document(StampError::WriteFailed);
+    let details = read_signature_details(Some(&json!({
+        "name": CERTIFICATE_NAME,
+        "reason": format!(
+            "Voided copy of envelope {} made from PDF {}",
+            envelope.envelope_id,
+            sha256_hex(pdf)
+        ),
+        "signingTime": now.to_string(),
+        "certify": true,
+    })))
+    .map_err(write_failed)?;
+    sign_document(&stamped, &details, signer).map_err(write_failed)
+}
+
+fn signed() -> EnvelopeError {
+    EnvelopeError::Document(StampError::SignedPdf)
+}
+
+fn is_name(object: Option<&Object>, expected: &[u8]) -> bool {
+    object.and_then(|object| object.as_name().ok()) == Some(expected)
+}
+
+fn is_text(object: Option<&Object>, expected: &str) -> bool {
+    object.and_then(|object| object.as_str().ok()) == Some(expected.as_bytes())
+}
+
+/// The dictionary behind `object`, whether it is written inline or as a reference.
+fn dict_of<'a>(document: &'a Document, object: &'a Object) -> Option<&'a Dictionary> {
+    document.dereference(object).ok()?.1.as_dict().ok()
+}
+
+fn array_of<'a>(document: &'a Document, object: &'a Object) -> Option<&'a Vec<Object>> {
+    document.dereference(object).ok()?.1.as_array().ok()
+}
+
+fn has_exactly(dictionary: &Dictionary, keys: &[&[u8]]) -> bool {
+    dictionary.len() == keys.len() && keys.iter().all(|key| dictionary.has(key))
+}
+
+/// Removes the certification `sign.rs` writes and nothing else, so the PDF can be stamped
+/// again. Anything that is not exactly that shape is refused as already signed.
+pub(crate) fn strip_pressjet_certification(pdf: &[u8]) -> Result<Vec<u8>, EnvelopeError> {
+    let mut document = load(pdf).map_err(|_| EnvelopeError::Document(StampError::InvalidPdf))?;
+    let first_page = document.get_pages().into_values().next().ok_or_else(signed)?;
+    let catalog_id =
+        document.trailer.get(b"Root").and_then(Object::as_reference).map_err(|_| signed())?;
+    let catalog = document.get_dictionary(catalog_id).map_err(|_| signed())?;
+
+    // Catalog: /Perms << /DocMDP sig >> and the form.
+    let permissions = catalog.get(b"Perms").ok().ok_or_else(signed)?;
+    let permissions_dict = dict_of(&document, permissions).ok_or_else(signed)?;
+    if !has_exactly(permissions_dict, &[b"DocMDP"]) {
+        return Err(signed());
+    }
+    let sig_id =
+        permissions_dict.get(b"DocMDP").and_then(Object::as_reference).map_err(|_| signed())?;
+    let form = catalog.get(b"AcroForm").ok().ok_or_else(signed)?;
+    let form_dict = dict_of(&document, form).ok_or_else(signed)?;
+    let fields =
+        form_dict.get(b"Fields").ok().and_then(|f| array_of(&document, f)).ok_or_else(signed)?;
+    let [Object::Reference(widget_id)] = fields.as_slice() else { return Err(signed()) };
+    let widget_id = *widget_id;
+    if !matches!(form_dict.get(b"SigFlags"), Ok(Object::Integer(3))) {
+        return Err(signed());
+    }
+
+    // The signature.
+    let signature = document.get_dictionary(sig_id).map_err(|_| signed())?;
+    let reference_ok =
+        signature.get(b"Reference").ok().and_then(|r| array_of(&document, r)).is_some_and(
+            |items| {
+                matches!(items.as_slice(), [one] if dict_of(&document, one).is_some_and(|r| {
+                    is_name(r.get(b"Type").ok(), b"SigRef")
+                        && is_name(r.get(b"TransformMethod").ok(), b"DocMDP")
+                }))
+            },
+        );
+    if !(is_name(signature.get(b"Type").ok(), b"Sig")
+        && is_name(signature.get(b"Filter").ok(), b"Adobe.PPKLite")
+        && is_name(signature.get(b"SubFilter").ok(), SUB_FILTER.as_bytes())
+        && is_text(signature.get(b"Name").ok(), CERTIFICATE_NAME)
+        && signature.has(b"ByteRange")
+        && signature.has(b"Contents")
+        && reference_ok)
+    {
+        return Err(signed());
+    }
+
+    // The widget.
+    let widget = document.get_dictionary(widget_id).map_err(|_| signed())?;
+    let zero_rect = widget
+        .get(b"Rect")
+        .and_then(Object::as_array)
+        .is_ok_and(|rect| rect.len() == 4 && rect.iter().all(|n| matches!(n, Object::Integer(0))));
+    if !(has_exactly(widget, &[b"Type", b"Subtype", b"FT", b"Rect", b"V", b"T", b"F", b"P"])
+        && is_name(widget.get(b"Type").ok(), b"Annot")
+        && is_name(widget.get(b"Subtype").ok(), b"Widget")
+        && is_name(widget.get(b"FT").ok(), b"Sig")
+        && zero_rect
+        && widget.get(b"V").and_then(Object::as_reference).ok() == Some(sig_id)
+        && is_text(widget.get(b"T").ok(), "Signature1")
+        && matches!(widget.get(b"F"), Ok(Object::Integer(4)))
+        && widget.get(b"P").and_then(Object::as_reference).ok() == Some(first_page))
+    {
+        return Err(signed());
+    }
+
+    // Nothing else anywhere may be a signature or a signature field, and the widget must hang
+    // from the first page.
+    let mut signatures = 0;
+    let mut sig_fields = 0;
+    let mut widgets = 0;
+    let mut pending: Vec<&Object> = document.objects.values().collect();
+    while let Some(object) = pending.pop() {
+        let dictionary = match object {
+            Object::Dictionary(dictionary) => dictionary,
+            Object::Stream(stream) => &stream.dict,
+            Object::Array(items) => {
+                pending.extend(items);
+                continue;
+            }
+            _ => continue,
+        };
+        signatures += usize::from(
+            dictionary.has(b"ByteRange") || is_name(dictionary.get(b"Type").ok(), b"Sig"),
+        );
+        sig_fields += usize::from(is_name(dictionary.get(b"FT").ok(), b"Sig"));
+        widgets += usize::from(is_name(dictionary.get(b"Subtype").ok(), b"Widget"));
+        pending.extend(dictionary.iter().map(|(_, value)| value));
+    }
+    if (signatures, sig_fields, widgets) != (1, 1, 1) {
+        return Err(signed());
+    }
+    let page = document.get_dictionary(first_page).map_err(|_| signed())?;
+    let annots = page.get(b"Annots").ok().ok_or_else(signed)?;
+    let listed = array_of(&document, annots)
+        .is_some_and(|items| items.contains(&Object::Reference(widget_id)));
+    if !listed {
+        return Err(signed());
+    }
+
+    // Remove: the annotation entry, the form, the permissions and both objects.
+    let remaining: Vec<Object> = array_of(&document, annots)
+        .map(|items| {
+            items.iter().filter(|o| **o != Object::Reference(widget_id)).cloned().collect()
+        })
+        .unwrap_or_default();
+    let annots_ref = annots.as_reference().ok();
+    let form_ref = form.as_reference().ok();
+    let permissions_ref = permissions.as_reference().ok();
+    let page = document.get_dictionary_mut(first_page).map_err(|_| signed())?;
+    if remaining.is_empty() {
+        page.remove(b"Annots");
+    } else if annots_ref.is_none() {
+        page.set("Annots", remaining.clone());
+    }
+    if let Some(id) = annots_ref {
+        if remaining.is_empty() {
+            document.objects.remove(&id);
+        } else {
+            document.objects.insert(id, Object::Array(remaining));
+        }
+    }
+    let catalog = document.get_dictionary_mut(catalog_id).map_err(|_| signed())?;
+    catalog.remove(b"Perms");
+    catalog.remove(b"AcroForm");
+    for id in [form_ref, permissions_ref, Some(sig_id), Some(widget_id)].into_iter().flatten() {
+        document.objects.remove(&id);
+    }
+
+    let mut out = Vec::new();
+    document.save_to(&mut out).map_err(|_| EnvelopeError::Document(StampError::WriteFailed))?;
+    let reloaded = load(&out).map_err(|_| EnvelopeError::Document(StampError::WriteFailed))?;
+    if protected_by_signature(&reloaded) {
+        return Err(signed());
+    }
+    Ok(out)
 }

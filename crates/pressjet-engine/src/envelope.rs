@@ -13,7 +13,7 @@ mod prepare;
 mod rules;
 
 pub use chain::{Effect, EffectKind, Event, EventKind, Transition, effects, verify};
-pub use documents::{MAX_SEAL_IMAGES, Sealed, seal};
+pub use documents::{MAX_SEAL_IMAGES, Sealed, seal, void_copy};
 pub use error::EnvelopeError;
 pub use fields::{
     MAX_SIGNING_MARKS, MAX_SIGNING_PARTICIPANTS, SigningField, SigningMark, valid_signing_name,
@@ -27,7 +27,7 @@ pub use model::{
 pub use prepare::{FieldInput, Prepared, TemplateInput, prepare_pdf, prepare_template};
 pub use rules::{
     CONSENT, CONSENT_VERSION, ClientFacts, DEFAULT_LIFETIME_DAYS, Decided, DecisionImages,
-    DecisionInput, PriorAcceptance, View, decide, open, revoke, view,
+    DecisionInput, MAX_VOID_REASON_CHARS, PriorAcceptance, View, decide, open, revoke, view, void,
 };
 
 #[cfg(test)]

@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 
 use super::canonical::{check_envelope, check_revision, sha256_hex};
 use super::chain::{self, GENESIS, advance};
-use super::model::{Action, PageSize, Participant, Receipt, Revision, Status};
+use super::model::{Action, PageSize, Participant, Receipt, Revision, Status, Voided};
 use super::{
     Envelope, EnvelopeError, EventKind, Instant, KeyRing, MAX_SIGNING_PARTICIPANTS, SCHEMA_VERSION,
     Seal, SigningField, SigningMark, Transition, effects, valid_signing_name,
@@ -204,6 +204,35 @@ pub fn revoke(
     let mut next = envelope.clone();
     next.status = Status::Revoked;
     let event = advance(&mut next, EventKind::Revoked {}, now, keys)?;
+    let effects = effects(&next, now, keys)?;
+    Ok(Transition { envelope: next, events: vec![event], effects })
+}
+
+/// The longest reason an agreement can be voided with, in characters.
+pub const MAX_VOID_REASON_CHARS: usize = 256;
+
+/// Voids a completed agreement. The evidence is not rewritten; the voiding is recorded here.
+pub fn void(
+    envelope: &Envelope,
+    reason: &str,
+    now: Instant,
+    keys: &KeyRing,
+) -> Result<Transition, EnvelopeError> {
+    check_envelope(envelope, keys)?;
+    if envelope.status != Status::Available {
+        return Err(EnvelopeError::EnvelopeClosed);
+    }
+    if reason.is_empty()
+        || reason != reason.trim()
+        || reason.chars().count() > MAX_VOID_REASON_CHARS
+        || reason.chars().any(char::is_control)
+    {
+        return Err(EnvelopeError::VoidReasonInvalid);
+    }
+    let mut next = envelope.clone();
+    next.status = Status::Voided;
+    next.voided = Some(Voided { at: now, reason: reason.to_owned() });
+    let event = advance(&mut next, EventKind::Voided { reason: reason.to_owned() }, now, keys)?;
     let effects = effects(&next, now, keys)?;
     Ok(Transition { envelope: next, events: vec![event], effects })
 }

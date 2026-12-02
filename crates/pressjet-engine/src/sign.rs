@@ -18,7 +18,7 @@ use crate::dates;
 use crate::der;
 use crate::{Limits, merge::load};
 
-const SUB_FILTER: &str = "ETSI.CAdES.detached";
+pub(crate) const SUB_FILTER: &str = "ETSI.CAdES.detached";
 /// Bytes reserved for the CMS: a 4096-bit key with a three-certificate chain fits with room.
 const RESERVED_BYTES: usize = 16_384;
 const MAXIMUM_TEXT_LENGTH: usize = 300;

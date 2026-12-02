@@ -7,7 +7,7 @@ use crate::envelope::canonical::sha256_hex;
 use crate::envelope::rules::{DecisionImages, decide, open};
 use crate::envelope::{
     EffectKind, Envelope, EnvelopeError, Event, FieldInput, Instant, Revision, SigningMark, Status,
-    TemplateInput, Transition, prepare_pdf, prepare_template, seal, verify,
+    TemplateInput, Transition, prepare_pdf, prepare_template, seal, verify, void, void_copy,
 };
 use crate::limits::Limits;
 use crate::sign::{Identity, Signer};
@@ -457,4 +457,227 @@ fn an_available_envelope_cannot_be_sealed_again_and_owes_completion_notices() {
     assert_eq!(kinds.len(), 2);
     assert!(kinds.iter().all(|kind| matches!(kind, EffectKind::NotifyCompletion { .. })));
     assert_eq!(code(do_seal(&sealed.transition.envelope, &sealed.pdf, &[])), "envelope_closed");
+}
+
+/// An agreement of two signers, sealed with the real `seal`: the original PDF, the revision, the
+/// available envelope and the sealed PDF.
+fn available() -> (Vec<u8>, Revision, Envelope, Vec<u8>) {
+    let (pdf, revision) = servicio();
+    let (mut envelope, mut events) = opened(&revision, 2);
+    accept_as(&mut envelope, &mut events, 0, &Sends { name: "Ana Ruiz", ..Sends::default() });
+    accept_as(&mut envelope, &mut events, 1, &Sends { name: "Luis Prado", ..Sends::default() });
+    let sealed = do_seal(&envelope, &pdf, &[]).unwrap();
+    (pdf, revision, sealed.transition.envelope, sealed.pdf)
+}
+
+fn voided_at() -> Instant {
+    t("2026-12-03T09:00:00.000Z")
+}
+
+fn voided(envelope: &Envelope) -> Envelope {
+    void(envelope, "Signed by mistake", voided_at(), &keys()).unwrap().envelope
+}
+
+fn do_void_copy(
+    envelope: &Envelope,
+    pdf: &[u8],
+    label: Option<&str>,
+) -> Result<Vec<u8>, EnvelopeError> {
+    void_copy(envelope, pdf, label, &signer(), voided_at(), &keys(), &limits())
+}
+
+/// The `/Reason` of every signature dictionary in `pdf`.
+fn reasons(pdf: &[u8]) -> Vec<String> {
+    let document = lopdf::Document::load_mem(pdf).unwrap();
+    document
+        .objects
+        .values()
+        .filter_map(|object| object.as_dict().ok())
+        .filter(|dict| {
+            dict.get(b"Type").and_then(lopdf::Object::as_name).is_ok_and(|n| n == b"Sig")
+        })
+        .map(|dict| {
+            String::from_utf8(dict.get(b"Reason").unwrap().as_str().unwrap().to_vec()).unwrap()
+        })
+        .collect()
+}
+
+/// Pixels the red watermark tints (it is 25% opaque over the page).
+fn tinted(image: &::image::RgbaImage) -> usize {
+    image
+        .pixels()
+        .filter(|p| p.0[0] > 225 && p.0[1] < 215 && p.0[2] < 215 && p.0[0] - p.0[1] > 25)
+        .count()
+}
+
+#[test]
+fn only_a_completed_agreement_can_be_voided() {
+    let (_, revision, envelope, _) = available();
+    let transition = void(&envelope, "Signed by mistake", voided_at(), &keys()).unwrap();
+    assert_eq!(transition.envelope.status, Status::Voided);
+    let record = transition.envelope.voided.as_ref().unwrap();
+    assert_eq!((record.at, record.reason.as_str()), (voided_at(), "Signed by mistake"));
+    assert!(transition.effects.is_empty());
+    assert_eq!(transition.events.len(), 1);
+    assert!(matches!(
+        &transition.events[0].kind,
+        crate::envelope::EventKind::Voided { reason } if reason == "Signed by mistake"
+    ));
+    assert_eq!(code(void(&transition.envelope, "again", voided_at(), &keys())), "envelope_closed");
+
+    let (open_envelope, _) = opened(&revision, 2);
+    assert_eq!(code(void(&open_envelope, "x", voided_at(), &keys())), "envelope_closed");
+    let (mut finalizing, mut events) = opened(&revision, 2);
+    accept_as(&mut finalizing, &mut events, 0, &Sends { name: "Ana Ruiz", ..Sends::default() });
+    accept_as(&mut finalizing, &mut events, 1, &Sends { name: "Luis Prado", ..Sends::default() });
+    assert_eq!(finalizing.status, Status::Finalizing);
+    assert_eq!(code(void(&finalizing, "x", voided_at(), &keys())), "envelope_closed");
+
+    let longest = "é".repeat(256);
+    assert!(void(&envelope, &longest, voided_at(), &keys()).is_ok());
+    for bad in
+        ["".to_owned(), " x".into(), "x ".into(), "a".repeat(257), "a\nb".into(), "a\u{85}b".into()]
+    {
+        assert_eq!(
+            code(void(&envelope, &bad, voided_at(), &keys())),
+            "void_reason_invalid",
+            "{bad:?}"
+        );
+    }
+}
+
+#[test]
+fn void_copies_are_refused_while_the_agreement_can_still_complete() {
+    let (pdf, revision, envelope, sealed) = available();
+    let (open_envelope, _) = opened(&revision, 2);
+    assert_eq!(code(do_void_copy(&open_envelope, &pdf, None)), "envelope_closed");
+    let (mut finalizing, mut events) = opened(&revision, 2);
+    accept_as(&mut finalizing, &mut events, 0, &Sends { name: "Ana Ruiz", ..Sends::default() });
+    accept_as(&mut finalizing, &mut events, 1, &Sends { name: "Luis Prado", ..Sends::default() });
+    assert_eq!(code(do_void_copy(&finalizing, &pdf, None)), "envelope_closed");
+    assert_eq!(code(do_void_copy(&envelope, &sealed, None)), "envelope_closed");
+
+    let just_before =
+        Instant::from_unix_millis(open_envelope.expires_at.unix_millis() - 1).unwrap();
+    let go = |at| void_copy(&open_envelope, &pdf, None, &signer(), at, &keys(), &limits());
+    assert_eq!(code(go(just_before)), "envelope_closed");
+    assert!(go(open_envelope.expires_at).is_ok());
+}
+
+#[test]
+fn a_declined_agreement_gets_a_watermarked_certified_copy() {
+    let (pdf, revision) = servicio();
+    let (mut envelope, _) = opened(&revision, 2);
+    support::decline(&mut envelope, 0);
+    assert_eq!(envelope.status, Status::Declined);
+
+    let copy = do_void_copy(&envelope, &pdf, None).unwrap();
+    assert_eq!(tinted(&shown(&pdf, 1.0)), 0);
+    assert!(tinted(&shown(&copy, 1.0)) > 500);
+    assert!(certified(&copy));
+    assert_eq!(
+        reasons(&copy),
+        [format!(
+            "Voided copy of envelope {} made from PDF {}",
+            envelope.envelope_id,
+            sha256_hex(&pdf)
+        )]
+    );
+    let copy_again = do_void_copy(&envelope, &pdf, Some("ANULADO")).unwrap();
+    assert!(tinted(&shown(&copy_again, 1.0)) > 500);
+    let long = "A".repeat(25);
+    let refused = do_void_copy(&envelope, &pdf, Some(&long)).unwrap_err();
+    assert_eq!(refused, EnvelopeError::Document(StampError::InvalidWatermark));
+    assert_eq!(code(do_void_copy(&envelope, b"%PDF-1.4 other", None)), "revision_hash_mismatch");
+    assert_eq!(do_void_copy(&envelope, &pdf, None).unwrap().len(), copy.len());
+}
+
+#[test]
+fn a_revoked_agreement_gets_a_copy_too() {
+    let (pdf, revision) = servicio();
+    let (envelope, _) = opened(&revision, 2);
+    let revoked =
+        crate::envelope::revoke(&envelope, t("2026-12-02T10:30:00.000Z"), &keys()).unwrap();
+    let copy = do_void_copy(&revoked.envelope, &pdf, None).unwrap();
+    assert!(tinted(&shown(&copy, 1.0)) > 500);
+}
+
+#[test]
+fn a_voided_sealed_agreement_loses_its_old_certification() {
+    let (pdf, _, envelope, sealed) = available();
+    let envelope = voided(&envelope);
+    let kept = sealed.clone();
+    let copy = do_void_copy(&envelope, &sealed, None).unwrap();
+    assert_eq!(sealed, kept);
+    assert_eq!(
+        reasons(&copy),
+        [format!(
+            "Voided copy of envelope {} made from PDF {}",
+            envelope.envelope_id,
+            sha256_hex(&sealed)
+        )]
+    );
+    assert!(certified(&copy));
+    assert!(tinted(&shown(&copy, 1.0)) > 500);
+    assert_eq!(code(do_void_copy(&envelope, &pdf, None)), "revision_hash_mismatch");
+}
+
+fn mutated(pdf: &[u8], change: impl FnOnce(&mut lopdf::Document)) -> Vec<u8> {
+    let mut document = lopdf::Document::load_mem(pdf).unwrap();
+    change(&mut document);
+    let mut out = Vec::new();
+    document.save_to(&mut out).unwrap();
+    out
+}
+
+fn widget_id(document: &lopdf::Document) -> lopdf::ObjectId {
+    document
+        .objects
+        .iter()
+        .find(|(_, o)| {
+            o.as_dict().is_ok_and(|d| {
+                d.get(b"Subtype").and_then(lopdf::Object::as_name).is_ok_and(|n| n == b"Widget")
+            })
+        })
+        .map(|(id, _)| *id)
+        .unwrap()
+}
+
+#[test]
+fn only_pressjet_certifications_are_stripped() {
+    use crate::envelope::documents::strip_pressjet_certification as strip;
+    let (_, _, _, sealed) = available();
+    let plain = strip(&sealed).unwrap();
+    let document = lopdf::Document::load_mem(&plain).unwrap();
+    assert!(!crate::pdf_signature::protected_by_signature(&document));
+    assert!(document.catalog().unwrap().get(b"AcroForm").is_err());
+
+    let refused = |bytes: Vec<u8>| strip(&bytes).unwrap_err();
+    let signed = EnvelopeError::Document(StampError::SignedPdf);
+    let extra = mutated(&sealed, |d| {
+        d.add_object(lopdf::dictionary! { "Type" => "Sig", "Filter" => "Other" });
+    });
+    assert_eq!(refused(extra), signed);
+    let renamed = mutated(&sealed, |d| {
+        let id = widget_id(d);
+        d.get_dictionary_mut(id).unwrap().set("T", lopdf::Object::string_literal("Signature2"));
+    });
+    assert_eq!(refused(renamed), signed);
+    let second = mutated(&sealed, |d| {
+        let id = widget_id(d);
+        let copy = d.get_dictionary(id).unwrap().clone();
+        d.add_object(copy);
+    });
+    assert_eq!(refused(second), signed);
+    let author = mutated(&sealed, |d| {
+        let sig = d
+            .objects
+            .values_mut()
+            .filter_map(|o| o.as_dict_mut().ok())
+            .find(|dict| dict.has(b"ByteRange"))
+            .unwrap();
+        sig.set("Name", lopdf::Object::string_literal("Someone Else"));
+    });
+    assert_eq!(refused(author), signed);
+    assert_eq!(refused(plain.clone()), signed);
 }
