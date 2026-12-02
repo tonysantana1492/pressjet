@@ -224,6 +224,45 @@ final class SigningTest extends TestCase
         self::assertStringNotContainsString('label', (string) $transport->requests[2]->body);
     }
 
+    public function testEmptyStringOptionalsAreOmitted(): void
+    {
+        $envelope = self::obj(self::$wire->envelope);
+        $transport = new FakeTransport(
+            self::ok(['revision' => self::obj(self::$wire->revision), 'pdf' => $this->pdf64()]),
+            self::ok(['pdf' => $this->pdf64()]),
+        );
+        $signing = self::client($transport)->signing();
+
+        $signing->prepareTemplate('agreement', ['a' => 1], templateSha256: '');
+        $signing->voidCopy($envelope, 'x', label: '');
+
+        self::assertStringNotContainsString('templateSha256', (string) $transport->requests[0]->body);
+        self::assertStringNotContainsString('label', (string) $transport->requests[1]->body);
+    }
+
+    public function testDecideOmitsAnEmptyClient(): void
+    {
+        $transport = new FakeTransport(self::ok(self::assoc(self::caseNamed('decideRepeat')->response)));
+
+        self::client($transport)->signing()->decide(self::obj(self::$wire->envelope), 't', ['action' => 'accept'], client: []);
+
+        self::assertStringNotContainsString('"client"', (string) $transport->requests[0]->body);
+    }
+
+    public function testVerifySendsAnEmptyEventList(): void
+    {
+        $envelope = self::obj(self::$wire->envelope);
+        $empty = static fn(): Response => new Response(200, ['Content-Type' => 'application/json'], '{}');
+        $transport = new FakeTransport($empty(), $empty());
+        $signing = self::client($transport)->signing();
+
+        $signing->verify($envelope, []);
+        $signing->verify($envelope);
+
+        self::assertStringContainsString('"events":[]', (string) $transport->requests[0]->body);
+        self::assertStringNotContainsString('"events"', (string) $transport->requests[1]->body);
+    }
+
     public function testAnEmptyTemplateDataIsAnObject(): void
     {
         $transport = new FakeTransport(self::ok(['revision' => self::$wire->revision, 'pdf' => $this->pdf64()]));
@@ -282,7 +321,7 @@ final class SigningTest extends TestCase
                 self::assoc($request->data ?? null),
                 self::text($request->templateSha256 ?? null),
             ),
-            'preparePdf' => $signing->preparePdf($png($request->pdf ?? null), self::assocList($request->fields ?? null)),
+            'preparePdf' => $signing->preparePdf($png($request->pdf ?? null), self::fields($request->fields ?? null)),
             'open' => $signing->open(
                 self::object($request, 'revision', false),
                 self::strings($request->recipients ?? null),
@@ -351,13 +390,33 @@ final class SigningTest extends TestCase
     }
 
     /**
-     * @return list<array<string, mixed>>
+     * @return list<array{role: string, mark: 'signature'|'initials', page: int, x: int|float, y: int|float, width: int|float, height: int|float}>
      */
-    private static function assocList(mixed $value): array
+    private static function fields(mixed $value): array
     {
-        self::assertIsArray($value);
+        $number = static function (mixed $item): int|float {
+            self::assertTrue(is_int($item) || is_float($item));
 
-        return array_map(static fn(mixed $item): array => self::assoc($item), array_values($value));
+            return $item;
+        };
+        $fields = [];
+
+        foreach (self::objects($value) as $field) {
+            $mark = $field->mark ?? null;
+            self::assertTrue($mark === 'signature' || $mark === 'initials');
+            self::assertIsInt($field->page ?? null);
+            $fields[] = [
+                'role' => self::text($field->role ?? null),
+                'mark' => $mark,
+                'page' => $field->page,
+                'x' => $number($field->x ?? null),
+                'y' => $number($field->y ?? null),
+                'width' => $number($field->width ?? null),
+                'height' => $number($field->height ?? null),
+            ];
+        }
+
+        return $fields;
     }
 
     private static function caseNamed(string $name): \stdClass

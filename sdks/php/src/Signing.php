@@ -22,6 +22,10 @@ use Pressjet\Internal\Time;
  * to load it, {@see self::fromJson()}; never `json_decode($json, true)`. Read members with
  * {@see self::member()}.
  *
+ * Every parameter that takes an opaque value is typed `\stdClass` (a list of events is
+ * `list<\stdClass>`): pass what this SDK returned or what {@see self::fromJson()} loaded, never
+ * an array.
+ *
  * Effects, receipts and views are ordinary arrays that this SDK only reads. A token is a secret.
  *
  * ```php
@@ -35,6 +39,15 @@ use Pressjet\Internal\Time;
  *     anchorId?: string,
  *     role: string,
  *     mark?: 'signature'|'initials',
+ *     page: int,
+ *     x: int|float,
+ *     y: int|float,
+ *     width: int|float,
+ *     height: int|float,
+ * }
+ * @phpstan-type SigningFieldInput array{
+ *     role: string,
+ *     mark: 'signature'|'initials',
  *     page: int,
  *     x: int|float,
  *     y: int|float,
@@ -123,12 +136,10 @@ final class Signing
      * Reads one top-level member of an envelope, revision or event, for example `status`,
      * `envelopeId` and `version` of an envelope, or `seq` and `type` of an event. Null when it is
      * missing.
-     *
-     * @param \stdClass|array<string, mixed> $value
      */
-    public static function member(\stdClass|array $value, string $key): mixed
+    public static function member(\stdClass $value, string $key): mixed
     {
-        return $value instanceof \stdClass ? ($value->{$key} ?? null) : ($value[$key] ?? null);
+        return $value->{$key} ?? null;
     }
 
     /**
@@ -165,7 +176,8 @@ final class Signing
      * Prepares your own PDF with the signing fields (1 to 256) and returns the revision.
      *
      * @param string|Base64 $pdf Raw bytes, or a {@see Base64} value.
-     * @param list<SigningField|array<string, mixed>> $fields Boxes in points from the top-left of the page.
+     * @param list<SigningFieldInput> $fields Boxes in points from the top-left of the page; `mark`
+     *                                        is required and the server assigns each `anchorId`.
      *
      * @return \stdClass The revision.
      *
@@ -182,7 +194,7 @@ final class Signing
     /**
      * Opens an envelope for the recipients (`POST /v1/signing/open`).
      *
-     * @param \stdClass|array<string, mixed> $revision What {@see self::prepareTemplate()} or
+     * @param \stdClass $revision What {@see self::prepareTemplate()} or
      *                                                 {@see self::preparePdf()} returned, unchanged.
      * @param list<string> $recipients One email address per signing slot, in signing order.
      * @param \DateTimeInterface|null $expiresAt When the invitations lapse; null is the server's default.
@@ -192,7 +204,7 @@ final class Signing
      * @throws PressjetException
      */
     public function open(
-        \stdClass|array $revision,
+        \stdClass $revision,
         array $recipients,
         ?\DateTimeInterface $expiresAt = null,
         ?RequestOptions $options = null,
@@ -211,13 +223,13 @@ final class Signing
      * `status`, `revisionId`, `pdfSha256`, `fields`, `pages`, `role`, `decision`,
      * `priorAcceptance`, `consentVersion` and `consent`.
      *
-     * @param \stdClass|array<string, mixed> $envelope
+     * @param \stdClass $envelope
      *
      * @return array<string, mixed>
      *
      * @throws PressjetException
      */
-    public function view(\stdClass|array $envelope, string $token, ?RequestOptions $options = null): array
+    public function view(\stdClass $envelope, string $token, ?RequestOptions $options = null): array
     {
         [, $plain] = $this->call('/v1/signing/view', ['envelope' => $envelope, 'token' => $token], $options);
 
@@ -229,13 +241,14 @@ final class Signing
      * only when the server answered an explicit null: the same decision was already recorded and
      * there is nothing to store.
      *
-     * @param \stdClass|array<string, mixed> $envelope
+     * @param \stdClass $envelope
      * @param string $token The invitation token of the `invite` effect.
      * @param Decision|array<string, mixed> $decision Take `revisionId`, `pdfSha256` and
      *                                                `consentVersion` from {@see self::view()};
      *                                                `priorAcceptanceId` is sent as null when null.
      * @param array{ipAddress?: string, userAgent?: string}|array<string, mixed>|null $client What you know of the
-     *                                                                   signer's connection.
+     *                                                                   signer's connection; null
+     *                                                                   or `[]` sends none.
      * @param string|Base64|null $signatureImage The drawn signature as PNG bytes.
      * @param string|Base64|null $initialsImage The drawn initials as PNG bytes.
      *
@@ -244,7 +257,7 @@ final class Signing
      * @throws PressjetException
      */
     public function decide(
-        \stdClass|array $envelope,
+        \stdClass $envelope,
         string $token,
         array $decision,
         ?array $client = null,
@@ -255,7 +268,7 @@ final class Signing
         $path = '/v1/signing/decide';
         $body = ['envelope' => $envelope, 'token' => $token, 'decision' => $decision];
 
-        if ($client !== null) {
+        if ($client !== null && $client !== []) {
             $body['client'] = $client;
         }
 
@@ -293,13 +306,13 @@ final class Signing
     /**
      * Withdraws the invitations (`POST /v1/signing/revoke`).
      *
-     * @param \stdClass|array<string, mixed> $envelope
+     * @param \stdClass $envelope
      *
      * @return Transition
      *
      * @throws PressjetException
      */
-    public function revoke(\stdClass|array $envelope, ?RequestOptions $options = null): array
+    public function revoke(\stdClass $envelope, ?RequestOptions $options = null): array
     {
         return $this->transition('/v1/signing/revoke', ['envelope' => $envelope], $options);
     }
@@ -307,7 +320,7 @@ final class Signing
     /**
      * Seals the signed PDF and builds the evidence file (`POST /v1/signing/seal`).
      *
-     * @param \stdClass|array<string, mixed> $envelope
+     * @param \stdClass $envelope
      * @param string|Base64 $pdf The exact bytes of the revision.
      * @param list<string|Base64> $images The signers' drawn images, when they drew any.
      *
@@ -317,7 +330,7 @@ final class Signing
      * @throws PressjetException
      */
     public function seal(
-        \stdClass|array $envelope,
+        \stdClass $envelope,
         string|Base64 $pdf,
         array $images = [],
         ?RequestOptions $options = null,
@@ -346,13 +359,13 @@ final class Signing
     /**
      * Voids the envelope (`POST /v1/signing/void`).
      *
-     * @param \stdClass|array<string, mixed> $envelope
+     * @param \stdClass $envelope
      *
      * @return Transition
      *
      * @throws PressjetException
      */
-    public function void(\stdClass|array $envelope, string $reason, ?RequestOptions $options = null): array
+    public function void(\stdClass $envelope, string $reason, ?RequestOptions $options = null): array
     {
         return $this->transition('/v1/signing/void', ['envelope' => $envelope, 'reason' => $reason], $options);
     }
@@ -360,7 +373,7 @@ final class Signing
     /**
      * Returns the PDF marked as void (`POST /v1/signing/void-copy`).
      *
-     * @param \stdClass|array<string, mixed> $envelope
+     * @param \stdClass $envelope
      * @param string|Base64 $pdf The exact bytes of the revision.
      * @param string|null $label The text across every page; null is the server's default.
      *
@@ -369,7 +382,7 @@ final class Signing
      * @throws PressjetException
      */
     public function voidCopy(
-        \stdClass|array $envelope,
+        \stdClass $envelope,
         string|Base64 $pdf,
         ?string $label = null,
         ?RequestOptions $options = null,
@@ -389,13 +402,13 @@ final class Signing
     /**
      * The effects the envelope still calls for (`POST /v1/signing/effects`).
      *
-     * @param \stdClass|array<string, mixed> $envelope
+     * @param \stdClass $envelope
      *
      * @return list<Effect>
      *
      * @throws PressjetException
      */
-    public function effects(\stdClass|array $envelope, ?RequestOptions $options = null): array
+    public function effects(\stdClass $envelope, ?RequestOptions $options = null): array
     {
         $path = '/v1/signing/effects';
         [, $plain] = $this->call($path, ['envelope' => $envelope], $options);
@@ -407,16 +420,19 @@ final class Signing
      * Checks the envelope's seal, and its event chain when events are given. A refusal raises
      * {@see Exception\ApiException}; success returns nothing.
      *
-     * @param \stdClass|array<string, mixed> $envelope
-     * @param list<\stdClass|array<string, mixed>>|null $events The stored events, as received.
+     * @param \stdClass $envelope
+     * @param list<\stdClass>|null $events The stored events, as received. Null checks only the
+     *                                    seal; `[]` is sent as is and checks the chain, which is
+     *                                    refused with `event_chain_broken` for an envelope that
+     *                                    has events.
      *
      * @throws PressjetException
      */
-    public function verify(\stdClass|array $envelope, ?array $events = null, ?RequestOptions $options = null): void
+    public function verify(\stdClass $envelope, ?array $events = null, ?RequestOptions $options = null): void
     {
         $body = ['envelope' => $envelope];
 
-        if ($events !== null && $events !== []) {
+        if ($events !== null) {
             $body['events'] = $events;
         }
 

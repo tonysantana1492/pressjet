@@ -317,20 +317,24 @@ only moves bytes and throws `ConnectionException`, `TimeoutException` or
 `$client->signing()` wraps the stateless `/v1/signing/*` routes. You store the envelope and its
 events (the source of truth); PressJet keeps nothing. Every call takes the envelope you stored and
 returns a transition `['envelope' => ..., 'events' => [...], 'effects' => [...]]`: save the new
-envelope and events in one transaction, then perform the effects.
+envelope and events in one transaction, then perform the effects. Save the new envelope only if the
+stored version is still the one you loaded, and on `open` insert it only if no envelope with that
+`envelopeId` exists; see [the storage contract](../../docs/signing-library.md#the-storage-contract).
 
 Envelopes, revisions and events are opaque: pass them back exactly as received. They are
 `\stdClass` trees, not arrays, on purpose. `json_decode($json, true)` turns the empty object `{}`
 (the `data` of a `revoked` event) into `[]`, which changes what the seal covers and makes the
 server refuse the envelope with `envelope_seal_invalid`. Store them with `Signing::toJson()`, load
 them with `Signing::fromJson()` and read a member with `Signing::member($envelope, 'status')`.
+Every parameter that takes one is typed `\stdClass` (events: `list<\stdClass>`); an array is
+refused.
 
 ```php
 use Pressjet\Signing;
 
 $prepared = $pressjet->signing()->prepareTemplate('agreement', $data); // ['revision' => ..., 'pdf' => bytes]
 $opened = $pressjet->signing()->open($prepared['revision'], ['ana@example.com']);
-save(Signing::toJson($opened['envelope']), Signing::toJson($opened['events']), $prepared['pdf']); // your database
+insert(Signing::toJson($opened['envelope']), Signing::toJson($opened['events']), $prepared['pdf']); // your database: insert only if absent
 foreach ($opened['effects'] as $effect) {
     if ($effect['kind'] === 'invite') {
         mail_invitation($effect['email'], $effect['token']);
@@ -354,17 +358,20 @@ $decided = $pressjet->signing()->decide(
     ],
     client: ['ipAddress' => $ip, 'userAgent' => $userAgent],
 );
+$loadedVersion = Signing::member($envelope, 'version');
 if ($decided['transition'] !== null) {
-    save(Signing::toJson($decided['transition']['envelope']), Signing::toJson($decided['transition']['events']));
+    // Save only if the stored version is still $loadedVersion.
+    save(Signing::toJson($decided['transition']['envelope']), Signing::toJson($decided['transition']['events']), $loadedVersion);
 }
 
 // An effect of kind "seal" asks for the final PDF and the evidence file.
 $sealed = $pressjet->signing()->seal($envelope, $pdf);
-save(Signing::toJson($sealed['transition']['envelope']), Signing::toJson($sealed['transition']['events']), $sealed['pdf'], $sealed['evidence']);
+save(Signing::toJson($sealed['transition']['envelope']), Signing::toJson($sealed['transition']['events']), $loadedVersion, $sealed['pdf'], $sealed['evidence']);
 ```
 
-Also: `preparePdf` (your own PDF and fields), `revoke`, `void`, `voidCopy`, `effects` and `verify`
-(returns nothing; a refusal throws `ApiException`, whose `extensions()` holds the problem's other
+Also: `preparePdf` (your own PDF and fields, each with a required `mark` and no `anchorId`),
+`revoke`, `void`, `voidCopy`, `effects` and `verify` (`verify($envelope)` checks only the seal;
+`verify($envelope, [])` sends `"events":[]` and checks the chain; it returns nothing; a refusal throws `ApiException`, whose `extensions()` holds the problem's other
 members such as `max`, `expected`, `maxBytes`, `seq` and `diagnostics`). See
 [docs/signing-library.md](../../docs/signing-library.md).
 
