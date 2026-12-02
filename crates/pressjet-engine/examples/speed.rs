@@ -242,20 +242,30 @@ fn time(name: &str, input: &Input, runs: usize, json_output: bool) {
     }
 }
 
-fn builtin() -> Vec<(String, Input)> {
+/// A case's name and the function that builds its input. Inputs are built only for the cases that
+/// run, so `--only` does not put the other cases' documents in the peak memory.
+type Case = (String, Box<dyn Fn() -> Input>);
+
+fn builtin() -> Vec<Case> {
     let native = |value: Value| Input::Native(serde_json::to_vec(&value).expect("JSON"));
-    let mut cases = Vec::new();
+    let mut cases: Vec<Case> = Vec::new();
 
     for rows in [30, 330, 1_650, 6_600] {
-        cases.push((format!("invoice-{rows}"), native(invoice(rows))));
+        cases.push((format!("invoice-{rows}"), Box::new(move || native(invoice(rows)))));
     }
     for sections in [12, 240] {
-        cases.push((format!("report-{sections}"), native(report(sections))));
+        cases.push((format!("report-{sections}"), Box::new(move || native(report(sections)))));
     }
     for rows in [1, 100, 500, 8_000] {
-        cases.push((format!("html-invoice-{rows}"), Input::Html(html_invoice(rows, None))));
+        cases.push((
+            format!("html-invoice-{rows}"),
+            Box::new(move || Input::Html(html_invoice(rows, None))),
+        ));
     }
-    cases.push(("invoice-logo-png".into(), Input::Html(html_invoice(30, Some(&logo_png())))));
+    cases.push((
+        "invoice-logo-png".into(),
+        Box::new(|| Input::Html(html_invoice(30, Some(&logo_png())))),
+    ));
 
     cases
 }
@@ -286,22 +296,29 @@ fn main() {
             .file_name()
             .map_or(file.to_owned(), |n| n.to_string_lossy().into())
     };
-    let mut cases = if files.is_empty() && html_files.is_empty() { builtin() } else { Vec::new() };
+    let mut cases: Vec<Case> =
+        if files.is_empty() && html_files.is_empty() { builtin() } else { Vec::new() };
 
     for file in html_files {
-        let html = std::fs::read_to_string(&file).expect("a readable HTML file");
-        cases.push((named(&file), Input::Html(html)));
+        cases.push((
+            named(&file),
+            Box::new(move || {
+                Input::Html(std::fs::read_to_string(&file).expect("a readable HTML file"))
+            }),
+        ));
     }
     for file in files {
-        cases
-            .push((named(&file), Input::Native(std::fs::read(&file).expect("a readable request"))));
+        cases.push((
+            named(&file),
+            Box::new(move || Input::Native(std::fs::read(&file).expect("a readable request"))),
+        ));
     }
     if let Some(only) = &only {
         cases.retain(|(name, _)| name == only);
         assert!(!cases.is_empty(), "no case named {only}");
     }
 
-    for (name, input) in &cases {
-        time(name, input, runs, json_output);
+    for (name, build) in &cases {
+        time(name, &build(), runs, json_output);
     }
 }

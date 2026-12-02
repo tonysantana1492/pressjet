@@ -52,8 +52,11 @@ def instructions(path):
     for line in open(path):
         fields = line.split(",")
         if len(fields) > 2 and "instructions" in fields[2]:
+            if not fields[0].strip().isdigit():
+                raise SystemExit(f"perf could not count instructions in {path} ({fields[0].strip()}): "
+                                 "it needs a cpu_core PMU and --cap-add PERFMON as root")
             return int(fields[0])
-    raise SystemExit(f"no instruction count in {path}")
+    raise SystemExit(f"error: no instructions line in {path}; perf stat did not report the event")
 
 
 result = []

@@ -58,5 +58,27 @@ class CheckTests(unittest.TestCase):
         self.assertIn("b missing", result.stdout)
 
 
+class MetricTests(unittest.TestCase):
+    def test_zero_baseline_metric_fails(self):
+        result = run([case("a", instructions=0)], [case("a")])
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("a instructions", result.stdout)
+        self.assertNotIn("Traceback", result.stderr)
+
+    def test_zero_candidate_metric_fails(self):
+        result = run([case("a")], [case("a", peak=0)])
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("a peak_kib", result.stdout)
+
+    def test_missing_metric_fails_without_a_traceback(self):
+        broken = case("a")
+        del broken["instructions"]
+        for base, cand in (([broken], [case("a")]), ([case("a")], [broken])):
+            result = run(base, cand)
+            self.assertEqual(result.returncode, 1)
+            self.assertIn("a instructions", result.stdout)
+            self.assertNotIn("Traceback", result.stderr)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -3,7 +3,7 @@
  "recorded_at_commit": "5ac3e7f",
  "cpu": "12th Gen Intel(R) Core(TM) i7-1265U",
  "pinned_cpu": 2,
- "passes": "instructions and peak_kib: minimum over 2 passes (agree within 0.15%); wall times: minimum over 8 passes on a busy machine (informational only)",
+ "passes": "instructions and peak_kib: minimum over 2 passes (instructions within 0.21%, peak_kib within 1.7%); wall times: minimum over 8 earlier passes on a busy machine (informational only)",
  "cases": [
   {
    "name": "invoice-30",
@@ -11,8 +11,8 @@
    "median_ms": 1.108,
    "min_ms": 1.062,
    "cpu_ms": 1.133,
-   "peak_kib": 84120,
-   "instructions": 12143462
+   "peak_kib": 22576,
+   "instructions": 12142999
   },
   {
    "name": "invoice-330",
@@ -20,8 +20,8 @@
    "median_ms": 11.213,
    "min_ms": 10.97,
    "cpu_ms": 11.194,
-   "peak_kib": 83936,
-   "instructions": 135417011
+   "peak_kib": 31256,
+   "instructions": 135436574
   },
   {
    "name": "invoice-1650",
@@ -29,8 +29,8 @@
    "median_ms": 60.541,
    "min_ms": 59.057,
    "cpu_ms": 60.83,
-   "peak_kib": 84012,
-   "instructions": 687709211
+   "peak_kib": 62140,
+   "instructions": 687583155
   },
   {
    "name": "invoice-6600",
@@ -38,8 +38,8 @@
    "median_ms": 268.14,
    "min_ms": 261.059,
    "cpu_ms": 274.492,
-   "peak_kib": 179900,
-   "instructions": 2786282444
+   "peak_kib": 180900,
+   "instructions": 2786001817
   },
   {
    "name": "report-12",
@@ -47,8 +47,8 @@
    "median_ms": 1.876,
    "min_ms": 1.809,
    "cpu_ms": 1.866,
-   "peak_kib": 84096,
-   "instructions": 17198556
+   "peak_kib": 22432,
+   "instructions": 17189654
   },
   {
    "name": "report-240",
@@ -56,8 +56,8 @@
    "median_ms": 32.848,
    "min_ms": 31.43,
    "cpu_ms": 32.72,
-   "peak_kib": 83964,
-   "instructions": 278470381
+   "peak_kib": 26444,
+   "instructions": 278464125
   },
   {
    "name": "html-invoice-1",
@@ -65,8 +65,8 @@
    "median_ms": 0.715,
    "min_ms": 0.689,
    "cpu_ms": 0.8,
-   "peak_kib": 84668,
-   "instructions": 6322849
+   "peak_kib": 22740,
+   "instructions": 6323723
   },
   {
    "name": "html-invoice-100",
@@ -74,8 +74,8 @@
    "median_ms": 11.963,
    "min_ms": 11.656,
    "cpu_ms": 13.46,
-   "peak_kib": 84592,
-   "instructions": 160484658
+   "peak_kib": 28084,
+   "instructions": 160471729
   },
   {
    "name": "html-invoice-500",
@@ -83,8 +83,8 @@
    "median_ms": 62.841,
    "min_ms": 61.922,
    "cpu_ms": 64.444,
-   "peak_kib": 84648,
-   "instructions": 823253974
+   "peak_kib": 50512,
+   "instructions": 823184965
   },
   {
    "name": "html-invoice-8000",
@@ -92,8 +92,8 @@
    "median_ms": 2046.086,
    "min_ms": 1567.999,
    "cpu_ms": 2090.402,
-   "peak_kib": 474368,
-   "instructions": 16325172118
+   "peak_kib": 474176,
+   "instructions": 16324420719
   },
   {
    "name": "invoice-logo-png",
@@ -101,8 +101,12 @@
    "median_ms": 4.778,
    "min_ms": 4.635,
    "cpu_ms": 4.865,
-   "peak_kib": 84840,
-   "instructions": 62398029
+   "peak_kib": 25072,
+   "instructions": 62380964
   }
- ]
+ ],
+ "floor_peak_kib_runs0": {
+  "invoice-30": 22520,
+  "invoice-6600": 177436
+ }
 }

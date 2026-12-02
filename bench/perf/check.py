@@ -35,8 +35,13 @@ def main():
             failures += 1
             continue
         for metric in METRICS:
-            ratio = candidate[name][metric] / base[metric] if base[metric] else 1.0
-            detail = f"{ratio:.3f} ({base[metric]} -> {candidate[name][metric]})"
+            old, new = base.get(metric), candidate[name].get(metric)
+            if not old or not new:
+                print(f"{name} {metric} is zero or missing ({old} -> {new})")
+                failures += 1
+                continue
+            ratio = new / old
+            detail = f"{ratio:.3f} ({old} -> {new})"
             if ratio > args.max_ratio:
                 print(f"{name} {metric} {detail} exceeds max {args.max_ratio}")
                 failures += 1

@@ -9,7 +9,7 @@ targets must reach its target ratio.
 On the development machine (i7-1265U with other containers and the desktop running) the wall time of
 the same case varied by 140 % to 390 % between passes (invoice-1650: 60 to 181 ms), even pinned to one
 core with a warm-up. A 3 % wall-time gate cannot work there. Retired user-space instructions per
-render are deterministic: two complete passes agreed within 0.15 % on every case. So `check.py`
+render are deterministic: two complete passes agreed within 0.21 % on every case. So `check.py`
 gates `instructions` and `peak_kib`; `median_ms` and `cpu_ms` are recorded and printed as `info`
 and never fail the check. Instructions measure work, not cache or memory behaviour, so an
 optimisation that only improves locality is judged by a quiet-machine timing run (below).
@@ -52,9 +52,10 @@ and rendered in the timed region (compile plus render, as the CLI does). `invoic
 - `median_ms`, `min_ms`: wall time of one render (after 2 warm-up renders). Counting the pages of the
   output is outside the timed region. Informational.
 - `cpu_ms`: mean on-CPU time of the timed thread per run, from `/proc/thread-self/schedstat`.
-- `peak_kib`: the process `VmHWM` read after the timed runs and before the single page count. It
-  includes the binary and fonts (about 85 MB for small cases), the case input, compile, render and
-  the warm-up runs. It does not include the lopdf load used to count pages.
+- `peak_kib`: the process `VmHWM` read after the timed runs and before the single page count. Only
+  the selected case's input is built, so it covers the binary and fonts (about 22 MB floor, the
+  `--runs 0` peak), the case input, compile, render and the warm-up runs. It jitters by up to about
+  1.7 % between processes on small cases (allocator and page-cache effects), inside the 3 % gate. It does not include the lopdf load used to count pages.
 - `check.py` fails when `instructions` or `peak_kib` of any case is above `--max-ratio` (default
   1.03) times the baseline, or a baseline case is missing; `--target-ratio R` also fails every one
   of those metrics above `R`, one line per missed case and metric.
@@ -65,5 +66,5 @@ and rendered in the timed region (compile plus render, as the CLI does). `invoic
 crates have not changed between `c05ade5` and the commit that recorded it (only the server, docs
 and bench), so the current tree's engine is the same code. It was measured on an Intel i7-1265U, one P-core
 (CPU 2). `instructions` and `peak_kib` are the minimum of two complete passes, which agreed within
-0.15 %; `median_ms`, `min_ms` and `cpu_ms` are the per-case minimum over 8 passes on a busy machine
+0.21 %; `median_ms`, `min_ms` and `cpu_ms` are the per-case minimum over 8 passes on a busy machine
 and are only indicative. Re-record with `bench/perf/run.sh bench/perf/baseline-c05ade5.json`.
