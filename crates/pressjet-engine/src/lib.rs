@@ -43,6 +43,7 @@ mod template;
 mod verification;
 
 pub use acroform::{FormError, export_form_values, import_form_values};
+pub use envelope::job::run_job as run_signing;
 pub use envelope::valid_signing_name;
 #[doc(hidden)]
 pub use envelope::{MAX_SIGNING_PARTICIPANTS, SigningField, SigningMark};

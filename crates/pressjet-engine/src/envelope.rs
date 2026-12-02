@@ -33,6 +33,7 @@ mod documents;
 mod error;
 mod fields;
 mod instant;
+pub mod job;
 mod keys;
 mod model;
 mod prepare;
@@ -64,6 +65,7 @@ mod tests {
     mod chain;
     mod documents;
     mod foundations;
+    mod job;
     mod pilot;
     mod prepare;
     mod rules;
