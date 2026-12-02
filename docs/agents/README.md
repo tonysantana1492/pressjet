@@ -72,7 +72,9 @@ URI to `resources/read`, or download the raw bytes with an authenticated GET to 
 URI and download path.
 
 Tools run with the key's existing operation permissions, rate limit and admission limits.
-Signing requires the server's certificate and permission to sign. Browser clients also need an
+Signing requires the server's certificate and a key whose `operations` list `sign`. Over HTTP,
+`signingTime` is optional: the signature records the server's clock, and a time more than 300
+seconds from it is refused. Browser clients also need an
 origin listed for their key. Files belong to the credential that created them. With authentication
 disabled, callers share one anonymous identity. Tool calls and downloads use the server's memory.
 Each key may hold up to 32 files and 16 MiB of artifacts, and each instance up to 256 files and

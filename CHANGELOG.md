@@ -28,7 +28,8 @@ All notable changes are listed here. The format follows
 - **Breaking:** `/v1/sign` and the HTTP server's MCP `sign_pdf` tool record the server's clock as
   the signing time. A `signingTime` more than 300 seconds from it is refused with
   `400 invalid_request`; one within that window is replaced by the server's time, and the field
-  may now be left out.
+  may now be left out (the HTTP MCP `sign_pdf` schema no longer requires it). Signed answers are
+  not kept in the result cache, so each request gets a new signature.
 - MCP artifacts have a per-key quota of 32 files and 16 MiB (instance totals stay 256 files and
   64 MiB). Going over it removes that key's own oldest files first, and one artifact or group over
   the quota is refused with 422 `limit_exceeded`.

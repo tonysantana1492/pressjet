@@ -327,11 +327,14 @@ paths:
                 signature:
                   type: object
                   additionalProperties: false
-                  required: [name, reason, signingTime]
+                  required: [name, reason]
                   properties:
                     name: { type: string, minLength: 1, maxLength: 300 }
                     reason: { type: string, minLength: 1, maxLength: 300 }
-                    signingTime: { type: string, format: date-time }
+                    signingTime:
+                      type: string
+                      format: date-time
+                      description: Optional. The server records its own clock; a value more than 300 seconds from it is refused.
                     certify: { type: boolean, description: Mark the PDF final with a certification signature. }
       responses:
         "200":

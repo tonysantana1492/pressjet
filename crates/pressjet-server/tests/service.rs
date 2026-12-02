@@ -2036,26 +2036,57 @@ fn a_worker_is_replaced_after_signing() {
         thread::sleep(Duration::from_millis(20));
     }
 
-    // Jobs queued behind a sign job run on the fresh worker.
-    let replies: Vec<Reply> = thread::scope(|scope| {
+    // Jobs queued behind a sign job run on the worker that replaces it. The sign request differs
+    // from the first one and goes first, so it is a job of its own, not an earlier answer.
+    let (queued_sign, replies) = thread::scope(|scope| {
         let server = &server;
         let pdf = &pdf.body;
-        let mut handles = vec![scope.spawn(move || {
-            server.post("/v1/sign", &sign_body(pdf, Some(&rfc3339(epoch_seconds()))))
-        })];
+        let mut body = sign_body(pdf, Some(&rfc3339(epoch_seconds())));
 
-        for index in 0..4 {
-            handles.push(scope.spawn(move || {
-                server.post("/v1/generate", &generate_body(&format!("Queued {index}")))
-            }));
-        }
+        body["signature"]["reason"] = json!("Queued approval");
 
-        handles.into_iter().map(|handle| handle.join().expect("a reply")).collect()
+        let sign = scope.spawn(move || server.post("/v1/sign", &body));
+
+        thread::sleep(Duration::from_millis(20));
+
+        let handles: Vec<_> = (0..4)
+            .map(|index| {
+                scope.spawn(move || {
+                    server.post("/v1/generate", &generate_body(&format!("Queued {index}")))
+                })
+            })
+            .collect();
+        let replies: Vec<Reply> =
+            handles.into_iter().map(|handle| handle.join().expect("a reply")).collect();
+
+        (sign.join().expect("a reply"), replies)
     });
+
+    assert_eq!(queued_sign.status, 200, "{}", said(&queued_sign));
+    assert_eq!(queued_sign.header("x-pressjet-served"), "rendered");
 
     for reply in &replies {
         assert_eq!(reply.status, 200, "{}", said(reply));
     }
+}
+
+#[test]
+fn a_signed_answer_is_never_served_from_the_cache() {
+    let server = Server::signing(&[]);
+    let pdf = server.post("/v1/generate", &generate_body("Lease"));
+    let body = sign_body(&pdf.body, None);
+    let first = server.post("/v1/sign", &body);
+    let second = server.post("/v1/sign", &body);
+
+    assert_eq!((first.status, second.status), (200, 200), "{}", said(&second));
+    assert_eq!(first.header("x-pressjet-served"), "rendered");
+    assert_eq!(second.header("x-pressjet-served"), "rendered");
+
+    // Other answers are still cached.
+    assert_eq!(
+        server.post("/v1/generate", &generate_body("Lease")).header("x-pressjet-served"),
+        "cache"
+    );
 }
 
 #[test]
@@ -2084,6 +2115,7 @@ fn a_backdated_signing_time_is_refused() {
 
     let moment = signature_time(&signed.body);
 
+    // PDF dates of this fixed form (`D:YYYYMMDDHHmmSSZ`, UTC) sort as text in time order.
     assert!(
         moment >= pdf_date(started - 1) && moment <= pdf_date(epoch_seconds() + 1),
         "the signature says {moment}, the caller asked for {}",
@@ -2217,4 +2249,118 @@ fn disabled_auth_with_a_signer_refuses_to_start() {
     assert!(
         info["operations"].as_array().is_some_and(|operations| operations.contains(&json!("sign")))
     );
+}
+
+impl Server {
+    /// One MCP request over HTTP (the 2025-11-25 revision) as `key`.
+    fn mcp(&self, key: &str, method: &str, params: Value) -> Reply {
+        let authorization = format!("Bearer {key}");
+        let body = json!({ "jsonrpc": "2.0", "id": 7, "method": method, "params": params });
+
+        self.request(
+            "POST",
+            "/mcp",
+            Some(body.to_string().as_bytes()),
+            &[
+                ("authorization", &authorization),
+                ("content-type", "application/json"),
+                ("accept", "application/json, text/event-stream"),
+                ("mcp-protocol-version", "2025-11-25"),
+            ],
+        )
+    }
+
+    fn mcp_tools(&self, key: &str) -> Vec<Value> {
+        let reply = self.mcp(key, "tools/list", json!({}));
+
+        assert_eq!(reply.status, 200, "{}", said(&reply));
+        reply.json()["result"]["tools"].as_array().expect("a tool list").clone()
+    }
+}
+
+#[test]
+fn mcp_signing_needs_the_sign_operation_and_takes_the_server_clock() {
+    let directory =
+        std::env::temp_dir().join(format!("pressjet-mcp-signing-{}", std::process::id()));
+
+    std::fs::create_dir_all(&directory).expect("a directory");
+
+    let file = directory.join("keys.json");
+    let (plain, plain_entry) = new_key(&["--id", "plain"]);
+    let (signer, mut signer_entry) = new_key(&["--id", "signer"]);
+
+    signer_entry["operations"] = json!(["generate", "sign"]);
+    std::fs::write(&file, json!({ "keys": [plain_entry, signer_entry] }).to_string())
+        .expect("the key file");
+
+    let server = Server::signing(&[("PRESSJET_API_KEYS_FILE", file.to_str().expect("a path"))]);
+    let names = |tools: &[Value]| -> Vec<String> {
+        tools.iter().filter_map(|tool| tool["name"].as_str().map(str::to_owned)).collect()
+    };
+
+    // A key without `sign` neither sees nor calls the signing tool.
+    let plain_tools = names(&server.mcp_tools(&plain));
+
+    assert!(plain_tools.contains(&"render_document".into()), "{plain_tools:?}");
+    assert!(!plain_tools.contains(&"sign_pdf".into()), "{plain_tools:?}");
+
+    let refused = server.mcp(
+        &plain,
+        "tools/call",
+        json!({ "name": "sign_pdf", "arguments": { "pdf": "pressjet://artifacts/0", "signature": { "name": "A", "reason": "B" } } }),
+    );
+
+    assert_eq!(refused.status, 403, "{}", said(&refused));
+
+    // A key that lists `sign` sees the tool; the signing time is optional there.
+    let tools = server.mcp_tools(&signer);
+    let sign = tools.iter().find(|tool| tool["name"] == "sign_pdf").expect("sign_pdf is listed");
+
+    assert_eq!(
+        sign["inputSchema"]["properties"]["signature"]["required"],
+        json!(["name", "reason"])
+    );
+
+    let call = |arguments: Value| {
+        let reply = server.mcp(
+            &signer,
+            "tools/call",
+            json!({ "name": "sign_pdf", "arguments": arguments }),
+        );
+
+        assert_eq!(reply.status, 200, "{}", said(&reply));
+        reply.json()["result"].clone()
+    };
+    let rendered = server.mcp(
+        &signer,
+        "tools/call",
+        json!({ "name": "render_document", "arguments": { "document": layout("Lease") } }),
+    );
+
+    assert_eq!(rendered.status, 200, "{}", said(&rendered));
+
+    let uri = rendered.json()["result"]["structuredContent"]["uri"]
+        .as_str()
+        .expect("a PDF resource")
+        .to_owned();
+    let started = epoch_seconds();
+    let signed = call(json!({ "pdf": uri, "signature": { "name": "Ada", "reason": "Approved" } }));
+
+    assert_ne!(signed["isError"], true, "{signed}");
+
+    let path = signed["structuredContent"]["downloadPath"].as_str().expect("a download path");
+    let authorization = format!("Bearer {signer}");
+    let download = server.request("GET", path, None, &[("authorization", &authorization)]);
+
+    assert_eq!(download.status, 200);
+    // PDF dates of this fixed form sort as text in time order.
+    assert!(signature_time(&download.body) >= pdf_date(started - 1));
+
+    let backdated = call(json!({
+        "pdf": uri, "signature": { "name": "Ada", "reason": "Approved", "signingTime": "2020-01-01T00:00:00Z" }
+    }));
+
+    assert_eq!(backdated["isError"], true, "{backdated}");
+
+    let _ = std::fs::remove_dir_all(&directory);
 }

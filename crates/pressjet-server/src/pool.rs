@@ -47,6 +47,12 @@ impl Failure {
     }
 }
 
+/// Whether the answer to `operation` may be kept in the result cache. A signed PDF records the
+/// moment it was signed, so a later request always gets a new signature.
+fn cacheable(operation: Operation) -> bool {
+    !matches!(operation, Operation::Sign | Operation::SealSigning)
+}
+
 /// Whether an HTML request asks for the reference layout service instead of the native
 /// compiler, which every worker runs.
 pub fn reference_engine(body: &[u8]) -> bool {
@@ -631,7 +637,9 @@ impl Pool {
                 return Err(SHUTTING_DOWN);
             }
 
-            if let Some(bytes) = state.cache.get(&key, Instant::now()) {
+            if cacheable(operation)
+                && let Some(bytes) = state.cache.get(&key, Instant::now())
+            {
                 shared.cache_hits.fetch_add(1, Ordering::Relaxed);
 
                 return Ok((bytes, Served::Cache));
@@ -664,7 +672,9 @@ impl Pool {
 
                     state.pending.remove(&key);
 
-                    if let (Ok((bytes, _)), false) = (&outcome, state.closed) {
+                    if let (Ok((bytes, _)), false, true) =
+                        (&outcome, state.closed, cacheable(operation))
+                    {
                         state.cache.store(key, bytes.clone(), Instant::now(), &pool.shared.config);
                     }
 
