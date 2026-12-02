@@ -25,6 +25,7 @@ Pass `Authorization: Bearer <key>` with requests to protected routes. JSON reque
 | `POST /v1/draw` | Render text that flows across pages |
 | `POST /v1/merge` | Combine PDFs |
 | `POST /v1/rasterize` | Render existing PDF pages as images |
+| `POST /v1/stamp` | Put images, text or a watermark on a PDF |
 | `POST /v1/sign` | Sign a PDF with a deployment certificate |
 | `POST /v1/verify` | Verify a [PressJet page code](verification.md) |
 

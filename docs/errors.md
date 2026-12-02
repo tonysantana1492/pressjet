@@ -36,6 +36,8 @@ The SDKs raise these as typed errors with the same fields, and retry the ones ma
 | <a id="shutting-down"></a>`shutting_down` | 503 | The server is stopping. | Retried. |
 | <a id="html-not-configured"></a>`html_not_configured` | 501 | The HTML service is disabled. | Enable the HTML Compose overlay. |
 | <a id="signing-not-configured"></a>`signing_not_configured` | 501 | The server has no signing certificate. | Configure `PRESSJET_SIGNING_P12_BASE64`. |
+| <a id="pdf-already-signed"></a>`pdf_already_signed` | 422 | The PDF carries a signature, a timestamp or a permissions dictionary; drawing on it would invalidate it. | Stamp before signing. |
+| <a id="pdf-has-form-fields"></a>`pdf_has_form_fields` | 422 | The PDF has interactive form fields. | Flatten the form, then stamp. |
 | <a id="invalid-request"></a>`invalid_request` | 400 | The body is not JSON, lacks `"version": 1`, or has an unknown field. | Read `detail`. |
 | <a id="invalid-document"></a>`invalid_document` | 422 | The document, flow, PDF or options cannot be rendered: an unknown style, a misplaced node, a corrupt image or PDF. | Read `detail`; validate against [the schema](../spec/document.schema.json). |
 | <a id="limit-exceeded"></a>`limit_exceeded` | 422 | The request is valid but exceeds a server limit: pages, nodes, pixels or output size. | Split the document or raise the limit on your server. |

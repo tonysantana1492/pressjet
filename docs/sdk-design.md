@@ -70,6 +70,7 @@ Methods (each takes per-call options to override the timeout and add headers, wh
 | `draw(flow, appendPdfs?)` | `POST /v1/draw` `{version, flow, appendPdfs?}` | PDF bytes |
 | `merge(pdfs)` | `POST /v1/merge` `{version, pdfs}` | PDF bytes |
 | `rasterize(bytes, options?)` | `POST /v1/rasterize` `{version, bytes, options}` | `{ totalPages, pages }` as in preview |
+| `stamp(pdf, { images?, marks?, watermark? })` | `POST /v1/stamp` `{version, pdf, images?, marks?, watermark?}` | PDF bytes |
 | `sign(pdf, { name, reason, signingTime })` | `POST /v1/sign` | PDF bytes |
 | `info()` | `GET /v1/info` | the server's capabilities |
 | `health()` | `GET /health` | `{ status, version }` |

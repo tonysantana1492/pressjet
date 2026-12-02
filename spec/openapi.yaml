@@ -336,6 +336,64 @@ paths:
             application/pdf:
               schema: { type: string, format: binary }
         default: { $ref: "#/components/responses/Problem" }
+  /v1/stamp:
+    post:
+      operationId: stamp
+      summary: Put images, text or a watermark on an unsigned PDF
+      description: |
+        Marks are placed in points from the top-left of the page as `/v1/rasterize` draws it:
+        a mark at `x, y` appears at pixel `x × scale, y × scale`. Each mark has exactly one of
+        `image` (an index into `images`) or `text`. At least one mark or a watermark is
+        required. The result is not signed. Refused with 422 `pdf_already_signed` when the PDF
+        carries a signature, a timestamp or a permissions dictionary, and with 422
+        `pdf_has_form_fields` when it has form fields.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [version, pdf]
+              properties:
+                version: { $ref: "#/components/schemas/Version" }
+                pdf: { $ref: "#/components/schemas/Base64" }
+                images:
+                  type: array
+                  maxItems: 32
+                  description: PNG images, each at most 128 KiB and 1,000,000 pixels.
+                  items: { $ref: "#/components/schemas/Base64" }
+                marks:
+                  type: array
+                  maxItems: 256
+                  items:
+                    type: object
+                    required: [page, x, y, width, height]
+                    properties:
+                      page: { type: integer, minimum: 1 }
+                      x: { type: number }
+                      y: { type: number }
+                      width: { type: number, exclusiveMinimum: 0 }
+                      height: { type: number, exclusiveMinimum: 0 }
+                      image: { type: integer, minimum: 0, description: Index into images. }
+                      text: { type: string, minLength: 1, maxLength: 64, description: Latin-1 text, trimmed. }
+                    oneOf:
+                      - required: [image]
+                      - required: [text]
+                    additionalProperties: false
+                watermark:
+                  type: object
+                  additionalProperties: false
+                  required: [label]
+                  properties:
+                    label: { type: string, minLength: 1, maxLength: 24, description: Latin-1 text. }
+      responses:
+        "200":
+          description: The stamped PDF, not signed.
+          content:
+            application/pdf:
+              schema: { type: string, format: binary }
+        default: { $ref: "#/components/responses/Problem" }
   /v1/verify:
     post:
       operationId: verify
@@ -617,7 +675,7 @@ components:
         protocolVersion: { type: integer }
         operations:
           type: array
-          items: { type: string, enum: [generate, draw, merge, preview, rasterize, sign, html, check, verify, template-render] }
+          items: { type: string, enum: [generate, draw, merge, preview, rasterize, sign, stamp, html, check, verify, template-render] }
         fonts: { type: array, items: { type: string } }
         verificationKey:
           type: [string, "null"]
@@ -668,6 +726,8 @@ components:
             - shutting_down
             - html_not_configured
             - signing_not_configured
+            - pdf_already_signed
+            - pdf_has_form_fields
             - invalid_request
             - invalid_idempotency_key
             - idempotency_conflict
