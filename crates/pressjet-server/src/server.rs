@@ -217,10 +217,7 @@ impl App {
 
         App {
             multipart_slots: Arc::new(tokio::sync::Semaphore::new(config.workers)),
-            response_bytes: ByteBudget::new(
-                config.maximum_inflight_response_bytes,
-                config.maximum_inflight_response_bytes_per_key,
-            ),
+            response_bytes: ByteBudget::new(config.maximum_inflight_response_bytes),
             config,
             artifacts: Mutex::default(),
             templates,
@@ -490,8 +487,11 @@ impl App {
         // The answer counts against the in-flight byte budget and the key's share of it, waiting
         // for room until the job's deadline, and keeps the request admitted until the client has
         // taken it.
-        let reserved =
-            self.response_bytes.reserve(&key.id, bytes.len(), queued + config.timeout).await?;
+        let share = config.response_byte_share(self.key_ring().len());
+        let reserved = self
+            .response_bytes
+            .reserve(&key.id, share, bytes.len(), queued + config.timeout)
+            .await?;
 
         exchange.bytes_out = Some(bytes.len());
 

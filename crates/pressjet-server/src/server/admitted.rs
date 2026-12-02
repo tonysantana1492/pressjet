@@ -36,7 +36,6 @@ pub(super) struct ByteBudget {
 
 struct Shared {
     capacity: usize,
-    per_key: usize,
     state: Mutex<State>,
     released: Notify,
 }
@@ -78,27 +77,26 @@ impl Drop for Held {
 }
 
 impl ByteBudget {
-    /// A budget of `capacity` bytes, of which one key may hold `per_key`.
-    pub(super) fn new(capacity: usize, per_key: usize) -> ByteBudget {
-        let per_key = per_key.min(capacity);
+    /// A budget of `capacity` bytes.
+    pub(super) fn new(capacity: usize) -> ByteBudget {
         let state = Mutex::default();
 
-        ByteBudget {
-            shared: Arc::new(Shared { capacity, per_key, state, released: Notify::new() }),
-        }
+        ByteBudget { shared: Arc::new(Shared { capacity, state, released: Notify::new() }) }
     }
 
-    /// Takes room for `size` bytes of `key`'s answer. A key over its share is refused with
-    /// `429 rate_limited`; otherwise the answer waits until it fits, and is refused with
-    /// `503 server_busy` if it does not by `deadline`.
+    /// Takes room for `size` bytes of `key`'s answer, where the key may hold `share` bytes in
+    /// all. A key over its share is refused with `429 rate_limited`; otherwise the answer waits
+    /// until it fits, and is refused with `503 server_busy` if it does not by `deadline`.
     pub(super) async fn reserve(
         &self,
         key: &str,
+        share: usize,
         size: usize,
         deadline: Instant,
     ) -> Result<ByteBudgetGuard, Failure> {
         // A key's share holds the largest answer, so one answer alone always fits.
-        let size = size.min(self.shared.per_key);
+        let share = share.min(self.shared.capacity);
+        let size = size.min(share);
 
         loop {
             let released = self.shared.released.notified();
@@ -107,7 +105,7 @@ impl ByteBudget {
             // Registered before looking, so a release between the look and the wait is seen.
             released.as_mut().enable();
 
-            if let Some(guard) = self.try_reserve(key, size)? {
+            if let Some(guard) = self.try_reserve(key, share, size)? {
                 return Ok(guard);
             }
 
@@ -117,12 +115,17 @@ impl ByteBudget {
         }
     }
 
-    fn try_reserve(&self, key: &str, size: usize) -> Result<Option<ByteBudgetGuard>, Failure> {
+    fn try_reserve(
+        &self,
+        key: &str,
+        share: usize,
+        size: usize,
+    ) -> Result<Option<ByteBudgetGuard>, Failure> {
         let shared = &self.shared;
         let mut state = shared.state.lock().expect("response bytes");
         let held = state.keys.get(key).copied().unwrap_or(0);
 
-        if held + size > shared.per_key {
+        if held + size > share {
             let detail =
                 format!("This API key already has {held} bytes of answers waiting for its clients");
 
@@ -237,40 +240,41 @@ mod tests {
 
     #[tokio::test(start_paused = true)]
     async fn the_budget_waits_for_room_then_refuses() {
-        let budget = ByteBudget::new(100, 100);
-        let held = budget.reserve("a", 80, Instant::now()).await.ok();
+        let budget = ByteBudget::new(100);
+        let held = budget.reserve("a", 100, 80, Instant::now()).await.ok();
         let deadline = Instant::now() + Duration::from_secs(5);
-        let refused = budget.reserve("b", 30, deadline).await.err().map(|failure| failure.code);
+        let refused =
+            budget.reserve("b", 100, 30, deadline).await.err().map(|failure| failure.code);
 
         assert_eq!(refused, Some("server_busy"));
         assert_eq!(Instant::now(), deadline);
 
         drop(held);
-        assert!(budget.reserve("b", 100, Instant::now()).await.is_ok());
+        assert!(budget.reserve("b", 100, 100, Instant::now()).await.is_ok());
     }
 
     #[tokio::test(start_paused = true)]
     async fn a_key_over_its_share_is_refused_at_once_and_others_still_fit() {
-        let budget = ByteBudget::new(100, 40);
+        let budget = ByteBudget::new(100);
         let later = Instant::now() + Duration::from_secs(5);
-        let _held = budget.reserve("a", 40, later).await.unwrap();
-        let refused = budget.reserve("a", 1, later).await.err().map(|failure| failure.status);
+        let _held = budget.reserve("a", 40, 40, later).await.unwrap();
+        let refused = budget.reserve("a", 40, 1, later).await.err().map(|failure| failure.status);
 
         assert_eq!(refused, Some(429));
-        assert!(budget.reserve("b", 40, Instant::now()).await.is_ok());
+        assert!(budget.reserve("b", 40, 40, Instant::now()).await.is_ok());
     }
 
     #[tokio::test(start_paused = true)]
     async fn an_answer_that_fits_does_not_wait_behind_a_larger_one() {
-        let budget = Arc::new(ByteBudget::new(100, 100));
-        let held = budget.reserve("a", 60, Instant::now()).await.unwrap();
+        let budget = Arc::new(ByteBudget::new(100));
+        let held = budget.reserve("a", 100, 60, Instant::now()).await.unwrap();
         let waiting = budget.clone();
         let large = tokio::spawn(async move {
-            waiting.reserve("b", 60, Instant::now() + Duration::from_secs(5)).await.is_ok()
+            waiting.reserve("b", 100, 60, Instant::now() + Duration::from_secs(5)).await.is_ok()
         });
 
         tokio::task::yield_now().await;
-        assert!(budget.reserve("c", 40, Instant::now()).await.is_ok());
+        assert!(budget.reserve("c", 100, 40, Instant::now()).await.is_ok());
 
         // Released room goes to the waiter.
         drop(held);

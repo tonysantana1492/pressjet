@@ -1581,3 +1581,36 @@ fn a_small_answer_is_not_held_behind_a_large_one_waiting_for_room() {
         assert_eq!(large.join().expect("a reply"), (200, true));
     });
 }
+
+#[test]
+fn one_configured_key_may_use_the_whole_budget() {
+    let variables = [
+        ("PRESSJET_MAX_QUEUE", "8"),
+        ("PRESSJET_MAX_REQUEST_BYTES", "33554432"),
+        ("PRESSJET_MAX_RESPONSE_BYTES", "20971520"),
+        ("PRESSJET_MAX_INFLIGHT_RESPONSE_BYTES", "41943040"),
+        ("PRESSJET_TIMEOUT_MS", "5000"),
+    ];
+
+    // A quarter of 40 MiB is less than two 16 MiB answers, but with a single key there is no
+    // other tenant to share with.
+    let server = Server::start(&variables);
+    let mut first = Raw::send(&server, "/v1/merge", &large_merge("first", 8));
+    let mut second = Raw::send(&server, "/v1/merge", &large_merge("second", 8));
+
+    assert_eq!((first.status, second.status), (200, 200));
+    assert_eq!(first.finish(0), first.length());
+    assert_eq!(second.finish(0), second.length());
+
+    // A share the operator sets applies even to a single key.
+    let mut explicit = variables.to_vec();
+
+    explicit.push(("PRESSJET_MAX_INFLIGHT_RESPONSE_BYTES_PER_KEY", "20971520"));
+
+    let server = Server::start(&explicit);
+    let mut first = Raw::send(&server, "/v1/merge", &large_merge("first", 8));
+    let second = Raw::send(&server, "/v1/merge", &large_merge("second", 8));
+
+    assert_eq!((first.status, second.status), (200, 429));
+    assert_eq!(first.finish(0), first.length());
+}

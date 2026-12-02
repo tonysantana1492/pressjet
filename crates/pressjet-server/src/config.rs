@@ -45,8 +45,9 @@ pub struct Config {
     pub minimum_write_rate: u64,
     /// Bytes of rendered answers held for their clients at once, across all requests.
     pub maximum_inflight_response_bytes: usize,
-    /// The part of those bytes one key may hold.
-    pub maximum_inflight_response_bytes_per_key: usize,
+    /// The part of those bytes one key may hold, when the operator sets it; see
+    /// [`Config::response_byte_share`].
+    pub maximum_inflight_response_bytes_per_key: Option<usize>,
     /// How long a request body may take to arrive once admitted.
     pub body_timeout: Duration,
     pub timeout: Duration,
@@ -190,6 +191,22 @@ pub(crate) fn signer() -> Result<Option<Arc<Signer>>, String> {
     })))
 }
 
+impl Config {
+    /// The bytes of answers one key may hold while `keys` keys are configured. With one key, or
+    /// none, there is no other tenant to share with, so that key may use the whole budget; with
+    /// more, each gets a quarter of it, or one largest answer if that is more. A share set by the
+    /// operator always applies.
+    pub fn response_byte_share(&self, keys: usize) -> usize {
+        let budget = self.maximum_inflight_response_bytes;
+
+        self.maximum_inflight_response_bytes_per_key.unwrap_or(if keys > 1 {
+            (budget / 4).max(self.limits.maximum_response_bytes)
+        } else {
+            budget
+        })
+    }
+}
+
 pub fn read() -> Result<Config, String> {
     read_modes(true, true)
 }
@@ -263,12 +280,18 @@ fn read_modes(authenticated: bool, signs: bool) -> Result<Config, String> {
         minimum_write_rate: integer("PRESSJET_MIN_WRITE_BYTES_PER_SECOND", 16_384, 0, 1 << 30)?
             as u64,
         maximum_inflight_response_bytes: inflight,
-        maximum_inflight_response_bytes_per_key: integer(
+        maximum_inflight_response_bytes_per_key: env::var_os(
             "PRESSJET_MAX_INFLIGHT_RESPONSE_BYTES_PER_KEY",
-            (inflight / 4).max(maximum_response_bytes),
-            maximum_response_bytes,
-            inflight,
-        )?,
+        )
+        .map(|_| {
+            integer(
+                "PRESSJET_MAX_INFLIGHT_RESPONSE_BYTES_PER_KEY",
+                0,
+                maximum_response_bytes,
+                inflight,
+            )
+        })
+        .transpose()?,
         body_timeout: Duration::from_millis(integer(
             "PRESSJET_BODY_TIMEOUT_MS",
             10_000,
