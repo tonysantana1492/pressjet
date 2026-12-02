@@ -1,6 +1,7 @@
 package pressjet
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -37,6 +38,39 @@ const (
 	CodePDFHasFormFields     ErrorCode = "pdf_has_form_fields"
 )
 
+// Codes of the signing routes (/v1/signing/*); `detail` says more, and some carry extension members in [Error].Extensions.
+const (
+	CodeClockBehind                ErrorCode = "clock_behind"
+	CodeConsentRequired            ErrorCode = "consent_required"
+	CodeDecisionAlreadyRecorded    ErrorCode = "decision_already_recorded"
+	CodeDeclineHasSignatureValues  ErrorCode = "decline_has_signature_values"
+	CodeDistinctRecipientsRequired ErrorCode = "distinct_recipients_required"
+	CodeEnvelopeClosed             ErrorCode = "envelope_closed"
+	CodeEnvelopeExpired            ErrorCode = "envelope_expired"
+	CodeEnvelopeSealInvalid        ErrorCode = "envelope_seal_invalid"
+	CodeEnvelopeVersionUnsupported ErrorCode = "envelope_version_unsupported"
+	CodeEventChainBroken           ErrorCode = "event_chain_broken"
+	CodeExpiryInvalid              ErrorCode = "expiry_invalid"
+	CodeIncompatibleTemplate       ErrorCode = "incompatible_template"
+	CodeInvitationInvalid          ErrorCode = "invitation_invalid"
+	CodeLayoutInvalid              ErrorCode = "layout_invalid"
+	CodePreparedPDFTooLarge        ErrorCode = "prepared_pdf_too_large"
+	CodePriorAcceptanceChanged     ErrorCode = "prior_acceptance_changed"
+	CodeRecipientCountMismatch     ErrorCode = "recipient_count_mismatch"
+	CodeRevisionHashMismatch       ErrorCode = "revision_hash_mismatch"
+	CodeSignatureImageInvalid      ErrorCode = "signature_image_invalid"
+	CodeSignatureImageMissing      ErrorCode = "signature_image_missing"
+	CodeSignatureInitialsInvalid   ErrorCode = "signature_initials_invalid"
+	CodeSignatureNameInvalid       ErrorCode = "signature_name_invalid"
+	CodeSignerCountInvalid         ErrorCode = "signer_count_invalid"
+	CodeSigningFailed              ErrorCode = "signing_failed"
+	CodeSigningFieldInvalid        ErrorCode = "signing_field_invalid"
+	CodeSigningKeysNotConfigured   ErrorCode = "signing_keys_not_configured"
+	CodeTemplateChanged            ErrorCode = "template_changed"
+	CodeVoidReasonInvalid          ErrorCode = "void_reason_invalid"
+	CodeWaitingForPreviousSigner   ErrorCode = "waiting_for_previous_signer"
+)
+
 // HTTPCode is the code given to an answer with this status that is not a problem document.
 func HTTPCode(status int) ErrorCode { return ErrorCode("http_" + strconv.Itoa(status)) }
 
@@ -60,6 +94,10 @@ type Error struct {
 	RequestID string
 	// RetryAfter is how long the server asked to wait, or 0.
 	RetryAfter time.Duration
+	// Extensions holds the problem document's other members as the server sent them, such as
+	// "max", "expected", "maxBytes", "seq" or "diagnostics". Decode one with json.Unmarshal; it is
+	// nil when there are none.
+	Extensions map[string]json.RawMessage
 }
 
 // Error reads "<title>: <detail> (<code>, request <requestId>)".

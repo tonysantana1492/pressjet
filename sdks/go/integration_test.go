@@ -282,3 +282,46 @@ func TestIntegration(t *testing.T) {
 		}
 	})
 }
+
+func TestIntegrationSigning(t *testing.T) {
+	client := integrationClient(t)
+	ctx := context.Background()
+	info, err := client.Info(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(info.Operations, "signing") {
+		t.Skip("the server does not list signing")
+	}
+	pdf, err := client.Generate(ctx, invoiceDocument(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	signing := client.Signing()
+	revision, err := signing.PreparePDF(ctx, pdf, []pressjet.SigningField{
+		{Role: "cliente", Mark: "signature", Page: 1, X: 72, Y: 600, Width: 180, Height: 48},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	opened, err := signing.Open(ctx, pressjet.OpenRequest{Revision: revision, Recipients: []string{"ana@example.test"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var token string
+	for _, effect := range opened.Effects {
+		if effect.Kind == "invite" {
+			token = effect.Token
+		}
+	}
+	if token == "" {
+		t.Fatalf("no invitation in %+v", opened.Effects)
+	}
+	view, err := signing.View(ctx, opened.Envelope, token)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if view.Status != "open" || view.Role != "cliente" {
+		t.Fatalf("view %+v", view)
+	}
+}

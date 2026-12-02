@@ -755,6 +755,10 @@ func (c *Client) RenderTemplate(ctx context.Context, id string, data map[string]
 		map[string]any{"version": protocolVersion, "data": data})
 }
 
+// Signing returns the group of stateless signing calls (/v1/signing/*). It needs a secret key
+// with the signing permission, and a server with signing keys.
+func (c *Client) Signing() *Signing { return &Signing{client: c} }
+
 // Info returns what the server offers and its limits.
 func (c *Client) Info(ctx context.Context) (*ServerInfo, error) {
 	var info ServerInfo
@@ -996,6 +1000,7 @@ func parseProblem(response *http.Response, data []byte, sentRequestID string) *E
 		problem.Code = ErrorCode(document.Code)
 		problem.Detail = document.Detail
 		problem.RequestID = document.RequestID
+		problem.Extensions = problemExtensions(data)
 	} else {
 		problem.Code = HTTPCode(response.StatusCode)
 	}
@@ -1013,6 +1018,21 @@ func parseProblem(response *http.Response, data []byte, sentRequestID string) *E
 	}
 	problem.RetryAfter = parseRetryAfter(response.Header.Get("Retry-After"))
 	return problem
+}
+
+// problemExtensions returns the members of a problem document the Error fields do not hold.
+func problemExtensions(data []byte) map[string]json.RawMessage {
+	var members map[string]json.RawMessage
+	if json.Unmarshal(data, &members) != nil {
+		return nil
+	}
+	for _, known := range []string{"type", "title", "status", "code", "detail", "requestId", "instance"} {
+		delete(members, known)
+	}
+	if len(members) == 0 {
+		return nil
+	}
+	return members
 }
 
 // parseRetryAfter reads delay-seconds or an HTTP date.

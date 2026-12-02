@@ -168,10 +168,59 @@ flow := pressjet.Flow{
 pdf, err := client.Draw(ctx, flow)
 ```
 
+## Signing with your own database
+
+`client.Signing()` wraps the stateless `/v1/signing/*` routes. You store the envelope and its events
+(the source of truth); PressJet keeps nothing. Every call takes the envelope you stored and returns
+a `*pressjet.Transition` with `Envelope`, `Events` and `Effects`: save the new envelope and events in
+one transaction, then perform the effects. `Envelope`, `Revision` and `Event` are opaque named types
+over `json.RawMessage`: they keep the JSON exactly as received, so pass them back as they came
+(`envelope.JSON()` is the exact bytes to store). Accessors such as `ID()`, `Version()` and
+`Status()` read them without rebuilding them.
+
+```go
+signing := client.Signing()
+prepared, err := signing.PrepareTemplate(ctx, pressjet.PrepareTemplateRequest{
+	TemplateID: "agreement", Data: data,
+})
+opened, err := signing.Open(ctx, pressjet.OpenRequest{
+	Revision: prepared.Revision, Recipients: []string{"ana@example.com"},
+})
+save(opened.Envelope, opened.Events, prepared.PDF) // your database
+for _, effect := range opened.Effects {
+	if effect.Kind == "invite" {
+		mail(effect.Email, effect.Token)
+	}
+}
+
+// The signer follows the link: show them the view, then record what they decide.
+view, err := signing.View(ctx, envelope, token)
+decided, err := signing.Decide(ctx, pressjet.DecideRequest{
+	Envelope: envelope, Token: token,
+	Decision: pressjet.Decision{
+		Action: "accept", Name: "Ana Ruiz", RevisionID: view.RevisionID,
+		PDFSHA256: view.PDFSHA256, ConsentVersion: view.ConsentVersion, Consent: true,
+	},
+	Client: &pressjet.ClientFacts{IPAddress: ip, UserAgent: agent},
+})
+if decided.Transition != nil { // nil: the same decision was already recorded
+	save(decided.Transition.Envelope, decided.Transition.Events)
+}
+
+// An effect of kind "seal" asks for the final PDF and the evidence file.
+sealed, err := signing.Seal(ctx, envelope, prepared.PDF)
+save(sealed.Transition.Envelope, sealed.Transition.Events, sealed.PDF, sealed.Evidence)
+```
+
+Also: `PreparePDF` (your own PDF and fields), `Revoke`, `Void`, `VoidCopy`, `Effects` and `Verify`
+(returns only an error). Refusals are `*pressjet.Error`; the problem's other members, such as `max`,
+`expected`, `maxBytes`, `seq` and `diagnostics`, are in `problem.Extensions` as raw JSON. See
+[docs/signing-library.md](../../docs/signing-library.md).
+
 ## Errors
 
 Every refusal is a `*pressjet.Error` with `Status`, `Code`, `Title`, `Detail`, `Type`,
-`RequestID` and `RetryAfter`. Its message reads `"<title>: <detail> (<code>, request <id>)"`.
+`RequestID`, `RetryAfter` and `Extensions` (the problem document's other members, as `json.RawMessage`). Its message reads `"<title>: <detail> (<code>, request <id>)"`.
 
 ```go
 pdf, err := client.Generate(ctx, doc)
