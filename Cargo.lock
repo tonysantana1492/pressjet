@@ -2132,6 +2132,7 @@ dependencies = [
  "getrandom 0.4.3",
  "harfrust",
  "hayro",
+ "hmac",
  "image",
  "krilla",
  "lopdf",

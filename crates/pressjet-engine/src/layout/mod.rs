@@ -24,11 +24,11 @@ use std::rc::Rc;
 
 use serde_json::Value;
 
+use crate::envelope::{MAX_SIGNING_MARKS, MAX_SIGNING_PARTICIPANTS, SigningField, SigningMark};
 use crate::images::ImageAssets;
 use crate::layout::paginate::LaidPage;
 use crate::layout::tree::{Node, PageSource};
 use crate::limits::Limits;
-use crate::signing_flow::{MAX_SIGNING_MARKS, MAX_SIGNING_PARTICIPANTS, SigningField, SigningMark};
 
 pub use check::{check, check_layout, page_lines};
 pub(crate) use check::{checked_pdf, checked_signing_pdf};

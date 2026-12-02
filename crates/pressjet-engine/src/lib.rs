@@ -22,6 +22,7 @@ mod acroform;
 mod barcode;
 mod dates;
 mod der;
+pub mod envelope;
 mod error;
 mod flow;
 mod fonts;
@@ -42,6 +43,9 @@ mod template;
 mod verification;
 
 pub use acroform::{FormError, export_form_values, import_form_values};
+pub use envelope::valid_signing_name;
+#[doc(hidden)]
+pub use envelope::{MAX_SIGNING_PARTICIPANTS, SigningField, SigningMark};
 pub use error::{Error, ErrorKind};
 pub use form_flatten::flatten_form;
 pub use images::ImageAssets;
@@ -56,9 +60,6 @@ pub use redact::{
     apply_redaction, plan_redaction, preview_redaction, redact_flattened,
 };
 pub use sign::{ApprovalChain, Identity, Signer, sign_pdf};
-pub use signing_flow::valid_signing_name;
-#[doc(hidden)]
-pub use signing_flow::{MAX_SIGNING_PARTICIPANTS, SigningField, SigningMark};
 pub use stamp::{
     MAX_STAMP_IMAGE_BYTES, MAX_STAMP_IMAGE_PIXELS, MAX_STAMP_IMAGES, MAX_STAMP_MARKS,
     MAX_STAMP_PDF_BYTES, MAX_WATERMARK_CHARS, StampContent, StampError, StampMark, StampRequest,

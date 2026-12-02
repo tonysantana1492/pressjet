@@ -15,8 +15,8 @@ use serde_json::Value;
 use crate::error::{Error, ErrorKind};
 use crate::images::decode_base64;
 
+use crate::envelope::valid_signing_name;
 use crate::limits::Limits;
-use crate::signing_flow::valid_signing_name;
 
 pub const MAX_STAMP_PDF_BYTES: usize = 16 * 1024 * 1024;
 pub const MAX_STAMP_IMAGES: usize = 32;
