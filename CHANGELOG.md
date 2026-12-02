@@ -16,6 +16,19 @@ All notable changes are listed here. The format follows
 
 ### Changed
 
+- **Breaking:** A secret key in `PRESSJET_API_KEYS_FILE` without an `operations` list may no
+  longer sign: `/v1/sign` and the MCP `sign_pdf` tool answer `403 forbidden`. To restore signing
+  for a key, list its operations with `sign` among them; for every operation, add
+  `"operations": ["generate", "draw", "merge", "preview", "rasterize", "sign", "html", "check",
+  "verify", "template-render"]` to its entry. The single `PRESSJET_API_KEY` keeps every
+  operation, signing included.
+- **Breaking:** A server with `PRESSJET_AUTH=disabled` and a signing certificate
+  (`PRESSJET_SIGNING_P12_BASE64`) refuses to start. Set
+  `PRESSJET_ALLOW_UNAUTHENTICATED_SIGNING=1` to keep letting every caller sign.
+- **Breaking:** `/v1/sign` and the HTTP server's MCP `sign_pdf` tool record the server's clock as
+  the signing time. A `signingTime` more than 300 seconds from it is refused with
+  `400 invalid_request`; one within that window is replaced by the server's time, and the field
+  may now be left out.
 - MCP artifacts have a per-key quota of 32 files and 16 MiB (instance totals stay 256 files and
   64 MiB). Going over it removes that key's own oldest files first, and one artifact or group over
   the quota is refused with 422 `limit_exceeded`.
@@ -45,6 +58,9 @@ All notable changes are listed here. The format follows
 - Downloading a durable job's PDF counts toward the key's requests in progress and the in-flight
   response byte budget until the client has the file, like a rendered answer.
 - Shape document and flow text with HarfRust.
+- A worker process that receives the signing key, for `/v1/sign`, MCP signing or a signing
+  pilot seal, is ended after that job and a fresh one takes its place; jobs waiting for it run on
+  the fresh worker. The key is wiped from the buffers that carry it to the worker.
 
 ### Fixed
 

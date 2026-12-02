@@ -54,7 +54,7 @@ pub use redact::{
     RedactionError, RedactionPageReview, RedactionPlan, RedactionRegion, RedactionReviewReason,
     apply_redaction, plan_redaction, preview_redaction, redact_flattened,
 };
-pub use sign::{ApprovalChain, Identity, Signer, sign_pdf};
+pub use sign::{ApprovalChain, Identity, Signer, sign_pdf, stamp_signing_time};
 pub use signing_flow::valid_signing_name;
 #[doc(hidden)]
 pub use signing_flow::{MAX_SIGNING_PARTICIPANTS, SigningField, SigningMark};

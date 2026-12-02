@@ -930,7 +930,12 @@ async fn serve(config: Arc<Config>, keys: KeyRing) -> std::io::Result<()> {
         tokio::spawn(watch_keys(app.clone(), path.clone()));
     }
 
-    if matches!(config.authentication, Authentication::Disabled { .. }) {
+    if config.unauthenticated_signing() {
+        eprintln!(
+            "pressjet: authentication is disabled and PRESSJET_ALLOW_UNAUTHENTICATED_SIGNING lets \
+             every caller sign with the configured certificate; keep this server off public networks"
+        );
+    } else if matches!(config.authentication, Authentication::Disabled { .. }) {
         eprintln!("pressjet: authentication is disabled; keep this server off public networks");
     }
 

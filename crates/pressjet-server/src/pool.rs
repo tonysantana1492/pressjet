@@ -4,7 +4,7 @@
 //! Each job runs in a separate process started from this same binary in `worker` mode. A job that
 //! passes its deadline has its process killed and replaced, so a document that loops or exhausts
 //! memory cannot take the HTTP process down. Workers start without the service's environment;
-//! only a sign job receives the signing identity.
+//! only a sign or seal job receives the signing identity, and its worker is replaced afterwards.
 //!
 //! Cached results are kept per API key: one caller can never learn, from a fast answer, that
 //! another caller rendered the same document.
@@ -465,7 +465,47 @@ pub struct Pool {
     shared: Arc<Shared>,
 }
 
+/// What becomes of a worker after a job that finished in time.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum AfterJob {
+    /// It goes back among the idle workers for the next job.
+    Keep,
+    /// Its process is ended and a fresh one takes its place, for a worker that should not serve
+    /// another job, such as one that held the signing key.
+    Replace,
+}
+
 impl Shared {
+    /// Hands a worker back after its job. A worker to be replaced is ended first; its fresh
+    /// successor waits among the idle workers, so queued jobs do not wait for a process start.
+    /// If the successor cannot start, the next job starts one as it would after a crash. The
+    /// caller still holds the job's slot, so the number of workers never exceeds the configured
+    /// count.
+    fn release(&self, worker: Worker, after: AfterJob) {
+        let closed = || self.state.lock().expect("pool state").closed;
+        let worker = match after {
+            AfterJob::Keep => worker,
+            AfterJob::Replace => {
+                // Dropping the child kills it: `kill_on_drop` is set when it starts.
+                drop(worker);
+
+                if closed() {
+                    return;
+                }
+
+                match Worker::start(&self.executable, self.config.worker_heap_mb) {
+                    Ok(fresh) => fresh,
+                    Err(_) => return,
+                }
+            }
+        };
+
+        // Checked again, so a worker started while the pool closes is not kept either.
+        if !closed() {
+            self.idle.lock().expect("idle workers").push(worker);
+        }
+    }
+
     async fn acquire_slot(
         &self,
         small: bool,
@@ -751,6 +791,8 @@ impl Pool {
             Operation::Sign | Operation::SealSigning => config.signer.as_deref(),
             _ => None,
         };
+        // A worker that received the key serves no other job.
+        let after = if signer.is_some() { AfterJob::Replace } else { AfterJob::Keep };
 
         let header = encode_job_header(operation, &config.limits, body.len(), mcp);
         let trailer = encode_job_trailer(signer);
@@ -767,9 +809,8 @@ impl Pool {
             Ok(Ok(result)) => result,
         };
 
-        if !shared.state.lock().expect("pool state").closed {
-            shared.idle.lock().expect("idle workers").push(worker);
-        }
+        drop(trailer);
+        shared.release(worker, after);
 
         match result {
             Ok(bytes) => Ok(Bytes::from(bytes)),

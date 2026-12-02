@@ -1896,3 +1896,325 @@ fn one_busy_key_may_use_every_idle_worker() {
         );
     }
 }
+
+const SIGNER: &[u8] = include_bytes!("../../../spec/fixtures/test-signer.p12");
+const SIGNER_PASSPHRASE: &str = "pressjet-test";
+
+/// Seconds since the Unix epoch as a UTC calendar date and time.
+fn utc(seconds: u64) -> (i64, u32, u32, u64, u64, u64) {
+    // Howard Hinnant's days-to-civil algorithm.
+    let days = (seconds / 86_400) as i64 + 719_468;
+    let era = days.div_euclid(146_097);
+    let day_of_era = days.rem_euclid(146_097);
+    let year_of_era =
+        (day_of_era - day_of_era / 1_460 + day_of_era / 36_524 - day_of_era / 146_096) / 365;
+    let day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
+    let shifted_month = (5 * day_of_year + 2) / 153;
+    let day = (day_of_year - (153 * shifted_month + 2) / 5 + 1) as u32;
+    let month = if shifted_month < 10 { shifted_month + 3 } else { shifted_month - 9 } as u32;
+    let year = year_of_era + era * 400 + i64::from(month <= 2);
+    let time = seconds % 86_400;
+
+    (year, month, day, time / 3_600, time / 60 % 60, time % 60)
+}
+
+fn epoch_seconds() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .expect("a clock after 1970")
+        .as_secs()
+}
+
+fn rfc3339(seconds: u64) -> String {
+    let (year, month, day, hour, minute, second) = utc(seconds);
+
+    format!("{year:04}-{month:02}-{day:02}T{hour:02}:{minute:02}:{second:02}Z")
+}
+
+fn pdf_date(seconds: u64) -> String {
+    let (year, month, day, hour, minute, second) = utc(seconds);
+
+    format!("D:{year:04}{month:02}{day:02}{hour:02}{minute:02}{second:02}Z")
+}
+
+/// The start of an answer, for assertion messages.
+fn said(reply: &Reply) -> String {
+    String::from_utf8_lossy(&reply.body[..reply.body.len().min(300)]).into_owned()
+}
+
+fn sign_body(pdf: &[u8], signing_time: Option<&str>) -> Value {
+    let mut signature = json!({ "name": "Ada Lovelace", "reason": "Approved" });
+
+    if let Some(moment) = signing_time {
+        signature["signingTime"] = json!(moment);
+    }
+
+    json!({ "version": 1, "pdf": STANDARD.encode(pdf), "signature": signature })
+}
+
+/// The `/M` entry of the signature dictionary in a signed PDF.
+fn signature_time(pdf: &[u8]) -> String {
+    let document = lopdf::Document::load_mem(pdf).expect("a signed PDF");
+
+    document
+        .objects
+        .values()
+        .filter_map(|object| object.as_dict().ok())
+        .find(|dictionary| {
+            dictionary.get(b"Type").and_then(|kind| kind.as_name()).ok() == Some(b"Sig")
+        })
+        .and_then(|dictionary| dictionary.get(b"M").ok())
+        .and_then(|moment| moment.as_str().ok())
+        .map(|moment| String::from_utf8_lossy(moment).into_owned())
+        .expect("a signature dictionary with a signing time")
+}
+
+impl Server {
+    /// A server with the throwaway test certificate in spec/fixtures.
+    fn signing(variables: &[(&str, &str)]) -> Server {
+        let certificate = STANDARD.encode(SIGNER);
+        let mut variables = variables.to_vec();
+
+        variables.push(("PRESSJET_SIGNING_P12_BASE64", &certificate));
+        variables.push(("PRESSJET_SIGNING_P12_PASSPHRASE", SIGNER_PASSPHRASE));
+
+        Server::start(&variables)
+    }
+
+    /// The live worker processes this server has started.
+    #[cfg(target_os = "linux")]
+    fn workers(&self) -> Vec<u32> {
+        let parent = self.child.id();
+        let mut workers: Vec<u32> = std::fs::read_dir("/proc")
+            .expect("the process list")
+            .filter_map(|entry| entry.ok()?.file_name().to_str()?.parse::<u32>().ok())
+            .filter(|pid| {
+                let Ok(stat) = std::fs::read_to_string(format!("/proc/{pid}/stat")) else {
+                    return false;
+                };
+                // The fields after the command name, which is in parentheses: state, then parent.
+                let mut fields =
+                    stat.rsplit_once(')').map_or("", |(_, rest)| rest).split_whitespace();
+                let state = fields.next();
+
+                state != Some("Z") && fields.next() == Some(parent.to_string().as_str())
+            })
+            .collect();
+
+        workers.sort_unstable();
+        workers
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_worker_is_replaced_after_signing() {
+    let server = Server::signing(&[("PRESSJET_MAX_QUEUE", "8")]);
+    let pdf = server.post("/v1/generate", &generate_body("Lease"));
+
+    assert_eq!(pdf.status, 200);
+
+    let before = server.workers();
+
+    assert_eq!(before.len(), 1, "one worker: {before:?}");
+
+    let signed = server.post("/v1/sign", &sign_body(&pdf.body, Some(&rfc3339(epoch_seconds()))));
+
+    assert_eq!(signed.status, 200, "{}", said(&signed));
+
+    // The process that held the key is gone, and a fresh one waits for the next job.
+    let deadline = Instant::now() + Duration::from_secs(10);
+
+    loop {
+        let after = server.workers();
+
+        if after.len() == 1 && after != before {
+            break;
+        }
+
+        assert!(Instant::now() < deadline, "the signing worker was kept: {before:?} {after:?}");
+        thread::sleep(Duration::from_millis(20));
+    }
+
+    // Jobs queued behind a sign job run on the fresh worker.
+    let replies: Vec<Reply> = thread::scope(|scope| {
+        let server = &server;
+        let pdf = &pdf.body;
+        let mut handles = vec![scope.spawn(move || {
+            server.post("/v1/sign", &sign_body(pdf, Some(&rfc3339(epoch_seconds()))))
+        })];
+
+        for index in 0..4 {
+            handles.push(scope.spawn(move || {
+                server.post("/v1/generate", &generate_body(&format!("Queued {index}")))
+            }));
+        }
+
+        handles.into_iter().map(|handle| handle.join().expect("a reply")).collect()
+    });
+
+    for reply in &replies {
+        assert_eq!(reply.status, 200, "{}", said(reply));
+    }
+}
+
+#[test]
+fn a_backdated_signing_time_is_refused() {
+    let server = Server::signing(&[]);
+    let pdf = server.post("/v1/generate", &generate_body("Lease"));
+
+    assert_eq!(pdf.status, 200);
+
+    let backdated = server.post("/v1/sign", &sign_body(&pdf.body, Some("2020-01-01T00:00:00Z")));
+
+    assert_eq!(backdated.status, 400, "{}", said(&backdated));
+    assert_eq!(backdated.json()["code"], "invalid_request");
+    assert!(backdated.json()["detail"].as_str().unwrap_or_default().contains("signingTime"));
+
+    let ahead = rfc3339(epoch_seconds() + 3_600);
+
+    assert_eq!(server.post("/v1/sign", &sign_body(&pdf.body, Some(&ahead))).status, 400);
+
+    // A time within five minutes is accepted, and the signature records the server's clock.
+    let started = epoch_seconds();
+    let near = started - 120;
+    let signed = server.post("/v1/sign", &sign_body(&pdf.body, Some(&rfc3339(near))));
+
+    assert_eq!(signed.status, 200, "{}", said(&signed));
+
+    let moment = signature_time(&signed.body);
+
+    assert!(
+        moment >= pdf_date(started - 1) && moment <= pdf_date(epoch_seconds() + 1),
+        "the signature says {moment}, the caller asked for {}",
+        pdf_date(near)
+    );
+
+    // Without a time, the server's clock is used.
+    let stamped = server.post("/v1/sign", &sign_body(&pdf.body, None));
+
+    assert_eq!(stamped.status, 200, "{}", said(&stamped));
+    assert!(signature_time(&stamped.body) >= pdf_date(started - 1));
+}
+
+#[test]
+fn a_default_secret_key_cannot_sign() {
+    let directory =
+        std::env::temp_dir().join(format!("pressjet-default-signing-{}", std::process::id()));
+
+    std::fs::create_dir_all(&directory).expect("a directory");
+
+    let file = directory.join("keys.json");
+    let (plain, plain_entry) = new_key(&["--id", "plain"]);
+    let (signer, mut signer_entry) = new_key(&["--id", "signer"]);
+
+    signer_entry["operations"] = json!(["generate", "sign"]);
+    std::fs::write(&file, json!({ "keys": [plain_entry, signer_entry] }).to_string())
+        .expect("the key file");
+
+    let server = Server::signing(&[("PRESSJET_API_KEYS_FILE", file.to_str().expect("a path"))]);
+    let pdf = server.post_as(&plain, "/v1/generate", &generate_body("Lease"), &[]);
+
+    assert_eq!(pdf.status, 200);
+
+    // A secret key signs only when its entry lists `sign`.
+    let refused = server.post_as(
+        &plain,
+        "/v1/sign",
+        &sign_body(&pdf.body, Some(&rfc3339(epoch_seconds()))),
+        &[],
+    );
+
+    assert_eq!(refused.status, 403, "{}", said(&refused));
+    assert_eq!(refused.json()["code"], "forbidden");
+    assert_eq!(
+        server
+            .post_as(
+                &signer,
+                "/v1/sign",
+                &sign_body(&pdf.body, Some(&rfc3339(epoch_seconds()))),
+                &[]
+            )
+            .status,
+        200
+    );
+
+    // The single server secret keeps every operation.
+    drop(server);
+
+    let single = Server::signing(&[]);
+    let pdf = single.post("/v1/generate", &generate_body("Lease"));
+
+    assert_eq!(
+        single.post("/v1/sign", &sign_body(&pdf.body, Some(&rfc3339(epoch_seconds())))).status,
+        200
+    );
+
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn disabled_auth_with_a_signer_refuses_to_start() {
+    let certificate = STANDARD.encode(SIGNER);
+    let start = |allow: Option<&str>| {
+        let mut command = Command::new(BINARY);
+
+        command
+            .env_clear()
+            .env("PRESSJET_HOST", "127.0.0.1")
+            .env("PRESSJET_PORT", "0")
+            .env("PRESSJET_WORKERS", "1")
+            .env("PRESSJET_AUTH", "disabled")
+            .env("PRESSJET_SIGNING_P12_BASE64", &certificate)
+            .env("PRESSJET_SIGNING_P12_PASSPHRASE", SIGNER_PASSPHRASE)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped());
+
+        if let Some(value) = allow {
+            command.env("PRESSJET_ALLOW_UNAUTHENTICATED_SIGNING", value);
+        }
+
+        let mut child = command.spawn().expect("the server starts");
+        let deadline = Instant::now() + Duration::from_secs(10);
+
+        while child.try_wait().expect("a status").is_none() && Instant::now() < deadline {
+            thread::sleep(Duration::from_millis(20));
+        }
+
+        let status = child.try_wait().expect("a status");
+
+        if status.is_none() {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+
+        let mut stderr = String::new();
+        let _ = child.stderr.take().expect("standard error").read_to_string(&mut stderr);
+
+        (status, stderr)
+    };
+
+    for allow in [None, Some("0"), Some("false")] {
+        let (status, stderr) = start(allow);
+
+        assert!(status.is_some_and(|status| !status.success()), "it kept running: {stderr}");
+        assert!(stderr.contains("PRESSJET_ALLOW_UNAUTHENTICATED_SIGNING"), "{stderr}");
+    }
+
+    let (status, stderr) = start(Some("maybe"));
+
+    assert!(status.is_some_and(|status| !status.success()), "{stderr}");
+    assert!(stderr.contains("PRESSJET_ALLOW_UNAUTHENTICATED_SIGNING"), "{stderr}");
+
+    // The operator may still allow it explicitly.
+    let server = Server::signing(&[
+        ("PRESSJET_AUTH", "disabled"),
+        ("PRESSJET_ALLOW_UNAUTHENTICATED_SIGNING", "1"),
+    ]);
+    let info = server.request("GET", "/v1/info", None, &[]).json();
+
+    assert!(
+        info["operations"].as_array().is_some_and(|operations| operations.contains(&json!("sign")))
+    );
+}

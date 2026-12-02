@@ -4,6 +4,7 @@
 use std::collections::{BTreeMap, HashMap};
 use std::io::{self, BufReader, BufWriter};
 use std::sync::Arc;
+use std::time::{Duration, SystemTime};
 
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use pressjet_engine::{
@@ -13,6 +14,31 @@ use serde_json::Value;
 use sha2::{Digest, Sha256};
 
 use crate::protocol::{read_job, write_result};
+
+/// How far a caller's `signingTime` may be from the server's clock. The signature always records
+/// the server's clock; a time farther away than this is refused rather than silently replaced.
+pub(crate) const SIGNING_TIME_TOLERANCE: Duration = Duration::from_secs(300);
+
+/// Writes the server's clock into a sign request's signature object.
+pub(crate) fn stamp_signature(signature: &mut Value) -> Result<(), String> {
+    pressjet_engine::stamp_signing_time(signature, SystemTime::now(), SIGNING_TIME_TOLERANCE)
+}
+
+/// A v1 sign request with the server's signing time. A body that is not a JSON object, or has no
+/// signature object, goes to the engine unchanged so it is refused with the usual reason.
+fn stamped_sign_request(body: &[u8]) -> Result<Option<Vec<u8>>, Error> {
+    let Ok(mut request) = serde_json::from_slice::<Value>(body) else { return Ok(None) };
+    let Some(signature) = request.get_mut("signature").filter(|signature| signature.is_object())
+    else {
+        return Ok(None);
+    };
+
+    stamp_signature(signature).map_err(|reason| refusal(ErrorKind::Request, &reason))?;
+
+    serde_json::to_vec(&request)
+        .map(Some)
+        .map_err(|_| refusal(ErrorKind::Request, "The request body could not be read"))
+}
 
 /// Caps the memory one worker may allocate, so a hostile document ends its own process only.
 #[allow(unsafe_code)]
@@ -36,6 +62,12 @@ pub fn run_job(
     signer: Option<&Signer>,
     images: BTreeMap<String, Vec<u8>>,
 ) -> Result<Vec<u8>, Error> {
+    if operation == Operation::Sign {
+        let stamped = stamped_sign_request(body)?;
+
+        return render(operation, stamped.as_deref().unwrap_or(body), limits, signer);
+    }
+
     if !matches!(operation, Operation::Html | Operation::Check) {
         return render(operation, body, limits, signer);
     }
@@ -150,12 +182,12 @@ pub fn run(heap_mb: Option<usize>) -> io::Result<()> {
                 job.operation,
                 &job.body,
                 &job.limits,
-                job.signer.as_ref(),
+                job.signer.as_deref(),
                 job.images,
             )
             .map_err(Error::from_reason)
         } else {
-            run_job(job.operation, &job.body, &job.limits, job.signer.as_ref(), job.images)
+            run_job(job.operation, &job.body, &job.limits, job.signer.as_deref(), job.images)
         }
         .and_then(|bytes| {
             if bytes.len() > limit {

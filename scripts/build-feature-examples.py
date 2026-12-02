@@ -149,6 +149,8 @@ def sign(binary, source, signer, folder):
                 time.sleep(0.1)
 
         pdf = post(origin, "/v1/generate", source.read_bytes())
+        # The server signs with its own clock and refuses a time far from it.
+        signer = {key: value for key, value in signer.items() if key != "signingTime"}
         signed = post(
             origin,
             "/v1/sign",

@@ -308,7 +308,11 @@ paths:
     post:
       operationId: sign
       summary: Sign a PDF with the server's certificate (PAdES B-B)
-      description: Answers 501 `signing_not_configured` when the server has no certificate.
+      description: |
+        Answers 501 `signing_not_configured` when the server has no certificate, and 403
+        `forbidden` to a key-file key whose `operations` do not list `sign`. The signature records
+        the server's clock: `signingTime` more than 300 seconds from it is refused with 400
+        `invalid_request`, and a value within that window is replaced by the server's time.
       requestBody:
         required: true
         content:

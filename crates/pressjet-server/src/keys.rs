@@ -4,7 +4,8 @@
 //! only the SHA-256 of each key, so a leaked key file or memory dump does not reveal a usable key.
 //!
 //! Two kinds exist, told apart by their prefix:
-//! - `pj_sk_` secret keys, for servers. They may call every operation the file allows.
+//! - `pj_sk_` secret keys, for servers. They may call every operation the file allows; without
+//!   an `operations` list, every operation except `sign`, which a key gets only by listing it.
 //! - `pj_pk_` publishable keys, for browsers. They work only from the origins they list, and by
 //!   default only for `generate` and `preview`, so one copied from a web page is of little use.
 //!
@@ -113,9 +114,15 @@ fn operation_from_name(name: &str) -> Option<Operation> {
     Operation::ALL.into_iter().find(|operation| operation_name(*operation) == name)
 }
 
+/// Operations a key file entry may name but a key gets only when its entry lists them.
+const OPT_IN_OPERATIONS: [Operation; 1] = [Operation::Sign];
+
 fn default_operations(kind: Kind) -> Vec<Operation> {
     match kind {
-        Kind::Secret => Operation::ALL.to_vec(),
+        Kind::Secret => Operation::ALL
+            .into_iter()
+            .filter(|operation| !OPT_IN_OPERATIONS.contains(operation))
+            .collect(),
         Kind::Publishable => {
             vec![Operation::Generate, Operation::Preview, Operation::Check, Operation::Verify]
         }
@@ -276,7 +283,8 @@ impl KeyRing {
         self.keys.values().any(|key| key.allows_origin(origin))
     }
 
-    /// One secret key allowed every operation, as `PRESSJET_API_KEY` configures it.
+    /// One secret key allowed every operation, as `PRESSJET_API_KEY` configures it. The operator
+    /// who sets it is the one who configures signing on the same server, so it may sign.
     pub fn single(secret: &str, rate_limit: Option<RateLimit>) -> KeyRing {
         let key = Key {
             cache_scope: digest(secret),
@@ -407,9 +415,34 @@ mod tests {
 
         assert!(secret.starts_with(SECRET_PREFIX) && secret.len() > 40);
         assert_eq!(key.id, "backend");
-        assert!(key.allows(Operation::Sign));
+        assert!(key.allows(Operation::Generate));
         assert!(ring.find(&format!("{secret}x")).is_none());
         assert!(!entry.contains(&secret));
+    }
+
+    #[test]
+    fn a_default_secret_key_cannot_sign() {
+        let (secret, entry) = generate(Kind::Secret, "backend").expect("a key");
+        let key = file(&entry).expect("a ring").find(&secret).expect("the key");
+
+        assert!(!key.allows(Operation::Sign));
+        assert!(
+            Operation::ALL
+                .into_iter()
+                .filter(|operation| *operation != Operation::Sign)
+                .all(|operation| key.allows(operation))
+        );
+
+        // Listing `sign` lets the key sign.
+        let signer = entry.replace('}', ",\"operations\":[\"generate\",\"sign\"]}");
+        let key = file(&signer).expect("a ring").find(&secret).expect("the key");
+
+        assert!(key.allows(Operation::Sign) && !key.allows(Operation::Merge));
+
+        // The single server secret keeps every operation.
+        let single = KeyRing::single(&secret, None).find(&secret).expect("the key");
+
+        assert!(Operation::ALL.into_iter().all(|operation| single.allows(operation)));
     }
 
     #[test]

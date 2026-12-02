@@ -202,6 +202,8 @@ impl App {
         keys: KeyRing,
         templates: Option<crate::template_registry::Registry>,
     ) -> App {
+        // Without keys every caller is this one key. It may sign only when a certificate is
+        // configured, which `config::read` refuses unless the operator allowed it explicitly.
         let anonymous = match &config.authentication {
             Authentication::Disabled { rate_limit } => Some(Arc::new(Key {
                 id: "anonymous".into(),

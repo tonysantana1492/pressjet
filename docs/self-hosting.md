@@ -25,8 +25,8 @@ Examples for Docker Compose and Kubernetes are in [deploy/](../deploy).
 
 A server needs keys; it refuses to start without them.
 
-**One key.** `PRESSJET_API_KEY` accepts a single secret, allowed every operation. Good for one
-backend talking to its own Pressjet.
+**One key.** `PRESSJET_API_KEY` accepts a single secret, allowed every operation, `sign`
+included. Good for one backend talking to its own Pressjet.
 
 **A key file.** `PRESSJET_API_KEYS_FILE` points to a JSON file that lists many keys, each with its
 own name, permissions and rate limit. The server stores only the SHA-256 of each key, so the file
@@ -57,7 +57,7 @@ Each command prints the key once and the entry to add to the file:
 | `id` | Name in logs, metrics and rate limits: letters, digits, `-`, `_`, `.`; at most 64. |
 | `hash` | `sha256:` and the hex SHA-256 of the key, as `keys new` prints it. |
 | `kind` | `secret` (default) or `publishable`. |
-| `operations` | Allowed operations; default all for secret keys, `generate`, `preview` and `check` for publishable ones. A publishable key can never `sign`. |
+| `operations` | Allowed operations; default all but `sign` for secret keys, `generate`, `preview`, `check` and `verify` for publishable ones. A secret key signs only when its list names `sign` (see [Signing](#signing)). A publishable key can never `sign`. |
 | `allowedOrigins` | Exact browser origins. Required for publishable keys; on a secret key it enables CORS answers for those origins. |
 | `rateLimit` | `perMinute` and optional `burst` (default a sixth of `perMinute`). Omit for no limit. |
 | `maxConcurrent` | Requests this key may have in progress at once (1–8192); default `PRESSJET_MAX_CONCURRENT_PER_KEY` or, when that is unset, the server's share described there. |
@@ -76,7 +76,9 @@ reveal nothing about which origins have keys. Give them a modest rate limit, bec
 anyone can copy a key from a page.
 
 `PRESSJET_AUTH=disabled` turns authentication off entirely. Use it only on a private network that
-nothing untrusted can reach; the server warns at start.
+nothing untrusted can reach; the server warns at start. With a signing certificate configured it
+refuses to start, because every caller could sign with it, unless you also set
+`PRESSJET_ALLOW_UNAUTHENTICATED_SIGNING=1`.
 
 ## Configuration
 
@@ -87,6 +89,7 @@ nothing untrusted can reach; the server warns at start.
 | `PRESSJET_API_KEY` | | One secret key (32+ characters). |
 | `PRESSJET_API_KEYS_FILE` | | Path of the key file. |
 | `PRESSJET_AUTH` | | `disabled` to run without keys. |
+| `PRESSJET_ALLOW_UNAUTHENTICATED_SIGNING` | `false` | `true` (or `1`) lets a server with `PRESSJET_AUTH=disabled` start with a signing certificate, so every caller may sign. Without it, that combination stops the start. |
 | `PRESSJET_RATE_LIMIT_PER_MINUTE` | `0` (none) | Rate limit for `PRESSJET_API_KEY` or a server without keys. |
 | `PRESSJET_RATE_LIMIT_BURST` | a sixth of the above | Burst for that limit. |
 | `PRESSJET_WORKERS` | CPU count | Worker processes, one job each at a time. |
@@ -185,7 +188,8 @@ When a mixed workload needs a latency target, `PRESSJET_SHORT_JOB_WAIT_MS` lets 
   are compiled in.
 - Each job runs in a separate worker process started without the server's environment, with a
   memory cap (`RLIMIT_DATA`) and a deadline after which it is killed and replaced. Only sign jobs
-  receive the signing key.
+  receive the signing key, in a buffer wiped once it is sent; the worker that received it is
+  ended after that one job and a fresh one takes its place.
 - Error details describe the request's structure (for example
   `unknown font family at /children/0/…/fontFamily`); they repeat no document content beyond the
   key names the caller wrote, shortened.
@@ -206,6 +210,20 @@ export PRESSJET_SIGNING_P12_BASE64="$(base64 < signer.p12 | tr -d '\n')"
 
 A certificate that cannot be read stops the start. Without one, `/v1/sign` answers
 `501 signing_not_configured` and `/v1/info` leaves `sign` out of its operations.
+
+Who may sign: the single `PRESSJET_API_KEY` may. A key in `PRESSJET_API_KEYS_FILE` may only when
+its entry lists `sign` in `operations`; otherwise `/v1/sign` and the MCP `sign_pdf` tool answer
+`403 forbidden`. To give a key every operation, signing included:
+
+```json
+{ "id": "billing-service", "hash": "sha256:…",
+  "operations": ["generate", "draw", "merge", "preview", "rasterize", "sign", "html", "check",
+                 "verify", "template-render"] }
+```
+
+The signature records the server's clock. `signingTime` may be left out; a value more than 300
+seconds from the server's clock is refused with `400 invalid_request`, and a value within that
+window is replaced by the server's time.
 
 ## Verification codes
 

@@ -2192,6 +2192,7 @@ dependencies = [
  "tokio-postgres",
  "ureq",
  "url",
+ "zeroize",
 ]
 
 [[package]]

@@ -7,8 +7,10 @@
 
 use std::collections::BTreeMap;
 use std::io::{self, Read, Write};
+use std::ops::Deref;
 
 use pressjet_engine::{Error, ErrorKind, Identity, Limits, Operation, Signer};
+use zeroize::{Zeroize, Zeroizing};
 
 pub const STATUS_DONE: u8 = 0;
 pub const STATUS_REQUEST: u8 = 1;
@@ -23,7 +25,24 @@ pub struct Job {
     pub limits: Limits,
     pub body: Vec<u8>,
     pub images: BTreeMap<String, Vec<u8>>,
-    pub signer: Option<Signer>,
+    pub signer: Option<FrameSigner>,
+}
+
+/// The signing identity read from a job frame. Its private key is wiped when the job is dropped.
+pub struct FrameSigner(Signer);
+
+impl Deref for FrameSigner {
+    type Target = Signer;
+
+    fn deref(&self) -> &Signer {
+        &self.0
+    }
+}
+
+impl Drop for FrameSigner {
+    fn drop(&mut self) {
+        self.0.identity.key.zeroize();
+    }
 }
 
 fn put_bytes(target: &mut Vec<u8>, bytes: &[u8]) {
@@ -50,15 +69,24 @@ pub fn encode_job_header(
     frame
 }
 
-/// The part of a job frame that follows the body.
-pub fn encode_job_trailer(signer: Option<&Signer>) -> Vec<u8> {
-    let mut frame = Vec::new();
-
+/// The part of a job frame that follows the body. It carries the private key for a sign job, so
+/// it is sized up front (no reallocation leaves a copy behind) and wiped when dropped.
+pub fn encode_job_trailer(signer: Option<&Signer>) -> Zeroizing<Vec<u8>> {
     let Some(Signer { identity, location, contact }) = signer else {
-        frame.push(0);
-
-        return frame;
+        return Zeroizing::new(vec![0]);
     };
+
+    let length = 1
+        + 4
+        + identity.key.len()
+        + 4
+        + 4
+        + identity.certificates.iter().map(|certificate| 4 + certificate.len()).sum::<usize>()
+        + 4
+        + location.len()
+        + 4
+        + contact.len();
+    let mut frame = Zeroizing::new(Vec::with_capacity(length));
 
     frame.push(1);
     put_bytes(&mut frame, &identity.key);
@@ -71,6 +99,7 @@ pub fn encode_job_trailer(signer: Option<&Signer>) -> Vec<u8> {
 
     put_bytes(&mut frame, location.as_bytes());
     put_bytes(&mut frame, contact.as_bytes());
+    debug_assert_eq!(frame.len(), length);
 
     frame
 }
@@ -144,20 +173,28 @@ pub fn read_job(source: &mut impl Read) -> io::Result<Option<Job>> {
     }
 
     let signer = if read_u8(source)? == 1 {
-        let key = read_bytes(source)?;
-        let signer = read_u32(source)? as usize;
+        // Owned by the wrapper at once, so a frame cut short still wipes the key.
+        let mut signer = FrameSigner(Signer {
+            identity: Identity { key: read_bytes(source)?, certificates: Vec::new(), signer: 0 },
+            location: String::new(),
+            contact: String::new(),
+        });
+        let identity = &mut signer.0.identity;
+
+        identity.signer = read_u32(source)? as usize;
+
         let count = read_u32(source)? as usize;
-        let mut certificates = Vec::with_capacity(count);
+
+        identity.certificates = Vec::with_capacity(count);
 
         for _ in 0..count {
-            certificates.push(read_bytes(source)?);
+            identity.certificates.push(read_bytes(source)?);
         }
 
-        Some(Signer {
-            identity: Identity { key, certificates, signer },
-            location: read_text(source)?,
-            contact: read_text(source)?,
-        })
+        signer.0.location = read_text(source)?;
+        signer.0.contact = read_text(source)?;
+
+        Some(signer)
     } else {
         None
     };

@@ -10,6 +10,7 @@ use std::time::Duration;
 
 use base64::Engine;
 use pressjet_engine::{Identity, Limits, Signer};
+use zeroize::Zeroizing;
 
 use crate::keys::RateLimit;
 use crate::listener::Network;
@@ -198,23 +199,27 @@ fn authentication() -> Result<Authentication, String> {
     }
 }
 
-/// The certificate is read once at start, so a wrong file or passphrase fails the boot.
+/// The certificate is read once at start, so a wrong file or passphrase fails the boot. The
+/// copies made while reading it are wiped once the identity is built.
 pub(crate) fn signer() -> Result<Option<Arc<Signer>>, String> {
-    let encoded: String = env::var("PRESSJET_SIGNING_P12_BASE64")
-        .unwrap_or_default()
-        .chars()
-        .filter(|character| !character.is_whitespace())
-        .collect();
+    let raw = Zeroizing::new(env::var("PRESSJET_SIGNING_P12_BASE64").unwrap_or_default());
+    // Sized up front, so no partial copy is left behind by a reallocation.
+    let mut encoded = Zeroizing::new(String::with_capacity(raw.len()));
+
+    encoded.extend(raw.chars().filter(|character| !character.is_whitespace()));
 
     if encoded.is_empty() {
         return Ok(None);
     }
 
-    let archive = base64::engine::general_purpose::STANDARD_NO_PAD
-        .decode(encoded.trim_end_matches('='))
-        .map_err(|_| invalid("PRESSJET_SIGNING_P12_BASE64"))?;
+    let archive = Zeroizing::new(
+        base64::engine::general_purpose::STANDARD_NO_PAD
+            .decode(encoded.trim_end_matches('='))
+            .map_err(|_| invalid("PRESSJET_SIGNING_P12_BASE64"))?,
+    );
 
-    let passphrase = env::var("PRESSJET_SIGNING_P12_PASSPHRASE").unwrap_or_default();
+    let passphrase =
+        Zeroizing::new(env::var("PRESSJET_SIGNING_P12_PASSPHRASE").unwrap_or_default());
     let identity = Identity::from_pkcs12(&archive, &passphrase)
         .map_err(|_| invalid("PRESSJET_SIGNING_P12_BASE64 or PRESSJET_SIGNING_P12_PASSPHRASE"))?;
 
@@ -226,6 +231,11 @@ pub(crate) fn signer() -> Result<Option<Arc<Signer>>, String> {
 }
 
 impl Config {
+    /// Whether every caller may sign: authentication is off and a certificate is configured.
+    pub fn unauthenticated_signing(&self) -> bool {
+        matches!(self.authentication, Authentication::Disabled { .. }) && self.signer.is_some()
+    }
+
     /// The jobs one key may have on workers at once, while another key's job is waiting for one,
     /// when `keys` keys are configured. With one key, or none, that key may use every worker; with
     /// more, each may use all but one, so another key's job finds a worker within one job's time.
@@ -266,8 +276,21 @@ impl Config {
     }
 }
 
+/// The HTTP server's configuration. Without keys, a signing certificate is refused unless the
+/// operator allows signing for every caller.
 pub fn read() -> Result<Config, String> {
-    read_modes(true, true)
+    let config = read_modes(true, true)?;
+    let allowed = flag("PRESSJET_ALLOW_UNAUTHENTICATED_SIGNING", false)?;
+
+    if config.unauthenticated_signing() && !allowed {
+        return Err("PRESSJET_AUTH=disabled with a signing certificate would let anyone who \
+                    reaches the server sign with it; configure API keys, remove \
+                    PRESSJET_SIGNING_P12_BASE64, or set PRESSJET_ALLOW_UNAUTHENTICATED_SIGNING=1 \
+                    on a private network"
+            .into());
+    }
+
+    Ok(config)
 }
 
 pub fn read_signing(serve: bool, worker: bool) -> Result<Config, String> {
