@@ -25,6 +25,8 @@ enum ErrorCode: string
     case ShuttingDown = 'shutting_down';
     case HtmlNotConfigured = 'html_not_configured';
     case SigningNotConfigured = 'signing_not_configured';
+    case PdfAlreadySigned = 'pdf_already_signed';
+    case PdfHasFormFields = 'pdf_has_form_fields';
     case InvalidRequest = 'invalid_request';
     case InvalidDocument = 'invalid_document';
     case LimitExceeded = 'limit_exceeded';

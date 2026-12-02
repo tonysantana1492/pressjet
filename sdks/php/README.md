@@ -131,7 +131,7 @@ PHP has one string type for text and bytes, so the SDK makes the difference expl
   base64-encodes them.
 - `image(src: 'data:image/png;base64,...')` takes base64 or a `data:` URL and sends it unchanged.
 
-Client methods that take files (`merge`, `draw`'s appended PDFs, `rasterize`, `sign`) treat a
+Client methods that take files (`merge`, `draw`'s appended PDFs, `rasterize`, `sign`, `stamp`) treat a
 plain string as raw bytes and base64-encode it. Wrap an already encoded value in `Pressjet\Base64`
 to send it unchanged:
 
@@ -204,6 +204,7 @@ $pdf = $pressjet->draw($flow, appendPdfs: [$otherPdf]);       // Pressjet\Flow o
 $pdf = $pressjet->merge([$first, $second]);
 $raster = $pressjet->rasterize($pdf, ['maximumPages' => 1]); // Pressjet\Raster
 $raster = $pressjet->rasterize($png, ['mimeType' => 'image/png']);
+$stamped = $pressjet->stamp($pdf, marks: [['page' => 1, 'x' => 40, 'y' => 30, 'width' => 60, 'height' => 20, 'text' => 'Paid']], watermark: 'VOIDED');
 $signed = $pressjet->sign($pdf, name: 'Ada Lovelace', reason: 'Approved', signingTime: new DateTimeImmutable());
 
 $pressjet->info();    // ['name' => 'pressjet', 'version' => ..., 'operations' => [...], 'verificationKey' => ..., 'limits' => [...]]
