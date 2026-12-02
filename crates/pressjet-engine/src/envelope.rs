@@ -1,9 +1,22 @@
 //! The multi-signer signing flow as a pure library over a sealed JSON envelope.
 //!
-//! The integrator stores the envelope in their own database and calls [`prepare_template`] or
-//! [`prepare_pdf`], [`open`], [`decide`], [`seal`], [`void`] and [`void_copy`]. The module reads no
-//! clock, no randomness, no files and no network; the caller supplies every instant and every
-//! secret.
+//! The integrator stores the envelope in their own database and calls these operations:
+//!
+//! - [`prepare_template`] renders a template and seals a revision of the PDF;
+//! - [`prepare_pdf`] seals a revision of a PDF the integrator owns, with its signing fields;
+//! - [`open`] opens an envelope over a revision and invites the first signer;
+//! - [`view`] shows the holder of an invitation token what they are asked to sign;
+//! - [`decide`] records a signer's acceptance or decline;
+//! - [`revoke`] stops an envelope that is still open;
+//! - [`seal`] paints the acceptances, certifies the PDF and signs the evidence;
+//! - [`void`] voids a completed agreement;
+//! - [`void_copy`] issues a watermarked, certified copy of an agreement that cannot complete;
+//! - [`effects`] lists the side effects the integrator owes for an envelope;
+//! - [`verify`] checks a stored envelope against its event chain.
+//!
+//! The module reads no clock, no randomness, no files and no network; the caller supplies every
+//! instant and every secret. An operation that records an instant refuses one earlier than any
+//! the envelope already records (`clock_behind`).
 //!
 //! # What PressJet guarantees
 //!
@@ -28,6 +41,7 @@ mod rules;
 pub use chain::{Effect, EffectKind, Event, EventKind, Transition, effects, verify};
 pub use documents::{MAX_SEAL_IMAGES, Sealed, seal, void_copy};
 pub use error::EnvelopeError;
+pub(crate) use fields::positive_zero;
 pub use fields::{
     MAX_SIGNING_MARKS, MAX_SIGNING_PARTICIPANTS, SigningField, SigningMark, valid_signing_name,
 };

@@ -3,7 +3,7 @@ use crate::envelope::canonical::sha256_hex;
 use crate::envelope::chain::{GENESIS, envelope_id, token};
 use crate::envelope::rules::{
     CONSENT, CONSENT_VERSION, ClientFacts, Decided, DecisionImages, DecisionInput, decide, open,
-    revoke, view,
+    request_sha256, revoke, view,
 };
 use crate::envelope::{
     Action, EffectKind, Envelope, EnvelopeError, EventKind, FieldInput, Instant, Revision,
@@ -581,6 +581,22 @@ fn client_facts_are_trimmed_and_bounded() {
     assert!(receipt(facts(Some(&"a".repeat(513)))).user_agent.is_none());
     assert_eq!(receipt(facts(Some(&"a".repeat(512)))).user_agent.unwrap().len(), 512);
     assert_eq!(receipt(facts(Some("  Mozilla  "))).user_agent.as_deref(), Some("Mozilla"));
+    // Pilot parity: only what `HeaderValue::to_str` accepts, visible ASCII and tabs.
+    assert_eq!(receipt(facts(Some("Mozilla\t5.0"))).user_agent.as_deref(), Some("Mozilla\t5.0"));
+    assert_eq!(
+        receipt(facts(Some(" ~Mozilla/5.0~ "))).user_agent.as_deref(),
+        Some("~Mozilla/5.0~")
+    );
+    for bad in [
+        "Mozilla\0",
+        "Mozilla\r\nX-Evil: 1",
+        "Mozilla\nX",
+        "Mozilla\u{1b}[31m",
+        "Navigateur/é",
+        "Mozilla\u{7f}",
+    ] {
+        assert!(receipt(facts(Some(bad))).user_agent.is_none(), "{bad:?}");
+    }
     let v6 = ClientFacts { ip_address: Some("2001:db8::1".parse().unwrap()), user_agent: None };
     let with_ip = receipt(v6);
     assert_eq!(with_ip.ip_address, Some("2001:db8::1".parse().unwrap()));
@@ -666,7 +682,19 @@ fn a_drawn_signature_is_recorded_by_hash() {
     assert!(go(&envelope, 0, &long, images).is_ok());
     long.name = Some("A".repeat(65));
     assert_eq!(refused(go(&envelope, 0, &long, images)), EnvelopeError::SignatureNameInvalid);
-    for bad in [" Ana", "Ana ", "", "A\nB"] {
+    // Control characters and invisible format characters (bidi overrides, zero-width spaces).
+    for bad in [
+        " Ana",
+        "Ana ",
+        "",
+        "A\nB",
+        "Ana\u{202e}ziuR",
+        "Ana Ruiz\u{200b}",
+        "\u{feff}Ana",
+        "A\u{ad}na",
+        "Ana\u{2066}",
+        "Ana\u{e0041}",
+    ] {
         long.name = Some(bad.into());
         assert_eq!(refused(go(&envelope, 0, &long, images)), EnvelopeError::SignatureNameInvalid);
     }
@@ -763,7 +791,7 @@ fn view_after_a_decline_hides_the_next_signer_and_shows_final_statuses() {
     let revoked = revoke(&open_one, later(20), &keys()).unwrap().envelope;
     let next = support::token_of(&revoked, 1);
     assert_eq!(view(&revoked, &next, later(21), &keys()).unwrap().status, "revoked");
-    // The second signer, after a decline by the first one, never sees a prior acceptance.
+    // A second signer who declined still sees the first signer's acceptance they answered.
     let mut second_declined = opened();
     support::accept(&mut second_declined, 0);
     support::decline(&mut second_declined, 1);
@@ -771,4 +799,111 @@ fn view_after_a_decline_hides_the_next_signer_and_shows_final_statuses() {
     let seen = view(&second_declined, &token, later(30), &keys()).unwrap();
     assert_eq!(seen.status, "declined");
     assert!(seen.prior_acceptance.is_some());
+}
+
+#[test]
+fn decide_names_clock_behind() {
+    let envelope = opened();
+    let input = accept_input(&envelope, 0);
+    let token = support::token_of(&envelope, 0);
+    let at = |instant| {
+        decide(
+            &envelope,
+            &token,
+            &input,
+            &support::client(),
+            DecisionImages::default(),
+            instant,
+            &keys(),
+        )
+    };
+    let before = Instant::from_unix_millis(envelope.created_at.unix_millis() - 1).unwrap();
+    assert_eq!(refused(at(before)), EnvelopeError::ClockBehind);
+    assert!(at(envelope.created_at).is_ok());
+
+    // After the first acceptance at `later(5)`, the second signer cannot decide before it.
+    let stored = plain(&envelope, 0, &input).unwrap().transition.unwrap().envelope;
+    let second = accept_input(&stored, 1);
+    let token = support::token_of(&stored, 1);
+    let decide_at = |instant| {
+        decide(
+            &stored,
+            &token,
+            &second,
+            &support::client(),
+            DecisionImages::default(),
+            instant,
+            &keys(),
+        )
+    };
+    assert_eq!(refused(decide_at(later(4))), EnvelopeError::ClockBehind);
+    assert!(decide_at(later(5)).is_ok());
+    // An identical repeat still answers its receipt, whatever the clock says.
+    let first = support::token_of(&stored, 0);
+    let repeat = decide(
+        &stored,
+        &first,
+        &input,
+        &support::client(),
+        DecisionImages::default(),
+        envelope.created_at,
+        &keys(),
+    )
+    .unwrap();
+    assert!(repeat.transition.is_none());
+    // A different decision from the same signer at a past instant is behind first.
+    let mut changed = input.clone();
+    changed.name = Some("Ana B".into());
+    let other = decide(
+        &stored,
+        &first,
+        &changed,
+        &support::client(),
+        DecisionImages::default(),
+        later(4),
+        &keys(),
+    );
+    assert_eq!(refused(other), EnvelopeError::ClockBehind);
+}
+
+#[test]
+fn revoke_names_clock_behind() {
+    let mut envelope = opened();
+    let before = Instant::from_unix_millis(envelope.created_at.unix_millis() - 1).unwrap();
+    assert_eq!(refused(revoke(&envelope, before, &keys())), EnvelopeError::ClockBehind);
+    support::accept(&mut envelope, 0);
+    let accepted_at = envelope.participants[0].decision.as_ref().unwrap().accepted_at;
+    let before = Instant::from_unix_millis(accepted_at.unix_millis() - 1).unwrap();
+    assert_eq!(refused(revoke(&envelope, before, &keys())), EnvelopeError::ClockBehind);
+    assert!(revoke(&envelope, accepted_at, &keys()).is_ok());
+}
+
+#[test]
+fn the_request_hash_is_pinned() {
+    let input = DecisionInput {
+        action: Action::Accept,
+        name: Some("Ana Ruiz".into()),
+        initials: Some("AR".into()),
+        revision_id: "Jm3cJm3cJm3cJm3cJm3cJm3cJm3cJm3c".into(),
+        pdf_sha256: "2".repeat(64),
+        prior_acceptance_id: Some("r".repeat(32)),
+        consent_version: Some(CONSENT_VERSION.into()),
+        consent: true,
+    };
+    let image: &[u8] = b"drawn signature";
+    let images = DecisionImages { signature: Some(image), initials: None };
+    // Computed outside Rust from the documented formula:
+    //   SHA-256("pressjet-signing-decision-v1\0"
+    //     || {"action":"accept","name":"Ana Ruiz","initials":"AR","revisionId":"Jm3c…",
+    //         "pdfSha256":"22…","priorAcceptanceId":"rr…","consentVersion":"pressjet-en-v1",
+    //         "consent":true}
+    //     || "\0" || "dd72b519…" (hex SHA-256 of the image) || "\0" || "")
+    assert_eq!(
+        sha256_hex(image),
+        "dd72b519d0674f92a3888efc44d3644140b453fdbe558d6bc3399d6589d7109c"
+    );
+    assert_eq!(
+        request_sha256(&input, &images),
+        "8fe57982cf8bd0d962d64f9bac756bec9d18df70ecc63fff25213906fe993615"
+    );
 }

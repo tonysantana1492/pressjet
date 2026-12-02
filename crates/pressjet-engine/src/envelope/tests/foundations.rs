@@ -157,6 +157,8 @@ fn codes_and_statuses_match_the_pilot() {
         (E::ExpiryInvalid, "expiry_invalid", 422),
         (E::VoidReasonInvalid, "void_reason_invalid", 422),
         (E::EventChainBroken { seq: 3 }, "event_chain_broken", 422),
+        (E::ClockBehind, "clock_behind", 409),
+        (E::SigningFailed, "signing_failed", 500),
         (E::Document(StampError::SignedPdf), "pdf_already_signed", 422),
         (E::Document(StampError::FormFields), "pdf_has_form_fields", 422),
         (E::Document(StampError::LimitExceeded), "limit_exceeded", 422),

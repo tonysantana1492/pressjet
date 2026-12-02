@@ -146,6 +146,11 @@ fn effects_follow_the_status() {
     // the token satisfies participant_for_token
     let issued = invite(&found[0]).1;
     assert_eq!(participant_for_token(&open, issued).map(|p| p.id.clone()), Some(first.id.clone()));
+    // Debug never prints the token.
+    let printed = format!("{:?}", found[0]);
+    assert!(!printed.contains(issued), "{printed}");
+    assert!(printed.contains("token: \"<redacted>\""), "{printed}");
+    assert!(printed.contains(&first.id) && printed.contains("ana@example.test"), "{printed}");
 
     let mut after_first = open.clone();
     after_first.participants[0].decision =
@@ -385,6 +390,11 @@ fn the_chained_fixture_verifies() {
     let (built, rebuilt) = support::four_events_with(&keys);
     assert_eq!(built, envelope);
     assert_eq!(rebuilt, events);
-    let digest = sha256_hex(&event_canonical(&events[3]));
-    assert_eq!(digest.len(), 64);
+    // The last event's hash, from events.json: SHA-256 of the domain and its canonical bytes.
+    const SEALED_HASH: &str = "b40b116995ba273ce7ddd5e6b386ff45016777826cb1ade482959297a5171821";
+    let mut bytes = b"pressjet-signing-event-v1\0".to_vec();
+    bytes.extend(event_canonical(&events[3]));
+    assert_eq!(sha256_hex(&bytes), SEALED_HASH);
+    assert_eq!(events[3].hash, SEALED_HASH);
+    assert_eq!(envelope.head_hash, SEALED_HASH);
 }

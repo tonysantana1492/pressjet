@@ -212,6 +212,15 @@ fn a_sealed_template_agreement_shows_the_names_and_is_certified() {
     assert_eq!(evidence["acceptances"][0]["name"], "Ana Ruiz");
     assert_eq!(evidence["acceptances"][1]["name"], "Luis Prado");
     assert_eq!(evidence["fields"].as_array().unwrap().len(), revision.fields.len());
+    // The evidence names each coordinate the way the envelope does, not widened to an f64.
+    let text = String::from_utf8_lossy(&sealed.evidence);
+    assert_eq!(revision.fields[0].y, 134.59999);
+    assert!(text.contains(r#""y":134.59999,"#), "{text}");
+    assert!(!text.contains("134.5999908"), "{text}");
+    assert_eq!(
+        serde_json::to_string(&evidence["fields"]).unwrap(),
+        serde_json::to_string(&revision.fields).unwrap()
+    );
 }
 
 #[test]
@@ -540,6 +549,11 @@ fn only_a_completed_agreement_can_be_voided() {
     assert!(void(&envelope, &longest, voided_at(), &keys()).is_ok());
     for bad in
         ["".to_owned(), " x".into(), "x ".into(), "a".repeat(257), "a\nb".into(), "a\u{85}b".into()]
+            .into_iter()
+            .chain(
+                ["by mistake\u{202e}kcab", "by mistake\u{200b}", "\u{2067}x", "x\u{e007f}"]
+                    .map(String::from),
+            )
     {
         assert_eq!(
             code(void(&envelope, &bad, voided_at(), &keys())),
@@ -683,4 +697,65 @@ fn only_pressjet_certifications_are_stripped() {
     });
     assert_eq!(refused(author), signed);
     assert_eq!(refused(plain.clone()), signed);
+}
+
+#[test]
+fn seal_names_clock_behind() {
+    let (pdf, revision) = servicio();
+    let (mut envelope, mut events) = opened(&revision, 2);
+    accept_as(&mut envelope, &mut events, 0, &Sends { name: "Ana Ruiz", ..Sends::default() });
+    accept_as(&mut envelope, &mut events, 1, &Sends { name: "Luis Prado", ..Sends::default() });
+    let last = envelope.participants[1].decision.as_ref().unwrap().accepted_at;
+    let at = |instant| seal(&envelope, &pdf, &[], &signer(), instant, &keys(), &limits());
+    let before = Instant::from_unix_millis(last.unix_millis() - 1).unwrap();
+    assert_eq!(code(at(before)), "clock_behind");
+    assert!(at(last).is_ok());
+}
+
+#[test]
+fn void_names_clock_behind() {
+    let (_, _, envelope, _) = available();
+    let sealed_at = envelope.final_.as_ref().unwrap().sealed_at;
+    let before = Instant::from_unix_millis(sealed_at.unix_millis() - 1).unwrap();
+    assert_eq!(code(void(&envelope, "Signed by mistake", before, &keys())), "clock_behind");
+    assert!(void(&envelope, "Signed by mistake", sealed_at, &keys()).is_ok());
+    assert_eq!(
+        EnvelopeError::ClockBehind.http_status(),
+        409,
+        "a clock behind the envelope is a conflict"
+    );
+}
+
+const FROZEN_PDF: &[u8] =
+    include_bytes!("../../../../../spec/fixtures/envelope/sealed-agreement.pdf");
+const FROZEN_ENVELOPE: &[u8] =
+    include_bytes!("../../../../../spec/fixtures/envelope/sealed-agreement.json");
+
+/// An agreement sealed by this module and frozen, so a later change to `sign.rs` cannot leave
+/// older sealed agreements unable to be voided.
+#[test]
+fn a_frozen_sealed_agreement_can_still_be_voided() {
+    use crate::envelope::documents::strip_pressjet_certification as strip;
+    let envelope = Envelope::parse(FROZEN_ENVELOPE).unwrap();
+    assert_eq!(envelope.status, Status::Available);
+    verify(&envelope, None, &keys()).unwrap();
+    assert_eq!(envelope.final_.as_ref().unwrap().pdf_sha256, sha256_hex(FROZEN_PDF));
+    assert!(certified(FROZEN_PDF));
+
+    let plain = strip(FROZEN_PDF).unwrap();
+    let document = lopdf::Document::load_mem(&plain).unwrap();
+    assert!(!crate::pdf_signature::protected_by_signature(&document));
+
+    let voided = voided(&envelope);
+    let copy = do_void_copy(&voided, FROZEN_PDF, None).unwrap();
+    assert!(certified(&copy));
+    assert!(tinted(&shown(&copy, 1.0)) > 500);
+    assert_eq!(
+        reasons(&copy),
+        [format!(
+            "Voided copy of envelope {} made from PDF {}",
+            voided.envelope_id,
+            sha256_hex(FROZEN_PDF)
+        )]
+    );
 }

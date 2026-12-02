@@ -2,6 +2,8 @@
 //! tokens and the verification of stored state. Everything is derived from the values given:
 //! no clock, no randomness, no storage.
 
+use std::fmt;
+
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use serde::ser::{SerializeStruct, Serializer};
@@ -189,12 +191,34 @@ pub struct Effect {
     pub kind: EffectKind,
 }
 
-#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+/// `Debug` prints an invitation token as `<redacted>`, so logging an effect never leaks it.
+#[derive(Clone, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(tag = "kind", rename_all = "camelCase", rename_all_fields = "camelCase")]
 pub enum EffectKind {
     Invite { participant_id: String, role: String, email: String, token: String },
     Seal {},
     NotifyCompletion { participant_id: String, role: String, email: String },
+}
+
+impl fmt::Debug for EffectKind {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Invite { participant_id, role, email, token: _ } => formatter
+                .debug_struct("Invite")
+                .field("participant_id", participant_id)
+                .field("role", role)
+                .field("email", email)
+                .field("token", &"<redacted>")
+                .finish(),
+            Self::Seal {} => formatter.debug_struct("Seal").finish(),
+            Self::NotifyCompletion { participant_id, role, email } => formatter
+                .debug_struct("NotifyCompletion")
+                .field("participant_id", participant_id)
+                .field("role", role)
+                .field("email", email)
+                .finish(),
+        }
+    }
 }
 
 impl EffectKind {

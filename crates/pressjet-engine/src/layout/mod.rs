@@ -24,7 +24,9 @@ use std::rc::Rc;
 
 use serde_json::Value;
 
-use crate::envelope::{MAX_SIGNING_MARKS, MAX_SIGNING_PARTICIPANTS, SigningField, SigningMark};
+use crate::envelope::{
+    MAX_SIGNING_MARKS, MAX_SIGNING_PARTICIPANTS, SigningField, SigningMark, positive_zero,
+};
 use crate::images::ImageAssets;
 use crate::layout::paginate::LaidPage;
 use crate::layout::tree::{Node, PageSource};
@@ -189,7 +191,11 @@ pub(crate) fn validate_signing_fields(
     if fields.len() > MAX_SIGNING_MARKS {
         return Err("Too many signing boxes".into());
     }
-    for (_, field) in &fields {
+    for (_, field) in &mut fields {
+        // Stores read `-0` back as `0`; keep the sealed value the one they return.
+        for value in [&mut field.x, &mut field.y, &mut field.width, &mut field.height] {
+            *value = positive_zero(*value);
+        }
         let SigningField { x, y, width, height, .. } = *field;
         let Some(&(page_width, page_height)) = field.page.checked_sub(1).and_then(|i| pages.get(i))
         else {

@@ -49,7 +49,9 @@ pub enum RevisionSource {
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct PageSize {
+    #[serde(serialize_with = "super::fields::coordinate")]
     pub width: f32,
+    #[serde(serialize_with = "super::fields::coordinate")]
     pub height: f32,
 }
 

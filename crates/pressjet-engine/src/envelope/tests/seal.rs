@@ -97,6 +97,21 @@ fn f32_values_survive_every_spelling() {
         let text = wire.replace("\"y\":0.3,", &format!("\"y\":{spelling},"));
         assert_eq!(parse_text(&text).unwrap(), sealed, "{spelling}");
     }
+    // A zero that a store returns as `-0` reads back sealed: the canonical form writes `0.0`.
+    let mut zero = support::sample_envelope();
+    zero.revision.fields[0].x = 0.0;
+    seal_revision(&mut zero.revision, &support::keys()).unwrap();
+    seal_envelope(&mut zero, &support::keys()).unwrap();
+    let wire = String::from_utf8(zero.to_json()).unwrap();
+    assert!(wire.contains("\"x\":0.0,"), "{wire}");
+    for spelling in ["0", "0.0", "-0.0", "-0", "0e0", "-0e0"] {
+        let text = wire.replacen("\"x\":0.0,", &format!("\"x\":{spelling},"), 1);
+        let back = parse_text(&text).unwrap();
+        assert_eq!(back, zero, "{spelling}");
+        assert!(check_envelope(&back, &support::keys()).is_ok(), "{spelling}");
+        assert!(check_revision(&back.revision, &support::keys()).is_ok(), "{spelling}");
+        assert_eq!(envelope_canonical(&back), envelope_canonical(&zero), "{spelling}");
+    }
 }
 
 #[test]

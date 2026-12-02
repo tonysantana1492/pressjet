@@ -132,6 +132,33 @@ fn an_own_pdf_is_hashed_as_received() {
 }
 
 #[test]
+fn negative_zero_coordinates_survive_storage() {
+    // A field at the page corner sent as `-0.0`, which PostgreSQL `jsonb` and JavaScript read
+    // back as `0`.
+    let fields = [
+        field("cliente", SigningMark::Signature, 1, -0.0, -0.0, 200.0, 30.0),
+        signature("empresa", 200.0),
+    ];
+    let revision = own(&fields, CHROME).unwrap();
+    let corner = &revision.fields[0];
+    assert!(corner.x.is_sign_positive() && corner.y.is_sign_positive());
+    let text = String::from_utf8(revision.to_json()).unwrap();
+    assert!(!text.contains(":-0"), "{text}");
+    // A store that answers `0` for every zero, and one that kept a `-0`, both read back sealed.
+    let envelope = support::opened_from(&revision, 2);
+    let stored = String::from_utf8(envelope.to_json()).unwrap();
+    assert!(stored.contains(r#""x":0.0,"y":0.0,"#), "{stored}");
+    for spelling in ["0", "-0", "-0.0", "0e0"] {
+        let respelled =
+            stored.replace(r#""x":0.0,"y":0.0,"#, &format!(r#""x":{spelling},"y":{spelling},"#));
+        let back = crate::envelope::Envelope::parse(respelled.as_bytes()).unwrap();
+        crate::envelope::canonical::check_envelope(&back, &support::keys()).unwrap();
+        check_revision(&back.revision, &support::keys()).unwrap();
+        assert_eq!(back, envelope, "{spelling}");
+    }
+}
+
+#[test]
 fn own_pdf_fields_follow_the_displayed_page() {
     let pdf = rotated();
     let wide = |x, w| {

@@ -188,6 +188,26 @@ fn status_name(status: Status) -> &'static str {
     }
 }
 
+/// The latest instant the envelope records: its creation, every decision, the seal and the
+/// voiding.
+fn latest_instant(envelope: &Envelope) -> Instant {
+    let decisions = envelope.participants.iter().filter_map(|p| p.decision.as_ref());
+    decisions
+        .map(|receipt| receipt.accepted_at)
+        .chain(envelope.final_.as_ref().map(|final_| final_.sealed_at))
+        .chain(envelope.voided.as_ref().map(|voided| voided.at))
+        .fold(envelope.created_at, Instant::max)
+}
+
+/// Refuses a `now` earlier than an instant the envelope already records, so the history never
+/// runs backwards.
+pub(crate) fn check_clock(envelope: &Envelope, now: Instant) -> Result<(), EnvelopeError> {
+    if now < latest_instant(envelope) {
+        return Err(EnvelopeError::ClockBehind);
+    }
+    Ok(())
+}
+
 /// Stops an envelope that is still open and not expired.
 pub fn revoke(
     envelope: &Envelope,
@@ -195,6 +215,7 @@ pub fn revoke(
     keys: &KeyRing,
 ) -> Result<Transition, EnvelopeError> {
     check_envelope(envelope, keys)?;
+    check_clock(envelope, now)?;
     if envelope.status != Status::Open {
         return Err(EnvelopeError::EnvelopeClosed);
     }
@@ -219,13 +240,14 @@ pub fn void(
     keys: &KeyRing,
 ) -> Result<Transition, EnvelopeError> {
     check_envelope(envelope, keys)?;
+    check_clock(envelope, now)?;
     if envelope.status != Status::Available {
         return Err(EnvelopeError::EnvelopeClosed);
     }
     if reason.is_empty()
         || reason != reason.trim()
         || reason.chars().count() > MAX_VOID_REASON_CHARS
-        || reason.chars().any(char::is_control)
+        || !plain_text(reason)
     {
         return Err(EnvelopeError::VoidReasonInvalid);
     }
@@ -280,7 +302,7 @@ pub struct Decided {
     pub transition: Option<Transition>,
 }
 
-fn request_sha256(input: &DecisionInput, images: &DecisionImages<'_>) -> String {
+pub(crate) fn request_sha256(input: &DecisionInput, images: &DecisionImages<'_>) -> String {
     let mut bytes = DECISION_DOMAIN.to_vec();
     bytes.extend(serde_json::to_vec(input).expect("a decision always serialises"));
     for image in [images.signature, images.initials] {
@@ -292,12 +314,51 @@ fn request_sha256(input: &DecisionInput, images: &DecisionImages<'_>) -> String 
     sha256_hex(&bytes)
 }
 
+/// The user agent the pilot would record: trimmed, 1 to 512 bytes, and only the visible ASCII
+/// and tabs an HTTP header value carries (`HeaderValue::to_str`). Anything else is left out.
+fn reported_user_agent(agent: &str) -> Option<&str> {
+    let agent = agent.trim();
+    let visible = agent.bytes().all(|byte| matches!(byte, b'\t' | 0x20..=0x7e));
+    (visible && !agent.is_empty() && agent.len() <= MAX_USER_AGENT_BYTES).then_some(agent)
+}
+
+/// Unicode format characters (general category Cf): invisible, and some reorder the text
+/// around them, so a stored name or reason could read differently from what was sent.
+fn is_format_char(ch: char) -> bool {
+    matches!(
+        ch,
+        '\u{ad}'
+            | '\u{600}'..='\u{605}'
+            | '\u{61c}'
+            | '\u{6dd}'
+            | '\u{70f}'
+            | '\u{890}'..='\u{891}'
+            | '\u{8e2}'
+            | '\u{180e}'
+            | '\u{200b}'..='\u{200f}'
+            | '\u{202a}'..='\u{202e}'
+            | '\u{2060}'..='\u{2064}'
+            | '\u{2066}'..='\u{206f}'
+            | '\u{feff}'
+            | '\u{fff9}'..='\u{fffb}'
+            | '\u{110bd}'
+            | '\u{110cd}'
+            | '\u{13430}'..='\u{1343f}'
+            | '\u{1bca0}'..='\u{1bca3}'
+            | '\u{1d173}'..='\u{1d17a}'
+            | '\u{e0000}'..='\u{e007f}'
+    )
+}
+
+/// Free text the module stores but never paints (a drawn signature's name, a void reason): no
+/// control characters and no invisible format characters.
+fn plain_text(text: &str) -> bool {
+    !text.chars().any(|ch| ch.is_control() || is_format_char(ch))
+}
+
 /// The name that goes with a drawn signature: not painted, so only its shape is checked.
 fn drawn_name_valid(name: &str) -> bool {
-    name == name.trim()
-        && !name.is_empty()
-        && name.chars().count() <= 64
-        && !name.chars().any(char::is_control)
+    name == name.trim() && !name.is_empty() && name.chars().count() <= 64 && plain_text(name)
 }
 
 /// Checks what an acceptance carries against the signer's boxes.
@@ -354,10 +415,13 @@ pub fn decide(
     let participant =
         chain::participant_for_token(envelope, token).ok_or(EnvelopeError::InvitationInvalid)?;
     let request = request_sha256(decision, &images);
-    if let Some(receipt) = &participant.decision {
-        if participant.request_sha256.as_deref() == Some(request.as_str()) {
-            return Ok(Decided { receipt: receipt.clone(), transition: None });
-        }
+    if let Some(receipt) = &participant.decision
+        && participant.request_sha256.as_deref() == Some(request.as_str())
+    {
+        return Ok(Decided { receipt: receipt.clone(), transition: None });
+    }
+    check_clock(envelope, now)?;
+    if participant.decision.is_some() {
         return Err(EnvelopeError::DecisionAlreadyRecorded);
     }
     if envelope.status != Status::Open {
@@ -402,11 +466,7 @@ pub fn decide(
         return Err(EnvelopeError::DeclineHasSignatureValues);
     }
 
-    let reported_agent = client
-        .user_agent
-        .as_deref()
-        .map(str::trim)
-        .filter(|agent| !agent.is_empty() && agent.len() <= MAX_USER_AGENT_BYTES);
+    let reported_agent = client.user_agent.as_deref().and_then(reported_user_agent);
     let receipt = Receipt {
         receipt_id: chain::receipt_id(&participant.id),
         role: participant.role.clone(),

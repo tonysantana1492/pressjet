@@ -10,6 +10,7 @@ use serde_json::{Value, json};
 use super::canonical::{check_envelope, sha256_hex};
 use super::chain::advance;
 use super::model::{Action, Final, Receipt, Status};
+use super::rules::check_clock;
 use super::{
     Envelope, EnvelopeError, EventKind, Instant, KeyRing, SigningMark, Transition, effects,
 };
@@ -110,6 +111,7 @@ pub fn seal(
     limits: &Limits,
 ) -> Result<Sealed, EnvelopeError> {
     check_envelope(envelope, keys)?;
+    check_clock(envelope, now)?;
     if envelope.status != Status::Finalizing {
         return Err(EnvelopeError::EnvelopeClosed);
     }
@@ -136,12 +138,14 @@ pub fn seal(
         "certify": true,
     })))
     .map_err(write_failed)?;
-    let certified = sign_document(&stamped, &details, signer).map_err(write_failed)?;
+    let signing_failed = |_: String| EnvelopeError::SigningFailed;
+    let certified = sign_document(&stamped, &details, signer).map_err(signing_failed)?;
     let pdf_sha256 = sha256_hex(&certified);
 
     let mut evidence = evidence_v2(envelope, now);
     evidence["finalPdfSha256"] = json!(pdf_sha256);
-    let evidence = sign_evidence(evidence.to_string().as_bytes(), signer).map_err(write_failed)?;
+    let evidence =
+        sign_evidence(evidence.to_string().as_bytes(), signer).map_err(signing_failed)?;
 
     let mut next = envelope.clone();
     next.status = Status::Available;
@@ -167,6 +171,11 @@ pub(crate) fn evidence_v2(envelope: &Envelope, sealed_at: Instant) -> Value {
     participants.sort_by_key(|participant| participant.position);
     let acceptances: Vec<&Receipt> =
         participants.into_iter().filter_map(|participant| participant.decision.as_ref()).collect();
+    // Through the envelope's own text, not `json!`: that widens each f32 to an f64
+    // (`72.0999984741211`), and the evidence must name the coordinates the envelope names.
+    let fields: Value = serde_json::to_vec(&revision.fields)
+        .and_then(|text| serde_json::from_slice(&text))
+        .expect("signing fields always serialise");
     json!({
         "format": "pressjet-signing-evidence-v2",
         "custody": "integrator",
@@ -178,7 +187,7 @@ pub(crate) fn evidence_v2(envelope: &Envelope, sealed_at: Instant) -> Value {
         "originalPdfSha256": revision.pdf_sha256,
         "sealedAt": sealed_at.to_string(),
         "chainHead": envelope.head_hash,
-        "fields": revision.fields,
+        "fields": fields,
         "acceptances": acceptances,
     })
 }
@@ -243,7 +252,7 @@ pub fn void_copy(
         "certify": true,
     })))
     .map_err(write_failed)?;
-    sign_document(&stamped, &details, signer).map_err(write_failed)
+    sign_document(&stamped, &details, signer).map_err(|_| EnvelopeError::SigningFailed)
 }
 
 fn signed() -> EnvelopeError {

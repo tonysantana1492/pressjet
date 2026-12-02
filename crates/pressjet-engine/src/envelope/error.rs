@@ -44,6 +44,10 @@ pub enum EnvelopeError {
     EventChainBroken {
         seq: u64,
     },
+    /// `now` is earlier than an instant the envelope already records.
+    ClockBehind,
+    /// Certifying the PDF or signing the evidence failed.
+    SigningFailed,
     /// A PDF refusal from the stamping engine.
     Document(StampError),
 }
@@ -81,6 +85,8 @@ impl EnvelopeError {
             Self::ExpiryInvalid => "expiry_invalid",
             Self::VoidReasonInvalid => "void_reason_invalid",
             Self::EventChainBroken { .. } => "event_chain_broken",
+            Self::ClockBehind => "clock_behind",
+            Self::SigningFailed => "signing_failed",
             Self::Document(StampError::SignedPdf) => "pdf_already_signed",
             Self::Document(StampError::FormFields) => "pdf_has_form_fields",
             Self::Document(StampError::LimitExceeded) => "limit_exceeded",
@@ -100,9 +106,11 @@ impl EnvelopeError {
             | Self::DecisionAlreadyRecorded
             | Self::WaitingForPreviousSigner
             | Self::PriorAcceptanceChanged
-            | Self::TemplateChanged => 409,
+            | Self::TemplateChanged
+            | Self::ClockBehind => 409,
             Self::InvitationInvalid => 404,
             Self::SigningKeysNotConfigured | Self::SigningNotConfigured => 501,
+            Self::SigningFailed => 500,
             _ => 422,
         }
     }
@@ -158,6 +166,8 @@ impl fmt::Display for EnvelopeError {
             Self::ExpiryInvalid => "The expiry is not within the allowed range",
             Self::VoidReasonInvalid => "The void reason is not valid",
             Self::EventChainBroken { .. } => "The event chain does not verify",
+            Self::ClockBehind => "The instant is earlier than one the envelope already records",
+            Self::SigningFailed => "Certifying the PDF or signing the evidence failed",
             Self::Document(_) => unreachable!("handled above"),
         })
     }
