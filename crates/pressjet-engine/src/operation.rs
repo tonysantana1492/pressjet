@@ -15,10 +15,11 @@ pub enum Operation {
     TemplateRender = 10,
     PrepareSigning = 11,
     SealSigning = 12,
+    Stamp = 13,
 }
 
 impl Operation {
-    pub const ALL: [Operation; 10] = [
+    pub const ALL: [Operation; 11] = [
         Operation::Generate,
         Operation::Draw,
         Operation::Merge,
@@ -29,6 +30,7 @@ impl Operation {
         Operation::Check,
         Operation::Verify,
         Operation::TemplateRender,
+        Operation::Stamp,
     ];
 
     pub fn path(self) -> &'static str {
@@ -43,6 +45,7 @@ impl Operation {
             Operation::Check => "/v1/check",
             Operation::Verify => "/v1/verify",
             Operation::TemplateRender => "/v1/templates/{id}/render",
+            Operation::Stamp => "/v1/stamp",
             Operation::PrepareSigning => "prepare-signing",
             Operation::SealSigning => "seal-signing",
         }

@@ -9,6 +9,12 @@ mod tests;
 
 use std::fmt;
 
+use serde::Deserialize;
+use serde_json::Value;
+
+use crate::error::{Error, ErrorKind};
+use crate::images::decode_base64;
+
 use crate::limits::Limits;
 use crate::signing_flow::valid_signing_name;
 
@@ -201,4 +207,94 @@ fn check_marks(request: &StampRequest<'_>, source: &source::Source) -> Result<()
         }
     }
     Ok(())
+}
+
+impl From<StampError> for Error {
+    fn from(error: StampError) -> Error {
+        let (kind, code) = match error {
+            StampError::SignedPdf => (ErrorKind::Document, Some("pdf_already_signed")),
+            StampError::FormFields => (ErrorKind::Document, Some("pdf_has_form_fields")),
+            StampError::InvalidRequest => (ErrorKind::Request, None),
+            StampError::LimitExceeded => (ErrorKind::Limit, None),
+            _ => (ErrorKind::Document, None),
+        };
+
+        Error { kind, message: error.to_string(), code }
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct MarkBody {
+    page: usize,
+    x: f32,
+    y: f32,
+    width: f32,
+    height: f32,
+    image: Option<usize>,
+    text: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct WatermarkBody {
+    label: String,
+}
+
+/// Runs a `/v1/stamp` request: `pdf`, and optionally `images`, `marks` and `watermark`.
+pub(crate) fn run_job(
+    fields: &serde_json::Map<String, Value>,
+    limits: &Limits,
+) -> Result<Vec<u8>, Error> {
+    let malformed = |what: &str| Error::request(format!("Invalid {what} in the stamp request"));
+    let pdf = decode_base64(fields.get("pdf")).map_err(Error::request)?;
+
+    let encoded: Vec<Value> = match fields.get("images") {
+        None => Vec::new(),
+        Some(value) => Vec::<Value>::deserialize(value).map_err(|_| malformed("images"))?,
+    };
+    if encoded.len() > MAX_STAMP_IMAGES {
+        return Err(StampError::LimitExceeded.into());
+    }
+    let images = encoded
+        .iter()
+        .map(|value| decode_base64(Some(value)).map_err(Error::request))
+        .collect::<Result<Vec<_>, _>>()?;
+    let image_refs: Vec<&[u8]> = images.iter().map(Vec::as_slice).collect();
+
+    let bodies: Vec<MarkBody> = match fields.get("marks") {
+        None => Vec::new(),
+        Some(value) => Vec::<MarkBody>::deserialize(value).map_err(|_| malformed("marks"))?,
+    };
+    let marks = bodies
+        .into_iter()
+        .map(|body| {
+            let content = match (body.image, body.text) {
+                (Some(index), None) => StampContent::Image(index),
+                (None, Some(text)) => StampContent::Text(text),
+                _ => return Err(Error::request("A mark needs exactly one of image and text")),
+            };
+
+            Ok(StampMark {
+                page: body.page,
+                x: body.x,
+                y: body.y,
+                width: body.width,
+                height: body.height,
+                content,
+            })
+        })
+        .collect::<Result<Vec<_>, Error>>()?;
+
+    let watermark = match fields.get("watermark") {
+        None => None,
+        Some(value) => {
+            Some(WatermarkBody::deserialize(value).map_err(|_| malformed("watermark"))?.label)
+        }
+    };
+
+    let request =
+        StampRequest { images: &image_refs, marks: &marks, watermark: watermark.as_deref() };
+
+    Ok(stamp(&pdf, &request, limits)?)
 }
