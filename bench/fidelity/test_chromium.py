@@ -59,6 +59,13 @@ FAKE_RENDERER = textwrap.dedent("""\
         box[2] += 0.2
     if "drop_word" in MODES:
         del page["words"][2]
+    if "shift_words" in MODES:  # every word 0.5 pt lower (the drawn pixels stay put)
+        for word in page["words"]:
+            word["box"][1] += 0.5
+            word["box"][3] += 0.5
+    if "rename_words" in MODES:
+        for word in page["words"]:
+            word["text"] += "x"
     if "garble_text" in MODES:  # pdftotext reads other text from the same words and pixels
         page["text"] = "Invoice Freight charges"
     if "extra_page" in MODES:
@@ -137,7 +144,23 @@ class ScoreTest(unittest.TestCase):
 
     def test_identical_pages_score_zero(self):
         self.assertEqual(self.score(SCENE), {"pages": [1, 1], "text": True, "strict": 0.0, "tolerant": 0.0,
-                                             "tolerant_pages": [0.0], "word_delta_pt": 0.0, "words_close": 3})
+                                             "tolerant_pages": [0.0], "word_delta_pt": 0.0, "words_close": 3,
+                                             "word_mean_pages": [0.0]})
+
+    def test_word_mean_is_the_mean_shift_of_matched_words_per_page(self):
+        def change(page, _):
+            page["words"].pop(0)  # unmatched: not part of the mean
+            page["words"][0]["box"] = [36, 5, 56, 12]  # 1 pt
+            page["words"][1]["box"] = [60, 5.5, 80, 12.5]  # 0.5 pt
+
+        self.assertEqual(self.score(self.changed(change))["word_mean_pages"], [0.75])
+
+    def test_a_page_without_matched_words_has_an_infinite_mean(self):
+        def change(page, _):
+            for word in page["words"]:
+                word["text"] += "x"
+
+        self.assertEqual(self.score(self.changed(change))["word_mean_pages"], [math.inf])
 
     def test_words_close_counts_words_matched_by_subsequence(self):
         # A dropped word makes the sequences differ (word_delta_pt inf) but the other two still
@@ -210,7 +233,7 @@ class ScoreTest(unittest.TestCase):
 
 def entry(**changes):
     base = {"pages": [1, 1], "text": True, "strict": 0.0, "tolerant": 0.0, "tolerant_pages": [0.0, 0.0],
-            "word_delta_pt": 0.0, "words_close": 10}
+            "word_delta_pt": 0.0, "words_close": 10, "word_mean_pages": [0.0, 0.0]}
     return {**base, **changes}
 
 
@@ -223,6 +246,26 @@ class RuleTest(unittest.TestCase):
         self.assertEqual(len(found), 1, found)
         self.assertIn("p2 tolerant", found[0])
 
+    def test_a_page_whose_words_all_shift_half_a_point_further_fails(self):
+        # Far from Chromium already (no word close, word_delta_pt inf), every word on page 2 moves
+        # 0.5 pt further: its mean grows by 0.5 pt.
+        old = entry(word_delta_pt=math.inf, words_close=0, word_mean_pages=[2.0, 3.0])
+        new = entry(word_delta_pt=math.inf, words_close=0, word_mean_pages=[2.0, 3.5])
+        found = chromium.regressions(old, new)
+        self.assertEqual(found, ["p2 word mean 3.500 pt > 3.000 pt + 0.25"])
+
+    def test_a_page_where_one_word_improves_and_none_worsen_passes(self):
+        # Ten matched words; one comes 1 pt closer: the mean falls by 0.1 pt.
+        old = entry(word_delta_pt=math.inf, words_close=0, word_mean_pages=[2.0, 3.0])
+        new = entry(word_delta_pt=math.inf, words_close=0, word_mean_pages=[2.0, 2.9])
+        self.assertEqual(chromium.regressions(old, new), [])
+        merged = chromium.merged(old, new)
+        self.assertEqual(merged["word_mean_pages"], [2.0, 2.9])
+
+    def test_a_page_losing_every_matched_word_fails(self):
+        found = chromium.regressions(entry(word_mean_pages=[0.0, 1.0]), entry(word_mean_pages=[0.0, math.inf]))
+        self.assertEqual(found, ["p2 word mean inf pt > 1.000 pt + 0.25"])
+
     def test_fewer_close_words_fail(self):
         self.assertIn("words_close 9 < 10", "; ".join(chromium.regressions(entry(), entry(words_close=9))))
 
@@ -231,11 +274,14 @@ class RuleTest(unittest.TestCase):
         self.assertFalse(chromium.regressions(entry(pages=[3, 1]), entry(pages=[2, 1])))
 
     def test_merged_keeps_the_better_value_of_each_measure(self):
-        old = entry(strict=0.01, tolerant=0.0300, tolerant_pages=[0.03, 0.03], word_delta_pt=0.1, words_close=10)
-        new = entry(strict=0.02, tolerant=0.0100, tolerant_pages=[0.0301, 0.0], word_delta_pt=0.3, words_close=12)
+        old = entry(strict=0.01, tolerant=0.0300, tolerant_pages=[0.03, 0.03], word_delta_pt=0.1, words_close=10,
+                    word_mean_pages=[0.5, 0.2])
+        new = entry(strict=0.02, tolerant=0.0100, tolerant_pages=[0.0301, 0.0], word_delta_pt=0.3, words_close=12,
+                    word_mean_pages=[0.4, 0.3])
         merged = chromium.merged(old, new)
         self.assertEqual((merged["strict"], merged["tolerant"], merged["tolerant_pages"], merged["word_delta_pt"],
-                          merged["words_close"]), (0.01, 0.01, [0.03, 0.0], 0.1, 12))
+                          merged["words_close"], merged["word_mean_pages"]),
+                         (0.01, 0.01, [0.03, 0.0], 0.1, 12, [0.4, 0.2]))
 
 
 class GateTest(unittest.TestCase):
@@ -381,6 +427,18 @@ class GateTest(unittest.TestCase):
         code, output, _ = self.run_tool("check", self.renderer("two_extra_pages"))
         self.assertEqual(code, 1, output)
         self.assertIn("pages 3 != 1 (were 2 != 1)", self.line(output))
+
+    def test_check_fails_when_every_word_moves_half_a_point_further(self):
+        self.record()
+        code, output, _ = self.run_tool("check", self.renderer("shift_words"))
+        self.assertEqual(code, 1, output)
+        self.assertIn("p1 word mean 0.500 pt > 0.000 pt + 0.25", self.line(output))
+
+    def test_infinite_word_mean_round_trips(self):
+        self.record("rename_words")
+        self.assertEqual(json.loads(self.baseline.read_text())["fixtures"]["fx"]["word_mean_pages"], ["inf"])
+        code, output, _ = self.run_tool("check", self.renderer("rename_words"))
+        self.assertEqual(code, 0, output)
 
     def test_check_fails_when_close_words_are_lost(self):
         self.record("drop_word")

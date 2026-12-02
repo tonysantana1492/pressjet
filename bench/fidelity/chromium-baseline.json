@@ -21,7 +21,11 @@
         0.01087571
       ],
       "word_delta_pt": 0.7487,
-      "words_close": 568
+      "words_close": 568,
+      "word_mean_pages": [
+        0.26,
+        0.4848
+      ]
     },
     "addendum": {
       "reference": "54a8add0c381b5b1484efec292e7b47022c318a9103af42ad87ab9c97d1533e5",
@@ -39,7 +43,13 @@
         0.03086987
       ],
       "word_delta_pt": 0.9195,
-      "words_close": 1159
+      "words_close": 1159,
+      "word_mean_pages": [
+        0.2592,
+        0.5365,
+        0.5719,
+        0.4576
+      ]
     },
     "lease10": {
       "reference": "e5cabc8e94df5764a2e6020917ea0fcb577606ab911368542b4ee0d36c21b70b",
@@ -63,7 +73,19 @@
         0.03504355
       ],
       "word_delta_pt": 9.6338,
-      "words_close": 2309
+      "words_close": 2309,
+      "word_mean_pages": [
+        0.259,
+        0.5365,
+        0.5719,
+        0.5316,
+        0.5351,
+        0.5592,
+        0.5304,
+        3.271,
+        0.4404,
+        1.6197
+      ]
     },
     "lease20": {
       "reference": "3e5bd930570f282591e0d710bc4ddbb51ea8030b7b1ef097cce022ed11439271",
@@ -97,7 +119,29 @@
         0.03507398
       ],
       "word_delta_pt": 9.6338,
-      "words_close": 5319
+      "words_close": 5319,
+      "word_mean_pages": [
+        0.259,
+        0.5365,
+        0.5719,
+        0.5316,
+        0.5351,
+        0.5592,
+        0.5304,
+        0.5407,
+        0.555,
+        0.5692,
+        0.5447,
+        0.532,
+        0.5086,
+        0.561,
+        0.5667,
+        0.5435,
+        0.5378,
+        1.1056,
+        0.4695,
+        1.6197
+      ]
     },
     "lease50": {
       "reference": "093fd5bad0e7da30c9c609cd5bc3b594a79498a1162b4e967507c5220e20aecc",
@@ -158,7 +202,56 @@
         0.03504871
       ],
       "word_delta_pt": 9.6338,
-      "words_close": 13131
+      "words_close": 13131,
+      "word_mean_pages": [
+        0.259,
+        0.5365,
+        0.5719,
+        0.5316,
+        0.5351,
+        0.5592,
+        0.5304,
+        0.5407,
+        0.555,
+        0.5692,
+        0.5447,
+        0.532,
+        0.5086,
+        0.561,
+        0.5667,
+        0.5435,
+        0.5378,
+        0.5597,
+        0.5526,
+        0.5405,
+        0.5726,
+        0.5306,
+        0.5362,
+        0.5582,
+        0.5303,
+        0.5411,
+        0.555,
+        0.57,
+        0.5437,
+        0.532,
+        0.5092,
+        0.5611,
+        0.5667,
+        0.5435,
+        0.5378,
+        0.5601,
+        0.552,
+        0.5409,
+        0.5718,
+        0.5316,
+        0.5342,
+        0.5593,
+        0.5307,
+        0.5411,
+        0.6246,
+        3.1854,
+        1.6197
+      ]
     },
     "table-80-rows": {
       "reference": "76ab90e6fd02ac5db6ad5935ad7724b7fb0967f95c4454b343dfce9f886ca6f9",
@@ -175,7 +268,12 @@
         0.02784483
       ],
       "word_delta_pt": "inf",
-      "words_close": 0
+      "words_close": 0,
+      "word_mean_pages": [
+        27.6493,
+        97.0555,
+        139.9744
+      ]
     },
     "site-html": {
       "reference": "f0878095caac5a7949e4bad9589b9adaae5b6911081e4716f8dc3872682faa84",
@@ -190,7 +288,10 @@
         0.03711558
       ],
       "word_delta_pt": 5.6464,
-      "words_close": 3
+      "words_close": 3,
+      "word_mean_pages": [
+        1.5783
+      ]
     },
     "statement": {
       "reference": "d11d1a3e475ea92aa9ce934e4d5e93e28d66443f29bb539d091dd6445978cf8c",
@@ -206,7 +307,11 @@
         0.03028667
       ],
       "word_delta_pt": "inf",
-      "words_close": 0
+      "words_close": 0,
+      "word_mean_pages": [
+        14.8045,
+        1.914
+      ]
     },
     "intake": {
       "reference": "3ee4c67c7f4b1a5156cd9b14e30aea1d614ac0d9ddcf934c73640a055fce7753",
@@ -221,7 +326,10 @@
         0.03173432
       ],
       "word_delta_pt": "inf",
-      "words_close": 0
+      "words_close": 0,
+      "word_mean_pages": [
+        104.8128
+      ]
     },
     "simple-invoice": {
       "reference": "a3e380ea0150b164086fe974e80f5da8b6b4f955883245e27dfcae88b8687c93",
@@ -236,7 +344,10 @@
         0.01060699
       ],
       "word_delta_pt": 12.3628,
-      "words_close": 0
+      "words_close": 0,
+      "word_mean_pages": [
+        8.8859
+      ]
     },
     "table-auto-widths": {
       "reference": "42ae879ca32a3d378bffe5c3b566e0efe6f87d7a1d2f5603572a01c983736bc9",
@@ -251,7 +362,10 @@
         0.03846146
       ],
       "word_delta_pt": "inf",
-      "words_close": 0
+      "words_close": 0,
+      "word_mean_pages": [
+        14.6364
+      ]
     },
     "table-rowspan": {
       "reference": "94cd7d031591ddff6158166b240cc620e1b4c6ba1d4cabaf4a4eab572b8fe185",
@@ -266,7 +380,10 @@
         0.04701084
       ],
       "word_delta_pt": "inf",
-      "words_close": 0
+      "words_close": 0,
+      "word_mean_pages": [
+        29.5471
+      ]
     },
     "table-page-break": {
       "reference": "13ca48ca211cdd42a0f25d3753bef979fce88dbc7c0f669490af5084f21ab3b5",
@@ -283,7 +400,12 @@
         0.06882627
       ],
       "word_delta_pt": "inf",
-      "words_close": 4
+      "words_close": 4,
+      "word_mean_pages": [
+        5.5931,
+        31.2285,
+        29.5126
+      ]
     },
     "mixed-font-baseline": {
       "reference": "5a20dd162687986acb2cdc2a49f92c915d40a21cfc67cf80ced6cb43be360972",
@@ -298,7 +420,10 @@
         0.01893606
       ],
       "word_delta_pt": 14.2015,
-      "words_close": 4
+      "words_close": 4,
+      "word_mean_pages": [
+        4.9821
+      ]
     },
     "inline-image": {
       "reference": "f1c58647cfe92710ae8fbd858c4609d3f051df407dc16e41edc6e1aa6e066693",
@@ -313,7 +438,10 @@
         0.04318015
       ],
       "word_delta_pt": 8.9023,
-      "words_close": 0
+      "words_close": 0,
+      "word_mean_pages": [
+        6.5701
+      ]
     },
     "inline-svg": {
       "reference": "e56cd7344dc943c1d4f945d7cbe5ccbd74ba9e344a6633f2eb3cc998987e8495",
@@ -328,7 +456,10 @@
         0.01460728
       ],
       "word_delta_pt": 5.6629,
-      "words_close": 0
+      "words_close": 0,
+      "word_mean_pages": [
+        5.2733
+      ]
     },
     "floats": {
       "reference": "f354c04fb190fdfaa0ee7c6c99ace3bd1d99d5fddff451e75581409c84e9ceb3",
@@ -343,7 +474,10 @@
         0.07717122
       ],
       "word_delta_pt": "inf",
-      "words_close": 0
+      "words_close": 0,
+      "word_mean_pages": [
+        170.6057
+      ]
     },
     "margin-boxes": {
       "reference": "130d719095cbf10744c724da9dec77c7705840a8f0a403dd42844a9f80d8630a",
@@ -360,7 +494,12 @@
         0.00198889
       ],
       "word_delta_pt": "inf",
-      "words_close": 4
+      "words_close": 4,
+      "word_mean_pages": [
+        22.6354,
+        2.1966,
+        1.8479
+      ]
     },
     "lists-nested": {
       "reference": "191ee405197562cc776758415bccb6ce30e2f7ba5875463c885356887975ba71",
@@ -375,7 +514,10 @@
         0.03362361
       ],
       "word_delta_pt": "inf",
-      "words_close": 0
+      "words_close": 0,
+      "word_mean_pages": [
+        12.6748
+      ]
     },
     "justify-hyphenate": {
       "reference": "11996a2e5fc0a0f9e9830151b02a9db563b9ce60efd35bc90966753fa31e88bb",
@@ -390,7 +532,10 @@
         0.04206429
       ],
       "word_delta_pt": "inf",
-      "words_close": 0
+      "words_close": 0,
+      "word_mean_pages": [
+        100.7987
+      ]
     },
     "rtl-arabic-hebrew": {
       "reference": "fed2381b06b2c408c9640500e7b4998a38fe844990211b87573195fde3cb2a28",
@@ -405,7 +550,10 @@
         0.02843924
       ],
       "word_delta_pt": "inf",
-      "words_close": 0
+      "words_close": 0,
+      "word_mean_pages": [
+        67.0046
+      ]
     },
     "borders-radius-backgrounds": {
       "reference": "b8ec0709eb3b63e9c3151f78a4d82679109fdf501248f342c17a704f9f79f12c",
@@ -420,7 +568,10 @@
         0.08371476
       ],
       "word_delta_pt": "inf",
-      "words_close": 0
+      "words_close": 0,
+      "word_mean_pages": [
+        293.6876
+      ]
     }
   }
 }

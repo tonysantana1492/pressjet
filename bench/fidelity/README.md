@@ -354,7 +354,10 @@ system fonts. Every other reference uses only bundled faces (`pdffonts`).
 - `words_close`: on the pages both PDFs have, the words of the longest common subsequence of the
   two word sequences (`difflib.SequenceMatcher`, no junk heuristic) whose box edges all lie within
   **0.5 pt** of Chromium's. Unlike the maximum it counts every word, and a different word elsewhere
-  on the page does not void it.
+  on the page does not void it;
+- `word_mean_pages`: for each page both PDFs have, the mean over those matched words of each word's
+  largest box-edge difference, in points (`inf` when no word on the page matches). It follows word
+  positions where no word is within 0.5 pt of Chromium's and `words_close` is 0.
 
 A fixture without a reference PDF fails (`no Chromium reference`), as does an html fixture marked
 `chromium: false`; neither is skipped.
@@ -368,7 +371,8 @@ entry:
 
 - the page counts moved further apart (`abs(candidate - reference)` grew, whether or not they were
   equal), or the text was the same and now differs;
-- `words_close` fell (by any amount);
+- `words_close` fell (by any amount), or any page's `word_mean_pages` grew by more than **0.25 pt**
+  (a page with matched words that loses them all has grown to `inf`);
 - `word_delta_pt` grew by more than **0.25 pt** (an `inf` entry cannot get worse; a finite one
   that becomes `inf` has);
 - `tolerant` grew by more than **0.02 percentage points**, over the document or on any one page
@@ -381,11 +385,12 @@ without an entry and a fixture whose reference changed.
 
 `ratchet <bin>` runs the same check and rewrites the entry of a fixture only when nothing got worse
 and something improved: page counts closer to Chromium's, text now the same, more `words_close`, or
-`tolerant` (overall or on a page) or `word_delta_pt` lower by more than its margin. The entry it
-writes keeps the better value of every measure (the lower `strict`, `tolerant`, each page's
-`tolerant` and `word_delta_pt`, the higher `words_close`), so a measure that got worse within its
-margin is not written back and margins cannot accumulate. A fixture that got better on one measure
-and worse on another fails and keeps its entry. It exits non-zero when any fixture fails.
+`tolerant` (overall or on a page), a page's word mean or `word_delta_pt` lower by more than its
+margin. The entry it writes keeps the better value of every measure (the lower `strict`, `tolerant`,
+each page's `tolerant` and word mean and `word_delta_pt`, the higher `words_close`), so a measure
+that got worse within its margin is not written back and margins cannot accumulate. A fixture that
+got better on one measure and worse on another fails and keeps its entry. It exits non-zero when any
+fixture fails.
 
 Fixtures known to differ from Chromium by design stay in and only record their distance:
 `margin-boxes` uses `string-set` and running elements in page margin boxes, and
@@ -393,30 +398,30 @@ Fixtures known to differ from Chromium by design stay in and only record their d
 
 ### Baseline (`c05ade5`, poppler 25.03.0, Chromium 156.0.8078.108)
 
-| fixture | pages (Pressjet / Chromium) | text | strict | tolerant | worst page | words_close | word_delta_pt |
-|---|---|---|---|---|---|---|---|
-| notice | 2 / 2 | same | 5.66 % | 3.89 % | 6.69 % | 568 | 0.749 |
-| addendum | 4 / 4 | same | 10.42 % | 7.77 % | 11.65 % | 1159 | 0.919 |
-| lease10 | 10 / 10 | same | 10.61 % | 8.09 % | 11.65 % | 2309 | 9.634 |
-| lease20 | 20 / 20 | same | 12.51 % | 9.53 % | 11.65 % | 5319 | 9.634 |
-| lease50 | 47 / 47 | same | 13.57 % | 10.35 % | 11.65 % | 13131 | 9.634 |
-| table-80-rows | 3 / 3 | differs | 3.48 % | 2.99 % | 3.22 % | 0 | inf |
-| site-html | 1 / 1 | same | 4.34 % | 3.71 % | 3.71 % | 3 | 5.646 |
-| statement | 2 / 2 | differs | 8.30 % | 5.95 % | 8.88 % | 0 | inf |
-| intake | 1 / 1 | differs | 3.54 % | 3.17 % | 3.17 % | 0 | inf |
-| simple-invoice | 1 / 1 | same | 1.22 % | 1.06 % | 1.06 % | 0 | 12.363 |
-| table-auto-widths | 1 / 1 | differs | 5.93 % | 3.85 % | 3.85 % | 0 | inf |
-| table-rowspan | 1 / 1 | differs | 5.14 % | 4.70 % | 4.70 % | 0 | inf |
-| table-page-break | 3 / 3 | differs | 12.38 % | 11.21 % | 14.00 % | 4 | inf |
-| mixed-font-baseline | 1 / 1 | same | 2.35 % | 1.89 % | 1.89 % | 4 | 14.201 |
-| inline-image | 1 / 1 | same | 20.59 % | 4.32 % | 4.32 % | 0 | 8.902 |
-| inline-svg | 1 / 1 | same | 2.23 % | 1.46 % | 1.46 % | 0 | 5.663 |
-| floats | 1 / 1 | differs | 8.53 % | 7.72 % | 7.72 % | 0 | inf |
-| margin-boxes | 3 / 3 | differs | 0.89 % | 0.72 % | 1.64 % | 4 | inf |
-| lists-nested | 1 / 1 | differs | 3.92 % | 3.36 % | 3.36 % | 0 | inf |
-| justify-hyphenate | 1 / 1 | differs | 5.21 % | 4.21 % | 4.21 % | 0 | inf |
-| rtl-arabic-hebrew | 1 / 1 | differs | 3.26 % | 2.84 % | 2.84 % | 0 | inf |
-| borders-radius-backgrounds | 1 / 1 | differs | 14.05 % | 8.37 % | 8.37 % | 0 | inf |
+| fixture | pages (Pressjet / Chromium) | text | strict | tolerant | worst page | words_close | worst page word mean (pt) | word_delta_pt |
+|---|---|---|---|---|---|---|---|---|
+| notice | 2 / 2 | same | 5.66 % | 3.89 % | 6.69 % | 568 | 0.48 | 0.749 |
+| addendum | 4 / 4 | same | 10.42 % | 7.77 % | 11.65 % | 1159 | 0.57 | 0.919 |
+| lease10 | 10 / 10 | same | 10.61 % | 8.09 % | 11.65 % | 2309 | 3.27 | 9.634 |
+| lease20 | 20 / 20 | same | 12.51 % | 9.53 % | 11.65 % | 5319 | 1.62 | 9.634 |
+| lease50 | 47 / 47 | same | 13.57 % | 10.35 % | 11.65 % | 13131 | 3.19 | 9.634 |
+| table-80-rows | 3 / 3 | differs | 3.48 % | 2.99 % | 3.22 % | 0 | 139.97 | inf |
+| site-html | 1 / 1 | same | 4.34 % | 3.71 % | 3.71 % | 3 | 1.58 | 5.646 |
+| statement | 2 / 2 | differs | 8.30 % | 5.95 % | 8.88 % | 0 | 14.80 | inf |
+| intake | 1 / 1 | differs | 3.54 % | 3.17 % | 3.17 % | 0 | 104.81 | inf |
+| simple-invoice | 1 / 1 | same | 1.22 % | 1.06 % | 1.06 % | 0 | 8.89 | 12.363 |
+| table-auto-widths | 1 / 1 | differs | 5.93 % | 3.85 % | 3.85 % | 0 | 14.64 | inf |
+| table-rowspan | 1 / 1 | differs | 5.14 % | 4.70 % | 4.70 % | 0 | 29.55 | inf |
+| table-page-break | 3 / 3 | differs | 12.38 % | 11.21 % | 14.00 % | 4 | 31.23 | inf |
+| mixed-font-baseline | 1 / 1 | same | 2.35 % | 1.89 % | 1.89 % | 4 | 4.98 | 14.201 |
+| inline-image | 1 / 1 | same | 20.59 % | 4.32 % | 4.32 % | 0 | 6.57 | 8.902 |
+| inline-svg | 1 / 1 | same | 2.23 % | 1.46 % | 1.46 % | 0 | 5.27 | 5.663 |
+| floats | 1 / 1 | differs | 8.53 % | 7.72 % | 7.72 % | 0 | 170.61 | inf |
+| margin-boxes | 3 / 3 | differs | 0.89 % | 0.72 % | 1.64 % | 4 | 22.64 | inf |
+| lists-nested | 1 / 1 | differs | 3.92 % | 3.36 % | 3.36 % | 0 | 12.67 | inf |
+| justify-hyphenate | 1 / 1 | differs | 5.21 % | 4.21 % | 4.21 % | 0 | 100.80 | inf |
+| rtl-arabic-hebrew | 1 / 1 | differs | 3.26 % | 2.84 % | 2.84 % | 0 | 67.00 | inf |
+| borders-radius-backgrounds | 1 / 1 | differs | 14.05 % | 8.37 % | 8.37 % | 0 | 293.69 | inf |
 
 Worst five by `tolerant`, the input to Phase F:
 
@@ -432,5 +437,8 @@ fixtures whose words all match, `mixed-font-baseline` (14.2 pt), `simple-invoice
 leases (9.6 pt) are furthest; twelve fixtures have `word_delta_pt` `inf`. `words_close` is 0 on
 thirteen fixtures: on them no word lies within 0.5 pt of Chromium's (a vertical offset of the whole
 text is enough), so it guards word positions only on `notice`, `addendum`, the leases, `site-html`,
-`table-page-break`, `mixed-font-baseline` and `margin-boxes`; elsewhere a moved word is caught only
-through `tolerant` and `tolerant_pages`.
+`table-page-break`, `mixed-font-baseline` and `margin-boxes`; elsewhere word positions are held by
+`word_mean_pages`. Where the text wraps differently from Chromium's, the longest common subsequence
+pairs some words with occurrences lines away, so those means run to tens or hundreds of points
+(`borders-radius-backgrounds` 293.7, `floats` 170.6); they still hold the pairing as recorded, and a
+change that re-pairs words can move such a mean either way.

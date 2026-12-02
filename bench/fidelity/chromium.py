@@ -72,7 +72,9 @@ def score_pdfs(candidate, reference, poppler, review_prefix=None):
     - `word_delta_pt`: the largest box-edge difference of words matched in reading order page by
       page, inf when the pages' word sequences differ (for information);
     - `words_close`: on the pages both have, how many words of the longest common subsequence of
-      the two word sequences lie within WORD_CLOSE points of Chromium's (every edge).
+      the two word sequences lie within WORD_CLOSE points of Chromium's (every edge);
+    - `word_mean_pages`: for each page both have, the mean over those matched words of each word's
+      largest box-edge difference, in points (inf when no word on the page matches).
 
     With `review_prefix` every compared page gets `<review_prefix>-p<n>-chromium.png` (reference,
     candidate, and the reference faded with the pixels counted in `tolerant` in red)."""
@@ -83,7 +85,7 @@ def score_pdfs(candidate, reference, poppler, review_prefix=None):
     word_delta = 0.0
     if cand_pages != ref_pages or len(cand_words) != len(ref_words):
         word_delta = math.inf
-    close = 0
+    close, means = 0, []
     for a, b in zip(ref_words, cand_words):
         ta, tb = [w[0] for w in a], [w[0] for w in b]
         if ta != tb:
@@ -91,8 +93,11 @@ def score_pdfs(candidate, reference, poppler, review_prefix=None):
         elif not math.isinf(word_delta):
             for x, y in zip(a, b):
                 word_delta = max(word_delta, _edge(x, y))
-        for block in difflib.SequenceMatcher(None, ta, tb, autojunk=False).get_matching_blocks():
-            close += sum(_edge(a[block.a + k], b[block.b + k]) <= WORD_CLOSE for k in range(block.size))
+        shifts = [_edge(a[block.a + k], b[block.b + k])
+                  for block in difflib.SequenceMatcher(None, ta, tb, autojunk=False).get_matching_blocks()
+                  for k in range(block.size)]
+        close += sum(shift <= WORD_CLOSE for shift in shifts)
+        means.append(sum(shifts) / len(shifts) if shifts else math.inf)
 
     strict = tolerant = total = 0
     pages = []
@@ -112,6 +117,7 @@ def score_pdfs(candidate, reference, poppler, review_prefix=None):
         "tolerant_pages": pages,
         "word_delta_pt": word_delta,
         "words_close": close,
+        "word_mean_pages": means,
     }
 
 
@@ -142,13 +148,23 @@ def regressions(old, new):
         found.append(f"word_delta_pt {_pt(new['word_delta_pt'])} > {_pt(old['word_delta_pt'])} + {WORD_MARGIN}")
     if _worse(old["tolerant"], new["tolerant"], TOLERANT_MARGIN):
         found.append(f"tolerant {new['tolerant']:.4%} > {old['tolerant']:.4%} + {TOLERANT_MARGIN:.2%}")
-    grown = [(n - o, number, o, n) for number, (o, n) in enumerate(zip(old["tolerant_pages"], new["tolerant_pages"]), 1)
-             if _worse(o, n, TOLERANT_MARGIN)]
-    if grown:
-        _, number, o, n = max(grown)
-        more = f" (and {len(grown) - 1} more pages)" if len(grown) > 1 else ""
-        found.append(f"p{number} tolerant {n:.4%} > {o:.4%} + {TOLERANT_MARGIN:.2%}{more}")
+    found.extend(_page_growth(old["word_mean_pages"], new["word_mean_pages"], WORD_MARGIN,
+                              lambda number, o, n: f"p{number} word mean {_pt(n)} pt > {_pt(o)} pt + {WORD_MARGIN}"))
+    found.extend(_page_growth(old["tolerant_pages"], new["tolerant_pages"], TOLERANT_MARGIN,
+                              lambda number, o, n: f"p{number} tolerant {n:.4%} > {o:.4%} + {TOLERANT_MARGIN:.2%}"))
     return found
+
+
+def _page_growth(old, new, margin, describe):
+    """One message for the pages (compared in order) whose value grew by more than `margin`: the
+    page that grew most, and how many more did."""
+    grown = [(math.inf if math.isinf(n) else n - o, number, o, n)
+             for number, (o, n) in enumerate(zip(old, new), 1) if _worse(o, n, margin)]
+    if not grown:
+        return []
+    _, number, o, n = max(grown)
+    more = f" (and {len(grown) - 1} more pages)" if len(grown) > 1 else ""
+    return [describe(number, o, n) + more]
 
 
 def improvements(old, new):
@@ -169,22 +185,30 @@ def improvements(old, new):
         found.append(f"tolerant better on {better} page{'s' if better > 1 else ''}")
     if _worse(new["word_delta_pt"], old["word_delta_pt"], WORD_MARGIN):
         found.append(f"word_delta_pt {_pt(old['word_delta_pt'])} -> {_pt(new['word_delta_pt'])}")
+    closer = sum(_worse(n, o, WORD_MARGIN) for o, n in zip(old["word_mean_pages"], new["word_mean_pages"]))
+    if closer:
+        found.append(f"word mean better on {closer} page{'s' if closer > 1 else ''}")
     return found
+
+
+def _lower(old, new):
+    """Page by page the lower value; pages only `new` has are taken from it."""
+    return [min(o, n) for o, n in zip(old, new)] + list(new[len(old):])
 
 
 def merged(old, new):
     """The entry the ratchet records when nothing got worse: page counts and text from `new`, and
     the better of the two for every measure, so one that got worse within its margin is not
     written back."""
-    pages = [min(o, n) for o, n in zip(old["tolerant_pages"], new["tolerant_pages"])]
     return {
         "pages": new["pages"],
         "text": new["text"],
         "strict": min(old["strict"], new["strict"]),
         "tolerant": min(old["tolerant"], new["tolerant"]),
-        "tolerant_pages": pages + new["tolerant_pages"][len(pages):],
+        "tolerant_pages": _lower(old["tolerant_pages"], new["tolerant_pages"]),
         "word_delta_pt": min(old["word_delta_pt"], new["word_delta_pt"]),
         "words_close": max(old["words_close"], new["words_close"]),
+        "word_mean_pages": _lower(old["word_mean_pages"], new["word_mean_pages"]),
     }
 
 
@@ -204,10 +228,11 @@ def summary(score):
     return (f"pages {pages[0]}/{pages[1]} text {'same' if score['text'] else 'differs'} "
             f"strict {score['strict']:.4%} tolerant {score['tolerant']:.4%} "
             f"(worst page {max(score['tolerant_pages'], default=0.0):.4%}) "
-            f"words_close {score['words_close']} words {_pt(score['word_delta_pt'])} pt")
+            f"words_close {score['words_close']} word mean (worst page) "
+            f"{_pt(max(score['word_mean_pages'], default=0.0))} pt words {_pt(score['word_delta_pt'])} pt")
 
 
-FIELDS = ("pages", "text", "strict", "tolerant", "tolerant_pages", "word_delta_pt", "words_close")
+FIELDS = ("pages", "text", "strict", "tolerant", "tolerant_pages", "word_delta_pt", "words_close", "word_mean_pages")
 
 
 def to_json(score, reference_hash):
@@ -215,14 +240,21 @@ def to_json(score, reference_hash):
     return {"reference": reference_hash, "pages": score["pages"], "text": score["text"],
             "strict": round(score["strict"], 8), "tolerant": round(score["tolerant"], 8),
             "tolerant_pages": [round(value, 8) for value in score["tolerant_pages"]],
-            "word_delta_pt": "inf" if math.isinf(word) else round(word, 4), "words_close": score["words_close"]}
+            "word_delta_pt": _number(word), "words_close": score["words_close"],
+            "word_mean_pages": [_number(value) for value in score["word_mean_pages"]]}
+
+
+def _number(value):
+    """A point measure for JSON: infinity as the string "inf"."""
+    return "inf" if math.isinf(value) else round(value, 4)
 
 
 def from_json(entry):
     missing = [field for field in FIELDS if field not in entry]
     if missing:
         raise ValueError(f"baseline entry lacks {', '.join(missing)}; run chromium.py record")
-    return {**entry, "word_delta_pt": float(entry["word_delta_pt"])}
+    return {**entry, "word_delta_pt": float(entry["word_delta_pt"]),
+            "word_mean_pages": [float(value) for value in entry["word_mean_pages"]]}
 
 
 def fonts_digest(fonts_dir):
