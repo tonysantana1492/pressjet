@@ -26,6 +26,8 @@ class ErrorCode(StrEnum):
     INVALID_REQUEST = "invalid_request"
     INVALID_DOCUMENT = "invalid_document"
     LIMIT_EXCEEDED = "limit_exceeded"
+    PDF_ALREADY_SIGNED = "pdf_already_signed"
+    PDF_HAS_FORM_FIELDS = "pdf_has_form_fields"
     RENDER_TIMEOUT = "render_timeout"
     RENDER_FAILED = "render_failed"
     INTERNAL_ERROR = "internal_error"
