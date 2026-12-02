@@ -262,8 +262,8 @@ def test_async_stamp(server: FakeServer) -> None:
 
 
 def test_stamp_error_codes() -> None:
-    assert ErrorCode.PDF_ALREADY_SIGNED == "pdf_already_signed"
-    assert ErrorCode.PDF_HAS_FORM_FIELDS == "pdf_has_form_fields"
+    assert ErrorCode.PDF_ALREADY_SIGNED.value == "pdf_already_signed"
+    assert ErrorCode.PDF_HAS_FORM_FIELDS.value == "pdf_has_form_fields"
 
 
 def test_sign_refuses_naive_datetimes(server: FakeServer) -> None:
