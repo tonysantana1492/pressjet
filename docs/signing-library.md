@@ -386,7 +386,7 @@ its call, which then answers for the new state:
 ```python
 def advance(envelope_id, call):
     """Run `call` on the stored envelope and save its transition; repeat on a conflict."""
-    while True:
+    for _ in range(10):
         envelope = load(envelope_id)
         transition = call(envelope)
         if transition is None:            # an identical decision was already recorded
@@ -395,12 +395,14 @@ def advance(envelope_id, call):
             perform(transition.effects)
             return transition
         # Someone saved a newer version first: reload and repeat.
+    raise RuntimeError("the envelope keeps changing; try again later")
 
 advance(envelope_id, lambda envelope: client.signing.revoke(envelope))
 ```
 
 Treat PostgreSQL's SQLSTATE `40001` and MySQL's deadlock `1213` as a conflict too: roll back and go
-round the loop again. Repeating a call is safe, because the routes keep no state.
+round the loop again. Bound the loop, as above: ten rounds are plenty, and an envelope that keeps
+changing is better reported to the caller than retried forever. Repeating a call is safe, because the routes keep no state.
 
 ## Effects
 
@@ -412,6 +414,10 @@ performed, and skip an effect whose id you already have.
 | `invite` | `participantId`, `role`, `email`, `token` | Send that signer a link to your signer page carrying the token. | While the envelope is open and not expired, for the next signer who has not decided. |
 | `seal` | none | Call `seal`. | While the envelope is `finalizing`. |
 | `notifyCompletion` | `participantId`, `role`, `email` | Tell that signer the agreement is complete. | Once the envelope is `available`, one per signer. |
+
+A `seal` effect is done only once the sealed envelope is saved, not when `seal` answers: keep the
+sealed PDF, the evidence and the new envelope, and save the envelope with the version check. If
+`effects` still lists `seal`, sealing is still due, whatever you did before.
 
 The invitation token is a bearer secret: whoever holds it can sign as that signer.
 
@@ -579,6 +585,8 @@ PDF and this evidence. Only a single `voided` event may follow it.
 
 To check a stored envelope's seal and events at any time, before or after sealing, call
 `client.signing.verify(envelope, events=events)`. That check runs on the server, which holds the key.
+An empty event list is checked too: it is refused with `event_chain_broken` for any envelope that has
+events. To check the seal alone, leave `events` out (`VerifySeal` in Go).
 
 ## Operating it
 
