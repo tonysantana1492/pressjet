@@ -4,6 +4,7 @@ import asyncio
 import base64
 import copy
 import json
+from collections.abc import Callable
 from datetime import UTC, datetime, timedelta, timezone
 from typing import Any
 
@@ -32,7 +33,6 @@ def expand(value: Any) -> Any:
 CASES: dict[str, dict[str, Any]] = {case["name"]: case for case in FIXTURE["cases"]}
 ENVELOPE: Any = expand({"$ref": "envelope"})
 EVENTS: list[dict[str, Any]] = expand({"$ref": "events"})
-USED: set[str] = set()
 
 
 def b64(text: str) -> bytes:
@@ -67,7 +67,6 @@ def run(request: pytest.FixtureRequest, server: FakeServer) -> Runner:
 
 def answer(server: FakeServer, case_name: str) -> dict[str, Any]:
     """Queues the canned reply of a case and returns the case, request and response expanded."""
-    USED.add(case_name)
     case = CASES[case_name]
     response = expand(case["response"])
     status = case.get("status", 200)
@@ -91,7 +90,7 @@ def transition_matches(result: Transition, response: dict[str, Any]) -> None:
     assert result.effects == response["effects"]
 
 
-def test_prepare_template(run: Runner, server: FakeServer) -> None:
+def case_prepare_template(run: Runner, server: FakeServer) -> None:
     case = answer(server, "prepareTemplate")
     request = case["request"]
     result = run(
@@ -112,21 +111,21 @@ def test_prepare_template_omits_empty_optionals(run: Runner, server: FakeServer)
     assert request.json() == {"templateId": "agreement", "data": {}}
 
 
-def test_prepare_pdf(run: Runner, server: FakeServer) -> None:
+def case_prepare_pdf(run: Runner, server: FakeServer) -> None:
     case = answer(server, "preparePdf")
     revision = run("prepare_pdf", b64(FIXTURE["pdf"]), case["request"]["fields"])
     sent(server, case)
     assert revision == case["response"]["revision"]
 
 
-def test_open(run: Runner, server: FakeServer) -> None:
+def case_open(run: Runner, server: FakeServer) -> None:
     case = answer(server, "open")
     result = run("open", case["request"]["revision"], case["request"]["recipients"])
     sent(server, case)
     transition_matches(result, case["response"])
 
 
-def test_open_with_expiry(run: Runner, server: FakeServer) -> None:
+def case_open_with_expiry(run: Runner, server: FakeServer) -> None:
     case = answer(server, "openWithExpiry")
     expires = datetime(2026, 12, 9, 17, 57, 2, 785000, tzinfo=UTC)
     result = run(
@@ -153,7 +152,7 @@ def test_open_sends_a_zoned_expiry_in_utc_and_refuses_a_naive_one(
     assert len(server.received) == 1
 
 
-def test_view(run: Runner, server: FakeServer) -> None:
+def case_view(run: Runner, server: FakeServer) -> None:
     case = answer(server, "view")
     view = run("view", case["request"]["envelope"], TOKEN)
     sent(server, case)
@@ -162,7 +161,7 @@ def test_view(run: Runner, server: FakeServer) -> None:
     assert view["decision"] is None
 
 
-def test_decide(run: Runner, server: FakeServer) -> None:
+def case_decide(run: Runner, server: FakeServer) -> None:
     case = answer(server, "decide")
     request = case["request"]
     result = run(
@@ -180,7 +179,7 @@ def test_decide(run: Runner, server: FakeServer) -> None:
     transition_matches(result.transition, case["response"]["transition"])
 
 
-def test_decide_repeat_has_no_transition(run: Runner, server: FakeServer) -> None:
+def case_decide_repeat_has_no_transition(run: Runner, server: FakeServer) -> None:
     case = answer(server, "decideRepeat")
     request = case["request"]
     result = run("decide", request["envelope"], TOKEN, request["decision"])
@@ -205,14 +204,14 @@ def test_decide_without_a_transition_member_is_unexpected(run: Runner, server: F
         run("decide", ENVELOPE, TOKEN, CASES["decide"]["request"]["decision"])
 
 
-def test_revoke(run: Runner, server: FakeServer) -> None:
+def case_revoke(run: Runner, server: FakeServer) -> None:
     case = answer(server, "revoke")
     result = run("revoke", case["request"]["envelope"])
     sent(server, case)
     transition_matches(result, case["response"])
 
 
-def test_seal(run: Runner, server: FakeServer) -> None:
+def case_seal(run: Runner, server: FakeServer) -> None:
     case = answer(server, "seal")
     result = run(
         "seal",
@@ -233,14 +232,14 @@ def test_seal_omits_empty_images(run: Runner, server: FakeServer) -> None:
     assert set(request.json()) == {"envelope", "pdf"}
 
 
-def test_void(run: Runner, server: FakeServer) -> None:
+def case_void(run: Runner, server: FakeServer) -> None:
     case = answer(server, "void")
     result = run("void", case["request"]["envelope"], case["request"]["reason"])
     sent(server, case)
     transition_matches(result, case["response"])
 
 
-def test_void_copy(run: Runner, server: FakeServer) -> None:
+def case_void_copy(run: Runner, server: FakeServer) -> None:
     case = answer(server, "voidCopy")
     pdf = run("void_copy", case["request"]["envelope"], b64(FIXTURE["pdf"]), label="CANCELLED")
     sent(server, case)
@@ -254,14 +253,14 @@ def test_void_copy_omits_an_empty_label(run: Runner, server: FakeServer) -> None
     assert set(request.json()) == {"envelope", "pdf"}
 
 
-def test_effects(run: Runner, server: FakeServer) -> None:
+def case_effects(run: Runner, server: FakeServer) -> None:
     case = answer(server, "effects")
     effects = run("effects", case["request"]["envelope"])
     sent(server, case)
     assert effects == case["response"]["effects"]
 
 
-def test_verify(run: Runner, server: FakeServer) -> None:
+def case_verify(run: Runner, server: FakeServer) -> None:
     case = answer(server, "verify")
     assert run("verify", case["request"]["envelope"], events=case["request"]["events"]) is None
     sent(server, case)
@@ -281,11 +280,15 @@ def test_the_envelope_goes_back_untouched(run: Runner, server: FakeServer) -> No
         {**events[0], "seq": 5, "type": "revoked", "data": {}},
     )
     assert envelope["futureField"] == {"a": 1.5}
+    envelope["revision"]["nestedFuture"] = {"keep": [], "empty": {}}
+    events[0]["data"]["nestedFuture"] = {"empty": {}}
     answer(server, "verify")
     run("verify", envelope, events=events)
     [request] = server.received
     body = request.json()
-    assert body["envelope"] == ENVELOPE
+    assert body["envelope"] == envelope
+    assert body["envelope"]["revision"]["nestedFuture"] == {"keep": [], "empty": {}}
+    assert body["events"][0]["data"]["nestedFuture"] == {"empty": {}}
     assert body["envelope"]["futureField"] == ENVELOPE["futureField"]
     assert body["events"][-1]["data"] == {}
     assert body["events"] == events
@@ -301,26 +304,21 @@ def test_what_comes_back_goes_back_untouched(run: Runner, server: FakeServer) ->
     assert server.received[0].json()["envelope"] == ENVELOPE
 
 
-@pytest.mark.parametrize(
-    ("name", "code", "extension"),
-    [("signerCountInvalid", ErrorCode.SIGNER_COUNT_INVALID, ("max", 32))],
-)
-def test_refusals_keep_their_code_and_details(
-    run: Runner, server: FakeServer, name: str, code: ErrorCode, extension: tuple[str, object]
-) -> None:
-    case = answer(server, name)
+def case_refusals_keep_their_code_and_details(run: Runner, server: FakeServer) -> None:
+    case = answer(server, "signerCountInvalid")
     with pytest.raises(APIError) as caught:
         run("open", case["request"]["revision"], case["request"]["recipients"])
     error = caught.value
     assert error.status == 422
-    assert error.code == code == "signer_count_invalid"
+    assert error.code == ErrorCode.SIGNER_COUNT_INVALID
+    assert error.code == "signer_count_invalid"
     assert error.title == "An envelope needs 1 to 32 signers"
     assert error.request_id == "req_signer_count_invalid"
     assert error.extensions["max"] == 32
-    assert error.extensions == {extension[0]: extension[1]}
+    assert error.extensions == {"max": 32}
 
 
-def test_a_seal_refusal_raises(run: Runner, server: FakeServer) -> None:
+def case_a_seal_refusal_raises(run: Runner, server: FakeServer) -> None:
     case = answer(server, "envelopeSealInvalid")
     with pytest.raises(APIError) as caught:
         run("view", case["request"]["envelope"], TOKEN)
@@ -339,9 +337,32 @@ def test_signing_routes_are_retried(server: FakeServer, sleeps: list[float]) -> 
     assert len(server.received) == 2
 
 
-def test_every_fixture_case_was_used() -> None:
-    # Runs last in this module: each case above records its name when it queues the reply.
-    assert set(CASES) == USED
+HANDLED: dict[str, Callable[[Runner, FakeServer], None]] = {
+    "prepareTemplate": case_prepare_template,
+    "preparePdf": case_prepare_pdf,
+    "open": case_open,
+    "openWithExpiry": case_open_with_expiry,
+    "view": case_view,
+    "decide": case_decide,
+    "decideRepeat": case_decide_repeat_has_no_transition,
+    "revoke": case_revoke,
+    "seal": case_seal,
+    "void": case_void,
+    "voidCopy": case_void_copy,
+    "effects": case_effects,
+    "verify": case_verify,
+    "signerCountInvalid": case_refusals_keep_their_code_and_details,
+    "envelopeSealInvalid": case_a_seal_refusal_raises,
+}
+
+
+def test_every_fixture_case_is_handled() -> None:
+    assert set(HANDLED) == set(CASES)
+
+
+@pytest.mark.parametrize("name", list(CASES))
+def test_fixture_case(name: str, run: Runner, server: FakeServer) -> None:
+    HANDLED[name](run, server)
 
 
 def test_the_new_codes_exist() -> None:

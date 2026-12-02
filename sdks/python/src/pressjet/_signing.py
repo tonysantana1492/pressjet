@@ -8,10 +8,10 @@ The routes are stateless, so the client's retries apply.
 
 import base64
 import binascii
-from collections.abc import Awaitable, Callable, Mapping, Sequence
+from collections.abc import Awaitable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from typing import Any, TypeVar
+from typing import Any, Protocol, TypeVar, cast
 
 from ._builders import BinaryData, encode_binary
 from ._errors import PressjetError
@@ -32,8 +32,17 @@ T = TypeVar("T")
 Bytes = BinaryData | str
 """Bytes (encoded as base64 by the SDK), or a string that is already base64."""
 
-_Run = Callable[[Call[T], float | None, Mapping[str, str] | None], T]
-_AsyncRun = Callable[[Call[T], float | None, Mapping[str, str] | None], Awaitable[T]]
+
+class _Run(Protocol):
+    def __call__(
+        self, call: Call[T], timeout: float | None, headers: Mapping[str, str] | None
+    ) -> T: ...
+
+
+class _AsyncRun(Protocol):
+    def __call__(
+        self, call: Call[T], timeout: float | None, headers: Mapping[str, str] | None
+    ) -> Awaitable[T]: ...
 
 
 @dataclass(frozen=True)
@@ -164,7 +173,7 @@ class Signing:
     Every method also takes ``timeout`` and ``headers`` to override them for one call.
     """
 
-    def __init__(self, run: _Run[Any]) -> None:
+    def __init__(self, run: _Run) -> None:
         self._run = run
 
     def prepare_template(
@@ -180,7 +189,7 @@ class Signing:
         ``template_sha256`` set, refuses with ``template_changed`` unless the registry template
         has that digest."""
         call = _Operations.prepare_template(template_id, data, template_sha256)
-        return self._run(call, timeout, headers)  # type: ignore[no-any-return]
+        return self._run(call, timeout, headers)
 
     def prepare_pdf(
         self,
@@ -191,7 +200,7 @@ class Signing:
         headers: Mapping[str, str] | None = None,
     ) -> Revision:
         """Prepares your own PDF with 1 to 256 signing fields and returns the revision."""
-        return self._run(_Operations.prepare_pdf(pdf, fields), timeout, headers)  # type: ignore[no-any-return]
+        return self._run(_Operations.prepare_pdf(pdf, fields), timeout, headers)
 
     def open(
         self,
@@ -205,7 +214,7 @@ class Signing:
         """Opens an envelope for the recipients, one email address per signing slot in signing
         order. ``expires_at`` must be timezone-aware; ``None`` is the server's default."""
         call = _Operations.open(revision, recipients, expires_at)
-        return self._run(call, timeout, headers)  # type: ignore[no-any-return]
+        return self._run(call, timeout, headers)
 
     def view(
         self,
@@ -216,7 +225,7 @@ class Signing:
         headers: Mapping[str, str] | None = None,
     ) -> SignerView:
         """What the holder of an invitation token sees of the envelope."""
-        return self._run(_Operations.view(envelope, token), timeout, headers)  # type: ignore[no-any-return]
+        return self._run(_Operations.view(envelope, token), timeout, headers)
 
     def decide(
         self,
@@ -235,7 +244,7 @@ class Signing:
         call = _Operations.decide(
             envelope, token, decision, client, signature_image, initials_image
         )
-        return self._run(call, timeout, headers)  # type: ignore[no-any-return]
+        return self._run(call, timeout, headers)
 
     def revoke(
         self,
@@ -245,7 +254,7 @@ class Signing:
         headers: Mapping[str, str] | None = None,
     ) -> Transition:
         """Withdraws the invitations."""
-        return self._run(_Operations.revoke(envelope), timeout, headers)  # type: ignore[no-any-return]
+        return self._run(_Operations.revoke(envelope), timeout, headers)
 
     def seal(
         self,
@@ -258,7 +267,7 @@ class Signing:
     ) -> Sealed:
         """Seals the signed PDF (the exact bytes of the revision) and builds the evidence file.
         ``images`` are the signers' drawn images, when they drew any."""
-        return self._run(_Operations.seal(envelope, pdf, images), timeout, headers)  # type: ignore[no-any-return]
+        return self._run(_Operations.seal(envelope, pdf, images), timeout, headers)
 
     def void(
         self,
@@ -269,7 +278,7 @@ class Signing:
         headers: Mapping[str, str] | None = None,
     ) -> Transition:
         """Voids the envelope."""
-        return self._run(_Operations.void(envelope, reason), timeout, headers)  # type: ignore[no-any-return]
+        return self._run(_Operations.void(envelope, reason), timeout, headers)
 
     def void_copy(
         self,
@@ -281,7 +290,7 @@ class Signing:
         headers: Mapping[str, str] | None = None,
     ) -> bytes:
         """Returns the PDF marked as void; ``label`` is the text across every page."""
-        return self._run(_Operations.void_copy(envelope, pdf, label), timeout, headers)  # type: ignore[no-any-return]
+        return self._run(_Operations.void_copy(envelope, pdf, label), timeout, headers)
 
     def effects(
         self,
@@ -291,7 +300,7 @@ class Signing:
         headers: Mapping[str, str] | None = None,
     ) -> list[Effect]:
         """The effects the envelope still calls for."""
-        return self._run(_Operations.effects(envelope), timeout, headers)  # type: ignore[no-any-return]
+        return self._run(_Operations.effects(envelope), timeout, headers)
 
     def verify(
         self,
@@ -302,7 +311,8 @@ class Signing:
         headers: Mapping[str, str] | None = None,
     ) -> None:
         """Checks the envelope's seal, and its event chain when ``events`` is given. Returns
-        nothing; a refusal raises ``APIError``."""
+        nothing; a refusal raises ``APIError``. ``events=[]`` is sent as an empty list; only
+        ``None`` omits the member."""
         self._run(_Operations.verify(envelope, events), timeout, headers)
 
 
@@ -310,7 +320,7 @@ class AsyncSigning:
     """The signing calls of an ``AsyncClient``: ``client.signing``, with the methods of
     ``Signing`` as coroutines."""
 
-    def __init__(self, run: _AsyncRun[Any]) -> None:
+    def __init__(self, run: _AsyncRun) -> None:
         self._run = run
 
     async def prepare_template(
@@ -324,7 +334,7 @@ class AsyncSigning:
     ) -> PreparedTemplate:
         """See ``Signing.prepare_template``."""
         call = _Operations.prepare_template(template_id, data, template_sha256)
-        return await self._run(call, timeout, headers)  # type: ignore[no-any-return]
+        return await self._run(call, timeout, headers)
 
     async def prepare_pdf(
         self,
@@ -335,7 +345,7 @@ class AsyncSigning:
         headers: Mapping[str, str] | None = None,
     ) -> Revision:
         """See ``Signing.prepare_pdf``."""
-        return await self._run(_Operations.prepare_pdf(pdf, fields), timeout, headers)  # type: ignore[no-any-return]
+        return await self._run(_Operations.prepare_pdf(pdf, fields), timeout, headers)
 
     async def open(
         self,
@@ -348,7 +358,7 @@ class AsyncSigning:
     ) -> Transition:
         """See ``Signing.open``."""
         call = _Operations.open(revision, recipients, expires_at)
-        return await self._run(call, timeout, headers)  # type: ignore[no-any-return]
+        return await self._run(call, timeout, headers)
 
     async def view(
         self,
@@ -359,7 +369,7 @@ class AsyncSigning:
         headers: Mapping[str, str] | None = None,
     ) -> SignerView:
         """See ``Signing.view``."""
-        return await self._run(_Operations.view(envelope, token), timeout, headers)  # type: ignore[no-any-return]
+        return await self._run(_Operations.view(envelope, token), timeout, headers)
 
     async def decide(
         self,
@@ -377,7 +387,7 @@ class AsyncSigning:
         call = _Operations.decide(
             envelope, token, decision, client, signature_image, initials_image
         )
-        return await self._run(call, timeout, headers)  # type: ignore[no-any-return]
+        return await self._run(call, timeout, headers)
 
     async def revoke(
         self,
@@ -387,7 +397,7 @@ class AsyncSigning:
         headers: Mapping[str, str] | None = None,
     ) -> Transition:
         """See ``Signing.revoke``."""
-        return await self._run(_Operations.revoke(envelope), timeout, headers)  # type: ignore[no-any-return]
+        return await self._run(_Operations.revoke(envelope), timeout, headers)
 
     async def seal(
         self,
@@ -399,7 +409,7 @@ class AsyncSigning:
         headers: Mapping[str, str] | None = None,
     ) -> Sealed:
         """See ``Signing.seal``."""
-        return await self._run(_Operations.seal(envelope, pdf, images), timeout, headers)  # type: ignore[no-any-return]
+        return await self._run(_Operations.seal(envelope, pdf, images), timeout, headers)
 
     async def void(
         self,
@@ -410,7 +420,7 @@ class AsyncSigning:
         headers: Mapping[str, str] | None = None,
     ) -> Transition:
         """See ``Signing.void``."""
-        return await self._run(_Operations.void(envelope, reason), timeout, headers)  # type: ignore[no-any-return]
+        return await self._run(_Operations.void(envelope, reason), timeout, headers)
 
     async def void_copy(
         self,
@@ -423,7 +433,7 @@ class AsyncSigning:
     ) -> bytes:
         """See ``Signing.void_copy``."""
         call = _Operations.void_copy(envelope, pdf, label)
-        return await self._run(call, timeout, headers)  # type: ignore[no-any-return]
+        return await self._run(call, timeout, headers)
 
     async def effects(
         self,
@@ -433,7 +443,7 @@ class AsyncSigning:
         headers: Mapping[str, str] | None = None,
     ) -> list[Effect]:
         """See ``Signing.effects``."""
-        return await self._run(_Operations.effects(envelope), timeout, headers)  # type: ignore[no-any-return]
+        return await self._run(_Operations.effects(envelope), timeout, headers)
 
     async def verify(
         self,
@@ -495,7 +505,11 @@ def _transition_of(value: Any) -> Transition:
     if not isinstance(events, list) or not isinstance(effects, list):
         raise PressjetError("the signing transition's events and effects must be lists")
     # The values are passed through as parsed, never rebuilt.
-    return Transition(envelope=envelope, events=events, effects=effects)  # type: ignore[arg-type]
+    return Transition(
+        envelope=cast(Envelope, envelope),
+        events=cast(list[SigningEvent], events),
+        effects=cast(list[Effect], effects),
+    )
 
 
 def _transition(response: Response) -> Transition:
@@ -505,15 +519,15 @@ def _transition(response: Response) -> Transition:
 def _prepared_template(response: Response) -> PreparedTemplate:
     body = _answer(response)
     revision = _object(_member(body, "revision"), "revision")
-    return PreparedTemplate(revision=revision, pdf=_bytes_member(body, "pdf"))  # type: ignore[arg-type]
+    return PreparedTemplate(revision=cast(Revision, revision), pdf=_bytes_member(body, "pdf"))
 
 
 def _revision(response: Response) -> Revision:
-    return _object(_member(_answer(response), "revision"), "revision")  # type: ignore[return-value]
+    return cast(Revision, _object(_member(_answer(response), "revision"), "revision"))
 
 
 def _view(response: Response) -> SignerView:
-    return _answer(response)  # type: ignore[return-value]
+    return cast(SignerView, _answer(response))
 
 
 def _decided(response: Response) -> Decided:
@@ -522,7 +536,7 @@ def _decided(response: Response) -> Decided:
     # Only an explicit null means "already recorded"; a missing member is a broken answer.
     inner = _member(body, "transition")
     return Decided(
-        receipt=receipt,  # type: ignore[arg-type]
+        receipt=cast(Receipt, receipt),
         transition=None if inner is None else _transition_of(inner),
     )
 
@@ -544,7 +558,7 @@ def _effects(response: Response) -> list[Effect]:
     effects = _member(_answer(response), "effects")
     if not isinstance(effects, list):
         raise PressjetError('the signing answer\'s "effects" is not a list')
-    return effects
+    return cast(list[Effect], effects)
 
 
 def _verified(response: Response) -> None:
