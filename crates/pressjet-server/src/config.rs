@@ -31,8 +31,12 @@ pub struct Config {
     pub workers: usize,
     pub short_wait: Duration,
     pub maximum_queue: usize,
-    /// Requests one key may have admitted at once, unless its key-file entry says otherwise.
-    pub maximum_per_key: usize,
+    /// Requests one key may have admitted at once when the operator sets it, unless its key-file
+    /// entry says otherwise; see [`Config::admission_share`].
+    pub maximum_per_key: Option<usize>,
+    /// Jobs one key may have on workers at once when the operator sets it; see
+    /// [`Config::running_share`].
+    pub maximum_running_per_key: Option<usize>,
     /// Open connections at once.
     pub maximum_connections: usize,
     /// Open connections at once from one address (an IPv6 /64 counts as one); zero for no cap.
@@ -97,6 +101,11 @@ pub(crate) fn integer(
         Some(value) if value >= minimum && value <= maximum => Ok(value),
         _ => Err(format!("{} (expected {minimum} to {maximum})", invalid(name))),
     }
+}
+
+/// A number the operator may leave unset, so the server chooses one from the other settings.
+fn optional(name: &str, minimum: usize, maximum: usize) -> Result<Option<usize>, String> {
+    env::var_os(name).map(|_| integer(name, 0, minimum, maximum)).transpose()
 }
 
 /// Addresses and ranges separated by commas, such as `10.0.0.0/8, 192.0.2.10`.
@@ -217,6 +226,30 @@ pub(crate) fn signer() -> Result<Option<Arc<Signer>>, String> {
 }
 
 impl Config {
+    /// The jobs one key may have on workers at once while `keys` keys are configured. With one
+    /// key, or none, that key may use every worker; with more, each may use all but one, so
+    /// another key's job always finds a worker within one job's time. A value set by the
+    /// operator always applies.
+    pub fn running_share(&self, keys: usize) -> usize {
+        self.maximum_running_per_key.unwrap_or(if keys > 1 {
+            self.workers.saturating_sub(1).max(1)
+        } else {
+            self.workers
+        })
+    }
+
+    /// The requests one key may have admitted at once while `keys` keys are configured, from
+    /// arrival until its client has the answer. With more than one key, that is its running
+    /// share plus a quarter of the queue; with one key, or none, half of the workers and queue.
+    /// A value set by the operator always applies.
+    pub fn admission_share(&self, keys: usize) -> usize {
+        self.maximum_per_key.unwrap_or(if keys > 1 {
+            self.running_share(keys) + self.maximum_queue / 4
+        } else {
+            ((self.workers + self.maximum_queue) / 2).max(1)
+        })
+    }
+
     /// The bytes of answers one key may hold while `keys` keys are configured. With one key, or
     /// none, there is no other tenant to share with, so that key may use the whole budget; with
     /// more, each gets a quarter of it, or one largest answer if that is more. A share set by the
@@ -277,12 +310,8 @@ fn read_modes(authenticated: bool, signs: bool) -> Result<Config, String> {
         workers,
         short_wait: Duration::from_millis(short_wait as u64),
         maximum_queue,
-        maximum_per_key: integer(
-            "PRESSJET_MAX_CONCURRENT_PER_KEY",
-            ((workers + maximum_queue) / 2).max(1),
-            1,
-            8192,
-        )?,
+        maximum_per_key: optional("PRESSJET_MAX_CONCURRENT_PER_KEY", 1, 8192)?,
+        maximum_running_per_key: optional("PRESSJET_MAX_RUNNING_PER_KEY", 1, 64)?,
         maximum_connections: integer("PRESSJET_MAX_CONNECTIONS", 1024, 1, 65_536)?,
         maximum_connections_per_address: integer(
             "PRESSJET_MAX_CONNECTIONS_PER_ADDRESS",

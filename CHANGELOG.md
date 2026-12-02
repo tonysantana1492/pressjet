@@ -30,6 +30,16 @@ All notable changes are listed here. The format follows
   (`PRESSJET_SIGNING_RATE_LIMIT_PER_MINUTE`, `PRESSJET_SIGNING_RATE_LIMIT_BURST`), answering
   `429 rate_limited`, and answers `503 database_unavailable` with `Retry-After` after waiting two
   seconds for a database connection.
+- With more than one API key, one key may have at most one job fewer than the workers running
+  (`PRESSJET_MAX_RUNNING_PER_KEY`), so another key's job finds a worker within one job's time,
+  and by default may have that many plus a quarter of `PRESSJET_MAX_QUEUE` requests in progress
+  (`PRESSJET_MAX_CONCURRENT_PER_KEY`, previously half of workers plus queue). A single key keeps
+  the previous defaults.
+- Durable jobs are taken from projects in turn, and completion webhooks are sent up to eight at a
+  time, one at a time per receiver; a receiver that fails five times in a row gets no
+  notifications for 60 seconds.
+- Downloading a durable job's PDF counts toward the key's requests in progress and the in-flight
+  response byte budget until the client has the file, like a rendered answer.
 - Shape document and flow text with HarfRust.
 
 ### Fixed

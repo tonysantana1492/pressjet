@@ -235,7 +235,21 @@ impl App {
                 if request.method() != Method::GET {
                     return Err(Failure::new(405, "method_not_allowed"));
                 }
-                jobs.get(&key.id, id, pdf).await
+                if !pdf {
+                    return jobs.status(&key.id, id).await;
+                }
+
+                // A stored PDF is held for its client like a rendered answer: the request stays
+                // admitted, and its bytes counted, until the client has taken it.
+                let admission = Arc::new(self.admit(&key)?);
+                let deadline = tokio::time::Instant::now() + self.config.timeout;
+                let pdf = jobs.pdf(&key.id, id).await?;
+
+                exchange.bytes_out = Some(pdf.len());
+
+                let body = self.admitted_answer(&key, admission, pdf, deadline).await?;
+
+                Ok(with_body(StatusCode::OK, "application/pdf", body))
             }
             Endpoint::Usage => {
                 exchange.allow = "GET";
@@ -305,21 +319,22 @@ impl Jobs {
         Ok((row, true))
     }
 
-    async fn get(&self, project: &str, id: &str, pdf: bool) -> Result<Response, Failure> {
+    async fn pdf(&self, project: &str, id: &str) -> Result<Bytes, Failure> {
         let client = self.database.get().await.map_err(unavailable)?;
-        if pdf {
-            let row = client
-                .query_opt(
-                    "SELECT pdf FROM pressjet_jobs WHERE project = $1 AND id = $2",
-                    &[&project, &id],
-                )
-                .await
-                .map_err(unavailable)?;
-            let data = row
-                .and_then(|row| row.get::<_, Option<Vec<u8>>>(0))
-                .ok_or(Failure::new(404, "not_found"))?;
-            return Ok(with_body(StatusCode::OK, "application/pdf", data));
-        }
+        let row = client
+            .query_opt(
+                "SELECT pdf FROM pressjet_jobs WHERE project = $1 AND id = $2",
+                &[&project, &id],
+            )
+            .await
+            .map_err(unavailable)?;
+        row.and_then(|row| row.get::<_, Option<Vec<u8>>>(0))
+            .map(Bytes::from)
+            .ok_or(Failure::new(404, "not_found"))
+    }
+
+    async fn status(&self, project: &str, id: &str) -> Result<Response, Failure> {
+        let client = self.database.get().await.map_err(unavailable)?;
         let row = client.query_opt(
             "SELECT id, state, attempts, template_digest, error, webhook_state FROM pressjet_jobs
              WHERE project = $1 AND id = $2",
@@ -351,6 +366,41 @@ impl Jobs {
     }
 }
 
+/// Projects remembered by [`Rotation`]; one forgotten goes back to the front of the order.
+const REMEMBERED_PROJECTS: usize = 4096;
+
+/// The order in which projects take turns at the durable-job loop: a project not yet served goes
+/// first, then the one served longest ago, so a project with many jobs queued alternates with the
+/// others instead of running them all first.
+#[derive(Default)]
+struct Rotation {
+    /// Projects by their last turn, the longest ago first.
+    served: std::collections::VecDeque<String>,
+}
+
+impl Rotation {
+    fn served(&mut self, project: &str) {
+        self.served.retain(|served| served != project);
+        self.served.push_back(project.to_owned());
+
+        if self.served.len() > REMEMBERED_PROJECTS {
+            self.served.pop_front();
+        }
+    }
+
+    /// The claim query's order: a project's position in this list, or none when it has not
+    /// been served, which goes first.
+    fn order(&self) -> Vec<&str> {
+        self.served.iter().map(String::as_str).collect()
+    }
+
+    /// Where `project` stands in the claim order: lower goes first, after those with none.
+    #[cfg(test)]
+    fn rank(&self, project: &str) -> Option<usize> {
+        self.order().iter().position(|served| *served == project)
+    }
+}
+
 async fn render_loop(
     database: Database,
     pool: Pool,
@@ -359,6 +409,7 @@ async fn render_loop(
     outbox: Arc<Notify>,
 ) {
     let mut last_cleanup = None;
+    let mut rotation = Rotation::default();
     loop {
         if last_cleanup
             .is_none_or(|last: tokio::time::Instant| last.elapsed() >= Duration::from_secs(60))
@@ -368,7 +419,7 @@ async fn render_loop(
             }
             last_cleanup = Some(tokio::time::Instant::now());
         }
-        match render_one(&database, &pool, timeout, &outbox).await {
+        match render_one(&database, &pool, timeout, &outbox, &mut rotation).await {
             Ok(true) => {}
             Ok(false) => {
                 tokio::select! {
@@ -401,21 +452,24 @@ async fn render_one(
     pool: &Pool,
     timeout: Duration,
     outbox: &Notify,
+    rotation: &mut Rotation,
 ) -> Result<bool, Box<dyn std::error::Error + Send + Sync>> {
     let client = database.get().await?;
     let lease = timeout.as_secs_f64() + 5.0;
+    let order = rotation.order();
     let Some(job) = client
         .query_opt(
             "WITH next AS (
              SELECT id FROM pressjet_jobs WHERE state IN ('queued','running')
                AND ready_at <= clock_timestamp()
-             ORDER BY ready_at, id LIMIT 1 FOR UPDATE SKIP LOCKED
+             ORDER BY array_position($2::text[], project) NULLS FIRST, ready_at, id
+             LIMIT 1 FOR UPDATE SKIP LOCKED
          )
          UPDATE pressjet_jobs j SET state = 'running', attempts = attempts + 1,
              ready_at = clock_timestamp() + make_interval(secs => $1)
          FROM next WHERE j.id = next.id
          RETURNING j.id, j.project, j.operation, j.request, j.attempts",
-            &[&lease],
+            &[&lease, &order],
         )
         .await?
     else {
@@ -423,6 +477,7 @@ async fn render_one(
     };
     let id: &str = job.get("id");
     let project: &str = job.get("project");
+    rotation.served(project);
     let attempts: i32 = job.get("attempts");
     let kind: &str = job.get("operation");
     let operation = if kind == "template" { Operation::TemplateRender } else { Operation::Html };
@@ -435,7 +490,10 @@ async fn render_one(
         let scope = Sha256::digest(project.as_bytes()).into();
         let payload =
             Payload { body: body.into(), images: Default::default(), format: Format::Json };
-        pool.submit_served(operation, &scope, payload, ()).await.and_then(|(pdf, _)| {
+        // The loop runs one job at a time, so it never waits for the project's interactive jobs,
+        // but its job counts toward the project's share of the workers.
+        let tenant = crate::pool::Tenant::counted(project);
+        pool.submit_served(operation, &scope, tenant, payload, ()).await.and_then(|(pdf, _)| {
             if pdf.len() <= MAX_PDF { Ok(pdf) } else { Err(Failure::new(422, "limit_exceeded")) }
         })
     };
@@ -468,4 +526,37 @@ async fn render_one(
         .await?;
     outbox.notify_one();
     Ok(true)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn durable_jobs_alternate_between_projects() {
+        // Ready jobs as (project, ready order, id): one project queued four before another's two.
+        let mut ready: Vec<(&str, u32, &str)> = vec![
+            ("busy", 1, "b1"),
+            ("busy", 2, "b2"),
+            ("busy", 3, "b3"),
+            ("busy", 4, "b4"),
+            ("quiet", 5, "q1"),
+            ("quiet", 6, "q2"),
+        ];
+        let mut rotation = Rotation::default();
+        let mut served = Vec::new();
+
+        // The claim query's order: projects never served first, then the least recently served,
+        // then the job that was ready first.
+        while let Some(next) = ready.iter().copied().min_by_key(|(project, at, id)| {
+            let rank = rotation.rank(project);
+            (rank.is_some(), rank, *at, *id)
+        }) {
+            ready.retain(|job| job != &next);
+            rotation.served(next.0);
+            served.push(next.2);
+        }
+
+        assert_eq!(served, ["b1", "q1", "b2", "q2", "b3", "b4"]);
+    }
 }

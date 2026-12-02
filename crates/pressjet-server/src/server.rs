@@ -474,28 +474,21 @@ impl App {
             "native"
         });
         let queued = tokio::time::Instant::now();
+        let tenant = crate::pool::Tenant::new(&key.id, self.running_share());
         let (bytes, served) = self
             .pool
             .submit_served(
                 operation,
                 &key.cache_scope,
+                tenant,
                 payload,
                 (admission.clone(), multipart_slot),
             )
             .await?;
 
-        // The answer counts against the in-flight byte budget and the key's share of it, waiting
-        // for room until the job's deadline, and keeps the request admitted until the client has
-        // taken it.
-        let share = config.response_byte_share(self.key_ring().len());
-        let reserved = self
-            .response_bytes
-            .reserve(&key.id, share, bytes.len(), queued + config.timeout)
-            .await?;
-
         exchange.bytes_out = Some(bytes.len());
 
-        let body = Body::new(Admitted::new(Slices::new(bytes), admission, reserved));
+        let body = self.admitted_answer(&key, admission, bytes, queued + config.timeout).await?;
         let mut response = with_body(StatusCode::OK, operation.content_type(), body);
         if let Some(template) = template {
             response.headers_mut().insert("pressjet-template-digest", template.digest.clone());
@@ -525,6 +518,22 @@ impl App {
         Ok(response)
     }
 
+    /// An answer that counts against the in-flight byte budget and the key's share of it,
+    /// waiting for room until `deadline`, and keeps the request admitted until the client has
+    /// taken it.
+    async fn admitted_answer(
+        &self,
+        key: &Key,
+        admission: Arc<admitted::Slots>,
+        bytes: axum::body::Bytes,
+        deadline: tokio::time::Instant,
+    ) -> Result<Body, Failure> {
+        let share = self.config.response_byte_share(self.key_ring().len());
+        let reserved = self.response_bytes.reserve(&key.id, share, bytes.len(), deadline).await?;
+
+        Ok(Body::new(Admitted::new(Slices::new(bytes), admission, reserved)))
+    }
+
     fn admit(&self, key: &Key) -> Result<admitted::Slots, Failure> {
         let per_key = self.admit_for_key(key)?;
         let previous = self.admitted.fetch_add(1, Ordering::Relaxed);
@@ -535,9 +544,15 @@ impl App {
         Ok((admission, per_key))
     }
 
+    /// Jobs one key may have on workers at once.
+    fn running_share(&self) -> usize {
+        self.config.running_share(self.key_ring().len())
+    }
+
     /// Takes one of the key's admission slots, or refuses when it has all its share in use.
     fn admit_for_key(&self, key: &Key) -> Result<KeyAdmission, Failure> {
-        let limit = key.maximum_concurrent.unwrap_or(self.config.maximum_per_key);
+        let limit =
+            key.maximum_concurrent.unwrap_or(self.config.admission_share(self.key_ring().len()));
         let mut counts = self.admitted_per_key.lock().expect("admissions per key");
         let count = counts.entry(key.id.clone()).or_default();
 

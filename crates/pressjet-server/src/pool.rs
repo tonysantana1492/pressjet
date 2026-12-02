@@ -98,6 +98,80 @@ pub struct JobTiming {
 
 type TimedOutcome = Result<(Bytes, JobTiming), Failure>;
 
+/// The key a job runs for, and how many of that key's jobs may be on workers at once.
+pub struct Tenant {
+    key: Arc<str>,
+    running: usize,
+}
+
+impl Tenant {
+    pub fn new(key: &str, running: usize) -> Tenant {
+        Tenant { key: key.into(), running: running.max(1) }
+    }
+
+    /// A job that counts toward its key's running jobs but never waits for them, for callers
+    /// that already run one job at a time.
+    pub fn counted(key: &str) -> Tenant {
+        Tenant { key: key.into(), running: usize::MAX }
+    }
+}
+
+/// Jobs on workers per key. A key at its share waits here, outside the queue for workers, so
+/// other keys' jobs reach a free worker first.
+#[derive(Default)]
+struct Lanes {
+    running: Mutex<HashMap<Arc<str>, usize>>,
+    freed: tokio::sync::Notify,
+}
+
+/// One of a key's running jobs, given back when the job ends.
+struct Lane<'a> {
+    lanes: &'a Lanes,
+    key: Arc<str>,
+}
+
+impl Lanes {
+    async fn enter(&self, tenant: &Tenant) -> Lane<'_> {
+        loop {
+            let freed = self.freed.notified();
+            let mut freed = std::pin::pin!(freed);
+
+            // Registered before looking, so a job that ends between the look and the wait is seen.
+            freed.as_mut().enable();
+
+            {
+                let mut running = self.running.lock().expect("running jobs per key");
+                let count = running.entry(tenant.key.clone()).or_default();
+
+                if *count < tenant.running {
+                    *count += 1;
+
+                    return Lane { lanes: self, key: tenant.key.clone() };
+                }
+            }
+
+            freed.await;
+        }
+    }
+}
+
+impl Drop for Lane<'_> {
+    fn drop(&mut self) {
+        let mut running = self.lanes.running.lock().expect("running jobs per key");
+
+        if let Some(count) = running.get_mut(&self.key) {
+            *count -= 1;
+
+            if *count == 0 {
+                running.remove(&self.key);
+            }
+        }
+
+        drop(running);
+        self.lanes.freed.notify_waiters();
+    }
+}
+
 pub struct Payload {
     pub body: Bytes,
     pub images: BTreeMap<String, Bytes>,
@@ -321,6 +395,7 @@ struct Shared {
     executable: PathBuf,
     slots: Semaphore,
     short_slot: Option<Semaphore>,
+    lanes: Lanes,
     idle: Mutex<Vec<Worker>>,
     state: Mutex<State>,
     queued: AtomicUsize,
@@ -366,6 +441,7 @@ impl Pool {
                 short_slot: (!config.short_wait.is_zero()).then(|| Semaphore::new(1)),
                 config,
                 executable,
+                lanes: Lanes::default(),
                 idle: Mutex::new(Vec::new()),
                 state: Mutex::new(State::default()),
                 queued: AtomicUsize::new(0),
@@ -421,14 +497,18 @@ impl Pool {
         admission: impl Send + 'static,
     ) -> Outcome {
         let payload = Payload { body, images: BTreeMap::new(), format: Format::Json };
-        self.submit_served(operation, scope, payload, admission).await.map(|(bytes, _)| bytes)
+        let tenant = Tenant::counted("test");
+        self.submit_served(operation, scope, tenant, payload, admission)
+            .await
+            .map(|(bytes, _)| bytes)
     }
 
-    /// Runs a job as [`Pool::submit`] does and says how its answer was produced.
+    /// Runs a job as [`Pool::submit`] does, for `tenant`, and says how its answer was produced.
     pub async fn submit_served(
         &self,
         operation: Operation,
         scope: &[u8; 32],
+        tenant: Tenant,
         payload: Payload,
         admission: impl Send + 'static,
     ) -> Result<(Bytes, Served), Failure> {
@@ -483,7 +563,7 @@ impl Pool {
                     // Held until the job ends even if the caller leaves. A caller that shares its
                     // admission with the answer keeps it until the client has the answer.
                     let _admission = admission;
-                    let outcome = pool.run(operation, payload, queued_at).await;
+                    let outcome = pool.run(operation, tenant, payload, queued_at).await;
                     let mut state = pool.shared.state.lock().expect("pool state");
 
                     state.pending.remove(&key);
@@ -510,10 +590,11 @@ impl Pool {
         Ok((bytes, if shared_job { Served::Shared } else { Served::Rendered(timing) }))
     }
 
-    /// Waits for a worker and runs the job; the deadline covers the wait in the queue too.
+    /// Waits for the key's turn and a worker, and runs the job; the deadline covers both waits.
     async fn run(
         &self,
         operation: Operation,
+        tenant: Tenant,
         payload: Payload,
         queued_at: Instant,
     ) -> TimedOutcome {
@@ -526,11 +607,16 @@ impl Pool {
             && payload.images.is_empty()
             && payload.body.len() <= 16 * 1024
             && (operation != Operation::Html || !reference_engine(&payload.body));
-        let slot = timeout_at(deadline, shared.acquire_slot(small, queued_at)).await;
+        let waited = timeout_at(deadline, async {
+            let lane = shared.lanes.enter(&tenant).await;
+
+            (lane, shared.acquire_slot(small, queued_at).await)
+        })
+        .await;
 
         shared.queued.fetch_sub(1, Ordering::Relaxed);
 
-        let Ok(Ok(_slot)) = slot else { return Err(TIMEOUT) };
+        let Ok((_lane, Ok(_slot))) = waited else { return Err(TIMEOUT) };
 
         let started = Instant::now();
         shared.active.fetch_add(1, Ordering::Relaxed);
@@ -651,7 +737,8 @@ mod frame_tests {
             workers,
             short_wait,
             maximum_queue: 1,
-            maximum_per_key: 1,
+            maximum_per_key: Some(1),
+            maximum_running_per_key: None,
             maximum_connections: 1,
             maximum_connections_per_address: 1,
             first_byte_timeout: Duration::from_secs(1),
@@ -738,6 +825,33 @@ mod frame_tests {
         })
         .await
         .unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_key_at_its_running_share_waits_while_another_key_runs() {
+        let lanes = Lanes::default();
+        let tenant = Tenant::new("first", 1);
+        let first = lanes.enter(&tenant).await;
+        let mut waiting = Box::pin(lanes.enter(&tenant));
+        tokio::select! {
+            biased;
+            _ = &mut waiting => panic!("the key has its one running job"),
+            _ = std::future::ready(()) => {}
+        }
+
+        // Another key is not held up, and a counted job never waits but takes a turn.
+        let _other = lanes.enter(&Tenant::new("second", 1)).await;
+        let counted = lanes.enter(&Tenant::counted("first")).await;
+
+        drop(first);
+        tokio::select! {
+            biased;
+            _ = &mut waiting => panic!("the counted job is still running"),
+            _ = std::future::ready(()) => {}
+        }
+
+        drop(counted);
+        let _next = tokio::time::timeout(Duration::from_secs(5), waiting).await.unwrap();
     }
 
     #[test]

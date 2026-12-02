@@ -120,7 +120,8 @@ async fn worker_job(
     body: Bytes,
 ) -> Result<Bytes, crate::pool::Failure> {
     let payload = Payload { body, images: Default::default(), format: Format::Json };
-    pool.submit_served(operation, &crate::keys::digest(project), payload, ())
+    let tenant = crate::pool::Tenant::counted(project);
+    pool.submit_served(operation, &crate::keys::digest(project), tenant, payload, ())
         .await
         .map(|(bytes, _)| bytes)
 }

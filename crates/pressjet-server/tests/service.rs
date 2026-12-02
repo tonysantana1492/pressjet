@@ -79,8 +79,13 @@ impl Server {
             command.env("PRESSJET_API_KEY", KEY);
         }
 
+        // An empty value removes a variable the harness sets, so the server's default applies.
         for (name, value) in variables {
-            command.env(name, value);
+            if value.is_empty() {
+                command.env_remove(name);
+            } else {
+                command.env(name, value);
+            }
         }
 
         let server = Server {
@@ -1783,4 +1788,73 @@ fn a_keep_alive_connection_survives_an_idle_gap_longer_than_the_first_byte_timeo
     thread::sleep(Duration::from_secs(3));
 
     assert_eq!(health_on(&mut stream), "HTTP/1.1 200 OK");
+}
+
+/// The `name` duration of a `Server-Timing` header, in milliseconds.
+fn timing(reply: &Reply, name: &str) -> f64 {
+    reply
+        .header("server-timing")
+        .split(',')
+        .find_map(|part| part.trim().strip_prefix(name)?.strip_prefix(";dur=")?.parse().ok())
+        .expect("a server timing")
+}
+
+#[test]
+fn one_key_cannot_hold_every_worker() {
+    // Two workers and two keys, with the server's default share per key.
+    let (server, first, second) = two_keys(
+        "running-share",
+        &[
+            ("PRESSJET_WORKERS", "2"),
+            ("PRESSJET_MAX_QUEUE", "8"),
+            ("PRESSJET_MAX_CONCURRENT_PER_KEY", ""),
+            ("PRESSJET_MAX_PAGES", "16"),
+            ("PRESSJET_MAX_PIXELS", "24000000"),
+            ("PRESSJET_TIMEOUT_MS", "60000"),
+        ],
+    );
+
+    // How long one of these documents takes alone.
+    let alone = server.post_as(&second, "/v1/preview", &slow("alone", 16), &[]);
+
+    assert_eq!(alone.status, 200);
+
+    let job = timing(&alone, "render");
+
+    assert!(job > 400.0, "the document renders in {job} ms, too fast to measure a wait");
+
+    let (busy, other) = thread::scope(|scope| {
+        let busy: Vec<_> = (0..6)
+            .map(|index| {
+                let (server, first) = (&server, &first);
+
+                scope.spawn(move || {
+                    let body = slow(&format!("busy {index}"), 16);
+
+                    server.post_as(first, "/v1/preview", &body, &[]).status
+                })
+            })
+            .collect();
+
+        // The first key has every request it may have admitted by now, and a worker busy.
+        thread::sleep(Duration::from_millis(150));
+
+        let other = server.post_as(&second, "/v1/preview", &slow("other", 16), &[]);
+
+        (busy.into_iter().map(|handle| handle.join().expect("a reply")).collect::<Vec<_>>(), other)
+    });
+
+    // The other key's document starts on the worker the first key may not take.
+    assert_eq!(other.status, 200);
+
+    let queue = timing(&other, "queue");
+
+    assert!(queue < job, "the other key waited {queue} ms for a worker; a job takes {job} ms");
+
+    // By default a key may have one job running fewer than the workers, plus a quarter of the
+    // queue waiting: 1 + 2 here.
+    let mut statuses = busy;
+
+    statuses.sort_unstable();
+    assert_eq!(statuses, [200, 200, 200, 429, 429, 429]);
 }
