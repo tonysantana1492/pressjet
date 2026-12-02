@@ -106,7 +106,7 @@
       "step": "signer 1 accepts",
       "status": 200,
       "body": {
-        "acceptedAt": "<instant>",
+        "acceptedAt": "<instant:µs>",
         "accessMethod": "invitation-link",
         "action": "accept",
         "consent": "I have reviewed this version of the agreement and agree to sign it electronically.",
@@ -123,6 +123,12 @@
         "revisionId": "<id>",
         "role": "cliente",
         "userAgent": "Mozilla/5.0 PressJet-Scenarios/1"
+      },
+      "receiptChecks": {
+        "revisionIdIsTheRevisions": true,
+        "pdfSha256IsTheRevisions": true,
+        "envelopeIdIsTheEnvelopes": true,
+        "priorAcceptanceIsThePreviousAcceptance": true
       }
     },
     {
@@ -141,7 +147,7 @@
           {
             "completionEmailStatus": null,
             "decision": {
-              "acceptedAt": "<instant>",
+              "acceptedAt": "<instant:µs>",
               "accessMethod": "invitation-link",
               "action": "accept",
               "consent": "I have reviewed this version of the agreement and agree to sign it electronically.",
@@ -227,7 +233,7 @@
       "step": "signer 2 accepts",
       "status": 200,
       "body": {
-        "acceptedAt": "<instant>",
+        "acceptedAt": "<instant:µs>",
         "accessMethod": "invitation-link",
         "action": "accept",
         "consent": "I have reviewed this version of the agreement and agree to sign it electronically.",
@@ -244,6 +250,12 @@
         "revisionId": "<id>",
         "role": "empresa",
         "userAgent": "Mozilla/5.0 PressJet-Scenarios/1"
+      },
+      "receiptChecks": {
+        "revisionIdIsTheRevisions": true,
+        "pdfSha256IsTheRevisions": true,
+        "envelopeIdIsTheEnvelopes": true,
+        "priorAcceptanceIsThePreviousAcceptance": true
       }
     },
     {
@@ -259,7 +271,7 @@
           {
             "completionEmailStatus": null,
             "decision": {
-              "acceptedAt": "<instant>",
+              "acceptedAt": "<instant:µs>",
               "accessMethod": "invitation-link",
               "action": "accept",
               "consent": "I have reviewed this version of the agreement and agree to sign it electronically.",
@@ -284,7 +296,7 @@
           {
             "completionEmailStatus": null,
             "decision": {
-              "acceptedAt": "<instant>",
+              "acceptedAt": "<instant:µs>",
               "accessMethod": "invitation-link",
               "action": "accept",
               "consent": "I have reviewed this version of the agreement and agree to sign it electronically.",
@@ -370,7 +382,7 @@
           {
             "completionEmailStatus": null,
             "decision": {
-              "acceptedAt": "<instant>",
+              "acceptedAt": "<instant:µs>",
               "accessMethod": "invitation-link",
               "action": "accept",
               "consent": "I have reviewed this version of the agreement and agree to sign it electronically.",
@@ -395,7 +407,7 @@
           {
             "completionEmailStatus": null,
             "decision": {
-              "acceptedAt": "<instant>",
+              "acceptedAt": "<instant:µs>",
               "accessMethod": "invitation-link",
               "action": "accept",
               "consent": "I have reviewed this version of the agreement and agree to sign it electronically.",
@@ -439,7 +451,7 @@
         "consent": "I have reviewed this version of the agreement and agree to sign it electronically.",
         "consentVersion": "pressjet-en-v1",
         "decision": {
-          "acceptedAt": "<instant>",
+          "acceptedAt": "<instant:µs>",
           "accessMethod": "invitation-link",
           "action": "accept",
           "consent": "I have reviewed this version of the agreement and agree to sign it electronically.",
@@ -515,7 +527,7 @@
       "step": "signer 1 accepts",
       "status": 200,
       "body": {
-        "acceptedAt": "<instant>",
+        "acceptedAt": "<instant:µs>",
         "accessMethod": "invitation-link",
         "action": "accept",
         "consent": "I have reviewed this version of the agreement and agree to sign it electronically.",
@@ -532,13 +544,19 @@
         "revisionId": "<id>",
         "role": "cliente",
         "userAgent": "Mozilla/5.0 PressJet-Scenarios/1"
+      },
+      "receiptChecks": {
+        "revisionIdIsTheRevisions": true,
+        "pdfSha256IsTheRevisions": true,
+        "envelopeIdIsTheEnvelopes": true,
+        "priorAcceptanceIsThePreviousAcceptance": true
       }
     },
     {
       "step": "signer 2 declines",
       "status": 200,
       "body": {
-        "acceptedAt": "<instant>",
+        "acceptedAt": "<instant:µs>",
         "accessMethod": "invitation-link",
         "action": "decline",
         "consent": null,
@@ -552,6 +570,12 @@
         "receiptId": "<id>",
         "revisionId": "<id>",
         "role": "empresa"
+      },
+      "receiptChecks": {
+        "revisionIdIsTheRevisions": true,
+        "pdfSha256IsTheRevisions": true,
+        "envelopeIdIsTheEnvelopes": true,
+        "priorAcceptanceIsThePreviousAcceptance": true
       }
     },
     {
@@ -567,7 +591,7 @@
           {
             "completionEmailStatus": null,
             "decision": {
-              "acceptedAt": "<instant>",
+              "acceptedAt": "<instant:µs>",
               "accessMethod": "invitation-link",
               "action": "accept",
               "consent": "I have reviewed this version of the agreement and agree to sign it electronically.",
@@ -592,7 +616,7 @@
           {
             "completionEmailStatus": null,
             "decision": {
-              "acceptedAt": "<instant>",
+              "acceptedAt": "<instant:µs>",
               "accessMethod": "invitation-link",
               "action": "decline",
               "consent": null,
@@ -623,7 +647,7 @@
         "consent": "I have reviewed this version of the agreement and agree to sign it electronically.",
         "consentVersion": "pressjet-en-v1",
         "decision": {
-          "acceptedAt": "<instant>",
+          "acceptedAt": "<instant:µs>",
           "accessMethod": "invitation-link",
           "action": "decline",
           "consent": null,
@@ -705,7 +729,7 @@
       "step": "signer 1 accepts",
       "status": 200,
       "body": {
-        "acceptedAt": "<instant>",
+        "acceptedAt": "<instant:µs>",
         "accessMethod": "invitation-link",
         "action": "accept",
         "consent": "I have reviewed this version of the agreement and agree to sign it electronically.",
@@ -722,6 +746,12 @@
         "revisionId": "<id>",
         "role": "cliente",
         "userAgent": "Mozilla/5.0 PressJet-Scenarios/1"
+      },
+      "receiptChecks": {
+        "revisionIdIsTheRevisions": true,
+        "pdfSha256IsTheRevisions": true,
+        "envelopeIdIsTheEnvelopes": true,
+        "priorAcceptanceIsThePreviousAcceptance": true
       }
     },
     {
@@ -753,7 +783,7 @@
           {
             "completionEmailStatus": null,
             "decision": {
-              "acceptedAt": "<instant>",
+              "acceptedAt": "<instant:µs>",
               "accessMethod": "invitation-link",
               "action": "accept",
               "consent": "I have reviewed this version of the agreement and agree to sign it electronically.",
@@ -849,7 +879,7 @@
       "step": "signer 1 repeats the accepted decision",
       "status": 200,
       "body": {
-        "acceptedAt": "<instant>",
+        "acceptedAt": "<instant:µs>",
         "accessMethod": "invitation-link",
         "action": "accept",
         "consent": "I have reviewed this version of the agreement and agree to sign it electronically.",
@@ -868,7 +898,13 @@
         "userAgent": "Mozilla/5.0 PressJet-Scenarios/1"
       },
       "sameBodyAsStep": "signer 1 accepts",
-      "sameBody": true
+      "sameBody": true,
+      "receiptChecks": {
+        "revisionIdIsTheRevisions": true,
+        "pdfSha256IsTheRevisions": true,
+        "envelopeIdIsTheEnvelopes": true,
+        "priorAcceptanceIsThePreviousAcceptance": true
+      }
     },
     {
       "step": "another project revokes",
@@ -968,7 +1004,7 @@
       "step": "signer 1 declines",
       "status": 200,
       "body": {
-        "acceptedAt": "<instant>",
+        "acceptedAt": "<instant:µs>",
         "accessMethod": "invitation-link",
         "action": "decline",
         "consent": null,
@@ -982,6 +1018,12 @@
         "receiptId": "<id>",
         "revisionId": "<id>",
         "role": "cliente"
+      },
+      "receiptChecks": {
+        "revisionIdIsTheRevisions": true,
+        "pdfSha256IsTheRevisions": true,
+        "envelopeIdIsTheEnvelopes": true,
+        "priorAcceptanceIsThePreviousAcceptance": true
       }
     },
     {
@@ -1010,7 +1052,7 @@
       "step": "signer 1 accepts",
       "status": 200,
       "body": {
-        "acceptedAt": "<instant>",
+        "acceptedAt": "<instant:µs>",
         "accessMethod": "invitation-link",
         "action": "accept",
         "consent": "I have reviewed this version of the agreement and agree to sign it electronically.",
@@ -1027,13 +1069,19 @@
         "revisionId": "<id>",
         "role": "cliente",
         "userAgent": "Mozilla/5.0 PressJet-Scenarios/1"
+      },
+      "receiptChecks": {
+        "revisionIdIsTheRevisions": true,
+        "pdfSha256IsTheRevisions": true,
+        "envelopeIdIsTheEnvelopes": true,
+        "priorAcceptanceIsThePreviousAcceptance": true
       }
     },
     {
       "step": "the identical decision again",
       "status": 200,
       "body": {
-        "acceptedAt": "<instant>",
+        "acceptedAt": "<instant:µs>",
         "accessMethod": "invitation-link",
         "action": "accept",
         "consent": "I have reviewed this version of the agreement and agree to sign it electronically.",
@@ -1052,13 +1100,19 @@
         "userAgent": "Mozilla/5.0 PressJet-Scenarios/1"
       },
       "sameBodyAsStep": "signer 1 accepts",
-      "sameBody": true
+      "sameBody": true,
+      "receiptChecks": {
+        "revisionIdIsTheRevisions": true,
+        "pdfSha256IsTheRevisions": true,
+        "envelopeIdIsTheEnvelopes": true,
+        "priorAcceptanceIsThePreviousAcceptance": true
+      }
     },
     {
       "step": "the identical decision with another user agent",
       "status": 200,
       "body": {
-        "acceptedAt": "<instant>",
+        "acceptedAt": "<instant:µs>",
         "accessMethod": "invitation-link",
         "action": "accept",
         "consent": "I have reviewed this version of the agreement and agree to sign it electronically.",
@@ -1077,7 +1131,13 @@
         "userAgent": "Mozilla/5.0 PressJet-Scenarios/1"
       },
       "sameBodyAsStep": "signer 1 accepts",
-      "sameBody": true
+      "sameBody": true,
+      "receiptChecks": {
+        "revisionIdIsTheRevisions": true,
+        "pdfSha256IsTheRevisions": true,
+        "envelopeIdIsTheEnvelopes": true,
+        "priorAcceptanceIsThePreviousAcceptance": true
+      }
     },
     {
       "step": "the same token with another name",
@@ -1123,7 +1183,7 @@
       "step": "signer 1 declines",
       "status": 200,
       "body": {
-        "acceptedAt": "<instant>",
+        "acceptedAt": "<instant:µs>",
         "accessMethod": "invitation-link",
         "action": "decline",
         "consent": null,
@@ -1137,13 +1197,19 @@
         "receiptId": "<id>",
         "revisionId": "<id>",
         "role": "cliente"
+      },
+      "receiptChecks": {
+        "revisionIdIsTheRevisions": true,
+        "pdfSha256IsTheRevisions": true,
+        "envelopeIdIsTheEnvelopes": true,
+        "priorAcceptanceIsThePreviousAcceptance": true
       }
     },
     {
       "step": "the identical decline again",
       "status": 200,
       "body": {
-        "acceptedAt": "<instant>",
+        "acceptedAt": "<instant:µs>",
         "accessMethod": "invitation-link",
         "action": "decline",
         "consent": null,
@@ -1159,7 +1225,13 @@
         "role": "cliente"
       },
       "sameBodyAsStep": "signer 1 declines",
-      "sameBody": true
+      "sameBody": true,
+      "receiptChecks": {
+        "revisionIdIsTheRevisions": true,
+        "pdfSha256IsTheRevisions": true,
+        "envelopeIdIsTheEnvelopes": true,
+        "priorAcceptanceIsThePreviousAcceptance": true
+      }
     },
     {
       "step": "the same token accepting after a decline",
@@ -1187,7 +1259,7 @@
       "step": "signer 1 accepts",
       "status": 200,
       "body": {
-        "acceptedAt": "<instant>",
+        "acceptedAt": "<instant:µs>",
         "accessMethod": "invitation-link",
         "action": "accept",
         "consent": "I have reviewed this version of the agreement and agree to sign it electronically.",
@@ -1204,6 +1276,12 @@
         "revisionId": "<id>",
         "role": "cliente",
         "userAgent": "Mozilla/5.0 PressJet-Scenarios/1"
+      },
+      "receiptChecks": {
+        "revisionIdIsTheRevisions": true,
+        "pdfSha256IsTheRevisions": true,
+        "envelopeIdIsTheEnvelopes": true,
+        "priorAcceptanceIsThePreviousAcceptance": true
       }
     },
     {
@@ -1250,7 +1328,7 @@
       "step": "signer 2 accepts with the right prior id",
       "status": 200,
       "body": {
-        "acceptedAt": "<instant>",
+        "acceptedAt": "<instant:µs>",
         "accessMethod": "invitation-link",
         "action": "accept",
         "consent": "I have reviewed this version of the agreement and agree to sign it electronically.",
@@ -1267,6 +1345,12 @@
         "revisionId": "<id>",
         "role": "empresa",
         "userAgent": "Mozilla/5.0 PressJet-Scenarios/1"
+      },
+      "receiptChecks": {
+        "revisionIdIsTheRevisions": true,
+        "pdfSha256IsTheRevisions": true,
+        "envelopeIdIsTheEnvelopes": true,
+        "priorAcceptanceIsThePreviousAcceptance": true
       }
     }
   ],
@@ -1507,7 +1591,7 @@
       "step": "a name of 48 characters, the widest that fits",
       "status": 200,
       "body": {
-        "acceptedAt": "<instant>",
+        "acceptedAt": "<instant:µs>",
         "accessMethod": "invitation-link",
         "action": "accept",
         "consent": "I have reviewed this version of the agreement and agree to sign it electronically.",
@@ -1524,6 +1608,12 @@
         "revisionId": "<id>",
         "role": "cliente",
         "userAgent": "Mozilla/5.0 PressJet-Scenarios/1"
+      },
+      "receiptChecks": {
+        "revisionIdIsTheRevisions": true,
+        "pdfSha256IsTheRevisions": true,
+        "envelopeIdIsTheEnvelopes": true,
+        "priorAcceptanceIsThePreviousAcceptance": true
       }
     }
   ],
@@ -1552,7 +1642,7 @@
       "step": "accepting without initials where there are no boxes",
       "status": 200,
       "body": {
-        "acceptedAt": "<instant>",
+        "acceptedAt": "<instant:µs>",
         "accessMethod": "invitation-link",
         "action": "accept",
         "consent": "I have reviewed this version of the agreement and agree to sign it electronically.",
@@ -1569,6 +1659,12 @@
         "revisionId": "<id>",
         "role": "cliente",
         "userAgent": "Mozilla/5.0 PressJet-Scenarios/1"
+      },
+      "receiptChecks": {
+        "revisionIdIsTheRevisions": true,
+        "pdfSha256IsTheRevisions": true,
+        "envelopeIdIsTheEnvelopes": true,
+        "priorAcceptanceIsThePreviousAcceptance": true
       }
     },
     {
@@ -1655,7 +1751,7 @@
       "step": "initials of the widest size that fits",
       "status": 200,
       "body": {
-        "acceptedAt": "<instant>",
+        "acceptedAt": "<instant:µs>",
         "accessMethod": "invitation-link",
         "action": "accept",
         "consent": "I have reviewed this version of the agreement and agree to sign it electronically.",
@@ -1673,6 +1769,12 @@
         "revisionId": "<id>",
         "role": "signer-1",
         "userAgent": "Mozilla/5.0 PressJet-Scenarios/1"
+      },
+      "receiptChecks": {
+        "revisionIdIsTheRevisions": true,
+        "pdfSha256IsTheRevisions": true,
+        "envelopeIdIsTheEnvelopes": true,
+        "priorAcceptanceIsThePreviousAcceptance": true
       }
     }
   ],
@@ -1781,7 +1883,7 @@
       "step": "accepting with consent",
       "status": 200,
       "body": {
-        "acceptedAt": "<instant>",
+        "acceptedAt": "<instant:µs>",
         "accessMethod": "invitation-link",
         "action": "accept",
         "consent": "I have reviewed this version of the agreement and agree to sign it electronically.",
@@ -1798,6 +1900,12 @@
         "revisionId": "<id>",
         "role": "cliente",
         "userAgent": "Mozilla/5.0 PressJet-Scenarios/1"
+      },
+      "receiptChecks": {
+        "revisionIdIsTheRevisions": true,
+        "pdfSha256IsTheRevisions": true,
+        "envelopeIdIsTheEnvelopes": true,
+        "priorAcceptanceIsThePreviousAcceptance": true
       }
     }
   ],
@@ -1886,7 +1994,7 @@
       "step": "a clean decline",
       "status": 200,
       "body": {
-        "acceptedAt": "<instant>",
+        "acceptedAt": "<instant:µs>",
         "accessMethod": "invitation-link",
         "action": "decline",
         "consent": null,
@@ -1900,6 +2008,12 @@
         "receiptId": "<id>",
         "revisionId": "<id>",
         "role": "cliente"
+      },
+      "receiptChecks": {
+        "revisionIdIsTheRevisions": true,
+        "pdfSha256IsTheRevisions": true,
+        "envelopeIdIsTheEnvelopes": true,
+        "priorAcceptanceIsThePreviousAcceptance": true
       }
     },
     {
@@ -1915,7 +2029,7 @@
           {
             "completionEmailStatus": null,
             "decision": {
-              "acceptedAt": "<instant>",
+              "acceptedAt": "<instant:µs>",
               "accessMethod": "invitation-link",
               "action": "decline",
               "consent": null,
@@ -2232,7 +2346,7 @@
       "step": "signer 1 accepts",
       "status": 200,
       "body": {
-        "acceptedAt": "<instant>",
+        "acceptedAt": "<instant:µs>",
         "accessMethod": "invitation-link",
         "action": "accept",
         "consent": "I have reviewed this version of the agreement and agree to sign it electronically.",
@@ -2249,6 +2363,12 @@
         "revisionId": "<id>",
         "role": "cliente",
         "userAgent": "Mozilla/5.0 PressJet-Scenarios/1"
+      },
+      "receiptChecks": {
+        "revisionIdIsTheRevisions": true,
+        "pdfSha256IsTheRevisions": true,
+        "envelopeIdIsTheEnvelopes": true,
+        "priorAcceptanceIsThePreviousAcceptance": true
       }
     },
     {
@@ -2324,7 +2444,7 @@
           {
             "completionEmailStatus": null,
             "decision": {
-              "acceptedAt": "<instant>",
+              "acceptedAt": "<instant:µs>",
               "accessMethod": "invitation-link",
               "action": "accept",
               "consent": "I have reviewed this version of the agreement and agree to sign it electronically.",
@@ -2381,7 +2501,7 @@
           {
             "completionEmailStatus": null,
             "decision": {
-              "acceptedAt": "<instant>",
+              "acceptedAt": "<instant:µs>",
               "accessMethod": "invitation-link",
               "action": "accept",
               "consent": "I have reviewed this version of the agreement and agree to sign it electronically.",
@@ -2646,6 +2766,413 @@
       "body": {
         "error": {
           "code": "panel_session_required",
+          "details": null
+        }
+      }
+    }
+  ],
+  "15 the order of combined failures": [
+    {
+      "step": "out of turn with an invalid name",
+      "status": 409,
+      "body": {
+        "error": {
+          "code": "waiting_for_previous_signer",
+          "details": null
+        }
+      }
+    },
+    {
+      "step": "out of turn with no consent",
+      "status": 409,
+      "body": {
+        "error": {
+          "code": "waiting_for_previous_signer",
+          "details": null
+        }
+      }
+    },
+    {
+      "step": "out of turn with a wrong hash",
+      "status": 409,
+      "body": {
+        "error": {
+          "code": "revision_hash_mismatch",
+          "details": null
+        }
+      }
+    },
+    {
+      "step": "out of turn with a wrong revision id",
+      "status": 409,
+      "body": {
+        "error": {
+          "code": "revision_hash_mismatch",
+          "details": null
+        }
+      }
+    },
+    {
+      "step": "out of turn with a wrong hash and an invalid name",
+      "status": 409,
+      "body": {
+        "error": {
+          "code": "revision_hash_mismatch",
+          "details": null
+        }
+      }
+    },
+    {
+      "step": "out of turn with a stale prior id and an invalid name",
+      "status": 409,
+      "body": {
+        "error": {
+          "code": "waiting_for_previous_signer",
+          "details": null
+        }
+      }
+    },
+    {
+      "step": "out of turn with a stale prior id and no consent",
+      "status": 409,
+      "body": {
+        "error": {
+          "code": "waiting_for_previous_signer",
+          "details": null
+        }
+      }
+    },
+    {
+      "step": "out of turn declining with a name",
+      "status": 409,
+      "body": {
+        "error": {
+          "code": "waiting_for_previous_signer",
+          "details": null
+        }
+      }
+    },
+    {
+      "step": "out of turn declining with consent",
+      "status": 409,
+      "body": {
+        "error": {
+          "code": "waiting_for_previous_signer",
+          "details": null
+        }
+      }
+    },
+    {
+      "step": "out of turn declining with a name and a stale prior id",
+      "status": 409,
+      "body": {
+        "error": {
+          "code": "waiting_for_previous_signer",
+          "details": null
+        }
+      }
+    },
+    {
+      "step": "out of turn declining with a name and a wrong hash",
+      "status": 409,
+      "body": {
+        "error": {
+          "code": "revision_hash_mismatch",
+          "details": null
+        }
+      }
+    },
+    {
+      "step": "signer 1 accepts",
+      "status": 200,
+      "body": {
+        "acceptedAt": "<instant:µs>",
+        "accessMethod": "invitation-link",
+        "action": "accept",
+        "consent": "I have reviewed this version of the agreement and agree to sign it electronically.",
+        "consentVersion": "pressjet-en-v1",
+        "email": "cliente@example.test",
+        "envelopeId": "<id>",
+        "ipAddress": "127.0.0.1",
+        "ipAddressSource": "connection",
+        "name": "Ana Núñez",
+        "participantId": "<id>",
+        "pdfSha256": "<sha256>",
+        "priorAcceptanceId": null,
+        "receiptId": "<id>",
+        "revisionId": "<id>",
+        "role": "cliente",
+        "userAgent": "Mozilla/5.0 PressJet-Scenarios/1"
+      },
+      "receiptChecks": {
+        "revisionIdIsTheRevisions": true,
+        "pdfSha256IsTheRevisions": true,
+        "envelopeIdIsTheEnvelopes": true,
+        "priorAcceptanceIsThePreviousAcceptance": true
+      }
+    },
+    {
+      "step": "signer 2 with no prior id and an invalid name",
+      "status": 409,
+      "body": {
+        "error": {
+          "code": "prior_acceptance_changed",
+          "details": null
+        }
+      }
+    },
+    {
+      "step": "signer 2 with a stale prior id and an invalid name",
+      "status": 409,
+      "body": {
+        "error": {
+          "code": "prior_acceptance_changed",
+          "details": null
+        }
+      }
+    },
+    {
+      "step": "signer 2 with a stale prior id and no consent",
+      "status": 409,
+      "body": {
+        "error": {
+          "code": "prior_acceptance_changed",
+          "details": null
+        }
+      }
+    },
+    {
+      "step": "signer 2 with no prior id and a missing name",
+      "status": 409,
+      "body": {
+        "error": {
+          "code": "prior_acceptance_changed",
+          "details": null
+        }
+      }
+    },
+    {
+      "step": "signer 2 with a stale prior id and a wrong hash",
+      "status": 409,
+      "body": {
+        "error": {
+          "code": "revision_hash_mismatch",
+          "details": null
+        }
+      }
+    },
+    {
+      "step": "signer 2 with an invalid name and no consent",
+      "status": 422,
+      "body": {
+        "error": {
+          "code": "signature_name_invalid",
+          "details": null
+        }
+      }
+    },
+    {
+      "step": "signer 2 with an invalid name and a wrong consent version",
+      "status": 422,
+      "body": {
+        "error": {
+          "code": "signature_name_invalid",
+          "details": null
+        }
+      }
+    },
+    {
+      "step": "signer 2 declining with a name and a stale prior id",
+      "status": 409,
+      "body": {
+        "error": {
+          "code": "prior_acceptance_changed",
+          "details": null
+        }
+      }
+    },
+    {
+      "step": "signer 2 declining with a name and no prior id",
+      "status": 409,
+      "body": {
+        "error": {
+          "code": "prior_acceptance_changed",
+          "details": null
+        }
+      }
+    },
+    {
+      "step": "signer 2 declining with a name and the right prior id",
+      "status": 400,
+      "body": {
+        "error": {
+          "code": "decline_has_signature_values",
+          "details": null
+        }
+      }
+    },
+    {
+      "step": "signer 2 declining with a name and a wrong hash",
+      "status": 409,
+      "body": {
+        "error": {
+          "code": "revision_hash_mismatch",
+          "details": null
+        }
+      }
+    },
+    {
+      "step": "bad initials with no consent",
+      "status": 422,
+      "body": {
+        "error": {
+          "code": "signature_initials_invalid",
+          "details": null
+        }
+      }
+    },
+    {
+      "step": "bad initials with a wrong consent version",
+      "status": 422,
+      "body": {
+        "error": {
+          "code": "signature_initials_invalid",
+          "details": null
+        }
+      }
+    },
+    {
+      "step": "missing initials with no consent",
+      "status": 422,
+      "body": {
+        "error": {
+          "code": "signature_initials_invalid",
+          "details": null
+        }
+      }
+    },
+    {
+      "step": "bad initials, an invalid name and no consent",
+      "status": 422,
+      "body": {
+        "error": {
+          "code": "signature_initials_invalid",
+          "details": null
+        }
+      }
+    },
+    {
+      "step": "good initials, an invalid name and no consent",
+      "status": 422,
+      "body": {
+        "error": {
+          "code": "signature_name_invalid",
+          "details": null
+        }
+      }
+    },
+    {
+      "step": "good initials, a good name and no consent",
+      "status": 422,
+      "body": {
+        "error": {
+          "code": "consent_required",
+          "details": null
+        }
+      }
+    },
+    {
+      "step": "bad initials and a stale prior id",
+      "status": 409,
+      "body": {
+        "error": {
+          "code": "prior_acceptance_changed",
+          "details": null
+        }
+      }
+    },
+    {
+      "step": "bad initials and a wrong hash",
+      "status": 409,
+      "body": {
+        "error": {
+          "code": "revision_hash_mismatch",
+          "details": null
+        }
+      }
+    },
+    {
+      "step": "initials on a template without boxes and no consent",
+      "status": 422,
+      "body": {
+        "error": {
+          "code": "signature_initials_invalid",
+          "details": null
+        }
+      }
+    },
+    {
+      "step": "an invalid name and initials on a template without boxes",
+      "status": 422,
+      "body": {
+        "error": {
+          "code": "signature_name_invalid",
+          "details": null
+        }
+      }
+    },
+    {
+      "step": "signer 1 declines",
+      "status": 200,
+      "body": {
+        "acceptedAt": "<instant:µs>",
+        "accessMethod": "invitation-link",
+        "action": "decline",
+        "consent": null,
+        "consentVersion": null,
+        "email": "cliente@example.test",
+        "envelopeId": "<id>",
+        "name": null,
+        "participantId": "<id>",
+        "pdfSha256": "<sha256>",
+        "priorAcceptanceId": null,
+        "receiptId": "<id>",
+        "revisionId": "<id>",
+        "role": "cliente"
+      },
+      "receiptChecks": {
+        "revisionIdIsTheRevisions": true,
+        "pdfSha256IsTheRevisions": true,
+        "envelopeIdIsTheEnvelopes": true,
+        "priorAcceptanceIsThePreviousAcceptance": true
+      }
+    },
+    {
+      "step": "signer 2 on a closed envelope with a wrong hash",
+      "status": 409,
+      "body": {
+        "error": {
+          "code": "envelope_closed",
+          "details": null
+        }
+      }
+    },
+    {
+      "step": "signer 2 on a closed envelope with an invalid name",
+      "status": 409,
+      "body": {
+        "error": {
+          "code": "envelope_closed",
+          "details": null
+        }
+      }
+    },
+    {
+      "step": "signer 1 repeating a decline with a wrong hash",
+      "status": 409,
+      "body": {
+        "error": {
+          "code": "decision_already_recorded",
           "details": null
         }
       }

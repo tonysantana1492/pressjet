@@ -52,13 +52,16 @@ def placeholders(value, key=None):
         return {name: placeholders(item, name) for name, item in value.items()}
     if isinstance(value, list):
         return [placeholders(item) for item in value]
+    if value is None:
+        return None
     if isinstance(value, str):
+        # A malformed value is kept in the placeholder, so it shows up as a diff and not as a traceback.
         if key in ID_KEYS:
-            return "<id>"
+            return "<id>" if value else f"<id:BAD {value!r}>"
         if key in SHA_KEYS:
-            return "<sha256>"
+            return "<sha256>" if re.fullmatch(r"[0-9a-f]{64}", value) else f"<sha256:BAD {value!r}>"
         if key == "acceptedAt":
-            return "<instant>"
+            return "<instant:µs>" if re.search(r"\.\d{6}Z$", value) else f"<instant:BAD {value!r}>"
         value = re.sub(r"/revisions/[0-9a-z]+/pdf", "/revisions/<id>/pdf", value)
         return re.sub(r"#[A-Za-z0-9_-]{43}$", "#<token>", value)
     return value
@@ -93,7 +96,7 @@ class Pilot:
         self.steps.append(step)
         return {"step": label, "status": status, "raw": raw}
 
-    def scenario(self, name):
+    def scenario(self):
         self.steps = []
         return self.steps
 
@@ -143,8 +146,22 @@ class Pilot:
 
     def decide(self, label, envelope, signer, body=None, same_as=None, headers=None):
         body = self.decision(envelope) if body is None else body
-        return self.send(label, envelope["tokens"][signer], "POST", "/v1/signing/invitation", body,
-                         {"User-Agent": AGENT} | (headers or {}), same_as)
+        result = self.send(label, envelope["tokens"][signer], "POST", "/v1/signing/invitation", body,
+                           {"User-Agent": AGENT} | (headers or {}), same_as)
+        receipt = result["raw"]
+        if result["status"] == 200 and "receiptId" in receipt:
+            received = envelope.setdefault("received", {})
+            previous = received.get(signer - 1)
+            revision = envelope["revision"]
+            self.steps[-1]["receiptChecks"] = {
+                "revisionIdIsTheRevisions": receipt["revisionId"] == revision["revisionId"],
+                "pdfSha256IsTheRevisions": receipt["pdfSha256"] == revision["pdfSha256"],
+                "envelopeIdIsTheEnvelopes": receipt["envelopeId"] == envelope["id"],
+                "priorAcceptanceIsThePreviousAcceptance": receipt["priorAcceptanceId"] == (
+                    previous["receiptId"] if previous and previous["action"] == "accept" else None),
+            }
+            received.setdefault(signer, receipt)
+        return result
 
     def view(self, label, envelope, signer):
         return self.send(label, envelope["tokens"][signer], "GET", "/v1/signing/invitation")
@@ -336,16 +353,16 @@ def initials(pilot, binary):
     pilot.accept_first("empty initials sent to a template with no initials boxes", plain, initials="")
     pilot.accept_first("accepting without initials where there are no boxes", plain, name="Ana")
     boxed = pilot.envelope("multipage")
-    names = {"name": "Ana Núñez"}
-    pilot.accept_first("missing initials where the template has them", boxed, **names)
-    pilot.accept_first("null initials", boxed, initials=None, **names)
-    pilot.accept_first("empty initials", boxed, initials="", **names)
-    pilot.accept_first("initials too wide for the box", boxed, initials="ABCDEFG", **names)
-    pilot.accept_first("initials with a character outside Latin-1", boxed, initials="Ω", **names)
-    pilot.accept_first("initials with surrounding spaces", boxed, initials=" AN ", **names)
+    signed = {"name": "Ana Núñez"}
+    pilot.accept_first("missing initials where the template has them", boxed, **signed)
+    pilot.accept_first("null initials", boxed, initials=None, **signed)
+    pilot.accept_first("empty initials", boxed, initials="", **signed)
+    pilot.accept_first("initials too wide for the box", boxed, initials="ABCDEFG", **signed)
+    pilot.accept_first("initials with a character outside Latin-1", boxed, initials="Ω", **signed)
+    pilot.accept_first("initials with surrounding spaces", boxed, initials=" AN ", **signed)
     pilot.accept_first("initials and a missing name", boxed, initials="AN", name=OMIT)
     pilot.accept_first("initials and a name over 64 characters", boxed, initials="AN", name="A" * 65)
-    pilot.accept_first("initials of the widest size that fits", boxed, initials="ABCDEF", **names)
+    pilot.accept_first("initials of the widest size that fits", boxed, initials="ABCDEF", **signed)
 
 
 def consent(pilot, binary):
@@ -430,6 +447,9 @@ def opening(pilot, binary):
 
 
 def expiry(pilot, binary):
+    # Not covered: `decide` also answers 409 envelope_expired when the clock passes `expires_at`
+    # between its first query and its last. No test can place a request in that window, so it stays
+    # unpinned.
     envelope = pilot.envelope()
     one = pilot.accept_first("signer 1 accepts", envelope)
     changed = pilot.sql("UPDATE signing_envelopes SET expires_at = now() - interval '1 second' "
@@ -460,6 +480,78 @@ def expiry(pilot, binary):
     pilot.send("sender revokes a revoked envelope that has expired", pilot.first, "POST",
                revoked["path"] + "/revoke")
     pilot.tracking("sender status of a revoked envelope that has expired", revoked)
+
+
+def combined_failures(pilot, binary):
+    """Which error wins when a request breaks several rules at once."""
+    waiting = pilot.envelope()
+    invalid = {"name": "Ω"}
+    for label, fields in [
+        ("out of turn with an invalid name", invalid),
+        ("out of turn with no consent", {"consent": False}),
+        ("out of turn with a wrong hash", {"pdfSha256": "wrong"}),
+        ("out of turn with a wrong revision id", {"revisionId": "made-up"}),
+        ("out of turn with a wrong hash and an invalid name", {"pdfSha256": "wrong"} | invalid),
+        ("out of turn with a stale prior id and an invalid name", {"priorAcceptanceId": "made-up"} | invalid),
+        ("out of turn with a stale prior id and no consent",
+         {"priorAcceptanceId": "made-up", "consent": False}),
+    ]:
+        pilot.decide(label, waiting, 1, pilot.decision(waiting, **fields))
+    for label, fields in [
+        ("out of turn declining with a name", {"name": "Ana"}),
+        ("out of turn declining with consent", {"consent": True}),
+        ("out of turn declining with a name and a stale prior id", {"name": "Ana", "priorAcceptanceId": "made-up"}),
+        ("out of turn declining with a name and a wrong hash", {"name": "Ana", "pdfSha256": "wrong"}),
+    ]:
+        pilot.decide(label, waiting, 1, pilot.decision(waiting, "decline", **({"consent": False} | fields)))
+    turn = pilot.envelope()
+    one = pilot.accept_first("signer 1 accepts", turn)
+    prior = one["raw"]["receiptId"]
+    for label, fields in [
+        ("signer 2 with no prior id and an invalid name", {"priorAcceptanceId": None} | invalid),
+        ("signer 2 with a stale prior id and an invalid name", {"priorAcceptanceId": "made-up"} | invalid),
+        ("signer 2 with a stale prior id and no consent", {"priorAcceptanceId": "made-up", "consent": False}),
+        ("signer 2 with no prior id and a missing name", {"priorAcceptanceId": None, "name": OMIT}),
+        ("signer 2 with a stale prior id and a wrong hash", {"priorAcceptanceId": "made-up", "pdfSha256": "wrong"}),
+        ("signer 2 with an invalid name and no consent", {"priorAcceptanceId": prior, "name": "Ω", "consent": False}),
+        ("signer 2 with an invalid name and a wrong consent version",
+         {"priorAcceptanceId": prior, "name": "Ω", "consentVersion": "x"}),
+    ]:
+        pilot.decide(label, turn, 1, pilot.decision(turn, **({"name": "Luis García"} | fields)))
+    for label, fields in [
+        ("signer 2 declining with a name and a stale prior id", {"name": "Luis", "priorAcceptanceId": "made-up"}),
+        ("signer 2 declining with a name and no prior id", {"name": "Luis", "priorAcceptanceId": None}),
+        ("signer 2 declining with a name and the right prior id", {"name": "Luis", "priorAcceptanceId": prior}),
+        ("signer 2 declining with a name and a wrong hash", {"name": "Luis", "priorAcceptanceId": prior,
+                                                              "pdfSha256": "wrong"}),
+    ]:
+        pilot.decide(label, turn, 1, pilot.decision(turn, "decline", **({"consent": False} | fields)))
+    boxed = pilot.envelope("multipage")
+    signed = {"name": "Ana Núñez"}
+    for label, fields in [
+        ("bad initials with no consent", {"initials": "ABCDEFG", "consent": False}),
+        ("bad initials with a wrong consent version", {"initials": "ABCDEFG", "consentVersion": "x"}),
+        ("missing initials with no consent", {"consent": False}),
+        ("bad initials, an invalid name and no consent", {"initials": "ABCDEFG", "name": "Ω", "consent": False}),
+        ("good initials, an invalid name and no consent", {"initials": "AN", "name": "Ω", "consent": False}),
+        ("good initials, a good name and no consent", {"initials": "AN", "consent": False}),
+        ("bad initials and a stale prior id", {"initials": "ABCDEFG", "priorAcceptanceId": "made-up"}),
+        ("bad initials and a wrong hash", {"initials": "ABCDEFG", "pdfSha256": "wrong"}),
+    ]:
+        pilot.accept_first(label, boxed, **(signed | fields))
+    plain = pilot.envelope()
+    pilot.accept_first("initials on a template without boxes and no consent", plain, initials="AN",
+                       consent=False)
+    pilot.accept_first("an invalid name and initials on a template without boxes", plain, initials="AN",
+                       name="Ω")
+    closed = pilot.envelope()
+    pilot.decide("signer 1 declines", closed, 0, pilot.decision(closed, "decline"))
+    pilot.decide("signer 2 on a closed envelope with a wrong hash", closed, 1,
+                 pilot.decision(closed, pdfSha256="wrong"))
+    pilot.decide("signer 2 on a closed envelope with an invalid name", closed, 1,
+                 pilot.decision(closed, name="Ω"))
+    pilot.decide("signer 1 repeating a decline with a wrong hash", closed, 0,
+                 pilot.decision(closed, "decline", pdfSha256="wrong"))
 
 
 def malformed(pilot, binary):
@@ -504,6 +596,7 @@ SCENARIOS = [
     ("12 open with bad recipients", opening),
     ("13 expiry between signers", expiry),
     ("14 malformed requests", malformed),
+    ("15 the order of combined failures", combined_failures),
 ]
 
 
@@ -542,7 +635,7 @@ def run(binary, database, container, directory):
         pilot = Pilot(url, env, first, second, directory, make_sql(database, container), contents)
         pilot.certificate = certificate
         for name, scenario in SCENARIOS:
-            pilot.scenario(name)
+            pilot.scenario()
             scenario(pilot, binary)
             baseline[name] = pilot.steps
     return baseline
@@ -567,6 +660,8 @@ def main():
         BASELINE.write_text(text, encoding="utf-8")
         print(f"Wrote {steps} answers in {len(baseline)} scenarios to {BASELINE.relative_to(ROOT)}.")
         return
+    if not BASELINE.exists():
+        sys.exit(f"No baseline at {BASELINE.relative_to(ROOT)}; record it with --write first.")
     recorded = BASELINE.read_text(encoding="utf-8")
     if recorded != text:
         sys.stdout.writelines(difflib.unified_diff(
