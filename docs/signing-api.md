@@ -53,3 +53,20 @@ the trusted proxy produces null IP fields.
 The sender and the invited signers can download the completed CMS evidence with all
 receipts. Identical retries return the first recorded receipt. Earlier receipts may lack
 the network and browser fields.
+
+## Limits
+
+Each client address, and each credential sent in `Authorization`, may make
+`PRESSJET_SIGNING_RATE_LIMIT_PER_MINUTE` requests a minute (default `600`), with bursts of
+`PRESSJET_SIGNING_RATE_LIMIT_BURST` (default a sixth of that). Static pages and assets are not
+counted. A request over either allowance gets `429` with `rate_limited` and `Retry-After`. The
+client address is the one described above: with `PRESSJET_SIGNING_TRUSTED_PROXY_IP` set, the
+`X-Real-IP` the proxy sends. Requests from `127.0.0.1` itself have no per-address allowance, so
+without a trusted proxy configured only the per-credential allowance applies to proxied traffic.
+
+A request that cannot get a database connection within two seconds gets `503` with
+`database_unavailable`. The signing service applies the same connection settings as the main
+server (`PRESSJET_MAX_CONNECTIONS`, `PRESSJET_MAX_CONNECTIONS_PER_ADDRESS`,
+`PRESSJET_FIRST_BYTE_SECONDS` and `PRESSJET_HEADER_TIMEOUT_MS`, described in
+[self-hosting](self-hosting.md#configuration)); the trusted proxy's connections are not counted
+per address.

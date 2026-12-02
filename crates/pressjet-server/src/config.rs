@@ -34,6 +34,10 @@ pub struct Config {
     pub maximum_per_key: usize,
     /// Open connections at once.
     pub maximum_connections: usize,
+    /// Open connections at once from one address (an IPv6 /64 counts as one); zero for no cap.
+    pub maximum_connections_per_address: usize,
+    /// How long a new connection may stay silent before its first byte.
+    pub first_byte_timeout: Duration,
     /// How long request headers may take to arrive.
     pub header_timeout: Duration,
     /// How long a pending response write may wait for the client without progress.
@@ -75,7 +79,12 @@ fn invalid(name: &str) -> String {
     format!("Invalid Pressjet configuration: {name}")
 }
 
-fn integer(name: &str, fallback: usize, minimum: usize, maximum: usize) -> Result<usize, String> {
+pub(crate) fn integer(
+    name: &str,
+    fallback: usize,
+    minimum: usize,
+    maximum: usize,
+) -> Result<usize, String> {
     let value = match env::var(name) {
         Ok(text) => text.trim().parse::<usize>().ok(),
         Err(_) => Some(fallback),
@@ -259,6 +268,15 @@ fn read_modes(authenticated: bool, signs: bool) -> Result<Config, String> {
             8192,
         )?,
         maximum_connections: integer("PRESSJET_MAX_CONNECTIONS", 1024, 1, 65_536)?,
+        maximum_connections_per_address: integer(
+            "PRESSJET_MAX_CONNECTIONS_PER_ADDRESS",
+            64,
+            0,
+            65_536,
+        )?,
+        first_byte_timeout: Duration::from_secs(
+            integer("PRESSJET_FIRST_BYTE_SECONDS", 2, 1, 120)? as u64
+        ),
         header_timeout: Duration::from_millis(integer(
             "PRESSJET_HEADER_TIMEOUT_MS",
             10_000,

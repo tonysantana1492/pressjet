@@ -653,6 +653,8 @@ mod frame_tests {
             maximum_queue: 1,
             maximum_per_key: 1,
             maximum_connections: 1,
+            maximum_connections_per_address: 1,
+            first_byte_timeout: Duration::from_secs(1),
             header_timeout: timeout,
             write_timeout: timeout,
             response_write: timeout,

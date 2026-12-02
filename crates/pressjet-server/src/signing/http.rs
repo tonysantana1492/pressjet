@@ -2,10 +2,11 @@ mod envelopes;
 mod revisions;
 mod sessions;
 
+use std::net::SocketAddr;
 use std::sync::Arc;
 
 use axum::body::{Body, Bytes, to_bytes};
-use axum::extract::{DefaultBodyLimit, Request, State};
+use axum::extract::{ConnectInfo, DefaultBodyLimit, Request, State};
 use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header};
 use axum::response::{Html, IntoResponse, Redirect, Response};
 use axum::routing::{get, post};
@@ -105,6 +106,44 @@ async fn sender_origin(State(app): State<Arc<App>>, request: Request, next: Next
     {
         return failure.into_response();
     }
+    next.run(request).await
+}
+
+/// Spends one request from the client address's allowance and one from the credential's, so
+/// neither many credentials from one address nor one credential from many addresses reach the
+/// database without bound. The machine's own loopback address has no allowance of its own: a
+/// reverse proxy there is told apart from its clients only through
+/// `PRESSJET_SIGNING_TRUSTED_PROXY_IP`.
+async fn rate_limit(
+    State(app): State<Arc<App>>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    request: Request,
+    next: Next,
+) -> Response {
+    let address = envelopes::client_ip(peer.ip(), app.trusted_proxy_ip, request.headers())
+        .map_or(peer.ip(), |(address, _)| address);
+    let by_address = (!crate::listener::is_local(address))
+        .then(|| format!("address {}", crate::listener::address_group(address)));
+    // A credential's allowance is named by the first four hex digits of its digest: the secret is
+    // never kept, and made-up credentials cannot grow the table past 65 536 allowances. The rare
+    // credentials that share a prefix share an allowance.
+    let by_credential = request
+        .headers()
+        .get(header::AUTHORIZATION)
+        .map(|value| format!("credential {}", &super::digest(value.as_bytes())[..4]));
+
+    for bucket in [by_address, by_credential].into_iter().flatten() {
+        let decision = app.limiter.check(&bucket, app.request_limit);
+
+        if !decision.allowed {
+            let mut response =
+                Failure::new(StatusCode::TOO_MANY_REQUESTS, "rate_limited").into_response();
+
+            response.headers_mut().insert(header::RETRY_AFTER, decision.retry_after.max(1).into());
+            return response;
+        }
+    }
+
     next.run(request).await
 }
 
@@ -226,6 +265,10 @@ async fn invitation_cors(
 }
 
 pub(super) fn router(app: Arc<App>) -> Router {
+    // Every route that reaches the database spends from the request allowances; static pages
+    // and assets do not. The allowance is checked inside the origin checks, so a refusal still
+    // carries the CORS headers a browser needs to read it.
+    let limited = middleware::from_fn_with_state(app.clone(), rate_limit);
     let invitation = Router::new()
         .route(
             "/v1/signing/invitation",
@@ -237,6 +280,7 @@ pub(super) fn router(app: Arc<App>) -> Router {
             "/v1/signing/invitation/{artifact}",
             get(envelopes::participant_artifact).options(|| async { StatusCode::NO_CONTENT }),
         )
+        .route_layer(limited.clone())
         .route_layer(middleware::from_fn_with_state(app.clone(), invitation_cors));
     let sender = Router::new()
         .route("/v1/signing/templates", get(revisions::list_templates))
@@ -246,11 +290,20 @@ pub(super) fn router(app: Arc<App>) -> Router {
         .route("/v1/signing/envelopes/{envelope_id}", get(envelopes::status))
         .route("/v1/signing/envelopes/{envelope_id}/revoke", post(envelopes::revoke))
         .route("/v1/signing/envelopes/{envelope_id}/{artifact}", get(envelopes::sender_artifact))
+        .route_layer(limited.clone())
         .route_layer(middleware::from_fn_with_state(app.clone(), sender_origin));
-    Router::new()
-        .route("/", get(|| async { page(include_str!("ui/sender.html")) }))
+    let sessions = Router::new()
         .route("/workspace", get(workspace))
         .route("/workspace/signing", get(workspace_signing))
+        .route("/v1/signing/panel-links", post(sessions::issue))
+        .route("/v1/signing/panel-links/inspect", post(sessions::inspect))
+        .route(
+            "/v1/signing/panel-session",
+            get(sessions::current).post(sessions::open).delete(sessions::logout),
+        )
+        .route_layer(limited);
+    Router::new()
+        .route("/", get(|| async { page(include_str!("ui/sender.html")) }))
         .route("/pressjet-icon.svg", get(|| async {
             asset(include_str!("ui/pressjet-icon.svg"), "image/svg+xml")
         }))
@@ -258,10 +311,7 @@ pub(super) fn router(app: Arc<App>) -> Router {
         .route("/firmar", get(signing_page))
         .route("/signing.js", get(|| async { asset(include_str!("ui/signing.js"), "text/javascript; charset=utf-8") }))
         .route("/signing.css", get(|| async { asset(include_str!("ui/signing.css"), "text/css; charset=utf-8") }))
-        .route("/v1/signing/panel-links", post(sessions::issue))
-        .route("/v1/signing/panel-links/inspect", post(sessions::inspect))
-        .route("/v1/signing/panel-session",
-            get(sessions::current).post(sessions::open).delete(sessions::logout))
+        .merge(sessions)
         .merge(sender)
         .merge(invitation)
         .layer(DefaultBodyLimit::max(MAX_BODY))

@@ -22,13 +22,16 @@ use tokio_postgres::NoTls;
 use url::{Host, Url};
 
 use crate::config::{self, Authentication, Config};
-use crate::keys::KeyRing;
+use crate::keys::{KeyRing, RateLimit};
+use crate::limiter::Limiter;
 use crate::pool::{Format, Payload, Pool};
 use crate::template_registry::{self, Registry};
 
 const CONSENT: &str =
     "I have reviewed this version of the agreement and agree to sign it electronically.";
 const CONSENT_VERSION: &str = "pressjet-en-v1";
+/// How long a request may wait for a free database connection.
+const DATABASE_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -88,6 +91,9 @@ struct App {
     body_timeout: std::time::Duration,
     trusted_proxy_ip: Option<IpAddr>,
     notify_by_email: bool,
+    /// Requests per client address, and per credential, that may reach the database.
+    request_limit: RateLimit,
+    limiter: Limiter,
 }
 
 fn digest(bytes: &[u8]) -> String {
@@ -186,6 +192,8 @@ pub fn command(mode: &str) -> Result<(), String> {
     database.connect_timeout(std::time::Duration::from_secs(5));
     let db = Database::builder(Manager::new(database, NoTls))
         .max_size(12)
+        // A request that cannot get a connection soon is answered 503 instead of queueing.
+        .wait_timeout(Some(DATABASE_WAIT))
         .runtime(Runtime::Tokio1)
         .build()
         .map_err(|error| error.to_string())?;
@@ -255,6 +263,15 @@ pub fn command(mode: &str) -> Result<(), String> {
                 Err(env::VarError::NotPresent) => None,
                 Err(_) => return Err("Invalid PRESSJET_SIGNING_TRUSTED_PROXY_IP".into()),
             };
+        let per_minute =
+            config::integer("PRESSJET_SIGNING_RATE_LIMIT_PER_MINUTE", 600, 1, 1_000_000)?;
+        let burst = config::integer(
+            "PRESSJET_SIGNING_RATE_LIMIT_BURST",
+            per_minute.div_ceil(6),
+            1,
+            1_000_000,
+        )?;
+        let request_limit = RateLimit { per_minute: per_minute as u32, burst: burst as u32 };
         let config = Arc::new(config);
         let renderer = Pool::new(config.clone()).map_err(|error| error.to_string())?;
         renderer.warm();
@@ -276,10 +293,16 @@ pub fn command(mode: &str) -> Result<(), String> {
             body_timeout: config.body_timeout,
             trusted_proxy_ip,
             notify_by_email,
+            request_limit,
+            limiter: Limiter::default(),
         });
         eprintln!("PressJet signing listening on {bound}");
         let limits = crate::listener::Limits {
             maximum_connections: config.maximum_connections,
+            maximum_per_address: config.maximum_connections_per_address,
+            // The trusted proxy carries every client's connections.
+            exempt_address: trusted_proxy_ip,
+            first_byte_timeout: config.first_byte_timeout,
             header_timeout: config.header_timeout,
             write_timeout: config.write_timeout,
             response_deadline: config.response_write,
@@ -297,4 +320,110 @@ pub fn command(mode: &str) -> Result<(), String> {
         renderer.close();
         Ok(())
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::{Read, Write};
+    use std::net::SocketAddr;
+
+    use super::*;
+
+    /// A signing service with no database behind it: every request that gets past the limits
+    /// reaches the database and fails there.
+    fn app() -> Arc<App> {
+        let config = Arc::new(config::read_signing(false, false).expect("a configuration"));
+        let database: tokio_postgres::Config =
+            "host=127.0.0.1 port=1 user=pressjet dbname=pressjet".parse().expect("a database");
+        let db = Database::builder(Manager::new(database, NoTls))
+            .max_size(2)
+            .wait_timeout(Some(DATABASE_WAIT))
+            .runtime(Runtime::Tokio1)
+            .build()
+            .expect("a pool");
+
+        Arc::new(App {
+            db,
+            keys: KeyRing::single("0123456789abcdef0123456789abcdef", None),
+            projects: HashMap::new(),
+            signer_origins: HashSet::new(),
+            panel_origin: "http://127.0.0.1".into(),
+            allow_panel_preview: false,
+            templates: Registry::new(),
+            renderer: Pool::new(config.clone()).expect("a pool"),
+            link_secret: vec![0; 32],
+            body_timeout: std::time::Duration::from_secs(5),
+            trusted_proxy_ip: Some(IpAddr::V4(Ipv4Addr::LOCALHOST)),
+            notify_by_email: false,
+            request_limit: RateLimit { per_minute: 60, burst: 3 },
+            limiter: Limiter::default(),
+        })
+    }
+
+    /// Asks for an invitation as the trusted proxy would on behalf of `client`; returns the status.
+    fn ask(address: SocketAddr, client: &str, token: &str) -> u16 {
+        let mut stream = std::net::TcpStream::connect(address).expect("a connection");
+
+        write!(
+            stream,
+            "GET /v1/signing/invitation HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer {token}\r\n\
+             X-Real-IP: {client}\r\nConnection: close\r\n\r\n"
+        )
+        .expect("a request");
+
+        let mut answer = String::new();
+        let _ = stream.read_to_string(&mut answer);
+
+        answer.split(' ').nth(1).and_then(|code| code.parse().ok()).expect("a status")
+    }
+
+    #[test]
+    fn signing_requests_are_rate_limited_per_address() {
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(1)
+            .enable_all()
+            .build()
+            .expect("a runtime");
+        let address = runtime.block_on(async {
+            let listener =
+                tokio::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.expect("a port");
+            let address = listener.local_addr().expect("an address");
+            let router = http::router(app());
+            let limits = crate::listener::Limits {
+                maximum_connections: 64,
+                maximum_per_address: 64,
+                exempt_address: None,
+                first_byte_timeout: std::time::Duration::from_secs(2),
+                header_timeout: std::time::Duration::from_secs(5),
+                write_timeout: std::time::Duration::from_secs(5),
+                response_deadline: std::time::Duration::from_secs(5),
+                minimum_write_rate: 0,
+            };
+
+            tokio::spawn(crate::listener::serve(
+                listener,
+                move |peer| router.clone().layer(axum::Extension(ConnectInfo(peer))),
+                limits,
+                std::future::pending(),
+            ));
+            address
+        });
+
+        // Fresh credentials from one address: the address runs out, whatever the credential.
+        let statuses: Vec<u16> =
+            (0..12).map(|index| ask(address, "198.51.100.1", &format!("{index:0>43}"))).collect();
+
+        assert_ne!(statuses[0], 429, "{statuses:?}");
+        assert_eq!(statuses.last(), Some(&429), "{statuses:?}");
+
+        // Another address keeps its own allowance.
+        assert_ne!(ask(address, "198.51.100.2", &format!("{:0>43}", 100)), 429);
+
+        // One credential from many addresses runs out too.
+        let token = "t".repeat(43);
+        let statuses: Vec<u16> =
+            (0..12).map(|index| ask(address, &format!("203.0.113.{index}"), &token)).collect();
+
+        assert_eq!(statuses.last(), Some(&429), "{statuses:?}");
+    }
 }

@@ -272,7 +272,7 @@ struct Decision {
     consent: bool,
 }
 
-fn client_ip(
+pub(super) fn client_ip(
     peer: IpAddr,
     trusted_proxy: Option<IpAddr>,
     headers: &HeaderMap,

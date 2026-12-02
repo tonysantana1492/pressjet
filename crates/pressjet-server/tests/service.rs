@@ -1614,3 +1614,115 @@ fn one_configured_key_may_use_the_whole_budget() {
     assert_eq!((first.status, second.status), (200, 429));
     assert_eq!(first.finish(0), first.length());
 }
+
+/// A connection from a chosen loopback address, so one machine can stand in for several clients.
+fn connect_from(server: &Server, local: &str) -> std::net::TcpStream {
+    let target: std::net::SocketAddr =
+        server.origin.trim_start_matches("http://").parse().expect("an address");
+    let runtime =
+        tokio::runtime::Builder::new_current_thread().enable_io().build().expect("a runtime");
+
+    runtime.block_on(async {
+        let socket = tokio::net::TcpSocket::new_v4().expect("a socket");
+
+        socket.bind(format!("{local}:0").parse().expect("a local address")).expect("a bind");
+
+        let stream = socket.connect(target).await.expect("a connection").into_std().expect("std");
+
+        stream.set_nonblocking(false).expect("a blocking stream");
+        stream
+    })
+}
+
+/// Whether the server closes the connection within `wait`, without the client sending anything.
+fn closed_within(stream: &mut std::net::TcpStream, wait: Duration) -> bool {
+    stream.set_read_timeout(Some(wait)).expect("a timeout");
+
+    match stream.read(&mut [0u8; 1]) {
+        Ok(0) => true,
+        Ok(_) => false,
+        Err(error) => {
+            !matches!(error.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut)
+        }
+    }
+}
+
+/// Sends `GET /health` on an open connection and returns the status line.
+fn health_on(stream: &mut std::net::TcpStream) -> String {
+    use std::io::Write;
+
+    stream
+        .write_all(b"GET /health HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n")
+        .expect("a request");
+    stream.set_read_timeout(Some(Duration::from_secs(5))).expect("a timeout");
+
+    let mut answer = String::new();
+    let _ = stream.read_to_string(&mut answer);
+
+    answer.lines().next().unwrap_or_default().to_owned()
+}
+
+#[test]
+fn idle_connections_from_one_address_cannot_take_every_slot() {
+    let server = Server::start(&[
+        ("PRESSJET_MAX_CONNECTIONS", "66"),
+        ("PRESSJET_FIRST_BYTE_SECONDS", "60"),
+        ("PRESSJET_HEADER_TIMEOUT_MS", "60000"),
+    ]);
+
+    // One address holds 64 connections that send nothing.
+    let mut idle: Vec<_> = (0..64).map(|_| connect_from(&server, "127.0.0.2")).collect();
+
+    // Its 65th is closed at once.
+    let mut extra = connect_from(&server, "127.0.0.2");
+
+    assert!(closed_within(&mut extra, Duration::from_secs(2)), "the 65th connection was closed");
+
+    // Other addresses still get the remaining slots.
+    let mut second = connect_from(&server, "127.0.0.3");
+    let mut third = connect_from(&server, "127.0.0.4");
+
+    assert!(!closed_within(&mut second, Duration::from_millis(300)), "a second address connects");
+    assert!(!closed_within(&mut third, Duration::from_millis(300)), "a third address connects");
+
+    // With every slot taken, a new address is turned away, and the machine's own health check
+    // still gets through.
+    let mut fourth = connect_from(&server, "127.0.0.5");
+
+    assert!(closed_within(&mut fourth, Duration::from_secs(2)), "a connection over the cap");
+    assert_eq!(server.request("GET", "/health", None, &[]).status, 200);
+
+    // The idle connections were kept, and each can still make its request.
+    assert_eq!(health_on(&mut idle[0]), "HTTP/1.1 200 OK");
+    assert_eq!(health_on(&mut second), "HTTP/1.1 200 OK");
+    assert_eq!(health_on(&mut third), "HTTP/1.1 200 OK");
+}
+
+#[test]
+fn a_connection_that_sends_nothing_is_closed_after_the_first_byte_timeout() {
+    use std::io::Write;
+
+    let server = Server::start(&[]);
+    let address = server.origin.trim_start_matches("http://").to_owned();
+
+    // The default first-byte timeout is two seconds, well before the ten-second header deadline.
+    let mut silent = std::net::TcpStream::connect(&address).expect("a connection");
+    let started = Instant::now();
+
+    assert!(closed_within(&mut silent, Duration::from_secs(8)), "the silent connection was closed");
+    assert!(started.elapsed() >= Duration::from_millis(1500), "{:?}", started.elapsed());
+    assert!(started.elapsed() < Duration::from_secs(4), "{:?}", started.elapsed());
+
+    // A caller that has begun its request keeps the full header deadline.
+    let mut slow = std::net::TcpStream::connect(&address).expect("a connection");
+
+    slow.write_all(b"GET /health HTTP/1.1\r\n").expect("a request line");
+    thread::sleep(Duration::from_secs(3));
+    slow.write_all(b"Host: x\r\nConnection: close\r\n\r\n").expect("the headers");
+    slow.set_read_timeout(Some(Duration::from_secs(5))).expect("a timeout");
+
+    let mut answer = String::new();
+    let _ = slow.read_to_string(&mut answer);
+
+    assert!(answer.starts_with("HTTP/1.1 200"), "{answer}");
+}
