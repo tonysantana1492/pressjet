@@ -40,13 +40,14 @@ All notable changes are listed here. The format follows
   most 48 MiB, charging each face its file size plus the most shaping data its layout tables can
   make the shaper build, and a face that would take more than a quarter of that is used for its
   request without being cached. Output is unchanged.
-- A font is refused with "the font's layout tables are too large" when the shaper would have to
-  build more than 16 MiB of data for it: from GSUB and GPOS lookup lists that name the same lookup
-  many times, from more than 256 `kern`, `kerx` or `morx` subtables, or from features that list
-  more than 16 384 lookup indices together (shared feature tables and feature variations
-  included). Real fonts, including the Noto families, use under a fifth of the data limit and
-  under a tenth of the others. The request-font cache charges each face its file size plus the
-  same bound.
+- A font is refused, with a message naming what to fix, when its layout tables would make the
+  shaper build more than 16 MiB of data ("the font's layout tables are too large", for example
+  from GSUB or GPOS lookup lists that name the same lookup many times), when it has more than 256
+  `kern`, `kerx` or `morx` subtables, when its features list more than 16 384 lookup indices
+  together (every feature, variation record and substitution counts for at least one), or when
+  GSUB or GPOS has more than 4 096 feature variation records. Real fonts, including the Noto
+  families, use under a fifth of each limit, and reading a font's tables is bounded by them.
+  The request-font cache charges each face its file size plus the same bound.
 - A document with 100 or more warnings and an error lost the error from its diagnostics and was
   rendered; it is now refused with that error.
 - Style sheets may use at most 64 different `:nth-*()` and 64 different `:not(.class)`
