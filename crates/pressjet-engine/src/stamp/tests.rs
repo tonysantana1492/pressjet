@@ -99,10 +99,6 @@ fn refuses_inputs_that_cannot_be_stamped() {
     };
 
     assert_eq!(with(b"not a pdf"), Err(StampError::InvalidPdf));
-    assert_eq!(
-        with(include_bytes!("../../../../spec/fixtures/stamp/empty-password.pdf")),
-        Err(StampError::InvalidPdf)
-    );
     assert_eq!(with(&signed_fixture()), Err(StampError::SignedPdf));
     assert_eq!(with(&permissions_fixture()), Err(StampError::SignedPdf));
     assert_eq!(with(&form_fixture()), Err(StampError::FormFields));
@@ -165,4 +161,44 @@ fn refuses_boxes_that_are_not_on_a_page() {
         ),
         Err(StampError::InvalidMark)
     );
+}
+
+#[test]
+fn refuses_pdfs_that_are_encrypted_or_need_repair() {
+    let image = png(8, 8, [255, 0, 255, 255]);
+    let mark = StampMark {
+        page: 1,
+        x: 20.0,
+        y: 20.0,
+        width: 60.0,
+        height: 20.0,
+        content: StampContent::Image(0),
+    };
+    let with = |pdf: &[u8]| {
+        stamp(
+            pdf,
+            &StampRequest {
+                images: &[&image],
+                marks: std::slice::from_ref(&mark),
+                watermark: None,
+            },
+            &LIMITS,
+        )
+    };
+
+    // Encrypted with an empty user password and a well-formed cross-reference table, so lopdf
+    // opens it by decrypting; only the encryption state tells it apart.
+    let encrypted = include_bytes!("../../../../spec/fixtures/stamp/empty-password.pdf");
+    let document = Document::load_mem(encrypted).unwrap();
+    assert!(document.xref_recovery.is_none(), "the fixture must not need repair");
+    assert!(document.encryption_state.is_some());
+    assert_eq!(with(encrypted), Err(StampError::InvalidPdf));
+
+    // No startxref: lopdf rebuilds the table, which a stamp refuses.
+    let broken = b"%PDF-1.7\n1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj\n\
+        2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 >> endobj\n\
+        3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] >> endobj\n\
+        trailer << /Root 1 0 R >>\n%%EOF\n";
+    assert!(Document::load_mem(broken).unwrap().xref_recovery.is_some());
+    assert_eq!(with(broken), Err(StampError::InvalidPdf));
 }

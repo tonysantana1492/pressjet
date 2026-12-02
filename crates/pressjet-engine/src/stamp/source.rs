@@ -35,6 +35,11 @@ pub(super) fn load(pdf: &[u8], limits: &Limits) -> Result<Source, StampError> {
         return Err(StampError::LimitExceeded);
     }
     let document = crate::merge::load(pdf).map_err(|_| StampError::InvalidPdf)?;
+    // lopdf decrypts a file whose user password is empty and drops `Encrypt` from the trailer,
+    // so the state it keeps is the only trace; rewriting would store the plaintext.
+    if document.encryption_state.is_some() || document.trailer.has(b"Encrypt") {
+        return Err(StampError::InvalidPdf);
+    }
     if document.xref_recovery.is_some() {
         return Err(StampError::InvalidPdf);
     }
