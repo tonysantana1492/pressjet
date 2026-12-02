@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { ErrorCode, Pressjet, PressjetError, type Envelope } from "pressjet";
+import { ErrorCode, Pressjet, PressjetError, type Envelope, type SigningFieldInput } from "pressjet";
 import { afterEach, describe, expect, expectTypeOf, it } from "vitest";
 import { decodeBase64 } from "../src/base64.js";
 import { type FakeHandler, type FakeServer, startFakeServer } from "./fake-server.js";
@@ -240,6 +240,57 @@ describe("signing wire", () => {
     ]) {
       expect(codes).toContain(code);
     }
+  });
+
+  it("verify sends an empty event list as is", async () => {
+    const { pressjet, fake } = await clientFor(200, {});
+    await pressjet.signing.verify({ envelope: wire.envelope as Envelope, events: [] });
+    const body = fake.requests[0]?.body ?? "";
+    expect(body).toContain('"events":[]');
+    expect((JSON.parse(body) as Json).events).toEqual([]);
+  });
+
+  it("verify without events checks only the seal", async () => {
+    const { pressjet, fake } = await clientFor(200, {});
+    await pressjet.signing.verify({ envelope: wire.envelope as Envelope });
+    expect(JSON.parse(fake.requests[0]?.body ?? "")).not.toHaveProperty("events");
+  });
+
+  it("decide refuses an answer without a transition member", async () => {
+    const decided = cases.find((item) => item.method === "decide" && item.status === undefined);
+    if (decided === undefined) throw new Error("no decide case");
+    const { transition: _dropped, ...withoutTransition } = decided.response;
+    const { pressjet } = await clientFor(200, withoutTransition);
+    await expect(invoke(pressjet, "decide", decided.request)).rejects.toThrow(/no "transition"/);
+  });
+
+  it("decide returns a null transition for a repeated decision", async () => {
+    const decided = cases.find((item) => item.method === "decide" && item.status === undefined);
+    if (decided === undefined) throw new Error("no decide case");
+    const { pressjet } = await clientFor(200, { ...decided.response, transition: null });
+    const outcome = (await invoke(pressjet, "decide", decided.request)) as { transition: unknown };
+    expect(outcome.transition).toBeNull();
+  });
+
+  it("empty optional strings are not sent", async () => {
+    const { pressjet, fake } = await clientFor(200, { revision: wire.revision ?? {}, pdf: "" });
+    await pressjet.signing.prepareTemplate({ templateId: "t", data: {}, templateSha256: "" });
+    expect(JSON.parse(fake.requests[0]?.body ?? "")).not.toHaveProperty("templateSha256");
+
+    const { pressjet: second, fake: secondFake } = await clientFor(200, { pdf: "" });
+    await second.signing.voidCopy({
+      envelope: wire.envelope as Envelope,
+      pdf: new Uint8Array([1]),
+      label: "",
+    });
+    expect(JSON.parse(secondFake.requests[0]?.body ?? "")).not.toHaveProperty("label");
+  });
+
+  it("preparePdf takes fields with a required mark and no anchorId", () => {
+    type Field = Parameters<Pressjet["signing"]["preparePdf"]>[0]["fields"][number];
+    expectTypeOf<Field>().toEqualTypeOf<SigningFieldInput>();
+    expectTypeOf<SigningFieldInput["mark"]>().toEqualTypeOf<"signature" | "initials">();
+    expectTypeOf<SigningFieldInput>().not.toHaveProperty("anchorId");
   });
 
   it("verify returns nothing", () => {

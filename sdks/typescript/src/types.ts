@@ -1077,12 +1077,27 @@ export interface Receipt {
   initialsImageSha256?: string | undefined;
 }
 
-/** Where a signer's mark goes, in points from the top-left of the page. */
+/** Where a signer's mark goes, in points from the top-left of the page, as revisions and views return it. */
 export interface SigningField {
   anchorId?: string | undefined;
   /** `cliente`, `empresa` or `signer-N` (1 to 32). */
   role: string;
   mark?: "signature" | "initials" | undefined;
+  page: number;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+/**
+ * A signing field as `preparePdf` sends it: where a signer's mark goes, in points from the
+ * top-left of the page. `mark` is required; the server assigns each field's `anchorId`.
+ */
+export interface SigningFieldInput {
+  /** `cliente`, `empresa` or `signer-N` (1 to 32). */
+  role: string;
+  mark: "signature" | "initials";
   page: number;
   x: number;
   y: number;

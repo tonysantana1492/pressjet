@@ -23,7 +23,7 @@ import type {
   Sealed,
   SignerView,
   SigningEvent,
-  SigningField,
+  SigningFieldInput,
   Transition,
 } from "./types.js";
 
@@ -72,7 +72,7 @@ export interface PrepareTemplateRequest {
   templateId: string;
   /** The template's data. */
   data: Record<string, unknown>;
-  /** Refuses with `template_changed` unless the registry template has this digest. */
+  /** Refuses with `template_changed` unless the registry template has this digest. An empty string is not sent. */
   templateSha256?: string | undefined;
 }
 
@@ -81,7 +81,7 @@ export interface PreparePdfRequest {
   /** The PDF to sign: bytes, base64 or a `data:` URL. */
   pdf: BinaryInput;
   /** Where the signers' marks go; 1 to 256 fields. */
-  fields: readonly SigningField[];
+  fields: readonly SigningFieldInput[];
 }
 
 /** The input of {@link Signing.open}. */
@@ -136,14 +136,14 @@ export interface VoidRequest {
 export interface VoidCopyRequest {
   envelope: Envelope;
   pdf: BinaryInput;
-  /** The text across every page; the server's default otherwise. */
+  /** The text across every page; the server's default otherwise. An empty string is not sent. */
   label?: string | undefined;
 }
 
 /** The input of {@link Signing.verify}. */
 export interface VerifyEnvelopeRequest {
   envelope: Envelope;
-  /** The envelope's stored events, to check their hash chain too. */
+  /** The envelope's stored events, to check their hash chain too. Omitted, only the seal is checked; `[]` is sent as is. */
   events?: readonly SigningEvent[] | undefined;
 }
 
@@ -162,7 +162,9 @@ export class Signing {
     options?: RequestOptions,
   ): Promise<PreparedTemplate> {
     const body: Record<string, unknown> = { templateId: request.templateId, data: request.data };
-    if (request.templateSha256 !== undefined) body.templateSha256 = request.templateSha256;
+    if (request.templateSha256 !== undefined && request.templateSha256 !== "") {
+      body.templateSha256 = request.templateSha256;
+    }
     const { value, requestId } = await this.#call("/v1/signing/prepare", body, options);
     return {
       revision: member(value, "revision", requestId) as Revision,
@@ -204,12 +206,9 @@ export class Signing {
     if (request.initialsImage !== undefined) body.initialsImage = toBase64Input(request.initialsImage);
     const { value, requestId } = await this.#call("/v1/signing/decide", body, options);
     const receipt = member(value, "receipt", requestId) as Receipt;
-    const transition = record(value, "the answer", requestId).transition;
-    return {
-      receipt,
-      transition:
-        transition === null || transition === undefined ? null : transitionOf(transition, requestId),
-    };
+    // Only an explicit null means "already recorded"; a missing member is an unexpected answer.
+    const transition = member(value, "transition", requestId);
+    return { receipt, transition: transition === null ? null : transitionOf(transition, requestId) };
   }
 
   /** Withdraws the invitations (`POST /v1/signing/revoke`). */
@@ -244,7 +243,7 @@ export class Signing {
   /** Returns the PDF marked as void (`POST /v1/signing/void-copy`). */
   async voidCopy(request: VoidCopyRequest, options?: RequestOptions): Promise<Uint8Array> {
     const body: Record<string, unknown> = { envelope: request.envelope, pdf: toBase64Input(request.pdf) };
-    if (request.label !== undefined) body.label = request.label;
+    if (request.label !== undefined && request.label !== "") body.label = request.label;
     const { value, requestId } = await this.#call("/v1/signing/void-copy", body, options);
     return bytesMember(value, "pdf", requestId);
   }
