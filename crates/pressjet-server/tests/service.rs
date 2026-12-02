@@ -1268,6 +1268,10 @@ struct Raw {
 impl Raw {
     /// Sends the request and reads only the status line and headers of the answer.
     fn send(server: &Server, path: &str, body: &[u8]) -> Raw {
+        Raw::send_as(server, KEY, path, body)
+    }
+
+    fn send_as(server: &Server, key: &str, path: &str, body: &[u8]) -> Raw {
         use std::io::Write;
 
         let address = server.origin.trim_start_matches("http://");
@@ -1275,7 +1279,7 @@ impl Raw {
 
         write!(
             stream,
-            "POST {path} HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer {KEY}\r\n\
+            "POST {path} HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer {key}\r\n\
              Content-Type: application/json\r\nContent-Length: {}\r\n\r\n",
             body.len()
         )
@@ -1374,21 +1378,24 @@ fn admission_is_held_until_the_body_is_read() {
 #[test]
 fn inflight_response_bytes_are_bounded() {
     let budget = (20 * MIB).to_string();
-    let server = Server::start(&[
-        ("PRESSJET_MAX_REQUEST_BYTES", "33554432"),
-        ("PRESSJET_MAX_RESPONSE_BYTES", &budget),
-        ("PRESSJET_MAX_INFLIGHT_RESPONSE_BYTES", &budget),
-        ("PRESSJET_TIMEOUT_MS", "5000"),
-    ]);
+    let (server, one, other) = two_keys(
+        "budget",
+        &[
+            ("PRESSJET_MAX_REQUEST_BYTES", "33554432"),
+            ("PRESSJET_MAX_RESPONSE_BYTES", &budget),
+            ("PRESSJET_MAX_INFLIGHT_RESPONSE_BYTES", &budget),
+            ("PRESSJET_TIMEOUT_MS", "5000"),
+        ],
+    );
 
     // The first answer takes most of the budget while its client reads nothing.
-    let mut first = Raw::send(&server, "/v1/merge", &large_merge("first", 8));
+    let mut first = Raw::send_as(&server, &one, "/v1/merge", &large_merge("first", 8));
 
     assert_eq!(first.status, 200);
 
-    // The second waits for room until its deadline, then is told to come back.
+    // Another key's answer waits for room until its deadline, then is told to come back.
     let started = Instant::now();
-    let mut second = Raw::send(&server, "/v1/merge", &large_merge("second", 8));
+    let mut second = Raw::send_as(&server, &other, "/v1/merge", &large_merge("second", 8));
     let waited = started.elapsed();
     let answer = second.read(second.length());
 
@@ -1400,7 +1407,7 @@ fn inflight_response_bytes_are_bounded() {
     // When the first client has its answer, the budget is free for the next one.
     assert_eq!(first.finish(0), first.length());
 
-    let mut third = Raw::send(&server, "/v1/merge", &large_merge("third", 8));
+    let mut third = Raw::send_as(&server, &other, "/v1/merge", &large_merge("third", 8));
 
     assert_eq!(third.status, 200);
     assert_eq!(third.finish(0), third.length());
@@ -1465,4 +1472,112 @@ fn a_fast_client_is_unaffected() {
     assert_eq!(pdf.status, 200);
     assert_eq!(pdf.header("content-length"), pdf.body.len().to_string());
     assert!(pdf.body.starts_with(b"%PDF-"));
+}
+
+/// A server with two secret keys from a key file, and the two secrets.
+fn two_keys(name: &str, variables: &[(&str, &str)]) -> (Server, String, String) {
+    let directory = std::env::temp_dir().join(format!("pressjet-{name}-{}", std::process::id()));
+
+    std::fs::create_dir_all(&directory).expect("a directory");
+
+    let file = directory.join("keys.json");
+    let (first, first_entry) = new_key(&["--id", "first"]);
+    let (second, second_entry) = new_key(&["--id", "second"]);
+
+    std::fs::write(&file, json!({ "keys": [first_entry, second_entry] }).to_string())
+        .expect("the key file");
+
+    let mut variables = variables.to_vec();
+
+    variables.push(("PRESSJET_API_KEYS_FILE", file.to_str().expect("a path")));
+
+    (Server::start(&variables), first, second)
+}
+
+#[test]
+fn one_key_at_its_byte_cap_does_not_delay_another_keys_answer() {
+    let (server, first, second) = two_keys(
+        "byte-cap",
+        &[
+            ("PRESSJET_MAX_QUEUE", "8"),
+            ("PRESSJET_MAX_REQUEST_BYTES", "33554432"),
+            ("PRESSJET_MAX_RESPONSE_BYTES", "20971520"),
+            ("PRESSJET_MAX_INFLIGHT_RESPONSE_BYTES", "41943040"),
+            ("PRESSJET_TIMEOUT_MS", "5000"),
+        ],
+    );
+
+    // The first key holds one 16 MiB answer unread; its share is a quarter of 40 MiB or the
+    // largest answer, whichever is more, so a second one is over its share.
+    let held = Raw::send_as(&server, &first, "/v1/merge", &large_merge("held", 8));
+
+    assert_eq!(held.status, 200);
+
+    let mut over = Raw::send_as(&server, &first, "/v1/merge", &large_merge("over", 8));
+    let over_status = over.status;
+    let over_retry = over.header("retry-after").to_owned();
+    let more = thread::scope(|scope| {
+        let more = scope
+            .spawn(|| Raw::send_as(&server, &first, "/v1/merge", &large_merge("more", 8)).status);
+
+        thread::sleep(Duration::from_millis(1500));
+
+        // Another key's small answer is not held up by the first key's answers.
+        let started = Instant::now();
+        let other = server.post_as(&second, "/v1/generate", &generate_body("other"), &[]);
+        let waited = started.elapsed();
+
+        assert_eq!(other.status, 200);
+        assert!(waited < Duration::from_secs(2), "the other key waited {waited:?}");
+
+        more.join().expect("a reply")
+    });
+
+    assert_eq!((over_status, over_retry.as_str()), (429, "1"));
+    assert_eq!(
+        serde_json::from_slice::<Value>(&over.read(over.length())).expect("a problem")["code"],
+        "rate_limited"
+    );
+    assert_eq!(more, 429);
+}
+
+#[test]
+fn a_small_answer_is_not_held_behind_a_large_one_waiting_for_room() {
+    let (server, first, second) = two_keys(
+        "byte-queue",
+        &[
+            ("PRESSJET_MAX_QUEUE", "8"),
+            ("PRESSJET_MAX_REQUEST_BYTES", "33554432"),
+            ("PRESSJET_MAX_RESPONSE_BYTES", "20971520"),
+            ("PRESSJET_MAX_INFLIGHT_RESPONSE_BYTES", "20971520"),
+            ("PRESSJET_TIMEOUT_MS", "8000"),
+        ],
+    );
+    let mut held = Raw::send_as(&server, &first, "/v1/merge", &large_merge("held", 8));
+
+    assert_eq!(held.status, 200);
+
+    thread::scope(|scope| {
+        // A second large answer does not fit until the first is read, and waits for room.
+        let large = scope.spawn(|| {
+            let mut large = Raw::send_as(&server, &second, "/v1/merge", &large_merge("large", 8));
+            let status = large.status;
+
+            (status, large.finish(0) == large.length())
+        });
+
+        thread::sleep(Duration::from_millis(1500));
+
+        // A small answer fits in the room that is left and does not queue behind it.
+        let started = Instant::now();
+        let small = server.post_as(&second, "/v1/generate", &generate_body("small"), &[]);
+        let waited = started.elapsed();
+
+        assert_eq!(small.status, 200);
+        assert!(waited < Duration::from_secs(2), "the small answer waited {waited:?}");
+
+        // Once the first client has its answer, the large one gets its room.
+        assert_eq!(held.finish(0), held.length());
+        assert_eq!(large.join().expect("a reply"), (200, true));
+    });
 }

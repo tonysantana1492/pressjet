@@ -45,6 +45,8 @@ pub struct Config {
     pub minimum_write_rate: u64,
     /// Bytes of rendered answers held for their clients at once, across all requests.
     pub maximum_inflight_response_bytes: usize,
+    /// The part of those bytes one key may hold.
+    pub maximum_inflight_response_bytes_per_key: usize,
     /// How long a request body may take to arrive once admitted.
     pub body_timeout: Duration,
     pub timeout: Duration,
@@ -213,9 +215,14 @@ fn read_modes(authenticated: bool, signs: bool) -> Result<Config, String> {
     }
     let maximum_queue = integer("PRESSJET_MAX_QUEUE", 32, 1, 4096)?;
     let maximum_response_bytes = integer("PRESSJET_MAX_RESPONSE_BYTES", 64 * MIB, 1024, 512 * MIB)?;
-    // Counted in a semaphore whose single reservation is at most `u32::MAX` bytes; the floor lets
-    // the largest answer fit.
+    // The floors let the largest answer fit, in the whole budget and in one key's share.
     let inflight_ceiling = u32::MAX as usize;
+    let inflight = integer(
+        "PRESSJET_MAX_INFLIGHT_RESPONSE_BYTES",
+        (4 * maximum_response_bytes).min(inflight_ceiling),
+        maximum_response_bytes,
+        inflight_ceiling,
+    )?;
 
     Ok(Config {
         host: env::var("PRESSJET_HOST").unwrap_or_else(|_| "0.0.0.0".into()),
@@ -255,11 +262,12 @@ fn read_modes(authenticated: bool, signs: bool) -> Result<Config, String> {
         )? as u64),
         minimum_write_rate: integer("PRESSJET_MIN_WRITE_BYTES_PER_SECOND", 16_384, 0, 1 << 30)?
             as u64,
-        maximum_inflight_response_bytes: integer(
-            "PRESSJET_MAX_INFLIGHT_RESPONSE_BYTES",
-            (4 * maximum_response_bytes).min(inflight_ceiling),
+        maximum_inflight_response_bytes: inflight,
+        maximum_inflight_response_bytes_per_key: integer(
+            "PRESSJET_MAX_INFLIGHT_RESPONSE_BYTES_PER_KEY",
+            (inflight / 4).max(maximum_response_bytes),
             maximum_response_bytes,
-            inflight_ceiling,
+            inflight,
         )?,
         body_timeout: Duration::from_millis(integer(
             "PRESSJET_BODY_TIMEOUT_MS",

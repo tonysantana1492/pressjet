@@ -658,6 +658,7 @@ mod frame_tests {
             response_write: timeout,
             minimum_write_rate: 0,
             maximum_inflight_response_bytes: 1 << 20,
+            maximum_inflight_response_bytes_per_key: 1 << 20,
             body_timeout: timeout,
             timeout,
             maximum_request_bytes: 1024,

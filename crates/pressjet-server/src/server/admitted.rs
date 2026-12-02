@@ -5,14 +5,15 @@
 //! over one slice at a time means the connection asks for the next slice only as the client takes
 //! the previous ones, so the guards an [`Admitted`] body carries last as long as the transfer.
 
+use std::collections::HashMap;
 use std::convert::Infallible;
 use std::pin::Pin;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::task::{Context, Poll};
 
 use axum::body::Bytes;
 use hyper::body::{Body as HttpBody, Frame, SizeHint};
-use tokio::sync::{OwnedSemaphorePermit, Semaphore};
+use tokio::sync::Notify;
 use tokio::time::Instant;
 
 use super::{Admission, KeyAdmission};
@@ -24,46 +25,130 @@ pub(super) type Slots = (Admission, KeyAdmission);
 /// The size of each slice of an answer handed to the connection.
 const SLICE: usize = 64 * 1024;
 
-/// Bytes of answers held in memory for their clients, across all requests.
+/// Bytes of answers held in memory for their clients, across all requests and per key.
+///
+/// An answer that fits takes its room at once, whatever larger answers are waiting, so small
+/// answers never queue behind a large one. A key that already holds its share is refused rather
+/// than queued, so one key cannot keep the others waiting.
 pub(super) struct ByteBudget {
-    bytes: Arc<Semaphore>,
+    shared: Arc<Shared>,
+}
+
+struct Shared {
     capacity: usize,
+    per_key: usize,
+    state: Mutex<State>,
+    released: Notify,
+}
+
+#[derive(Default)]
+struct State {
+    used: usize,
+    keys: HashMap<String, usize>,
 }
 
 /// An answer's share of the [`ByteBudget`], returned when the answer is dropped.
 pub(super) struct ByteBudgetGuard {
-    _bytes: Option<OwnedSemaphorePermit>,
+    _held: Option<Held>,
+}
+
+struct Held {
+    shared: Arc<Shared>,
+    key: String,
+    size: usize,
+}
+
+impl Drop for Held {
+    fn drop(&mut self) {
+        let mut state = self.shared.state.lock().expect("response bytes");
+
+        state.used -= self.size;
+
+        if let Some(held) = state.keys.get_mut(&self.key) {
+            *held -= self.size;
+
+            if *held == 0 {
+                state.keys.remove(&self.key);
+            }
+        }
+
+        drop(state);
+        self.shared.released.notify_waiters();
+    }
 }
 
 impl ByteBudget {
-    pub(super) fn new(capacity: usize) -> ByteBudget {
-        let capacity = capacity.min(u32::MAX as usize);
+    /// A budget of `capacity` bytes, of which one key may hold `per_key`.
+    pub(super) fn new(capacity: usize, per_key: usize) -> ByteBudget {
+        let per_key = per_key.min(capacity);
+        let state = Mutex::default();
 
-        ByteBudget { bytes: Arc::new(Semaphore::new(capacity)), capacity }
+        ByteBudget {
+            shared: Arc::new(Shared { capacity, per_key, state, released: Notify::new() }),
+        }
     }
 
-    /// Waits until `size` bytes fit, in arrival order, and refuses with `503 server_busy` when
-    /// they do not by `deadline`.
+    /// Takes room for `size` bytes of `key`'s answer. A key over its share is refused with
+    /// `429 rate_limited`; otherwise the answer waits until it fits, and is refused with
+    /// `503 server_busy` if it does not by `deadline`.
     pub(super) async fn reserve(
         &self,
+        key: &str,
         size: usize,
         deadline: Instant,
     ) -> Result<ByteBudgetGuard, Failure> {
-        let bytes = u32::try_from(size.min(self.capacity)).unwrap_or(u32::MAX);
-        let reserved =
-            tokio::time::timeout_at(deadline, self.bytes.clone().acquire_many_owned(bytes));
+        // A key's share holds the largest answer, so one answer alone always fits.
+        let size = size.min(self.shared.per_key);
 
-        match reserved.await {
-            Ok(Ok(permit)) => Ok(ByteBudgetGuard { _bytes: Some(permit) }),
-            _ => Err(Failure::new(503, "server_busy")),
+        loop {
+            let released = self.shared.released.notified();
+            let mut released = std::pin::pin!(released);
+
+            // Registered before looking, so a release between the look and the wait is seen.
+            released.as_mut().enable();
+
+            if let Some(guard) = self.try_reserve(key, size)? {
+                return Ok(guard);
+            }
+
+            if tokio::time::timeout_at(deadline, released).await.is_err() {
+                return Err(Failure::new(503, "server_busy"));
+            }
         }
+    }
+
+    fn try_reserve(&self, key: &str, size: usize) -> Result<Option<ByteBudgetGuard>, Failure> {
+        let shared = &self.shared;
+        let mut state = shared.state.lock().expect("response bytes");
+        let held = state.keys.get(key).copied().unwrap_or(0);
+
+        if held + size > shared.per_key {
+            let detail =
+                format!("This API key already has {held} bytes of answers waiting for its clients");
+
+            return Err(Failure {
+                detail: Some(detail.into()),
+                ..Failure::new(429, "rate_limited")
+            });
+        }
+
+        if state.used + size > shared.capacity {
+            return Ok(None);
+        }
+
+        state.used += size;
+        *state.keys.entry(key.to_owned()).or_default() += size;
+
+        let held = Held { shared: shared.clone(), key: key.to_owned(), size };
+
+        Ok(Some(ByteBudgetGuard { _held: Some(held) }))
     }
 }
 
 impl ByteBudgetGuard {
     /// For answers whose bytes are held elsewhere already, such as stored artifacts.
     pub(super) fn none() -> ByteBudgetGuard {
-        ByteBudgetGuard { _bytes: None }
+        ByteBudgetGuard { _held: None }
     }
 }
 
@@ -152,15 +237,43 @@ mod tests {
 
     #[tokio::test(start_paused = true)]
     async fn the_budget_waits_for_room_then_refuses() {
-        let budget = ByteBudget::new(100);
-        let held = budget.reserve(80, Instant::now()).await.ok();
+        let budget = ByteBudget::new(100, 100);
+        let held = budget.reserve("a", 80, Instant::now()).await.ok();
         let deadline = Instant::now() + Duration::from_secs(5);
-        let refused = budget.reserve(30, deadline).await.err().map(|failure| failure.code);
+        let refused = budget.reserve("b", 30, deadline).await.err().map(|failure| failure.code);
 
         assert_eq!(refused, Some("server_busy"));
         assert_eq!(Instant::now(), deadline);
 
         drop(held);
-        assert!(budget.reserve(100, Instant::now()).await.is_ok());
+        assert!(budget.reserve("b", 100, Instant::now()).await.is_ok());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_key_over_its_share_is_refused_at_once_and_others_still_fit() {
+        let budget = ByteBudget::new(100, 40);
+        let later = Instant::now() + Duration::from_secs(5);
+        let _held = budget.reserve("a", 40, later).await.unwrap();
+        let refused = budget.reserve("a", 1, later).await.err().map(|failure| failure.status);
+
+        assert_eq!(refused, Some(429));
+        assert!(budget.reserve("b", 40, Instant::now()).await.is_ok());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn an_answer_that_fits_does_not_wait_behind_a_larger_one() {
+        let budget = Arc::new(ByteBudget::new(100, 100));
+        let held = budget.reserve("a", 60, Instant::now()).await.unwrap();
+        let waiting = budget.clone();
+        let large = tokio::spawn(async move {
+            waiting.reserve("b", 60, Instant::now() + Duration::from_secs(5)).await.is_ok()
+        });
+
+        tokio::task::yield_now().await;
+        assert!(budget.reserve("c", 40, Instant::now()).await.is_ok());
+
+        // Released room goes to the waiter.
+        drop(held);
+        assert!(large.await.unwrap());
     }
 }

@@ -72,36 +72,62 @@ impl<T> WriteTimeout<T> {
         Self { stream, pacing, transfer: None, stalled_since: None, timer: None }
     }
 
+    /// When the current transfer breaks a bound unless the peer takes more.
+    fn wake(&mut self, now: Instant) -> Option<Instant> {
+        let transfer = self.transfer.get_or_insert(Transfer { started: now, written: 0 });
+        let stall = self.stalled_since.map(|since| since + self.pacing.stall);
+
+        [self.pacing.cut(transfer), stall].into_iter().flatten().min()
+    }
+
+    /// Writes through `write` unless the transfer is already past a bound, in which case
+    /// nothing more is sent.
+    fn write(
+        &mut self,
+        cx: &mut Context<'_>,
+        write: impl FnOnce(Pin<&mut T>, &mut Context<'_>) -> Poll<io::Result<usize>>,
+    ) -> Poll<io::Result<usize>>
+    where
+        T: Unpin,
+    {
+        let now = Instant::now();
+
+        if self.wake(now).is_some_and(|wake| wake <= now) {
+            return Poll::Ready(Err(io::ErrorKind::TimedOut.into()));
+        }
+
+        let result = write(Pin::new(&mut self.stream), cx);
+
+        self.check(cx, result)
+    }
+
     fn check(
         &mut self,
         cx: &mut Context<'_>,
         result: Poll<io::Result<usize>>,
     ) -> Poll<io::Result<usize>> {
         let now = Instant::now();
-        let transfer = self.transfer.get_or_insert(Transfer { started: now, written: 0 });
 
-        let stalled_since = match result {
+        match result {
+            // A write that went through is reported as such; a bound it crossed stops the next.
             Poll::Ready(Ok(written)) => {
+                let transfer = self.transfer.get_or_insert(Transfer { started: now, written: 0 });
+
                 transfer.written = transfer.written.saturating_add(written as u64);
                 self.stalled_since = None;
-                None
+
+                return Poll::Ready(Ok(written));
             }
             Poll::Ready(Err(error)) => return Poll::Ready(Err(error)),
-            Poll::Pending => Some(*self.stalled_since.get_or_insert(now)),
-        };
+            Poll::Pending => {
+                self.stalled_since.get_or_insert(now);
+            }
+        }
 
-        let wake =
-            [self.pacing.cut(transfer), stalled_since.map(|since| since + self.pacing.stall)]
-                .into_iter()
-                .flatten()
-                .min();
+        let wake = self.wake(now);
 
         if wake.is_some_and(|wake| wake <= now) {
             return Poll::Ready(Err(io::ErrorKind::TimedOut.into()));
-        }
-
-        if result.is_ready() {
-            return result;
         }
 
         if let Some(wake) = wake {
@@ -136,8 +162,7 @@ impl<T: AsyncWrite + Unpin> AsyncWrite for WriteTimeout<T> {
         cx: &mut Context<'_>,
         bytes: &[u8],
     ) -> Poll<io::Result<usize>> {
-        let result = Pin::new(&mut self.stream).poll_write(cx, bytes);
-        self.check(cx, result)
+        self.write(cx, |stream, cx| stream.poll_write(cx, bytes))
     }
 
     fn poll_write_vectored(
@@ -145,8 +170,7 @@ impl<T: AsyncWrite + Unpin> AsyncWrite for WriteTimeout<T> {
         cx: &mut Context<'_>,
         buffers: &[IoSlice<'_>],
     ) -> Poll<io::Result<usize>> {
-        let result = Pin::new(&mut self.stream).poll_write_vectored(cx, buffers);
-        self.check(cx, result)
+        self.write(cx, |stream, cx| stream.poll_write_vectored(cx, buffers))
     }
 
     fn is_write_vectored(&self) -> bool {
@@ -271,6 +295,24 @@ mod tests {
         let _ = read_at(peer, 16 * 1024).await;
 
         assert_eq!(writer.await.unwrap(), Err((io::ErrorKind::TimedOut, Duration::from_secs(120))));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_write_past_the_bound_sends_nothing() {
+        let (stream, mut peer) = duplex(1 << 20);
+        let mut stream = WriteTimeout::new(stream, pacing(0, Duration::from_secs(1)));
+
+        stream.write_all(b"a").await.unwrap();
+        sleep(Duration::from_secs(2)).await;
+
+        let error = stream.write_all(b"b").await.unwrap_err();
+
+        drop(stream);
+
+        let mut received = Vec::new();
+
+        peer.read_to_end(&mut received).await.unwrap();
+        assert_eq!((error.kind(), received.as_slice()), (io::ErrorKind::TimedOut, &b"a"[..]));
     }
 
     #[tokio::test(start_paused = true)]

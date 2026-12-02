@@ -94,9 +94,10 @@ nothing untrusted can reach; the server warns at start.
 | `PRESSJET_MAX_CONNECTIONS` | `1024` | Open connections at once; more wait in the kernel's queue. |
 | `PRESSJET_HEADER_TIMEOUT_MS` | `10000` | Time for request headers to arrive; also closes idle keep-alive connections. |
 | `PRESSJET_WRITE_TIMEOUT_MS` | `30000` | Close a connection if a pending response write makes no progress for this long. |
-| `PRESSJET_MIN_WRITE_BYTES_PER_SECOND` | `16384` | Slowest a client may take an answer. Checked every 10 seconds after the first 10: since the answer started, not counting those first 10 seconds, the client must have averaged this rate, or the connection is closed. `0` turns the check off. |
+| `PRESSJET_MIN_WRITE_BYTES_PER_SECOND` | `16384` | Slowest a client may take an answer, as an average since the answer started. Every 10 seconds after the first 10, the bytes sent so far must reach this rate times the time elapsed less 10 seconds, or the connection is closed. The burst that first fills the socket buffers (up to a few MiB) counts, so a client reading far below the rate is cut after minutes, not seconds. `0` turns the check off. |
 | `PRESSJET_RESPONSE_WRITE_SECONDS` | `120` | With the minimum rate turned off, the longest an answer may take to reach its client. With it on, a client that keeps up the minimum rate may take longer, so a large document still reaches a slow link. |
-| `PRESSJET_MAX_INFLIGHT_RESPONSE_BYTES` | 4 × `PRESSJET_MAX_RESPONSE_BYTES` | Bytes of rendered answers held for their clients at once, across all requests (from `PRESSJET_MAX_RESPONSE_BYTES` to just under 4 GiB). A finished answer waits for room until its job's deadline, then gets `503 server_busy`. |
+| `PRESSJET_MAX_INFLIGHT_RESPONSE_BYTES` | 4 × `PRESSJET_MAX_RESPONSE_BYTES` | Bytes of rendered answers held for their clients at once, across all requests (from `PRESSJET_MAX_RESPONSE_BYTES` to just under 4 GiB). A finished answer that does not fit waits for room until its job's deadline, then gets `503 server_busy`; an answer that fits never waits behind a larger one. The count is approximate: an answer is charged in full even when the cache shares its bytes, and it is released once the last part is handed to the socket, which may still be sending it. |
+| `PRESSJET_MAX_INFLIGHT_RESPONSE_BYTES_PER_KEY` | a quarter of the above, at least `PRESSJET_MAX_RESPONSE_BYTES` | The part of that budget one key may hold. A key whose next answer would exceed it gets `429 rate_limited` with `Retry-After`, so one key's slow clients cannot keep other keys' answers waiting. |
 | `PRESSJET_BODY_TIMEOUT_MS` | `10000` | Time for an admitted request's body to arrive. |
 | `PRESSJET_TIMEOUT_MS` | `30000` | Deadline for rendering, including the wait in the queue. |
 | `PRESSJET_MAX_REQUEST_BYTES` | 20 MiB | Largest request body. |
@@ -150,8 +151,9 @@ When a mixed workload needs a latency target, `PRESSJET_SHORT_JOB_WAIT_MS` lets 
   caller cannot starve the others. Connections are capped (`PRESSJET_MAX_CONNECTIONS`) and must
   send their headers and body within their deadlines.
 - A request stays in progress, and its answer stays counted against
-  `PRESSJET_MAX_INFLIGHT_RESPONSE_BYTES`, until the client has taken the answer. A client that
-  reads more slowly than `PRESSJET_MIN_WRITE_BYTES_PER_SECOND` is disconnected; it receives fewer
+  `PRESSJET_MAX_INFLIGHT_RESPONSE_BYTES` and its key's share, until the client has taken the
+  answer. A client whose average since the answer started falls below
+  `PRESSJET_MIN_WRITE_BYTES_PER_SECOND` is disconnected; it receives fewer
   bytes than the answer's `Content-Length`, so a truncated document is never mistaken for a
   complete one. At the default, a 60 MiB PDF needs about an hour on the slowest link allowed.
 
