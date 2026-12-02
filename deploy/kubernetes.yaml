@@ -35,12 +35,16 @@ spec:
           resources:
             requests: { cpu: "1", memory: 512Mi }
             limits: { cpu: "2", memory: 1Gi }
+          # The probes run inside the container and reach the server over loopback, which keeps
+          # reserved connections when every other slot is taken.
           readinessProbe:
-            httpGet: { path: /health, port: 8080 }
+            exec: { command: ["/usr/local/bin/pressjet", "healthcheck"] }
             periodSeconds: 5
+            timeoutSeconds: 5
           livenessProbe:
-            httpGet: { path: /health, port: 8080 }
+            exec: { command: ["/usr/local/bin/pressjet", "healthcheck"] }
             periodSeconds: 15
+            timeoutSeconds: 5
           securityContext:
             readOnlyRootFilesystem: true
             allowPrivilegeEscalation: false

@@ -1726,3 +1726,61 @@ fn a_connection_that_sends_nothing_is_closed_after_the_first_byte_timeout() {
 
     assert!(answer.starts_with("HTTP/1.1 200"), "{answer}");
 }
+
+#[test]
+fn connections_from_a_configured_proxy_are_not_counted_per_address() {
+    let server = Server::start(&[
+        ("PRESSJET_MAX_CONNECTIONS_PER_ADDRESS", "2"),
+        ("PRESSJET_PROXY_ADDRESSES", "192.0.2.10, 127.0.0.2/32"),
+        ("PRESSJET_FIRST_BYTE_SECONDS", "60"),
+    ]);
+
+    // The proxy holds more connections than one address may.
+    let mut proxy: Vec<_> = (0..3).map(|_| connect_from(&server, "127.0.0.2")).collect();
+
+    assert!(!closed_within(&mut proxy[2], Duration::from_millis(300)), "the proxy's third");
+
+    // Any other address keeps the cap.
+    let _held: Vec<_> = (0..2).map(|_| connect_from(&server, "127.0.0.3")).collect();
+    let mut over = connect_from(&server, "127.0.0.3");
+
+    assert!(closed_within(&mut over, Duration::from_secs(2)), "another address's third");
+    assert_eq!(health_on(&mut proxy[2]), "HTTP/1.1 200 OK");
+}
+
+#[test]
+fn a_keep_alive_connection_survives_an_idle_gap_longer_than_the_first_byte_timeout() {
+    use std::io::Write;
+
+    let server = Server::start(&[("PRESSJET_FIRST_BYTE_SECONDS", "1")]);
+    let address = server.origin.trim_start_matches("http://").to_owned();
+    let mut stream = std::net::TcpStream::connect(&address).expect("a connection");
+
+    stream.set_read_timeout(Some(Duration::from_secs(5))).expect("a timeout");
+    stream.write_all(b"GET /health HTTP/1.1\r\nHost: x\r\n\r\n").expect("a first request");
+
+    // Reads the first answer to its end, as declared by its length.
+    let mut head = Vec::new();
+    let mut byte = [0u8];
+
+    while !head.ends_with(b"\r\n\r\n") {
+        stream.read_exact(&mut byte).expect("an answer head");
+        head.push(byte[0]);
+    }
+
+    let head = String::from_utf8(head).expect("a text head");
+    let length: usize = head
+        .lines()
+        .find_map(|line| {
+            line.to_ascii_lowercase().strip_prefix("content-length:")?.trim().parse().ok()
+        })
+        .expect("a length");
+
+    assert!(head.starts_with("HTTP/1.1 200"), "{head}");
+    stream.read_exact(&mut vec![0; length]).expect("an answer body");
+
+    // Idle for three times the first-byte timeout, well inside the header deadline.
+    thread::sleep(Duration::from_secs(3));
+
+    assert_eq!(health_on(&mut stream), "HTTP/1.1 200 OK");
+}

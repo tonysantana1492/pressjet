@@ -944,7 +944,7 @@ async fn serve(config: Arc<Config>, keys: KeyRing) -> std::io::Result<()> {
     let limits = listener::Limits {
         maximum_connections: config.maximum_connections,
         maximum_per_address: config.maximum_connections_per_address,
-        exempt_address: None,
+        exempt: config.proxy_addresses.clone(),
         first_byte_timeout: config.first_byte_timeout,
         header_timeout: config.header_timeout,
         write_timeout: config.write_timeout,

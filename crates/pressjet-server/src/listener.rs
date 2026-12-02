@@ -30,8 +30,9 @@ pub struct Limits {
     pub maximum_connections: usize,
     /// Connections open at once from one address (an IPv6 /64 counts as one); zero for no cap.
     pub maximum_per_address: usize,
-    /// One more address, besides 127.0.0.1 and ::1, that is not counted per address.
-    pub exempt_address: Option<IpAddr>,
+    /// Addresses, besides the machine's own, that are not counted per address: proxies that
+    /// carry many clients' connections.
+    pub exempt: Vec<Network>,
     /// How long a new connection may stay silent before its first byte arrives.
     pub first_byte_timeout: Duration,
     /// How long a request's headers may take to arrive, which also bounds an idle keep-alive.
@@ -61,15 +62,86 @@ pub fn address_group(address: IpAddr) -> IpAddr {
     }
 }
 
-/// Whether the address is the machine's own loopback address, 127.0.0.1 or ::1.
+/// Debian and Ubuntu map the machine's own hostname to this address.
+const HOSTNAME_LOOPBACK: Ipv4Addr = Ipv4Addr::new(127, 0, 1, 1);
+
+/// Whether the address is the machine's own: 127.0.0.1, ::1, or 127.0.1.1, where some systems
+/// put the hostname. Other loopback addresses count like any client's.
 pub fn is_local(address: IpAddr) -> bool {
-    matches!(canonical(address), IpAddr::V4(Ipv4Addr::LOCALHOST) | IpAddr::V6(Ipv6Addr::LOCALHOST))
+    match canonical(address) {
+        IpAddr::V4(v4) => v4 == Ipv4Addr::LOCALHOST || v4 == HOSTNAME_LOOPBACK,
+        IpAddr::V6(v6) => v6 == Ipv6Addr::LOCALHOST,
+    }
+}
+
+/// An address or a range of addresses, written `192.0.2.10` or `10.0.0.0/8`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Network {
+    address: IpAddr,
+    prefix: u8,
+}
+
+impl Network {
+    pub fn single(address: IpAddr) -> Network {
+        let address = canonical(address);
+        let prefix = if address.is_ipv4() { 32 } else { 128 };
+
+        Network { address, prefix }
+    }
+
+    pub fn contains(&self, address: IpAddr) -> bool {
+        fn masked(bits: u128, width: u32, prefix: u8) -> u128 {
+            bits.checked_shr(width - u32::from(prefix)).unwrap_or(0)
+        }
+
+        match (self.address, canonical(address)) {
+            (IpAddr::V4(range), IpAddr::V4(address)) => {
+                masked(range.to_bits().into(), 32, self.prefix)
+                    == masked(address.to_bits().into(), 32, self.prefix)
+            }
+            (IpAddr::V6(range), IpAddr::V6(address)) => {
+                masked(range.to_bits(), 128, self.prefix)
+                    == masked(address.to_bits(), 128, self.prefix)
+            }
+            _ => false,
+        }
+    }
+}
+
+impl std::str::FromStr for Network {
+    type Err = ();
+
+    fn from_str(text: &str) -> Result<Network, ()> {
+        let (address, prefix) = match text.trim().split_once('/') {
+            Some((address, prefix)) => (address, Some(prefix)),
+            None => (text.trim(), None),
+        };
+        let network = Network::single(address.parse().map_err(|_| ())?);
+        let width = network.prefix;
+        let prefix = match prefix {
+            None => width,
+            // A mapped IPv4 range is written with its IPv6 prefix length.
+            Some(prefix) => {
+                let prefix: u8 = prefix.parse().map_err(|_| ())?;
+                let mapped = address.parse::<Ipv6Addr>().is_ok() && network.address.is_ipv4();
+                let prefix = if mapped { prefix.checked_sub(96).ok_or(())? } else { prefix };
+
+                if prefix > width {
+                    return Err(());
+                }
+
+                prefix
+            }
+        };
+
+        Ok(Network { prefix, ..network })
+    }
 }
 
 /// Open connections per address group.
 pub struct PeerLimits {
     maximum: usize,
-    exempt: Option<IpAddr>,
+    exempt: Vec<Network>,
     open: Mutex<HashMap<IpAddr, usize>>,
 }
 
@@ -80,7 +152,7 @@ pub struct PeerSlot {
 }
 
 impl PeerLimits {
-    pub fn new(maximum: usize, exempt: Option<IpAddr>) -> Arc<PeerLimits> {
+    pub fn new(maximum: usize, exempt: Vec<Network>) -> Arc<PeerLimits> {
         Arc::new(PeerLimits { maximum, exempt, open: Mutex::default() })
     }
 
@@ -88,7 +160,7 @@ impl PeerLimits {
     fn exempt(&self, address: IpAddr) -> bool {
         self.maximum == 0
             || is_local(address)
-            || self.exempt.is_some_and(|exempt| canonical(exempt) == canonical(address))
+            || self.exempt.iter().any(|network| network.contains(address))
     }
 
     /// Counts a connection from `address`, or `None` when that address already has the most.
@@ -141,7 +213,7 @@ pub async fn serve(
 ) -> std::io::Result<()> {
     let slots = Arc::new(Semaphore::new(limits.maximum_connections));
     let reserve = Arc::new(Semaphore::new(LOCAL_RESERVE));
-    let peers = PeerLimits::new(limits.maximum_per_address, limits.exempt_address);
+    let peers = PeerLimits::new(limits.maximum_per_address, limits.exempt);
     let first_byte = limits.first_byte_timeout;
     let pacing = write_timeout::Pacing {
         stall: limits.write_timeout,
@@ -220,7 +292,7 @@ mod tests {
 
     #[test]
     fn counts_connections_per_address_and_gives_them_back() {
-        let peers = PeerLimits::new(2, None);
+        let peers = PeerLimits::new(2, Vec::new());
         let first = peers.admit(ip("203.0.113.5")).expect("a first connection");
         let _second = peers.admit(ip("203.0.113.5")).expect("a second connection");
 
@@ -234,7 +306,7 @@ mod tests {
 
     #[test]
     fn groups_ipv6_by_64_and_mapped_ipv4_as_ipv4() {
-        let peers = PeerLimits::new(1, None);
+        let peers = PeerLimits::new(1, Vec::new());
         let _held = peers.admit(ip("2001:db8:1:2::1")).expect("a connection");
 
         assert!(peers.admit(ip("2001:db8:1:2:ffff::9")).is_none(), "the same /64");
@@ -247,7 +319,7 @@ mod tests {
 
     #[test]
     fn the_local_address_and_the_exempt_address_are_not_counted() {
-        let peers = PeerLimits::new(1, Some(ip("127.0.0.9")));
+        let peers = PeerLimits::new(1, vec![Network::single(ip("127.0.0.9"))]);
         let held: Vec<_> = ["127.0.0.1", "::1", "::ffff:127.0.0.1", "127.0.0.9"]
             .into_iter()
             .flat_map(|address| [peers.admit(ip(address)), peers.admit(ip(address))])
@@ -258,6 +330,41 @@ mod tests {
         let _other = peers.admit(ip("127.0.0.2")).expect("a connection");
 
         assert!(peers.admit(ip("127.0.0.2")).is_none(), "other loopback addresses are counted");
-        assert!(PeerLimits::new(0, None).admit(ip("203.0.113.5")).is_some(), "zero turns it off");
+        assert!(
+            PeerLimits::new(0, Vec::new()).admit(ip("203.0.113.5")).is_some(),
+            "zero turns it off"
+        );
+    }
+
+    #[test]
+    fn the_hostname_loopback_address_is_local() {
+        // Debian and Ubuntu map the machine's own hostname to 127.0.1.1.
+        assert!(is_local(ip("127.0.1.1")));
+        assert!(is_local(ip("::ffff:127.0.1.1")));
+        assert!(!is_local(ip("127.0.0.2")));
+    }
+
+    #[test]
+    fn reads_addresses_and_ranges() {
+        let network = |text: &str| text.parse::<Network>();
+        let range = network("10.1.0.0/16").expect("a range");
+
+        assert!(range.contains(ip("10.1.200.3")) && range.contains(ip("::ffff:10.1.0.1")));
+        assert!(!range.contains(ip("10.2.0.1")) && !range.contains(ip("2001:db8::1")));
+        assert!(network("0.0.0.0/0").expect("everything").contains(ip("203.0.113.5")));
+        assert!(network(" 192.0.2.10 ").expect("one address").contains(ip("192.0.2.10")));
+        assert!(!network("192.0.2.10").expect("one address").contains(ip("192.0.2.11")));
+
+        let v6 = network("2001:db8:1::/48").expect("an IPv6 range");
+
+        assert!(v6.contains(ip("2001:db8:1:ffff::1")) && !v6.contains(ip("2001:db8:2::1")));
+        assert!(network("::ffff:10.0.0.0/104").expect("a mapped range").contains(ip("10.9.9.9")));
+        assert!(network("::/0").expect("all IPv6").contains(ip("2001:db8::1")));
+
+        for wrong in
+            ["", "10.0.0.0/33", "2001:db8::/129", "10.0.0.0/x", "proxy", "::ffff:1.2.3.4/90"]
+        {
+            assert!(network(wrong).is_err(), "{wrong}");
+        }
     }
 }

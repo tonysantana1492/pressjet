@@ -15,7 +15,9 @@ docker run -d --name pressjet -p 127.0.0.1:8080:8080 \
 ```
 
 `GET /health` answers `{"status":"ok"}`; the image's `HEALTHCHECK` uses `pressjet healthcheck`, so
-it works without a shell. `GET /v1/info` lists the operations, fonts and limits the server offers.
+it works without a shell. Run health probes inside the container with `pressjet healthcheck`, as
+the Kubernetes example does: it connects over loopback, which keeps reserved connections when
+every other slot is taken (see `PRESSJET_MAX_CONNECTIONS`). `GET /v1/info` lists the operations, fonts and limits the server offers.
 
 Examples for Docker Compose and Kubernetes are in [deploy/](../deploy).
 
@@ -91,8 +93,9 @@ nothing untrusted can reach; the server warns at start.
 | `PRESSJET_SHORT_JOB_WAIT_MS` | `0` | With at least two workers, a positive value reserves one worker for small jobs whose queue wait reaches this age in milliseconds. Zero enables the regular FIFO pool for all workers. |
 | `PRESSJET_MAX_QUEUE` | `32` | Requests that may wait for a worker before new ones get `503 server_busy`. |
 | `PRESSJET_MAX_CONCURRENT_PER_KEY` | half of workers + queue | Requests one key may have in progress at once, so one caller cannot take every slot. |
-| `PRESSJET_MAX_CONNECTIONS` | `1024` | Open connections at once. A connection beyond it is closed as soon as it is accepted. Sixteen more are kept for the machine's own loopback address (`127.0.0.1` or `::1`), so a local health check such as the image's `HEALTHCHECK` still gets an answer when every other slot is taken. |
-| `PRESSJET_MAX_CONNECTIONS_PER_ADDRESS` | `64` | Open connections at once from one client address; an IPv6 `/64` counts as one address. A connection beyond it is closed as soon as it is accepted, so one host cannot take every slot. `127.0.0.1` and `::1` are not counted, so a reverse proxy on the same machine is not limited. Raise it when many clients reach the server through one address (a NAT gateway, or a proxy on another host), or set `0` to turn the cap off. |
+| `PRESSJET_MAX_CONNECTIONS` | `1024` | Open connections at once. A connection beyond it is closed as soon as it is accepted. Sixteen more are kept for the machine's own address (`127.0.0.1`, `::1`, or `127.0.1.1` where the system maps its hostname there), so a health check run inside the container, such as the image's `HEALTHCHECK` or `pressjet healthcheck`, still gets an answer when every other slot is taken. A probe from outside, such as a Kubernetes `httpGet` probe from the node, has no reserve. |
+| `PRESSJET_MAX_CONNECTIONS_PER_ADDRESS` | `64` | Open connections at once from one client address; an IPv6 `/64` counts as one address. A connection beyond it is closed as soon as it is accepted, so one host cannot take every slot. The machine's own addresses (`127.0.0.1`, `::1`, `127.0.1.1`) are not counted, so a reverse proxy in the same network namespace (the same pod, or the same host without container networking) is not limited. A proxy in another container or on another host connects from its own address: list it in `PRESSJET_PROXY_ADDRESSES`. Raise the cap when many clients reach the server through one address that is not a proxy you run (a NAT gateway), or set `0` to turn it off. |
+| `PRESSJET_PROXY_ADDRESSES` | | Addresses and ranges, separated by commas (`10.0.0.0/8, 192.0.2.10`), whose connections are not counted against `PRESSJET_MAX_CONNECTIONS_PER_ADDRESS`: the reverse proxies, ingress controllers or load balancers that carry many clients' connections. They still count against `PRESSJET_MAX_CONNECTIONS`. On Kubernetes, list the pod and node ranges the ingress and Service traffic arrive from. |
 | `PRESSJET_FIRST_BYTE_SECONDS` | `2` | Time a new connection may stay silent before the first byte of its request (1 to 120). After that byte, `PRESSJET_HEADER_TIMEOUT_MS` applies. |
 | `PRESSJET_HEADER_TIMEOUT_MS` | `10000` | Time for request headers to arrive once the request has begun; also closes idle keep-alive connections. |
 | `PRESSJET_WRITE_TIMEOUT_MS` | `30000` | Close a connection if a pending response write makes no progress for this long. |
@@ -153,8 +156,8 @@ When a mixed workload needs a latency target, `PRESSJET_SHORT_JOB_WAIT_MS` lets 
   caller cannot starve the others. Connections are capped overall (`PRESSJET_MAX_CONNECTIONS`)
   and per client address (`PRESSJET_MAX_CONNECTIONS_PER_ADDRESS`), must begin their request
   within `PRESSJET_FIRST_BYTE_SECONDS`, and must send their headers and body within their
-  deadlines. Behind a load balancer that connects from a few addresses, raise the per-address
-  cap to at least the connections each balancer address may hold, or set it to `0`.
+  deadlines. Behind a reverse proxy or load balancer that connects from its own addresses, list
+  them in `PRESSJET_PROXY_ADDRESSES` so its pooled connections are not capped per address.
 - A request stays in progress, and its answer stays counted against
   `PRESSJET_MAX_INFLIGHT_RESPONSE_BYTES` and its key's share, until the client has taken the
   answer. A client whose average since the answer started falls below

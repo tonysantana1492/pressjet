@@ -12,6 +12,7 @@ use base64::Engine;
 use pressjet_engine::{Identity, Limits, Signer};
 
 use crate::keys::RateLimit;
+use crate::listener::Network;
 
 /// How callers prove who they are.
 pub enum Authentication {
@@ -38,6 +39,8 @@ pub struct Config {
     pub maximum_connections_per_address: usize,
     /// How long a new connection may stay silent before its first byte.
     pub first_byte_timeout: Duration,
+    /// Proxies whose connections are not counted per address.
+    pub proxy_addresses: Vec<Network>,
     /// How long request headers may take to arrive.
     pub header_timeout: Duration,
     /// How long a pending response write may wait for the client without progress.
@@ -94,6 +97,19 @@ pub(crate) fn integer(
         Some(value) if value >= minimum && value <= maximum => Ok(value),
         _ => Err(format!("{} (expected {minimum} to {maximum})", invalid(name))),
     }
+}
+
+/// Addresses and ranges separated by commas, such as `10.0.0.0/8, 192.0.2.10`.
+fn networks(name: &str) -> Result<Vec<Network>, String> {
+    let text = env::var(name).unwrap_or_default();
+
+    text.split(',')
+        .filter(|part| !part.trim().is_empty())
+        .map(|part| part.parse())
+        .collect::<Result<_, ()>>()
+        .map_err(|_| {
+            format!("{} (expected addresses or ranges separated by commas)", invalid(name))
+        })
 }
 
 fn maximum_pixels() -> Result<u64, String> {
@@ -277,6 +293,7 @@ fn read_modes(authenticated: bool, signs: bool) -> Result<Config, String> {
         first_byte_timeout: Duration::from_secs(
             integer("PRESSJET_FIRST_BYTE_SECONDS", 2, 1, 120)? as u64
         ),
+        proxy_addresses: networks("PRESSJET_PROXY_ADDRESSES")?,
         header_timeout: Duration::from_millis(integer(
             "PRESSJET_HEADER_TIMEOUT_MS",
             10_000,

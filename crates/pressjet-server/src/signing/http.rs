@@ -17,7 +17,7 @@ use axum::{
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 
-use crate::keys::Kind;
+use crate::keys::{Kind, RateLimit};
 
 use super::{App, Project};
 
@@ -50,7 +50,14 @@ impl Failure {
 
 impl IntoResponse for Failure {
     fn into_response(self) -> Response {
-        (self.0, Json(json!({"error": {"code": self.1, "details": self.2}}))).into_response()
+        let mut response =
+            (self.0, Json(json!({"error": {"code": self.1, "details": self.2}}))).into_response();
+
+        if self.0 == StatusCode::SERVICE_UNAVAILABLE {
+            response.headers_mut().insert(header::RETRY_AFTER, HeaderValue::from_static("1"));
+        }
+
+        response
     }
 }
 
@@ -109,31 +116,47 @@ async fn sender_origin(State(app): State<Arc<App>>, request: Request, next: Next
     next.run(request).await
 }
 
+/// How many times one address's allowance the requests with no client address share.
+const SHARED_ALLOWANCE: u32 = 10;
+
 /// Spends one request from the client address's allowance and one from the credential's, so
 /// neither many credentials from one address nor one credential from many addresses reach the
-/// database without bound. The machine's own loopback address has no allowance of its own: a
-/// reverse proxy there is told apart from its clients only through
-/// `PRESSJET_SIGNING_TRUSTED_PROXY_IP`.
+/// database without bound. Requests from the machine's own address have no client address of
+/// their own (a reverse proxy there is told apart from its clients only through
+/// `PRESSJET_SIGNING_TRUSTED_PROXY_IP`), so they share one larger allowance instead. A CORS
+/// preflight is answered without the database and spends nothing.
 async fn rate_limit(
     State(app): State<Arc<App>>,
     ConnectInfo(peer): ConnectInfo<SocketAddr>,
     request: Request,
     next: Next,
 ) -> Response {
+    if request.method() == Method::OPTIONS {
+        return next.run(request).await;
+    }
+
     let address = envelopes::client_ip(peer.ip(), app.trusted_proxy_ip, request.headers())
         .map_or(peer.ip(), |(address, _)| address);
-    let by_address = (!crate::listener::is_local(address))
-        .then(|| format!("address {}", crate::listener::address_group(address)));
+    let by_address = if crate::listener::is_local(address) {
+        let limit = app.request_limit;
+        let shared = RateLimit {
+            per_minute: limit.per_minute.saturating_mul(SHARED_ALLOWANCE),
+            burst: limit.burst.saturating_mul(SHARED_ALLOWANCE),
+        };
+
+        ("without an address".to_owned(), shared)
+    } else {
+        (format!("address {}", crate::listener::address_group(address)), app.request_limit)
+    };
     // A credential's allowance is named by the first four hex digits of its digest: the secret is
     // never kept, and made-up credentials cannot grow the table past 65 536 allowances. The rare
     // credentials that share a prefix share an allowance.
-    let by_credential = request
-        .headers()
-        .get(header::AUTHORIZATION)
-        .map(|value| format!("credential {}", &super::digest(value.as_bytes())[..4]));
+    let by_credential = request.headers().get(header::AUTHORIZATION).map(|value| {
+        (format!("credential {}", &super::digest(value.as_bytes())[..4]), app.request_limit)
+    });
 
-    for bucket in [by_address, by_credential].into_iter().flatten() {
-        let decision = app.limiter.check(&bucket, app.request_limit);
+    for (bucket, limit) in std::iter::once(by_address).chain(by_credential) {
+        let decision = app.limiter.check(&bucket, limit);
 
         if !decision.allowed {
             let mut response =

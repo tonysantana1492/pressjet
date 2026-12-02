@@ -61,12 +61,15 @@ Each client address, and each credential sent in `Authorization`, may make
 `PRESSJET_SIGNING_RATE_LIMIT_BURST` (default a sixth of that). Static pages and assets are not
 counted. A request over either allowance gets `429` with `rate_limited` and `Retry-After`. The
 client address is the one described above: with `PRESSJET_SIGNING_TRUSTED_PROXY_IP` set, the
-`X-Real-IP` the proxy sends. Requests from `127.0.0.1` itself have no per-address allowance, so
-without a trusted proxy configured only the per-credential allowance applies to proxied traffic.
+`X-Real-IP` the proxy sends. Requests whose client address is the machine's own (`127.0.0.1`,
+`::1` or `127.0.1.1`) share one allowance ten times the size of an address's. Without
+`PRESSJET_SIGNING_TRUSTED_PROXY_IP` every request through a reverse proxy arrives from loopback
+and shares that allowance, so the service warns at start when it is not set. CORS preflight
+requests are not counted.
 
 A request that cannot get a database connection within two seconds gets `503` with
-`database_unavailable`. The signing service applies the same connection settings as the main
+`database_unavailable` and `Retry-After: 1`. The signing service applies the same connection settings as the main
 server (`PRESSJET_MAX_CONNECTIONS`, `PRESSJET_MAX_CONNECTIONS_PER_ADDRESS`,
 `PRESSJET_FIRST_BYTE_SECONDS` and `PRESSJET_HEADER_TIMEOUT_MS`, described in
-[self-hosting](self-hosting.md#configuration)); the trusted proxy's connections are not counted
-per address.
+[self-hosting](self-hosting.md#configuration)). Connections from the trusted proxy and from
+`PRESSJET_PROXY_ADDRESSES` are not counted per address.

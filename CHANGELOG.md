@@ -17,6 +17,19 @@ All notable changes are listed here. The format follows
 ### Changed
 
 - GitHub releases queue verified npm publication of the WebAssembly SDK through a trusted publisher.
+- One client address may hold at most 64 open connections
+  (`PRESSJET_MAX_CONNECTIONS_PER_ADDRESS`; an IPv6 `/64` counts as one address, `0` turns it
+  off). The machine's own loopback address is not counted, and proxies listed in the new
+  `PRESSJET_PROXY_ADDRESSES` are not either. A new connection must send its first byte within
+  `PRESSJET_FIRST_BYTE_SECONDS` (default 2).
+- A connection over `PRESSJET_MAX_CONNECTIONS` or over the per-address cap is now closed as soon
+  as it is accepted instead of waiting in the kernel's queue. Sixteen further connections are
+  kept for loopback, so a health check run inside the container still answers; the Kubernetes
+  example now probes with `pressjet healthcheck`.
+- The signing service limits requests per client address and per credential
+  (`PRESSJET_SIGNING_RATE_LIMIT_PER_MINUTE`, `PRESSJET_SIGNING_RATE_LIMIT_BURST`), answering
+  `429 rate_limited`, and answers `503 database_unavailable` with `Retry-After` after waiting two
+  seconds for a database connection.
 - Shape document and flow text with HarfRust.
 
 ### Fixed
