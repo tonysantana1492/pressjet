@@ -24,6 +24,10 @@ All notable changes are listed here. The format follows
   refused with the `html_too_deep` diagnostic (HTTP 422), instead of being walked to any depth.
   `/v1/check` reports a compiled document that is too deep for the renderer as a layout
   diagnostic rather than as invalid JSON.
+- HTML that makes the parser create far more elements than its size explains (for example
+  hundreds of formatting elements left open and re-opened by every paragraph) is refused with the
+  `html_too_many_elements` diagnostic (HTTP 422). The HTML compiler grows its stack on demand, so
+  deeply nested documents compile on threads with small stacks.
 
 - **Breaking:** Signed verification codes name the key scope they were issued for (the first 16
   hex digits of the SHA-256 of the API key that asked for the document), and the signature covers

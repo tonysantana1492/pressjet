@@ -94,3 +94,25 @@ fn html_nested_beyond_the_limit_is_refused_in_process() {
     assert_eq!(diagnostics[0].code, "html_too_deep");
     assert!(renderer.render_html(Html { html: "<p>Still working</p>", ..Html::default() }).is_ok());
 }
+
+#[test]
+fn html_nested_512_levels_renders_on_a_small_thread_stack() {
+    // The HTML compiler grows its own stack, so a caller's small thread is enough for the
+    // deepest document it accepts. Plain wrappers leave a shallow layout for the renderer.
+    let renderer = Renderer::default();
+    let html = format!("<!doctype html>{}x{}", "<div>".repeat(510), "</div>".repeat(510));
+    let rendered = std::thread::scope(|threads| {
+        std::thread::Builder::new()
+            .stack_size(256 * 1024)
+            .spawn_scoped(threads, || {
+                renderer
+                    .render_html(Html { html: &html, ..Html::default() })
+                    .map(|output| output.pdf)
+            })
+            .expect("a thread")
+            .join()
+            .expect("the renderer survives nested markup")
+    });
+
+    assert!(rendered.expect("renders").starts_with(b"%PDF"));
+}

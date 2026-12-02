@@ -267,6 +267,14 @@ fn html_nested_beyond_the_limit_is_refused_with_a_diagnostic() {
     assert_eq!(report["ok"], false);
     assert_eq!(report["diagnostics"][0]["code"], "html_too_deep");
 
+    // Formatting elements that stay open are re-opened by every paragraph; the parser stops.
+    let setup: String = (0..500).map(|number| format!("<b x={number}>")).collect();
+    let reopened = format!("<p>{setup}{}", "<p>x".repeat(20_000));
+    let reply = server.post("/v1/html", &json!({"version": 1, "html": reopened}));
+
+    assert_eq!(reply.status, 422, "{}", String::from_utf8_lossy(&reply.body));
+    assert!(reply.json()["detail"].as_str().expect("a detail").contains("html_too_many_elements"));
+
     // A level inside the limit is rendered, and nesting that the renderer cannot lay out is
     // refused as a document, never by stopping the worker.
     let plain = format!("<!doctype html>{}x{}", "<div>".repeat(509), "</div>".repeat(509));

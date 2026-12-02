@@ -300,6 +300,19 @@ impl Native<'_> {
     }
 }
 
+/// Runs one level of the recursive build on a stack that grows on demand. Nested markup is built
+/// level by level, and a caller's thread (an embedding application's, or a 2 MiB default one)
+/// may not have room for the deepest document the compiler accepts. The red zone is large
+/// because each level also copies and walks the finished subtree below it, recursively, after
+/// the deeper levels return: unoptimised builds of a 510-level grid need about 2 MiB for that.
+/// The memory is only reserved; it is touched as the document needs it.
+fn grow_stack<R>(level: impl FnOnce() -> R) -> R {
+    const RED_ZONE: usize = 4 * 1024 * 1024;
+    const GROWTH: usize = 16 * 1024 * 1024;
+
+    stacker::maybe_grow(RED_ZONE, GROWTH, level)
+}
+
 fn round(value: f32) -> f32 {
     (value * 1000.0).round() / 1000.0
 }
@@ -536,8 +549,14 @@ fn family_list(value: &str) -> String {
         .join(", ")
 }
 
-fn node(kind: &str, properties: Map<String, Value>, children: Vec<Value>) -> Value {
-    json!({ "type": kind, "properties": properties, "children": children })
+pub(crate) fn node(kind: &str, properties: Map<String, Value>, children: Vec<Value>) -> Value {
+    // Built by moving the parts: `json!` would copy every descendant at every level.
+    let mut value = Map::new();
+
+    value.insert("type".to_owned(), Value::String(kind.to_owned()));
+    value.insert("properties".to_owned(), Value::Object(properties));
+    value.insert("children".to_owned(), Value::Array(children));
+    Value::Object(value)
 }
 
 fn with_style(style: Map<String, Value>) -> Map<String, Value> {
@@ -1361,6 +1380,10 @@ impl Context<'_> {
     }
 
     fn inline(&mut self, index: usize) -> Inline {
+        grow_stack(|| self.inline_in(index))
+    }
+
+    fn inline_in(&mut self, index: usize) -> Inline {
         let computed = &self.computed[index];
         let parent = self.elements[index].parent.map(|parent| &self.computed[parent]);
         let mut native = Native { style: Map::new(), computed, root_size: self.root_size };
@@ -1507,6 +1530,16 @@ impl Context<'_> {
     }
 
     fn inline_value(
+        &mut self,
+        item: Inline,
+        preserve: bool,
+        last_space: &mut bool,
+        parent: usize,
+    ) -> Option<Value> {
+        grow_stack(|| self.inline_value_in(item, preserve, last_space, parent))
+    }
+
+    fn inline_value_in(
         &mut self,
         item: Inline,
         preserve: bool,
@@ -1766,6 +1799,10 @@ impl Context<'_> {
     }
 
     pub fn block(&mut self, index: usize) -> Option<(Value, bool)> {
+        grow_stack(|| self.block_in(index))
+    }
+
+    fn block_in(&mut self, index: usize) -> Option<(Value, bool)> {
         let name = self.elements[index].name.clone();
         let display = self.style_of(index).display().to_owned();
         let style = self.style_of(index);

@@ -19,6 +19,7 @@ markup5ever_rcdom = "0.40"
 resvg = { version = "0.50", default-features = false }
 serde_json.workspace = true
 simplecss = "0.2"
+stacker = "0.1"
 
 [lints]
 workspace = true

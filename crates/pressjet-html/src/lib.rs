@@ -111,13 +111,24 @@ pub fn compile_with_images(
         images.insert(name, String::new());
     }
 
-    let Ok((mut elements, quirks)) = dom::parse(html) else {
-        diagnostics.error(
-            "html_too_deep",
-            format!("the HTML nests elements more than {} levels deep", dom::MAXIMUM_DEPTH),
-            "Flatten the markup; <html> counts as the first level.",
-        );
-        return Err(diagnostics);
+    let (mut elements, quirks) = match dom::parse(html) {
+        Ok(parsed) => parsed,
+        Err(dom::Refusal::TooDeep) => {
+            diagnostics.error(
+                "html_too_deep",
+                format!("the HTML nests elements more than {} levels deep", dom::MAXIMUM_DEPTH),
+                "Flatten the markup; <html> counts as the first level.",
+            );
+            return Err(diagnostics);
+        }
+        Err(dom::Refusal::TooManyElements) => {
+            diagnostics.error(
+                "html_too_many_elements",
+                "the HTML makes the parser create far more elements than its size explains".into(),
+                "Close formatting elements such as <b> and <i> before starting new blocks.",
+            );
+            return Err(diagnostics);
+        }
     };
     let mut author_text = Vec::new();
 
@@ -437,12 +448,14 @@ pub fn compile_with_images(
     page_properties.insert("size".into(), json!(page.size));
     page_properties.insert("style".into(), Value::Object(page_style));
 
-    let layout = json!({
-        "type": "document",
-        "properties": document,
-        "children": [{ "type": "page", "properties": page_properties, "children": children }],
-    });
-    let mut body = json!({ "version": 1, "layout": layout });
+    // The tree is moved into place; `json!` would copy it, and a deep tree is copied recursively.
+    let page = build::node("page", page_properties, children);
+    let layout = build::node("document", document, vec![page]);
+    let mut body = Map::new();
+
+    body.insert("version".into(), json!(1));
+    body.insert("layout".into(), layout);
+    let mut body = Value::Object(body);
 
     if !fonts.is_empty() {
         body["fonts"] = Value::Array(fonts);
@@ -864,8 +877,9 @@ mod tests {
         found
     }
 
-    /// Unoptimised frames of the layout walk are large; 512 levels use well under this.
-    const DEBUG_STACK: usize = 32 << 20;
+    /// The thread stack the compiler must work on, whatever the embedding application's threads
+    /// have: far below the 2 MiB default of spawned threads.
+    const SMALL_STACK: usize = 256 << 10;
 
     /// Compiles on a thread with a stack of known size, so a walk that recurses with the nesting
     /// of the markup fails here instead of depending on the stack of the test runner.
@@ -895,7 +909,7 @@ mod tests {
             let html = format!("{}x", format!("<{tag}>").repeat(100_000));
 
             assert_eq!(
-                compile_on_small_stack(html, 2 << 20).expect_err("refused"),
+                compile_on_small_stack(html, SMALL_STACK).expect_err("refused"),
                 ["html_too_deep"],
                 "{tag}"
             );
@@ -912,6 +926,11 @@ mod tests {
             wrap("<span style=\"color: #123\">", "</span>"),
             wrap("<div style=\"display: flex\">", "</div>"),
             wrap("<div style=\"display: grid\">", "</div>"),
+            wrap("<blockquote>", "</blockquote>"),
+            format!("{}x{}", "<div><span>".repeat(255), "</span></div>".repeat(255)),
+            wrap("<div style=\"position: absolute; top: 1pt\">", "</div>"),
+            format!("{}x{}", "<dl><dd>".repeat(255), "</dd></dl>".repeat(255)),
+            format!("{}x{}", "<ol><li>".repeat(255), "</li></ol>".repeat(255)),
             wrap("<div style=\"float: left; width: 50%\">", "</div>"),
             format!("{}x{}", "<ul><li>".repeat(255), "</li></ul>".repeat(255)),
             format!(
@@ -922,16 +941,32 @@ mod tests {
         ];
 
         for html in documents {
-            compile_on_small_stack(html, DEBUG_STACK).expect("512 levels compile");
+            let label: String = html.chars().take(50).collect();
+            compile_on_small_stack(html, SMALL_STACK)
+                .unwrap_or_else(|codes| panic!("{codes:?} for {}", label));
         }
 
         let at_limit = format!("<div>{}x", "<div>".repeat(509));
         let past_limit = format!("<div>{}x", "<div>".repeat(510));
-        compile_on_small_stack(at_limit, DEBUG_STACK).expect("the last allowed level compiles");
+        compile_on_small_stack(at_limit, SMALL_STACK).expect("the last allowed level compiles");
         assert_eq!(
-            compile_on_small_stack(past_limit, DEBUG_STACK).expect_err("one level too many"),
+            compile_on_small_stack(past_limit, SMALL_STACK).expect_err("one level too many"),
             ["html_too_deep"]
         );
+    }
+
+    #[test]
+    fn html_that_reopens_formatting_elements_without_end_is_refused_quickly() {
+        // Every paragraph start re-opens each of the 500 formatting elements that are still open.
+        let setup: String = (0..500).map(|number| format!("<b x={number}>")).collect();
+        let html = format!("<p>{setup}{}", "<p>x".repeat(20_000));
+        let started = std::time::Instant::now();
+
+        assert_eq!(
+            compile_on_small_stack(html, SMALL_STACK).expect_err("refused"),
+            ["html_too_many_elements"]
+        );
+        assert!(started.elapsed() < std::time::Duration::from_secs(5), "{:?}", started.elapsed());
     }
 
     #[test]

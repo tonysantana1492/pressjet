@@ -44,6 +44,8 @@ The SDKs raise these as typed errors with the same fields, and retry the ones ma
 | <a id="internal-error"></a>`internal_error` | 500 | A bug. | Report it with the `requestId`. |
 
 HTML that nests elements more than 512 levels deep (`<html>` counts as the first) is refused as
-`invalid_document` (422), and its `detail` names the diagnostic `html_too_deep`. `/v1/check` returns
-it as a diagnostic of that code. Flatten the markup. JSON documents are read to 128 levels of
-nesting; deeper ones are refused as `invalid_request` (400).
+`invalid_document` (422), and its `detail` names the diagnostic `html_too_deep`. So is HTML that
+makes the parser create far more elements than its size explains (`html_too_many_elements`; see
+[HTML](html.md)). `/v1/check` returns either as a diagnostic of that code. Flatten the markup, or
+close formatting elements such as `<b>` before starting new blocks. JSON documents are read to 128
+levels of nesting; deeper ones are refused as `invalid_request` (400).
