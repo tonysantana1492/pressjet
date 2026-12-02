@@ -446,6 +446,17 @@ class Client
     }
 
     /**
+     * The stateless signing calls (`/v1/signing/*`): you keep the envelope in your own storage.
+     * Needs a secret key.
+     */
+    public function signing(): Signing
+    {
+        return new Signing(
+            fn(string $path, string $body, ?RequestOptions $options): string => $this->send('POST', $path, $body, $options)->body,
+        );
+    }
+
+    /**
      * What the server offers and its limits: `name`, `version`, `protocolVersion`,
      * `operations`, `fonts`, `verificationKey` (the base64url public key that signs
      * verification codes, or null when the server signs none), `pageSizes` and `limits`.

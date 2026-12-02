@@ -15,6 +15,7 @@ use Pressjet\Http\Response;
  */
 class ApiException extends PressjetException
 {
+    private const STANDARD_MEMBERS = ['type', 'title', 'status', 'code', 'detail', 'instance', 'requestId'];
     private const HTTP_DATE = 'D, d M Y H:i:s \G\M\T';
 
     /**
@@ -26,6 +27,8 @@ class ApiException extends PressjetException
      * @param string|null $requestId The server's request id, for support and logs.
      * @param int|null $retryAfter Seconds the server asked to wait before retrying.
      * @param string|null $type The problem type URI.
+     * @param array<string, mixed> $extensions The problem document's extension members, such as
+     *                                         `max`, `expected`, `maxBytes`, `seq` and `diagnostics`.
      */
     public function __construct(
         public readonly int $status,
@@ -35,6 +38,7 @@ class ApiException extends PressjetException
         public readonly ?string $requestId = null,
         public readonly ?int $retryAfter = null,
         public readonly ?string $type = null,
+        private readonly array $extensions = [],
     ) {
         parent::__construct(self::describe($errorCode, $title, $detail, $requestId), $status);
     }
@@ -66,7 +70,20 @@ class ApiException extends PressjetException
             requestId: $problem['requestId'] ?? $headerRequestId,
             retryAfter: $retryAfter,
             type: $problem['type'],
+            extensions: $problem['extensions'],
         );
+    }
+
+    /**
+     * The members of the problem document beyond the standard ones (`type`, `title`, `status`,
+     * `code`, `detail`, `instance`, `requestId`), for example `max`, `expected`, `maxBytes`,
+     * `seq` and `diagnostics`. Empty when there are none.
+     *
+     * @return array<string, mixed>
+     */
+    public function extensions(): array
+    {
+        return $this->extensions;
     }
 
     /**
@@ -123,7 +140,7 @@ class ApiException extends PressjetException
     }
 
     /**
-     * @return array{code: string, title: string, detail: ?string, requestId: ?string, type: ?string}|null
+     * @return array{code: string, title: string, detail: ?string, requestId: ?string, type: ?string, extensions: array<string, mixed>}|null
      */
     private static function decodeProblem(string $body): ?array
     {
@@ -148,12 +165,19 @@ class ApiException extends PressjetException
             return null;
         }
 
+        $extensions = [];
+
+        foreach (array_diff_key($decoded, array_flip(self::STANDARD_MEMBERS)) as $key => $value) {
+            $extensions[(string) $key] = $value;
+        }
+
         return [
             'code' => $code,
             'title' => $title,
             'detail' => self::optionalString($decoded['detail'] ?? null),
             'requestId' => self::optionalString($decoded['requestId'] ?? null),
             'type' => self::optionalString($decoded['type'] ?? null),
+            'extensions' => $extensions,
         ];
     }
 
