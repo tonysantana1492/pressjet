@@ -93,7 +93,7 @@ impl KeyRing {
         &self.current
     }
 
-    // Used from the next tasks on.
+    // Reached only from tests until the operations of the next tasks call it.
     #[allow(dead_code)]
     fn keyed(&self, kid: &str, purpose: Purpose, parts: &[&[u8]]) -> Option<HmacSha256> {
         let keys = self.keys.get(kid)?;
