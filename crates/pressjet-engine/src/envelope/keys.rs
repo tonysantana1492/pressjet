@@ -101,9 +101,9 @@ impl KeyRing {
             Purpose::State => &keys.state,
             Purpose::Invitation => &keys.invitation,
         });
-        // Every part is length-prefixed, so no two part lists feed the same bytes.
+        // The parts are fed as plain concatenation, so an outside verifier can reproduce the MAC.
+        // Callers carry the domain string and any separators themselves.
         for part in parts {
-            mac.update(&(part.len() as u64).to_be_bytes());
             mac.update(part);
         }
         Some(mac)
@@ -114,8 +114,8 @@ impl KeyRing {
         Some(self.keyed(kid, purpose, parts)?.finalize().into_bytes().into())
     }
 
-    #[allow(dead_code)]
     /// Checks `mac` in constant time. An unknown kid or a MAC of the wrong length is `false`.
+    #[allow(dead_code)]
     pub(crate) fn verify(&self, kid: &str, purpose: Purpose, parts: &[&[u8]], mac: &[u8]) -> bool {
         self.keyed(kid, purpose, parts).is_some_and(|expected| expected.verify_slice(mac).is_ok())
     }

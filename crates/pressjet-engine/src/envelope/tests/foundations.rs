@@ -1,6 +1,8 @@
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use hmac::{Hmac, KeyInit, Mac};
 use serde_json::json;
+use sha2::Sha256;
 
 use super::support::{keys, keys_rotated, ring_json};
 use crate::envelope::keys::Purpose;
@@ -96,15 +98,30 @@ fn subkeys_differ_by_purpose_and_kid() {
     assert_ne!(state, other);
     assert_eq!(ring.mac("a", Purpose::State, &parts), Some(state));
     assert_eq!(ring.mac("zzz", Purpose::State, &parts), None);
-    // Parts are framed: moving a byte across the boundary changes the MAC.
-    let moved: [&[u8]; 2] = [b"on", b"etwo"];
-    assert_ne!(ring.mac("a", Purpose::State, &moved), Some(state));
+    // Parts are plain concatenation, and the MAC is a plain HMAC with the derived subkey.
+    let split: [&[u8]; 2] = [b"ab", b"c"];
+    let moved: [&[u8]; 2] = [b"a", b"bc"];
+    assert_eq!(ring.mac("a", Purpose::State, &split), ring.mac("a", Purpose::State, &moved));
+    let mut subkey = Hmac::<Sha256>::new_from_slice(&[1u8; 32]).unwrap();
+    subkey.update(b"pressjet-signing-state-key-v1\0");
+    let subkey = subkey.finalize().into_bytes();
+    let mut plain = Hmac::<Sha256>::new_from_slice(&subkey).unwrap();
+    plain.update(b"abc");
+    let plain: [u8; 32] = plain.finalize().into_bytes().into();
+    assert_eq!(ring.mac("a", Purpose::State, &split), Some(plain));
+    let mut other = Hmac::<Sha256>::new_from_slice(&[1u8; 32]).unwrap();
+    other.update(b"pressjet-signing-invitation-key-v1\0");
+    let other = other.finalize().into_bytes();
+    let mut plain = Hmac::<Sha256>::new_from_slice(&other).unwrap();
+    plain.update(b"abc");
+    let plain: [u8; 32] = plain.finalize().into_bytes().into();
+    assert_eq!(ring.mac("a", Purpose::Invitation, &split), Some(plain));
     assert!(ring.verify("a", Purpose::State, &parts, &state));
     assert!(!ring.verify("a", Purpose::Invitation, &parts, &state));
     assert!(!ring.verify("b", Purpose::State, &parts, &state));
     assert!(!ring.verify("zzz", Purpose::State, &parts, &state));
     assert!(!ring.verify("a", Purpose::State, &parts, &state[..31]));
-    assert!(!ring.verify("a", Purpose::State, &moved, &state));
+    assert!(!ring.verify("a", Purpose::State, &[b"one"], &state));
 }
 
 #[test]
@@ -166,15 +183,26 @@ fn codes_and_statuses_match_the_pilot() {
     assert_eq!(boxed.to_string(), E::EnvelopeClosed.to_string());
 }
 
+fn rust_files(dir: &std::path::Path, found: &mut Vec<std::path::PathBuf>) {
+    for entry in std::fs::read_dir(dir).unwrap() {
+        let path = entry.unwrap().path();
+        if path.is_dir() {
+            if path.file_name().is_some_and(|name| name != "tests") {
+                rust_files(&path, found);
+            }
+        } else if path.extension().is_some_and(|ext| ext == "rs") {
+            found.push(path);
+        }
+    }
+}
+
 #[test]
 fn the_module_reads_no_clock_rng_or_files() {
-    let files = [
-        include_str!("../../envelope.rs"),
-        include_str!("../fields.rs"),
-        include_str!("../instant.rs"),
-        include_str!("../keys.rs"),
-        include_str!("../error.rs"),
-    ];
+    let root = concat!(env!("CARGO_MANIFEST_DIR"), "/src/envelope");
+    let mut files =
+        vec![std::path::PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/src/envelope.rs"))];
+    rust_files(std::path::Path::new(root), &mut files);
+    assert!(files.len() >= 5, "only {} files found", files.len());
     let banned = [
         "SystemTime",
         "Instant::now",
@@ -184,10 +212,10 @@ fn the_module_reads_no_clock_rng_or_files() {
         "TcpStream",
         "thread::spawn",
     ];
-    for (index, source) in files.iter().enumerate() {
-        // The scan of this very list lives in tests/, which is excluded.
+    for file in &files {
+        let source = std::fs::read_to_string(file).unwrap();
         for word in banned {
-            assert!(!source.contains(word), "file {index} mentions {word}");
+            assert!(!source.contains(word), "{} mentions {word}", file.display());
         }
     }
 }

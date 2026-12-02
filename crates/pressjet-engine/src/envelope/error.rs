@@ -6,10 +6,7 @@ use std::fmt;
 use serde_json::{Value, json};
 
 use super::MAX_SIGNING_PARTICIPANTS;
-use crate::stamp::StampError;
-
-/// The largest prepared PDF an envelope accepts.
-const MAX_PREPARED_PDF_BYTES: u64 = 16 * 1024 * 1024;
+use crate::stamp::{MAX_STAMP_PDF_BYTES, StampError};
 
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
@@ -115,7 +112,7 @@ impl EnvelopeError {
         match self {
             Self::SignerCountInvalid => Some(json!({"max": MAX_SIGNING_PARTICIPANTS})),
             Self::RecipientCountMismatch { expected } => Some(json!({"expected": expected})),
-            Self::PreparedPdfTooLarge => Some(json!({"maxBytes": MAX_PREPARED_PDF_BYTES})),
+            Self::PreparedPdfTooLarge => Some(json!({"maxBytes": MAX_STAMP_PDF_BYTES})),
             Self::IncompatibleTemplate(detail) | Self::SigningFieldInvalid(detail) => {
                 Some(json!(detail))
             }
