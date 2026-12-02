@@ -96,11 +96,17 @@ fn grant<'a>(app: &'a App, key: &crate::keys::Key) -> Result<&'a Project> {
 }
 
 async fn project<'a>(app: &'a App, headers: &HeaderMap) -> Result<&'a Project> {
+    sender(app, headers).await.map(|(project, _)| project)
+}
+
+/// The project a request acts for, and whether the key that granted it may obtain signed
+/// verification codes (its `signVerificationCodes`).
+async fn sender<'a>(app: &'a App, headers: &HeaderMap) -> Result<(&'a Project, bool)> {
     if headers.contains_key(header::AUTHORIZATION) {
         let key = sessions::service_key(app, headers)?;
-        grant(app, &key)
+        Ok((grant(app, &key)?, key.sign_verification_codes))
     } else {
-        sessions::current_project(app, headers).await
+        sessions::current_grant(app, headers).await
     }
 }
 

@@ -83,6 +83,15 @@ pub(super) fn require_panel_origin(app: &App, headers: &HeaderMap) -> Result<boo
 }
 
 fn stored_grant<'a>(app: &'a App, row: &tokio_postgres::Row) -> Result<(&'a Project, Digest32)> {
+    stored_key(app, row).map(|(project, digest, _)| (project, digest))
+}
+
+/// The project a stored session acts for, its key's digest, and whether that key may obtain
+/// signed verification codes.
+fn stored_key<'a>(
+    app: &'a App,
+    row: &tokio_postgres::Row,
+) -> Result<(&'a Project, Digest32, bool)> {
     let bytes: &[u8] = row.get(0);
     let digest = bytes.try_into().map_err(|_| Failure::internal())?;
     let key = app.keys.find_digest(&digest).ok_or_else(|| unauthorized(LOGIN_NEEDED))?;
@@ -90,10 +99,18 @@ fn stored_grant<'a>(app: &'a App, row: &tokio_postgres::Row) -> Result<(&'a Proj
     if project.project != row.get::<_, &str>(1) {
         return Err(unauthorized(LOGIN_NEEDED));
     }
-    Ok((project, digest))
+    Ok((project, digest, key.sign_verification_codes))
 }
 
 pub(super) async fn current_project<'a>(app: &'a App, headers: &HeaderMap) -> Result<&'a Project> {
+    current_grant(app, headers).await.map(|(project, _)| project)
+}
+
+/// As [`current_project`], with whether the session's key may obtain signed verification codes.
+pub(super) async fn current_grant<'a>(
+    app: &'a App,
+    headers: &HeaderMap,
+) -> Result<(&'a Project, bool)> {
     let token = cookie_token(headers, true)
         .filter(|_| app.allow_panel_preview || app.panel_origin.starts_with("https://"))
         .or_else(|| {
@@ -113,7 +130,7 @@ pub(super) async fn current_project<'a>(app: &'a App, headers: &HeaderMap) -> Re
         )
         .await?
         .ok_or_else(|| unauthorized(LOGIN_NEEDED))?;
-    stored_grant(app, &row).map(|(project, _)| project)
+    stored_key(app, &row).map(|(project, _, sign)| (project, sign))
 }
 
 #[derive(Deserialize)]

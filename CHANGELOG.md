@@ -33,6 +33,8 @@ All notable changes are listed here. The format follows
 - **Breaking:** Documents rendered with a publishable key carry unsigned verification codes; render
   the documents you issue with a secret key. A key file entry with `"signVerificationCodes": false`
   stamps unsigned codes too.
+- Durable jobs record the key scope of the key that queued them. Jobs still queued from before
+  this version render with unsigned verification codes.
 - **Breaking:** `Server-Timing` is sent only when `PRESSJET_SERVER_TIMING=1`.
 - **Breaking:** `deploy/docker-compose.yml` publishes the port on `127.0.0.1` only. To publish on
   all interfaces, change the mapping to `"8080:8080"` (only behind a TLS proxy).

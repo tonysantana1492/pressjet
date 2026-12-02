@@ -107,8 +107,8 @@ drawn over is reported as `barcode_covered`: choose another `position` or a wide
   or else the server's own key), `unchecked` when the code is signed and no key is known, and
   `absent` when the code carries no signature.
 - **`keyScope`** is the key scope a signed code names. Send `keyScope` (16 hex digits) in the
-  request to accept only the codes issued for that scope: a code issued for another key, or one
-  that names no scope, is then not valid.
+  request to accept only the codes issued for that scope: a code issued for another key, one that
+  names no scope, or one whose signature no key could check (`unchecked`) is then not valid.
 - **`legacy`** is `true` for a code signed before codes named a key scope. Such codes keep
   verifying, but say nothing about which key asked for them.
 - **`layout`**, the source document the issuer kept, adds `documentMatches`: whether the code was
@@ -116,7 +116,10 @@ drawn over is reported as `barcode_covered`: choose another `position` or a wide
 - **`valid`** is false when the text is not a verification code, or when anything checked
   contradicts it; `reason` then says what: `page` (outside `1…total`), `unsigned` (a public key
   is known but the code carries no signature), `signature` (the signature is invalid), `scope`
-  (not issued for the `keyScope` asked for) or `document` (the document does not match).
+  (not issued for the `keyScope` asked for), `unchecked` (a `keyScope` was asked for but no public
+  key is known to check the signature) or `document` (the document does not match).
+- **Shapes.** A code's id is 1 to 64 letters, digits or `- _ . : /`, and its digest is 22
+  base64url characters, as every stamp writes them; text of any other shape is not a code.
 - **Unsigned codes.** When a public key is known, an unsigned code is not valid: a deployment that
   signs its codes never prints one without a signature for its own documents. Without any key
   (a deployment without `PRESSJET_VERIFICATION_KEY`, and no `publicKey` in the request), an

@@ -158,17 +158,19 @@ fn invitation(secret: &[u8], id: &str) -> String {
     URL_SAFE_NO_PAD.encode(mac.finalize().into_bytes())
 }
 
+/// Runs a signing job for `project`. With `verification_codes`, the verification codes its
+/// documents carry are signed for the project's scope; otherwise they are left unsigned.
 async fn worker_job(
     pool: &Pool,
     operation: Operation,
     project: &str,
+    verification_codes: bool,
     body: Bytes,
 ) -> Result<Bytes, crate::pool::Failure> {
     let payload = Payload { body, images: Default::default(), format: Format::Json };
     let tenant = crate::pool::Tenant::counted(project);
     let scope = crate::keys::digest(project);
-    // Verification codes in a project's documents are signed for that project's scope.
-    let verification = Some(crate::keys::verification_scope(&scope));
+    let verification = verification_codes.then(|| crate::keys::verification_scope(&scope));
 
     pool.submit_served(operation, &scope, verification, tenant, payload, ())
         .await

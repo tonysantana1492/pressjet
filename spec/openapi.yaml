@@ -650,7 +650,7 @@ components:
       required: [valid]
       properties:
         valid: { type: boolean, description: "False when the code is not a Pressjet code, names an impossible page, carries no signature while a public key is known, or the signature, the key scope or the document contradicts it." }
-        reason: { type: string, description: "Why valid is false: a sentence when the text is not a verification code, or one of page, unsigned, signature, scope and document." }
+        reason: { type: string, description: "Why valid is false: a sentence when the text is not a verification code, or one of page, unsigned, signature, scope, unchecked and document." }
         id: { type: string }
         digest: { type: string, description: "The first 16 bytes of the SHA-256 of the canonical source, base64url." }
         page: { type: integer, minimum: 1 }

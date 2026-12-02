@@ -69,6 +69,18 @@ fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
+/// A verification id: 1 to 64 letters, digits or `- _ . :` and `/`. Only such ids are ever stamped,
+/// so a code naming any other id was not issued.
+fn valid_id(id: &str) -> bool {
+    (1..=64).contains(&id.len())
+        && id.chars().all(|c| c.is_ascii_alphanumeric() || "-_.:/".contains(c))
+}
+
+/// A digest as [`digest`] writes it: 22 base64url characters.
+fn valid_digest(digest: &str) -> bool {
+    digest.len() == 22 && digest.bytes().all(|b| b.is_ascii_alphanumeric() || b"-_".contains(&b))
+}
+
 /// A key scope as a code carries it: exactly 16 lowercase hex digits.
 fn valid_scope(scope: &str) -> bool {
     scope.len() == 16 && scope.bytes().all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
@@ -180,9 +192,7 @@ pub(crate) fn problem(value: &Value) -> Option<(&'static str, String)> {
 
     let id = settings.get("id").and_then(Value::as_str).unwrap_or_default();
 
-    if !(1..=64).contains(&id.len())
-        || !id.chars().all(|c| c.is_ascii_alphanumeric() || "-_.:/".contains(c))
-    {
+    if !valid_id(id) {
         return Some(("/id", "a verification id is 1 to 64 letters, digits or - _ . : /".into()));
     }
 
@@ -492,6 +502,9 @@ fn check(
         Some("signature")
     } else if scope_matches == Some(false) {
         Some("scope")
+    } else if key_scope.is_some() && signed.is_none() {
+        // A scope that no key checked could have been written by anyone.
+        Some("unchecked")
     } else if matches == Some(false) {
         Some("document")
     } else {
@@ -560,7 +573,7 @@ fn parse(code: &str) -> Option<Code> {
             _ => return None,
         };
 
-        return Some(Code {
+        return issued(Code {
             id: parts[0].to_owned(),
             digest: parts[1].to_owned(),
             page,
@@ -581,7 +594,7 @@ fn parse(code: &str) -> Option<Code> {
 
     (field("v").as_deref() == Some("1")).then_some(())?;
 
-    Some(Code {
+    issued(Code {
         id,
         digest: field("d")?,
         page,
@@ -589,6 +602,12 @@ fn parse(code: &str) -> Option<Code> {
         scope: read_scope(field("k").as_deref())?,
         signature: field("s"),
     })
+}
+
+/// The code when its id and digest have the shapes a stamp writes, so the message its signature
+/// is checked against is always the one a stamp signed.
+fn issued(code: Code) -> Option<Code> {
+    (valid_id(&code.id) && valid_digest(&code.digest)).then_some(code)
 }
 
 #[cfg(test)]
@@ -638,9 +657,11 @@ mod tests {
 
     #[test]
     fn both_forms_parse_and_a_wrong_digest_does_not_match() {
-        let plain = parse("PJV1:OH-1:abc:3/19").expect("a code");
-        let url = parse("https://verify.example/v/OH-1?v=1&d=abc&p=3/19&s=xyz").expect("a code");
-        let scoped = parse("PJV1:OH-1:abc:3/19:0123456789abcdef:xyz").expect("a code");
+        const D: &str = "abcdefghijklmnopqrstuv";
+        let plain = parse(&format!("PJV1:OH-1:{D}:3/19")).expect("a code");
+        let url = parse(&format!("https://verify.example/v/OH-1?v=1&d={D}&p=3/19&s=xyz"))
+            .expect("a code");
+        let scoped = parse(&format!("PJV1:OH-1:{D}:3/19:0123456789abcdef:xyz")).expect("a code");
 
         assert_eq!(
             (plain.id.as_str(), plain.page, plain.total, plain.signature),
@@ -651,13 +672,19 @@ mod tests {
             (scoped.scope.as_deref(), scoped.signature.as_deref()),
             (Some("0123456789abcdef"), Some("xyz"))
         );
-        assert!(parse("PJV1:OH-1:abc:3/19:not-a-scope:xyz").is_none());
-        assert!(parse("https://verify.example/v/OH-1?v=1&d=abc&p=3/19&k=XYZ&s=xyz").is_none());
+        assert!(parse(&format!("PJV1:OH-1:{D}:3/19:not-a-scope:xyz")).is_none());
+        assert!(
+            parse(&format!("https://verify.example/v/OH-1?v=1&d={D}&p=3/19&k=XYZ&s=xyz")).is_none()
+        );
+        // Only the id and digest shapes a stamp writes are codes.
+        assert!(parse("PJV1:OH-1:abc:3/19").is_none());
+        assert!(parse(&format!("PJV1:OH 1:{D}:3/19")).is_none());
+        assert!(parse(&format!("PJV1:{}:{D}:3/19", "A".repeat(65))).is_none());
         assert_eq!(
-            verify("PJV1:OH-1:abc:3/19", None, Some(&document()))["documentMatches"],
+            verify(&format!("PJV1:OH-1:{D}:3/19"), None, Some(&document()))["documentMatches"],
             json!(false)
         );
-        assert_eq!(verify("PJV1:OH-1:abc:20/19", None, None)["valid"], json!(false));
+        assert_eq!(verify(&format!("PJV1:OH-1:{D}:20/19"), None, None)["valid"], json!(false));
         assert_eq!(verify("hello", None, None)["valid"], json!(false));
     }
 
@@ -675,6 +702,56 @@ mod tests {
             (with["valid"].clone(), with["signature"].clone(), with["reason"].clone()),
             (json!(false), json!("absent"), json!("unsigned"))
         );
+    }
+
+    #[test]
+    fn a_scoped_code_cannot_be_presented_as_a_code_from_before_key_scopes() {
+        use base64::Engine as _;
+        use ed25519_dalek::Signer as _;
+
+        let scope = "0123456789abcdef";
+        let message = format!("PJV1|{scope}|OH-2026-0417|{LEGACY_DIGEST}|1");
+        let signature = base64::engine::general_purpose::URL_SAFE_NO_PAD
+            .encode(SigningKey::from_bytes(&[7; 32]).sign(message.as_bytes()).to_bytes());
+        let issued = format!("PJV1:OH-2026-0417:{LEGACY_DIGEST}:1/1:{scope}:{signature}");
+
+        assert_eq!(check(&issued, Some(key()), None, None)["valid"], json!(true));
+
+        // Each of these asks for the same signed text without a scope field.
+        for code in [
+            format!("PJV1:{scope}|OH-2026-0417:{LEGACY_DIGEST}:1/1:{signature}"),
+            format!("PJV1:{scope}:OH-2026-0417|{LEGACY_DIGEST}:1/1:{signature}"),
+            format!(
+                "https://verify.example.com/check?id={scope}|OH-2026-0417&v=1&d={LEGACY_DIGEST}&p=1/1&s={signature}"
+            ),
+            format!(
+                "https://verify.example.com/check?id={scope}&v=1&d=OH-2026-0417|{LEGACY_DIGEST}&p=1/1&s={signature}"
+            ),
+        ] {
+            let answer = check(&code, Some(key()), None, None);
+
+            assert_eq!(answer["valid"], json!(false), "{code}: {answer}");
+            assert_eq!(answer.get("legacy"), None, "{code}: {answer}");
+        }
+    }
+
+    #[test]
+    fn a_key_scope_no_key_checked_is_not_accepted() {
+        let scope = "0123456789abcdef";
+        let code = format!("PJV1:OH-2026-0417:{LEGACY_DIGEST}:1/1:{scope}:{LEGACY_SIGNATURE}");
+        let unchecked = check(&code, None, None, Some(scope));
+        let plain = check(&code, None, None, None);
+
+        assert_eq!(
+            (
+                unchecked["valid"].clone(),
+                unchecked["signature"].clone(),
+                unchecked["reason"].clone()
+            ),
+            (json!(false), json!("unchecked"), json!("unchecked"))
+        );
+        // Without a scope asked for, an unchecked code keeps its earlier answer.
+        assert_eq!((plain["valid"].clone(), plain.get("reason")), (json!(true), None));
     }
 
     #[test]

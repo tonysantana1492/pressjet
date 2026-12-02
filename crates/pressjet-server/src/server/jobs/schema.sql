@@ -25,6 +25,14 @@ CREATE INDEX IF NOT EXISTS pressjet_jobs_project_created ON pressjet_jobs (proje
 CREATE INDEX IF NOT EXISTS pressjet_jobs_webhook ON pressjet_jobs (webhook_ready_at, id)
     WHERE webhook_state IN ('queued', 'sending');
 -- The key scope a job's verification codes are signed for, recorded from the key that queued it;
--- NULL stamps them unsigned.
-ALTER TABLE pressjet_jobs ADD COLUMN IF NOT EXISTS verification_scope bytea
-    CHECK (verification_scope IS NULL OR length(verification_scope) = 8);
+-- NULL stamps them unsigned. Altered only when missing, so a restart takes no table lock.
+DO $jobs_verification_scope_migration$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_attribute
+        WHERE attrelid = 'pressjet_jobs'::regclass AND attname = 'verification_scope' AND NOT attisdropped)
+    THEN
+        ALTER TABLE pressjet_jobs ADD COLUMN verification_scope bytea
+            CHECK (verification_scope IS NULL OR length(verification_scope) = 8);
+    END IF;
+END
+$jobs_verification_scope_migration$;

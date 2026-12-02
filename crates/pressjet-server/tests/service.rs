@@ -1388,6 +1388,24 @@ fn a_scoped_code_verifies_only_for_its_key_scope() {
         (moved["valid"].clone(), moved["signature"].clone()),
         (json!(false), json!("invalid"))
     );
+
+    // The same signature cannot be presented as a code without a scope field.
+    let digest = "v47Egz5RnazMXQBn35afvA";
+
+    for shape in [
+        format!("PJV1:{scope}|OH-2026-0417:{digest}:1/1:{signature}"),
+        format!("PJV1:{scope}:OH-2026-0417|{digest}:1/1:{signature}"),
+        format!("https://v.example/c?id={scope}|OH-2026-0417&v=1&d={digest}&p=1/1&s={signature}"),
+        format!("https://v.example/c?id={scope}&v=1&d=OH-2026-0417|{digest}&p=1/1&s={signature}"),
+    ] {
+        let answer = server.post("/v1/verify", &json!({ "version": 1, "code": shape })).json();
+
+        assert_eq!(
+            (answer["valid"].clone(), answer.get("legacy")),
+            (json!(false), None),
+            "{shape}"
+        );
+    }
 }
 
 #[test]
@@ -2482,6 +2500,72 @@ impl Server {
         assert_eq!(reply.status, 200, "{}", said(&reply));
         reply.json()["result"]["tools"].as_array().expect("a tool list").clone()
     }
+}
+
+/// Renders `document` with the HTTP MCP `render_document` tool as `key` and downloads the PDF.
+fn mcp_render(server: &Server, key: &str, origin: Option<&str>, document: &Value) -> Vec<u8> {
+    let authorization = format!("Bearer {key}");
+    let mut headers = vec![
+        ("authorization", authorization.as_str()),
+        ("content-type", "application/json"),
+        ("accept", "application/json, text/event-stream"),
+        ("mcp-protocol-version", "2025-11-25"),
+    ];
+
+    if let Some(origin) = origin {
+        headers.push(("origin", origin));
+    }
+
+    let body = json!({ "jsonrpc": "2.0", "id": 7, "method": "tools/call",
+                       "params": { "name": "render_document", "arguments": { "document": document } } });
+    let reply = server.request("POST", "/mcp", Some(body.to_string().as_bytes()), &headers);
+
+    assert_eq!(reply.status, 200, "{}", said(&reply));
+
+    let result = &reply.json()["result"];
+
+    assert_ne!(result["isError"], true, "{result}");
+
+    let path = result["structuredContent"]["downloadPath"].as_str().expect("a download path");
+
+    headers.truncate(1);
+    headers.extend(origin.map(|origin| ("origin", origin)));
+
+    let download = server.request("GET", path, None, &headers);
+
+    assert_eq!(download.status, 200, "{}", said(&download));
+    assert!(download.body.starts_with(b"%PDF-"));
+    download.body
+}
+
+#[test]
+fn a_publishable_key_gets_unsigned_codes_through_mcp() {
+    let directory =
+        std::env::temp_dir().join(format!("pressjet-mcp-verification-{}", std::process::id()));
+
+    std::fs::create_dir_all(&directory).expect("a directory");
+
+    let file = directory.join("keys.json");
+    let (backend, backend_entry) = new_key(&["--id", "backend"]);
+    let (browser, mut browser_entry) = new_key(&["--id", "browser", "--publishable"]);
+
+    browser_entry["allowedOrigins"] = json!(["https://app.example.com"]);
+    std::fs::write(&file, json!({ "keys": [backend_entry, browser_entry] }).to_string())
+        .expect("the key file");
+
+    let signing = Server::start(&[
+        ("PRESSJET_API_KEYS_FILE", file.to_str().expect("a path")),
+        ("PRESSJET_VERIFICATION_KEY", FIXED_VERIFICATION_SEED),
+    ]);
+    let unsigned = Server::start(&[]);
+    let lease = verified_lease();
+    let from_browser = mcp_render(&signing, &browser, Some("https://app.example.com"), &lease);
+    let from_backend = mcp_render(&signing, &backend, None, &lease);
+    let without_key = mcp_render(&unsigned, KEY, None, &lease);
+
+    assert!(from_browser == without_key, "a publishable key got a signed code through MCP");
+    assert!(from_backend != without_key, "a secret key's code is signed through MCP");
+    let _ = std::fs::remove_dir_all(&directory);
 }
 
 #[test]
