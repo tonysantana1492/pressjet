@@ -33,6 +33,8 @@ const (
 	CodeRenderTimeout        ErrorCode = "render_timeout"
 	CodeRenderFailed         ErrorCode = "render_failed"
 	CodeInternalError        ErrorCode = "internal_error"
+	CodePDFAlreadySigned     ErrorCode = "pdf_already_signed"
+	CodePDFHasFormFields     ErrorCode = "pdf_has_form_fields"
 )
 
 // HTTPCode is the code given to an answer with this status that is not a problem document.

@@ -723,3 +723,86 @@ func TestBarcodeDiagnosticsAreRead(t *testing.T) {
 		t.Fatalf("unexpected diagnostics %+v", report.Diagnostics)
 	}
 }
+
+func TestStampSendsMarksImagesAndWatermark(t *testing.T) {
+	var path string
+	var body []byte
+	client := testClient(t, func(w http.ResponseWriter, r *http.Request) {
+		path = r.URL.Path
+		body, _ = io.ReadAll(r.Body)
+		_, _ = w.Write([]byte("%PDF-1.7"))
+	})
+	image := 0
+	pdf, err := client.Stamp(context.Background(), []byte{1, 2, 3}, StampRequest{
+		Images:    [][]byte{{9}},
+		Marks:     []StampMark{{Page: 1, X: 40, Y: 30, Width: 60, Height: 20, Image: &image}},
+		Watermark: "VOIDED",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(pdf) != "%PDF-1.7" || path != "/v1/stamp" {
+		t.Fatalf("pdf %q at %s", pdf, path)
+	}
+	want := `{"version":1,"pdf":"AQID","images":["CQ=="],"marks":[{"page":1,"x":40,"y":30,"width":60,"height":20,"image":0}],"watermark":{"label":"VOIDED"}}`
+	assertJSONEqual(t, body, want)
+
+	_, err = client.Stamp(context.Background(), []byte{1, 2, 3}, StampRequest{Watermark: "VOIDED"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var keys map[string]json.RawMessage
+	if err := json.Unmarshal(body, &keys); err != nil {
+		t.Fatal(err)
+	}
+	got := make([]string, 0, len(keys))
+	for key := range keys {
+		got = append(got, key)
+	}
+	slices.Sort(got)
+	if !slices.Equal(got, []string{"pdf", "version", "watermark"}) {
+		t.Fatalf("keys %v", got)
+	}
+}
+
+func TestStampMarkSendsTextOnly(t *testing.T) {
+	var body []byte
+	client := testClient(t, func(w http.ResponseWriter, r *http.Request) {
+		body, _ = io.ReadAll(r.Body)
+		_, _ = w.Write([]byte("%PDF-1.7"))
+	})
+	_, err := client.Stamp(context.Background(), []byte{1}, StampRequest{
+		Marks: []StampMark{{Page: 2, X: 1, Y: 2, Width: 3, Height: 4, Text: "OK"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertJSONEqual(t, body,
+		`{"version":1,"pdf":"AQ==","marks":[{"page":2,"x":1,"y":2,"width":3,"height":4,"text":"OK"}]}`)
+}
+
+func TestStampRefusalCodes(t *testing.T) {
+	for _, code := range []ErrorCode{CodePDFAlreadySigned, CodePDFHasFormFields} {
+		client := testClient(t, func(w http.ResponseWriter, r *http.Request) {
+			writeProblem(w, http.StatusUnprocessableEntity, string(code), "")
+		})
+		_, err := client.Stamp(context.Background(), []byte{1}, StampRequest{})
+		if !errors.Is(err, &Error{Code: code}) {
+			t.Fatalf("%s: %v", code, err)
+		}
+	}
+}
+
+func assertJSONEqual(t *testing.T, got []byte, want string) {
+	t.Helper()
+	var a, b any
+	if err := json.Unmarshal(got, &a); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal([]byte(want), &b); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(a, b) {
+		t.Fatalf("body %s, want %s", got, want)
+	}
+}
