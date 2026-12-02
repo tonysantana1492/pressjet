@@ -1,6 +1,6 @@
 use pressjet::{
     Accessibility, Error, Html, Identity, RedactionError, Renderer, Signature, Signer, StampError,
-    StampRequest,
+    StampRequest, signing::Envelope,
 };
 use serde_json::json;
 
@@ -144,4 +144,115 @@ fn stamps_a_rendered_pdf_and_refuses_a_signed_one() {
         )
         .unwrap();
     assert!(matches!(renderer.stamp(&signed, &request), Err(Error::Stamp(StampError::SignedPdf))));
+}
+
+#[test]
+fn a_whole_agreement_runs_in_process() {
+    use pressjet::signing::{
+        self, Action, ClientFacts, DecisionImages, DecisionInput, EffectKind, FieldInput, Instant,
+        KeyRing, SigningMark, Status,
+    };
+
+    let renderer = Renderer::default();
+    let archive =
+        std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../../spec/fixtures/test-signer.p12"))
+            .unwrap();
+    let signer = Signer {
+        identity: Identity::from_pkcs12(&archive, "pressjet-test").unwrap(),
+        location: String::new(),
+        contact: String::new(),
+    };
+    let keys = KeyRing::from_json(
+        &std::fs::read(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../spec/fixtures/envelope/keys.json"
+        ))
+        .unwrap(),
+    )
+    .unwrap();
+    let pdf =
+        std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../../spec/fixtures/stamp/chrome.pdf"))
+            .unwrap();
+    // The caller owns the clock and the randomness.
+    let at = |minute: i64| Instant::from_unix_millis(1_796_205_600_000 + minute * 60_000).unwrap();
+    let field = |role: &str, y: f32| FieldInput {
+        role: role.to_owned(),
+        mark: SigningMark::Signature,
+        page: 1,
+        x: 72.0,
+        y,
+        width: 200.0,
+        height: 50.0,
+    };
+
+    let revision = renderer
+        .prepare_signing_pdf(
+            &pdf,
+            &[field("cliente", 100.0), field("empresa", 200.0)],
+            [7; 24],
+            &keys,
+        )
+        .unwrap();
+    let emails = ["ana@example.test".to_owned(), "bob@example.test".to_owned()];
+    let opened = signing::open(&revision, &emails, None, at(0), &keys).unwrap();
+    let mut envelope = opened.envelope;
+    let mut events = opened.events;
+    let mut invited = opened.effects;
+
+    for (position, wanted) in emails.iter().enumerate() {
+        let token = invited
+            .iter()
+            .find_map(|effect| match &effect.kind {
+                EffectKind::Invite { email, token, .. } if email == wanted => Some(token.clone()),
+                _ => None,
+            })
+            .unwrap();
+        let view = signing::view(&envelope, &token, at(1), &keys).unwrap();
+        let input = DecisionInput {
+            action: Action::Accept,
+            name: Some(if position == 0 { "Ana Ruiz" } else { "Bob Soto" }.into()),
+            initials: None,
+            revision_id: view.revision_id,
+            pdf_sha256: view.pdf_sha256,
+            prior_acceptance_id: view.prior_acceptance.map(|prior| prior.receipt_id),
+            consent_version: Some(view.consent_version.into()),
+            consent: true,
+        };
+        let client = ClientFacts { ip_address: "203.0.113.9".parse().ok(), user_agent: None };
+        let decided = signing::decide(
+            &envelope,
+            &token,
+            &input,
+            &client,
+            DecisionImages::default(),
+            at(2 + position as i64),
+            &keys,
+        )
+        .unwrap();
+        let transition = decided.transition.unwrap();
+        envelope = transition.envelope;
+        events.extend(transition.events);
+        invited = transition.effects;
+    }
+    assert_eq!(envelope.status, Status::Finalizing);
+    signing::verify(&envelope, Some(&events), &keys).unwrap();
+
+    let sealed = renderer.seal_envelope(&envelope, &pdf, &[], &signer, at(10), &keys).unwrap();
+    assert!(sealed.pdf.starts_with(b"%PDF-"));
+    let stored = Envelope::parse(&sealed.transition.envelope.to_json()).unwrap();
+    assert_eq!(stored.status, Status::Available);
+    events.extend(sealed.transition.events);
+    signing::verify(&stored, Some(&events), &keys).unwrap();
+
+    let voided = signing::void(&stored, "Signed in error", at(11), &keys).unwrap();
+    events.extend(voided.events);
+    signing::verify(&voided.envelope, Some(&events), &keys).unwrap();
+    let copy = renderer
+        .void_copy(&voided.envelope, &sealed.pdf, Some("VOID"), &signer, at(12), &keys)
+        .unwrap();
+    assert!(copy.starts_with(b"%PDF-"));
+    assert!(matches!(
+        Renderer::default().prepare_signing_pdf(&[0; 4], &[], [0; 24], &keys),
+        Err(Error::Signing(_))
+    ));
 }

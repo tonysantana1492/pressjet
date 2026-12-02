@@ -45,6 +45,53 @@ This API covers approvals of supported unlocked fields on a single unsigned sour
 Certification and resumed external revisions require their own workflow. The in-memory
 example can write a PDF approved by two separate PKCS#12 identities.
 
+## Signing with your own database
+
+The `pressjet::signing` module runs a multi-signer agreement in-process, over a sealed
+JSON envelope that you keep in your own database. PressJet stores nothing.
+
+What you supply:
+
+- **The clock.** Every operation that records a time takes a `signing::Instant`, for example
+  `Instant::from_unix_millis(ms)`. An instant earlier than one the envelope already records is
+  refused with `clock_behind`.
+- **The randomness.** `prepare_signing_pdf` and `prepare_signing_template` take the 24 random
+  bytes of the revision id (`[u8; 24]`) from your own secure random source.
+- **The key ring.** Build a `signing::KeyRing` with `KeyRing::from_json` from your own secret
+  store, never from the database that holds the envelopes.
+- **The envelope.** Store the JSON that `Envelope::to_json` returns and read it back with
+  `Envelope::parse`. Store each transition's `events` too if you want `signing::verify` to check
+  the whole chain.
+
+```rust
+use pressjet::signing::{self, Instant, KeyRing};
+use pressjet::Renderer;
+
+let renderer = Renderer::default();
+let keys = KeyRing::from_json(&key_ring_json)?;               // from your secret store
+let revision = renderer.prepare_signing_pdf(&pdf, &fields, random_24, &keys)?;
+let now = Instant::from_unix_millis(clock_ms).unwrap();
+let opened = signing::open(&revision, &recipient_emails, None, now, &keys)?;
+// Store opened.envelope.to_json() and opened.events; send each Invite effect.
+```
+
+The pure steps (`open`, `view`, `decide`, `revoke`, `void`, `effects`, `verify`) are plain
+functions in `pressjet::signing`. The four that read PDFs need the renderer's limits and are
+methods on `Renderer`: `prepare_signing_template`, `prepare_signing_pdf`, `seal_envelope` and
+`void_copy`. They apply the renderer's input-size check first. Every refusal comes back as
+`Error::Signing(signing::EnvelopeError)`; `EnvelopeError::code()` gives the stable code (for
+example `envelope_closed`). A decision is recorded once: a repeat returns the same receipt and
+no transition.
+
+`void_copy` is for agreements that cannot complete (declined, revoked, voided or expired); to
+withdraw a completed one, call `signing::void` first.
+
+What PressJet guarantees: it rejects a stored envelope or event that was changed without the
+signing key, and the sealed PDF and evidence fix the final history under your certificate. In this
+mode PressJet does not witness the signer: you report who accepted, from where and when the request
+arrived. PressJet cannot detect an older, valid copy of an envelope restored before sealing, nor
+any change by someone who holds both the database and the key. Keep the key away from the database.
+
 ## Package the SDK for release
 
 The release script builds and verifies the `pressjet-engine`, `pressjet-html`, and

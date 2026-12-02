@@ -11,6 +11,15 @@ pub use pressjet_engine::{
 };
 use pressjet_engine::{FontCatalog, ImageAssets};
 pub use pressjet_html::{Diagnostic, Severity};
+
+/// The signing flow over an envelope you store yourself.
+///
+/// The pure operations (`open`, `view`, `decide`, `revoke`, `void`, `effects`, `verify`) are
+/// called from here directly. The four that read or write PDFs and need limits are methods on
+/// [`Renderer`].
+pub mod signing {
+    pub use pressjet_engine::envelope::*;
+}
 use serde_json::{Map, Value, json};
 
 /// The stage that refused a document.
@@ -36,6 +45,7 @@ pub enum Error {
     Form(FormError),
     Redaction(RedactionError),
     Stamp(StampError),
+    Signing(signing::EnvelopeError),
 }
 
 impl Error {
@@ -55,6 +65,7 @@ impl fmt::Display for Error {
             Self::Form(error) => error.fmt(f),
             Self::Redaction(error) => error.fmt(f),
             Self::Stamp(error) => error.fmt(f),
+            Self::Signing(error) => error.fmt(f),
         }
     }
 }
@@ -66,6 +77,7 @@ impl std::error::Error for Error {
             Self::Form(error) => Some(error),
             Self::Redaction(error) => Some(error),
             Self::Stamp(error) => Some(error),
+            Self::Signing(error) => Some(error),
             _ => None,
         }
     }
@@ -108,6 +120,12 @@ pub struct Renderer {
     references: HashMap<String, String>,
     image_bytes: usize,
     fonts: FontCatalog,
+}
+
+impl From<signing::EnvelopeError> for Error {
+    fn from(error: signing::EnvelopeError) -> Self {
+        Self::Signing(error)
+    }
 }
 
 impl Default for Renderer {
@@ -243,6 +261,55 @@ impl Renderer {
                 .chain(request.watermark.map(str::len)),
         )?;
         pressjet_engine::stamp(pdf, request, &self.limits).map_err(Error::Stamp)
+    }
+
+    /// Renders a template and seals a revision of the PDF. The caller supplies the revision id.
+    pub fn prepare_signing_template(
+        &self,
+        input: &signing::TemplateInput<'_>,
+        keys: &signing::KeyRing,
+    ) -> Result<signing::Prepared, Error> {
+        Ok(signing::prepare_template(input, keys, &self.limits)?)
+    }
+
+    /// Seals a revision of a PDF you own, with its signing fields.
+    pub fn prepare_signing_pdf(
+        &self,
+        pdf: &[u8],
+        fields: &[signing::FieldInput],
+        revision_id: [u8; 24],
+        keys: &signing::KeyRing,
+    ) -> Result<signing::Revision, Error> {
+        self.check_bytes([pdf.len()])?;
+        Ok(signing::prepare_pdf(pdf, fields, revision_id, keys, &self.limits)?)
+    }
+
+    /// Paints the acceptances, certifies the PDF and signs the evidence.
+    pub fn seal_envelope(
+        &self,
+        envelope: &signing::Envelope,
+        pdf: &[u8],
+        images: &[&[u8]],
+        signer: &Signer,
+        now: signing::Instant,
+        keys: &signing::KeyRing,
+    ) -> Result<signing::Sealed, Error> {
+        self.check_bytes(std::iter::once(pdf.len()).chain(images.iter().map(|image| image.len())))?;
+        Ok(signing::seal(envelope, pdf, images, signer, now, keys, &self.limits)?)
+    }
+
+    /// Issues a watermarked, certified copy of an agreement that cannot complete.
+    pub fn void_copy(
+        &self,
+        envelope: &signing::Envelope,
+        pdf: &[u8],
+        label: Option<&str>,
+        signer: &Signer,
+        now: signing::Instant,
+        keys: &signing::KeyRing,
+    ) -> Result<Vec<u8>, Error> {
+        self.check_bytes(std::iter::once(pdf.len()))?;
+        Ok(signing::void_copy(envelope, pdf, label, signer, now, keys, &self.limits)?)
     }
 
     pub fn plan_redaction(&self, pdf: &[u8], selectors: &Value) -> Result<RedactionPlan, Error> {
