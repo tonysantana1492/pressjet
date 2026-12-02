@@ -32,8 +32,12 @@ All notable changes are listed here. The format follows
   native node of `PRESSJET_MAX_NODES`, or of the SDK renderer's `maximum_nodes`, and at most
   500 000) is refused with the `html_too_large` diagnostic, answered as `limit_exceeded` (HTTP
   422), while the markup is read instead of after it is compiled. So is HTML whose styles hold
-  more than 16 000 bytes per allowed node, or that builds more than twice the allowed layout
-  nodes. `pressjet_html` adds `compile_with_node_limit`.
+  more than 16 000 bytes per allowed node (declared and computed properties, structural
+  pseudo-class markers, resolved variables), or that builds more than twice the allowed layout
+  nodes. `pressjet_html` adds `compile_with_node_limit`. Raising `PRESSJET_MAX_NODES` needs a
+  proportionally larger `PRESSJET_WORKER_HEAP_MB`.
+- Style sheets may use at most 64 different `:nth-*()` and 64 different `:not(.class)`
+  pseudo-classes; rules past them are ignored with an `ignored_css` warning.
 - The HTML compiler's work on an element's children grows linearly with their number (structural
   pseudo-classes, list numbering, content the parser moves in front of a table).
 

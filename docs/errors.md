@@ -51,5 +51,6 @@ close formatting elements such as `<b>` before starting new blocks. HTML with mo
 comments, styles or layout nodes than a document within the server's node limit can hold
 (`html_too_large`; see [HTML](html.md)) is refused as `limit_exceeded` (422), with `detail` naming
 the diagnostic, and `/v1/check` reports it as that diagnostic. Split the document into several
-renders, set fewer properties on each element, or raise `PRESSJET_MAX_NODES`. JSON
+renders, set fewer properties on each element, or raise `PRESSJET_MAX_NODES` together with a
+proportionally larger `PRESSJET_WORKER_HEAP_MB`. JSON
 documents are read to 128 levels of nesting; deeper ones are refused as `invalid_request` (400).

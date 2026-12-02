@@ -276,11 +276,23 @@ fn html_with_more_elements_than_the_node_limit_allows_is_refused_as_a_limit() {
         white-space: normal; text-transform: none; vertical-align: baseline; width: auto; \
         height: auto; display: block; opacity: 1; text-decoration: none";
     let styled = format!("<style>* {{ {properties} }}</style>{}", "<p>x".repeat(1_500));
-    let reply = server.post("/v1/html", &json!({"version": 1, "html": styled}));
+    // Structural pseudo-classes that mark every paragraph, and a long variable resolved for each.
+    let nth: String = (0..1_000).map(|k| format!("p:nth-child(n+{k}) {{ color: red }}")).collect();
+    let not: String = (0..1_000).map(|k| format!("p:not(.c{k}) {{ color: red }}")).collect();
+    let marked = |rules: &str| format!("<style>{rules}</style>{}", "<p>x".repeat(1_500));
+    let variable = format!(
+        "<style>:root {{ --x: {} }} * {{ font-family: var(--x), serif }}</style>{}",
+        "a".repeat(20_000),
+        "<p>x".repeat(1_500)
+    );
 
-    assert_eq!(reply.status, 422, "{}", String::from_utf8_lossy(&reply.body));
-    assert_eq!(reply.json()["code"], "limit_exceeded");
-    assert!(reply.json()["detail"].as_str().expect("a detail").contains("html_too_large"));
+    for html in [styled, marked(&nth), marked(&not), variable] {
+        let reply = server.post("/v1/html", &json!({"version": 1, "html": html}));
+
+        assert_eq!(reply.status, 422, "{}", String::from_utf8_lossy(&reply.body));
+        assert_eq!(reply.json()["code"], "limit_exceeded");
+        assert!(reply.json()["detail"].as_str().expect("a detail").contains("html_too_large"));
+    }
 
     // Under the default node limit a long statement still renders.
     let server = Server::start(&[("PRESSJET_MAX_NODES", ""), ("PRESSJET_MAX_PAGES", "")]);

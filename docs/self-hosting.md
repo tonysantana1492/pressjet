@@ -113,9 +113,9 @@ refuses to start, because every caller could sign with it, unless you also set
 | `PRESSJET_MAX_REQUEST_BYTES` | 20 MiB | Largest request body. |
 | `PRESSJET_MAX_RESPONSE_BYTES` | 64 MiB | Largest PDF or preview a job may produce. |
 | `PRESSJET_MAX_PAGES` | `200` | Pages per document (up to 2,000). |
-| `PRESSJET_MAX_NODES` | `20000` | Nodes per document. HTML may have 6 elements and comments and 16 000 bytes of styles per node. |
+| `PRESSJET_MAX_NODES` | `20000` | Nodes per document. HTML may have 6 elements and comments and 16 000 bytes of styles per node. Raising it needs a proportionally larger `PRESSJET_WORKER_HEAP_MB`. |
 | `PRESSJET_MAX_PIXELS` | 24,000,000 | Image pixels per request, counted from image dimensions. |
-| `PRESSJET_WORKER_HEAP_MB` | `512` | Memory cap of each worker process. |
+| `PRESSJET_WORKER_HEAP_MB` | `512` | Memory cap of each worker process. Sized for the default `PRESSJET_MAX_NODES`; raise it in proportion when raising that. |
 | `PRESSJET_CACHE_BYTES` | 64 MiB | Result cache size; `0` disables it. Signed answers are never cached. |
 | `PRESSJET_CACHE_TTL_MS` | `60000` | How long a cached result is kept. |
 | `PRESSJET_FONTS_DIR` | | A folder of `.ttf` and `.otf` files (64 at most) installed for every document at startup, in the server, its workers and the CLI. `/v1/info` lists their families. Fonts whose license forbids embedding stop the start. |

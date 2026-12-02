@@ -22,12 +22,13 @@ pub struct Diagnostics {
     pub list: Vec<Diagnostic>,
 }
 
-/// At most this many entries, so a long document with one repeated problem stays readable.
+/// At most this many entries of each severity, so a long document with one repeated problem stays
+/// readable; warnings never crowd out an error.
 const MAXIMUM: usize = 100;
 
 impl Diagnostics {
     fn add(&mut self, code: &'static str, severity: Severity, message: String, fix: &str) {
-        if self.list.len() >= MAXIMUM
+        if self.list.iter().filter(|entry| entry.severity == severity).count() >= MAXIMUM
             || self.list.iter().any(|entry| entry.code == code && entry.message == message)
         {
             return;

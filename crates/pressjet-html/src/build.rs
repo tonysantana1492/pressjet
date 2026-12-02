@@ -177,15 +177,17 @@ pub fn compute(
     let mut computed: Vec<Computed> = Vec::with_capacity(elements.len());
     let mut ignored: Vec<String> = Vec::new();
     let mut environments: Vec<Variables<'_>> = Vec::with_capacity(elements.len());
+    let mut resolutions = css::Resolutions::default();
+    // Each computed property is charged as it is set.
+    let cost = |name: &str, value: &str| PROPERTY_COST + name.len() + value.len();
 
     for (index, element) in elements.iter().enumerate() {
-        let parent = element.parent.map(|parent| computed[parent].clone());
-        let parent_size = parent.as_ref().map_or(12.0, |parent| parent.font_size);
+        // Read in place: the parent's style is not copied for each child.
+        let parent = element.parent.map(|parent| &computed[parent]);
+        let parent_size = parent.map_or(12.0, |parent| parent.font_size);
         let root_size = computed.get(1).map_or(12.0, |root| root.font_size);
-        let mut line_height_source =
-            parent.as_ref().map_or(index, |style| style.line_height_source);
-        let mut letter_spacing_source =
-            parent.as_ref().map_or(index, |style| style.letter_spacing_source);
+        let mut line_height_source = parent.map_or(index, |style| style.line_height_source);
+        let mut letter_spacing_source = parent.map_or(index, |style| style.letter_spacing_source);
         let mut values: HashMap<String, String> = HashMap::new();
         let environment = element
             .parent
@@ -193,19 +195,23 @@ pub fn compute(
             .unwrap_or_default()
             .with(&declared[index]);
 
-        if let Some(parent) = &parent {
+        if let Some(parent) = parent {
             for name in INHERITED {
                 if let Some(value) = parent.values.get(name) {
+                    budget.charge(cost(name, value));
                     values.insert(name.to_owned(), value.clone());
                 }
             }
         }
 
         for (name, declaration) in &declared[index] {
+            if budget.spent() {
+                break;
+            }
             if name.starts_with("--") {
                 continue;
             }
-            let value = declaration.resolved(name, &environment);
+            let value = declaration.resolved(name, &environment, &mut resolutions, budget);
             let value = value.as_deref().unwrap_or("unset").trim();
             let keyword = match css::css_wide_keyword(value) {
                 Some("unset") if INHERITED.contains(&name.as_str()) => Some("inherit"),
@@ -214,8 +220,9 @@ pub fn compute(
             };
 
             if keyword == Some("inherit")
-                && let Some(value) = parent.as_ref().and_then(|parent| parent.values.get(name))
+                && let Some(value) = parent.and_then(|parent| parent.values.get(name))
             {
+                budget.charge(cost(name, value));
                 values.insert(name.clone(), value.clone());
                 continue;
             }
@@ -247,6 +254,7 @@ pub fn compute(
                 "letter-spacing" => letter_spacing_source = index,
                 _ => {}
             }
+            budget.charge(cost(name, value));
             values.insert(name.clone(), value.to_owned());
         }
 
@@ -263,10 +271,10 @@ pub fn compute(
             None => parent_size,
         };
 
-        values.insert("font-size".to_owned(), format!("{font_size}pt"));
-        budget.charge(
-            values.iter().map(|(name, value)| PROPERTY_COST + name.len() + value.len()).sum(),
-        );
+        let font_size_value = format!("{font_size}pt");
+
+        budget.charge(cost("font-size", &font_size_value));
+        values.insert("font-size".to_owned(), font_size_value);
         computed.push(Computed { values, font_size, line_height_source, letter_spacing_source });
         environments.push(environment);
         if budget.spent() {

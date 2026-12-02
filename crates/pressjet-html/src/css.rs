@@ -76,14 +76,22 @@ impl Declared {
         Self { value, pending: None, user_agent: None, rank }
     }
 
-    pub fn resolved(&self, name: &str, variables: &Variables<'_>) -> Option<Cow<'_, str>> {
+    /// The value with its `var()` references replaced, each resolution made once per scope and
+    /// text (see [`Resolutions`]).
+    pub fn resolved(
+        &self,
+        name: &str,
+        variables: &Variables<'_>,
+        resolutions: &mut Resolutions,
+        budget: &mut StyleBudget,
+    ) -> Option<Cow<'_, str>> {
         let value = if let Some(pending) = &self.pending {
-            let value = variables.resolve(&pending.value)?;
+            let value = variables.resolve_once(&pending.value, resolutions, budget)?;
             expand(&pending.name, &value)
                 .into_iter()
                 .find_map(|(key, value)| (key == name).then_some(Cow::Owned(value)))?
         } else if self.value.contains("var(") {
-            Cow::Owned(variables.resolve(&self.value)?)
+            Cow::Owned(variables.resolve_once(&self.value, resolutions, budget)?)
         } else {
             Cow::Borrowed(self.value.as_str())
         };
@@ -97,6 +105,11 @@ impl Declared {
         }
     }
 }
+
+/// `var()` resolutions already made, by scope (its address; every scope lives as long as the
+/// computation) and text.
+#[derive(Default)]
+pub struct Resolutions(HashMap<(usize, String), Option<String>>);
 
 /// Custom properties inherit the value they have where defined. Scopes without a local
 /// declaration share their parent's scope without copying the page's style tokens.
@@ -123,6 +136,35 @@ impl<'a> Variables<'a> {
         }
         let mut budget = 128;
         Self::substitute(self.0.as_deref(), value, &mut Vec::new(), &mut budget, &mut None)
+    }
+
+    /// [`Variables::resolve`], made once per scope and text: elements that share a scope (all
+    /// that declare no custom property of their own) share the resolution, failed ones included.
+    /// A resolution kept is charged to the budget.
+    pub fn resolve_once(
+        &self,
+        value: &str,
+        resolutions: &mut Resolutions,
+        budget: &mut StyleBudget,
+    ) -> Option<String> {
+        let scope = self.0.as_ref().map_or(0, |scope| Rc::as_ptr(scope) as usize);
+        let key = (scope, value.to_owned());
+
+        if let Some(resolved) = resolutions.0.get(&key) {
+            return resolved.clone();
+        }
+
+        crate::work::add(1);
+        let mut resolved = self.resolve(value);
+
+        if let Some(resolved) = &mut resolved {
+            resolved.shrink_to_fit();
+        }
+        budget.charge(
+            PROPERTY_COST + value.len() + resolved.as_ref().map_or(0, |resolved| resolved.len()),
+        );
+        resolutions.0.insert(key, resolved.clone());
+        resolved
     }
 
     fn substitute<'b>(
@@ -244,10 +286,11 @@ fn variable_arguments(value: &str) -> Option<(&str, Option<&str>, usize)> {
     None
 }
 
-/// What the styles of a document may hold: every property declared on or computed for an element
-/// costs [`PROPERTY_COST`] bytes plus the bytes of its name and value. The cost stands for the
-/// memory a property takes through the compiler (the declared and computed maps and the native
-/// style it becomes); counting it bounds that memory whatever the style sheets set.
+/// What the styles of a document may hold: every property declared on or computed for an element,
+/// every marker attribute a structural pseudo-class adds and every `var()` resolution kept costs
+/// [`PROPERTY_COST`] bytes plus the bytes of its name and value. The cost stands for the memory a
+/// property takes through the compiler (the declared and computed maps and the native style it
+/// becomes).
 pub struct StyleBudget {
     remaining: usize,
     spent: bool,
@@ -257,9 +300,10 @@ pub struct StyleBudget {
 /// for a declared or computed property (map entry, strings and the native style it becomes).
 pub const PROPERTY_COST: usize = 256;
 
-/// The style bytes a document may hold per native node the caller allows. At the server's default
-/// of 20 000 nodes this is 320 MB, which keeps the compiler's peak memory under 450 MiB whatever
-/// the style sheets set; documents measured use 3.7 to 11.3 KB per native node.
+/// The style bytes a document may hold per native node the caller allows: 320 MB at the server's
+/// default of 20 000 nodes. With it, the compiler peaked at 390 MiB or less on the shapes
+/// measured (repeated elements with large rule sets, inline styles, generated content, custom
+/// properties, structural pseudo-classes); documents measured use 3.7 to 11.3 KB per native node.
 pub const STYLE_BYTES_PER_NODE: usize = 16_000;
 
 /// The style bytes of a document at the highest node limit any renderer configuration accepts.
@@ -1227,7 +1271,41 @@ pub fn inline(
 
 #[cfg(test)]
 mod tests {
-    use super::{ElementIndex, Matched, expand};
+    use std::collections::HashMap;
+
+    use super::{Declared, ElementIndex, Matched, Resolutions, StyleBudget, Variables, expand};
+
+    #[test]
+    fn each_variable_reference_is_resolved_once_per_scope() {
+        let declare = |value: &str| {
+            HashMap::from([(
+                "--x".to_owned(),
+                Declared::new(value.to_owned(), (false, 1, [0; 3], 0)),
+            )])
+        };
+        let (root, other, none) = (declare("red"), declare("blue"), HashMap::new());
+        let root = Variables::default().with(&root);
+        let other = root.with(&other);
+        let inherited = root.with(&none);
+        let mut resolutions = Resolutions::default();
+        let mut budget = StyleBudget::new(usize::MAX);
+        let mut resolve = |scope: &Variables<'_>, text: &str| {
+            scope.resolve_once(text, &mut resolutions, &mut budget)
+        };
+
+        crate::work::take();
+        // Elements without custom properties of their own share their parent's scope.
+        for _ in 0..1_000 {
+            assert_eq!(resolve(&root, "var(--x)").as_deref(), Some("red"));
+            assert_eq!(resolve(&inherited, "var(--x)").as_deref(), Some("red"));
+            assert_eq!(resolve(&other, "var(--x)").as_deref(), Some("blue"));
+            assert_eq!(resolve(&root, "var(--x) solid").as_deref(), Some("red solid"));
+            assert_eq!(resolve(&root, "var(--missing)"), None);
+        }
+
+        // Four distinct (scope, text) pairs, one of them failing, each resolved once.
+        assert_eq!(crate::work::take(), 4);
+    }
 
     #[test]
     fn font_shorthand_only_expands_valid_declarations() {

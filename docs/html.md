@@ -93,14 +93,19 @@ into a run of text produce none); 6 is twice the most measured in real documents
 are checked as the markup is read, so refused markup is not parsed in full.
 
 The styles a document holds are bounded by the node limit too: every property declared on or
-computed for an element counts 256 bytes plus its name and value, generated `content` counts twice
-its length, and a document may hold 16 000 such bytes per native node of the limit (320 MB at the
-default 20 000 nodes; the documents measured use 3.7 to 11.3 KB per node). The compiler also stops building
-once it has made twice as many layout nodes as the limit allows, since the renderer would refuse
-the result. Either stops the document with `html_too_large`. The server answers `html_too_large`
-as `limit_exceeded` (422). The renderer's own nesting limit for the layout (32 levels, after plain
-wrappers are left out) applies on top of these and is reported on its own, so `/v1/check` shows it
-as a layout diagnostic.
+computed for an element, every attribute a structural pseudo-class (`:nth-child()`, `:not(.c)` and
+the like) marks an element with, and every `var()` resolution kept counts 256 bytes plus its name
+and value; generated `content` counts twice its length. A document may hold 16 000 such bytes per
+native node of the limit (320 MB at the default 20 000 nodes; the documents measured use 3.7 to 11.3
+KB per node). Style sheets may use at most 64 different `:nth-*()` pseudo-classes and 64 different
+`:not(.class)` ones; rules past them are ignored with an `ignored_css` warning. The compiler also
+stops building once it has made twice as many layout nodes as the limit allows, since the renderer
+would refuse the result. Each of these stops the document with `html_too_large`. All of them scale
+with the node limit, and so does the memory a document within them may need: raising
+`PRESSJET_MAX_NODES` needs a proportionally larger `PRESSJET_WORKER_HEAP_MB`. The server answers
+`html_too_large` as `limit_exceeded` (422). The renderer's own nesting limit for the layout (32
+levels, after plain wrappers are left out) applies on top of these and is reported on its own, so
+`/v1/check` shows it as a layout diagnostic.
 
 An absolute box with a fixed-length first-page top inset can resolve against the initial
 containing block through ordinary static block ancestors. Its placement on the page and

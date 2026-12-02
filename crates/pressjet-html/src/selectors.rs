@@ -4,6 +4,7 @@
 
 use std::collections::HashMap;
 
+use crate::css::{PROPERTY_COST, StyleBudget};
 use crate::diagnostics::Diagnostics;
 use crate::dom::Element;
 
@@ -57,8 +58,18 @@ fn parse_nth(text: &str) -> Option<(i32, i32)> {
     }
 }
 
-/// Rewrites one selector; `None` when it uses something that cannot be matched.
-fn selector(text: &str, nths: &mut Vec<Nth>, excluded_classes: &mut Vec<String>) -> Option<String> {
+/// The most distinct `:nth-*(an+b)` pseudo-classes, and the most distinct `:not(.class)` ones, the
+/// style sheets of a document may use: each becomes an attribute on every element it marks.
+pub const MAXIMUM_MARKERS: usize = 64;
+
+/// Rewrites one selector; `None` when it uses something that cannot be matched, with `capped`
+/// set when that is a structural pseudo-class past [`MAXIMUM_MARKERS`].
+fn selector(
+    text: &str,
+    nths: &mut Vec<Nth>,
+    excluded_classes: &mut Vec<String>,
+    capped: &mut bool,
+) -> Option<String> {
     let mut out = String::with_capacity(text.len());
     let mut rest = text.trim();
 
@@ -86,10 +97,17 @@ fn selector(text: &str, nths: &mut Vec<Nth>, excluded_classes: &mut Vec<String>)
         let mut nth = |count: Count| -> Option<String> {
             let (a, b) = parse_nth(argument.as_deref()?)?;
             let wanted = Nth { count, a, b };
-            let index = nths.iter().position(|nth| *nth == wanted).unwrap_or_else(|| {
-                nths.push(wanted);
-                nths.len() - 1
-            });
+            let index = match nths.iter().position(|nth| *nth == wanted) {
+                Some(index) => index,
+                None if nths.len() < MAXIMUM_MARKERS => {
+                    nths.push(wanted);
+                    nths.len() - 1
+                }
+                None => {
+                    *capped = true;
+                    return None;
+                }
+            };
 
             Some(format!("[data-pj-n{index}]"))
         };
@@ -113,11 +131,17 @@ fn selector(text: &str, nths: &mut Vec<Nth>, excluded_classes: &mut Vec<String>)
                 {
                     return None;
                 }
-                let index =
-                    excluded_classes.iter().position(|known| known == class).unwrap_or_else(|| {
+                let index = match excluded_classes.iter().position(|known| known == class) {
+                    Some(index) => index,
+                    None if excluded_classes.len() < MAXIMUM_MARKERS => {
                         excluded_classes.push(class.to_owned());
                         excluded_classes.len() - 1
-                    });
+                    }
+                    None => {
+                        *capped = true;
+                        return None;
+                    }
+                };
                 format!("[data-pj-not-class-{index}]")
             }
             "link" | "visited" => String::new(),
@@ -191,8 +215,17 @@ pub fn rewrite(
                 base.to_owned()
             };
 
-            match selector(&base, nths, excluded_classes) {
+            let mut capped = false;
+
+            match selector(&base, nths, excluded_classes, &mut capped) {
                 Some(selector) => groups[bucket].push(selector),
+                None if capped => diagnostics.warn(
+                    "ignored_css",
+                    format!(
+                        "the style sheets use more than {MAXIMUM_MARKERS} different :nth-* or :not() pseudo-classes; the rules past them are ignored"
+                    ),
+                    "Use fewer different :nth-child(), :nth-of-type() and :not(.class) selectors, or classes instead.",
+                ),
                 None => diagnostics.warn(
                     "ignored_css",
                     format!("the selector {} is not supported; its rule is ignored", part.chars().take(60).collect::<String>()),
@@ -228,14 +261,27 @@ fn matches(a: i32, b: i32, index: i32) -> bool {
 
 /// Gives every element the attributes its structural pseudo-classes stand for, in one pass over
 /// the children of each element.
-pub fn mark(elements: &mut [Element], nths: &[Nth], excluded_classes: &[String]) {
+/// Each attribute added is charged to the budget; once it is spent marking stops, and the caller
+/// refuses the document.
+pub fn mark(
+    elements: &mut [Element],
+    nths: &[Nth],
+    excluded_classes: &[String],
+    budget: &mut StyleBudget,
+) {
     for (index, class) in excluded_classes.iter().enumerate() {
         for element in elements.iter_mut().filter(|element| !element.name.is_empty()) {
+            if budget.spent() {
+                return;
+            }
             let has_class = element
                 .attribute("class")
                 .is_some_and(|classes| classes.split(' ').any(|known| known == class));
             if !has_class {
-                element.attributes.push((format!("data-pj-not-class-{index}"), String::new()));
+                let name = format!("data-pj-not-class-{index}");
+
+                budget.charge(PROPERTY_COST + name.len());
+                element.attributes.push((name, String::new()));
             }
         }
     }
@@ -319,7 +365,11 @@ pub fn mark(elements: &mut [Element], nths: &[Nth], excluded_classes: &[String])
                 }
             }
 
+            budget.charge(added.iter().map(|name| PROPERTY_COST + name.len()).sum());
             elements[child].attributes.extend(added.into_iter().map(|name| (name, String::new())));
+        }
+        if budget.spent() {
+            return;
         }
     }
 }
@@ -424,7 +474,7 @@ mod tests {
         let classes = ["x".to_owned(), "z".to_owned()];
         let (mut linear, mut quadratic) = (elements.clone(), elements);
 
-        mark(&mut linear, &nths, &classes);
+        mark(&mut linear, &nths, &classes, &mut crate::css::StyleBudget::new(usize::MAX));
         mark_quadratic(&mut quadratic, &nths, &classes);
 
         assert!(linear.len() > 6_000);

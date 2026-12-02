@@ -263,7 +263,12 @@ fn compile_within(
         })
         .collect();
 
-    selectors::mark(&mut elements, &nths, &excluded_classes);
+    selectors::mark(&mut elements, &nths, &excluded_classes, &mut budget);
+
+    if budget.spent() {
+        too_many_styles(&mut diagnostics);
+        return Err(diagnostics);
+    }
 
     let mut declared: Vec<HashMap<String, Declared>> = vec![HashMap::new(); elements.len()];
     let mut before: Vec<HashMap<String, Declared>> = vec![HashMap::new(); elements.len()];
@@ -1290,6 +1295,37 @@ mod tests {
 
         assert_eq!(messages(inline.clone(), 500), Err(vec![styled_message.to_owned()]));
         assert_eq!(messages(inline, 20_000), Ok(()));
+
+        // Structural pseudo-classes mark every element they match with an attribute; at most 64
+        // different ones of each kind are read.
+        let nth: String =
+            (0..1_000).map(|k| format!("p:nth-child(n+{k}) {{ color: red }}")).collect();
+        let not: String = (0..1_000).map(|k| format!("p:not(.c{k}) {{ color: red }}")).collect();
+
+        for rules in [nth, not] {
+            let marked = format!("<style>{rules}</style>{}", "<p>x".repeat(2_000));
+
+            assert_eq!(
+                messages(marked.clone(), 500),
+                Err(vec![
+                    "ignored_css: the style sheets use more than 64 different :nth-* or :not() \
+                     pseudo-classes; the rules past them are ignored"
+                        .to_owned(),
+                    styled_message.to_owned()
+                ])
+            );
+            assert_eq!(messages(marked, 20_000), Ok(()));
+        }
+
+        // A long variable resolved for every element.
+        let variable = format!(
+            "<style>:root {{ --x: {} }} * {{ font-family: var(--x), serif }}</style>{}",
+            "a".repeat(20_000),
+            "<p>x".repeat(2_000)
+        );
+
+        assert_eq!(messages(variable.clone(), 500), Err(vec![styled_message.to_owned()]));
+        assert_eq!(messages(variable, 20_000), Ok(()));
 
         // Each list item becomes several layout nodes: far more than 1 000 for 1 000 items.
         let list = format!("<ul>{}</ul>", "<li>a".repeat(1_000));
