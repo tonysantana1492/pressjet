@@ -106,7 +106,10 @@ impl Store {
             if files + count <= MAX_FILES_PER_SCOPE && bytes + size <= MAX_BYTES_PER_SCOPE {
                 break;
             }
-            let Some(index) = self.entries.iter().position(|e| e.scope == scope) else { break };
+            let Some(index) = self.entries.iter().position(|e| e.scope == scope) else {
+                // Nothing of this scope is left to evict; the size check above bounds the rest.
+                break;
+            };
             if let Some(entry) = self.entries.remove(index) {
                 self.size -= entry.file.bytes.len();
             }
@@ -230,5 +233,50 @@ mod tests {
         assert!(store.get(&second, &a).is_ok());
         assert!(store.get(&third, &a).is_ok());
         assert!(store.size <= MAX_BYTES_PER_SCOPE);
+    }
+
+    #[test]
+    fn the_shared_cap_evicts_the_oldest_entry_overall() {
+        let mut store = Store::default();
+        let keys: Vec<_> = (0..9)
+            .map(|i| {
+                let name = format!("key-{i}");
+                KeyRing::single(&name, None).find(&name).unwrap()
+            })
+            .collect();
+        let mut first = None;
+        for key in &keys[..8] {
+            for _ in 0..MAX_FILES_PER_SCOPE {
+                let id = publish_one(&mut store, key, 5);
+                first.get_or_insert(id);
+            }
+        }
+        assert_eq!(store.entries.len(), MAX_FILES);
+        let first = first.unwrap();
+        assert!(store.get(&first, &keys[0]).is_ok());
+        publish_one(&mut store, &keys[8], 5);
+        assert_eq!(store.entries.len(), MAX_FILES);
+        assert!(store.get(&first, &keys[0]).is_err());
+        assert_eq!(store.size, MAX_FILES * 5);
+    }
+
+    #[test]
+    fn the_shared_byte_cap_evicts_the_oldest_entry_overall() {
+        let mut store = Store::default();
+        let keys: Vec<_> = (0..5)
+            .map(|i| {
+                let name = format!("key-{i}");
+                KeyRing::single(&name, None).find(&name).unwrap()
+            })
+            .collect();
+        let first = publish_one(&mut store, &keys[0], MAX_BYTES_PER_SCOPE);
+        for key in &keys[1..4] {
+            publish_one(&mut store, key, MAX_BYTES_PER_SCOPE);
+        }
+        assert_eq!(store.size, MAX_BYTES);
+        publish_one(&mut store, &keys[4], MAX_BYTES_PER_SCOPE);
+        assert!(store.get(&first, &keys[0]).is_err());
+        assert_eq!(store.size, MAX_BYTES);
+        assert_eq!(store.entries.len(), 4);
     }
 }

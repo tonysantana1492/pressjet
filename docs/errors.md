@@ -38,7 +38,7 @@ The SDKs raise these as typed errors with the same fields, and retry the ones ma
 | <a id="signing-not-configured"></a>`signing_not_configured` | 501 | The server has no signing certificate. | Configure `PRESSJET_SIGNING_P12_BASE64`. |
 | <a id="invalid-request"></a>`invalid_request` | 400 | The body is not JSON, lacks `"version": 1`, or has an unknown field. | Read `detail`. |
 | <a id="invalid-document"></a>`invalid_document` | 422 | The document, flow, PDF or options cannot be rendered: an unknown style, a misplaced node, a corrupt image or PDF. | Read `detail`; validate against [the schema](../spec/document.schema.json). |
-| <a id="limit-exceeded"></a>`limit_exceeded` | 422 | The request is valid but exceeds a server limit: pages, nodes, pixels or output size. | Split the document or raise the limit on your server. |
+| <a id="limit-exceeded"></a>`limit_exceeded` | 422 | The request is valid but exceeds a server limit: pages, nodes, pixels or output size, or an MCP artifact (or group) over 16 MiB or 32 files. | Split the document or raise the limit on your server. |
 | <a id="render-timeout"></a>`render_timeout` | 504 | Rendering (with its wait in the queue) passed `PRESSJET_TIMEOUT_MS`. The worker was replaced. | Retried. Simplify the document or raise the deadline. |
 | <a id="render-failed"></a>`render_failed` | 502 | The worker stopped, usually by hitting its memory cap. | Retried. Raise `PRESSJET_WORKER_HEAP_MB` or shrink images. |
 | <a id="internal-error"></a>`internal_error` | 500 | A bug. | Report it with the `requestId`. |

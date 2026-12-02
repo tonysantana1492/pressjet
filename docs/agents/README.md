@@ -75,8 +75,11 @@ Tools run with the key's existing operation permissions, rate limit and admissio
 Signing requires the server's certificate and permission to sign. Browser clients also need an
 origin listed for their key. Files belong to the credential that created them. With authentication
 disabled, callers share one anonymous identity. Tool calls and downloads use the server's memory.
-Each instance keeps up to 256 files or 64 MiB of artifacts for at most five minutes. Older links can
-expire sooner under pressure or on restart. Route the render and subsequent reads to the same
+Each key may hold up to 32 files and 16 MiB of artifacts, and each instance up to 256 files and
+64 MiB, for at most five minutes. When a key goes over its limit its own oldest files are removed
+first; another key's files are removed only when the instance limit is reached. A single artifact
+or group of artifacts over 16 MiB is refused with 422 `limit_exceeded`. Older links can expire
+sooner under pressure or on restart. Route the render and subsequent reads to the same
 instance in a multi-replica deployment, and download any file you need to retain.
 
 ## The three pieces

@@ -16,6 +16,9 @@ All notable changes are listed here. The format follows
 
 ### Changed
 
+- MCP artifacts have a per-key quota of 32 files and 16 MiB (instance totals stay 256 files and
+  64 MiB). Going over it removes that key's own oldest files first, and one artifact or group over
+  the quota is refused with 422 `limit_exceeded`.
 - GitHub releases queue verified npm publication of the WebAssembly SDK through a trusted publisher.
 - One client address may hold at most 64 open connections
   (`PRESSJET_MAX_CONNECTIONS_PER_ADDRESS`; an IPv6 `/64` counts as one address, `0` turns it
