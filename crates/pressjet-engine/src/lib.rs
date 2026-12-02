@@ -37,6 +37,7 @@ mod raster;
 mod redact;
 mod sign;
 mod signing_flow;
+mod stamp;
 mod template;
 mod verification;
 
@@ -58,6 +59,11 @@ pub use sign::{ApprovalChain, Identity, Signer, sign_pdf};
 pub use signing_flow::valid_signing_name;
 #[doc(hidden)]
 pub use signing_flow::{MAX_SIGNING_PARTICIPANTS, SigningField, SigningMark};
+pub use stamp::{
+    MAX_STAMP_IMAGE_BYTES, MAX_STAMP_IMAGE_PIXELS, MAX_STAMP_IMAGES, MAX_STAMP_MARKS,
+    MAX_STAMP_PDF_BYTES, MAX_WATERMARK_CHARS, StampContent, StampError, StampMark, StampRequest,
+    stamp,
+};
 pub use template::{expand_template, template_text_fields, validate_template};
 
 /// The version of the request body format this engine reads (the `version` field).
