@@ -45,14 +45,12 @@ CHANNEL = 32
 TOLERANT_MARGIN = 0.0002
 WORD_MARGIN = 0.25
 
-# The Gotenberg form: the CSS page size, backgrounds printed, no margins added to the CSS ones.
+# The Gotenberg form: the CSS page size and backgrounds printed. No margin fields: a fixture's
+# @page margins apply, and one without them gets Gotenberg's defaults (Chromium's print margins,
+# which Pressjet's 0.4 in default follows).
 FORM = {
     "preferCssPageSize": "true",
     "printBackground": "true",
-    "marginTop": "0",
-    "marginBottom": "0",
-    "marginLeft": "0",
-    "marginRight": "0",
 }
 
 
@@ -113,8 +111,13 @@ def regressions(old, new):
 
 
 def improvements(old, new):
-    """The ratchet's measures (`tolerant`, `word_delta_pt`) that improved beyond their margins."""
+    """What the ratchet records: page counts or text that now match Chromium and did not, and
+    `tolerant` or `word_delta_pt` improved beyond their margins."""
     found = []
+    if old["pages"][0] != old["pages"][1] and new["pages"][0] == new["pages"][1]:
+        found.append(f"pages {new['pages'][0]} = {new['pages'][1]} (were {old['pages'][0]} != {old['pages'][1]})")
+    if not old["text"] and new["text"]:
+        found.append("text now the same")
     if _worse(new["tolerant"], old["tolerant"], TOLERANT_MARGIN):
         found.append(f"tolerant {old['tolerant']:.4%} -> {new['tolerant']:.4%}")
     if _worse(new["word_delta_pt"], old["word_delta_pt"], WORD_MARGIN):

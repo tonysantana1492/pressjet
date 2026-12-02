@@ -55,6 +55,8 @@ FAKE_RENDERER = textwrap.dedent("""\
         box[2] += 1
     if "drop_word" in MODES:
         del page["words"][2]
+    if "garble_text" in MODES:  # pdftotext reads other text from the same words and pixels
+        page["text"] = "Invoice Freight charges"
     if "extra_page" in MODES:
         scene["pages"].append(json.loads(json.dumps(page)))
     with open(out, "w") as f:
@@ -76,7 +78,7 @@ class FakePoppler:
         return len(self._scene(pdf)["pages"])
 
     def text(self, pdf):
-        return [" ".join(w["text"] for w in p["words"]) + "\n" for p in self._scene(pdf)["pages"]]
+        return [p.get("text", " ".join(w["text"] for w in p["words"])) + "\n" for p in self._scene(pdf)["pages"]]
 
     def words(self, pdf):
         pages = []
@@ -279,6 +281,27 @@ class GateTest(unittest.TestCase):
         self.assertIn("fx ok ratcheted", self.line(output))
         self.assertEqual(json.loads(self.baseline.read_text())["fixtures"]["fx"]["tolerant"], 0.0)
 
+    def test_ratchet_records_page_counts_that_come_to_match(self):
+        # Words still differ (inf) and the pixels of the shared page are unchanged; only the
+        # page count improves.
+        self.record("extra_page+drop_word")
+        code, output, _ = self.run_tool("ratchet", self.renderer("drop_word"))
+        self.assertEqual(code, 0, output)
+        self.assertIn("fx ok ratcheted pages 1 = 1", self.line(output))
+        self.assertEqual(json.loads(self.baseline.read_text())["fixtures"]["fx"]["pages"], [1, 1])
+        # Now recorded, a return to an extra page fails the check.
+        code, output, _ = self.run_tool("check", self.renderer("extra_page+drop_word"))
+        self.assertEqual(code, 1, output)
+        self.assertIn("pages 2 != 1 (were equal)", self.line(output))
+
+    def test_ratchet_records_text_that_comes_to_match(self):
+        self.record("garble_text")
+        self.assertFalse(json.loads(self.baseline.read_text())["fixtures"]["fx"]["text"])
+        code, output, _ = self.run_tool("ratchet", self.renderer())
+        self.assertEqual(code, 0, output)
+        self.assertIn("fx ok ratcheted text now the same", self.line(output))
+        self.assertTrue(json.loads(self.baseline.read_text())["fixtures"]["fx"]["text"])
+
     def test_ratchet_leaves_an_unchanged_fixture(self):
         self.record("colour")
         before = self.baseline.read_text()
@@ -363,9 +386,11 @@ class ReferenceTest(unittest.TestCase):
             self.assertTrue(content_type.startswith("multipart/form-data"))
             self.assertIn(b'name="files"; filename="index.html"', body)
             self.assertIn(b"<p>a</p>", body)
-            for name, value in (("preferCssPageSize", "true"), ("printBackground", "true"), ("marginTop", "0"),
-                                ("marginBottom", "0"), ("marginLeft", "0"), ("marginRight", "0")):
+            for name, value in (("preferCssPageSize", "true"), ("printBackground", "true")):
                 self.assertIn(f'name="{name}"\r\n\r\n{value}\r\n'.encode(), body)
+            # No margin fields: Gotenberg's defaults (Chromium's print margins) apply where the
+            # CSS sets no @page margin.
+            self.assertNotIn(b'name="margin', body)
             self.assertTrue(body.endswith(f"--{boundary}--\r\n".encode()))
 
     def test_reference_reports_a_failed_conversion(self):

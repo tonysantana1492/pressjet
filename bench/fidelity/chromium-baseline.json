@@ -7,7 +7,7 @@
   },
   "fixtures": {
     "notice": {
-      "reference": "0e12ca97fbefa559b13d3e27d9331d03c42113dc8422e357d6950422cb567cfe",
+      "reference": "b3e1d44ea59019bc40841c3dd80dfe77d1a9260a9528ecb98ab96c503d396532",
       "pages": [
         2,
         2
@@ -18,7 +18,7 @@
       "word_delta_pt": 0.7487
     },
     "addendum": {
-      "reference": "25755690c44ed5ce37af0d7be455c8cee8f054382b7467b03d575063d13ece1a",
+      "reference": "327785fc0321a47c824d595ad65f0434709cf2a1db1fade33127e9da22b6402a",
       "pages": [
         4,
         4
@@ -29,7 +29,7 @@
       "word_delta_pt": 0.9195
     },
     "lease10": {
-      "reference": "39e0d51260567bb080f22730fc95c927ae11c32a9ed48d3bca9ddfe885854da8",
+      "reference": "9505a91c7cab4d472906f7104cf2261b18b0e05f3fbc19aea62867bd275b07ac",
       "pages": [
         10,
         10
@@ -40,7 +40,7 @@
       "word_delta_pt": 9.6338
     },
     "lease20": {
-      "reference": "d0714810cc8085c793c4e7e90654dcaa0cfa969be91fd4c872f18d795d87da66",
+      "reference": "cc62da05171d1a708618c24745430c21c2bbbb3b28e704341fefb31289beab93",
       "pages": [
         20,
         20
@@ -51,7 +51,7 @@
       "word_delta_pt": 9.6338
     },
     "lease50": {
-      "reference": "21c0433c73176a4b2e71493695da362dce22505317dd670c8619bcc76459719d",
+      "reference": "966d6cb75c36a45843c8cd2113760b4e9ff08c3f4746c4b713d4098a1a71e004",
       "pages": [
         47,
         47
@@ -62,7 +62,7 @@
       "word_delta_pt": 9.6338
     },
     "table-80-rows": {
-      "reference": "4b3c9148e9ddcb150f4b2b0b9f63046cd49dcb9ac26608f69f18bad7b54d8f2c",
+      "reference": "faaf7fdb5826ff624dd3709c28776653fa0ae95d661011f388aea275f1ac7661",
       "pages": [
         3,
         3
@@ -73,7 +73,7 @@
       "word_delta_pt": "inf"
     },
     "site-html": {
-      "reference": "3a51e66e10b56453e42a4e2932bdb1715f49e3d5bb22c89a226a872f745e9410",
+      "reference": "b4fa585e77c506e89db8a92a7e0be36844d1760f3e49dc657dbb9edaeea33d0c",
       "pages": [
         1,
         1
@@ -84,7 +84,7 @@
       "word_delta_pt": 5.6464
     },
     "statement": {
-      "reference": "de77f1038013cda441f642eeb84083e9d4a1158a3c251e18053f00b43d4e9091",
+      "reference": "6fd2ee9b0a36c82bacb5b2eeed1285df49182fdc0cbe4352c22f5b11deeaa858",
       "pages": [
         2,
         2
@@ -95,29 +95,29 @@
       "word_delta_pt": "inf"
     },
     "intake": {
-      "reference": "01940054e9387db4e21b69886e58f467103aec55b675e34c96d1e0718cbe69a2",
+      "reference": "b6814e5dea8f292908f3d8782e1c56c4330e75cf67087fec363b05579a142124",
       "pages": [
         1,
         1
       ],
       "text": false,
-      "strict": 0.03752187,
-      "tolerant": 0.03357358,
+      "strict": 0.03542832,
+      "tolerant": 0.03173432,
       "word_delta_pt": "inf"
     },
     "simple-invoice": {
-      "reference": "9f879e6f00d7f4233de810724d929b2b6c6db4f2ee5e43c8b09f9d2833fd2abf",
+      "reference": "257797b4ecb619e0997fabf9eec8f69aa40bef9f4cff7b7dc0c191f93d7a2b1f",
       "pages": [
         1,
         1
       ],
       "text": true,
-      "strict": 0.01319981,
-      "tolerant": 0.01158491,
-      "word_delta_pt": 40.1128
+      "strict": 0.01221054,
+      "tolerant": 0.01060699,
+      "word_delta_pt": 12.3628
     },
     "table-auto-widths": {
-      "reference": "5119a1b19cc4946eb79a17eb9bc18aa1bbe7b9d3bacfa027575c8740d9f78e5b",
+      "reference": "7e341deba961dfeb7fdb685cca3766b478e8e82673b3d055cb82f169bad131b7",
       "pages": [
         1,
         1
@@ -128,7 +128,7 @@
       "word_delta_pt": "inf"
     },
     "table-rowspan": {
-      "reference": "6850b61998d00c2a6399014a9ca967e77195dda70ce3afc2c225d879dcc76812",
+      "reference": "f1f33791bb2d9be95f2ca0aad73ebf65571fe2162a519e4d82d651a8882435be",
       "pages": [
         1,
         1
@@ -139,7 +139,7 @@
       "word_delta_pt": "inf"
     },
     "table-page-break": {
-      "reference": "156d02477f590a5c0b38a0a41c80bf01bb8b1039f33f722c8cfc9009293e1a14",
+      "reference": "d0515075e18a06235da42af07e9f56abb4a163cf16d5ea44c6161d63661dab74",
       "pages": [
         3,
         3
@@ -150,7 +150,7 @@
       "word_delta_pt": "inf"
     },
     "mixed-font-baseline": {
-      "reference": "1ce269d4f1bd3ca2393eb428ba84a8f2c264408ea0a851d25e7d2351625a736b",
+      "reference": "15998bc818dc728e0271ae70d6b049d7a2cb53ed288986391fdc3b8898be7634",
       "pages": [
         1,
         1
@@ -161,7 +161,7 @@
       "word_delta_pt": 14.2015
     },
     "inline-image": {
-      "reference": "0b81c8322a23f1e52417b2e3f99e3e3cec880bbabee7806e21bdc3ac999e624f",
+      "reference": "c5afc9bbe612bc914aa6beafdb50f7c9abc856be7390ac07c42506640f6f3b21",
       "pages": [
         1,
         1
@@ -172,7 +172,7 @@
       "word_delta_pt": 8.9023
     },
     "inline-svg": {
-      "reference": "979f4bfae1203f9ced92c54f7809482f2ee06e4e12cbd5b822241e2917d4185e",
+      "reference": "cdf265c7ccbc00803fc72171e0edde0279f8741bba4f29243e142077f992fd3a",
       "pages": [
         1,
         1
@@ -183,7 +183,7 @@
       "word_delta_pt": 5.6629
     },
     "floats": {
-      "reference": "b536e1083797441326ed702f4d909c88a8155548a5c9a45f562aa11df3a5a151",
+      "reference": "c383b591f5f9e6120f9f2d1c38d42121cddb2c3113403195feef3f1e722f50f7",
       "pages": [
         1,
         1
@@ -194,7 +194,7 @@
       "word_delta_pt": "inf"
     },
     "margin-boxes": {
-      "reference": "096fc323b29f8e538d4e83795709cdf2021907088e3e39ceb743498fabd96560",
+      "reference": "0a4f1897e925c4306a451ae70cc74e275670a2f7e441e713c49ca03a1136d5df",
       "pages": [
         3,
         3
@@ -205,7 +205,7 @@
       "word_delta_pt": "inf"
     },
     "lists-nested": {
-      "reference": "624a971d554d3833ee6a00572f2fbc1957aa1f0cf1e9feb3e24ebd19c98d9af6",
+      "reference": "73947327aea50b4406cfa0bad030a332ad52fdacf59e930127d75926bfdc13f6",
       "pages": [
         1,
         1
@@ -216,7 +216,7 @@
       "word_delta_pt": "inf"
     },
     "justify-hyphenate": {
-      "reference": "14737f9872810a370eb62f52f33e9241c8566aead6f8d92310d877acfe52249c",
+      "reference": "1303179862ac7214a8094e4491aa66ec7c55ef15290f28ef510dfe5c5d1d9515",
       "pages": [
         1,
         1
@@ -227,18 +227,18 @@
       "word_delta_pt": "inf"
     },
     "rtl-arabic-hebrew": {
-      "reference": "783d8ed0a590a5e0dbcd491715dc02a590000e9988314747730d059dd8a77157",
+      "reference": "1f7e078dc2a2edf46d6fa3ce9a5dc07e247f9e96d53b67cdfa41705d97ae6257",
       "pages": [
         1,
         1
       ],
       "text": false,
-      "strict": 0.0328842,
-      "tolerant": 0.02869752,
+      "strict": 0.03259203,
+      "tolerant": 0.02843924,
       "word_delta_pt": "inf"
     },
     "borders-radius-backgrounds": {
-      "reference": "7cddee1d079eaf504d3b76d3a8db422eff0c10abaf18104e0b006c6bb17b93e8",
+      "reference": "ae33598627d48591aab168c5b8144d223768878cee85a018849867ef83bb608a",
       "pages": [
         1,
         1

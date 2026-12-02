@@ -306,7 +306,7 @@ Chromium's rendering and fails a change that moves a fixture further away.
 `crates/pressjet-engine/fonts/*.ttf` copied to `/usr/local/share/fonts` and `fc-cache` run (the
 build context is the fonts directory, so nothing else is sent). It starts the image on a random
 loopback port, posts each fixture as `index.html` to `/forms/chromium/convert/html` with
-`preferCssPageSize=true`, `printBackground=true` and all four margins `0`, writes the PDFs, stops
+`preferCssPageSize=true` and `printBackground=true` and no margin fields, writes the PDFs, stops
 the container and records `reference/VERSION.json`:
 
     {"gotenberg": "9.10.3", "chromium": "156.0.8078.108",
@@ -314,17 +314,20 @@ the container and records `reference/VERSION.json`:
 
 (`gotenberg` from the service's `/version`, `chromium` from `chromium --version` inside the
 container, `image` from the Dockerfile's `FROM`). Every fixture embeds its images as data: URIs, so
-the page is the only file sent. Faces the bundled fonts lack (DejaVu Sans Bold, DejaVu Sans Mono)
-come from the Gotenberg image's own fonts. Chromium stamps a creation date into each PDF, so
+the page is the only file sent. Chromium stamps a creation date into each PDF, so
 regenerated references differ in bytes; `chromium-baseline.json` records each reference's sha256 and
 `check` fails a fixture whose reference changed until `record` is run again.
 
-Margins `0` matter only where the CSS sets no `@page` margin: `intake` and `simple-invoice` (no
-`@page` rule) are then drawn from the page edge by Chromium but 0.4 in from it by Pressjet (its
-default, Chromium's own default print margin). With Gotenberg's default margins instead,
-`simple-invoice` measured `tolerant` 1.06 % and `word_delta_pt` 12.4 (against 1.16 % and 40.1
-below) and `intake` 3.17 % (against 3.36 %). Every other fixture sets its `@page` margins, which
-Chromium uses instead of the form's.
+Without margin fields a fixture's `@page` margins apply, and a fixture without them (`intake`,
+`simple-invoice`) gets Gotenberg's default margins, Chromium's print margins, which Pressjet's 0.4 in
+default follows. (Forcing margins `0` drew those two from the page edge: `simple-invoice` then
+measured `word_delta_pt` 40.1 instead of 12.4.)
+
+The twelve fixtures in `fixtures/html` use only faces the engine bundles (DejaVu Sans in its regular
+face only: `rtl-arabic-hebrew` sets its table headers in normal weight). One existing repository
+fixture does not, a known divergence that stays in its score: `intake` (`examples/forms/intake.html`)
+has a generic `monospace` run that Chromium draws in DejaVu Sans Mono from the Gotenberg image's
+system fonts. Every other reference uses only bundled faces (`pdffonts`).
 
 ### Score
 
@@ -332,7 +335,8 @@ Chromium uses instead of the form's.
 
 - `pages`: candidate and reference page counts;
 - `text`: whether `pdftotext` gives the same text with whitespace collapsed (page and line breaks
-  ignored);
+  ignored); this field is not a distance but what `check` and `ratchet` use to tell when the text
+  matched Chromium;
 - `strict`: the fraction of pixels that differ in any channel, and `tolerant`: the fraction that
   differ by more than **32** in some channel, both rasterized with `pdftoppm -r 144` over the
   pages both PDFs have; a pair of pages of different sizes (Chromium's A4 is 594.96 × 841.92 pt,
@@ -363,9 +367,10 @@ for every page both PDFs have (Chromium, the candidate, and Chromium faded with 
 without an entry and a fixture whose reference changed.
 
 `ratchet <bin>` runs the same check and rewrites the entry of a fixture only when nothing got worse
-and `tolerant` or `word_delta_pt` improved by more than its margin, so later changes are held to
-the better score; a fixture that got better on one measure and worse on another fails and keeps its
-entry. It exits non-zero when any fixture fails.
+and something improved: `tolerant` or `word_delta_pt` by more than its margin, or the page count or
+the text now matching Chromium where it did not; later changes are then held to the better entry; a
+fixture that got better on one measure and worse on another fails and keeps its entry. It exits
+non-zero when any fixture fails.
 
 Fixtures known to differ from Chromium by design stay in and only record their distance:
 `margin-boxes` uses `string-set` and running elements in page margin boxes, and
@@ -383,8 +388,8 @@ Fixtures known to differ from Chromium by design stay in and only record their d
 | table-80-rows | 3 / 3 | differs | 3.48 % | 2.99 % | inf |
 | site-html | 1 / 1 | same | 4.34 % | 3.71 % | 5.646 |
 | statement | 2 / 2 | differs | 8.30 % | 5.95 % | inf |
-| intake | 1 / 1 | differs | 3.75 % | 3.36 % | inf |
-| simple-invoice | 1 / 1 | same | 1.32 % | 1.16 % | 40.113 |
+| intake | 1 / 1 | differs | 3.54 % | 3.17 % | inf |
+| simple-invoice | 1 / 1 | same | 1.22 % | 1.06 % | 12.363 |
 | table-auto-widths | 1 / 1 | differs | 5.93 % | 3.85 % | inf |
 | table-rowspan | 1 / 1 | differs | 5.14 % | 4.70 % | inf |
 | table-page-break | 3 / 3 | differs | 12.38 % | 11.21 % | inf |
@@ -395,7 +400,7 @@ Fixtures known to differ from Chromium by design stay in and only record their d
 | margin-boxes | 3 / 3 | differs | 0.89 % | 0.72 % | inf |
 | lists-nested | 1 / 1 | differs | 3.92 % | 3.36 % | inf |
 | justify-hyphenate | 1 / 1 | differs | 5.21 % | 4.21 % | inf |
-| rtl-arabic-hebrew | 1 / 1 | differs | 3.29 % | 2.87 % | inf |
+| rtl-arabic-hebrew | 1 / 1 | differs | 3.26 % | 2.84 % | inf |
 | borders-radius-backgrounds | 1 / 1 | differs | 14.05 % | 8.37 % | inf |
 
 Worst five by `tolerant`, the input to Phase F:
@@ -408,6 +413,6 @@ Worst five by `tolerant`, the input to Phase F:
 
 The three leases are one document family (`bench/leases`) with the same worst word, so they very
 likely share a cause; next come `addendum` 7.77 % (the same family) and `floats` 7.72 %. Of the
-fixtures whose words all match, `simple-invoice` (40.1 pt, mostly the margin difference above),
-`mixed-font-baseline` (14.2 pt) and the leases (9.6 pt) are furthest; twelve fixtures have
+fixtures whose words all match, `mixed-font-baseline` (14.2 pt), `simple-invoice` (12.4 pt) and
+the leases (9.6 pt) are furthest; twelve fixtures have
 `word_delta_pt` `inf`.
