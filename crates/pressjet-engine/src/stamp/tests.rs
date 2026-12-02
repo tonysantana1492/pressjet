@@ -382,6 +382,61 @@ fn marks_ignore_the_page_graphics_state() {
 }
 
 #[test]
+fn marks_ignore_content_that_leaves_a_save_open() {
+    let image = png(8, 8, MAGENTA);
+    let split = |doc: &mut Document| {
+        let first = doc.add_object(Stream::new(dictionary! {}, b"3 0 0 3 0 0 cm q".to_vec()));
+        let second = doc.add_object(Stream::new(dictionary! {}, b"q 0 0 1 rg".to_vec()));
+        let page = page_id(doc);
+        doc.get_dictionary_mut(page)
+            .unwrap()
+            .set("Contents", vec![Object::Reference(first), Object::Reference(second)]);
+    };
+    let pdfs = [
+        build(0, 1.0, |doc, _| with_content(doc, b"3 0 0 3 0 0 cm q")),
+        build(0, 1.0, |doc, _| with_content(doc, b"3 0 0 3 0 0 cm q q 2 0 0 2 0 0 cm")),
+        build(0, 1.0, |doc, _| with_content(doc, b"q Q 3 0 0 3 0 0 cm q")),
+        build(90, 1.0, |doc, _| split(doc)),
+    ];
+    for pdf in pdfs {
+        let out = stamp_images(&pdf, &[&image], &[image_mark(40.0, 30.0, 60.0, 60.0, 0)]);
+        assert_box(&shown(&out, 2.0), 2.0, (40.0, 30.0, 60.0, 60.0), MAGENTA);
+    }
+}
+
+#[test]
+fn refuses_page_content_it_cannot_read() {
+    let image = png(8, 8, MAGENTA);
+    let garbled = Stream::new(dictionary! { "Filter" => "NoSuchDecode" }, b"q".to_vec());
+    let pdfs = [
+        build(0, 1.0, |doc, _| with_content(doc, b"0 0 1 rg ] 10 10 5 5 re f")),
+        // A `Q` with nothing of the page's to restore would restore the stamp's own save, and
+        // the page would no longer draw as its preview.
+        build(0, 1.0, |doc, _| with_content(doc, b"q Q Q 3 0 0 3 0 0 cm q")),
+        build(0, 1.0, move |doc, _| {
+            let contents = doc.add_object(garbled);
+            let page = page_id(doc);
+            doc.get_dictionary_mut(page).unwrap().set("Contents", contents);
+        }),
+        build(0, 1.0, |doc, _| with_content(doc, &b"n\n".repeat(paint::MAX_CONTENT_OPERATORS + 1))),
+    ];
+    for pdf in pdfs {
+        assert_eq!(
+            stamp(
+                &pdf,
+                &StampRequest {
+                    images: &[&image],
+                    marks: &[image_mark(40.0, 30.0, 60.0, 60.0, 0)],
+                    watermark: None
+                },
+                &LIMITS
+            ),
+            Err(StampError::UnsupportedPage)
+        );
+    }
+}
+
+#[test]
 fn marks_follow_inherited_page_attributes() {
     let pdf = build(0, 1.0, |doc, _| {
         let page = page_id(doc);
