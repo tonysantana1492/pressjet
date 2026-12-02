@@ -15,6 +15,7 @@ import hashlib
 import json
 import os
 import pathlib
+import re
 import shutil
 import subprocess
 import sys
@@ -29,11 +30,14 @@ BASELINE = "c05ade5"
 
 # The visual-equivalence rule (README.md, "Gate A", calibrated there): a pixel differs when, in
 # some channel, it lies more than CHANNEL outside the range of the other render's pixels within
-# REACH pixels of the same place, in either direction; a page fails when more than PAGE of its
-# pixels differ or any TILE_SIZE square tile has more than TILE of its pixels differing; a word
-# fails when any edge of its box moves by more than WORD points.
+# REACH pixels of the same place, or when its colour lies more than HUE (RGB distance) from every
+# blend of two colours within REACH pixels in the other render (from its colour where that is
+# flat), in either direction; a page fails when more than PAGE of its pixels differ or any
+# TILE_SIZE square tile has more than TILE of its pixels differing; a word fails when any edge of
+# its box moves by more than WORD points.
 CHANNEL = 96
 REACH = 1
+HUE = 24
 PAGE = 0.0005
 TILE_SIZE = 16
 TILE = 0.04
@@ -49,8 +53,19 @@ BAND = 40
 RESOLUTION = 144
 
 
+COMMIT = re.compile(r"[0-9a-f]{7,40}")
+
+
+def checked_commit(commit):
+    """A commit id: 7 to 40 lowercase hex digits, so it is an immutable cache key, stays inside
+    the cache directory and cannot be read as a git option."""
+    if not isinstance(commit, str) or not COMMIT.fullmatch(commit):
+        raise ValueError(f"not a commit id (7-40 hex digits): {commit!r}")
+    return commit
+
+
 def baseline_binary(commit):
-    return BIN_CACHE / commit / "pressjet"
+    return BIN_CACHE / checked_commit(commit) / "pressjet"
 
 
 def sha256(path):
@@ -93,10 +108,10 @@ class Poppler:
 
 
 class Thresholds:
-    def __init__(self, channel=CHANNEL, reach=REACH, page=PAGE, tile_size=TILE_SIZE, tile=TILE, word=WORD,
+    def __init__(self, channel=CHANNEL, reach=REACH, hue=HUE, page=PAGE, tile_size=TILE_SIZE, tile=TILE, word=WORD,
                  band_width=BAND_WIDTH, band_segment=BAND_SEGMENT, band_slope=BAND_SLOPE, band=BAND):
-        self.channel, self.reach, self.page, self.tile_size, self.tile, self.word = (
-            channel, reach, page, tile_size, tile, word)
+        self.channel, self.reach, self.hue, self.page, self.tile_size, self.tile, self.word = (
+            channel, reach, hue, page, tile_size, tile, word)
         self.band_width, self.band_segment, self.band_slope, self.band = band_width, band_segment, band_slope, band
 
 
@@ -155,7 +170,7 @@ def compare_pdfs(baseline, candidate, poppler, limits, review_prefix=None, recor
     for number in range(1, base_pages + 1):
         a, b = poppler.raster(baseline, number), poppler.raster(candidate, number)
         diff = pixels.compare(a, b, channel=limits.channel, tile=limits.tile_size, reach=limits.reach,
-                              record=record)
+                              hue=limits.hue, record=record)
         if record:
             result.excess.append((a.width * a.height, diff.excess or []))
         if diff.size_mismatch:
@@ -276,15 +291,24 @@ class Gate:
             if require == "bytes":
                 yield fixture, candidate, "fail", f"pdf {digest[:12]} != {entry['pdf'][:12]}"
                 continue
-            yield (fixture, candidate) + self.visual(fixture, candidate, entry["baseline"])
+            yield (fixture, candidate) + self.visual(fixture, candidate, entry)
 
-    def visual(self, fixture, candidate, commit):
-        binary = pathlib.Path(self.baseline_bin(commit))
+    def visual(self, fixture, candidate, entry):
+        commit = entry["baseline"]
+        try:
+            binary = pathlib.Path(self.baseline_bin(checked_commit(commit)))
+        except ValueError as error:
+            return "error", f"golden.json baseline: {error}"
         if not binary.is_file():
             return "error", f"no baseline binary {binary}; run golden.py baseline {commit} on the host"
         baseline, error = self.render(binary, fixture, "baseline")
         if error:
             return "error", f"baseline {commit}: {error}"
+        # A baseline moved by accept-visual must still render the PDF that was accepted.
+        expected = entry.get("baseline_pdf")
+        if expected and sha256(baseline) != expected:
+            return "fail", (f"baseline {commit} renders {sha256(baseline)[:12]}, not the accepted "
+                            f"{expected[:12]}")
         for old in self.out.glob(f"{fixture['id']}-p*-diff.png"):
             old.unlink()
         try:
@@ -296,9 +320,17 @@ class Gate:
         return "ok", (f"visual {result.pages} pages, pixels {result.page_fraction:.4%}, "
                       f"tile {result.tile_fraction:.1%}, ink {result.band:.0f}, words {result.word_shift:.3f} pt")
 
+    def stale(self, golden):
+        """Reports golden.json entries whose fixture is no longer in the corpus."""
+        ids = {fixture["id"] for fixture in self.fixtures}
+        missing = [name for name in golden["fixtures"] if name not in ids]
+        for name in missing:
+            print(f"{name} fail in golden.json but not in the corpus")
+        return bool(missing)
+
     def check(self, binary, require):
         golden = self.load()
-        failed = False
+        failed = self.stale(golden)
         for fixture, _, status, detail in self.verify(binary, require, golden):
             print(f"{fixture['id']} {status} {detail}")
             failed |= status != "ok"
@@ -306,7 +338,7 @@ class Gate:
 
     def accept_bytes(self, binary):
         golden = self.load()
-        failed = changed = False
+        failed, changed = self.stale(golden), False
         for fixture, candidate, status, detail in self.verify(binary, "visual", golden):
             print(f"{fixture['id']} {status} {detail}")
             if status != "ok":
@@ -319,6 +351,8 @@ class Gate:
         return 1 if failed else 0
 
     def accept_visual(self, binary, fixture_id, reason, commit):
+        """`binary` must be a build of `commit`, from a clean tree: visual() checks later that the
+        commit's build still renders the accepted PDF."""
         golden = self.load()
         fixture = next((f for f in self.fixtures if f["id"] == fixture_id), None)
         if fixture is None:
@@ -328,7 +362,9 @@ class Gate:
         if error:
             print(f"{fixture_id} error {error}")
             return 1
-        golden["fixtures"][fixture_id] = {"baseline": commit, "pdf": sha256(candidate), "reason": reason}
+        digest = sha256(candidate)
+        golden["fixtures"][fixture_id] = {"baseline": commit, "pdf": digest, "baseline_pdf": digest,
+                                          "reason": reason}
         if golden["poppler"] is None:
             golden["poppler"] = self.poppler.version()
         self.save(golden)
@@ -337,18 +373,33 @@ class Gate:
 
 
 def current_commit(env):
-    if env.get("FIDELITY_COMMIT"):
-        return env["FIDELITY_COMMIT"]
-    result = subprocess.run(["git", "-C", str(ROOT), "rev-parse", "--short=7", "HEAD"], capture_output=True,
-                            text=True)
-    if result.returncode != 0:
-        raise SystemExit("golden.py: cannot tell the current commit; set FIDELITY_COMMIT")
-    return result.stdout.strip()
+    """The commit accept-visual records: FIDELITY_COMMIT (run.sh exports the host's HEAD) or git.
+    Refuses a tree with uncommitted changes (FIDELITY_DIRTY=1, or git status on the host), whose
+    output that commit could not reproduce; golden.json itself does not count."""
+    dirty = env.get("FIDELITY_DIRTY")
+    if dirty is None:
+        status = subprocess.run(["git", "-C", str(ROOT), "status", "--porcelain", "--", ".",
+                                 ":!bench/fidelity/golden.json"], capture_output=True, text=True)
+        dirty = "1" if status.returncode != 0 or status.stdout.strip() else "0"
+    if dirty != "0":
+        raise SystemExit("golden.py: the tree has uncommitted changes; commit them first so the recorded "
+                         "commit reproduces the accepted output")
+    commit = env.get("FIDELITY_COMMIT")
+    if not commit:
+        result = subprocess.run(["git", "-C", str(ROOT), "rev-parse", "--short=7", "HEAD"], capture_output=True,
+                                text=True)
+        if result.returncode != 0:
+            raise SystemExit("golden.py: cannot tell the current commit; set FIDELITY_COMMIT")
+        commit = result.stdout.strip()
+    try:
+        return checked_commit(commit)
+    except ValueError as error:
+        raise SystemExit(f"golden.py: {error}")
 
 
 def build_baseline(commit):
     """Builds `commit` with its scripts/build-binary.sh in a temporary worktree under target/."""
-    cached = baseline_binary(commit)
+    cached = baseline_binary(commit)  # refuses anything but a commit id
     if cached.is_file():
         print(f"{commit} ok cached {cached.relative_to(ROOT)}")
         return cached
@@ -369,8 +420,14 @@ def build_baseline(commit):
         shutil.copyfile(built, partial)
         partial.chmod(0o755)
         partial.replace(cached)
-    finally:
-        _remove_worktree(worktree)
+    except BaseException:
+        # The build's own error is the one to report; a failed cleanup is only mentioned.
+        try:
+            _remove_worktree(worktree)
+        except Exception as cleanup:  # noqa: BLE001
+            print(f"golden.py: could not remove {worktree}: {cleanup}", file=sys.stderr)
+        raise
+    _remove_worktree(worktree)
     print(f"{commit} ok built {cached.relative_to(ROOT)}")
     return cached
 
@@ -405,7 +462,11 @@ def main(argv=None, *, poppler=None, fixtures=None, golden_path=GOLDEN, out=None
     args = parser.parse_args(argv)
 
     if args.command == "baseline":
-        build_baseline(args.commit)
+        try:
+            build_baseline(args.commit)
+        except ValueError as error:
+            print(f"golden.py: {error}", file=sys.stderr)
+            return 2
         return 0
     if not env.get("PRESSJET_FIDELITY_CONTAINER") and not args.allow_host_poppler:
         print("golden.py: run inside the pinned image (bench/fidelity/run.sh) so poppler is the same everywhere, "
@@ -417,6 +478,9 @@ def main(argv=None, *, poppler=None, fixtures=None, golden_path=GOLDEN, out=None
     if fixtures is None:
         import build_corpus
         fixtures = build_corpus.load(out / "corpus")
+    if not fixtures:
+        print("golden.py: the corpus has no fixtures", file=sys.stderr)
+        return 1
     gate = Gate(fixtures, golden_path, out, poppler, baseline_bin)
     recorded = gate.load()["poppler"]
     header = f"# golden.py {args.command}; poppler {poppler.version()}"

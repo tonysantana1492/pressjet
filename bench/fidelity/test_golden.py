@@ -10,11 +10,13 @@ import json
 import os
 import pathlib
 import struct
+import subprocess
 import sys
 import tempfile
 import textwrap
 import unittest
 import zlib
+from unittest import mock
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import golden  # noqa: E402
@@ -30,6 +32,7 @@ SCENE = {
             {"name": "bar", "box": [48, 48, 200, 20], "rgb": [51, 102, 204]},
             {"name": "border", "box": [100, 300, 1, 40], "rgb": [0, 0, 0]},
             {"name": "rule", "box": [48, 400, 400, 0.5], "rgb": [221, 221, 221]},
+            {"name": "panel", "box": [300, 500, 200, 200], "rgb": [128, 128, 128]},
         ],
         "words": [
             {"text": "Invoice", "box": [48, 100, 40, 10]},
@@ -64,6 +67,11 @@ FAKE_RENDERER = textwrap.dedent("""\
         page["words"][1]["box"][0] += 0.6
     elif MODE == "drop_border":
         page["rects"] = [r for r in page["rects"] if r["name"] != "border"]
+    elif MODE == "hue_panel":
+        page["rects"][-1]["rgb"] = [191, 96, 96]  # same channel sum as the grey
+    elif MODE == "red_text":
+        for w in page["words"]:
+            w["rgb"] = [64, 0, 0]
     elif MODE == "drop_rule":
         page["rects"] = [r for r in page["rects"] if r["name"] != "rule"]
     elif MODE == "colour":
@@ -110,7 +118,7 @@ class FakePoppler:
         for rect in page["rects"]:
             fill(rect["box"], rect["rgb"])
         for word in page["words"]:
-            fill(word["box"], [0, 0, 0])
+            fill(word["box"], word.get("rgb", [0, 0, 0]))
         for x, y, rgb in page.get("pixels", []):
             data[(y * width + x) * 3:(y * width + x) * 3 + 3] = bytes(rgb)
         return pixels.Image(width, height, bytes(data))
@@ -207,8 +215,7 @@ class GateTest(unittest.TestCase):
         self.record()
         code, output, _ = self.check("drop_rule", "visual")
         self.assertEqual(code, 1, output)
-        self.assertIn("fx fail p1 ink 102 in rows", self.line(output))
-        self.assertNotIn("pixels", self.line(output))
+        self.assertIn("p1 ink 102 in rows", self.line(output))
         self.assertTrue(self.review_image().exists())
 
     def test_visual_level_fails_on_a_colour_change(self):
@@ -257,12 +264,74 @@ class GateTest(unittest.TestCase):
         self.record()
         code, output, _ = self.run_tool("accept-visual", self.renderer("colour"), "--fixture", "fx",
                                         "--reason", "new header colour",
-                                        env={"PRESSJET_FIDELITY_CONTAINER": "1", "FIDELITY_COMMIT": "abc1234"})
+                                        env=self.accept_env())
         self.assertEqual(code, 0, output)
         entry = json.loads(self.golden.read_text())["fixtures"]["fx"]
         self.assertEqual(entry["baseline"], "abc1234")
         self.assertEqual(entry["reason"], "new header colour")
+        self.assertEqual(entry["baseline_pdf"], entry["pdf"])
         self.assertEqual(self.check("colour", "bytes")[0], 0)
+
+    def accept_env(self, **extra):
+        return {"PRESSJET_FIDELITY_CONTAINER": "1", "FIDELITY_COMMIT": "abc1234", "FIDELITY_DIRTY": "0", **extra}
+
+    def test_accept_visual_refuses_a_dirty_tree(self):
+        self.record()
+        before = self.golden.read_text()
+        with self.assertRaises(SystemExit) as refused:
+            self.run_tool("accept-visual", self.renderer("colour"), "--fixture", "fx", "--reason", "r",
+                          env=self.accept_env(FIDELITY_DIRTY="1"))
+        self.assertIn("uncommitted changes", str(refused.exception))
+        self.assertEqual(self.golden.read_text(), before)
+
+    def test_accept_visual_refuses_a_commit_that_is_not_an_id(self):
+        self.record()
+        for commit in ("main", "../../x", "-c", "ABC1234"):
+            with self.assertRaises(SystemExit):
+                self.run_tool("accept-visual", self.renderer("colour"), "--fixture", "fx", "--reason", "r",
+                              env=self.accept_env(FIDELITY_COMMIT=commit))
+
+    def test_visual_fails_when_the_accepted_baseline_does_not_reproduce(self):
+        # The fixture is moved to abc1234 with the colour output, but abc1234's binary renders the
+        # original: a changed candidate cannot be judged against it.
+        self.record()
+        self.run_tool("accept-visual", self.renderer("colour"), "--fixture", "fx", "--reason", "r",
+                      env=self.accept_env())
+        code, output, _ = self.check("noise", "visual")
+        self.assertEqual(code, 1, output)
+        self.assertIn("fx fail baseline abc1234 renders", self.line(output))
+
+    def test_visual_refuses_a_baseline_that_is_not_a_commit_id(self):
+        self.record()
+        golden_json = json.loads(self.golden.read_text())
+        golden_json["fixtures"]["fx"]["baseline"] = "../main"
+        self.golden.write_text(json.dumps(golden_json))
+        code, output, _ = self.check("noise", "visual")
+        self.assertEqual(code, 1, output)
+        self.assertIn("fx error golden.json baseline: not a commit id", self.line(output))
+
+    def test_golden_entry_without_a_fixture_fails(self):
+        self.record()
+        golden_json = json.loads(self.golden.read_text())
+        golden_json["fixtures"]["gone"] = golden_json["fixtures"]["fx"]
+        self.golden.write_text(json.dumps(golden_json))
+        code, output, _ = self.check("same", "bytes")
+        self.assertEqual(code, 1, output)
+        self.assertEqual(self.line(output, "gone"), "gone fail in golden.json but not in the corpus")
+        self.assertTrue(self.line(output).startswith("fx ok"))
+
+    def test_empty_corpus_fails(self):
+        self.fixtures = []
+        code, _, error = self.run_tool("check", self.baseline, "--require", "bytes")
+        self.assertEqual(code, 1)
+        self.assertIn("no fixtures", error)
+
+    def test_visual_level_fails_on_a_hue_shift_that_keeps_the_ink(self):
+        self.record()
+        for mode in ("hue_panel", "red_text"):
+            code, output, _ = self.check(mode, "visual")
+            self.assertEqual(code, 1, output)
+            self.assertIn("fx fail p1 pixels", self.line(output))
 
     def test_refuses_to_run_outside_the_pinned_container(self):
         code, _, error = self.run_tool("record", self.baseline, env={})
@@ -345,11 +414,66 @@ class PixelsTest(unittest.TestCase):
         split = [(20, 120, 280, 121, (238, 238, 238)), (20, 121, 280, 122, (238, 238, 238))]
         self.assertGreater(self.band(self.page(self.GLYPHS + split), self.page(self.GLYPHS)), golden.BAND)
 
+    def test_blend_test_catches_a_hue_shifted_grey_panel(self):
+        grey = self.page([(50, 50, 250, 150, (128, 128, 128))])
+        for rgb in ((191, 96, 96), (96, 128, 160), (153, 153, 77)):
+            diff = pixels.compare(grey, self.page([(50, 50, 250, 150, rgb)]), channel=golden.CHANNEL,
+                                  tile=golden.TILE_SIZE, reach=golden.REACH, hue=golden.HUE)
+            self.assertGreater(diff.worst_tile, golden.TILE, rgb)
+            self.assertEqual(diff.raw_count, 0, rgb)  # no channel moves by more than 96
+
+    def test_blend_test_passes_antialiasing_between_the_colours_around(self):
+        # A blue edge re-quantized: the new value is still a blend of blue and white.
+        a = self.page([(100, 20, 104, 180, (40, 60, 200)), (104, 20, 105, 180, (120, 135, 225))])
+        b = self.page([(100, 20, 104, 180, (40, 60, 200)), (104, 20, 105, 180, (200, 207, 245))])
+        diff = pixels.compare(a, b, channel=golden.CHANNEL, tile=golden.TILE_SIZE, reach=golden.REACH,
+                              hue=golden.HUE)
+        self.assertEqual(diff.count, 0)
+
     def test_word_boxes_from_pdftotext_bbox(self):
         xhtml = ('<doc><page width="612.0" height="792.0">'
                  '<word xMin="1.5" yMin="2.0" xMax="3.0" yMax="4.0">A&amp;B</word></page>'
                  '<page width="612.0" height="792.0"></page></doc>')
         self.assertEqual(pixels.parse_bbox(xhtml), [[("A&B", 1.5, 2.0, 3.0, 4.0)], []])
+
+
+class BaselineTest(unittest.TestCase):
+    def setUp(self):
+        self.dir = pathlib.Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.enterContext(mock.patch.object(golden, "ROOT", self.dir))
+        self.enterContext(mock.patch.object(golden, "BIN_CACHE", self.dir / "target/fidelity/bin"))
+
+    def test_refuses_a_commit_that_is_not_an_id(self):
+        for commit in ("main", "../../etc", "c05ade", "C05ADE5"):
+            stderr = io.StringIO()
+            with contextlib.redirect_stderr(stderr):
+                self.assertEqual(golden.main(["baseline", commit]), 2)
+            self.assertIn("not a commit id", stderr.getvalue())
+        with self.assertRaises(ValueError):
+            golden.checked_commit("-c05ade5")
+        self.assertEqual(golden.checked_commit("c05ade5"), "c05ade5")
+        self.assertFalse((self.dir / "target").exists())
+
+    def test_build_error_survives_a_failed_cleanup(self):
+        def run(args, **kwargs):
+            if args[:4] == ["git", "-C", str(self.dir), "worktree"] and args[4] == "add":
+                script = pathlib.Path(args[6]) / "scripts/build-binary.sh"
+                script.parent.mkdir(parents=True)
+                script.write_text("")
+                return mock.Mock(returncode=0)
+            if args[0] == "sh":
+                raise subprocess.CalledProcessError(1, args)
+            raise AssertionError(f"unexpected command {args}")
+
+        def cleanup(worktree):
+            raise RuntimeError("worktree is busy")
+
+        stderr = io.StringIO()
+        with mock.patch.object(golden.subprocess, "run", run), \
+                mock.patch.object(golden, "_remove_worktree", cleanup), contextlib.redirect_stderr(stderr):
+            with self.assertRaises(subprocess.CalledProcessError):
+                golden.build_baseline("c05ade5")
+        self.assertIn("worktree is busy", stderr.getvalue())
 
 
 if __name__ == "__main__":

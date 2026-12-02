@@ -5,7 +5,8 @@
 # The repository is mounted read-only at /repo; $FIDELITY_OUT (default target/fidelity) is
 # mounted read-write at /out and exported to the tool as FIDELITY_OUT=/out. Only
 # bench/fidelity/golden.json is writable inside the repository, and the host's current commit is
-# exported as FIDELITY_COMMIT (golden.py accept-visual records it).
+# exported as FIDELITY_COMMIT (golden.py accept-visual records it) with FIDELITY_DIRTY=1 when the
+# tree has uncommitted changes other than golden.json (accept-visual then refuses).
 set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -17,6 +18,11 @@ mkdir -p "$out"
 golden="$here/golden.json"
 [ -e "$golden" ] || printf '{}\n' > "$golden"
 commit="$(git -C "$repo" rev-parse --short=7 HEAD 2>/dev/null || true)"
+dirty=1
+if status="$(git -C "$repo" status --porcelain -- . ':!bench/fidelity/golden.json' 2>/dev/null)" \
+  && [ -z "$status" ]; then
+  dirty=0
+fi
 
 if ! docker image inspect "$image" >/dev/null 2>&1; then
   docker build -q -t "$image" "$here" >&2
@@ -29,5 +35,6 @@ exec docker run --rm \
   -v "$out:/out" \
   -e FIDELITY_OUT=/out \
   -e FIDELITY_COMMIT="$commit" \
+  -e FIDELITY_DIRTY="$dirty" \
   --entrypoint python3 \
   "$image" "$@"

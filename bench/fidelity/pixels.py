@@ -54,12 +54,17 @@ def write_ppm(image):
 class Difference:
     """Pixels of `candidate` that differ from `baseline`.
 
-    A pixel differs when, in some channel, it differs by more than `channel` from the pixel at the
-    same place in the other image (`raw_count` counts these) and, with `reach` > 0, also lies
-    more than `channel` outside the range of values within `reach` pixels of that place in the
-    other image, in either direction (`count`, `mask` and `tiles` hold these). The range test
-    absorbs the glyph that poppler places a quarter or a whole pixel away when its position
-    crosses a rounding boundary, and keeps a line, glyph or colour that is missing or new."""
+    `raw_count` counts pixels that differ by more than `channel` in some channel from the pixel at
+    the same place in the other image. With `reach` > 0 a pixel differs (`count`, `mask` and
+    `tiles`) when, in either direction:
+
+    - in some channel it lies more than `channel` outside the range of the other image's values
+      within `reach` pixels (the range test: it absorbs a glyph or edge that poppler places a
+      quarter or a whole pixel away), or
+    - with `hue` set, its colour lies more than `hue` (RGB distance) from every blend of two
+      colours found within `reach` pixels in the other image (the blend test: antialiasing only
+      mixes the colours around a pixel, so a changed colour stands out even when its brightness
+      and ink are unchanged; where the other image is flat this is the distance to its colour)."""
 
     def __init__(self, width, height, tile):
         self.width, self.height, self.tile = width, height, tile
@@ -116,15 +121,43 @@ def _excess(value, other, x, y, reach):
     return worst
 
 
-def compare(baseline, candidate, channel, tile, reach=0, record=False):
-    """With `record`, `diff.excess` lists (x, y, excess) for every pixel differing by more than
-    `channel` at the same place, so calibration can count it under other thresholds."""
+def _blend_distance(value, other, x, y, reach):
+    """RGB distance from `value` to the nearest line through two colours of `other` within
+    `reach` of (x, y), or to its colour where that neighbourhood is flat."""
+    width, height, data = other.width, other.height, other.data
+    colours = set()
+    for y2 in range(max(0, y - reach), min(height - 1, y + reach) + 1):
+        row = y2 * width * 3
+        for x2 in range(max(0, x - reach), min(width - 1, x + reach) + 1):
+            i = row + x2 * 3
+            colours.add((data[i], data[i + 1], data[i + 2]))
+    r, g, b = value
+    if (r, g, b) in colours:
+        return 0.0
+    colours = list(colours)
+    best = min((r - c[0]) ** 2 + (g - c[1]) ** 2 + (b - c[2]) ** 2 for c in colours)
+    for n, (r1, g1, b1) in enumerate(colours):
+        wr, wg, wb = r - r1, g - g1, b - b1
+        for r2, g2, b2 in colours[n + 1:]:
+            vr, vg, vb = r2 - r1, g2 - g1, b2 - b1
+            along = wr * vr + wg * vg + wb * vb
+            d2 = wr * wr + wg * wg + wb * wb - along * along / (vr * vr + vg * vg + vb * vb)
+            if d2 < best:
+                best = d2
+    return max(0.0, best) ** 0.5
+
+
+def compare(baseline, candidate, channel, tile, reach=0, hue=None, record=False):
+    """With `record`, `diff.excess` lists (x, y, range excess, blend distance) for every pixel
+    examined, so calibration can count it under other thresholds. Pixels whose channels all
+    differ by `hue` / sqrt(3) or less at the same place cannot fail the blend test and are skipped."""
     diff = Difference(baseline.width, baseline.height, tile)
     diff.excess = [] if record else None
     if (baseline.width, baseline.height) != (candidate.width, candidate.height):
         diff.size_mismatch = f"{candidate.width}x{candidate.height} != {baseline.width}x{baseline.height}"
         return diff
     width = baseline.width
+    examine = channel if not (reach and hue) else min(channel, int(hue / 3 ** 0.5))
     for y in range(baseline.height):
         a, b = baseline.row(y), candidate.row(y)
         if a == b:
@@ -132,21 +165,31 @@ def compare(baseline, candidate, channel, tile, reach=0, record=False):
         ty = y // tile
         for x in range(width):
             i = x * 3
-            if (abs(a[i] - b[i]) > channel or abs(a[i + 1] - b[i + 1]) > channel
-                    or abs(a[i + 2] - b[i + 2]) > channel):
-                key = (x // tile, ty)
+            d = max(abs(a[i] - b[i]), abs(a[i + 1] - b[i + 1]), abs(a[i + 2] - b[i + 2]))
+            if d <= examine:
+                continue
+            key = (x // tile, ty)
+            if d > channel:
                 diff.raw_count += 1
                 diff.raw_tiles[key] = diff.raw_tiles.get(key, 0) + 1
-                if reach:
+            if reach:
+                excess = 0
+                if d > channel:
                     excess = max(_excess(a[i:i + 3], candidate, x, y, reach),
                                  _excess(b[i:i + 3], baseline, x, y, reach))
-                    if record:
-                        diff.excess.append((x, y, excess))
-                    if excess <= channel:
-                        continue
-                diff.count += 1
-                diff.mask[y * width + x] = 1
-                diff.tiles[key] = diff.tiles.get(key, 0) + 1
+                blend = 0.0
+                if hue is not None and (record or excess <= channel):
+                    blend = max(_blend_distance(a[i:i + 3], candidate, x, y, reach),
+                                _blend_distance(b[i:i + 3], baseline, x, y, reach))
+                if record:
+                    diff.excess.append((x, y, excess, blend))
+                if excess <= channel and (hue is None or blend <= hue):
+                    continue
+            elif d <= channel:
+                continue
+            diff.count += 1
+            diff.mask[y * width + x] = 1
+            diff.tiles[key] = diff.tiles.get(key, 0) + 1
     return diff
 
 
