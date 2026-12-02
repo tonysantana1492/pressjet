@@ -92,20 +92,30 @@ A fixture is visually equivalent to its baseline render when:
 4. on every page, rasterized with `pdftoppm -r 144`, at most **0.05 %** of pixels differ and no
    **16×16** tile has more than **4 %** of its pixels differing, where a pixel differs when, in
    some channel, it lies more than **96** outside the range of the other render's pixels within
-   **1 pixel** of the same place, in either direction.
+   **1 pixel** of the same place, in either direction;
+5. on every page, ink is conserved in bands: ink is `765 - r - g - b` per pixel; the page is cut
+   into **128**-pixel segments (overlapping by half) along rows and along columns, and within a
+   segment the ink of every window **4** pixels across (4 rows of a column segment, or 4 columns
+   of a row segment) must lie within the range of the other render's ink in that window moved
+   by up to one pixel across and along, in either direction, after allowing **0.35** of the ink
+   steps (edges) both renders have around the window, by at most **40** ink units per pixel of
+   segment length. A glyph poppler snaps a pixel away moves ink inside that range and an
+   antialiased edge re-quantized by a sample stays inside the edge allowance; a removed or added
+   line, however faint, changes the window's ink by its whole contrast (`#dddddd` 0.5 pt: 102).
 
 The constants are at the top of `golden.py`; `pixels.py` holds the PPM, comparison, word-box and
 PNG code (shared with Gate B).
 
 ### Calibration
 
-`bench/fidelity/run.sh bench/fidelity/calibrate.py <bin> [--fixture <id> ...]` renders each fixture with the baseline binary and edits the PDF's page
-content streams (the engine is untouched) into two harmless variants and two defects: `offset`
+`bench/fidelity/run.sh bench/fidelity/calibrate.py <bin> [--fixture <id> ...]` renders each
+fixture with the baseline binary and edits the PDF's page content streams (the engine is
+untouched) into two harmless variants and two defects: `offset`
 (every page drawn 0.01 pt right and down), `font` (every `Tf` size +0.001 pt, so glyphs and
 advances scale without relayout), `border` (the first filled or stroked path on page 1 at least
 20 pt long and at most 2 pt thick removed) and `word` (the shortest text run of 3+ glyphs on page
-1 moved 1 pt right). It reports the worst page fraction, worst tile, largest pixel excess and word
-shift for each, and a sweep over pixel thresholds.
+1 moved 1 pt right). It reports the worst page fraction, worst tile, largest pixel excess, worst
+ink-band discrepancy and word shift for each, and sweeps over the pixel and band settings.
 
 The starting values (a pixel differs by more than 32 at the same place; 0.05 % per page; tile
 25 %; 0.5 pt) could not be calibrated: under the 0.01 pt offset poppler places glyphs a quarter
@@ -124,62 +134,94 @@ the harmless side:
   leaves a single differing pixel, so the tile limit is lowered to **4 %** (11 pixels), under the
   16 pixels a removed one-pixel line leaves in a tile.
 
-The cost is a detection floor: a removed line whose pixels differ from their surroundings by 96
-or less is not seen by the pixel rule, because poppler's own re-quantization of a harmless shift
-is as large. In the corpus that is every rule lighter than about `#888` at 0.5 pt (`#dddddd`
+The pixel rule alone has a detection floor: a removed line whose pixels differ from their
+surroundings by 96 or less is invisible to it, because poppler's own re-quantization of a harmless
+shift is as large. In the corpus that is every rule lighter than about `#888` at 0.5 pt (`#dddddd`
 invoice row rules, `#cccccc`, `#bbbbbb`, `#b7c8bf`, `#e5e7eb`) and a `#777`/`#888` 0.5 pt line
-that straddles two pixel rows (excess 85 and 89). The tool reports those as `below-floor`; 11
-of the 22 border defects in the corpus are.
-Moved text is caught by the word boxes whatever its colour, and a changed fill colour or a missing
-dark line by the pixels. Raising the resolution would widen a 0.5 pt rule to two pixels while the
-re-quantization stays about one, which may separate them (not measured); the rule keeps 144 ppi
-as specified.
+that straddles two pixel rows (excess 85 and 89): 11 of the 22 border defects. The ink-band rule
+(5) closes it. Summing ink over a few rows (or columns) and letting the window move a pixel
+absorbs glyph snapping; what it does not absorb is antialiasing re-quantization, which loses or
+gains ink at an edge (a black barcode bar edge losing a quarter pixel is 191 ink per pixel of
+length, more than a removed `#ddd` rule's 102), so the allowance subtracts a share of the edge
+steps around the window. A faint line removed from blank space has no edges left around it in
+the candidate, so its whole ink counts. Sweep over segment length, window and edge share (worst
+harmless variant / weakest border defect, ink per pixel of length):
+
+| segment × window | share 0 | share 0.25 | share 0.35 | share 0.5 |
+|---|---|---|---|---|
+| 32 × 3 | 223 / 102 | 46 / 102 | 46 / 102 | 46 / 98 |
+| 32 × 4 | 233 / 102 | 56 / 102 | 52 / 102 | 51 / 98 |
+| 32 × 6 | 254 / 102 | 88 / 102 | 87 / 102 | 85 / 98 |
+| 64 × 3 | 213 / 102 | 25 / 102 | 25 / 102 | 25 / 98 |
+| 64 × 4 | 213 / 102 | 29 / 102 | 28 / 102 | 25 / 98 |
+| 64 × 6 | 212 / 102 | 39 / 102 | 25 / 102 | 25 / 98 |
+| 128 × 3 | 212 / 102 | 20 / 102 | 17 / 102 | 16 / 97 |
+| 128 × 4 | 212 / 102 | 20 / 102 | 17 / 102 | 14 / 97 |
+| 128 × 6 | 211 / 102 | 21 / 102 | 21 / 102 | 21 / 97 |
+
+(28 fixtures: `invoice-500`, `invoice-6600`, `report-240` and `lease50` were left out of this wide
+sweep for time, which also predates treating the page beyond its edge as white; the final run
+below covers all 32.)
+
+Without the edge allowance no setting works (harmless up to 213, borders from 102); with it,
+128-pixel segments give the widest margin and a window of 4 the best of those at share 0.35.
+The limit 40 sits between the harmless worst and the weakest defect with about the same factor on
+each side. A line removed right next to another edge (a border that touches a filled box, say) is
+still covered only as far as its ink exceeds that share of the neighbouring edge.
+
+Moved text is caught by the word boxes whatever its colour, a changed fill colour or a missing
+dark line by the pixels, and a missing faint line by the ink bands.
 
 Measured margins on `c05ade5` with poppler 25.03.0 (`calibrate.py`, all 32 fixtures, 0 variants
-on the wrong side):
+on the wrong side: every harmless variant passes, every defect fails):
 
 | check | limit | harmless worst | defect |
 |---|---|---|---|
 | word box shift | 0.5 pt | 0.050 pt (`font`) | 1.000 pt, all 32 `word` defects fail on it |
-| pixel excess (range test) | 96 | 78 (`spec-verified` `offset`) | 102 to 224 for the 11 border defects caught |
+| ink band discrepancy | 40 | 16.8 (`lease50` `offset`) | 102 (`#dddddd` 0.5 pt rule) to 1914; all 22 `border` defects fail on it |
+| pixel excess (range test) | 96 | 78 (`spec-verified` `offset`) | 102 to 224 for the 11 borders it also catches |
 | differing pixels per page | 0.05 % | 0 | 0.0031 % to 0.198 % |
 | differing pixels per tile | 4 % | 0 | 6.2 % to 18.8 % |
 
-Per fixture: largest pixel excess for the harmless variants (and, for comparison, the worst page
-and tile under the starting rule: more than 32 at the same place), the removed path and what the
-rule makes of it, and the moved word.
+Final sweep around the chosen band setting (all 32 fixtures; harmless worst / border weakest):
+128 × 3 at share 0.25/0.35/0.5: 19.6/102, 17.3/102, 15.5/96.8; 128 × 4: 19.9/102, **16.8/102**,
+14.0/96.9; 128 × 6: 21.0/102 at every share; 64 × 4 at 0.35: 27.8/102.
 
-| fixture | offset: excess (raw px, raw tile) | font: excess (raw px, raw tile) | border removed: size colour: excess, result | word moved: shift, result |
+Per fixture: largest pixel excess and ink-band discrepancy for the harmless variants, the removed
+path with what it leaves and which rule fails it, and the moved word. Ten fixtures have no thin
+path on page 1 (`n/a`).
+
+| fixture | offset: excess / ink | font: excess / ink | border removed: size colour: excess / ink, result | word moved 1 pt |
 |---|---|---|---|---|
-| invoice-6600 | 64 (0.2564%, 29.3%) | 64 (0.1849%, 29.3%) | 499.3x0.5 #dddddd: 34, below floor | 1.000 pt, fails |
-| report-240 | 64 (0.4688%, 27.3%) | 36 (0.9706%, 27.3%) | n/a | 1.000 pt, fails |
-| invoice-500 | 49 (0.1959%, 27.3%) | 43 (0.1383%, 28.9%) | 499.3x0.5 #dddddd: 34, below floor | 1.000 pt, fails |
-| lease50 | 60 (0.8820%, 55.9%) | 41 (0.9810%, 30.5%) | 482.4x0.5 #999999: 102, fails | 1.000 pt, fails |
-| spec-invoice | 37 (0.0074%, 14.8%) | 37 (0.0074%, 14.8%) | 515.3x1.0 #e5e7eb: 0, below floor | 1.000 pt, fails |
-| spec-lease | 60 (0.8409%, 48.4%) | 43 (0.9535%, 29.7%) | 482.0x0.5 ?: 66, below floor | 1.000 pt, fails |
-| spec-verified | 78 (0.0784%, 22.3%) | 39 (0.0184%, 22.3%) | n/a | 1.000 pt, fails |
-| spec-defects | 64 (0.0121%, 19.5%) | 64 (0.0072%, 19.5%) | n/a | 1.000 pt, fails |
-| invoice-1 | 18 (0.0097%, 14.5%) | 18 (0.0043%, 21.1%) | 499.3x0.5 #dddddd: 34, below floor | 1.000 pt, fails |
-| invoice-100 | 49 (0.1314%, 23.4%) | 18 (0.1294%, 25.8%) | 499.3x0.5 #dddddd: 34, below floor | 1.000 pt, fails |
-| invoice-template | 0 (0.0597%, 17.2%) | 0 (0.0024%, 9.4%) | 355.5x1.0 #cccccc: 51, below floor | 1.000 pt, fails |
-| notice | 37 (0.5588%, 45.7%) | 41 (0.7317%, 23.8%) | 482.4x0.5 #999999: 102, fails | 1.000 pt, fails |
-| addendum | 37 (0.6560%, 48.4%) | 41 (0.8253%, 25.8%) | 482.4x0.5 #999999: 102, fails | 1.000 pt, fails |
-| lease10 | 60 (0.8836%, 48.4%) | 41 (0.9748%, 30.5%) | 482.4x0.5 #999999: 102, fails | 1.000 pt, fails |
-| lease20 | 60 (0.8836%, 52.7%) | 41 (0.9785%, 30.5%) | 482.4x0.5 #999999: 102, fails | 1.000 pt, fails |
-| table-80-rows | 43 (0.0725%, 14.8%) | 2 (0.0082%, 12.9%) | n/a | 1.000 pt, fails |
-| site-html | 0 (0.0206%, 9.4%) | 0 (0.0000%, 0.0%) | 133.5x1.5 #1f2937: 224, fails | 1.000 pt, fails |
-| statement | 27 (0.1062%, 14.1%) | 27 (0.0360%, 9.4%) | 85.6x0.8 #b7c8bf: 46, below floor | 1.000 pt, fails |
-| intake | 5 (0.0105%, 17.6%) | 5 (0.0067%, 17.6%) | n/a | 1.000 pt, fails |
-| simple-invoice | 0 (0.0000%, 0.0%) | 0 (0.0000%, 0.0%) | n/a | 1.000 pt, fails |
-| table-auto-widths | 53 (0.1152%, 16.4%) | 3 (0.0320%, 16.4%) | 57.8x0.5 #777777: 113, fails | 1.000 pt, fails |
-| table-rowspan | 1 (0.0295%, 20.3%) | 40 (0.0120%, 20.3%) | 34.4x0.8 #444444: 170, fails | 1.000 pt, fails |
-| table-page-break | 49 (0.4043%, 39.1%) | 49 (0.1382%, 21.1%) | 40.7x0.5 #888888: 85, below floor | 1.000 pt, fails |
-| mixed-font-baseline | 8 (0.0504%, 28.5%) | 8 (0.0298%, 28.5%) | 481.2x0.5 #999999: 102, fails | 1.000 pt, fails |
-| inline-image | 36 (0.0730%, 10.9%) | 36 (0.0149%, 10.9%) | 120.0x1.0 #333333: 204, fails | 1.000 pt, fails |
-| inline-svg | 0 (0.0025%, 5.5%) | 7 (0.0045%, 10.2%) | n/a | 1.000 pt, fails |
-| floats | 39 (0.0919%, 25.0%) | 44 (0.1328%, 25.0%) | 112.0x1.0 #446688: 136, fails | 1.000 pt, fails |
-| margin-boxes | 35 (0.0311%, 25.8%) | 35 (0.0554%, 25.8%) | n/a | 1.000 pt, fails |
-| lists-nested | 23 (0.0971%, 31.6%) | 23 (0.0361%, 18.0%) | n/a | 1.000 pt, fails |
-| justify-hyphenate | 32 (0.1061%, 22.3%) | 44 (0.1570%, 24.2%) | 0.5x97.1 #bbbbbb: 68, below floor | 1.000 pt, fails |
-| rtl-arabic-hebrew | 47 (0.0531%, 12.1%) | 0 (0.0143%, 12.1%) | 191.1x0.5 #777777: 89, below floor | 1.000 pt, fails |
-| borders-radius-backgrounds | 11 (0.0107%, 14.1%) | 11 (0.0034%, 9.0%) | n/a | 1.000 pt, fails |
+| invoice-6600 | 64 / 0 | 64 / 0 | 499.3x0.5 #dddddd: 34 / 102, fails on ink | 1.000 pt, fails |
+| report-240 | 64 / 2 | 36 / 2 | n/a | 1.000 pt, fails |
+| invoice-500 | 49 / 0 | 43 / 0 | 499.3x0.5 #dddddd: 34 / 102, fails on ink | 1.000 pt, fails |
+| lease50 | 60 / 17 | 41 / 17 | 482.4x0.5 #999999: 102 / 345, fails on ink | 1.000 pt, fails |
+| spec-invoice | 37 / 0 | 37 / 0 | 515.3x1.0 #e5e7eb: 0 / 140, fails on ink | 1.000 pt, fails |
+| spec-lease | 60 / 8 | 43 / 8 | 482.0x0.5 ?: 66 / 306, fails on ink | 1.000 pt, fails |
+| spec-verified | 78 / 14 | 39 / 0 | n/a | 1.000 pt, fails |
+| spec-defects | 64 / 0 | 64 / 0 | n/a | 1.000 pt, fails |
+| invoice-1 | 18 / 0 | 18 / 0 | 499.3x0.5 #dddddd: 34 / 102, fails on ink | 1.000 pt, fails |
+| invoice-100 | 49 / 0 | 18 / 0 | 499.3x0.5 #dddddd: 34 / 102, fails on ink | 1.000 pt, fails |
+| invoice-template | 0 / 2 | 0 / 0 | 355.5x1.0 #cccccc: 51 / 306, fails on ink | 1.000 pt, fails |
+| notice | 37 / 9 | 41 / 1 | 482.4x0.5 #999999: 102 / 345, fails on ink | 1.000 pt, fails |
+| addendum | 37 / 1 | 41 / 4 | 482.4x0.5 #999999: 102 / 345, fails on ink | 1.000 pt, fails |
+| lease10 | 60 / 3 | 41 / 4 | 482.4x0.5 #999999: 102 / 345, fails on ink | 1.000 pt, fails |
+| lease20 | 60 / 17 | 41 / 17 | 482.4x0.5 #999999: 102 / 345, fails on ink | 1.000 pt, fails |
+| table-80-rows | 43 / 0 | 2 / 0 | n/a | 1.000 pt, fails |
+| site-html | 0 / 0 | 0 / 0 | 133.5x1.5 #1f2937: 224 / 1914, fails on ink | 1.000 pt, fails |
+| statement | 27 / 0 | 27 / 0 | 85.6x0.8 #b7c8bf: 46 / 105, fails on ink | 1.000 pt, fails |
+| intake | 5 / 0 | 5 / 0 | n/a | 1.000 pt, fails |
+| simple-invoice | 0 / 0 | 0 / 0 | n/a | 1.000 pt, fails |
+| table-auto-widths | 53 / 3 | 3 / 0 | 57.8x0.5 #777777: 113 / 228, fails on ink | 1.000 pt, fails |
+| table-rowspan | 1 / 0 | 40 / 0 | 34.4x0.8 #444444: 170 / 308, fails on ink | 1.000 pt, fails |
+| table-page-break | 49 / 2 | 49 / 0 | 40.7x0.5 #888888: 85 / 133, fails on ink | 1.000 pt, fails |
+| mixed-font-baseline | 8 / 1 | 8 / 1 | 481.2x0.5 #999999: 102 / 345, fails on ink | 1.000 pt, fails |
+| inline-image | 36 / 1 | 36 / 0 | 120.0x1.0 #333333: 204 / 216, fails on ink | 1.000 pt, fails |
+| inline-svg | 0 / 0 | 7 / 0 | n/a | 1.000 pt, fails |
+| floats | 39 / 0 | 44 / 0 | 112.0x1.0 #446688: 136 / 669, fails on ink | 1.000 pt, fails |
+| margin-boxes | 35 / 0 | 35 / 0 | n/a | 1.000 pt, fails |
+| lists-nested | 23 / 0 | 23 / 0 | n/a | 1.000 pt, fails |
+| justify-hyphenate | 32 / 0 | 44 / 0 | 0.5x97.1 #bbbbbb: 68 / 204, fails on ink | 1.000 pt, fails |
+| rtl-arabic-hebrew | 47 / 2 | 0 / 0 | 191.1x0.5 #777777: 89 / 411, fails on ink | 1.000 pt, fails |
+| borders-radius-backgrounds | 11 / 0 | 11 / 0 | n/a | 1.000 pt, fails |

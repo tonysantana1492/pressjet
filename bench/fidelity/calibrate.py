@@ -13,10 +13,9 @@ the engine is untouched:
 
 Each variant is compared with the original by `golden.compare_pdfs` under golden.py's thresholds.
 Harmless variants must pass and defects must fail; the tool prints one line per fixture and
-variant with the measured worst page fraction, worst tile, largest pixel excess and word shift,
-then a threshold sweep, and exits non-zero when a variant lands on the wrong side. A removed line
-whose largest pixel excess is within CHANNEL is reported `below-floor`, not wrong: no pixel rule
-at 144 ppi can tell it from antialiasing (README.md, "Gate A").
+variant with the measured worst page fraction, worst tile, largest pixel excess, worst ink-band
+discrepancy and word shift, then sweeps of the pixel and ink-band thresholds, and exits non-zero
+when a variant lands on the wrong side.
 """
 import argparse
 import json
@@ -31,6 +30,8 @@ import golden
 
 VARIANTS = ("offset", "font", "border", "word")
 SWEEP = (32, 48, 64, 80, 96, 112, 128)
+# segment: (band widths, edge slopes); README.md records a wider sweep (segments 32 and 64, slope 0)
+BAND_SWEEP = {64: ((4,), (0.35,)), 128: ((3, 4, 6), (0.25, 0.35, 0.5))}
 HARMLESS = ("offset", "font")
 
 
@@ -267,7 +268,7 @@ def main(argv=None):
     print(f"# calibrate.py; poppler {poppler.version()}; channel {limits.channel}, reach {limits.reach}, "
           f"page {limits.page:.4%}, tile {limits.tile_size}px {limits.tile:.1%}, word {limits.word} pt", flush=True)
 
-    wrong, floor, sweep = 0, 0, {}
+    wrong, sweep = 0, {}
     for fixture in fixtures:
         original, error = gate.render(args.binary, fixture, "original")
         if error:
@@ -281,7 +282,7 @@ def main(argv=None):
                 continue
             path = out / "calibrate" / f"{fixture['id']}-{name}.pdf"
             path.write_bytes(data)
-            result = golden.compare_pdfs(original, path, poppler, recording, record=True)
+            result = golden.compare_pdfs(original, path, poppler, recording, record=True, band_sweep=BAND_SWEEP)
             measured = sweep[fixture["id"], name] = _sweep(result, limits.tile_size)
             page, tile = measured[limits.channel]
             excess = max((value for _, values in result.excess for _, _, value in values), default=0)
@@ -290,19 +291,18 @@ def main(argv=None):
                 failures.append(f"pixels {page:.4%} tile {tile:.1%}")
             failed = bool(failures)
             verdict = "ok" if failed == (name not in HARMLESS) else "WRONG"
-            if verdict == "WRONG" and name == "border" and excess <= limits.channel:
-                verdict = "below-floor"  # the line is fainter than the rule can see; README.md
             wrong += verdict == "WRONG"
-            floor += verdict == "below-floor"
             print(f"{fixture['id']} {name} {verdict} {'fails' if failed else 'passes'}; pixels {page:.4%} "
-                  f"tile {tile:.1%} max-excess {excess} words {result.word_shift:.3f}pt "
+                  f"tile {tile:.1%} max-excess {excess} ink {result.band:.1f} words {result.word_shift:.3f}pt "
                   f"(at channel 32 without the range test: {result.raw_page_fraction:.4%} "
                   f"{result.raw_tile_fraction:.1%}); {note}" + (f"; {'; '.join(failures)}" if failed else ""),
                   flush=True)
             measured["excess"] = excess
             measured["words"] = result.word_shift
             measured["raw"] = (result.raw_page_fraction, result.raw_tile_fraction)
-    print(f"# {wrong} variants on the wrong side; {floor} removed lines below the detection floor")
+            measured["bands"] = {f"{segment}x{width}/{slope}": value
+                                 for (segment, width, slope), value in result.bands.items()}
+    print(f"# {wrong} variants on the wrong side")
     print("# sweep: worst page fraction / worst tile share at each range-test threshold "
           "(harmless: highest; border: lowest)")
     for threshold in SWEEP:
@@ -313,6 +313,13 @@ def main(argv=None):
                 pick = max if name in HARMLESS else min
                 cells.append(f"{name} {pick(v[0] for v in values):.4%}/{pick(v[1] for v in values):.1%}")
         print(f"#   channel {threshold}: " + ", ".join(cells))
+    print("# ink bands: segment x width / slope: harmless highest / border lowest (ink per pixel of length)")
+    for segment, (widths, slopes) in BAND_SWEEP.items():
+        for width, slope in ((w, k) for w in widths for k in slopes):
+            key = f"{segment}x{width}/{slope}"
+            harmless = [v["bands"].get(key, 0.0) for (_, n), v in sweep.items() if n in HARMLESS]
+            borders = [v["bands"].get(key, 0.0) for (_, n), v in sweep.items() if n == "border"]
+            print(f"#   {key}: harmless {max(harmless, default=0):.1f}, border {min(borders, default=0):.1f}")
     with open(out / "calibrate" / "sweep.json", "w") as dump:
         json.dump({f"{k[0]} {k[1]}": {str(t): v for t, v in values.items()} for k, values in sweep.items()}, dump,
                   indent=1)

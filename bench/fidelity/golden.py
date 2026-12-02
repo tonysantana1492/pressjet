@@ -38,6 +38,14 @@ PAGE = 0.0005
 TILE_SIZE = 16
 TILE = 0.04
 WORD = 0.5
+# The ink-band rule (README.md, "Gate A"): within every BAND_SEGMENT-pixel stretch of the page
+# (rows or columns), the ink of every BAND_WIDTH-pixel window across must stay within BAND ink
+# units per pixel of length of the other render's ink in that window moved by up to a pixel,
+# after allowing BAND_SLOPE of the edge steps around the window.
+BAND_WIDTH = 4
+BAND_SEGMENT = 128
+BAND_SLOPE = 0.35
+BAND = 40
 RESOLUTION = 144
 
 
@@ -85,9 +93,11 @@ class Poppler:
 
 
 class Thresholds:
-    def __init__(self, channel=CHANNEL, reach=REACH, page=PAGE, tile_size=TILE_SIZE, tile=TILE, word=WORD):
+    def __init__(self, channel=CHANNEL, reach=REACH, page=PAGE, tile_size=TILE_SIZE, tile=TILE, word=WORD,
+                 band_width=BAND_WIDTH, band_segment=BAND_SEGMENT, band_slope=BAND_SLOPE, band=BAND):
         self.channel, self.reach, self.page, self.tile_size, self.tile, self.word = (
             channel, reach, page, tile_size, tile, word)
+        self.band_width, self.band_segment, self.band_slope, self.band = band_width, band_segment, band_slope, band
 
 
 class Comparison:
@@ -103,11 +113,14 @@ class Comparison:
         self.raw_tile_fraction = 0.0
         self.excess = []
         self.word_shift = 0.0
+        self.band = 0.0
+        self.bands = {}  # (segment, width, slope) -> worst band discrepancy, with `band_sweep`
 
 
-def compare_pdfs(baseline, candidate, poppler, limits, review_prefix=None, record=False):
+def compare_pdfs(baseline, candidate, poppler, limits, review_prefix=None, record=False, band_sweep=None):
     """Applies the visual-equivalence rule. Writes `<review_prefix>-p<n>-diff.png` for every page
-    that fails it. With `record`, `result.excess` keeps every page's pixel excesses (calibration)."""
+    that fails it. For calibration, `record` keeps every page's pixel excesses in `result.excess`
+    and `band_sweep` ({segment: (widths, slopes)}) the worst band discrepancy of each in `result.bands`."""
     result = Comparison()
     base_pages, cand_pages = poppler.pages(baseline), poppler.pages(candidate)
     if base_pages != cand_pages:
@@ -156,6 +169,17 @@ def compare_pdfs(baseline, candidate, poppler, limits, review_prefix=None, recor
                 x, y = diff.worst_tile_at
                 failing.setdefault(number, []).append(
                     f"pixels {diff.fraction:.4%} tile {diff.worst_tile:.1%} at {x},{y}px")
+            bands = pixels.band_ink(a, b, (limits.band_width,), limits.band_segment, (limits.band_slope,))
+            ink, where = bands.worst[limits.band_width, limits.band_slope]
+            result.band = max(result.band, ink)
+            if ink > limits.band:
+                axis, x, y = where
+                failing.setdefault(number, []).append(f"ink {ink:.0f} in {axis} at {x},{y}px")
+            for segment, (widths, slopes) in (band_sweep or {}).items():
+                swept = pixels.band_ink(a, b, widths, segment, slopes)
+                for (width, slope), (value, _) in swept.worst.items():
+                    key = (segment, width, slope)
+                    result.bands[key] = max(result.bands.get(key, 0.0), value)
         if number in failing and review_prefix is not None:
             pixels.write_png(f"{review_prefix}-p{number}-diff.png", pixels.review(a, b, diff))
 
@@ -270,7 +294,7 @@ class Gate:
         if result.failures:
             return "fail", "; ".join(result.failures)
         return "ok", (f"visual {result.pages} pages, pixels {result.page_fraction:.4%}, "
-                      f"tile {result.tile_fraction:.1%}, words {result.word_shift:.3f} pt")
+                      f"tile {result.tile_fraction:.1%}, ink {result.band:.0f}, words {result.word_shift:.3f} pt")
 
     def check(self, binary, require):
         golden = self.load()

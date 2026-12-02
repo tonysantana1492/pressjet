@@ -29,6 +29,7 @@ SCENE = {
         "rects": [
             {"name": "bar", "box": [48, 48, 200, 20], "rgb": [51, 102, 204]},
             {"name": "border", "box": [100, 300, 1, 40], "rgb": [0, 0, 0]},
+            {"name": "rule", "box": [48, 400, 400, 0.5], "rgb": [221, 221, 221]},
         ],
         "words": [
             {"text": "Invoice", "box": [48, 100, 40, 10]},
@@ -63,6 +64,8 @@ FAKE_RENDERER = textwrap.dedent("""\
         page["words"][1]["box"][0] += 0.6
     elif MODE == "drop_border":
         page["rects"] = [r for r in page["rects"] if r["name"] != "border"]
+    elif MODE == "drop_rule":
+        page["rects"] = [r for r in page["rects"] if r["name"] != "rule"]
     elif MODE == "colour":
         page["rects"][0]["rgb"] = [204, 51, 51]
     elif MODE == "extra_page":
@@ -199,6 +202,15 @@ class GateTest(unittest.TestCase):
         self.assertIn("fx fail p1 pixels", self.line(output))
         self.assertTrue(self.review_image().exists())
 
+    def test_visual_level_fails_on_a_missing_faint_rule(self):
+        # A #dddddd 0.5 pt rule differs from white by 34: below the pixel rule, caught by its ink.
+        self.record()
+        code, output, _ = self.check("drop_rule", "visual")
+        self.assertEqual(code, 1, output)
+        self.assertIn("fx fail p1 ink 102 in rows", self.line(output))
+        self.assertNotIn("pixels", self.line(output))
+        self.assertTrue(self.review_image().exists())
+
     def test_visual_level_fails_on_a_colour_change(self):
         self.record()
         code, output, _ = self.check("colour", "visual")
@@ -298,6 +310,40 @@ class PixelsTest(unittest.TestCase):
     def test_size_mismatch_is_reported(self):
         diff = pixels.compare(self.image(4, 4), self.image(4, 5), channel=32, tile=16)
         self.assertEqual(diff.size_mismatch, "4x5 != 4x4")
+
+    def page(self, rects):
+        width, height = 300, 200
+        data = bytearray(b"\xff" * (width * height * 3))
+        for x0, y0, x1, y1, rgb in rects:
+            for y in range(y0, y1):
+                data[(y * width + x0) * 3:(y * width + x1) * 3] = bytes(rgb) * (x1 - x0)
+        return pixels.Image(width, height, bytes(data))
+
+    def band(self, a, b):
+        bands = pixels.band_ink(a, b, (golden.BAND_WIDTH,), golden.BAND_SEGMENT, (golden.BAND_SLOPE,))
+        return bands.worst[golden.BAND_WIDTH, golden.BAND_SLOPE][0]
+
+    GLYPHS = [(20 + 9 * i, 40, 26 + 9 * i, 52, (0, 0, 0)) for i in range(20)]
+
+    def test_band_check_passes_glyphs_snapped_a_pixel(self):
+        down = [(x0, y0 + 1, x1, y1 + 1, rgb) for x0, y0, x1, y1, rgb in self.GLYPHS]
+        right = [(x0 + 1, y0, x1 + 1, y1, rgb) for x0, y0, x1, y1, rgb in self.GLYPHS]
+        self.assertEqual(self.band(self.page(self.GLYPHS), self.page(down)), 0)
+        self.assertEqual(self.band(self.page(self.GLYPHS), self.page(right)), 0)
+
+    def test_band_check_allows_an_edge_requantized(self):
+        # A black bar's antialiased edge column loses a quarter pixel of coverage (31 -> 109).
+        bar = [(100, 20, 104, 180, (0, 0, 0))]
+        a = self.page(bar + [(104, 20, 105, 180, (31, 31, 31)), (105, 20, 106, 180, (109, 109, 109))])
+        b = self.page(bar + [(104, 20, 105, 180, (109, 109, 109)), (105, 20, 106, 180, (109, 109, 109))])
+        self.assertLessEqual(self.band(a, b), golden.BAND)
+
+    def test_band_check_fails_a_removed_faint_line(self):
+        rule = [(20, 120, 280, 121, (221, 221, 221))]
+        self.assertGreater(self.band(self.page(self.GLYPHS + rule), self.page(self.GLYPHS)), golden.BAND)
+        # Also when antialiasing splits it over two rows.
+        split = [(20, 120, 280, 121, (238, 238, 238)), (20, 121, 280, 122, (238, 238, 238))]
+        self.assertGreater(self.band(self.page(self.GLYPHS + split), self.page(self.GLYPHS)), golden.BAND)
 
     def test_word_boxes_from_pdftotext_bbox(self):
         xhtml = ('<doc><page width="612.0" height="792.0">'

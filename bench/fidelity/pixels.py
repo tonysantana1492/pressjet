@@ -150,6 +150,126 @@ def compare(baseline, candidate, channel, tile, reach=0, record=False):
     return diff
 
 
+class Bands:
+    """The worst ink discrepancy of a page pair per (band width, edge slope):
+    {(width, slope): (per_length, where)}.
+
+    `per_length` is in ink units (765 - r - g - b, summed) per pixel of segment length; `where` is
+    (axis, x, y) of the worst window, axis "rows" for a horizontal band (a horizontal line) or
+    "columns" for a vertical one."""
+
+    def __init__(self, keys):
+        self.worst = {key: (0.0, None) for key in keys}
+
+    def note(self, key, value, where):
+        if value > self.worst[key][0]:
+            self.worst[key] = (value, where)
+
+
+def _windows(profile, width):
+    total, prefix = 0, [0]
+    for value in profile:
+        total += value
+        prefix.append(total)
+    return [prefix[i + width] - prefix[i] for i in range(len(profile) - width + 1)]
+
+
+def _variation(profile):
+    """Prefix sums of |profile[i + 1] - profile[i]|: the ink steps that edges make."""
+    total, prefix = 0, [0]
+    for i in range(len(profile) - 1):
+        total += abs(profile[i + 1] - profile[i])
+        prefix.append(total)
+    return prefix
+
+
+def _discrepancy(a, b, width, slopes):
+    """`a` and `b` are an image's ink profiles of one segment and of that segment moved one pixel
+    each way along its length. A window of `width` in one image's unmoved profile is compared with
+    the range of the other image's windows within one pixel, in either direction; the part outside
+    that range, less `slope` times the edge steps both images have around the window (antialiased
+    edges may gain or lose up to a sample's worth of ink), is the discrepancy. Returns
+    {slope: (ink, index)} of the worst window."""
+    wa = [_windows(profile, width) for profile in a]
+    wb = [_windows(profile, width) for profile in b]
+    va, vb = _variation(a[0]), _variation(b[0])
+    worst = {slope: (0, 0) for slope in slopes}
+    last, edges = len(wa[0]) - 1, len(va) - 1
+    for i in range(last + 1):
+        lo, hi = max(0, i - 1), min(last, i + 1) + 1
+        near_a = [v for windows in wa for v in windows[lo:hi]]
+        near_b = [v for windows in wb for v in windows[lo:hi]]
+        ia, ib = wa[0][i], wb[0][i]
+        d = max(min(near_b) - ia, ia - max(near_b), min(near_a) - ib, ib - max(near_a))
+        if d <= 0:
+            continue
+        e0, e1 = max(0, i - 1), min(edges, i + width)
+        step = min(va[e1] - va[e0], vb[e1] - vb[e0])
+        for slope in slopes:
+            value = d - slope * step
+            if value > worst[slope][0]:
+                worst[slope] = (value, i)
+    return worst
+
+
+def _moved(start, end, limit):
+    """The segment, and the segment moved one pixel each way; beyond the page counts as white."""
+    return ((start, end), (max(0, start - 1), end - 1), (start + 1, min(limit, end + 1)))
+
+
+def _row_profiles(rows, x0, x1, limit):
+    """Ink of every row between columns x0 and x1, also with the columns moved one pixel."""
+    return [[765 * (s1 - s0) - sum(row[s0 * 3:s1 * 3]) for row in rows] for s0, s1 in _moved(x0, x1, limit)]
+
+
+def _column_profiles(image, y0, y1):
+    """Ink of every column between rows y0 and y1, also with the rows moved one pixel."""
+    stride, profiles = image.width * 3, []
+    for s0, s1 in _moved(y0, y1, image.height):
+        block, full = image.data[s0 * stride:s1 * stride], 765 * (s1 - s0)
+        profiles.append([full - sum(block[i::stride]) - sum(block[i + 1::stride]) - sum(block[i + 2::stride])
+                         for i in range(0, stride, 3)])
+    return profiles
+
+
+def band_ink(baseline, candidate, widths, segment, slopes):
+    """Ink conservation in bands. Each page is cut into segments of `segment` pixels (overlapping
+    by half) along the band direction; within a segment, the ink of every window `width` pixels
+    across must lie within the range of the other image's ink in that window moved by up to one
+    pixel either way, across and along, allowing `slope` of the edge steps around it. Glyphs and
+    edges that poppler snaps a pixel or a sample away stay within that; a removed or added line
+    does not. Identical segments are skipped. Returns Bands keyed by (width, slope)."""
+    bands = Bands([(w, k) for w in widths for k in slopes])
+    if (baseline.width, baseline.height) != (candidate.width, candidate.height) or baseline.data == candidate.data:
+        return bands
+    width, height, stride = baseline.width, baseline.height, baseline.width * 3
+    step = max(1, segment // 2)
+    a_rows = [baseline.row(y) for y in range(height)]
+    b_rows = [candidate.row(y) for y in range(height)]
+    differing = [y for y in range(height) if a_rows[y] != b_rows[y]]
+    # Horizontal bands: per column segment, the ink of every row.
+    for x0 in range(0, max(1, width - segment + step), step):
+        x1 = min(width, x0 + segment)
+        lo, hi = max(0, x0 - 1) * 3, min(width, x1 + 1) * 3
+        if all(a_rows[y][lo:hi] == b_rows[y][lo:hi] for y in differing):
+            continue
+        a, b = _row_profiles(a_rows, x0, x1, width), _row_profiles(b_rows, x0, x1, width)
+        for w in widths:
+            for k, (ink, y) in _discrepancy(a, b, w, slopes).items():
+                bands.note((w, k), ink / (x1 - x0), ("rows", x0, y))
+    # Vertical bands: per row segment, the ink of every column.
+    for y0 in range(0, max(1, height - segment + step), step):
+        y1 = min(height, y0 + segment)
+        lo, hi = max(0, y0 - 1) * stride, min(height, y1 + 1) * stride
+        if baseline.data[lo:hi] == candidate.data[lo:hi]:
+            continue
+        a, b = _column_profiles(baseline, y0, y1), _column_profiles(candidate, y0, y1)
+        for w in widths:
+            for k, (ink, x) in _discrepancy(a, b, w, slopes).items():
+                bands.note((w, k), ink / (y1 - y0), ("columns", x, y0))
+    return bands
+
+
 def review(baseline, candidate, diff):
     """Baseline, candidate and the differences side by side: the baseline faded with every
     differing pixel in red. Pages of different sizes are padded with white."""
