@@ -14,7 +14,9 @@ use super::{
 };
 use crate::limits::Limits;
 use crate::sign::{Signer, read_signature_details, sign_document, sign_evidence};
-use crate::stamp::{StampContent, StampError, StampMark, StampRequest, stamp_with};
+use crate::stamp::{
+    MAX_STAMP_IMAGE_PIXELS, StampContent, StampError, StampMark, StampRequest, stamp_with,
+};
 
 /// Up to 32 signers, each with a drawn signature and drawn initials.
 pub const MAX_SEAL_IMAGES: usize = 64;
@@ -88,9 +90,6 @@ fn marks_and_images<'a>(
             });
         }
     }
-    if used.len() > MAX_SEAL_IMAGES {
-        return Err(EnvelopeError::Document(StampError::LimitExceeded));
-    }
     Ok((marks, used))
 }
 
@@ -116,8 +115,14 @@ pub fn seal(
     let receipts = receipts(envelope)?;
     let (marks, used) = marks_and_images(envelope, &receipts, images)?;
     let request = StampRequest { images: &used, marks: &marks, watermark: None };
-    let stamped =
-        stamp_with(pdf, &request, limits, MAX_SEAL_IMAGES).map_err(EnvelopeError::Document)?;
+    let stamped = stamp_with(
+        pdf,
+        &request,
+        limits,
+        MAX_SEAL_IMAGES,
+        MAX_SEAL_IMAGES as u64 * MAX_STAMP_IMAGE_PIXELS,
+    )
+    .map_err(EnvelopeError::Document)?;
 
     let write_failed = |_: String| EnvelopeError::Document(StampError::WriteFailed);
     let details = read_signature_details(Some(&json!({
@@ -128,18 +133,15 @@ pub fn seal(
     })))
     .map_err(write_failed)?;
     let certified = sign_document(&stamped, &details, signer).map_err(write_failed)?;
+    let pdf_sha256 = sha256_hex(&certified);
 
     let mut evidence = evidence_v2(envelope, now);
-    evidence["finalPdfSha256"] = json!(sha256_hex(&certified));
+    evidence["finalPdfSha256"] = json!(pdf_sha256);
     let evidence = sign_evidence(evidence.to_string().as_bytes(), signer).map_err(write_failed)?;
 
     let mut next = envelope.clone();
     next.status = Status::Available;
-    let final_ = Final {
-        pdf_sha256: sha256_hex(&certified),
-        evidence_sha256: sha256_hex(&evidence),
-        sealed_at: now,
-    };
+    let final_ = Final { pdf_sha256, evidence_sha256: sha256_hex(&evidence), sealed_at: now };
     let kind = EventKind::Sealed {
         pdf_sha256: final_.pdf_sha256.clone(),
         evidence_sha256: final_.evidence_sha256.clone(),

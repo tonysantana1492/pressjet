@@ -96,15 +96,17 @@ pub fn stamp(
     request: &StampRequest<'_>,
     limits: &Limits,
 ) -> Result<Vec<u8>, StampError> {
-    stamp_with(pdf, request, limits, MAX_STAMP_IMAGES)
+    stamp_with(pdf, request, limits, MAX_STAMP_IMAGES, limits.maximum_pixels)
 }
 
-/// [`stamp`] with its own cap on the number of images, for callers that paint more than 32.
+/// [`stamp`] with its own cap on the number of images and on the pixels they may hold together,
+/// for callers that paint more than 32.
 pub(crate) fn stamp_with(
     pdf: &[u8],
     request: &StampRequest<'_>,
     limits: &Limits,
     max_images: usize,
+    image_pixels: u64,
 ) -> Result<Vec<u8>, StampError> {
     let source = source::load(pdf, limits)?;
     if request.marks.is_empty() && request.watermark.is_none() {
@@ -121,7 +123,7 @@ pub(crate) fn stamp_with(
     check_marks(request, &source)?;
     let source::Source { mut document, pages } = source;
 
-    let mut pixels_left = limits.maximum_pixels;
+    let mut pixels_left = image_pixels;
     let mut images = Vec::with_capacity(request.images.len());
     for (index, png) in request.images.iter().enumerate() {
         let used = request.marks.iter().any(|mark| mark.content == StampContent::Image(index));

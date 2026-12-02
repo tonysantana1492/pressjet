@@ -6,7 +6,7 @@ use super::support::{self, keys, t};
 use crate::envelope::canonical::sha256_hex;
 use crate::envelope::rules::{DecisionImages, decide, open};
 use crate::envelope::{
-    Envelope, EnvelopeError, Event, FieldInput, Instant, Revision, SigningMark, Status,
+    EffectKind, Envelope, EnvelopeError, Event, FieldInput, Instant, Revision, SigningMark, Status,
     TemplateInput, Transition, prepare_pdf, prepare_template, seal, verify,
 };
 use crate::limits::Limits;
@@ -313,6 +313,15 @@ fn an_own_pdf_goes_through_the_whole_flow() {
 
 #[test]
 fn thirty_two_signers_with_drawn_signatures_and_initials_seal() {
+    thirty_two_signers(20, 4);
+}
+
+#[test]
+fn sixty_four_full_size_drawings_seal_under_default_limits() {
+    thirty_two_signers(1000, 1000);
+}
+
+fn thirty_two_signers(width: u32, height: u32) {
     let mut inputs = Vec::new();
     for n in 0..32 {
         let y = 10.0 + 24.0 * n as f32;
@@ -333,8 +342,9 @@ fn thirty_two_signers_with_drawn_signatures_and_initials_seal() {
     let pdf = support::letter();
     let revision = prepare_pdf(&pdf, &inputs, [3; 24], &keys(), &limits()).unwrap();
     let signatures: Vec<Vec<u8>> =
-        (0..32).map(|n| png(20, 4, [n as u8 * 4, 10, 10, 255])).collect();
-    let initials: Vec<Vec<u8>> = (0..32).map(|n| png(12, 4, [n as u8 * 4, 200, 10, 255])).collect();
+        (0..32).map(|n| png(width, height, [n as u8 * 4, 10, 10, 255])).collect();
+    let initials: Vec<Vec<u8>> =
+        (0..32).map(|n| png(width, height, [n as u8 * 4, 200, 10, 255])).collect();
     let (mut envelope, mut events) = opened(&revision, 32);
     for n in 0..32 {
         let sends = Sends {
@@ -368,5 +378,83 @@ fn the_public_stamp_still_stops_at_thirty_two_images() {
     let request = crate::stamp::StampRequest { images: &images, marks: &marks, watermark: None };
     let pdf = support::letter();
     assert_eq!(crate::stamp::stamp(&pdf, &request, &limits()), Err(StampError::LimitExceeded));
-    assert!(crate::stamp::stamp_with(&pdf, &request, &limits(), 64).is_ok());
+    assert!(crate::stamp::stamp_with(&pdf, &request, &limits(), 64, 64_000_000).is_ok());
+}
+
+/// A letter page with a signature and an initials box for the client and a signature for the
+/// company.
+fn own_revision() -> (Vec<u8>, Revision) {
+    let field = |role: &str, mark, y| FieldInput {
+        role: role.into(),
+        mark,
+        page: 1,
+        x: 50.0,
+        y,
+        width: 200.0,
+        height: 40.0,
+    };
+    let fields = [
+        field("cliente", SigningMark::Signature, 40.0),
+        field("cliente", SigningMark::Initials, 100.0),
+        field("empresa", SigningMark::Signature, 160.0),
+    ];
+    let pdf = support::letter();
+    let revision = prepare_pdf(&pdf, &fields, [5; 24], &keys(), &limits()).unwrap();
+    (pdf, revision)
+}
+
+fn reddish(image: &::image::RgbaImage, field: &crate::envelope::SigningField) -> bool {
+    let (x, y) = ((field.x + field.width / 2.0) as u32, (field.y + field.height / 2.0) as u32);
+    near(image.get_pixel(x, y).0, RED)
+}
+
+#[test]
+fn typed_initials_and_mixed_receipts_are_painted() {
+    let (pdf, revision) = own_revision();
+    let before = shown(&pdf, 1.0);
+    let drawn = png(200, 40, RED);
+
+    // Typed signature and typed initials.
+    let (mut envelope, mut events) = opened(&revision, 2);
+    let typed = Sends { name: "Ana Ruiz", initials: Some("AR"), ..Sends::default() };
+    accept_as(&mut envelope, &mut events, 0, &typed);
+    accept_as(&mut envelope, &mut events, 1, &Sends { name: "Luis Prado", ..Sends::default() });
+    let sealed = do_seal(&envelope, &pdf, &[]).unwrap();
+    let result = shown(&sealed.pdf, 1.0);
+    for field in &revision.fields {
+        assert!(dark_pixels(&result, field) > dark_pixels(&before, field), "{}", field.anchor_id);
+    }
+    assert_eq!(evidence_json(&sealed.evidence)["acceptances"][0]["initials"], "AR");
+
+    // Typed signature, drawn initials.
+    let (mut envelope, mut events) = opened(&revision, 2);
+    let mixed = Sends {
+        name: "Ana Ruiz",
+        initials: Some("AR"),
+        initials_image: Some(&drawn),
+        ..Sends::default()
+    };
+    accept_as(&mut envelope, &mut events, 0, &mixed);
+    accept_as(&mut envelope, &mut events, 1, &Sends { name: "Luis Prado", ..Sends::default() });
+    let sealed = do_seal(&envelope, &pdf, &[&drawn]).unwrap();
+    let result = shown(&sealed.pdf, 1.0);
+    assert!(reddish(&result, &revision.fields[1]));
+    assert!(!reddish(&result, &revision.fields[0]));
+    assert!(dark_pixels(&result, &revision.fields[0]) > dark_pixels(&before, &revision.fields[0]));
+    let evidence = evidence_json(&sealed.evidence);
+    assert_eq!(evidence["acceptances"][0]["initialsImageSha256"], sha256_hex(&drawn));
+    assert_eq!(evidence["acceptances"][0]["initials"], "AR");
+}
+
+#[test]
+fn an_available_envelope_cannot_be_sealed_again_and_owes_completion_notices() {
+    let (pdf, revision) = servicio();
+    let (mut envelope, mut events) = opened(&revision, 2);
+    accept_as(&mut envelope, &mut events, 0, &Sends { name: "Ana Ruiz", ..Sends::default() });
+    accept_as(&mut envelope, &mut events, 1, &Sends { name: "Luis Prado", ..Sends::default() });
+    let sealed = do_seal(&envelope, &pdf, &[]).unwrap();
+    let kinds: Vec<_> = sealed.transition.effects.iter().map(|e| &e.kind).collect();
+    assert_eq!(kinds.len(), 2);
+    assert!(kinds.iter().all(|kind| matches!(kind, EffectKind::NotifyCompletion { .. })));
+    assert_eq!(code(do_seal(&sealed.transition.envelope, &sealed.pdf, &[])), "envelope_closed");
 }
