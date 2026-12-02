@@ -338,7 +338,10 @@ The body is the RFC 9457 problem document every `pressjet serve` endpoint return
 `envelope_version_unsupported` (422), `invitation_invalid` (404), `signing_keys_not_configured`
 (501), `pdf_already_signed` (422), `pdf_has_form_fields` (422), `signing_field_invalid` (422, a field
 that fails the checks of §5.13), `signature_image_invalid` (422, not a PNG or over the limits),
-`signature_image_missing` (422, at `seal`). A PDF that is encrypted, damaged or over budget answers
+`signature_image_missing` (422, at `seal`). Added while building phase 2: `expiry_invalid` (422),
+`void_reason_invalid` (422), `event_chain_broken` (422, from `verify`), `clock_behind` (409, the
+given instant is earlier than one already recorded in the envelope) and `signing_failed` (500, the
+certificate could not sign). A PDF that is encrypted, damaged or over budget answers
 what `merge` answers for it today. These codes come from workers, and a worker failure reaches HTTP
 today as one of three codes plus free text (`pool.rs`), which the pilot flattens into
 `incompatible_template`. The worker protocol gains a stable failure code; `stamp` needs it too. `seal` without a certificate answers the existing `signing_not_configured` (501).
