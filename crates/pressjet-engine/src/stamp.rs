@@ -3,9 +3,9 @@
 
 mod image;
 mod paint;
-mod source;
+pub(crate) mod source;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 use std::fmt;
 

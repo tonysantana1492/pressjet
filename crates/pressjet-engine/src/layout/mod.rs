@@ -131,7 +131,6 @@ fn signing_boxes(pages: &[LaidPage]) -> Result<Vec<SigningField>, String> {
     fn visit(
         node: &Node,
         (x, y): (f32, f32),
-        page: &LaidPage,
         number: usize,
         restricted: bool,
         fields: &mut Vec<(usize, SigningField)>,
@@ -149,15 +148,7 @@ fn signing_boxes(pages: &[LaidPage]) -> Result<Vec<SigningField>, String> {
                 signing_anchor(anchor).ok_or_else(|| format!("Invalid signing anchor {anchor}"))?;
             let width = node.frame.width;
             let height = node.frame.height;
-            if fields.len() >= MAX_SIGNING_MARKS
-                || restricted
-                || !(width >= mark.minimum_width()
-                    && height >= 20.0
-                    && x >= 0.0
-                    && y >= 0.0
-                    && x + width <= page.width
-                    && y + height <= page.height)
-            {
+            if fields.len() >= MAX_SIGNING_MARKS || restricted {
                 return Err(format!("Incompatible signing box {anchor}"));
             }
             fields.push((
@@ -175,14 +166,45 @@ fn signing_boxes(pages: &[LaidPage]) -> Result<Vec<SigningField>, String> {
             ));
         }
         for child in &node.children {
-            visit(child, (x, y), page, number, restricted, fields)?;
+            visit(child, (x, y), number, restricted, fields)?;
         }
         Ok(())
     }
 
     let mut fields = Vec::new();
     for (index, page) in pages.iter().enumerate() {
-        visit(&page.node, (0.0, 0.0), page, index + 1, false, &mut fields)?;
+        visit(&page.node, (0.0, 0.0), index + 1, false, &mut fields)?;
+    }
+    let sizes: Vec<(f32, f32)> = pages.iter().map(|page| (page.width, page.height)).collect();
+    validate_signing_fields(fields, &sizes)
+}
+
+/// The rules every set of signing boxes meets, whether a template placed them or an integrator
+/// sent them with its own PDF. `pages` holds the width and height of each page, and a field's
+/// `page` is one-based. Each field comes with the number of its signer.
+pub(crate) fn validate_signing_fields(
+    mut fields: Vec<(usize, SigningField)>,
+    pages: &[(f32, f32)],
+) -> Result<Vec<SigningField>, String> {
+    if fields.len() > MAX_SIGNING_MARKS {
+        return Err("Too many signing boxes".into());
+    }
+    for (_, field) in &fields {
+        let SigningField { x, y, width, height, .. } = *field;
+        let Some(&(page_width, page_height)) = field.page.checked_sub(1).and_then(|i| pages.get(i))
+        else {
+            return Err(format!("Incompatible signing box {}", field.anchor_id));
+        };
+        if ![x, y, width, height].iter().all(|value| value.is_finite())
+            || !(width >= field.mark.minimum_width()
+                && height >= 20.0
+                && x >= 0.0
+                && y >= 0.0
+                && x + width <= page_width
+                && y + height <= page_height)
+        {
+            return Err(format!("Incompatible signing box {}", field.anchor_id));
+        }
     }
     if fields.is_empty() {
         return Err("The template has no signing boxes".into());

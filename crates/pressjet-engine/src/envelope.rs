@@ -8,6 +8,7 @@ mod fields;
 mod instant;
 mod keys;
 mod model;
+mod prepare;
 
 pub use chain::{Effect, EffectKind, Event, EventKind, Transition, effects, verify};
 pub use error::EnvelopeError;
@@ -20,6 +21,7 @@ pub use model::{
     Action, Envelope, Final, PageSize, Participant, Receipt, Revision, RevisionSource,
     SCHEMA_VERSION, Seal, Status, Voided,
 };
+pub use prepare::{FieldInput, Prepared, TemplateInput, prepare_pdf, prepare_template};
 
 #[cfg(test)]
 mod tests {
@@ -27,5 +29,6 @@ mod tests {
 
     mod chain;
     mod foundations;
+    mod prepare;
     mod seal;
 }

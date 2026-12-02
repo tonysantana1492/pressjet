@@ -9,7 +9,11 @@ const LIMITS: Limits = Limits {
     maximum_response_bytes: 32 << 20,
 };
 
-fn build(rotation: i32, unit: f64, change: impl FnOnce(&mut Document, lopdf::ObjectId)) -> Vec<u8> {
+pub(crate) fn build(
+    rotation: i32,
+    unit: f64,
+    change: impl FnOnce(&mut Document, lopdf::ObjectId),
+) -> Vec<u8> {
     let mut doc = Document::with_version("1.7");
     let parent = doc.new_object_id();
     let contents =
@@ -32,11 +36,11 @@ fn build(rotation: i32, unit: f64, change: impl FnOnce(&mut Document, lopdf::Obj
     bytes
 }
 
-fn fixture(rotation: i32, unit: f64) -> Vec<u8> {
+pub(crate) fn fixture(rotation: i32, unit: f64) -> Vec<u8> {
     build(rotation, unit, |_, _| {})
 }
 
-fn signed_fixture() -> Vec<u8> {
+pub(crate) fn signed_fixture() -> Vec<u8> {
     build(0, 1.0, |doc, _| {
         doc.add_object(dictionary! {
             "Type" => "Sig", "ByteRange" => vec![0.into(), 0.into(), 0.into(), 0.into()]
@@ -50,7 +54,7 @@ fn permissions_fixture() -> Vec<u8> {
     })
 }
 
-fn form_fixture() -> Vec<u8> {
+pub(crate) fn form_fixture() -> Vec<u8> {
     build(0, 1.0, |doc, root| {
         let field =
             doc.add_object(dictionary! { "FT" => "Tx", "T" => Object::string_literal("a") });
@@ -69,7 +73,7 @@ fn xfa_fixture() -> Vec<u8> {
     })
 }
 
-fn png(width: u32, height: u32, rgba: [u8; 4]) -> Vec<u8> {
+pub(crate) fn png(width: u32, height: u32, rgba: [u8; 4]) -> Vec<u8> {
     let image = ::image::RgbaImage::from_pixel(width, height, ::image::Rgba(rgba));
     let mut bytes = Vec::new();
     image.write_to(&mut std::io::Cursor::new(&mut bytes), ::image::ImageFormat::Png).unwrap();

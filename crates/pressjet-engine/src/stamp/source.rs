@@ -113,3 +113,9 @@ fn has_form(document: &Document) -> Result<bool, StampError> {
     let fields = document.dereference(fields).map(|(_, value)| value);
     Ok(!matches!(fields, Ok(Object::Array(items)) if items.is_empty()))
 }
+
+/// The width and height of every page in points, as `rasterize` shows it. The same refusals as
+/// `load` apply.
+pub(crate) fn page_sizes(pdf: &[u8], limits: &Limits) -> Result<Vec<(f32, f32)>, StampError> {
+    Ok(load(pdf, limits)?.pages.iter().map(|page| (page.width, page.height)).collect())
+}
