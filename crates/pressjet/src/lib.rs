@@ -15,9 +15,11 @@ pub use pressjet_html::{Diagnostic, Severity};
 /// The signing flow over an envelope you store yourself.
 ///
 /// The pure operations (`open`, `view`, `decide`, `revoke`, `void`, `effects`, `verify`) are
-/// called from here directly. The four that read or write PDFs and need limits are methods on
-/// [`Renderer`]. Use those methods rather than the engine free functions of the same name: only the
-/// methods apply the renderer's input budget.
+/// called from here directly. The four that render a template or read a PDF need limits and are
+/// methods on [`Renderer`]: `prepare_signing_template`, `prepare_signing_pdf`, `seal_envelope` and
+/// `void_copy`. Use those methods rather than the engine functions this module re-exports for the
+/// same steps, `signing::{prepare_pdf, prepare_template, seal, void_copy}`: those bypass the
+/// renderer's input budget.
 pub mod signing {
     pub use pressjet_engine::envelope::*;
 }

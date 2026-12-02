@@ -61,7 +61,9 @@ What you supply:
   store, never from the database that holds the envelopes.
 - **The envelope.** Store the JSON that `Envelope::to_json` returns and read it back with
   `Envelope::parse`. Store each transition's `events` too if you want `signing::verify` to check
-  the whole chain.
+  the whole chain. Save a new envelope only if the stored `version` is still the one you loaded,
+  and on `open` insert it only if no envelope with that `envelope_id` exists; see
+  [the storage contract](../signing-library.md#the-storage-contract).
 
 ```rust
 use pressjet::signing::{self, Instant, KeyRing};
@@ -72,15 +74,21 @@ let keys = KeyRing::from_json(&key_ring_json)?;               // from your secre
 let revision = renderer.prepare_signing_pdf(&pdf, &fields, random_24, &keys)?;
 let now = Instant::from_unix_millis(clock_ms).unwrap();
 let opened = signing::open(&revision, &recipient_emails, None, now, &keys)?;
-// Store opened.envelope.to_json() and opened.events; send each Invite effect.
+// Insert opened.envelope.to_json() and opened.events only if no envelope with that id
+// exists, then send each Invite effect. After a later step on an envelope you loaded, save
+// with the version you loaded: save(&transition.envelope.to_json(), loaded.version), which
+// must change nothing if the stored version has moved on.
 ```
 
 The function around this sample returns `Result<(), pressjet::Error>`; the `?` on `signing::open` works because `Error` implements `From<signing::EnvelopeError>`. `crates/pressjet/tests/pipeline.rs` has the full flow, from `prepare_signing_pdf` to `void_copy`.
 
 The pure steps (`open`, `view`, `decide`, `revoke`, `void`, `effects`, `verify`) are plain
-functions in `pressjet::signing`. The four that read PDFs need the renderer's limits and are
-methods on `Renderer`: `prepare_signing_template`, `prepare_signing_pdf`, `seal_envelope` and
-`void_copy`. They apply the renderer's input budget first (the template's bytes and data for `prepare_signing_template`, the PDF and images for the others). Every refusal comes back as
+functions in `pressjet::signing`. The four that render a template or read a PDF need the
+renderer's limits and are methods on `Renderer`: `prepare_signing_template`,
+`prepare_signing_pdf`, `seal_envelope` and `void_copy`. They apply the renderer's input budget
+first (the template's bytes and data for `prepare_signing_template`, the PDF and images for the
+others). The engine functions that `pressjet::signing` re-exports for the same steps,
+`signing::{prepare_pdf, prepare_template, seal, void_copy}`, bypass that budget. Every refusal comes back as
 `Error::Signing(signing::EnvelopeError)`; `EnvelopeError::code()` gives the stable code (for
 example `envelope_closed`). A decision is recorded once: a repeat returns the same receipt and
 no transition.
