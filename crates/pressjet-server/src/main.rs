@@ -79,10 +79,11 @@ Usage:
   pressjet template check <template> <data>          Check a v1 template against JSON data
   pressjet template render <template> <data> <pdf>   Write a PDF from a v1 template
   pressjet dev <source> --data <data>               Preview a local template while editing
-  pressjet redact plan <input.pdf> <selectors.json> <plan.json>
-  pressjet redact preview <input.pdf> <plan.json> <preview.pdf>
-  pressjet redact apply <input.pdf> <plan.json> <output.pdf>
-  pressjet redact batch <manifest.json>
+  pressjet redact plan <input.pdf> <selectors.json> <plan.json> --plan-key-file <key>
+  pressjet redact preview <input.pdf> <plan.json> <preview.pdf> --plan-key-file <key>
+  pressjet redact apply <input.pdf> <plan.json> <output.pdf> --plan-key-file <key>
+  pressjet redact batch <manifest.json> --plan-key-file <key>
+      --plan-key-file <file>        32 to 1024 secret bytes that issue and check plans
   pressjet redact <input.pdf> <rectangles.json> <output.pdf>
   pressjet form flatten <input.pdf> <output.pdf>  Paint an unsigned form into static page content
   pressjet compile <file.html>      Print the native document an HTML file compiles to
@@ -105,7 +106,8 @@ must print the document as JSON. A render file is either a document (a node of t
 or JPEG file, relative to the document. `check` exits 1 when the report has errors.
 
 Local render, check, template, dev and redact commands read PRESSJET_MAX_PIXELS
-(default 24000000, range 1 to 200000000).
+(default 24000000, range 1 to 200000000). Redact commands stop after
+PRESSJET_REDACTION_TIMEOUT_MS (default 30000, range 100 to 600000).
 
 Documentation: https://github.com/tonysantana1492/pressjet";
 

@@ -30,7 +30,9 @@ inline CSS. Resource access belongs to the caller, so the SDK never fetches a UR
 
 For interactive forms, render the native tree or HTML controls and call `form_values` or
 `fill_form`. `flatten_form` accepts supported unsigned forms and preserves field reading order in tagged documents. `merge` borrows PDF
-slices and refuses signed inputs. Redaction uses a plan and preview bound to the original bytes.
+slices and refuses signed inputs. Redaction uses a plan and preview bound to the original bytes
+and to the key that issued the plan: by default a random key per process, or the
+`RedactionPlanKey` set with `with_redaction_options` when plans must outlive the process.
 `sign` uses a caller-supplied identity and ISO 8601 time. Use typed errors to distinguish invalid
 documents, operation failures, and budget limits. See the runnable [in-memory example](../../crates/pressjet/examples/in-memory.rs)
 and the [redaction guide](redaction.md).

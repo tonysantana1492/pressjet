@@ -51,8 +51,9 @@ pub use merge::{merge_documents, merge_pdf_slices};
 pub use operation::Operation;
 pub use raster::{PageImage, Preview, preview_pdf_pages};
 pub use redact::{
-    RedactionError, RedactionPageReview, RedactionPlan, RedactionRegion, RedactionReviewReason,
-    apply_redaction, plan_redaction, preview_redaction, redact_flattened,
+    RedactionError, RedactionOptions, RedactionPageReview, RedactionPlan, RedactionPlanKey,
+    RedactionRegion, RedactionReviewReason, apply_redaction, apply_redaction_with, plan_redaction,
+    plan_redaction_with, preview_redaction, preview_redaction_with, redact_flattened,
 };
 pub use sign::{ApprovalChain, Identity, Signer, sign_pdf, stamp_signing_time};
 pub use signing_flow::valid_signing_name;

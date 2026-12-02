@@ -275,7 +275,9 @@ scripts and for checking a document.
 
 The local CLI uses the same `PRESSJET_MAX_PIXELS` setting for `render`, `check`, `template`,
 `dev` and `redact`. The default is 24,000,000 pixels and the accepted range is 1 to 200,000,000.
-This command raises the budget to 100 million pixels for one render.
+This command raises the budget to 100 million pixels for one render. `redact` also stops after
+`PRESSJET_REDACTION_TIMEOUT_MS` (default 30,000, range 100 to 600,000) and needs a
+`--plan-key-file`; see [Redaction](guides/redaction.md).
 
 ```sh
 PRESSJET_MAX_PIXELS=100000000 pressjet render photos.json -o photos.pdf

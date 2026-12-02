@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use hayro::hayro_interpret::font::{Glyph, GlyphRun};
 use hayro::hayro_interpret::hayro_cmap::{BfString, WritingMode};
-use hayro::hayro_interpret::kurbo::{Affine, BezPath, Point, Rect, Shape, Vec2};
+use hayro::hayro_interpret::kurbo::{Affine, BezPath, PathEl, Point, Rect, Shape, Vec2};
 use hayro::hayro_interpret::{
     BlendMode, ClipPath, Context, Device, DrawMode, DrawProps, Image, ImageDrawProps,
     InterpreterCache, InterpreterSettings, Paint, SoftMask, TransformExt, interpret_page,
@@ -17,11 +17,21 @@ use unicode_bidi::{BidiClass, bidi_class};
 use unicode_normalization::{UnicodeNormalization, char::canonical_combining_class};
 
 use super::{
-    MAX_RECTS, PageSize, RedactionError, RedactionRegion, RedactionReviewReason as Reason, Result,
+    Deadline, MAX_RECTS, PageSize, RedactionError, RedactionRegion,
+    RedactionReviewReason as Reason, Result,
 };
 
 const MAX_TEXT_BYTES: usize = 512 * 1024;
 const MAX_IMAGES: usize = 1024;
+/// Glyph-like shapes kept per page. A page with more is treated as possibly drawing text.
+const MAX_SHAPES: usize = 65_536;
+/// Filled glyph-like shapes in text rows, without searchable text under them, that make a page
+/// require review. Calibrated on the redaction fixtures and the repository's PDF corpus.
+const OUTLINED_TEXT_SHAPES: usize = 100;
+/// Device callbacks between two reads of the clock.
+const DEADLINE_STRIDE: u32 = 256;
+/// The side of a cell of the searchable-text coverage grid, in points.
+const CELL: f64 = 2.0;
 
 #[derive(Default)]
 pub(super) struct PageIndex {
@@ -29,6 +39,15 @@ pub(super) struct PageIndex {
     spans: Vec<Span>,
     pub images: Vec<Rect>,
     pub review: BTreeSet<Reason>,
+    /// Glyph-sized shapes, filled or stroked, with no searchable text under them.
+    pub loose_shapes: usize,
+}
+
+/// The outline of one closed or open subpath that is the size and kind of a glyph.
+#[derive(Clone, Copy)]
+struct Contour {
+    bounds: Rect,
+    filled: bool,
 }
 
 struct Span {
@@ -55,6 +74,11 @@ struct Scanner<'a> {
     line: usize,
     remaining: &'a mut usize,
     exhausted: bool,
+    contours: Vec<Contour>,
+    too_many_contours: bool,
+    deadline: &'a Deadline,
+    calls: u32,
+    timed_out: bool,
 }
 
 pub(super) fn scan<'a>(
@@ -64,6 +88,7 @@ pub(super) fn scan<'a>(
     text: bool,
     images: bool,
     glyph_budget: &mut usize,
+    deadline: &Deadline,
 ) -> Result<PageIndex> {
     let warning = Arc::new(AtomicBool::new(false));
     let signal = warning.clone();
@@ -83,9 +108,17 @@ pub(super) fn scan<'a>(
         line: 0,
         remaining: glyph_budget,
         exhausted: false,
+        contours: Vec::new(),
+        too_many_contours: false,
+        deadline,
+        calls: 0,
+        timed_out: false,
     };
     let mut context = Context::new(transform, bounds, cache, page.xref(), settings);
     interpret_page(page, &mut context, &mut scanner);
+    if scanner.timed_out || deadline.passed() {
+        return Err(RedactionError::TimeLimitExceeded);
+    }
     if scanner.exhausted {
         return Err(RedactionError::LimitExceeded);
     }
@@ -95,10 +128,158 @@ pub(super) fn scan<'a>(
     if text && scanner.result.text.trim().is_empty() {
         scanner.result.review.insert(Reason::NoSearchableText);
     }
+    if text {
+        scanner.classify_contours();
+    }
     Ok(scanner.result)
 }
 
+/// Whether a subpath has the size and kind of a glyph: at most an inch tall and three times as
+/// wide as tall, and with a curve or a slanted edge. Rules, borders, table cells, bars, barcodes
+/// and the modules of 2D codes are drawn with axis-aligned edges only.
+fn glyph_like(bounds: Rect, curved: bool) -> bool {
+    let (width, height) = (bounds.width(), bounds.height());
+    curved && (2.0..=72.0).contains(&height) && (0.2..=3.0 * height).contains(&width)
+}
+
+/// Shapes that sit in rows the way glyphs do: overlapping vertically, of a similar height, with
+/// gaps narrower than their height, three or more in a run.
+fn shapes_in_text_rows(mut shapes: Vec<Rect>) -> usize {
+    shapes.sort_by(|a, b| a.y0.total_cmp(&b.y0));
+    let mut total = 0;
+    let mut row: Vec<Rect> = Vec::new();
+    let count_row = |row: &mut Vec<Rect>| {
+        let Some(height) = row.first().map(Rect::height) else { return 0 };
+        row.sort_by(|a, b| a.x0.total_cmp(&b.x0));
+        let (mut counted, mut run, mut right) = (0, 0, f64::NEG_INFINITY);
+        for shape in row.iter() {
+            if shape.x0 - right <= height {
+                run += 1;
+            } else {
+                counted += if run >= 3 { run } else { 0 };
+                run = 1;
+            }
+            right = right.max(shape.x1);
+        }
+        counted += if run >= 3 { run } else { 0 };
+        row.clear();
+        counted
+    };
+    for shape in shapes {
+        let joins = row.first().is_some_and(|anchor| {
+            shape.y0 <= anchor.y0 + anchor.height() * 0.5
+                && shape.height() <= anchor.height() * 2.5
+                && shape.height() >= anchor.height() * 0.15
+        });
+        if !joins {
+            total += count_row(&mut row);
+        }
+        row.push(shape);
+    }
+    total + count_row(&mut row)
+}
+
 impl Scanner<'_> {
+    /// Reads the clock every few callbacks. Interpretation cannot be stopped from a device, so
+    /// once the deadline passes the remaining callbacks do no work.
+    fn out_of_time(&mut self) -> bool {
+        if !self.timed_out {
+            self.calls = self.calls.wrapping_add(1);
+            self.timed_out = self.calls.is_multiple_of(DEADLINE_STRIDE) && self.deadline.passed();
+        }
+        self.timed_out
+    }
+
+    fn collect_contours(&mut self, path: &BezPath, transform: Affine, filled: bool) {
+        let mut start = None::<Point>;
+        let mut bounds = Rect::new(0.0, 0.0, 0.0, 0.0);
+        let mut curved = false;
+        let mut last = Point::ORIGIN;
+        let finish = |bounds: Rect, curved: bool, scanner: &mut Self| {
+            let bounds = transform.transform_rect_bbox(bounds).intersect(scanner.bounds);
+            if bounds.is_finite() && glyph_like(bounds, curved) {
+                if scanner.contours.len() < MAX_SHAPES {
+                    scanner.contours.push(Contour { bounds, filled });
+                } else {
+                    scanner.too_many_contours = true;
+                }
+            }
+        };
+        for element in path.elements() {
+            let point = match *element {
+                PathEl::MoveTo(point) => {
+                    if start.is_some() {
+                        finish(bounds, curved, self);
+                    }
+                    start = Some(point);
+                    bounds = Rect::from_points(point, point);
+                    curved = false;
+                    last = point;
+                    continue;
+                }
+                PathEl::LineTo(point) => {
+                    let step = point - last;
+                    // A slanted edge, ignoring the rounding of nearly straight ones.
+                    curved |= step.x.abs().min(step.y.abs()) > step.hypot() * 0.02;
+                    point
+                }
+                PathEl::QuadTo(control, point) => {
+                    curved = true;
+                    bounds = bounds.union_pt(control);
+                    point
+                }
+                PathEl::CurveTo(first, second, point) => {
+                    curved = true;
+                    bounds = bounds.union_pt(first).union_pt(second);
+                    point
+                }
+                PathEl::ClosePath => continue,
+            };
+            if start.is_none() {
+                start = Some(last);
+                bounds = Rect::from_points(last, last);
+            }
+            bounds = bounds.union_pt(point);
+            last = point;
+        }
+        if start.is_some() {
+            finish(bounds, curved, self);
+        }
+    }
+
+    /// Counts the glyph-like shapes that searchable text does not cover, and flags the page when
+    /// enough filled ones sit in text rows.
+    fn classify_contours(&mut self) {
+        if self.contours.is_empty() && !self.too_many_contours {
+            return;
+        }
+        let columns = (self.bounds.width() / CELL).ceil() as usize + 1;
+        let rows = (self.bounds.height() / CELL).ceil() as usize + 1;
+        let mut covered = vec![false; columns * rows];
+        let cell = |x: f64, y: f64| {
+            (
+                (x / CELL).floor().clamp(0.0, (columns - 1) as f64) as usize,
+                (y / CELL).floor().clamp(0.0, (rows - 1) as f64) as usize,
+            )
+        };
+        for ink in self.result.spans.iter().filter_map(|span| span.ink) {
+            let ((left, top), (right, bottom)) = (cell(ink.x0, ink.y0), cell(ink.x1, ink.y1));
+            for row in top..=bottom {
+                covered[row * columns + left..=row * columns + right].fill(true);
+            }
+        }
+        let loose = self.contours.iter().filter(|contour| {
+            let center = contour.bounds.center();
+            let (x, y) = cell(center.x, center.y);
+            !covered[y * columns + x]
+        });
+        let filled = loose.clone().filter(|contour| contour.filled).map(|contour| contour.bounds);
+        self.result.loose_shapes = loose.count();
+        if self.too_many_contours || shapes_in_text_rows(filled.collect()) > OUTLINED_TEXT_SHAPES {
+            self.result.review.insert(Reason::VectorTextPossible);
+        }
+    }
+
     fn unsearchable_paint(&mut self, paint: &Paint<'_>, mask: bool) {
         if (self.text || self.images) && (mask || matches!(paint, Paint::Pattern(_))) {
             self.result.review.insert(Reason::IncompleteInterpretation);
@@ -244,11 +425,21 @@ impl Scanner<'_> {
 }
 
 impl<'a> Device<'a> for Scanner<'_> {
-    fn draw_path(&mut self, _: &BezPath, props: DrawProps<'a>, _: &DrawMode) {
+    fn draw_path(&mut self, path: &BezPath, props: DrawProps<'a>, mode: &DrawMode) {
+        if self.out_of_time() {
+            return;
+        }
         self.unsearchable_paint(&props.paint, props.soft_mask.is_some());
+        if self.text && !matches!(mode, DrawMode::Invisible) {
+            let filled = matches!(mode, DrawMode::Fill(_) | DrawMode::FillAndStroke(..));
+            self.collect_contours(path, props.transform, filled);
+        }
     }
 
     fn draw_glyph_run(&mut self, run: &GlyphRun<'_, 'a>, props: DrawProps<'a>, mode: &DrawMode) {
+        if self.out_of_time() {
+            return;
+        }
         self.unsearchable_paint(&props.paint, props.soft_mask.is_some());
         if !self.text || self.exhausted || matches!(mode, DrawMode::Invisible) {
             return;
@@ -281,6 +472,9 @@ impl<'a> Device<'a> for Scanner<'_> {
     }
 
     fn draw_image(&mut self, image: Image<'a, '_>, props: ImageDrawProps<'a>) {
+        if self.out_of_time() {
+            return;
+        }
         let local = Rect::new(0.0, 0.0, f64::from(image.width()), f64::from(image.height()));
         let bounds =
             props.transform.transform_rect_bbox(local).inflate(0.75, 0.75).intersect(self.bounds);

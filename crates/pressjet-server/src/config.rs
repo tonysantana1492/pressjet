@@ -135,6 +135,8 @@ pub(crate) fn local_limits() -> Result<Limits, String> {
         maximum_pixels: maximum_pixels()?,
         maximum_nodes: 500_000,
         maximum_response_bytes: 256 * MIB,
+        maximum_redaction_millis: integer("PRESSJET_REDACTION_TIMEOUT_MS", 30_000, 100, 600_000)?
+            as u64,
     })
 }
 
@@ -395,6 +397,7 @@ fn read_modes(authenticated: bool, signs: bool) -> Result<Config, String> {
             maximum_pixels: maximum_pixels()?,
             maximum_nodes: integer("PRESSJET_MAX_NODES", 20_000, 1, 500_000)?,
             maximum_response_bytes,
+            ..Limits::default()
         },
         worker_heap_mb: integer("PRESSJET_WORKER_HEAP_MB", 512, 64, 16_384)?,
         cache_bytes: integer("PRESSJET_CACHE_BYTES", 64 * MIB, 0, 4096 * MIB)?,

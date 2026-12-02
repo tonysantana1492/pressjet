@@ -54,3 +54,17 @@ the diagnostic, and `/v1/check` reports it as that diagnostic. Split the documen
 renders, set fewer properties on each element, or raise `PRESSJET_MAX_NODES` together with a
 proportionally larger `PRESSJET_WORKER_HEAP_MB`. JSON
 documents are read to 128 levels of nesting; deeper ones are refused as `invalid_request` (400).
+
+## Local redaction
+
+`pressjet redact` and the engine's redaction functions refuse with a message rather than a problem
+document. These are the refusals that name a key, a deadline or a path:
+
+| Message or code | Meaning | What to do |
+| --- | --- | --- |
+| "Invalid redaction plan or policy version, or a plan issued under another plan key; build a new plan" | The plan was edited, made by an earlier version, or issued under another plan key (by default, another process). | Plan again with the key you preview and apply with (`--plan-key-file`, or `RedactionOptions::plan_key`). |
+| "Pass --plan-key-file <file> …" | `plan`, `preview`, `apply` and `batch` need the key file that issues and checks plans. | Make one with `head -c 32 /dev/urandom > plan.key` and pass it to every command. |
+| "A redaction plan key needs 32 to 1024 bytes" | `RedactionPlanKey::new` got a secret of another length (the CLI says "a plan key file holds 32 to 1024 bytes"). | Use 32 or more random bytes. |
+| "Redaction time budget exceeded" | Planning, previewing or applying took longer than `PRESSJET_REDACTION_TIMEOUT_MS` (`Limits::maximum_redaction_millis`, default 30 000). Nothing was written. | Redact fewer pages at a time, or raise the budget. |
+| "Redaction budget exceeded" | A page, region, text or drawing-work limit was passed (see [Redaction](guides/redaction.md#limits-and-compatibility)). | Split the document. |
+| `invalid_path` (batch job) | A manifest path is absolute, contains `..`, or leads outside the manifest's folder through a symbolic link. The job wrote nothing. | Put the files in the manifest's folder and name them relatively. |

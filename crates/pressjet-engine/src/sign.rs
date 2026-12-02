@@ -671,6 +671,7 @@ mod tests {
         maximum_pixels: 2_000_000,
         maximum_nodes: 1_000,
         maximum_response_bytes: 1 << 24,
+        maximum_redaction_millis: 30_000,
     };
     const PASSPHRASE: &str = "test-passphrase";
 

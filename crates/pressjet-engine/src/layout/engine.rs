@@ -714,6 +714,7 @@ mod tests {
         maximum_pixels: 1_000_000,
         maximum_nodes: 5_000,
         maximum_response_bytes: 1 << 24,
+        maximum_redaction_millis: 30_000,
     };
 
     /// A LETTER page holding a table of 400 short rows, about seven pages long.

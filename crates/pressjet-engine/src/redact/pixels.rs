@@ -3,8 +3,12 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use hayro::hayro_interpret::kurbo::Affine;
-use hayro::hayro_interpret::{InterpreterSettings, TransformExt};
+use hayro::hayro_interpret::font::GlyphRun;
+use hayro::hayro_interpret::kurbo::{Affine, BezPath, Rect};
+use hayro::hayro_interpret::{
+    BlendMode, ClipPath, Context, Device, DrawMode, DrawProps, Image, ImageDrawProps,
+    InterpreterCache, InterpreterSettings, SoftMask, TransformExt, interpret_page,
+};
 use hayro::vello_cpu::{
     Pixels, Pixmap, RasterizerSettings, RenderContext, Resources, TargetInit,
     color::palette::css::WHITE, peniko::ImageAlphaType,
@@ -13,17 +17,89 @@ use hayro::{RenderCache, RenderSettings, render_into};
 use lopdf::content::{Content, Operation};
 use lopdf::{Document, Object, Stream, dictionary};
 
-use super::{RedactionError, RedactionRegion, Result, Source};
+use super::{Deadline, RedactionError, RedactionRegion, Result, Source};
 use crate::limits::Limits;
 
 const PREVIEW_BANNER: f64 = 20.0;
+/// The drawing work one redaction may rasterize, in path and clip elements, glyphs (16 each) and
+/// image pixels / 64. Every page is measured before any is rasterized. The largest document of
+/// up to 20 pages in the repository's PDF corpus measures about 1.1 million.
+const MAX_RENDER_WORK: u64 = 20_000_000;
+const GLYPH_WORK: u64 = 16;
+/// Device callbacks between two reads of the clock.
+const DEADLINE_STRIDE: u32 = 256;
+
+/// Measures a page's drawing work without rasterizing it, reading the clock as it goes.
+struct Work<'d> {
+    units: u64,
+    deadline: &'d Deadline,
+    calls: u32,
+    timed_out: bool,
+}
+
+impl Work<'_> {
+    fn charge(&mut self, units: u64) {
+        self.units = self.units.saturating_add(units);
+        if !self.timed_out {
+            self.calls = self.calls.wrapping_add(1);
+            self.timed_out = self.calls.is_multiple_of(DEADLINE_STRIDE) && self.deadline.passed();
+        }
+    }
+}
+
+impl<'a> Device<'a> for Work<'_> {
+    fn draw_path(&mut self, path: &BezPath, _: DrawProps<'a>, _: &DrawMode) {
+        self.charge(path.elements().len() as u64 + 1);
+    }
+    fn push_clip_path(&mut self, clip: &ClipPath) {
+        self.charge(clip.path.elements().len() as u64 + 1);
+    }
+    fn push_clip_rect(&mut self, _: &Rect) {
+        self.charge(5);
+    }
+    fn draw_glyph_run(&mut self, run: &GlyphRun<'_, 'a>, _: DrawProps<'a>, _: &DrawMode) {
+        self.charge(run.glyphs().len() as u64 * GLYPH_WORK + 1);
+    }
+    fn draw_image(&mut self, image: Image<'a, '_>, _: ImageDrawProps<'a>) {
+        self.charge(u64::from(image.width()) * u64::from(image.height()) / 64 + 1);
+    }
+    fn push_transparency_group(&mut self, _: f32, _: Option<SoftMask<'a>>, _: BlendMode) {
+        self.charge(1);
+    }
+    fn pop_clip(&mut self) {}
+    fn pop_transparency_group(&mut self) {}
+}
+
+/// Refuses a document whose pages would take more than the work budget to rasterize.
+fn measure(source: &Source, deadline: &Deadline) -> Result<()> {
+    let cache = InterpreterCache::new();
+    let mut work = Work { units: 0, deadline, calls: 0, timed_out: false };
+    for (page, size) in source.pdf.pages().iter().zip(&source.sizes) {
+        deadline.check()?;
+        let transform =
+            Affine::scale(super::SCALE * size.unit) * page.initial_transform(true).to_kurbo();
+        let bounds = Rect::new(0.0, 0.0, f64::from(size.columns), f64::from(size.rows));
+        let mut context =
+            Context::new(transform, bounds, &cache, page.xref(), InterpreterSettings::default());
+        interpret_page(page, &mut context, &mut work);
+        if work.timed_out {
+            return Err(RedactionError::TimeLimitExceeded);
+        }
+        if work.units > MAX_RENDER_WORK {
+            return Err(RedactionError::LimitExceeded);
+        }
+    }
+    Ok(())
+}
 
 pub(super) fn write(
     source: &Source,
     regions: &[RedactionRegion],
     limits: &Limits,
     preview: bool,
+    deadline: &Deadline,
 ) -> Result<Vec<u8>> {
+    measure(source, deadline)?;
     let cache = RenderCache::new();
     let warning = Arc::new(AtomicBool::new(false));
     let signal = warning.clone();
@@ -46,9 +122,10 @@ pub(super) fn write(
         let rows = u32::from(size.rows);
         let sx = f64::from(columns) / size.width;
         let sy = f64::from(rows) / size.height;
-        let mut context = RenderContext::new(size.columns, size.rows);
         let transform = Affine::scale_non_uniform(sx * size.unit, sy * size.unit)
             * page.initial_transform(true).to_kurbo();
+        deadline.check()?;
+        let mut context = RenderContext::new(size.columns, size.rows);
         render_into(page, &cache, &interpreter, &settings, &mut context, transform);
         context.flush();
         let mut pixmap = Pixmap::new(size.columns, size.rows);
@@ -60,6 +137,7 @@ pub(super) fn write(
         if warning.load(Ordering::Relaxed) {
             return Err(RedactionError::IncompleteRender);
         }
+        deadline.check()?;
         let mut rgb = match pixmap.try_take_rgb8(ImageAlphaType::Alpha) {
             Pixels::Rgb8(bytes) => bytes,
             Pixels::Rgba8(bytes) => {

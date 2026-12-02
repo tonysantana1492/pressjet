@@ -163,6 +163,7 @@ pub fn read_job(source: &mut impl Read) -> io::Result<Option<Job>> {
         maximum_pixels: read_u64(source)?,
         maximum_nodes: read_u64(source)? as usize,
         maximum_response_bytes: read_u64(source)? as usize,
+        ..Limits::default()
     };
     let signed = match read_u8(source)? {
         0 => false,

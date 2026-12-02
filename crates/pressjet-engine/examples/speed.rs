@@ -39,6 +39,7 @@ const LIMITS: Limits = Limits {
     maximum_pixels: 24_000_000,
     maximum_nodes: 1_000_000,
     maximum_response_bytes: 1 << 30,
+    maximum_redaction_millis: 30_000,
 };
 
 fn node(kind: &str, properties: Value, children: Vec<Value>) -> Value {

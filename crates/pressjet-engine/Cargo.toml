@@ -21,8 +21,10 @@ datamatrix = "0.3"
 # Heap profiling of the `speed` example only (feature `dhat-heap`, bench/perf/profile.sh --dhat).
 dhat = { version = "0.3", optional = true }
 ed25519-dalek = "3"
+getrandom = "0.4"
 harfrust = "0.12"
 hayro = "0.9"
+hmac = "0.13"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
 krilla = { version = "0.8", default-features = false, features = ["raster-images"] }
 lopdf.workspace = true

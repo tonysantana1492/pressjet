@@ -17,6 +17,11 @@ All notable changes are listed here. The format follows
   verification codes issued for one API key, and answers `keyScope`, `legacy` and, whenever
   `valid` is false, a `reason`.
 - Key file entries take `signVerificationCodes` (default `true` for secret keys).
+- `pressjet_engine` adds `RedactionOptions` with a `plan_key` (`RedactionPlanKey`), the
+  `plan_redaction_with`, `preview_redaction_with` and `apply_redaction_with` functions that take
+  it, and `Limits::maximum_redaction_millis` (default 30 000; code that builds `Limits` with a
+  struct literal adds the field or `..Limits::default()`). The `pressjet` SDK takes the options
+  through `Renderer::with_redaction_options`.
 
 ### Changed
 
@@ -127,6 +132,28 @@ All notable changes are listed here. The format follows
 - A worker process that receives the signing key, for `/v1/sign`, MCP signing or a signing
   pilot seal, is ended after that job and a fresh one takes its place; jobs waiting for it run on
   the fresh worker. The key is wiped from the buffers that carry it to the worker.
+- **Breaking:** A redaction plan's ID is an HMAC-SHA256 of the plan under a plan key, compared
+  in constant time, so an edited plan (for example one with `reviewedPages` added) is refused even
+  when its ID is recomputed. Without a key, the engine and the SDK use a random key made once per
+  process: a plan is accepted only by the process that issued it. Pass a `RedactionPlanKey` to use
+  plans across processes. Plans made by earlier versions must be built again.
+- **Breaking:** `pressjet redact plan`, `preview`, `apply` and `batch` require
+  `--plan-key-file <file>`, a file of 32 to 1024 secret bytes (make one with
+  `head -c 32 /dev/urandom > plan.key`); every command of one workflow names the same file. A plan
+  issued under another key is refused with "a plan issued under another plan key; build a new
+  plan".
+- **Breaking:** `pressjet redact batch` accepts only manifest paths relative to the manifest's
+  folder, without `..` and without symbolic links that lead outside it; such a job fails with
+  `invalid_path` and writes nothing.
+- Redaction plans flag a page with the review reason `vectorTextPossible` when it shows many
+  glyph-shaped vector paths in text rows with no searchable text under them (text converted to
+  outlines), and, for a text or regex selector without a `page`, every page where it found nothing
+  but which holds a glyph-sized vector shape without text under it. Such pages must be listed in
+  `reviewedPages` before the plan applies.
+- Planning, previewing and applying a redaction stop after `Limits::maximum_redaction_millis`
+  (the CLI reads `PRESSJET_REDACTION_TIMEOUT_MS`, default 30 000), checked between pages and while
+  a page is read, and a document whose pages would take more than a fixed amount of drawing work
+  to rasterize is refused before any page is rasterized. Neither returns partial output.
 
 ### Fixed
 

@@ -3,33 +3,53 @@
 use std::fs::{File, OpenOptions};
 use std::io::{Read, Write};
 use std::os::unix::fs::OpenOptionsExt;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
 use pressjet_engine::{
-    Limits, RedactionPlan, apply_redaction, plan_redaction, preview_redaction, redact_flattened,
+    Limits, RedactionOptions, RedactionPlan, RedactionPlanKey, apply_redaction_with,
+    plan_redaction_with, preview_redaction_with, redact_flattened,
 };
 use serde::{Deserialize, Serialize};
 
 const MAX_PDF: u64 = 32 * 1024 * 1024;
 const MAX_JSON: u64 = 128 * 1024;
+const MAX_KEY: u64 = 1024;
+const KEY_FLAG: &str = "--plan-key-file";
 
 pub(super) fn run(arguments: &[&str], limits: &Limits) -> Result<(), String> {
-    match arguments {
+    let mut key_file = None;
+    let mut rest = Vec::with_capacity(arguments.len());
+    let mut words = arguments.iter();
+    while let Some(word) = words.next() {
+        if *word == KEY_FLAG {
+            let path = words.next().ok_or("--plan-key-file needs a file")?;
+            if key_file.replace(*path).is_some() {
+                return Err("Pass --plan-key-file once".into());
+            }
+        } else {
+            rest.push(*word);
+        }
+    }
+    match rest.as_slice() {
         ["plan", input, selectors, output] => {
+            let options = plan_options(key_file)?;
             let pdf = read(input.as_ref(), MAX_PDF)?;
             let request = read_json(selectors.as_ref())?;
-            let plan = plan_redaction(&pdf, &request, limits).map_err(|error| error.to_string())?;
+            let plan = plan_redaction_with(&pdf, &request, limits, &options)
+                .map_err(|error| error.to_string())?;
             let json = serde_json::to_vec_pretty(&plan).map_err(|error| error.to_string())?;
             publish(output.as_ref(), &json)
         }
         [action @ ("apply" | "preview"), input, plan, output] => {
+            let options = plan_options(key_file)?;
             let pdf = read(input.as_ref(), MAX_PDF)?;
             let plan: RedactionPlan = read_json(plan.as_ref())?;
-            let render = if *action == "apply" { apply_redaction } else { preview_redaction };
-            let bytes = render(&pdf, &plan, limits).map_err(|error| error.to_string())?;
+            let render =
+                if *action == "apply" { apply_redaction_with } else { preview_redaction_with };
+            let bytes = render(&pdf, &plan, limits, &options).map_err(|error| error.to_string())?;
             publish(output.as_ref(), &bytes)
         }
-        ["batch", manifest] => batch(manifest.as_ref(), limits),
+        ["batch", manifest] => batch(manifest.as_ref(), limits, &plan_options(key_file)?),
         [input, rectangles, output] => {
             let pdf = read(input.as_ref(), MAX_PDF)?;
             let regions = read_json(rectangles.as_ref())?;
@@ -41,6 +61,19 @@ pub(super) fn run(arguments: &[&str], limits: &Limits) -> Result<(), String> {
 
 fn usage() -> String {
     "Use pressjet redact plan, preview, apply or batch. See pressjet --help for arguments.".into()
+}
+
+/// Plans are issued by one command and checked by later ones, so every command that issues or
+/// reads a plan takes the same key from a file.
+fn plan_options(key_file: Option<&str>) -> Result<RedactionOptions, String> {
+    let path = key_file.ok_or(
+        "Pass --plan-key-file <file> to plan, preview, apply and batch: a plan is accepted only \
+         with the key that issued it. Make a key once with: head -c 32 /dev/urandom > plan.key",
+    )?;
+    let secret = read(path.as_ref(), MAX_KEY)?;
+    let key = RedactionPlanKey::new(&secret)
+        .map_err(|_| format!("{path}: a plan key file holds 32 to 1024 bytes"))?;
+    Ok(RedactionOptions::default().with_plan_key(key))
 }
 
 fn read(path: &Path, limit: u64) -> Result<Vec<u8>, String> {
@@ -110,19 +143,22 @@ struct JobOutcome {
     error: Option<&'static str>,
 }
 
-fn batch(manifest_path: &Path, limits: &Limits) -> Result<(), String> {
+fn batch(manifest_path: &Path, limits: &Limits, options: &RedactionOptions) -> Result<(), String> {
     let manifest: Manifest = read_json(manifest_path)?;
     if manifest.version != 1 || !(1..=64).contains(&manifest.jobs.len()) {
         return Err("Send a version 1 batch manifest with 1 to 64 jobs".into());
     }
     let directory = manifest_path.parent().ok_or("Invalid batch manifest path")?;
+    let directory = if directory.as_os_str().is_empty() { Path::new(".") } else { directory };
+    let directory = std::fs::canonicalize(directory)
+        .map_err(|error| format!("{}: {error}", directory.display()))?;
     let results: Vec<_> = manifest
         .jobs
         .iter()
         .enumerate()
         .map(|(index, job)| JobOutcome {
             job: index + 1,
-            error: apply_job(job, directory, limits).err(),
+            error: apply_job(job, &directory, limits, options).err(),
         })
         .collect();
     let summary = serde_json::json!({ "version": 1, "jobs": results });
@@ -133,9 +169,44 @@ fn batch(manifest_path: &Path, limits: &Limits) -> Result<(), String> {
     Ok(())
 }
 
-fn apply_job(job: &Job, directory: &Path, limits: &Limits) -> Result<(), &'static str> {
-    let pdf = read(&directory.join(&job.input), MAX_PDF).map_err(|_| "invalid_input")?;
-    let plan: RedactionPlan = read_json(&directory.join(&job.plan)).map_err(|_| "invalid_plan")?;
-    let bytes = apply_redaction(&pdf, &plan, limits).map_err(|_| "redaction_refused")?;
-    publish(&directory.join(&job.output), &bytes).map_err(|_| "output_error")
+fn apply_job(
+    job: &Job,
+    directory: &Path,
+    limits: &Limits,
+    options: &RedactionOptions,
+) -> Result<(), &'static str> {
+    let (input, plan, output) = (
+        within(directory, &job.input, Some("invalid_input"))?,
+        within(directory, &job.plan, Some("invalid_plan"))?,
+        within(directory, &job.output, None)?,
+    );
+    let pdf = read(&input, MAX_PDF).map_err(|_| "invalid_input")?;
+    let plan: RedactionPlan = read_json(&plan).map_err(|_| "invalid_plan")?;
+    let bytes =
+        apply_redaction_with(&pdf, &plan, limits, options).map_err(|_| "redaction_refused")?;
+    publish(&output, &bytes).map_err(|_| "output_error")
+}
+
+/// Resolves a manifest path inside the manifest's (canonical) folder: relative, without `..`, and
+/// not reaching outside the folder through a symbolic link. An existing file, whose absence is
+/// reported as `missing`, is resolved itself; an output is resolved through its folder, and
+/// publishing never replaces an existing entry.
+fn within(
+    directory: &Path,
+    path: &Path,
+    missing: Option<&'static str>,
+) -> Result<PathBuf, &'static str> {
+    let mut parts = path.components().filter(|part| *part != Component::CurDir).peekable();
+    if parts.peek().is_none() || !parts.all(|part| matches!(part, Component::Normal(_))) {
+        return Err("invalid_path");
+    }
+    let joined = directory.join(path);
+    let resolved = if let Some(missing) = missing {
+        std::fs::canonicalize(&joined).map_err(|_| missing)?
+    } else {
+        let name = joined.file_name().ok_or("invalid_path")?;
+        let folder = joined.parent().ok_or("invalid_path")?;
+        std::fs::canonicalize(folder).map_err(|_| "output_error")?.join(name)
+    };
+    if resolved.starts_with(directory) { Ok(resolved) } else { Err("invalid_path") }
 }

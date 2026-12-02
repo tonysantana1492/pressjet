@@ -6,10 +6,11 @@ mod pixels;
 
 use std::collections::BTreeSet;
 use std::fmt;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use hayro::hayro_interpret::kurbo::Rect;
 use hayro::hayro_syntax::Pdf;
+use hmac::{Hmac, KeyInit, Mac};
 use regex::{Regex, RegexBuilder};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -25,6 +26,8 @@ const MAX_PAGES: usize = 20;
 const MAX_RECTS: usize = 256;
 const MAX_SELECTORS: usize = 32;
 const MAX_INPUT: usize = 32 * 1024 * 1024;
+/// Separates plan MACs from any other use of the same key.
+const PLAN_CONTEXT: &[u8] = b"pressjet redaction plan v1\0";
 
 /// A refusal to plan, preview or apply a redaction.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -42,6 +45,10 @@ pub enum RedactionError {
     LimitExceeded,
     IncompleteRender,
     OutputError,
+    /// The redaction took longer than `Limits::maximum_redaction_millis`.
+    TimeLimitExceeded,
+    /// A plan key is shorter than 32 or longer than 1024 bytes, or no key could be generated.
+    InvalidPlanKey,
 }
 
 impl fmt::Display for RedactionError {
@@ -51,7 +58,10 @@ impl fmt::Display for RedactionError {
             Self::ProtectedPdf => "Redaction requires an unsigned PDF",
             Self::InvalidRequest => "Invalid redaction selectors or reviewed pages",
             Self::InvalidPattern => "Unsupported or empty-matching redaction pattern",
-            Self::InvalidPlan => "Invalid redaction plan or policy version",
+            Self::InvalidPlan => {
+                "Invalid redaction plan or policy version, or a plan issued under another plan key; \
+                 build a new plan"
+            }
             Self::SourceChanged => "The PDF does not match the reviewed redaction plan",
             Self::ReviewRequired => "Review the flagged pages and rebuild the redaction plan",
             Self::NoMatches => {
@@ -63,6 +73,8 @@ impl fmt::Display for RedactionError {
             Self::LimitExceeded => "Redaction budget exceeded",
             Self::IncompleteRender => "The PDF could not be rendered completely",
             Self::OutputError => "Unable to encode the redacted PDF",
+            Self::TimeLimitExceeded => "Redaction time budget exceeded",
+            Self::InvalidPlanKey => "A redaction plan key needs 32 to 1024 bytes",
         })
     }
 }
@@ -98,6 +110,114 @@ pub enum RedactionReviewReason {
     AmbiguousTextOrder,
     IncompleteInterpretation,
     AlternateText,
+    /// The page may show text drawn as vector shapes, which search cannot see: many glyph-like
+    /// shapes in rows without searchable text under them, or, for a text selector that searches
+    /// every page and found nothing on this one, any glyph-sized shape without text under it.
+    VectorTextPossible,
+}
+
+/// The secret that authenticates redaction plans. Only a holder of the key that issued a plan
+/// can preview or apply it, and an edited plan is refused.
+#[derive(Clone)]
+pub struct RedactionPlanKey(Arc<[u8]>);
+
+impl RedactionPlanKey {
+    /// Accepts 32 to 1024 secret bytes, such as the contents of a key file made with
+    /// `head -c 32 /dev/urandom`.
+    pub fn new(secret: &[u8]) -> Result<Self> {
+        if !(32..=1024).contains(&secret.len()) {
+            return Err(RedactionError::InvalidPlanKey);
+        }
+        Ok(Self(secret.into()))
+    }
+
+    /// A random key generated once per process. Plans it issues are valid in this process only.
+    fn process() -> Result<Self> {
+        static KEY: OnceLock<Option<RedactionPlanKey>> = OnceLock::new();
+        KEY.get_or_init(|| {
+            let mut secret = [0; 32];
+            getrandom::fill(&mut secret).ok().map(|()| Self(secret.as_slice().into()))
+        })
+        .clone()
+        .ok_or(RedactionError::InvalidPlanKey)
+    }
+
+    fn mac(&self, details: &PlanDetails) -> Result<Hmac<Sha256>> {
+        let details = serde_json::to_vec(details).map_err(|_| RedactionError::InvalidPlan)?;
+        let mut mac =
+            Hmac::<Sha256>::new_from_slice(&self.0).map_err(|_| RedactionError::InvalidPlanKey)?;
+        mac.update(PLAN_CONTEXT);
+        mac.update(&details);
+        Ok(mac)
+    }
+
+    fn sign(&self, details: &PlanDetails) -> Result<String> {
+        Ok(hex(&self.mac(details)?.finalize().into_bytes()))
+    }
+
+    /// Compares in constant time.
+    fn verify(&self, details: &PlanDetails, plan_id: &str) -> Result<bool> {
+        let Some(tag) = unhex(plan_id) else { return Ok(false) };
+        Ok(self.mac(details)?.verify_slice(&tag).is_ok())
+    }
+}
+
+impl fmt::Debug for RedactionPlanKey {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("RedactionPlanKey(..)")
+    }
+}
+
+/// How plans are issued and checked.
+#[derive(Clone, Debug, Default)]
+#[non_exhaustive]
+pub struct RedactionOptions {
+    /// The key that authenticates plans. Without one, a random key generated once per process is
+    /// used, so a plan can be previewed and applied only by the process that issued it. Supply a
+    /// key, and keep it secret, when plans must work across processes or restarts.
+    pub plan_key: Option<RedactionPlanKey>,
+}
+
+impl RedactionOptions {
+    pub fn with_plan_key(mut self, key: RedactionPlanKey) -> Self {
+        self.plan_key = Some(key);
+        self
+    }
+
+    fn key(&self) -> Result<RedactionPlanKey> {
+        self.plan_key.clone().map_or_else(RedactionPlanKey::process, Ok)
+    }
+}
+
+/// The end of a redaction's time budget.
+struct Deadline {
+    #[cfg(not(all(target_family = "wasm", target_os = "unknown")))]
+    end: Option<std::time::Instant>,
+}
+
+impl Deadline {
+    fn start(limits: &Limits) -> Self {
+        Self {
+            #[cfg(not(all(target_family = "wasm", target_os = "unknown")))]
+            end: std::time::Instant::now()
+                .checked_add(std::time::Duration::from_millis(limits.maximum_redaction_millis)),
+        }
+    }
+
+    /// The target has no clock, so only the operation budgets apply.
+    #[cfg(all(target_family = "wasm", target_os = "unknown"))]
+    fn passed(&self) -> bool {
+        false
+    }
+
+    #[cfg(not(all(target_family = "wasm", target_os = "unknown")))]
+    fn passed(&self) -> bool {
+        self.end.is_some_and(|end| std::time::Instant::now() >= end)
+    }
+
+    fn check(&self) -> Result<()> {
+        if self.passed() { Err(RedactionError::TimeLimitExceeded) } else { Ok(()) }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -162,7 +282,8 @@ impl Selector {
 }
 
 /// A serializable redaction plan. It contains coordinates and review status, without search terms
-/// or extracted text. The plan ID detects edits and binds the policy and original PDF digest.
+/// or extracted text. The plan ID is an HMAC-SHA256 under the plan key: it binds the policy and
+/// original PDF digest, detects edits, and is accepted only with the key that issued it.
 /// Keep the plan in the same trust boundary as the original and the reviewed preview.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -200,10 +321,10 @@ impl RedactionPlan {
         &self.details.unmatched_selectors
     }
 
-    fn validate(&self, bytes: &[u8]) -> Result<()> {
+    fn validate(&self, bytes: &[u8], options: &RedactionOptions) -> Result<()> {
         if self.details.version != PLAN_VERSION
             || self.details.policy != POLICY
-            || fingerprint(&self.details)? != self.plan_id
+            || !options.key()?.verify(&self.details, &self.plan_id)?
         {
             return Err(RedactionError::InvalidPlan);
         }
@@ -218,11 +339,28 @@ impl RedactionPlan {
 }
 
 fn hash(bytes: &[u8]) -> String {
-    Sha256::digest(bytes).iter().map(|byte| format!("{byte:02x}")).collect()
+    hex(&Sha256::digest(bytes))
 }
 
-fn fingerprint(details: &PlanDetails) -> Result<String> {
-    serde_json::to_vec(details).map(|bytes| hash(&bytes)).map_err(|_| RedactionError::InvalidPlan)
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+fn unhex(text: &str) -> Option<[u8; 32]> {
+    let digits = text.as_bytes();
+    if digits.len() != 64 {
+        return None;
+    }
+    let nibble = |digit: u8| match digit {
+        b'0'..=b'9' => Some(digit - b'0'),
+        b'a'..=b'f' => Some(digit - b'a' + 10),
+        _ => None,
+    };
+    let mut bytes = [0; 32];
+    for (byte, &[high, low]) in bytes.iter_mut().zip(digits.as_chunks::<2>().0) {
+        *byte = (nibble(high)? << 4) | nibble(low)?;
+    }
+    Some(bytes)
 }
 
 #[derive(Clone, Copy)]
@@ -358,8 +496,21 @@ fn pattern(selector: &Selector) -> Result<Option<Regex>> {
 }
 
 /// Resolves a version-1 selector request against the supplied PDF. Inspect its preview before
-/// applying the plan. Regions are always clipped to the displayed crop box.
+/// applying the plan. Regions are always clipped to the displayed crop box. The plan is issued
+/// under this process's plan key; see [`plan_redaction_with`].
 pub fn plan_redaction(bytes: &[u8], request: &Value, limits: &Limits) -> Result<RedactionPlan> {
+    plan_redaction_with(bytes, request, limits, &RedactionOptions::default())
+}
+
+/// Resolves a version-1 selector request and issues the plan under the options' plan key.
+pub fn plan_redaction_with(
+    bytes: &[u8],
+    request: &Value,
+    limits: &Limits,
+    options: &RedactionOptions,
+) -> Result<RedactionPlan> {
+    let key = options.key()?;
+    let deadline = Deadline::start(limits);
     let request: Request =
         Request::deserialize(request).map_err(|_| RedactionError::InvalidRequest)?;
     if request.version != PLAN_VERSION
@@ -371,6 +522,7 @@ pub fn plan_redaction(bytes: &[u8], request: &Value, limits: &Limits) -> Result<
     }
     let patterns = request.selectors.iter().map(pattern).collect::<Result<Vec<_>>>()?;
     let source = Source::open(bytes, limits)?;
+    deadline.check()?;
     let total_pages = source.sizes.len();
     if request
         .selectors
@@ -389,6 +541,7 @@ pub fn plan_redaction(bytes: &[u8], request: &Value, limits: &Limits) -> Result<
     let mut glyph_budget = limits.maximum_nodes.saturating_mul(32).min(250_000);
     for (i, (page, size)) in source.pdf.pages().iter().zip(&source.sizes).enumerate() {
         let page_number = i + 1;
+        deadline.check()?;
         let selected = request
             .selectors
             .iter()
@@ -400,8 +553,10 @@ pub fn plan_redaction(bytes: &[u8], request: &Value, limits: &Limits) -> Result<
         let entire_page =
             selected.clone().any(|(_, selector)| matches!(selector, Selector::Page { .. }));
         let index = (text || images)
-            .then(|| index::scan(page, *size, &cache, text, images, &mut glyph_budget))
+            .then(|| index::scan(page, *size, &cache, text, images, &mut glyph_budget, &deadline))
             .transpose()?;
+        // A text selector that searches every page and finds nothing here.
+        let mut missed = false;
         for (selector_index, selector) in selected {
             let before = regions.len();
             match selector {
@@ -439,10 +594,14 @@ pub fn plan_redaction(bytes: &[u8], request: &Value, limits: &Limits) -> Result<
                 return Err(RedactionError::LimitExceeded);
             }
             matched[selector_index] |= regions.len() != before;
+            missed |= selector.text() && selector.page().is_none() && regions.len() == before;
         }
-        if let Some(index) = index
+        if let Some(mut index) = index
             && !entire_page
         {
+            if missed && index.loose_shapes > 0 {
+                index.review.insert(RedactionReviewReason::VectorTextPossible);
+            }
             review.extend(
                 index
                     .review
@@ -452,6 +611,7 @@ pub fn plan_redaction(bytes: &[u8], request: &Value, limits: &Limits) -> Result<
         }
     }
     source.validate_regions(&regions)?;
+    deadline.check()?;
     let details = PlanDetails {
         version: PLAN_VERSION,
         policy: POLICY.to_owned(),
@@ -467,19 +627,41 @@ pub fn plan_redaction(bytes: &[u8], request: &Value, limits: &Limits) -> Result<
             .collect(),
         scrub_metadata: request.scrub_metadata,
     };
-    Ok(RedactionPlan { plan_id: fingerprint(&details)?, details })
+    Ok(RedactionPlan { plan_id: key.sign(&details)?, details })
 }
 
 /// Renders all pages using the proposed masks and adds a preview banner. This preview can still
-/// contain unselected sensitive material and is intended for local inspection.
+/// contain unselected sensitive material and is intended for local inspection. The plan must have
+/// been issued by this process; see [`preview_redaction_with`].
 pub fn preview_redaction(bytes: &[u8], plan: &RedactionPlan, limits: &Limits) -> Result<Vec<u8>> {
-    plan.validate(bytes)?;
+    preview_redaction_with(bytes, plan, limits, &RedactionOptions::default())
+}
+
+/// Renders a preview of a plan issued under the options' plan key.
+pub fn preview_redaction_with(
+    bytes: &[u8],
+    plan: &RedactionPlan,
+    limits: &Limits,
+    options: &RedactionOptions,
+) -> Result<Vec<u8>> {
+    plan.validate(bytes, options)?;
     render_plan(bytes, plan, limits, true)
 }
 
 /// Applies a reviewed plan to its original PDF. Untouched pages are also rebuilt as raster images.
+/// The plan must have been issued by this process; see [`apply_redaction_with`].
 pub fn apply_redaction(bytes: &[u8], plan: &RedactionPlan, limits: &Limits) -> Result<Vec<u8>> {
-    plan.validate(bytes)?;
+    apply_redaction_with(bytes, plan, limits, &RedactionOptions::default())
+}
+
+/// Applies a reviewed plan issued under the options' plan key.
+pub fn apply_redaction_with(
+    bytes: &[u8],
+    plan: &RedactionPlan,
+    limits: &Limits,
+    options: &RedactionOptions,
+) -> Result<Vec<u8>> {
+    plan.validate(bytes, options)?;
     if !plan.details.unmatched_selectors.is_empty()
         || (plan.details.regions.is_empty() && !plan.details.scrub_metadata)
     {
@@ -497,12 +679,13 @@ fn render_plan(
     limits: &Limits,
     preview: bool,
 ) -> Result<Vec<u8>> {
+    let deadline = Deadline::start(limits);
     let source = Source::open(bytes, limits)?;
     if source.sizes.len() != plan.details.total_pages {
         return Err(RedactionError::InvalidPlan);
     }
     source.validate_regions(&plan.details.regions)?;
-    pixels::write(&source, &plan.details.regions, limits, preview)
+    pixels::write(&source, &plan.details.regions, limits, preview, &deadline)
 }
 
 /// Returns a fresh, image-only PDF. Rectangles use displayed top-left page coordinates in points.
@@ -515,9 +698,10 @@ pub fn redact_flattened(
         .ok()
         .filter(|regions| !regions.is_empty() && regions.len() <= MAX_RECTS)
         .ok_or("Send 1 to 256 redaction rectangles, each with page, x, y, width and height")?;
+    let deadline = Deadline::start(limits);
     let source = Source::open(bytes, limits).map_err(|e| e.to_string())?;
     source.validate_regions(&regions).map_err(|e| e.to_string())?;
-    pixels::write(&source, &regions, limits, false).map_err(|e| e.to_string())
+    pixels::write(&source, &regions, limits, false, &deadline).map_err(|e| e.to_string())
 }
 
 #[cfg(test)]

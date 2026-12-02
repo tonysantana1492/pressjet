@@ -2771,3 +2771,103 @@ fn mcp_signing_needs_the_sign_operation_and_takes_the_server_clock() {
 
     let _ = std::fs::remove_dir_all(&directory);
 }
+
+#[test]
+fn batch_manifest_paths_cannot_leave_the_directory() {
+    use std::os::unix::fs::symlink;
+
+    let root = std::path::Path::new(env!("CARGO_TARGET_TMPDIR"))
+        .join(format!("pressjet-batch-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let folder = root.join("jobs");
+    std::fs::create_dir_all(&folder).expect("a directory");
+    let path = |name: &str| folder.join(name).to_str().expect("a path").to_owned();
+    let run = |args: &[&str]| Command::new(BINARY).env_clear().args(args).output().expect("runs");
+
+    std::fs::write(folder.join("source.json"), layout("Batch source").to_string()).expect("input");
+    assert!(
+        run(&["render", &path("source.json"), "-o", &path("source.pdf"), "--quiet"])
+            .status
+            .success()
+    );
+    std::fs::write(folder.join("plan.key"), [42u8; 32]).expect("a key");
+    std::fs::write(folder.join("other.key"), [43u8; 32]).expect("a key");
+    std::fs::write(
+        folder.join("selectors.json"),
+        json!({"version": 1, "selectors": [{"type": "page", "page": 1}]}).to_string(),
+    )
+    .expect("selectors");
+    let keyed = ["--plan-key-file", &path("plan.key")];
+    let planned = run(&[
+        &["redact", "plan", &path("source.pdf"), &path("selectors.json"), &path("plan.json")],
+        keyed.as_slice(),
+    ]
+    .concat());
+    assert!(planned.status.success(), "{}", String::from_utf8_lossy(&planned.stderr));
+
+    // The same bytes outside the folder, and links that lead there.
+    std::fs::copy(folder.join("source.pdf"), root.join("outside.pdf")).expect("a copy");
+    symlink(root.join("outside.pdf"), folder.join("link.pdf")).expect("a link");
+    symlink(&root, folder.join("up")).expect("a link");
+    let jobs = [
+        ("source.pdf", "inside.pdf"),
+        ("../outside.pdf", "a.pdf"),
+        (path("source.pdf").as_str(), "b.pdf"),
+        ("link.pdf", "c.pdf"),
+        ("source.pdf", "../d.pdf"),
+        ("source.pdf", "up/e.pdf"),
+        ("up/outside.pdf", "f.pdf"),
+        ("./source.pdf", "./g.pdf"),
+    ]
+    .map(|(input, output)| json!({"input": input, "plan": "plan.json", "output": output}));
+    std::fs::write(folder.join("batch.json"), json!({"version": 1, "jobs": jobs}).to_string())
+        .expect("a manifest");
+
+    let batch = run(&[&["redact", "batch", &path("batch.json")], keyed.as_slice()].concat());
+    assert_eq!(batch.status.code(), Some(1), "{}", String::from_utf8_lossy(&batch.stderr));
+    let summary: Value = serde_json::from_slice(&batch.stdout).expect("a JSON summary");
+    let errors: Vec<_> = summary["jobs"]
+        .as_array()
+        .expect("jobs")
+        .iter()
+        .map(|job| job["error"].as_str().unwrap_or("ok"))
+        .collect();
+    assert_eq!(
+        errors,
+        [
+            "ok",
+            "invalid_path",
+            "invalid_path",
+            "invalid_path",
+            "invalid_path",
+            "invalid_path",
+            "invalid_path",
+            "ok"
+        ]
+    );
+    assert!(folder.join("inside.pdf").exists() && folder.join("g.pdf").exists());
+    for name in ["a.pdf", "b.pdf", "c.pdf", "f.pdf"] {
+        assert!(!folder.join(name).exists(), "{name}");
+    }
+    assert!(!root.join("d.pdf").exists() && !root.join("e.pdf").exists());
+
+    // Plans are checked with the key that issued them, which every plan command names.
+    let output = path("unkeyed.pdf");
+    let unkeyed = run(&["redact", "apply", &path("source.pdf"), &path("plan.json"), &output]);
+    assert!(!unkeyed.status.success());
+    assert!(String::from_utf8_lossy(&unkeyed.stderr).contains("--plan-key-file"));
+    let other = run(&[
+        "redact",
+        "apply",
+        &path("source.pdf"),
+        &path("plan.json"),
+        &output,
+        "--plan-key-file",
+        &path("other.key"),
+    ]);
+    assert!(!other.status.success());
+    assert!(String::from_utf8_lossy(&other.stderr).contains("another plan key"));
+    assert!(!folder.join("unkeyed.pdf").exists());
+
+    let _ = std::fs::remove_dir_all(&root);
+}

@@ -6,8 +6,8 @@
 use std::{collections::HashMap, fmt, sync::Arc};
 
 pub use pressjet_engine::{
-    ApprovalChain, ErrorKind, FormError, Identity, Limits, RedactionError, RedactionPlan,
-    RedactionRegion, Signer,
+    ApprovalChain, ErrorKind, FormError, Identity, Limits, RedactionError, RedactionOptions,
+    RedactionPlan, RedactionPlanKey, RedactionRegion, Signer,
 };
 use pressjet_engine::{FontCatalog, ImageAssets};
 pub use pressjet_html::{Diagnostic, Severity};
@@ -105,6 +105,7 @@ pub struct Renderer {
     references: HashMap<String, String>,
     image_bytes: usize,
     fonts: FontCatalog,
+    redaction: RedactionOptions,
 }
 
 impl Default for Renderer {
@@ -122,6 +123,7 @@ impl Renderer {
             references: HashMap::new(),
             image_bytes: 0,
             fonts: FontCatalog::default(),
+            redaction: RedactionOptions::default(),
         }
     }
 
@@ -133,6 +135,13 @@ impl Renderer {
 
     pub fn limits(&self) -> Limits {
         self.limits
+    }
+
+    /// Sets how redaction plans are issued and checked. By default a plan is valid only in the
+    /// process that issued it; give a plan key to preview or apply plans from other processes.
+    pub fn with_redaction_options(mut self, options: RedactionOptions) -> Self {
+        self.redaction = options;
+        self
     }
 
     /// Registers one PNG or JPEG. Use the returned reference in a native layout and the
@@ -239,17 +248,20 @@ impl Renderer {
 
     pub fn plan_redaction(&self, pdf: &[u8], selectors: &Value) -> Result<RedactionPlan, Error> {
         self.check_values([selectors], pdf.len())?;
-        pressjet_engine::plan_redaction(pdf, selectors, &self.limits).map_err(Error::Redaction)
+        pressjet_engine::plan_redaction_with(pdf, selectors, &self.limits, &self.redaction)
+            .map_err(Error::Redaction)
     }
 
     pub fn preview_redaction(&self, pdf: &[u8], plan: &RedactionPlan) -> Result<Vec<u8>, Error> {
         self.check_bytes([pdf.len()])?;
-        pressjet_engine::preview_redaction(pdf, plan, &self.limits).map_err(Error::Redaction)
+        pressjet_engine::preview_redaction_with(pdf, plan, &self.limits, &self.redaction)
+            .map_err(Error::Redaction)
     }
 
     pub fn apply_redaction(&self, pdf: &[u8], plan: &RedactionPlan) -> Result<Vec<u8>, Error> {
         self.check_bytes([pdf.len()])?;
-        pressjet_engine::apply_redaction(pdf, plan, &self.limits).map_err(Error::Redaction)
+        pressjet_engine::apply_redaction_with(pdf, plan, &self.limits, &self.redaction)
+            .map_err(Error::Redaction)
     }
 
     /// Starts an in-memory sequence over predeclared empty signature fields.
