@@ -20,6 +20,7 @@ from pressjet import (
     Diagnostic,
     DiagnosticCode,
     ErrorCode,
+    OverlayMark,
     PressjetConnectionError,
     PressjetError,
     PressjetTimeoutError,
@@ -206,6 +207,24 @@ def test_binary_inputs_are_base64_and_strings_pass_through(server: FakeServer) -
     assert draw == {"version": 1, "flow": {"commands": []}, "appendPdfs": ["/w=="]}
     assert rasterize == {"version": 1, "bytes": "aW1n", "options": {"mimeType": "image/png"}}
     assert raster.total_pages == 1
+
+
+def test_overlay_sends_the_pdf_marks_and_fonts(server: FakeServer) -> None:
+    server.reply(Reply(200, PDF))
+    mark: OverlayMark = {
+        "pages": "all",
+        "width": 300,
+        "height": 80,
+        "content": {"type": "text", "properties": {}, "children": ["VOIDED"]},
+    }
+    client_for(server).overlay(b"pdf", [mark], fonts=[{"family": "Brand", "src": b"\x04"}])
+    assert server.received[0].path == "/v1/overlay"
+    assert server.received[0].json() == {
+        "version": 1,
+        "pdf": "cGRm",
+        "marks": [mark],
+        "fonts": [{"family": "Brand", "src": "BA=="}],
+    }
 
 
 def test_draw_omits_append_pdfs_when_unset(server: FakeServer) -> None:

@@ -131,7 +131,7 @@ PHP has one string type for text and bytes, so the SDK makes the difference expl
   base64-encodes them.
 - `image(src: 'data:image/png;base64,...')` takes base64 or a `data:` URL and sends it unchanged.
 
-Client methods that take files (`merge`, `draw`'s appended PDFs, `rasterize`, `sign`, `stamp`) treat a
+Client methods that take files (`merge`, `overlay`, `draw`'s appended PDFs, `rasterize`, `sign`, `stamp`) treat a
 plain string as raw bytes and base64-encode it. Wrap an already encoded value in `Pressjet\Base64`
 to send it unchanged:
 

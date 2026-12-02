@@ -1,11 +1,11 @@
 //! Paint the selected widget appearances onto their pages and remove the form.
 
-use lopdf::content::{Content, Operation};
-use lopdf::{Dictionary, Document, Object, ObjectId, Stream};
-use std::collections::HashSet;
+use lopdf::content::Operation;
+use lopdf::{Dictionary, Document, Object, ObjectId};
 
 use crate::Limits;
 use crate::acroform::{self, FormError, Result, optional, widget};
+use crate::page_paint::{self, PaintError, Placement};
 
 mod tags;
 
@@ -164,62 +164,25 @@ fn paint_widget(document: &Document, widget: &Dictionary) -> Result<Option<Paint
 }
 
 fn paint_page(document: &mut Document, page: ObjectId, appearances: Vec<Paint>) -> Result<()> {
-    let (direct, indirect) =
-        document.get_page_resources(page).map_err(|_| FormError::InvalidPdf)?;
-    let mut resources = match (direct, indirect.first()) {
-        (Some(direct), _) => direct.clone(),
-        (_, Some(&id)) => document.get_dictionary(id).map_err(|_| FormError::InvalidPdf)?.clone(),
-        _ => Dictionary::new(),
-    };
-    let mut xobjects = optional(document, &resources, b"XObject")?
-        .map(|object| object.as_dict().cloned())
-        .transpose()
-        .map_err(|_| FormError::InvalidPdf)?
-        .unwrap_or_default();
-    let mut operations = vec![Operation::new("Q", vec![])];
-    let mut names: HashSet<Vec<u8>> = xobjects.iter().map(|(name, _)| name.clone()).collect();
-    let mut next_name = 0;
-    for paint in appearances {
-        let name = loop {
-            next_name += 1;
-            let name = format!("PressjetWidget{next_name}").into_bytes();
-            if names.insert(name.clone()) {
-                break name;
-            }
-        };
-        let appearance = match paint.appearance {
-            Object::Reference(id) => id,
-            stream => document.add_object(stream),
-        };
-        xobjects.set(name.clone(), appearance);
-        if let Some(mark) = &paint.mark {
-            let properties = lopdf::dictionary! {"MCID" => mark.mcid};
-            operations.push(Operation::new(
-                "BDC",
-                vec![Object::Name(b"Form".to_vec()), Object::Dictionary(properties)],
-            ));
-        }
-        operations.extend([
-            Operation::new("q", vec![]),
-            Operation::new("cm", paint.matrix.into_iter().map(Object::Real).collect()),
-            Operation::new("Do", vec![Object::Name(name)]),
-            Operation::new("Q", vec![]),
-        ]);
-        if paint.mark.is_some() {
-            operations.push(Operation::new("EMC", vec![]));
-        }
-    }
-    resources.set("XObject", xobjects);
-    let prefix = document.add_object(Stream::new(Dictionary::new(), b"q\n".to_vec()));
-    let contents = Content { operations }.encode().map_err(|_| FormError::WriteFailed)?;
-    let suffix = document.add_object(Stream::new(Dictionary::new(), contents));
-    let streams = std::iter::once(prefix)
-        .chain(document.get_page_contents(page))
-        .chain([suffix])
-        .map(Object::Reference)
-        .collect::<Vec<_>>();
-    let page = document.get_dictionary_mut(page).map_err(|_| FormError::InvalidPdf)?;
-    page.set("Resources", resources);
-    page.set("Contents", streams);
-    Ok(())
+    let placements = appearances
+        .into_iter()
+        .map(|paint| Placement {
+            appearance: paint.appearance,
+            matrix: paint.matrix,
+            marked: paint.mark.map(|mark| {
+                let properties = lopdf::dictionary! {"MCID" => mark.mcid};
+                Operation::new(
+                    "BDC",
+                    vec![Object::Name(b"Form".to_vec()), Object::Dictionary(properties)],
+                )
+            }),
+        })
+        .collect();
+    page_paint::paint_page(document, page, "PressjetWidget", placements).map_err(
+        |error| match error {
+            PaintError::Page => FormError::InvalidPdf,
+            PaintError::Reference => FormError::InvalidForm,
+            PaintError::Write => FormError::WriteFailed,
+        },
+    )
 }

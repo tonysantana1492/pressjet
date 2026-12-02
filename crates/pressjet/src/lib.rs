@@ -32,6 +32,7 @@ pub enum Operation {
     Render,
     Template,
     Merge,
+    Overlay,
     Sign,
     Font,
 }
@@ -239,6 +240,24 @@ impl Renderer {
         self.check_bytes(inputs.iter().map(|pdf| pdf.len()))?;
         pressjet_engine::merge_pdf_slices(inputs, &self.limits)
             .map_err(|reason| Error::engine(Operation::Merge, reason))
+    }
+
+    /// Paints marks over the pages of an unsigned PDF. Each mark is a native layout node in a
+    /// box; it may use this renderer's fonts and image references.
+    pub fn overlay(&self, pdf: &[u8], marks: &Value) -> Result<Vec<u8>, Error> {
+        let used =
+            self.resource_bytes()?.checked_add(pdf.len()).ok_or(Error::InputBudgetExceeded)?;
+        self.check_values([marks], used)?;
+        pressjet_engine::overlay_pdf(pdf, Some(marks), &self.limits, |layout| {
+            pressjet_engine::generate_with_resources(
+                layout,
+                &self.fonts,
+                None,
+                &self.limits,
+                &self.images,
+            )
+        })
+        .map_err(|reason| Error::engine(Operation::Overlay, reason))
     }
 
     pub fn form_values(&self, pdf: &[u8]) -> Result<Value, Error> {

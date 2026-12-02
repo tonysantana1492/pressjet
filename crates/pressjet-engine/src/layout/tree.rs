@@ -104,6 +104,9 @@ const MAXIMUM_STYLE_TEXT: usize = 160;
 const MAXIMUM_NUMBER: f64 = 100_000.0;
 const MAXIMUM_TEXT: usize = 100_000;
 
+/// The shortest and longest page side a layout accepts, in points.
+pub(crate) const PAGE_SIDE: std::ops::RangeInclusive<f32> = 36.0..=14_400.0;
+
 /// Named page sizes in points.
 /// A page size: a name (`LETTER`, `A4`, `LEGAL`, `A5`) optionally followed by `landscape`, or a
 /// width and a height in points or with units (`"210mm 297mm"`). `None` when it is neither.
@@ -118,7 +121,7 @@ pub(crate) fn page_size(size: Option<&str>) -> Option<(f32, f32)> {
         _ => None,
     };
     let length = |part: &str| match crate::layout::style::length_in_points(part) {
-        Some(points) if (36.0..=14_400.0).contains(&points) => Some(points),
+        Some(points) if PAGE_SIDE.contains(&points) => Some(points),
         _ => None,
     };
 
