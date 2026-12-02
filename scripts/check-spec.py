@@ -29,13 +29,10 @@ FIXTURES = {
 
 def expand(value, root):
     """Expands the fixture-local shorthand: an object whose only member is "$ref" is replaced by the
-    value of that name (a dotted path from the top level). Replaced values are not expanded again."""
+    top-level value of that name. Replaced values are not expanded again."""
     if isinstance(value, dict):
         if list(value) == ["$ref"]:
-            found = root
-            for part in value["$ref"].split("."):
-                found = found[part]
-            return found
+            return root[value["$ref"]]
         return {key: expand(item, root) for key, item in value.items()}
     if isinstance(value, list):
         return [expand(item, root) for item in value]
@@ -82,6 +79,9 @@ def check_signing_wire(specification) -> None:
             assert str(status) in operation["responses"], f"{where}: {status} is not documented"
             schema = components["schemas"]["Problem"]
             assert response["status"] == status, f"{where}: problem status differs"
+            suffix = "#" + response["code"].replace("_", "-")
+            assert response["type"].endswith(suffix), f"{where}: type must end with {suffix}"
+            assert response["title"], f"{where}: title is empty"
         validate(response, schema, f"{where} response")
 
 
