@@ -15,13 +15,15 @@ pub enum Operation {
     TemplateRender = 10,
     PrepareSigning = 11,
     SealSigning = 12,
+    Overlay = 13,
 }
 
 impl Operation {
-    pub const ALL: [Operation; 10] = [
+    pub const ALL: [Operation; 11] = [
         Operation::Generate,
         Operation::Draw,
         Operation::Merge,
+        Operation::Overlay,
         Operation::Preview,
         Operation::Rasterize,
         Operation::Sign,
@@ -36,6 +38,7 @@ impl Operation {
             Operation::Generate => "/v1/generate",
             Operation::Draw => "/v1/draw",
             Operation::Merge => "/v1/merge",
+            Operation::Overlay => "/v1/overlay",
             Operation::Preview => "/v1/preview",
             Operation::Rasterize => "/v1/rasterize",
             Operation::Html => "/v1/html",

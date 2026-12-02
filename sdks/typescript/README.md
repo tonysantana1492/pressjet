@@ -201,6 +201,7 @@ or `oblique`) say which face the file is.
 | `verify(code, { publicKey, layout }?)`          | What a scanned verification code says: `{ valid, reason?, id?, digest?, page?, totalPages?, signature?, documentMatches? }`               |
 | `draw(flow, appendPdfs?)`                       | PDF bytes of a [flow](https://github.com/tonysantana1492/pressjet/blob/main/spec/flow.schema.json), followed by the pages of `appendPdfs` |
 | `merge(pdfs)`                                   | One PDF with the pages of every input, in order                                                                                           |
+| `overlay(pdf, marks, { fonts }?)`               | The PDF with each mark painted over its pages, upright as a reader shows them                                                             |
 | `rasterize(bytes, rasterOptions?)`              | `{ totalPages, pages }` as in `preview`                                                                                                   |
 | `sign(pdf, { name, reason, signingTime })`      | The signed PDF (PAdES B-B). `signingTime` is a `Date` or an RFC 3339 string                                                               |
 | `info()`                                        | The server's operations, fonts, page sizes, limits and `verificationKey`                                                                  |

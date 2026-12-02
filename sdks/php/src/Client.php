@@ -44,6 +44,14 @@ use Pressjet\Internal\Time;
  *     style?: 'normal'|'italic'|'oblique',
  *     src: string|Base64,
  * }
+ * @phpstan-type OverlayMark array{
+ *     pages: 'all'|list<int>,
+ *     x?: int|float,
+ *     y?: int|float,
+ *     width: int|float,
+ *     height: int|float,
+ *     content: Node,
+ * }
  * @phpstan-type HtmlSettings array{
  *     stylesheets?: list<string>,
  *     images?: array<string, string|Base64>,
@@ -353,6 +361,28 @@ class Client
     public function merge(array $pdfs, ?RequestOptions $options = null): string
     {
         return $this->post('/v1/merge', ['pdfs' => array_map([Base64::class, 'of'], $pdfs)], $options)->body;
+    }
+
+    /**
+     * Paints marks over the pages of an unsigned PDF, in order. Each mark's `content` is
+     * rendered into its box and drawn upright on the page as a reader shows it. `pages` lists
+     * page numbers from 1, or is `'all'`. `x` and `y` are points from the left and top edges of
+     * the page as shown and come together; without them the box is centered on each page.
+     * Fields, links, anchors, page numbers, page breaks and fixed content are refused.
+     *
+     * @param string|Base64 $pdf Raw bytes, or a {@see Base64} value.
+     * @param list<OverlayMark> $marks
+     * @param list<Font> $fonts As for {@see generate()}.
+     *
+     * @return string The PDF file contents.
+     *
+     * @throws PressjetException
+     */
+    public function overlay(string|Base64 $pdf, array $marks, ?RequestOptions $options = null, array $fonts = []): string
+    {
+        $payload = ['pdf' => Base64::of($pdf), 'marks' => $marks] + self::fonts($fonts);
+
+        return $this->post('/v1/overlay', $payload, $options)->body;
     }
 
     /**

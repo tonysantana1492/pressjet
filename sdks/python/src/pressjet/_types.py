@@ -388,6 +388,27 @@ class TableNode(TypedDict):
 BlockNode: TypeAlias = ViewNode | TextNode | ImageNode | BarcodeNode | TableNode
 """What a page or a view holds."""
 
+
+class _OverlayBox(TypedDict):
+    pages: Literal["all"] | list[int]
+    width: float
+    height: float
+    content: BlockNode
+
+
+class OverlayMark(_OverlayBox, total=False):
+    """Content in a box, painted over pages of a PDF: ``pages`` are numbers from 1 or ``"all"``.
+
+    ``x`` and ``y`` are points from the left and top edges of the page as shown, and come
+    together; without them the box is centered on each page. The content is centered in the
+    box and clipped to it. Fields, links, anchors, page numbers, page breaks and fixed content
+    are refused.
+    """
+
+    x: float
+    y: float
+
+
 TableCell: TypeAlias = str | int | float | BlockNode | None
 """A table cell: a string, a number, ``None`` for an empty cell, or a node."""
 

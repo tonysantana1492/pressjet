@@ -139,6 +139,7 @@ from pressjet import document, page, view, text, image, barcode, table, page_num
 | `verify(code, *, public_key=None, layout=None)` | `Verification`, what a scanned verification code says |
 | `draw(flow, append_pdfs=None)` | PDF `bytes` |
 | `merge(pdfs)` | PDF `bytes` |
+| `overlay(pdf, marks, fonts=)` | PDF `bytes` |
 | `rasterize(data, options=None)` | `Raster(total_pages, pages)` |
 | `sign(pdf, *, name, reason, signing_time)` | PDF `bytes` |
 | `info()` | the server's capabilities as a `dict`, with `verificationKey` (base64url, or `None`) |

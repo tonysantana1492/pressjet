@@ -367,8 +367,8 @@ type Font struct {
 	Src []byte `json:"src"`
 }
 
-// CallOption adds an optional field to the request of [Client.Generate], [Client.Preview] or
-// [Client.Check].
+// CallOption adds an optional field to the request of [Client.Generate], [Client.Preview],
+// [Client.Check] or [Client.Overlay].
 type CallOption func(*callOptions)
 
 type callOptions struct {
@@ -383,7 +383,11 @@ func WithFonts(fonts ...Font) CallOption {
 
 // documentBody is the body of a request that sends a document as its layout.
 func documentBody(doc any, opts []CallOption) map[string]any {
-	body := map[string]any{"version": protocolVersion, "layout": doc}
+	return withCallOptions(map[string]any{"version": protocolVersion, "layout": doc}, opts)
+}
+
+// withCallOptions adds the fonts of opts to a request body.
+func withCallOptions(body map[string]any, opts []CallOption) map[string]any {
 	var call callOptions
 	for _, opt := range opts {
 		if opt != nil {
@@ -657,6 +661,49 @@ func (c *Client) Merge(ctx context.Context, pdfs ...[]byte) ([]byte, error) {
 	return c.send(ctx, http.MethodPost, "/v1/merge", map[string]any{
 		"version": protocolVersion, "pdfs": encodeAll(pdfs),
 	})
+}
+
+// OverlayMark is content in a box, painted over pages of a PDF by [Client.Overlay].
+type OverlayMark struct {
+	// Pages are page numbers from 1. Set AllPages instead to paint every page.
+	Pages []int
+	// AllPages paints every page; Pages must then be empty.
+	AllPages bool
+	// X and Y place the box's top left corner, in points from the top left corner of the page
+	// as shown. Leave both nil to center the box on each page.
+	X, Y *float64
+	// Width and Height are the box, in points.
+	Width, Height float64
+	// Content is centered in the box and clipped to it. Fields, links, anchors, page numbers,
+	// page breaks and fixed content are refused.
+	Content *Node
+}
+
+// MarshalJSON writes the mark as the API reads it, with "all" for AllPages.
+func (m OverlayMark) MarshalJSON() ([]byte, error) {
+	if m.AllPages && len(m.Pages) > 0 {
+		return nil, errors.New("pressjet: set Pages or AllPages, not both")
+	}
+	var pages any = m.Pages
+	if m.AllPages {
+		pages = "all"
+	}
+	return json.Marshal(struct {
+		Pages   any      `json:"pages"`
+		X       *float64 `json:"x,omitempty"`
+		Y       *float64 `json:"y,omitempty"`
+		Width   float64  `json:"width"`
+		Height  float64  `json:"height"`
+		Content *Node    `json:"content"`
+	}{pages, m.X, m.Y, m.Width, m.Height, m.Content})
+}
+
+// Overlay paints marks over the pages of an unsigned PDF, in order. Each mark's content is
+// rendered into its box and drawn upright on the page as a reader shows it. [WithFonts] adds
+// faces the marks may name in fontFamily.
+func (c *Client) Overlay(ctx context.Context, pdf []byte, marks []OverlayMark, opts ...CallOption) ([]byte, error) {
+	body := map[string]any{"version": protocolVersion, "pdf": encodeSource(pdf), "marks": marks}
+	return c.send(ctx, http.MethodPost, "/v1/overlay", withCallOptions(body, opts))
 }
 
 // Rasterize turns a PDF's pages, or an image, into PNG images. Set opts.MimeType for an image

@@ -1,6 +1,6 @@
 //! Pressjet's rendering engine: documents described as a tree of pages, views, text and images,
 //! laid out with flexbox, paginated and written as PDF. It also draws flowing text, rasterizes,
-//! merges and signs PDFs.
+//! merges, overlays and signs PDFs.
 //!
 //! The engine is pure computation: it reads no files, opens no connections and starts no
 //! threads. Fonts are compiled in. Every input is validated against closed sets and bounded by
@@ -32,6 +32,8 @@ mod layout;
 mod limits;
 mod merge;
 mod operation;
+mod overlay;
+mod page_paint;
 mod pdf_signature;
 mod raster;
 mod redact;
@@ -49,6 +51,7 @@ pub use layout::{check_layout, generate, generate_with_images, generate_with_res
 pub use limits::Limits;
 pub use merge::{merge_documents, merge_pdf_slices};
 pub use operation::Operation;
+pub use overlay::overlay_pdf;
 pub use raster::{PageImage, Preview, preview_pdf_pages};
 pub use redact::{
     RedactionError, RedactionPageReview, RedactionPlan, RedactionRegion, RedactionReviewReason,

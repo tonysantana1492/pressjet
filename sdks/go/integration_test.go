@@ -220,6 +220,17 @@ func TestIntegration(t *testing.T) {
 		}
 	})
 
+	t.Run("overlay", func(t *testing.T) {
+		marks := []pressjet.OverlayMark{
+			{AllPages: true, Width: 300, Height: 80, Content: pressjet.Text(pressjet.TextProps{}, "VOIDED")},
+		}
+		pdf, err := client.Overlay(ctx, invoice, marks)
+		if err != nil {
+			t.Fatal(err)
+		}
+		assertPDF(t, pdf)
+	})
+
 	t.Run("merge", func(t *testing.T) {
 		pdf, err := client.Merge(ctx, invoice, invoice)
 		if err != nil {

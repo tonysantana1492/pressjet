@@ -69,6 +69,7 @@ Methods (each takes per-call options to override the timeout and add headers, wh
 | `checkHtml(html, settings?)` | `POST /v1/check` with an HTML body as for `html` (without `engine`) | the same report, the compiler's findings first |
 | `draw(flow, appendPdfs?)` | `POST /v1/draw` `{version, flow, appendPdfs?}` | PDF bytes |
 | `merge(pdfs)` | `POST /v1/merge` `{version, pdfs}` | PDF bytes |
+| `overlay(pdf, marks, fonts?)` | `POST /v1/overlay` `{version, pdf, marks, fonts?}` | PDF bytes |
 | `rasterize(bytes, options?)` | `POST /v1/rasterize` `{version, bytes, options}` | `{ totalPages, pages }` as in preview |
 | `sign(pdf, { name, reason, signingTime })` | `POST /v1/sign` | PDF bytes |
 | `info()` | `GET /v1/info` | the server's capabilities |

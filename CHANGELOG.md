@@ -13,6 +13,8 @@ All notable changes are listed here. The format follows
 - Render supported react-pdf components directly with `@pressjet/wasm/react-pdf`.
 - Record the signer IP address and reported browser in acceptance receipts and signed evidence.
 - Support up to 32 ordered signers, with multiple visible signature and initials boxes per signer.
+- Paint marks, such as signature images, stamps and watermarks, over the pages of an unsigned PDF
+  with `POST /v1/overlay`, the SDKs' `overlay` and `Renderer::overlay`.
 
 ### Changed
 

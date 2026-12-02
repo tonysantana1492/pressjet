@@ -144,6 +144,25 @@ def test_draw(client: Client, invoice_pdf: bytes) -> None:
     assert client.rasterize(with_appendix, {"scale": 0.2}).total_pages == 4
 
 
+def test_overlay(client: Client, invoice_pdf: bytes) -> None:
+    marked = client.overlay(
+        invoice_pdf,
+        [
+            {
+                "pages": "all",
+                "width": 300,
+                "height": 80,
+                "content": {
+                    "type": "text",
+                    "properties": {"style": {"fontSize": 48}},
+                    "children": ["VOIDED"],
+                },
+            }
+        ],
+    )
+    assert marked.startswith(b"%PDF-")
+
+
 def test_merge(client: Client, invoice_pdf: bytes) -> None:
     merged = client.merge([invoice_pdf, invoice_pdf])
     assert client.rasterize(merged, {"scale": 0.2, "maximumPages": 1}).total_pages == 4

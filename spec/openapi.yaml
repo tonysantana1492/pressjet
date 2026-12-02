@@ -281,6 +281,40 @@ paths:
             application/pdf:
               schema: { type: string, format: binary }
         default: { $ref: "#/components/responses/Problem" }
+  /v1/overlay:
+    post:
+      operationId: overlay
+      summary: Paint marks over the pages of an unsigned PDF
+      description: >-
+        Renders each mark's content into a box of its size and draws the box over its pages,
+        upright on the page as a reader shows it. The pages' own content streams are kept as they
+        are. Signed PDFs and PDFs with a permissions dictionary are refused, and so are a PDF/A-1
+        file and a PDF/A file without an RGB output intent. Every page a mark is painted on counts
+        toward the server's node limit.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [version, pdf, marks]
+              properties:
+                version: { $ref: "#/components/schemas/Version" }
+                pdf: { $ref: "#/components/schemas/Base64" }
+                marks:
+                  type: array
+                  minItems: 1
+                  description: Painted in order, so a later mark covers an earlier one. At most the server's page limit.
+                  items: { $ref: "#/components/schemas/Mark" }
+                fonts: { $ref: "#/components/schemas/Fonts" }
+      responses:
+        "200":
+          description: The PDF with its marks.
+          content:
+            application/pdf:
+              schema: { type: string, format: binary }
+        default: { $ref: "#/components/responses/Problem" }
   /v1/rasterize:
     post:
       operationId: rasterize
@@ -558,6 +592,38 @@ components:
     Base64:
       type: string
       description: Base64 (standard alphabet, padded) or a `data:<type>;base64,` URL.
+    Mark:
+      type: object
+      additionalProperties: false
+      required: [pages, width, height, content]
+      dependentRequired: { x: [y], y: [x] }
+      properties:
+        pages:
+          description: The page numbers to paint, from 1, or "all".
+          oneOf:
+            - { const: all }
+            - { type: array, minItems: 1, uniqueItems: true, items: { type: integer, minimum: 1 } }
+        x:
+          type: number
+          minimum: -14400
+          maximum: 14400
+          description: Points from the left edge of the page as shown to the box. Leave out x and y to center the box on each page.
+        y:
+          type: number
+          minimum: -14400
+          maximum: 14400
+          description: Points from the top edge of the page as shown to the box.
+        width: { type: number, exclusiveMinimum: 0, maximum: 14400 }
+        height: { type: number, exclusiveMinimum: 0, maximum: 14400 }
+        content:
+          description: One layout node, centered in the box and clipped to it. Fields, links, anchors, page numbers, page breaks and fixed content are refused.
+          oneOf:
+            - { $ref: "./document.schema.json#/$defs/view" }
+            - { $ref: "./document.schema.json#/$defs/text" }
+            - { $ref: "./document.schema.json#/$defs/image" }
+            - { $ref: "./document.schema.json#/$defs/svg" }
+            - { $ref: "./document.schema.json#/$defs/barcode" }
+            - { $ref: "./document.schema.json#/$defs/table" }
     RasterOptions:
       type: object
       additionalProperties: false
@@ -617,7 +683,7 @@ components:
         protocolVersion: { type: integer }
         operations:
           type: array
-          items: { type: string, enum: [generate, draw, merge, preview, rasterize, sign, html, check, verify, template-render] }
+          items: { type: string, enum: [generate, draw, merge, overlay, preview, rasterize, sign, html, check, verify, template-render] }
         fonts: { type: array, items: { type: string } }
         verificationKey:
           type: [string, "null"]

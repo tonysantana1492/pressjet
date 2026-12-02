@@ -11,10 +11,11 @@ use crate::layout::{check, generate};
 use crate::limits::Limits;
 use crate::merge::{merge_documents, read_pdf_list};
 use crate::operation::Operation;
+use crate::overlay::overlay_pdf;
 use crate::raster::rasterize;
 use crate::sign::{Signer, sign_pdf};
 
-const REQUEST_KEYS: [&str; 12] = [
+const REQUEST_KEYS: [&str; 13] = [
     "version",
     "layout",
     "fonts",
@@ -24,6 +25,7 @@ const REQUEST_KEYS: [&str; 12] = [
     "appendPdfs",
     "pdfs",
     "pdf",
+    "marks",
     "signature",
     "code",
     "publicKey",
@@ -105,6 +107,12 @@ fn render(
         }
         Operation::Draw => draw_flow(fields.get("flow"), fields.get("appendPdfs"), limits),
         Operation::Merge => merge_documents(&read_pdf_list(fields.get("pdfs"), limits)?, limits),
+        Operation::Overlay => {
+            let pdf = decode_base64(fields.get("pdf"))?;
+            overlay_pdf(&pdf, fields.get("marks"), limits, |layout| {
+                generate(Some(layout), fields.get("fonts"), limits)
+            })
+        }
         Operation::Sign => {
             let signing = signer.ok_or("No signing certificate")?;
             let pdf = decode_base64(fields.get("pdf"))?;

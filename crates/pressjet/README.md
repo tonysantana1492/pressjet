@@ -24,7 +24,7 @@ assert!(report.pdf.starts_with(b"%PDF-2.0"));
 Use `render_document` with the native JSON tree for programmatic layouts and AcroForms.
 `add_image` stores compressed bytes once and `add_font` accepts a binary font without
 first encoding it as base64. Each renderer has explicit byte, page, pixel, and layout limits.
-Borrow PDF slices for merges, redaction, form edits and digital signatures.
+Borrow PDF slices for merges, overlays, redaction, form edits and digital signatures.
 
 Run `cargo run -p pressjet --example in-memory -- ./output` from a repository checkout
 to generate a tagged form and its redaction preview. To sign its synthetic fixture, also

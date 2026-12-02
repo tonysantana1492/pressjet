@@ -1,4 +1,4 @@
-use pressjet::{Accessibility, Error, Html, RedactionError, Renderer};
+use pressjet::{Accessibility, Error, Html, Operation, RedactionError, Renderer};
 use serde_json::json;
 
 #[test]
@@ -79,4 +79,28 @@ fn the_input_budget_is_shared_across_parts() {
     let html = Html { html: "<p/>", stylesheets: &["p {color: red}"], ..Html::default() };
     assert!(matches!(renderer.render_html(html), Err(Error::InputBudgetExceeded)));
     assert!(matches!(renderer.merge(&[b"abcdef", b"123456"]), Err(Error::InputBudgetExceeded)));
+}
+
+#[test]
+fn overlays_marks_with_registered_images() {
+    let image = [
+        137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 1, 0, 0, 0, 1, 8, 2,
+        0, 0, 0, 144, 119, 83, 222, 0, 0, 0, 12, 73, 68, 65, 84, 120, 156, 99, 96, 80, 8, 0, 0, 0,
+        148, 0, 113, 102, 149, 160, 102, 0, 0, 0, 0, 73, 69, 78, 68, 174, 66, 96, 130,
+    ];
+    let mut renderer = Renderer::default();
+    let signature = renderer.add_image("signature.png", image.to_vec()).unwrap();
+    let lease = renderer.render_html(Html { html: "<p>Lease</p>", ..Html::default() }).unwrap().pdf;
+    let marks = json!([
+        { "pages": [1], "x": 72, "y": 600, "width": 160, "height": 40,
+          "content": { "type": "image", "properties": { "src": signature, "style": { "width": 160, "height": 40 } }, "children": [] } },
+        { "pages": "all", "width": 300, "height": 80,
+          "content": { "type": "text", "properties": { "style": { "fontSize": 48 } }, "children": ["VOIDED"] } }
+    ]);
+    let marked = renderer.overlay(&lease, &marks).unwrap();
+    assert!(marked.starts_with(b"%PDF-"));
+    assert!(matches!(
+        Renderer::default().overlay(&lease, &marks),
+        Err(Error::Engine { operation: Operation::Overlay, .. })
+    ));
 }

@@ -394,6 +394,37 @@ func TestSignSendsUTCSigningTime(t *testing.T) {
 	}
 }
 
+func TestOverlaySendsPageNumbersOrAll(t *testing.T) {
+	var path string
+	var body map[string]any
+	client := testClient(t, func(w http.ResponseWriter, r *http.Request) {
+		path = r.URL.Path
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		_, _ = w.Write([]byte("%PDF"))
+	})
+	x, y := 72.0, 600.0
+	marks := []OverlayMark{
+		{Pages: []int{2}, X: &x, Y: &y, Width: 160, Height: 40, Content: Text(TextProps{}, "Signed")},
+		{AllPages: true, Width: 300, Height: 80, Content: Text(TextProps{}, "VOIDED")},
+	}
+	if _, err := client.Overlay(context.Background(), []byte("%PDF"), marks); err != nil {
+		t.Fatal(err)
+	}
+	sent, _ := json.Marshal(body["marks"])
+	want := `[{"content":{"children":["Signed"],"properties":{},"type":"text"},"height":40,"pages":[2],"width":160,"x":72,"y":600},` +
+		`{"content":{"children":["VOIDED"],"properties":{},"type":"text"},"height":80,"pages":"all","width":300}]`
+	if path != "/v1/overlay" || body["pdf"] != "JVBERg==" || string(sent) != want {
+		t.Fatalf("unexpected request %s %+v %s", path, body, sent)
+	}
+	if _, ok := body["fonts"]; ok {
+		t.Fatalf("fonts sent without WithFonts: %+v", body)
+	}
+	both := []OverlayMark{{Pages: []int{1}, AllPages: true, Width: 1, Height: 1, Content: Text(TextProps{}, "A")}}
+	if _, err := client.Overlay(context.Background(), []byte("%PDF"), both); err == nil {
+		t.Fatal("a mark with Pages and AllPages was sent")
+	}
+}
+
 func TestEnvironmentFallbacks(t *testing.T) {
 	t.Setenv("PRESSJET_API_KEY", "pj_sk_env")
 	t.Setenv("PRESSJET_URL", "http://env.example:9/")

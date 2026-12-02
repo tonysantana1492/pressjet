@@ -408,6 +408,53 @@ fn merge_and_draw_refuse_signed_inputs() {
 }
 
 #[test]
+fn overlay_paints_marks_over_a_tagged_pdf_and_refuses_signed_ones() {
+    let server = Server::start(&[]);
+    let html = "<!doctype html><html lang=\"en\"><title>Lease</title><h1>Lease</h1><p>Terms</p>\
+                <p style=\"break-before: page\">Signatures</p></html>";
+    let lease =
+        server.post("/v1/html", &json!({ "version": 1, "html": html, "profile": "pdf-ua-1" }));
+    assert_eq!(lease.status, 200, "{}", String::from_utf8_lossy(&lease.body));
+    let signature = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
+    let marks = json!([
+        { "pages": [2], "x": 72, "y": 600, "width": 160, "height": 40,
+          "content": node("image", json!({ "src": signature, "style": { "width": 160, "height": 40 } }), vec![]) },
+        { "pages": "all", "width": 300, "height": 80,
+          "content": node("text", json!({ "style": { "fontSize": 48, "opacity": 0.3 } }), vec![json!("VOIDED")]) }
+    ]);
+    let reply = server.post(
+        "/v1/overlay",
+        &json!({ "version": 1, "pdf": STANDARD.encode(&lease.body), "marks": marks }),
+    );
+    assert_eq!(reply.status, 200, "{}", String::from_utf8_lossy(&reply.body));
+    assert_eq!(reply.header("content-type"), "application/pdf");
+    assert_eq!(tags(&reply.body), tags(&lease.body));
+    // Every mark is an artifact, outside the tag tree: one on page 1, two on page 2.
+    let marked = lopdf::Document::load_mem(&reply.body).expect("a PDF");
+    for (number, page) in marked.get_pages() {
+        let last = *marked.get_page_contents(page).last().expect("page contents");
+        let content = &marked.get_object(last).unwrap().as_stream().unwrap().content;
+        let artifacts = String::from_utf8_lossy(content).matches("/Artifact BMC").count();
+        assert_eq!(artifacts, if number == 2 { 2 } else { 1 }, "page {number}");
+    }
+
+    let signed = STANDARD.encode(include_bytes!("../../../web/blog/samples/signed-invoice.pdf"));
+    let refused =
+        server.post("/v1/overlay", &json!({ "version": 1, "pdf": signed, "marks": marks }));
+    assert_eq!(refused.status, 422);
+    assert_eq!(refused.json()["code"], "invalid_document");
+    assert_eq!(refused.json()["detail"], "Overlays require unsigned PDFs");
+
+    let outside = json!([{ "pages": [3], "width": 10, "height": 10, "content": node("text", json!({}), vec![json!("A")]) }]);
+    let missing = server.post(
+        "/v1/overlay",
+        &json!({ "version": 1, "pdf": STANDARD.encode(&lease.body), "marks": outside }),
+    );
+    assert_eq!(missing.status, 422);
+    assert_eq!(missing.json()["detail"], "Invalid mark: the PDF has no page 3 at /marks/0/pages");
+}
+
+#[test]
 fn html_returns_real_interactive_form_fields() {
     let server = Server::start(&[]);
     let html = include_str!("../../../examples/forms/intake.html");

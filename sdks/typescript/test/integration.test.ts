@@ -116,6 +116,19 @@ describe.skipIf(!url || !apiKey)("integration", () => {
     expect([...(raster.pages[0]?.png.subarray(0, 8) ?? [])]).toEqual(PNG_SIGNATURE);
   });
 
+  it("overlays a mark on every page", async () => {
+    const invoice = await pressjet.generate(buildInvoice());
+    const marked = await pressjet.overlay(invoice, [
+      {
+        pages: "all",
+        width: 300,
+        height: 80,
+        content: { type: "text", properties: { style: { fontSize: 48 } }, children: ["VOIDED"] },
+      },
+    ]);
+    expect(startsWithPdf(marked)).toBe(true);
+  });
+
   it("signs with a Date signing time", async () => {
     const pdf = await pressjet.generate(buildInvoice());
     const signed = await pressjet.sign(pdf, {
