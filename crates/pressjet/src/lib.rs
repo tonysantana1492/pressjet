@@ -195,8 +195,13 @@ impl Renderer {
         }
         let mut families = pressjet_engine::font_families();
         families.extend(self.fonts.families().map(str::to_owned));
-        let native = pressjet_html::compile_with_images(&map, &families, &self.references)
-            .map_err(|errors| Error::Html(errors.list))?;
+        let native = pressjet_html::compile_with_node_limit(
+            &map,
+            &families,
+            &self.references,
+            self.limits.maximum_nodes,
+        )
+        .map_err(|errors| Error::Html(errors.list))?;
         let layout = native.body.get("layout").ok_or_else(|| {
             Error::engine(Operation::Render, "HTML produced no native layout".into())
         })?;

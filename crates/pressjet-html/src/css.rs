@@ -1184,6 +1184,7 @@ mod tests {
         let (elements, _) = crate::dom::parse(
             "<main id='doc'><p class='note note active'>A</p><p id='same' class='note' lang='en'>B</p>
              <section id='same'><p data-pj-n0='' class='summary'>C</p></section></main>",
+            crate::dom::MAXIMUM_ELEMENTS,
         )
         .expect("shallow markup");
         let index = ElementIndex::new(&elements);

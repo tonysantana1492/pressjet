@@ -397,7 +397,7 @@ fn mark_quadratic(elements: &mut [Element], nths: &[Nth], excluded_classes: &[St
 #[cfg(test)]
 mod tests {
     use super::{Count, Nth, mark, mark_quadratic};
-    use crate::dom::parse;
+    use crate::dom::{MAXIMUM_ELEMENTS, parse};
 
     #[test]
     fn marking_matches_the_quadratic_implementation() {
@@ -411,7 +411,9 @@ mod tests {
                 format!("<{tag} class='{class}'><i>a</i><i>b</i></{tag}>{text}")
             })
             .collect();
-        let (elements, _) = parse(&format!("<body><section>{siblings}</section>")).expect("parses");
+        let (elements, _) =
+            parse(&format!("<body><section>{siblings}</section>"), MAXIMUM_ELEMENTS)
+                .expect("parses");
         let mut nths = Vec::new();
 
         for count in [Count::Child, Count::LastChild, Count::OfType, Count::LastOfType] {

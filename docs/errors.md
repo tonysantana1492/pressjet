@@ -47,5 +47,8 @@ HTML that nests elements more than 512 levels deep (`<html>` counts as the first
 `invalid_document` (422), and its `detail` names the diagnostic `html_too_deep`. So is HTML that
 makes the parser create far more elements than its size explains (`html_too_many_elements`; see
 [HTML](html.md)). `/v1/check` returns either as a diagnostic of that code. Flatten the markup, or
-close formatting elements such as `<b>` before starting new blocks. JSON documents are read to 128
-levels of nesting; deeper ones are refused as `invalid_request` (400).
+close formatting elements such as `<b>` before starting new blocks. HTML with more elements than a
+document within the server's node limit can hold (`html_too_large`; see [HTML](html.md)) is
+refused as `limit_exceeded` (422), with `detail` naming the diagnostic, and `/v1/check` reports it
+as that diagnostic. Split the document into several renders, or raise `PRESSJET_MAX_NODES`. JSON
+documents are read to 128 levels of nesting; deeper ones are refused as `invalid_request` (400).

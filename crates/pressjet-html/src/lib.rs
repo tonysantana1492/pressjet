@@ -88,6 +88,28 @@ pub fn compile_with_images(
     families: &[String],
     image_references: &HashMap<String, String>,
 ) -> Result<Compiled, Diagnostics> {
+    compile_within(request, families, image_references, dom::MAXIMUM_ELEMENTS)
+}
+
+/// Compiles HTML as [`compile_with_images`] does, for a renderer that lays out at most
+/// `maximum_nodes` native nodes: markup with more elements than such a document can hold is
+/// refused while it is read (`html_too_large`), before it is styled and built.
+pub fn compile_with_node_limit(
+    request: &Map<String, Value>,
+    families: &[String],
+    image_references: &HashMap<String, String>,
+    maximum_nodes: usize,
+) -> Result<Compiled, Diagnostics> {
+    compile_within(request, families, image_references, dom::element_limit(maximum_nodes))
+}
+
+/// Compiles with the parser building at most `element_limit` nodes.
+fn compile_within(
+    request: &Map<String, Value>,
+    families: &[String],
+    image_references: &HashMap<String, String>,
+    element_limit: usize,
+) -> Result<Compiled, Diagnostics> {
     let mut diagnostics = Diagnostics::default();
 
     for key in request.keys().filter(|key| !REQUEST_KEYS.contains(&key.as_str())) {
@@ -137,7 +159,7 @@ pub fn compile_with_images(
         images.insert(name, String::new());
     }
 
-    let (mut elements, quirks) = match dom::parse(html) {
+    let (mut elements, quirks) = match dom::parse(html, element_limit) {
         Ok(parsed) => parsed,
         Err(dom::Refusal::TooDeep) => {
             diagnostics.error(
@@ -152,6 +174,14 @@ pub fn compile_with_images(
                 "html_too_many_elements",
                 "the HTML makes the parser create far more elements than its size explains".into(),
                 "Close formatting elements such as <b> and <i> before starting new blocks.",
+            );
+            return Err(diagnostics);
+        }
+        Err(dom::Refusal::PastElementLimit) => {
+            diagnostics.error(
+                "html_too_large",
+                "the HTML has more elements than a document may lay out".into(),
+                "Split the document into several renders.",
             );
             return Err(diagnostics);
         }
@@ -1128,6 +1158,35 @@ mod tests {
         }
 
         assert!(superlinear.is_empty(), "{superlinear:#?}");
+    }
+
+    #[test]
+    fn html_past_the_node_limit_is_refused_while_it_is_read() {
+        let request = |html: String| json!({ "version": 1, "html": html });
+        let families = ["Helvetica".to_owned()];
+        let compile = |html: String, nodes: usize| {
+            super::compile_with_node_limit(
+                request(html).as_object().expect("an object"),
+                &families,
+                &Default::default(),
+                nodes,
+            )
+            .map(|_| ())
+            .map_err(|diagnostics| {
+                diagnostics.list.iter().map(|entry| entry.code).collect::<Vec<_>>()
+            })
+        };
+        // A long statement: 1 500 rows of four cells, about 7 600 elements.
+        let rows: String = (0..1_500)
+            .map(|row| {
+                format!("<tr><td>{row}</td><td>Rent</td><td>2026-01-01</td><td>9.00</td></tr>")
+            })
+            .collect();
+        let statement = format!("<h1>Statement</h1><table>{rows}</table>");
+
+        assert_eq!(compile(statement.clone(), 20_000), Ok(()));
+        assert_eq!(compile(statement, 500), Err(vec!["html_too_large"]));
+        assert_eq!(compile("<p>".repeat(200_000), 1_000), Err(vec!["html_too_large"]));
     }
 
     #[test]

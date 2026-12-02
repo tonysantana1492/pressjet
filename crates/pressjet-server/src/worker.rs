@@ -99,8 +99,13 @@ pub fn run_job(
         references.insert(name, reference.clone());
         assets.entry(reference).or_insert_with(|| Arc::new(bytes));
     }
-    let compiled =
-        pressjet_html::compile_with_images(fields, &pressjet_engine::font_families(), &references);
+    // The parser stops at the elements a document within the node budget can hold.
+    let compiled = pressjet_html::compile_with_node_limit(
+        fields,
+        &pressjet_engine::font_families(),
+        &references,
+        limits.maximum_nodes,
+    );
 
     match (operation, compiled) {
         (Operation::Check, compiled) => {
@@ -145,6 +150,9 @@ pub fn run_job(
 
             let kind = if codes.contains(&"invalid_request") {
                 ErrorKind::Request
+            } else if codes.contains(&"html_too_large") {
+                // Refused by the node budget, as the layout of a native document would be.
+                ErrorKind::Limit
             } else {
                 ErrorKind::Document
             };

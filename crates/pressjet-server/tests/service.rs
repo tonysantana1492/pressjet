@@ -254,6 +254,33 @@ fn html_renders_deeply_nested_plain_wrappers() {
 }
 
 #[test]
+fn html_with_more_elements_than_the_node_limit_allows_is_refused_as_a_limit() {
+    // The harness allows 1 000 nodes, so 11 000 elements.
+    let server = Server::start(&[]);
+    let many = "<p>x".repeat(12_000);
+    let reply = server.post("/v1/html", &json!({"version": 1, "html": many}));
+
+    assert_eq!(reply.status, 422, "{}", String::from_utf8_lossy(&reply.body));
+    assert_eq!(reply.json()["code"], "limit_exceeded");
+    assert!(reply.json()["detail"].as_str().expect("a detail").contains("html_too_large"));
+
+    let report = server.post("/v1/check", &json!({"version": 1, "html": many})).json();
+
+    assert_eq!(report["ok"], false);
+    assert_eq!(report["diagnostics"][0]["code"], "html_too_large");
+
+    // Under the default node limit a long statement still renders.
+    let server = Server::start(&[("PRESSJET_MAX_NODES", ""), ("PRESSJET_MAX_PAGES", "")]);
+    let rows: String = (0..1_500)
+        .map(|row| format!("<tr><td>{row}</td><td>Rent</td><td>2026-01-01</td><td>9.00</td></tr>"))
+        .collect();
+    let statement = format!("<h1>Statement</h1><table>{rows}</table>");
+    let reply = server.post("/v1/html", &json!({"version": 1, "html": statement}));
+
+    assert_eq!(reply.status, 200, "{}", String::from_utf8_lossy(&reply.body));
+}
+
+#[test]
 fn html_nested_beyond_the_limit_is_refused_with_a_diagnostic() {
     let server = Server::start(&[]);
     let too_deep = format!("<!doctype html>{}x", "<div>".repeat(100_000));
@@ -267,10 +294,12 @@ fn html_nested_beyond_the_limit_is_refused_with_a_diagnostic() {
     assert_eq!(report["ok"], false);
     assert_eq!(report["diagnostics"][0]["code"], "html_too_deep");
 
-    // Formatting elements that stay open are re-opened by every paragraph; the parser stops.
+    // Formatting elements that stay open are re-opened by every paragraph; the parser stops. (At
+    // the highest node limit, so the element limit is not what stops it.)
     let setup: String = (0..500).map(|number| format!("<b x={number}>")).collect();
     let reopened = format!("<p>{setup}{}", "<p>x".repeat(20_000));
-    let reply = server.post("/v1/html", &json!({"version": 1, "html": reopened}));
+    let roomy = Server::start(&[("PRESSJET_MAX_NODES", "500000")]);
+    let reply = roomy.post("/v1/html", &json!({"version": 1, "html": reopened}));
 
     assert_eq!(reply.status, 422, "{}", String::from_utf8_lossy(&reply.body));
     assert!(reply.json()["detail"].as_str().expect("a detail").contains("html_too_many_elements"));

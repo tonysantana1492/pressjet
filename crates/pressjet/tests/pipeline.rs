@@ -82,6 +82,21 @@ fn the_input_budget_is_shared_across_parts() {
 }
 
 #[test]
+fn html_with_more_elements_than_the_node_limit_allows_is_refused_in_process() {
+    let limits = pressjet::Limits { maximum_nodes: 1_000, ..pressjet::Limits::default() };
+    let renderer = Renderer::new(limits);
+    let html = "<p>x".repeat(12_000);
+    let Err(Error::Html(diagnostics)) =
+        renderer.render_html(Html { html: &html, ..Html::default() })
+    else {
+        panic!("HTML past the node limit must be refused");
+    };
+
+    assert_eq!(diagnostics[0].code, "html_too_large");
+    assert!(renderer.render_html(Html { html: "<p>Still working</p>", ..Html::default() }).is_ok());
+}
+
+#[test]
 fn html_nested_beyond_the_limit_is_refused_in_process() {
     let renderer = Renderer::default();
     let html = format!("<!doctype html>{}x", "<div>".repeat(100_000));

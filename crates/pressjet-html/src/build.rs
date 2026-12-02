@@ -3129,7 +3129,7 @@ fn has_visible_text(value: &Value) -> bool {
 #[cfg(test)]
 mod tests {
     use super::{Computed, list_items_before, list_items_before_quadratic};
-    use crate::dom::parse;
+    use crate::dom::{MAXIMUM_ELEMENTS, parse};
 
     #[test]
     fn list_item_counts_match_the_quadratic_count() {
@@ -3142,7 +3142,8 @@ mod tests {
                 _ => "<div>f</div>".to_owned(),
             })
             .collect();
-        let (elements, _) = parse(&format!("<ol start=4>{items}</ol>")).expect("parses");
+        let (elements, _) =
+            parse(&format!("<ol start=4>{items}</ol>"), MAXIMUM_ELEMENTS).expect("parses");
         let computed: Vec<Computed> = elements
             .iter()
             .map(|element| {

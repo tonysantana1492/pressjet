@@ -48,6 +48,21 @@ impl Element {
 /// nesting keeps the work and the stack it uses proportional to the size of a reasonable page.
 pub const MAXIMUM_DEPTH: usize = 512;
 
+/// The most elements the parser builds for one document, whatever the caller's node limit: the
+/// highest node budget any renderer configuration accepts.
+pub const MAXIMUM_ELEMENTS: usize = 500_000;
+
+/// How many elements the parser may build per native node the caller allows. Elements are not
+/// native nodes: plain wrappers, `<head>`, hidden elements, inline SVG content and spans merged
+/// into a run of text produce none. The most measured over the corpus and the HTML in this
+/// repository was 5.3 per native node (an SVG sprite); this is twice that, rounded up.
+pub const ELEMENTS_PER_NODE: usize = 11;
+
+/// The elements the parser may build for a document limited to `maximum_nodes` native nodes.
+pub fn element_limit(maximum_nodes: usize) -> usize {
+    maximum_nodes.saturating_mul(ELEMENTS_PER_NODE).min(MAXIMUM_ELEMENTS)
+}
+
 /// Why the markup was refused before it became a list of elements.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Refusal {
@@ -55,6 +70,8 @@ pub enum Refusal {
     TooDeep,
     /// The parser would create far more nodes than the size of the markup explains.
     TooManyElements,
+    /// The HTML has more elements than the document may have (see [`element_limit`]).
+    PastElementLimit,
 }
 
 /// The parser stops once its tree is this deep. The guard is only a little looser than
@@ -82,19 +99,22 @@ enum Stop {
     No,
     Deep,
     Many,
+    Large,
 }
 
 /// Builds the tree with `RcDom`, measures how deep each node it attaches sits, and counts the
 /// nodes created, and reports when either guard trips so the caller can stop feeding the parser.
 /// Bounded this way: the depth of the tree the parser has built (to [`PARSER_DEPTH_GUARD`]) and
-/// the number of nodes it creates, including elements it re-opens (to [`node_budget`]). Both are
-/// checked between chunks of [`PARSE_CHUNK`] bytes. Depth is read from the parent pointers of
-/// the tree itself, so it stays true when the tree builder moves nodes around.
+/// the number of nodes it creates, including elements it re-opens (to [`node_budget`], and to
+/// the caller's [`element_limit`] whatever the size of the markup). Both are checked between
+/// chunks of [`PARSE_CHUNK`] bytes. Depth is read from the parent pointers of the tree itself, so
+/// it stays true when the tree builder moves nodes around.
 struct GuardedDom {
     dom: RcDom,
     stop: Rc<Cell<Stop>>,
     created: Cell<usize>,
     budget: usize,
+    limit: usize,
 }
 
 impl GuardedDom {
@@ -124,8 +144,12 @@ impl GuardedDom {
         let count = self.created.get() + 1;
 
         self.created.set(count);
-        if count > self.budget && self.stop.get() == Stop::No {
-            self.stop.set(Stop::Many);
+        if self.stop.get() == Stop::No {
+            if count > self.limit {
+                self.stop.set(Stop::Large);
+            } else if count > self.budget {
+                self.stop.set(Stop::Many);
+            }
         }
     }
 }
@@ -341,9 +365,9 @@ fn insert_before_sibling(sibling: &Handle, child: NodeOrText<Handle>) {
     parent.children.borrow_mut().insert(index, child);
 }
 
-/// Reads the markup in chunks and stops as soon as either guard trips. Also returns how many
-/// bytes of the markup were fed to the parser.
-fn build_tree(html: &str) -> (Result<RcDom, Refusal>, usize) {
+/// Reads the markup in chunks and stops as soon as a guard trips, building at most `limit` nodes.
+/// Also returns how many bytes of the markup were fed to the parser.
+fn build_tree(html: &str, limit: usize) -> (Result<RcDom, Refusal>, usize) {
     let stop = Rc::new(Cell::new(Stop::No));
     let mut parser = parse_document(
         GuardedDom {
@@ -351,28 +375,40 @@ fn build_tree(html: &str) -> (Result<RcDom, Refusal>, usize) {
             stop: stop.clone(),
             created: Cell::new(0),
             budget: node_budget(html.len()),
+            limit,
         },
         ParseOpts::default(),
     )
     .from_utf8();
     let mut fed = 0;
 
+    let refusal = |stop: Stop| match stop {
+        Stop::No => None,
+        Stop::Deep => Some(Refusal::TooDeep),
+        Stop::Many => Some(Refusal::TooManyElements),
+        Stop::Large => Some(Refusal::PastElementLimit),
+    };
+
     for chunk in html.as_bytes().chunks(PARSE_CHUNK) {
         parser.process(chunk.into());
         fed += chunk.len();
-        match stop.get() {
-            Stop::No => {}
-            Stop::Deep => return (Err(Refusal::TooDeep), fed),
-            Stop::Many => return (Err(Refusal::TooManyElements), fed),
+        if let Some(refusal) = refusal(stop.get()) {
+            return (Err(refusal), fed);
         }
     }
 
-    (Ok(parser.finish()), fed)
+    let dom = parser.finish();
+
+    match refusal(stop.get()) {
+        Some(refusal) => (Err(refusal), fed),
+        None => (Ok(dom), fed),
+    }
 }
 
-/// Parses HTML the way a browser does and lists its elements; element 0 is the document.
-pub fn parse(html: &str) -> Result<(Vec<Element>, bool), Refusal> {
-    let dom = build_tree(html).0?;
+/// Parses HTML the way a browser does and lists its elements; element 0 is the document. The
+/// parser builds at most `limit` nodes (see [`element_limit`]).
+pub fn parse(html: &str, limit: usize) -> Result<(Vec<Element>, bool), Refusal> {
+    let dom = build_tree(html, limit).0?;
     let mut elements = vec![Element::default()];
     let quirks = dom.quirks_mode.get() == Quirks;
     let children: Vec<Handle> = dom.document.children.borrow().clone();
@@ -514,7 +550,7 @@ mod tests {
     use html5ever::{ParseOpts, parse_document};
     use markup5ever_rcdom::{RcDom, SerializableHandle};
 
-    use super::{Refusal, build_tree, node_budget};
+    use super::{MAXIMUM_ELEMENTS, Refusal, build_tree, element_limit, node_budget};
 
     fn serialized(dom: &RcDom) -> String {
         let mut bytes = Vec::new();
@@ -541,7 +577,7 @@ mod tests {
             let html = sample.repeat(20);
             let reference =
                 parse_document(RcDom::default(), ParseOpts::default()).one(html.as_str());
-            let guarded = build_tree(&html).0.expect("parses");
+            let guarded = build_tree(&html, MAXIMUM_ELEMENTS).0.expect("parses");
 
             assert_eq!(serialized(&guarded), serialized(&reference), "{sample}");
         }
@@ -550,7 +586,7 @@ mod tests {
     #[test]
     fn deep_markup_stops_the_parser_long_before_the_end() {
         let html = "<div>".repeat(100_000);
-        let (result, fed) = build_tree(&html);
+        let (result, fed) = build_tree(&html, MAXIMUM_ELEMENTS);
 
         assert_eq!(result.err(), Some(Refusal::TooDeep));
         assert!(fed < html.len() / 100, "fed {fed} of {} bytes", html.len());
@@ -560,7 +596,7 @@ mod tests {
     fn markup_that_creates_too_many_nodes_stops_the_parser() {
         let setup: String = (0..500).map(|number| format!("<b x={number}>")).collect();
         let html = format!("<p>{setup}{}", "<p>x".repeat(20_000));
-        let (result, fed) = build_tree(&html);
+        let (result, fed) = build_tree(&html, MAXIMUM_ELEMENTS);
 
         assert_eq!(result.err(), Some(Refusal::TooManyElements));
         assert!(fed < html.len() / 2, "fed {fed} of {} bytes", html.len());
@@ -573,7 +609,7 @@ mod tests {
         // tree grows deeper with each repeat.
         let unit = "<b><i><div><span></b>";
         let html = unit.repeat(100_000);
-        let (result, fed) = build_tree(&html);
+        let (result, fed) = build_tree(&html, MAXIMUM_ELEMENTS);
 
         assert_eq!(result.err(), Some(Refusal::TooDeep), "{unit}");
         assert!(fed < html.len() / 100, "{unit}: fed {fed} of {} bytes", html.len());
@@ -585,6 +621,32 @@ mod tests {
         // fills with copies, so the node budget ends it.
         let html = "<table><b><i><div><span></b>".repeat(20_000);
 
-        assert_eq!(build_tree(&html).0.err(), Some(Refusal::TooManyElements));
+        assert_eq!(build_tree(&html, MAXIMUM_ELEMENTS).0.err(), Some(Refusal::TooManyElements));
+    }
+
+    #[test]
+    fn markup_past_the_element_cap_stops_the_parser_early() {
+        // Plain siblings, dense enough for the size of the markup, but twelve times the elements
+        // any document may hold.
+        let html = "<p>".repeat(12 * MAXIMUM_ELEMENTS);
+        let (result, fed) = build_tree(&html, MAXIMUM_ELEMENTS);
+
+        assert_eq!(result.err(), Some(Refusal::PastElementLimit));
+        assert!(fed < html.len() / 10, "fed {fed} of {} bytes", html.len());
+    }
+
+    #[test]
+    fn the_element_limit_follows_the_node_limit_up_to_the_cap() {
+        assert_eq!(element_limit(20_000), 220_000);
+        assert_eq!(element_limit(500_000), MAXIMUM_ELEMENTS);
+        assert_eq!(element_limit(usize::MAX), MAXIMUM_ELEMENTS);
+
+        let html = "<p>x".repeat(30_000);
+
+        assert_eq!(
+            build_tree(&html, element_limit(2_000)).0.err(),
+            Some(Refusal::PastElementLimit)
+        );
+        assert!(build_tree(&html, element_limit(20_000)).0.is_ok());
     }
 }
