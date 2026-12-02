@@ -12,7 +12,8 @@ It starts each database in docker (`--rm`, random 127.0.0.1 port) and removes it
 container that runs it needs the docker CLI and socket. The Python drivers are installed inside a
 `python:3.12-slim` container at runtime; nothing is added to the repository's dependency files.
 
-    # 1. a server with the signing key ring and certificate (scripts/test-server.sh), e.g. on :18080
+    # 1. a server with the signing key ring (PRESSJET_SIGNING_KEYS, see docs/self-hosting.md) and
+    #    certificate, e.g. scripts/test-server.sh on :18080
     # 2. from the repository root:
     docker run --rm --network host \\
       --group-add "$(getent group docker | cut -d: -f3)" \\
@@ -20,6 +21,13 @@ container that runs it needs the docker CLI and socket. The Python drivers are i
       -v "$PWD":/repo:ro -w /repo -e PYTHONDONTWRITEBYTECODE=1 python:3.12-slim sh -c \\
       'pip install -q "psycopg[binary]" pymysql pymongo && python scripts/check-signing-recipes.py \\
          --server http://127.0.0.1:18080 --key pj_sk_test_0123456789abcdef0123456789abcdef --engine all'
+
+Every request splices the database's own JSON text for the envelope and events into the body; the
+script never parses and re-serialises them. PostgreSQL gives `body::text`, MySQL `CAST(body AS
+CHAR)`, MongoDB `bson.json_util.dumps(..., RELAXED_JSON_OPTIONS)` of the returned sub-document.
+MongoDB holds the events inside the envelope document: a single-document write is atomic even on a
+standalone server. A separate events collection is only valid on a replica set, with both writes
+inside `with_transaction`.
 
 Without docker access, point it at databases you already run with --postgres-url, --mysql-url
 (mysql://user:password@host:port/db) or --mongodb-url, which are used instead of starting one.
@@ -44,8 +52,8 @@ ROOT = Path(__file__).resolve().parents[1]
 PDF_PATH = ROOT / "spec" / "fixtures" / "stamp" / "reportlab.pdf"
 SIGNERS = ["ana@example.test", "luis@example.test"]
 FIELDS = [
-    {"role": "cliente", "mark": "signature", "page": 1, "x": 50, "y": 20, "width": 200, "height": 20},
-    {"role": "empresa", "mark": "signature", "page": 1, "x": 50, "y": 44, "width": 200, "height": 20},
+    {"role": "cliente", "mark": "signature", "page": 1, "x": 50.5, "y": 0.3, "width": 200.25, "height": 20},
+    {"role": "empresa", "mark": "signature", "page": 1, "x": 50.5, "y": 44.75, "width": 200.25, "height": 20},
 ]
 IMAGES = {"postgres": "postgres:18", "mysql": "mysql:9", "mongodb": "mongo:8"}
 
@@ -157,6 +165,13 @@ class Spelling:
 
 # --- HTTP ----------------------------------------------------------------------------------
 
+class Raw:
+    """JSON text exactly as the database returned it."""
+
+    def __init__(self, text):
+        self.text = text
+
+
 class Client:
     def __init__(self, server, key):
         self.server = server.rstrip("/")
@@ -164,8 +179,11 @@ class Client:
         self.last_raw = ""
 
     def call(self, route, payload, step):
+        """POST a body; Raw values are spliced in as given, everything else is serialised."""
+        body = "{" + ",".join(f"{json.dumps(k)}:{v.text if isinstance(v, Raw) else json.dumps(v)}"
+                              for k, v in payload.items()) + "}"
         request = urllib.request.Request(
-            f"{self.server}/v1/signing/{route}", json.dumps(payload).encode(), method="POST",
+            f"{self.server}/v1/signing/{route}", body.encode(), method="POST",
             headers={"Authorization": f"Bearer {self.key}", "Content-Type": "application/json"})
         try:
             with urllib.request.urlopen(request, timeout=60) as response:
@@ -186,16 +204,18 @@ class Client:
 
 
 # --- The integrator's stores ---------------------------------------------------------------
-# Every store loads from the database's own JSON output, as text.
+# Every store reads from the database's own JSON output, as text. `raw` is the tokenised
+# transition from PressJet, so the SQL stores save PressJet's own text of each value.
+
+def envelope_event_texts(raw):
+    return [(int(member(e, "seq")[1]), render(e)) for e in member(raw, "events")]
+
 
 class Store:
-    engine = ""
-    unique_violation = Exception
-
-    def save_open(self, transition):  # -> rows inserted
+    def save_open(self, transition, raw):  # -> rows inserted
         raise NotImplementedError
 
-    def update(self, transition, expected_version):  # -> rows changed
+    def update(self, transition, expected_version, raw):  # -> rows changed
         raise NotImplementedError
 
     def envelope_text(self, envelope_id):
@@ -204,7 +224,7 @@ class Store:
     def event_texts(self, envelope_id):  # ordered by seq
         raise NotImplementedError
 
-    def load(self, envelope_id):
+    def load(self, envelope_id):  # for reading fields only; never sent back
         return json.loads(self.envelope_text(envelope_id))
 
     def events(self, envelope_id):
@@ -215,14 +235,13 @@ class Store:
 
 
 class PostgresStore(Store):
-    engine = "postgres"
     SCHEMA = """
-CREATE TABLE envelopes (
+CREATE TABLE IF NOT EXISTS envelopes (
   id      text    PRIMARY KEY,
   version integer NOT NULL,
   body    jsonb   NOT NULL
 );
-CREATE TABLE events (
+CREATE TABLE IF NOT EXISTS events (
   envelope_id text    NOT NULL REFERENCES envelopes (id),
   seq         integer NOT NULL,
   body        jsonb   NOT NULL,
@@ -242,26 +261,24 @@ CREATE TABLE events (
             if statement.strip():
                 self.conn.execute(statement)
 
-    def _append(self, cur, envelope_id, events):
-        for event in events:
-            cur.execute(self.INSERT_EVENT, (envelope_id, event["seq"], json.dumps(event)))
-
-    def save_open(self, transition):
-        envelope = transition["envelope"]
+    def _write(self, statement, params, envelope_id, raw):
         with self.conn.transaction(), self.conn.cursor() as cur:
-            cur.execute(self.INSERT_ENVELOPE, (envelope["envelopeId"], envelope["version"], json.dumps(envelope)))
-            if cur.rowcount == 1:
-                self._append(cur, envelope["envelopeId"], transition["events"])
-            return cur.rowcount
+            cur.execute(statement, params)
+            rows = cur.rowcount  # the envelope write's count, before the events are appended
+            if rows == 1:
+                for seq, text in envelope_event_texts(raw):
+                    cur.execute(self.INSERT_EVENT, (envelope_id, seq, text))
+            return rows
 
-    def update(self, transition, expected_version):
-        envelope = transition["envelope"]
-        with self.conn.transaction(), self.conn.cursor() as cur:
-            cur.execute(self.UPDATE_ENVELOPE, (envelope["version"], json.dumps(envelope),
-                                               envelope["envelopeId"], expected_version))
-            if cur.rowcount == 1:
-                self._append(cur, envelope["envelopeId"], transition["events"])
-            return cur.rowcount
+    def save_open(self, transition, raw):
+        e = transition["envelope"]
+        return self._write(self.INSERT_ENVELOPE, (e["envelopeId"], e["version"], render(member(raw, "envelope"))),
+                           e["envelopeId"], raw)
+
+    def update(self, transition, expected_version, raw):
+        e = transition["envelope"]
+        return self._write(self.UPDATE_ENVELOPE, (e["version"], render(member(raw, "envelope")),
+                                                  e["envelopeId"], expected_version), e["envelopeId"], raw)
 
     def envelope_text(self, envelope_id):
         return self.conn.execute(self.SELECT_ENVELOPE, (envelope_id,)).fetchone()[0]
@@ -274,28 +291,29 @@ CREATE TABLE events (
 
 
 class MySqlStore(Store):
-    engine = "mysql"
     SCHEMA = """
-CREATE TABLE envelopes (
-  id      VARCHAR(128) PRIMARY KEY,
-  version INT          NOT NULL,
-  body    JSON         NOT NULL
+CREATE TABLE IF NOT EXISTS envelopes (
+  id      VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin PRIMARY KEY,
+  version INT         NOT NULL,
+  body    JSON        NOT NULL
 );
-CREATE TABLE events (
-  envelope_id VARCHAR(128) NOT NULL,
-  seq         INT          NOT NULL,
-  body        JSON         NOT NULL,
+CREATE TABLE IF NOT EXISTS events (
+  envelope_id VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+  seq         INT         NOT NULL,
+  body        JSON        NOT NULL,
   UNIQUE KEY events_envelope_seq (envelope_id, seq),
   FOREIGN KEY (envelope_id) REFERENCES envelopes (id)
 );"""
-    INSERT_ENVELOPE = "INSERT IGNORE INTO envelopes (id, version, body) VALUES (%s, %s, %s)"
+    INSERT_ENVELOPE = "INSERT INTO envelopes (id, version, body) VALUES (%s, %s, %s)"
     UPDATE_ENVELOPE = "UPDATE envelopes SET version = %s, body = %s WHERE id = %s AND version = %s"
     INSERT_EVENT = "INSERT INTO events (envelope_id, seq, body) VALUES (%s, %s, %s)"
     SELECT_ENVELOPE = "SELECT CAST(body AS CHAR) FROM envelopes WHERE id = %s"
     SELECT_EVENTS = "SELECT CAST(body AS CHAR) FROM events WHERE envelope_id = %s ORDER BY seq"
+    DUPLICATE_KEY = 1062
 
     def __init__(self, url):
         import pymysql
+        self.pymysql = pymysql
         parts = urlparse(url)
         self.conn = pymysql.connect(host=parts.hostname, port=parts.port or 3306, user=parts.username or "root",
                                     password=parts.password or "", database=parts.path.lstrip("/"),
@@ -306,29 +324,33 @@ CREATE TABLE events (
                     cur.execute(statement)
         self.conn.commit()
 
-    def _write(self, envelope_id, statement, params, events):
+    def _write(self, statement, params, envelope_id, raw, ignore_duplicate=False):
         try:
             with self.conn.cursor() as cur:
                 rows = cur.execute(statement, params)
                 if rows == 1:
-                    for event in events:
-                        cur.execute(self.INSERT_EVENT, (envelope_id, event["seq"], json.dumps(event)))
+                    for seq, text in envelope_event_texts(raw):
+                        cur.execute(self.INSERT_EVENT, (envelope_id, seq, text))
             self.conn.commit()
             return rows
+        except self.pymysql.err.IntegrityError as error:
+            self.conn.rollback()
+            if ignore_duplicate and error.args[0] == self.DUPLICATE_KEY:
+                return 0  # the envelope already exists
+            raise
         except BaseException:
             self.conn.rollback()
             raise
 
-    def save_open(self, transition):
-        envelope = transition["envelope"]
-        return self._write(envelope["envelopeId"], self.INSERT_ENVELOPE,
-                           (envelope["envelopeId"], envelope["version"], json.dumps(envelope)), transition["events"])
+    def save_open(self, transition, raw):
+        e = transition["envelope"]
+        return self._write(self.INSERT_ENVELOPE, (e["envelopeId"], e["version"], render(member(raw, "envelope"))),
+                           e["envelopeId"], raw, ignore_duplicate=True)
 
-    def update(self, transition, expected_version):
-        envelope = transition["envelope"]
-        return self._write(envelope["envelopeId"], self.UPDATE_ENVELOPE,
-                           (envelope["version"], json.dumps(envelope), envelope["envelopeId"], expected_version),
-                           transition["events"])
+    def update(self, transition, expected_version, raw):
+        e = transition["envelope"]
+        return self._write(self.UPDATE_ENVELOPE, (e["version"], render(member(raw, "envelope")),
+                                                  e["envelopeId"], expected_version), e["envelopeId"], raw)
 
     def _select(self, statement, envelope_id):
         with self.conn.cursor() as cur:
@@ -348,55 +370,44 @@ CREATE TABLE events (
 
 
 class MongoStore(Store):
-    engine = "mongodb"
+    """One document per envelope: {_id, envelope, events: [...]}. Each transition is one atomic
+    write, so the envelope and its events can never disagree, even on a standalone server."""
 
     def __init__(self, url):
         import pymongo
+        from bson import json_util
         from pymongo.errors import DuplicateKeyError
         self.DuplicateKeyError = DuplicateKeyError
+        self.json_util = json_util
         self.client = pymongo.MongoClient(url, serverSelectionTimeoutMS=30000)
-        db = self.client["pressjet_recipes"]
-        self.envelopes = db["envelopes"]
-        self.events_col = db["events"]
-        self.events_col.create_index([("envelopeId", 1), ("seq", 1)], unique=True)
+        self.client.admin.command("ping")
+        self.envelopes = self.client["pressjet_recipes"]["envelopes"]
 
-    @staticmethod
-    def text(value):
-        # The integrator's own BSON -> JSON conversion.
-        return json.dumps(value, separators=(",", ":"), ensure_ascii=False)
+    def _text(self, value):
+        # MongoDB's own extended-JSON output, relaxed mode (plain numbers).
+        return self.json_util.dumps(value, json_options=self.json_util.RELAXED_JSON_OPTIONS)
 
-    def _append(self, envelope_id, events):
-        # A standalone server has no multi-document transaction; the unique index makes a retried
-        # append idempotent: duplicates are skipped and the rest are inserted.
-        for event in events:
-            try:
-                self.events_col.insert_one({"envelopeId": envelope_id, "seq": event["seq"], "event": event})
-            except self.DuplicateKeyError:
-                pass
-
-    def save_open(self, transition):
-        envelope = transition["envelope"]
+    def save_open(self, transition, raw):
+        e = transition["envelope"]
         try:
-            self.envelopes.insert_one({"_id": envelope["envelopeId"], "envelope": envelope})
+            self.envelopes.insert_one({"_id": e["envelopeId"], "envelope": e, "events": transition["events"]})
         except self.DuplicateKeyError:
             return 0
-        self._append(envelope["envelopeId"], transition["events"])
         return 1
 
-    def update(self, transition, expected_version):
-        envelope = transition["envelope"]
+    def update(self, transition, expected_version, raw):
+        e = transition["envelope"]
         result = self.envelopes.update_one(
-            {"_id": envelope["envelopeId"], "envelope.version": expected_version},
-            {"$set": {"envelope": envelope}})
-        if result.modified_count == 1:
-            self._append(envelope["envelopeId"], transition["events"])
-        return result.modified_count
+            {"_id": e["envelopeId"], "envelope.version": expected_version},
+            {"$set": {"envelope": e}, "$push": {"events": {"$each": transition["events"]}}})
+        return result.matched_count
 
     def envelope_text(self, envelope_id):
-        return self.text(self.envelopes.find_one({"_id": envelope_id})["envelope"])
+        return self._text(self.envelopes.find_one({"_id": envelope_id})["envelope"])
 
     def event_texts(self, envelope_id):
-        return [self.text(d["event"]) for d in self.events_col.find({"envelopeId": envelope_id}).sort("seq", 1)]
+        events = self.envelopes.find_one({"_id": envelope_id})["events"]
+        return [self._text(e) for e in sorted(events, key=lambda e: e["seq"])]
 
     def close(self):
         self.client.close()
@@ -423,14 +434,16 @@ def start_container(engine, image, port, env):
     return int(mapped.rsplit(":", 1)[1])
 
 
-def wait_for(open_store, engine):
-    deadline = time.time() + 120
+def connect(make_store, engine, started):
+    """A fresh container needs time to start; a database the caller named must answer at once."""
+    deadline = time.time() + (120 if started else 0)
     while True:
         try:
-            return open_store()
+            return make_store()
         except Exception as error:
-            if time.time() > deadline:
-                raise StepFailed(f"{engine} setup: the database never became ready: {error}") from None
+            if time.time() >= deadline:
+                what = "never became ready" if started else "could not be reached or set up"
+                raise StepFailed(f"{engine} setup: the database {what}: {type(error).__name__}: {error}") from None
             time.sleep(1)
 
 
@@ -442,19 +455,19 @@ def open_store(engine, args):
             port = start_container(engine, IMAGES[engine], 5432,
                                    ["POSTGRES_PASSWORD=pj", "POSTGRES_DB=pressjet"])
             url = f"postgresql://postgres:pj@127.0.0.1:{port}/pressjet"
-        return wait_for(lambda: PostgresStore(url), engine)
+        return connect(lambda: PostgresStore(url), engine, not args.postgres_url)
     if engine == "mysql":
         url = args.mysql_url
         if not url:
             port = start_container(engine, IMAGES[engine], 3306,
                                    ["MYSQL_ALLOW_EMPTY_PASSWORD=yes", "MYSQL_DATABASE=pressjet"])
             url = f"mysql://root@127.0.0.1:{port}/pressjet"
-        return wait_for(lambda: MySqlStore(url), engine)
+        return connect(lambda: MySqlStore(url), engine, not args.mysql_url)
     url = args.mongodb_url
     if not url:
         port = start_container(engine, IMAGES[engine], 27017, [])
         url = f"mongodb://127.0.0.1:{port}"
-    return wait_for(lambda: MongoStore(url), engine)
+    return connect(lambda: MongoStore(url), engine, not args.mongodb_url)
 
 
 def remove_containers():
@@ -465,15 +478,15 @@ def remove_containers():
 
 # --- The flow ------------------------------------------------------------------------------
 
-def flow(client, store):
-    spelling = Spelling()
+def flow(client, store, spelling):
     original = PDF_PATH.read_bytes()
     prepared = client.call("prepare", {"pdf": b64(original), "fields": FIELDS}, "prepare")
 
     opened = client.call("open", {"revision": prepared["revision"], "recipients": SIGNERS}, "open")
+    open_raw = client.raw_transition()
     envelope_id = opened["envelope"]["envelopeId"]
-    check(store.save_open(opened) == 1, "open", "insert-if-absent did not insert")
-    check(store.save_open(opened) == 0, "open", "a second insert was not ignored")
+    check(store.save_open(opened, open_raw) == 1, "open", "insert-if-absent did not insert")
+    check(store.save_open(opened, open_raw) == 0, "open", "a second insert was not ignored")
     check(len(store.events(envelope_id)) == 1, "open", "expected one stored event")
 
     def observe(label, transition_node):
@@ -485,7 +498,7 @@ def flow(client, store):
             seq = member(event, "seq")[1]
             spelling.observe(f"{label} event {seq}", event, stored_events[seq])
 
-    observe("open", client.raw_transition())
+    observe("open", open_raw)
 
     tokens_by_participant = {}
 
@@ -498,52 +511,60 @@ def flow(client, store):
     participants = {p["email"]: p["id"] for p in opened["envelope"]["participants"]}
 
     def decide(email, decision, step, **extra):
-        envelope = store.load(envelope_id)  # from the database's JSON output
+        envelope_text = store.envelope_text(envelope_id)  # the database's JSON output, sent as is
+        version = json.loads(envelope_text)["version"]
         token = tokens_by_participant[participants[email]]
-        view = client.call("view", {"envelope": envelope, "token": token}, step + " (view)")
+        view = client.call("view", {"envelope": Raw(envelope_text), "token": token}, step + " (view)")
         body = {"revisionId": view["revisionId"], "pdfSha256": view["pdfSha256"],
                 "consentVersion": view["consentVersion"], "consent": True,
                 "priorAcceptanceId": decision.pop("priorAcceptanceId", None)} | decision
         result = client.call("decide", {
-            "envelope": envelope, "token": token, "decision": body,
+            "envelope": Raw(envelope_text), "token": token, "decision": body,
             "client": {"ipAddress": "203.0.113.9", "userAgent": "check-signing-recipes/1"},
         } | extra, step)
-        return envelope, result
+        return version, result
 
     drawn = png(60, 20, (20, 40, 160))
-    before, first = decide(SIGNERS[0], {"action": "accept", "name": "Ana Ruiz"}, "decide signer 1",
-                           signatureImage=b64(drawn))
+    version, first = decide(SIGNERS[0], {"action": "accept", "name": "Ana Ruiz"}, "decide signer 1",
+                            signatureImage=b64(drawn))
     check(first["transition"] is not None, "decide signer 1", "no transition on the first decision")
-    check(store.update(first["transition"], before["version"]) == 1, "decide signer 1", "optimistic update changed no row")
-    observe("decide 1", client.raw_transition())
+    raw = client.raw_transition()
+    check(store.update(first["transition"], version, raw) == 1, "decide signer 1", "optimistic update changed no row")
+    observe("decide 1", raw)
     collect(first["transition"]["effects"])  # the second signer's invitation is issued now
     receipt_one = first["receipt"]
 
-    before, second = decide(SIGNERS[1], {"action": "accept", "name": "Luis Prado",
-                                         "priorAcceptanceId": receipt_one["receiptId"]}, "decide signer 2")
+    version, second = decide(SIGNERS[1], {"action": "accept", "name": "José Peña",
+                                          "priorAcceptanceId": receipt_one["receiptId"]}, "decide signer 2")
     check(second["transition"] is not None, "decide signer 2", "no transition")
-    check(store.update(second["transition"], before["version"]) == 1, "decide signer 2", "optimistic update changed no row")
-    observe("decide 2", client.raw_transition())
+    raw = client.raw_transition()
+    check(store.update(second["transition"], version, raw) == 1, "decide signer 2", "optimistic update changed no row")
+    observe("decide 2", raw)
 
-    envelope = store.load(envelope_id)
-    version_before_seal = envelope["version"]
-    sealed = client.call("seal", {"envelope": envelope, "pdf": b64(original), "images": [b64(drawn)]}, "seal")
-    check(store.update(sealed["transition"], version_before_seal) == 1, "seal", "optimistic update changed no row")
-    observe("seal", client.raw_transition())
+    envelope_text = store.envelope_text(envelope_id)
+    version_before_seal = json.loads(envelope_text)["version"]
+    sealed = client.call("seal", {"envelope": Raw(envelope_text), "pdf": b64(original), "images": [b64(drawn)]}, "seal")
+    seal_raw = client.raw_transition()
+    check(store.update(sealed["transition"], version_before_seal, seal_raw) == 1, "seal",
+          "optimistic update changed no row")
+    observe("seal", seal_raw)
     check(base64.b64decode(sealed["pdf"]).startswith(b"%PDF-") and sealed["evidence"], "seal", "empty sealed PDF or evidence")
 
-    final = store.load(envelope_id)
+    final_text = store.envelope_text(envelope_id)
+    final = json.loads(final_text)
     check(final["status"] == "available", "seal", f"status is {final['status']}, expected available (sealed)")
-    events = store.events(envelope_id)
+    event_texts = store.event_texts(envelope_id)
+    events = [json.loads(t) for t in event_texts]
     check([e["seq"] for e in events] == list(range(1, len(events) + 1)), "verify", "stored events have gaps")
-    verdict = client.call("verify", {"envelope": final, "events": events}, "verify")
+    verdict = client.call("verify", {"envelope": Raw(final_text), "events": Raw("[" + ",".join(event_texts) + "]")},
+                          "verify")
     check(verdict == {"valid": True}, "verify", f"unexpected verdict {verdict}")
 
     # A concurrent save: replaying a stale version changes nothing.
-    stale = store.update(sealed["transition"], version_before_seal)
+    stale = store.update(sealed["transition"], version_before_seal, seal_raw)
     check(stale == 0, "conflict", f"a stale version changed {stale} row(s)")
-    check(store.events(envelope_id) == events and store.load(envelope_id) == final, "conflict",
-          "a rejected update changed the stored data")
+    check(store.event_texts(envelope_id) == event_texts and store.envelope_text(envelope_id) == final_text,
+          "conflict", "a rejected update changed the stored data")
 
     return {"ok": True, "envelopeId": envelope_id, "status": final["status"], "version": final["version"],
             "events": [e["type"] for e in events], "staleUpdateRows": stale, "verify": verdict,
@@ -551,11 +572,17 @@ def flow(client, store):
 
 
 def run_engine(engine, client, args):
-    store = open_store(engine, args)
+    spelling = Spelling()
     try:
-        return flow(client, store)
-    finally:
-        store.close()
+        store = open_store(engine, args)
+        try:
+            return flow(client, store, spelling)
+        finally:
+            store.close()
+    except Exception as error:  # StepFailed, driver and shape errors alike
+        # Keep what was gathered: when a database breaks the seal, these are the changed values.
+        failure = str(error) if isinstance(error, StepFailed) else f"{type(error).__name__}: {error}"
+        return {"ok": False, "failure": failure, "spelling": spelling.summary()}
 
 
 def main():
@@ -569,26 +596,16 @@ def main():
     args = parser.parse_args()
     engines = ["postgres", "mysql", "mongodb"] if args.engine == "all" else [args.engine]
     client = Client(args.server, args.key)
-    results, failed = {}, False
+    results = {}
     try:
         for engine in engines:
-            try:
-                results[engine] = run_engine(engine, client, args)
-            except StepFailed as error:
-                results[engine] = {"ok": False, "failure": str(error)}
-                failed = True
-            except (OSError, KeyError, TypeError, ValueError) as error:
-                results[engine] = {"ok": False, "failure": f"{type(error).__name__}: {error}"}
-                failed = True
-            except Exception as error:  # driver errors
-                results[engine] = {"ok": False, "failure": f"{type(error).__name__}: {error}"}
-                failed = True
-            if failed:
+            results[engine] = run_engine(engine, client, args)
+            if not results[engine]["ok"]:
                 break  # an engine that breaks the seal is a finding; do not go on
     finally:
         remove_containers()
-    print(json.dumps(results, indent=2))
-    return 1 if failed else 0
+    print(json.dumps(results, indent=2, ensure_ascii=False))
+    return 0 if all(r["ok"] for r in results.values()) else 1
 
 
 if __name__ == "__main__":
