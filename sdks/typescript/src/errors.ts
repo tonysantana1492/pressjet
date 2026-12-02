@@ -28,9 +28,14 @@ export const ErrorCode = {
   ServerBusy: "server_busy",
   /** The server is stopping. */
   ShuttingDown: "shutting_down",
-  /** The server has no signing certificate. */
+  /** The server has no HTML compiler. */
   HtmlNotConfigured: "html_not_configured",
+  /** The server has no signing certificate. */
   SigningNotConfigured: "signing_not_configured",
+  /** The PDF is already signed, and stamping it would break the signature. */
+  PdfAlreadySigned: "pdf_already_signed",
+  /** The PDF has form fields, which stamping would not keep intact. */
+  PdfHasFormFields: "pdf_has_form_fields",
   /** The request body is wrong; `detail` says where. */
   InvalidRequest: "invalid_request",
   /** The document is wrong; `detail` names a JSON Pointer. */

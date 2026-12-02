@@ -349,6 +349,33 @@ describe("requests", () => {
     expect(parseBody(fake.requests[2]?.body ?? "{}")).not.toHaveProperty("appendPdfs");
   });
 
+  it("stamps a PDF", async () => {
+    const fake = await serve(ok(PDF_BYTES));
+    await client(fake.url).stamp(new Uint8Array([1, 2, 3]), {
+      images: [new Uint8Array([9])],
+      marks: [{ page: 1, x: 40, y: 30, width: 60, height: 20, image: 0 }],
+      watermark: { label: "VOIDED" },
+    });
+    expect(fake.requests[0]?.url).toBe("/v1/stamp");
+    expect(parseBody(fake.requests[0]?.body ?? "{}")).toEqual({
+      version: 1,
+      pdf: "AQID",
+      images: ["CQ=="],
+      marks: [{ page: 1, x: 40, y: 30, width: 60, height: 20, image: 0 }],
+      watermark: { label: "VOIDED" },
+    });
+  });
+
+  it("omits what a stamp does not use", async () => {
+    const fake = await serve(ok(PDF_BYTES));
+    await client(fake.url).stamp("AQID", { watermark: { label: "VOIDED" } });
+    expect(Object.keys(parseBody(fake.requests[0]?.body ?? "{}")).sort()).toEqual([
+      "pdf",
+      "version",
+      "watermark",
+    ]);
+  });
+
   it("decodes page images and the preview PDF into bytes", async () => {
     const fake = await serve(
       ok({
