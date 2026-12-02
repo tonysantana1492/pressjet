@@ -15,6 +15,8 @@
 //! median) and `peak_kib` is the process's `VmHWM` read after the timed runs and
 //! before the one page count, so it covers the case input, compile, render and warm-up runs; it is
 //! per case only when `--only` selects one case (the process high-water mark accumulates).
+//! `--runs 0` does the setup and two warm-up renders but times nothing: the difference in retired
+//! instructions between `--runs N` and `--runs 0` is the cost of N renders (see bench/perf).
 
 use std::time::Instant;
 
@@ -204,12 +206,10 @@ fn time(name: &str, input: &Input, runs: usize, json_output: bool) {
     let mut cpu = Vec::with_capacity(runs);
     let mut last = Vec::new();
 
-    // Warm up for at least 400 ms so the core has left its idle clock before anything is timed.
-    let warm = Instant::now();
-    let mut warmups = 0;
-    while warmups < 2 || warm.elapsed().as_millis() < 400 {
+    // A fixed warm-up (not time-based) keeps the instruction count of a run exactly
+    // `runs` renders above that of `--runs 0`, which does everything but the timed renders.
+    for _ in 0..2 {
         last = input.render();
-        warmups += 1;
     }
 
     for _ in 0..runs {
@@ -226,10 +226,10 @@ fn time(name: &str, input: &Input, runs: usize, json_output: bool) {
         lopdf::Document::load_mem(&last).map_or_else(|_| pages(&last), |doc| doc.get_pages().len());
     let median_of = |mut values: Vec<f64>| {
         values.sort_by(f64::total_cmp);
-        (values[values.len() / 2], values[0])
+        values.first().map_or((0.0, 0.0), |&min| (values[values.len() / 2], min))
     };
     let (median, min) = median_of(samples);
-    let cpu_mean = cpu.iter().sum::<f64>() / cpu.len() as f64;
+    let cpu_mean = cpu.iter().sum::<f64>() / cpu.len().max(1) as f64;
 
     if json_output {
         println!(

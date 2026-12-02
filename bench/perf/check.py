@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Compare two perf runs: fail when a case's median_ms, cpu_ms or peak_kib ratio is too high.
+"""Compare two perf runs: fail when a case's instructions or peak_kib ratio is too high.
+median_ms and cpu_ms are printed for information only (wall time is too noisy to gate on).
 
 usage: check.py <baseline.json> <candidate.json> [--max-ratio 1.03] [--target-ratio R]
 Prints one line per failing metric: `<case> <metric> <ratio> ...`; exits 1 on any failure.
@@ -8,7 +9,8 @@ import argparse
 import json
 import sys
 
-METRICS = ("median_ms", "cpu_ms", "peak_kib")
+METRICS = ("instructions", "peak_kib")
+INFORMATIONAL = ("median_ms", "cpu_ms")
 
 
 def load(path):
@@ -41,6 +43,11 @@ def main():
             elif args.target_ratio is not None and ratio > args.target_ratio:
                 print(f"{name} {metric} {detail} misses target {args.target_ratio}")
                 failures += 1
+
+        for metric in INFORMATIONAL:
+            if base.get(metric) and metric in candidate[name]:
+                ratio = candidate[name][metric] / base[metric]
+                print(f"{name} {metric} {ratio:.3f} info")
 
     for name in candidate.keys() - baseline.keys():
         print(f"{name} not in the baseline (ignored)")
