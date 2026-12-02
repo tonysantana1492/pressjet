@@ -2950,6 +2950,44 @@ fn the_command_line_keeps_a_private_plan_key_per_user() {
     assert!(explicit.status.success(), "{}", String::from_utf8_lossy(&explicit.stderr));
     assert!(String::from_utf8_lossy(&explicit.stderr).contains("warning"));
 
+    // The key's folder must not be changeable by others, and the key must not be a link.
+    let folder = key.parent().expect("a folder").to_path_buf();
+    let apply = |output: &str| {
+        run(
+            &["redact", "apply", &path("source.pdf"), &path("plan.json"), &path(output)],
+            &with_home,
+        )
+    };
+    std::fs::set_permissions(&key, std::fs::Permissions::from_mode(0o600)).expect("chmod");
+    std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o770)).expect("chmod");
+    let shared = apply("f.pdf");
+    assert!(!shared.status.success());
+    assert!(String::from_utf8_lossy(&shared.stderr).contains("chmod 700"));
+    std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o700)).expect("chmod");
+    let real = folder.join("real.key");
+    std::fs::rename(&key, &real).expect("rename");
+    std::os::unix::fs::symlink(&real, &key).expect("symlink");
+    let linked = apply("g.pdf");
+    assert!(!linked.status.success() && !root.join("g.pdf").exists());
+    std::fs::remove_file(&key).expect("unlink");
+    std::fs::rename(&real, &key).expect("rename");
+
+    // A probe left by an interrupted run is removed; a key in a folder this user cannot
+    // write is still used.
+    let stale = folder.join(".owner-999999999");
+    let probe = std::fs::File::create(&stale).expect("probe");
+    probe
+        .set_modified(std::time::SystemTime::now() - std::time::Duration::from_secs(3600))
+        .expect("mtime");
+    drop(probe);
+    std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o500)).expect("chmod");
+    let read_only = apply("h.pdf");
+    std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o700)).expect("chmod");
+    assert!(read_only.status.success(), "{}", String::from_utf8_lossy(&read_only.stderr));
+    assert!(stale.exists(), "nothing can be removed from a read-only folder");
+    assert!(apply("i.pdf").status.success());
+    assert!(!stale.exists());
+
     // Without HOME the flag is required.
     let homeless =
         run(&["redact", "apply", &path("source.pdf"), &path("plan.json"), &path("e.pdf")], &[]);

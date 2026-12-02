@@ -217,6 +217,11 @@ impl RedactionOptions {
 struct Deadline {
     #[cfg(not(all(target_family = "wasm", target_os = "unknown")))]
     end: Option<std::time::Instant>,
+    /// Clock reads so far, and the read after which a test deadline has passed.
+    #[cfg(test)]
+    reads: std::sync::atomic::AtomicU32,
+    #[cfg(test)]
+    passes_after: Option<u32>,
 }
 
 impl Deadline {
@@ -227,7 +232,27 @@ impl Deadline {
             #[cfg(not(all(target_family = "wasm", target_os = "unknown")))]
             end: std::time::Instant::now()
                 .checked_add(std::time::Duration::from_millis(options.maximum_millis)),
+            #[cfg(test)]
+            reads: std::sync::atomic::AtomicU32::new(0),
+            #[cfg(test)]
+            passes_after: None,
         }
+    }
+
+    /// A deadline without a clock that passes after `reads` reads, or never.
+    #[cfg(test)]
+    fn after_reads(reads: Option<u32>) -> Self {
+        Self {
+            #[cfg(not(all(target_family = "wasm", target_os = "unknown")))]
+            end: None,
+            reads: std::sync::atomic::AtomicU32::new(0),
+            passes_after: reads,
+        }
+    }
+
+    #[cfg(test)]
+    fn reads(&self) -> u32 {
+        self.reads.load(std::sync::atomic::Ordering::Relaxed)
     }
 
     /// The target has no clock, so only the operation budgets apply.
@@ -238,6 +263,13 @@ impl Deadline {
 
     #[cfg(not(all(target_family = "wasm", target_os = "unknown")))]
     fn passed(&self) -> bool {
+        #[cfg(test)]
+        {
+            let read = self.reads.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
+            if self.passes_after.is_some_and(|limit| read > limit) {
+                return true;
+            }
+        }
         self.end.is_some_and(|end| std::time::Instant::now() >= end)
     }
 

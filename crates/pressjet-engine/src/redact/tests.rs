@@ -1,4 +1,4 @@
-use lopdf::{Document, Object, Stream, dictionary};
+use lopdf::{Dictionary, Document, Object, Stream, dictionary};
 use serde_json::json;
 
 use super::*;
@@ -548,7 +548,7 @@ fn rasterizing_work_is_bounded() {
 }
 
 /// A one-page PDF with the given content, resources and page size.
-fn single(commands: &[u8], resources: lopdf::Dictionary, size: i64) -> (Document, Vec<u8>) {
+fn single(commands: &[u8], resources: Dictionary, size: i64) -> (Document, Vec<u8>) {
     let mut doc = Document::with_version("1.7");
     let parent = doc.new_object_id();
     let mut contents = Stream::new(dictionary! {}, commands.to_vec());
@@ -569,25 +569,29 @@ fn single(commands: &[u8], resources: lopdf::Dictionary, size: i64) -> (Document
     (doc, bytes)
 }
 
-fn timed<T>(work: impl FnOnce() -> T) -> (T, std::time::Duration) {
-    let start = std::time::Instant::now();
-    let result = work();
-    (result, start.elapsed())
-}
-
 #[test]
 fn translucent_page_fills_are_charged_by_area() {
     // 3 000 fills of a 2 000 pt page at 50% opacity: few elements, 16 million pixels each.
     let mut doc = Document::with_version("1.7");
     let state = doc.add_object(dictionary! { "Type" => "ExtGState", "ca" => 0.5 });
     let resources = dictionary! { "ExtGState" => dictionary! { "Half" => state } };
-    let commands = "/Half gs 0.2 0.4 0.6 rg\n".to_owned() + &"0 0 2000 2000 re f\n".repeat(3_000);
-    let (_, pdf) = single(commands.as_bytes(), resources, 2000);
+    let fills = |count: usize| {
+        let commands =
+            "/Half gs 0.2 0.4 0.6 rg\n".to_owned() + &"0 0 2000 2000 re f\n".repeat(count);
+        single(commands.as_bytes(), resources.clone(), 2000).1
+    };
     let limits = Limits::default();
+    let unbounded = Deadline::after_reads(None);
+    // One fill is charged for the pixels it covers, not for its five path elements.
+    let one = Source::open(&fills(1), &limits, &unbounded).unwrap();
+    let area = (4000.0 * 4000.0 / 1024.0) as u64;
+    assert!(pixels::measure(&one, &unbounded).unwrap() >= area);
+    // Three thousand are refused by the measuring pass, which runs before any page is rasterized.
+    let pdf = fills(3_000);
+    let many = Source::open(&pdf, &limits, &unbounded).unwrap();
+    assert_eq!(pixels::measure(&many, &unbounded), Err(RedactionError::LimitExceeded));
     let plan = plan_redaction(&pdf, &request(json!([{"type":"page","page":1}])), &limits).unwrap();
-    let (applied, elapsed) = timed(|| apply_redaction(&pdf, &plan, &limits));
-    assert_eq!(applied, Err(RedactionError::LimitExceeded));
-    assert!(elapsed < std::time::Duration::from_secs(3), "{elapsed:?}");
+    assert_eq!(apply_redaction(&pdf, &plan, &limits), Err(RedactionError::LimitExceeded));
 }
 
 /// Forms nested `depth` levels, each drawing the next `calls` times.
@@ -644,21 +648,23 @@ fn nested_forms(depth: usize, calls: usize, cycle: bool) -> Vec<u8> {
 fn nested_forms_are_bounded_before_interpretation() {
     let limits = Limits::default();
     let keep = request(json!([{"type":"text","text":"Keep"}]));
+    let unbounded = Deadline::after_reads(None);
     // Three levels of ten expand to about a thousand operators and are accepted.
     let shallow = nested_forms(3, 10, false);
     let plan = plan_redaction(&shallow, &keep, &limits).unwrap();
     assert!(apply_redaction(&shallow, &plan, &limits).is_ok());
 
     // Seven levels of ten would interpret hundreds of millions of operators from under 4 KB.
+    // The document is refused while it is opened, before any page is interpreted.
     let deep = nested_forms(7, 10, false);
     assert!(deep.len() < 4096, "{}", deep.len());
-    let (planned, elapsed) = timed(|| plan_redaction(&deep, &keep, &limits));
-    assert!(matches!(planned, Err(RedactionError::LimitExceeded)));
-    assert!(elapsed < std::time::Duration::from_secs(1), "{elapsed:?}");
+    assert!(matches!(Source::open(&deep, &limits, &unbounded), Err(RedactionError::LimitExceeded)));
+    assert!(matches!(plan_redaction(&deep, &keep, &limits), Err(RedactionError::LimitExceeded)));
     let rectangles = json!([{"page":1,"x":1,"y":1,"width":5,"height":5}]);
-    let (flattened, elapsed) = timed(|| redact_flattened(&deep, &rectangles, &limits));
-    assert_eq!(flattened, Err(RedactionError::LimitExceeded.to_string()));
-    assert!(elapsed < std::time::Duration::from_secs(1), "{elapsed:?}");
+    assert_eq!(
+        redact_flattened(&deep, &rectangles, &limits),
+        Err(RedactionError::LimitExceeded.to_string())
+    );
 
     // A form that draws itself is refused.
     let cycle = nested_forms(2, 2, true);
@@ -742,23 +748,36 @@ fn slow_page() -> Vec<u8> {
 
 #[test]
 fn the_deadline_stops_a_page_being_read_and_measured() {
+    // The clock is read every 256 callbacks; a deadline that passes on its eleventh read stops
+    // the reading and the measuring of a 150 000-fill page about 2 800 callbacks in.
     let pdf = slow_page();
-    let unbounded = Deadline::start(&RedactionOptions::default().with_maximum_millis(u64::MAX));
-    let source = Source::open(&pdf, &Limits::default(), &unbounded).unwrap();
+    let limits = Limits::default();
+    let source = Source::open(&pdf, &limits, &Deadline::after_reads(None)).unwrap();
     let page = &source.pdf.pages()[0];
     let cache = hayro::hayro_interpret::InterpreterCache::new();
     let mut glyphs = usize::MAX;
-    assert!(
-        index::scan(page, source.sizes[0], &cache, true, false, &mut glyphs, &unbounded).is_ok()
-    );
+    let scan = |deadline: &Deadline, glyphs: &mut usize| {
+        index::scan(page, source.sizes[0], &cache, true, false, glyphs, deadline)
+    };
 
-    let soon = || Deadline::start(&RedactionOptions::default().with_maximum_millis(2));
-    let deadline = soon();
-    let scanned = index::scan(page, source.sizes[0], &cache, true, false, &mut glyphs, &deadline);
-    assert!(matches!(scanned, Err(RedactionError::TimeLimitExceeded)));
-    let deadline = soon();
+    let unbounded = Deadline::after_reads(None);
+    assert!(scan(&unbounded, &mut glyphs).is_ok());
+    let early = Deadline::after_reads(Some(10));
+    assert!(matches!(scan(&early, &mut glyphs), Err(RedactionError::TimeLimitExceeded)));
+    // The page has about 586 strides; the scan stopped reading after the eleventh.
+    assert!(unbounded.reads() > 500, "{}", unbounded.reads());
+    assert_eq!(early.reads(), 11);
+
+    let unbounded = Deadline::after_reads(None);
+    assert!(pixels::measure(&source, &unbounded).is_ok());
+    let early = Deadline::after_reads(Some(10));
+    assert_eq!(pixels::measure(&source, &early), Err(RedactionError::TimeLimitExceeded));
+    assert!(unbounded.reads() > 500, "{}", unbounded.reads());
+    assert_eq!(early.reads(), 11);
+    // The same deadline stops a whole application without output.
+    let early = Deadline::after_reads(Some(10));
     assert_eq!(
-        pixels::write(&source, &[], &Limits::default(), false, &deadline),
+        pixels::write(&source, &[], &limits, false, &early),
         Err(RedactionError::TimeLimitExceeded)
     );
 }
@@ -789,4 +808,276 @@ fn rectangles_drawn_with_straight_curves_are_not_glyphs() {
     let plan =
         plan_redaction(&pdf, &request(json!([{"type":"text","text":"Absent"}])), &limits).unwrap();
     assert!(plan.review().is_empty(), "{:?}", plan.review());
+}
+
+/// Forms nested `depth` levels below the returned one, each with its own resources and each
+/// drawing the next ten times.
+fn form_chain(doc: &mut Document, depth: usize) -> lopdf::ObjectId {
+    let mut next = doc.add_object(Stream::new(
+        dictionary! {
+            "Type" => "XObject", "Subtype" => "Form",
+            "BBox" => vec![0.into(), 0.into(), 10.into(), 10.into()]
+        },
+        b"0 0 1 1 re f".to_vec(),
+    ));
+    for _ in 0..depth {
+        next = doc.add_object(Stream::new(
+            dictionary! {
+                "Type" => "XObject", "Subtype" => "Form",
+                "BBox" => vec![0.into(), 0.into(), 10.into(), 10.into()],
+                "Resources" => dictionary! { "XObject" => dictionary! { "Next" => next } }
+            },
+            "/Next Do\n".repeat(10).into_bytes(),
+        ));
+    }
+    next
+}
+
+/// A one-page document that shows "Keep", with `extra` added to its page dictionary.
+fn page_with(
+    doc: &mut Document,
+    commands: &[u8],
+    resources: Dictionary,
+    extra: Dictionary,
+) -> Vec<u8> {
+    let mut resources = resources;
+    let helvetica = doc.add_object(
+        dictionary! { "Type" => "Font", "Subtype" => "Type1", "BaseFont" => "Helvetica" },
+    );
+    resources.set("Font", dictionary! { "F1" => helvetica });
+    let contents = [b"BT /F1 12 Tf 20 20 Td (Keep) Tj ET\n".as_slice(), commands].concat();
+    let contents = doc.add_object(Stream::new(dictionary! {}, contents));
+    let parent = doc.new_object_id();
+    let mut page = dictionary! {
+        "Type" => "Page", "Parent" => parent, "Contents" => contents, "Resources" => resources,
+        "MediaBox" => vec![0.into(), 0.into(), 200.into(), 200.into()]
+    };
+    for (key, value) in extra {
+        page.set(key, value);
+    }
+    let page = doc.add_object(page);
+    doc.set_object(
+        parent,
+        dictionary! { "Type" => "Pages", "Kids" => vec![Object::Reference(page)], "Count" => 1 },
+    );
+    let root = doc.add_object(dictionary! { "Type" => "Catalog", "Pages" => parent });
+    doc.trailer.set("Root", root);
+    let mut bytes = Vec::new();
+    doc.save_to(&mut bytes).unwrap();
+    bytes
+}
+
+/// Asserts that a document is refused while it is opened, before any page is interpreted.
+fn refused_when_opened(pdf: &[u8]) {
+    let limits = Limits::default();
+    let opened = Source::open(pdf, &limits, &Deadline::after_reads(None));
+    assert!(matches!(opened, Err(RedactionError::LimitExceeded)));
+    let keep = request(json!([{"type":"text","text":"Keep"}]));
+    assert!(matches!(plan_redaction(pdf, &keep, &limits), Err(RedactionError::LimitExceeded)));
+}
+
+#[test]
+fn annotation_appearances_are_costed_with_their_own_resources() {
+    let annotation = |doc: &mut Document, normal: Object, state: Option<&str>| {
+        let mut annotation = dictionary! {
+            "Type" => "Annot", "Subtype" => "Widget",
+            "Rect" => vec![0.into(), 0.into(), 10.into(), 10.into()],
+            "AP" => dictionary! { "N" => normal }
+        };
+        if let Some(state) = state {
+            annotation.set("AS", Object::Name(state.as_bytes().to_vec()));
+        }
+        let annotation = doc.add_object(annotation);
+        dictionary! { "Annots" => vec![Object::Reference(annotation)] }
+    };
+
+    // An appearance stream that draws a deep chain through its own resources.
+    let mut doc = Document::with_version("1.7");
+    let deep = form_chain(&mut doc, 7);
+    let extra = annotation(&mut doc, Object::Reference(deep), None);
+    refused_when_opened(&page_with(&mut doc, b"", dictionary! {}, extra));
+
+    // The same through an indirect state dictionary: the state /AS names, else /Off.
+    for (state, flagged) in [(Some("On"), true), (Some("Missing"), false), (None, false)] {
+        let mut doc = Document::with_version("1.7");
+        let deep = form_chain(&mut doc, 7);
+        let small = form_chain(&mut doc, 1);
+        let states = doc.add_object(dictionary! { "On" => deep, "Off" => small });
+        let extra = annotation(&mut doc, Object::Reference(states), state);
+        let pdf = page_with(&mut doc, b"", dictionary! {}, extra);
+        if flagged {
+            refused_when_opened(&pdf);
+        } else {
+            let limits = Limits::default();
+            assert!(Source::open(&pdf, &limits, &Deadline::after_reads(None)).is_ok(), "{state:?}");
+        }
+    }
+}
+
+/// A tiling pattern whose cell interprets 20 000 operators.
+fn heavy_pattern(doc: &mut Document) -> lopdf::ObjectId {
+    let mut cell = Stream::new(
+        dictionary! {
+            "Type" => "Pattern", "PatternType" => 1, "PaintType" => 1, "TilingType" => 1,
+            "BBox" => vec![0.into(), 0.into(), 10.into(), 10.into()],
+            "XStep" => 10, "YStep" => 10, "Resources" => dictionary! {}
+        },
+        "0 0 1 1 re f\n".repeat(10_000).into_bytes(),
+    );
+    cell.compress().unwrap();
+    doc.add_object(cell)
+}
+
+#[test]
+fn a_pattern_selected_before_a_form_is_charged_for_the_form_paints() {
+    let mut doc = Document::with_version("1.7");
+    let pattern = heavy_pattern(&mut doc);
+    let mut form = Stream::new(
+        dictionary! {
+            "Type" => "XObject", "Subtype" => "Form", "Resources" => dictionary! {},
+            "BBox" => vec![0.into(), 0.into(), 10.into(), 10.into()]
+        },
+        "0 0 1 1 re f\n".repeat(5_000).into_bytes(),
+    );
+    form.compress().unwrap();
+    let form = doc.add_object(form);
+    let resources = dictionary! {
+        "Pattern" => dictionary! { "P0" => pattern },
+        "XObject" => dictionary! { "Fm0" => form }
+    };
+    let pdf = page_with(&mut doc, b"/Pattern cs /P0 scn /Fm0 Do\n", resources, dictionary! {});
+    refused_when_opened(&pdf);
+
+    // Selected after the form, the pattern paints nothing and the page is accepted.
+    let mut doc = Document::with_version("1.7");
+    let pattern = heavy_pattern(&mut doc);
+    let resources = dictionary! { "Pattern" => dictionary! { "P0" => pattern } };
+    let pdf = page_with(&mut doc, b"/Pattern cs /P0 scn\n", resources, dictionary! {});
+    assert!(Source::open(&pdf, &Limits::default(), &Deadline::after_reads(None)).is_ok());
+}
+
+#[test]
+fn a_type3_font_selected_before_a_form_is_charged_for_the_form_text() {
+    let mut doc = Document::with_version("1.7");
+    let mut glyph = Stream::new(
+        dictionary! {},
+        b"0 0 d0\n".iter().copied().chain("0 0 1 1 re f\n".repeat(10_000).into_bytes()).collect(),
+    );
+    glyph.compress().unwrap();
+    let glyph = doc.add_object(glyph);
+    let font = doc.add_object(dictionary! {
+        "Type" => "Font", "Subtype" => "Type3",
+        "FontBBox" => vec![0.into(), 0.into(), 1.into(), 1.into()],
+        "FontMatrix" => vec![0.001.into(), 0.into(), 0.into(), 0.001.into(), 0.into(), 0.into()],
+        "CharProcs" => dictionary! { "g" => glyph },
+        "Encoding" => dictionary! { "Type" => "Encoding", "Differences" => vec![0.into(), Object::Name(b"g".to_vec())] },
+        "FirstChar" => 0, "LastChar" => 0, "Widths" => vec![1000.into()]
+    });
+    // The form has resources of its own, without the font, and shows 5 000 bytes in it.
+    let text = [b"BT (".as_slice(), &[0u8; 5_000], b") Tj ET"].concat();
+    let mut form = Stream::new(
+        dictionary! {
+            "Type" => "XObject", "Subtype" => "Form", "Resources" => dictionary! {},
+            "BBox" => vec![0.into(), 0.into(), 10.into(), 10.into()]
+        },
+        text,
+    );
+    form.compress().unwrap();
+    let form = doc.add_object(form);
+    let resources = dictionary! {
+        "Font" => dictionary! { "F3" => font },
+        "XObject" => dictionary! { "Fm0" => form }
+    };
+    let mut doc_resources = resources;
+    // page_with replaces "Font"; keep F3 next to F1.
+    let pdf = {
+        let helvetica = doc.add_object(
+            dictionary! { "Type" => "Font", "Subtype" => "Type1", "BaseFont" => "Helvetica" },
+        );
+        doc_resources.set("Font", dictionary! { "F1" => helvetica, "F3" => font });
+        let contents = b"BT /F1 12 Tf 20 20 Td (Keep) Tj /F3 12 Tf ET /Fm0 Do\n".to_vec();
+        let contents = doc.add_object(Stream::new(dictionary! {}, contents));
+        let parent = doc.new_object_id();
+        let page = doc.add_object(dictionary! {
+            "Type" => "Page", "Parent" => parent, "Contents" => contents,
+            "Resources" => doc_resources,
+            "MediaBox" => vec![0.into(), 0.into(), 200.into(), 200.into()]
+        });
+        doc.set_object(
+            parent,
+            dictionary! { "Type" => "Pages", "Kids" => vec![Object::Reference(page)], "Count" => 1 },
+        );
+        let root = doc.add_object(dictionary! { "Type" => "Catalog", "Pages" => parent });
+        doc.trailer.set("Root", root);
+        let mut bytes = Vec::new();
+        doc.save_to(&mut bytes).unwrap();
+        bytes
+    };
+    refused_when_opened(&pdf);
+}
+
+/// A page drawing one image XObject on a 1 pt square.
+fn one_image(image: Stream) -> Vec<u8> {
+    let mut doc = Document::with_version("1.7");
+    let image = doc.add_object(image);
+    let resources = dictionary! { "XObject" => dictionary! { "Im0" => image } };
+    page_with(&mut doc, b"q 1 0 0 1 50 50 cm /Im0 Do Q\n", resources, dictionary! {})
+}
+
+#[test]
+fn images_that_decode_past_the_pixel_limit_are_refused_before_rasterizing() {
+    let limits = Limits::default();
+    let unbounded = Deadline::after_reads(None);
+    let measured = |pdf: &[u8]| {
+        let source = Source::open(pdf, &limits, &unbounded).unwrap();
+        pixels::measure(&source, &unbounded)
+    };
+    let gray = |width: i64, height: i64, data: Vec<u8>| {
+        let mut image = Stream::new(
+            dictionary! {
+                "Type" => "XObject", "Subtype" => "Image", "Width" => width, "Height" => height,
+                "ColorSpace" => "DeviceGray", "BitsPerComponent" => 8
+            },
+            data,
+        );
+        image.compress().unwrap();
+        image
+    };
+    // 30 000 x 30 000 gray pixels on a 1 pt square: 900 million pixels from a small file.
+    let large = one_image(gray(30_000, 30_000, vec![0; 30_000]));
+    assert_eq!(measured(&large), Err(RedactionError::LimitExceeded));
+    let plan =
+        plan_redaction(&large, &request(json!([{"type":"page","page":1}])), &limits).unwrap();
+    assert_eq!(apply_redaction(&large, &plan, &limits), Err(RedactionError::LimitExceeded));
+    // A small one is measured as usual.
+    assert!(measured(&one_image(gray(100, 100, vec![0; 10_000]))).is_ok());
+
+    // A JBIG2 image declared 1 x 1 whose page information says 60 000 x 60 000.
+    let mut jbig2 = Vec::new();
+    jbig2.extend_from_slice(&0u32.to_be_bytes()); // segment number
+    jbig2.extend_from_slice(&[48, 0, 1]); // page information, no referred segments, page 1
+    jbig2.extend_from_slice(&19u32.to_be_bytes());
+    jbig2.extend_from_slice(&60_000u32.to_be_bytes());
+    jbig2.extend_from_slice(&60_000u32.to_be_bytes());
+    jbig2.extend_from_slice(&[0; 8]); // resolution
+    jbig2.extend_from_slice(&[0, 0, 0]); // flags, striping
+    let image = Stream::new(
+        dictionary! {
+            "Type" => "XObject", "Subtype" => "Image", "Width" => 1, "Height" => 1,
+            "ColorSpace" => "DeviceGray", "BitsPerComponent" => 1, "Filter" => "JBIG2Decode"
+        },
+        jbig2,
+    );
+    assert_eq!(measured(&one_image(image)), Err(RedactionError::LimitExceeded));
+
+    // CCITT data is decoded `Columns` wide, whatever the image's width.
+    let image = Stream::new(
+        dictionary! {
+            "Type" => "XObject", "Subtype" => "Image", "Width" => 1, "Height" => 30_000,
+            "ColorSpace" => "DeviceGray", "BitsPerComponent" => 1, "Filter" => "CCITTFaxDecode",
+            "DecodeParms" => dictionary! { "K" => -1, "Columns" => 30_000 }
+        },
+        vec![0; 16],
+    );
+    assert_eq!(measured(&one_image(image)), Err(RedactionError::LimitExceeded));
 }

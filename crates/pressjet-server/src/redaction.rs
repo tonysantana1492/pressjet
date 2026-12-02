@@ -2,6 +2,7 @@
 
 use std::fs::{DirBuilder, File, OpenOptions};
 use std::io::{ErrorKind, Read, Write};
+use std::os::fd::AsRawFd;
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};
 use std::path::{Component, Path, PathBuf};
 
@@ -122,8 +123,9 @@ fn user_key_path() -> Option<PathBuf> {
     Some(configured.join("pressjet").join("redaction-plan.key"))
 }
 
-/// Reads this user's plan key, making it on first use. A key that another user owns, or that
-/// other users can access, is refused.
+/// Reads this user's plan key, making it on first use. The key is refused if it is a symbolic
+/// link, if another user owns it or its folder, if other users can access it, or if other users
+/// can change its folder.
 fn user_key() -> Result<Vec<u8>, String> {
     let path = user_key_path().ok_or(
         "HOME is not set: pass --plan-key-file <file> to plan, preview, apply and batch. A plan \
@@ -131,12 +133,13 @@ fn user_key() -> Result<Vec<u8>, String> {
          head -c 32 /dev/urandom > plan.key",
     )?;
     let folder = path.parent().ok_or("the plan key needs a folder")?;
+    let failed = |path: &Path, error: std::io::Error| format!("{}: {error}", path.display());
     DirBuilder::new()
         .recursive(true)
         .mode(0o700)
         .create(folder)
-        .map_err(|error| format!("{}: {error}", folder.display()))?;
-    match OpenOptions::new().write(true).create_new(true).mode(0o600).open(&path) {
+        .map_err(|error| failed(folder, error))?;
+    let made = match OpenOptions::new().write(true).create_new(true).mode(0o600).open(&path) {
         Ok(mut file) => {
             let mut secret = [0u8; 32];
             let written = getrandom::fill(&mut secret)
@@ -149,30 +152,53 @@ fn user_key() -> Result<Vec<u8>, String> {
                 return Err(format!("{}: {error}", path.display()));
             }
             eprintln!("pressjet: made a redaction plan key at {}", path.display());
+            true
         }
-        Err(error) if error.kind() == ErrorKind::AlreadyExists => {}
-        Err(error) => return Err(format!("{}: {error}", path.display())),
-    }
-    let (mut file, metadata) = open_key(&path)?;
-    if metadata.uid() != current_owner(folder)? {
+        // An existing key, possibly in a folder this process cannot write.
+        Err(_) if std::fs::symlink_metadata(&path).is_ok() => false,
+        Err(error) => return Err(failed(&path, error)),
+    };
+    let mut file = OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW)
+        .open(&path)
+        .map_err(|error| failed(&path, error))?;
+    let key = file.metadata().map_err(|error| failed(&path, error))?;
+    let place = std::fs::metadata(folder).map_err(|error| failed(folder, error))?;
+    // The owner of the files this process makes, or, where it cannot make one, the folder's.
+    let owner = match current_owner(folder) {
+        Ok(owner) => owner,
+        Err(_) if !made => place.uid(),
+        Err(error) => return Err(error),
+    };
+    if key.uid() != owner || place.uid() != owner {
         return Err(format!(
             "{} belongs to another user; pass --plan-key-file with a key of your own",
-            path.display()
+            if key.uid() == owner { folder } else { path.as_path() }.display()
         ));
     }
-    if metadata.mode() & 0o077 != 0 {
+    if key.mode() & 0o077 != 0 {
         return Err(format!(
             "{} can be accessed by other users; run chmod 600 on it, or pass --plan-key-file",
             path.display()
         ));
     }
+    if place.mode() & 0o022 != 0 {
+        return Err(format!(
+            "{} can be changed by other users; run chmod 700 on it, or pass --plan-key-file",
+            folder.display()
+        ));
+    }
+    remove_stale_probes(folder, owner);
     read_key(&mut file, &path)
 }
 
-/// The owner this process gives the files it makes in `folder`, which must also own the key:
-/// read from a file made there and removed at once.
+const PROBE: &str = ".owner-";
+
+/// The owner this process gives the files it makes in `folder`: read from a file made there and
+/// removed at once.
 fn current_owner(folder: &Path) -> Result<u32, String> {
-    let probe = folder.join(format!(".owner-{}", std::process::id()));
+    let probe = folder.join(format!("{PROBE}{}", std::process::id()));
     let made = || OpenOptions::new().write(true).create_new(true).mode(0o600).open(&probe);
     let file = made()
         .or_else(|error| {
@@ -188,6 +214,30 @@ fn current_owner(folder: &Path) -> Result<u32, String> {
     drop(file);
     let _ = std::fs::remove_file(&probe);
     owner.map_err(|error| format!("{}: {error}", folder.display()))
+}
+
+/// Removes owner probes that interrupted runs left in the key's folder: regular files of the
+/// key's owner, named like a probe, untouched for a minute.
+fn remove_stale_probes(folder: &Path, owner: u32) {
+    let Ok(entries) = std::fs::read_dir(folder) else { return };
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let Some(suffix) = name.to_str().and_then(|name| name.strip_prefix(PROBE)) else {
+            continue;
+        };
+        if suffix.is_empty() || !suffix.bytes().all(|byte| byte.is_ascii_digit()) {
+            continue;
+        }
+        let Ok(metadata) = std::fs::symlink_metadata(entry.path()) else { continue };
+        let stale = metadata
+            .modified()
+            .ok()
+            .and_then(|modified| modified.elapsed().ok())
+            .is_some_and(|age| age.as_secs() >= 60);
+        if metadata.is_file() && metadata.uid() == owner && stale {
+            let _ = std::fs::remove_file(entry.path());
+        }
+    }
 }
 
 fn read(path: &Path, limit: u64) -> Result<Vec<u8>, String> {
@@ -294,9 +344,9 @@ fn apply_job(
         within(directory, &job.plan, Some("invalid_plan"))?,
         within(directory, &job.output, None)?,
     );
-    let pdf = read_confined(input, MAX_PDF, "invalid_input")?;
+    let pdf = read_confined(directory, input, MAX_PDF, "invalid_input")?;
     let plan: RedactionPlan =
-        serde_json::from_slice(&read_confined(plan, MAX_JSON, "invalid_plan")?)
+        serde_json::from_slice(&read_confined(directory, plan, MAX_JSON, "invalid_plan")?)
             .map_err(|_| "invalid_plan")?;
     let bytes =
         apply_redaction_with(&pdf, &plan, limits, options).map_err(|_| "redaction_refused")?;
@@ -335,6 +385,7 @@ fn within(
 /// Reads a resolved manifest file without following a link, and only if it is still the file
 /// that was resolved: same device and inode.
 fn read_confined(
+    directory: &Path,
     (path, identity): Confined,
     limit: u64,
     unreadable: &'static str,
@@ -346,6 +397,11 @@ fn read_confined(
         .map_err(|_| "invalid_path")?;
     let opened = file.metadata().map_err(|_| unreadable)?;
     if Some((opened.dev(), opened.ino())) != identity || !opened.is_file() {
+        return Err("invalid_path");
+    }
+    // Where the system names open files, the file opened must still be inside the folder.
+    let named = std::fs::read_link(format!("/proc/self/fd/{}", file.as_raw_fd()));
+    if named.is_ok_and(|named| !named.starts_with(directory)) {
         return Err("invalid_path");
     }
     let mut bytes = Vec::new();

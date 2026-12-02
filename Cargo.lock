@@ -2212,6 +2212,8 @@ dependencies = [
  "getrandom 0.4.3",
  "harfrust",
  "hayro",
+ "hayro-jbig2",
+ "hayro-jpeg2000",
  "hmac",
  "image",
  "krilla",

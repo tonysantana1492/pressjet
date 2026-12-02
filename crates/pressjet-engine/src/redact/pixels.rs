@@ -4,6 +4,13 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use hayro::hayro_interpret::font::GlyphRun;
+use hayro::hayro_interpret::hayro_syntax::Filter;
+use hayro::hayro_interpret::hayro_syntax::object::dict::keys::{
+    COLUMNS, DECODE_PARMS, DP, H, HEIGHT, MASK, SMASK, W, WIDTH,
+};
+use hayro::hayro_interpret::hayro_syntax::object::{
+    Array, Dict, Object as SyntaxObject, Stream as SyntaxStream,
+};
 use hayro::hayro_interpret::kurbo::{Affine, BezPath, Rect, Shape};
 use hayro::hayro_interpret::{
     BlendMode, ClipPath, Context, Device, DrawMode, DrawProps, Image, ImageDrawProps,
@@ -29,6 +36,8 @@ pub(super) const MAX_RENDER_WORK: u64 = 20_000_000;
 const GLYPH_WORK: u64 = 16;
 /// Device pixels per unit of area work.
 const AREA_PIXELS: f64 = 1024.0;
+/// Pixels one image, with its masks, may decode to.
+pub(super) const MAX_IMAGE_PIXELS: u64 = 64 * 1024 * 1024;
 /// Device callbacks between two reads of the clock.
 const DEADLINE_STRIDE: u32 = 256;
 
@@ -55,12 +64,15 @@ impl Work<'_> {
         }
     }
 
+    /// Adds work and reads the clock every [`DEADLINE_STRIDE`] calls; once the deadline has
+    /// passed, the rest of the page is not measured.
     fn charge(&mut self, units: u64) {
-        self.units = self.units.saturating_add(units);
-        if !self.timed_out {
-            self.calls = self.calls.wrapping_add(1);
-            self.timed_out = self.calls.is_multiple_of(DEADLINE_STRIDE) && self.deadline.passed();
+        if self.timed_out {
+            return;
         }
+        self.units = self.units.saturating_add(units);
+        self.calls = self.calls.wrapping_add(1);
+        self.timed_out = self.calls.is_multiple_of(DEADLINE_STRIDE) && self.deadline.passed();
     }
 }
 
@@ -91,7 +103,11 @@ impl<'a> Device<'a> for Work<'_> {
     fn draw_image(&mut self, image: Image<'a, '_>, props: ImageDrawProps<'a>) {
         let local = Rect::new(0.0, 0.0, f64::from(image.width()), f64::from(image.height()));
         let area = self.area(props.transform.transform_rect_bbox(local));
-        let decoded = u64::from(image.width()) * u64::from(image.height()) / 64 + 1;
+        // An image over the decoding limit, or of a size that cannot be told, is refused.
+        let decoded = match image_pixels(&image) {
+            Some(pixels) if pixels <= MAX_IMAGE_PIXELS => pixels / 64 + 1,
+            _ => u64::MAX,
+        };
         self.charge(decoded.saturating_add(area));
     }
     fn push_transparency_group(&mut self, _: f32, _: Option<SoftMask<'a>>, _: BlendMode) {
@@ -101,6 +117,79 @@ impl<'a> Device<'a> for Work<'_> {
     }
     fn pop_clip(&mut self) {}
     fn pop_transparency_group(&mut self) {}
+}
+
+/// The pixels an image and its masks decode to.
+fn image_pixels(image: &Image<'_, '_>) -> Option<u64> {
+    let stream = match image {
+        Image::Stencil(stencil) => stencil.stream(),
+        Image::Raster(raster) => raster.stream(),
+    };
+    let mut total = stream_pixels(stream, u64::from(image.width()), u64::from(image.height()))?;
+    for key in [SMASK, MASK] {
+        if let Some(mask) = stream.dict().get::<SyntaxStream<'_>>(key) {
+            let dict = mask.dict();
+            let side = |long: &[u8], short: &[u8]| {
+                dict.get::<u32>(long).or_else(|| dict.get::<u32>(short)).map_or(0, u64::from)
+            };
+            let pixels = stream_pixels(&mask, side(WIDTH, W), side(HEIGHT, H))?;
+            total = total.saturating_add(pixels);
+        }
+    }
+    Some(total)
+}
+
+/// The pixels an image stream decodes to: its declared size, or more where the decoder takes the
+/// size from the data. JPEG data is decoded at the declared size; CCITT data is decoded `Columns`
+/// wide; JPEG 2000 and JBIG2 data at the size in their own headers, which is read here without
+/// decoding. Those two are measured only as the stream's single filter; behind another filter
+/// their size is unknown and the image is refused.
+fn stream_pixels(stream: &SyntaxStream<'_>, width: u64, height: u64) -> Option<u64> {
+    let declared = width.saturating_mul(height);
+    let filters: Vec<Filter> =
+        stream.filters().into_iter().filter(|filter| *filter != Filter::Crypt).collect();
+    let header = |pixels: Option<(u32, u32)>| {
+        let (width, height) = pixels.unwrap_or_default();
+        declared.max(u64::from(width) * u64::from(height))
+    };
+    match filters.last() {
+        Some(Filter::JpxDecode | Filter::Jbig2Decode) if filters.len() > 1 => None,
+        Some(Filter::JpxDecode) => {
+            let settings = hayro_jpeg2000::DecodeSettings {
+                resolve_palette_indices: false,
+                strict: false,
+                target_resolution: None,
+            };
+            let data = stream.raw_data();
+            let image = hayro_jpeg2000::Image::new(&data, &settings).ok();
+            Some(header(image.map(|image| (image.width(), image.height()))))
+        }
+        Some(Filter::Jbig2Decode) => {
+            let settings = hayro_jbig2::DecodeSettings { strict: false };
+            let data = stream.raw_data();
+            let page = hayro_jbig2::Page::new_embedded(&data, None, &settings).ok();
+            Some(header(page.map(|page| (page.width(), page.height()))))
+        }
+        Some(Filter::CcittFaxDecode) => {
+            let dict = stream.dict();
+            let parameters = [DECODE_PARMS, DP].into_iter().flat_map(|key| {
+                let single = dict.get::<Dict<'_>>(key);
+                let listed = dict.get::<Array<'_>>(key).into_iter().flat_map(|items| {
+                    items.iter::<SyntaxObject<'_>>().filter_map(|item| match item {
+                        SyntaxObject::Dict(parameters) => Some(parameters),
+                        _ => None,
+                    })
+                });
+                single.into_iter().chain(listed).collect::<Vec<_>>()
+            });
+            let columns = parameters
+                .filter_map(|parameters| parameters.get::<u32>(COLUMNS))
+                .max()
+                .unwrap_or(1728);
+            Some(declared.max(u64::from(columns).saturating_mul(height)))
+        }
+        _ => Some(declared),
+    }
 }
 
 /// The work of rasterizing every page, refusing a document over the work budget.

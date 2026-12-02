@@ -143,8 +143,9 @@ All notable changes are listed here. The format follows
   under `--plan-key-file <file>` (32 to 1024 secret bytes, for example from
   `head -c 32 /dev/urandom > plan.key`), or else under a per-user key made on first use at
   `$XDG_CONFIG_HOME/pressjet/redaction-plan.key` (or `~/.config/pressjet/redaction-plan.key`) with
-  mode 600. A per-user key that another user owns or can access is refused; an explicit key file
-  that others can access draws a warning. Without `HOME`, the flag is required. Plans now move
+  mode 600. A per-user key that is a symbolic link, that another user owns or can access, or
+  whose folder another user owns or can change, is refused; a key in a folder that cannot be
+  written is still used. An explicit key file that others can access draws a warning. Without `HOME`, the flag is required. Plans now move
   between users or machines only with a shared `--plan-key-file`; a plan issued under another key
   is refused with "a plan issued under another plan key; build a new plan".
 - **Breaking:** `pressjet redact batch` accepts only manifest paths relative to the manifest's
@@ -164,10 +165,12 @@ All notable changes are listed here. The format follows
   30 000). The clock is read between pages, every 256 drawing operations while a page is read or
   measured, and around each page's rasterization; one page's rasterization cannot be interrupted
   and can overrun the deadline, so it is bounded by work instead. Before any page is interpreted,
-  a document whose content operators, with forms, tiling patterns, Type 3 glyphs, soft masks and
-  annotation appearances expanded, would exceed 2 million, or whose forms draw themselves, is
+  a document whose content operators, with forms, soft masks and annotation appearances expanded
+  and every tiling pattern and Type 3 font charged for the paints and shown bytes after it is
+  selected (in forms drawn later too), would exceed 2 million, or whose forms draw themselves, is
   refused; before any page is rasterized, a document whose drawing work (elements, plus the page
-  area each path, clip, image and group covers) exceeds a fixed budget is refused. Documents
+  area each path, clip, image and group covers) exceeds a fixed budget, or with an image that
+  would decode to more than 64 Mi pixels, is refused. Documents
   accepted before may now be refused as "Redaction budget exceeded". None returns partial output.
 
 ### Fixed

@@ -1,11 +1,14 @@
 //! Bound the content operators interpreting a document can run, from its content stream graph,
 //! before any page is interpreted.
 //!
-//! A content stream's cost is its own operator count plus, for each form it draws, the number of
-//! times it draws it times the form's cost; tiling patterns, Type 3 glyph procedures, soft-mask
-//! groups and annotation appearances count the same way. Costs are memoised per stream and
-//! resource scope, so the walk visits each pair once. A cycle is refused, since the interpreter
-//! would expand it to its nesting limit.
+//! A content stream costs its own operators plus, for each form it draws, the form's cost each
+//! time it draws it; soft-mask groups and annotation appearances count the same way. Graphics
+//! state flows from a stream into the forms it draws, so a tiling pattern or Type 3 font selected
+//! in a stream is charged where it is selected: the pattern cell's cost for every paint, and the
+//! largest glyph procedure's cost for every shown byte, that follow in the stream and in the forms
+//! it draws afterwards. Costs are memoised per stream and resource dictionary, so the walk visits
+//! each pair once, and a cycle is refused, since the interpreter would expand it to its nesting
+//! limit.
 
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
@@ -26,25 +29,50 @@ const MAX_STREAM_BYTES: usize = 64 * 1024 * 1024;
 /// Tile copies counted per axis at most, so the product stays finite.
 const MAX_COPIES: f64 = 1_000_000.0;
 
-const PAINTS: &[&str] =
-    &["f", "F", "f*", "B", "B*", "b", "b*", "S", "s", "sh", "Do", "Tj", "TJ", "'", "\"", "EI"];
+const PAINTS: &[&str] = &["f", "F", "f*", "B", "B*", "b", "b*", "S", "s", "sh", "BI"];
+
+/// What a content stream does, in order, as far as the bound needs.
+enum Event {
+    Paint,
+    /// A text-showing operator and the bytes it shows.
+    Text(u64),
+    /// A drawn XObject, which is also a paint.
+    Form(Vec<u8>),
+    Pattern(Vec<u8>),
+    Font(Vec<u8>),
+    State(Vec<u8>),
+}
 
 #[derive(Default)]
 struct Summary {
     operators: u64,
+    events: Vec<Event>,
+}
+
+/// The expanded cost of a stream: the operators it interprets, and the paints and shown bytes
+/// in it and in its forms, which a pattern or Type 3 font selected before them applies to.
+#[derive(Clone, Copy, Default)]
+struct Cost {
+    operators: u64,
     paints: u64,
-    text_bytes: u64,
-    forms: HashMap<Vec<u8>, u64>,
-    patterns: HashSet<Vec<u8>>,
-    states: HashMap<Vec<u8>, u64>,
+    text: u64,
+}
+
+/// A resource dictionary, identified by its place in the parsed document.
+type Scope<'d> = &'d Dictionary;
+
+fn scope_key(scope: Scope<'_>) -> usize {
+    std::ptr::from_ref(scope) as usize
 }
 
 struct Walker<'d> {
     document: &'d Document,
     deadline: &'d Deadline,
+    empty: &'d Dictionary,
     summaries: HashMap<ObjectId, Rc<Summary>>,
-    costs: HashMap<(ObjectId, ObjectId), u64>,
-    active: HashSet<(ObjectId, ObjectId)>,
+    costs: HashMap<(ObjectId, usize), Cost>,
+    glyphs: HashMap<(usize, usize), Cost>,
+    active: HashSet<(ObjectId, usize)>,
 }
 
 /// Refuses a document whose pages would interpret more than [`MAX_OPERATORS`] operators.
@@ -56,11 +84,14 @@ pub(super) fn check(document: &Document, deadline: &Deadline) -> Result<()> {
 
 /// The expanded operator count of every page together.
 pub(super) fn operators(document: &Document, deadline: &Deadline) -> Result<u64> {
+    let empty = Dictionary::new();
     let mut walker = Walker {
         document,
         deadline,
+        empty: &empty,
         summaries: HashMap::new(),
         costs: HashMap::new(),
+        glyphs: HashMap::new(),
         active: HashSet::new(),
     };
     let mut total = 0u64;
@@ -77,21 +108,19 @@ fn name(object: &Object) -> Option<&[u8]> {
     object.as_name().ok()
 }
 
+fn add(total: &mut u64, value: u64) {
+    *total = total.saturating_add(value);
+}
+
 impl<'d> Walker<'d> {
-    fn resolve<'r>(&self, object: &'r Object) -> Option<&'r Object>
-    where
-        'd: 'r,
-    {
+    fn resolve(&self, object: &'d Object) -> Option<&'d Object> {
         match object {
             Object::Reference(id) => self.document.get_object(*id).ok(),
             other => Some(other),
         }
     }
 
-    fn dictionary<'r>(&self, object: &'r Object) -> Option<&'r Dictionary>
-    where
-        'd: 'r,
-    {
+    fn dictionary(&self, object: &'d Object) -> Option<&'d Dictionary> {
         match self.resolve(object)? {
             Object::Dictionary(dictionary) => Some(dictionary),
             Object::Stream(stream) => Some(&stream.dict),
@@ -99,76 +128,77 @@ impl<'d> Walker<'d> {
         }
     }
 
-    /// The resources of a page, inherited through its page tree, and the node that holds them.
-    fn page_resources(&self, page: ObjectId) -> Option<(&'d Dictionary, ObjectId)> {
+    /// The object a reference names, if it is a stream.
+    fn stream_id(&self, object: &Object) -> Option<ObjectId> {
+        let id = object.as_reference().ok()?;
+        self.document.get_object(id).ok()?.as_stream().ok().map(|_| id)
+    }
+
+    fn stream_dictionary(&self, id: ObjectId) -> Option<&'d Dictionary> {
+        self.document.get_object(id).and_then(Object::as_stream).ok().map(|s| &s.dict)
+    }
+
+    /// The resources of a page, inherited through its page tree.
+    fn page_resources(&self, page: ObjectId) -> Option<Scope<'d>> {
         let mut node = page;
         for _ in 0..64 {
             let dictionary = self.document.get_dictionary(node).ok()?;
             if let Ok(resources) = dictionary.get(b"Resources") {
-                return Some((self.dictionary(resources)?, node));
+                return self.dictionary(resources);
             }
             node = dictionary.get(b"Parent").ok()?.as_reference().ok()?;
         }
         None
     }
 
-    fn entry<'r>(&self, resources: &'r Dictionary, kind: &[u8], key: &[u8]) -> Option<&'r Object>
-    where
-        'd: 'r,
-    {
+    fn entry(&self, resources: Scope<'d>, kind: &[u8], key: &[u8]) -> Option<&'d Object> {
         self.dictionary(resources.get(kind).ok()?)?.get(key).ok()
     }
 
+    /// The resources a form, pattern or glyph is interpreted with: its own, or else `parent`.
+    fn scope(&self, child: &'d Dictionary, parent: Scope<'d>) -> Scope<'d> {
+        child.get(b"Resources").ok().and_then(|own| self.dictionary(own)).unwrap_or(parent)
+    }
+
     fn page(&mut self, page: ObjectId) -> Result<u64> {
-        let empty = Dictionary::new();
-        let (resources, owner) = self.page_resources(page).unwrap_or((&empty, page));
+        let resources = self.page_resources(page).unwrap_or(self.empty);
         let dictionary =
             self.document.get_dictionary(page).map_err(|_| RedactionError::InvalidPdf)?;
-        let mut streams = Vec::new();
-        match dictionary.get(b"Contents") {
-            Ok(Object::Reference(id)) => match self.document.get_object(*id) {
-                Ok(Object::Array(items)) => {
-                    streams.extend(items.iter().filter_map(|item| item.as_reference().ok()))
-                }
-                _ => streams.push(*id),
-            },
-            Ok(Object::Array(items)) => {
-                streams.extend(items.iter().filter_map(|item| item.as_reference().ok()))
-            }
-            _ => {}
-        }
-        // Annotation appearances are interpreted with the page.
-        if let Ok(annotations) = dictionary.get(b"Annots")
-            && let Some(Object::Array(annotations)) = self.resolve(annotations)
-        {
+        // The content streams are interpreted as one sequence.
+        let contents = dictionary.get(b"Contents").ok();
+        let contents: Vec<ObjectId> = match contents.and_then(|c| self.resolve(c)) {
+            Some(Object::Array(items)) => items.iter().filter_map(|i| self.stream_id(i)).collect(),
+            _ => contents.and_then(|c| self.stream_id(c)).into_iter().collect(),
+        };
+        let mut total = self.sequence(&contents, resources)?.operators;
+        // Annotation appearances are drawn after the page, as forms in a fresh graphics state,
+        // with their own resources or else the page's.
+        let annotations = dictionary.get(b"Annots").ok().and_then(|a| self.resolve(a));
+        if let Some(Object::Array(annotations)) = annotations {
             for annotation in annotations {
-                let Some(appearance) = self
-                    .dictionary(annotation)
-                    .and_then(|annotation| annotation.get(b"AP").ok())
-                    .and_then(|appearance| self.dictionary(appearance))
-                    .and_then(|appearance| appearance.get(b"N").ok())
-                else {
-                    continue;
-                };
-                match appearance {
-                    Object::Reference(id) => streams.push(*id),
-                    other => {
-                        if let Some(states) = self.dictionary(other) {
-                            streams
-                                .extend(states.iter().filter_map(|(_, s)| s.as_reference().ok()));
-                        }
-                    }
+                if total > MAX_OPERATORS {
+                    break;
                 }
-            }
-        }
-        let mut total = 0u64;
-        for stream in streams {
-            total = total.saturating_add(self.stream(stream, resources, owner)?);
-            if total > MAX_OPERATORS {
-                break;
+                let Some(annotation) = self.dictionary(annotation) else { continue };
+                let Some(appearance) = self.appearance(annotation) else { continue };
+                let Some(form) = self.stream_dictionary(appearance) else { continue };
+                let scope = self.scope(form, resources);
+                add(&mut total, self.stream(appearance, scope)?.operators);
             }
         }
         Ok(total)
+    }
+
+    /// The normal appearance the interpreter draws: `/N` itself when it is a stream, else the
+    /// state `/AS` names in it, else its `/Off` state.
+    fn appearance(&self, annotation: &'d Dictionary) -> Option<ObjectId> {
+        let normal = self.dictionary(annotation.get(b"AP").ok()?)?.get(b"N").ok()?;
+        if let Some(id) = self.stream_id(normal) {
+            return Some(id);
+        }
+        let states = self.dictionary(normal)?;
+        let state = |key: &[u8]| states.get(key).ok().and_then(|s| self.stream_id(s));
+        annotation.get(b"AS").ok().and_then(name).and_then(state).or_else(|| state(b"Off"))
     }
 
     fn summary(&mut self, id: ObjectId) -> Result<Rc<Summary>> {
@@ -188,44 +218,22 @@ impl<'d> Walker<'d> {
                 for operation in &content.operations {
                     summary.operators += 1;
                     let operator = operation.operator.as_str();
-                    if PAINTS.contains(&operator) {
-                        summary.paints += 1;
-                    }
                     let last = operation.operands.last();
-                    match operator {
-                        "Do" => {
-                            if let Some(key) = last.and_then(name) {
-                                *summary.forms.entry(key.to_vec()).or_default() += 1;
-                            }
-                        }
-                        "scn" | "SCN" => {
-                            if let Some(key) = last.and_then(name) {
-                                summary.patterns.insert(key.to_vec());
-                            }
-                        }
-                        "gs" => {
-                            if let Some(key) = last.and_then(name) {
-                                *summary.states.entry(key.to_vec()).or_default() += 1;
-                            }
-                        }
-                        "Tj" | "'" | "\"" => {
-                            if let Some(Object::String(text, _)) = last {
-                                summary.text_bytes += text.len() as u64;
-                            }
-                        }
-                        "TJ" => {
-                            if let Some(Object::Array(items)) = last {
-                                summary.text_bytes += items
-                                    .iter()
-                                    .map(|item| match item {
-                                        Object::String(text, _) => text.len() as u64,
-                                        _ => 0,
-                                    })
-                                    .sum::<u64>();
-                            }
-                        }
-                        _ => {}
-                    }
+                    let named = || last.and_then(name).map(<[u8]>::to_vec);
+                    let event = match operator {
+                        "Do" => named().map(Event::Form),
+                        "scn" | "SCN" => named().map(Event::Pattern),
+                        "gs" => named().map(Event::State),
+                        "Tf" => operation
+                            .operands
+                            .first()
+                            .and_then(name)
+                            .map(|font| Event::Font(font.to_vec())),
+                        "Tj" | "'" | "\"" | "TJ" => Some(Event::Text(shown(last))),
+                        _ if PAINTS.contains(&operator) => Some(Event::Paint),
+                        _ => None,
+                    };
+                    summary.events.extend(event);
                 }
             }
             // Every operator takes at least two bytes with its separator.
@@ -236,118 +244,128 @@ impl<'d> Walker<'d> {
         Ok(summary)
     }
 
-    /// The resources a child stream uses: its own, or else its parent's.
-    fn scope<'r>(
-        &self,
-        child: &'r Dictionary,
-        id: ObjectId,
-        resources: &'r Dictionary,
-        owner: ObjectId,
-    ) -> (&'r Dictionary, ObjectId)
-    where
-        'd: 'r,
-    {
-        match child.get(b"Resources").ok().and_then(|own| self.dictionary(own)) {
-            Some(own) => (own, id),
-            None => (resources, owner),
-        }
-    }
-
-    fn stream(&mut self, id: ObjectId, resources: &Dictionary, owner: ObjectId) -> Result<u64> {
-        let empty = Dictionary::new();
-        let key = (id, owner);
+    /// The memoised cost of one stream interpreted with `scope`.
+    fn stream(&mut self, id: ObjectId, scope: Scope<'d>) -> Result<Cost> {
+        let key = (id, scope_key(scope));
         if let Some(cost) = self.costs.get(&key) {
             return Ok(*cost);
         }
         if !self.active.insert(key) || self.costs.len() + self.active.len() > MAX_SCOPES {
             return Err(RedactionError::LimitExceeded);
         }
-        let summary = self.summary(id)?;
-        let mut cost = summary.operators;
-        let multiply = |count: u64, child: u64| count.max(1).saturating_mul(child);
-
-        for (key, count) in &summary.forms {
-            let Some(Object::Reference(child)) = self.entry(resources, b"XObject", key) else {
-                continue;
-            };
-            let Ok(form) = self.document.get_object(*child).and_then(Object::as_stream) else {
-                continue;
-            };
-            if form.dict.get(b"Subtype").ok().and_then(name) != Some(b"Form") {
-                continue;
-            }
-            let (scope, scope_owner) = self.scope(&form.dict, *child, resources, owner);
-            cost = cost.saturating_add(multiply(*count, self.stream(*child, scope, scope_owner)?));
-        }
-
-        for key in &summary.patterns {
-            let Some(Object::Reference(child)) = self.entry(resources, b"Pattern", key) else {
-                continue;
-            };
-            let Ok(pattern) = self.document.get_object(*child).and_then(Object::as_stream) else {
-                continue;
-            };
-            let copies = tile_copies(&pattern.dict);
-            let scope = pattern.dict.get(b"Resources").ok().and_then(|own| self.dictionary(own));
-            let tile = self.stream(*child, scope.unwrap_or(&empty), *child)?;
-            let repeated = (tile as f64 * copies).min(u64::MAX as f64) as u64;
-            cost = cost.saturating_add(multiply(summary.paints, repeated));
-        }
-
-        if summary.text_bytes > 0 {
-            let mut glyph = 0u64;
-            let fonts = resources
-                .get(b"Font")
-                .ok()
-                .and_then(|fonts| self.dictionary(fonts))
-                .map(|fonts| fonts.iter().map(|(_, font)| font).collect::<Vec<_>>())
-                .unwrap_or_default();
-            for font in fonts {
-                let (Some(font), font_owner) = (self.dictionary(font), font.as_reference().ok())
-                else {
-                    continue;
-                };
-                if font.get(b"Subtype").ok().and_then(name) != Some(b"Type3") {
-                    continue;
-                }
-                let (scope, scope_owner) =
-                    self.scope(font, font_owner.unwrap_or(owner), resources, owner);
-                let procedures = font
-                    .get(b"CharProcs")
-                    .ok()
-                    .and_then(|procedures| self.dictionary(procedures))
-                    .map(|procedures| {
-                        procedures.iter().filter_map(|(_, p)| p.as_reference().ok()).collect()
-                    })
-                    .unwrap_or_else(Vec::new);
-                for procedure in procedures {
-                    glyph = glyph.max(self.stream(procedure, scope, scope_owner)?);
-                }
-            }
-            cost = cost.saturating_add(summary.text_bytes.saturating_mul(glyph));
-        }
-
-        for (key, count) in &summary.states {
-            let Some(group) = self
-                .entry(resources, b"ExtGState", key)
-                .and_then(|state| self.dictionary(state))
-                .and_then(|state| state.get(b"SMask").ok())
-                .and_then(|mask| self.dictionary(mask))
-                .and_then(|mask| mask.get(b"G").ok())
-                .and_then(|group| group.as_reference().ok())
-            else {
-                continue;
-            };
-            let Ok(form) = self.document.get_object(group).and_then(Object::as_stream) else {
-                continue;
-            };
-            let (scope, scope_owner) = self.scope(&form.dict, group, resources, owner);
-            cost = cost.saturating_add(multiply(*count, self.stream(group, scope, scope_owner)?));
-        }
-
+        let cost = self.sequence(&[id], scope)?;
         self.active.remove(&key);
         self.costs.insert(key, cost);
         Ok(cost)
+    }
+
+    /// The cost of streams interpreted one after another with `scope`. Events are read
+    /// backwards, so the paints and shown bytes that follow a selection are known when it is met.
+    fn sequence(&mut self, ids: &[ObjectId], scope: Scope<'d>) -> Result<Cost> {
+        let mut cost = Cost::default();
+        for id in ids.iter().rev() {
+            let summary = self.summary(*id)?;
+            add(&mut cost.operators, summary.operators);
+            for event in summary.events.iter().rev() {
+                match event {
+                    Event::Paint => add(&mut cost.paints, 1),
+                    Event::Text(bytes) => {
+                        add(&mut cost.text, *bytes);
+                        add(&mut cost.paints, 1);
+                    }
+                    Event::Form(key) => {
+                        add(&mut cost.paints, 1);
+                        let Some(child) = self.entry(scope, b"XObject", key) else { continue };
+                        let Some(child) = self.stream_id(child) else { continue };
+                        let Some(form) = self.stream_dictionary(child) else { continue };
+                        if form.get(b"Subtype").ok().and_then(name) != Some(b"Form") {
+                            continue;
+                        }
+                        let inner = self.stream(child, self.scope(form, scope))?;
+                        add(&mut cost.operators, inner.operators);
+                        add(&mut cost.paints, inner.paints);
+                        add(&mut cost.text, inner.text);
+                    }
+                    Event::State(key) => {
+                        let Some(group) = self
+                            .entry(scope, b"ExtGState", key)
+                            .and_then(|state| self.dictionary(state))
+                            .and_then(|state| state.get(b"SMask").ok())
+                            .and_then(|mask| self.dictionary(mask))
+                            .and_then(|mask| mask.get(b"G").ok())
+                            .and_then(|group| self.stream_id(group))
+                        else {
+                            continue;
+                        };
+                        let Some(form) = self.stream_dictionary(group) else { continue };
+                        let mask = self.stream(group, self.scope(form, scope))?;
+                        add(&mut cost.operators, mask.operators);
+                    }
+                    Event::Pattern(key) => {
+                        let Some(pattern) = self.entry(scope, b"Pattern", key) else { continue };
+                        let Some(pattern) = self.stream_id(pattern) else { continue };
+                        let Some(dictionary) = self.stream_dictionary(pattern) else { continue };
+                        let copies = tile_copies(dictionary);
+                        // A pattern cell is interpreted with its own resources only.
+                        let own = self.scope(dictionary, self.empty);
+                        let cell = self.stream(pattern, own)?.operators;
+                        let repeated = (cell as f64 * copies).min(u64::MAX as f64) as u64;
+                        add(&mut cost.operators, repeated.saturating_mul(cost.paints));
+                    }
+                    Event::Font(key) => {
+                        let glyph = self.glyph(scope, key)?;
+                        add(&mut cost.operators, glyph.operators.saturating_mul(cost.text));
+                        add(&mut cost.paints, glyph.paints.saturating_mul(cost.text));
+                    }
+                }
+            }
+        }
+        Ok(cost)
+    }
+
+    /// The largest cost of one glyph of a Type 3 font, and nothing for other fonts. A glyph
+    /// procedure is interpreted with its own resources, else the font's, else `scope`.
+    fn glyph(&mut self, scope: Scope<'d>, key: &[u8]) -> Result<Cost> {
+        let Some(font) = self.entry(scope, b"Font", key).and_then(|font| self.dictionary(font))
+        else {
+            return Ok(Cost::default());
+        };
+        if font.get(b"Subtype").ok().and_then(name) != Some(b"Type3") {
+            return Ok(Cost::default());
+        }
+        let memo = (scope_key(font), scope_key(scope));
+        if let Some(cost) = self.glyphs.get(&memo) {
+            return Ok(*cost);
+        }
+        let font_scope = self.scope(font, scope);
+        let procedures: Vec<ObjectId> = font
+            .get(b"CharProcs")
+            .ok()
+            .and_then(|procedures| self.dictionary(procedures))
+            .map(|procedures| procedures.iter().filter_map(|(_, p)| self.stream_id(p)).collect())
+            .unwrap_or_default();
+        let mut largest = Cost::default();
+        for procedure in procedures {
+            let Some(program) = self.stream_dictionary(procedure) else { continue };
+            let cost = self.stream(procedure, self.scope(program, font_scope))?;
+            largest.operators = largest.operators.max(cost.operators);
+            largest.paints = largest.paints.max(cost.paints);
+        }
+        self.glyphs.insert(memo, largest);
+        Ok(largest)
+    }
+}
+
+/// The bytes a text-showing operator's last operand shows.
+fn shown(operand: Option<&Object>) -> u64 {
+    let string = |object: &Object| match object {
+        Object::String(text, _) => text.len() as u64,
+        _ => 0,
+    };
+    match operand {
+        Some(Object::Array(items)) => items.iter().map(string).sum(),
+        Some(other) => string(other),
+        None => 0,
     }
 }
 
