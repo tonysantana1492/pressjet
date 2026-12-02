@@ -14,6 +14,8 @@ pub const STATUS_DONE: u8 = 0;
 pub const STATUS_REQUEST: u8 = 1;
 pub const STATUS_DOCUMENT: u8 = 2;
 pub const STATUS_LIMIT: u8 = 3;
+/// A refusal with a public code: the payload is the code, one `\n`, then the message.
+pub const STATUS_CODED: u8 = 4;
 
 const MCP_FLAG: u8 = 0x80;
 
@@ -166,17 +168,24 @@ pub fn read_job(source: &mut impl Read) -> io::Result<Option<Job>> {
 }
 
 pub fn write_result(target: &mut impl Write, result: &Result<Vec<u8>, Error>) -> io::Result<()> {
+    let coded;
     let (status, payload) = match result {
         Ok(bytes) => (STATUS_DONE, bytes.as_slice()),
-        Err(error) => {
-            let status = match error.kind {
-                ErrorKind::Request => STATUS_REQUEST,
-                ErrorKind::Document => STATUS_DOCUMENT,
-                ErrorKind::Limit => STATUS_LIMIT,
-            };
+        Err(error) => match error.code {
+            Some(code) => {
+                coded = format!("{code}\n{}", error.message);
+                (STATUS_CODED, coded.as_bytes())
+            }
+            None => {
+                let status = match error.kind {
+                    ErrorKind::Request => STATUS_REQUEST,
+                    ErrorKind::Document => STATUS_DOCUMENT,
+                    ErrorKind::Limit => STATUS_LIMIT,
+                };
 
-            (status, error.message.as_bytes())
-        }
+                (status, error.message.as_bytes())
+            }
+        },
     };
 
     target.write_all(&[status])?;

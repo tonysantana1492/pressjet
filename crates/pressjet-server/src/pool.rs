@@ -28,7 +28,7 @@ use pressjet_engine::Operation;
 
 use crate::config::Config;
 use crate::protocol::{
-    STATUS_DOCUMENT, STATUS_DONE, STATUS_LIMIT, STATUS_REQUEST, encode_job_header,
+    STATUS_CODED, STATUS_DOCUMENT, STATUS_DONE, STATUS_LIMIT, STATUS_REQUEST, encode_job_header,
     encode_job_trailer,
 };
 
@@ -201,7 +201,7 @@ struct Worker {
 fn check_result_frame(status: u8, length: usize, maximum: usize) -> std::io::Result<()> {
     let limit = match status {
         STATUS_DONE => maximum,
-        STATUS_DOCUMENT | STATUS_REQUEST | STATUS_LIMIT => 16 * 1024,
+        STATUS_DOCUMENT | STATUS_REQUEST | STATUS_LIMIT | STATUS_CODED => 16 * 1024,
         _ => return Err(std::io::ErrorKind::InvalidData.into()),
     };
     if length > limit {
@@ -624,10 +624,19 @@ impl Pool {
                     eprintln!("pressjet: {} refused: {reason:?}", operation.path());
                 }
 
-                let (status, code) = match status {
-                    STATUS_REQUEST => (400, "invalid_request"),
-                    STATUS_LIMIT => (422, "limit_exceeded"),
-                    _ => (422, "invalid_document"),
+                let (status, code, reason) = match status {
+                    STATUS_REQUEST => (400, "invalid_request", reason),
+                    STATUS_LIMIT => (422, "limit_exceeded", reason),
+                    STATUS_CODED => match reason.split_once('\n') {
+                        Some((code, message)) => {
+                            match CODED_FAILURES.iter().find(|c| **c == code) {
+                                Some(code) => (422, *code, Arc::from(message)),
+                                None => (422, "invalid_document", Arc::from(message)),
+                            }
+                        }
+                        None => (422, "invalid_document", reason),
+                    },
+                    _ => (422, "invalid_document", reason),
                 };
 
                 Err(Failure { status, code, detail: Some(reason) })
@@ -635,6 +644,9 @@ impl Pool {
         }
     }
 }
+
+/// The refusal codes a worker may name; any other code answers `invalid_document`.
+const CODED_FAILURES: [&str; 2] = ["pdf_already_signed", "pdf_has_form_fields"];
 
 #[cfg(test)]
 mod frame_tests {

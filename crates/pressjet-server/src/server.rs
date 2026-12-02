@@ -122,6 +122,8 @@ fn title(code: &str) -> &'static str {
         "job_quota" => "This project has reached its asynchronous rendering quota",
         "invalid_request" => "The request is malformed",
         "invalid_document" => "The document cannot be rendered",
+        "pdf_already_signed" => "The PDF is already signed",
+        "pdf_has_form_fields" => "The PDF has form fields",
         "limit_exceeded" => "The document exceeds a server limit",
         "render_timeout" => "Rendering took longer than the server allows",
         "render_failed" => "The renderer stopped unexpectedly",
