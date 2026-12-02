@@ -24,6 +24,12 @@ All notable changes are listed here. The format follows
 - Add `pressjet::signing` and `Renderer::{prepare_signing_template, prepare_signing_pdf, seal_envelope, void_copy}`; `Error` gains `Signing`.
 - Add a signing group to the TypeScript, Go, PHP and Python SDKs, and a guide to signing with your own database
   (`docs/signing-library.md`) with storage recipes for PostgreSQL, MySQL and MongoDB.
+- The TypeScript, Go, PHP and Python SDK errors expose the problem document's other members (such as `max`,
+  `expected`, `maxBytes`, `seq` and `diagnostics`) as `extensions` (`Extensions` in Go, `extensions()` in PHP).
+- Add a runnable example that signs an uploaded PDF with your own SQLite database
+  (`examples/signing/own-database/`).
+- Add `scripts/check-signing-recipes.py`, which runs the guide's storage recipes against PostgreSQL, MySQL and
+  MongoDB.
 
 ### Changed
 
