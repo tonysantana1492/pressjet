@@ -456,8 +456,22 @@ class StampMark(TypedDict, total=False):
 # Store them as JSON and load them with ``json.loads``; never rebuild them from their members.
 
 
+class SigningFieldInput(TypedDict):
+    """A box a signer fills, as ``prepare_pdf`` sends it: in points from the top-left of the
+    1-based ``page``. ``mark`` is required; the server assigns each field's ``anchorId``."""
+
+    role: str
+    mark: Literal["signature", "initials"]
+    page: int
+    x: float
+    y: float
+    width: float
+    height: float
+
+
 class SigningField(TypedDict):
-    """A box a signer fills, in points from the top-left of the 1-based ``page``."""
+    """A box a signer fills, in points from the top-left of the 1-based ``page``, as revisions
+    and views return it."""
 
     role: str
     page: int

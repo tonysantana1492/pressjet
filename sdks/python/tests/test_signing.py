@@ -4,14 +4,25 @@ import asyncio
 import base64
 import copy
 import json
-from collections.abc import Callable
+import typing
+from collections.abc import Callable, Sequence
 from datetime import UTC, datetime, timedelta, timezone
 from typing import Any
 
 import pytest
 from conftest import SPEC, FakeServer, Reply
 
-from pressjet import APIError, AsyncClient, Client, ErrorCode, PressjetError, Transition
+from pressjet import (
+    APIError,
+    AsyncClient,
+    AsyncSigning,
+    Client,
+    ErrorCode,
+    PressjetError,
+    Signing,
+    SigningFieldInput,
+    Transition,
+)
 
 FIXTURE: dict[str, Any] = json.loads(
     (SPEC / "fixtures" / "signing" / "wire.json").read_text(encoding="utf-8")
@@ -271,6 +282,30 @@ def test_verify_omits_events_when_none_are_given(run: Runner, server: FakeServer
     run("verify", ENVELOPE)
     [request] = server.received
     assert set(request.json()) == {"envelope"}
+
+
+def test_verify_sends_an_empty_event_list(run: Runner, server: FakeServer) -> None:
+    answer(server, "verify")
+    run("verify", ENVELOPE, events=[])
+    [request] = server.received
+    assert b'"events":[]' in request.body
+    assert request.json()["events"] == []
+
+
+def test_prepare_pdf_takes_fields_with_a_required_mark() -> None:
+    assert SigningFieldInput.__required_keys__ == {
+        "role",
+        "mark",
+        "page",
+        "x",
+        "y",
+        "width",
+        "height",
+    }
+    assert "anchorId" not in SigningFieldInput.__annotations__
+    hints = typing.get_type_hints(Signing.prepare_pdf)
+    assert hints["fields"] == Sequence[SigningFieldInput]
+    assert typing.get_type_hints(AsyncSigning.prepare_pdf)["fields"] == hints["fields"]
 
 
 def test_the_envelope_goes_back_untouched(run: Runner, server: FakeServer) -> None:

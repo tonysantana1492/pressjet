@@ -228,7 +228,9 @@ timeout.
 `/v1/signing/*` routes. You store the envelope and its events (the source of truth); PressJet keeps
 nothing. Every call takes the envelope you stored and a call that changes it returns a
 `Transition(envelope, events, effects)`: save the new envelope and events in one transaction, then
-perform the effects.
+perform the effects. Save the new envelope only if the stored version is still the one you loaded,
+and on `open` insert it only if no envelope with that `envelopeId` exists; see
+[the storage contract](../../docs/signing-library.md#the-storage-contract).
 
 Envelopes, revisions and events are opaque: they are the parsed `dict`s (typed as the `Envelope`,
 `Revision` and `SigningEvent` `TypedDict`s), and a method that takes one sends back exactly what it
@@ -240,7 +242,7 @@ import json
 
 prepared = client.signing.prepare_template("agreement", data)  # PreparedTemplate(revision, pdf)
 opened = client.signing.open(prepared.revision, ["ana@example.com"])
-save(json.dumps(opened.envelope), json.dumps(opened.events), prepared.pdf)  # your database
+insert(json.dumps(opened.envelope), json.dumps(opened.events), prepared.pdf)  # insert if absent
 for effect in opened.effects:
     if effect["kind"] == "invite":
         mail_invitation(effect["email"], effect["token"])
@@ -263,16 +265,28 @@ decided = client.signing.decide(
     client={"ipAddress": ip, "userAgent": user_agent},
 )
 if decided.transition is not None:  # None: the same decision was already recorded
-    save(json.dumps(decided.transition.envelope), json.dumps(decided.transition.events))
+    # Save only if the stored version is still envelope["version"], the one you loaded.
+    save(
+        json.dumps(decided.transition.envelope),
+        json.dumps(decided.transition.events),
+        envelope["version"],
+    )
 
 # An effect of kind "seal" asks for the final PDF and the evidence file.
 sealed = client.signing.seal(envelope, pdf)  # Sealed(transition, pdf, evidence)
+save(
+    json.dumps(sealed.transition.envelope),
+    json.dumps(sealed.transition.events),
+    envelope["version"],
+    sealed.pdf,
+    sealed.evidence,
+)
 ```
 
 | Method | Returns |
 | --- | --- |
 | `prepare_template(template_id, data=None, *, template_sha256=None)` | `PreparedTemplate(revision, pdf)` |
-| `prepare_pdf(pdf, fields)` | the `Revision` |
+| `prepare_pdf(pdf, fields)` | the `Revision`; `fields` are `SigningFieldInput`s, each with a required `mark` |
 | `open(revision, recipients, *, expires_at=None)` | `Transition` |
 | `view(envelope, token)` | the signer's view, a `dict` |
 | `decide(envelope, token, decision, *, client=None, signature_image=None, initials_image=None)` | `Decided(receipt, transition)`; `transition` is `None` for a decision already recorded |
@@ -281,7 +295,7 @@ sealed = client.signing.seal(envelope, pdf)  # Sealed(transition, pdf, evidence)
 | `void(envelope, reason)` | `Transition` |
 | `void_copy(envelope, pdf, *, label=None)` | PDF `bytes` |
 | `effects(envelope)` | the list of effects the envelope still calls for |
-| `verify(envelope, *, events=None)` | `None`; a refusal raises `APIError` |
+| `verify(envelope, *, events=None)` | `None`; a refusal raises `APIError`. `events=None` checks only the seal; `events=[]` is sent as `[]` and checks the chain |
 
 `APIError.extensions` holds the problem's other members, such as `max`, `expected`, `maxBytes`,
 `seq` and `diagnostics`. See [docs/signing-library.md](https://github.com/tonysantana1492/pressjet/blob/main/docs/signing-library.md).

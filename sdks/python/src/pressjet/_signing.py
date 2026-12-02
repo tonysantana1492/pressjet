@@ -25,7 +25,7 @@ from ._types import (
     Revision,
     SignerView,
     SigningEvent,
-    SigningField,
+    SigningFieldInput,
 )
 
 T = TypeVar("T")
@@ -95,7 +95,7 @@ class _Operations:
         return Call("POST", "/v1/signing/prepare", body, _prepared_template)
 
     @staticmethod
-    def prepare_pdf(pdf: Bytes, fields: Sequence[SigningField]) -> Call[Revision]:
+    def prepare_pdf(pdf: Bytes, fields: Sequence[SigningFieldInput]) -> Call[Revision]:
         body = {"pdf": encode_binary(pdf), "fields": list(fields)}
         return Call("POST", "/v1/signing/prepare", body, _revision)
 
@@ -194,7 +194,7 @@ class Signing:
     def prepare_pdf(
         self,
         pdf: Bytes,
-        fields: Sequence[SigningField],
+        fields: Sequence[SigningFieldInput],
         *,
         timeout: float | None = None,
         headers: Mapping[str, str] | None = None,
@@ -339,7 +339,7 @@ class AsyncSigning:
     async def prepare_pdf(
         self,
         pdf: Bytes,
-        fields: Sequence[SigningField],
+        fields: Sequence[SigningFieldInput],
         *,
         timeout: float | None = None,
         headers: Mapping[str, str] | None = None,
