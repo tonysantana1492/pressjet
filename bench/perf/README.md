@@ -1,7 +1,7 @@
 # Performance harness
 
 Every optimisation is checked against `baseline-c05ade5.json`: no case may execute more
-instructions or use more memory than the baseline by more than 3 %, and the cases an optimisation
+instructions or allocate more anonymous memory (`peak_anon_kib`) than the baseline by more than 3 %, and the cases an optimisation
 targets must reach its target ratio.
 
 ## Why instructions, not wall time
@@ -10,8 +10,8 @@ On the development machine (i7-1265U with other containers and the desktop runni
 the same case varied by 140 % to 390 % between passes (invoice-1650: 60 to 181 ms), even pinned to one
 core with a warm-up. A 3 % wall-time gate cannot work there. Retired user-space instructions per
 render are deterministic: two complete passes agreed within 0.21 % on every case. So `check.py`
-gates `instructions` and `peak_kib`; `median_ms` and `cpu_ms` are recorded and printed as `info`
-and never fail the check. Instructions measure work, not cache or memory behaviour, so an
+gates `instructions` and `peak_anon_kib`; `peak_kib`, `median_ms` and `cpu_ms` are recorded and
+printed as `info` and never fail the check. Instructions measure work, not cache or memory behaviour, so an
 optimisation that only improves locality is judged by a quiet-machine timing run (below).
 
 ## Commands
@@ -52,13 +52,23 @@ and rendered in the timed region (compile plus render, as the CLI does). `invoic
 - `median_ms`, `min_ms`: wall time of one render (after 2 warm-up renders). Counting the pages of the
   output is outside the timed region. Informational.
 - `cpu_ms`: mean on-CPU time of the timed thread per run, from `/proc/thread-self/schedstat`.
-- `peak_kib`: the process `VmHWM` read after the timed runs and before the single page count. Only
-  the selected case's input is built, so it covers the binary and fonts (about 22 MB floor, the
-  `--runs 0` peak), the case input, compile, render and the warm-up runs. It jitters by up to about
-  1.7 % between processes on small cases (allocator and page-cache effects), inside the 3 % gate. It does not include the lopdf load used to count pages.
-- `check.py` fails when `instructions` or `peak_kib` of any case is above `--max-ratio` (default
+- `peak_anon_kib`: `VmHWM` minus `RssFile` minus `RssShmem`, all read from `/proc/self/status` at the
+  point where `peak_kib` is read (after the timed runs, before the page count). It is the memory the
+  program allocated (heap, stacks), without the resident pages of the mapped binary and fonts. The gate.
+  `RssFile` and `RssShmem` are the values at that moment, not their own peaks; the subtraction is
+  saturating and gives 0 when `/proc` lacks the fields, which `check.py` reports as zero or missing.
+- `peak_kib`: the process `VmHWM` read at the same point. Information only. It covers the binary and
+  fonts (about 22 MB floor, the `--runs 0` peak), the case input, compile, render and the warm-up
+  runs. Of the 23 MB of `html-invoice-1`, about 15.5 MB is `RssFile`, which depends on the binary's
+  link layout and on kernel fault-around: it moves about 4 % when the binary is relinked (any code
+  change) and about 2 % between runs of the same binary, so a 3 % gate on it flaked while the
+  anonymous part did not change (7.8 MB at every commit measured). It does not include the lopdf load
+  used to count pages.
+- `check.py` fails when `instructions` or `peak_anon_kib` of any case is above `--max-ratio` (default
   1.03) times the baseline, or a baseline case is missing; `--target-ratio R` also fails every one
-  of those metrics above `R`, one line per missed case and metric.
+  of those metrics above `R`, one line per missed case and metric. A baseline or candidate file
+  recorded before `peak_anon_kib` existed fails with `<case> peak_anon_kib is zero or missing` and a
+  line saying which file lacks the field and to record it again with `run.sh`.
 
 ## The baseline
 
@@ -67,4 +77,7 @@ crates have not changed between `c05ade5` and the commit that recorded it (only 
 and bench), so the current tree's engine is the same code. It was measured on an Intel i7-1265U, one P-core
 (CPU 2). `instructions` and `peak_kib` are the minimum of two complete passes, which agreed within
 0.21 %; `median_ms`, `min_ms` and `cpu_ms` are the per-case minimum over 8 passes on a busy machine
-and are only indicative. Re-record with `bench/perf/run.sh bench/perf/baseline-c05ade5.json`.
+and are only indicative. `peak_anon_kib` was added later: it is the median of 7 runs per case
+of a `speed` built from `git archive c05ade5` with only `examples/speed.rs` replaced by the one that
+reports the field (c05ade5's own `speed.rs` has no `--only` or `--json`), run as `run.sh` does
+(root, `--cap-add PERFMON`, CPU 2). Re-record with `bench/perf/run.sh bench/perf/baseline-c05ade5.json`.

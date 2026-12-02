@@ -10,10 +10,12 @@
 //! on each page), reports of headings and justified paragraphs, HTML invoices compiled through
 //! `pressjet_html` (1 to 8 000 rows, compile and render together) and an invoice with a PNG logo.
 //! Each line printed is `name pages median_ms min_ms ms_per_page`; with `--json` it is one object
-//! `{name, pages, median_ms, min_ms, cpu_ms, peak_kib}`. `cpu_ms` is the mean on-CPU time of
-//! the timed thread per run (the kernel counts it in coarse steps, so it is averaged, not a
-//! median) and `peak_kib` is the process's `VmHWM` read after the timed runs and
-//! before the one page count, so it covers the case input, compile, render and warm-up runs; it is
+//! `{name, pages, median_ms, min_ms, cpu_ms, peak_kib, peak_anon_kib}`. `cpu_ms` is the mean
+//! on-CPU time of the timed thread per run (the kernel counts it in coarse steps, so it is
+//! averaged, not a median) and `peak_kib` is the process's `VmHWM` read after the timed runs and
+//! before the one page count, so it covers the case input, compile, render and warm-up runs.
+//! `peak_anon_kib` is that `VmHWM` minus `RssFile` and `RssShmem`: the memory the program
+//! allocated, without the pages of the mapped binary, which move whenever it is relinked. Both are
 //! per case only when `--only` selects one case (the process high-water mark accumulates).
 //! `--runs 0` does the setup and two warm-up renders but times nothing: the difference in retired
 //! instructions between `--runs N` and `--runs 0` is the cost of N renders (see bench/perf).
@@ -192,19 +194,26 @@ fn thread_cpu_ns() -> u64 {
         .unwrap_or(0)
 }
 
-/// The process's peak resident set in KiB (`VmHWM`), or 0 when absent.
-fn peak_kib() -> u64 {
-    std::fs::read_to_string("/proc/self/status")
-        .ok()
-        .and_then(|text| {
-            text.lines()
-                .find_map(|line| line.strip_prefix("VmHWM:"))?
-                .split_whitespace()
-                .next()?
-                .parse()
-                .ok()
-        })
-        .unwrap_or(0)
+/// Memory of this process from `/proc/self/status`, in KiB.
+struct Memory {
+    /// Peak resident set (`VmHWM`), file-backed pages included.
+    peak: u64,
+    /// `VmHWM` minus the file-backed (`RssFile`) and shared-memory (`RssShmem`) pages resident now:
+    /// what the program allocated. Relinking moves `peak`, not this.
+    peak_anon: u64,
+}
+
+/// Reads `VmHWM`, `RssFile` and `RssShmem`; every field is 0 when `/proc/self/status` lacks them.
+fn memory() -> Memory {
+    let text = std::fs::read_to_string("/proc/self/status").unwrap_or_default();
+    let field = |key: &str| -> u64 {
+        text.lines()
+            .find_map(|line| line.strip_prefix(key)?.strip_prefix(':'))
+            .and_then(|rest| rest.split_whitespace().next()?.parse().ok())
+            .unwrap_or(0)
+    };
+    let peak = field("VmHWM");
+    Memory { peak, peak_anon: peak.saturating_sub(field("RssFile") + field("RssShmem")) }
 }
 
 fn time(name: &str, input: &Input, runs: usize, json_output: bool) {
@@ -227,7 +236,7 @@ fn time(name: &str, input: &Input, runs: usize, json_output: bool) {
     }
 
     // Read before the page count below: counting loads the PDF and must not enter the peak.
-    let peak = peak_kib();
+    let Memory { peak, peak_anon } = memory();
     let count =
         lopdf::Document::load_mem(&last).map_or_else(|_| pages(&last), |doc| doc.get_pages().len());
     let median_of = |mut values: Vec<f64>| {
@@ -241,7 +250,7 @@ fn time(name: &str, input: &Input, runs: usize, json_output: bool) {
         println!(
             "{}",
             json!({ "name": name, "pages": count, "median_ms": median, "min_ms": min,
-                    "cpu_ms": cpu_mean, "peak_kib": peak })
+                    "cpu_ms": cpu_mean, "peak_kib": peak, "peak_anon_kib": peak_anon })
         );
     } else {
         println!("{name} {count} {median:.2} {min:.2} {:.3}", median / count.max(1) as f64);

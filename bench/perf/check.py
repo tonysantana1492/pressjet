@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""Compare two perf runs: fail when a case's instructions or peak_kib ratio is too high.
-median_ms and cpu_ms are printed for information only (wall time is too noisy to gate on).
+"""Compare two perf runs: fail when a case's instructions or peak_anon_kib ratio is too high.
+peak_kib (VmHWM, includes the mapped binary, which moves when it is relinked), median_ms and
+cpu_ms are printed for information only.
 
 usage: check.py <baseline.json> <candidate.json> [--max-ratio 1.03] [--target-ratio R]
 Prints one line per failing metric: `<case> <metric> <ratio> ...`; exits 1 on any failure.
@@ -9,8 +10,8 @@ import argparse
 import json
 import sys
 
-METRICS = ("instructions", "peak_kib")
-INFORMATIONAL = ("median_ms", "cpu_ms")
+METRICS = ("instructions", "peak_anon_kib")
+INFORMATIONAL = ("peak_kib", "median_ms", "cpu_ms")
 
 
 def load(path):
@@ -38,6 +39,9 @@ def main():
             old, new = base.get(metric), candidate[name].get(metric)
             if not old or not new:
                 print(f"{name} {metric} is zero or missing ({old} -> {new})")
+                if metric not in base or metric not in candidate[name]:
+                    side = "baseline" if metric not in base else "candidate"
+                    print(f"  the {side} file has no {metric}; record it again with bench/perf/run.sh")
                 failures += 1
                 continue
             ratio = new / old

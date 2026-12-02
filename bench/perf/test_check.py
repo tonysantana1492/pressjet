@@ -8,9 +8,9 @@ from pathlib import Path
 CHECK = Path(__file__).with_name("check.py")
 
 
-def case(name, median=10.0, cpu=10.0, peak=1000, instructions=1000):
+def case(name, median=10.0, cpu=10.0, peak=1000, instructions=1000, anon=500):
     return {"name": name, "pages": 1, "median_ms": median, "min_ms": median, "cpu_ms": cpu,
-            "peak_kib": peak, "instructions": instructions}
+            "peak_kib": peak, "peak_anon_kib": anon, "instructions": instructions}
 
 
 def run(baseline, candidate, *flags):
@@ -32,7 +32,7 @@ class CheckTests(unittest.TestCase):
         result = run([case("a")], [case("a", instructions=1040)])
         self.assertEqual(result.returncode, 1)
         self.assertIn("a instructions", result.stdout)
-        self.assertEqual(run([case("a")], [case("a", peak=1040)]).returncode, 1)
+        self.assertEqual(run([case("a")], [case("a", anon=520)]).returncode, 1)
         self.assertEqual(run([case("a")], [case("a", instructions=1029)]).returncode, 0)
 
     def test_wall_time_and_cpu_time_are_informational(self):
@@ -43,12 +43,12 @@ class CheckTests(unittest.TestCase):
 
     def test_target_ratio_reports_each_missed_case(self):
         base = [case("a"), case("b"), case("c")]
-        cand = [case("a", instructions=500, peak=500), case("b", instructions=900, peak=900),
-                case("c", instructions=400, peak=400, median=99)]
+        cand = [case("a", instructions=500, anon=250), case("b", instructions=900, anon=450),
+                case("c", instructions=400, anon=200, median=99)]
         result = run(base, cand, "--target-ratio", "0.6")
         self.assertEqual(result.returncode, 1)
         self.assertIn("b instructions", result.stdout)
-        self.assertIn("b peak_kib", result.stdout)
+        self.assertIn("b peak_anon_kib", result.stdout)
         self.assertNotIn("a instructions", result.stdout)
         self.assertNotIn("c instructions", result.stdout)
 
@@ -66,9 +66,9 @@ class MetricTests(unittest.TestCase):
         self.assertNotIn("Traceback", result.stderr)
 
     def test_zero_candidate_metric_fails(self):
-        result = run([case("a")], [case("a", peak=0)])
+        result = run([case("a")], [case("a", anon=0)])
         self.assertEqual(result.returncode, 1)
-        self.assertIn("a peak_kib", result.stdout)
+        self.assertIn("a peak_anon_kib", result.stdout)
 
     def test_missing_metric_fails_without_a_traceback(self):
         broken = case("a")
@@ -77,6 +77,37 @@ class MetricTests(unittest.TestCase):
             result = run(base, cand)
             self.assertEqual(result.returncode, 1)
             self.assertIn("a instructions", result.stdout)
+            self.assertNotIn("Traceback", result.stderr)
+
+
+class AnonymousPeakTests(unittest.TestCase):
+    def test_anonymous_peak_is_gated(self):
+        result = run([case("a")], [case("a", anon=520)])
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("a peak_anon_kib 1.040", result.stdout)
+        self.assertEqual(run([case("a")], [case("a", anon=514)]).returncode, 0)
+
+    def test_anonymous_peak_obeys_the_target_ratio(self):
+        result = run([case("a")], [case("a", instructions=500, anon=400)], "--target-ratio", "0.6")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("a peak_anon_kib", result.stdout)
+        self.assertIn("misses target", result.stdout)
+
+    def test_peak_kib_is_info_only(self):
+        result = run([case("a")], [case("a", peak=5000)])
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertIn("a peak_kib 5.000 info", result.stdout)
+        result = run([case("a")], [case("a", peak=5000)], "--target-ratio", "0.6")
+        self.assertNotIn("a peak_kib 5.000 (", result.stdout)
+
+    def test_old_files_without_the_field_give_a_clear_message(self):
+        old = case("a")
+        del old["peak_anon_kib"]
+        for label, base, cand in (("baseline", [old], [case("a")]), ("candidate", [case("a")], [old])):
+            result = run(base, cand)
+            self.assertEqual(result.returncode, 1)
+            self.assertIn("a peak_anon_kib is zero or missing", result.stdout)
+            self.assertIn(f"the {label} file has no peak_anon_kib", result.stdout)
             self.assertNotIn("Traceback", result.stderr)
 
 
