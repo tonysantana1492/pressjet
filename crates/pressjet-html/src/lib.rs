@@ -88,29 +88,55 @@ pub fn compile_with_images(
     families: &[String],
     image_references: &HashMap<String, String>,
 ) -> Result<Compiled, Diagnostics> {
-    compile_within(request, families, image_references, dom::MAXIMUM_ELEMENTS)
+    compile_within(
+        request,
+        families,
+        image_references,
+        dom::MAXIMUM_ELEMENTS,
+        css::MAXIMUM_STYLE_BYTES,
+        build::built_node_limit(dom::MAXIMUM_ELEMENTS),
+    )
 }
 
 /// Compiles HTML as [`compile_with_images`] does, for a renderer that lays out at most
-/// `maximum_nodes` native nodes: markup with more elements than such a document can hold is
-/// refused while it is read (`html_too_large`), before it is styled and built.
+/// `maximum_nodes` native nodes: markup with more elements and comments than such a document can
+/// hold is refused while it is read, and styles that set more than it can hold are refused while
+/// they are applied (`html_too_large`), before the document is built.
 pub fn compile_with_node_limit(
     request: &Map<String, Value>,
     families: &[String],
     image_references: &HashMap<String, String>,
     maximum_nodes: usize,
 ) -> Result<Compiled, Diagnostics> {
-    compile_within(request, families, image_references, dom::element_limit(maximum_nodes))
+    compile_within(
+        request,
+        families,
+        image_references,
+        dom::element_limit(maximum_nodes),
+        css::style_budget(maximum_nodes),
+        build::built_node_limit(maximum_nodes),
+    )
 }
 
-/// Compiles with the parser building at most `element_limit` nodes.
+/// Compiles with the parser building at most `element_limit` nodes, styles holding at most
+/// `style_bytes` (see [`css::StyleBudget`]) and at most `node_limit` native nodes built.
 fn compile_within(
     request: &Map<String, Value>,
     families: &[String],
     image_references: &HashMap<String, String>,
     element_limit: usize,
+    style_bytes: usize,
+    node_limit: usize,
 ) -> Result<Compiled, Diagnostics> {
     let mut diagnostics = Diagnostics::default();
+    let mut budget = css::StyleBudget::new(style_bytes);
+    let too_many_styles = |diagnostics: &mut Diagnostics| {
+        diagnostics.error(
+            "html_too_large",
+            "the HTML has too many styled elements for the node limit".into(),
+            "Split the document into several renders, or set fewer properties on each element.",
+        );
+    };
 
     for key in request.keys().filter(|key| !REQUEST_KEYS.contains(&key.as_str())) {
         let short: String = key.chars().take(40).collect();
@@ -180,7 +206,7 @@ fn compile_within(
         Err(dom::Refusal::PastElementLimit) => {
             diagnostics.error(
                 "html_too_large",
-                "the HTML has more elements than a document may lay out".into(),
+                "the HTML has more elements and comments than a document may lay out".into(),
                 "Split the document into several renders.",
             );
             return Err(diagnostics);
@@ -246,7 +272,7 @@ fn compile_within(
     let user_agent = StyleSheet::parse(css::USER_AGENT);
     let element_index = css::ElementIndex::new(&elements);
 
-    css::cascade(&user_agent, 0, &element_index, &mut declared, &mut order);
+    css::cascade(&user_agent, 0, &element_index, &mut declared, &mut order, &mut budget);
 
     let default_font_family = request.get("fontFamily").and_then(Value::as_str).unwrap_or("serif");
     if let Some(root) = elements.iter().position(|element| element.name == "html") {
@@ -262,6 +288,7 @@ fn compile_within(
             &element_index,
             &mut declared,
             &mut order,
+            &mut budget,
         );
         css::cascade(
             &css::author_stylesheet(&sheet.before),
@@ -269,6 +296,7 @@ fn compile_within(
             &element_index,
             &mut before,
             &mut order,
+            &mut budget,
         );
         css::cascade(
             &css::author_stylesheet(&sheet.after),
@@ -276,22 +304,31 @@ fn compile_within(
             &element_index,
             &mut after,
             &mut order,
+            &mut budget,
         );
     }
 
-    let generated = |declared: &[HashMap<String, Declared>]| -> Vec<Option<String>> {
+    // Generated text is kept as it is generated and again in the native text it becomes, so it
+    // is charged twice; past the budget nothing more is generated.
+    let generated = |declared: &[HashMap<String, Declared>],
+                     budget: &mut css::StyleBudget|
+     -> Vec<Option<String>> {
         declared
             .iter()
             .zip(&elements)
             .map(|(declared, element)| {
-                declared
+                let text = declared
                     .get("content")
-                    .and_then(|content| build::generated(&content.value, element))
+                    .filter(|_| !budget.spent())
+                    .and_then(|content| build::generated(&content.value, element));
+
+                budget.charge(text.as_ref().map_or(0, |text| 2 * text.len()));
+                text
             })
             .collect()
     };
-    let before = generated(&before);
-    let generated_after = generated(&after);
+    let before = generated(&before, &mut budget);
+    let generated_after = generated(&after, &mut budget);
     let clears_floats: Vec<bool> = after
         .iter()
         .zip(&generated_after)
@@ -303,12 +340,26 @@ fn compile_within(
     let after = generated_after;
 
     for (index, element) in elements.iter().enumerate() {
+        if budget.spent() {
+            break;
+        }
         if let Some(style) = element.attribute("style") {
-            css::inline(style, &mut declared[index], &mut order);
+            css::inline(style, &mut declared[index], &mut order, &mut budget);
         }
     }
 
-    let mut computed = build::compute(&elements, &declared, default_font_family, &mut diagnostics);
+    if budget.spent() {
+        too_many_styles(&mut diagnostics);
+        return Err(diagnostics);
+    }
+
+    let mut computed =
+        build::compute(&elements, &declared, default_font_family, &mut diagnostics, &mut budget);
+
+    if budget.spent() {
+        too_many_styles(&mut diagnostics);
+        return Err(diagnostics);
+    }
     let root_size = elements
         .iter()
         .position(|element| element.name == "html")
@@ -400,10 +451,21 @@ fn compile_within(
         svg_pixels_remaining: 8_000_000,
         list_items_before: Default::default(),
     };
+    let built = build::NodeBudget::start(node_limit);
     let mut children = margin_boxes(&pages, &page, root_size, &computed, html_index, &mut context);
 
     context.root_size *= body_scale;
     let content = body.and_then(|index| context.block(index));
+
+    if built.spent() {
+        context.diagnostics.error(
+            "html_too_large",
+            "the HTML makes more layout nodes than the node limit allows".into(),
+            "Split the document into several renders.",
+        );
+        return Err(diagnostics);
+    }
+    drop(built);
     if computed.iter().enumerate().any(|(index, style)| {
         style.get("float").is_some_and(|value| value != "none")
             && !context.placed_floats.contains(&index)
@@ -1187,6 +1249,59 @@ mod tests {
         assert_eq!(compile(statement.clone(), 20_000), Ok(()));
         assert_eq!(compile(statement, 500), Err(vec!["html_too_large"]));
         assert_eq!(compile("<p>".repeat(200_000), 1_000), Err(vec!["html_too_large"]));
+    }
+
+    #[test]
+    fn styles_and_layout_nodes_past_the_node_limit_are_refused() {
+        let families = ["Helvetica".to_owned()];
+        let messages = |html: String, nodes: usize| {
+            let request = json!({ "version": 1, "html": html });
+
+            super::compile_with_node_limit(
+                request.as_object().expect("an object"),
+                &families,
+                &Default::default(),
+                nodes,
+            )
+            .map(|_| ())
+            .map_err(|diagnostics| {
+                diagnostics
+                    .list
+                    .iter()
+                    .map(|entry| format!("{}: {}", entry.code, entry.message))
+                    .collect::<Vec<_>>()
+            })
+        };
+        let properties = "color: #333; font-family: Helvetica; font-size: 10pt; line-height: 1.4; \
+            margin: 1px; padding: 1px; border: 1px solid #ccc; background-color: #fff; \
+            text-align: left; font-weight: 400; font-style: normal; letter-spacing: 0; \
+            white-space: normal; text-transform: none; vertical-align: baseline; width: auto; \
+            height: auto; display: block; opacity: 1; text-decoration: none";
+        let styled_message =
+            "html_too_large: the HTML has too many styled elements for the node limit";
+
+        // 1 500 paragraphs are within the element limit at 500 nodes, their styles are not.
+        let styled = format!("<style>* {{ {properties} }}</style>{}", "<p>x".repeat(1_500));
+
+        assert_eq!(messages(styled.clone(), 500), Err(vec![styled_message.to_owned()]));
+        assert_eq!(messages(styled, 20_000), Ok(()));
+
+        let inline = format!("<p style='{properties}'>x").repeat(1_500);
+
+        assert_eq!(messages(inline.clone(), 500), Err(vec![styled_message.to_owned()]));
+        assert_eq!(messages(inline, 20_000), Ok(()));
+
+        // Each list item becomes several layout nodes: far more than 1 000 for 1 000 items.
+        let list = format!("<ul>{}</ul>", "<li>a".repeat(1_000));
+
+        assert_eq!(
+            messages(list.clone(), 1_000),
+            Err(vec![
+                "html_too_large: the HTML makes more layout nodes than the node limit allows"
+                    .to_owned()
+            ])
+        );
+        assert_eq!(messages(list, 20_000), Ok(()));
     }
 
     #[test]

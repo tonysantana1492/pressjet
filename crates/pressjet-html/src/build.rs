@@ -2,12 +2,14 @@
 //! inline content become text with nested spans, and lists, tables, grids and page margin boxes
 //! become the views that lay them out the way a browser prints them.
 
-use std::cell::OnceCell;
+use std::cell::{Cell, OnceCell};
 use std::collections::{HashMap, HashSet};
 
 use serde_json::{Map, Value, json};
 
-use crate::css::{self, Declared, Length, Variables, list_marker, tokens};
+use crate::css::{
+    self, Declared, Length, PROPERTY_COST, StyleBudget, Variables, list_marker, tokens,
+};
 use crate::diagnostics::Diagnostics;
 use crate::dom::{Child, Element};
 
@@ -162,12 +164,15 @@ impl Computed {
     }
 }
 
-/// Resolves inheritance and font sizes, parents first (elements are in document order).
+/// Resolves inheritance and font sizes, parents first (elements are in document order). Each
+/// computed property is charged to the budget; once it is spent the styles are left incomplete,
+/// and the caller refuses the document.
 pub fn compute(
     elements: &[Element],
     declared: &[HashMap<String, Declared>],
     default_font_family: &str,
     diagnostics: &mut Diagnostics,
+    budget: &mut StyleBudget,
 ) -> Vec<Computed> {
     let mut computed: Vec<Computed> = Vec::with_capacity(elements.len());
     let mut ignored: Vec<String> = Vec::new();
@@ -259,8 +264,14 @@ pub fn compute(
         };
 
         values.insert("font-size".to_owned(), format!("{font_size}pt"));
+        budget.charge(
+            values.iter().map(|(name, value)| PROPERTY_COST + name.len() + value.len()).sum(),
+        );
         computed.push(Computed { values, font_size, line_height_source, letter_spacing_source });
         environments.push(environment);
+        if budget.spent() {
+            break;
+        }
     }
 
     for name in ignored {
@@ -550,7 +561,56 @@ fn family_list(value: &str) -> String {
         .join(", ")
 }
 
+thread_local! {
+    /// The native nodes the document being compiled on this thread may still build, or `None`
+    /// once it has asked for more.
+    static NODES_LEFT: Cell<Option<usize>> = const { Cell::new(Some(usize::MAX)) };
+}
+
+/// How many native nodes the compiler may build per node the caller allows: some it builds are
+/// left out again (plain wrappers whose child takes their place). Documents measured build at
+/// most as many as they keep; the renderer refuses a document with more than the limit anyway.
+pub const BUILT_NODES_PER_NODE: usize = 2;
+
+/// The native nodes the compiler may build for a document limited to `maximum_nodes`.
+pub fn built_node_limit(maximum_nodes: usize) -> usize {
+    maximum_nodes.saturating_mul(BUILT_NODES_PER_NODE)
+}
+
+/// Bounds the native nodes built while it is held: past `limit`, [`node`] returns empty nodes
+/// and drops what it was given, so the tree stops growing, and [`NodeBudget::spent`] is true.
+pub(crate) struct NodeBudget;
+
+impl NodeBudget {
+    pub(crate) fn start(limit: usize) -> Self {
+        NODES_LEFT.with(|left| left.set(Some(limit)));
+        Self
+    }
+
+    pub(crate) fn spent(&self) -> bool {
+        nodes_spent()
+    }
+}
+
+/// Whether the document being built has asked for more native nodes than it may have.
+fn nodes_spent() -> bool {
+    NODES_LEFT.with(|left| left.get().is_none())
+}
+
+impl Drop for NodeBudget {
+    fn drop(&mut self) {
+        NODES_LEFT.with(|left| left.set(Some(usize::MAX)));
+    }
+}
+
 pub(crate) fn node(kind: &str, properties: Map<String, Value>, children: Vec<Value>) -> Value {
+    // Past the budget the node keeps its shape but not its content; the document is refused.
+    let built = NODES_LEFT.with(|left| {
+        left.set(left.get().and_then(|remaining| remaining.checked_sub(1)));
+        left.get().is_some()
+    });
+    let (properties, children) =
+        if built { (properties, children) } else { (Map::new(), Vec::new()) };
     // Built by moving the parts: `json!` would copy every descendant at every level.
     let mut value = Map::new();
 
@@ -1159,6 +1219,10 @@ impl Context<'_> {
             self.clears_floats[index] || self.style_of(index).display() == "flow-root";
         let mut children = children.into_iter().peekable();
         while let Some(child) = children.next() {
+            // Past the node budget the document is refused; what follows is not built.
+            if nodes_spent() {
+                break;
+            }
             match child {
                 Child::Text(text) => run.push(Inline::Text(text)),
                 Child::Element(child) => {
@@ -2469,6 +2533,9 @@ impl Context<'_> {
         let mut grid_rows = Vec::new();
         let mut grid_end = 0;
         for (row_index, ((row, header), row_cells)) in rows.iter().zip(&cells).enumerate() {
+            if nodes_spent() {
+                break;
+            }
             let row_computed = self.computed[*row].clone();
             let mut row_style = box_style(&row_computed, self.root_size, Some(&computed));
 

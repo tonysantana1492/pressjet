@@ -269,6 +269,19 @@ fn html_with_more_elements_than_the_node_limit_allows_is_refused_as_a_limit() {
     assert_eq!(report["ok"], false);
     assert_eq!(report["diagnostics"][0]["code"], "html_too_large");
 
+    // Few elements, but styles that hold more than a document of 1 000 nodes may.
+    let properties = "color: #333; font-family: Helvetica; font-size: 10pt; line-height: 1.4; \
+        margin: 1px; padding: 1px; border: 1px solid #ccc; background-color: #fff; \
+        text-align: left; font-weight: 400; font-style: normal; letter-spacing: 0; \
+        white-space: normal; text-transform: none; vertical-align: baseline; width: auto; \
+        height: auto; display: block; opacity: 1; text-decoration: none";
+    let styled = format!("<style>* {{ {properties} }}</style>{}", "<p>x".repeat(1_500));
+    let reply = server.post("/v1/html", &json!({"version": 1, "html": styled}));
+
+    assert_eq!(reply.status, 422, "{}", String::from_utf8_lossy(&reply.body));
+    assert_eq!(reply.json()["code"], "limit_exceeded");
+    assert!(reply.json()["detail"].as_str().expect("a detail").contains("html_too_large"));
+
     // Under the default node limit a long statement still renders.
     let server = Server::start(&[("PRESSJET_MAX_NODES", ""), ("PRESSJET_MAX_PAGES", "")]);
     let rows: String = (0..1_500)

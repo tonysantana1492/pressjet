@@ -48,20 +48,21 @@ impl Element {
 /// nesting keeps the work and the stack it uses proportional to the size of a reasonable page.
 pub const MAXIMUM_DEPTH: usize = 512;
 
-/// The most elements the parser builds for one document, whatever the caller's node limit: the
-/// highest node budget any renderer configuration accepts.
+/// The most elements and comments the parser builds for one document, whatever the caller's node
+/// limit: the highest node budget any renderer configuration accepts.
 pub const MAXIMUM_ELEMENTS: usize = 500_000;
 
-/// How many elements the parser may build per native node the caller allows. Elements are not
-/// native nodes: plain wrappers, `<head>`, hidden elements, inline SVG content and spans merged
-/// into a run of text produce none. Measured as parser nodes per native node over the fidelity
-/// corpus and every HTML document in this repository: at most 2.86 (inline SVG fixture), then
-/// 2.09 (dev page) and 1.89 (signing page); printed documents 0.38 to 1.38. This is twice the
-/// most, rounded up. An SVG sprite fragment in the docs theme (5.3) is left out: it is a partial
+/// How many elements and comments the parser may build per native node the caller allows. They
+/// are not native nodes: comments, plain wrappers, `<head>`, hidden elements, inline SVG content
+/// and spans merged into a run of text produce none. Measured as parser nodes per native node over
+/// the fidelity corpus and every HTML document in this repository: at most 2.86 (inline SVG
+/// fixture), then 2.09 (dev page) and 1.89 (signing page); printed documents 0.38 to 1.38. This is
+/// twice the most, rounded up. An SVG sprite fragment in the docs theme (5.3) is left out: it is a partial
 /// included in other pages, not a document anyone renders.
 pub const ELEMENTS_PER_NODE: usize = 6;
 
-/// The elements the parser may build for a document limited to `maximum_nodes` native nodes.
+/// The elements and comments the parser may build for a document limited to `maximum_nodes`
+/// native nodes.
 pub fn element_limit(maximum_nodes: usize) -> usize {
     maximum_nodes.saturating_mul(ELEMENTS_PER_NODE).min(MAXIMUM_ELEMENTS)
 }
@@ -73,7 +74,8 @@ pub enum Refusal {
     TooDeep,
     /// The parser would create far more nodes than the size of the markup explains.
     TooManyElements,
-    /// The HTML has more elements than the document may have (see [`element_limit`]).
+    /// The HTML has more elements and comments than the document may have (see
+    /// [`element_limit`]).
     PastElementLimit,
 }
 

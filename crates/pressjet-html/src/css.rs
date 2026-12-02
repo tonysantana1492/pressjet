@@ -244,10 +244,67 @@ fn variable_arguments(value: &str) -> Option<(&str, Option<&str>, usize)> {
     None
 }
 
-fn declare(declared: &mut HashMap<String, Declared>, name: &str, value: &str, rank: Rank) {
+/// What the styles of a document may hold: every property declared on or computed for an element
+/// costs [`PROPERTY_COST`] bytes plus the bytes of its name and value. The cost stands for the
+/// memory a property takes through the compiler (the declared and computed maps and the native
+/// style it becomes); counting it bounds that memory whatever the style sheets set.
+pub struct StyleBudget {
+    remaining: usize,
+    spent: bool,
+}
+
+/// The cost of one property beyond the bytes of its name and value: measured at 200 to 250 bytes
+/// for a declared or computed property (map entry, strings and the native style it becomes).
+pub const PROPERTY_COST: usize = 256;
+
+/// The style bytes a document may hold per native node the caller allows. At the server's default
+/// of 20 000 nodes this is 320 MB, which keeps the compiler's peak memory under 450 MiB whatever
+/// the style sheets set; documents measured use 3.7 to 11.3 KB per native node.
+pub const STYLE_BYTES_PER_NODE: usize = 16_000;
+
+/// The style bytes of a document at the highest node limit any renderer configuration accepts.
+pub const MAXIMUM_STYLE_BYTES: usize = crate::dom::MAXIMUM_ELEMENTS * STYLE_BYTES_PER_NODE;
+
+/// The style budget of a document limited to `maximum_nodes` native nodes.
+pub fn style_budget(maximum_nodes: usize) -> usize {
+    maximum_nodes.saturating_mul(STYLE_BYTES_PER_NODE).min(MAXIMUM_STYLE_BYTES)
+}
+
+impl StyleBudget {
+    pub fn new(bytes: usize) -> Self {
+        Self { remaining: bytes, spent: false }
+    }
+
+    /// Takes `bytes` from the budget; once it runs out, [`StyleBudget::spent`] is true.
+    pub fn charge(&mut self, bytes: usize) {
+        match self.remaining.checked_sub(bytes) {
+            Some(remaining) => self.remaining = remaining,
+            None => {
+                self.remaining = 0;
+                self.spent = true;
+            }
+        }
+    }
+
+    pub fn spent(&self) -> bool {
+        self.spent
+    }
+}
+
+fn declare(
+    declared: &mut HashMap<String, Declared>,
+    name: &str,
+    value: &str,
+    rank: Rank,
+    budget: &mut StyleBudget,
+) {
     let name = if name.starts_with("--") { name.to_owned() } else { name.to_ascii_lowercase() };
     let pending = (!name.starts_with("--") && value.contains("var("))
         .then(|| Rc::new(Pending { name: name.clone(), value: value.to_owned() }));
+
+    if pending.is_some() {
+        budget.charge(name.len() + value.len());
+    }
     // These shorthands need a representative value to enumerate every affected longhand.
     let expansion = match (&pending, name.as_str()) {
         (Some(_), "font") => "italic bold 1pt/1 serif",
@@ -259,6 +316,8 @@ fn declare(declared: &mut HashMap<String, Declared>, name: &str, value: &str, ra
         next.pending = pending.clone();
         if let Some(existing) = declared.get_mut(&name) {
             if existing.rank <= rank {
+                // The value it replaces may stay as the user-agent value, so it is not given back.
+                budget.charge(next.value.len());
                 if rank.1 != 0 {
                     next.user_agent = if existing.rank.1 == 0 {
                         Some(std::mem::take(&mut existing.value))
@@ -269,6 +328,7 @@ fn declare(declared: &mut HashMap<String, Declared>, name: &str, value: &str, ra
                 *existing = next;
             }
         } else {
+            budget.charge(PROPERTY_COST + name.len() + next.value.len());
             declared.insert(name, next);
         }
     }
@@ -1116,13 +1176,15 @@ impl Element for CandidateProbe<'_, '_> {
     }
 }
 
-/// Applies a style sheet: `declared[index]` gets each longhand set on that element.
+/// Applies a style sheet: `declared[index]` gets each longhand set on that element. Stops once
+/// the budget is spent.
 pub fn cascade(
     sheet: &StyleSheet<'_>,
     origin: u8,
     index: &ElementIndex<'_>,
     declared: &mut [HashMap<String, Declared>],
     order: &mut usize,
+    budget: &mut StyleBudget,
 ) {
     for rule in &sheet.rules {
         let specificity = rule.selector.specificity();
@@ -1136,21 +1198,30 @@ pub fn cascade(
                 *order += 1;
 
                 let rank = (declaration.important, origin, specificity, *order);
-                declare(&mut declared[i], declaration.name, declaration.value.trim(), rank);
+                declare(&mut declared[i], declaration.name, declaration.value.trim(), rank, budget);
+            }
+
+            if budget.spent() {
+                return;
             }
         }
     }
 }
 
 /// Applies an element's `style` attribute, which outranks every rule but an important one.
-pub fn inline(text: &str, declared: &mut HashMap<String, Declared>, order: &mut usize) {
+pub fn inline(
+    text: &str,
+    declared: &mut HashMap<String, Declared>,
+    order: &mut usize,
+    budget: &mut StyleBudget,
+) {
     for (name, value) in declarations(text) {
         let (value, important) = importance(&value);
 
         *order += 1;
 
         let rank = (important, 2, [255, 255, 255], *order);
-        declare(declared, &name, value, rank);
+        declare(declared, &name, value, rank, budget);
     }
 }
 
