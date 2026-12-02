@@ -89,11 +89,56 @@ struct App {
     renderer: Pool,
     link_secret: Vec<u8>,
     body_timeout: std::time::Duration,
-    trusted_proxy_ip: Option<IpAddr>,
+    trusted_proxy: Option<TrustedProxy>,
     notify_by_email: bool,
     /// Requests per client address, and per credential, that may reach the database.
     request_limit: RateLimit,
     limiter: Limiter,
+}
+
+/// Header on which the reverse proxy proves it is the source of `X-Real-IP`.
+const PROXY_SECRET_HEADER: &str = "x-pressjet-proxy-secret";
+
+/// The reverse proxy whose forwarded client address is believed: the loopback address it connects
+/// from, and the secret it adds to every request.
+#[derive(Clone)]
+struct TrustedProxy {
+    ip: IpAddr,
+    secret: Vec<u8>,
+}
+
+fn optional(name: &str) -> Result<Option<String>, String> {
+    match env::var(name) {
+        Ok(value) => Ok(Some(value)),
+        Err(env::VarError::NotPresent) => Ok(None),
+        Err(_) => Err(format!("Invalid {name}")),
+    }
+}
+
+/// Reads the proxy settings. A proxy address without a secret of at least
+/// `MINIMUM_SECRET_LENGTH` characters is refused, and so is a secret without an address.
+fn trusted_proxy(ip: Option<&str>, secret: Option<&str>) -> Result<Option<TrustedProxy>, String> {
+    let Some(ip) = ip else {
+        return match secret {
+            None => Ok(None),
+            Some(_) => {
+                Err("PRESSJET_SIGNING_PROXY_SECRET needs PRESSJET_SIGNING_TRUSTED_PROXY_IP".into())
+            }
+        };
+    };
+    let ip = ip
+        .parse::<Ipv4Addr>()
+        .ok()
+        .filter(Ipv4Addr::is_loopback)
+        .ok_or("PRESSJET_SIGNING_TRUSTED_PROXY_IP must be one loopback IPv4 address")?;
+    let secret = secret.filter(|secret| secret.len() >= config::MINIMUM_SECRET_LENGTH).ok_or_else(|| {
+        format!(
+            "PRESSJET_SIGNING_TRUSTED_PROXY_IP needs PRESSJET_SIGNING_PROXY_SECRET of at least {} characters",
+            config::MINIMUM_SECRET_LENGTH
+        )
+    })?;
+
+    Ok(Some(TrustedProxy { ip: IpAddr::V4(ip), secret: secret.as_bytes().to_vec() }))
 }
 
 fn digest(bytes: &[u8]) -> String {
@@ -254,16 +299,10 @@ pub fn command(mode: &str) -> Result<(), String> {
             Ok("local") => true,
             Ok(_) => return Err("PRESSJET_SIGNING_EMAIL must be off or local".into()),
         };
-        let trusted_proxy_ip =
-            match env::var("PRESSJET_SIGNING_TRUSTED_PROXY_IP") {
-                Ok(value) => Some(IpAddr::V4(
-                    value.parse::<Ipv4Addr>().ok().filter(Ipv4Addr::is_loopback).ok_or(
-                        "PRESSJET_SIGNING_TRUSTED_PROXY_IP must be one loopback IPv4 address",
-                    )?,
-                )),
-                Err(env::VarError::NotPresent) => None,
-                Err(_) => return Err("Invalid PRESSJET_SIGNING_TRUSTED_PROXY_IP".into()),
-            };
+        let trusted_proxy = trusted_proxy(
+            optional("PRESSJET_SIGNING_TRUSTED_PROXY_IP")?.as_deref(),
+            optional("PRESSJET_SIGNING_PROXY_SECRET")?.as_deref(),
+        )?;
         let per_minute =
             config::integer("PRESSJET_SIGNING_RATE_LIMIT_PER_MINUTE", 600, 1, 1_000_000)?;
         let burst = config::integer(
@@ -292,17 +331,17 @@ pub fn command(mode: &str) -> Result<(), String> {
             renderer: renderer.clone(),
             link_secret,
             body_timeout: config.body_timeout,
-            trusted_proxy_ip,
+            trusted_proxy: trusted_proxy.clone(),
             notify_by_email,
             request_limit,
             limiter: Limiter::default(),
         });
         eprintln!("PressJet signing listening on {bound}");
-        if trusted_proxy_ip.is_none() {
+        if trusted_proxy.is_none() {
             eprintln!(
                 "pressjet: PRESSJET_SIGNING_TRUSTED_PROXY_IP is not set, so requests through a \
                  reverse proxy are counted together rather than per client address, and receipts \
-                 record the proxy's address"
+                 record no signer address"
             );
         }
         let limits = crate::listener::Limits {
@@ -313,7 +352,9 @@ pub fn command(mode: &str) -> Result<(), String> {
                 .proxy_addresses
                 .iter()
                 .copied()
-                .chain(trusted_proxy_ip.map(crate::listener::Network::single))
+                .chain(
+                    trusted_proxy.as_ref().map(|proxy| crate::listener::Network::single(proxy.ip)),
+                )
                 .collect(),
             first_byte_timeout: config.first_byte_timeout,
             header_timeout: config.header_timeout,
@@ -342,9 +383,13 @@ mod tests {
 
     use super::*;
 
+    const TEST_SECRET: &str = "0123456789abcdef0123456789abcdef";
+
     /// A signing service with no database behind it: every request that gets past the limits
     /// reaches the database and fails there.
     fn app(trusted_proxy_ip: Option<IpAddr>) -> Arc<App> {
+        let trusted_proxy =
+            trusted_proxy_ip.map(|ip| TrustedProxy { ip, secret: TEST_SECRET.as_bytes().to_vec() });
         let config = Arc::new(config::read_signing(false, false).expect("a configuration"));
         let database: tokio_postgres::Config =
             "host=127.0.0.1 port=1 user=pressjet dbname=pressjet".parse().expect("a database");
@@ -366,7 +411,7 @@ mod tests {
             renderer: Pool::new(config.clone()).expect("a pool"),
             link_secret: vec![0; 32],
             body_timeout: std::time::Duration::from_secs(5),
-            trusted_proxy_ip,
+            trusted_proxy,
             notify_by_email: false,
             request_limit: RateLimit { per_minute: 60, burst: 3 },
             limiter: Limiter::default(),
@@ -417,6 +462,7 @@ mod tests {
             stream,
             "{method} /v1/signing/invitation HTTP/1.1\r\nHost: x\r\n\
              Authorization: Bearer {token}\r\nX-Real-IP: {client}\r\n\
+             X-Pressjet-Proxy-Secret: {TEST_SECRET}\r\n\
              Origin: https://elsewhere.example\r\nAccess-Control-Request-Method: GET\r\n\
              Connection: close\r\n\r\n"
         )
@@ -475,5 +521,40 @@ mod tests {
 
         assert_ne!(statuses[0], 429, "{statuses:?}");
         assert_eq!(statuses.last(), Some(&429), "{statuses:?}");
+    }
+
+    #[test]
+    fn a_forwarded_address_without_the_proxy_secret_shares_the_allowance_without_an_address() {
+        let (_runtime, address) = start(Some(IpAddr::V4(Ipv4Addr::LOCALHOST)));
+        // Distinct claimed addresses and credentials, but no proof the proxy sent them.
+        let statuses: Vec<u16> = (0..60)
+            .map(|index| {
+                let mut stream = std::net::TcpStream::connect(address).expect("a connection");
+                write!(
+                    stream,
+                    "GET /v1/signing/invitation HTTP/1.1\r\nHost: x\r\n\
+                     Authorization: Bearer {index:0>43}\r\nX-Real-IP: 198.51.100.{}\r\n\
+                     Connection: close\r\n\r\n",
+                    index % 250
+                )
+                .expect("a request");
+                let mut answer = String::new();
+                let _ = stream.read_to_string(&mut answer);
+                answer.split(' ').nth(1).and_then(|code| code.parse().ok()).expect("a status")
+            })
+            .collect();
+
+        assert_eq!(statuses.last(), Some(&429), "{statuses:?}");
+    }
+
+    #[test]
+    fn a_trusted_proxy_needs_a_long_enough_secret() {
+        let secret = "0123456789abcdef0123456789abcdef";
+        assert!(trusted_proxy(None, None).unwrap().is_none());
+        assert!(trusted_proxy(Some("127.0.0.2"), Some(secret)).unwrap().is_some());
+        assert!(trusted_proxy(Some("127.0.0.2"), None).is_err());
+        assert!(trusted_proxy(Some("127.0.0.2"), Some("short")).is_err());
+        assert!(trusted_proxy(None, Some(secret)).is_err());
+        assert!(trusted_proxy(Some("198.51.100.1"), Some(secret)).is_err());
     }
 }

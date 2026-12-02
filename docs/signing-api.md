@@ -42,13 +42,21 @@ document hash and `acceptedAt` from the database clock in UTC. New receipts also
 `ipAddress`, `ipAddressSource` and `userAgent`. The user agent is the value reported by the
 client, up to 512 bytes. An unavailable user agent is recorded as null.
 
-By default, `ipAddress` comes from the TCP connection and `ipAddressSource` is `connection`.
+The server records `ipAddress` only when it can vouch for its source. A connection from a
+non-loopback address is recorded as that address, with `ipAddressSource` `connection`. A
+connection from loopback, which is where a reverse proxy normally sits, has no address of its
+own, so without more it records `ipAddress: null` and `ipAddressSource: "unavailable"`.
+
 When a reverse proxy runs in front of the signing service, set
-`PRESSJET_SIGNING_TRUSTED_PROXY_IP` to the exact loopback IPv4 address it uses to connect.
-Configure that proxy to overwrite `X-Real-IP` with one client IPv4 or IPv6 address. Use a proxy
-source address controlled by the operator. The server accepts the header only from that
-configured peer and records the source as `trusted-proxy`. An absent or invalid header from
-the trusted proxy produces null IP fields.
+`PRESSJET_SIGNING_TRUSTED_PROXY_IP` to the exact loopback IPv4 address it uses to connect, and
+`PRESSJET_SIGNING_PROXY_SECRET` to a secret of at least 32 characters (the service refuses to
+start with one and not the other). Configure that proxy to add `X-Pressjet-Proxy-Secret` with the
+secret, and to overwrite `X-Real-IP` with one client IPv4 or IPv6 address. Use a proxy source
+address controlled by the operator. The server accepts the forwarded address only from that
+configured peer and only with a matching secret (compared in constant time), and records the
+source as `trusted-proxy`. A missing or wrong secret, or an absent or invalid `X-Real-IP`,
+produces `null` and `unavailable`, and rate limiting treats the request as having no client
+address.
 
 The sender and the invited signers can download the completed CMS evidence with all
 receipts. Identical retries return the first recorded receipt. Earlier receipts may lack
@@ -61,7 +69,7 @@ Each client address, and each credential sent in `Authorization`, may make
 `PRESSJET_SIGNING_RATE_LIMIT_BURST` (default a sixth of that). Static pages and assets are not
 counted. A request over either allowance gets `429` with `rate_limited` and `Retry-After`. The
 client address is the one described above: with `PRESSJET_SIGNING_TRUSTED_PROXY_IP` set, the
-`X-Real-IP` the proxy sends. Requests whose client address is the machine's own (`127.0.0.1`,
+`X-Real-IP` the proxy sends with its secret. Requests whose client address is the machine's own (`127.0.0.1`,
 `::1` or `127.0.1.1`) share one allowance ten times the size of an address's. Without
 `PRESSJET_SIGNING_TRUSTED_PROXY_IP` every request through a reverse proxy arrives from loopback
 and shares that allowance, so the service warns at start when it is not set. CORS preflight

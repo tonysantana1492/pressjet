@@ -16,6 +16,12 @@ All notable changes are listed here. The format follows
 
 ### Changed
 
+- **Breaking:** The signing service records a signer's address in a receipt only when its source
+  is authenticated. A connection from loopback with no trusted proxy now records
+  `"ipAddress": null` and `"ipAddressSource": "unavailable"` instead of the loopback address.
+  `PRESSJET_SIGNING_TRUSTED_PROXY_IP` now also requires `PRESSJET_SIGNING_PROXY_SECRET` (at least
+  32 characters) and the proxy must send it as `X-Pressjet-Proxy-Secret`; the service refuses to
+  start with one and not the other, and ignores `X-Real-IP` on requests without the secret.
 - **Breaking:** A secret key in `PRESSJET_API_KEYS_FILE` without an `operations` list may no
   longer sign: `/v1/sign` and the MCP `sign_pdf` tool answer `403 forbidden`. To restore signing
   for a key, list its operations with `sign` among them; for every operation, add

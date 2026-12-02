@@ -635,7 +635,7 @@ impl App {
 }
 
 /// Compares in time that depends only on the length of the expected value.
-fn same_bytes(actual: &[u8], expected: &[u8]) -> bool {
+pub(crate) fn same_bytes(actual: &[u8], expected: &[u8]) -> bool {
     actual.len() == expected.len()
         && actual
             .iter()

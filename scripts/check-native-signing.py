@@ -31,6 +31,7 @@ ROOT = Path(__file__).resolve().parents[1]
 CUSTOM_UI = "http://127.0.0.1:8092/review"
 CUSTOM_ORIGIN = "http://127.0.0.1:8092"
 OTHER_ORIGIN = "http://127.0.0.1:8094"
+PROXY_SECRET = "check-proxy-secret-0123456789abcdef"
 
 
 def call(url, token, method, path, payload=None, expected=200, headers=None, with_headers=False,
@@ -126,7 +127,7 @@ def environment(directory, database):
         "PRESSJET_SIGNING_DATABASE_URL": database,
     }
     for key in ("PRESSJET_API_KEY", "PRESSJET_SIGNING_EMAIL", "PRESSJET_SIGNING_P12_BASE64",
-                "PRESSJET_SIGNING_P12_PASSPHRASE", "PRESSJET_SIGNING_TRUSTED_PROXY_IP"):
+                "PRESSJET_SIGNING_P12_PASSPHRASE", "PRESSJET_SIGNING_TRUSTED_PROXY_IP", "PRESSJET_SIGNING_PROXY_SECRET"):
         env.pop(key, None)
     return env, first, second
 
@@ -454,6 +455,7 @@ def acceptances(url, first, second, revision, original, mailbox=None, custom_ui=
         signing_headers = (invite_headers or {}) | {
             "User-Agent": browser,
             "X-Real-IP": forwarded_ip,
+            **({"X-Pressjet-Proxy-Secret": PROXY_SECRET} if from_proxy else {}),
             "X-Forwarded-For": "192.0.2.50",
             "Forwarded": "for=192.0.2.51",
         }
@@ -465,8 +467,9 @@ def acceptances(url, first, second, revision, original, mailbox=None, custom_ui=
             ]
             a, b = (job.result() for job in jobs)
         assert a == b
-        assert a["ipAddress"] == (forwarded_ip if from_proxy else source_ip)
-        assert a["ipAddressSource"] == ("trusted-proxy" if from_proxy else "connection")
+        # Loopback peers have no address of their own; only the proxy's secret authenticates one.
+        assert a["ipAddress"] == (forwarded_ip if from_proxy else None)
+        assert a["ipAddressSource"] == ("trusted-proxy" if from_proxy else "unavailable")
         assert a["userAgent"] == browser
         assert a.get("initials") == attempt.get("initials")
         assert a["acceptedAt"].endswith("Z")
@@ -566,6 +569,7 @@ def run(binary, database, directory, email=False, custom_ui=False, trusted_proxy
     env, first, second = environment(directory, database)
     if trusted_proxy:
         env["PRESSJET_SIGNING_TRUSTED_PROXY_IP"] = "127.0.0.2"
+        env["PRESSJET_SIGNING_PROXY_SECRET"] = PROXY_SECRET
     if custom_ui:
         grants = json.loads(env["PRESSJET_SIGNING_PROJECTS"])
         grants["first"]["signerUi"] = CUSTOM_UI

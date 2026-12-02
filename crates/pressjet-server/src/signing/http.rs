@@ -135,7 +135,7 @@ async fn rate_limit(
         return next.run(request).await;
     }
 
-    let address = envelopes::client_ip(peer.ip(), app.trusted_proxy_ip, request.headers())
+    let address = envelopes::client_ip(peer.ip(), app.trusted_proxy.as_ref(), request.headers())
         .map_or(peer.ip(), |(address, _)| address);
     let by_address = if crate::listener::is_local(address) {
         let limit = app.request_limit;
