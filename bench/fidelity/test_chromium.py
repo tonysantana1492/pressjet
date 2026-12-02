@@ -53,12 +53,18 @@ FAKE_RENDERER = textwrap.dedent("""\
         box = page["words"][1]["box"]
         box[0] += 1
         box[2] += 1
+    if "nudge_word" in MODES:  # a word 0.2 pt to the right: within every margin
+        box = page["words"][1]["box"]
+        box[0] += 0.2
+        box[2] += 0.2
     if "drop_word" in MODES:
         del page["words"][2]
     if "garble_text" in MODES:  # pdftotext reads other text from the same words and pixels
         page["text"] = "Invoice Freight charges"
     if "extra_page" in MODES:
         scene["pages"].append(json.loads(json.dumps(page)))
+    if "two_extra_pages" in MODES:
+        scene["pages"] += [json.loads(json.dumps(page)), json.loads(json.dumps(page))]
     with open(out, "w") as f:
         json.dump(scene, f, sort_keys=True)
 """)
@@ -131,7 +137,30 @@ class ScoreTest(unittest.TestCase):
 
     def test_identical_pages_score_zero(self):
         self.assertEqual(self.score(SCENE), {"pages": [1, 1], "text": True, "strict": 0.0, "tolerant": 0.0,
-                                             "word_delta_pt": 0.0})
+                                             "tolerant_pages": [0.0], "word_delta_pt": 0.0, "words_close": 3})
+
+    def test_words_close_counts_words_matched_by_subsequence(self):
+        # A dropped word makes the sequences differ (word_delta_pt inf) but the other two still
+        # match Chromium's and sit within 0.5 pt.
+        result = self.score(self.changed(lambda page, _: page["words"].pop(0)))
+        self.assertEqual(result["word_delta_pt"], math.inf)
+        self.assertEqual(result["words_close"], 2)
+
+        def drop_and_move(page, _):
+            page["words"].pop(0)
+            page["words"][0]["box"] = [36, 5, 56, 12]
+
+        result = self.score(self.changed(drop_and_move))
+        self.assertEqual(result["words_close"], 1)
+
+    def test_tolerant_is_also_kept_per_page(self):
+        two = json.loads(json.dumps(SCENE))
+        two["pages"].append(json.loads(json.dumps(two["pages"][0])))
+        changed = json.loads(json.dumps(two))
+        changed["pages"][1]["pixels"] = [[70, 40, [0, 0, 0]]]
+        result = chromium.score_pdfs(self.pdf("candidate", changed), self.pdf("reference", two), FakePoppler())
+        self.assertEqual(result["tolerant_pages"], [0.0, 1 / (WIDTH * HEIGHT)])
+        self.assertEqual(result["tolerant"], 1 / (2 * WIDTH * HEIGHT))
 
     def test_one_pixel_changes_strict_only(self):
         result = self.score(self.changed(lambda page, _: page.update(pixels=[[70, 40, [245, 245, 245]]])))
@@ -179,6 +208,36 @@ class ScoreTest(unittest.TestCase):
         self.assertEqual(pixels.score(a, b, 32), (1, 1, 2))
 
 
+def entry(**changes):
+    base = {"pages": [1, 1], "text": True, "strict": 0.0, "tolerant": 0.0, "tolerant_pages": [0.0, 0.0],
+            "word_delta_pt": 0.0, "words_close": 10}
+    return {**base, **changes}
+
+
+class RuleTest(unittest.TestCase):
+    """regressions() and merged() on recorded entries."""
+
+    def test_a_local_change_fails_on_its_page_even_when_the_pool_stays_inside(self):
+        new = entry(tolerant=0.00015, tolerant_pages=[0.0, 0.0003])
+        found = chromium.regressions(entry(), new)
+        self.assertEqual(len(found), 1, found)
+        self.assertIn("p2 tolerant", found[0])
+
+    def test_fewer_close_words_fail(self):
+        self.assertIn("words_close 9 < 10", "; ".join(chromium.regressions(entry(), entry(words_close=9))))
+
+    def test_page_counts_further_apart_fail(self):
+        self.assertTrue(chromium.regressions(entry(pages=[2, 1]), entry(pages=[3, 1])))
+        self.assertFalse(chromium.regressions(entry(pages=[3, 1]), entry(pages=[2, 1])))
+
+    def test_merged_keeps_the_better_value_of_each_measure(self):
+        old = entry(strict=0.01, tolerant=0.0300, tolerant_pages=[0.03, 0.03], word_delta_pt=0.1, words_close=10)
+        new = entry(strict=0.02, tolerant=0.0100, tolerant_pages=[0.0301, 0.0], word_delta_pt=0.3, words_close=12)
+        merged = chromium.merged(old, new)
+        self.assertEqual((merged["strict"], merged["tolerant"], merged["tolerant_pages"], merged["word_delta_pt"],
+                          merged["words_close"]), (0.01, 0.01, [0.03, 0.0], 0.1, 12))
+
+
 class GateTest(unittest.TestCase):
     def setUp(self):
         self.dir = pathlib.Path(self.enterContext(tempfile.TemporaryDirectory()))
@@ -189,8 +248,13 @@ class GateTest(unittest.TestCase):
         source = self.dir / "fx.html"
         source.write_text(json.dumps(SCENE))
         (self.references / "fx.pdf").write_text(json.dumps(SCENE))
+        self.fonts = self.dir / "fonts"
+        self.fonts.mkdir()
+        (self.fonts / "A.ttf").write_bytes(b"font a")
+        (self.fonts / "B.ttf").write_bytes(b"font b")
         (self.references / "VERSION.json").write_text(json.dumps(
-            {"gotenberg": "9.10.3", "chromium": "156.0.0.0", "image": "gotenberg/gotenberg:9.10.3@sha256:00"}))
+            {"gotenberg": "9.10.3", "chromium": "156.0.0.0", "image": "gotenberg/gotenberg:9.10.3@sha256:00",
+             "fonts": chromium.fonts_digest(self.fonts)}))
         self.fixtures = [{"id": "fx", "kind": "html", "path": str(source), "data": None, "chromium": True}]
 
     def renderer(self, modes=""):
@@ -205,6 +269,7 @@ class GateTest(unittest.TestCase):
         with contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
             code = chromium.main(list(argv), poppler=FakePoppler(), fixtures=self.fixtures,
                                  baseline_path=self.baseline, reference_dir=self.references, out=self.out,
+                                 fonts_dir=self.fonts,
                                  env={"PRESSJET_FIDELITY_CONTAINER": "1"} if env is None else env)
         return code, stdout.getvalue(), stderr.getvalue()
 
@@ -301,6 +366,35 @@ class GateTest(unittest.TestCase):
         self.assertEqual(code, 0, output)
         self.assertIn("fx ok ratcheted text now the same", self.line(output))
         self.assertTrue(json.loads(self.baseline.read_text())["fixtures"]["fx"]["text"])
+
+    def test_ratchet_keeps_a_measure_that_got_worse_within_its_margin(self):
+        # The bar is fixed (tolerant improves); a word moved 0.2 pt, inside the 0.25 pt margin.
+        self.record("colour")
+        code, output, _ = self.run_tool("ratchet", self.renderer("nudge_word"))
+        self.assertEqual(code, 0, output)
+        self.assertIn("fx ok ratcheted", self.line(output))
+        recorded = json.loads(self.baseline.read_text())["fixtures"]["fx"]
+        self.assertEqual((recorded["tolerant"], recorded["word_delta_pt"]), (0.0, 0.0))
+
+    def test_check_fails_when_page_counts_move_further_apart(self):
+        self.record("extra_page")
+        code, output, _ = self.run_tool("check", self.renderer("two_extra_pages"))
+        self.assertEqual(code, 1, output)
+        self.assertIn("pages 3 != 1 (were 2 != 1)", self.line(output))
+
+    def test_check_fails_when_close_words_are_lost(self):
+        self.record("drop_word")
+        code, output, _ = self.run_tool("check", self.renderer("drop_word+move_word"))
+        self.assertEqual(code, 1, output)
+        self.assertIn("words_close 1 < 2", self.line(output))
+
+    def test_check_fails_every_fixture_when_the_fonts_changed(self):
+        self.record()
+        (self.fonts / "B.ttf").write_bytes(b"font b, revised")
+        for command in ("check", "ratchet", "record"):
+            code, output, _ = self.run_tool(command, self.renderer())
+            self.assertEqual(code, 1, output)
+            self.assertIn("fx fail references were rendered with other fonts", self.line(output))
 
     def test_ratchet_leaves_an_unchanged_fixture(self):
         self.record("colour")
@@ -408,6 +502,26 @@ class ReferenceTest(unittest.TestCase):
             self.assertTrue(failed)
             self.assertEqual(out.getvalue().strip(), "a error HTTP 500: chromium crashed")
             self.assertFalse((tmp / "reference/a.pdf").exists())
+
+    def test_fonts_digest_covers_names_and_contents_in_order(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = pathlib.Path(tmp)
+            (tmp / "B.ttf").write_bytes(b"b")
+            (tmp / "A.ttf").write_bytes(b"a")
+            (tmp / "OFL.txt").write_text("not a font")
+            first = chromium.fonts_digest(tmp)
+            self.assertRegex(first, r"^[0-9a-f]{64}$")
+            (tmp / "OFL.txt").write_text("still not a font")
+            self.assertEqual(chromium.fonts_digest(tmp), first)
+            (tmp / "A.ttf").rename(tmp / "C.ttf")
+            self.assertNotEqual(chromium.fonts_digest(tmp), first)
+
+    def test_version_record_carries_the_fonts_digest(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            (pathlib.Path(tmp) / "A.ttf").write_bytes(b"a")
+            versions = chromium.version_record("9.10.3", "156.0.8078.108", pathlib.Path(tmp))
+            self.assertEqual(set(versions), {"gotenberg", "chromium", "image", "fonts"})
+            self.assertEqual(versions["fonts"], chromium.fonts_digest(pathlib.Path(tmp)))
 
     def test_chromium_version_is_parsed(self):
         self.assertEqual(chromium.parse_chromium_version("Chromium 156.0.8078.108 built on Debian GNU/Linux 13\n"),

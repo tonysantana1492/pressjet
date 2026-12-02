@@ -13,6 +13,8 @@ its reference, print a `#` header with the poppler version and one line per fixt
 `id status detail`, and exit non-zero when any fixture fails. See README.md, "Gate B".
 """
 import argparse
+import difflib
+import hashlib
 import json
 import math
 import os
@@ -44,6 +46,9 @@ RESOLUTION = golden.RESOLUTION
 CHANNEL = 32
 TOLERANT_MARGIN = 0.0002
 WORD_MARGIN = 0.25
+# `words_close` counts matched words whose box edges all lie within WORD_CLOSE points of Chromium's;
+# `check` fails a fixture when it falls.
+WORD_CLOSE = 0.5
 
 # The Gotenberg form: the CSS page size and backgrounds printed. No margin fields: a fixture's
 # @page margins apply, and one without them gets Gotenberg's defaults (Chromium's print margins,
@@ -58,13 +63,19 @@ FORM = {
 
 
 def score_pdfs(candidate, reference, poppler, review_prefix=None):
-    """The candidate's distance from the reference: {"pages": [candidate, reference], "text": bool,
-    "strict": float, "tolerant": float, "word_delta_pt": float}. `strict` and `tolerant` are
-    fractions of pixels over the pages both have; `text` is whether the whole text, whitespace
-    collapsed, is the same; `word_delta_pt` is the largest box-edge difference of words matched in
-    reading order page by page (inf when the pages' word sequences differ). With `review_prefix`
-    every compared page gets `<review_prefix>-p<n>-chromium.png` (reference, candidate, and the
-    reference faded with the pixels counted in `tolerant` in red)."""
+    """The candidate's distance from the reference:
+
+    - `pages`: [candidate, reference] page counts;
+    - `text`: whether the whole text, whitespace collapsed, is the same;
+    - `strict`, `tolerant`: fractions of pixels differing at all, and by more than CHANNEL in some
+      channel, over the pages both have; `tolerant_pages`: `tolerant` of each of those pages;
+    - `word_delta_pt`: the largest box-edge difference of words matched in reading order page by
+      page, inf when the pages' word sequences differ (for information);
+    - `words_close`: on the pages both have, how many words of the longest common subsequence of
+      the two word sequences lie within WORD_CLOSE points of Chromium's (every edge).
+
+    With `review_prefix` every compared page gets `<review_prefix>-p<n>-chromium.png` (reference,
+    candidate, and the reference faded with the pixels counted in `tolerant` in red)."""
     cand_pages, ref_pages = poppler.pages(candidate), poppler.pages(reference)
     same_text = " ".join("".join(poppler.text(candidate)).split()) == " ".join("".join(poppler.text(reference)).split())
 
@@ -72,19 +83,25 @@ def score_pdfs(candidate, reference, poppler, review_prefix=None):
     word_delta = 0.0
     if cand_pages != ref_pages or len(cand_words) != len(ref_words):
         word_delta = math.inf
+    close = 0
     for a, b in zip(ref_words, cand_words):
-        if [w[0] for w in a] != [w[0] for w in b]:
+        ta, tb = [w[0] for w in a], [w[0] for w in b]
+        if ta != tb:
             word_delta = math.inf
-            break
-        for x, y in zip(a, b):
-            word_delta = max(word_delta, max(abs(x[i] - y[i]) for i in range(1, 5)))
+        elif not math.isinf(word_delta):
+            for x, y in zip(a, b):
+                word_delta = max(word_delta, _edge(x, y))
+        for block in difflib.SequenceMatcher(None, ta, tb, autojunk=False).get_matching_blocks():
+            close += sum(_edge(a[block.a + k], b[block.b + k]) <= WORD_CLOSE for k in range(block.size))
 
     strict = tolerant = total = 0
+    pages = []
     for number in range(1, min(cand_pages, ref_pages) + 1):
         a, b = poppler.raster(reference, number), poppler.raster(candidate, number)
         mask = pixels.Mask(max(a.width, b.width), max(a.height, b.height)) if review_prefix else None
         s, t, n = pixels.score(a, b, CHANNEL, mask)
         strict, tolerant, total = strict + s, tolerant + t, total + n
+        pages.append(t / n if n else 0.0)
         if review_prefix is not None:
             pixels.write_png(f"{review_prefix}-p{number}-chromium.png", pixels.review(a, b, mask))
     return {
@@ -92,37 +109,83 @@ def score_pdfs(candidate, reference, poppler, review_prefix=None):
         "text": same_text,
         "strict": strict / total if total else 0.0,
         "tolerant": tolerant / total if total else 0.0,
+        "tolerant_pages": pages,
         "word_delta_pt": word_delta,
+        "words_close": close,
     }
+
+
+def _edge(x, y):
+    """The largest difference between the edges of two word boxes, in points."""
+    return max(abs(x[i] - y[i]) for i in range(1, 5))
+
+
+def _apart(pages):
+    return abs(pages[0] - pages[1])
+
+
+def _pages(pages):
+    return f"{pages[0]} = {pages[1]}" if pages[0] == pages[1] else f"{pages[0]} != {pages[1]}"
 
 
 def regressions(old, new):
     """How `new` looks further from Chromium than the recorded `old`; empty when it does not."""
     found = []
-    if old["pages"][0] == old["pages"][1] and new["pages"][0] != new["pages"][1]:
-        found.append(f"pages {new['pages'][0]} != {new['pages'][1]} (were equal)")
+    if _apart(new["pages"]) > _apart(old["pages"]):
+        was = "equal" if _apart(old["pages"]) == 0 else _pages(old["pages"])
+        found.append(f"pages {_pages(new['pages'])} (were {was})")
     if old["text"] and not new["text"]:
         found.append("text differs (was the same)")
+    if new["words_close"] < old["words_close"]:
+        found.append(f"words_close {new['words_close']} < {old['words_close']}")
     if _worse(old["word_delta_pt"], new["word_delta_pt"], WORD_MARGIN):
         found.append(f"word_delta_pt {_pt(new['word_delta_pt'])} > {_pt(old['word_delta_pt'])} + {WORD_MARGIN}")
     if _worse(old["tolerant"], new["tolerant"], TOLERANT_MARGIN):
         found.append(f"tolerant {new['tolerant']:.4%} > {old['tolerant']:.4%} + {TOLERANT_MARGIN:.2%}")
+    grown = [(n - o, number, o, n) for number, (o, n) in enumerate(zip(old["tolerant_pages"], new["tolerant_pages"]), 1)
+             if _worse(o, n, TOLERANT_MARGIN)]
+    if grown:
+        _, number, o, n = max(grown)
+        more = f" (and {len(grown) - 1} more pages)" if len(grown) > 1 else ""
+        found.append(f"p{number} tolerant {n:.4%} > {o:.4%} + {TOLERANT_MARGIN:.2%}{more}")
     return found
 
 
 def improvements(old, new):
-    """What the ratchet records: page counts or text that now match Chromium and did not, and
-    `tolerant` or `word_delta_pt` improved beyond their margins."""
+    """What makes the ratchet record a fixture: page counts closer to Chromium's, text that now
+    matches, more words close, or `tolerant` (overall or on a page) or `word_delta_pt` improved
+    beyond its margin."""
     found = []
-    if old["pages"][0] != old["pages"][1] and new["pages"][0] == new["pages"][1]:
-        found.append(f"pages {new['pages'][0]} = {new['pages'][1]} (were {old['pages'][0]} != {old['pages'][1]})")
+    if _apart(new["pages"]) < _apart(old["pages"]):
+        found.append(f"pages {_pages(new['pages'])} (were {_pages(old['pages'])})")
     if not old["text"] and new["text"]:
         found.append("text now the same")
+    if new["words_close"] > old["words_close"]:
+        found.append(f"words_close {old['words_close']} -> {new['words_close']}")
     if _worse(new["tolerant"], old["tolerant"], TOLERANT_MARGIN):
         found.append(f"tolerant {old['tolerant']:.4%} -> {new['tolerant']:.4%}")
+    better = sum(_worse(n, o, TOLERANT_MARGIN) for o, n in zip(old["tolerant_pages"], new["tolerant_pages"]))
+    if better:
+        found.append(f"tolerant better on {better} page{'s' if better > 1 else ''}")
     if _worse(new["word_delta_pt"], old["word_delta_pt"], WORD_MARGIN):
         found.append(f"word_delta_pt {_pt(old['word_delta_pt'])} -> {_pt(new['word_delta_pt'])}")
     return found
+
+
+def merged(old, new):
+    """The entry the ratchet records when nothing got worse: page counts and text from `new`, and
+    the better of the two for every measure, so one that got worse within its margin is not
+    written back."""
+    pages = [min(o, n) for o, n in zip(old["tolerant_pages"], new["tolerant_pages"])]
+    return {
+        "pages": new["pages"],
+        "text": new["text"],
+        "strict": min(old["strict"], new["strict"]),
+        "tolerant": min(old["tolerant"], new["tolerant"]),
+        "tolerant_pages": pages + new["tolerant_pages"][len(pages):],
+        "word_delta_pt": min(old["word_delta_pt"], new["word_delta_pt"]),
+        "words_close": max(old["words_close"], new["words_close"]),
+    }
 
 
 def _worse(old, new, margin):
@@ -139,28 +202,65 @@ def _pt(value):
 def summary(score):
     pages = score["pages"]
     return (f"pages {pages[0]}/{pages[1]} text {'same' if score['text'] else 'differs'} "
-            f"strict {score['strict']:.4%} tolerant {score['tolerant']:.4%} words {_pt(score['word_delta_pt'])} pt")
+            f"strict {score['strict']:.4%} tolerant {score['tolerant']:.4%} "
+            f"(worst page {max(score['tolerant_pages'], default=0.0):.4%}) "
+            f"words_close {score['words_close']} words {_pt(score['word_delta_pt'])} pt")
+
+
+FIELDS = ("pages", "text", "strict", "tolerant", "tolerant_pages", "word_delta_pt", "words_close")
 
 
 def to_json(score, reference_hash):
-    entry = {"reference": reference_hash, "pages": score["pages"], "text": score["text"],
-             "strict": round(score["strict"], 8), "tolerant": round(score["tolerant"], 8)}
     word = score["word_delta_pt"]
-    entry["word_delta_pt"] = "inf" if math.isinf(word) else round(word, 4)
-    return entry
+    return {"reference": reference_hash, "pages": score["pages"], "text": score["text"],
+            "strict": round(score["strict"], 8), "tolerant": round(score["tolerant"], 8),
+            "tolerant_pages": [round(value, 8) for value in score["tolerant_pages"]],
+            "word_delta_pt": "inf" if math.isinf(word) else round(word, 4), "words_close": score["words_close"]}
 
 
 def from_json(entry):
+    missing = [field for field in FIELDS if field not in entry]
+    if missing:
+        raise ValueError(f"baseline entry lacks {', '.join(missing)}; run chromium.py record")
     return {**entry, "word_delta_pt": float(entry["word_delta_pt"])}
+
+
+def fonts_digest(fonts_dir):
+    """sha256 over the bundled fonts: each *.ttf, sorted by name, as its name and its sha256."""
+    digest = hashlib.sha256()
+    for path in sorted(pathlib.Path(fonts_dir).glob("*.ttf")):
+        digest.update(f"{path.name}\0{hashlib.sha256(path.read_bytes()).hexdigest()}\n".encode())
+    return digest.hexdigest()
 
 
 # The gate -------------------------------------------------------------------------------------
 
 
 class Gate:
-    def __init__(self, fixtures, baseline_path, reference_dir, out, poppler):
+    def __init__(self, fixtures, baseline_path, reference_dir, out, poppler, fonts_dir=FONTS):
         self.fixtures, self.baseline_path = fixtures, pathlib.Path(baseline_path)
         self.reference_dir, self.out, self.poppler = pathlib.Path(reference_dir), pathlib.Path(out), poppler
+        self.fonts_dir = pathlib.Path(fonts_dir)
+
+    def stale_fonts(self):
+        """Why the references no longer stand for the bundled fonts, or None when they do."""
+        versions = self.versions()
+        recorded = (versions or {}).get("fonts")
+        current = fonts_digest(self.fonts_dir)
+        if recorded is None:
+            return "references were rendered with other fonts (VERSION.json records none); run chromium.py reference"
+        if recorded != current:
+            return (f"references were rendered with other fonts (VERSION.json {recorded[:12]}, "
+                    f"{self.fonts_dir.name} {current[:12]}); run chromium.py reference, then record")
+        return None
+
+    def refuse_stale_fonts(self):
+        """Fails every fixture when the references were rendered with other fonts; returns True then."""
+        reason = self.stale_fonts()
+        if reason:
+            for fixture in self.covered():
+                print(f"{fixture['id']} fail {reason}")
+        return reason is not None
 
     def covered(self):
         """Fixtures Gate B scores: every `chromium: true` fixture and every html fixture."""
@@ -236,6 +336,9 @@ class Gate:
         return results, failed
 
     def record(self, binary):
+        if self.refuse_stale_fonts():
+            print("# chromium-baseline.json not written")
+            return 1
         fixtures, failed = {}, False
         for fixture, score, digest, status, detail in self.scores(binary):
             print(f"{fixture['id']} {status} {detail}", flush=True)
@@ -250,25 +353,31 @@ class Gate:
         return 0
 
     def compare(self, binary, ratchet):
+        if self.refuse_stale_fonts():
+            return 1
         baseline = self.load()
         failed, changed = self.stale(baseline), False
         entries = baseline["fixtures"]
         for fixture, score, digest, status, detail in self.scores(binary):
             name = fixture["id"]
-            entry = entries.get(name)
+            entry, old = entries.get(name), None
             if status == "ok" and entry is None:
                 status, detail = "fail", "no baseline entry; run chromium.py record"
             elif status == "ok" and entry["reference"] != digest:
                 status, detail = "fail", "reference changed since chromium-baseline.json was recorded; run record"
             elif status == "ok":
-                old = from_json(entry)
+                try:
+                    old = from_json(entry)
+                except ValueError as error:
+                    old, status, detail = None, "fail", str(error)
+            if old is not None:
                 worse = regressions(old, score)
                 better = improvements(old, score)
                 if worse:
                     status, detail = "fail", "; ".join(worse)
                     self.review(fixture)
                 elif ratchet and better:
-                    entries[name] = to_json(score, digest)
+                    entries[name] = to_json(merged(old, score), digest)
                     changed = True
                     detail = "ratcheted " + "; ".join(better)
                 elif ratchet:
@@ -322,6 +431,11 @@ def write_references(fixtures, reference_dir, convert):
         partial.replace(reference_dir / f"{name}.pdf")
         print(f"{name} ok {len(pdf)} bytes", flush=True)
     return failed
+
+
+def version_record(gotenberg, chromium, fonts_dir=FONTS):
+    """VERSION.json: the Gotenberg and Chromium versions, the pinned image and the fonts digest."""
+    return {"gotenberg": gotenberg, "chromium": chromium, "image": pinned_image(), "fonts": fonts_digest(fonts_dir)}
 
 
 def pinned_image():
@@ -380,7 +494,7 @@ def reference(fixtures, reference_dir=REFERENCE):
     if failed:
         print("# VERSION.json not written")
         return 1
-    versions = {"gotenberg": gotenberg, "chromium": chromium, "image": pinned_image()}
+    versions = version_record(gotenberg, chromium)
     (pathlib.Path(reference_dir) / "VERSION.json").write_text(json.dumps(versions, indent=2) + "\n", encoding="utf-8")
     print(f"# gotenberg {gotenberg}, chromium {chromium}")
     return 0
@@ -404,7 +518,7 @@ def _wait_until_up(base, timeout=90):
 
 
 def main(argv=None, *, poppler=None, fixtures=None, baseline_path=BASELINE, reference_dir=REFERENCE, out=None,
-         env=None):
+         env=None, fonts_dir=FONTS):
     env = os.environ if env is None else env
     parser = argparse.ArgumentParser(prog="chromium.py")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -436,7 +550,7 @@ def main(argv=None, *, poppler=None, fixtures=None, baseline_path=BASELINE, refe
         return 2
 
     poppler = poppler or golden.Poppler()
-    gate = Gate(fixtures, baseline_path, reference_dir, out, poppler)
+    gate = Gate(fixtures, baseline_path, reference_dir, out, poppler, fonts_dir)
     recorded = gate.load()
     header = f"# chromium.py {args.command}; poppler {poppler.version()}"
     if recorded["poppler"] and recorded["poppler"] != poppler.version():
@@ -446,6 +560,8 @@ def main(argv=None, *, poppler=None, fixtures=None, baseline_path=BASELINE, refe
         header += f"; references: gotenberg {versions.get('gotenberg')}, chromium {versions.get('chromium')}"
     if args.allow_host_poppler:
         header += "; host poppler allowed"
+    if args.command == "score" and gate.stale_fonts():
+        header += "; " + gate.stale_fonts()
     print(header, flush=True)
 
     if args.command == "score":
