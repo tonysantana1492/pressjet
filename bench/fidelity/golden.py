@@ -1,7 +1,7 @@
 """Gate A: the candidate's PDFs are the recorded bytes, or look the same as the baseline's.
 
     bench/fidelity/run.sh bench/fidelity/golden.py record <pressjet-bin>
-    bench/fidelity/run.sh bench/fidelity/golden.py check <pressjet-bin> --require bytes|visual
+    bench/fidelity/run.sh bench/fidelity/golden.py check <pressjet-bin> --require bytes|visual|tree
     bench/fidelity/run.sh bench/fidelity/golden.py accept-bytes <pressjet-bin>
     bench/fidelity/run.sh bench/fidelity/golden.py accept-visual <pressjet-bin> --fixture <id> --reason <text>
     bench/fidelity/golden.py baseline <commit>          (on the host: needs git and Docker)
@@ -225,15 +225,35 @@ class Gate:
             command = [binary, "template", "render", fixture["path"], fixture["data"], str(target)]
         else:
             command = [binary, "render", fixture["path"], "-o", str(target), "--quiet"]
+        result, error = self.run(binary, command)
+        if error is None and not target.is_file():
+            error = f"exit status {result.returncode}"
+        return (None, error) if error else (target, None)
+
+    @staticmethod
+    def run(binary, command):
+        """Runs `command` without PRESSJET_* variables; returns (result, error)."""
         env = {key: value for key, value in os.environ.items() if not key.startswith("PRESSJET_")}
         try:
-            result = subprocess.run(command, capture_output=True, text=True, env=env, timeout=600)
+            result = subprocess.run(command, capture_output=True, env=env, timeout=600)
         except (OSError, subprocess.TimeoutExpired) as error:
             return None, f"cannot run {binary}: {error}"
-        if result.returncode != 0 or not target.is_file():
-            lines = result.stderr.strip().splitlines()
-            return None, lines[0] if lines else f"exit status {result.returncode}"
-        return target, None
+        if result.returncode != 0:
+            lines = result.stderr.decode(errors="replace").strip().splitlines()
+            return result, lines[0] if lines else f"exit status {result.returncode}"
+        return result, None
+
+    def tree(self, binary, fixture, role):
+        """The native JSON tree `pressjet compile` prints for an html fixture, saved as
+        out/golden/<role>/<id>.tree.json; returns (sha256, error)."""
+        binary = str(pathlib.Path(binary).resolve())
+        result, error = self.run(binary, [binary, "compile", fixture["path"]])
+        if error:
+            return None, error
+        target = self.out / "golden" / role / f"{fixture['id']}.tree.json"
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(result.stdout)
+        return hashlib.sha256(result.stdout).hexdigest(), None
 
     # golden.json --------------------------------------------------------------------------------
 
@@ -265,7 +285,20 @@ class Gate:
                 print(f"{fixture['id']} fail nondeterministic {a[:12]} != {b[:12]}")
                 failed = True
                 continue
-            fixtures[fixture["id"]] = {"baseline": BASELINE, "pdf": a}
+            entry = {"baseline": BASELINE, "pdf": a}
+            if fixture["kind"] == "html":
+                one, error = self.tree(binary, fixture, "record-1")
+                two, error = (None, error) if error else self.tree(binary, fixture, "record-2")
+                if error:
+                    print(f"{fixture['id']} error {error}")
+                    failed = True
+                    continue
+                if one != two:
+                    print(f"{fixture['id']} fail nondeterministic tree {one[:12]} != {two[:12]}")
+                    failed = True
+                    continue
+                entry["tree"] = one
+            fixtures[fixture["id"]] = entry
             print(f"{fixture['id']} ok {a[:12]}")
         if failed:
             print("# golden.json not written")
@@ -320,6 +353,25 @@ class Gate:
         return "ok", (f"visual {result.pages} pages, pixels {result.page_fraction:.4%}, "
                       f"tile {result.tile_fraction:.1%}, ink {result.band:.0f}, words {result.word_shift:.3f} pt")
 
+    def verify_tree(self, binary, golden):
+        """Compares only the compiled tree of every html fixture; yields (fixture, status, detail)."""
+        for fixture in self.fixtures:
+            if fixture["kind"] != "html":
+                yield fixture, "ok", "not an html fixture"
+                continue
+            entry = golden["fixtures"].get(fixture["id"])
+            digest, error = self.tree(binary, fixture, "candidate")
+            if error:
+                yield fixture, "error", error
+            elif entry is None:
+                yield fixture, "fail", "no golden entry; run record"
+            elif "tree" not in entry:
+                yield fixture, "fail", "no tree hash; run record"
+            elif digest == entry["tree"]:
+                yield fixture, "ok", "tree"
+            else:
+                yield fixture, "fail", f"tree {digest[:12]} != {entry['tree'][:12]}"
+
     def stale(self, golden):
         """Reports golden.json entries whose fixture is no longer in the corpus."""
         ids = {fixture["id"] for fixture in self.fixtures}
@@ -331,7 +383,11 @@ class Gate:
     def check(self, binary, require):
         golden = self.load()
         failed = self.stale(golden)
-        for fixture, _, status, detail in self.verify(binary, require, golden):
+        if require == "tree":
+            results = self.verify_tree(binary, golden)
+        else:
+            results = ((fixture, status, detail) for fixture, _, status, detail in self.verify(binary, require, golden))
+        for fixture, status, detail in results:
             print(f"{fixture['id']} {status} {detail}")
             failed |= status != "ok"
         return 1 if failed else 0
@@ -343,9 +399,20 @@ class Gate:
             print(f"{fixture['id']} {status} {detail}")
             if status != "ok":
                 failed = True
-            elif detail != "bytes":
-                golden["fixtures"][fixture["id"]]["pdf"] = sha256(candidate)
+                continue
+            entry = golden["fixtures"][fixture["id"]]
+            if detail != "bytes":
+                entry["pdf"] = sha256(candidate)
                 changed = True
+            if fixture["kind"] == "html":
+                # The tree moves only together with a PDF that passed, never on its own.
+                digest, error = self.tree(binary, fixture, "candidate")
+                if error:
+                    print(f"{fixture['id']} error tree: {error}")
+                    failed = True
+                elif entry.get("tree") != digest:
+                    entry["tree"] = digest
+                    changed = True
         if changed:
             self.save(golden)
         return 1 if failed else 0
@@ -363,8 +430,13 @@ class Gate:
             print(f"{fixture_id} error {error}")
             return 1
         digest = sha256(candidate)
-        golden["fixtures"][fixture_id] = {"baseline": commit, "pdf": digest, "baseline_pdf": digest,
-                                          "reason": reason}
+        entry = {"baseline": commit, "pdf": digest, "baseline_pdf": digest, "reason": reason}
+        if fixture["kind"] == "html":
+            entry["tree"], error = self.tree(binary, fixture, "candidate")
+            if error:
+                print(f"{fixture_id} error tree: {error}")
+                return 1
+        golden["fixtures"][fixture_id] = entry
         if golden["poppler"] is None:
             golden["poppler"] = self.poppler.version()
         self.save(golden)
@@ -456,7 +528,7 @@ def main(argv=None, *, poppler=None, fixtures=None, golden_path=GOLDEN, out=None
         command.add_argument("binary")
         command.add_argument("--allow-host-poppler", action="store_true",
                              help="run with this machine's poppler instead of the pinned image's")
-    commands["check"].add_argument("--require", choices=("bytes", "visual"), required=True)
+    commands["check"].add_argument("--require", choices=("bytes", "visual", "tree"), required=True)
     commands["accept-visual"].add_argument("--fixture", required=True)
     commands["accept-visual"].add_argument("--reason", required=True)
     args = parser.parse_args(argv)

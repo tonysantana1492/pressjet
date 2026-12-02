@@ -50,6 +50,8 @@ FAKE_RENDERER = textwrap.dedent("""\
     args = sys.argv[1:]
     if args[0] == "template":
         source, out = args[2], args[4]
+    elif args[0] == "compile":
+        source, out = args[1], None
     else:
         source, out = args[1], args[args.index("-o") + 1]
     if MODE == "fail":
@@ -57,6 +59,10 @@ FAKE_RENDERER = textwrap.dedent("""\
         sys.exit(1)
     scene = json.load(open(source))
     page = scene["pages"][0]
+    if MODE == "tree":
+        scene["tree"] = {{"children": ["a different tree"]}}  # the same look, another compiled document
+    elif MODE == "random_tree" and out is None:  # only the compiled tree varies
+        scene["tree"] = {{"nonce": os.urandom(8).hex()}}
     if MODE == "bytes":
         scene["producer"] = "a different producer string"
     elif MODE == "noise":
@@ -80,6 +86,9 @@ FAKE_RENDERER = textwrap.dedent("""\
         scene["pages"].append(json.loads(json.dumps(page)))
     elif MODE == "random":
         scene["nonce"] = os.urandom(8).hex()
+    if out is None:
+        json.dump(scene.get("tree"), sys.stdout, sort_keys=True)
+        sys.exit(0)
     with open(out, "w") as f:
         json.dump(scene, f, sort_keys=True)
 """)
@@ -332,6 +341,78 @@ class GateTest(unittest.TestCase):
             code, output, _ = self.check(mode, "visual")
             self.assertEqual(code, 1, output)
             self.assertIn("fx fail p1 pixels", self.line(output))
+
+    def with_html_fixture(self):
+        """The corpus gains an html fixture `page` beside the json fixture `fx`."""
+        source = self.dir / "page.html"
+        source.write_text(json.dumps({**SCENE, "tree": {"children": ["a tree"]}}))
+        self.fixtures.append({"id": "page", "kind": "html", "path": str(source), "data": None, "chromium": False})
+
+    def tree_entry(self, fixture="page"):
+        return json.loads(self.golden.read_text())["fixtures"][fixture]
+
+    def test_tree_level_ignores_pdf_and_fails_on_tree_change(self):
+        self.with_html_fixture()
+        self.record()
+        # The PDF looks different but the compiled tree is the same: the html compiler is unchanged.
+        code, output, _ = self.check("colour", "tree")
+        self.assertEqual(code, 0, output)
+        self.assertEqual(self.line(output, "page"), "page ok tree")
+        # The tree differs while the PDF looks the same: the compiler changed.
+        code, output, _ = self.check("tree", "tree")
+        self.assertEqual(code, 1, output)
+        self.assertTrue(self.line(output, "page").startswith("page fail tree "), output)
+        # Fixtures that do not go through the html compiler are not part of this gate.
+        self.assertEqual(self.line(output, "fx"), "fx ok not an html fixture")
+        self.assertEqual(self.check("tree", "visual")[0], 0)
+
+    def test_tree_level_reports_a_compile_error_and_a_missing_hash(self):
+        self.with_html_fixture()
+        self.record()
+        code, output, _ = self.check("fail", "tree")
+        self.assertEqual(code, 1, output)
+        self.assertEqual(self.line(output, "page"), "page error pressjet: the layout cannot be built")
+        golden_json = json.loads(self.golden.read_text())
+        del golden_json["fixtures"]["page"]["tree"]
+        self.golden.write_text(json.dumps(golden_json))
+        code, output, _ = self.check("same", "tree")
+        self.assertEqual(code, 1, output)
+        self.assertIn("page fail no tree hash; run record", output)
+
+    def test_record_stores_the_tree_hash_of_html_fixtures_only(self):
+        self.with_html_fixture()
+        self.record()
+        self.assertNotIn("tree", self.tree_entry("fx"))
+        expected = hashlib.sha256((self.out / "golden/record-1/page.tree.json").read_bytes()).hexdigest()
+        self.assertEqual(self.tree_entry()["tree"], expected)
+
+    def test_record_refuses_a_nondeterministic_tree(self):
+        self.with_html_fixture()
+        code, output, _ = self.run_tool("record", self.renderer("random_tree"))
+        self.assertEqual(code, 1, output)
+        self.assertTrue(self.line(output, "page").startswith("page fail nondeterministic tree "), output)
+        self.assertFalse(self.golden.exists())
+
+    def test_accept_bytes_takes_a_new_tree_only_with_an_equivalent_pdf(self):
+        self.with_html_fixture()
+        self.record()
+        before = self.golden.read_text()
+        code, output, _ = self.run_tool("accept-bytes", self.renderer("colour"))
+        self.assertEqual(code, 1, output)
+        self.assertEqual(self.golden.read_text(), before)
+        code, output, _ = self.run_tool("accept-bytes", self.renderer("tree"))
+        self.assertEqual(code, 0, output)
+        self.assertNotEqual(self.tree_entry()["tree"], json.loads(before)["fixtures"]["page"]["tree"])
+        self.assertEqual(self.check("tree", "tree")[0], 0)
+        self.assertEqual(self.check("tree", "bytes")[0], 0)
+
+    def test_accept_visual_takes_the_candidates_tree(self):
+        self.with_html_fixture()
+        self.record()
+        code, output, _ = self.run_tool("accept-visual", self.renderer("tree"), "--fixture", "page",
+                                        "--reason", "new tree", env=self.accept_env())
+        self.assertEqual(code, 0, output)
+        self.assertEqual(self.check("tree", "tree")[0], 0)
 
     def test_refuses_to_run_outside_the_pinned_container(self):
         code, _, error = self.run_tool("record", self.baseline, env={})

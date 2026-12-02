@@ -43,91 +43,113 @@
     },
     "notice": {
       "baseline": "c05ade5",
-      "pdf": "ffb1f346716a2c65ebc150128e5528b0424619159320de2a6e03f66e0ed1f1e9"
+      "pdf": "ffb1f346716a2c65ebc150128e5528b0424619159320de2a6e03f66e0ed1f1e9",
+      "tree": "8e7da861a6f646f7c15c4862ac90a7f7bcc4eaa97227ba39c03cfa087073be71"
     },
     "addendum": {
       "baseline": "c05ade5",
-      "pdf": "dab4a4ff187faebdd99ce8a962385bb03b90bdb9875586941c9706c2e4513e7d"
+      "pdf": "dab4a4ff187faebdd99ce8a962385bb03b90bdb9875586941c9706c2e4513e7d",
+      "tree": "b8bcdd29a67fd6b3194044983881266a00119973f784a61e3e3490b5c401f7c0"
     },
     "lease10": {
       "baseline": "c05ade5",
-      "pdf": "e7ed61e6e01b73d864250e39a2df37de14528d0b757d7db74933d7a49d9a71ce"
+      "pdf": "e7ed61e6e01b73d864250e39a2df37de14528d0b757d7db74933d7a49d9a71ce",
+      "tree": "2da5bbbfe78e12c5a6916c9b628edf8b2f248e55f1d1998248eb373df6d1c831"
     },
     "lease20": {
       "baseline": "c05ade5",
-      "pdf": "dd7e799c552a303a7140d92698af4eecede00444190b708e30ed7f0b47ceaafc"
+      "pdf": "dd7e799c552a303a7140d92698af4eecede00444190b708e30ed7f0b47ceaafc",
+      "tree": "3d5ea42ba7af1bb9e1f30f94974d2e917a92885c8c77f5875dbea53d568ccb6b"
     },
     "lease50": {
       "baseline": "c05ade5",
-      "pdf": "5cfd8f06b07ca2680af857faf4dd724dfe5aebbab4b8dfb7acbcbbf5dca7bd7e"
+      "pdf": "5cfd8f06b07ca2680af857faf4dd724dfe5aebbab4b8dfb7acbcbbf5dca7bd7e",
+      "tree": "6564b2f5070c5ea8504d71c0f3130bb27141b60091490d35a43fde7e9c866fcc"
     },
     "table-80-rows": {
       "baseline": "c05ade5",
-      "pdf": "3464bd2b3eaa60f68b9952f3cc246f82a1dbbc292b3f393095caf462f5c04f46"
+      "pdf": "3464bd2b3eaa60f68b9952f3cc246f82a1dbbc292b3f393095caf462f5c04f46",
+      "tree": "8b2d3ac656090c1bf51bc24a925fcdfde6c3a1ec9278520f06711c3db3a0e511"
     },
     "site-html": {
       "baseline": "c05ade5",
-      "pdf": "d3857f9fd2bd679cb2c06d521a5a2278bf1813e7ebd52064dd99eea3a6250c9c"
+      "pdf": "d3857f9fd2bd679cb2c06d521a5a2278bf1813e7ebd52064dd99eea3a6250c9c",
+      "tree": "705d95d59f0b175f81e476b5fc473a05b21b7b90cdfca8b6eda268eb264b26b6"
     },
     "statement": {
       "baseline": "c05ade5",
-      "pdf": "9baa8aa389851791e50bd920478619259e47b982bed41fccf07e28cb8a5aedae"
+      "pdf": "9baa8aa389851791e50bd920478619259e47b982bed41fccf07e28cb8a5aedae",
+      "tree": "bb92400adb2c21c76cc9d2f7624a3413c1758e90d8597f93a07ef1f70d1b2622"
     },
     "intake": {
       "baseline": "c05ade5",
-      "pdf": "50631d5b6f987c9964429dced69cf7b323374bf95cbf758740966f118a4dd8d4"
+      "pdf": "50631d5b6f987c9964429dced69cf7b323374bf95cbf758740966f118a4dd8d4",
+      "tree": "1fbd21aa67cf76be8c81532ec0aa3fa47784bc6945fc58574295032ce583ede5"
     },
     "simple-invoice": {
       "baseline": "c05ade5",
-      "pdf": "95ef356fbdf62d213176c58d41c3c232f57f7dc37b8f456badd9d4ad0ac27e6b"
+      "pdf": "95ef356fbdf62d213176c58d41c3c232f57f7dc37b8f456badd9d4ad0ac27e6b",
+      "tree": "21c7323ceb6c62bf08b4f430e01c2080213d83e17c802146eebb3ee9c92c98a8"
     },
     "table-auto-widths": {
       "baseline": "c05ade5",
-      "pdf": "cbf258501c563a6dddfe7092b9f4f9f26188c0783c529d9ade79a8b6786f5068"
+      "pdf": "cbf258501c563a6dddfe7092b9f4f9f26188c0783c529d9ade79a8b6786f5068",
+      "tree": "22ab6848ab68ea6d54495b71d3dda7b53973de3043fdd11e315566721cae71e6"
     },
     "table-rowspan": {
       "baseline": "c05ade5",
-      "pdf": "3714586488948db9601d6735c3d27afad7701987b083f4b0f7c5bed02910480f"
+      "pdf": "3714586488948db9601d6735c3d27afad7701987b083f4b0f7c5bed02910480f",
+      "tree": "bf4bf10c5da0dfeb23ef80eb7dc6b57b960c7cb0f0db54603c7a05ae04af7997"
     },
     "table-page-break": {
       "baseline": "c05ade5",
-      "pdf": "21efab5ef59cf9b1c2989d957eb070921b13c1785fcafa4c6454983a56079467"
+      "pdf": "21efab5ef59cf9b1c2989d957eb070921b13c1785fcafa4c6454983a56079467",
+      "tree": "0fc4351fdc0fc9a7d80ff7b0d184c42d9b058767841be76aa30bf59bce301206"
     },
     "mixed-font-baseline": {
       "baseline": "c05ade5",
-      "pdf": "cd96542c68d8f03c93e4bd5f77aa484c6ce23037be2c23024d01dc586a2bfb6d"
+      "pdf": "cd96542c68d8f03c93e4bd5f77aa484c6ce23037be2c23024d01dc586a2bfb6d",
+      "tree": "c4bd201ac0658a5251a52a8bcad00b6d765568f29132ab09c57f176fe8877903"
     },
     "inline-image": {
       "baseline": "c05ade5",
-      "pdf": "81adc4fff83af5ec622d5bffc0421ab3f2403cfa1583680ace2c9ff028df1cc1"
+      "pdf": "81adc4fff83af5ec622d5bffc0421ab3f2403cfa1583680ace2c9ff028df1cc1",
+      "tree": "d2ca79a754b37b4a7e28c3ba0ffb7a90443c0a4bc6bfb83a3f167e93249e7787"
     },
     "inline-svg": {
       "baseline": "c05ade5",
-      "pdf": "2f7b54d58ce456ac59ae32ff95233fcd15989714dc2e1c1accc6432da165fc2a"
+      "pdf": "2f7b54d58ce456ac59ae32ff95233fcd15989714dc2e1c1accc6432da165fc2a",
+      "tree": "b1d74e7e3ee09c0640bbc302163588d3d478f8bbb78a7045821ed5d80774124c"
     },
     "floats": {
       "baseline": "c05ade5",
-      "pdf": "69b706583094108de77883a7916689ba1d78a0395073f4c8fd0d8863292ddb59"
+      "pdf": "69b706583094108de77883a7916689ba1d78a0395073f4c8fd0d8863292ddb59",
+      "tree": "e87143acf061190455a04f36417d3ed98f85410ec294c628baeb13312a73a10f"
     },
     "margin-boxes": {
       "baseline": "c05ade5",
-      "pdf": "2657597e4d193607c29968f000c1305bd88b49b6cdef364becd9f42d08371648"
+      "pdf": "2657597e4d193607c29968f000c1305bd88b49b6cdef364becd9f42d08371648",
+      "tree": "5f1e061d6ed8502d2e01c5a8abd4acf7551d6ab3a22584fb5bf7624ffc38b500"
     },
     "lists-nested": {
       "baseline": "c05ade5",
-      "pdf": "6e5364ad27a1c45868d0d01f8abfba6dcff0f81e24ec015409347e450f69c658"
+      "pdf": "6e5364ad27a1c45868d0d01f8abfba6dcff0f81e24ec015409347e450f69c658",
+      "tree": "1f8537b9d09ec5d5d59676a45300e8d6f1f7eab6823c73597e9f4f18184c167f"
     },
     "justify-hyphenate": {
       "baseline": "c05ade5",
-      "pdf": "0ef18eae9bfcd88351fb614ffff961a4198882ed181d44d34cee16e9ed466766"
+      "pdf": "0ef18eae9bfcd88351fb614ffff961a4198882ed181d44d34cee16e9ed466766",
+      "tree": "10372c58e71ff578410b614d5745ffacd08f15ee9a47ced6dd2bfa9fc24a6fb1"
     },
     "rtl-arabic-hebrew": {
       "baseline": "c05ade5",
-      "pdf": "e26c3dad05ec07b1865850007dba78d3782a3261d588d4d42ca9adabe90994d5"
+      "pdf": "e26c3dad05ec07b1865850007dba78d3782a3261d588d4d42ca9adabe90994d5",
+      "tree": "20e56d886e5cf8e488a33a431a4d49cfb4bd4608af16e5d6ba1e1d2b3095c195"
     },
     "borders-radius-backgrounds": {
       "baseline": "c05ade5",
-      "pdf": "d63682f703aaf782f0380ae682d335fc9b28280cd7acf2d502218bf78bd5a409"
+      "pdf": "d63682f703aaf782f0380ae682d335fc9b28280cd7acf2d502218bf78bd5a409",
+      "tree": "a1bbe0f7227fed85e4935b06b0013d4b8ca20f6fe223e0bd451ab32ef6b8e864"
     }
   }
 }

@@ -43,12 +43,14 @@ as `FIDELITY_COMMIT`.
 
 `golden.json` records, per fixture, the commit whose output is the reference (`baseline`,
 `c05ade5` for every fixture) and the sha256 of the PDF it renders (`pdf`), plus the poppler
-version it was recorded with.
+version it was recorded with. `html` fixtures also carry `tree`: the sha256 of the native JSON
+tree `pressjet compile <file.html>` prints on stdout.
 
     bench/fidelity/golden.py baseline c05ade5                     # on the host: git + Docker
     bench/fidelity/run.sh bench/fidelity/golden.py record target/fidelity/bin/c05ade5/pressjet
     bench/fidelity/run.sh bench/fidelity/golden.py check <pressjet-bin> --require bytes
     bench/fidelity/run.sh bench/fidelity/golden.py check <pressjet-bin> --require visual
+    bench/fidelity/run.sh bench/fidelity/golden.py check <pressjet-bin> --require tree
     bench/fidelity/run.sh bench/fidelity/golden.py accept-bytes <pressjet-bin>
     bench/fidelity/run.sh bench/fidelity/golden.py accept-visual <pressjet-bin> --fixture <id> --reason <text>
 
@@ -57,19 +59,28 @@ version it was recorded with.
   musl, `rust:1.100-alpine`, several minutes), copies the binary to
   `target/fidelity/bin/<commit>/pressjet` (the path CI caches by commit) and removes the worktree
   (its root-owned `target/` through a container). A cached binary is reused.
-- `record <bin>` renders every fixture twice and refuses to write `golden.json` when the two PDFs
-  differ (`id fail nondeterministic`) or a render fails.
+- `record <bin>` renders every fixture twice (and compiles every html fixture twice) and refuses
+  to write `golden.json` when the two PDFs or trees differ (`id fail nondeterministic`) or a render fails.
 - `check <bin> --require bytes` passes a fixture only when its PDF hash equals `pdf`.
   `--require visual` also passes a fixture whose bytes differ when it is visually equivalent
   (below) to the output of its `baseline` binary, which must be in `target/fidelity/bin`.
+- `check <bin> --require tree` is for tasks that change only the HTML compiler (`pressjet-html`):
+  it compares only the compiled tree of every `html` fixture, ignoring the PDF, so a refactor of
+  the compiler proves the document tree it hands to the engine is unchanged. Fixtures that are
+  not html print `ok not an html fixture`. A tree that differs prints `fail tree <new> != <old>`;
+  `$FIDELITY_OUT/golden/candidate/<id>.tree.json` holds the candidate's tree to diff against
+  `golden/record-1/<id>.tree.json` from the last `record`.
 - `accept-bytes <bin>` updates `pdf` for fixtures that pass `visual` and leaves the rest, exiting
-  non-zero when any fails.
+  non-zero when any fails. For html fixtures that pass it also takes the candidate's `tree`: a
+  tree hash only changes together with a PDF that passed the check (or via `accept-visual`),
+  never alone.
 - `accept-visual` moves one fixture's `baseline` to the current commit (`FIDELITY_COMMIT`), with
   the reason; only for Phase F and tasks that say so. It refuses a tree with uncommitted changes
   other than `golden.json` (`FIDELITY_DIRTY=1` from `run.sh`), since that commit could not
   reproduce the output, and records the accepted hash as `baseline_pdf`: `check --require visual`
   then fails the fixture if that commit's binary does not render exactly it. Pass the binary built
-  from that commit and build its baseline afterwards.
+  from that commit and build its baseline afterwards. An html fixture's `tree` is taken from the
+  same binary.
 - Commit ids (the `baseline` argument, `golden.json` `baseline` fields, `FIDELITY_COMMIT`) must be
   7 to 40 lowercase hex digits: a branch name would be a mutable cache key, and `..` or a leading
   `-` would escape the cache directory or reach git as an option.
