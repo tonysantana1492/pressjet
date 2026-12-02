@@ -7,8 +7,8 @@ use serde_json::Value;
 
 use crate::envelope::canonical::{seal_envelope, seal_revision};
 use crate::envelope::{
-    Action, Envelope, Instant, KeyRing, PageSize, Participant, Receipt, Revision, RevisionSource,
-    SCHEMA_VERSION, Seal, SigningField, SigningMark, Status,
+    Action, Envelope, Final, Instant, KeyRing, PageSize, Participant, Receipt, Revision,
+    RevisionSource, SCHEMA_VERSION, Seal, SigningField, SigningMark, Status, Voided,
 };
 
 pub(crate) fn ring_json(current: &str) -> Vec<u8> {
@@ -27,8 +27,7 @@ pub(crate) fn keys_rotated() -> KeyRing {
     KeyRing::from_json(&ring_json("b")).unwrap()
 }
 
-/// An instant from its RFC 3339 spelling (used by the tests of later tasks).
-#[allow(dead_code)]
+/// An instant from its RFC 3339 spelling.
 pub(crate) fn t(text: &str) -> Instant {
     Instant::parse(text).unwrap()
 }
@@ -56,7 +55,9 @@ fn blank_seal() -> Seal {
 
 /// A sealed two-signer envelope: the first signer accepted, the second is pending. Fields sit at
 /// `x: 72.1` and `y: 0.3` / `640.7`.
-pub(crate) fn sample_envelope() -> Envelope {
+fn sample_revision(second_mark: SigningMark) -> Revision {
+    let mut second = field("sig:empresa", "empresa", 640.7);
+    second.mark = second_mark;
     let mut revision = Revision {
         id: "Jm3cJm3cJm3cJm3cJm3cJm3cJm3cJm3c".into(),
         source: RevisionSource::Template,
@@ -64,10 +65,15 @@ pub(crate) fn sample_envelope() -> Envelope {
         template_sha256: Some(hash('1')),
         pdf_sha256: hash('2'),
         pages: vec![PageSize { width: 595.28, height: 841.89 }],
-        fields: vec![field("sig:cliente", "cliente", 0.3), field("sig:empresa", "empresa", 640.7)],
+        fields: vec![field("sig:cliente", "cliente", 0.3), second],
         seal: blank_seal(),
     };
     seal_revision(&mut revision, &keys()).unwrap();
+    revision
+}
+
+pub(crate) fn sample_envelope() -> Envelope {
+    let revision = sample_revision(SigningMark::Signature);
     let receipt = Receipt {
         receipt_id: "r".repeat(32),
         role: "cliente".into(),
@@ -132,7 +138,7 @@ pub(crate) fn sample_envelope() -> Envelope {
     envelope
 }
 
-/// Renders `value` as JSON text. `member_order` may reverse members; `leaf` may replace the text
+/// Renders `value` as JSON text. `reverse` reverses members; `leaf` may replace the text
 /// of a scalar, given the key it sits under.
 fn render(
     value: &Value,
@@ -178,7 +184,7 @@ fn rendered(value: &Value, reverse: bool, leaf: &dyn Fn(&str, &Value) -> Option<
     out
 }
 
-const F32_KEYS: [&str; 6] = ["x", "y", "width", "height", "width", "height"];
+const F32_KEYS: [&str; 4] = ["x", "y", "width", "height"];
 
 fn f32_leaf(key: &str, value: &Value) -> Option<f64> {
     (F32_KEYS.contains(&key) && value.is_number()).then(|| value.as_f64().unwrap())
@@ -258,25 +264,115 @@ pub(crate) fn leaf_paths(value: &Value) -> Vec<Vec<Segment>> {
     out
 }
 
-/// A copy of `value` with the one scalar at `path` changed.
+/// A copy of `value` with the one scalar at `path` changed. Enum members become another valid
+/// variant, so the seal check, not the parser, has to refuse them.
 pub(crate) fn change_leaf(value: &Value, path: &[Segment]) -> Value {
     let mut copy = value.clone();
     let mut node = &mut copy;
+    let mut last = "";
     for segment in path {
         node = match segment {
-            Segment::Key(name) => node.get_mut(name.as_str()).unwrap(),
+            Segment::Key(name) => {
+                last = name;
+                node.get_mut(name.as_str()).unwrap()
+            }
             Segment::Index(index) => node.get_mut(*index).unwrap(),
         };
     }
     *node = match &*node {
-        Value::String(text) => Value::String(format!("{text}x")),
+        Value::String(text) => Value::String(match (last, text.as_str()) {
+            ("status", "open") => "declined".into(),
+            ("status", _) => "open".into(),
+            ("source", "template") => "pdf".into(),
+            ("source", _) => "template".into(),
+            ("mark", "signature") => "initials".into(),
+            ("mark", _) => "signature".into(),
+            ("action", "accept") => "decline".into(),
+            ("action", _) => "accept".into(),
+            _ => format!("{text}x"),
+        }),
         Value::Number(number) => match number.as_u64() {
             Some(whole) => Value::from(whole + 1),
             None => Value::from(number.as_f64().unwrap() + 1.0),
         },
-        Value::Bool(flag) => Value::Bool(!*flag),
-        Value::Null => Value::String("x".into()),
-        other => other.clone(),
+        other => panic!("no envelope leaf is a {other}"),
     };
     copy
+}
+
+fn full_receipt(role: &str, email: &str, participant: char, ip: &str) -> Receipt {
+    Receipt {
+        receipt_id: participant.to_string().repeat(31) + "r",
+        role: role.into(),
+        action: Action::Accept,
+        envelope_id: "q".repeat(32),
+        revision_id: "Jm3cJm3cJm3cJm3cJm3cJm3cJm3cJm3c".into(),
+        pdf_sha256: hash('2'),
+        name: Some("Ana Ruiz".into()),
+        email: email.into(),
+        participant_id: participant.to_string().repeat(32),
+        access_method: "invitation-link".into(),
+        consent_version: Some("pressjet-en-v1".into()),
+        consent: Some(
+            "I have reviewed this version of the agreement and agree to sign it electronically."
+                .into(),
+        ),
+        prior_acceptance_id: Some("p".repeat(32)),
+        accepted_at: t("2026-12-02T10:05:00.250Z"),
+        initials: Some("AR".into()),
+        ip_address: Some(ip.parse().unwrap()),
+        ip_address_source: Some("integrator".into()),
+        user_agent: Some("Mozilla/5.0".into()),
+        signature_image_sha256: Some(hash('7')),
+        initials_image_sha256: Some(hash('8')),
+    }
+}
+
+/// A sealed, voided envelope with both signers accepted and every optional member filled,
+/// one IPv4 and one IPv6 address.
+pub(crate) fn full_envelope() -> Envelope {
+    let participant = |position, role: &str, email: &str, id: char, ip: &str| Participant {
+        id: id.to_string().repeat(32),
+        position,
+        role: role.into(),
+        email: email.into(),
+        token_sha256: hash('3'),
+        request_sha256: Some(hash('4')),
+        decision: Some(full_receipt(role, email, id, ip)),
+    };
+    let mut envelope = Envelope {
+        schema_version: SCHEMA_VERSION,
+        envelope_id: "q".repeat(32),
+        version: 6,
+        status: Status::Voided,
+        created_at: t("2026-12-02T10:00:00.123Z"),
+        expires_at: t("2026-12-09T10:00:00.123Z"),
+        token_kid: "b".into(),
+        revision: sample_revision(SigningMark::Initials),
+        participants: vec![
+            participant(0, "cliente", "ana@example.test", 'a', "203.0.113.9"),
+            participant(1, "empresa", "luis@example.test", 'b', "2001:db8::8a2e:370:7334"),
+        ],
+        final_: Some(Final {
+            pdf_sha256: hash('9'),
+            evidence_sha256: hash('e'),
+            sealed_at: t("2026-12-02T10:09:00.500Z"),
+        }),
+        voided: Some(Voided {
+            at: t("2026-12-03T08:00:00.001Z"),
+            reason: "Signed by mistake".into(),
+        }),
+        head_hash: hash('6'),
+        seal: blank_seal(),
+    };
+    seal_envelope(&mut envelope, &keys()).unwrap();
+    envelope
+}
+
+/// Integer members written as integral floats (`2` becomes `2.0`).
+pub(crate) fn floats_for_integers(value: &Value) -> String {
+    rendered(value, false, &|key, leaf| {
+        (["version", "position", "page", "schemaVersion"].contains(&key) && leaf.is_number())
+            .then(|| format!("{leaf}.0"))
+    })
 }

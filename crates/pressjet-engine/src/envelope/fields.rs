@@ -38,6 +38,7 @@ pub struct SigningField {
     pub role: String,
     #[serde(default)]
     pub mark: SigningMark,
+    #[serde(deserialize_with = "super::model::whole")]
     pub page: usize,
     pub x: f32,
     pub y: f32,

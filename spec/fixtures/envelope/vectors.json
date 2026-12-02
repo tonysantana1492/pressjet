@@ -90,5 +90,133 @@
     },
     "canonicalSha256": "ef51d9d2f4fe4542f4e426a7f93ea06831b81b44b1e43c54aa6d4d737a41eae6",
     "mac": "TUV4s4JeL0TF_EXep6E70z-FX4pKh4II6A2Dyl7X0A0"
+  },
+  {
+    "envelope": {
+      "schemaVersion": 1,
+      "envelopeId": "qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq",
+      "version": 6,
+      "status": "voided",
+      "createdAt": "2026-12-02T10:00:00.123Z",
+      "expiresAt": "2026-12-09T10:00:00.123Z",
+      "tokenKid": "b",
+      "revision": {
+        "id": "Jm3cJm3cJm3cJm3cJm3cJm3cJm3cJm3c",
+        "source": "template",
+        "templateId": "servicio",
+        "templateSha256": "1111111111111111111111111111111111111111111111111111111111111111",
+        "pdfSha256": "2222222222222222222222222222222222222222222222222222222222222222",
+        "pages": [
+          {
+            "width": 595.28,
+            "height": 841.89
+          }
+        ],
+        "fields": [
+          {
+            "anchorId": "sig:cliente",
+            "role": "cliente",
+            "mark": "signature",
+            "page": 1,
+            "x": 72.1,
+            "y": 0.3,
+            "width": 180.0,
+            "height": 40.0
+          },
+          {
+            "anchorId": "sig:empresa",
+            "role": "empresa",
+            "mark": "initials",
+            "page": 1,
+            "x": 72.1,
+            "y": 640.7,
+            "width": 180.0,
+            "height": 40.0
+          }
+        ],
+        "seal": {
+          "kid": "a",
+          "mac": "pUAuxYvJdXSx2AMaD5ajg_pl5H6LCVJcFe1vJebxafg"
+        }
+      },
+      "participants": [
+        {
+          "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "position": 0,
+          "role": "cliente",
+          "email": "ana@example.test",
+          "tokenSha256": "3333333333333333333333333333333333333333333333333333333333333333",
+          "requestSha256": "4444444444444444444444444444444444444444444444444444444444444444",
+          "decision": {
+            "receiptId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaar",
+            "role": "cliente",
+            "action": "accept",
+            "envelopeId": "qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq",
+            "revisionId": "Jm3cJm3cJm3cJm3cJm3cJm3cJm3cJm3c",
+            "pdfSha256": "2222222222222222222222222222222222222222222222222222222222222222",
+            "name": "Ana Ruiz",
+            "email": "ana@example.test",
+            "participantId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "accessMethod": "invitation-link",
+            "consentVersion": "pressjet-en-v1",
+            "consent": "I have reviewed this version of the agreement and agree to sign it electronically.",
+            "priorAcceptanceId": "pppppppppppppppppppppppppppppppp",
+            "acceptedAt": "2026-12-02T10:05:00.250Z",
+            "initials": "AR",
+            "ipAddress": "203.0.113.9",
+            "ipAddressSource": "integrator",
+            "userAgent": "Mozilla/5.0",
+            "signatureImageSha256": "7777777777777777777777777777777777777777777777777777777777777777",
+            "initialsImageSha256": "8888888888888888888888888888888888888888888888888888888888888888"
+          }
+        },
+        {
+          "id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "position": 1,
+          "role": "empresa",
+          "email": "luis@example.test",
+          "tokenSha256": "3333333333333333333333333333333333333333333333333333333333333333",
+          "requestSha256": "4444444444444444444444444444444444444444444444444444444444444444",
+          "decision": {
+            "receiptId": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbr",
+            "role": "empresa",
+            "action": "accept",
+            "envelopeId": "qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq",
+            "revisionId": "Jm3cJm3cJm3cJm3cJm3cJm3cJm3cJm3c",
+            "pdfSha256": "2222222222222222222222222222222222222222222222222222222222222222",
+            "name": "Ana Ruiz",
+            "email": "luis@example.test",
+            "participantId": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "accessMethod": "invitation-link",
+            "consentVersion": "pressjet-en-v1",
+            "consent": "I have reviewed this version of the agreement and agree to sign it electronically.",
+            "priorAcceptanceId": "pppppppppppppppppppppppppppppppp",
+            "acceptedAt": "2026-12-02T10:05:00.250Z",
+            "initials": "AR",
+            "ipAddress": "2001:db8::8a2e:370:7334",
+            "ipAddressSource": "integrator",
+            "userAgent": "Mozilla/5.0",
+            "signatureImageSha256": "7777777777777777777777777777777777777777777777777777777777777777",
+            "initialsImageSha256": "8888888888888888888888888888888888888888888888888888888888888888"
+          }
+        }
+      ],
+      "final": {
+        "pdfSha256": "9999999999999999999999999999999999999999999999999999999999999999",
+        "evidenceSha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+        "sealedAt": "2026-12-02T10:09:00.500Z"
+      },
+      "voided": {
+        "at": "2026-12-03T08:00:00.001Z",
+        "reason": "Signed by mistake"
+      },
+      "headHash": "6666666666666666666666666666666666666666666666666666666666666666",
+      "seal": {
+        "kid": "a",
+        "mac": "YzcTZIWGVMGUSL7au8r_a5ZLdoUMcjILT3fAH4qKm1I"
+      }
+    },
+    "canonicalSha256": "ccb8aeccf463ed413daaffebc79342ff3de585f30358ea09b6cd72e2df334a01",
+    "mac": "YzcTZIWGVMGUSL7au8r_a5ZLdoUMcjILT3fAH4qKm1I"
   }
 ]

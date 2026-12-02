@@ -111,6 +111,10 @@ pub(crate) fn check_envelope(envelope: &Envelope, keys: &KeyRing) -> Result<(), 
     check(keys, &envelope.seal, ENVELOPE_DOMAIN, &envelope_canonical(envelope))
 }
 
+pub(crate) fn revision_canonical(revision: &Revision) -> Vec<u8> {
+    canonical(&UnsealedRevision(revision))
+}
+
 pub(crate) fn seal_revision(revision: &mut Revision, keys: &KeyRing) -> Result<(), EnvelopeError> {
     revision.seal = sign(keys, REVISION_DOMAIN, &canonical(&UnsealedRevision(revision)))?;
     Ok(())

@@ -3,11 +3,30 @@
 
 use std::net::IpAddr;
 
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 
 use super::{EnvelopeError, Instant, SigningField};
 
 pub const SCHEMA_VERSION: u32 = 1;
+
+/// A non-negative integer, also when a store wrote it as an integral float (`2.0`).
+pub(crate) fn whole_number(number: &serde_json::Number) -> Option<u64> {
+    const EXACT: f64 = 9_007_199_254_740_992.0;
+    number.as_u64().or_else(|| {
+        let float = number.as_f64()?;
+        ((0.0..EXACT).contains(&float) && float.fract() == 0.0).then_some(float as u64)
+    })
+}
+
+/// `deserialize_with` for integer members: accepts `2` and `2.0`, refuses `2.5` and negatives.
+pub(crate) fn whole<'de, D: Deserializer<'de>, T: TryFrom<u64>>(
+    deserializer: D,
+) -> Result<T, D::Error> {
+    let number = serde_json::Number::deserialize(deserializer)?;
+    whole_number(&number)
+        .and_then(|value| T::try_from(value).ok())
+        .ok_or_else(|| serde::de::Error::custom("not a whole number"))
+}
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -104,6 +123,7 @@ pub struct Receipt {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Participant {
     pub id: String,
+    #[serde(deserialize_with = "whole")]
     pub position: u32,
     pub role: String,
     pub email: String,
@@ -132,8 +152,10 @@ pub struct Voided {
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Envelope {
+    #[serde(deserialize_with = "whole")]
     pub schema_version: u32,
     pub envelope_id: String,
+    #[serde(deserialize_with = "whole")]
     pub version: u64,
     pub status: Status,
     pub created_at: Instant,
@@ -155,10 +177,13 @@ impl Envelope {
     pub fn parse(json: &[u8]) -> Result<Envelope, EnvelopeError> {
         let invalid = |_| EnvelopeError::EnvelopeSealInvalid;
         let value: serde_json::Value = serde_json::from_slice(json).map_err(invalid)?;
-        match value.get("schemaVersion").and_then(serde_json::Value::as_u64) {
-            Some(1) => {}
-            Some(_) => return Err(EnvelopeError::EnvelopeVersionUnsupported),
-            None => return Err(EnvelopeError::EnvelopeSealInvalid),
+        let version = value
+            .get("schemaVersion")
+            .and_then(serde_json::Value::as_number)
+            .and_then(whole_number)
+            .ok_or(EnvelopeError::EnvelopeSealInvalid)?;
+        if version != u64::from(SCHEMA_VERSION) {
+            return Err(EnvelopeError::EnvelopeVersionUnsupported);
         }
         serde_json::from_value(value).map_err(invalid)
     }

@@ -1,7 +1,7 @@
 //! The sealed signing envelope: pure, deterministic types and rules. This module reads no clock,
 //! no randomness, no files and no network; the caller supplies every instant and every secret.
 
-// Reached only from tests until the operations of the next tasks call it.
+// Reached only from tests until the operations of the next tasks call it; Task 3 removes this.
 #[allow(dead_code)]
 mod canonical;
 mod error;
