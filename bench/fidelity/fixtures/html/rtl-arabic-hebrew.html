@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Right-to-left text</title>
+<style>
+@page { size: A4; margin: 20mm 18mm; }
+body { font-family: "DejaVu Sans", sans-serif; font-size: 12pt; line-height: 1.5; }
+.rtl { direction: rtl; }
+p { margin: 0 0 8pt; }
+table { width: 100%; border-collapse: collapse; }
+td, th { border: 0.5pt solid #777; padding: 4pt; }
+</style></head><body>
+<p>Left to right paragraph in English.</p>
+<p class="rtl" lang="ar">مرحبا بالعالم، هذه فقرة قصيرة مكتوبة بالعربية لاختبار اتجاه النص وتشكيل الحروف وكسر الأسطر عند الحاجة.</p>
+<p class="rtl" lang="he">שלום עולם, זוהי פסקה קצרה בעברית שנועדה לבדוק את כיוון הטקסט ואת שבירת השורות.</p>
+<p>Mixed: the word <span lang="ar">مرحبا</span> and the word <span lang="he">שלום</span> appear inside an English sentence with 2026 digits.</p>
+<p class="rtl" lang="ar">رقم الفاتورة 12345 بتاريخ 2026-11-30 والمبلغ 1,250.00 دولار.</p>
+<table class="rtl"><tr><th>الاسم</th><th>הכמות</th><th>Total</th></tr><tr><td>بند أول</td><td>פריט</td><td>10.00</td></tr></table>
+<p style="text-align: right">Right aligned English text.</p>
+<p class="rtl" style="text-align: left">Left aligned within an RTL block.</p>
+</body></html>

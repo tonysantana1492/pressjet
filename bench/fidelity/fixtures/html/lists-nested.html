@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Nested lists</title>
+<style>
+@page { size: A4; margin: 20mm 18mm; }
+body { font-family: Archivo, sans-serif; font-size: 10.5pt; line-height: 1.4; }
+li { margin: 1pt 0; }
+.none { list-style: none; padding-left: 12pt; }
+.sq { list-style-type: square; }
+</style></head><body>
+<h2 style="font-size:13pt">Bulleted</h2>
+<ul><li>Level 1 item 1<ul><li>Level 2 item 1<ul><li>Level 3 item 1<ul><li>Level 4 item 1</li><li>Level 4 item 2</li><li>Level 4 item 3</li></ul></li><li>Level 3 item 2</li><li>Level 3 item 3</li></ul></li><li>Level 2 item 2</li><li>Level 2 item 3</li></ul></li><li>Level 1 item 2</li><li>Level 1 item 3</li></ul>
+<h2 style="font-size:13pt">Numbered</h2>
+<ol type="1"><li>Step 1 at depth 1</li><li>Step 2 at depth 1<ol type="a"><li>Step 1 at depth 2</li><li>Step 2 at depth 2<ol type="i"><li>Step 1 at depth 3</li><li>Step 2 at depth 3</li><li>Step 3 at depth 3</li></ol></li><li>Step 3 at depth 2</li></ol></li><li>Step 3 at depth 1</li></ol>
+<h2 style="font-size:13pt">Mixed</h2>
+<ul class="sq"><li>Square bullet<ol><li>Numbered inside<ul><li>Bullet inside that, with a long line of text that wraps around to the next line to check the hanging indent of the marker</li></ul></li></ol></li><li>Second</li></ul>
+<ol start="7"><li>Starts at seven</li><li>Eight</li><li value="20">Explicit twenty</li><li>Twenty-one</li></ol>
+<ul class="none"><li>No marker</li><li>No marker either</li></ul>
+</body></html>

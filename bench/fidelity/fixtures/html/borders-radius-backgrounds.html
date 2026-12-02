@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Borders, radii and backgrounds</title>
+<style>
+@page { size: A4; margin: 20mm 18mm; }
+body { font-family: Archivo, sans-serif; font-size: 10pt; }
+.b { display: inline-block; width: 120pt; height: 60pt; margin: 0 10pt 10pt 0; padding: 6pt; box-sizing: border-box; vertical-align: top; }
+.solid { border: 3pt solid #234; }
+.dashed { border: 2pt dashed #a22; }
+.dotted { border: 2pt dotted #2a2; }
+.double { border: 5pt double #333; }
+.mixed { border-top: 4pt solid #c00; border-right: 2pt solid #0a0; border-bottom: 1pt solid #00c; border-left: 6pt solid #888; }
+.r1 { border: 1pt solid #333; border-radius: 12pt; background: #ffe9a8; }
+.r2 { border: 3pt solid #36c; border-radius: 30pt 4pt 30pt 4pt; background: #dfe9ff; }
+.r3 { border-radius: 50%; background: #9c9; }
+.bg1 { background: linear-gradient(90deg, #fff, #36c); }
+.bg2 { background: #eee; background-image: linear-gradient(#fff 0, #fff 50%, #ccc 50%); }
+.bg3 { background-color: rgba(200, 0, 0, 0.35); border: 1pt solid #600; }
+.shadow { box-shadow: 3pt 3pt 6pt #888; border: 0.5pt solid #444; }
+.hair { border: 0.25pt solid #000; }
+</style></head><body>
+<div class="b solid">solid</div><div class="b dashed">dashed</div><div class="b dotted">dotted</div><div class="b double">double</div>
+<div class="b mixed">per side</div><div class="b r1">radius</div><div class="b r2">elliptic corners</div><div class="b r3"></div>
+<div class="b bg1">gradient</div><div class="b bg2">stops</div><div class="b bg3">alpha</div><div class="b shadow">shadow</div>
+<div class="b hair">hairline</div>
+<div style="background: #f0f0f0; border: 1pt solid #999; padding: 10pt; border-radius: 8pt"><div style="background: #fff; border-left: 4pt solid #36c; padding: 6pt">Nested boxes with background and border</div></div>
+</body></html>
