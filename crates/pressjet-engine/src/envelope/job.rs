@@ -136,8 +136,24 @@ fn invalid(message: impl Into<String>) -> JobError {
     JobError::Invalid(message.into())
 }
 
-fn parsed<T: DeserializeOwned>(value: Value) -> Result<T, JobError> {
-    serde_json::from_value(value).map_err(|error| invalid(error.to_string()))
+/// What a client may be told about a refused input. A serde message quotes the offending value
+/// (`invalid type: string "ana@example.test"`), so only a defect in the member names, which names
+/// the member and no value, is kept; everything else is one fixed sentence.
+fn input_error(error: &serde_json::Error, operation: &str) -> String {
+    let text = error.to_string();
+    for prefix in ["unknown field `", "missing field `", "duplicate field `"] {
+        if let Some(rest) = text.strip_prefix(prefix)
+            && let Some(end) = rest.find('`')
+        {
+            let name: String = rest[..end].chars().take(64).collect();
+            return format!("{prefix}{name}`");
+        }
+    }
+    format!("The {operation} input has a member of the wrong type or value")
+}
+
+fn parsed<T: DeserializeOwned>(value: Value, operation: &str) -> Result<T, JobError> {
+    serde_json::from_value(value).map_err(|error| invalid(input_error(&error, operation)))
 }
 
 fn base64_of(value: &Value) -> Result<Vec<u8>, JobError> {
@@ -172,21 +188,34 @@ fn transition_json(transition: &Transition) -> Value {
 }
 
 fn view_json(view: &View) -> Value {
+    // Every field is named, so a new `View` member is a compile error here until it is written.
+    let View {
+        status,
+        revision_id,
+        pdf_sha256,
+        fields,
+        pages,
+        role,
+        decision,
+        prior_acceptance,
+        consent_version,
+        consent,
+    } = view;
     json!({
-        "status": view.status,
-        "revisionId": view.revision_id,
-        "pdfSha256": view.pdf_sha256,
-        "fields": to_value(&view.fields),
-        "pages": to_value(&view.pages),
-        "role": view.role,
-        "decision": to_value(&view.decision),
-        "priorAcceptance": view.prior_acceptance.as_ref().map(|prior| json!({
+        "status": status,
+        "revisionId": revision_id,
+        "pdfSha256": pdf_sha256,
+        "fields": to_value(fields),
+        "pages": to_value(pages),
+        "role": role,
+        "decision": to_value(decision),
+        "priorAcceptance": prior_acceptance.as_ref().map(|prior| json!({
             "receiptId": prior.receipt_id,
             "name": prior.name,
             "role": prior.role,
         })),
-        "consentVersion": view.consent_version,
-        "consent": view.consent,
+        "consentVersion": consent_version,
+        "consent": consent,
     })
 }
 
@@ -229,7 +258,8 @@ fn run(
     signer: Option<&Signer>,
     keys: &KeyRing,
 ) -> Result<Value, JobError> {
-    let job: Job = serde_json::from_slice(body).map_err(|error| invalid(error.to_string()))?;
+    let job: Job = serde_json::from_slice(body)
+        .map_err(|error| invalid(input_error(&error, "signing job")))?;
     let now = instant_of(&job.now, "now")?;
     let operation = job.operation.as_str();
     let prepares = operation == "prepare";
@@ -239,7 +269,7 @@ fn run(
     match operation {
         "prepare" => prepare(job, limits, keys),
         "open" => {
-            let input: OpenInput = parsed(job.input)?;
+            let input: OpenInput = parsed(job.input, operation)?;
             let expires = input.expires_at.as_deref().map(|t| instant_of(t, "expiresAt"));
             let expires = expires.transpose()?;
             let revision = revision_of(&input.revision)?;
@@ -247,19 +277,19 @@ fn run(
             Ok(transition_json(&transition))
         }
         "view" => {
-            let input: ViewInput = parsed(job.input)?;
+            let input: ViewInput = parsed(job.input, operation)?;
             let view = super::view(&envelope_of(&input.envelope)?, &input.token, now, keys)?;
             Ok(view_json(&view))
         }
         "decide" => decide(job.input, now, keys),
         "revoke" => {
-            let input: EnvelopeOnly = parsed(job.input)?;
+            let input: EnvelopeOnly = parsed(job.input, operation)?;
             let transition = super::revoke(&envelope_of(&input.envelope)?, now, keys)?;
             Ok(transition_json(&transition))
         }
         "seal" => {
             let signer = signer.ok_or(EnvelopeError::SigningNotConfigured)?;
-            let input: SealInput = parsed(job.input)?;
+            let input: SealInput = parsed(job.input, operation)?;
             let envelope = envelope_of(&input.envelope)?;
             let pdf = base64_of(&input.pdf)?;
             let images =
@@ -273,14 +303,14 @@ fn run(
             }))
         }
         "void" => {
-            let input: VoidInput = parsed(job.input)?;
+            let input: VoidInput = parsed(job.input, operation)?;
             let envelope = envelope_of(&input.envelope)?;
             let transition = super::void(&envelope, &input.reason, now, keys)?;
             Ok(transition_json(&transition))
         }
         "void-copy" => {
             let signer = signer.ok_or(EnvelopeError::SigningNotConfigured)?;
-            let input: VoidCopyInput = parsed(job.input)?;
+            let input: VoidCopyInput = parsed(job.input, operation)?;
             let envelope = envelope_of(&input.envelope)?;
             let pdf = base64_of(&input.pdf)?;
             let copy = super::void_copy(
@@ -295,12 +325,12 @@ fn run(
             Ok(json!({"pdf": STANDARD.encode(&copy)}))
         }
         "effects" => {
-            let input: EnvelopeOnly = parsed(job.input)?;
+            let input: EnvelopeOnly = parsed(job.input, operation)?;
             let effects = super::effects(&envelope_of(&input.envelope)?, now, keys)?;
             Ok(json!({"effects": to_value(&effects)}))
         }
         "verify" => {
-            let input: VerifyInput = parsed(job.input)?;
+            let input: VerifyInput = parsed(job.input, operation)?;
             let envelope = envelope_of(&input.envelope)?;
             let events = input
                 .events
@@ -321,7 +351,7 @@ fn prepare(job: Job, limits: &Limits, keys: &KeyRing) -> Result<Value, JobError>
     };
     match (fields.contains_key("templateId"), fields.contains_key("pdf")) {
         (true, false) => {
-            let input: PrepareTemplateInput = parsed(job.input)?;
+            let input: PrepareTemplateInput = parsed(job.input, "prepare")?;
             let template = job.template.ok_or_else(|| invalid("prepare needs a template"))?;
             if template.id != input.template_id {
                 return Err(invalid("The template does not match templateId"));
@@ -346,7 +376,7 @@ fn prepare(job: Job, limits: &Limits, keys: &KeyRing) -> Result<Value, JobError>
             if job.template.is_some() {
                 return Err(invalid("A PDF preparation takes no template"));
             }
-            let input: PreparePdfInput = parsed(job.input)?;
+            let input: PreparePdfInput = parsed(job.input, "prepare")?;
             let pdf = base64_of(&input.pdf)?;
             let revision = super::prepare_pdf(&pdf, &input.fields, revision_id, keys, limits)?;
             Ok(json!({"revision": to_value(&revision)}))
@@ -356,7 +386,7 @@ fn prepare(job: Job, limits: &Limits, keys: &KeyRing) -> Result<Value, JobError>
 }
 
 fn decide(input: Value, now: Instant, keys: &KeyRing) -> Result<Value, JobError> {
-    let input: DecideInput = parsed(input)?;
+    let input: DecideInput = parsed(input, "decide")?;
     let envelope = envelope_of(&input.envelope)?;
     let client = match input.client {
         None => ClientFacts::default(),

@@ -315,3 +315,66 @@ fn bad_input_is_an_invalid_request() {
     let garbage: Value = serde_json::from_slice(&garbage).unwrap();
     assert_eq!(refused(&garbage), ("invalid_request", 400));
 }
+
+#[test]
+fn a_refused_input_never_echoes_what_the_client_sent() {
+    let now = "2026-12-02T10:00:00.000Z";
+    let revision = prepared_revision();
+    // The recipients are a string where a list belongs: serde would quote the address.
+    let result = call(
+        &job("open", now, json!({"revision": revision, "recipients": "ana@example.test"})),
+        None,
+    );
+    assert_eq!(refused(&result), ("invalid_request", 400));
+    let details = result["error"]["details"].as_str().unwrap();
+    assert!(!details.contains("ana@example.test"), "{details}");
+    assert_eq!(details, "The open input has a member of the wrong type or value");
+
+    // A member name is kept, capped, because it names no value.
+    let result = call(&job("effects", now, json!({})), None);
+    assert_eq!(result["error"]["details"], "missing field `envelope`");
+    let result = call(&job("effects", now, json!({"extra": "secret@example.test"})), None);
+    assert_eq!(result["error"]["details"], "unknown field `extra`");
+    let long = "x".repeat(200);
+    let result = call(&job("effects", now, json!({long.clone(): 1})), None);
+    let details = result["error"]["details"].as_str().unwrap();
+    assert!(details.starts_with("unknown field `xxxx") && !details.contains(&long), "{details}");
+    assert!(details.len() < 100);
+}
+
+#[test]
+fn the_view_has_exactly_these_members_in_this_order() {
+    let opened = ok(call(
+        &job(
+            "open",
+            "2026-12-02T10:00:00.000Z",
+            json!({"revision": prepared_revision(), "recipients": ["a@example.test", "b@example.test"]}),
+        ),
+        None,
+    ));
+    let token = invite_token(&opened, "a@example.test");
+    let view = ok(call(
+        &job(
+            "view",
+            "2026-12-02T10:01:00.000Z",
+            json!({"envelope": opened["envelope"], "token": token}),
+        ),
+        None,
+    ));
+    let names: Vec<&str> = view.as_object().unwrap().keys().map(String::as_str).collect();
+    assert_eq!(
+        names,
+        [
+            "status",
+            "revisionId",
+            "pdfSha256",
+            "fields",
+            "pages",
+            "role",
+            "decision",
+            "priorAcceptance",
+            "consentVersion",
+            "consent",
+        ]
+    );
+}

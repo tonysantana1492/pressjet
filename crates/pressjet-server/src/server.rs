@@ -97,6 +97,9 @@ struct Exchange {
     request_id: String,
     started: Instant,
     operation: Option<Operation>,
+    /// The signing operation (`view`, `seal`, ...) of a `/v1/signing/*` request. It is logged,
+    /// never a metrics label.
+    signing_operation: Option<&'static str>,
     key: Option<Arc<Key>>,
     /// The origin to echo in CORS headers, once a key allows it.
     cors_origin: Option<HeaderValue>,
@@ -132,7 +135,7 @@ fn title(code: &str) -> &'static str {
         "limit_exceeded" => "The document exceeds a server limit",
         "render_timeout" => "Rendering took longer than the server allows",
         "render_failed" => "The renderer stopped unexpectedly",
-        "signing_keys_not_configured" => "This server has no envelope key ring",
+        "signing_keys_not_configured" => "The envelope key ring is missing or lacks a needed key",
         "signer_count_invalid" => "An envelope needs 1 to 32 signers",
         "distinct_recipients_required" => "Every signer needs a distinct recipient",
         "recipient_count_mismatch" => "The recipients do not match the signing roles",
@@ -189,13 +192,6 @@ struct SigningJob<'a> {
 struct SigningTemplate<'a> {
     id: &'a str,
     bytes: &'a str,
-}
-
-/// The part of a `prepare` input the server reads: which template, if any, it names.
-#[derive(Deserialize)]
-struct TemplateProbe {
-    #[serde(rename = "templateId")]
-    template_id: Option<String>,
 }
 
 /// What a signing worker answers: `{"ok": result}` or `{"error": {code, status, details?}}`.
@@ -508,6 +504,7 @@ impl App {
             }
             _ => None,
         };
+        exchange.signing_operation = signing;
 
         if method != Method::POST {
             return Err(Failure::new(405, "method_not_allowed"));
@@ -676,9 +673,13 @@ impl App {
             let mut random = [0u8; 24];
             getrandom::fill(&mut random).map_err(|_| internal())?;
 
-            let named = serde_json::from_str::<TemplateProbe>(input.get())
-                .ok()
-                .and_then(|probe| probe.template_id);
+            // A body with a PDF is never a template preparation: the worker refuses one that has
+            // both, so the registry is not asked (and cannot answer 404) in that case.
+            let named =
+                serde_json::from_str::<serde_json::Map<String, serde_json::Value>>(input.get())
+                    .ok()
+                    .filter(|members| !members.contains_key("pdf"))
+                    .and_then(|members| members.get("templateId")?.as_str().map(str::to_owned));
             let template = match named {
                 Some(id) => {
                     let (id, entry) = self
@@ -780,6 +781,7 @@ impl App {
                 "requestId": exchange.request_id,
                 "key": exchange.key.as_ref().map(|key| key.id.as_str()),
                 "operation": exchange.operation.map(operation_name),
+                "signingOperation": exchange.signing_operation,
                 "status": status,
                 "ms": (elapsed.as_secs_f64() * 1000.0 * 10.0).round() / 10.0,
                 "bytesIn": exchange.bytes_in,
@@ -824,6 +826,7 @@ async fn handle(State(app): State<Arc<App>>, request: Request) -> Response {
         request_id: request_id(request.headers()),
         started: Instant::now(),
         operation: None,
+        signing_operation: None,
         key: None,
         cors_origin: None,
         rate: None,

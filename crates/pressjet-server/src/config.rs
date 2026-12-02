@@ -221,8 +221,8 @@ pub(crate) fn signing_keys() -> Result<Option<Arc<Vec<u8>>>, String> {
         ));
     }
 
-    pressjet_engine::envelope::KeyRing::from_json(&bytes)
-        .map_err(|error| format!("{} ({error})", invalid(name)))?;
+    pressjet_engine::envelope::KeyRing::defect(&bytes)
+        .map_err(|reason| format!("{} ({reason})", invalid(name)))?;
 
     Ok(Some(Arc::new(bytes)))
 }

@@ -1647,6 +1647,16 @@ fn signing_needs_a_secret_key_and_a_key_ring() {
     let broken = boot_failure(&[("PRESSJET_API_KEY", KEY), ("PRESSJET_SIGNING_KEYS", "{}")])
         .expect("an invalid ring is refused");
     assert!(broken.contains("PRESSJET_SIGNING_KEYS"), "{broken}");
+    assert!(broken.contains("\"current\""), "{broken}");
+    // The reason names the defect and never quotes the file.
+    let duplicate = r#"{"current": "a", "keys": {"a": "SECRET-LEAK-ONE", "a": "SECRET-LEAK-TWO"}}"#;
+    let twice = boot_failure(&[("PRESSJET_API_KEY", KEY), ("PRESSJET_SIGNING_KEYS", duplicate)])
+        .expect("a repeated key id is refused");
+    assert!(twice.contains("appears twice") && !twice.contains("SECRET-LEAK"), "{twice}");
+    let short = r#"{"current": "a", "keys": {"a": "SECRET-LEAK"}}"#;
+    let short = boot_failure(&[("PRESSJET_API_KEY", KEY), ("PRESSJET_SIGNING_KEYS", short)])
+        .expect("a short secret is refused");
+    assert!(short.contains("32 bytes") && !short.contains("SECRET-LEAK"), "{short}");
     let missing = boot_failure(&[
         ("PRESSJET_API_KEY", KEY),
         ("PRESSJET_SIGNING_KEYS_FILE", "/nonexistent/pressjet-ring.json"),
@@ -1746,4 +1756,43 @@ fn signing_prepares_a_registry_template_by_its_digest() {
     assert_eq!((unknown.status, unknown.json()["code"].as_str()), (404, Some("not_found")));
 
     let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn prepare_with_both_inputs_is_a_bad_request_not_a_registry_miss() {
+    // No registry at all: a template lookup would answer 404.
+    let server = signing_server(&[]);
+    let reply = server.post(
+        "/v1/signing/prepare",
+        &json!({
+            "templateId": "absent",
+            "pdf": STANDARD.encode(OWN_PDF),
+            "fields": two_signature_fields(),
+        }),
+    );
+    assert_eq!((reply.status, reply.json()["code"].as_str()), (400, Some("invalid_request")));
+}
+
+#[test]
+fn an_unreadable_pdf_is_invalid_document_with_its_fixed_text() {
+    let server = signing_server(&[]);
+    let reply = server.post(
+        "/v1/signing/prepare",
+        &json!({"pdf": STANDARD.encode(b"not a pdf"), "fields": two_signature_fields()}),
+    );
+    let problem = reply.json();
+    assert_eq!(problem["code"], "invalid_document", "{problem}");
+    assert_eq!(problem["detail"], "Invalid PDF");
+}
+
+#[test]
+fn a_wrong_typed_input_does_not_echo_the_client_value() {
+    let server = signing_server(&[]);
+    let reply = server.post(
+        "/v1/signing/open",
+        &json!({"revision": own_revision(&server), "recipients": "ana@example.test"}),
+    );
+    assert_eq!(reply.status, 400);
+    let problem = reply.json();
+    assert!(!problem.to_string().contains("ana@example.test"), "{problem}");
 }

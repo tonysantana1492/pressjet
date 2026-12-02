@@ -126,6 +126,8 @@ impl EnvelopeError {
             }
             Self::LayoutInvalid(diagnostics) => Some(diagnostics.clone()),
             Self::EventChainBroken { seq } => Some(json!({"seq": seq})),
+            // The texts of a stamp refusal are fixed and quote no input.
+            Self::Document(error) => Some(json!(error.to_string())),
             _ => None,
         }
     }

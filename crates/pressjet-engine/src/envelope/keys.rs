@@ -90,10 +90,29 @@ impl KeyRing {
     /// Reads `{"current": kid, "keys": {kid: base64url secret of 32 bytes}}`. Any defect
     /// answers `signing_keys_not_configured`.
     pub fn from_json(bytes: &[u8]) -> Result<KeyRing, EnvelopeError> {
-        let refused = || EnvelopeError::SigningKeysNotConfigured;
-        let file: File = serde_json::from_slice(bytes).map_err(|_| refused())?;
-        if !(1..=MAX_KEYS).contains(&file.keys.len()) || !file.keys.contains_key(&file.current) {
-            return Err(refused());
+        Self::parse(bytes).map_err(|_| EnvelopeError::SigningKeysNotConfigured)
+    }
+
+    /// Why `bytes` is not a key ring, for the operator at boot. The reason names the defect and,
+    /// at most, a well-formed key id; it never holds a secret or any other text of the file.
+    pub fn defect(bytes: &[u8]) -> Result<(), String> {
+        Self::parse(bytes).map(|_| ())
+    }
+
+    fn parse(bytes: &[u8]) -> Result<KeyRing, String> {
+        // A serde message may quote the text it refused, so none of it is passed on.
+        let file: File = serde_json::from_slice(bytes).map_err(|error| {
+            if error.to_string().starts_with("duplicate key id") {
+                "a key id appears twice".to_owned()
+            } else {
+                "not JSON of the form {\"current\": kid, \"keys\": {kid: secret}}".to_owned()
+            }
+        })?;
+        if file.keys.is_empty() || file.keys.len() > MAX_KEYS {
+            return Err(format!("it needs 1 to {MAX_KEYS} keys"));
+        }
+        if !file.keys.contains_key(&file.current) {
+            return Err("\"current\" names no key of \"keys\"".to_owned());
         }
         let mut keys = BTreeMap::new();
         for (kid, secret) in file.keys {
@@ -101,10 +120,18 @@ impl KeyRing {
                 && kid
                     .chars()
                     .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '.' | '_' | '-'));
-            let secret = URL_SAFE_NO_PAD.decode(secret).map_err(|_| refused())?;
-            if !valid_kid || secret.len() != 32 {
-                return Err(refused());
+            if !valid_kid {
+                return Err(format!(
+                    "a key id is not 1 to {MAX_KID_CHARS} letters, digits, '.', '_' or '-'"
+                ));
             }
+            let secret = URL_SAFE_NO_PAD
+                .decode(secret)
+                .ok()
+                .filter(|secret| secret.len() == 32)
+                .ok_or_else(|| {
+                    format!("the secret of key \"{kid}\" is not 32 bytes of base64url")
+                })?;
             let derive = |purpose: Purpose| {
                 let mut mac = hmac(&secret);
                 mac.update(purpose.label());

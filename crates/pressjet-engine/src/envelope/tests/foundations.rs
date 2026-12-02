@@ -191,7 +191,11 @@ fn codes_and_statuses_match_the_pilot() {
     assert_eq!(details(E::SigningFieldInvalid("sig:1".into())), Some(json!("sig:1")));
     assert_eq!(details(E::EventChainBroken { seq: 3 }), Some(json!({"seq": 3})));
     assert_eq!(details(E::EnvelopeClosed), None);
-    assert_eq!(details(E::Document(StampError::SignedPdf)), None);
+    assert_eq!(
+        details(E::Document(StampError::SignedPdf)),
+        Some(json!("Stamping needs an unsigned PDF"))
+    );
+    assert_eq!(details(E::Document(StampError::InvalidPdf)), Some(json!("Invalid PDF")));
     let boxed: Box<dyn std::error::Error> = Box::new(E::EnvelopeClosed);
     assert_eq!(boxed.to_string(), E::EnvelopeClosed.to_string());
 }
