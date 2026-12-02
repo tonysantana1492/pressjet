@@ -657,10 +657,14 @@ def make_handler(app: App) -> type[BaseHTTPRequestHandler]:
 
 
 def recover_forever(app: App, every: float = 30.0) -> None:
-    """Perform effects that failed or were lost to a crash, while `serve` runs."""
+    """Perform effects that failed or were lost to a crash, while `serve` runs. A failed round
+    (the database or PressJet unreachable, say) is logged and the next round runs anyway."""
     while True:
         time.sleep(every)
-        app.recover()
+        try:
+            app.recover()
+        except Exception as error:
+            app.log(f"[recover failed] {type(error).__name__}: {error}")
 
 
 def serve(app: App, host: str, port: int) -> ThreadingHTTPServer:
