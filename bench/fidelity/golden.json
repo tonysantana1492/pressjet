@@ -1,0 +1,133 @@
+{
+  "poppler": "25.03.0",
+  "fixtures": {
+    "spec-invoice": {
+      "baseline": "c05ade5",
+      "pdf": "cf8f8b62fdc61a3b8cd6baa408fa5966ba81598f3579d7844222106b45cf9be3"
+    },
+    "spec-lease": {
+      "baseline": "c05ade5",
+      "pdf": "08dd1ed235eb87ae69f4390e340636b5adffa465e1d71482e6c68fb74a7f054f"
+    },
+    "spec-verified": {
+      "baseline": "c05ade5",
+      "pdf": "d8af5c0a3249a0b102135e1881dccd6bdebdeb06e97b3778d4786f3e258d8ebd"
+    },
+    "spec-defects": {
+      "baseline": "c05ade5",
+      "pdf": "dbbc6209cbde76af7552b1e33944e9ead226ea26bff65c45f0ec3d4c308d677a"
+    },
+    "invoice-1": {
+      "baseline": "c05ade5",
+      "pdf": "fbb7eab463bf3f7b16e84cd5297cd596fb45f94a68473456a83f014fab8623a0"
+    },
+    "invoice-100": {
+      "baseline": "c05ade5",
+      "pdf": "4540cc499638c88b31f9098fcadbb1c39ef5ff9123e7d58da2ea6abf9bccefcf"
+    },
+    "invoice-500": {
+      "baseline": "c05ade5",
+      "pdf": "c5e1505d57d7cc03a3e4b5b603e20b6ea596afecc68228a9f73e445d0b4de32b"
+    },
+    "invoice-6600": {
+      "baseline": "c05ade5",
+      "pdf": "89e4b4cfa9715a362070c203aaaa6d0241b3ae519b1ad2de9c0b2f0e5b30571d"
+    },
+    "report-240": {
+      "baseline": "c05ade5",
+      "pdf": "98e0db3b16a49d0c89f84db729066aa793ae6d0993259ee0ad5abbaf1c0277d2"
+    },
+    "invoice-template": {
+      "baseline": "c05ade5",
+      "pdf": "7511c6911b2e7900386c5b9925f31c7dc9b38272c558d4b54c384408b2059130"
+    },
+    "notice": {
+      "baseline": "c05ade5",
+      "pdf": "ffb1f346716a2c65ebc150128e5528b0424619159320de2a6e03f66e0ed1f1e9"
+    },
+    "addendum": {
+      "baseline": "c05ade5",
+      "pdf": "dab4a4ff187faebdd99ce8a962385bb03b90bdb9875586941c9706c2e4513e7d"
+    },
+    "lease10": {
+      "baseline": "c05ade5",
+      "pdf": "e7ed61e6e01b73d864250e39a2df37de14528d0b757d7db74933d7a49d9a71ce"
+    },
+    "lease20": {
+      "baseline": "c05ade5",
+      "pdf": "dd7e799c552a303a7140d92698af4eecede00444190b708e30ed7f0b47ceaafc"
+    },
+    "lease50": {
+      "baseline": "c05ade5",
+      "pdf": "5cfd8f06b07ca2680af857faf4dd724dfe5aebbab4b8dfb7acbcbbf5dca7bd7e"
+    },
+    "table-80-rows": {
+      "baseline": "c05ade5",
+      "pdf": "3464bd2b3eaa60f68b9952f3cc246f82a1dbbc292b3f393095caf462f5c04f46"
+    },
+    "site-html": {
+      "baseline": "c05ade5",
+      "pdf": "d3857f9fd2bd679cb2c06d521a5a2278bf1813e7ebd52064dd99eea3a6250c9c"
+    },
+    "statement": {
+      "baseline": "c05ade5",
+      "pdf": "9baa8aa389851791e50bd920478619259e47b982bed41fccf07e28cb8a5aedae"
+    },
+    "intake": {
+      "baseline": "c05ade5",
+      "pdf": "50631d5b6f987c9964429dced69cf7b323374bf95cbf758740966f118a4dd8d4"
+    },
+    "simple-invoice": {
+      "baseline": "c05ade5",
+      "pdf": "95ef356fbdf62d213176c58d41c3c232f57f7dc37b8f456badd9d4ad0ac27e6b"
+    },
+    "table-auto-widths": {
+      "baseline": "c05ade5",
+      "pdf": "cbf258501c563a6dddfe7092b9f4f9f26188c0783c529d9ade79a8b6786f5068"
+    },
+    "table-rowspan": {
+      "baseline": "c05ade5",
+      "pdf": "3714586488948db9601d6735c3d27afad7701987b083f4b0f7c5bed02910480f"
+    },
+    "table-page-break": {
+      "baseline": "c05ade5",
+      "pdf": "21efab5ef59cf9b1c2989d957eb070921b13c1785fcafa4c6454983a56079467"
+    },
+    "mixed-font-baseline": {
+      "baseline": "c05ade5",
+      "pdf": "cd96542c68d8f03c93e4bd5f77aa484c6ce23037be2c23024d01dc586a2bfb6d"
+    },
+    "inline-image": {
+      "baseline": "c05ade5",
+      "pdf": "81adc4fff83af5ec622d5bffc0421ab3f2403cfa1583680ace2c9ff028df1cc1"
+    },
+    "inline-svg": {
+      "baseline": "c05ade5",
+      "pdf": "2f7b54d58ce456ac59ae32ff95233fcd15989714dc2e1c1accc6432da165fc2a"
+    },
+    "floats": {
+      "baseline": "c05ade5",
+      "pdf": "69b706583094108de77883a7916689ba1d78a0395073f4c8fd0d8863292ddb59"
+    },
+    "margin-boxes": {
+      "baseline": "c05ade5",
+      "pdf": "2657597e4d193607c29968f000c1305bd88b49b6cdef364becd9f42d08371648"
+    },
+    "lists-nested": {
+      "baseline": "c05ade5",
+      "pdf": "6e5364ad27a1c45868d0d01f8abfba6dcff0f81e24ec015409347e450f69c658"
+    },
+    "justify-hyphenate": {
+      "baseline": "c05ade5",
+      "pdf": "0ef18eae9bfcd88351fb614ffff961a4198882ed181d44d34cee16e9ed466766"
+    },
+    "rtl-arabic-hebrew": {
+      "baseline": "c05ade5",
+      "pdf": "e26c3dad05ec07b1865850007dba78d3782a3261d588d4d42ca9adabe90994d5"
+    },
+    "borders-radius-backgrounds": {
+      "baseline": "c05ade5",
+      "pdf": "d63682f703aaf782f0380ae682d335fc9b28280cd7acf2d502218bf78bd5a409"
+    }
+  }
+}

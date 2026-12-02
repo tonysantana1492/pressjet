@@ -1,0 +1,415 @@
+"""Gate A: the candidate's PDFs are the recorded bytes, or look the same as the baseline's.
+
+    bench/fidelity/run.sh bench/fidelity/golden.py record <pressjet-bin>
+    bench/fidelity/run.sh bench/fidelity/golden.py check <pressjet-bin> --require bytes|visual
+    bench/fidelity/run.sh bench/fidelity/golden.py accept-bytes <pressjet-bin>
+    bench/fidelity/run.sh bench/fidelity/golden.py accept-visual <pressjet-bin> --fixture <id> --reason <text>
+    bench/fidelity/golden.py baseline <commit>          (on the host: needs git and Docker)
+
+Every command except `baseline` prints a `#` header with the poppler version and one line per
+fixture, `id status detail`, and exits non-zero when any fixture fails. See README.md for the
+visual-equivalence rule and how its thresholds were calibrated.
+"""
+import argparse
+import hashlib
+import json
+import os
+import pathlib
+import shutil
+import subprocess
+import sys
+
+import pixels
+
+HERE = pathlib.Path(__file__).resolve().parent
+ROOT = HERE.parents[1]
+BIN_CACHE = ROOT / "target/fidelity/bin"
+GOLDEN = HERE / "golden.json"
+BASELINE = "c05ade5"
+
+# The visual-equivalence rule (README.md, "Gate A", calibrated there): a pixel differs when, in
+# some channel, it lies more than CHANNEL outside the range of the other render's pixels within
+# REACH pixels of the same place, in either direction; a page fails when more than PAGE of its
+# pixels differ or any TILE_SIZE square tile has more than TILE of its pixels differing; a word
+# fails when any edge of its box moves by more than WORD points.
+CHANNEL = 96
+REACH = 1
+PAGE = 0.0005
+TILE_SIZE = 16
+TILE = 0.04
+WORD = 0.5
+RESOLUTION = 144
+
+
+def baseline_binary(commit):
+    return BIN_CACHE / commit / "pressjet"
+
+
+def sha256(path):
+    return hashlib.sha256(pathlib.Path(path).read_bytes()).hexdigest()
+
+
+class Poppler:
+    """pdftoppm, pdftotext and pdfinfo from poppler-utils."""
+
+    @staticmethod
+    def _run(args, text=True):
+        result = subprocess.run(args, capture_output=True, text=text)
+        if result.returncode != 0:
+            error = result.stderr if text else result.stderr.decode(errors="replace")
+            raise RuntimeError(f"{args[0]} failed: {error.strip()}")
+        return result.stdout
+
+    def version(self):
+        result = subprocess.run(["pdftoppm", "-v"], capture_output=True, text=True)
+        return result.stderr.splitlines()[0].rsplit(" ", 1)[-1] if result.stderr else "unknown"
+
+    def pages(self, pdf):
+        for line in self._run(["pdfinfo", str(pdf)]).splitlines():
+            if line.startswith("Pages:"):
+                return int(line.split()[1])
+        raise RuntimeError(f"pdfinfo reports no page count for {pdf}")
+
+    def text(self, pdf):
+        """The text of every page, in pdftotext's reading order."""
+        pages = self._run(["pdftotext", "-enc", "UTF-8", str(pdf), "-"]).split("\f")
+        return pages[:-1] if pages and pages[-1] == "" else pages
+
+    def words(self, pdf):
+        return pixels.parse_bbox(self._run(["pdftotext", "-enc", "UTF-8", "-bbox", str(pdf), "-"]))
+
+    def raster(self, pdf, number):
+        ppm = self._run(["pdftoppm", "-r", str(RESOLUTION), "-f", str(number), "-l", str(number), "-singlefile",
+                         str(pdf)], text=False)
+        return pixels.read_ppm(ppm)
+
+
+class Thresholds:
+    def __init__(self, channel=CHANNEL, reach=REACH, page=PAGE, tile_size=TILE_SIZE, tile=TILE, word=WORD):
+        self.channel, self.reach, self.page, self.tile_size, self.tile, self.word = (
+            channel, reach, page, tile_size, tile, word)
+
+
+class Comparison:
+    """The visual comparison of one fixture: failures (empty when equivalent) and the worst
+    measurements, which calibration reads."""
+
+    def __init__(self):
+        self.failures = []
+        self.pages = 0
+        self.page_fraction = 0.0
+        self.tile_fraction = 0.0
+        self.raw_page_fraction = 0.0  # without the neighbourhood range test
+        self.raw_tile_fraction = 0.0
+        self.excess = []
+        self.word_shift = 0.0
+
+
+def compare_pdfs(baseline, candidate, poppler, limits, review_prefix=None, record=False):
+    """Applies the visual-equivalence rule. Writes `<review_prefix>-p<n>-diff.png` for every page
+    that fails it. With `record`, `result.excess` keeps every page's pixel excesses (calibration)."""
+    result = Comparison()
+    base_pages, cand_pages = poppler.pages(baseline), poppler.pages(candidate)
+    if base_pages != cand_pages:
+        result.failures.append(f"pages {cand_pages} != {base_pages}")
+        return result
+    result.pages = base_pages
+    failing = {}  # page number -> failures on that page
+
+    base_text, cand_text = poppler.text(baseline), poppler.text(candidate)
+    for number in range(1, base_pages + 1):
+        a = base_text[number - 1] if number <= len(base_text) else ""
+        b = cand_text[number - 1] if number <= len(cand_text) else ""
+        if a != b:
+            failing.setdefault(number, []).append(f"text differs near {_first_difference(a, b)!r}")
+
+    base_words, cand_words = poppler.words(baseline), poppler.words(candidate)
+    for number in range(1, base_pages + 1):
+        a = base_words[number - 1] if number <= len(base_words) else []
+        b = cand_words[number - 1] if number <= len(cand_words) else []
+        if [w[0] for w in a] != [w[0] for w in b]:
+            failing.setdefault(number, []).append(f"words {len(b)} != {len(a)}")
+            continue
+        worst, word = 0.0, None
+        for x, y in zip(a, b):
+            shift = max(abs(x[i] - y[i]) for i in range(1, 5))
+            if shift > worst:
+                worst, word = shift, y[0]
+        result.word_shift = max(result.word_shift, worst)
+        if worst > limits.word:
+            failing.setdefault(number, []).append(f"word {word!r} moved {worst:.2f} pt")
+
+    for number in range(1, base_pages + 1):
+        a, b = poppler.raster(baseline, number), poppler.raster(candidate, number)
+        diff = pixels.compare(a, b, channel=limits.channel, tile=limits.tile_size, reach=limits.reach,
+                              record=record)
+        if record:
+            result.excess.append((a.width * a.height, diff.excess or []))
+        if diff.size_mismatch:
+            failing.setdefault(number, []).append(f"size {diff.size_mismatch}")
+        else:
+            result.page_fraction = max(result.page_fraction, diff.fraction)
+            result.tile_fraction = max(result.tile_fraction, diff.worst_tile)
+            result.raw_page_fraction = max(result.raw_page_fraction, diff.raw_fraction)
+            result.raw_tile_fraction = max(result.raw_tile_fraction, diff.raw_worst_tile)
+            if diff.fraction > limits.page or diff.worst_tile > limits.tile:
+                x, y = diff.worst_tile_at
+                failing.setdefault(number, []).append(
+                    f"pixels {diff.fraction:.4%} tile {diff.worst_tile:.1%} at {x},{y}px")
+        if number in failing and review_prefix is not None:
+            pixels.write_png(f"{review_prefix}-p{number}-diff.png", pixels.review(a, b, diff))
+
+    for number in sorted(failing):
+        result.failures.extend(f"p{number} {failure}" for failure in failing[number])
+    return result
+
+
+def _first_difference(a, b):
+    index = next((i for i, (x, y) in enumerate(zip(a, b)) if x != y), min(len(a), len(b)))
+    return b[max(0, index - 10):index + 20]
+
+
+class Gate:
+    def __init__(self, fixtures, golden_path, out, poppler, baseline_bin, limits=None):
+        self.fixtures, self.golden_path, self.out = fixtures, pathlib.Path(golden_path), pathlib.Path(out)
+        self.poppler, self.baseline_bin, self.limits = poppler, baseline_bin, limits or Thresholds()
+
+    # Rendering ---------------------------------------------------------------------------------
+
+    def render(self, binary, fixture, role):
+        """Renders `fixture` with `binary` into out/golden/<role>/<id>.pdf; returns (path, error)."""
+        target = self.out / "golden" / role / f"{fixture['id']}.pdf"
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.unlink(missing_ok=True)
+        binary = str(pathlib.Path(binary).resolve())
+        if fixture["kind"] == "template":
+            command = [binary, "template", "render", fixture["path"], fixture["data"], str(target)]
+        else:
+            command = [binary, "render", fixture["path"], "-o", str(target), "--quiet"]
+        env = {key: value for key, value in os.environ.items() if not key.startswith("PRESSJET_")}
+        try:
+            result = subprocess.run(command, capture_output=True, text=True, env=env, timeout=600)
+        except (OSError, subprocess.TimeoutExpired) as error:
+            return None, f"cannot run {binary}: {error}"
+        if result.returncode != 0 or not target.is_file():
+            lines = result.stderr.strip().splitlines()
+            return None, lines[0] if lines else f"exit status {result.returncode}"
+        return target, None
+
+    # golden.json --------------------------------------------------------------------------------
+
+    def load(self):
+        if not self.golden_path.is_file():
+            return {"poppler": None, "fixtures": {}}
+        text = self.golden_path.read_text(encoding="utf-8").strip()
+        recorded = json.loads(text) if text else {}
+        return {"poppler": recorded.get("poppler"), "fixtures": recorded.get("fixtures", {})}
+
+    def save(self, golden):
+        # Written in place: run.sh bind-mounts this single file into a read-only repository.
+        with open(self.golden_path, "w", encoding="utf-8") as out:
+            out.write(json.dumps(golden, indent=2, ensure_ascii=False) + "\n")
+
+    # Commands -----------------------------------------------------------------------------------
+
+    def record(self, binary):
+        fixtures, failed = {}, False
+        for fixture in self.fixtures:
+            first, error = self.render(binary, fixture, "record-1")
+            second, error = (None, error) if error else self.render(binary, fixture, "record-2")
+            if error:
+                print(f"{fixture['id']} error {error}")
+                failed = True
+                continue
+            a, b = sha256(first), sha256(second)
+            if a != b:
+                print(f"{fixture['id']} fail nondeterministic {a[:12]} != {b[:12]}")
+                failed = True
+                continue
+            fixtures[fixture["id"]] = {"baseline": BASELINE, "pdf": a}
+            print(f"{fixture['id']} ok {a[:12]}")
+        if failed:
+            print("# golden.json not written")
+            return 1
+        self.save({"poppler": self.poppler.version(), "fixtures": fixtures})
+        return 0
+
+    def verify(self, binary, require, golden):
+        """Checks every fixture; yields (fixture, candidate pdf, status, detail)."""
+        for fixture in self.fixtures:
+            entry = golden["fixtures"].get(fixture["id"])
+            candidate, error = self.render(binary, fixture, "candidate")
+            if error:
+                yield fixture, None, "error", error
+                continue
+            if entry is None:
+                yield fixture, candidate, "fail", "no golden entry; run record"
+                continue
+            digest = sha256(candidate)
+            if digest == entry["pdf"]:
+                yield fixture, candidate, "ok", "bytes"
+                continue
+            if require == "bytes":
+                yield fixture, candidate, "fail", f"pdf {digest[:12]} != {entry['pdf'][:12]}"
+                continue
+            yield (fixture, candidate) + self.visual(fixture, candidate, entry["baseline"])
+
+    def visual(self, fixture, candidate, commit):
+        binary = pathlib.Path(self.baseline_bin(commit))
+        if not binary.is_file():
+            return "error", f"no baseline binary {binary}; run golden.py baseline {commit} on the host"
+        baseline, error = self.render(binary, fixture, "baseline")
+        if error:
+            return "error", f"baseline {commit}: {error}"
+        for old in self.out.glob(f"{fixture['id']}-p*-diff.png"):
+            old.unlink()
+        try:
+            result = compare_pdfs(baseline, candidate, self.poppler, self.limits, self.out / fixture["id"])
+        except (RuntimeError, ValueError) as error:  # poppler cannot read one of the PDFs
+            return "error", str(error).splitlines()[0]
+        if result.failures:
+            return "fail", "; ".join(result.failures)
+        return "ok", (f"visual {result.pages} pages, pixels {result.page_fraction:.4%}, "
+                      f"tile {result.tile_fraction:.1%}, words {result.word_shift:.3f} pt")
+
+    def check(self, binary, require):
+        golden = self.load()
+        failed = False
+        for fixture, _, status, detail in self.verify(binary, require, golden):
+            print(f"{fixture['id']} {status} {detail}")
+            failed |= status != "ok"
+        return 1 if failed else 0
+
+    def accept_bytes(self, binary):
+        golden = self.load()
+        failed = changed = False
+        for fixture, candidate, status, detail in self.verify(binary, "visual", golden):
+            print(f"{fixture['id']} {status} {detail}")
+            if status != "ok":
+                failed = True
+            elif detail != "bytes":
+                golden["fixtures"][fixture["id"]]["pdf"] = sha256(candidate)
+                changed = True
+        if changed:
+            self.save(golden)
+        return 1 if failed else 0
+
+    def accept_visual(self, binary, fixture_id, reason, commit):
+        golden = self.load()
+        fixture = next((f for f in self.fixtures if f["id"] == fixture_id), None)
+        if fixture is None:
+            print(f"{fixture_id} error not in the corpus")
+            return 1
+        candidate, error = self.render(binary, fixture, "candidate")
+        if error:
+            print(f"{fixture_id} error {error}")
+            return 1
+        golden["fixtures"][fixture_id] = {"baseline": commit, "pdf": sha256(candidate), "reason": reason}
+        if golden["poppler"] is None:
+            golden["poppler"] = self.poppler.version()
+        self.save(golden)
+        print(f"{fixture_id} ok baseline {commit}; build it with golden.py baseline {commit}")
+        return 0
+
+
+def current_commit(env):
+    if env.get("FIDELITY_COMMIT"):
+        return env["FIDELITY_COMMIT"]
+    result = subprocess.run(["git", "-C", str(ROOT), "rev-parse", "--short=7", "HEAD"], capture_output=True,
+                            text=True)
+    if result.returncode != 0:
+        raise SystemExit("golden.py: cannot tell the current commit; set FIDELITY_COMMIT")
+    return result.stdout.strip()
+
+
+def build_baseline(commit):
+    """Builds `commit` with its scripts/build-binary.sh in a temporary worktree under target/."""
+    cached = baseline_binary(commit)
+    if cached.is_file():
+        print(f"{commit} ok cached {cached.relative_to(ROOT)}")
+        return cached
+    worktree = ROOT / "target/fidelity/worktrees" / commit
+    worktree.parent.mkdir(parents=True, exist_ok=True)
+    if worktree.exists():
+        _remove_worktree(worktree)
+    subprocess.run(["git", "-C", str(ROOT), "worktree", "add", "--detach", str(worktree), commit], check=True,
+                   stdout=subprocess.DEVNULL)
+    try:
+        script = worktree / "scripts/build-binary.sh"
+        if not script.is_file():
+            raise SystemExit(f"golden.py: {commit} has no scripts/build-binary.sh")
+        subprocess.run(["sh", str(script)], check=True, stdout=subprocess.DEVNULL)
+        built = worktree / "target/static/release/pressjet"
+        cached.parent.mkdir(parents=True, exist_ok=True)
+        partial = cached.with_suffix(".partial")
+        shutil.copyfile(built, partial)
+        partial.chmod(0o755)
+        partial.replace(cached)
+    finally:
+        _remove_worktree(worktree)
+    print(f"{commit} ok built {cached.relative_to(ROOT)}")
+    return cached
+
+
+def _remove_worktree(worktree):
+    # build-binary.sh runs the compiler as root, so its target directory is removed by a container.
+    if (worktree / "target").exists():
+        subprocess.run(["docker", "run", "--rm", "-v", f"{worktree}:/w", "--entrypoint", "rm",
+                        "rust:1.100-alpine", "-rf", "/w/target"], check=True)
+    subprocess.run(["git", "-C", str(ROOT), "worktree", "remove", "--force", str(worktree)], check=True)
+
+
+def main(argv=None, *, poppler=None, fixtures=None, golden_path=GOLDEN, out=None, baseline_bin=baseline_binary,
+         env=None):
+    env = os.environ if env is None else env
+    parser = argparse.ArgumentParser(prog="golden.py")
+    sub = parser.add_subparsers(dest="command", required=True)
+    sub.add_parser("baseline", help="build a commit's binary into target/fidelity/bin").add_argument("commit")
+    commands = {
+        "record": sub.add_parser("record", help="write golden.json from a binary's output"),
+        "check": sub.add_parser("check", help="compare a binary's output with golden.json"),
+        "accept-bytes": sub.add_parser("accept-bytes", help="take new hashes of visually equivalent output"),
+        "accept-visual": sub.add_parser("accept-visual", help="move one fixture's baseline to this commit"),
+    }
+    for command in commands.values():
+        command.add_argument("binary")
+        command.add_argument("--allow-host-poppler", action="store_true",
+                             help="run with this machine's poppler instead of the pinned image's")
+    commands["check"].add_argument("--require", choices=("bytes", "visual"), required=True)
+    commands["accept-visual"].add_argument("--fixture", required=True)
+    commands["accept-visual"].add_argument("--reason", required=True)
+    args = parser.parse_args(argv)
+
+    if args.command == "baseline":
+        build_baseline(args.commit)
+        return 0
+    if not env.get("PRESSJET_FIDELITY_CONTAINER") and not args.allow_host_poppler:
+        print("golden.py: run inside the pinned image (bench/fidelity/run.sh) so poppler is the same everywhere, "
+              "or pass --allow-host-poppler", file=sys.stderr)
+        return 2
+
+    poppler = poppler or Poppler()
+    out = pathlib.Path(out or env.get("FIDELITY_OUT") or ROOT / "target/fidelity")
+    if fixtures is None:
+        import build_corpus
+        fixtures = build_corpus.load(out / "corpus")
+    gate = Gate(fixtures, golden_path, out, poppler, baseline_bin)
+    recorded = gate.load()["poppler"]
+    header = f"# golden.py {args.command}; poppler {poppler.version()}"
+    if recorded and recorded != poppler.version():
+        header += f" (golden.json recorded with {recorded})"
+    if args.allow_host_poppler:
+        header += "; host poppler allowed"
+    print(header, flush=True)
+
+    if args.command == "record":
+        return gate.record(args.binary)
+    if args.command == "check":
+        return gate.check(args.binary, args.require)
+    if args.command == "accept-bytes":
+        return gate.accept_bytes(args.binary)
+    return gate.accept_visual(args.binary, args.fixture, args.reason, current_commit(env))
+
+
+if __name__ == "__main__":
+    sys.exit(main())

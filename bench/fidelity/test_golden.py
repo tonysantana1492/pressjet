@@ -1,0 +1,310 @@
+"""Gate A tests: a fake renderer writes a scene description instead of a PDF and a fake poppler
+rasterizes it at 144 ppi, so the comparison logic runs on synthetic A4 pages without the engine.
+
+    python3 -m unittest bench/fidelity/test_golden.py
+"""
+import contextlib
+import hashlib
+import io
+import json
+import os
+import pathlib
+import struct
+import sys
+import tempfile
+import textwrap
+import unittest
+import zlib
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import golden  # noqa: E402
+import pixels  # noqa: E402
+
+SCALE = 2  # pixels per point at 144 ppi
+
+# One A4 page: a coloured header bar, a 1 pt x 40 pt table border and a line of words.
+SCENE = {
+    "pages": [{
+        "size": [595, 842],
+        "rects": [
+            {"name": "bar", "box": [48, 48, 200, 20], "rgb": [51, 102, 204]},
+            {"name": "border", "box": [100, 300, 1, 40], "rgb": [0, 0, 0]},
+        ],
+        "words": [
+            {"text": "Invoice", "box": [48, 100, 40, 10]},
+            {"text": "Freight", "box": [100, 100, 36, 10]},
+            {"text": "charge", "box": [140, 100, 32, 10]},
+        ],
+    }]
+}
+
+# Each mode is applied by the fake renderer to the scene it reads.
+FAKE_RENDERER = textwrap.dedent("""\
+    #!{python}
+    import json, os, sys
+    MODE = {mode!r}
+    args = sys.argv[1:]
+    if args[0] == "template":
+        source, out = args[2], args[4]
+    else:
+        source, out = args[1], args[args.index("-o") + 1]
+    if MODE == "fail":
+        sys.stderr.write("pressjet: the layout cannot be built\\nsecond line\\n")
+        sys.exit(1)
+    scene = json.load(open(source))
+    page = scene["pages"][0]
+    if MODE == "bytes":
+        scene["producer"] = "a different producer string"
+    elif MODE == "noise":
+        # Scattered single-pixel differences along word edges, as antialiasing produces.
+        page["pixels"] = [[2 * w["box"][0] + i, 2 * w["box"][1] + 3 * i, [90, 90, 90]]
+                          for w in page["words"] for i in range(6)]
+    elif MODE == "move_word":
+        page["words"][1]["box"][0] += 0.6
+    elif MODE == "drop_border":
+        page["rects"] = [r for r in page["rects"] if r["name"] != "border"]
+    elif MODE == "colour":
+        page["rects"][0]["rgb"] = [204, 51, 51]
+    elif MODE == "extra_page":
+        scene["pages"].append(json.loads(json.dumps(page)))
+    elif MODE == "random":
+        scene["nonce"] = os.urandom(8).hex()
+    with open(out, "w") as f:
+        json.dump(scene, f, sort_keys=True)
+""")
+
+
+class FakePoppler:
+    """Reads the fake renderer's scene as poppler would read a PDF."""
+
+    def version(self):
+        return "25.03.0-fake"
+
+    def _scene(self, pdf):
+        return json.loads(pathlib.Path(pdf).read_text())
+
+    def pages(self, pdf):
+        return len(self._scene(pdf)["pages"])
+
+    def text(self, pdf):
+        return [" ".join(w["text"] for w in p["words"]) + "\n" for p in self._scene(pdf)["pages"]]
+
+    def words(self, pdf):
+        return [[(w["text"], w["box"][0], w["box"][1], w["box"][0] + w["box"][2], w["box"][1] + w["box"][3])
+                 for w in p["words"]] for p in self._scene(pdf)["pages"]]
+
+    def raster(self, pdf, number):
+        page = self._scene(pdf)["pages"][number - 1]
+        width, height = page["size"][0] * SCALE, page["size"][1] * SCALE
+        data = bytearray(b"\xff" * (width * height * 3))
+
+        def fill(box, rgb):
+            x0, y0 = round(box[0] * SCALE), round(box[1] * SCALE)
+            x1, y1 = round((box[0] + box[2]) * SCALE), round((box[1] + box[3]) * SCALE)
+            for y in range(y0, y1):
+                data[(y * width + x0) * 3:(y * width + x1) * 3] = bytes(rgb) * (x1 - x0)
+
+        for rect in page["rects"]:
+            fill(rect["box"], rect["rgb"])
+        for word in page["words"]:
+            fill(word["box"], [0, 0, 0])
+        for x, y, rgb in page.get("pixels", []):
+            data[(y * width + x) * 3:(y * width + x) * 3 + 3] = bytes(rgb)
+        return pixels.Image(width, height, bytes(data))
+
+
+class GateTest(unittest.TestCase):
+    def setUp(self):
+        self.dir = pathlib.Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.out = self.dir / "out"
+        self.golden = self.dir / "golden.json"
+        source = self.dir / "fx.json"
+        source.write_text(json.dumps(SCENE))
+        self.fixtures = [{"id": "fx", "kind": "json", "path": str(source), "data": None, "chromium": False}]
+        self.baseline = self.renderer("same")
+
+    def renderer(self, mode):
+        path = self.dir / f"pressjet-{mode}"
+        if not path.exists():
+            path.write_text(FAKE_RENDERER.format(python=sys.executable, mode=mode))
+            path.chmod(0o755)
+        return str(path)
+
+    def run_tool(self, *argv, env=None):
+        stdout, stderr = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
+            code = golden.main(list(argv), poppler=FakePoppler(), fixtures=self.fixtures, golden_path=self.golden,
+                               out=self.out, baseline_bin=lambda commit: self.baseline,
+                               env={"PRESSJET_FIDELITY_CONTAINER": "1"} if env is None else env)
+        return code, stdout.getvalue(), stderr.getvalue()
+
+    def line(self, output, fixture="fx"):
+        lines = [line for line in output.splitlines() if line.split(" ", 1)[0] == fixture]
+        self.assertEqual(len(lines), 1, output)
+        return lines[0]
+
+    def record(self):
+        code, output, _ = self.run_tool("record", self.baseline)
+        self.assertEqual(code, 0, output)
+
+    def check(self, mode, require):
+        return self.run_tool("check", self.renderer(mode), "--require", require)
+
+    def review_image(self):
+        return self.out / "fx-p1-diff.png"
+
+    def test_record_writes_the_baseline_commit_and_pdf_hash(self):
+        self.record()
+        recorded = json.loads(self.golden.read_text())
+        self.assertEqual(recorded["poppler"], "25.03.0-fake")
+        expected = hashlib.sha256((self.out / "golden/record-1/fx.pdf").read_bytes()).hexdigest()
+        self.assertEqual(recorded["fixtures"], {"fx": {"baseline": "c05ade5", "pdf": expected}})
+
+    def test_check_passes_on_identical_output(self):
+        self.record()
+        for require in ("bytes", "visual"):
+            code, output, _ = self.check("same", require)
+            self.assertEqual(code, 0, output)
+            self.assertTrue(self.line(output).startswith("fx ok"), output)
+            self.assertIn("poppler 25.03.0-fake", output.splitlines()[0])
+
+    def test_bytes_level_fails_when_pdf_hash_differs(self):
+        self.record()
+        code, output, _ = self.check("bytes", "bytes")
+        self.assertEqual(code, 1, output)
+        self.assertTrue(self.line(output).startswith("fx fail pdf "), output)
+        # The same output passes the visual level: only the bytes changed.
+        code, output, _ = self.check("bytes", "visual")
+        self.assertEqual(code, 0, output)
+        self.assertTrue(self.line(output).startswith("fx ok visual"), output)
+
+    def test_visual_level_passes_on_antialiasing_noise(self):
+        self.record()
+        code, output, _ = self.check("noise", "visual")
+        self.assertEqual(code, 0, output)
+        self.assertTrue(self.line(output).startswith("fx ok visual"), output)
+        self.assertFalse(self.review_image().exists())
+
+    def test_visual_level_fails_on_a_moved_word(self):
+        self.record()
+        code, output, _ = self.check("move_word", "visual")
+        self.assertEqual(code, 1, output)
+        self.assertIn("fx fail p1 word 'Freight' moved 0.60 pt", self.line(output))
+        self.assertTrue(self.review_image().exists())
+
+    def test_visual_level_fails_on_a_missing_border(self):
+        self.record()
+        code, output, _ = self.check("drop_border", "visual")
+        self.assertEqual(code, 1, output)
+        self.assertIn("fx fail p1 pixels", self.line(output))
+        self.assertTrue(self.review_image().exists())
+
+    def test_visual_level_fails_on_a_colour_change(self):
+        self.record()
+        code, output, _ = self.check("colour", "visual")
+        self.assertEqual(code, 1, output)
+        self.assertIn("fx fail p1 pixels", self.line(output))
+        self.assertPng(self.review_image(), (595 * SCALE) * 3 + 2 * pixels.GAP, 842 * SCALE)
+
+    def test_page_count_mismatch_is_reported_not_raised(self):
+        self.record()
+        code, output, _ = self.check("extra_page", "visual")
+        self.assertEqual(code, 1, output)
+        self.assertEqual(self.line(output), "fx fail pages 2 != 1")
+
+    def test_candidate_render_error_is_a_failure(self):
+        self.record()
+        for require in ("bytes", "visual"):
+            code, output, _ = self.check("fail", require)
+            self.assertEqual(code, 1, output)
+            self.assertEqual(self.line(output), "fx error pressjet: the layout cannot be built")
+
+    def test_record_refuses_nondeterministic_renderer(self):
+        code, output, _ = self.run_tool("record", self.renderer("random"))
+        self.assertEqual(code, 1, output)
+        self.assertTrue(self.line(output).startswith("fx fail nondeterministic "), output)
+        self.assertFalse(self.golden.exists())
+
+    def test_accept_bytes_refuses_a_visible_change(self):
+        self.record()
+        before = self.golden.read_text()
+        code, output, _ = self.run_tool("accept-bytes", self.renderer("colour"))
+        self.assertEqual(code, 1, output)
+        self.assertIn("fx fail p1 pixels", self.line(output))
+        self.assertEqual(self.golden.read_text(), before)
+
+    def test_accept_bytes_takes_an_invisible_change(self):
+        self.record()
+        code, output, _ = self.run_tool("accept-bytes", self.renderer("bytes"))
+        self.assertEqual(code, 0, output)
+        code, output, _ = self.check("bytes", "bytes")
+        self.assertEqual(code, 0, output)
+        self.assertEqual(json.loads(self.golden.read_text())["fixtures"]["fx"]["baseline"], "c05ade5")
+
+    def test_accept_visual_moves_the_fixture_to_the_current_commit(self):
+        self.record()
+        code, output, _ = self.run_tool("accept-visual", self.renderer("colour"), "--fixture", "fx",
+                                        "--reason", "new header colour",
+                                        env={"PRESSJET_FIDELITY_CONTAINER": "1", "FIDELITY_COMMIT": "abc1234"})
+        self.assertEqual(code, 0, output)
+        entry = json.loads(self.golden.read_text())["fixtures"]["fx"]
+        self.assertEqual(entry["baseline"], "abc1234")
+        self.assertEqual(entry["reason"], "new header colour")
+        self.assertEqual(self.check("colour", "bytes")[0], 0)
+
+    def test_refuses_to_run_outside_the_pinned_container(self):
+        code, _, error = self.run_tool("record", self.baseline, env={})
+        self.assertEqual(code, 2)
+        self.assertIn("--allow-host-poppler", error)
+        self.assertFalse(self.golden.exists())
+        code, output, _ = self.run_tool("record", self.baseline, "--allow-host-poppler", env={})
+        self.assertEqual(code, 0, output)
+
+    def assertPng(self, path, width, height):
+        data = path.read_bytes()
+        self.assertEqual(data[:8], b"\x89PNG\r\n\x1a\n")
+        position, chunks = 8, {}
+        while position < len(data):
+            (length,) = struct.unpack(">I", data[position:position + 4])
+            kind = data[position + 4:position + 8]
+            body = data[position + 8:position + 8 + length]
+            (crc,) = struct.unpack(">I", data[position + 8 + length:position + 12 + length])
+            self.assertEqual(crc, zlib.crc32(kind + body))
+            chunks[kind] = chunks.get(kind, b"") + body
+            position += 12 + length
+        self.assertEqual(struct.unpack(">IIBB", chunks[b"IHDR"][:10]), (width, height, 8, 2))
+        self.assertEqual(len(zlib.decompress(chunks[b"IDAT"])), height * (1 + width * 3))
+
+
+class PixelsTest(unittest.TestCase):
+    def image(self, width, height, rgb=(255, 255, 255)):
+        return pixels.Image(width, height, bytes(rgb) * (width * height))
+
+    def test_ppm_round_trip_with_comment(self):
+        image = pixels.read_ppm(b"P6\n# poppler\n2 1\n255\n\x00\x01\x02\x03\x04\x05")
+        self.assertEqual((image.width, image.height, image.data), (2, 1, b"\x00\x01\x02\x03\x04\x05"))
+        self.assertEqual(pixels.read_ppm(pixels.write_ppm(image)).data, image.data)
+
+    def test_difference_counts_only_channels_beyond_the_threshold(self):
+        a = self.image(32, 32)
+        b = bytearray(a.data)
+        b[0:3] = bytes([255 - 32, 255, 255])  # exactly 32: not a difference
+        b[3:6] = bytes([255, 255 - 33, 255])  # 33: a difference
+        diff = pixels.compare(a, pixels.Image(32, 32, bytes(b)), channel=32, tile=16)
+        self.assertEqual(diff.count, 1)
+        self.assertAlmostEqual(diff.worst_tile, 1 / 256)
+        self.assertEqual(diff.worst_tile_at, (0, 0))
+
+    def test_size_mismatch_is_reported(self):
+        diff = pixels.compare(self.image(4, 4), self.image(4, 5), channel=32, tile=16)
+        self.assertEqual(diff.size_mismatch, "4x5 != 4x4")
+
+    def test_word_boxes_from_pdftotext_bbox(self):
+        xhtml = ('<doc><page width="612.0" height="792.0">'
+                 '<word xMin="1.5" yMin="2.0" xMax="3.0" yMax="4.0">A&amp;B</word></page>'
+                 '<page width="612.0" height="792.0"></page></doc>')
+        self.assertEqual(pixels.parse_bbox(xhtml), [[("A&B", 1.5, 2.0, 3.0, 4.0)], []])
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -3,7 +3,9 @@
 #   bench/fidelity/run.sh <tool.py> [args...]     (paths are relative to /repo)
 #   bench/fidelity/run.sh -c 'import subprocess; ...'
 # The repository is mounted read-only at /repo; $FIDELITY_OUT (default target/fidelity) is
-# mounted read-write at /out and exported to the tool as FIDELITY_OUT=/out.
+# mounted read-write at /out and exported to the tool as FIDELITY_OUT=/out. Only
+# bench/fidelity/golden.json is writable inside the repository, and the host's current commit is
+# exported as FIDELITY_COMMIT (golden.py accept-visual records it).
 set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -12,6 +14,9 @@ image="${FIDELITY_IMAGE:-pressjet-fidelity}"
 out="${FIDELITY_OUT:-$repo/target/fidelity}"
 case "$out" in /*) ;; *) out="$repo/$out" ;; esac
 mkdir -p "$out"
+golden="$here/golden.json"
+[ -e "$golden" ] || printf '{}\n' > "$golden"
+commit="$(git -C "$repo" rev-parse --short=7 HEAD 2>/dev/null || true)"
 
 if ! docker image inspect "$image" >/dev/null 2>&1; then
   docker build -q -t "$image" "$here" >&2
@@ -20,7 +25,9 @@ fi
 exec docker run --rm \
   --user "$(id -u):$(id -g)" \
   -v "$repo:/repo:ro" \
+  -v "$golden:/repo/bench/fidelity/golden.json" \
   -v "$out:/out" \
   -e FIDELITY_OUT=/out \
+  -e FIDELITY_COMMIT="$commit" \
   --entrypoint python3 \
   "$image" "$@"

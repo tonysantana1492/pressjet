@@ -14,7 +14,8 @@ The twelve fixtures in `fixtures/html` each exercise one feature, use only the b
 (Archivo, Liberation, DejaVu) and embed any image as a `data:` URI. Every HTML fixture has a
 Chromium reference (`chromium: true`).
 
-Run the tests with `python3 -m unittest bench/fidelity/test_corpus.py`.
+Run the tests with `python3 -m unittest bench/fidelity/test_corpus.py bench/fidelity/test_golden.py`
+(`test_golden.py` uses a fake renderer and a fake poppler, so it needs neither).
 
 ## Pinned toolchain
 
@@ -33,3 +34,152 @@ Recorded versions: `pdftoppm version 25.03.0` (Debian package `poppler-utils 25.
 prints the same on every invocation. The Debian package is not snapshot-pinned, so a rebuilt
 image after a security update can carry a newer poppler build; the tools print the version in
 their report header and goldens must be re-recorded if it changes.
+
+`run.sh` also bind-mounts `bench/fidelity/golden.json` read-write (creating it as `{}` when
+missing) so `golden.py` can record into it, and exports the host's `git rev-parse --short=7 HEAD`
+as `FIDELITY_COMMIT`.
+
+## Gate A: same bytes or same look (`golden.py`)
+
+`golden.json` records, per fixture, the commit whose output is the reference (`baseline`,
+`c05ade5` for every fixture) and the sha256 of the PDF it renders (`pdf`), plus the poppler
+version it was recorded with.
+
+    bench/fidelity/golden.py baseline c05ade5                     # on the host: git + Docker
+    bench/fidelity/run.sh bench/fidelity/golden.py record target/fidelity/bin/c05ade5/pressjet
+    bench/fidelity/run.sh bench/fidelity/golden.py check <pressjet-bin> --require bytes
+    bench/fidelity/run.sh bench/fidelity/golden.py check <pressjet-bin> --require visual
+    bench/fidelity/run.sh bench/fidelity/golden.py accept-bytes <pressjet-bin>
+    bench/fidelity/run.sh bench/fidelity/golden.py accept-visual <pressjet-bin> --fixture <id> --reason <text>
+
+- `baseline <commit>` checks the commit out in a temporary `git worktree` under
+  `target/fidelity/worktrees/`, builds it with that commit's `scripts/build-binary.sh` (static
+  musl, `rust:1.100-alpine`, several minutes), copies the binary to
+  `target/fidelity/bin/<commit>/pressjet` (the path CI caches by commit) and removes the worktree
+  (its root-owned `target/` through a container). A cached binary is reused.
+- `record <bin>` renders every fixture twice and refuses to write `golden.json` when the two PDFs
+  differ (`id fail nondeterministic`) or a render fails.
+- `check <bin> --require bytes` passes a fixture only when its PDF hash equals `pdf`.
+  `--require visual` also passes a fixture whose bytes differ when it is visually equivalent
+  (below) to the output of its `baseline` binary, which must be in `target/fidelity/bin`.
+- `accept-bytes <bin>` updates `pdf` for fixtures that pass `visual` and leaves the rest, exiting
+  non-zero when any fails.
+- `accept-visual` moves one fixture's `baseline` to the current commit (`FIDELITY_COMMIT`), with
+  the reason; only for Phase F and tasks that say so. Build that commit's binary afterwards.
+
+Outside the pinned image the tools refuse to run unless given `--allow-host-poppler`; the first
+output line is a `#` header with the poppler version. Each fixture prints `id status detail`
+(`ok bytes`, `ok visual ...`, `fail ...`, `error <first stderr line>`); the exit status is 1 when
+any fixture is not `ok`. Renders go to `$FIDELITY_OUT/golden/<role>/<id>.pdf`; every page that
+fails a visual check gets `$FIDELITY_OUT/<id>-p<n>-diff.png` (baseline, candidate, and the
+baseline faded with differing pixels in red).
+
+Render commands (the CLI has no per-command `--help`; see `pressjet --help`), run with every
+`PRESSJET_*` variable removed from the environment:
+
+    pressjet render <file.json|file.html> -o <out.pdf> --quiet          # kind json, html
+    pressjet template render <template.json> <data.json> <out.pdf>      # kind template
+
+### The visual-equivalence rule
+
+A fixture is visually equivalent to its baseline render when:
+
+1. both have the same page count (otherwise `pages N != M`, candidate first; nothing further is
+   compared);
+2. every page's `pdftotext -enc UTF-8` text is the same;
+3. every page has the same words (`pdftotext -bbox`) and no edge of any word box moves by more
+   than **0.5 pt**;
+4. on every page, rasterized with `pdftoppm -r 144`, at most **0.05 %** of pixels differ and no
+   **16×16** tile has more than **4 %** of its pixels differing, where a pixel differs when, in
+   some channel, it lies more than **96** outside the range of the other render's pixels within
+   **1 pixel** of the same place, in either direction.
+
+The constants are at the top of `golden.py`; `pixels.py` holds the PPM, comparison, word-box and
+PNG code (shared with Gate B).
+
+### Calibration
+
+`bench/fidelity/run.sh bench/fidelity/calibrate.py <bin> [--fixture <id> ...]` renders each fixture with the baseline binary and edits the PDF's page
+content streams (the engine is untouched) into two harmless variants and two defects: `offset`
+(every page drawn 0.01 pt right and down), `font` (every `Tf` size +0.001 pt, so glyphs and
+advances scale without relayout), `border` (the first filled or stroked path on page 1 at least
+20 pt long and at most 2 pt thick removed) and `word` (the shortest text run of 3+ glyphs on page
+1 moved 1 pt right). It reports the worst page fraction, worst tile, largest pixel excess and word
+shift for each, and a sweep over pixel thresholds.
+
+The starting values (a pixel differs by more than 32 at the same place; 0.05 % per page; tile
+25 %; 0.5 pt) could not be calibrated: under the 0.01 pt offset poppler places glyphs a quarter
+or a whole pixel away (its glyph positions are quantized) and re-quantizes antialiased edges in
+quarter-pixel steps, so the harmless variants reached 0.98 % of a page and 56 % of a tile, more
+than most defects (a removed 0.5 pt rule is one pixel row: 6.25 % of a tile). Two changes fixed
+the harmless side:
+
+- **the 1-pixel range test** absorbs the whole-pixel and quarter-pixel glyph placements: the
+  harmless variants then leave pixels at most **78** levels outside the neighbourhood range
+  (`spec-verified`: a barcode bar edge re-quantized over a whole column; next highest 64), while
+  removed lines leave their own contrast (`#999` 0.5 pt: 102, `#777`: 89 to 113, `#444`: 170);
+- **channel 96** sits above the 78 observed, and above 89, the most one 4×4 antialiasing step
+  can move a black edge pixel if poppler applies a 1.5 gamma to coverage (which the observed 78,
+  above the linear 64, suggests); with it no harmless variant
+  leaves a single differing pixel, so the tile limit is lowered to **4 %** (11 pixels), under the
+  16 pixels a removed one-pixel line leaves in a tile.
+
+The cost is a detection floor: a removed line whose pixels differ from their surroundings by 96
+or less is not seen by the pixel rule, because poppler's own re-quantization of a harmless shift
+is as large. In the corpus that is every rule lighter than about `#888` at 0.5 pt (`#dddddd`
+invoice row rules, `#cccccc`, `#bbbbbb`, `#b7c8bf`, `#e5e7eb`) and a `#777`/`#888` 0.5 pt line
+that straddles two pixel rows (excess 85 and 89). The tool reports those as `below-floor`; 11
+of the 22 border defects in the corpus are.
+Moved text is caught by the word boxes whatever its colour, and a changed fill colour or a missing
+dark line by the pixels. Raising the resolution would widen a 0.5 pt rule to two pixels while the
+re-quantization stays about one, which may separate them (not measured); the rule keeps 144 ppi
+as specified.
+
+Measured margins on `c05ade5` with poppler 25.03.0 (`calibrate.py`, all 32 fixtures, 0 variants
+on the wrong side):
+
+| check | limit | harmless worst | defect |
+|---|---|---|---|
+| word box shift | 0.5 pt | 0.050 pt (`font`) | 1.000 pt, all 32 `word` defects fail on it |
+| pixel excess (range test) | 96 | 78 (`spec-verified` `offset`) | 102 to 224 for the 11 border defects caught |
+| differing pixels per page | 0.05 % | 0 | 0.0031 % to 0.198 % |
+| differing pixels per tile | 4 % | 0 | 6.2 % to 18.8 % |
+
+Per fixture: largest pixel excess for the harmless variants (and, for comparison, the worst page
+and tile under the starting rule: more than 32 at the same place), the removed path and what the
+rule makes of it, and the moved word.
+
+| fixture | offset: excess (raw px, raw tile) | font: excess (raw px, raw tile) | border removed: size colour: excess, result | word moved: shift, result |
+|---|---|---|---|---|
+| invoice-6600 | 64 (0.2564%, 29.3%) | 64 (0.1849%, 29.3%) | 499.3x0.5 #dddddd: 34, below floor | 1.000 pt, fails |
+| report-240 | 64 (0.4688%, 27.3%) | 36 (0.9706%, 27.3%) | n/a | 1.000 pt, fails |
+| invoice-500 | 49 (0.1959%, 27.3%) | 43 (0.1383%, 28.9%) | 499.3x0.5 #dddddd: 34, below floor | 1.000 pt, fails |
+| lease50 | 60 (0.8820%, 55.9%) | 41 (0.9810%, 30.5%) | 482.4x0.5 #999999: 102, fails | 1.000 pt, fails |
+| spec-invoice | 37 (0.0074%, 14.8%) | 37 (0.0074%, 14.8%) | 515.3x1.0 #e5e7eb: 0, below floor | 1.000 pt, fails |
+| spec-lease | 60 (0.8409%, 48.4%) | 43 (0.9535%, 29.7%) | 482.0x0.5 ?: 66, below floor | 1.000 pt, fails |
+| spec-verified | 78 (0.0784%, 22.3%) | 39 (0.0184%, 22.3%) | n/a | 1.000 pt, fails |
+| spec-defects | 64 (0.0121%, 19.5%) | 64 (0.0072%, 19.5%) | n/a | 1.000 pt, fails |
+| invoice-1 | 18 (0.0097%, 14.5%) | 18 (0.0043%, 21.1%) | 499.3x0.5 #dddddd: 34, below floor | 1.000 pt, fails |
+| invoice-100 | 49 (0.1314%, 23.4%) | 18 (0.1294%, 25.8%) | 499.3x0.5 #dddddd: 34, below floor | 1.000 pt, fails |
+| invoice-template | 0 (0.0597%, 17.2%) | 0 (0.0024%, 9.4%) | 355.5x1.0 #cccccc: 51, below floor | 1.000 pt, fails |
+| notice | 37 (0.5588%, 45.7%) | 41 (0.7317%, 23.8%) | 482.4x0.5 #999999: 102, fails | 1.000 pt, fails |
+| addendum | 37 (0.6560%, 48.4%) | 41 (0.8253%, 25.8%) | 482.4x0.5 #999999: 102, fails | 1.000 pt, fails |
+| lease10 | 60 (0.8836%, 48.4%) | 41 (0.9748%, 30.5%) | 482.4x0.5 #999999: 102, fails | 1.000 pt, fails |
+| lease20 | 60 (0.8836%, 52.7%) | 41 (0.9785%, 30.5%) | 482.4x0.5 #999999: 102, fails | 1.000 pt, fails |
+| table-80-rows | 43 (0.0725%, 14.8%) | 2 (0.0082%, 12.9%) | n/a | 1.000 pt, fails |
+| site-html | 0 (0.0206%, 9.4%) | 0 (0.0000%, 0.0%) | 133.5x1.5 #1f2937: 224, fails | 1.000 pt, fails |
+| statement | 27 (0.1062%, 14.1%) | 27 (0.0360%, 9.4%) | 85.6x0.8 #b7c8bf: 46, below floor | 1.000 pt, fails |
+| intake | 5 (0.0105%, 17.6%) | 5 (0.0067%, 17.6%) | n/a | 1.000 pt, fails |
+| simple-invoice | 0 (0.0000%, 0.0%) | 0 (0.0000%, 0.0%) | n/a | 1.000 pt, fails |
+| table-auto-widths | 53 (0.1152%, 16.4%) | 3 (0.0320%, 16.4%) | 57.8x0.5 #777777: 113, fails | 1.000 pt, fails |
+| table-rowspan | 1 (0.0295%, 20.3%) | 40 (0.0120%, 20.3%) | 34.4x0.8 #444444: 170, fails | 1.000 pt, fails |
+| table-page-break | 49 (0.4043%, 39.1%) | 49 (0.1382%, 21.1%) | 40.7x0.5 #888888: 85, below floor | 1.000 pt, fails |
+| mixed-font-baseline | 8 (0.0504%, 28.5%) | 8 (0.0298%, 28.5%) | 481.2x0.5 #999999: 102, fails | 1.000 pt, fails |
+| inline-image | 36 (0.0730%, 10.9%) | 36 (0.0149%, 10.9%) | 120.0x1.0 #333333: 204, fails | 1.000 pt, fails |
+| inline-svg | 0 (0.0025%, 5.5%) | 7 (0.0045%, 10.2%) | n/a | 1.000 pt, fails |
+| floats | 39 (0.0919%, 25.0%) | 44 (0.1328%, 25.0%) | 112.0x1.0 #446688: 136, fails | 1.000 pt, fails |
+| margin-boxes | 35 (0.0311%, 25.8%) | 35 (0.0554%, 25.8%) | n/a | 1.000 pt, fails |
+| lists-nested | 23 (0.0971%, 31.6%) | 23 (0.0361%, 18.0%) | n/a | 1.000 pt, fails |
+| justify-hyphenate | 32 (0.1061%, 22.3%) | 44 (0.1570%, 24.2%) | 0.5x97.1 #bbbbbb: 68, below floor | 1.000 pt, fails |
+| rtl-arabic-hebrew | 47 (0.0531%, 12.1%) | 0 (0.0143%, 12.1%) | 191.1x0.5 #777777: 89, below floor | 1.000 pt, fails |
+| borders-radius-backgrounds | 11 (0.0107%, 14.1%) | 11 (0.0034%, 9.0%) | n/a | 1.000 pt, fails |
