@@ -49,6 +49,8 @@ pub(crate) fn seal(body: &[u8], signer: &Signer, limits: &Limits) -> Result<Vec<
     let fields: Vec<SigningField> =
         serde_json::from_value(request["evidence"]["fields"].clone()).map_err(|_| invalid())?;
     let actors = request["evidence"]["acceptances"].as_array().ok_or_else(invalid)?;
+    // `pages` no longer places anything (stamp reads the PDF); it stays required for work-item
+    // compatibility.
     request["pages"].as_array().ok_or_else(invalid)?;
     let groups = || fields.chunk_by(|a, b| a.role == b.role);
     if fields.len() > MAX_SIGNING_MARKS
@@ -68,6 +70,12 @@ pub(crate) fn seal(body: &[u8], signer: &Signer, limits: &Limits) -> Result<Vec<
                 SigningMark::Initials => "initials",
             };
             let text = actor[key].as_str().ok_or_else(invalid)?;
+            if !field.fits_text(text)
+                || field.height < 20.0
+                || field.width < field.mark.minimum_width()
+            {
+                return Err(invalid());
+            }
             marks.push(StampMark {
                 page: field.page,
                 x: field.x,
@@ -78,6 +86,9 @@ pub(crate) fn seal(body: &[u8], signer: &Signer, limits: &Limits) -> Result<Vec<
             });
         }
     }
+    // The stamp refusals cannot fire on a PDF the pilot prepared: `prepare` refuses prepared PDFs
+    // over 16 MiB (`MAX_STAMP_PDF_BYTES`), layout page sides are 36-14,400 pt (inside stamp's
+    // 1-14,400), and both paths use the same `Limits`.
     let request_stamp = StampRequest { images: &[], marks: &marks, watermark: None };
     let stamped = crate::stamp::stamp_with(
         &pdf,

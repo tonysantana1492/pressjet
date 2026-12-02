@@ -23,6 +23,8 @@ All notable changes are listed here. The format follows
 
 ### Changed
 
+- The signing pilot's seal now paints names and initials through the stamp code, so the marks match `stamp`
+  placement exactly.
 - GitHub releases queue verified npm publication of the WebAssembly SDK through a trusted publisher.
 - Shape document and flow text with HarfRust.
 - Breaking for the `pressjet-engine` crate: `Error` gains a public `code` field, so struct literals must
