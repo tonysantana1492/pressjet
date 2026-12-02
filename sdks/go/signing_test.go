@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -232,7 +233,7 @@ func TestSigningWire(t *testing.T) {
 	t.Run("preparePdf", func(t *testing.T) {
 		var got pressjet.Revision
 		run("preparePdf", func(s *pressjet.Signing) (err error) {
-			got, err = s.PreparePDF(ctx, pdf, []pressjet.SigningField{
+			got, err = s.PreparePDF(ctx, pdf, []pressjet.FieldInput{
 				{Role: "cliente", Mark: "signature", Page: 1, X: 72, Y: 600, Width: 180, Height: 48},
 				{Role: "cliente", Mark: "initials", Page: 1, X: 300, Y: 600, Width: 60, Height: 30.5},
 				{Role: "empresa", Mark: "signature", Page: 1, X: 72, Y: 700, Width: 180, Height: 48},
@@ -336,18 +337,99 @@ func TestSigningWire(t *testing.T) {
 		}
 	})
 	t.Run("verify", func(t *testing.T) {
-		run("verify", func(s *pressjet.Signing) error { return s.Verify(ctx, envelope, events...) })
+		run("verify", func(s *pressjet.Signing) error { return s.Verify(ctx, envelope, events) })
 	})
-	t.Run("verify without events omits them", func(t *testing.T) {
+	for _, empty := range [][]pressjet.Event{nil, {}} {
+		t.Run(fmt.Sprintf("verify sends an empty list as [] (nil %v)", empty == nil), func(t *testing.T) {
+			c := fixture.cases["verify"]
+			var got []byte
+			if err := signingServer(t, c, &got).Signing().Verify(ctx, envelope, empty); err != nil {
+				t.Fatal(err)
+			}
+			if !bytes.Contains(got, []byte(`"events":[]`)) {
+				t.Errorf("want \"events\":[] in %s", got)
+			}
+		})
+	}
+	t.Run("verifySeal omits the events", func(t *testing.T) {
 		c := fixture.cases["verify"]
 		var got []byte
-		if err := signingServer(t, c, &got).Signing().Verify(ctx, envelope); err != nil {
+		if err := signingServer(t, c, &got).Signing().VerifySeal(ctx, envelope); err != nil {
 			t.Fatal(err)
 		}
 		if _, has := decodeTree(t, got).(map[string]any)["events"]; has {
 			t.Errorf("events sent: %s", got)
 		}
 	})
+	t.Run("open sends expiresAt with three fractional digits", func(t *testing.T) {
+		c := fixture.cases["openWithExpiry"]
+		var got []byte
+		_, err := signingServer(t, c, &got).Signing().Open(ctx, pressjet.OpenRequest{
+			Revision: revision, Recipients: []string{"ana@example.test"},
+			ExpiresAt: time.Date(2026, 12, 9, 18, 57, 2, 785_123_456, time.FixedZone("CET", 3600)),
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		sent, _ := decodeTree(t, got).(map[string]any)["expiresAt"].(string)
+		if sent != "2026-12-09T17:57:02.785Z" {
+			t.Errorf("expiresAt %q, want 2026-12-09T17:57:02.785Z", sent)
+		}
+	})
+	t.Run("voidCopy and prepareTemplate omit empty strings", func(t *testing.T) {
+		var got []byte
+		if _, err := signingServer(t, fixture.cases["voidCopy"], &got).Signing().VoidCopy(ctx, envelope, pdf, ""); err != nil {
+			t.Fatal(err)
+		}
+		if _, has := decodeTree(t, got).(map[string]any)["label"]; has {
+			t.Errorf("label sent: %s", got)
+		}
+		_, err := signingServer(t, fixture.cases["prepareTemplate"], &got).Signing().PrepareTemplate(ctx,
+			pressjet.PrepareTemplateRequest{TemplateID: "agreement"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, has := decodeTree(t, got).(map[string]any)["templateSha256"]; has {
+			t.Errorf("templateSha256 sent: %s", got)
+		}
+	})
+}
+
+func TestReceiptReadsInitials(t *testing.T) {
+	var receipt pressjet.Receipt
+	data := []byte(`{"receiptId":"r","initials":"AR","initialsImageSha256":"abc","signatureImageSha256":"def"}`)
+	if err := json.Unmarshal(data, &receipt); err != nil {
+		t.Fatal(err)
+	}
+	if receipt.Initials != "AR" || receipt.InitialsImageSHA256 != "abc" || receipt.SignatureImageSHA256 != "def" {
+		t.Errorf("receipt %+v", receipt)
+	}
+}
+
+func TestAnswersMarshalWithCamelCaseNames(t *testing.T) {
+	fixture := loadWire(t)
+	envelope := pressjet.Envelope(fixture.top["envelope"])
+	transition := pressjet.Transition{Envelope: envelope, Events: []pressjet.Event{}, Effects: []pressjet.Effect{}}
+	for name, value := range map[string]any{
+		"transition": transition,
+		"sealed":     pressjet.Sealed{Transition: transition, PDF: []byte{1}, Evidence: []byte{2}},
+		"decided":    pressjet.Decided{Transition: &transition},
+		"prepared":   pressjet.PreparedTemplate{Revision: envelope.Revision(), PDF: []byte{1}},
+	} {
+		data, err := json.Marshal(value)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var members map[string]json.RawMessage
+		if err := json.Unmarshal(data, &members); err != nil {
+			t.Fatal(err)
+		}
+		for key := range members {
+			if strings.ToLower(key[:1]) != key[:1] {
+				t.Errorf("%s marshals %q, want camelCase", name, key)
+			}
+		}
+	}
 }
 
 func TestTheEnvelopeGoesBackUntouched(t *testing.T) {

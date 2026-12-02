@@ -105,6 +105,11 @@ methods over ten routes, because `prepare` is split by input:
 | `effects` | `/effects` | the effects due now |
 | `verify` | `/verify` | nothing; a refusal raises |
 
+`verify` sends the events it is given, an empty list as `[]`: the server then checks the chain and
+refuses `event_chain_broken` for any envelope that has events. Leaving the events out checks only
+the seal. Go's `Verify` always sends its events (nil as `[]`) and adds `VerifySeal` for the seal
+alone.
+
 Envelopes, revisions and events are opaque. A method that takes one sends back the same JSON value it
 received; typed access is a view over that value, never a rebuild. The usual retries apply, because
 the routes keep no state. See [Signing with your own database](signing-library.md).

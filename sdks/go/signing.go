@@ -132,13 +132,28 @@ func member[T any](raw []byte, key string) T {
 	return value
 }
 
-// SigningField says where a signer's mark goes on a page, in points from the top-left.
+// SigningField says where a signer's mark goes on a page, in points from the top-left, as
+// revisions and views return it. [Signing.PreparePDF] takes a [FieldInput] instead.
 type SigningField struct {
 	AnchorID string `json:"anchorId,omitempty"`
 	// Role is "cliente", "empresa" or "signer-N" (1 to 32).
 	Role string `json:"role"`
-	// Mark is "signature" or "initials"; empty is a signature.
+	// Mark is "signature" or "initials".
 	Mark   string  `json:"mark,omitempty"`
+	Page   int     `json:"page"`
+	X      float64 `json:"x"`
+	Y      float64 `json:"y"`
+	Width  float64 `json:"width"`
+	Height float64 `json:"height"`
+}
+
+// FieldInput is a signing field as [Signing.PreparePDF] sends it: where a signer's mark goes on a
+// page, in points from the top-left. The server assigns each field's anchor id.
+type FieldInput struct {
+	// Role is "cliente", "empresa" or "signer-N" (1 to 32).
+	Role string `json:"role"`
+	// Mark is "signature" or "initials"; it is required and always sent.
+	Mark   string  `json:"mark"`
 	Page   int     `json:"page"`
 	X      float64 `json:"x"`
 	Y      float64 `json:"y"`
@@ -161,9 +176,9 @@ type Effect struct {
 // Transition is what one operation changed: store Envelope and Events in one transaction, then
 // perform Effects.
 type Transition struct {
-	Envelope Envelope
-	Events   []Event
-	Effects  []Effect
+	Envelope Envelope `json:"envelope"`
+	Events   []Event  `json:"events"`
+	Effects  []Effect `json:"effects"`
 }
 
 // Receipt is the record of one signer's decision.
@@ -185,7 +200,9 @@ type Receipt struct {
 	IPAddressSource      string `json:"ipAddressSource"`
 	UserAgent            string `json:"userAgent"`
 	PriorAcceptanceID    string `json:"priorAcceptanceId"`
+	Initials             string `json:"initials"`
 	SignatureImageSHA256 string `json:"signatureImageSha256"`
+	InitialsImageSHA256  string `json:"initialsImageSha256"`
 }
 
 // ViewPage is the size of a page of the revision, in points.
@@ -247,23 +264,23 @@ type ClientFacts struct {
 // PreparedTemplate is the answer of [Signing.PrepareTemplate]. Keep PDF: every later step and the
 // seal need the same bytes.
 type PreparedTemplate struct {
-	Revision Revision
-	PDF      []byte
+	Revision Revision `json:"revision"`
+	PDF      []byte   `json:"pdf"`
 }
 
 // Decided is the answer of [Signing.Decide]. Transition is nil when the same decision was
 // already recorded; there is then nothing to store.
 type Decided struct {
-	Receipt    Receipt
-	Transition *Transition
+	Receipt    Receipt     `json:"receipt"`
+	Transition *Transition `json:"transition"`
 }
 
 // Sealed is the answer of [Signing.Seal].
 type Sealed struct {
-	Transition Transition
+	Transition Transition `json:"transition"`
 	// PDF is the sealed PDF; Evidence is the evidence file.
-	PDF      []byte
-	Evidence []byte
+	PDF      []byte `json:"pdf"`
+	Evidence []byte `json:"evidence"`
 }
 
 // Signing is the group of stateless signing calls, reached as [Client.Signing]. You keep the
@@ -288,7 +305,8 @@ type OpenRequest struct {
 	Revision Revision
 	// Recipients holds one email address per signing slot, in signing order.
 	Recipients []string
-	// ExpiresAt is when the invitations lapse; zero means the server's default.
+	// ExpiresAt is when the invitations lapse; zero means the server's default. It is sent in UTC
+	// truncated to the millisecond, since the server refuses a finer fraction.
 	ExpiresAt time.Time
 }
 
@@ -407,10 +425,10 @@ func (s *Signing) PrepareTemplate(ctx context.Context, request PrepareTemplateRe
 }
 
 // PreparePDF prepares your own PDF with the signing fields (1 to 256) and returns the revision.
-func (s *Signing) PreparePDF(ctx context.Context, pdf []byte, fields []SigningField) (Revision, error) {
+func (s *Signing) PreparePDF(ctx context.Context, pdf []byte, fields []FieldInput) (Revision, error) {
 	const path = "/v1/signing/prepare"
 	if fields == nil {
-		fields = []SigningField{}
+		fields = []FieldInput{}
 	}
 	answer, err := s.call(ctx, path, map[string]any{"pdf": encodeSource(pdf), "fields": fields})
 	if err != nil {
@@ -431,7 +449,7 @@ func (s *Signing) Open(ctx context.Context, request OpenRequest) (*Transition, e
 	}
 	body := map[string]any{"revision": request.Revision, "recipients": recipients}
 	if !request.ExpiresAt.IsZero() {
-		body["expiresAt"] = request.ExpiresAt.UTC().Format(time.RFC3339Nano)
+		body["expiresAt"] = request.ExpiresAt.UTC().Truncate(time.Millisecond).Format(time.RFC3339Nano)
 	}
 	return s.transition(ctx, "/v1/signing/open", body)
 }
@@ -567,13 +585,21 @@ func (s *Signing) Effects(ctx context.Context, envelope Envelope) ([]Effect, err
 	return effects, nil
 }
 
-// Verify checks the envelope's seal, and its event chain when events are given. A refusal is the
-// returned error; success returns nil.
-func (s *Signing) Verify(ctx context.Context, envelope Envelope, events ...Event) error {
-	body := map[string]any{"envelope": envelope}
-	if len(events) > 0 {
-		body["events"] = events
+// Verify checks the envelope's seal and the hash chain of its stored events. events is always
+// sent, nil as []: an empty list is refused with [CodeEventChainBroken] for an envelope that has
+// any event. To check the seal alone, call [Signing.VerifySeal]. A refusal is the returned error;
+// success returns nil.
+func (s *Signing) Verify(ctx context.Context, envelope Envelope, events []Event) error {
+	if events == nil {
+		events = []Event{}
 	}
-	_, err := s.call(ctx, "/v1/signing/verify", body)
+	_, err := s.call(ctx, "/v1/signing/verify", map[string]any{"envelope": envelope, "events": events})
+	return err
+}
+
+// VerifySeal checks only the envelope's seal: it sends no events. A refusal is the returned error;
+// success returns nil.
+func (s *Signing) VerifySeal(ctx context.Context, envelope Envelope) error {
+	_, err := s.call(ctx, "/v1/signing/verify", map[string]any{"envelope": envelope})
 	return err
 }

@@ -95,7 +95,7 @@ func ExampleSigning_Open() {
 	signing := client.Signing()
 
 	pdf, _ := os.ReadFile("agreement.pdf")
-	revision, err := signing.PreparePDF(ctx, pdf, []pressjet.SigningField{
+	revision, err := signing.PreparePDF(ctx, pdf, []pressjet.FieldInput{
 		{Role: "cliente", Mark: "signature", Page: 1, X: 72, Y: 600, Width: 180, Height: 48},
 	})
 	if err != nil {

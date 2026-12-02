@@ -298,7 +298,7 @@ func TestIntegrationSigning(t *testing.T) {
 		t.Fatal(err)
 	}
 	signing := client.Signing()
-	revision, err := signing.PreparePDF(ctx, pdf, []pressjet.SigningField{
+	revision, err := signing.PreparePDF(ctx, pdf, []pressjet.FieldInput{
 		{Role: "cliente", Mark: "signature", Page: 1, X: 72, Y: 600, Width: 180, Height: 48},
 	})
 	if err != nil {

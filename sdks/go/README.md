@@ -176,7 +176,9 @@ a `*pressjet.Transition` with `Envelope`, `Events` and `Effects`: save the new e
 one transaction, then perform the effects. `Envelope`, `Revision` and `Event` are opaque named types
 over `json.RawMessage`: they keep the JSON exactly as received, so pass them back as they came
 (`envelope.JSON()` is the exact bytes to store). Accessors such as `ID()`, `Version()` and
-`Status()` read them without rebuilding them.
+`Status()` read them without rebuilding them. Save the new envelope only if the stored version is
+still the one you loaded, and on `Open` insert it only if no envelope with that ID exists; see
+[the storage contract](../../docs/signing-library.md#the-storage-contract).
 
 ```go
 signing := client.Signing()
@@ -186,7 +188,7 @@ prepared, err := signing.PrepareTemplate(ctx, pressjet.PrepareTemplateRequest{
 opened, err := signing.Open(ctx, pressjet.OpenRequest{
 	Revision: prepared.Revision, Recipients: []string{"ana@example.com"},
 })
-save(opened.Envelope, opened.Events, prepared.PDF) // your database
+insert(opened.Envelope, opened.Events, prepared.PDF) // your database: insert only if absent
 for _, effect := range opened.Effects {
 	if effect.Kind == "invite" {
 		mail(effect.Email, effect.Token)
@@ -204,16 +206,20 @@ decided, err := signing.Decide(ctx, pressjet.DecideRequest{
 	Client: &pressjet.ClientFacts{IPAddress: ip, UserAgent: agent},
 })
 if decided.Transition != nil { // nil: the same decision was already recorded
-	save(decided.Transition.Envelope, decided.Transition.Events)
+	// Save only if the stored version is still envelope.Version(), the one you loaded.
+	save(decided.Transition.Envelope, decided.Transition.Events, envelope.Version())
 }
 
 // An effect of kind "seal" asks for the final PDF and the evidence file.
 sealed, err := signing.Seal(ctx, envelope, prepared.PDF)
-save(sealed.Transition.Envelope, sealed.Transition.Events, sealed.PDF, sealed.Evidence)
+save(sealed.Transition.Envelope, sealed.Transition.Events, envelope.Version(), sealed.PDF, sealed.Evidence)
 ```
 
-Also: `PreparePDF` (your own PDF and fields), `Revoke`, `Void`, `VoidCopy`, `Effects` and `Verify`
-(returns only an error). Refusals are `*pressjet.Error`; the problem's other members, such as `max`,
+Also: `PreparePDF` (your own PDF and `[]pressjet.FieldInput`, each with a required `Mark`),
+`Revoke`, `Void`, `VoidCopy`, `Effects`, `Verify(ctx, envelope, events)` and `VerifySeal(ctx,
+envelope)`, which return only an error. `Verify` always sends the events, nil as `[]`, and checks
+their chain: an empty list is refused with `event_chain_broken` for an envelope that has events.
+`VerifySeal` checks the seal alone. `OpenRequest.ExpiresAt` is sent in UTC to the millisecond. Refusals are `*pressjet.Error`; the problem's other members, such as `max`,
 `expected`, `maxBytes`, `seq` and `diagnostics`, are in `problem.Extensions` as raw JSON. See
 [docs/signing-library.md](../../docs/signing-library.md).
 
