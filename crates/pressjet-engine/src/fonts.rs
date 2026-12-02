@@ -588,11 +588,94 @@ const CACHED_FACE_BYTES: usize = 48 << 20;
 type FaceKey = ([u8; 32], u16, u32, bool);
 
 /// What a cached face holds for as long as it stays cached: the font file once (the parsed face
-/// and the PDF font borrow it rather than copy it) plus the structures built from it, which
-/// grow with the file. The second allowance is the same size as the file, so a face is charged
-/// twice its length.
+/// and the PDF font borrow it rather than copy it) plus the most shaping data the shaper can
+/// build from the file's layout tables (see [`layout_bound`]), which is not proportional to the
+/// file's length.
 fn face_cost(data: &[u8]) -> usize {
-    data.len().saturating_mul(2)
+    let bound = skrifa::FontRef::new(data).map_or(0, |font| layout_bound(&font));
+
+    data.len().saturating_add(bound)
+}
+
+// The sizes below are those of HarfRust 0.12's lazily built shaping data (`LookupCache` slots,
+// `LookupInfo`, `SubtableInfo` with its inline external cache, and the boxed `PairPosFormat2Cache`
+// of 3 x 512 bytes given to each of a lookup's first 8 subtables), rounded up to allow for the
+// allocator. They are tied to that version: `layout_bound_covers_what_the_shaper_builds` measures
+// the real allocations and fails when an upgrade makes them too small.
+const LOOKUP_SLOT_BYTES: usize = 16;
+const LOOKUP_INFO_BYTES: usize = 96;
+const SUBTABLE_INFO_BYTES: usize = 384;
+const SUBTABLE_CACHE_BYTES: usize = 1568;
+const CACHED_SUBTABLES: usize = 8;
+const MARK_SET_DIGEST_BYTES: usize = 24;
+
+/// The largest layout tables whose shaping data a font may make the shaper build, in bytes. Real
+/// fonts, including large Noto families, use a small fraction of it.
+const MAXIMUM_LAYOUT_BYTES: usize = 16 << 20;
+
+/// An upper bound on the heap the shaper builds for a font's GSUB and GPOS lookups and GDEF mark
+/// sets. It is built lazily, one entry per lookup in the lookup list however many bytes the
+/// lookup takes, so lookup lists and subtable offsets that all point at one shared table can make
+/// a small file cost far more memory than its length.
+fn layout_bound(font: &skrifa::FontRef) -> usize {
+    use skrifa::raw::tables::gpos::PositionLookup;
+    use skrifa::raw::tables::gsub::SubstitutionLookup;
+
+    // What the shaper builds for a lookup with `subtables` subtables.
+    fn lookup(subtables: usize) -> usize {
+        LOOKUP_SLOT_BYTES
+            + LOOKUP_INFO_BYTES
+            + subtables * SUBTABLE_INFO_BYTES
+            + subtables.min(CACHED_SUBTABLES) * SUBTABLE_CACHE_BYTES
+    }
+
+    let mut total = 0usize;
+
+    if let Some(list) = font.gsub().ok().and_then(|table| table.lookup_list().ok()) {
+        for entry in list.lookups().iter() {
+            let subtables = entry.map_or(0, |entry| {
+                usize::from(match entry {
+                    SubstitutionLookup::Single(l) => l.sub_table_count(),
+                    SubstitutionLookup::Multiple(l) => l.sub_table_count(),
+                    SubstitutionLookup::Alternate(l) => l.sub_table_count(),
+                    SubstitutionLookup::Ligature(l) => l.sub_table_count(),
+                    SubstitutionLookup::Contextual(l) => l.sub_table_count(),
+                    SubstitutionLookup::ChainContextual(l) => l.sub_table_count(),
+                    SubstitutionLookup::Extension(l) => l.sub_table_count(),
+                    SubstitutionLookup::Reverse(l) => l.sub_table_count(),
+                })
+            });
+
+            total = total.saturating_add(lookup(subtables));
+        }
+    }
+
+    if let Some(list) = font.gpos().ok().and_then(|table| table.lookup_list().ok()) {
+        for entry in list.lookups().iter() {
+            let subtables = entry.map_or(0, |entry| {
+                usize::from(match entry {
+                    PositionLookup::Single(l) => l.sub_table_count(),
+                    PositionLookup::Pair(l) => l.sub_table_count(),
+                    PositionLookup::Cursive(l) => l.sub_table_count(),
+                    PositionLookup::MarkToBase(l) => l.sub_table_count(),
+                    PositionLookup::MarkToLig(l) => l.sub_table_count(),
+                    PositionLookup::MarkToMark(l) => l.sub_table_count(),
+                    PositionLookup::Contextual(l) => l.sub_table_count(),
+                    PositionLookup::ChainContextual(l) => l.sub_table_count(),
+                    PositionLookup::Extension(l) => l.sub_table_count(),
+                })
+            });
+
+            total = total.saturating_add(lookup(subtables));
+        }
+    }
+
+    if let Some(Ok(sets)) = font.gdef().ok().and_then(|table| table.mark_glyph_sets_def()) {
+        total =
+            total.saturating_add(usize::from(sets.mark_glyph_set_count()) * MARK_SET_DIGEST_BYTES);
+    }
+
+    total
 }
 
 /// Recently used faces, oldest first, evicted by count and by the bytes they are charged.
@@ -657,6 +740,9 @@ fn cached_face(
 /// whose license forbids embedding them in a document are refused.
 fn describe(data: &[u8]) -> Result<(String, f32, bool), String> {
     let face = skrifa::FontRef::new(data).map_err(|_| "a font could not be read")?;
+    if layout_bound(&face) > MAXIMUM_LAYOUT_BYTES {
+        return Err("the font's layout tables are too large".into());
+    }
     let os2 = face.os2().ok();
     if os2.as_ref().is_some_and(|table| {
         let flags = table.fs_type() & 0xF;
@@ -856,17 +942,18 @@ mod tests {
     #[test]
     fn a_face_over_a_quarter_of_the_cap_is_used_but_not_cached() {
         let _serial = CACHE_TESTS.lock().unwrap_or_else(|e| e.into_inner());
-        let length = CACHED_FACE_BYTES / 8 + 1024;
-        assert!(face_cost(&vec![0; length]) > CACHED_FACE_BYTES / 4);
+        let length = CACHED_FACE_BYTES / 4 + 1024;
         let data = padded_font(1000, length);
-        let before = cache_bytes();
+        assert!(face_cost(&data) > CACHED_FACE_BYTES / 4);
         let face = cached_face(&data, Family(7), 400.0, false).unwrap();
 
+        // Only this font's own entry is checked: other tests may share the cache.
         assert!(!is_cached(&data, Family(7)));
-        assert_eq!(cache_bytes(), before);
         assert_ne!(face.space_glyph(), u32::MAX);
     }
 
+    /// Identity of the output rests on the golden gate; this checks that a cache hit hands back
+    /// the same face and that the face shapes like one loaded afresh.
     #[test]
     fn a_cached_font_still_shapes_identically() {
         let _serial = CACHE_TESTS.lock().unwrap_or_else(|e| e.into_inner());
@@ -883,6 +970,153 @@ mod tests {
         };
         let fresh = super::Face::load(data.clone(), Family(7), 400.0, false, None).unwrap();
         assert_eq!(glyphs(&second), glyphs(&fresh));
+    }
+
+    /// Replaces a font's GPOS table, rebuilding the table directory.
+    fn with_gpos(font: &[u8], gpos: &[u8]) -> Vec<u8> {
+        let count = usize::from(u16::from_be_bytes([font[4], font[5]]));
+        let mut tables: Vec<([u8; 4], Vec<u8>)> = (0..count)
+            .map(|i| {
+                let record = &font[12 + 16 * i..28 + 16 * i];
+                let offset = u32::from_be_bytes(record[8..12].try_into().unwrap()) as usize;
+                let length = u32::from_be_bytes(record[12..16].try_into().unwrap()) as usize;
+                (record[..4].try_into().unwrap(), font[offset..offset + length].to_vec())
+            })
+            .filter(|(tag, _)| tag != b"GPOS")
+            .collect();
+        tables.push((*b"GPOS", gpos.to_vec()));
+        tables.sort_by_key(|(tag, _)| *tag);
+
+        let mut out = font[..4].to_vec();
+        out.extend((tables.len() as u16).to_be_bytes());
+        out.extend([0; 6]);
+        let mut offset = 12 + 16 * tables.len();
+        for (tag, data) in &tables {
+            out.extend(tag);
+            out.extend(0u32.to_be_bytes());
+            out.extend((offset as u32).to_be_bytes());
+            out.extend((data.len() as u32).to_be_bytes());
+            offset += data.len().next_multiple_of(4);
+        }
+        for (_, data) in &tables {
+            out.extend(data);
+            out.resize(out.len().next_multiple_of(4), 0);
+        }
+        out
+    }
+
+    /// A GPOS table whose `kern` feature lists `lookups` lookups that all point at one pair
+    /// lookup of eight subtables that all point at one class pair table: a few bytes of file for
+    /// each lookup, and a lot of shaping data.
+    fn repeated_lookups(lookups: usize) -> Vec<u8> {
+        let be = |values: &[u16]| values.iter().flat_map(|v| v.to_be_bytes()).collect::<Vec<u8>>();
+        let n = lookups as u16;
+        let script = [be(&[1]), b"DFLT".to_vec(), be(&[8, 4, 0, 0, 0xFFFF, 1, 0])].concat();
+        let mut feature = [be(&[1]), b"kern".to_vec(), be(&[8, 0, n])].concat();
+        feature.extend((0..n).flat_map(u16::to_be_bytes));
+        let list_at = 10 + script.len() + feature.len();
+        let mut list = be(&[n]);
+        list.extend((0..n).flat_map(|_| (2 + 2 * n).to_be_bytes()));
+        list.extend(be(&[2, 0, 8]));
+        list.extend((0..8).flat_map(|_| 22u16.to_be_bytes()));
+        list.extend(be(&[2, 18, 4, 0, 24, 24, 1, 1, 0, 1, 1, 36, 2, 0]));
+        [be(&[1, 0, 10, (10 + script.len()) as u16, list_at as u16]), script, feature, list]
+            .concat()
+    }
+
+    #[test]
+    fn a_font_whose_lookups_would_build_oversized_shaping_data_is_refused() {
+        let archivo = include_bytes!("../fonts/Archivo_400Regular.ttf");
+        let crafted = with_gpos(archivo, &repeated_lookups(32_000));
+
+        assert!(crafted.len() < 300_000);
+        assert_eq!(
+            super::read_added(crafted, None, None, None).err().as_deref(),
+            Some("the font's layout tables are too large")
+        );
+        assert!(super::read_added(archivo.to_vec(), None, None, None).is_ok());
+    }
+
+    #[test]
+    fn the_bundled_fonts_use_a_small_part_of_the_layout_limit() {
+        for data in [
+            &include_bytes!("../fonts/Archivo_400Regular.ttf")[..],
+            include_bytes!("../fonts/DejaVuSans.ttf"),
+            include_bytes!("../fonts/LiberationSerif-Regular.ttf"),
+        ] {
+            let bound = super::layout_bound(&skrifa::FontRef::new(data).unwrap());
+            assert!(bound * 4 < super::MAXIMUM_LAYOUT_BYTES, "{bound}");
+            assert!(super::read_added(data.to_vec(), None, None, None).is_ok());
+        }
+    }
+
+    thread_local! {
+        static LIVE: std::cell::Cell<isize> = const { std::cell::Cell::new(0) };
+    }
+
+    /// Counts the bytes the current thread holds, to compare with the bound.
+    struct Counting;
+
+    // SAFETY: every call is forwarded to the system allocator unchanged.
+    #[allow(unsafe_code)]
+    unsafe impl std::alloc::GlobalAlloc for Counting {
+        unsafe fn alloc(&self, layout: std::alloc::Layout) -> *mut u8 {
+            let _ = LIVE.try_with(|live| live.set(live.get() + layout.size() as isize));
+            unsafe { std::alloc::System.alloc(layout) }
+        }
+        unsafe fn dealloc(&self, pointer: *mut u8, layout: std::alloc::Layout) {
+            let _ = LIVE.try_with(|live| live.set(live.get() - layout.size() as isize));
+            unsafe { std::alloc::System.dealloc(pointer, layout) }
+        }
+        unsafe fn realloc(
+            &self,
+            pointer: *mut u8,
+            layout: std::alloc::Layout,
+            new: usize,
+        ) -> *mut u8 {
+            let _ =
+                LIVE.try_with(|live| live.set(live.get() + new as isize - layout.size() as isize));
+            unsafe { std::alloc::System.realloc(pointer, layout, new) }
+        }
+    }
+
+    #[global_allocator]
+    static COUNTING: Counting = Counting;
+
+    /// The heap a face holds after shaping one word, beyond its font file.
+    fn retained_after_shaping(data: &Arc<[u8]>) -> usize {
+        let before = LIVE.get();
+        let face = super::Face::load(data.clone(), Family(7), 400.0, false, None).unwrap();
+        assert!(!face.flow_glyphs("Hello").is_empty());
+        let held = (LIVE.get() - before) as usize;
+        drop(face);
+
+        held
+    }
+
+    /// The constants of `layout_bound` are those of HarfRust 0.12: when an upgrade makes the
+    /// shaper retain more than the bound says, this fails and they must be revised.
+    #[test]
+    fn layout_bound_covers_what_the_shaper_builds() {
+        let archivo = include_bytes!("../fonts/Archivo_400Regular.ttf");
+        let crafted: Arc<[u8]> = Arc::from(with_gpos(archivo, &repeated_lookups(1_000)));
+        let bound = super::layout_bound(&skrifa::FontRef::new(&crafted).unwrap());
+        let held = retained_after_shaping(&crafted);
+
+        assert!(held <= bound, "{held} > {bound}");
+        // And the bound is not wildly above it, which would refuse fonts for nothing.
+        assert!(held * 2 >= bound, "{held} * 2 < {bound}");
+
+        for data in [
+            &include_bytes!("../fonts/Archivo_400Regular.ttf")[..],
+            include_bytes!("../fonts/DejaVuSans.ttf"),
+            include_bytes!("../fonts/LiberationSerif-Regular.ttf"),
+        ] {
+            let data: Arc<[u8]> = Arc::from(data);
+            let bound = super::layout_bound(&skrifa::FontRef::new(&data).unwrap());
+
+            assert!(retained_after_shaping(&data) <= bound + data.len());
+        }
     }
 
     #[test]

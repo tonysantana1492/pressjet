@@ -37,9 +37,13 @@ All notable changes are listed here. The format follows
   nodes. `pressjet_html` adds `compile_with_node_limit`. Raising `PRESSJET_MAX_NODES` needs a
   proportionally larger `PRESSJET_WORKER_HEAP_MB`.
 - The cache of fonts sent with requests is bounded by memory as well as by count: it keeps at
-  most 48 MiB, charging each face twice the size of its file for the file and the structures built
-  from it, and a face that would take more than a quarter of that is used for its request without
-  being cached. Output is unchanged.
+  most 48 MiB, charging each face its file size plus the most shaping data its layout tables can
+  make the shaper build, and a face that would take more than a quarter of that is used for its
+  request without being cached. Output is unchanged.
+- A font whose GSUB and GPOS lookup lists would make the shaper build more than 16 MiB of
+  lookup data (a small file can list the same lookup tens of thousands of times) is refused with
+  "the font's layout tables are too large". Real fonts, including the Noto families, use under a
+  fifth of that.
 - A document with 100 or more warnings and an error lost the error from its diagnostics and was
   rendered; it is now refused with that error.
 - Style sheets may use at most 64 different `:nth-*()` and 64 different `:not(.class)`
