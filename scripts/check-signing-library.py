@@ -18,7 +18,6 @@ import argparse
 import base64
 import hashlib
 import json
-import socket
 import sqlite3
 import struct
 import subprocess
@@ -94,7 +93,7 @@ class Client:
                              f"{error.read()[:600].decode(errors='replace')}") from None
         except urllib.error.URLError as error:
             raise StepFailed(f"{step}: /v1/signing/{route} unreachable: {error.reason}") from None
-        except (socket.timeout, ConnectionResetError, OSError) as error:
+        except OSError as error:
             raise StepFailed(f"{step}: /v1/signing/{route} failed: {type(error).__name__}: {error}") from None
 
 
@@ -187,7 +186,7 @@ def flow(client, store, out, workdir):
     check(store.save_open(opened) == 1, "open", "insert-if-absent did not insert")
     # The stored text is the integrator's own serialisation, not the bytes PressJet returned.
     stored_text = store.db.execute("SELECT body FROM envelopes WHERE id = ?", (envelope_id,)).fetchone()[0]
-    check(stored_text != client.last_raw and stored_text not in client.last_raw, "open",
+    check(stored_text not in client.last_raw, "open",
           "the stored envelope text equals PressJet's raw response text; re-serialisation is not exercised")
     check(store.load(envelope_id) == opened["envelope"], "open", "the re-serialised envelope differs semantically")
     check(store.save_open(opened) == 0, "open", "a second insert was not ignored")
@@ -338,7 +337,7 @@ def main():
     except StepFailed as error:
         print(f"FAILED at {error}", file=sys.stderr)
         return 1
-    except (socket.timeout, ConnectionResetError, sqlite3.Error, OSError) as error:
+    except (sqlite3.Error, OSError) as error:
         print(f"FAILED at {CURRENT[0]}: {type(error).__name__}: {error}", file=sys.stderr)
         return 1
     except (KeyError, TypeError, ValueError) as error:

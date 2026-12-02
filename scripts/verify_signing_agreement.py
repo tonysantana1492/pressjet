@@ -89,8 +89,8 @@ def event_hash(event):
 
 def check_chain(events, signed, final_pdf_sha256, evidence_sha256):
     """Check the hash chain and its ties to the evidence and the final PDF; no key needed."""
-    if not events or events[-1]["type"] != "sealed":
-        raise ValueError("The event chain must end with the sealed event.")
+    if not events:
+        raise ValueError("The event chain is empty.")
     previous = GENESIS
     for number, event in enumerate(events, 1):
         if event["seq"] != number:
@@ -102,14 +102,56 @@ def check_chain(events, signed, final_pdf_sha256, evidence_sha256):
         if event_hash(event) != event["hash"]:
             raise ValueError(f"Event {number} has a hash that does not match its content.")
         previous = event["hash"]
-    if len(events) < 2 or events[-2]["hash"] != signed["chainHead"]:
+    sealed_at = [number for number, event in enumerate(events) if event["type"] == "sealed"]
+    if len(sealed_at) != 1 or sealed_at[0] < 1:
+        raise ValueError("The event chain must contain exactly one sealed event, after the opening.")
+    index = sealed_at[0]
+    later = [event["type"] for event in events[index + 1:]]
+    if later not in ([], ["voided"]):
+        raise ValueError("Only a single voided event may follow the sealed event.")
+    if events[index - 1]["hash"] != signed["chainHead"]:
         raise ValueError("The evidence chain head is not the event before the sealed event.")
-    sealed = events[-1]["data"]
+    if events[0]["type"] != "opened" or events[0]["data"]["revisionId"] != signed["revisionId"]:
+        raise ValueError("The opening event does not record the evidence revision.")
+    accepted = [event["data"]["receiptId"] for event in events[:index] if event["type"] == "accepted"]
+    if accepted != [receipt["receiptId"] for receipt in signed["acceptances"]]:
+        raise ValueError("The accepted events do not match the evidence acceptances.")
+    sealed = events[index]["data"]
     if sealed["pdfSha256"] != final_pdf_sha256:
         raise ValueError("The sealed event does not record the digest of the final PDF.")
     if sealed["evidenceSha256"] != evidence_sha256:
         raise ValueError("The sealed event does not record the digest of the evidence file.")
-    return {"events": len(events), "head": events[-1]["hash"]}
+    return {"events": len(events), "head": events[-1]["hash"], "voided": bool(later)}
+
+
+def check_receipts(signed, version):
+    """Shape and receipt checks that need no PDF."""
+    original_hash = signed["originalPdfSha256"]
+    fields = signed["fields"]
+    roles = list(dict.fromkeys(field["role"] for field in fields))
+    receipts = signed["acceptances"]
+    if not roles or [receipt["role"] for receipt in receipts] != roles:
+        raise ValueError("The signing roles must match the prepared fields in order.")
+    if len(receipts) != len({receipt["participantId"] for receipt in receipts}):
+        raise ValueError("Each signer must have a distinct participant ID.")
+    if len(receipts) != len({receipt["receiptId"] for receipt in receipts}):
+        raise ValueError("Each acceptance must have a distinct receipt ID.")
+    previous = None
+    for receipt in receipts:
+        prior = receipt["priorAcceptanceId"] if version == 1 else receipt.get("priorAcceptanceId")
+        if prior != previous:
+            raise ValueError("The acceptance sequence does not link to the previous receipt.")
+        previous = receipt["receiptId"]
+        if (receipt["envelopeId"] != signed["envelopeId"]
+                or receipt["revisionId"] != signed["revisionId"]
+                or receipt["pdfSha256"] != original_hash
+                or receipt["action"] != "accept"
+                or not receipt["consentVersion"] or not receipt["consent"]):
+            raise ValueError("A receipt does not match the recorded agreement.")
+    initials_roles = {field["role"] for field in fields if field.get("mark") == "initials"}
+    if any(not receipt.get("initials") and not (version == 2 and receipt.get("initialsImageSha256"))
+           for receipt in receipts if receipt["role"] in initials_roles):
+        raise ValueError("An acceptance is missing the initials for its prepared fields.")
 
 
 def check(pdf, evidence, trust_anchor, original, events=None):
@@ -139,31 +181,7 @@ def check(pdf, evidence, trust_anchor, original, events=None):
     original_hash = signed["originalPdfSha256"]
     if original and original_hash != digest(original):
         raise ValueError("The original PDF does not match the recorded review.")
-    fields = signed["fields"]
-    roles = list(dict.fromkeys(field["role"] for field in fields))
-    receipts = signed["acceptances"]
-    if not roles or [receipt["role"] for receipt in receipts] != roles:
-        raise ValueError("The signing roles must match the prepared fields in order.")
-    if len(receipts) != len({receipt["participantId"] for receipt in receipts}):
-        raise ValueError("Each signer must have a distinct participant ID.")
-    if len(receipts) != len({receipt["receiptId"] for receipt in receipts}):
-        raise ValueError("Each acceptance must have a distinct receipt ID.")
-    previous = None
-    for receipt in receipts:
-        prior = receipt["priorAcceptanceId"] if version == 1 else receipt.get("priorAcceptanceId")
-        if prior != previous:
-            raise ValueError("The acceptance sequence does not link to the previous receipt.")
-        previous = receipt["receiptId"]
-        if (receipt["envelopeId"] != signed["envelopeId"]
-                or receipt["revisionId"] != signed["revisionId"]
-                or receipt["pdfSha256"] != original_hash
-                or receipt["action"] != "accept"
-                or not receipt["consentVersion"] or not receipt["consent"]):
-            raise ValueError("A receipt does not match the recorded agreement.")
-    initials_roles = {field["role"] for field in fields if field.get("mark") == "initials"}
-    if any(not receipt.get("initials") and not (version == 2 and receipt.get("initialsImageSha256"))
-           for receipt in receipts if receipt["role"] in initials_roles):
-        raise ValueError("An acceptance is missing the initials for its prepared fields.")
+    check_receipts(signed, version)
     result = {"accepted": True, "pdf": report, "evidence": signed}
     if events is not None:
         if version != 2:
