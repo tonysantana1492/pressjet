@@ -611,3 +611,238 @@ fn the_stamped_pdf_is_still_stampable_and_mergeable() {
         );
     }
 }
+
+/// Every string shown by the document's form XObjects, in object order.
+fn page_text(pdf: &[u8]) -> String {
+    let document = Document::load_mem(pdf).unwrap();
+    let mut text = String::new();
+    for object in document.objects.values() {
+        let Object::Stream(stream) = object else { continue };
+        if stream.dict.get(b"Subtype").and_then(Object::as_name).ok() != Some(b"Form".as_slice()) {
+            continue;
+        }
+        let data = stream.decompressed_content().unwrap_or_else(|_| stream.content.clone());
+        for operation in lopdf::content::Content::decode(&data).unwrap().operations {
+            if operation.operator == "Tj"
+                && let Some(Object::String(bytes, _)) = operation.operands.first()
+            {
+                text.extend(bytes.iter().map(|&byte| byte as char));
+            }
+        }
+    }
+    text
+}
+
+fn text_mark(x: f32, y: f32, width: f32, height: f32, text: &str) -> StampMark {
+    StampMark { page: 1, x, y, width, height, content: StampContent::Text(text.into()) }
+}
+
+#[test]
+fn text_marks_follow_the_rules_seal_uses() {
+    let text = |value: &str, width, height| {
+        stamp(
+            &fixture(0, 1.0),
+            &StampRequest {
+                images: &[],
+                watermark: None,
+                marks: &[text_mark(20.0, 20.0, width, height, value)],
+            },
+            &LIMITS,
+        )
+    };
+
+    let out = text("Ana Ruiz", 180.0, 40.0).unwrap();
+    assert!(page_text(&out).contains("Ana Ruiz"));
+    assert!(text("Ana", 44.0, 20.0).is_ok());
+    assert!(text(&"a".repeat(25), 200.0, 40.0).is_ok());
+    assert_eq!(text("Ana Ruiz", 43.0, 40.0), Err(StampError::InvalidMark));
+    assert_eq!(text("Ana Ruiz", 180.0, 19.0), Err(StampError::InvalidMark));
+    assert_eq!(text("", 180.0, 40.0), Err(StampError::InvalidMark));
+    assert_eq!(text(" Ana", 180.0, 40.0), Err(StampError::InvalidMark));
+    assert_eq!(text("安娜", 180.0, 40.0), Err(StampError::InvalidMark));
+    assert_eq!(text(&"a".repeat(65), 500.0, 40.0), Err(StampError::InvalidMark));
+    assert_eq!(text("A long legal name", 60.0, 40.0), Err(StampError::InvalidMark));
+}
+
+/// The bounding box (min x, min y, max x, max y), in points, of the dark text pixels inside
+/// the box.
+fn dark_extent(
+    image: &::image::RgbaImage,
+    scale: f32,
+    (x, y, width, height): (f32, f32, f32, f32),
+) -> Option<(f32, f32, f32, f32)> {
+    let mut extent: Option<(f32, f32, f32, f32)> = None;
+    for py in (y * scale) as u32..((y + height) * scale) as u32 {
+        for px in (x * scale) as u32..((x + width) * scale) as u32 {
+            let [r, g, b, _] = image.get_pixel(px, py).0;
+            if r < 120 && g < 130 && b < 160 && b > r {
+                let (fx, fy) = (px as f32 / scale, py as f32 / scale);
+                extent = Some(match extent {
+                    None => (fx, fy, fx, fy),
+                    Some((a, b, c, d)) => (a.min(fx), b.min(fy), c.max(fx), d.max(fy)),
+                });
+            }
+        }
+    }
+    extent
+}
+
+#[test]
+fn text_reads_upright_on_a_rotated_page() {
+    let bounds = (10.0, 20.0, 150.0, 40.0);
+    for rotation in [0, 90, 180, 270] {
+        let out = stamp(
+            &fixture(rotation, 1.0),
+            &StampRequest {
+                images: &[],
+                watermark: None,
+                marks: &[text_mark(bounds.0, bounds.1, bounds.2, bounds.3, "Ana Ruiz")],
+            },
+            &LIMITS,
+        )
+        .unwrap();
+        let (left, top, right, bottom) =
+            dark_extent(&shown(&out, 4.0), 4.0, bounds).expect("text drawn");
+        assert!(right - left > 2.0 * (bottom - top), "rotation {rotation}: text is not upright");
+        assert!(left >= bounds.0 && right <= bounds.0 + bounds.2, "rotation {rotation}");
+        assert!(top >= bounds.1 && bottom <= bounds.1 + bounds.3, "rotation {rotation}");
+    }
+}
+
+fn two_pages_with_a_black_square() -> Vec<u8> {
+    let mut doc = Document::with_version("1.7");
+    let parent = doc.new_object_id();
+    let mut kids = Vec::new();
+    for _ in 0..2 {
+        let contents =
+            doc.add_object(Stream::new(dictionary! {}, b"0 0 0 rg 100 70 60 60 re f".to_vec()));
+        let page = doc.add_object(dictionary! {
+            "Type" => "Page", "Parent" => parent, "Contents" => contents,
+            "MediaBox" => vec![0.into(), 0.into(), 260.into(), 200.into()],
+        });
+        kids.push(Object::Reference(page));
+    }
+    doc.set_object(parent, dictionary! { "Type" => "Pages", "Kids" => kids, "Count" => 2 });
+    let root = doc.add_object(dictionary! { "Type" => "Catalog", "Pages" => parent });
+    doc.trailer.set("Root", root);
+    let mut bytes = Vec::new();
+    doc.save_to(&mut bytes).unwrap();
+    bytes
+}
+
+fn shown_page(pdf: &[u8], page: usize, scale: f32) -> ::image::RgbaImage {
+    let preview =
+        crate::raster::rasterize(pdf, Some(&serde_json::json!({"scale": scale})), &LIMITS).unwrap();
+    ::image::load_from_memory(&preview.pages[page].png).unwrap().to_rgba8()
+}
+
+#[test]
+fn a_watermark_crosses_every_page_and_stays_see_through() {
+    let pdf = two_pages_with_a_black_square();
+    let out =
+        stamp(&pdf, &StampRequest { images: &[], marks: &[], watermark: Some("VOIDED") }, &LIMITS)
+            .unwrap();
+    let plain = stamp(
+        &fixture(0, 1.0),
+        &StampRequest { images: &[], marks: &[], watermark: Some("VOIDED") },
+        &LIMITS,
+    )
+    .unwrap();
+    let plain = shown(&plain, 2.0);
+    let (width, height) = (260.0 * 2.0, 200.0 * 2.0);
+    let reddish = |pixel: &::image::Rgba<u8>| pixel[0] as i32 > pixel[1] as i32 + 40;
+
+    for page in 0..2 {
+        let image = shown_page(&out, page, 2.0);
+        assert_eq!(image.dimensions(), (width as u32, height as u32));
+        let centre = (
+            width as u32 / 2 - 80..width as u32 / 2 + 80,
+            height as u32 / 2 - 60..height as u32 / 2 + 60,
+        );
+        let near_centre = centre
+            .1
+            .clone()
+            .flat_map(|y| centre.0.clone().map(move |x| (x, y)))
+            .filter(|&(x, y)| reddish(image.get_pixel(x, y)))
+            .count();
+        assert!(near_centre > 40, "page {page}: no label near the centre");
+        let (corner_x, corner_y) = ((width * 0.1) as u32, (height * 0.1) as u32);
+        for (x0, y0) in [(0, 0), (width as u32 - corner_x, height as u32 - corner_y)] {
+            for y in y0..y0 + corner_y {
+                for x in x0..x0 + corner_x {
+                    assert!(!reddish(image.get_pixel(x, y)), "page {page}: label in a corner");
+                }
+            }
+        }
+        // Over the black square the label is darker than over white: it is translucent.
+        let mut compared = 0;
+        for y in 140..260 {
+            for x in 200..320 {
+                let over_black = image.get_pixel(x, y).0;
+                let over_white = plain.get_pixel(x, y).0;
+                if over_black[0] > 25 && over_black[0] > over_black[1] + 20 {
+                    assert!(over_black[0] < over_white[0] - 100, "page {page}: label is opaque");
+                    compared += 1;
+                }
+            }
+        }
+        assert!(compared > 20, "page {page}: no label pixels over the square");
+    }
+
+    let document = crate::merge::load(&out).unwrap();
+    assert_eq!(document.get_pages().len(), 2);
+    assert!(crate::merge::merge_pdf_slices(&[&out, &out], &LIMITS).is_ok());
+}
+
+#[test]
+fn refuses_a_watermark_label_outside_the_rules() {
+    for label in ["", &"A".repeat(25), "作废", " VOID", "VOID "] {
+        assert_eq!(
+            stamp(
+                &fixture(0, 1.0),
+                &StampRequest { images: &[], marks: &[], watermark: Some(label) },
+                &LIMITS
+            ),
+            Err(StampError::InvalidMark),
+            "{label:?}"
+        );
+    }
+    let longest = "A".repeat(MAX_WATERMARK_CHARS);
+    assert!(
+        stamp(
+            &fixture(0, 1.0),
+            &StampRequest { images: &[], marks: &[], watermark: Some(&longest) },
+            &LIMITS
+        )
+        .is_ok()
+    );
+}
+
+#[test]
+fn the_stamp_drawing_is_marked_as_an_artifact() {
+    let image = png(8, 8, MAGENTA);
+    let out = stamp_images(&fixture(0, 1.0), &[&image], &[image_mark(40.0, 30.0, 60.0, 60.0, 0)]);
+    let document = Document::load_mem(&out).unwrap();
+    let content = String::from_utf8(document.get_page_content(page_id(&document))).unwrap();
+    let begin = content.find("/Artifact BMC").expect("marked content begins");
+    let draw = content.find(" Do Q").expect("a form is drawn");
+    let end = content.rfind("EMC").expect("marked content ends");
+    assert!(begin < draw && draw < end);
+}
+
+#[test]
+fn only_translucent_images_get_a_soft_mask() {
+    let masks = |image: &[u8]| {
+        let out =
+            stamp_images(&fixture(0, 1.0), &[image], &[image_mark(40.0, 30.0, 60.0, 60.0, 0)]);
+        let document = Document::load_mem(&out).unwrap();
+        document
+            .objects
+            .values()
+            .filter_map(|object| object.as_stream().ok())
+            .filter(|stream| stream.dict.has(b"SMask"))
+            .count()
+    };
+    assert_eq!(masks(&png(8, 8, MAGENTA)), 0);
+    assert_eq!(masks(&png(8, 8, [255, 0, 255, 254])), 1);
+}

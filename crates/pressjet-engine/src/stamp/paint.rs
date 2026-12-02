@@ -36,6 +36,72 @@ pub(super) fn form(
     ))
 }
 
+fn font(base: &str) -> Dictionary {
+    dictionary! {
+        "Type" => "Font", "Subtype" => "Type1", "BaseFont" => base,
+        "Encoding" => "WinAnsiEncoding",
+    }
+}
+
+/// The text as a hexadecimal PDF string of its Latin-1 bytes.
+fn hex(text: &str) -> String {
+    text.chars().fold(String::from("<"), |out, ch| out + &format!("{:02x}", ch as u8)) + ">"
+}
+
+/// How much of a box's width a text of `characters` needs at the smallest size it is drawn.
+pub(super) fn text_fits(width: f32, characters: usize) -> bool {
+    width - 12.0 >= 6.0 * 1.1 * characters as f32
+}
+
+/// A form of the box's size holding `text` as a signing appearance draws a name.
+pub(super) fn text_form(document: &mut Document, width: f32, height: f32, text: &str) -> ObjectId {
+    let size = ((width - 12.0) / (1.1 * text.chars().count() as f32)).min(12.0);
+    let mut content = String::from("q 0 0 ");
+    for value in [width, height] {
+        push_number(&mut content, value);
+    }
+    content.push_str("re W n 0.10 0.20 0.32 rg BT /F ");
+    push_number(&mut content, size);
+    content.push_str("Tf ");
+    for value in [6.0, (height - size) / 2.0] {
+        push_number(&mut content, value);
+    }
+    let _ = writeln!(content, "Td {} Tj ET Q", hex(text));
+    let resources = dictionary! { "Font" => dictionary! { "F" => font("Helvetica") } };
+    form(document, width, height, resources, content.into_bytes())
+}
+
+/// A page-sized form with `text` along the page's diagonal, see-through and centred.
+pub(super) fn watermark_form(
+    document: &mut Document,
+    width: f32,
+    height: f32,
+    text: &str,
+) -> ObjectId {
+    let characters = text.chars().count() as f32;
+    let diagonal = width.hypot(height);
+    let size = (0.7 * diagonal / (0.6 * characters)).min(0.25 * width.min(height));
+    let angle = height.atan2(width);
+    let (sin, cos) = angle.sin_cos();
+    let (length, cap) = (0.6 * size * characters, 0.72 * size);
+    let origin = (
+        width / 2.0 - cos * length / 2.0 + sin * cap / 2.0,
+        height / 2.0 - sin * length / 2.0 - cos * cap / 2.0,
+    );
+    let mut content = String::from("/GS gs 0.80 0.10 0.10 rg BT /F ");
+    push_number(&mut content, size);
+    content.push_str("Tf ");
+    for value in [cos, sin, -sin, cos, origin.0, origin.1] {
+        push_number(&mut content, value);
+    }
+    let _ = writeln!(content, "Tm {} Tj ET", hex(text));
+    let resources = dictionary! {
+        "Font" => dictionary! { "F" => font("Helvetica-Bold") },
+        "ExtGState" => dictionary! { "GS" => dictionary! { "ca" => 0.25 } },
+    };
+    form(document, width, height, resources, content.into_bytes())
+}
+
 /// Appends `forms` to the page, each drawn with its own matrix, after isolating the existing
 /// content.
 pub(super) fn append(

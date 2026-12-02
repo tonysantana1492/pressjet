@@ -10,6 +10,7 @@ mod tests;
 use std::fmt;
 
 use crate::limits::Limits;
+use crate::signing_flow::valid_signing_name;
 
 pub const MAX_STAMP_PDF_BYTES: usize = 16 * 1024 * 1024;
 pub const MAX_STAMP_IMAGES: usize = 32;
@@ -91,6 +92,11 @@ pub fn stamp(
     if request.marks.len() > MAX_STAMP_MARKS || request.images.len() > MAX_STAMP_IMAGES {
         return Err(StampError::LimitExceeded);
     }
+    if let Some(label) = request.watermark
+        && (!valid_signing_name(label) || label.chars().count() > MAX_WATERMARK_CHARS)
+    {
+        return Err(StampError::InvalidMark);
+    }
     check_marks(request, &source)?;
     let source::Source { mut document, pages } = source;
 
@@ -105,20 +111,26 @@ pub fn stamp(
             None
         });
     }
-    if request.watermark.is_some() {
-        todo!("the watermark arrives with the next task")
-    }
-
     let mut forms = vec![Vec::new(); pages.len()];
     for mark in request.marks {
         let index = mark.page - 1;
-        let picture = match mark.content {
-            StampContent::Image(image) => images.get(image).and_then(Option::as_ref),
-            StampContent::Text(_) => todo!("text marks arrive with the next task"),
+        let form = match &mark.content {
+            StampContent::Image(image) => {
+                let picture = images.get(*image).and_then(Option::as_ref);
+                let picture = picture.ok_or(StampError::InvalidMark)?;
+                image_form(&mut document, picture, mark.width, mark.height)
+            }
+            StampContent::Text(text) => {
+                paint::text_form(&mut document, mark.width, mark.height, text)
+            }
         };
-        let picture = picture.ok_or(StampError::InvalidMark)?;
-        let form = image_form(&mut document, picture, mark.width, mark.height);
         forms[index].push((form, paint::placement(&pages[index], mark.x, mark.y, mark.height)));
+    }
+    if let Some(label) = request.watermark {
+        for (page, forms) in pages.iter().zip(&mut forms) {
+            let form = paint::watermark_form(&mut document, page.width, page.height, label);
+            forms.push((form, paint::placement(page, 0.0, 0.0, page.height)));
+        }
     }
     for (page, forms) in pages.iter().zip(&forms) {
         if !forms.is_empty() {
@@ -175,11 +187,16 @@ fn check_marks(request: &StampRequest<'_>, source: &source::Source) -> Result<()
             && mark.y >= 0.0
             && mark.x + mark.width <= page.width + 0.01
             && mark.y + mark.height <= page.height + 0.01;
-        let image_exists = match mark.content {
-            StampContent::Image(index) => index < request.images.len(),
-            StampContent::Text(_) => true,
+        let content_fits = match &mark.content {
+            StampContent::Image(index) => *index < request.images.len(),
+            StampContent::Text(text) => {
+                valid_signing_name(text)
+                    && mark.width >= 44.0
+                    && mark.height >= 20.0
+                    && paint::text_fits(mark.width, text.chars().count())
+            }
         };
-        if !inside || !image_exists {
+        if !inside || !content_fits {
             return Err(StampError::InvalidMark);
         }
     }
