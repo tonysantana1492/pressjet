@@ -5,10 +5,11 @@ use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 
 use serde_json::Value;
 
-use crate::envelope::canonical::{seal_envelope, seal_revision};
+use crate::envelope::canonical::{seal_envelope, seal_revision, sha256_hex};
+use crate::envelope::chain;
 use crate::envelope::{
-    Action, Envelope, Final, Instant, KeyRing, PageSize, Participant, Receipt, Revision,
-    RevisionSource, SCHEMA_VERSION, Seal, SigningField, SigningMark, Status, Voided,
+    Action, Envelope, Event, EventKind, Final, Instant, KeyRing, PageSize, Participant, Receipt,
+    Revision, RevisionSource, SCHEMA_VERSION, Seal, SigningField, SigningMark, Status, Voided,
 };
 
 pub(crate) fn ring_json(current: &str) -> Vec<u8> {
@@ -375,4 +376,99 @@ pub(crate) fn floats_for_integers(value: &Value) -> String {
         (["version", "position", "page", "schemaVersion"].contains(&key) && leaf.is_number())
             .then(|| format!("{leaf}.0"))
     })
+}
+
+fn accept(envelope: &mut Envelope, index: usize, at: Instant) -> String {
+    let revision_id = envelope.revision.id.clone();
+    let pdf_sha256 = envelope.revision.pdf_sha256.clone();
+    let envelope_id = envelope.envelope_id.clone();
+    let participant = &mut envelope.participants[index];
+    let receipt_id = chain::receipt_id(&participant.id);
+    participant.decision = Some(Receipt {
+        receipt_id: receipt_id.clone(),
+        role: participant.role.clone(),
+        action: Action::Accept,
+        envelope_id,
+        revision_id,
+        pdf_sha256,
+        name: Some("Ana Ruiz".into()),
+        email: participant.email.clone(),
+        participant_id: participant.id.clone(),
+        access_method: "invitation-link".into(),
+        consent_version: None,
+        consent: None,
+        prior_acceptance_id: None,
+        accepted_at: at,
+        initials: None,
+        ip_address: None,
+        ip_address_source: None,
+        user_agent: None,
+        signature_image_sha256: None,
+        initials_image_sha256: None,
+    });
+    receipt_id
+}
+
+/// The sample envelope as `open` would leave it: version 0, the genesis head, nobody decided,
+/// ids and token hashes derived the way the module derives them, sealed with `keys`.
+pub(crate) fn fresh_envelope_with(keys: &KeyRing) -> Envelope {
+    let mut envelope = sample_envelope();
+    envelope.version = 0;
+    envelope.head_hash = chain::GENESIS.into();
+    envelope.envelope_id = chain::envelope_id(&envelope.revision.id);
+    for index in 0..envelope.participants.len() {
+        let id =
+            chain::participant_id(&envelope.envelope_id, envelope.participants[index].position);
+        let participant = &mut envelope.participants[index];
+        participant.id = id;
+        participant.decision = None;
+        participant.request_sha256 = None;
+    }
+    for index in 0..envelope.participants.len() {
+        let token = chain::token(&envelope, &envelope.participants[index], keys).unwrap();
+        envelope.participants[index].token_sha256 = sha256_hex(token.as_bytes());
+    }
+    seal_envelope(&mut envelope, keys).unwrap();
+    envelope
+}
+
+pub(crate) fn fresh_envelope() -> Envelope {
+    fresh_envelope_with(&keys())
+}
+
+/// The two-signer happy path: opened, accepted, accepted, sealed.
+pub(crate) fn four_events_with(keys: &KeyRing) -> (Envelope, Vec<Event>) {
+    let mut envelope = fresh_envelope_with(keys);
+    let mut events = Vec::new();
+    let ids: Vec<String> = envelope.participants.iter().map(|p| p.id.clone()).collect();
+    let revision_id = envelope.revision.id.clone();
+    events.push(
+        chain::advance(
+            &mut envelope,
+            EventKind::Opened { revision_id, participant_ids: ids.clone() },
+            t("2026-12-02T10:00:00.123Z"),
+            keys,
+        )
+        .unwrap(),
+    );
+    let first = t("2026-12-02T10:05:00.250Z");
+    let receipt_id = accept(&mut envelope, 0, first);
+    let kind = EventKind::Accepted { participant_id: ids[0].clone(), receipt_id };
+    events.push(chain::advance(&mut envelope, kind, first, keys).unwrap());
+    let second = t("2026-12-02T10:07:00.500Z");
+    let receipt_id = accept(&mut envelope, 1, second);
+    envelope.status = Status::Finalizing;
+    let kind = EventKind::Accepted { participant_id: ids[1].clone(), receipt_id };
+    events.push(chain::advance(&mut envelope, kind, second, keys).unwrap());
+    let sealed = t("2026-12-02T10:09:00.500Z");
+    envelope.status = Status::Available;
+    envelope.final_ =
+        Some(Final { pdf_sha256: hash('9'), evidence_sha256: hash('e'), sealed_at: sealed });
+    let kind = EventKind::Sealed { pdf_sha256: hash('9'), evidence_sha256: hash('e') };
+    events.push(chain::advance(&mut envelope, kind, sealed, keys).unwrap());
+    (envelope, events)
+}
+
+pub(crate) fn four_events() -> (Envelope, Vec<Event>) {
+    four_events_with(&keys())
 }

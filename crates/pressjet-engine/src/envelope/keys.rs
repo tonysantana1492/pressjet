@@ -33,8 +33,6 @@ impl Purpose {
     }
 }
 
-// Read by the sealing and invitation code of the next tasks.
-#[allow(dead_code)]
 struct Subkeys {
     state: [u8; 32],
     invitation: [u8; 32],
@@ -93,8 +91,6 @@ impl KeyRing {
         &self.current
     }
 
-    // Reached only from tests until the operations of the next tasks call it.
-    #[allow(dead_code)]
     fn keyed(&self, kid: &str, purpose: Purpose, parts: &[&[u8]]) -> Option<HmacSha256> {
         let keys = self.keys.get(kid)?;
         let mut mac = hmac(match purpose {
@@ -109,13 +105,11 @@ impl KeyRing {
         Some(mac)
     }
 
-    #[allow(dead_code)]
     pub(crate) fn mac(&self, kid: &str, purpose: Purpose, parts: &[&[u8]]) -> Option<[u8; 32]> {
         Some(self.keyed(kid, purpose, parts)?.finalize().into_bytes().into())
     }
 
     /// Checks `mac` in constant time. An unknown kid or a MAC of the wrong length is `false`.
-    #[allow(dead_code)]
     pub(crate) fn verify(&self, kid: &str, purpose: Purpose, parts: &[&[u8]], mac: &[u8]) -> bool {
         self.keyed(kid, purpose, parts).is_some_and(|expected| expected.verify_slice(mac).is_ok())
     }

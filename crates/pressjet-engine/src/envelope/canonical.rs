@@ -14,9 +14,12 @@ use super::model::{Envelope, Revision, Seal};
 use super::{EnvelopeError, KeyRing};
 
 const ENVELOPE_DOMAIN: &[u8] = b"pressjet-signing-envelope-v1\0";
+// Revisions are sealed by `open` and read back by `decide`, in later tasks.
+#[allow(dead_code)]
 const REVISION_DOMAIN: &[u8] = b"pressjet-signing-revision-v1\0";
 
 /// A revision without its seal.
+#[allow(dead_code)]
 struct UnsealedRevision<'a>(&'a Revision);
 
 impl Serialize for UnsealedRevision<'_> {
@@ -111,15 +114,18 @@ pub(crate) fn check_envelope(envelope: &Envelope, keys: &KeyRing) -> Result<(), 
     check(keys, &envelope.seal, ENVELOPE_DOMAIN, &envelope_canonical(envelope))
 }
 
+#[allow(dead_code)]
 pub(crate) fn revision_canonical(revision: &Revision) -> Vec<u8> {
     canonical(&UnsealedRevision(revision))
 }
 
+#[allow(dead_code)]
 pub(crate) fn seal_revision(revision: &mut Revision, keys: &KeyRing) -> Result<(), EnvelopeError> {
     revision.seal = sign(keys, REVISION_DOMAIN, &canonical(&UnsealedRevision(revision)))?;
     Ok(())
 }
 
+#[allow(dead_code)]
 pub(crate) fn check_revision(revision: &Revision, keys: &KeyRing) -> Result<(), EnvelopeError> {
     check(keys, &revision.seal, REVISION_DOMAIN, &canonical(&UnsealedRevision(revision)))
 }
