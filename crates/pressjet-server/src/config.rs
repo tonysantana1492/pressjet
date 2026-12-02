@@ -226,9 +226,10 @@ pub(crate) fn signer() -> Result<Option<Arc<Signer>>, String> {
 }
 
 impl Config {
-    /// The jobs one key may have on workers at once while `keys` keys are configured. With one
-    /// key, or none, that key may use every worker; with more, each may use all but one, so
-    /// another key's job always finds a worker within one job's time. A value set by the
+    /// The jobs one key may have on workers at once, while another key's job is waiting for one,
+    /// when `keys` keys are configured. With one key, or none, that key may use every worker; with
+    /// more, each may use all but one, so another key's job finds a worker within one job's time.
+    /// A key may go beyond it onto an idle worker when no other key is waiting. A value set by the
     /// operator always applies.
     pub fn running_share(&self, keys: usize) -> usize {
         self.maximum_running_per_key.unwrap_or(if keys > 1 {
@@ -240,11 +241,11 @@ impl Config {
 
     /// The requests one key may have admitted at once while `keys` keys are configured, from
     /// arrival until its client has the answer. With more than one key, that is its running
-    /// share plus a quarter of the queue; with one key, or none, half of the workers and queue.
-    /// A value set by the operator always applies.
+    /// share plus a quarter of the queue, and at least one more; with one key, or none, half of
+    /// the workers and queue. A value set by the operator always applies.
     pub fn admission_share(&self, keys: usize) -> usize {
         self.maximum_per_key.unwrap_or(if keys > 1 {
-            self.running_share(keys) + self.maximum_queue / 4
+            self.running_share(keys) + (self.maximum_queue / 4).max(1)
         } else {
             ((self.workers + self.maximum_queue) / 2).max(1)
         })

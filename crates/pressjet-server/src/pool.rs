@@ -116,12 +116,31 @@ impl Tenant {
     }
 }
 
-/// Jobs on workers per key. A key at its share waits here, outside the queue for workers, so
-/// other keys' jobs reach a free worker first.
+/// Jobs on workers, and jobs waiting for one, per key. A key at its share waits here, outside the
+/// queue for workers, so other keys' jobs reach a free worker first. The share applies only while
+/// another key has a job waiting: with nobody else waiting, a key may take any idle worker.
 #[derive(Default)]
 struct Lanes {
-    running: Mutex<HashMap<Arc<str>, usize>>,
+    state: Mutex<LaneState>,
+    /// Woken when a job ends or stops waiting, so held jobs look again.
     freed: tokio::sync::Notify,
+}
+
+#[derive(Default)]
+struct LaneState {
+    running: HashMap<Arc<str>, usize>,
+    waiting: HashMap<Arc<str>, usize>,
+    waiting_in_all: usize,
+}
+
+fn give_back(counts: &mut HashMap<Arc<str>, usize>, key: &Arc<str>) {
+    if let Some(count) = counts.get_mut(key) {
+        *count -= 1;
+
+        if *count == 0 {
+            counts.remove(key);
+        }
+    }
 }
 
 /// One of a key's running jobs, given back when the job ends.
@@ -130,8 +149,30 @@ struct Lane<'a> {
     key: Arc<str>,
 }
 
+/// A job waiting for a worker, counted until it has one or gives up.
+struct Waiting<'a> {
+    lanes: &'a Lanes,
+    key: Arc<str>,
+}
+
 impl Lanes {
-    async fn enter(&self, tenant: &Tenant) -> Lane<'_> {
+    /// Counts a job of `tenant`'s key as waiting for a worker.
+    fn wait(&self, tenant: &Tenant) -> Waiting<'_> {
+        let mut state = self.state.lock().expect("jobs per key");
+
+        *state.waiting.entry(tenant.key.clone()).or_default() += 1;
+        state.waiting_in_all += 1;
+
+        Waiting { lanes: self, key: tenant.key.clone() }
+    }
+
+    /// Waits for the key's turn: below its running share, or, when no other key has a job
+    /// waiting, as soon as `idle_worker` hands over a free worker, which is then returned too.
+    async fn enter<W>(
+        &self,
+        tenant: &Tenant,
+        idle_worker: impl Fn() -> Option<W>,
+    ) -> (Lane<'_>, Option<W>) {
         loop {
             let freed = self.freed.notified();
             let mut freed = std::pin::pin!(freed);
@@ -140,13 +181,27 @@ impl Lanes {
             freed.as_mut().enable();
 
             {
-                let mut running = self.running.lock().expect("running jobs per key");
-                let count = running.entry(tenant.key.clone()).or_default();
+                let mut state = self.state.lock().expect("jobs per key");
+                let own = state.waiting.get(&tenant.key).copied().unwrap_or(0);
+                let others_waiting = state.waiting_in_all > own;
+                let count = state.running.entry(tenant.key.clone()).or_default();
 
-                if *count < tenant.running {
+                let worker = if *count < tenant.running {
+                    Some(None)
+                } else if others_waiting {
+                    None
+                } else {
+                    idle_worker().map(Some)
+                };
+
+                if let Some(worker) = worker {
                     *count += 1;
 
-                    return Lane { lanes: self, key: tenant.key.clone() };
+                    return (Lane { lanes: self, key: tenant.key.clone() }, worker);
+                }
+
+                if *count == 0 {
+                    state.running.remove(&tenant.key);
                 }
             }
 
@@ -157,17 +212,18 @@ impl Lanes {
 
 impl Drop for Lane<'_> {
     fn drop(&mut self) {
-        let mut running = self.lanes.running.lock().expect("running jobs per key");
+        give_back(&mut self.lanes.state.lock().expect("jobs per key").running, &self.key);
+        self.lanes.freed.notify_waiters();
+    }
+}
 
-        if let Some(count) = running.get_mut(&self.key) {
-            *count -= 1;
+impl Drop for Waiting<'_> {
+    fn drop(&mut self) {
+        let mut state = self.lanes.state.lock().expect("jobs per key");
 
-            if *count == 0 {
-                running.remove(&self.key);
-            }
-        }
-
-        drop(running);
+        give_back(&mut state.waiting, &self.key);
+        state.waiting_in_all -= 1;
+        drop(state);
         self.lanes.freed.notify_waiters();
     }
 }
@@ -607,16 +663,24 @@ impl Pool {
             && payload.images.is_empty()
             && payload.body.len() <= 16 * 1024
             && (operation != Operation::Html || !reference_engine(&payload.body));
+        let waiting = shared.lanes.wait(&tenant);
         let waited = timeout_at(deadline, async {
-            let lane = shared.lanes.enter(&tenant).await;
+            // Beyond its share, a key takes a worker only if one is free at that moment.
+            let idle_worker = || shared.slots.try_acquire().ok();
+            let (lane, worker) = shared.lanes.enter(&tenant, idle_worker).await;
+            let slot = match worker {
+                Some(worker) => Ok(worker),
+                None => shared.acquire_slot(small, queued_at).await,
+            };
 
-            (lane, shared.acquire_slot(small, queued_at).await)
+            (lane, slot)
         })
         .await;
 
+        drop(waiting);
         shared.queued.fetch_sub(1, Ordering::Relaxed);
 
-        let Ok((_lane, Ok(_slot))) = waited else { return Err(TIMEOUT) };
+        let Ok((lane, Ok(slot))) = waited else { return Err(TIMEOUT) };
 
         let started = Instant::now();
         shared.active.fetch_add(1, Ordering::Relaxed);
@@ -651,6 +715,10 @@ impl Pool {
         };
 
         shared.active.fetch_sub(1, Ordering::Relaxed);
+
+        // The worker first, so jobs held at their share see it free when the lane wakes them.
+        drop(slot);
+        drop(lane);
 
         if outcome.is_ok() {
             shared.completed.fetch_add(1, Ordering::Relaxed);
@@ -729,15 +797,23 @@ mod frame_tests {
     use super::*;
 
     fn test_pool(workers: usize, short_wait: Duration) -> Pool {
+        let mut config = test_config(workers, 1);
+
+        config.short_wait = short_wait;
+        config.maximum_per_key = Some(1);
+        Pool::new(Arc::new(config)).unwrap()
+    }
+
+    fn test_config(workers: usize, maximum_queue: usize) -> Config {
         let timeout = Duration::from_secs(5);
-        Pool::new(Arc::new(Config {
+        Config {
             host: "127.0.0.1".into(),
             port: 0,
             authentication: crate::config::Authentication::Disabled { rate_limit: None },
             workers,
-            short_wait,
-            maximum_queue: 1,
-            maximum_per_key: Some(1),
+            short_wait: Duration::ZERO,
+            maximum_queue,
+            maximum_per_key: None,
             maximum_running_per_key: None,
             maximum_connections: 1,
             maximum_connections_per_address: 1,
@@ -761,8 +837,19 @@ mod frame_tests {
             metrics_token: None,
             signer: None,
             html_socket: None,
-        }))
-        .unwrap()
+        }
+    }
+
+    #[test]
+    fn each_key_may_queue_at_least_one_request_beside_its_running_share() {
+        // Several keys: the running share plus a quarter of the queue, and at least one.
+        assert_eq!(test_config(2, 2).admission_share(2), 2);
+        assert_eq!(test_config(2, 8).admission_share(2), 3);
+        assert_eq!(test_config(8, 32).admission_share(3), 15);
+
+        // One key, or none: half of workers and queue, as before.
+        assert_eq!(test_config(2, 2).admission_share(1), 2);
+        assert_eq!(test_config(8, 32).admission_share(0), 20);
     }
 
     #[tokio::test]
@@ -831,8 +918,8 @@ mod frame_tests {
     async fn a_key_at_its_running_share_waits_while_another_key_runs() {
         let lanes = Lanes::default();
         let tenant = Tenant::new("first", 1);
-        let first = lanes.enter(&tenant).await;
-        let mut waiting = Box::pin(lanes.enter(&tenant));
+        let first = lanes.enter(&tenant, || None::<()>).await;
+        let mut waiting = Box::pin(lanes.enter(&tenant, || None::<()>));
         tokio::select! {
             biased;
             _ = &mut waiting => panic!("the key has its one running job"),
@@ -840,8 +927,8 @@ mod frame_tests {
         }
 
         // Another key is not held up, and a counted job never waits but takes a turn.
-        let _other = lanes.enter(&Tenant::new("second", 1)).await;
-        let counted = lanes.enter(&Tenant::counted("first")).await;
+        let _other = lanes.enter(&Tenant::new("second", 1), || None::<()>).await;
+        let counted = lanes.enter(&Tenant::counted("first"), || None::<()>).await;
 
         drop(first);
         tokio::select! {
@@ -852,6 +939,31 @@ mod frame_tests {
 
         drop(counted);
         let _next = tokio::time::timeout(Duration::from_secs(5), waiting).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_key_beyond_its_share_takes_an_idle_worker_only_while_nobody_else_waits() {
+        let lanes = Lanes::default();
+        let busy = Tenant::new("busy", 1);
+        let _first = lanes.enter(&busy, || Some(())).await;
+
+        // Nobody else is waiting and a worker is idle: the key may take it.
+        let _beyond = tokio::time::timeout(Duration::from_secs(1), lanes.enter(&busy, || Some(())))
+            .await
+            .expect("an idle worker with nobody else waiting");
+
+        // Once another key has a job waiting, the key is held to its share.
+        let other = lanes.wait(&Tenant::new("other", 1));
+        let mut held = Box::pin(lanes.enter(&busy, || Some(())));
+        tokio::select! {
+            biased;
+            _ = &mut held => panic!("another key is waiting"),
+            _ = std::future::ready(()) => {}
+        }
+
+        // When the other key stops waiting, the held job goes.
+        drop(other);
+        let _next = tokio::time::timeout(Duration::from_secs(5), held).await.unwrap();
     }
 
     #[test]

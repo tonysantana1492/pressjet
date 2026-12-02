@@ -1801,27 +1801,19 @@ fn timing(reply: &Reply, name: &str) -> f64 {
 
 #[test]
 fn one_key_cannot_hold_every_worker() {
-    // Two workers and two keys, with the server's default share per key.
+    // Two workers and two keys. The first key may have six requests in progress, so without a
+    // running share its backlog would fill the queue for workers ahead of the other key.
     let (server, first, second) = two_keys(
         "running-share",
         &[
             ("PRESSJET_WORKERS", "2"),
             ("PRESSJET_MAX_QUEUE", "8"),
-            ("PRESSJET_MAX_CONCURRENT_PER_KEY", ""),
+            ("PRESSJET_MAX_CONCURRENT_PER_KEY", "6"),
             ("PRESSJET_MAX_PAGES", "16"),
             ("PRESSJET_MAX_PIXELS", "24000000"),
             ("PRESSJET_TIMEOUT_MS", "60000"),
         ],
     );
-
-    // How long one of these documents takes alone.
-    let alone = server.post_as(&second, "/v1/preview", &slow("alone", 16), &[]);
-
-    assert_eq!(alone.status, 200);
-
-    let job = timing(&alone, "render");
-
-    assert!(job > 400.0, "the document renders in {job} ms, too fast to measure a wait");
 
     let (busy, other) = thread::scope(|scope| {
         let busy: Vec<_> = (0..6)
@@ -1831,30 +1823,76 @@ fn one_key_cannot_hold_every_worker() {
                 scope.spawn(move || {
                     let body = slow(&format!("busy {index}"), 16);
 
-                    server.post_as(first, "/v1/preview", &body, &[]).status
+                    server.post_as(first, "/v1/preview", &body, &[])
                 })
             })
             .collect();
 
-        // The first key has every request it may have admitted by now, and a worker busy.
-        thread::sleep(Duration::from_millis(150));
+        // The first key has both workers, which were idle, and four requests waiting.
+        thread::sleep(Duration::from_millis(300));
 
         let other = server.post_as(&second, "/v1/preview", &slow("other", 16), &[]);
 
         (busy.into_iter().map(|handle| handle.join().expect("a reply")).collect::<Vec<_>>(), other)
     });
 
-    // The other key's document starts on the worker the first key may not take.
+    assert!(busy.iter().all(|reply| reply.status == 200));
     assert_eq!(other.status, 200);
 
+    // The other key's document takes the first worker that comes free, ahead of the first key's
+    // waiting requests: it waits less than the job that was running when it arrived.
+    let job = busy.iter().map(|reply| timing(reply, "render")).fold(0.0, f64::max);
     let queue = timing(&other, "queue");
 
     assert!(queue < job, "the other key waited {queue} ms for a worker; a job takes {job} ms");
+}
 
-    // By default a key may have one job running fewer than the workers, plus a quarter of the
-    // queue waiting: 1 + 2 here.
-    let mut statuses = busy;
+#[test]
+fn one_busy_key_may_use_every_idle_worker() {
+    // Two workers and two keys, but only the first key has work: nobody else is waiting, so it
+    // may use both workers.
+    let (server, first, _) = two_keys(
+        "idle-workers",
+        &[
+            ("PRESSJET_WORKERS", "2"),
+            ("PRESSJET_MAX_QUEUE", "8"),
+            ("PRESSJET_MAX_CONCURRENT_PER_KEY", ""),
+            ("PRESSJET_MAX_PAGES", "16"),
+            ("PRESSJET_MAX_PIXELS", "24000000"),
+            ("PRESSJET_TIMEOUT_MS", "60000"),
+        ],
+    );
+    let alone = server.post_as(&first, "/v1/preview", &slow("alone", 16), &[]);
 
-    statuses.sort_unstable();
-    assert_eq!(statuses, [200, 200, 200, 429, 429, 429]);
+    assert_eq!(alone.status, 200);
+
+    let job = timing(&alone, "render");
+
+    assert!(job > 400.0, "the document renders in {job} ms, too fast to measure a wait");
+
+    let replies: Vec<Reply> = thread::scope(|scope| {
+        let handles: Vec<_> = (0..2)
+            .map(|index| {
+                let (server, first) = (&server, &first);
+
+                scope.spawn(move || {
+                    thread::sleep(Duration::from_millis(index * 50));
+                    server.post_as(first, "/v1/preview", &slow(&format!("idle {index}"), 16), &[])
+                })
+            })
+            .collect();
+
+        handles.into_iter().map(|handle| handle.join().expect("a reply")).collect()
+    });
+
+    for reply in &replies {
+        assert_eq!(reply.status, 200);
+
+        let queue = timing(reply, "queue");
+
+        assert!(
+            queue < job / 2.0,
+            "a request waited {queue} ms with a worker idle; a job takes {job} ms"
+        );
+    }
 }

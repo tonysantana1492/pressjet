@@ -30,11 +30,12 @@ All notable changes are listed here. The format follows
   (`PRESSJET_SIGNING_RATE_LIMIT_PER_MINUTE`, `PRESSJET_SIGNING_RATE_LIMIT_BURST`), answering
   `429 rate_limited`, and answers `503 database_unavailable` with `Retry-After` after waiting two
   seconds for a database connection.
-- With more than one API key, one key may have at most one job fewer than the workers running
-  (`PRESSJET_MAX_RUNNING_PER_KEY`), so another key's job finds a worker within one job's time,
-  and by default may have that many plus a quarter of `PRESSJET_MAX_QUEUE` requests in progress
-  (`PRESSJET_MAX_CONCURRENT_PER_KEY`, previously half of workers plus queue). A single key keeps
-  the previous defaults.
+- With more than one API key, a busy key may still use every idle worker, but while another
+  key has a job waiting it may have at most one job fewer than the workers running
+  (`PRESSJET_MAX_RUNNING_PER_KEY`), so the other key's job takes the next free worker, within one
+  job's time. By default a key may have that many plus a quarter of `PRESSJET_MAX_QUEUE` (at
+  least one) requests in progress (`PRESSJET_MAX_CONCURRENT_PER_KEY`, previously half of workers
+  plus queue). A single key keeps the previous defaults.
 - Durable jobs are taken from projects in turn, and completion webhooks are sent up to eight at a
   time, one at a time per receiver; a receiver that fails five times in a row gets no
   notifications for 60 seconds.
