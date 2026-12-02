@@ -581,9 +581,53 @@ const MAXIMUM_REQUEST_FACES: usize = 32;
 const MAXIMUM_FACE_BYTES: usize = 8 * 1024 * 1024;
 const MAXIMUM_REQUEST_FONT_BYTES: usize = 24 * 1024 * 1024;
 const CACHED_FACES: usize = 64;
+/// The most memory the request-font cache keeps, in charged bytes (see [`face_cost`]).
+const CACHED_FACE_BYTES: usize = 48 << 20;
 
 /// A face by the digest of its bytes and the family, weight and style it is registered under.
 type FaceKey = ([u8; 32], u16, u32, bool);
+
+/// What a cached face holds for as long as it stays cached: the font file once (the parsed face
+/// and the PDF font borrow it rather than copy it) plus the structures built from it, which
+/// grow with the file. The second allowance is the same size as the file, so a face is charged
+/// twice its length.
+fn face_cost(data: &[u8]) -> usize {
+    data.len().saturating_mul(2)
+}
+
+/// Recently used faces, oldest first, evicted by count and by the bytes they are charged.
+struct FaceCache {
+    entries: VecDeque<(FaceKey, usize, Arc<Face>)>,
+    bytes: usize,
+}
+
+impl FaceCache {
+    const fn new() -> FaceCache {
+        FaceCache { entries: VecDeque::new(), bytes: 0 }
+    }
+
+    fn get(&self, key: &FaceKey) -> Option<Arc<Face>> {
+        self.entries.iter().find(|(found, ..)| found == key).map(|(.., face)| face.clone())
+    }
+
+    /// Keeps `face` unless it alone would take more than a quarter of the byte budget. Dropping
+    /// an entry only releases the cache's reference: a render still using the face keeps it.
+    fn insert(&mut self, key: FaceKey, cost: usize, face: Arc<Face>) {
+        if cost > CACHED_FACE_BYTES / 4 {
+            return;
+        }
+
+        while self.entries.len() >= CACHED_FACES || self.bytes + cost > CACHED_FACE_BYTES {
+            let Some((_, evicted, _)) = self.entries.pop_front() else { break };
+            self.bytes -= evicted;
+        }
+
+        self.bytes += cost;
+        self.entries.push_back((key, cost, face));
+    }
+}
+
+static CACHE: Mutex<FaceCache> = Mutex::new(FaceCache::new());
 
 /// Parsed faces by the digest of their bytes, so a font sent with every request is read once.
 fn cached_face(
@@ -592,25 +636,19 @@ fn cached_face(
     weight: f32,
     italic: bool,
 ) -> Result<Arc<Face>, String> {
-    static CACHE: Mutex<VecDeque<(FaceKey, Arc<Face>)>> = Mutex::new(VecDeque::new());
-
     let digest: [u8; 32] = Sha256::digest(data.as_ref()).into();
     let key = (digest, family.0, weight.to_bits(), italic);
     let mut cache = CACHE.lock().map_err(|_| "font cache unavailable")?;
 
-    if let Some((_, found)) = cache.iter().find(|(found, _)| *found == key) {
-        return Ok(found.clone());
+    if let Some(found) = cache.get(&key) {
+        return Ok(found);
     }
 
     let face = Arc::new(
         Face::load(data.clone(), family, weight, italic, None).ok_or("a font could not be read")?,
     );
 
-    if cache.len() == CACHED_FACES {
-        cache.pop_front();
-    }
-
-    cache.push_back((key, face.clone()));
+    cache.insert(key, face_cost(data), face.clone());
 
     Ok(face)
 }
@@ -768,7 +806,84 @@ pub fn font_families() -> Vec<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Family, choose_weight, fonts};
+    use std::sync::{Arc, Mutex};
+
+    use sha2::Digest;
+
+    use super::{
+        CACHE, CACHED_FACE_BYTES, FaceKey, Family, cached_face, choose_weight, face_cost, fonts,
+    };
+
+    /// Serialises the tests that share the process-wide font cache.
+    static CACHE_TESTS: Mutex<()> = Mutex::new(());
+
+    /// A valid font made distinct by trailing padding, so its digest differs.
+    fn padded_font(seed: u32, length: usize) -> Arc<[u8]> {
+        let mut bytes = include_bytes!("../fonts/Archivo_400Regular.ttf").to_vec();
+        bytes.resize(length, 0);
+        let end = bytes.len();
+        bytes[end - 4..].copy_from_slice(&seed.to_le_bytes());
+        Arc::from(bytes)
+    }
+
+    fn cache_bytes() -> usize {
+        CACHE.lock().unwrap().bytes
+    }
+
+    fn is_cached(data: &[u8], family: Family) -> bool {
+        let key: FaceKey = (sha2::Sha256::digest(data).into(), family.0, 400.0f32.to_bits(), false);
+        CACHE.lock().unwrap().get(&key).is_some()
+    }
+
+    #[test]
+    fn the_font_cache_never_exceeds_its_byte_cap() {
+        let _serial = CACHE_TESTS.lock().unwrap_or_else(|e| e.into_inner());
+        let family = Family(7);
+        let mut held = Vec::new();
+
+        for seed in 0..20 {
+            let data = padded_font(seed, 4 << 20);
+            held.push(cached_face(&data, family, 400.0, false).unwrap());
+            assert!(cache_bytes() <= CACHED_FACE_BYTES, "after font {seed}");
+        }
+
+        // The newest font is kept, and faces evicted while held still shape text.
+        assert!(is_cached(&padded_font(19, 4 << 20), family));
+        assert!(!is_cached(&padded_font(0, 4 << 20), family));
+        assert_ne!(held[0].space_glyph(), u32::MAX);
+    }
+
+    #[test]
+    fn a_face_over_a_quarter_of_the_cap_is_used_but_not_cached() {
+        let _serial = CACHE_TESTS.lock().unwrap_or_else(|e| e.into_inner());
+        let length = CACHED_FACE_BYTES / 8 + 1024;
+        assert!(face_cost(&vec![0; length]) > CACHED_FACE_BYTES / 4);
+        let data = padded_font(1000, length);
+        let before = cache_bytes();
+        let face = cached_face(&data, Family(7), 400.0, false).unwrap();
+
+        assert!(!is_cached(&data, Family(7)));
+        assert_eq!(cache_bytes(), before);
+        assert_ne!(face.space_glyph(), u32::MAX);
+    }
+
+    #[test]
+    fn a_cached_font_still_shapes_identically() {
+        let _serial = CACHE_TESTS.lock().unwrap_or_else(|e| e.into_inner());
+        let data = padded_font(2000, 1 << 20);
+        let first = cached_face(&data, Family(7), 400.0, false).unwrap();
+        let second = cached_face(&data, Family(7), 400.0, false).unwrap();
+        assert!(Arc::ptr_eq(&first, &second));
+
+        let glyphs = |face: &super::Face| {
+            face.flow_glyphs("Office naïve 1.234")
+                .iter()
+                .map(|glyph| format!("{glyph:?}"))
+                .collect::<Vec<_>>()
+        };
+        let fresh = super::Face::load(data.clone(), Family(7), 400.0, false, None).unwrap();
+        assert_eq!(glyphs(&second), glyphs(&fresh));
+    }
 
     #[test]
     fn repeated_shapes_match_fresh_plans_across_faces_and_scripts() {

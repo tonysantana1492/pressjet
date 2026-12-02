@@ -36,6 +36,10 @@ All notable changes are listed here. The format follows
   pseudo-class markers, resolved variables), or that builds more than twice the allowed layout
   nodes. `pressjet_html` adds `compile_with_node_limit`. Raising `PRESSJET_MAX_NODES` needs a
   proportionally larger `PRESSJET_WORKER_HEAP_MB`.
+- The cache of fonts sent with requests is bounded by memory as well as by count: it keeps at
+  most 48 MiB, charging each face twice the size of its file for the file and the structures built
+  from it, and a face that would take more than a quarter of that is used for its request without
+  being cached. Output is unchanged.
 - A document with 100 or more warnings and an error lost the error from its diagnostics and was
   rendered; it is now refused with that error.
 - Style sheets may use at most 64 different `:nth-*()` and 64 different `:not(.class)`
