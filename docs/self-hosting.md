@@ -55,7 +55,7 @@ Each command prints the key once and the entry to add to the file:
 | `id` | Name in logs, metrics and rate limits: letters, digits, `-`, `_`, `.`; at most 64. |
 | `hash` | `sha256:` and the hex SHA-256 of the key, as `keys new` prints it. |
 | `kind` | `secret` (default) or `publishable`. |
-| `operations` | Allowed operations; default all for secret keys, `generate`, `preview` and `check` for publishable ones. A publishable key can never `sign`. |
+| `operations` | Allowed operations; default all for secret keys, `generate`, `preview` and `check` for publishable ones. A publishable key can never `sign` or `signing`. A secret key without an `operations` list gets `signing` too, so a server with a key ring lets every such key run the signing operations. Give keys that should not an explicit list. |
 | `allowedOrigins` | Exact browser origins. Required for publishable keys; on a secret key it enables CORS answers for those origins. |
 | `rateLimit` | `perMinute` and optional `burst` (default a sixth of `perMinute`). Omit for no limit. |
 | `maxConcurrent` | Requests this key may have in progress at once (1–8192); default `PRESSJET_MAX_CONCURRENT_PER_KEY`. |
@@ -113,6 +113,8 @@ nothing untrusted can reach; the server warns at start.
 | `PRESSJET_SIGNING_LOCATION` | | Location shown by PDF readers. |
 | `PRESSJET_SIGNING_CONTACT` | | Contact shown by PDF readers. |
 | `PRESSJET_VERIFICATION_KEY` | | Seed of the Ed25519 key that signs [verification codes](verification.md), base64 (`pressjet keys verification` makes one). The server, its workers and the CLI sign with it; `/v1/info` lists the public half. |
+| `PRESSJET_SIGNING_KEYS` | | The key ring for `/v1/signing/*`, as JSON text. Set this or the file variable, not both. See [Envelope signing keys](#envelope-signing-keys). |
+| `PRESSJET_SIGNING_KEYS_FILE` | | Path of a file holding the key ring. |
 
 A value out of range stops the start with a message naming the variable.
 
@@ -185,6 +187,53 @@ export PRESSJET_SIGNING_P12_BASE64="$(base64 < signer.p12 | tr -d '\n')"
 
 A certificate that cannot be read stops the start. Without one, `/v1/sign` answers
 `501 signing_not_configured` and `/v1/info` leaves `sign` out of its operations.
+
+## Envelope signing keys
+
+The stateless `/v1/signing/*` routes keep nothing: the integrator stores each envelope in their own
+database, and PressJet seals it with a secret so that a changed copy is refused. Those secrets are the
+key ring. Without one, all ten routes answer `501 signing_keys_not_configured` and `/v1/info` leaves
+`signing` out of its operations. `seal` and `void-copy` also need the certificate of
+[Signing](#signing) and otherwise answer `501 signing_not_configured`.
+
+```json
+{
+  "current": "2026-12",
+  "keys": {
+    "2026-12": "tHmXq1m3q8W5kYJ0lq6Xg0wY8pQeVb2c4nZr7sUa9dE"
+  }
+}
+```
+
+Each secret is 32 random bytes, base64url without padding. Make one, and put the JSON in
+`PRESSJET_SIGNING_KEYS` or in a file named by `PRESSJET_SIGNING_KEYS_FILE`:
+
+```bash
+openssl rand -base64 32 | tr '+/' '-_' | tr -d '='
+```
+
+`current` names the key that seals and issues invitations; it must be one of `keys`. A key id has 1 to 32
+letters, digits, `.`, `_` or `-`, and the ring holds at most 32 keys and 64 KiB. A start fails, naming the
+variable, when both variables are set, when the value is blank or not Unicode, when the file cannot be
+read or when the ring is invalid, including a repeated key id. The ring is read at start, so a change
+needs a restart. Keep it with the server's other secrets and away from the database that stores the
+envelopes: the guarantee that a stored envelope was not edited depends on it.
+
+**Rotation.** Add a new key id to `keys` and set `current` to it. New envelopes and every change to an
+existing one are sealed with the new key, while envelopes sealed with the old key still verify. Keep the old
+key id until no stored envelope names it in `seal.kid` or `tokenKid`, and until its pending invitations have
+been used or have expired, then remove it. An envelope whose key was removed is refused with
+`envelope_seal_invalid`.
+
+**Who may call.** Secret keys with the `signing` permission; see [API keys](#api-keys). A server's keys
+share one trust domain: any key with `signing` can operate on any envelope. A request is limited by
+`PRESSJET_MAX_REQUEST_BYTES` like any other, and the signing routes set no limit of their own. PDFs may be
+16 MiB and drawn images 128 KiB. A 16 MiB PDF is 21.3 MiB as base64, so the default 20 MiB fits PDFs up to
+about 14 MiB. The largest `seal`, with 64 images, is about 32 MiB, so set `PRESSJET_MAX_REQUEST_BYTES` to
+34 MiB (`35651584`) to use the full caps.
+
+Template preparation needs a template registry (`PRESSJET_TEMPLATE_DIR`); without one, or for an unknown
+template, `prepare` answers 404. Every signing answer is `Cache-Control: private, no-store`.
 
 ## Verification codes
 

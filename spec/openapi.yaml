@@ -18,6 +18,24 @@ servers:
     description: A server you run yourself
 security:
   - apiKey: []
+tags:
+  - name: signing
+    description: |
+      Stateless signing operations over a sealed JSON envelope that the integrator stores in their own
+      database. PressJet keeps nothing: every call takes the stored envelope and returns the new one,
+      the audit events and the effects to perform. Needs a key ring (`PRESSJET_SIGNING_KEYS` or
+      `PRESSJET_SIGNING_KEYS_FILE`) and a secret key with the `signing` permission; without a key ring
+      every route answers 501 `signing_keys_not_configured`. `seal` and `void-copy` also need the
+      signing certificate. The server supplies the clock. The bodies take no `version` member, and every
+      answer is `Cache-Control: private, no-store`. Refusals are problem documents whose details are
+      top-level members (`max`, `expected`, `maxBytes`, `seq`, `diagnostics`, `detail`).
+
+      What is guaranteed. PressJet rejects a stored envelope or event that was changed without the
+      signing key, and the sealed PDF and evidence fix the final history under the organisation's
+      certificate. In this mode PressJet does not witness the signer: the integrator reports who
+      accepted, from where and when the request arrived. PressJet cannot detect an older, valid copy of
+      an envelope restored before sealing, nor any change by someone who holds both the database and
+      the key. Keep the key in the PressJet server, away from the database.
 paths:
   /mcp:
     post:
@@ -428,6 +446,333 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/Verification" }
         default: { $ref: "#/components/responses/Problem" }
+  /v1/signing/prepare:
+    post:
+      operationId: signingPrepare
+      tags: [signing]
+      summary: Fix a document and its signature positions as a revision
+      description: |
+        Chooses its input by which member is present: `templateId` prepares a template from the
+        server's registry and returns the revision with the PDF it rendered; `pdf` takes the
+        integrator's own PDF and the signature positions in `fields`. Both or neither is 400
+        `invalid_request`. Own PDFs must be unsigned and without form fields. Boxes are at least 100 by 20 points (initials 44 by 20), inside the page and not overlapping; positions are points from
+        the top-left of the page, as `/v1/stamp` places marks. Store the revision; it carries no PDF.
+        The server generates the revision id. With an unknown template, or with no template registry
+        configured, the answer is 404 `not_found`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/PrepareRequest" }
+      responses:
+        "200":
+          description: The revision, and for a template its PDF.
+          headers: { cache-control: { $ref: "#/components/headers/NoStore" } }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Prepared" }
+        "400": { $ref: "#/components/responses/Problem", description: "`invalid_request`, `invalid_template_sha256`." }
+        "404": { $ref: "#/components/responses/Problem", description: "`not_found`: the template is not in the registry, or there is no registry." }
+        "409": { $ref: "#/components/responses/Problem", description: "`template_changed`: the template no longer has `templateSha256`." }
+        "422": { $ref: "#/components/responses/Problem", description: "`incompatible_template`, `layout_invalid` (with `diagnostics`), `prepared_pdf_too_large` (with `maxBytes`), `signing_field_invalid`, `pdf_already_signed`, `pdf_has_form_fields`, `invalid_document`, `limit_exceeded`." }
+        "501": { $ref: "#/components/responses/Problem", description: "`signing_keys_not_configured`." }
+        default: { $ref: "#/components/responses/Problem" }
+  /v1/signing/open:
+    post:
+      operationId: signingOpen
+      tags: [signing]
+      summary: Open an envelope for the recipients, in signing order
+      description: |
+        One recipient per signing role, in the order the roles first appear in the revision's `fields`.
+        The first signer is invited: the `invite` effect carries the invitation token. Without
+        `expiresAt` the envelope stays open 7 days; the latest is 365 days from now.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [revision, recipients]
+              properties:
+                revision: { $ref: "#/components/schemas/Revision" }
+                recipients: { type: array, minItems: 1, maxItems: 32, items: { type: string, maxLength: 254 }, description: Email addresses. }
+                expiresAt: { $ref: "#/components/schemas/Instant" }
+      responses:
+        "200": { $ref: "#/components/responses/Transition" }
+        "400": { $ref: "#/components/responses/Problem", description: "`invalid_request`, `distinct_recipients_required`." }
+        "422": { $ref: "#/components/responses/Problem", description: "`envelope_seal_invalid`, `envelope_version_unsupported`, `signer_count_invalid` (with `max`), `recipient_count_mismatch` (with `expected`), `expiry_invalid`." }
+        "501": { $ref: "#/components/responses/Problem", description: "`signing_keys_not_configured`." }
+        default: { $ref: "#/components/responses/Problem" }
+  /v1/signing/view:
+    post:
+      operationId: signingView
+      tags: [signing]
+      summary: What the signer's page needs, for one invitation token
+      description: Reads only. The status is `expired` for an open envelope past its expiry.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [envelope, token]
+              properties:
+                envelope: { $ref: "#/components/schemas/Envelope" }
+                token: { type: string, description: The invitation token from an `invite` effect. }
+      responses:
+        "200":
+          description: The view.
+          headers: { cache-control: { $ref: "#/components/headers/NoStore" } }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/View" }
+        "404": { $ref: "#/components/responses/Problem", description: "`invitation_invalid`: the token is not valid for this envelope." }
+        "422": { $ref: "#/components/responses/Problem", description: "`envelope_seal_invalid`, `envelope_version_unsupported`." }
+        "501": { $ref: "#/components/responses/Problem", description: "`signing_keys_not_configured`." }
+        default: { $ref: "#/components/responses/Problem" }
+  /v1/signing/decide:
+    post:
+      operationId: signingDecide
+      tags: [signing]
+      summary: Record a signer's acceptance or refusal
+      description: |
+        The decision must repeat the `revisionId`, `pdfSha256` and `consentVersion` the view showed,
+        with `consent: true` for an acceptance. The integrator reports `client` (the signer's IP address
+        and user agent); PressJet records them as reported and does not witness the connection. A
+        repeat of an identical decision answers 200 with the stored receipt and a null `transition`.
+        A drawn signature is a PNG of at most 128 KiB; its hash goes into the receipt and the image is
+        not kept, so the integrator must store it and send it again to `seal`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [envelope, token, decision]
+              properties:
+                envelope: { $ref: "#/components/schemas/Envelope" }
+                token: { type: string }
+                decision: { $ref: "#/components/schemas/DecisionInput" }
+                client:
+                  type: object
+                  additionalProperties: false
+                  properties:
+                    ipAddress: { type: string, description: An IPv4 or IPv6 address. }
+                    userAgent: { type: string, maxLength: 512 }
+                signatureImage: { $ref: "#/components/schemas/Base64", description: A PNG of the drawn signature. }
+                initialsImage: { $ref: "#/components/schemas/Base64", description: A PNG of the drawn initials. }
+      responses:
+        "200":
+          description: The receipt, and the transition to store (null on an identical repeat).
+          headers: { cache-control: { $ref: "#/components/headers/NoStore" } }
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [receipt, transition]
+                properties:
+                  receipt: { $ref: "#/components/schemas/Receipt" }
+                  transition:
+                    oneOf:
+                      - { $ref: "#/components/schemas/Transition" }
+                      - { type: "null" }
+        "400": { $ref: "#/components/responses/Problem", description: "`invalid_request`, `decline_has_signature_values`." }
+        "404": { $ref: "#/components/responses/Problem", description: "`invitation_invalid`." }
+        "409": { $ref: "#/components/responses/Problem", description: "`revision_hash_mismatch`, `envelope_closed`, `envelope_expired`, `decision_already_recorded`, `waiting_for_previous_signer`, `prior_acceptance_changed`, `clock_behind`." }
+        "422": { $ref: "#/components/responses/Problem", description: "`envelope_seal_invalid`, `envelope_version_unsupported`, `signature_name_invalid`, `signature_initials_invalid`, `consent_required`, `signature_image_invalid`." }
+        "501": { $ref: "#/components/responses/Problem", description: "`signing_keys_not_configured`." }
+        default: { $ref: "#/components/responses/Problem" }
+  /v1/signing/revoke:
+    post:
+      operationId: signingRevoke
+      tags: [signing]
+      summary: Stop an open envelope
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/EnvelopeOnly" }
+      responses:
+        "200": { $ref: "#/components/responses/Transition" }
+        "409": { $ref: "#/components/responses/Problem", description: "`envelope_closed`, `clock_behind`." }
+        "422": { $ref: "#/components/responses/Problem", description: "`envelope_seal_invalid`, `envelope_version_unsupported`." }
+        "501": { $ref: "#/components/responses/Problem", description: "`signing_keys_not_configured`." }
+        default: { $ref: "#/components/responses/Problem" }
+  /v1/signing/seal:
+    post:
+      operationId: signingSeal
+      tags: [signing]
+      summary: Certify the PDF of a fully signed envelope and build its evidence
+      description: |
+        Send the revision's PDF again, with every drawn PNG the signers sent to `decide`, in `images`
+        (any order; matched by hash). The envelope stores only each image's hash, so the integrator must
+        keep the drawn signature PNGs and the PDF. The result is the PDF with the signatures painted
+        and certified with the server's certificate, and the evidence JSON (`pressjet-signing-evidence-v2`),
+        both base64. Store both; store the transition. Answers 501 `signing_not_configured` when the
+        server has no certificate. At most 64 images of 128 KiB each; with the 16 MiB PDF cap the body
+        can reach about 32 MiB, so see `PRESSJET_MAX_REQUEST_BYTES`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [envelope, pdf]
+              properties:
+                envelope: { $ref: "#/components/schemas/Envelope" }
+                pdf: { $ref: "#/components/schemas/Base64" }
+                images: { type: array, maxItems: 64, items: { $ref: "#/components/schemas/Base64" }, description: PNGs of drawn signatures and initials. }
+      responses:
+        "200":
+          description: The transition, the certified PDF and the evidence.
+          headers: { cache-control: { $ref: "#/components/headers/NoStore" } }
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [transition, pdf, evidence]
+                properties:
+                  transition: { $ref: "#/components/schemas/Transition" }
+                  pdf: { $ref: "#/components/schemas/Base64" }
+                  evidence: { $ref: "#/components/schemas/Base64" }
+        "409": { $ref: "#/components/responses/Problem", description: "`envelope_closed`, `revision_hash_mismatch`, `clock_behind`." }
+        "422": { $ref: "#/components/responses/Problem", description: "`envelope_seal_invalid`, `envelope_version_unsupported`, `signature_image_missing`, `signature_image_invalid`, `signing_field_invalid`, `pdf_already_signed`, `pdf_has_form_fields`, `invalid_document`, `limit_exceeded`." }
+        "500": { $ref: "#/components/responses/Problem", description: "`signing_failed`." }
+        "501": { $ref: "#/components/responses/Problem", description: "`signing_keys_not_configured`, `signing_not_configured`." }
+        default: { $ref: "#/components/responses/Problem" }
+  /v1/signing/void:
+    post:
+      operationId: signingVoid
+      tags: [signing]
+      summary: Void a completed agreement
+      description: Only an envelope whose PDF was sealed (status `available`) can be voided; the reason is at most 256 characters of plain text, without leading or trailing space. The evidence is not rewritten; the voiding is an event.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [envelope, reason]
+              properties:
+                envelope: { $ref: "#/components/schemas/Envelope" }
+                reason: { type: string, minLength: 1, maxLength: 256 }
+      responses:
+        "200": { $ref: "#/components/responses/Transition" }
+        "409": { $ref: "#/components/responses/Problem", description: "`envelope_closed`, `clock_behind`." }
+        "422": { $ref: "#/components/responses/Problem", description: "`envelope_seal_invalid`, `envelope_version_unsupported`, `void_reason_invalid`." }
+        "501": { $ref: "#/components/responses/Problem", description: "`signing_keys_not_configured`." }
+        default: { $ref: "#/components/responses/Problem" }
+  /v1/signing/void-copy:
+    post:
+      operationId: signingVoidCopy
+      tags: [signing]
+      summary: A copy of the PDF marked VOIDED
+      description: |
+        Allowed once the agreement can no longer complete: declined, revoked, voided, or open past its
+        expiry. Otherwise 409 `envelope_closed`. `pdf` is the revision's PDF, or for a voided
+        agreement the PDF this server sealed (its certification is removed first). The copy carries a
+        watermark on every page and is certified with the server's certificate. The envelope does not
+        change. Answers 501 `signing_not_configured` when the server has no certificate.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [envelope, pdf]
+              properties:
+                envelope: { $ref: "#/components/schemas/Envelope" }
+                pdf: { $ref: "#/components/schemas/Base64" }
+                label: { type: string, minLength: 1, maxLength: 24, description: Latin-1 watermark text; `VOIDED` by default. }
+      responses:
+        "200":
+          description: The marked copy.
+          headers: { cache-control: { $ref: "#/components/headers/NoStore" } }
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [pdf]
+                properties:
+                  pdf: { $ref: "#/components/schemas/Base64" }
+        "409": { $ref: "#/components/responses/Problem", description: "`envelope_closed`, `revision_hash_mismatch`." }
+        "422": { $ref: "#/components/responses/Problem", description: "`envelope_seal_invalid`, `envelope_version_unsupported`, `pdf_already_signed`, `pdf_has_form_fields`, `invalid_document`, `limit_exceeded`." }
+        "500": { $ref: "#/components/responses/Problem", description: "`signing_failed`." }
+        "501": { $ref: "#/components/responses/Problem", description: "`signing_keys_not_configured`, `signing_not_configured`." }
+        default: { $ref: "#/components/responses/Problem" }
+  /v1/signing/effects:
+    post:
+      operationId: signingEffects
+      tags: [signing]
+      summary: What the integrator owes now for an envelope
+      description: |
+        Invitations carry a token; the answer is never cached. An invitation is owed while the envelope is
+        open and not expired, the seal while it is finalizing, and the completion notices once it is
+        available. Perform each effect once, by `effectId`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/EnvelopeOnly" }
+      responses:
+        "200":
+          description: The effects.
+          headers: { cache-control: { $ref: "#/components/headers/NoStore" } }
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [effects]
+                properties:
+                  effects: { type: array, items: { $ref: "#/components/schemas/Effect" } }
+        "422": { $ref: "#/components/responses/Problem", description: "`envelope_seal_invalid`, `envelope_version_unsupported`." }
+        "501": { $ref: "#/components/responses/Problem", description: "`signing_keys_not_configured`." }
+        default: { $ref: "#/components/responses/Problem" }
+  /v1/signing/verify:
+    post:
+      operationId: signingVerify
+      tags: [signing]
+      summary: Check an envelope's seal and, optionally, its event chain
+      description: |
+        Answers `{"valid": true}`, or a problem document: `envelope_seal_invalid`, or
+        `event_chain_broken` with `seq`, the first sequence number that does not verify. `events` are all the
+        stored events in order.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [envelope]
+              properties:
+                envelope: { $ref: "#/components/schemas/Envelope" }
+                events: { type: array, items: { $ref: "#/components/schemas/Event" } }
+      responses:
+        "200":
+          description: The seal, and the chain when events were sent, verify.
+          headers: { cache-control: { $ref: "#/components/headers/NoStore" } }
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [valid]
+                properties:
+                  valid: { const: true }
+        "422": { $ref: "#/components/responses/Problem", description: "`envelope_seal_invalid`, `envelope_version_unsupported`, `event_chain_broken` (with `seq`)." }
+        "501": { $ref: "#/components/responses/Problem", description: "`signing_keys_not_configured`." }
+        default: { $ref: "#/components/responses/Problem" }
   /v1/templates/{id}/render:
     post:
       summary: Render an operator-supplied template by ID
@@ -593,6 +938,9 @@ components:
         from the origins the key lists. A server configured with `PRESSJET_API_KEY` accepts that
         one key as given.
   headers:
+    NoStore:
+      description: Always `private, no-store`, because signing results carry invitation tokens and a fresh clock value.
+      schema: { type: string, const: "private, no-store" }
     RequestId:
       description: Echoes a safe caller-provided id, or a new one. Present on every answer.
       schema: { type: string }
@@ -675,7 +1023,7 @@ components:
         protocolVersion: { type: integer }
         operations:
           type: array
-          items: { type: string, enum: [generate, draw, merge, preview, rasterize, sign, stamp, html, check, verify, template-render] }
+          items: { type: string, enum: [generate, draw, merge, preview, rasterize, sign, stamp, signing, html, check, verify, template-render] }
         fonts: { type: array, items: { type: string } }
         verificationKey:
           type: [string, "null"]
@@ -703,6 +1051,259 @@ components:
         totalPages: { type: integer, minimum: 1 }
         signature: { type: string, enum: [valid, invalid, unchecked, absent], description: unchecked when the code is signed but no public key is known. }
         documentMatches: { type: boolean, description: Present when layout was sent. }
+    Instant:
+      type: string
+      format: date-time
+      description: An RFC 3339 instant in UTC with millisecond precision, such as `2026-12-02T10:15:30.123Z`.
+    Sha256:
+      type: string
+      pattern: "^[a-f0-9]{64}$"
+      description: Lowercase hexadecimal SHA-256.
+    Seal:
+      type: object
+      additionalProperties: false
+      required: [kid, mac]
+      properties:
+        kid: { type: string, description: The key ring id that sealed it. }
+        mac: { type: string, description: The seal, base64url. Only PressJet produces and checks it. }
+    PageSize:
+      type: object
+      additionalProperties: false
+      required: [width, height]
+      properties:
+        width: { type: number, description: Points. }
+        height: { type: number, description: Points. }
+    SigningField:
+      type: object
+      additionalProperties: false
+      required: [anchorId, role, page, x, y, width, height]
+      description: Where a signer's mark goes, in points from the top-left of the page, as `/v1/stamp` places marks.
+      properties:
+        anchorId: { type: string }
+        role: { type: string, description: "`cliente`, `empresa` or `signer-N`; roles sign in the order of `fields`, which follows the signing slots." }
+        mark: { type: string, enum: [signature, initials], default: signature }
+        page: { type: integer, minimum: 1 }
+        x: { type: number, minimum: 0 }
+        y: { type: number, minimum: 0 }
+        width: { type: number, exclusiveMinimum: 0 }
+        height: { type: number, exclusiveMinimum: 0 }
+    Revision:
+      type: object
+      additionalProperties: false
+      required: [id, source, pdfSha256, pages, fields, seal]
+      description: The document and the positions to sign, fixed and sealed. It holds hashes only, never the PDF.
+      properties:
+        id: { type: string }
+        source: { type: string, enum: [template, pdf] }
+        templateId: { type: string }
+        templateSha256: { $ref: "#/components/schemas/Sha256" }
+        pdfSha256: { $ref: "#/components/schemas/Sha256" }
+        pages: { type: array, items: { $ref: "#/components/schemas/PageSize" } }
+        fields: { type: array, maxItems: 256, items: { $ref: "#/components/schemas/SigningField" } }
+        seal: { $ref: "#/components/schemas/Seal" }
+    Receipt:
+      type: object
+      additionalProperties: false
+      required: [receiptId, role, action, envelopeId, revisionId, pdfSha256, email, participantId, accessMethod, acceptedAt]
+      description: |
+        What a signer decided. `ipAddress` and `userAgent` are as the integrator reported them, and
+        `ipAddressSource` is then `integrator`. The drawn images appear as hashes only.
+      properties:
+        receiptId: { type: string }
+        role: { type: string }
+        action: { type: string, enum: [accept, decline] }
+        envelopeId: { type: string }
+        revisionId: { type: string }
+        pdfSha256: { $ref: "#/components/schemas/Sha256" }
+        name: { type: string }
+        email: { type: string }
+        participantId: { type: string }
+        accessMethod: { const: invitation-link }
+        consentVersion: { type: string }
+        consent: { type: string, description: The consent text the signer agreed to. }
+        priorAcceptanceId: { type: string }
+        acceptedAt: { $ref: "#/components/schemas/Instant" }
+        initials: { type: string }
+        ipAddress: { type: string }
+        ipAddressSource: { const: integrator }
+        userAgent: { type: string }
+        signatureImageSha256: { $ref: "#/components/schemas/Sha256" }
+        initialsImageSha256: { $ref: "#/components/schemas/Sha256" }
+    Participant:
+      type: object
+      additionalProperties: false
+      required: [id, position, role, email, tokenSha256]
+      properties:
+        id: { type: string }
+        position: { type: integer, minimum: 0 }
+        role: { type: string }
+        email: { type: string }
+        tokenSha256: { $ref: "#/components/schemas/Sha256" }
+        requestSha256: { $ref: "#/components/schemas/Sha256" }
+        decision: { $ref: "#/components/schemas/Receipt" }
+    Envelope:
+      type: object
+      additionalProperties: false
+      required: [schemaVersion, envelopeId, version, status, createdAt, expiresAt, tokenKid, revision, participants, headHash, seal]
+      description: |
+        The state of one agreement. The integrator stores it as the source of truth, replaces it with
+        the `envelope` of each transition, and passes it back unchanged: PressJet refuses an envelope
+        edited without the signing key (422 `envelope_seal_invalid`). `version` counts the events.
+      properties:
+        schemaVersion: { const: 1 }
+        envelopeId: { type: string }
+        version: { type: integer, minimum: 0 }
+        status: { type: string, enum: [open, declined, revoked, finalizing, available, voided] }
+        createdAt: { $ref: "#/components/schemas/Instant" }
+        expiresAt: { $ref: "#/components/schemas/Instant" }
+        tokenKid: { type: string }
+        revision: { $ref: "#/components/schemas/Revision" }
+        participants: { type: array, maxItems: 32, items: { $ref: "#/components/schemas/Participant" } }
+        final:
+          type: object
+          additionalProperties: false
+          required: [pdfSha256, evidenceSha256, sealedAt]
+          properties:
+            pdfSha256: { $ref: "#/components/schemas/Sha256" }
+            evidenceSha256: { $ref: "#/components/schemas/Sha256" }
+            sealedAt: { $ref: "#/components/schemas/Instant" }
+        voided:
+          type: object
+          additionalProperties: false
+          required: [at, reason]
+          properties:
+            at: { $ref: "#/components/schemas/Instant" }
+            reason: { type: string }
+        headHash: { $ref: "#/components/schemas/Sha256" }
+        seal: { $ref: "#/components/schemas/Seal" }
+    EnvelopeOnly:
+      type: object
+      additionalProperties: false
+      required: [envelope]
+      properties:
+        envelope: { $ref: "#/components/schemas/Envelope" }
+    Event:
+      type: object
+      additionalProperties: false
+      required: [envelopeId, seq, type, at, prevHash, data, hash]
+      description: |
+        One link of the hash chain, an audit trail; the envelope remains the source of truth. `hash`
+        covers the event including `prevHash`; the first `prevHash` is 64 zeros. `data` depends on `type`:
+        `opened` has `revisionId` and `participantIds`; `accepted` and `declined` have `participantId`
+        and `receiptId`; `revoked` is empty; `sealed` has `pdfSha256` and `evidenceSha256`; `voided`
+        has `reason`.
+      properties:
+        envelopeId: { type: string }
+        seq: { type: integer, minimum: 1 }
+        type: { type: string, enum: [opened, accepted, declined, revoked, sealed, voided] }
+        at: { $ref: "#/components/schemas/Instant" }
+        prevHash: { $ref: "#/components/schemas/Sha256" }
+        data: { type: object }
+        hash: { $ref: "#/components/schemas/Sha256" }
+    Effect:
+      type: object
+      required: [effectId, kind]
+      description: |
+        Something the integrator performs once, identified by `effectId`. `invite` (`participantId`,
+        `role`, `email`, `token`) means send the signer the link with the token; `seal` means call
+        `/v1/signing/seal`; `notifyCompletion` (`participantId`, `role`, `email`) means tell the signer the
+        agreement is complete. An invitation token is a secret: do not log it.
+      properties:
+        effectId: { type: string }
+        kind: { type: string, enum: [invite, seal, notifyCompletion] }
+        participantId: { type: string }
+        role: { type: string }
+        email: { type: string }
+        token: { type: string }
+    Transition:
+      type: object
+      additionalProperties: false
+      required: [envelope, events, effects]
+      description: What one operation changed. Store `envelope` and the `events`, in one transaction, only if the stored envelope still has the `version` you sent; then perform the `effects`.
+      properties:
+        envelope: { $ref: "#/components/schemas/Envelope" }
+        events: { type: array, items: { $ref: "#/components/schemas/Event" } }
+        effects: { type: array, items: { $ref: "#/components/schemas/Effect" } }
+    View:
+      type: object
+      additionalProperties: false
+      required: [status, revisionId, pdfSha256, fields, pages, role, decision, priorAcceptance, consentVersion, consent]
+      properties:
+        status: { type: string, enum: [open, declined, revoked, finalizing, available, voided, expired] }
+        revisionId: { type: string }
+        pdfSha256: { $ref: "#/components/schemas/Sha256" }
+        fields: { type: array, items: { $ref: "#/components/schemas/SigningField" } }
+        pages: { type: array, items: { $ref: "#/components/schemas/PageSize" } }
+        role: { type: string, description: The role this invitation signs for. }
+        decision:
+          oneOf:
+            - { $ref: "#/components/schemas/Receipt" }
+            - { type: "null" }
+          description: The signer's receipt when they already decided.
+        priorAcceptance:
+          oneOf:
+            - type: object
+              required: [receiptId, name, role]
+              properties:
+                receiptId: { type: string }
+                name: { type: [string, "null"] }
+                role: { type: string }
+            - { type: "null" }
+          description: The earlier signer's acceptance, to show and send back as `priorAcceptanceId`.
+        consentVersion: { type: string }
+        consent: { type: string, description: The consent text to show next to the checkbox. }
+    DecisionInput:
+      type: object
+      additionalProperties: false
+      required: [action, revisionId, pdfSha256, consent]
+      properties:
+        action: { type: string, enum: [accept, decline] }
+        name: { type: string, maxLength: 64, description: The typed name; required to accept. }
+        initials: { type: string, maxLength: 12 }
+        revisionId: { type: string, description: From the view. }
+        pdfSha256: { $ref: "#/components/schemas/Sha256" }
+        priorAcceptanceId: { type: [string, "null"], description: "`priorAcceptance.receiptId` from the view, for the second signer on." }
+        consentVersion: { type: string, description: From the view. }
+        consent: { type: boolean, description: True to accept. }
+    PrepareRequest:
+      oneOf:
+        - type: object
+          additionalProperties: false
+          required: [templateId, data]
+          description: Prepare a template of the server's registry.
+          properties:
+            templateId: { type: string, pattern: '^[a-z0-9][a-z0-9-]{0,63}$' }
+            templateSha256: { $ref: "#/components/schemas/Sha256", description: Refuse with 409 `template_changed` unless the registry template has this digest. }
+            data: { type: object }
+        - type: object
+          additionalProperties: false
+          required: [pdf, fields]
+          description: Prepare the integrator's own PDF.
+          properties:
+            pdf: { $ref: "#/components/schemas/Base64" }
+            fields:
+              type: array
+              minItems: 1
+              maxItems: 256
+              items:
+                type: object
+                additionalProperties: false
+                required: [role, mark, page, x, y, width, height]
+                properties:
+                  role: { type: string, pattern: '^(cliente|empresa|signer-([1-9]|[12][0-9]|3[0-2]))$', description: "`cliente`, `empresa` or `signer-N` (1 to 32). The server orders the fields by signing slot: `cliente` is 1, `empresa` is 2 and `signer-N` is N." }
+                  mark: { type: string, enum: [signature, initials] }
+                  page: { type: integer, minimum: 1 }
+                  x: { type: number, minimum: 0 }
+                  y: { type: number, minimum: 0 }
+                  width: { type: number, exclusiveMinimum: 0 }
+                  height: { type: number, exclusiveMinimum: 0 }
+    Prepared:
+      type: object
+      additionalProperties: false
+      required: [revision]
+      properties:
+        revision: { $ref: "#/components/schemas/Revision" }
+        pdf: { $ref: "#/components/schemas/Base64", description: Present for a template. Keep it; every later step and the seal need the same bytes. }
     Problem:
       type: object
       required: [type, title, status, code, requestId]
@@ -737,11 +1338,53 @@ components:
             - render_timeout
             - render_failed
             - internal_error
+            - signer_count_invalid
+            - distinct_recipients_required
+            - recipient_count_mismatch
+            - revision_hash_mismatch
+            - envelope_closed
+            - envelope_expired
+            - decision_already_recorded
+            - waiting_for_previous_signer
+            - prior_acceptance_changed
+            - signature_name_invalid
+            - signature_initials_invalid
+            - consent_required
+            - decline_has_signature_values
+            - template_changed
+            - incompatible_template
+            - layout_invalid
+            - prepared_pdf_too_large
+            - invalid_template_sha256
+            - envelope_seal_invalid
+            - envelope_version_unsupported
+            - invitation_invalid
+            - signing_keys_not_configured
+            - signing_field_invalid
+            - signature_image_invalid
+            - signature_image_missing
+            - expiry_invalid
+            - void_reason_invalid
+            - event_chain_broken
+            - clock_behind
+            - signing_failed
         detail:
           type: string
           description: For invalid requests and documents, what is wrong and where (a JSON Pointer).
+        max: { type: integer, description: "`signer_count_invalid`: the most signers an envelope may have." }
+        expected: { type: integer, description: "`recipient_count_mismatch`: how many recipients the roles need." }
+        maxBytes: { type: integer, description: "`prepared_pdf_too_large`: the largest PDF." }
+        seq: { type: integer, minimum: 1, description: "`event_chain_broken`: the first event that does not verify." }
+        diagnostics: { type: array, items: { type: object }, description: "`layout_invalid`: the template's layout errors." }
         requestId: { type: string }
   responses:
+    Transition:
+      description: The transition to store and perform.
+      headers:
+        cache-control: { $ref: "#/components/headers/NoStore" }
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Transition" }
     RenderJob:
       description: Persisted job status and associated URLs
       content:
