@@ -256,3 +256,67 @@ fn a_whole_agreement_runs_in_process() {
         Err(Error::Signing(_))
     ));
 }
+
+#[test]
+fn the_signing_wrappers_apply_the_input_budget() {
+    use pressjet::signing::{self, FieldInput, Instant, KeyRing, SigningMark, TemplateInput};
+
+    let fixtures = concat!(env!("CARGO_MANIFEST_DIR"), "/../../spec/fixtures");
+    let archive = std::fs::read(format!("{fixtures}/test-signer.p12")).unwrap();
+    let signer = Signer {
+        identity: Identity::from_pkcs12(&archive, "pressjet-test").unwrap(),
+        location: String::new(),
+        contact: String::new(),
+    };
+    let keys =
+        KeyRing::from_json(&std::fs::read(format!("{fixtures}/envelope/keys.json")).unwrap())
+            .unwrap();
+    let pdf = std::fs::read(format!("{fixtures}/stamp/chrome.pdf")).unwrap();
+    let now = Instant::from_unix_millis(1_796_205_600_000).unwrap();
+    let field = |role: &str, y: f32| FieldInput {
+        role: role.to_owned(),
+        mark: SigningMark::Signature,
+        page: 1,
+        x: 72.0,
+        y,
+        width: 200.0,
+        height: 50.0,
+    };
+    let fields = [field("cliente", 100.0), field("empresa", 200.0)];
+    let revision = Renderer::default().prepare_signing_pdf(&pdf, &fields, [7; 24], &keys).unwrap();
+    let emails = ["ana@example.test".to_owned(), "bob@example.test".to_owned()];
+    let envelope = signing::open(&revision, &emails, None, now, &keys).unwrap().envelope;
+
+    let tiny = Renderer::default().with_maximum_input_bytes(pdf.len() - 1);
+    assert!(matches!(
+        tiny.prepare_signing_pdf(&pdf, &[], [7; 24], &keys),
+        Err(Error::InputBudgetExceeded)
+    ));
+    assert!(matches!(
+        tiny.void_copy(&envelope, &pdf, None, &signer, now, &keys),
+        Err(Error::InputBudgetExceeded)
+    ));
+
+    // The PDF fits; the oversized image does not.
+    let snug = Renderer::default().with_maximum_input_bytes(pdf.len() + 10);
+    let image = vec![0_u8; 100];
+    assert!(matches!(
+        snug.seal_envelope(&envelope, &pdf, &[image.as_slice()], &signer, now, &keys),
+        Err(Error::InputBudgetExceeded)
+    ));
+
+    let template = br#"{"pages":[]}"#;
+    let data = json!({"name": "x".repeat(100)});
+    let input = TemplateInput {
+        template_id: "t",
+        template,
+        expected_sha256: None,
+        data: &data,
+        revision_id: [7; 24],
+    };
+    let small = Renderer::default().with_maximum_input_bytes(template.len() + 10);
+    assert!(matches!(
+        small.prepare_signing_template(&input, &keys),
+        Err(Error::InputBudgetExceeded)
+    ));
+}

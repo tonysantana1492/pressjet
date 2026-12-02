@@ -65,10 +65,12 @@ let opened = signing::open(&revision, &recipient_emails, None, now, &keys)?;
 // Store opened.envelope.to_json() and opened.events; send each Invite effect.
 ```
 
+The function around this sample returns `Result<(), pressjet::Error>`; the `?` on `signing::open` works because `Error` implements `From<signing::EnvelopeError>`. `crates/pressjet/tests/pipeline.rs` has the full flow, from `prepare_signing_pdf` to `void_copy`.
+
 The pure steps (`open`, `view`, `decide`, `revoke`, `void`, `effects`, `verify`) are plain
 functions in `pressjet::signing`. The four that read PDFs need the renderer's limits and are
 methods on `Renderer`: `prepare_signing_template`, `prepare_signing_pdf`, `seal_envelope` and
-`void_copy`. They apply the renderer's input-size check first. Every refusal comes back as
+`void_copy`. They apply the renderer's input budget first (the template's bytes and data for `prepare_signing_template`, the PDF and images for the others). Every refusal comes back as
 `Error::Signing(signing::EnvelopeError)`; `EnvelopeError::code()` gives the stable code (for
 example `envelope_closed`). A decision is recorded once: a repeat returns the same receipt and
 no transition.

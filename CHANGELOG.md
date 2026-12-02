@@ -21,6 +21,7 @@ All notable changes are listed here. The format follows
 - Add stateless signing operations under `/v1/signing/*` that keep every record in the integrator's own database.
 - Add `pressjet_engine::envelope`: the multi-signer signing flow as a pure library over a sealed JSON envelope the
   integrator stores in their own database; own PDFs, drawn signatures and voided copies.
+- Add `pressjet::signing` and `Renderer::{prepare_signing_template, prepare_signing_pdf, seal_envelope, void_copy}`; `Error` gains `Signing`.
 
 ### Changed
 

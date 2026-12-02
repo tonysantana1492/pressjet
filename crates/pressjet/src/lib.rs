@@ -16,7 +16,8 @@ pub use pressjet_html::{Diagnostic, Severity};
 ///
 /// The pure operations (`open`, `view`, `decide`, `revoke`, `void`, `effects`, `verify`) are
 /// called from here directly. The four that read or write PDFs and need limits are methods on
-/// [`Renderer`].
+/// [`Renderer`]. Use those methods rather than the engine free functions of the same name: only the
+/// methods apply the renderer's input budget.
 pub mod signing {
     pub use pressjet_engine::envelope::*;
 }
@@ -70,6 +71,12 @@ impl fmt::Display for Error {
     }
 }
 
+impl From<signing::EnvelopeError> for Error {
+    fn from(error: signing::EnvelopeError) -> Self {
+        Self::Signing(error)
+    }
+}
+
 impl std::error::Error for Error {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
@@ -120,12 +127,6 @@ pub struct Renderer {
     references: HashMap<String, String>,
     image_bytes: usize,
     fonts: FontCatalog,
-}
-
-impl From<signing::EnvelopeError> for Error {
-    fn from(error: signing::EnvelopeError) -> Self {
-        Self::Signing(error)
-    }
 }
 
 impl Default for Renderer {
@@ -269,6 +270,7 @@ impl Renderer {
         input: &signing::TemplateInput<'_>,
         keys: &signing::KeyRing,
     ) -> Result<signing::Prepared, Error> {
+        self.check_values([input.data], input.template.len())?;
         Ok(signing::prepare_template(input, keys, &self.limits)?)
     }
 
