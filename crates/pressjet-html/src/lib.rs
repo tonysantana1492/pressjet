@@ -1302,6 +1302,15 @@ mod tests {
             (0..1_000).map(|k| format!("p:nth-child(n+{k}) {{ color: red }}")).collect();
         let not: String = (0..1_000).map(|k| format!("p:not(.c{k}) {{ color: red }}")).collect();
 
+        // Markers for 64 structural pseudo-classes on the many children of one parent.
+        let both: String = (0..32)
+            .map(|k| format!("p:nth-child(n+{k}), p:nth-last-child(n+{k}) {{ color: red }}"))
+            .collect();
+        let siblings = format!("<style>{both}</style><div>{}</div>", "<p>x".repeat(2_000));
+
+        assert_eq!(messages(siblings.clone(), 500), Err(vec![styled_message.to_owned()]));
+        assert_eq!(messages(siblings, 20_000), Ok(()));
+
         for rules in [nth, not] {
             let marked = format!("<style>{rules}</style>{}", "<p>x".repeat(2_000));
 

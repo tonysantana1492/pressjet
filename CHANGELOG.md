@@ -36,6 +36,8 @@ All notable changes are listed here. The format follows
   pseudo-class markers, resolved variables), or that builds more than twice the allowed layout
   nodes. `pressjet_html` adds `compile_with_node_limit`. Raising `PRESSJET_MAX_NODES` needs a
   proportionally larger `PRESSJET_WORKER_HEAP_MB`.
+- A document with 100 or more warnings and an error lost the error from its diagnostics and was
+  rendered; it is now refused with that error.
 - Style sheets may use at most 64 different `:nth-*()` and 64 different `:not(.class)`
   pseudo-classes; rules past them are ignored with an `ignored_css` warning.
 - The HTML compiler's work on an element's children grows linearly with their number (structural

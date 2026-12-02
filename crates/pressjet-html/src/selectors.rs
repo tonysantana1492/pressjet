@@ -366,10 +366,10 @@ pub fn mark(
             }
 
             budget.charge(added.iter().map(|name| PROPERTY_COST + name.len()).sum());
+            if budget.spent() {
+                return;
+            }
             elements[child].attributes.extend(added.into_iter().map(|name| (name, String::new())));
-        }
-        if budget.spent() {
-            return;
         }
     }
 }

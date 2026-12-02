@@ -106,8 +106,9 @@ impl Declared {
     }
 }
 
-/// `var()` resolutions already made, by scope (its address; every scope lives as long as the
-/// computation) and text.
+/// `var()` resolutions already made, by scope and text. A scope is keyed by its address, which is
+/// sound because every scope whose address keys the map lives as long as the map: both are made
+/// and dropped together by one style computation, which keeps every scope it creates.
 #[derive(Default)]
 pub struct Resolutions(HashMap<(usize, String), Option<String>>);
 
@@ -140,7 +141,8 @@ impl<'a> Variables<'a> {
 
     /// [`Variables::resolve`], made once per scope and text: elements that share a scope (all
     /// that declare no custom property of their own) share the resolution, failed ones included.
-    /// A resolution kept is charged to the budget.
+    /// A resolution kept is charged to the budget. The scope is keyed by its address, so this
+    /// scope must outlive `resolutions` (see [`Resolutions`]).
     pub fn resolve_once(
         &self,
         value: &str,

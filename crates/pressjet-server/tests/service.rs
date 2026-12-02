@@ -286,7 +286,12 @@ fn html_with_more_elements_than_the_node_limit_allows_is_refused_as_a_limit() {
         "<p>x".repeat(1_500)
     );
 
-    for html in [styled, marked(&nth), marked(&not), variable] {
+    let both: String = (0..32)
+        .map(|k| format!("p:nth-child(n+{k}), p:nth-last-child(n+{k}) {{ color: red }}"))
+        .collect();
+    let siblings = format!("<style>{both}</style><div>{}</div>", "<p>x".repeat(3_000));
+
+    for html in [styled, marked(&nth), marked(&not), variable, siblings] {
         let reply = server.post("/v1/html", &json!({"version": 1, "html": html}));
 
         assert_eq!(reply.status, 422, "{}", String::from_utf8_lossy(&reply.body));
