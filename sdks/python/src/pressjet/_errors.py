@@ -1,6 +1,9 @@
 """Errors raised by the Pressjet client."""
 
+from collections.abc import Mapping
 from enum import StrEnum
+from types import MappingProxyType
+from typing import Any
 
 
 class ErrorCode(StrEnum):
@@ -31,6 +34,35 @@ class ErrorCode(StrEnum):
     RENDER_TIMEOUT = "render_timeout"
     RENDER_FAILED = "render_failed"
     INTERNAL_ERROR = "internal_error"
+    CLOCK_BEHIND = "clock_behind"
+    CONSENT_REQUIRED = "consent_required"
+    DECISION_ALREADY_RECORDED = "decision_already_recorded"
+    DECLINE_HAS_SIGNATURE_VALUES = "decline_has_signature_values"
+    DISTINCT_RECIPIENTS_REQUIRED = "distinct_recipients_required"
+    ENVELOPE_CLOSED = "envelope_closed"
+    ENVELOPE_EXPIRED = "envelope_expired"
+    ENVELOPE_SEAL_INVALID = "envelope_seal_invalid"
+    ENVELOPE_VERSION_UNSUPPORTED = "envelope_version_unsupported"
+    EVENT_CHAIN_BROKEN = "event_chain_broken"
+    EXPIRY_INVALID = "expiry_invalid"
+    INCOMPATIBLE_TEMPLATE = "incompatible_template"
+    INVITATION_INVALID = "invitation_invalid"
+    LAYOUT_INVALID = "layout_invalid"
+    PREPARED_PDF_TOO_LARGE = "prepared_pdf_too_large"
+    PRIOR_ACCEPTANCE_CHANGED = "prior_acceptance_changed"
+    RECIPIENT_COUNT_MISMATCH = "recipient_count_mismatch"
+    REVISION_HASH_MISMATCH = "revision_hash_mismatch"
+    SIGNATURE_IMAGE_INVALID = "signature_image_invalid"
+    SIGNATURE_IMAGE_MISSING = "signature_image_missing"
+    SIGNATURE_INITIALS_INVALID = "signature_initials_invalid"
+    SIGNATURE_NAME_INVALID = "signature_name_invalid"
+    SIGNER_COUNT_INVALID = "signer_count_invalid"
+    SIGNING_FAILED = "signing_failed"
+    SIGNING_FIELD_INVALID = "signing_field_invalid"
+    SIGNING_KEYS_NOT_CONFIGURED = "signing_keys_not_configured"
+    TEMPLATE_CHANGED = "template_changed"
+    VOID_REASON_INVALID = "void_reason_invalid"
+    WAITING_FOR_PREVIOUS_SIGNER = "waiting_for_previous_signer"
 
     def __str__(self) -> str:
         return self.value
@@ -57,6 +89,9 @@ class APIError(PressjetError):
     """The request id the server answered with, for its logs. Empty when it sent none."""
     retry_after: float | None
     """Seconds the server asked to wait before retrying, when it sent ``Retry-After``."""
+    extensions: Mapping[str, Any]
+    """The problem document's other members, such as ``max``, ``expected``, ``maxBytes``, ``seq``
+    and ``diagnostics``. Empty when there are none."""
 
     def __init__(
         self,
@@ -67,6 +102,7 @@ class APIError(PressjetError):
         detail: str | None = None,
         request_id: str = "",
         retry_after: float | None = None,
+        extensions: Mapping[str, Any] | None = None,
     ) -> None:
         self.status = status
         self.code = code
@@ -74,6 +110,7 @@ class APIError(PressjetError):
         self.detail = detail
         self.request_id = request_id
         self.retry_after = retry_after
+        self.extensions = MappingProxyType(dict(extensions or {}))
         super().__init__(self._message())
 
     def _message(self) -> str:

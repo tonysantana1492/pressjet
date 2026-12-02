@@ -222,13 +222,77 @@ never block the event loop and the package keeps zero dependencies. Cancelling a
 waiting at once; the worker thread finishes the HTTP exchange in the background, bounded by the
 timeout.
 
+## Signing with your own database
+
+`client.signing` (and `async_client.signing`, whose methods are coroutines) wraps the stateless
+`/v1/signing/*` routes. You store the envelope and its events (the source of truth); PressJet keeps
+nothing. Every call takes the envelope you stored and a call that changes it returns a
+`Transition(envelope, events, effects)`: save the new envelope and events in one transaction, then
+perform the effects.
+
+Envelopes, revisions and events are opaque: they are the parsed `dict`s (typed as the `Envelope`,
+`Revision` and `SigningEvent` `TypedDict`s), and a method that takes one sends back exactly what it
+was given, unknown members and empty objects included. Store them as JSON (`json.dumps`), load them
+with `json.loads`, and never rebuild them from their members.
+
+```python
+import json
+
+prepared = client.signing.prepare_template("agreement", data)  # PreparedTemplate(revision, pdf)
+opened = client.signing.open(prepared.revision, ["ana@example.com"])
+save(json.dumps(opened.envelope), json.dumps(opened.events), prepared.pdf)  # your database
+for effect in opened.effects:
+    if effect["kind"] == "invite":
+        mail_invitation(effect["email"], effect["token"])
+
+# The signer follows the link: show them the view, then record what they decide.
+envelope = json.loads(stored_envelope)
+view = client.signing.view(envelope, token)
+decided = client.signing.decide(
+    envelope,
+    token,
+    {
+        "action": "accept",
+        "name": "Ana Ruiz",
+        "revisionId": view["revisionId"],
+        "pdfSha256": view["pdfSha256"],
+        "priorAcceptanceId": None,
+        "consentVersion": view["consentVersion"],
+        "consent": True,
+    },
+    client={"ipAddress": ip, "userAgent": user_agent},
+)
+if decided.transition is not None:  # None: the same decision was already recorded
+    save(json.dumps(decided.transition.envelope), json.dumps(decided.transition.events))
+
+# An effect of kind "seal" asks for the final PDF and the evidence file.
+sealed = client.signing.seal(envelope, pdf)  # Sealed(transition, pdf, evidence)
+```
+
+| Method | Returns |
+| --- | --- |
+| `prepare_template(template_id, data=None, *, template_sha256=None)` | `PreparedTemplate(revision, pdf)` |
+| `prepare_pdf(pdf, fields)` | the `Revision` |
+| `open(revision, recipients, *, expires_at=None)` | `Transition` |
+| `view(envelope, token)` | the signer's view, a `dict` |
+| `decide(envelope, token, decision, *, client=None, signature_image=None, initials_image=None)` | `Decided(receipt, transition)`; `transition` is `None` for a decision already recorded |
+| `revoke(envelope)` | `Transition` |
+| `seal(envelope, pdf, *, images=())` | `Sealed(transition, pdf, evidence)` |
+| `void(envelope, reason)` | `Transition` |
+| `void_copy(envelope, pdf, *, label=None)` | PDF `bytes` |
+| `effects(envelope)` | the list of effects the envelope still calls for |
+| `verify(envelope, *, events=None)` | `None`; a refusal raises `APIError` |
+
+`APIError.extensions` holds the problem's other members, such as `max`, `expected`, `maxBytes`,
+`seq` and `diagnostics`. See [docs/signing-library.md](https://github.com/tonysantana1492/pressjet/blob/main/docs/signing-library.md).
+
 ## Errors
 
 All errors derive from `pressjet.PressjetError`.
 
 | Error | When |
 | --- | --- |
-| `APIError` | The server refused the request. Has `status`, `code`, `title`, `detail`, `request_id` and `retry_after` (seconds or `None`). |
+| `APIError` | The server refused the request. Has `status`, `code`, `title`, `detail`, `request_id` and `retry_after` (seconds or `None`) and `extensions` (the problem's other members, such as `max`). |
 | `PressjetConnectionError` | The server could not be reached or the connection failed. `__cause__` keeps the underlying error. |
 | `PressjetTimeoutError` | The call, including retries, did not finish within the timeout. A subclass of `PressjetConnectionError`. |
 | `ResponseTooLargeError` | The answer was larger than `max_response_bytes`. |
