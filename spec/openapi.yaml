@@ -349,12 +349,16 @@ paths:
       summary: Read a scanned verification code
       description: |
         Reads the text of a code that the document property `verification` printed, in either
-        form (the url with id, v, d, p and s parameters, or `PJV1:id:digest:page/total:signature`).
-        The signature covers the id, the source digest and the page count, and is checked with
-        `publicKey` or else this server's own key. With `layout`, the digest is compared with that
-        source. `valid` is false when anything checked contradicts the code; a code whose
-        signature is `absent` or `unchecked` proves only what `documentMatches` says. Codes are
-        public: a publishable key may call this.
+        form (the url with id, v, d, p, k and s parameters, or
+        `PJV1:id:digest:page/total:keyScope:signature`; unsigned codes have neither k nor s).
+        The signature covers the key scope, the id, the source digest and the page count, and is
+        checked with `publicKey` or else this server's own key; codes signed before key scopes
+        existed still verify and are marked `legacy`. When a public key is known, an unsigned code
+        is not valid. With `layout`, the digest is compared with that source; with `keyScope`,
+        only codes issued for that key scope are valid. `valid` is false when anything checked
+        contradicts the code, and `reason` says what; a code whose signature is `absent` or
+        `unchecked` proves only what `documentMatches` says. Codes are public: a publishable key
+        may call this.
       requestBody:
         required: true
         content:
@@ -367,6 +371,7 @@ paths:
                 version: { $ref: "#/components/schemas/Version" }
                 code: { type: string, maxLength: 4000, description: The decoded text of the code. }
                 publicKey: { type: string, description: An Ed25519 public key, base64url without padding, as /v1/info lists it. }
+                keyScope: { type: string, pattern: "^[0-9A-Fa-f]{16}$", description: "Accept only codes issued for this key scope, the first 16 hex digits of the SHA-256 of the issuing API key." }
                 layout: { description: The source document to compare the digest with. }
       responses:
         "200":
@@ -644,14 +649,16 @@ components:
       additionalProperties: false
       required: [valid]
       properties:
-        valid: { type: boolean, description: False when the code is not a Pressjet code, names an impossible page, or the signature or the document contradicts it. }
-        reason: { type: string, description: Why the text is not a verification code. }
+        valid: { type: boolean, description: "False when the code is not a Pressjet code, names an impossible page, carries no signature while a public key is known, or the signature, the key scope or the document contradicts it." }
+        reason: { type: string, description: "Why valid is false: a sentence when the text is not a verification code, or one of page, unsigned, signature, scope and document." }
         id: { type: string }
-        digest: { type: string, description: The first 16 bytes of the SHA-256 of the canonical source, base64url. }
+        digest: { type: string, description: "The first 16 bytes of the SHA-256 of the canonical source, base64url." }
         page: { type: integer, minimum: 1 }
         totalPages: { type: integer, minimum: 1 }
         signature: { type: string, enum: [valid, invalid, unchecked, absent], description: unchecked when the code is signed but no public key is known. }
         documentMatches: { type: boolean, description: Present when layout was sent. }
+        keyScope: { type: string, description: "The key scope a signed code was issued for, 16 hex digits." }
+        legacy: { type: boolean, description: True for a code signed before codes named a key scope. }
     Problem:
       type: object
       required: [type, title, status, code, requestId]

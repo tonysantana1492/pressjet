@@ -867,6 +867,77 @@ mod tests {
     }
 
     #[test]
+    fn a_code_signed_for_one_key_scope_does_not_verify_for_another() {
+        use crate::verification::{verify, verify_with_key_scope, with_verification_scope};
+
+        let _ = crate::verification::install_verification_key(&[7; 32]);
+        let mut layout =
+            document(vec![node("view", json!({ "style": { "height": 100 } }), vec![])]);
+
+        layout["properties"] = json!({ "verification": { "id": "OH-2026-0417" } });
+
+        let code = |scope: Option<[u8; 8]>| {
+            with_verification_scope(scope, || {
+                let stamped =
+                    crate::verification::stamp(Some(&layout)).expect("a stamped document");
+                let built =
+                    super::tree::build(Some(&stamped), &LIMITS, None).expect("a valid layout");
+                let pages = super::lay_out(built.pages, &LIMITS).expect("pages").pages;
+
+                fn find(node: &crate::layout::tree::Node) -> Option<String> {
+                    node.barcode
+                        .as_ref()
+                        .map(|barcode| barcode.value.clone())
+                        .or_else(|| node.children.iter().find_map(find))
+                }
+
+                find(&pages[0].node).expect("a verification code")
+            })
+        };
+        let first = code(Some(*b"tenant-a"));
+        let (first_scope, second_scope) = ("74656e616e742d61", "74656e616e742d62");
+        let answer = verify(&first, None, Some(&layout));
+
+        assert!(first.contains(&format!(":1/1:{first_scope}:")), "{first}");
+        assert_eq!(
+            (answer["valid"].clone(), answer["signature"].clone(), answer["keyScope"].clone()),
+            (json!(true), json!("valid"), json!(first_scope))
+        );
+        assert_eq!(answer.get("legacy"), None);
+        assert_eq!(
+            verify_with_key_scope(&first, None, None, Some(first_scope))["valid"],
+            json!(true)
+        );
+
+        // Asked for another key's codes, the verifier refuses this one.
+        let other = verify_with_key_scope(&first, None, None, Some(second_scope));
+
+        assert_eq!(
+            (other["valid"].clone(), other["reason"].clone()),
+            (json!(false), json!("scope"))
+        );
+
+        // Naming another scope breaks the signature.
+        let moved = verify(&first.replace(first_scope, second_scope), None, None);
+
+        assert_eq!(
+            (moved["valid"].clone(), moved["signature"].clone()),
+            (json!(false), json!("invalid"))
+        );
+        assert_ne!(code(Some(*b"tenant-b")), first);
+
+        // A caller without signed codes gets the code unsigned, which the installed key refuses.
+        let unsigned = code(None);
+        let refused = verify(&unsigned, None, Some(&layout));
+
+        assert_eq!(unsigned.matches(':').count(), 3, "{unsigned}");
+        assert_eq!(
+            (refused["valid"].clone(), refused["reason"].clone()),
+            (json!(false), json!("unsigned"))
+        );
+    }
+
+    #[test]
     fn a_verification_code_on_every_page_signs_and_matches_its_source() {
         let _ = crate::verification::install_verification_key(&[7; 32]);
         let filler = node("view", json!({ "style": { "height": 500 } }), vec![]);

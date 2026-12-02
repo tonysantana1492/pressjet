@@ -150,7 +150,8 @@ pub struct Barcode {
     pub value: String,
     /// The value with `{pageNumber}`, `{totalPages}` or `{signature}` still to fill in.
     pub template: Option<Rc<str>>,
-    /// What `{signature}` signs, with the total number of pages appended.
+    /// What `{signature}` signs (version, key scope, id and digest), with the total number of
+    /// pages appended. `None` when the code is stamped unsigned.
     pub signed: Option<Rc<str>>,
 }
 

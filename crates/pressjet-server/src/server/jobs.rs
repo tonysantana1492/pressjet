@@ -217,6 +217,7 @@ impl App {
                 let payload = template.map_or_else(|| body.clone(), |entry| entry.job(&body));
                 let spec = Submission {
                     project: &key.id,
+                    verification: key.verification_scope(),
                     token: &token,
                     hash: &hash,
                     operation: if template_id.is_some() { "template" } else { "html" },
@@ -264,6 +265,7 @@ impl App {
 
 struct Submission<'a> {
     project: &'a str,
+    verification: Option<[u8; 8]>,
     token: &'a str,
     hash: &'a [u8],
     operation: &'a str,
@@ -306,13 +308,15 @@ impl Jobs {
         let mut random = [0_u8; 24];
         getrandom::fill(&mut random).map_err(unavailable)?;
         let id = URL_SAFE_NO_PAD.encode(random);
+        let verification = job.verification.as_ref().map(<[u8; 8]>::as_slice);
         let row = tx.query_one(
             "INSERT INTO pressjet_jobs
-             (id, project, idempotency_key, request_hash, operation, template_digest, request, notify)
-             VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
+             (id, project, idempotency_key, request_hash, operation, template_digest, request, notify,
+              verification_scope)
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
              RETURNING id, state, attempts, template_digest, error, webhook_state",
             &[&id, &job.project, &job.token, &job.hash, &job.operation, &job.template_digest,
-              &job.payload.as_ref(), &job.notify],
+              &job.payload.as_ref(), &job.notify, &verification],
         ).await.map_err(unavailable)?;
         tx.commit().await.map_err(unavailable)?;
         self.queue.notify_one();
@@ -468,7 +472,7 @@ async fn render_one(
          UPDATE pressjet_jobs j SET state = 'running', attempts = attempts + 1,
              ready_at = clock_timestamp() + make_interval(secs => $1)
          FROM next WHERE j.id = next.id
-         RETURNING j.id, j.project, j.operation, j.request, j.attempts",
+         RETURNING j.id, j.project, j.operation, j.request, j.attempts, j.verification_scope",
             &[&lease, &order],
         )
         .await?
@@ -482,6 +486,10 @@ async fn render_one(
     let kind: &str = job.get("operation");
     let operation = if kind == "template" { Operation::TemplateRender } else { Operation::Html };
     let body: Vec<u8> = job.get("request");
+    // Signed for the scope of the key that queued the job; jobs queued without one stay unsigned.
+    let verification = job
+        .get::<_, Option<&[u8]>>("verification_scope")
+        .and_then(|scope| <[u8; 8]>::try_from(scope).ok());
     drop(client);
 
     let result = if attempts > MAX_ATTEMPTS {
@@ -493,7 +501,9 @@ async fn render_one(
         // The loop runs one job at a time, so it never waits for the project's interactive jobs,
         // but its job counts toward the project's share of the workers.
         let tenant = crate::pool::Tenant::counted(project);
-        pool.submit_served(operation, &scope, tenant, payload, ()).await.and_then(|(pdf, _)| {
+        let submitted = pool.submit_served(operation, &scope, verification, tenant, payload, ());
+
+        submitted.await.and_then(|(pdf, _)| {
             if pdf.len() <= MAX_PDF { Ok(pdf) } else { Err(Failure::new(422, "limit_exceeded")) }
         })
     };

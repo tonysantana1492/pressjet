@@ -67,7 +67,10 @@ pub const PROTOCOL_VERSION: u32 = 1;
 /// installed with [`install_fonts`]. A request may add its own with `fonts`.
 pub use fonts::{FontCatalog, font_families, install_fonts};
 /// Verification codes: the installed key and reading a scanned code.
-pub use verification::{digest, install_verification_key, verification_public_key, verify};
+pub use verification::{
+    ANONYMOUS_KEY_SCOPE, digest, install_verification_key, verification_public_key, verify,
+    verify_with_key_scope, with_verification_scope,
+};
 
 /// The text of each page of a layout, line by line, the cells of one line joined with " | ".
 /// The command line prints it after a render so the result can be checked without a PDF reader.

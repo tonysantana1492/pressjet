@@ -166,7 +166,11 @@ async fn worker_job(
 ) -> Result<Bytes, crate::pool::Failure> {
     let payload = Payload { body, images: Default::default(), format: Format::Json };
     let tenant = crate::pool::Tenant::counted(project);
-    pool.submit_served(operation, &crate::keys::digest(project), tenant, payload, ())
+    let scope = crate::keys::digest(project);
+    // Verification codes in a project's documents are signed for that project's scope.
+    let verification = Some(crate::keys::verification_scope(&scope));
+
+    pool.submit_served(operation, &scope, verification, tenant, payload, ())
         .await
         .map(|(bytes, _)| bytes)
 }

@@ -61,6 +61,7 @@ Each command prints the key once and the entry to add to the file:
 | `allowedOrigins` | Exact browser origins. Required for publishable keys; on a secret key it enables CORS answers for those origins. |
 | `rateLimit` | `perMinute` and optional `burst` (default a sixth of `perMinute`). Omit for no limit. |
 | `maxConcurrent` | Requests this key may have in progress at once (1–8192); default `PRESSJET_MAX_CONCURRENT_PER_KEY` or, when that is unset, the server's share described there. |
+| `signVerificationCodes` | Whether the [verification codes](verification.md#key-scopes) of this key's documents are signed, for the key's own scope. Default `true` for secret keys; a publishable key can never sign them. |
 | `disabled` | `true` keeps the entry but stops the key from working. |
 
 The server checks the file every five seconds and reloads it when its contents change. A file that no
@@ -256,7 +257,9 @@ export PRESSJET_VERIFICATION_KEY='<the seed it printed>'
 
 A seed that cannot be read stops the start. Without one, codes carry no signature. Publish the
 public key where verifiers can find it; `/v1/info` also answers it as `verificationKey`.
-`/v1/verify` and `pressjet verify` read scanned codes back.
+`/v1/verify` and `pressjet verify` read scanned codes back. Each signed code names the
+[key scope](verification.md#key-scopes) of the API key that asked for the document; publishable
+keys, and entries with `"signVerificationCodes": false`, get unsigned codes.
 
 ## Without Docker
 

@@ -24,3 +24,7 @@ CREATE INDEX IF NOT EXISTS pressjet_jobs_ready ON pressjet_jobs (ready_at, id)
 CREATE INDEX IF NOT EXISTS pressjet_jobs_project_created ON pressjet_jobs (project, created_at);
 CREATE INDEX IF NOT EXISTS pressjet_jobs_webhook ON pressjet_jobs (webhook_ready_at, id)
     WHERE webhook_state IN ('queued', 'sending');
+-- The key scope a job's verification codes are signed for, recorded from the key that queued it;
+-- NULL stamps them unsigned.
+ALTER TABLE pressjet_jobs ADD COLUMN IF NOT EXISTS verification_scope bytea
+    CHECK (verification_scope IS NULL OR length(verification_scope) = 8);

@@ -414,7 +414,14 @@ impl App {
         };
         let payload = Payload { body: args, images: files, format: crate::pool::Format::Mcp };
         let tenant = crate::pool::Tenant::new(&key.id, self.running_share());
-        let submitted = self.pool.submit_served(op, &key.cache_scope, tenant, payload, admission);
+        let submitted = self.pool.submit_served(
+            op,
+            &key.cache_scope,
+            key.verification_scope(),
+            tenant,
+            payload,
+            admission,
+        );
         let bytes = match submitted.await {
             Ok((bytes, _)) => bytes,
             Err(e) if matches!(e.status, 400 | 422) => {

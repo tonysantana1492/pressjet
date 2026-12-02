@@ -1,8 +1,9 @@
 //! The frames exchanged between the HTTP process and a worker process over its standard streams.
 //!
-//! A job frame carries the operation, the limits, the request body and, for a sign job only, the
-//! signing identity. A result frame carries a status byte and the output or the failure reason;
-//! the status says which kind of failure it was.
+//! A job frame carries the operation, the limits, the key scope its verification codes are signed
+//! for (if any), the request body and, for a sign job only, the signing identity. A result frame
+//! carries a status byte and the output or the failure reason; the status says which kind of
+//! failure it was.
 //! Every integer is little endian; every byte string is prefixed with its length as `u32`.
 
 use std::collections::BTreeMap;
@@ -23,6 +24,8 @@ pub struct Job {
     pub mcp: bool,
     pub operation: Operation,
     pub limits: Limits,
+    /// The key scope the job's verification codes are signed for; `None` leaves them unsigned.
+    pub verification: Option<[u8; 8]>,
     pub body: Vec<u8>,
     pub images: BTreeMap<String, Vec<u8>>,
     pub signer: Option<FrameSigner>,
@@ -54,6 +57,7 @@ fn put_bytes(target: &mut Vec<u8>, bytes: &[u8]) {
 pub fn encode_job_header(
     operation: Operation,
     limits: &Limits,
+    verification: Option<[u8; 8]>,
     body_length: usize,
     mcp: bool,
 ) -> Vec<u8> {
@@ -64,6 +68,8 @@ pub fn encode_job_header(
     frame.extend_from_slice(&limits.maximum_pixels.to_le_bytes());
     frame.extend_from_slice(&(limits.maximum_nodes as u64).to_le_bytes());
     frame.extend_from_slice(&(limits.maximum_response_bytes as u64).to_le_bytes());
+    frame.push(u8::from(verification.is_some()));
+    frame.extend_from_slice(&verification.unwrap_or_default());
     frame.extend_from_slice(&(body_length as u32).to_le_bytes());
 
     frame
@@ -158,6 +164,16 @@ pub fn read_job(source: &mut impl Read) -> io::Result<Option<Job>> {
         maximum_nodes: read_u64(source)? as usize,
         maximum_response_bytes: read_u64(source)? as usize,
     };
+    let signed = match read_u8(source)? {
+        0 => false,
+        1 => true,
+        _ => return Err(io::ErrorKind::InvalidData.into()),
+    };
+    let mut scope = [0u8; 8];
+
+    source.read_exact(&mut scope)?;
+
+    let verification = signed.then_some(scope);
 
     let body = read_bytes(source)?;
     let count = read_u32(source)? as usize;
@@ -199,7 +215,7 @@ pub fn read_job(source: &mut impl Read) -> io::Result<Option<Job>> {
         None
     };
 
-    Ok(Some(Job { mcp, operation, limits, body, images, signer }))
+    Ok(Some(Job { mcp, operation, limits, verification, body, images, signer }))
 }
 
 pub fn write_result(target: &mut impl Write, result: &Result<Vec<u8>, Error>) -> io::Result<()> {
@@ -220,4 +236,27 @@ pub fn write_result(target: &mut impl Write, result: &Result<Vec<u8>, Error>) ->
     target.write_all(&(payload.len() as u32).to_le_bytes())?;
     target.write_all(payload)?;
     target.flush()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn round_trip(verification: Option<[u8; 8]>) -> Job {
+        let limits = Limits::default();
+        let mut frame = encode_job_header(Operation::Generate, &limits, verification, 2, false);
+
+        frame.extend_from_slice(b"{}");
+        frame.extend_from_slice(&0u32.to_le_bytes());
+        frame.extend_from_slice(&encode_job_trailer(None));
+
+        read_job(&mut frame.as_slice()).expect("a frame").expect("a job")
+    }
+
+    #[test]
+    fn a_job_frame_carries_its_verification_scope() {
+        assert_eq!(round_trip(Some(*b"tenant-a")).verification, Some(*b"tenant-a"));
+        assert_eq!(round_trip(None).verification, None);
+        assert_eq!(round_trip(None).body, b"{}");
+    }
 }

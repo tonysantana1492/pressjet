@@ -204,6 +204,7 @@ impl App {
     ) -> App {
         // Without keys every caller is this one key. It may sign only when a certificate is
         // configured, which `config::read` refuses unless the operator allowed it explicitly.
+        // Its verification codes are signed for the anonymous key scope (all zeros).
         let anonymous = match &config.authentication {
             Authentication::Disabled { rate_limit } => Some(Arc::new(Key {
                 id: "anonymous".into(),
@@ -213,6 +214,7 @@ impl App {
                 allowed_origins: Vec::new(),
                 rate_limit: *rate_limit,
                 maximum_concurrent: None,
+                sign_verification_codes: true,
             })),
             _ => None,
         };
@@ -482,6 +484,7 @@ impl App {
             .submit_served(
                 operation,
                 &key.cache_scope,
+                key.verification_scope(),
                 tenant,
                 payload,
                 (admission.clone(), multipart_slot),

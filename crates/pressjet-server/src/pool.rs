@@ -600,16 +600,19 @@ impl Pool {
     ) -> Outcome {
         let payload = Payload { body, images: BTreeMap::new(), format: Format::Json };
         let tenant = Tenant::counted("test");
-        self.submit_served(operation, scope, tenant, payload, admission)
+        self.submit_served(operation, scope, None, tenant, payload, admission)
             .await
             .map(|(bytes, _)| bytes)
     }
 
     /// Runs a job as [`Pool::submit`] does, for `tenant`, and says how its answer was produced.
+    /// Verification codes the job stamps are signed for `verification` (a key scope), or left
+    /// unsigned when it is `None`.
     pub async fn submit_served(
         &self,
         operation: Operation,
         scope: &[u8; 32],
+        verification: Option<[u8; 8]>,
         tenant: Tenant,
         payload: Payload,
         admission: impl Send + 'static,
@@ -617,6 +620,12 @@ impl Pool {
         let shared = &self.shared;
         let mut digest = Sha256::new()
             .chain_update(scope)
+            .chain_update(verification.map_or([0; 9], |scope| {
+                let mut tagged = [1; 9];
+
+                tagged[1..].copy_from_slice(&scope);
+                tagged
+            }))
             .chain_update(operation.path())
             .chain_update([payload.format as u8])
             .chain_update((payload.body.len() as u64).to_le_bytes())
@@ -667,7 +676,8 @@ impl Pool {
                     // Held until the job ends even if the caller leaves. A caller that shares its
                     // admission with the answer keeps it until the client has the answer.
                     let _admission = admission;
-                    let outcome = pool.run(operation, tenant, payload, queued_at).await;
+                    let outcome =
+                        pool.run(operation, verification, tenant, payload, queued_at).await;
                     let mut state = pool.shared.state.lock().expect("pool state");
 
                     state.pending.remove(&key);
@@ -700,6 +710,7 @@ impl Pool {
     async fn run(
         &self,
         operation: Operation,
+        verification: Option<[u8; 8]>,
         tenant: Tenant,
         payload: Payload,
         queued_at: Instant,
@@ -743,6 +754,7 @@ impl Pool {
                 Ok(crate::html::Output::Layout(layout)) => {
                     self.run_on_worker(
                         Operation::Generate,
+                        verification,
                         &layout,
                         &BTreeMap::new(),
                         false,
@@ -756,6 +768,7 @@ impl Pool {
         } else {
             self.run_on_worker(
                 operation,
+                verification,
                 &payload.body,
                 &payload.images,
                 payload.format == Format::Mcp,
@@ -782,6 +795,7 @@ impl Pool {
     async fn run_on_worker(
         &self,
         operation: Operation,
+        verification: Option<[u8; 8]>,
         body: &Bytes,
         images: &BTreeMap<String, Bytes>,
         mcp: bool,
@@ -804,7 +818,7 @@ impl Pool {
         // A worker that received the key serves no other job.
         let after = if signer.is_some() { AfterJob::Replace } else { AfterJob::Keep };
 
-        let header = encode_job_header(operation, &config.limits, body.len(), mcp);
+        let header = encode_job_header(operation, &config.limits, verification, body.len(), mcp);
         let trailer = encode_job_trailer(signer);
 
         // An expired or broken worker is dropped, which kills its process; the next job starts one.

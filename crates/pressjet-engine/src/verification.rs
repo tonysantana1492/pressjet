@@ -3,11 +3,16 @@
 //! Ed25519 signature of that identity, so a printed or scanned copy can be traced to its original
 //! and checked offline.
 //!
+//! A signed code also names the key scope it was issued for: the first 8 bytes (16 hex digits) of
+//! the SHA-256 of the API key that asked for the document. The signature covers the scope, so a
+//! verifier that knows which key issues its documents can tell them from codes issued to anyone
+//! else on the same deployment.
+//!
 //! The digest covers the source document, not the PDF: the code is part of the PDF, so the PDF
 //! cannot contain its own digest. Keep the source (or its digest) with the record of the
 //! document, and a copy proves which version it is.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::sync::OnceLock;
 
@@ -30,6 +35,44 @@ const POSITIONS: [&str; 7] = [
 const KEYS: [&str; 7] = ["id", "url", "format", "position", "size", "caption", "inset"];
 
 static KEY: OnceLock<SigningKey> = OnceLock::new();
+
+/// The key scope of codes signed outside [`with_verification_scope`]: renders in this process
+/// that no API key asked for, such as the command line, the SDK, or a server with authentication
+/// disabled.
+pub const ANONYMOUS_KEY_SCOPE: [u8; 8] = [0; 8];
+
+thread_local! {
+    /// Whom the codes stamped on this thread are signed for: a key scope, or `None` to stamp them
+    /// unsigned.
+    static SCOPE: Cell<Option<[u8; 8]>> = const { Cell::new(Some(ANONYMOUS_KEY_SCOPE)) };
+}
+
+/// Runs `render` with the verification codes it stamps signed for `scope`, the first 8 bytes of
+/// the SHA-256 of the caller's API key, or left unsigned when `scope` is `None` (a caller that may
+/// not obtain signed codes). Renders outside this call sign for [`ANONYMOUS_KEY_SCOPE`]. Without
+/// an installed key, codes are unsigned either way.
+pub fn with_verification_scope<T>(scope: Option<[u8; 8]>, render: impl FnOnce() -> T) -> T {
+    struct Restore(Option<[u8; 8]>);
+
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            SCOPE.with(|scope| scope.set(self.0));
+        }
+    }
+
+    let _restore = Restore(SCOPE.with(|current| current.replace(scope)));
+
+    render()
+}
+
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+/// A key scope as a code carries it: exactly 16 lowercase hex digits.
+fn valid_scope(scope: &str) -> bool {
+    scope.len() == 16 && scope.bytes().all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
+}
 
 /// Installs the deployment's verification key, a 32-byte Ed25519 seed, for every later render in
 /// this process, and returns its public key (base64url). Only the first call installs.
@@ -217,11 +260,13 @@ pub(crate) fn stamp(layout: Option<&Value>) -> Option<Value> {
     let inset = settings.get("inset").and_then(Value::as_f64);
     let caption = settings.get("caption").and_then(Value::as_bool).unwrap_or(true);
     let digest = digest(layout);
-    let signature = KEY.get().is_some();
+    // Signed only with an installed key, and only for a caller allowed signed codes.
+    let scope = KEY.get().and(SCOPE.with(Cell::get)).map(|scope| hex(&scope));
 
-    if signature {
-        IDENTITY
-            .with(|identity| identity.replace(Some(Rc::from(format!("{VERSION}|{id}|{digest}")))));
+    if let Some(scope) = &scope {
+        IDENTITY.with(|identity| {
+            identity.replace(Some(Rc::from(format!("{VERSION}|{scope}|{id}|{digest}"))))
+        });
     }
     let value = match settings.get("url").and_then(Value::as_str) {
         Some(url) => {
@@ -232,14 +277,17 @@ pub(crate) fn stamp(layout: Option<&Value>) -> Option<Value> {
             };
             let joiner = if base.contains('?') { '&' } else { '?' };
             let id_part = if with_id { String::new() } else { format!("id={id}&") };
-            let signature_part = if signature { "&s={signature}" } else { "" };
+            let signature_part = scope
+                .as_ref()
+                .map_or_else(String::new, |scope| format!("&k={scope}&s={{signature}}"));
 
             format!(
                 "{base}{joiner}{id_part}v=1&d={digest}&p={{pageNumber}}/{{totalPages}}{signature_part}"
             )
         }
         None => {
-            let signature_part = if signature { ":{signature}" } else { "" };
+            let signature_part =
+                scope.as_ref().map_or_else(String::new, |scope| format!(":{scope}:{{signature}}"));
 
             format!("{VERSION}:{id}:{digest}:{{pageNumber}}/{{totalPages}}{signature_part}")
         }
@@ -382,18 +430,43 @@ fn page_stamp(
 /// checks the signature, defaulting to the installed key; `document` is the source to compare
 /// the digest with.
 pub fn verify(code: &str, public_key: Option<&str>, document: Option<&Value>) -> Value {
-    let parsed = parse(code.trim());
-    let Some((id, digest, page, total, signature)) = parsed else {
-        return json!({ "valid": false, "reason": "not a Pressjet verification code" });
-    };
+    verify_with_key_scope(code, public_key, document, None)
+}
+
+/// As [`verify`], and with `key_scope` (16 hex digits) the code must also have been issued for
+/// that key scope, so a verifier accepts only the codes of the key that issues its documents.
+pub fn verify_with_key_scope(
+    code: &str,
+    public_key: Option<&str>,
+    document: Option<&Value>,
+    key_scope: Option<&str>,
+) -> Value {
     let key = public_key
         .and_then(|key| URL_SAFE_NO_PAD.decode(key.trim()).ok())
         .and_then(|bytes| <[u8; 32]>::try_from(bytes.as_slice()).ok())
         .and_then(|bytes| VerifyingKey::from_bytes(&bytes).ok())
         .or_else(|| KEY.get().map(SigningKey::verifying_key));
+
+    check(code, key, document, key_scope)
+}
+
+/// The answer of [`verify_with_key_scope`] once the public key, if any, is known.
+fn check(
+    code: &str,
+    key: Option<VerifyingKey>,
+    document: Option<&Value>,
+    key_scope: Option<&str>,
+) -> Value {
+    let Some(Code { id, digest, page, total, scope, signature }) = parse(code.trim()) else {
+        return json!({ "valid": false, "reason": "not a Pressjet verification code" });
+    };
     let signed = match (&signature, key) {
         (Some(signature), Some(key)) => {
-            let message = format!("{VERSION}|{id}|{digest}|{total}");
+            // Codes from before key scopes sign the identity without one; they keep verifying.
+            let message = match &scope {
+                Some(scope) => format!("{VERSION}|{scope}|{id}|{digest}|{total}"),
+                None => format!("{VERSION}|{id}|{digest}|{total}"),
+            };
             let valid = URL_SAFE_NO_PAD
                 .decode(signature)
                 .ok()
@@ -407,15 +480,41 @@ pub fn verify(code: &str, public_key: Option<&str>, document: Option<&Value>) ->
         _ => None,
     };
     let matches = document.map(|document| self::digest(document) == digest);
-    let valid = signed != Some(false) && matches != Some(false) && page >= 1 && page <= total;
+    let scope_matches = key_scope.map(|expected| {
+        scope.as_deref().is_some_and(|scope| scope.eq_ignore_ascii_case(expected.trim()))
+    });
+    // With a key to check against, a code without a signature proves nothing about its issuer.
+    let reason = if page < 1 || page > total {
+        Some("page")
+    } else if signature.is_none() && key.is_some() {
+        Some("unsigned")
+    } else if signed == Some(false) {
+        Some("signature")
+    } else if scope_matches == Some(false) {
+        Some("scope")
+    } else if matches == Some(false) {
+        Some("document")
+    } else {
+        None
+    };
     let mut answer = json!({
-        "valid": valid,
+        "valid": reason.is_none(),
         "id": id,
         "digest": digest,
         "page": page,
         "totalPages": total,
         "signature": match signed { Some(true) => "valid", Some(false) => "invalid", None if signature.is_some() => "unchecked", None => "absent" },
     });
+
+    if let Some(reason) = reason {
+        answer["reason"] = json!(reason);
+    }
+
+    if let Some(scope) = &scope {
+        answer["keyScope"] = json!(scope);
+    } else if signature.is_some() {
+        answer["legacy"] = json!(true);
+    }
 
     if let Some(matches) = matches {
         answer["documentMatches"] = json!(matches);
@@ -424,25 +523,51 @@ pub fn verify(code: &str, public_key: Option<&str>, document: Option<&Value>) ->
     answer
 }
 
-/// The id, digest, page, page count and signature of a code, in either form.
-fn parse(code: &str) -> Option<(String, String, u32, u32, Option<String>)> {
+/// What a code carries.
+struct Code {
+    id: String,
+    digest: String,
+    page: u32,
+    total: u32,
+    /// The key scope a signed code was issued for; `None` in unsigned codes and in codes signed
+    /// before key scopes.
+    scope: Option<String>,
+    signature: Option<String>,
+}
+
+/// The fields of a code, in either form.
+fn parse(code: &str) -> Option<Code> {
     let pages = |text: &str| -> Option<(u32, u32)> {
         let (page, total) = text.split_once('/')?;
 
         Some((page.parse().ok()?, total.parse().ok()?))
     };
+    let read_scope = |scope: Option<&str>| -> Option<Option<String>> {
+        match scope {
+            None => Some(None),
+            Some(scope) => valid_scope(scope).then(|| Some(scope.to_owned())),
+        }
+    };
 
     if let Some(rest) = code.strip_prefix(&format!("{VERSION}:")) {
         let parts: Vec<&str> = rest.split(':').collect();
         let (page, total) = pages(parts.get(2)?)?;
+        // `id:digest:pages`, then `signature` (before key scopes) or `scope:signature`.
+        let (scope, signature) = match parts.len() {
+            3 => (None, None),
+            4 => (None, Some(parts[3])),
+            5 => (Some(parts[3]), Some(parts[4])),
+            _ => return None,
+        };
 
-        return Some((
-            parts.first()?.to_string(),
-            parts.get(1)?.to_string(),
+        return Some(Code {
+            id: parts[0].to_owned(),
+            digest: parts[1].to_owned(),
             page,
             total,
-            parts.get(3).map(|s| s.to_string()),
-        ));
+            scope: read_scope(scope)?,
+            signature: signature.map(str::to_owned),
+        });
     }
 
     let (address, query) = code.split_once('?')?;
@@ -456,18 +581,36 @@ fn parse(code: &str) -> Option<(String, String, u32, u32, Option<String>)> {
 
     (field("v").as_deref() == Some("1")).then_some(())?;
 
-    Some((id, field("d")?, page, total, field("s")))
+    Some(Code {
+        id,
+        digest: field("d")?,
+        page,
+        total,
+        scope: read_scope(field("k").as_deref())?,
+        signature: field("s"),
+    })
 }
 
 #[cfg(test)]
 mod tests {
+    use ed25519_dalek::SigningKey;
     use serde_json::json;
 
-    use super::{digest, parse, stamp, verify};
+    use super::{check, digest, parse, stamp, verify};
+
+    /// Signed with the seed of 32 bytes of 7, the key every test in this crate installs, before
+    /// codes named a key scope: the signature covers `PJV1|id|digest|pages`.
+    const LEGACY_DIGEST: &str = "v47Egz5RnazMXQBn35afvA";
+    const LEGACY_SIGNATURE: &str =
+        "dnOKCdUI8cRuSNxG7UPWS7YCmX3-bjJdWhmbpiCPcJo4iO7FhclvGWuVwcmDzQpVFAIef3Qrtf-jMtAe3vndBg";
 
     fn document() -> serde_json::Value {
         json!({ "type": "document", "properties": { "title": "Lease", "verification": { "id": "OH-2026-0417" } },
                 "children": [{ "type": "page", "properties": {}, "children": [] }] })
+    }
+
+    fn key() -> ed25519_dalek::VerifyingKey {
+        SigningKey::from_bytes(&[7; 32]).verifying_key()
     }
 
     #[test]
@@ -497,14 +640,68 @@ mod tests {
     fn both_forms_parse_and_a_wrong_digest_does_not_match() {
         let plain = parse("PJV1:OH-1:abc:3/19").expect("a code");
         let url = parse("https://verify.example/v/OH-1?v=1&d=abc&p=3/19&s=xyz").expect("a code");
+        let scoped = parse("PJV1:OH-1:abc:3/19:0123456789abcdef:xyz").expect("a code");
 
-        assert_eq!((plain.0.as_str(), plain.2, plain.3, plain.4), ("OH-1", 3, 19, None));
-        assert_eq!((url.0.as_str(), url.4.as_deref()), ("OH-1", Some("xyz")));
+        assert_eq!(
+            (plain.id.as_str(), plain.page, plain.total, plain.signature),
+            ("OH-1", 3, 19, None)
+        );
+        assert_eq!((url.id.as_str(), url.signature.as_deref()), ("OH-1", Some("xyz")));
+        assert_eq!(
+            (scoped.scope.as_deref(), scoped.signature.as_deref()),
+            (Some("0123456789abcdef"), Some("xyz"))
+        );
+        assert!(parse("PJV1:OH-1:abc:3/19:not-a-scope:xyz").is_none());
+        assert!(parse("https://verify.example/v/OH-1?v=1&d=abc&p=3/19&k=XYZ&s=xyz").is_none());
         assert_eq!(
             verify("PJV1:OH-1:abc:3/19", None, Some(&document()))["documentMatches"],
             json!(false)
         );
         assert_eq!(verify("PJV1:OH-1:abc:20/19", None, None)["valid"], json!(false));
         assert_eq!(verify("hello", None, None)["valid"], json!(false));
+    }
+
+    #[test]
+    fn unsigned_codes_need_a_key_to_be_refused() {
+        let code = format!("PJV1:OH-2026-0417:{}:1/1", digest(&document()));
+        let without = check(&code, None, Some(&document()), None);
+        let with = check(&code, Some(key()), Some(&document()), None);
+
+        assert_eq!(
+            (without["valid"].clone(), without["signature"].clone(), without.get("reason")),
+            (json!(true), json!("absent"), None)
+        );
+        assert_eq!(
+            (with["valid"].clone(), with["signature"].clone(), with["reason"].clone()),
+            (json!(false), json!("absent"), json!("unsigned"))
+        );
+    }
+
+    #[test]
+    fn codes_signed_before_key_scopes_keep_verifying() {
+        let url = format!(
+            "https://verify.example.com/check?id=OH-2026-0417&v=1&d={LEGACY_DIGEST}&p=1/1&s={LEGACY_SIGNATURE}"
+        );
+
+        assert_eq!(digest(&document()), LEGACY_DIGEST);
+
+        for code in [format!("PJV1:OH-2026-0417:{LEGACY_DIGEST}:1/1:{LEGACY_SIGNATURE}"), url] {
+            let answer = check(&code, Some(key()), Some(&document()), None);
+
+            assert_eq!(
+                (answer["valid"].clone(), answer["signature"].clone(), answer["legacy"].clone()),
+                (json!(true), json!("valid"), json!(true)),
+                "{answer}"
+            );
+            assert_eq!(answer.get("keyScope"), None);
+
+            // A verifier that asks for a key scope cannot get it from a code that names none.
+            let scoped = check(&code, Some(key()), None, Some("0123456789abcdef"));
+
+            assert_eq!(
+                (scoped["valid"].clone(), scoped["reason"].clone()),
+                (json!(false), json!("scope"))
+            );
+        }
     }
 }

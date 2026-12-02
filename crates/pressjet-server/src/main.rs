@@ -93,6 +93,7 @@ Usage:
   pressjet verify <code> [options]  Read a scanned verification code; exit 1 when it does not hold
       --document <file>             The source document, to check it is the one the code names
       --key <public key>            The public key to check the signature with
+      --key-scope <16 hex digits>   Accept only codes issued for this API key scope
       --id <name>                   The key's name in logs and limits (default: key)
       --publishable                 A browser key limited to allowed origins
   pressjet healthcheck              Exit 0 when the local server answers its health check
@@ -770,9 +771,9 @@ fn new_verification_key() -> Result<(), String> {
 
 /// Reads a scanned verification code, with the source document to compare when given.
 fn verify(arguments: &[&str]) -> Result<bool, String> {
-    known_flags(arguments, &["--document", "--key"], &[])?;
+    known_flags(arguments, &["--document", "--key", "--key-scope"], &[])?;
 
-    let inputs = positional(arguments, &["--document", "--key"]);
+    let inputs = positional(arguments, &["--document", "--key", "--key-scope"]);
     let [code] = inputs.as_slice() else {
         return Err("verify needs the code's text; see pressjet --help".into());
     };
@@ -780,7 +781,19 @@ fn verify(arguments: &[&str]) -> Result<bool, String> {
         .map(|path| read_request(path, false))
         .transpose()?
         .and_then(|body| body.get("layout").cloned());
-    let answer = pressjet_engine::verify(code, option(arguments, &["--key"])?, document.as_ref());
+    let scope = option(arguments, &["--key-scope"])?;
+
+    if scope.is_some_and(|scope| scope.len() != 16 || !scope.bytes().all(|b| b.is_ascii_hexdigit()))
+    {
+        return Err("--key-scope is the 16 hexadecimal digits of a key scope".into());
+    }
+
+    let answer = pressjet_engine::verify_with_key_scope(
+        code,
+        option(arguments, &["--key"])?,
+        document.as_ref(),
+        scope,
+    );
 
     println!("{answer}");
 

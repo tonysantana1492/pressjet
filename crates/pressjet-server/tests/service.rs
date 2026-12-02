@@ -1215,12 +1215,13 @@ fn signs_verification_codes_and_reads_them_back() {
 
     assert_eq!((unsigned.status, unsigned.header("content-type")), (200, "application/json"));
     assert_eq!(
-        (answer["valid"].clone(), answer["page"].clone(), answer["totalPages"].clone()),
-        (json!(true), json!(2), json!(3))
+        (answer["page"].clone(), answer["totalPages"].clone(), answer["documentMatches"].clone()),
+        (json!(2), json!(3), json!(true))
     );
+    // The server holds a key, so a code without a signature does not hold.
     assert_eq!(
-        (answer["signature"].clone(), answer["documentMatches"].clone()),
-        (json!("absent"), json!(true))
+        (answer["valid"].clone(), answer["signature"].clone(), answer["reason"].clone()),
+        (json!(false), json!("absent"), json!("unsigned"))
     );
     assert_eq!(verify(&code, &layout("Changed")).json()["documentMatches"], false);
 
@@ -1233,6 +1234,193 @@ fn signs_verification_codes_and_reads_them_back() {
     );
     assert_eq!(verify("hello", &stamped).json()["valid"], false);
     assert_eq!(server.post("/v1/verify", &json!({ "version": 1 })).status, 422);
+    assert_eq!(
+        server
+            .post("/v1/verify", &json!({ "version": 1, "code": code, "keyScope": "0123" }))
+            .status,
+        422
+    );
+}
+
+/// The verification seed of 32 bytes of 7, in base64, so codes signed with it can be pinned.
+const FIXED_VERIFICATION_SEED: &str = "BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc=";
+
+/// A one-page document with a verification code, whose digest the tests below pin.
+fn verified_lease() -> Value {
+    json!({ "type": "document",
+            "properties": { "title": "Lease", "verification": { "id": "OH-2026-0417" } },
+            "children": [{ "type": "page", "properties": {}, "children": [] }] })
+}
+
+fn verify_on(server: &Server, code: &str, layout: &Value) -> Value {
+    server.post("/v1/verify", &json!({ "version": 1, "code": code, "layout": layout })).json()
+}
+
+#[test]
+fn an_unsigned_code_is_invalid_when_a_key_is_installed() {
+    let server = Server::start(&[("PRESSJET_VERIFICATION_KEY", FIXED_VERIFICATION_SEED)]);
+    let lease = verified_lease();
+    let digest = pressjet_engine::digest(&lease);
+
+    for code in [
+        format!("PJV1:OH-2026-0417:{digest}:1/1"),
+        format!("https://verify.example.com/check?id=OH-2026-0417&v=1&d={digest}&p=1/1"),
+    ] {
+        let answer = verify_on(&server, &code, &lease);
+
+        assert_eq!(
+            (answer["valid"].clone(), answer["signature"].clone(), answer["reason"].clone()),
+            (json!(false), json!("absent"), json!("unsigned")),
+            "{code}: {answer}"
+        );
+        assert_eq!(answer["documentMatches"], true);
+    }
+}
+
+#[test]
+fn an_unsigned_code_keeps_its_result_without_a_key() {
+    let server = Server::start(&[]);
+    let lease = verified_lease();
+    let digest = pressjet_engine::digest(&lease);
+    let code = format!("PJV1:OH-2026-0417:{digest}:1/1");
+
+    assert_eq!(server.request("GET", "/v1/info", None, &[]).json()["verificationKey"], Value::Null);
+    assert_eq!(server.post("/v1/generate", &json!({ "version": 1, "layout": lease })).status, 200);
+
+    let answer = verify_on(&server, &code, &lease);
+
+    assert_eq!(
+        (answer["valid"].clone(), answer["signature"].clone(), answer["documentMatches"].clone()),
+        (json!(true), json!("absent"), json!(true))
+    );
+    assert_eq!(answer.get("reason"), None);
+
+    let changed = verify_on(&server, &code, &layout("Changed"));
+
+    assert_eq!(
+        (changed["valid"].clone(), changed["documentMatches"].clone()),
+        (json!(false), json!(false))
+    );
+}
+
+#[test]
+fn a_publishable_key_cannot_obtain_a_signed_code() {
+    let directory =
+        std::env::temp_dir().join(format!("pressjet-verification-{}", std::process::id()));
+
+    std::fs::create_dir_all(&directory).expect("a directory");
+
+    let file = directory.join("keys.json");
+    let (backend, backend_entry) = new_key(&["--id", "backend"]);
+    let (browser, mut browser_entry) = new_key(&["--id", "browser", "--publishable"]);
+
+    browser_entry["allowedOrigins"] = json!(["https://app.example.com"]);
+    std::fs::write(&file, json!({ "keys": [backend_entry, browser_entry] }).to_string())
+        .expect("the key file");
+
+    let signing = Server::start(&[
+        ("PRESSJET_API_KEYS_FILE", file.to_str().expect("a path")),
+        ("PRESSJET_VERIFICATION_KEY", FIXED_VERIFICATION_SEED),
+    ]);
+    // A deployment without a key stamps the same code without a signature.
+    let unsigned = Server::start(&[]);
+    let body = json!({ "version": 1, "layout": verified_lease() });
+    let origin = [("origin", "https://app.example.com")];
+    let from_browser = signing.post_as(&browser, "/v1/generate", &body, &origin);
+    let from_backend = signing.post_as(&backend, "/v1/generate", &body, &[]);
+    let without_key = unsigned.post("/v1/generate", &body);
+
+    assert_eq!((from_browser.status, from_backend.status, without_key.status), (200, 200, 200));
+    assert!(from_browser.body == without_key.body, "a publishable key got a signed code");
+    assert!(from_backend.body != without_key.body, "a secret key's code is signed");
+
+    let preview = signing.post_as(&browser, "/v1/preview", &body, &origin).json();
+    let unsigned_preview = unsigned.post("/v1/preview", &body).json();
+
+    assert_eq!(preview["pdf"], unsigned_preview["pdf"]);
+    std::fs::remove_dir_all(directory).expect("the directory is removed");
+}
+
+#[test]
+fn each_key_gets_codes_signed_for_its_own_scope() {
+    let (server, first, second) =
+        two_keys("verification-scope", &[("PRESSJET_VERIFICATION_KEY", FIXED_VERIFICATION_SEED)]);
+    let body = json!({ "version": 1, "layout": verified_lease() });
+    let first_pdf = server.post_as(&first, "/v1/generate", &body, &[]);
+    let second_pdf = server.post_as(&second, "/v1/generate", &body, &[]);
+
+    assert_eq!((first_pdf.status, second_pdf.status), (200, 200));
+    assert!(first_pdf.body != second_pdf.body, "two keys got the same signed code");
+    assert_eq!(server.post_as(&first, "/v1/generate", &body, &[]).body, first_pdf.body);
+}
+
+#[test]
+fn a_scoped_code_verifies_only_for_its_key_scope() {
+    let server = Server::start(&[("PRESSJET_VERIFICATION_KEY", FIXED_VERIFICATION_SEED)]);
+    let lease = verified_lease();
+    // Issued to the harness key: its scope is the first 16 hex digits of the SHA-256 of `KEY`,
+    // and the signature covers `PJV1|scope|id|digest|pages`.
+    let scope = "34c26e154bab5ff5";
+    let signature =
+        "znW1n6GsDPVcBSEQsHplYEXjDhPScVDR5Icne-tQfu40HIKB8uR3zx665kw9RKYmO08SguzNjPp29KnI29VFDg";
+    let code = format!("PJV1:OH-2026-0417:v47Egz5RnazMXQBn35afvA:1/1:{scope}:{signature}");
+    let ask = |key_scope: &str| {
+        server
+            .post("/v1/verify", &json!({ "version": 1, "code": code, "keyScope": key_scope }))
+            .json()
+    };
+    let answer = verify_on(&server, &code, &lease);
+
+    assert_eq!(
+        (answer["valid"].clone(), answer["signature"].clone(), answer["keyScope"].clone()),
+        (json!(true), json!("valid"), json!(scope))
+    );
+    assert_eq!(ask(scope)["valid"], true);
+    assert_eq!(
+        (ask("0000000000000000")["valid"].clone(), ask("0000000000000000")["reason"].clone()),
+        (json!(false), json!("scope"))
+    );
+
+    // The scope is part of what is signed.
+    let moved = verify_on(&server, &code.replace(scope, "0000000000000000"), &lease);
+
+    assert_eq!(
+        (moved["valid"].clone(), moved["signature"].clone()),
+        (json!(false), json!("invalid"))
+    );
+}
+
+#[test]
+fn existing_signed_codes_still_verify() {
+    let server = Server::start(&[("PRESSJET_VERIFICATION_KEY", FIXED_VERIFICATION_SEED)]);
+    let lease = verified_lease();
+    // Printed before codes named a key scope: the signature covers `PJV1|id|digest|pages`.
+    let digest = "v47Egz5RnazMXQBn35afvA";
+    let signature =
+        "dnOKCdUI8cRuSNxG7UPWS7YCmX3-bjJdWhmbpiCPcJo4iO7FhclvGWuVwcmDzQpVFAIef3Qrtf-jMtAe3vndBg";
+
+    assert_eq!(pressjet_engine::digest(&lease), digest);
+
+    for code in [
+        format!("PJV1:OH-2026-0417:{digest}:1/1:{signature}"),
+        format!(
+            "https://verify.example.com/check?id=OH-2026-0417&v=1&d={digest}&p=1/1&s={signature}"
+        ),
+    ] {
+        let answer = verify_on(&server, &code, &lease);
+
+        assert_eq!(
+            (answer["valid"].clone(), answer["signature"].clone(), answer["legacy"].clone()),
+            (json!(true), json!("valid"), json!(true)),
+            "{code}: {answer}"
+        );
+        assert_eq!(answer["documentMatches"], true);
+    }
+
+    // The same signature does not hold for another page count.
+    let forged = format!("PJV1:OH-2026-0417:{digest}:1/2:{signature}");
+
+    assert_eq!(verify_on(&server, &forged, &lease)["signature"], "invalid");
 }
 
 const MIB: usize = 1024 * 1024;

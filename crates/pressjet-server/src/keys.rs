@@ -9,6 +9,10 @@
 //! - `pj_pk_` publishable keys, for browsers. They work only from the origins they list, and by
 //!   default only for `generate` and `preview`, so one copied from a web page is of little use.
 //!
+//! Verification codes are signed only for keys with the `verification:sign` capability
+//! (`signVerificationCodes` in the file): secret keys have it unless their entry sets it to
+//! `false`; publishable keys never do, so their documents carry unsigned codes.
+//!
 //! The key file is JSON:
 //!
 //! ```json
@@ -58,6 +62,9 @@ pub struct Key {
     pub rate_limit: Option<RateLimit>,
     /// Requests this key may have admitted at once; `None` uses the server's default.
     pub maximum_concurrent: Option<usize>,
+    /// The `verification:sign` capability: whether the verification codes of this key's
+    /// documents are signed, for its own key scope.
+    pub sign_verification_codes: bool,
 }
 
 impl Key {
@@ -68,6 +75,21 @@ impl Key {
     pub fn allows_origin(&self, origin: &str) -> bool {
         self.allowed_origins.iter().any(|allowed| allowed == origin)
     }
+
+    /// The scope this key's verification codes are signed for: the first 8 bytes of the SHA-256
+    /// of the key (16 hex digits, the start of its `hash` in the key file), or `None` when the
+    /// key may not obtain signed codes.
+    pub fn verification_scope(&self) -> Option<[u8; 8]> {
+        self.sign_verification_codes.then(|| verification_scope(&self.cache_scope))
+    }
+}
+
+/// The verification key scope of a credential digest: its first 8 bytes.
+pub fn verification_scope(digest: &Digest32) -> [u8; 8] {
+    let mut scope = [0; 8];
+
+    scope.copy_from_slice(&digest[..8]);
+    scope
 }
 
 pub type Digest32 = [u8; 32];
@@ -182,7 +204,7 @@ fn valid_origin(origin: &str) -> bool {
 
 fn read_key(entry: &Map<String, Value>, index: usize) -> Result<(Digest32, Key), String> {
     let at = format!("keys[{index}]");
-    const FIELDS: [&str; 8] = [
+    const FIELDS: [&str; 9] = [
         "id",
         "hash",
         "kind",
@@ -190,6 +212,7 @@ fn read_key(entry: &Map<String, Value>, index: usize) -> Result<(Digest32, Key),
         "allowedOrigins",
         "rateLimit",
         "maxConcurrent",
+        "signVerificationCodes",
         "disabled",
     ];
 
@@ -241,6 +264,17 @@ fn read_key(entry: &Map<String, Value>, index: usize) -> Result<(Digest32, Key),
         return Err(format!("{at}: a publishable key cannot render stored templates"));
     }
 
+    let sign_verification_codes = match entry.get("signVerificationCodes") {
+        None => kind == Kind::Secret,
+        Some(value) => value
+            .as_bool()
+            .ok_or_else(|| format!("{at}: signVerificationCodes must be true or false"))?,
+    };
+
+    if kind == Kind::Publishable && sign_verification_codes {
+        return Err(format!("{at}: a publishable key cannot sign verification codes"));
+    }
+
     let allowed_origins =
         strings(entry.get("allowedOrigins"), &at, "allowedOrigins")?.unwrap_or_default();
 
@@ -274,6 +308,7 @@ fn read_key(entry: &Map<String, Value>, index: usize) -> Result<(Digest32, Key),
             allowed_origins,
             rate_limit,
             maximum_concurrent,
+            sign_verification_codes,
         },
     ))
 }
@@ -284,7 +319,8 @@ impl KeyRing {
     }
 
     /// One secret key allowed every operation, as `PRESSJET_API_KEY` configures it. The operator
-    /// who sets it is the one who configures signing on the same server, so it may sign.
+    /// who sets it is the one who configures signing on the same server, so it may sign, and its
+    /// verification codes are signed for its own key scope.
     pub fn single(secret: &str, rate_limit: Option<RateLimit>) -> KeyRing {
         let key = Key {
             cache_scope: digest(secret),
@@ -294,6 +330,7 @@ impl KeyRing {
             allowed_origins: Vec::new(),
             rate_limit,
             maximum_concurrent: None,
+            sign_verification_codes: true,
         };
 
         KeyRing { keys: HashMap::from([(digest(secret), Arc::new(key))]), require_prefix: false }
@@ -455,6 +492,33 @@ mod tests {
         assert!(key.allows(Operation::Generate) && !key.allows(Operation::Merge));
         assert!(key.allows_origin("https://app.example.com"));
         assert!(!key.allows_origin("https://evil.example.com"));
+    }
+
+    #[test]
+    fn a_publishable_key_never_signs_verification_codes() {
+        let (secret, entry) = generate(Kind::Secret, "backend").expect("a key");
+        let (browser, browser_entry) = generate(Kind::Publishable, "web").expect("a key");
+        let ring = file(&format!("{entry},{browser_entry}")).expect("a ring");
+        let backend = ring.find(&secret).expect("the key");
+
+        // A secret key signs for the start of its own digest; a publishable key gets no scope.
+        assert_eq!(backend.verification_scope(), Some(verification_scope(&digest(&secret))));
+        assert_eq!(ring.find(&browser).expect("the key").verification_scope(), None);
+        assert_eq!(
+            KeyRing::single(&secret, None).find(&secret).expect("the key").verification_scope(),
+            backend.verification_scope()
+        );
+
+        // A secret key may opt out; a publishable key may not opt in.
+        let unsigned = entry.replace('}', ",\"signVerificationCodes\":false}");
+
+        assert_eq!(
+            file(&unsigned).expect("a ring").find(&secret).expect("the key").verification_scope(),
+            None
+        );
+        assert!(file(&browser_entry.replace('}', ",\"signVerificationCodes\":true}")).is_err());
+        assert!(file(&entry.replace('}', ",\"signVerificationCodes\":\"yes\"}")).is_err());
+        assert!(file(&browser_entry.replace('}', ",\"signVerificationCodes\":false}")).is_ok());
     }
 
     #[test]

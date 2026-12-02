@@ -13,9 +13,26 @@ All notable changes are listed here. The format follows
 - Render supported react-pdf components directly with `@pressjet/wasm/react-pdf`.
 - Record the signer IP address and reported browser in acceptance receipts and signed evidence.
 - Support up to 32 ordered signers, with multiple visible signature and initials boxes per signer.
+- `/v1/verify` takes `keyScope` (and `pressjet verify` takes `--key-scope`) to accept only the
+  verification codes issued for one API key, and answers `keyScope`, `legacy` and, whenever
+  `valid` is false, a `reason`.
+- Key file entries take `signVerificationCodes` (default `true` for secret keys).
 
 ### Changed
 
+- **Breaking:** Signed verification codes name the key scope they were issued for (the first 16
+  hex digits of the SHA-256 of the API key that asked for the document), and the signature covers
+  it: the text form is `PJV1:<id>:<digest>:<page>/<total>:<key scope>:<signature>` and the url
+  form adds a `k` parameter. Codes signed before keep verifying and are answered with
+  `"legacy": true`. Earlier versions of `/v1/verify` and `pressjet verify` report the new codes'
+  signatures as invalid, so upgrade verifiers with the server. With `PRESSJET_AUTH=disabled`, and
+  for `pressjet render` and other renders in your own process, the scope is `0000000000000000`.
+- **Breaking:** When a public key is known (`PRESSJET_VERIFICATION_KEY` is set, or the request
+  sends `publicKey`), `/v1/verify` answers an unsigned code with `"valid": false` and
+  `"reason": "unsigned"`. Without a key, unsigned codes are answered as before.
+- **Breaking:** Documents rendered with a publishable key carry unsigned verification codes; render
+  the documents you issue with a secret key. A key file entry with `"signVerificationCodes": false`
+  stamps unsigned codes too.
 - **Breaking:** `Server-Timing` is sent only when `PRESSJET_SERVER_TIMING=1`.
 - **Breaking:** `deploy/docker-compose.yml` publishes the port on `127.0.0.1` only. To publish on
   all interfaces, change the mapping to `"8080:8080"` (only behind a TLS proxy).

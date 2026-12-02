@@ -177,18 +177,21 @@ pub fn run(heap_mb: Option<usize>) -> io::Result<()> {
     while let Some(job) = read_job(&mut input)? {
         let limit = job.limits.maximum_response_bytes;
 
-        let result = if job.mcp {
-            crate::mcp::remote::run(
-                job.operation,
-                &job.body,
-                &job.limits,
-                job.signer.as_deref(),
-                job.images,
-            )
-            .map_err(Error::from_reason)
-        } else {
-            run_job(job.operation, &job.body, &job.limits, job.signer.as_deref(), job.images)
-        }
+        // Verification codes are signed only for the key scope the server sent with the job.
+        let result = pressjet_engine::with_verification_scope(job.verification, || {
+            if job.mcp {
+                crate::mcp::remote::run(
+                    job.operation,
+                    &job.body,
+                    &job.limits,
+                    job.signer.as_deref(),
+                    job.images,
+                )
+                .map_err(Error::from_reason)
+            } else {
+                run_job(job.operation, &job.body, &job.limits, job.signer.as_deref(), job.images)
+            }
+        })
         .and_then(|bytes| {
             if bytes.len() > limit {
                 Err(Error {
