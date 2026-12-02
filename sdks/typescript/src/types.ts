@@ -995,3 +995,158 @@ export interface HtmlOptions {
 
 /** Attachments and print settings for checking HTML: those of {@link HtmlOptions} except `engine`. */
 export type HtmlCheckOptions = Omit<HtmlOptions, "engine">;
+
+/**
+ * The document and the positions to sign, fixed and sealed by PressJet. An opaque value: store it
+ * as the JSON you received and pass the same value back. The members listed are a read-only view;
+ * never rebuild a revision from them.
+ */
+export interface Revision {
+  readonly id: string;
+  readonly source: "template" | "pdf";
+  readonly pdfSha256: string;
+  readonly fields: readonly SigningField[];
+  readonly [member: string]: unknown;
+}
+
+/**
+ * The state of one agreement. An opaque value: store the `envelope` of each transition as the
+ * source of truth and pass the same value back; an edited envelope is refused with
+ * `envelope_seal_invalid`. The members listed are a read-only view; members this SDK does not know
+ * survive a round trip because the value is never rebuilt.
+ */
+export interface Envelope {
+  readonly envelopeId: string;
+  /** Counts the events; the optimistic-concurrency check of the integrator's own store. */
+  readonly version: number;
+  readonly status: "open" | "declined" | "revoked" | "finalizing" | "available" | "voided";
+  readonly revision: Revision;
+  readonly [member: string]: unknown;
+}
+
+/**
+ * One link of an envelope's hash chain. An opaque value: store it as received and pass the same
+ * values back to `verify`.
+ */
+export interface SigningEvent {
+  readonly envelopeId: string;
+  readonly seq: number;
+  readonly type: "opened" | "accepted" | "declined" | "revoked" | "sealed" | "voided";
+  readonly [member: string]: unknown;
+}
+
+/** Something the integrator performs once, identified by `effectId`. An invitation `token` is a secret. */
+export interface Effect {
+  effectId: string;
+  /** `invite`: send the signer the link; `seal`: call `seal`; `notifyCompletion`: tell the signer it is complete. */
+  kind: "invite" | "seal" | "notifyCompletion" | (string & {});
+  participantId?: string | undefined;
+  role?: string | undefined;
+  email?: string | undefined;
+  token?: string | undefined;
+}
+
+/** What one operation changed: store `envelope` and `events` in one transaction, then perform `effects`. */
+export interface Transition {
+  envelope: Envelope;
+  events: SigningEvent[];
+  effects: Effect[];
+}
+
+/** What a signer decided. */
+export interface Receipt {
+  receiptId: string;
+  role: string;
+  action: "accept" | "decline";
+  envelopeId: string;
+  revisionId: string;
+  pdfSha256: string;
+  name?: string | undefined;
+  email: string;
+  participantId: string;
+  accessMethod: "invitation-link";
+  consentVersion?: string | undefined;
+  consent?: string | undefined;
+  priorAcceptanceId?: string | undefined;
+  acceptedAt: string;
+  initials?: string | undefined;
+  ipAddress?: string | undefined;
+  ipAddressSource?: "integrator" | undefined;
+  userAgent?: string | undefined;
+  signatureImageSha256?: string | undefined;
+  initialsImageSha256?: string | undefined;
+}
+
+/** Where a signer's mark goes, in points from the top-left of the page. */
+export interface SigningField {
+  anchorId?: string | undefined;
+  /** `cliente`, `empresa` or `signer-N` (1 to 32). */
+  role: string;
+  mark?: "signature" | "initials" | undefined;
+  page: number;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+/** What a signer sees of an envelope. */
+export interface SignerView {
+  status: "open" | "declined" | "revoked" | "finalizing" | "available" | "voided" | "expired";
+  revisionId: string;
+  pdfSha256: string;
+  fields: SigningField[];
+  pages: { width: number; height: number }[];
+  /** The role this invitation signs for. */
+  role: string;
+  /** The signer's receipt when they already decided. */
+  decision: Receipt | null;
+  /** The earlier signer's acceptance, to send back as `priorAcceptanceId`. */
+  priorAcceptance: { receiptId: string; name: string | null; role: string } | null;
+  consentVersion: string;
+  /** The consent text to show next to the checkbox. */
+  consent: string;
+}
+
+/** A signer's decision, as `decide` sends it. */
+export interface Decision {
+  action: "accept" | "decline";
+  /** The typed name; required to accept. */
+  name?: string | undefined;
+  initials?: string | undefined;
+  /** From the view. */
+  revisionId: string;
+  /** From the view. */
+  pdfSha256: string;
+  /** `priorAcceptance.receiptId` from the view, for the second signer on. */
+  priorAcceptanceId?: string | null | undefined;
+  /** From the view. */
+  consentVersion?: string | undefined;
+  /** True to accept. */
+  consent: boolean;
+}
+
+/** What the integrator knows about the signer's browser, recorded in the receipt. */
+export interface ClientFacts {
+  ipAddress?: string | undefined;
+  userAgent?: string | undefined;
+}
+
+/** The answer of `prepareTemplate`. Keep `pdf`: every later step and the seal need the same bytes. */
+export interface PreparedTemplate {
+  revision: Revision;
+  pdf: Uint8Array;
+}
+
+/** The answer of `decide`: the receipt, and the transition unless the same decision was already recorded. */
+export interface Decided {
+  receipt: Receipt;
+  transition: Transition | null;
+}
+
+/** The answer of `seal`: the transition, the sealed PDF and the evidence file. */
+export interface Sealed {
+  transition: Transition;
+  pdf: Uint8Array;
+  evidence: Uint8Array;
+}

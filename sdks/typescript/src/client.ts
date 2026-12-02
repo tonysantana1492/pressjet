@@ -17,6 +17,7 @@ import { toBase64Input } from "./base64.js";
 import type { PressjetElement } from "./components.js";
 import { type FetchLike, type HttpRequest, type RequestOptions, send, type TransportConfig } from "./http.js";
 import { isBrowser, readEnvironment } from "./runtime.js";
+import { Signing } from "./signing.js";
 import type {
   BinaryInput,
   CheckResult,
@@ -154,6 +155,9 @@ function defaultFetch(): FetchLike {
 export class Pressjet {
   readonly #config: TransportConfig;
 
+  /** The stateless signing routes, for keeping envelopes in your own database. */
+  readonly signing: Signing;
+
   /** Creates a client; options fall back to the environment, then to the defaults. */
   constructor(options: PressjetOptions = {}) {
     const baseUrl = options.baseUrl ?? readEnvironment("PRESSJET_URL") ?? DEFAULT_BASE_URL;
@@ -167,6 +171,9 @@ export class Pressjet {
       fetch: options.fetch ?? defaultFetch(),
       userAgent: isBrowser() ? undefined : `pressjet-typescript/${VERSION}`,
     };
+    this.signing = new Signing((path, body, request) =>
+      this.#json({ method: "POST", path, accept: JSON_TYPE, body }, request),
+    );
   }
 
   /** The server origin this client talks to. */

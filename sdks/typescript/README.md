@@ -358,6 +358,44 @@ if (result.valid && result.signature === "valid" && result.documentMatches) {
 or the signature or the document contradicts it. A `signature` of `absent` or `unchecked` (signed,
 but no key to check it with) proves only what `documentMatches` says.
 
+## Signing with your own database
+
+`pressjet.signing` wraps the stateless `/v1/signing/*` routes. You store the envelope and its events
+(the source of truth); PressJet keeps nothing. Every call takes the envelope you stored and returns
+a transition `{ envelope, events, effects }`: save the new envelope and events in one transaction,
+then perform the effects. Envelopes, revisions and events are opaque; pass them back as received.
+
+```ts
+const { revision, pdf } = await pressjet.signing.prepareTemplate({ templateId: "agreement", data });
+const opened = await pressjet.signing.open({ revision, recipients: ["ana@example.com"] });
+await save(opened.envelope, opened.events, pdf); // your database
+for (const effect of opened.effects) if (effect.kind === "invite") await mail(effect.email, effect.token);
+
+// The signer follows the link: show them the view, then record what they decide.
+const view = await pressjet.signing.view({ envelope, token });
+const decided = await pressjet.signing.decide({
+  envelope,
+  token,
+  decision: {
+    action: "accept",
+    name: "Ana Ruiz",
+    revisionId: view.revisionId,
+    pdfSha256: view.pdfSha256,
+    consentVersion: view.consentVersion,
+    consent: true,
+  },
+  client: { ipAddress, userAgent },
+});
+if (decided.transition) await save(decided.transition.envelope, decided.transition.events);
+
+// An effect of kind "seal" asks for the final PDF and the evidence file.
+const sealed = await pressjet.signing.seal({ envelope, pdf });
+await save(sealed.transition.envelope, sealed.transition.events, sealed.pdf, sealed.evidence);
+```
+
+Also: `preparePdf` (your own PDF and fields), `revoke`, `void`, `voidCopy`, `effects` and `verify`
+(returns nothing; a refusal is thrown). See [docs/signing-library.md](../../docs/signing-library.md).
+
 ## Errors
 
 ```ts
@@ -367,7 +405,8 @@ try {
   await pressjet.generate(invoice);
 } catch (error) {
   if (error instanceof PressjetError) {
-    // A refusal: error.status, error.code, error.title, error.detail, error.requestId, error.retryAfter
+    // A refusal: error.status, error.code, error.title, error.detail, error.requestId, error.retryAfter,
+    // error.extensions: the problem's other members, such as max, expected, maxBytes, seq, diagnostics
     if (error.code === ErrorCode.InvalidDocument) {
       console.error(error.detail); // what is wrong and where, as a JSON Pointer such as /children/0/…
     }

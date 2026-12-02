@@ -155,4 +155,19 @@ describe.skipIf(!url || !apiKey)("integration", () => {
     expect(error).toMatchObject({ code: ErrorCode.Unauthorized, status: 401 });
     expect(error instanceof PressjetError ? error.requestId : "").not.toBe("");
   });
+  it("prepares an own PDF, opens it and views it with the first signer's token", async (context) => {
+    const info = await pressjet.info();
+    if (!info.operations?.includes("signing")) context.skip();
+    const pdf = await pressjet.generate(buildInvoice());
+    const { revision } = await pressjet.signing.preparePdf({
+      pdf,
+      fields: [{ role: "cliente", mark: "signature", page: 1, x: 72, y: 600, width: 180, height: 48 }],
+    });
+    const opened = await pressjet.signing.open({ revision, recipients: ["ana@example.test"] });
+    const invite = opened.effects.find((effect) => effect.kind === "invite");
+    expect(invite?.token).toBeTruthy();
+    const view = await pressjet.signing.view({ envelope: opened.envelope, token: invite?.token ?? "" });
+    expect(view.status).toBe("open");
+    expect(view.role).toBe("cliente");
+  });
 });
