@@ -1,4 +1,7 @@
-use pressjet::{Accessibility, Error, Html, RedactionError, Renderer};
+use pressjet::{
+    Accessibility, Error, Html, Identity, RedactionError, Renderer, Signature, Signer, StampError,
+    StampRequest,
+};
 use serde_json::json;
 
 #[test]
@@ -79,4 +82,36 @@ fn the_input_budget_is_shared_across_parts() {
     let html = Html { html: "<p/>", stylesheets: &["p {color: red}"], ..Html::default() };
     assert!(matches!(renderer.render_html(html), Err(Error::InputBudgetExceeded)));
     assert!(matches!(renderer.merge(&[b"abcdef", b"123456"]), Err(Error::InputBudgetExceeded)));
+}
+
+#[test]
+fn stamps_a_rendered_pdf_and_refuses_a_signed_one() {
+    let renderer = Renderer::default();
+    let html = r#"<!doctype html><html lang="en"><title>Memo</title><h1>Memo</h1></html>"#;
+    let pdf = renderer.render_html(Html { html, ..Html::default() }).unwrap().pdf;
+    let request = StampRequest { watermark: Some("VOIDED"), ..Default::default() };
+    let stamped = renderer.stamp(&pdf, &request).unwrap();
+    assert!(stamped.starts_with(b"%PDF-"));
+
+    let archive =
+        std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../../spec/fixtures/test-signer.p12"))
+            .unwrap();
+    let signer = Signer {
+        identity: Identity::from_pkcs12(&archive, "pressjet-test").unwrap(),
+        location: String::new(),
+        contact: String::new(),
+    };
+    let signed = renderer
+        .sign(
+            &pdf,
+            Signature {
+                name: "Author",
+                reason: "Approval",
+                signing_time: "2026-01-02T03:04:05Z",
+                certify: false,
+            },
+            &signer,
+        )
+        .unwrap();
+    assert!(matches!(renderer.stamp(&signed, &request), Err(Error::Stamp(StampError::SignedPdf))));
 }
