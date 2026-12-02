@@ -113,7 +113,7 @@ refuses to start, because every caller could sign with it, unless you also set
 | `PRESSJET_MAX_REQUEST_BYTES` | 20 MiB | Largest request body. |
 | `PRESSJET_MAX_RESPONSE_BYTES` | 64 MiB | Largest PDF or preview a job may produce. |
 | `PRESSJET_MAX_PAGES` | `200` | Pages per document (up to 2,000). |
-| `PRESSJET_MAX_NODES` | `20000` | Nodes per document. HTML may have 11 elements per node (at most 500 000). |
+| `PRESSJET_MAX_NODES` | `20000` | Nodes per document. HTML may have 6 elements per node (at most 500 000). |
 | `PRESSJET_MAX_PIXELS` | 24,000,000 | Image pixels per request, counted from image dimensions. |
 | `PRESSJET_WORKER_HEAP_MB` | `512` | Memory cap of each worker process. |
 | `PRESSJET_CACHE_BYTES` | 64 MiB | Result cache size; `0` disables it. Signed answers are never cached. |

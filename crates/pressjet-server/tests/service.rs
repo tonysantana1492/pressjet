@@ -255,7 +255,7 @@ fn html_renders_deeply_nested_plain_wrappers() {
 
 #[test]
 fn html_with_more_elements_than_the_node_limit_allows_is_refused_as_a_limit() {
-    // The harness allows 1 000 nodes, so 11 000 elements.
+    // The harness allows 1 000 nodes, so 6 000 elements.
     let server = Server::start(&[]);
     let many = "<p>x".repeat(12_000);
     let reply = server.post("/v1/html", &json!({"version": 1, "html": many}));

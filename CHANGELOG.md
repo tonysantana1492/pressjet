@@ -28,7 +28,7 @@ All notable changes are listed here. The format follows
   hundreds of formatting elements left open and re-opened by every paragraph) is refused with the
   `html_too_many_elements` diagnostic (HTTP 422). The HTML compiler grows its stack on demand, so
   deeply nested documents compile on threads with small stacks.
-- HTML with more elements than a document within the node limit can hold (11 elements per
+- HTML with more elements than a document within the node limit can hold (6 elements per
   native node of `PRESSJET_MAX_NODES`, or of the SDK renderer's `maximum_nodes`, and at most
   500 000) is refused with the `html_too_large` diagnostic, answered as `limit_exceeded` (HTTP
   422), while the markup is read instead of after it is compiled. `pressjet_html` adds

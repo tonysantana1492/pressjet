@@ -86,14 +86,14 @@ is the second and 510 nested elements fit inside it). Deeper markup stops the do
 markup explains (more than a third of the number of bytes plus 10 000, which browsers reach only when
 many formatting elements such as `<b>` stay open across blocks); that stops the document with
 `html_too_many_elements`. It also stops past the number of elements a document within the node
-limit can hold: 11 elements per native node of `PRESSJET_MAX_NODES` (the SDK uses its renderer's
+limit can hold: 6 elements per native node of `PRESSJET_MAX_NODES` (the SDK uses its renderer's
 `maximum_nodes`), and never more than 500 000 elements. That stops the document with
 `html_too_large`, which the server answers as `limit_exceeded` (422). Elements are not native
 nodes (plain wrappers, `<head>`, hidden elements, inline SVG content and spans merged into a run of
-text produce none); 11 is twice the most measured in real documents. These limits are checked as
-the markup is read, so refused markup is not parsed in full. The renderer's own nesting limit for the layout (32 levels, after plain wrappers
-are left out) applies on top of these and is reported on its own, so `/v1/check` shows it as a
-layout diagnostic.
+text produce none); 6 is twice the most measured in real documents. These limits are checked as
+the markup is read, so refused markup is not parsed in full. The renderer's own nesting limit for
+the layout (32 levels, after plain wrappers are left out) applies on top of these and is reported
+on its own, so `/v1/check` shows it as a layout diagnostic.
 
 An absolute box with a fixed-length first-page top inset can resolve against the initial
 containing block through ordinary static block ancestors. Its placement on the page and

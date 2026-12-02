@@ -54,9 +54,12 @@ pub const MAXIMUM_ELEMENTS: usize = 500_000;
 
 /// How many elements the parser may build per native node the caller allows. Elements are not
 /// native nodes: plain wrappers, `<head>`, hidden elements, inline SVG content and spans merged
-/// into a run of text produce none. The most measured over the corpus and the HTML in this
-/// repository was 5.3 per native node (an SVG sprite); this is twice that, rounded up.
-pub const ELEMENTS_PER_NODE: usize = 11;
+/// into a run of text produce none. Measured as parser nodes per native node over the fidelity
+/// corpus and every HTML document in this repository: at most 2.86 (inline SVG fixture), then
+/// 2.09 (dev page) and 1.89 (signing page); printed documents 0.38 to 1.38. This is twice the
+/// most, rounded up. An SVG sprite fragment in the docs theme (5.3) is left out: it is a partial
+/// included in other pages, not a document anyone renders.
+pub const ELEMENTS_PER_NODE: usize = 6;
 
 /// The elements the parser may build for a document limited to `maximum_nodes` native nodes.
 pub fn element_limit(maximum_nodes: usize) -> usize {
@@ -637,7 +640,7 @@ mod tests {
 
     #[test]
     fn the_element_limit_follows_the_node_limit_up_to_the_cap() {
-        assert_eq!(element_limit(20_000), 220_000);
+        assert_eq!(element_limit(20_000), 120_000);
         assert_eq!(element_limit(500_000), MAXIMUM_ELEMENTS);
         assert_eq!(element_limit(usize::MAX), MAXIMUM_ELEMENTS);
 
