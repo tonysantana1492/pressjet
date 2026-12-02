@@ -471,6 +471,8 @@ and `priorAcceptanceId`, and no name, initials, consent version or image.
 [`examples/signing/custom-ui`](../examples/signing/custom-ui) is a signer page written for the
 pilot. Its review, consent and name steps carry over. In this mode, point its requests at your own
 backend, which loads the envelope and calls `view` and `decide`.
+[`examples/signing/own-database`](../examples/signing/own-database) is a complete runnable app: a
+signer page, SQLite storage that follows the contract, and the effects, on the Python SDK.
 
 Other SDKs: [TypeScript](../sdks/typescript/README.md#signing-with-your-own-database) ·
 [Go](../sdks/go/README.md#signing-with-your-own-database) ·
