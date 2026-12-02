@@ -608,6 +608,110 @@ const SUBTABLE_INFO_BYTES: usize = 384;
 const SUBTABLE_CACHE_BYTES: usize = 1568;
 const CACHED_SUBTABLES: usize = 8;
 const MARK_SET_DIGEST_BYTES: usize = 24;
+// `ShaperData::new` builds one cache per subtable of `kern`, `kerx` and `morx` when a face loads:
+// the subtable's struct, a 512 byte class cache and up to two glyph sets. A glyph set over 16-bit
+// glyph ids takes at most 128 pages of 72 bytes and an 8 byte index entry, rounded up.
+const AAT_SUBTABLE_BYTES: usize = 128 + 512 + 2 * 12 * 1024;
+// A shape plan keeps one entry (12 bytes, up to twice that while its vector grows) for every
+// lookup index its features list, and a face keeps two plans.
+const PLAN_ENTRY_BYTES: usize = 2 * 2 * 12;
+
+/// The most subtables (and morx chains) of `kern`, `kerx` and `morx` a font may have.
+const MAXIMUM_AAT_SUBTABLES: usize = 256;
+/// The most lookup indices all the features of a font may list together, which also bounds the
+/// work of building a shape plan.
+const MAXIMUM_FEATURE_LOOKUPS: usize = 16_384;
+
+/// What a font's layout tables ask the shaper to build: the subtables (and chains) of the AAT
+/// tables, and the lookup indices listed by all GSUB and GPOS features, shared feature tables
+/// and feature variations included. Counting stops a little past the limits.
+fn layout_counts(font: &skrifa::FontRef) -> (usize, usize) {
+    use skrifa::raw::{FontData, Offset, TableProvider};
+
+    let mut aat = 0usize;
+    let room = |count: &mut usize| {
+        *count += 1;
+        *count <= MAXIMUM_AAT_SUBTABLES
+    };
+
+    if let Ok(kern) = font.kern() {
+        for _ in kern.subtables() {
+            if !room(&mut aat) {
+                break;
+            }
+        }
+    }
+
+    if let Ok(kerx) = font.kerx() {
+        for _ in kerx.subtables().iter() {
+            if !room(&mut aat) {
+                break;
+            }
+        }
+    }
+
+    if let Ok(morx) = font.morx() {
+        'chains: for chain in morx.chains().iter() {
+            if !room(&mut aat) {
+                break;
+            }
+
+            let Ok(chain) = chain else { continue };
+
+            for _ in chain.subtables().iter() {
+                if !room(&mut aat) {
+                    break 'chains;
+                }
+            }
+        }
+    }
+
+    // The number of lookup indices of the Feature table `offset` bytes into `data`.
+    let indices = |data: FontData, offset: usize| {
+        data.split_off(offset)
+            .and_then(|feature| feature.read_at::<u16>(2).ok())
+            .map_or(0, usize::from)
+    };
+    let mut entries = 0usize;
+
+    macro_rules! features {
+        ($table:expr) => {
+            if let Ok(table) = $table {
+                if let Ok(list) = table.feature_list() {
+                    for record in list.feature_records() {
+                        entries += indices(list.offset_data(), record.feature_offset().to_usize());
+                    }
+                }
+
+                if let Some(Ok(variations)) = table.feature_variations() {
+                    for record in variations.feature_variation_records() {
+                        let Some(Ok(substitution)) =
+                            record.feature_table_substitution(variations.offset_data())
+                        else {
+                            continue;
+                        };
+
+                        for alternate in substitution.substitutions() {
+                            entries += indices(
+                                substitution.offset_data(),
+                                alternate.alternate_feature_offset().to_usize(),
+                            );
+                        }
+
+                        if entries > MAXIMUM_FEATURE_LOOKUPS {
+                            break;
+                        }
+                    }
+                }
+            }
+        };
+    }
+
+    features!(font.gsub());
+    features!(font.gpos());
+
+    (aat, entries)
+}
 
 /// The largest layout tables whose shaping data a font may make the shaper build, in bytes. Real
 /// fonts, including large Noto families, use a small fraction of it.
@@ -675,7 +779,11 @@ fn layout_bound(font: &skrifa::FontRef) -> usize {
             total.saturating_add(usize::from(sets.mark_glyph_set_count()) * MARK_SET_DIGEST_BYTES);
     }
 
+    let (aat, entries) = layout_counts(font);
+
     total
+        .saturating_add(aat.saturating_mul(AAT_SUBTABLE_BYTES))
+        .saturating_add(entries.saturating_mul(PLAN_ENTRY_BYTES))
 }
 
 /// Recently used faces, oldest first, evicted by count and by the bytes they are charged.
@@ -740,7 +848,11 @@ fn cached_face(
 /// whose license forbids embedding them in a document are refused.
 fn describe(data: &[u8]) -> Result<(String, f32, bool), String> {
     let face = skrifa::FontRef::new(data).map_err(|_| "a font could not be read")?;
-    if layout_bound(&face) > MAXIMUM_LAYOUT_BYTES {
+    let (aat, entries) = layout_counts(&face);
+    if aat > MAXIMUM_AAT_SUBTABLES
+        || entries > MAXIMUM_FEATURE_LOOKUPS
+        || layout_bound(&face) > MAXIMUM_LAYOUT_BYTES
+    {
         return Err("the font's layout tables are too large".into());
     }
     let os2 = face.os2().ok();
@@ -972,8 +1084,12 @@ mod tests {
         assert_eq!(glyphs(&second), glyphs(&fresh));
     }
 
-    /// Replaces a font's GPOS table, rebuilding the table directory.
     fn with_gpos(font: &[u8], gpos: &[u8]) -> Vec<u8> {
+        with_table(font, *b"GPOS", gpos)
+    }
+
+    /// Replaces or adds a font's table, rebuilding the table directory.
+    fn with_table(font: &[u8], replaced: [u8; 4], table: &[u8]) -> Vec<u8> {
         let count = usize::from(u16::from_be_bytes([font[4], font[5]]));
         let mut tables: Vec<([u8; 4], Vec<u8>)> = (0..count)
             .map(|i| {
@@ -982,9 +1098,9 @@ mod tests {
                 let length = u32::from_be_bytes(record[12..16].try_into().unwrap()) as usize;
                 (record[..4].try_into().unwrap(), font[offset..offset + length].to_vec())
             })
-            .filter(|(tag, _)| tag != b"GPOS")
+            .filter(|(tag, _)| *tag != replaced)
             .collect();
-        tables.push((*b"GPOS", gpos.to_vec()));
+        tables.push((replaced, table.to_vec()));
         tables.sort_by_key(|(tag, _)| *tag);
 
         let mut out = font[..4].to_vec();
@@ -1022,6 +1138,89 @@ mod tests {
         list.extend(be(&[2, 18, 4, 0, 24, 24, 1, 1, 0, 1, 1, 36, 2, 0]));
         [be(&[1, 0, 10, (10 + script.len()) as u16, list_at as u16]), script, feature, list]
             .concat()
+    }
+
+    fn be(values: &[u16]) -> Vec<u8> {
+        values.iter().flat_map(|v| v.to_be_bytes()).collect()
+    }
+
+    fn be32(values: &[u32]) -> Vec<u8> {
+        values.iter().flat_map(|v| v.to_be_bytes()).collect()
+    }
+
+    /// An OpenType `kern` table of `n` six-byte subtables.
+    fn kern_v0(n: usize) -> Vec<u8> {
+        [be(&[0, n as u16]), (0..n).flat_map(|_| be(&[0, 6, 1])).collect()].concat()
+    }
+
+    /// An Apple `kern` table of `n` eight-byte subtables.
+    fn kern_apple(n: usize) -> Vec<u8> {
+        [be32(&[0x0001_0000, n as u32]), (0..n).flat_map(|_| be32(&[8, 0])).collect()].concat()
+    }
+
+    /// A `kerx` table of `n` header-only subtables.
+    fn kerx(n: usize) -> Vec<u8> {
+        [be(&[2, 0]), be32(&[n as u32]), (0..n).flat_map(|_| be32(&[12, 0, 0])).collect()].concat()
+    }
+
+    /// A `morx` table of one chain of `n` header-only subtables.
+    fn morx(n: usize) -> Vec<u8> {
+        [
+            be(&[2, 0]),
+            be32(&[1, 1, 16 + 12 * n as u32, 0, n as u32]),
+            (0..n).flat_map(|_| be32(&[12, 0, 1])).collect(),
+        ]
+        .concat()
+    }
+
+    /// A GPOS table of seven features that share one feature table listing lookup 0 `listed`
+    /// times, each of them used by the default language system.
+    fn shared_features(listed: usize) -> Vec<u8> {
+        let tags = ["kern", "mark", "mkmk", "curs", "dist", "abvm", "blwm"];
+        let script =
+            [be(&[1]), b"DFLT".to_vec(), be(&[8, 4, 0, 0, 0xFFFF, 7, 0, 1, 2, 3, 4, 5, 6])]
+                .concat();
+        let mut features = be(&[7]);
+        for tag in tags {
+            features.extend(tag.as_bytes());
+            features.extend(be(&[44]));
+        }
+        features.extend(be(&[0, listed as u16]));
+        features.extend((0..listed).flat_map(|_| 0u16.to_be_bytes()));
+        let mut list = be(&[1, 4, 2, 0, 8]);
+        list.extend((0..8).flat_map(|_| 22u16.to_be_bytes()));
+        list.extend(be(&[2, 18, 4, 0, 24, 24, 1, 1, 0, 1, 1, 36, 2, 0]));
+        let list_at = 10 + script.len() + features.len();
+
+        [be(&[1, 0, 10, (10 + script.len()) as u16, list_at as u16]), script, features, list]
+            .concat()
+    }
+
+    fn refused(font: Vec<u8>) -> bool {
+        super::read_added(font, None, None, None).err().as_deref()
+            == Some("the font's layout tables are too large")
+    }
+
+    #[test]
+    fn fonts_with_too_many_kerning_subtables_or_feature_lookups_are_refused() {
+        let archivo = include_bytes!("../fonts/Archivo_400Regular.ttf");
+
+        assert!(refused(with_table(archivo, *b"kern", &kern_v0(300))));
+        assert!(refused(with_table(archivo, *b"kern", &kern_apple(300))));
+        assert!(refused(with_table(archivo, *b"kerx", &kerx(300))));
+        assert!(refused(with_table(archivo, *b"morx", &morx(300))));
+        assert!(refused(with_gpos(archivo, &shared_features(3_000))));
+
+        // Moderate numbers of them are read.
+        for font in [
+            with_table(archivo, *b"kern", &kern_v0(200)),
+            with_table(archivo, *b"kern", &kern_apple(200)),
+            with_table(archivo, *b"kerx", &kerx(200)),
+            with_table(archivo, *b"morx", &morx(200)),
+            with_gpos(archivo, &shared_features(1_000)),
+        ] {
+            assert!(super::read_added(font, None, None, None).is_ok());
+        }
     }
 
     #[test]
@@ -1106,6 +1305,21 @@ mod tests {
         assert!(held <= bound, "{held} > {bound}");
         // And the bound is not wildly above it, which would refuse fonts for nothing.
         assert!(held * 2 >= bound, "{held} * 2 < {bound}");
+
+        // Legacy kerning subtables and shape plans built from shared feature tables.
+        for font in [
+            with_table(archivo, *b"kern", &kern_v0(200)),
+            with_table(archivo, *b"kern", &kern_apple(200)),
+            with_table(archivo, *b"kerx", &kerx(200)),
+            with_table(archivo, *b"morx", &morx(200)),
+            with_gpos(archivo, &shared_features(2_000)),
+        ] {
+            let font: Arc<[u8]> = Arc::from(font);
+            let bound = super::layout_bound(&skrifa::FontRef::new(&font).unwrap());
+            let held = retained_after_shaping(&font);
+
+            assert!(held <= bound, "{held} > {bound}");
+        }
 
         for data in [
             &include_bytes!("../fonts/Archivo_400Regular.ttf")[..],
