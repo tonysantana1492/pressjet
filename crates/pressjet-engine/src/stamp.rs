@@ -1,6 +1,8 @@
 //! Stamping: images, text and a watermark painted onto an unsigned PDF, in boxes measured on
 //! the page as `rasterize` draws it.
 
+mod image;
+mod paint;
 mod source;
 #[cfg(test)]
 mod tests;
@@ -90,7 +92,72 @@ pub fn stamp(
         return Err(StampError::LimitExceeded);
     }
     check_marks(request, &source)?;
-    todo!("painting arrives with the next task")
+    let source::Source { mut document, pages } = source;
+
+    let mut pixels_left = limits.maximum_pixels;
+    let mut images = Vec::with_capacity(request.images.len());
+    for (index, png) in request.images.iter().enumerate() {
+        let used = request.marks.iter().any(|mark| mark.content == StampContent::Image(index));
+        images.push(if used {
+            Some(image::embed(&mut document, png, &mut pixels_left)?)
+        } else {
+            image::decode(png, &mut pixels_left)?;
+            None
+        });
+    }
+    if request.watermark.is_some() {
+        todo!("the watermark arrives with the next task")
+    }
+
+    let mut forms = vec![Vec::new(); pages.len()];
+    for mark in request.marks {
+        let index = mark.page - 1;
+        let picture = match mark.content {
+            StampContent::Image(image) => images.get(image).and_then(Option::as_ref),
+            StampContent::Text(_) => todo!("text marks arrive with the next task"),
+        };
+        let picture = picture.ok_or(StampError::InvalidMark)?;
+        let form = image_form(&mut document, picture, mark.width, mark.height);
+        forms[index].push((form, paint::placement(&pages[index], mark.x, mark.y, mark.height)));
+    }
+    for (page, forms) in pages.iter().zip(&forms) {
+        if !forms.is_empty() {
+            paint::append(&mut document, page.id, forms)?;
+        }
+    }
+
+    let mut bytes = Vec::new();
+    document.save_to(&mut bytes).map_err(|_| StampError::WriteFailed)?;
+    if bytes.len() > limits.maximum_response_bytes {
+        return Err(StampError::LimitExceeded);
+    }
+    Ok(bytes)
+}
+
+/// A form of the box's size holding the image scaled to fit it, centred.
+fn image_form(
+    document: &mut lopdf::Document,
+    picture: &image::Embedded,
+    width: f32,
+    height: f32,
+) -> lopdf::ObjectId {
+    let (image_width, image_height) = (picture.width as f32, picture.height as f32);
+    let scale = (width / image_width).min(height / image_height);
+    let (drawn_width, drawn_height) = (image_width * scale, image_height * scale);
+    let mut content = String::from("q ");
+    for value in [
+        drawn_width,
+        0.0,
+        0.0,
+        drawn_height,
+        (width - drawn_width) / 2.0,
+        (height - drawn_height) / 2.0,
+    ] {
+        paint::push_number(&mut content, value);
+    }
+    content.push_str("cm /Im Do Q\n");
+    let resources = lopdf::dictionary! { "XObject" => lopdf::dictionary! { "Im" => picture.id } };
+    paint::form(document, width, height, resources, content.into_bytes())
 }
 
 fn check_marks(request: &StampRequest<'_>, source: &source::Source) -> Result<(), StampError> {

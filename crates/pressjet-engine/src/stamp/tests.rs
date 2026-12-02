@@ -70,9 +70,9 @@ fn xfa_fixture() -> Vec<u8> {
 }
 
 fn png(width: u32, height: u32, rgba: [u8; 4]) -> Vec<u8> {
-    let image = image::RgbaImage::from_pixel(width, height, image::Rgba(rgba));
+    let image = ::image::RgbaImage::from_pixel(width, height, ::image::Rgba(rgba));
     let mut bytes = Vec::new();
-    image.write_to(&mut std::io::Cursor::new(&mut bytes), image::ImageFormat::Png).unwrap();
+    image.write_to(&mut std::io::Cursor::new(&mut bytes), ::image::ImageFormat::Png).unwrap();
     bytes
 }
 
@@ -201,4 +201,358 @@ fn refuses_pdfs_that_are_encrypted_or_need_repair() {
         trailer << /Root 1 0 R >>\n%%EOF\n";
     assert!(Document::load_mem(broken).unwrap().xref_recovery.is_some());
     assert_eq!(with(broken), Err(StampError::InvalidPdf));
+}
+
+const MAGENTA: [u8; 4] = [255, 0, 255, 255];
+
+fn image_mark(x: f32, y: f32, width: f32, height: f32, index: usize) -> StampMark {
+    StampMark { page: 1, x, y, width, height, content: StampContent::Image(index) }
+}
+
+fn stamp_images(pdf: &[u8], images: &[&[u8]], marks: &[StampMark]) -> Vec<u8> {
+    stamp(pdf, &StampRequest { images, marks, watermark: None }, &LIMITS).unwrap()
+}
+
+/// Page 1 as `rasterize` draws it at `scale`.
+fn shown(pdf: &[u8], scale: f32) -> ::image::RgbaImage {
+    let preview =
+        crate::raster::rasterize(pdf, Some(&serde_json::json!({"scale": scale})), &LIMITS).unwrap();
+    ::image::load_from_memory(&preview.pages[0].png).unwrap().to_rgba8()
+}
+
+fn near(pixel: [u8; 4], colour: [u8; 4]) -> bool {
+    pixel.iter().zip(colour).all(|(&got, want)| got.abs_diff(want) <= 6)
+}
+
+fn pixel_at(image: &::image::RgbaImage, scale: f32, (x, y): (f32, f32)) -> [u8; 4] {
+    image.get_pixel((x * scale) as u32, (y * scale) as u32).0
+}
+
+/// The box's centre shows `colour` and the points 3 points outside each edge's midpoint do not.
+#[track_caller]
+fn assert_box(
+    image: &::image::RgbaImage,
+    scale: f32,
+    (x, y, width, height): (f32, f32, f32, f32),
+    colour: [u8; 4],
+) {
+    let centre = (x + width / 2.0, y + height / 2.0);
+    let pixel = pixel_at(image, scale, centre);
+    assert!(near(pixel, colour), "centre {centre:?} is {pixel:?}, not {colour:?}");
+    for outside in [
+        (x - 3.0, centre.1),
+        (x + width + 3.0, centre.1),
+        (centre.0, y - 3.0),
+        (centre.0, y + height + 3.0),
+    ] {
+        let pixel = pixel_at(image, scale, outside);
+        assert!(!near(pixel, colour), "{outside:?} outside the box is {colour:?}");
+    }
+}
+
+fn page_id(doc: &Document) -> lopdf::ObjectId {
+    doc.get_pages()[&1]
+}
+
+fn with_content(doc: &mut Document, content: &[u8]) {
+    let contents = doc.add_object(Stream::new(dictionary! {}, content.to_vec()));
+    let page = page_id(doc);
+    doc.get_dictionary_mut(page).unwrap().set("Contents", contents);
+}
+
+fn crc32(bytes: &[u8]) -> u32 {
+    let mut crc = !0u32;
+    for &byte in bytes {
+        crc ^= u32::from(byte);
+        for _ in 0..8 {
+            crc = if crc & 1 == 1 { (crc >> 1) ^ 0xEDB8_8320 } else { crc >> 1 };
+        }
+    }
+    !crc
+}
+
+/// A PNG written chunk by chunk, for the colour types the `image` encoder cannot write.
+/// `header` is the IHDR's bit depth, colour type and interlace method; `rows` the unfiltered
+/// scanlines, each led by its filter byte.
+fn handmade_png(
+    width: u32,
+    height: u32,
+    header: [u8; 3],
+    palette: Option<&[u8]>,
+    rows: Vec<u8>,
+) -> Vec<u8> {
+    let mut png = b"\x89PNG\r\n\x1a\n".to_vec();
+    let mut chunk = |kind: &[u8; 4], data: &[u8]| {
+        png.extend((data.len() as u32).to_be_bytes());
+        let start = png.len();
+        png.extend(kind);
+        png.extend(data);
+        let crc = crc32(&png[start..]);
+        png.extend(crc.to_be_bytes());
+    };
+    let mut ihdr = Vec::new();
+    ihdr.extend(width.to_be_bytes());
+    ihdr.extend(height.to_be_bytes());
+    ihdr.extend([header[0], header[1], 0, 0, header[2]]);
+    chunk(b"IHDR", &ihdr);
+    if let Some(palette) = palette {
+        chunk(b"PLTE", palette);
+    }
+    let mut zlib = Stream::new(dictionary! {}, rows);
+    zlib.compress().unwrap();
+    assert!(zlib.dict.has(b"Filter"), "the scanlines must compress");
+    chunk(b"IDAT", &zlib.content);
+    chunk(b"IEND", &[]);
+    png
+}
+
+#[test]
+fn image_marks_land_where_rasterize_shows_them() {
+    let image = png(8, 8, MAGENTA);
+    for (rotation, unit) in [(0, 1.0), (90, 1.0), (180, 1.0), (270, 1.0), (0, 2.0), (90, 2.0)] {
+        let marks = [StampMark {
+            page: 1,
+            x: 40.0,
+            y: 30.0,
+            width: 60.0,
+            height: 60.0,
+            content: StampContent::Image(0),
+        }];
+        let out = stamp(
+            &fixture(rotation, unit),
+            &StampRequest { images: &[&image], marks: &marks, watermark: None },
+            &LIMITS,
+        )
+        .unwrap();
+        assert_box(&shown(&out, 2.0), 2.0, (40.0, 30.0, 60.0, 60.0), MAGENTA);
+    }
+}
+
+#[test]
+fn an_image_keeps_its_proportions_and_transparency() {
+    // 40×10 image in a 60×60 box: drawn 60×15, centred, so the box's top and bottom stay
+    // page-coloured.
+    let wide = png(40, 10, MAGENTA);
+    // Top half magenta, bottom half cyan: the image is drawn upright, not mirrored.
+    let mut halves = ::image::RgbaImage::from_pixel(8, 8, ::image::Rgba(MAGENTA));
+    for (_, y, pixel) in halves.enumerate_pixels_mut() {
+        if y >= 4 {
+            *pixel = ::image::Rgba([0, 255, 255, 255]);
+        }
+    }
+    let mut upright = Vec::new();
+    halves.write_to(&mut std::io::Cursor::new(&mut upright), ::image::ImageFormat::Png).unwrap();
+    for rotation in [0, 90, 180, 270] {
+        let out = stamp_images(
+            &fixture(rotation, 1.0),
+            &[&wide],
+            &[image_mark(40.0, 30.0, 60.0, 60.0, 0)],
+        );
+        let image = shown(&out, 2.0);
+        assert!(near(pixel_at(&image, 2.0, (70.0, 60.0)), MAGENTA));
+        assert!(!near(pixel_at(&image, 2.0, (70.0, 35.0)), MAGENTA));
+        assert!(!near(pixel_at(&image, 2.0, (70.0, 85.0)), MAGENTA));
+        assert_box(&image, 2.0, (40.0, 52.5, 60.0, 15.0), MAGENTA);
+
+        let out = stamp_images(
+            &fixture(rotation, 1.0),
+            &[&upright],
+            &[image_mark(40.0, 30.0, 60.0, 60.0, 0)],
+        );
+        let image = shown(&out, 2.0);
+        assert!(near(pixel_at(&image, 2.0, (55.0, 45.0)), MAGENTA), "rotation {rotation}");
+        assert!(
+            near(pixel_at(&image, 2.0, (55.0, 75.0)), [0, 255, 255, 255]),
+            "rotation {rotation}"
+        );
+    }
+
+    let clear = png(8, 8, [255, 0, 255, 0]);
+    let out = stamp_images(&fixture(0, 1.0), &[&clear], &[image_mark(40.0, 30.0, 60.0, 60.0, 0)]);
+    assert!(shown(&out, 2.0) == shown(&fixture(0, 1.0), 2.0), "a clear image changed pixels");
+}
+
+#[test]
+fn marks_ignore_the_page_graphics_state() {
+    let pdf =
+        build(0, 1.0, |doc, _| with_content(doc, b"q 3 0 0 3 50 50 cm 0 0 1 rg 0 0 5 5 re f"));
+    let image = png(8, 8, MAGENTA);
+    let out = stamp_images(&pdf, &[&image], &[image_mark(40.0, 30.0, 60.0, 60.0, 0)]);
+    assert_box(&shown(&out, 2.0), 2.0, (40.0, 30.0, 60.0, 60.0), MAGENTA);
+}
+
+#[test]
+fn marks_follow_inherited_page_attributes() {
+    let pdf = build(0, 1.0, |doc, _| {
+        let page = page_id(doc);
+        let parent = doc.get_dictionary(page).unwrap().get(b"Parent").unwrap().as_reference();
+        let parent = parent.unwrap();
+        let green = doc.add_object(Stream::new(
+            dictionary! {
+                "Type" => "XObject", "Subtype" => "Form",
+                "BBox" => vec![0.into(), 0.into(), 260.into(), 200.into()],
+            },
+            b"0 0.6 0 rg 150 10 40 40 re f".to_vec(),
+        ));
+        let pages = doc.get_dictionary_mut(parent).unwrap();
+        pages.set("MediaBox", vec![0.into(), 0.into(), 260.into(), 200.into()]);
+        pages.set("Rotate", 90);
+        pages.set("Resources", dictionary! { "XObject" => dictionary! { "Fm0" => green } });
+        let page_dict = doc.get_dictionary_mut(page).unwrap();
+        for key in [b"MediaBox".as_slice(), b"CropBox", b"Rotate", b"UserUnit", b"Resources"] {
+            page_dict.remove(key);
+        }
+        with_content(doc, b"/Fm0 Do");
+    });
+    let image = png(8, 8, MAGENTA);
+    let out = stamp_images(&pdf, &[&image], &[image_mark(40.0, 30.0, 60.0, 60.0, 0)]);
+    let shown = shown(&out, 2.0);
+    assert_eq!(shown.dimensions(), (400, 520), "the page is drawn turned");
+    assert_box(&shown, 2.0, (40.0, 30.0, 60.0, 60.0), MAGENTA);
+    // The page's own content still finds its inherited resources.
+    assert_box(&shown, 2.0, (10.0, 150.0, 40.0, 40.0), [0, 153, 0, 255]);
+}
+
+#[test]
+fn marks_follow_a_shifted_media_box() {
+    let pdf = build(0, 1.0, |doc, _| {
+        let page = page_id(doc);
+        let page = doc.get_dictionary_mut(page).unwrap();
+        page.set("MediaBox", vec![100.into(), 50.into(), 360.into(), 250.into()]);
+        page.remove(b"CropBox");
+    });
+    let image = png(8, 8, MAGENTA);
+    let out = stamp_images(&pdf, &[&image], &[image_mark(40.0, 30.0, 60.0, 60.0, 0)]);
+    let shown = shown(&out, 2.0);
+    assert_eq!(shown.dimensions(), (520, 400));
+    assert_box(&shown, 2.0, (40.0, 30.0, 60.0, 60.0), MAGENTA);
+}
+
+#[test]
+fn stamping_twice_keeps_both_marks() {
+    let image = png(8, 8, MAGENTA);
+    let once = stamp_images(&fixture(0, 1.0), &[&image], &[image_mark(20.0, 20.0, 60.0, 60.0, 0)]);
+    let twice = stamp_images(&once, &[&image], &[image_mark(120.0, 20.0, 60.0, 60.0, 0)]);
+    let shown = shown(&twice, 2.0);
+    assert_box(&shown, 2.0, (20.0, 20.0, 60.0, 60.0), MAGENTA);
+    assert_box(&shown, 2.0, (120.0, 20.0, 60.0, 60.0), MAGENTA);
+}
+
+#[test]
+fn embeds_every_png_colour_type() {
+    let (width, height) = (16, 16);
+    // Palette: index 1 is the colour shown, index 0 is never used.
+    let rows = (0..height).flat_map(|_| std::iter::once(0).chain([1; 16])).collect();
+    let palette = handmade_png(width, height, [8, 3, 0], Some(&[255, 255, 0, 0, 160, 0]), rows);
+
+    let deep = ::image::ImageBuffer::<::image::Rgb<u16>, _>::from_pixel(
+        width,
+        height,
+        ::image::Rgb([0, 128 * 257, 255 * 257]),
+    );
+    let mut deep_rgb = Vec::new();
+    deep.write_to(&mut std::io::Cursor::new(&mut deep_rgb), ::image::ImageFormat::Png).unwrap();
+
+    let grey = ::image::ImageBuffer::<::image::LumaA<u8>, _>::from_pixel(
+        width,
+        height,
+        ::image::LumaA([0, 128]),
+    );
+    let mut grey_alpha = Vec::new();
+    grey.write_to(&mut std::io::Cursor::new(&mut grey_alpha), ::image::ImageFormat::Png).unwrap();
+
+    // Adam7: the seven passes as (x start, y start, x step, y step).
+    let mut rows = Vec::new();
+    for (x0, y0, dx, dy) in [
+        (0, 0, 8, 8),
+        (4, 0, 8, 8),
+        (0, 4, 4, 8),
+        (2, 0, 4, 4),
+        (0, 2, 2, 4),
+        (1, 0, 2, 2),
+        (0, 1, 1, 2),
+    ] {
+        let columns = (width - x0).div_ceil(dx);
+        let lines = (height - y0).div_ceil(dy);
+        let scanline = std::iter::once(0).chain([200, 100, 0].repeat(columns as usize));
+        rows.extend(scanline.cycle().take(lines as usize * (1 + 3 * columns as usize)));
+    }
+    let interlaced = handmade_png(width, height, [8, 2, 1], None, rows);
+
+    for (png, colour) in [
+        (palette, [0, 160, 0, 255]),
+        (deep_rgb, [0, 128, 255, 255]),
+        (grey_alpha, [127, 127, 127, 255]),
+        (interlaced, [200, 100, 0, 255]),
+    ] {
+        assert!(::image::load_from_memory(&png).is_ok(), "the fixture must be a valid PNG");
+        let out = stamp_images(&fixture(0, 1.0), &[&png], &[image_mark(40.0, 30.0, 60.0, 60.0, 0)]);
+        assert_box(&shown(&out, 2.0), 2.0, (40.0, 30.0, 60.0, 60.0), colour);
+    }
+}
+
+#[test]
+fn refuses_images_outside_the_limits() {
+    let with = |images: &[&[u8]], limits: &Limits| {
+        stamp(
+            &fixture(0, 1.0),
+            &StampRequest {
+                images,
+                marks: &[image_mark(40.0, 30.0, 60.0, 60.0, 0)],
+                watermark: None,
+            },
+            limits,
+        )
+    };
+
+    let mut jpeg = Vec::new();
+    ::image::RgbImage::from_pixel(8, 8, ::image::Rgb([255, 0, 255]))
+        .write_to(&mut std::io::Cursor::new(&mut jpeg), ::image::ImageFormat::Jpeg)
+        .unwrap();
+    assert_eq!(with(&[&jpeg], &LIMITS), Err(StampError::InvalidImage));
+
+    // A valid PNG followed by enough bytes to pass 128 KiB.
+    let mut heavy = png(8, 8, MAGENTA);
+    heavy.resize(129 * 1024, 0);
+    assert_eq!(with(&[&heavy], &LIMITS), Err(StampError::InvalidImage));
+    let mut at_limit = png(8, 8, MAGENTA);
+    at_limit.resize(MAX_STAMP_IMAGE_BYTES, 0);
+    assert!(with(&[&at_limit], &LIMITS).is_ok());
+
+    assert_eq!(with(&[&png(1001, 1000, MAGENTA)], &LIMITS), Err(StampError::InvalidImage));
+    let square = png(1000, 1000, MAGENTA);
+    assert!(with(&[&square], &LIMITS).is_ok());
+    let few_pixels = Limits { maximum_pixels: 1_500_000, ..LIMITS };
+    assert_eq!(with(&[&square, &square], &few_pixels), Err(StampError::LimitExceeded));
+    // An image no mark uses still counts.
+    assert_eq!(with(&[&square, &jpeg], &LIMITS), Err(StampError::InvalidImage));
+
+    let small = png(8, 8, MAGENTA);
+    let many = vec![small.as_slice(); MAX_STAMP_IMAGES + 1];
+    assert_eq!(with(&many, &LIMITS), Err(StampError::LimitExceeded));
+    assert!(with(&many[..MAX_STAMP_IMAGES], &LIMITS).is_ok());
+}
+
+#[test]
+fn the_stamped_pdf_is_still_stampable_and_mergeable() {
+    let image = png(8, 8, MAGENTA);
+    for rotation in [0, 90] {
+        let pdf = fixture(rotation, 1.0);
+        let out = stamp_images(&pdf, &[&image], &[image_mark(40.0, 30.0, 60.0, 60.0, 0)]);
+        let document = crate::merge::load(&out).unwrap();
+        assert_eq!(document.get_pages().len(), crate::merge::load(&pdf).unwrap().get_pages().len());
+        assert!(crate::merge::merge_pdf_slices(&[&out, &out], &LIMITS).is_ok());
+        assert!(
+            stamp(
+                &out,
+                &StampRequest {
+                    images: &[&image],
+                    marks: &[image_mark(1.0, 1.0, 9.0, 9.0, 0)],
+                    watermark: None
+                },
+                &LIMITS
+            )
+            .is_ok()
+        );
+    }
 }

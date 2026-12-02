@@ -13,7 +13,6 @@ const MIN_PAGE_SIDE: f64 = 1.0;
 const MAX_PAGE_SIDE: f64 = 14_400.0;
 
 /// One page as `rasterize` shows it.
-#[expect(dead_code, reason = "painting reads the page id and transform")]
 pub(super) struct Page {
     pub id: ObjectId,
     /// The displayed width and height in points.
@@ -24,7 +23,6 @@ pub(super) struct Page {
     pub to_user: [f32; 6],
 }
 
-#[expect(dead_code, reason = "painting reads the document")]
 pub(super) struct Source {
     pub document: Document,
     pub pages: Vec<Page>,
