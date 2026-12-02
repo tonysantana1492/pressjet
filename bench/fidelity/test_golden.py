@@ -68,7 +68,7 @@ FAKE_RENDERER = textwrap.dedent("""\
         scene["tree"] = {{"children": ["a different tree"]}}  # the same look, another compiled document
     elif MODE == "random_tree" and out is None:  # only the compiled tree varies
         scene["tree"] = {{"nonce": os.urandom(8).hex()}}
-    if MODE == "bytes":
+    if MODE in ("bytes", "bytes_compile_fails"):
         scene["producer"] = "a different producer string"
     elif MODE == "noise":
         # Scattered single-pixel differences along word edges, as antialiasing produces.
