@@ -152,7 +152,8 @@ When a mixed workload needs a latency target, `PRESSJET_SHORT_JOB_WAIT_MS` lets 
 ## Observability
 
 - **Access log.** Each request writes one JSON line: time, request id, key id, operation, status,
-  duration and sizes. Document content is never logged.
+  duration and sizes. A signing request also names its `signingOperation` (`view`, `seal`, ...); that
+  field is in the log only, not a metrics label. Document content is never logged.
 - **Request ids.** A safe `X-Request-Id` from the caller is kept, otherwise one is made; it is in the
   response header, the access log and every error body.
 - **Metrics.** With `PRESSJET_METRICS_TOKEN` set, `GET /metrics` serves Prometheus text: requests by
@@ -196,6 +197,9 @@ key ring. Without one, all ten routes answer `501 signing_keys_not_configured` a
 `signing` out of its operations. `seal` and `void-copy` also need the certificate of
 [Signing](#signing) and otherwise answer `501 signing_not_configured`.
 
+This is an example: generate your own; never use this one. It is public, so anyone can forge envelopes
+sealed with it.
+
 ```json
 {
   "current": "2026-12",
@@ -214,8 +218,10 @@ openssl rand -base64 32 | tr '+/' '-_' | tr -d '='
 
 `current` names the key that seals and issues invitations; it must be one of `keys`. A key id has 1 to 32
 letters, digits, `.`, `_` or `-`, and the ring holds at most 32 keys and 64 KiB. A start fails, naming the
-variable, when both variables are set, when the value is blank or not Unicode, when the file cannot be
-read or when the ring is invalid, including a repeated key id. The ring is read at start, so a change
+variable and the reason (never key material), when both variables are set, when the value is blank or not
+Unicode, when the file cannot be read or when the ring is invalid: a repeated or malformed key id, a secret
+that is not 32 bytes, a `current` that is not in `keys`, more than 32 keys, or text that is not the JSON
+above. The ring is read at start, so a change
 needs a restart. Keep it with the server's other secrets and away from the database that stores the
 envelopes: the guarantee that a stored envelope was not edited depends on it.
 
@@ -223,10 +229,13 @@ envelopes: the guarantee that a stored envelope was not edited depends on it.
 existing one are sealed with the new key, while envelopes sealed with the old key still verify. Keep the old
 key id until no stored envelope names it in `seal.kid` or `tokenKid`, and until its pending invitations have
 been used or have expired, then remove it. An envelope whose key was removed is refused with
-`envelope_seal_invalid`.
+`envelope_seal_invalid`. Removing a key id that an envelope's `tokenKid` still names makes `effects` for
+that envelope fail with `501 signing_keys_not_configured`, because its invitations can no longer be
+checked.
 
 **Who may call.** Secret keys with the `signing` permission; see [API keys](#api-keys). A server's keys
-share one trust domain: any key with `signing` can operate on any envelope. A request is limited by
+share one trust domain: any key with `signing` can operate on any envelope. It also lets that key prepare any template in the
+registry, even one whose explicit list lacks `template-render`. A request is limited by
 `PRESSJET_MAX_REQUEST_BYTES` like any other, and the signing routes set no limit of their own. PDFs may be
 16 MiB and drawn images 128 KiB. A 16 MiB PDF is 21.3 MiB as base64, so the default 20 MiB fits PDFs up to
 about 14 MiB. The largest `seal`, with 64 images, is about 32 MiB, so set `PRESSJET_MAX_REQUEST_BYTES` to
@@ -234,6 +243,15 @@ about 14 MiB. The largest `seal`, with 64 images, is about 32 MiB, so set `PRESS
 
 Template preparation needs a template registry (`PRESSJET_TEMPLATE_DIR`); without one, or for an unknown
 template, `prepare` answers 404. Every signing answer is `Cache-Control: private, no-store`.
+
+**Clock.** The server stamps every change with its own `SystemTime::now()`, and an envelope never accepts
+an instant earlier than one it already records. A clock that steps back, or skew between replicas, answers
+`409 clock_behind` on the next change. Run NTP on every replica. The refusal is transient: repeat the
+request once the skew has passed.
+
+**Load.** Every signing call, including each signer-page `view`, takes a worker slot and counts toward
+`PRESSJET_MAX_QUEUE`, `503 server_busy` and the per-key `maxConcurrent`. To keep signer traffic from
+crowding out rendering (or the reverse), give signing its own key with its own `maxConcurrent`.
 
 ## Verification codes
 

@@ -18,8 +18,8 @@ All notable changes are listed here. The format follows
   fields with `pdf_has_form_fields`.
 - Add `stamp` to the `pressjet-engine` crate and `Renderer::stamp` to the Rust SDK.
 - Add `stamp` to the TypeScript, Go, PHP and Python SDKs.
-- Stateless signing operations under `/v1/signing/*` that keep every record in the integrator's own database.
-- `pressjet_engine::envelope`: the multi-signer signing flow as a pure library over a sealed JSON envelope the
+- Add stateless signing operations under `/v1/signing/*` that keep every record in the integrator's own database.
+- Add `pressjet_engine::envelope`: the multi-signer signing flow as a pure library over a sealed JSON envelope the
   integrator stores in their own database; own PDFs, drawn signatures and voided copies.
 
 ### Changed

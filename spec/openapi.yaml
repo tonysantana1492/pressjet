@@ -7,7 +7,7 @@ info:
     Pressjet renders documents described as a tree of pages, views, text and images into PDF,
     and previews, rasterizes, merges and signs PDFs.
 
-    For /v1 JSON operations, the request body is JSON with `"version": 1`. Binary content (images, PDFs) travels as
+    For /v1 JSON operations, the request body is JSON with `"version": 1`; the `/v1/signing/*` operations are the exception and take no `version`. Binary content (images, PDFs) travels as
     base64 or a `data:` URL. Failures answer with an RFC 9457 problem document whose `code` is
     stable; see `docs/errors.md`.
   license:
