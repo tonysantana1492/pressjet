@@ -1,0 +1,52 @@
+#!/usr/bin/env python3
+"""Compare two perf runs: fail when a case's median_ms, cpu_ms or peak_kib ratio is too high.
+
+usage: check.py <baseline.json> <candidate.json> [--max-ratio 1.03] [--target-ratio R]
+Prints one line per failing metric: `<case> <metric> <ratio> ...`; exits 1 on any failure.
+"""
+import argparse
+import json
+import sys
+
+METRICS = ("median_ms", "cpu_ms", "peak_kib")
+
+
+def load(path):
+    with open(path) as handle:
+        data = json.load(handle)
+    return {entry["name"]: entry for entry in data["cases"]}
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("baseline")
+    parser.add_argument("candidate")
+    parser.add_argument("--max-ratio", type=float, default=1.03)
+    parser.add_argument("--target-ratio", type=float)
+    args = parser.parse_args()
+    baseline, candidate = load(args.baseline), load(args.candidate)
+    failures = 0
+
+    for name, base in baseline.items():
+        if name not in candidate:
+            print(f"{name} missing from the candidate")
+            failures += 1
+            continue
+        for metric in METRICS:
+            ratio = candidate[name][metric] / base[metric] if base[metric] else 1.0
+            detail = f"{ratio:.3f} ({base[metric]} -> {candidate[name][metric]})"
+            if ratio > args.max_ratio:
+                print(f"{name} {metric} {detail} exceeds max {args.max_ratio}")
+                failures += 1
+            elif args.target_ratio is not None and ratio > args.target_ratio:
+                print(f"{name} {metric} {detail} misses target {args.target_ratio}")
+                failures += 1
+
+    for name in candidate.keys() - baseline.keys():
+        print(f"{name} not in the baseline (ignored)")
+    print("FAIL" if failures else "ok")
+    return 1 if failures else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

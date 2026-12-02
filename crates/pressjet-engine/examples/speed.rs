@@ -2,14 +2,24 @@
 //! changes that slow rendering down.
 //!
 //! ```text
-//! cargo run --release -p pressjet-engine --example speed -- [--runs 15] [request.json ...]
+//! cargo run --release -p pressjet-engine --example speed -- [--runs 15] [--only name] [--json]
+//!     [--html file.html ...] [request.json ...]
 //! ```
 //!
-//! Without files it times two synthetic documents at 10, 50 and 200 pages: an invoice whose rows
-//! repeat a header on each page, and a report of headings and justified paragraphs. Each line
-//! printed is `name pages median_ms min_ms ms_per_page`.
+//! Without files it times the built-in cases: native invoices (30 to 6 600 rows, a header repeated
+//! on each page), reports of headings and justified paragraphs, HTML invoices compiled through
+//! `pressjet_html` (1 to 8 000 rows, compile and render together) and an invoice with a PNG logo.
+//! Each line printed is `name pages median_ms min_ms ms_per_page`; with `--json` it is one object
+//! `{name, pages, median_ms, min_ms, cpu_ms, peak_kib}`. `cpu_ms` is the mean on-CPU time of
+//! the timed thread per run (the kernel counts it in coarse steps, so it is averaged, not a
+//! median) and `peak_kib` is the process's `VmHWM` read after the timed runs and
+//! before the one page count, so it covers the case input, compile, render and warm-up runs; it is
+//! per case only when `--only` selects one case (the process high-water mark accumulates).
 
 use std::time::Instant;
+
+use base64::Engine as _;
+use serde_json::Map;
 
 use pressjet_engine::{Limits, Operation, run};
 use serde_json::{Value, json};
@@ -109,58 +119,189 @@ fn pages(pdf: &[u8]) -> usize {
     pdf.windows(10).filter(|window| window == b"/Type /Page" || window == b"/Type/Page\n").count()
 }
 
-fn time(name: &str, body: &[u8], runs: usize) {
-    let mut samples = Vec::with_capacity(runs);
-    let mut count = 0;
+fn html_invoice(rows: usize, logo: Option<&str>) -> String {
+    let logo = logo.map_or_else(String::new, |data| {
+        format!("<img src='data:image/png;base64,{data}' width='200' height='80' alt='Logo'>")
+    });
+    let body: String = (0..rows)
+        .map(|index| {
+            format!(
+                "<tr><td>Freight charge {index}, pallet and handling</td><td>2</td><td>{index}.50</td></tr>"
+            )
+        })
+        .collect();
 
-    for _ in 0..runs + 2 {
-        let start = Instant::now();
-        let pdf = run(Operation::Generate, body, &LIMITS, None).expect("a PDF");
-        samples.push(start.elapsed().as_secs_f64() * 1000.0);
-        count = lopdf::Document::load_mem(&pdf)
-            .map_or_else(|_| pages(&pdf), |doc| doc.get_pages().len());
+    format!(
+        "<meta charset='utf-8'><style>@page {{ size: A4; margin: 36pt }}
+         body {{ font-family: Archivo; font-size: 10pt }}
+         table {{ width: 100%; border-collapse: collapse }}
+         td, th {{ padding: 4pt; text-align: left; border-bottom: 0.5pt solid #dddddd }}
+         tr {{ break-inside: avoid }}</style>{logo}
+         <table><thead><tr><th>Item</th><th>Qty</th><th>Price</th></tr></thead>
+         <tbody>{body}</tbody></table>"
+    )
+}
+
+fn logo_png() -> String {
+    let image = image::RgbaImage::from_fn(200, 80, |x, y| {
+        image::Rgba([(x * 255 / 199) as u8, (y * 255 / 79) as u8, ((x + y) % 256) as u8, 255])
+    });
+    let mut bytes = std::io::Cursor::new(Vec::new());
+
+    image.write_to(&mut bytes, image::ImageFormat::Png).expect("a PNG");
+    base64::engine::general_purpose::STANDARD.encode(bytes.into_inner())
+}
+
+/// What a case renders: a native request body, or HTML compiled on every run.
+enum Input {
+    Native(Vec<u8>),
+    Html(String),
+}
+
+impl Input {
+    fn render(&self) -> Vec<u8> {
+        match self {
+            Self::Native(body) => run(Operation::Generate, body, &LIMITS, None).expect("a PDF"),
+            Self::Html(html) => {
+                let mut request = Map::new();
+                request.insert("version".into(), json!(1));
+                request.insert("html".into(), json!(html));
+                let compiled = pressjet_html::compile(&request, &pressjet_engine::font_families())
+                    .unwrap_or_else(|_| panic!("the HTML compiles"));
+
+                run(Operation::Generate, compiled.body.to_string().as_bytes(), &LIMITS, None)
+                    .expect("a PDF")
+            }
+        }
+    }
+}
+
+/// On-CPU nanoseconds of the calling thread (`/proc/thread-self/schedstat`), or 0 when absent.
+fn thread_cpu_ns() -> u64 {
+    std::fs::read_to_string("/proc/thread-self/schedstat")
+        .ok()
+        .and_then(|text| text.split_whitespace().next()?.parse().ok())
+        .unwrap_or(0)
+}
+
+/// The process's peak resident set in KiB (`VmHWM`), or 0 when absent.
+fn peak_kib() -> u64 {
+    std::fs::read_to_string("/proc/self/status")
+        .ok()
+        .and_then(|text| {
+            text.lines()
+                .find_map(|line| line.strip_prefix("VmHWM:"))?
+                .split_whitespace()
+                .next()?
+                .parse()
+                .ok()
+        })
+        .unwrap_or(0)
+}
+
+fn time(name: &str, input: &Input, runs: usize, json_output: bool) {
+    let mut samples = Vec::with_capacity(runs);
+    let mut cpu = Vec::with_capacity(runs);
+    let mut last = Vec::new();
+
+    // Warm up for at least 400 ms so the core has left its idle clock before anything is timed.
+    let warm = Instant::now();
+    let mut warmups = 0;
+    while warmups < 2 || warm.elapsed().as_millis() < 400 {
+        last = input.render();
+        warmups += 1;
     }
 
-    let mut measured = samples.split_off(2);
-    measured.sort_by(f64::total_cmp);
-    let median = measured[measured.len() / 2];
+    for _ in 0..runs {
+        let cpu_start = thread_cpu_ns();
+        let start = Instant::now();
+        last = input.render();
+        samples.push(start.elapsed().as_secs_f64() * 1000.0);
+        cpu.push((thread_cpu_ns() - cpu_start) as f64 / 1e6);
+    }
 
-    println!("{name} {count} {median:.2} {:.2} {:.3}", measured[0], median / count.max(1) as f64);
+    // Read before the page count below: counting loads the PDF and must not enter the peak.
+    let peak = peak_kib();
+    let count =
+        lopdf::Document::load_mem(&last).map_or_else(|_| pages(&last), |doc| doc.get_pages().len());
+    let median_of = |mut values: Vec<f64>| {
+        values.sort_by(f64::total_cmp);
+        (values[values.len() / 2], values[0])
+    };
+    let (median, min) = median_of(samples);
+    let cpu_mean = cpu.iter().sum::<f64>() / cpu.len() as f64;
+
+    if json_output {
+        println!(
+            "{}",
+            json!({ "name": name, "pages": count, "median_ms": median, "min_ms": min,
+                    "cpu_ms": cpu_mean, "peak_kib": peak })
+        );
+    } else {
+        println!("{name} {count} {median:.2} {min:.2} {:.3}", median / count.max(1) as f64);
+    }
+}
+
+fn builtin() -> Vec<(String, Input)> {
+    let native = |value: Value| Input::Native(serde_json::to_vec(&value).expect("JSON"));
+    let mut cases = Vec::new();
+
+    for rows in [30, 330, 1_650, 6_600] {
+        cases.push((format!("invoice-{rows}"), native(invoice(rows))));
+    }
+    for sections in [12, 240] {
+        cases.push((format!("report-{sections}"), native(report(sections))));
+    }
+    for rows in [1, 100, 500, 8_000] {
+        cases.push((format!("html-invoice-{rows}"), Input::Html(html_invoice(rows, None))));
+    }
+    cases.push(("invoice-logo-png".into(), Input::Html(html_invoice(30, Some(&logo_png())))));
+
+    cases
 }
 
 fn main() {
     let mut arguments = std::env::args().skip(1).peekable();
     let mut runs = 15;
+    let mut only = None;
+    let mut json_output = false;
     let mut files = Vec::new();
+    let mut html_files = Vec::new();
 
     while let Some(argument) = arguments.next() {
-        if argument == "--runs" {
-            runs = arguments.next().and_then(|value| value.parse().ok()).expect("--runs <count>");
-        } else {
-            files.push(argument);
+        match argument.as_str() {
+            "--runs" => {
+                runs =
+                    arguments.next().and_then(|value| value.parse().ok()).expect("--runs <count>");
+            }
+            "--only" => only = Some(arguments.next().expect("--only <name>")),
+            "--json" => json_output = true,
+            "--html" => html_files.push(arguments.next().expect("--html <file>")),
+            _ => files.push(argument),
         }
     }
 
-    if files.is_empty() {
-        for (rows, sections) in [(330, 12), (1_650, 60), (6_600, 240)] {
-            time(
-                &format!("invoice-{rows}"),
-                &serde_json::to_vec(&invoice(rows)).expect("JSON"),
-                runs,
-            );
-            time(
-                &format!("report-{sections}"),
-                &serde_json::to_vec(&report(sections)).expect("JSON"),
-                runs,
-            );
-        }
-    }
-
-    for file in files {
-        let body = std::fs::read(&file).expect("a readable request");
-        let name = std::path::Path::new(&file)
+    let named = |file: &str| {
+        std::path::Path::new(file)
             .file_name()
-            .map_or(file.clone(), |n| n.to_string_lossy().into());
-        time(&name, &body, runs);
+            .map_or(file.to_owned(), |n| n.to_string_lossy().into())
+    };
+    let mut cases = if files.is_empty() && html_files.is_empty() { builtin() } else { Vec::new() };
+
+    for file in html_files {
+        let html = std::fs::read_to_string(&file).expect("a readable HTML file");
+        cases.push((named(&file), Input::Html(html)));
+    }
+    for file in files {
+        cases
+            .push((named(&file), Input::Native(std::fs::read(&file).expect("a readable request"))));
+    }
+    if let Some(only) = &only {
+        cases.retain(|(name, _)| name == only);
+        assert!(!cases.is_empty(), "no case named {only}");
+    }
+
+    for (name, input) in &cases {
+        time(name, input, runs, json_output);
     }
 }

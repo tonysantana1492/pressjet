@@ -1,0 +1,98 @@
+{
+ "engine": "c05ade5 (release/beta-8)",
+ "recorded_at_commit": "5ac3e7f",
+ "cpu": "12th Gen Intel(R) Core(TM) i7-1265U",
+ "pinned_cpu": 2,
+ "passes": 8,
+ "statistic": "per-case minimum over passes of median_ms, min_ms, cpu_ms and peak_kib",
+ "cases": [
+  {
+   "name": "invoice-30",
+   "pages": 1,
+   "median_ms": 1.108,
+   "min_ms": 1.062,
+   "cpu_ms": 1.133,
+   "peak_kib": 84120
+  },
+  {
+   "name": "invoice-330",
+   "pages": 11,
+   "median_ms": 11.213,
+   "min_ms": 10.97,
+   "cpu_ms": 11.194,
+   "peak_kib": 83936
+  },
+  {
+   "name": "invoice-1650",
+   "pages": 54,
+   "median_ms": 60.541,
+   "min_ms": 59.057,
+   "cpu_ms": 60.83,
+   "peak_kib": 84012
+  },
+  {
+   "name": "invoice-6600",
+   "pages": 213,
+   "median_ms": 268.14,
+   "min_ms": 261.059,
+   "cpu_ms": 274.492,
+   "peak_kib": 179900
+  },
+  {
+   "name": "report-12",
+   "pages": 3,
+   "median_ms": 1.876,
+   "min_ms": 1.809,
+   "cpu_ms": 1.866,
+   "peak_kib": 84096
+  },
+  {
+   "name": "report-240",
+   "pages": 51,
+   "median_ms": 32.848,
+   "min_ms": 31.43,
+   "cpu_ms": 32.72,
+   "peak_kib": 83964
+  },
+  {
+   "name": "html-invoice-1",
+   "pages": 1,
+   "median_ms": 0.715,
+   "min_ms": 0.689,
+   "cpu_ms": 0.8,
+   "peak_kib": 84668
+  },
+  {
+   "name": "html-invoice-100",
+   "pages": 3,
+   "median_ms": 11.963,
+   "min_ms": 11.656,
+   "cpu_ms": 13.46,
+   "peak_kib": 84592
+  },
+  {
+   "name": "html-invoice-500",
+   "pages": 14,
+   "median_ms": 62.841,
+   "min_ms": 61.922,
+   "cpu_ms": 64.444,
+   "peak_kib": 84648
+  },
+  {
+   "name": "html-invoice-8000",
+   "pages": 211,
+   "median_ms": 2046.086,
+   "min_ms": 1567.999,
+   "cpu_ms": 2090.402,
+   "peak_kib": 474368
+  },
+  {
+   "name": "invoice-logo-png",
+   "pages": 1,
+   "median_ms": 4.778,
+   "min_ms": 4.635,
+   "cpu_ms": 4.865,
+   "peak_kib": 84840
+  }
+ ]
+}
