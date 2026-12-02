@@ -12,6 +12,8 @@ pub(super) const DOWNLOAD: &str = "/mcp/artifacts/";
 const TTL: Duration = Duration::from_secs(300);
 const MAX_FILES: usize = 256;
 const MAX_BYTES: usize = 64 << 20;
+const MAX_FILES_PER_SCOPE: usize = 32;
+const MAX_BYTES_PER_SCOPE: usize = 16 << 20;
 
 #[derive(Clone)]
 pub(super) struct File {
@@ -59,7 +61,7 @@ impl Store {
         parts: Vec<Part>,
     ) -> Result<Value, Failure> {
         let size: usize = parts.iter().map(|p| p.bytes.len()).sum();
-        if size > MAX_BYTES || parts.len() > MAX_FILES {
+        if size > MAX_BYTES_PER_SCOPE || parts.len() > MAX_FILES_PER_SCOPE {
             return Err(Failure::new(422, "limit_exceeded"));
         }
         let count = parts.len();
@@ -93,6 +95,24 @@ impl Store {
                 file: File { mime, bytes: part.bytes, operation: op },
             });
         }
+        // Make room inside the publisher's own quota first, oldest entry first, so one key
+        // never displaces another key's files while it is within its own limits.
+        loop {
+            let (files, bytes) = self
+                .entries
+                .iter()
+                .filter(|e| e.scope == scope)
+                .fold((0, 0), |(n, b), e| (n + 1, b + e.file.bytes.len()));
+            if files + count <= MAX_FILES_PER_SCOPE && bytes + size <= MAX_BYTES_PER_SCOPE {
+                break;
+            }
+            let Some(index) = self.entries.iter().position(|e| e.scope == scope) else { break };
+            if let Some(entry) = self.entries.remove(index) {
+                self.size -= entry.file.bytes.len();
+            }
+        }
+        // Only when every scope is within quota but the shared cap is reached does the
+        // oldest entry overall go.
         while self.entries.len() + count > MAX_FILES || self.size + size > MAX_BYTES {
             self.pop();
         }
@@ -158,7 +178,7 @@ mod tests {
         let key = KeyRing::single("owner", None).find("owner").unwrap();
         let mut store = Store::default();
         let mut ids = Vec::new();
-        for _ in 0..=MAX_FILES {
+        for _ in 0..=MAX_FILES_PER_SCOPE {
             let part = Part { bytes: Bytes::from_static(b"%PDF-"), page: None };
             let result = store.publish(key.cache_scope, Operation::Generate, vec![part]).unwrap();
             ids.push(
@@ -174,6 +194,41 @@ mod tests {
         assert_eq!(store.get(&ids[1], &key).unwrap().bytes.as_ref(), b"%PDF-");
         store.entries.front_mut().unwrap().expires = Instant::now();
         assert!(store.get(&ids[1], &key).is_err());
-        assert_eq!(store.size, (MAX_FILES - 1) * 5);
+        assert_eq!(store.size, (MAX_FILES_PER_SCOPE - 1) * 5);
+    }
+
+    fn publish_one(store: &mut Store, key: &Key, len: usize) -> String {
+        let part = Part { bytes: Bytes::from(vec![b'x'; len]), page: None };
+        let result = store.publish(key.cache_scope, Operation::Generate, vec![part]).unwrap();
+        result["structuredContent"]["uri"].as_str().unwrap().strip_prefix(URI).unwrap().to_owned()
+    }
+
+    #[test]
+    fn one_scope_cannot_evict_another() {
+        let a = KeyRing::single("key-a", None).find("key-a").unwrap();
+        let b = KeyRing::single("key-b", None).find("key-b").unwrap();
+        let mut store = Store::default();
+        let kept = publish_one(&mut store, &a, 5);
+        for _ in 0..MAX_FILES {
+            publish_one(&mut store, &b, 5);
+        }
+        assert!(store.get(&kept, &a).is_ok());
+        assert_eq!(
+            store.entries.iter().filter(|e| e.scope == b.cache_scope).count(),
+            MAX_FILES_PER_SCOPE
+        );
+    }
+
+    #[test]
+    fn a_scope_over_quota_evicts_its_own_oldest() {
+        let a = KeyRing::single("key-a", None).find("key-a").unwrap();
+        let mut store = Store::default();
+        let first = publish_one(&mut store, &a, 6 << 20);
+        let second = publish_one(&mut store, &a, 6 << 20);
+        let third = publish_one(&mut store, &a, 6 << 20);
+        assert!(store.get(&first, &a).is_err());
+        assert!(store.get(&second, &a).is_ok());
+        assert!(store.get(&third, &a).is_ok());
+        assert!(store.size <= MAX_BYTES_PER_SCOPE);
     }
 }
