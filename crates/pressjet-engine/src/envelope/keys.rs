@@ -42,7 +42,38 @@ struct Subkeys {
 #[serde(deny_unknown_fields)]
 struct File {
     current: String,
+    #[serde(deserialize_with = "unique_keys")]
     keys: BTreeMap<String, String>,
+}
+
+/// Reads a map and refuses a repeated key, where serde would keep the last value.
+fn unique_keys<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<BTreeMap<String, String>, D::Error> {
+    struct Unique;
+
+    impl<'de> serde::de::Visitor<'de> for Unique {
+        type Value = BTreeMap<String, String>;
+
+        fn expecting(&self, formatter: &mut fmt::Formatter) -> fmt::Result {
+            formatter.write_str("a map of key ids to secrets")
+        }
+
+        fn visit_map<A: serde::de::MapAccess<'de>>(
+            self,
+            mut map: A,
+        ) -> Result<Self::Value, A::Error> {
+            let mut keys = BTreeMap::new();
+            while let Some((kid, secret)) = map.next_entry::<String, String>()? {
+                if keys.insert(kid, secret).is_some() {
+                    return Err(serde::de::Error::custom("duplicate key id"));
+                }
+            }
+            Ok(keys)
+        }
+    }
+
+    deserializer.deserialize_map(Unique)
 }
 
 /// The secrets of an integrator, by key id, and which one issues new tokens and seals.

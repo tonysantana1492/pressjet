@@ -51,6 +51,7 @@ pub fn run(
             let signer = signer.ok_or_else(|| Error::request("No signing certificate"))?;
             return crate::signing_flow::seal(body, signer, limits).map_err(Error::from_reason);
         }
+        Operation::Signing => return Err(Error::request("Signing jobs need a key ring")),
         _ => {}
     }
 
@@ -109,6 +110,7 @@ fn render(
         Operation::TemplateRender
         | Operation::PrepareSigning
         | Operation::SealSigning
+        | Operation::Signing
         | Operation::Stamp => {
             unreachable!("handled before reading the native request")
         }

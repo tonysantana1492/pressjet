@@ -646,7 +646,10 @@ fn render(arguments: &[&str]) -> Result<(), String> {
             keys::operation_name(*operation) == name
                 && !matches!(
                     operation,
-                    Operation::Sign | Operation::Html | Operation::TemplateRender
+                    Operation::Sign
+                        | Operation::Html
+                        | Operation::TemplateRender
+                        | Operation::Signing
                 )
         })
         .ok_or_else(|| format!("unknown operation \"{name}\""))?;

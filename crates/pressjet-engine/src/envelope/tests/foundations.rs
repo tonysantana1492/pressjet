@@ -88,6 +88,17 @@ fn key_rings_refuse_bad_files_and_hide_secrets() {
 }
 
 #[test]
+fn key_rings_refuse_duplicate_kids() {
+    let one = URL_SAFE_NO_PAD.encode([1u8; 32]);
+    let two = URL_SAFE_NO_PAD.encode([2u8; 32]);
+    let file = format!(r#"{{"current":"a","keys":{{"a":"{one}","a":"{two}"}}}}"#);
+    let error = KeyRing::from_json(file.as_bytes()).unwrap_err();
+    assert_eq!(error.code(), "signing_keys_not_configured");
+    let file = format!(r#"{{"current":"a","keys":{{"a":"{one}","b":"{two}"}}}}"#);
+    assert!(KeyRing::from_json(file.as_bytes()).is_ok());
+}
+
+#[test]
 fn subkeys_differ_by_purpose_and_kid() {
     let ring = keys();
     let parts: [&[u8]; 2] = [b"one", b"two"];
