@@ -1,9 +1,7 @@
 //! The document as html5ever parses it, flattened into a list of elements.
 
 use std::borrow::Cow;
-use std::cell::{Cell, RefCell};
-use std::collections::HashMap;
-use std::hash::{BuildHasherDefault, Hasher};
+use std::cell::Cell;
 use std::rc::Rc;
 
 use html5ever::serialize::{SerializeOpts, TraversalScope, serialize};
@@ -72,30 +70,10 @@ const PARSER_DEPTH_GUARD: usize = MAXIMUM_DEPTH + 64;
 /// can cause (for example elements the tree builder re-opens) stays small.
 const PARSE_CHUNK: usize = 512;
 
-/// A node count a document of `bytes` bytes may reach: the elements a page of that size can
-/// explain, plus a fixed allowance for the implied ones.
+/// A node count a document of `bytes` bytes may reach: one node per three bytes, the densest
+/// markup that is not just repeated tags (`<p>`), plus a fixed allowance for the implied ones.
 fn node_budget(bytes: usize) -> usize {
-    bytes / 2 + 10_000
-}
-
-/// Hashes a node address; node addresses are already well spread.
-#[derive(Default)]
-struct AddressHasher(u64);
-
-impl Hasher for AddressHasher {
-    fn finish(&self) -> u64 {
-        self.0
-    }
-
-    fn write(&mut self, bytes: &[u8]) {
-        for byte in bytes {
-            self.0 = self.0.rotate_left(8) ^ u64::from(*byte);
-        }
-    }
-
-    fn write_usize(&mut self, value: usize) {
-        self.0 = (value as u64 >> 4).wrapping_mul(0x9E37_79B9_7F4A_7C15);
-    }
+    bytes / 3 + 10_000
 }
 
 /// What made the parser stop, shared with the sink that notices it.
@@ -106,33 +84,39 @@ enum Stop {
     Many,
 }
 
-/// Builds the tree with `RcDom`, remembers how deep each attached node sits and how many nodes
-/// were created, and reports when either guard trips so the caller can stop feeding the parser.
+/// Builds the tree with `RcDom`, measures how deep each node it attaches sits, and counts the
+/// nodes created, and reports when either guard trips so the caller can stop feeding the parser.
 /// Bounded this way: the depth of the tree the parser has built (to [`PARSER_DEPTH_GUARD`]) and
 /// the number of nodes it creates, including elements it re-opens (to [`node_budget`]). Both are
-/// checked between chunks of [`PARSE_CHUNK`] bytes.
+/// checked between chunks of [`PARSE_CHUNK`] bytes. Depth is read from the parent pointers of
+/// the tree itself, so it stays true when the tree builder moves nodes around.
 struct GuardedDom {
     dom: RcDom,
     stop: Rc<Cell<Stop>>,
-    depths: RefCell<HashMap<usize, usize, BuildHasherDefault<AddressHasher>>>,
     created: Cell<usize>,
     budget: usize,
 }
 
 impl GuardedDom {
-    fn depth_of(&self, node: &Handle) -> usize {
-        self.depths.borrow().get(&(Rc::as_ptr(node) as usize)).copied().unwrap_or(0)
+    /// Notes whether a node that was just attached sits deeper than the guard: walks up its
+    /// parents, at most [`PARSER_DEPTH_GUARD`] steps.
+    fn check(&self, node: &Handle) {
+        let mut current = node.clone();
+
+        for _ in 0..=PARSER_DEPTH_GUARD {
+            let parent = current.parent.take();
+            current.parent.set(parent.clone());
+            let Some(parent) = parent.and_then(|parent| parent.upgrade()) else { return };
+
+            current = parent;
+        }
+        self.stop.set(Stop::Deep);
     }
 
-    /// Records a node that was just attached at `depth` levels below the root.
-    fn attach(&self, child: &NodeOrText<Handle>, depth: usize) {
-        if let NodeOrText::AppendNode(node) = child
-            && matches!(node.data, NodeData::Element { .. })
-        {
-            self.depths.borrow_mut().insert(Rc::as_ptr(node) as usize, depth);
-            if depth > PARSER_DEPTH_GUARD {
-                self.stop.set(Stop::Deep);
-            }
+    fn attached(child: &NodeOrText<Handle>) -> Option<Handle> {
+        match child {
+            NodeOrText::AppendNode(node) => Some(node.clone()),
+            NodeOrText::AppendText(_) => None,
         }
     }
 
@@ -183,8 +167,12 @@ impl TreeSink for GuardedDom {
     }
 
     fn append(&self, parent: &Handle, child: NodeOrText<Handle>) {
-        self.attach(&child, self.depth_of(parent) + 1);
+        let node = Self::attached(&child);
+
         self.dom.append(parent, child);
+        if let Some(node) = node {
+            self.check(&node);
+        }
     }
 
     fn append_based_on_parent_node(
@@ -193,17 +181,12 @@ impl TreeSink for GuardedDom {
         previous: &Handle,
         child: NodeOrText<Handle>,
     ) {
-        let has_parent = {
-            let parent = element.parent.take();
-            let has_parent = parent.is_some();
+        let node = Self::attached(&child);
 
-            element.parent.set(parent);
-            has_parent
-        };
-        let depth = if has_parent { self.depth_of(element) } else { self.depth_of(previous) + 1 };
-
-        self.attach(&child, depth);
         self.dom.append_based_on_parent_node(element, previous, child);
+        if let Some(node) = node {
+            self.check(&node);
+        }
     }
 
     fn append_doctype_to_document(
@@ -220,17 +203,11 @@ impl TreeSink for GuardedDom {
     }
 
     fn pop(&self, node: &Handle) {
-        // An element that has left the stack of open elements gets no more children, so its depth
-        // is no longer needed (a missing one reads as zero, which can only under-count).
-        self.depths.borrow_mut().remove(&(Rc::as_ptr(node) as usize));
         self.dom.pop(node);
     }
 
     fn get_template_contents(&self, target: &Handle) -> Handle {
-        let contents = self.dom.get_template_contents(target);
-
-        self.depths.borrow_mut().insert(Rc::as_ptr(&contents) as usize, 0);
-        contents
+        self.dom.get_template_contents(target)
     }
 
     fn same_node(&self, x: &Handle, y: &Handle) -> bool {
@@ -242,8 +219,12 @@ impl TreeSink for GuardedDom {
     }
 
     fn append_before_sibling(&self, sibling: &Handle, child: NodeOrText<Handle>) {
-        self.attach(&child, self.depth_of(sibling));
+        let node = Self::attached(&child);
+
         self.dom.append_before_sibling(sibling, child);
+        if let Some(node) = node {
+            self.check(&node);
+        }
     }
 
     fn add_attrs_if_missing(&self, target: &Handle, attrs: Vec<Attribute>) {
@@ -264,11 +245,6 @@ impl TreeSink for GuardedDom {
     }
 
     fn reparent_children(&self, node: &Handle, new_parent: &Handle) {
-        let depth = self.depth_of(new_parent) + 1;
-
-        for child in node.children.borrow().iter() {
-            self.depths.borrow_mut().insert(Rc::as_ptr(child) as usize, depth);
-        }
         self.dom.reparent_children(node, new_parent);
     }
 
@@ -306,7 +282,6 @@ fn build_tree(html: &str) -> (Result<RcDom, Refusal>, usize) {
         GuardedDom {
             dom: RcDom::default(),
             stop: stop.clone(),
-            depths: RefCell::default(),
             created: Cell::new(0),
             budget: node_budget(html.len()),
         },
@@ -485,5 +460,26 @@ mod tests {
         assert_eq!(result.err(), Some(Refusal::TooManyElements));
         assert!(fed < html.len() / 2, "fed {fed} of {} bytes", html.len());
         assert!(node_budget(html.len()) < 100_000);
+    }
+
+    #[test]
+    fn markup_that_the_adoption_agency_rearranges_is_measured_by_its_real_depth() {
+        // Every `</b>` moves the open block into a copy of the formatting elements, so the
+        // tree grows deeper with each repeat.
+        let unit = "<b><i><div><span></b>";
+        let html = unit.repeat(100_000);
+        let (result, fed) = build_tree(&html);
+
+        assert_eq!(result.err(), Some(Refusal::TooDeep), "{unit}");
+        assert!(fed < html.len() / 100, "{unit}: fed {fed} of {} bytes", html.len());
+    }
+
+    #[test]
+    fn foster_parenting_markup_is_refused_by_its_node_count() {
+        // Content that cannot sit in a table is moved in front of it; the tree stays shallow but
+        // fills with copies, so the node budget ends it.
+        let html = "<table><b><i><div><span></b>".repeat(20_000);
+
+        assert_eq!(build_tree(&html).0.err(), Some(Refusal::TooManyElements));
     }
 }

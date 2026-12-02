@@ -83,7 +83,7 @@ is not available but has a fallback is reported and the fallback is used.
 Markup may nest elements at most 512 levels deep, counting `<html>` as the first level (so `<body>`
 is the second and 510 nested elements fit inside it). Deeper markup stops the document with
 `html_too_deep`. The parser also stops when it would create far more elements than the size of the
-markup explains (more than half the number of bytes plus 10 000, which browsers reach only when
+markup explains (more than a third of the number of bytes plus 10 000, which browsers reach only when
 many formatting elements such as `<b>` stay open across blocks); that stops the document with
 `html_too_many_elements`. Both limits are checked as the markup is read, so refused markup is not
 parsed in full. The renderer's own nesting limit for the layout (32 levels, after plain wrappers
