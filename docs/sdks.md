@@ -13,6 +13,9 @@ Choose a client for the language you already use. HTTP clients call a [PressJet 
 
 Find versioned packages and copyable commands in [Install PressJet](beta.md#choose-an-sdk).
 
+The Rust, TypeScript, Python, Go and PHP SDKs can also run multi-signer agreements that you keep in your
+own database. See [Signing with your own database](signing-library.md).
+
 ## Browser and edge
 
 The WebAssembly SDK renders in-process with HTML or the native document format. Use its framework adapters if your templates are already React, Preact, Vue, or Svelte components. See [installation](beta.md#render-in-the-browser-or-on-an-edge-worker) and the [WASM SDK guide](../sdks/wasm/README.md) for loading the module and rendering.

@@ -45,6 +45,7 @@ nav:
       - Verify before switching: migrations/verify.md
   - Signing:
       - Native signing: signing.md
+      - Signing with your own database: signing-library.md
       - Sender and signer pages: signing-pages.md
       - Signing API: signing-api.md
   - Integrate:

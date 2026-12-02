@@ -86,6 +86,7 @@ The default request limit of 20 MiB fits a PDF of about 14 MiB once it is base64
 
 ## Sign the final packet
 
-Configure a [server-side signing certificate](../self-hosting.md#signing) before calling `POST /v1/sign`. Send the PDF and a `signature` object with `name`, `reason`, and an RFC 3339 `signingTime`. Attach or merge any supporting pages before signing the final bytes. For a multi-party approval flow, read the [native signing pilot](../signing.md).
+Configure a [server-side signing certificate](../self-hosting.md#signing) before calling `POST /v1/sign`. Send the PDF and a `signature` object with `name`, `reason`, and an RFC 3339 `signingTime`. Attach or merge any supporting pages before signing the final bytes. For a multi-party approval flow, read the [native signing pilot](../signing.md), or
+[sign with your own database](../signing-library.md) to keep every record in your own storage.
 
 The [OpenAPI contract](../../spec/openapi.yaml) describes exact fields, options, and response types.

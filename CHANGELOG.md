@@ -22,6 +22,8 @@ All notable changes are listed here. The format follows
 - Add `pressjet_engine::envelope`: the multi-signer signing flow as a pure library over a sealed JSON envelope the
   integrator stores in their own database; own PDFs, drawn signatures and voided copies.
 - Add `pressjet::signing` and `Renderer::{prepare_signing_template, prepare_signing_pdf, seal_envelope, void_copy}`; `Error` gains `Signing`.
+- Add a signing group to the TypeScript, Go, PHP and Python SDKs, and a guide to signing with your own database
+  (`docs/signing-library.md`) with storage recipes for PostgreSQL, MySQL and MongoDB.
 
 ### Changed
 

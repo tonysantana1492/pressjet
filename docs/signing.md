@@ -4,6 +4,11 @@ badge: Pilot
 
 # Local native signing pilot
 
+!!! note "Two ways to run signing"
+    This pilot, `pressjet signing serve`, keeps agreements in its own PostgreSQL and sends the
+    emails. To keep every signing record in your own database instead, any engine, and call
+    stateless routes from an SDK, read [Signing with your own database](signing-library.md).
+
 PressJet prepares a native contract template and records electronic acceptances in order
 for up to 32 signers. The sender can open each invitation from the local dashboard or send it to a
 local test inbox. After the last acceptance, a Rust worker places each signer's marks, certifies
