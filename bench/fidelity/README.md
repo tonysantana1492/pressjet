@@ -213,6 +213,14 @@ test where it sat on a flat background).
 
 Known floors:
 
+- A recolour along the same hue of up to about 30 RGB that stays under the ink limit passes: the
+  blend test measures distance to the line through two neighbouring colours, and text recoloured
+  along the line from its colour to the background stays on it (measured: `#3366cc` -> `#1a53c6`,
+  pixels 0, ink 26). Larger shifts fail on ink (`#3366cc` -> `#0040bf`: ink 95). Measuring the
+  distance to the segment between the two colours instead was tried and rejected: greys are
+  collinear, so the line is what absorbs a glyph pixel darker than any neighbour in the other
+  render, and the clamp made harmless `spec-verified` `offset` and `font` variants fail (blend
+  128.9 and 67.5).
 - A short faint mark is diluted over a 128-pixel band segment: a removed `#cccccc` 4 pt bullet
   (8×8 pixels) gives ink 38, under 40. On a flat background the blend test catches it (64 pixels,
   a quarter of a tile, each 88 from white); a faint short mark on a busy background (over a
