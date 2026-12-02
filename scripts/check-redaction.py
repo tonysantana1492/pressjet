@@ -119,14 +119,18 @@ def plan_workflow(binary, qpdf, tesseract, source, directory, rotation, signed, 
     assert len(details["regions"]) == 1 and not details["unmatchedSelectors"]
     assert all(marker.encode() not in plan.read_bytes() for marker in MARKERS)
 
-    # A plan is accepted only with the key that issued it.
+    # A plan is accepted only with the key that issued it: not with another file, nor with the
+    # per-user key used without --plan-key-file (kept here in a scratch HOME).
     other = directory / f"other-{rotation}.key"
     other.write_bytes(os.urandom(32))
     refused = directory / f"refused-{rotation}.pdf"
-    for extra, message in (((), b"--plan-key-file"), (("--plan-key-file", other), b"another plan key")):
+    scratch = {**os.environ, "HOME": str(directory / "home")}
+    scratch.pop("XDG_CONFIG_HOME", None)
+    for extra in ((), ("--plan-key-file", other)):
         failed = subprocess.run([binary, "redact", "apply", source, plan, refused, *extra],
-                                capture_output=True)
-        assert failed.returncode and message in failed.stderr and not refused.exists(), failed.stderr
+                                capture_output=True, env=scratch)
+        assert failed.returncode and b"another plan key" in failed.stderr, failed.stderr
+        assert not refused.exists()
 
     run(binary, "redact", "preview", source, plan, preview, *keyed)
     assert run("pdftotext", preview, "-").strip() == b"REDACTION PREVIEW"

@@ -17,11 +17,13 @@ All notable changes are listed here. The format follows
   verification codes issued for one API key, and answers `keyScope`, `legacy` and, whenever
   `valid` is false, a `reason`.
 - Key file entries take `signVerificationCodes` (default `true` for secret keys).
-- `pressjet_engine` adds `RedactionOptions` with a `plan_key` (`RedactionPlanKey`), the
-  `plan_redaction_with`, `preview_redaction_with` and `apply_redaction_with` functions that take
-  it, and `Limits::maximum_redaction_millis` (default 30 000; code that builds `Limits` with a
-  struct literal adds the field or `..Limits::default()`). The `pressjet` SDK takes the options
-  through `Renderer::with_redaction_options`.
+- `pressjet_engine` adds `RedactionOptions` with a `plan_key` (`RedactionPlanKey`) and a time
+  budget (`maximum_millis`, default 30 000; `u64::MAX` sets none), the `plan_redaction_with`,
+  `preview_redaction_with`, `apply_redaction_with` and `redact_flattened_with` functions that take
+  it, and the errors `TimeLimitExceeded`, `InvalidPlanKey` and `PlanKeyUnavailable` (the system's
+  random number generator could not make the per-process key). `Limits` is unchanged. The
+  `pressjet` SDK takes the options through `Renderer::with_redaction_options` and re-exports
+  `RedactionOptions`, `RedactionPlanKey`, `RedactionPageReview` and `RedactionReviewReason`.
 
 ### Changed
 
@@ -137,23 +139,36 @@ All notable changes are listed here. The format follows
   when its ID is recomputed. Without a key, the engine and the SDK use a random key made once per
   process: a plan is accepted only by the process that issued it. Pass a `RedactionPlanKey` to use
   plans across processes. Plans made by earlier versions must be built again.
-- **Breaking:** `pressjet redact plan`, `preview`, `apply` and `batch` require
-  `--plan-key-file <file>`, a file of 32 to 1024 secret bytes (make one with
-  `head -c 32 /dev/urandom > plan.key`); every command of one workflow names the same file. A plan
-  issued under another key is refused with "a plan issued under another plan key; build a new
-  plan".
+- **Breaking:** `pressjet redact plan`, `preview`, `apply` and `batch` issue and check plans
+  under `--plan-key-file <file>` (32 to 1024 secret bytes, for example from
+  `head -c 32 /dev/urandom > plan.key`), or else under a per-user key made on first use at
+  `$XDG_CONFIG_HOME/pressjet/redaction-plan.key` (or `~/.config/pressjet/redaction-plan.key`) with
+  mode 600. A per-user key that another user owns or can access is refused; an explicit key file
+  that others can access draws a warning. Without `HOME`, the flag is required. Plans now move
+  between users or machines only with a shared `--plan-key-file`; a plan issued under another key
+  is refused with "a plan issued under another plan key; build a new plan".
 - **Breaking:** `pressjet redact batch` accepts only manifest paths relative to the manifest's
   folder, without `..` and without symbolic links that lead outside it; such a job fails with
   `invalid_path` and writes nothing.
-- Redaction plans flag a page with the review reason `vectorTextPossible` when it shows many
-  glyph-shaped vector paths in text rows with no searchable text under them (text converted to
-  outlines), and, for a text or regex selector without a `page`, every page where it found nothing
-  but which holds a glyph-sized vector shape without text under it. Such pages must be listed in
-  `reviewedPages` before the plan applies.
-- Planning, previewing and applying a redaction stop after `Limits::maximum_redaction_millis`
-  (the CLI reads `PRESSJET_REDACTION_TIMEOUT_MS`, default 30 000), checked between pages and while
-  a page is read, and a document whose pages would take more than a fixed amount of drawing work
-  to rasterize is refused before any page is rasterized. Neither returns partial output.
+- **Breaking:** `RedactionReviewReason` is `#[non_exhaustive]` and gains `VectorTextPossible`:
+  a `match` on it needs a wildcard arm.
+- **Breaking:** Redaction plans flag a page with the review reason `vectorTextPossible` when it
+  shows more than 40 glyph-shaped vector paths (filled, stroked or used as a clipping path) in
+  text rows with no searchable text under them (text converted to outlines), and, for a text or
+  regex selector without a `page`, every page where it found nothing but which holds a
+  glyph-sized vector shape without text under it. Such pages must be listed in `reviewedPages`
+  before the plan applies. Glyphs drawn only with axis-aligned edges, and rotated or vertical
+  outlined text, are not detected.
+- **Breaking:** Planning, previewing and applying a redaction stop after
+  `RedactionOptions::maximum_millis` (the CLI reads `PRESSJET_REDACTION_TIMEOUT_MS`, default
+  30 000). The clock is read between pages, every 256 drawing operations while a page is read or
+  measured, and around each page's rasterization; one page's rasterization cannot be interrupted
+  and can overrun the deadline, so it is bounded by work instead. Before any page is interpreted,
+  a document whose content operators, with forms, tiling patterns, Type 3 glyphs, soft masks and
+  annotation appearances expanded, would exceed 2 million, or whose forms draw themselves, is
+  refused; before any page is rasterized, a document whose drawing work (elements, plus the page
+  area each path, clip, image and group covers) exceeds a fixed budget is refused. Documents
+  accepted before may now be refused as "Redaction budget exceeded". None returns partial output.
 
 ### Fixed
 

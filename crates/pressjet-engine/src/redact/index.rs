@@ -25,9 +25,10 @@ const MAX_TEXT_BYTES: usize = 512 * 1024;
 const MAX_IMAGES: usize = 1024;
 /// Glyph-like shapes kept per page. A page with more is treated as possibly drawing text.
 const MAX_SHAPES: usize = 65_536;
-/// Filled glyph-like shapes in text rows, without searchable text under them, that make a page
-/// require review. Calibrated on the redaction fixtures and the repository's PDF corpus.
-const OUTLINED_TEXT_SHAPES: usize = 100;
+/// Glyph-like shapes (filled, stroked or used as a clip) in text rows, without searchable text
+/// under them, beyond which a page requires review. Calibrated on the redaction fixtures and the
+/// repository's PDF corpus, where no page has more than 6.
+pub(super) const OUTLINED_TEXT_SHAPES: usize = 40;
 /// Device callbacks between two reads of the clock.
 const DEADLINE_STRIDE: u32 = 256;
 /// The side of a cell of the searchable-text coverage grid, in points.
@@ -39,15 +40,8 @@ pub(super) struct PageIndex {
     spans: Vec<Span>,
     pub images: Vec<Rect>,
     pub review: BTreeSet<Reason>,
-    /// Glyph-sized shapes, filled or stroked, with no searchable text under them.
+    /// Glyph-sized shapes, filled, stroked or used as a clip, with no searchable text under them.
     pub loose_shapes: usize,
-}
-
-/// The outline of one closed or open subpath that is the size and kind of a glyph.
-#[derive(Clone, Copy)]
-struct Contour {
-    bounds: Rect,
-    filled: bool,
 }
 
 struct Span {
@@ -74,7 +68,8 @@ struct Scanner<'a> {
     line: usize,
     remaining: &'a mut usize,
     exhausted: bool,
-    contours: Vec<Contour>,
+    /// The bounds of glyph-like subpaths.
+    contours: Vec<Rect>,
     too_many_contours: bool,
     deadline: &'a Deadline,
     calls: u32,
@@ -137,6 +132,23 @@ pub(super) fn scan<'a>(
 /// Whether a subpath has the size and kind of a glyph: at most an inch tall and three times as
 /// wide as tall, and with a curve or a slanted edge. Rules, borders, table cells, bars, barcodes
 /// and the modules of 2D codes are drawn with axis-aligned edges only.
+/// A slanted edge, ignoring the rounding of nearly straight ones.
+fn slanted(from: Point, to: Point) -> bool {
+    let step = to - from;
+    step.x.abs().min(step.y.abs()) > step.hypot() * 0.02
+}
+
+/// A curve's control point off the straight line between its ends. A curve whose control points
+/// lie on that line, as some writers draw the sides of a rectangle, is a straight edge.
+fn bends(from: Point, control: Point, to: Point) -> bool {
+    let (chord, offset) = (to - from, control - from);
+    let length = chord.hypot();
+    if length <= f64::EPSILON {
+        return offset.hypot() > f64::EPSILON;
+    }
+    (chord.x * offset.y - chord.y * offset.x).abs() / length > length * 0.02
+}
+
 fn glyph_like(bounds: Rect, curved: bool) -> bool {
     let (width, height) = (bounds.width(), bounds.height());
     curved && (2.0..=72.0).contains(&height) && (0.2..=3.0 * height).contains(&width)
@@ -190,16 +202,20 @@ impl Scanner<'_> {
         self.timed_out
     }
 
-    fn collect_contours(&mut self, path: &BezPath, transform: Affine, filled: bool) {
+    /// Keeps the glyph-like subpaths of a path; `inflate` is half a stroke's width on the page.
+    fn collect_contours(&mut self, path: &BezPath, transform: Affine, inflate: f64) {
         let mut start = None::<Point>;
         let mut bounds = Rect::new(0.0, 0.0, 0.0, 0.0);
         let mut curved = false;
         let mut last = Point::ORIGIN;
         let finish = |bounds: Rect, curved: bool, scanner: &mut Self| {
-            let bounds = transform.transform_rect_bbox(bounds).intersect(scanner.bounds);
+            let bounds = transform
+                .transform_rect_bbox(bounds)
+                .inflate(inflate, inflate)
+                .intersect(scanner.bounds);
             if bounds.is_finite() && glyph_like(bounds, curved) {
                 if scanner.contours.len() < MAX_SHAPES {
-                    scanner.contours.push(Contour { bounds, filled });
+                    scanner.contours.push(bounds);
                 } else {
                     scanner.too_many_contours = true;
                 }
@@ -218,18 +234,18 @@ impl Scanner<'_> {
                     continue;
                 }
                 PathEl::LineTo(point) => {
-                    let step = point - last;
-                    // A slanted edge, ignoring the rounding of nearly straight ones.
-                    curved |= step.x.abs().min(step.y.abs()) > step.hypot() * 0.02;
+                    curved |= slanted(last, point);
                     point
                 }
                 PathEl::QuadTo(control, point) => {
-                    curved = true;
+                    curved |= bends(last, control, point) || slanted(last, point);
                     bounds = bounds.union_pt(control);
                     point
                 }
                 PathEl::CurveTo(first, second, point) => {
-                    curved = true;
+                    curved |= bends(last, first, point)
+                        || bends(last, second, point)
+                        || slanted(last, point);
                     bounds = bounds.union_pt(first).union_pt(second);
                     point
                 }
@@ -248,34 +264,51 @@ impl Scanner<'_> {
     }
 
     /// Counts the glyph-like shapes that searchable text does not cover, and flags the page when
-    /// enough filled ones sit in text rows.
+    /// enough of them sit in text rows.
     fn classify_contours(&mut self) {
         if self.contours.is_empty() && !self.too_many_contours {
             return;
         }
+        // Searchable ink as a grid of cells, built with a 2D difference array: each ink box
+        // costs four updates and one prefix-sum pass covers the grid.
         let columns = (self.bounds.width() / CELL).ceil() as usize + 1;
         let rows = (self.bounds.height() / CELL).ceil() as usize + 1;
-        let mut covered = vec![false; columns * rows];
         let cell = |x: f64, y: f64| {
             (
                 (x / CELL).floor().clamp(0.0, (columns - 1) as f64) as usize,
                 (y / CELL).floor().clamp(0.0, (rows - 1) as f64) as usize,
             )
         };
+        let width = columns + 1;
+        let mut coverage = vec![0i32; width * (rows + 1)];
         for ink in self.result.spans.iter().filter_map(|span| span.ink) {
             let ((left, top), (right, bottom)) = (cell(ink.x0, ink.y0), cell(ink.x1, ink.y1));
-            for row in top..=bottom {
-                covered[row * columns + left..=row * columns + right].fill(true);
+            coverage[top * width + left] += 1;
+            coverage[top * width + right + 1] -= 1;
+            coverage[(bottom + 1) * width + left] -= 1;
+            coverage[(bottom + 1) * width + right + 1] += 1;
+        }
+        for row in 0..=rows {
+            for column in 1..width {
+                coverage[row * width + column] += coverage[row * width + column - 1];
             }
         }
-        let loose = self.contours.iter().filter(|contour| {
-            let center = contour.bounds.center();
-            let (x, y) = cell(center.x, center.y);
-            !covered[y * columns + x]
-        });
-        let filled = loose.clone().filter(|contour| contour.filled).map(|contour| contour.bounds);
-        self.result.loose_shapes = loose.count();
-        if self.too_many_contours || shapes_in_text_rows(filled.collect()) > OUTLINED_TEXT_SHAPES {
+        for row in 1..=rows {
+            for column in 0..width {
+                coverage[row * width + column] += coverage[(row - 1) * width + column];
+            }
+        }
+        let loose: Vec<Rect> = self
+            .contours
+            .iter()
+            .filter(|contour| {
+                let (x, y) = cell(contour.center().x, contour.center().y);
+                coverage[y * width + x] <= 0
+            })
+            .copied()
+            .collect();
+        self.result.loose_shapes = loose.len();
+        if self.too_many_contours || shapes_in_text_rows(loose) > OUTLINED_TEXT_SHAPES {
             self.result.review.insert(Reason::VectorTextPossible);
         }
     }
@@ -431,8 +464,14 @@ impl<'a> Device<'a> for Scanner<'_> {
         }
         self.unsearchable_paint(&props.paint, props.soft_mask.is_some());
         if self.text && !matches!(mode, DrawMode::Invisible) {
-            let filled = matches!(mode, DrawMode::Fill(_) | DrawMode::FillAndStroke(..));
-            self.collect_contours(path, props.transform, filled);
+            let [a, b, c, d, _, _] = props.transform.as_coeffs();
+            let half = match mode {
+                DrawMode::Stroke(stroke) | DrawMode::FillAndStroke(_, stroke) => {
+                    f64::from(stroke.line_width.abs()) / 2.0 * a.hypot(c).max(b.hypot(d))
+                }
+                _ => 0.0,
+            };
+            self.collect_contours(path, props.transform, half);
         }
     }
 
@@ -497,7 +536,12 @@ impl<'a> Device<'a> for Scanner<'_> {
         }
     }
 
-    fn push_clip_path(&mut self, _: &ClipPath) {}
+    /// Outlines used as a clip show their shape wherever a fill passes through them.
+    fn push_clip_path(&mut self, clip: &ClipPath) {
+        if self.text && !self.out_of_time() {
+            self.collect_contours(&clip.path, Affine::IDENTITY, 0.0);
+        }
+    }
     fn pop_clip(&mut self) {}
 
     fn push_transparency_group(&mut self, _: f32, mask: Option<SoftMask<'a>>, _: BlendMode) {

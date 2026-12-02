@@ -79,11 +79,12 @@ Usage:
   pressjet template check <template> <data>          Check a v1 template against JSON data
   pressjet template render <template> <data> <pdf>   Write a PDF from a v1 template
   pressjet dev <source> --data <data>               Preview a local template while editing
-  pressjet redact plan <input.pdf> <selectors.json> <plan.json> --plan-key-file <key>
-  pressjet redact preview <input.pdf> <plan.json> <preview.pdf> --plan-key-file <key>
-  pressjet redact apply <input.pdf> <plan.json> <output.pdf> --plan-key-file <key>
-  pressjet redact batch <manifest.json> --plan-key-file <key>
+  pressjet redact plan <input.pdf> <selectors.json> <plan.json> [--plan-key-file <key>]
+  pressjet redact preview <input.pdf> <plan.json> <preview.pdf> [--plan-key-file <key>]
+  pressjet redact apply <input.pdf> <plan.json> <output.pdf> [--plan-key-file <key>]
+  pressjet redact batch <manifest.json> [--plan-key-file <key>]
       --plan-key-file <file>        32 to 1024 secret bytes that issue and check plans
+                                    (default: ~/.config/pressjet/redaction-plan.key)
   pressjet redact <input.pdf> <rectangles.json> <output.pdf>
   pressjet form flatten <input.pdf> <output.pdf>  Paint an unsigned form into static page content
   pressjet compile <file.html>      Print the native document an HTML file compiles to

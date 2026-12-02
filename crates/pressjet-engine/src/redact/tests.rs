@@ -495,30 +495,38 @@ fn redaction_stops_at_its_deadline() {
     let selectors = request(json!([{"type":"text","text":"Secret"}]));
     let plan = plan_redaction(&pdf, &selectors, &limits).unwrap();
     assert!(apply_redaction(&pdf, &plan, &limits).is_ok());
+    // `u64::MAX` sets no deadline.
+    let unbounded = RedactionOptions::default().with_maximum_millis(u64::MAX);
+    assert!(apply_redaction_with(&pdf, &plan, &limits, &unbounded).is_ok());
 
-    let expired = Limits { maximum_redaction_millis: 0, ..limits };
+    let expired = RedactionOptions::default().with_maximum_millis(0);
     assert!(matches!(
-        plan_redaction(&pdf, &selectors, &expired),
+        plan_redaction_with(&pdf, &selectors, &limits, &expired),
         Err(RedactionError::TimeLimitExceeded)
     ));
-    assert_eq!(apply_redaction(&pdf, &plan, &expired), Err(RedactionError::TimeLimitExceeded));
-    assert_eq!(preview_redaction(&pdf, &plan, &expired), Err(RedactionError::TimeLimitExceeded));
+    let late = |options| apply_redaction_with(&pdf, &plan, &limits, options);
+    assert_eq!(late(&expired), Err(RedactionError::TimeLimitExceeded));
+    assert_eq!(
+        preview_redaction_with(&pdf, &plan, &limits, &expired),
+        Err(RedactionError::TimeLimitExceeded)
+    );
     let rectangles = json!([{"page":1,"x":1,"y":1,"width":5,"height":5}]);
     assert_eq!(
-        redact_flattened(&pdf, &rectangles, &expired),
+        redact_flattened_with(&pdf, &rectangles, &limits, &expired),
         Err(RedactionError::TimeLimitExceeded.to_string())
     );
 }
 
-const FILLS: usize = 200_000;
+/// Page-sized fills: each costs its elements plus 40 000 device pixels / 1024.
+const FILLS: usize = 25_000;
 
 #[test]
 fn rasterizing_work_is_bounded() {
-    // Many small fills in one shared, compressed content stream: cheap to read and to plan, and
-    // measured before any page is rasterized.
+    // Many fills in one shared, compressed content stream: within the operator bound, cheap to
+    // read and to plan, and measured before any page is rasterized.
     let mut doc = Document::with_version("1.7");
     let parent = doc.new_object_id();
-    let mut fills = Stream::new(dictionary! {}, "0 0 1 1 re f\n".repeat(FILLS).into_bytes());
+    let mut fills = Stream::new(dictionary! {}, "0 0 100 100 re f\n".repeat(FILLS).into_bytes());
     fills.compress().unwrap();
     let contents = doc.add_object(fills);
     let kids = (0..20)
@@ -537,4 +545,248 @@ fn rasterizing_work_is_bounded() {
     let limits = Limits::default();
     let plan = plan_redaction(&pdf, &request(json!([{"type":"page","page":1}])), &limits).unwrap();
     assert_eq!(apply_redaction(&pdf, &plan, &limits), Err(RedactionError::LimitExceeded));
+}
+
+/// A one-page PDF with the given content, resources and page size.
+fn single(commands: &[u8], resources: lopdf::Dictionary, size: i64) -> (Document, Vec<u8>) {
+    let mut doc = Document::with_version("1.7");
+    let parent = doc.new_object_id();
+    let mut contents = Stream::new(dictionary! {}, commands.to_vec());
+    contents.compress().unwrap();
+    let contents = doc.add_object(contents);
+    let page = doc.add_object(dictionary! {
+        "Type" => "Page", "Parent" => parent, "Contents" => contents, "Resources" => resources,
+        "MediaBox" => vec![0.into(), 0.into(), size.into(), size.into()]
+    });
+    doc.set_object(
+        parent,
+        dictionary! { "Type" => "Pages", "Kids" => vec![Object::Reference(page)], "Count" => 1 },
+    );
+    let root = doc.add_object(dictionary! { "Type" => "Catalog", "Pages" => parent });
+    doc.trailer.set("Root", root);
+    let mut bytes = Vec::new();
+    doc.save_to(&mut bytes).unwrap();
+    (doc, bytes)
+}
+
+fn timed<T>(work: impl FnOnce() -> T) -> (T, std::time::Duration) {
+    let start = std::time::Instant::now();
+    let result = work();
+    (result, start.elapsed())
+}
+
+#[test]
+fn translucent_page_fills_are_charged_by_area() {
+    // 3 000 fills of a 2 000 pt page at 50% opacity: few elements, 16 million pixels each.
+    let mut doc = Document::with_version("1.7");
+    let state = doc.add_object(dictionary! { "Type" => "ExtGState", "ca" => 0.5 });
+    let resources = dictionary! { "ExtGState" => dictionary! { "Half" => state } };
+    let commands = "/Half gs 0.2 0.4 0.6 rg\n".to_owned() + &"0 0 2000 2000 re f\n".repeat(3_000);
+    let (_, pdf) = single(commands.as_bytes(), resources, 2000);
+    let limits = Limits::default();
+    let plan = plan_redaction(&pdf, &request(json!([{"type":"page","page":1}])), &limits).unwrap();
+    let (applied, elapsed) = timed(|| apply_redaction(&pdf, &plan, &limits));
+    assert_eq!(applied, Err(RedactionError::LimitExceeded));
+    assert!(elapsed < std::time::Duration::from_secs(3), "{elapsed:?}");
+}
+
+/// Forms nested `depth` levels, each drawing the next `calls` times.
+fn nested_forms(depth: usize, calls: usize, cycle: bool) -> Vec<u8> {
+    let mut doc = Document::with_version("1.7");
+    let ids: Vec<_> = (0..=depth).map(|_| doc.new_object_id()).collect();
+    for level in 0..=depth {
+        let (content, resources) = if level == depth && !cycle {
+            (b"0 0 1 1 re f".to_vec(), dictionary! {})
+        } else {
+            let next = if level == depth { ids[0] } else { ids[level + 1] };
+            (
+                "/Next Do\n".repeat(calls).into_bytes(),
+                dictionary! { "XObject" => dictionary! { "Next" => next } },
+            )
+        };
+        doc.set_object(
+            ids[level],
+            Stream::new(
+                dictionary! {
+                    "Type" => "XObject", "Subtype" => "Form", "Resources" => resources,
+                    "BBox" => vec![0.into(), 0.into(), 10.into(), 10.into()]
+                },
+                content,
+            ),
+        );
+    }
+    let resources = dictionary! { "XObject" => dictionary! { "Top" => ids[0] } };
+    let page = b"BT /F1 12 Tf 20 20 Td (Keep) Tj ET\n"
+        .iter()
+        .copied()
+        .chain("/Top Do\n".repeat(calls).into_bytes())
+        .collect::<Vec<u8>>();
+    let mut resources = resources;
+    resources.set("Font", dictionary! { "F1" => doc.add_object(dictionary! { "Type" => "Font", "Subtype" => "Type1", "BaseFont" => "Helvetica" }) });
+    let parent = doc.new_object_id();
+    let contents = doc.add_object(Stream::new(dictionary! {}, page));
+    let page = doc.add_object(dictionary! {
+        "Type" => "Page", "Parent" => parent, "Contents" => contents, "Resources" => resources,
+        "MediaBox" => vec![0.into(), 0.into(), 200.into(), 200.into()]
+    });
+    doc.set_object(
+        parent,
+        dictionary! { "Type" => "Pages", "Kids" => vec![Object::Reference(page)], "Count" => 1 },
+    );
+    let root = doc.add_object(dictionary! { "Type" => "Catalog", "Pages" => parent });
+    doc.trailer.set("Root", root);
+    let mut bytes = Vec::new();
+    doc.save_to(&mut bytes).unwrap();
+    bytes
+}
+
+#[test]
+fn nested_forms_are_bounded_before_interpretation() {
+    let limits = Limits::default();
+    let keep = request(json!([{"type":"text","text":"Keep"}]));
+    // Three levels of ten expand to about a thousand operators and are accepted.
+    let shallow = nested_forms(3, 10, false);
+    let plan = plan_redaction(&shallow, &keep, &limits).unwrap();
+    assert!(apply_redaction(&shallow, &plan, &limits).is_ok());
+
+    // Seven levels of ten would interpret hundreds of millions of operators from under 4 KB.
+    let deep = nested_forms(7, 10, false);
+    assert!(deep.len() < 4096, "{}", deep.len());
+    let (planned, elapsed) = timed(|| plan_redaction(&deep, &keep, &limits));
+    assert!(matches!(planned, Err(RedactionError::LimitExceeded)));
+    assert!(elapsed < std::time::Duration::from_secs(1), "{elapsed:?}");
+    let rectangles = json!([{"page":1,"x":1,"y":1,"width":5,"height":5}]);
+    let (flattened, elapsed) = timed(|| redact_flattened(&deep, &rectangles, &limits));
+    assert_eq!(flattened, Err(RedactionError::LimitExceeded.to_string()));
+    assert!(elapsed < std::time::Duration::from_secs(1), "{elapsed:?}");
+
+    // A form that draws itself is refused.
+    let cycle = nested_forms(2, 2, true);
+    assert!(matches!(plan_redaction(&cycle, &keep, &limits), Err(RedactionError::LimitExceeded)));
+}
+
+#[test]
+fn outlines_used_as_a_clip_require_review() {
+    // The outlines clip a solid fill, which shows the text without drawing a glyph shape.
+    let clipped = |text: &[u8]| -> Vec<u8> {
+        let fill = String::from_utf8_lossy(text).replace(" f\n", " ");
+        [
+            b"BT /F1 12 Tf 30 30 Td (Keep) Tj ET\nq ".as_slice(),
+            fill.as_bytes(),
+            b" W n 0 0 300 220 re f Q",
+        ]
+        .concat()
+    };
+    let paragraph = clipped(&outlined_paragraph());
+    let short = clipped(&outlined("SECRET-8492", 12.0, 30.0, 180.0));
+    let searchable: &[u8] = b"BT /F1 12 Tf 30 180 Td (SECRET-8492) Tj ET";
+    let pdf = document(&[searchable, paragraph.as_slice(), short.as_slice()]);
+    let limits = Limits::default();
+    let plan =
+        plan_redaction(&pdf, &request(json!([{"type":"text","text":"Keep","page":2}])), &limits)
+            .unwrap();
+    assert_eq!(reasons(&plan, 2), [RedactionReviewReason::VectorTextPossible]);
+    let plan =
+        plan_redaction(&pdf, &request(json!([{"type":"text","text":"SECRET-8492"}])), &limits)
+            .unwrap();
+    assert_eq!(reasons(&plan, 3), [RedactionReviewReason::VectorTextPossible]);
+}
+
+/// `count` circles of 6 pt in four rows, filled column by column, with searchable text above.
+fn circles(count: usize, stroke: bool) -> Vec<u8> {
+    let mut page = String::from("BT /F1 10 Tf 20 205 Td (Keep) Tj ET\n");
+    for n in 0..count {
+        let (x, y) = (10.0 + (n / 4) as f64 * 8.0, 20.0 + (n % 4) as f64 * 16.0);
+        let (r, k) = (3.0, 3.0 * 0.5523);
+        page.push_str(&format!(
+            "{} {} m {} {} {} {} {} {} c {} {} {} {} {} {} c {} {} {} {} {} {} c {} {} {} {} {} {} c {}\n",
+            x + r, y,
+            x + r, y + k, x + k, y + r, x, y + r,
+            x - k, y + r, x - r, y + k, x - r, y,
+            x - r, y - k, x - k, y - r, x, y - r,
+            x + k, y - r, x + r, y - k, x + r, y,
+            if stroke { "0.6 w S" } else { "f" }
+        ));
+    }
+    page.into_bytes()
+}
+
+#[test]
+fn rule_a_flags_pages_past_its_threshold() {
+    let limits = Limits::default();
+    let keep = request(json!([{"type":"text","text":"Keep"}]));
+    for stroke in [false, true] {
+        for (count, flagged) in
+            [(index::OUTLINED_TEXT_SHAPES, false), (index::OUTLINED_TEXT_SHAPES + 1, true)]
+        {
+            let page = circles(count, stroke);
+            let pdf = document(&[page.as_slice()]);
+            let plan = plan_redaction(&pdf, &keep, &limits).unwrap();
+            assert_eq!(
+                plan.review()
+                    .iter()
+                    .any(|entry| entry.reason == RedactionReviewReason::VectorTextPossible),
+                flagged,
+                "{count} stroked {stroke}: {:?}",
+                plan.review()
+            );
+        }
+    }
+}
+
+/// A page that takes far longer than a millisecond to read: many small fills.
+fn slow_page() -> Vec<u8> {
+    let (_, pdf) = single("0 0 1 1 re f\n".repeat(150_000).as_bytes(), dictionary! {}, 200);
+    pdf
+}
+
+#[test]
+fn the_deadline_stops_a_page_being_read_and_measured() {
+    let pdf = slow_page();
+    let unbounded = Deadline::start(&RedactionOptions::default().with_maximum_millis(u64::MAX));
+    let source = Source::open(&pdf, &Limits::default(), &unbounded).unwrap();
+    let page = &source.pdf.pages()[0];
+    let cache = hayro::hayro_interpret::InterpreterCache::new();
+    let mut glyphs = usize::MAX;
+    assert!(
+        index::scan(page, source.sizes[0], &cache, true, false, &mut glyphs, &unbounded).is_ok()
+    );
+
+    let soon = || Deadline::start(&RedactionOptions::default().with_maximum_millis(2));
+    let deadline = soon();
+    let scanned = index::scan(page, source.sizes[0], &cache, true, false, &mut glyphs, &deadline);
+    assert!(matches!(scanned, Err(RedactionError::TimeLimitExceeded)));
+    let deadline = soon();
+    assert_eq!(
+        pixels::write(&source, &[], &Limits::default(), false, &deadline),
+        Err(RedactionError::TimeLimitExceeded)
+    );
+}
+
+#[test]
+fn a_missing_random_source_has_its_own_error() {
+    assert_ne!(
+        RedactionError::PlanKeyUnavailable.to_string(),
+        RedactionError::InvalidPlanKey.to_string()
+    );
+    assert!(RedactionError::PlanKeyUnavailable.to_string().contains("random"));
+}
+
+#[test]
+fn rectangles_drawn_with_straight_curves_are_not_glyphs() {
+    // Squares whose sides are curves with their control points on the side, in rows.
+    let mut page = String::from("BT /F1 10 Tf 20 205 Td (Keep) Tj ET\n");
+    for n in 0..(index::OUTLINED_TEXT_SHAPES + 20) {
+        let (x, y) = (10.0 + (n % 10) as f64 * 14.0, 20.0 + (n / 10) as f64 * 14.0);
+        let (r, t) = (x + 10.0, y + 10.0);
+        page.push_str(&format!(
+            "{x} {y} m {r} {y} {r} {y} {r} {y} c {r} {t} {r} {t} {r} {t} c \
+             {x} {t} {x} {t} {x} {t} c {x} {y} {x} {y} {x} {y} c f\n"
+        ));
+    }
+    let pdf = document(&[page.as_bytes()]);
+    let limits = Limits::default();
+    let plan =
+        plan_redaction(&pdf, &request(json!([{"type":"text","text":"Absent"}])), &limits).unwrap();
+    assert!(plan.review().is_empty(), "{:?}", plan.review());
 }

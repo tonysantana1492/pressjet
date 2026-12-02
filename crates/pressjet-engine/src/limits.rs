@@ -8,10 +8,6 @@ pub struct Limits {
     pub maximum_pixels: u64,
     pub maximum_nodes: usize,
     pub maximum_response_bytes: usize,
-    /// How long planning, previewing or applying one redaction may take, in milliseconds. It is
-    /// checked between pages and while a page is read, and a redaction that passes it is refused
-    /// without output.
-    pub maximum_redaction_millis: u64,
 }
 
 impl Default for Limits {
@@ -22,7 +18,6 @@ impl Default for Limits {
             maximum_pixels: 24_000_000,
             maximum_nodes: 10_000,
             maximum_response_bytes: 32 * 1024 * 1024,
-            maximum_redaction_millis: 30_000,
         }
     }
 }

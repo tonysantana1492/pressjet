@@ -2871,3 +2871,90 @@ fn batch_manifest_paths_cannot_leave_the_directory() {
 
     let _ = std::fs::remove_dir_all(&root);
 }
+
+#[test]
+fn the_command_line_keeps_a_private_plan_key_per_user() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let root = std::path::Path::new(env!("CARGO_TARGET_TMPDIR"))
+        .join(format!("pressjet-user-key-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let home = root.join("home");
+    std::fs::create_dir_all(&home).expect("a home");
+    let path = |name: &str| root.join(name).to_str().expect("a path").to_owned();
+    let run = |args: &[&str], variables: &[(&str, &std::path::Path)]| {
+        let mut command = Command::new(BINARY);
+        command.env_clear().args(args);
+        for (name, value) in variables {
+            command.env(name, value);
+        }
+        command.output().expect("runs")
+    };
+    std::fs::write(root.join("source.json"), layout("Per-user key").to_string()).expect("input");
+    assert!(
+        run(&["render", &path("source.json"), "-o", &path("source.pdf"), "--quiet"], &[])
+            .status
+            .success()
+    );
+    std::fs::write(
+        root.join("selectors.json"),
+        json!({"version": 1, "selectors": [{"type": "page", "page": 1}]}).to_string(),
+    )
+    .expect("selectors");
+
+    // Without --plan-key-file, plan and apply share a key made on first use under HOME.
+    let with_home = [("HOME", home.as_path())];
+    let planned = run(
+        &["redact", "plan", &path("source.pdf"), &path("selectors.json"), &path("plan.json")],
+        &with_home,
+    );
+    assert!(planned.status.success(), "{}", String::from_utf8_lossy(&planned.stderr));
+    let key = home.join(".config/pressjet/redaction-plan.key");
+    let metadata = std::fs::metadata(&key).expect("the user's key");
+    assert_eq!((metadata.len(), metadata.permissions().mode() & 0o777), (32, 0o600));
+    let applied = run(
+        &["redact", "apply", &path("source.pdf"), &path("plan.json"), &path("a.pdf")],
+        &with_home,
+    );
+    assert!(applied.status.success(), "{}", String::from_utf8_lossy(&applied.stderr));
+
+    // XDG_CONFIG_HOME takes precedence, with a key of its own.
+    let config = root.join("config");
+    let other = run(
+        &["redact", "apply", &path("source.pdf"), &path("plan.json"), &path("b.pdf")],
+        &[("HOME", home.as_path()), ("XDG_CONFIG_HOME", config.as_path())],
+    );
+    assert!(String::from_utf8_lossy(&other.stderr).contains("another plan key"));
+    assert!(config.join("pressjet/redaction-plan.key").exists());
+
+    // A key that other users can read is refused; an explicit one only draws a warning.
+    std::fs::set_permissions(&key, std::fs::Permissions::from_mode(0o644)).expect("chmod");
+    let open = run(
+        &["redact", "apply", &path("source.pdf"), &path("plan.json"), &path("c.pdf")],
+        &with_home,
+    );
+    assert!(!open.status.success());
+    assert!(String::from_utf8_lossy(&open.stderr).contains("chmod 600"));
+    let explicit = run(
+        &[
+            "redact",
+            "apply",
+            &path("source.pdf"),
+            &path("plan.json"),
+            &path("d.pdf"),
+            "--plan-key-file",
+            key.to_str().expect("a path"),
+        ],
+        &[],
+    );
+    assert!(explicit.status.success(), "{}", String::from_utf8_lossy(&explicit.stderr));
+    assert!(String::from_utf8_lossy(&explicit.stderr).contains("warning"));
+
+    // Without HOME the flag is required.
+    let homeless =
+        run(&["redact", "apply", &path("source.pdf"), &path("plan.json"), &path("e.pdf")], &[]);
+    assert!(String::from_utf8_lossy(&homeless.stderr).contains("--plan-key-file"));
+    assert!(!root.join("e.pdf").exists());
+
+    let _ = std::fs::remove_dir_all(&root);
+}

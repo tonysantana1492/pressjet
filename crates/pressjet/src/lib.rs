@@ -7,7 +7,8 @@ use std::{collections::HashMap, fmt, sync::Arc};
 
 pub use pressjet_engine::{
     ApprovalChain, ErrorKind, FormError, Identity, Limits, RedactionError, RedactionOptions,
-    RedactionPlan, RedactionPlanKey, RedactionRegion, Signer,
+    RedactionPageReview, RedactionPlan, RedactionPlanKey, RedactionRegion, RedactionReviewReason,
+    Signer,
 };
 use pressjet_engine::{FontCatalog, ImageAssets};
 pub use pressjet_html::{Diagnostic, Severity};

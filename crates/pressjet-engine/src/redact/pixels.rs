@@ -4,7 +4,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use hayro::hayro_interpret::font::GlyphRun;
-use hayro::hayro_interpret::kurbo::{Affine, BezPath, Rect};
+use hayro::hayro_interpret::kurbo::{Affine, BezPath, Rect, Shape};
 use hayro::hayro_interpret::{
     BlendMode, ClipPath, Context, Device, DrawMode, DrawProps, Image, ImageDrawProps,
     InterpreterCache, InterpreterSettings, SoftMask, TransformExt, interpret_page,
@@ -21,11 +21,14 @@ use super::{Deadline, RedactionError, RedactionRegion, Result, Source};
 use crate::limits::Limits;
 
 const PREVIEW_BANNER: f64 = 20.0;
-/// The drawing work one redaction may rasterize, in path and clip elements, glyphs (16 each) and
-/// image pixels / 64. Every page is measured before any is rasterized. The largest document of
-/// up to 20 pages in the repository's PDF corpus measures about 1.1 million.
-const MAX_RENDER_WORK: u64 = 20_000_000;
+/// The drawing work one redaction may rasterize. Each path, clip, image and transparency group
+/// costs its elements plus the device pixels its bounding box covers on the page / 1024; each
+/// glyph costs 16 and each decoded image pixel 1/64. Every page is measured before any is
+/// rasterized. The repository's PDF corpus measures at most about 1.05 million for 17 pages.
+pub(super) const MAX_RENDER_WORK: u64 = 20_000_000;
 const GLYPH_WORK: u64 = 16;
+/// Device pixels per unit of area work.
+const AREA_PIXELS: f64 = 1024.0;
 /// Device callbacks between two reads of the clock.
 const DEADLINE_STRIDE: u32 = 256;
 
@@ -35,9 +38,23 @@ struct Work<'d> {
     deadline: &'d Deadline,
     calls: u32,
     timed_out: bool,
+    /// The page in device pixels.
+    page: Rect,
 }
 
 impl Work<'_> {
+    /// The area work of a device-space box, clipped to the page.
+    fn area(&self, bounds: Rect) -> u64 {
+        let covered = bounds.intersect(self.page);
+        if covered.is_finite() && covered.width() > 0.0 && covered.height() > 0.0 {
+            (covered.area() / AREA_PIXELS).ceil() as u64
+        } else if bounds.is_finite() {
+            0
+        } else {
+            (self.page.area() / AREA_PIXELS).ceil() as u64
+        }
+    }
+
     fn charge(&mut self, units: u64) {
         self.units = self.units.saturating_add(units);
         if !self.timed_out {
@@ -48,37 +65,54 @@ impl Work<'_> {
 }
 
 impl<'a> Device<'a> for Work<'_> {
-    fn draw_path(&mut self, path: &BezPath, _: DrawProps<'a>, _: &DrawMode) {
-        self.charge(path.elements().len() as u64 + 1);
+    fn draw_path(&mut self, path: &BezPath, props: DrawProps<'a>, mode: &DrawMode) {
+        let [a, b, c, d, _, _] = props.transform.as_coeffs();
+        let half = match mode {
+            DrawMode::Stroke(stroke) | DrawMode::FillAndStroke(_, stroke) => {
+                f64::from(stroke.line_width.abs()) / 2.0 * a.hypot(c).max(b.hypot(d))
+            }
+            _ => 0.0,
+        };
+        let bounds = props.transform.transform_rect_bbox(path.bounding_box()).inflate(half, half);
+        let area = self.area(bounds);
+        self.charge((path.elements().len() as u64 + 1).saturating_add(area));
     }
     fn push_clip_path(&mut self, clip: &ClipPath) {
-        self.charge(clip.path.elements().len() as u64 + 1);
+        let area = self.area(clip.path.bounding_box());
+        self.charge((clip.path.elements().len() as u64 + 1).saturating_add(area));
     }
-    fn push_clip_rect(&mut self, _: &Rect) {
-        self.charge(5);
+    fn push_clip_rect(&mut self, rect: &Rect) {
+        let area = self.area(*rect);
+        self.charge(area.saturating_add(5));
     }
     fn draw_glyph_run(&mut self, run: &GlyphRun<'_, 'a>, _: DrawProps<'a>, _: &DrawMode) {
         self.charge(run.glyphs().len() as u64 * GLYPH_WORK + 1);
     }
-    fn draw_image(&mut self, image: Image<'a, '_>, _: ImageDrawProps<'a>) {
-        self.charge(u64::from(image.width()) * u64::from(image.height()) / 64 + 1);
+    fn draw_image(&mut self, image: Image<'a, '_>, props: ImageDrawProps<'a>) {
+        let local = Rect::new(0.0, 0.0, f64::from(image.width()), f64::from(image.height()));
+        let area = self.area(props.transform.transform_rect_bbox(local));
+        let decoded = u64::from(image.width()) * u64::from(image.height()) / 64 + 1;
+        self.charge(decoded.saturating_add(area));
     }
     fn push_transparency_group(&mut self, _: f32, _: Option<SoftMask<'a>>, _: BlendMode) {
-        self.charge(1);
+        // A group composites a layer the size of the page.
+        let area = self.area(self.page);
+        self.charge(area.saturating_add(1));
     }
     fn pop_clip(&mut self) {}
     fn pop_transparency_group(&mut self) {}
 }
 
-/// Refuses a document whose pages would take more than the work budget to rasterize.
-fn measure(source: &Source, deadline: &Deadline) -> Result<()> {
+/// The work of rasterizing every page, refusing a document over the work budget.
+pub(super) fn measure(source: &Source, deadline: &Deadline) -> Result<u64> {
     let cache = InterpreterCache::new();
-    let mut work = Work { units: 0, deadline, calls: 0, timed_out: false };
+    let mut work = Work { units: 0, deadline, calls: 0, timed_out: false, page: Rect::ZERO };
     for (page, size) in source.pdf.pages().iter().zip(&source.sizes) {
         deadline.check()?;
         let transform =
             Affine::scale(super::SCALE * size.unit) * page.initial_transform(true).to_kurbo();
         let bounds = Rect::new(0.0, 0.0, f64::from(size.columns), f64::from(size.rows));
+        work.page = bounds;
         let mut context =
             Context::new(transform, bounds, &cache, page.xref(), InterpreterSettings::default());
         interpret_page(page, &mut context, &mut work);
@@ -89,7 +123,7 @@ fn measure(source: &Source, deadline: &Deadline) -> Result<()> {
             return Err(RedactionError::LimitExceeded);
         }
     }
-    Ok(())
+    Ok(work.units)
 }
 
 pub(super) fn write(
