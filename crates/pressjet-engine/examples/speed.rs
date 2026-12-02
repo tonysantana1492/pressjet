@@ -17,6 +17,8 @@
 //! per case only when `--only` selects one case (the process high-water mark accumulates).
 //! `--runs 0` does the setup and two warm-up renders but times nothing: the difference in retired
 //! instructions between `--runs N` and `--runs 0` is the cost of N renders (see bench/perf).
+//! Built with `--features dhat-heap`, dhat is the global allocator and the run writes
+//! `dhat-heap.json` (heap bytes at peak by call site) in the working directory.
 
 use std::time::Instant;
 
@@ -25,6 +27,10 @@ use serde_json::Map;
 
 use pressjet_engine::{Limits, Operation, run};
 use serde_json::{Value, json};
+
+#[cfg(feature = "dhat-heap")]
+#[global_allocator]
+static ALLOCATOR: dhat::Alloc = dhat::Alloc;
 
 const LIMITS: Limits = Limits {
     maximum_pages: 2_000,
@@ -271,6 +277,9 @@ fn builtin() -> Vec<Case> {
 }
 
 fn main() {
+    #[cfg(feature = "dhat-heap")]
+    // Deep enough to reach the engine function behind each allocation.
+    let _profiler = dhat::Profiler::builder().trim_backtraces(Some(64)).build();
     let mut arguments = std::env::args().skip(1).peekable();
     let mut runs = 15;
     let mut only = None;
