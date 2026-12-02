@@ -39,6 +39,7 @@ All notable changes are listed here. The format follows
 - Preserve the accessibility tags and reading order of tagged PDFs when merging pages.
 
 - Preserve links on images and emit tagged link annotations in PDF/UA output.
+- Merge, signing, form, redaction and stamp operations now refuse every encrypted PDF, including one with an empty user password.
 
 ## 0.1.0-beta.7
 

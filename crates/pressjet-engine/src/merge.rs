@@ -31,7 +31,12 @@ pub fn load(bytes: &[u8]) -> Result<Document, String> {
 
     let document = Document::load_mem(bytes).map_err(|_| "Invalid PDF")?;
 
-    if document.is_encrypted() {
+    // lopdf decrypts a file whose user password is empty and drops `Encrypt` from the trailer,
+    // so the state it keeps is the only trace; rewriting would store the plaintext.
+    if document.is_encrypted()
+        || document.encryption_state.is_some()
+        || document.trailer.has(b"Encrypt")
+    {
         return Err("Invalid PDF".into());
     }
 

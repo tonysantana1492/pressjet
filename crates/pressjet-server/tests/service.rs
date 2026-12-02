@@ -494,6 +494,22 @@ fn merge_keeps_the_tagged_reading_order_through_certification() {
 }
 
 #[test]
+fn merge_refuses_an_encrypted_pdf() {
+    let server = Server::start(&[]);
+    let unsigned = server.post("/v1/generate", &generate_body("Merge me"));
+    assert_eq!(unsigned.status, 200);
+    let encrypted =
+        STANDARD.encode(include_bytes!("../../../spec/fixtures/stamp/empty-password.pdf"));
+    let refused = server.post(
+        "/v1/merge",
+        &json!({ "version": 1, "pdfs": [STANDARD.encode(unsigned.body), encrypted] }),
+    );
+    assert_eq!(refused.status, 422, "{}", String::from_utf8_lossy(&refused.body));
+    assert_eq!(refused.header("content-type"), "application/problem+json");
+    assert!(!refused.body.starts_with(b"%PDF-"));
+}
+
+#[test]
 fn overlay_is_the_advertised_mark_operation_and_requires_permission() {
     let server = Server::start(&[]);
     let unsigned = server.post("/v1/generate", &generate_body("Mark me"));

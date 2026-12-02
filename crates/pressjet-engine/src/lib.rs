@@ -22,6 +22,8 @@ mod acroform;
 mod barcode;
 mod dates;
 mod der;
+#[cfg(test)]
+mod encrypted_input;
 pub mod envelope;
 mod error;
 mod flow;
