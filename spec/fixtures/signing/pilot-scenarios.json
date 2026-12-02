@@ -1,0 +1,2654 @@
+{
+  "1 two signers accept": [
+    {
+      "step": "open",
+      "status": 201,
+      "body": {
+        "envelopeId": "<id>"
+      }
+    },
+    {
+      "step": "open again with the same recipients",
+      "status": 201,
+      "body": {
+        "envelopeId": "<id>"
+      },
+      "sameBodyAsStep": "open",
+      "sameBody": true
+    },
+    {
+      "step": "sender status before any decision",
+      "status": 200,
+      "body": {
+        "envelopeId": "<id>",
+        "evidenceSha256": null,
+        "finalPdfSha256": null,
+        "invitation": {
+          "path": "/sign#<token>",
+          "role": "cliente"
+        },
+        "notifyByEmail": false,
+        "participants": [
+          {
+            "completionEmailStatus": null,
+            "decision": null,
+            "email": "cliente@example.test",
+            "invitationEmailStatus": null,
+            "role": "cliente"
+          },
+          {
+            "completionEmailStatus": null,
+            "decision": null,
+            "email": "empresa@example.test",
+            "invitationEmailStatus": null,
+            "role": "empresa"
+          }
+        ],
+        "revisionId": "<id>",
+        "status": "open"
+      }
+    },
+    {
+      "step": "signer 1 views the agreement",
+      "status": 200,
+      "body": {
+        "consent": "I have reviewed this version of the agreement and agree to sign it electronically.",
+        "consentVersion": "pressjet-en-v1",
+        "decision": null,
+        "fields": [
+          {
+            "anchorId": "sig:cliente",
+            "height": 30.0,
+            "mark": "signature",
+            "page": 1,
+            "role": "cliente",
+            "width": 330.0,
+            "x": 45.0,
+            "y": 134.59999084472656
+          },
+          {
+            "anchorId": "sig:empresa",
+            "height": 30.0,
+            "mark": "signature",
+            "page": 1,
+            "role": "empresa",
+            "width": 330.0,
+            "x": 45.0,
+            "y": 191.79998779296875
+          }
+        ],
+        "pages": [
+          {
+            "filled": 0.24,
+            "height": 841.9,
+            "number": 1,
+            "width": 595.3
+          }
+        ],
+        "pdfSha256": "<sha256>",
+        "priorAcceptance": null,
+        "revisionId": "<id>",
+        "role": "cliente",
+        "status": "open"
+      }
+    },
+    {
+      "step": "signer 2 views before signer 1 signed",
+      "status": 404,
+      "body": {
+        "error": {
+          "code": "not_found",
+          "details": null
+        }
+      }
+    },
+    {
+      "step": "signer 1 accepts",
+      "status": 200,
+      "body": {
+        "acceptedAt": "<instant>",
+        "accessMethod": "invitation-link",
+        "action": "accept",
+        "consent": "I have reviewed this version of the agreement and agree to sign it electronically.",
+        "consentVersion": "pressjet-en-v1",
+        "email": "cliente@example.test",
+        "envelopeId": "<id>",
+        "ipAddress": "127.0.0.1",
+        "ipAddressSource": "connection",
+        "name": "Ana Núñez",
+        "participantId": "<id>",
+        "pdfSha256": "<sha256>",
+        "priorAcceptanceId": null,
+        "receiptId": "<id>",
+        "revisionId": "<id>",
+        "role": "cliente",
+        "userAgent": "Mozilla/5.0 PressJet-Scenarios/1"
+      }
+    },
+    {
+      "step": "sender status after signer 1",
+      "status": 200,
+      "body": {
+        "envelopeId": "<id>",
+        "evidenceSha256": null,
+        "finalPdfSha256": null,
+        "invitation": {
+          "path": "/sign#<token>",
+          "role": "empresa"
+        },
+        "notifyByEmail": false,
+        "participants": [
+          {
+            "completionEmailStatus": null,
+            "decision": {
+              "acceptedAt": "<instant>",
+              "accessMethod": "invitation-link",
+              "action": "accept",
+              "consent": "I have reviewed this version of the agreement and agree to sign it electronically.",
+              "consentVersion": "pressjet-en-v1",
+              "email": "cliente@example.test",
+              "envelopeId": "<id>",
+              "ipAddress": "127.0.0.1",
+              "ipAddressSource": "connection",
+              "name": "Ana Núñez",
+              "participantId": "<id>",
+              "pdfSha256": "<sha256>",
+              "priorAcceptanceId": null,
+              "receiptId": "<id>",
+              "revisionId": "<id>",
+              "role": "cliente",
+              "userAgent": "Mozilla/5.0 PressJet-Scenarios/1"
+            },
+            "email": "cliente@example.test",
+            "invitationEmailStatus": null,
+            "role": "cliente"
+          },
+          {
+            "completionEmailStatus": null,
+            "decision": null,
+            "email": "empresa@example.test",
+            "invitationEmailStatus": null,
+            "role": "empresa"
+          }
+        ],
+        "revisionId": "<id>",
+        "status": "open"
+      }
+    },
+    {
+      "step": "signer 2 views after signer 1 signed",
+      "status": 200,
+      "body": {
+        "consent": "I have reviewed this version of the agreement and agree to sign it electronically.",
+        "consentVersion": "pressjet-en-v1",
+        "decision": null,
+        "fields": [
+          {
+            "anchorId": "sig:cliente",
+            "height": 30.0,
+            "mark": "signature",
+            "page": 1,
+            "role": "cliente",
+            "width": 330.0,
+            "x": 45.0,
+            "y": 134.59999084472656
+          },
+          {
+            "anchorId": "sig:empresa",
+            "height": 30.0,
+            "mark": "signature",
+            "page": 1,
+            "role": "empresa",
+            "width": 330.0,
+            "x": 45.0,
+            "y": 191.79998779296875
+          }
+        ],
+        "pages": [
+          {
+            "filled": 0.24,
+            "height": 841.9,
+            "number": 1,
+            "width": 595.3
+          }
+        ],
+        "pdfSha256": "<sha256>",
+        "priorAcceptance": {
+          "name": "Ana Núñez",
+          "receiptId": "<id>",
+          "role": "cliente"
+        },
+        "revisionId": "<id>",
+        "role": "empresa",
+        "status": "open"
+      }
+    },
+    {
+      "step": "signer 2 accepts",
+      "status": 200,
+      "body": {
+        "acceptedAt": "<instant>",
+        "accessMethod": "invitation-link",
+        "action": "accept",
+        "consent": "I have reviewed this version of the agreement and agree to sign it electronically.",
+        "consentVersion": "pressjet-en-v1",
+        "email": "empresa@example.test",
+        "envelopeId": "<id>",
+        "ipAddress": "127.0.0.1",
+        "ipAddressSource": "connection",
+        "name": "Luis García",
+        "participantId": "<id>",
+        "pdfSha256": "<sha256>",
+        "priorAcceptanceId": "<id>",
+        "receiptId": "<id>",
+        "revisionId": "<id>",
+        "role": "empresa",
+        "userAgent": "Mozilla/5.0 PressJet-Scenarios/1"
+      }
+    },
+    {
+      "step": "sender status after both accepted",
+      "status": 200,
+      "body": {
+        "envelopeId": "<id>",
+        "evidenceSha256": null,
+        "finalPdfSha256": null,
+        "invitation": null,
+        "notifyByEmail": false,
+        "participants": [
+          {
+            "completionEmailStatus": null,
+            "decision": {
+              "acceptedAt": "<instant>",
+              "accessMethod": "invitation-link",
+              "action": "accept",
+              "consent": "I have reviewed this version of the agreement and agree to sign it electronically.",
+              "consentVersion": "pressjet-en-v1",
+              "email": "cliente@example.test",
+              "envelopeId": "<id>",
+              "ipAddress": "127.0.0.1",
+              "ipAddressSource": "connection",
+              "name": "Ana Núñez",
+              "participantId": "<id>",
+              "pdfSha256": "<sha256>",
+              "priorAcceptanceId": null,
+              "receiptId": "<id>",
+              "revisionId": "<id>",
+              "role": "cliente",
+              "userAgent": "Mozilla/5.0 PressJet-Scenarios/1"
+            },
+            "email": "cliente@example.test",
+            "invitationEmailStatus": null,
+            "role": "cliente"
+          },
+          {
+            "completionEmailStatus": null,
+            "decision": {
+              "acceptedAt": "<instant>",
+              "accessMethod": "invitation-link",
+              "action": "accept",
+              "consent": "I have reviewed this version of the agreement and agree to sign it electronically.",
+              "consentVersion": "pressjet-en-v1",
+              "email": "empresa@example.test",
+              "envelopeId": "<id>",
+              "ipAddress": "127.0.0.1",
+              "ipAddressSource": "connection",
+              "name": "Luis García",
+              "participantId": "<id>",
+              "pdfSha256": "<sha256>",
+              "priorAcceptanceId": "<id>",
+              "receiptId": "<id>",
+              "revisionId": "<id>",
+              "role": "empresa",
+              "userAgent": "Mozilla/5.0 PressJet-Scenarios/1"
+            },
+            "email": "empresa@example.test",
+            "invitationEmailStatus": null,
+            "role": "empresa"
+          }
+        ],
+        "revisionId": "<id>",
+        "status": "finalizing"
+      }
+    },
+    {
+      "step": "sender revokes a finalizing envelope",
+      "status": 409,
+      "body": {
+        "error": {
+          "code": "envelope_closed",
+          "details": null
+        }
+      }
+    },
+    {
+      "step": "sender downloads the PDF before sealing",
+      "status": 404,
+      "body": {
+        "error": {
+          "code": "not_found",
+          "details": null
+        }
+      }
+    },
+    {
+      "step": "receipt shape",
+      "receiptKeys": [
+        "acceptedAt",
+        "accessMethod",
+        "action",
+        "consent",
+        "consentVersion",
+        "email",
+        "envelopeId",
+        "ipAddress",
+        "ipAddressSource",
+        "name",
+        "participantId",
+        "pdfSha256",
+        "priorAcceptanceId",
+        "receiptId",
+        "revisionId",
+        "role",
+        "userAgent"
+      ],
+      "acceptedAtMicroseconds": true,
+      "ipAddressSource": "connection",
+      "consentIsTheText": true,
+      "receiptsStoredAsReturned": true
+    },
+    {
+      "step": "sender status after sealing",
+      "status": 200,
+      "body": {
+        "envelopeId": "<id>",
+        "evidenceSha256": "<sha256>",
+        "finalPdfSha256": "<sha256>",
+        "invitation": null,
+        "notifyByEmail": false,
+        "participants": [
+          {
+            "completionEmailStatus": null,
+            "decision": {
+              "acceptedAt": "<instant>",
+              "accessMethod": "invitation-link",
+              "action": "accept",
+              "consent": "I have reviewed this version of the agreement and agree to sign it electronically.",
+              "consentVersion": "pressjet-en-v1",
+              "email": "cliente@example.test",
+              "envelopeId": "<id>",
+              "ipAddress": "127.0.0.1",
+              "ipAddressSource": "connection",
+              "name": "Ana Núñez",
+              "participantId": "<id>",
+              "pdfSha256": "<sha256>",
+              "priorAcceptanceId": null,
+              "receiptId": "<id>",
+              "revisionId": "<id>",
+              "role": "cliente",
+              "userAgent": "Mozilla/5.0 PressJet-Scenarios/1"
+            },
+            "email": "cliente@example.test",
+            "invitationEmailStatus": null,
+            "role": "cliente"
+          },
+          {
+            "completionEmailStatus": null,
+            "decision": {
+              "acceptedAt": "<instant>",
+              "accessMethod": "invitation-link",
+              "action": "accept",
+              "consent": "I have reviewed this version of the agreement and agree to sign it electronically.",
+              "consentVersion": "pressjet-en-v1",
+              "email": "empresa@example.test",
+              "envelopeId": "<id>",
+              "ipAddress": "127.0.0.1",
+              "ipAddressSource": "connection",
+              "name": "Luis García",
+              "participantId": "<id>",
+              "pdfSha256": "<sha256>",
+              "priorAcceptanceId": "<id>",
+              "receiptId": "<id>",
+              "revisionId": "<id>",
+              "role": "empresa",
+              "userAgent": "Mozilla/5.0 PressJet-Scenarios/1"
+            },
+            "email": "empresa@example.test",
+            "invitationEmailStatus": null,
+            "role": "empresa"
+          }
+        ],
+        "revisionId": "<id>",
+        "status": "available"
+      }
+    },
+    {
+      "step": "sender downloads the sealed PDF",
+      "status": 200,
+      "body": "<application/pdf>"
+    },
+    {
+      "step": "sender downloads the evidence",
+      "status": 200,
+      "body": "<application/pkcs7-mime>"
+    },
+    {
+      "step": "signer 1 views the sealed agreement",
+      "status": 200,
+      "body": {
+        "consent": "I have reviewed this version of the agreement and agree to sign it electronically.",
+        "consentVersion": "pressjet-en-v1",
+        "decision": {
+          "acceptedAt": "<instant>",
+          "accessMethod": "invitation-link",
+          "action": "accept",
+          "consent": "I have reviewed this version of the agreement and agree to sign it electronically.",
+          "consentVersion": "pressjet-en-v1",
+          "email": "cliente@example.test",
+          "envelopeId": "<id>",
+          "ipAddress": "127.0.0.1",
+          "ipAddressSource": "connection",
+          "name": "Ana Núñez",
+          "participantId": "<id>",
+          "pdfSha256": "<sha256>",
+          "priorAcceptanceId": null,
+          "receiptId": "<id>",
+          "revisionId": "<id>",
+          "role": "cliente",
+          "userAgent": "Mozilla/5.0 PressJet-Scenarios/1"
+        },
+        "fields": [
+          {
+            "anchorId": "sig:cliente",
+            "height": 30.0,
+            "mark": "signature",
+            "page": 1,
+            "role": "cliente",
+            "width": 330.0,
+            "x": 45.0,
+            "y": 134.59999084472656
+          },
+          {
+            "anchorId": "sig:empresa",
+            "height": 30.0,
+            "mark": "signature",
+            "page": 1,
+            "role": "empresa",
+            "width": 330.0,
+            "x": 45.0,
+            "y": 191.79998779296875
+          }
+        ],
+        "pages": [
+          {
+            "filled": 0.24,
+            "height": 841.9,
+            "number": 1,
+            "width": 595.3
+          }
+        ],
+        "pdfSha256": "<sha256>",
+        "priorAcceptance": null,
+        "revisionId": "<id>",
+        "role": "cliente",
+        "status": "available"
+      }
+    },
+    {
+      "step": "signer 2 downloads the sealed PDF",
+      "status": 200,
+      "body": "<application/pdf>"
+    },
+    {
+      "step": "sender revokes an available envelope",
+      "status": 409,
+      "body": {
+        "error": {
+          "code": "envelope_closed",
+          "details": null
+        }
+      }
+    }
+  ],
+  "2 the second signer declines": [
+    {
+      "step": "signer 1 accepts",
+      "status": 200,
+      "body": {
+        "acceptedAt": "<instant>",
+        "accessMethod": "invitation-link",
+        "action": "accept",
+        "consent": "I have reviewed this version of the agreement and agree to sign it electronically.",
+        "consentVersion": "pressjet-en-v1",
+        "email": "cliente@example.test",
+        "envelopeId": "<id>",
+        "ipAddress": "127.0.0.1",
+        "ipAddressSource": "connection",
+        "name": "Ana Núñez",
+        "participantId": "<id>",
+        "pdfSha256": "<sha256>",
+        "priorAcceptanceId": null,
+        "receiptId": "<id>",
+        "revisionId": "<id>",
+        "role": "cliente",
+        "userAgent": "Mozilla/5.0 PressJet-Scenarios/1"
+      }
+    },
+    {
+      "step": "signer 2 declines",
+      "status": 200,
+      "body": {
+        "acceptedAt": "<instant>",
+        "accessMethod": "invitation-link",
+        "action": "decline",
+        "consent": null,
+        "consentVersion": null,
+        "email": "empresa@example.test",
+        "envelopeId": "<id>",
+        "name": null,
+        "participantId": "<id>",
+        "pdfSha256": "<sha256>",
+        "priorAcceptanceId": "<id>",
+        "receiptId": "<id>",
+        "revisionId": "<id>",
+        "role": "empresa"
+      }
+    },
+    {
+      "step": "sender status after the decline",
+      "status": 200,
+      "body": {
+        "envelopeId": "<id>",
+        "evidenceSha256": null,
+        "finalPdfSha256": null,
+        "invitation": null,
+        "notifyByEmail": false,
+        "participants": [
+          {
+            "completionEmailStatus": null,
+            "decision": {
+              "acceptedAt": "<instant>",
+              "accessMethod": "invitation-link",
+              "action": "accept",
+              "consent": "I have reviewed this version of the agreement and agree to sign it electronically.",
+              "consentVersion": "pressjet-en-v1",
+              "email": "cliente@example.test",
+              "envelopeId": "<id>",
+              "ipAddress": "127.0.0.1",
+              "ipAddressSource": "connection",
+              "name": "Ana Núñez",
+              "participantId": "<id>",
+              "pdfSha256": "<sha256>",
+              "priorAcceptanceId": null,
+              "receiptId": "<id>",
+              "revisionId": "<id>",
+              "role": "cliente",
+              "userAgent": "Mozilla/5.0 PressJet-Scenarios/1"
+            },
+            "email": "cliente@example.test",
+            "invitationEmailStatus": null,
+            "role": "cliente"
+          },
+          {
+            "completionEmailStatus": null,
+            "decision": {
+              "acceptedAt": "<instant>",
+              "accessMethod": "invitation-link",
+              "action": "decline",
+              "consent": null,
+              "consentVersion": null,
+              "email": "empresa@example.test",
+              "envelopeId": "<id>",
+              "name": null,
+              "participantId": "<id>",
+              "pdfSha256": "<sha256>",
+              "priorAcceptanceId": "<id>",
+              "receiptId": "<id>",
+              "revisionId": "<id>",
+              "role": "empresa"
+            },
+            "email": "empresa@example.test",
+            "invitationEmailStatus": null,
+            "role": "empresa"
+          }
+        ],
+        "revisionId": "<id>",
+        "status": "declined"
+      }
+    },
+    {
+      "step": "signer 2 views after declining",
+      "status": 200,
+      "body": {
+        "consent": "I have reviewed this version of the agreement and agree to sign it electronically.",
+        "consentVersion": "pressjet-en-v1",
+        "decision": {
+          "acceptedAt": "<instant>",
+          "accessMethod": "invitation-link",
+          "action": "decline",
+          "consent": null,
+          "consentVersion": null,
+          "email": "empresa@example.test",
+          "envelopeId": "<id>",
+          "name": null,
+          "participantId": "<id>",
+          "pdfSha256": "<sha256>",
+          "priorAcceptanceId": "<id>",
+          "receiptId": "<id>",
+          "revisionId": "<id>",
+          "role": "empresa"
+        },
+        "fields": [
+          {
+            "anchorId": "sig:cliente",
+            "height": 30.0,
+            "mark": "signature",
+            "page": 1,
+            "role": "cliente",
+            "width": 330.0,
+            "x": 45.0,
+            "y": 134.59999084472656
+          },
+          {
+            "anchorId": "sig:empresa",
+            "height": 30.0,
+            "mark": "signature",
+            "page": 1,
+            "role": "empresa",
+            "width": 330.0,
+            "x": 45.0,
+            "y": 191.79998779296875
+          }
+        ],
+        "pages": [
+          {
+            "filled": 0.24,
+            "height": 841.9,
+            "number": 1,
+            "width": 595.3
+          }
+        ],
+        "pdfSha256": "<sha256>",
+        "priorAcceptance": {
+          "name": "Ana Núñez",
+          "receiptId": "<id>",
+          "role": "cliente"
+        },
+        "revisionId": "<id>",
+        "role": "empresa",
+        "status": "declined"
+      }
+    },
+    {
+      "step": "sender revokes a declined envelope",
+      "status": 409,
+      "body": {
+        "error": {
+          "code": "envelope_closed",
+          "details": null
+        }
+      }
+    },
+    {
+      "step": "signer 1 downloads the evidence of a declined envelope",
+      "status": 404,
+      "body": {
+        "error": {
+          "code": "not_found",
+          "details": null
+        }
+      }
+    }
+  ],
+  "3 the sender revokes after the first acceptance": [
+    {
+      "step": "signer 1 accepts",
+      "status": 200,
+      "body": {
+        "acceptedAt": "<instant>",
+        "accessMethod": "invitation-link",
+        "action": "accept",
+        "consent": "I have reviewed this version of the agreement and agree to sign it electronically.",
+        "consentVersion": "pressjet-en-v1",
+        "email": "cliente@example.test",
+        "envelopeId": "<id>",
+        "ipAddress": "127.0.0.1",
+        "ipAddressSource": "connection",
+        "name": "Ana Núñez",
+        "participantId": "<id>",
+        "pdfSha256": "<sha256>",
+        "priorAcceptanceId": null,
+        "receiptId": "<id>",
+        "revisionId": "<id>",
+        "role": "cliente",
+        "userAgent": "Mozilla/5.0 PressJet-Scenarios/1"
+      }
+    },
+    {
+      "step": "sender revokes",
+      "status": 200,
+      "body": {
+        "status": "revoked"
+      }
+    },
+    {
+      "step": "sender revokes again",
+      "status": 200,
+      "body": {
+        "status": "revoked"
+      },
+      "sameBodyAsStep": "sender revokes",
+      "sameBody": true
+    },
+    {
+      "step": "sender status after revoking",
+      "status": 200,
+      "body": {
+        "envelopeId": "<id>",
+        "evidenceSha256": null,
+        "finalPdfSha256": null,
+        "invitation": null,
+        "notifyByEmail": false,
+        "participants": [
+          {
+            "completionEmailStatus": null,
+            "decision": {
+              "acceptedAt": "<instant>",
+              "accessMethod": "invitation-link",
+              "action": "accept",
+              "consent": "I have reviewed this version of the agreement and agree to sign it electronically.",
+              "consentVersion": "pressjet-en-v1",
+              "email": "cliente@example.test",
+              "envelopeId": "<id>",
+              "ipAddress": "127.0.0.1",
+              "ipAddressSource": "connection",
+              "name": "Ana Núñez",
+              "participantId": "<id>",
+              "pdfSha256": "<sha256>",
+              "priorAcceptanceId": null,
+              "receiptId": "<id>",
+              "revisionId": "<id>",
+              "role": "cliente",
+              "userAgent": "Mozilla/5.0 PressJet-Scenarios/1"
+            },
+            "email": "cliente@example.test",
+            "invitationEmailStatus": null,
+            "role": "cliente"
+          },
+          {
+            "completionEmailStatus": null,
+            "decision": null,
+            "email": "empresa@example.test",
+            "invitationEmailStatus": null,
+            "role": "empresa"
+          }
+        ],
+        "revisionId": "<id>",
+        "status": "revoked"
+      }
+    },
+    {
+      "step": "signer 2 views a revoked envelope",
+      "status": 200,
+      "body": {
+        "consent": "I have reviewed this version of the agreement and agree to sign it electronically.",
+        "consentVersion": "pressjet-en-v1",
+        "decision": null,
+        "fields": [
+          {
+            "anchorId": "sig:cliente",
+            "height": 30.0,
+            "mark": "signature",
+            "page": 1,
+            "role": "cliente",
+            "width": 330.0,
+            "x": 45.0,
+            "y": 134.59999084472656
+          },
+          {
+            "anchorId": "sig:empresa",
+            "height": 30.0,
+            "mark": "signature",
+            "page": 1,
+            "role": "empresa",
+            "width": 330.0,
+            "x": 45.0,
+            "y": 191.79998779296875
+          }
+        ],
+        "pages": [
+          {
+            "filled": 0.24,
+            "height": 841.9,
+            "number": 1,
+            "width": 595.3
+          }
+        ],
+        "pdfSha256": "<sha256>",
+        "priorAcceptance": {
+          "name": "Ana Núñez",
+          "receiptId": "<id>",
+          "role": "cliente"
+        },
+        "revisionId": "<id>",
+        "role": "empresa",
+        "status": "revoked"
+      }
+    },
+    {
+      "step": "signer 2 accepts a revoked envelope",
+      "status": 409,
+      "body": {
+        "error": {
+          "code": "envelope_closed",
+          "details": null
+        }
+      }
+    },
+    {
+      "step": "signer 1 repeats the accepted decision",
+      "status": 200,
+      "body": {
+        "acceptedAt": "<instant>",
+        "accessMethod": "invitation-link",
+        "action": "accept",
+        "consent": "I have reviewed this version of the agreement and agree to sign it electronically.",
+        "consentVersion": "pressjet-en-v1",
+        "email": "cliente@example.test",
+        "envelopeId": "<id>",
+        "ipAddress": "127.0.0.1",
+        "ipAddressSource": "connection",
+        "name": "Ana Núñez",
+        "participantId": "<id>",
+        "pdfSha256": "<sha256>",
+        "priorAcceptanceId": null,
+        "receiptId": "<id>",
+        "revisionId": "<id>",
+        "role": "cliente",
+        "userAgent": "Mozilla/5.0 PressJet-Scenarios/1"
+      },
+      "sameBodyAsStep": "signer 1 accepts",
+      "sameBody": true
+    },
+    {
+      "step": "another project revokes",
+      "status": 404,
+      "body": {
+        "error": {
+          "code": "not_found",
+          "details": null
+        }
+      }
+    },
+    {
+      "step": "revoke an unknown envelope",
+      "status": 404,
+      "body": {
+        "error": {
+          "code": "not_found",
+          "details": null
+        }
+      }
+    },
+    {
+      "step": "revoke without a key",
+      "status": 403,
+      "body": {
+        "error": {
+          "code": "panel_origin_required",
+          "details": null
+        }
+      }
+    }
+  ],
+  "4 an out-of-turn decision": [
+    {
+      "step": "signer 2 decides first",
+      "status": 409,
+      "body": {
+        "error": {
+          "code": "waiting_for_previous_signer",
+          "details": null
+        }
+      }
+    },
+    {
+      "step": "signer 2 decides first with a made-up prior",
+      "status": 409,
+      "body": {
+        "error": {
+          "code": "waiting_for_previous_signer",
+          "details": null
+        }
+      }
+    },
+    {
+      "step": "signer 2 declines first",
+      "status": 409,
+      "body": {
+        "error": {
+          "code": "waiting_for_previous_signer",
+          "details": null
+        }
+      }
+    },
+    {
+      "step": "sender status after the refused attempts",
+      "status": 200,
+      "body": {
+        "envelopeId": "<id>",
+        "evidenceSha256": null,
+        "finalPdfSha256": null,
+        "invitation": {
+          "path": "/sign#<token>",
+          "role": "cliente"
+        },
+        "notifyByEmail": false,
+        "participants": [
+          {
+            "completionEmailStatus": null,
+            "decision": null,
+            "email": "cliente@example.test",
+            "invitationEmailStatus": null,
+            "role": "cliente"
+          },
+          {
+            "completionEmailStatus": null,
+            "decision": null,
+            "email": "empresa@example.test",
+            "invitationEmailStatus": null,
+            "role": "empresa"
+          }
+        ],
+        "revisionId": "<id>",
+        "status": "open"
+      }
+    },
+    {
+      "step": "signer 1 declines",
+      "status": 200,
+      "body": {
+        "acceptedAt": "<instant>",
+        "accessMethod": "invitation-link",
+        "action": "decline",
+        "consent": null,
+        "consentVersion": null,
+        "email": "cliente@example.test",
+        "envelopeId": "<id>",
+        "name": null,
+        "participantId": "<id>",
+        "pdfSha256": "<sha256>",
+        "priorAcceptanceId": null,
+        "receiptId": "<id>",
+        "revisionId": "<id>",
+        "role": "cliente"
+      }
+    },
+    {
+      "step": "signer 2 accepts after signer 1 declined",
+      "status": 409,
+      "body": {
+        "error": {
+          "code": "envelope_closed",
+          "details": null
+        }
+      }
+    },
+    {
+      "step": "signer 2 declines after signer 1 declined",
+      "status": 409,
+      "body": {
+        "error": {
+          "code": "envelope_closed",
+          "details": null
+        }
+      }
+    }
+  ],
+  "5 repeated decisions": [
+    {
+      "step": "signer 1 accepts",
+      "status": 200,
+      "body": {
+        "acceptedAt": "<instant>",
+        "accessMethod": "invitation-link",
+        "action": "accept",
+        "consent": "I have reviewed this version of the agreement and agree to sign it electronically.",
+        "consentVersion": "pressjet-en-v1",
+        "email": "cliente@example.test",
+        "envelopeId": "<id>",
+        "ipAddress": "127.0.0.1",
+        "ipAddressSource": "connection",
+        "name": "Ana Núñez",
+        "participantId": "<id>",
+        "pdfSha256": "<sha256>",
+        "priorAcceptanceId": null,
+        "receiptId": "<id>",
+        "revisionId": "<id>",
+        "role": "cliente",
+        "userAgent": "Mozilla/5.0 PressJet-Scenarios/1"
+      }
+    },
+    {
+      "step": "the identical decision again",
+      "status": 200,
+      "body": {
+        "acceptedAt": "<instant>",
+        "accessMethod": "invitation-link",
+        "action": "accept",
+        "consent": "I have reviewed this version of the agreement and agree to sign it electronically.",
+        "consentVersion": "pressjet-en-v1",
+        "email": "cliente@example.test",
+        "envelopeId": "<id>",
+        "ipAddress": "127.0.0.1",
+        "ipAddressSource": "connection",
+        "name": "Ana Núñez",
+        "participantId": "<id>",
+        "pdfSha256": "<sha256>",
+        "priorAcceptanceId": null,
+        "receiptId": "<id>",
+        "revisionId": "<id>",
+        "role": "cliente",
+        "userAgent": "Mozilla/5.0 PressJet-Scenarios/1"
+      },
+      "sameBodyAsStep": "signer 1 accepts",
+      "sameBody": true
+    },
+    {
+      "step": "the identical decision with another user agent",
+      "status": 200,
+      "body": {
+        "acceptedAt": "<instant>",
+        "accessMethod": "invitation-link",
+        "action": "accept",
+        "consent": "I have reviewed this version of the agreement and agree to sign it electronically.",
+        "consentVersion": "pressjet-en-v1",
+        "email": "cliente@example.test",
+        "envelopeId": "<id>",
+        "ipAddress": "127.0.0.1",
+        "ipAddressSource": "connection",
+        "name": "Ana Núñez",
+        "participantId": "<id>",
+        "pdfSha256": "<sha256>",
+        "priorAcceptanceId": null,
+        "receiptId": "<id>",
+        "revisionId": "<id>",
+        "role": "cliente",
+        "userAgent": "Mozilla/5.0 PressJet-Scenarios/1"
+      },
+      "sameBodyAsStep": "signer 1 accepts",
+      "sameBody": true
+    },
+    {
+      "step": "the same token with another name",
+      "status": 409,
+      "body": {
+        "error": {
+          "code": "decision_already_recorded",
+          "details": null
+        }
+      }
+    },
+    {
+      "step": "the same token declining",
+      "status": 409,
+      "body": {
+        "error": {
+          "code": "decision_already_recorded",
+          "details": null
+        }
+      }
+    },
+    {
+      "step": "the same values with the keys in another order",
+      "status": 409,
+      "body": {
+        "error": {
+          "code": "decision_already_recorded",
+          "details": null
+        }
+      }
+    },
+    {
+      "step": "the same values with a field added",
+      "status": 409,
+      "body": {
+        "error": {
+          "code": "decision_already_recorded",
+          "details": null
+        }
+      }
+    },
+    {
+      "step": "signer 1 declines",
+      "status": 200,
+      "body": {
+        "acceptedAt": "<instant>",
+        "accessMethod": "invitation-link",
+        "action": "decline",
+        "consent": null,
+        "consentVersion": null,
+        "email": "cliente@example.test",
+        "envelopeId": "<id>",
+        "name": null,
+        "participantId": "<id>",
+        "pdfSha256": "<sha256>",
+        "priorAcceptanceId": null,
+        "receiptId": "<id>",
+        "revisionId": "<id>",
+        "role": "cliente"
+      }
+    },
+    {
+      "step": "the identical decline again",
+      "status": 200,
+      "body": {
+        "acceptedAt": "<instant>",
+        "accessMethod": "invitation-link",
+        "action": "decline",
+        "consent": null,
+        "consentVersion": null,
+        "email": "cliente@example.test",
+        "envelopeId": "<id>",
+        "name": null,
+        "participantId": "<id>",
+        "pdfSha256": "<sha256>",
+        "priorAcceptanceId": null,
+        "receiptId": "<id>",
+        "revisionId": "<id>",
+        "role": "cliente"
+      },
+      "sameBodyAsStep": "signer 1 declines",
+      "sameBody": true
+    },
+    {
+      "step": "the same token accepting after a decline",
+      "status": 409,
+      "body": {
+        "error": {
+          "code": "decision_already_recorded",
+          "details": null
+        }
+      }
+    }
+  ],
+  "6 a stale priorAcceptanceId": [
+    {
+      "step": "signer 1 with a prior id that does not exist",
+      "status": 409,
+      "body": {
+        "error": {
+          "code": "prior_acceptance_changed",
+          "details": null
+        }
+      }
+    },
+    {
+      "step": "signer 1 accepts",
+      "status": 200,
+      "body": {
+        "acceptedAt": "<instant>",
+        "accessMethod": "invitation-link",
+        "action": "accept",
+        "consent": "I have reviewed this version of the agreement and agree to sign it electronically.",
+        "consentVersion": "pressjet-en-v1",
+        "email": "cliente@example.test",
+        "envelopeId": "<id>",
+        "ipAddress": "127.0.0.1",
+        "ipAddressSource": "connection",
+        "name": "Ana Núñez",
+        "participantId": "<id>",
+        "pdfSha256": "<sha256>",
+        "priorAcceptanceId": null,
+        "receiptId": "<id>",
+        "revisionId": "<id>",
+        "role": "cliente",
+        "userAgent": "Mozilla/5.0 PressJet-Scenarios/1"
+      }
+    },
+    {
+      "step": "signer 2 without a prior id",
+      "status": 409,
+      "body": {
+        "error": {
+          "code": "prior_acceptance_changed",
+          "details": null
+        }
+      }
+    },
+    {
+      "step": "signer 2 with a stale prior id",
+      "status": 409,
+      "body": {
+        "error": {
+          "code": "prior_acceptance_changed",
+          "details": null
+        }
+      }
+    },
+    {
+      "step": "signer 2 with signer 2's own role as the prior id",
+      "status": 409,
+      "body": {
+        "error": {
+          "code": "prior_acceptance_changed",
+          "details": null
+        }
+      }
+    },
+    {
+      "step": "signer 2 declines without a prior id",
+      "status": 409,
+      "body": {
+        "error": {
+          "code": "prior_acceptance_changed",
+          "details": null
+        }
+      }
+    },
+    {
+      "step": "signer 2 accepts with the right prior id",
+      "status": 200,
+      "body": {
+        "acceptedAt": "<instant>",
+        "accessMethod": "invitation-link",
+        "action": "accept",
+        "consent": "I have reviewed this version of the agreement and agree to sign it electronically.",
+        "consentVersion": "pressjet-en-v1",
+        "email": "empresa@example.test",
+        "envelopeId": "<id>",
+        "ipAddress": "127.0.0.1",
+        "ipAddressSource": "connection",
+        "name": "Luis García",
+        "participantId": "<id>",
+        "pdfSha256": "<sha256>",
+        "priorAcceptanceId": "<id>",
+        "receiptId": "<id>",
+        "revisionId": "<id>",
+        "role": "empresa",
+        "userAgent": "Mozilla/5.0 PressJet-Scenarios/1"
+      }
+    }
+  ],
+  "7 a wrong revisionId or pdfSha256": [
+    {
+      "step": "a wrong revision id",
+      "status": 409,
+      "body": {
+        "error": {
+          "code": "revision_hash_mismatch",
+          "details": null
+        }
+      }
+    },
+    {
+      "step": "a wrong pdf hash",
+      "status": 409,
+      "body": {
+        "error": {
+          "code": "revision_hash_mismatch",
+          "details": null
+        }
+      }
+    },
+    {
+      "step": "a wrong pdf hash in the form of a sha256",
+      "status": 409,
+      "body": {
+        "error": {
+          "code": "revision_hash_mismatch",
+          "details": null
+        }
+      }
+    },
+    {
+      "step": "both wrong",
+      "status": 409,
+      "body": {
+        "error": {
+          "code": "revision_hash_mismatch",
+          "details": null
+        }
+      }
+    },
+    {
+      "step": "both wrong and a name that does not fit",
+      "status": 409,
+      "body": {
+        "error": {
+          "code": "revision_hash_mismatch",
+          "details": null
+        }
+      }
+    },
+    {
+      "step": "a wrong hash on a decline",
+      "status": 409,
+      "body": {
+        "error": {
+          "code": "revision_hash_mismatch",
+          "details": null
+        }
+      }
+    },
+    {
+      "step": "the revision of another envelope",
+      "status": 409,
+      "body": {
+        "error": {
+          "code": "revision_hash_mismatch",
+          "details": null
+        }
+      }
+    },
+    {
+      "step": "open with a wrong pdf hash",
+      "status": 409,
+      "body": {
+        "error": {
+          "code": "revision_hash_mismatch",
+          "details": null
+        }
+      }
+    },
+    {
+      "step": "open with an unknown revision",
+      "status": 404,
+      "body": {
+        "error": {
+          "code": "not_found",
+          "details": null
+        }
+      }
+    },
+    {
+      "step": "open with the revision of another project",
+      "status": 404,
+      "body": {
+        "error": {
+          "code": "not_found",
+          "details": null
+        }
+      }
+    },
+    {
+      "step": "open with a wrong hash and the wrong number of recipients",
+      "status": 409,
+      "body": {
+        "error": {
+          "code": "revision_hash_mismatch",
+          "details": null
+        }
+      }
+    }
+  ],
+  "8 names": [
+    {
+      "step": "a name that does not fit the box",
+      "status": 422,
+      "body": {
+        "error": {
+          "code": "signature_name_invalid",
+          "details": null
+        }
+      }
+    },
+    {
+      "step": "a name over 64 characters",
+      "status": 422,
+      "body": {
+        "error": {
+          "code": "signature_name_invalid",
+          "details": null
+        }
+      }
+    },
+    {
+      "step": "a name outside Latin-1",
+      "status": 422,
+      "body": {
+        "error": {
+          "code": "signature_name_invalid",
+          "details": null
+        }
+      }
+    },
+    {
+      "step": "a name with an emoji",
+      "status": 422,
+      "body": {
+        "error": {
+          "code": "signature_name_invalid",
+          "details": null
+        }
+      }
+    },
+    {
+      "step": "a name with a soft hyphen",
+      "status": 422,
+      "body": {
+        "error": {
+          "code": "signature_name_invalid",
+          "details": null
+        }
+      }
+    },
+    {
+      "step": "a name with a tab",
+      "status": 422,
+      "body": {
+        "error": {
+          "code": "signature_name_invalid",
+          "details": null
+        }
+      }
+    },
+    {
+      "step": "a name with a leading space",
+      "status": 422,
+      "body": {
+        "error": {
+          "code": "signature_name_invalid",
+          "details": null
+        }
+      }
+    },
+    {
+      "step": "a name with a trailing space",
+      "status": 422,
+      "body": {
+        "error": {
+          "code": "signature_name_invalid",
+          "details": null
+        }
+      }
+    },
+    {
+      "step": "an empty name",
+      "status": 422,
+      "body": {
+        "error": {
+          "code": "signature_name_invalid",
+          "details": null
+        }
+      }
+    },
+    {
+      "step": "a null name",
+      "status": 422,
+      "body": {
+        "error": {
+          "code": "signature_name_invalid",
+          "details": null
+        }
+      }
+    },
+    {
+      "step": "a missing name",
+      "status": 422,
+      "body": {
+        "error": {
+          "code": "signature_name_invalid",
+          "details": null
+        }
+      }
+    },
+    {
+      "step": "a name and no consent version",
+      "status": 422,
+      "body": {
+        "error": {
+          "code": "consent_required",
+          "details": null
+        }
+      }
+    },
+    {
+      "step": "a name of 48 characters, the widest that fits",
+      "status": 200,
+      "body": {
+        "acceptedAt": "<instant>",
+        "accessMethod": "invitation-link",
+        "action": "accept",
+        "consent": "I have reviewed this version of the agreement and agree to sign it electronically.",
+        "consentVersion": "pressjet-en-v1",
+        "email": "cliente@example.test",
+        "envelopeId": "<id>",
+        "ipAddress": "127.0.0.1",
+        "ipAddressSource": "connection",
+        "name": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+        "participantId": "<id>",
+        "pdfSha256": "<sha256>",
+        "priorAcceptanceId": null,
+        "receiptId": "<id>",
+        "revisionId": "<id>",
+        "role": "cliente",
+        "userAgent": "Mozilla/5.0 PressJet-Scenarios/1"
+      }
+    }
+  ],
+  "9 initials": [
+    {
+      "step": "initials sent to a template with no initials boxes",
+      "status": 422,
+      "body": {
+        "error": {
+          "code": "signature_initials_invalid",
+          "details": null
+        }
+      }
+    },
+    {
+      "step": "empty initials sent to a template with no initials boxes",
+      "status": 422,
+      "body": {
+        "error": {
+          "code": "signature_initials_invalid",
+          "details": null
+        }
+      }
+    },
+    {
+      "step": "accepting without initials where there are no boxes",
+      "status": 200,
+      "body": {
+        "acceptedAt": "<instant>",
+        "accessMethod": "invitation-link",
+        "action": "accept",
+        "consent": "I have reviewed this version of the agreement and agree to sign it electronically.",
+        "consentVersion": "pressjet-en-v1",
+        "email": "cliente@example.test",
+        "envelopeId": "<id>",
+        "ipAddress": "127.0.0.1",
+        "ipAddressSource": "connection",
+        "name": "Ana",
+        "participantId": "<id>",
+        "pdfSha256": "<sha256>",
+        "priorAcceptanceId": null,
+        "receiptId": "<id>",
+        "revisionId": "<id>",
+        "role": "cliente",
+        "userAgent": "Mozilla/5.0 PressJet-Scenarios/1"
+      }
+    },
+    {
+      "step": "missing initials where the template has them",
+      "status": 422,
+      "body": {
+        "error": {
+          "code": "signature_initials_invalid",
+          "details": null
+        }
+      }
+    },
+    {
+      "step": "null initials",
+      "status": 422,
+      "body": {
+        "error": {
+          "code": "signature_initials_invalid",
+          "details": null
+        }
+      }
+    },
+    {
+      "step": "empty initials",
+      "status": 422,
+      "body": {
+        "error": {
+          "code": "signature_initials_invalid",
+          "details": null
+        }
+      }
+    },
+    {
+      "step": "initials too wide for the box",
+      "status": 422,
+      "body": {
+        "error": {
+          "code": "signature_initials_invalid",
+          "details": null
+        }
+      }
+    },
+    {
+      "step": "initials with a character outside Latin-1",
+      "status": 422,
+      "body": {
+        "error": {
+          "code": "signature_initials_invalid",
+          "details": null
+        }
+      }
+    },
+    {
+      "step": "initials with surrounding spaces",
+      "status": 422,
+      "body": {
+        "error": {
+          "code": "signature_initials_invalid",
+          "details": null
+        }
+      }
+    },
+    {
+      "step": "initials and a missing name",
+      "status": 422,
+      "body": {
+        "error": {
+          "code": "signature_name_invalid",
+          "details": null
+        }
+      }
+    },
+    {
+      "step": "initials and a name over 64 characters",
+      "status": 422,
+      "body": {
+        "error": {
+          "code": "signature_name_invalid",
+          "details": null
+        }
+      }
+    },
+    {
+      "step": "initials of the widest size that fits",
+      "status": 200,
+      "body": {
+        "acceptedAt": "<instant>",
+        "accessMethod": "invitation-link",
+        "action": "accept",
+        "consent": "I have reviewed this version of the agreement and agree to sign it electronically.",
+        "consentVersion": "pressjet-en-v1",
+        "email": "signer-1@example.test",
+        "envelopeId": "<id>",
+        "initials": "ABCDEF",
+        "ipAddress": "127.0.0.1",
+        "ipAddressSource": "connection",
+        "name": "Ana Núñez",
+        "participantId": "<id>",
+        "pdfSha256": "<sha256>",
+        "priorAcceptanceId": null,
+        "receiptId": "<id>",
+        "revisionId": "<id>",
+        "role": "signer-1",
+        "userAgent": "Mozilla/5.0 PressJet-Scenarios/1"
+      }
+    }
+  ],
+  "10 consent": [
+    {
+      "step": "consent false",
+      "status": 422,
+      "body": {
+        "error": {
+          "code": "consent_required",
+          "details": null
+        }
+      }
+    },
+    {
+      "step": "consent false and no consent version",
+      "status": 422,
+      "body": {
+        "error": {
+          "code": "consent_required",
+          "details": null
+        }
+      }
+    },
+    {
+      "step": "a wrong consent version",
+      "status": 422,
+      "body": {
+        "error": {
+          "code": "consent_required",
+          "details": null
+        }
+      }
+    },
+    {
+      "step": "a null consent version",
+      "status": 422,
+      "body": {
+        "error": {
+          "code": "consent_required",
+          "details": null
+        }
+      }
+    },
+    {
+      "step": "an empty consent version",
+      "status": 422,
+      "body": {
+        "error": {
+          "code": "consent_required",
+          "details": null
+        }
+      }
+    },
+    {
+      "step": "a missing consent version",
+      "status": 422,
+      "body": {
+        "error": {
+          "code": "consent_required",
+          "details": null
+        }
+      }
+    },
+    {
+      "step": "a consent version in another case",
+      "status": 422,
+      "body": {
+        "error": {
+          "code": "consent_required",
+          "details": null
+        }
+      }
+    },
+    {
+      "step": "a name that does not fit and no consent",
+      "status": 422,
+      "body": {
+        "error": {
+          "code": "signature_name_invalid",
+          "details": null
+        }
+      }
+    },
+    {
+      "step": "a missing consent member",
+      "status": 400,
+      "body": {
+        "error": {
+          "code": "invalid_json",
+          "details": null
+        }
+      }
+    },
+    {
+      "step": "consent as a string",
+      "status": 400,
+      "body": {
+        "error": {
+          "code": "invalid_json",
+          "details": null
+        }
+      }
+    },
+    {
+      "step": "accepting with consent",
+      "status": 200,
+      "body": {
+        "acceptedAt": "<instant>",
+        "accessMethod": "invitation-link",
+        "action": "accept",
+        "consent": "I have reviewed this version of the agreement and agree to sign it electronically.",
+        "consentVersion": "pressjet-en-v1",
+        "email": "cliente@example.test",
+        "envelopeId": "<id>",
+        "ipAddress": "127.0.0.1",
+        "ipAddressSource": "connection",
+        "name": "Ana Núñez",
+        "participantId": "<id>",
+        "pdfSha256": "<sha256>",
+        "priorAcceptanceId": null,
+        "receiptId": "<id>",
+        "revisionId": "<id>",
+        "role": "cliente",
+        "userAgent": "Mozilla/5.0 PressJet-Scenarios/1"
+      }
+    }
+  ],
+  "11 declines with signature values": [
+    {
+      "step": "a decline that carries a name",
+      "status": 400,
+      "body": {
+        "error": {
+          "code": "decline_has_signature_values",
+          "details": null
+        }
+      }
+    },
+    {
+      "step": "a decline that carries consent",
+      "status": 400,
+      "body": {
+        "error": {
+          "code": "decline_has_signature_values",
+          "details": null
+        }
+      }
+    },
+    {
+      "step": "a decline that carries a consent version",
+      "status": 400,
+      "body": {
+        "error": {
+          "code": "decline_has_signature_values",
+          "details": null
+        }
+      }
+    },
+    {
+      "step": "a decline that carries initials",
+      "status": 400,
+      "body": {
+        "error": {
+          "code": "decline_has_signature_values",
+          "details": null
+        }
+      }
+    },
+    {
+      "step": "a decline that carries everything",
+      "status": 400,
+      "body": {
+        "error": {
+          "code": "decline_has_signature_values",
+          "details": null
+        }
+      }
+    },
+    {
+      "step": "a decline with an empty name",
+      "status": 400,
+      "body": {
+        "error": {
+          "code": "decline_has_signature_values",
+          "details": null
+        }
+      }
+    },
+    {
+      "step": "a decline with an unknown action",
+      "status": 400,
+      "body": {
+        "error": {
+          "code": "invalid_json",
+          "details": null
+        }
+      }
+    },
+    {
+      "step": "a decline with a stale prior id",
+      "status": 409,
+      "body": {
+        "error": {
+          "code": "prior_acceptance_changed",
+          "details": null
+        }
+      }
+    },
+    {
+      "step": "a clean decline",
+      "status": 200,
+      "body": {
+        "acceptedAt": "<instant>",
+        "accessMethod": "invitation-link",
+        "action": "decline",
+        "consent": null,
+        "consentVersion": null,
+        "email": "cliente@example.test",
+        "envelopeId": "<id>",
+        "name": null,
+        "participantId": "<id>",
+        "pdfSha256": "<sha256>",
+        "priorAcceptanceId": null,
+        "receiptId": "<id>",
+        "revisionId": "<id>",
+        "role": "cliente"
+      }
+    },
+    {
+      "step": "sender status after the decline",
+      "status": 200,
+      "body": {
+        "envelopeId": "<id>",
+        "evidenceSha256": null,
+        "finalPdfSha256": null,
+        "invitation": null,
+        "notifyByEmail": false,
+        "participants": [
+          {
+            "completionEmailStatus": null,
+            "decision": {
+              "acceptedAt": "<instant>",
+              "accessMethod": "invitation-link",
+              "action": "decline",
+              "consent": null,
+              "consentVersion": null,
+              "email": "cliente@example.test",
+              "envelopeId": "<id>",
+              "name": null,
+              "participantId": "<id>",
+              "pdfSha256": "<sha256>",
+              "priorAcceptanceId": null,
+              "receiptId": "<id>",
+              "revisionId": "<id>",
+              "role": "cliente"
+            },
+            "email": "cliente@example.test",
+            "invitationEmailStatus": null,
+            "role": "cliente"
+          },
+          {
+            "completionEmailStatus": null,
+            "decision": null,
+            "email": "empresa@example.test",
+            "invitationEmailStatus": null,
+            "role": "empresa"
+          }
+        ],
+        "revisionId": "<id>",
+        "status": "declined"
+      }
+    }
+  ],
+  "12 open with bad recipients": [
+    {
+      "step": "open with 0 recipients",
+      "status": 422,
+      "body": {
+        "error": {
+          "code": "signer_count_invalid",
+          "details": {
+            "max": 32
+          }
+        }
+      }
+    },
+    {
+      "step": "open with 33 recipients",
+      "status": 422,
+      "body": {
+        "error": {
+          "code": "signer_count_invalid",
+          "details": {
+            "max": 32
+          }
+        }
+      }
+    },
+    {
+      "step": "open with 33 recipients with an invalid one",
+      "status": 422,
+      "body": {
+        "error": {
+          "code": "signer_count_invalid",
+          "details": {
+            "max": 32
+          }
+        }
+      }
+    },
+    {
+      "step": "open with a duplicate email differing only in case",
+      "status": 400,
+      "body": {
+        "error": {
+          "code": "distinct_recipients_required",
+          "details": null
+        }
+      }
+    },
+    {
+      "step": "open with a duplicate email, identical",
+      "status": 400,
+      "body": {
+        "error": {
+          "code": "distinct_recipients_required",
+          "details": null
+        }
+      }
+    },
+    {
+      "step": "open with an invalid email",
+      "status": 400,
+      "body": {
+        "error": {
+          "code": "distinct_recipients_required",
+          "details": null
+        }
+      }
+    },
+    {
+      "step": "open with an email without a local part",
+      "status": 400,
+      "body": {
+        "error": {
+          "code": "distinct_recipients_required",
+          "details": null
+        }
+      }
+    },
+    {
+      "step": "open with an email without a domain",
+      "status": 400,
+      "body": {
+        "error": {
+          "code": "distinct_recipients_required",
+          "details": null
+        }
+      }
+    },
+    {
+      "step": "open with an email with two at signs",
+      "status": 400,
+      "body": {
+        "error": {
+          "code": "distinct_recipients_required",
+          "details": null
+        }
+      }
+    },
+    {
+      "step": "open with an email with a space",
+      "status": 400,
+      "body": {
+        "error": {
+          "code": "distinct_recipients_required",
+          "details": null
+        }
+      }
+    },
+    {
+      "step": "open with an email of 255 characters",
+      "status": 400,
+      "body": {
+        "error": {
+          "code": "distinct_recipients_required",
+          "details": null
+        }
+      }
+    },
+    {
+      "step": "open with one recipient for two roles",
+      "status": 422,
+      "body": {
+        "error": {
+          "code": "recipient_count_mismatch",
+          "details": {
+            "expected": 2
+          }
+        }
+      }
+    },
+    {
+      "step": "open with three recipients for two roles",
+      "status": 422,
+      "body": {
+        "error": {
+          "code": "recipient_count_mismatch",
+          "details": {
+            "expected": 2
+          }
+        }
+      }
+    },
+    {
+      "step": "open with 32 recipients for two roles",
+      "status": 422,
+      "body": {
+        "error": {
+          "code": "recipient_count_mismatch",
+          "details": {
+            "expected": 2
+          }
+        }
+      }
+    },
+    {
+      "step": "open with an invalid email and the wrong count",
+      "status": 400,
+      "body": {
+        "error": {
+          "code": "distinct_recipients_required",
+          "details": null
+        }
+      }
+    },
+    {
+      "step": "open without recipients",
+      "status": 400,
+      "body": {
+        "error": {
+          "code": "invalid_json",
+          "details": null
+        }
+      }
+    },
+    {
+      "step": "open with recipients that are not a list",
+      "status": 400,
+      "body": {
+        "error": {
+          "code": "invalid_json",
+          "details": null
+        }
+      }
+    },
+    {
+      "step": "open with an unknown member",
+      "status": 400,
+      "body": {
+        "error": {
+          "code": "invalid_json",
+          "details": null
+        }
+      }
+    },
+    {
+      "step": "open without credentials",
+      "status": 403,
+      "body": {
+        "error": {
+          "code": "panel_origin_required",
+          "details": null
+        }
+      }
+    },
+    {
+      "step": "open with wrong content type",
+      "status": 415,
+      "body": {
+        "error": {
+          "code": "json_required",
+          "details": null
+        }
+      }
+    },
+    {
+      "step": "open with invalid JSON",
+      "status": 400,
+      "body": {
+        "error": {
+          "code": "invalid_json",
+          "details": null
+        }
+      }
+    },
+    {
+      "step": "open with two recipients",
+      "status": 201,
+      "body": {
+        "envelopeId": "<id>"
+      }
+    },
+    {
+      "step": "open the same revision again",
+      "status": 201,
+      "body": {
+        "envelopeId": "<id>"
+      },
+      "sameBodyAsStep": "open with two recipients",
+      "sameBody": true
+    },
+    {
+      "step": "open the same revision with other recipients",
+      "status": 409,
+      "body": {
+        "error": {
+          "code": "revision_already_sent",
+          "details": null
+        }
+      }
+    },
+    {
+      "step": "open the same revision with the recipients reversed",
+      "status": 409,
+      "body": {
+        "error": {
+          "code": "revision_already_sent",
+          "details": null
+        }
+      }
+    },
+    {
+      "step": "open the same revision with the first email in upper case",
+      "status": 409,
+      "body": {
+        "error": {
+          "code": "revision_already_sent",
+          "details": null
+        }
+      }
+    },
+    {
+      "step": "another project reads the envelope",
+      "status": 404,
+      "body": {
+        "error": {
+          "code": "not_found",
+          "details": null
+        }
+      }
+    }
+  ],
+  "13 expiry between signers": [
+    {
+      "step": "signer 1 accepts",
+      "status": 200,
+      "body": {
+        "acceptedAt": "<instant>",
+        "accessMethod": "invitation-link",
+        "action": "accept",
+        "consent": "I have reviewed this version of the agreement and agree to sign it electronically.",
+        "consentVersion": "pressjet-en-v1",
+        "email": "cliente@example.test",
+        "envelopeId": "<id>",
+        "ipAddress": "127.0.0.1",
+        "ipAddressSource": "connection",
+        "name": "Ana Núñez",
+        "participantId": "<id>",
+        "pdfSha256": "<sha256>",
+        "priorAcceptanceId": null,
+        "receiptId": "<id>",
+        "revisionId": "<id>",
+        "role": "cliente",
+        "userAgent": "Mozilla/5.0 PressJet-Scenarios/1"
+      }
+    },
+    {
+      "step": "signer 2 accepts after the expiry",
+      "status": 404,
+      "body": {
+        "error": {
+          "code": "not_found",
+          "details": null
+        }
+      }
+    },
+    {
+      "step": "signer 2 declines after the expiry",
+      "status": 404,
+      "body": {
+        "error": {
+          "code": "not_found",
+          "details": null
+        }
+      }
+    },
+    {
+      "step": "signer 1 repeats the accepted decision after the expiry",
+      "status": 404,
+      "body": {
+        "error": {
+          "code": "not_found",
+          "details": null
+        }
+      }
+    },
+    {
+      "step": "signer 1 views after the expiry",
+      "status": 404,
+      "body": {
+        "error": {
+          "code": "not_found",
+          "details": null
+        }
+      }
+    },
+    {
+      "step": "signer 2 views after the expiry",
+      "status": 404,
+      "body": {
+        "error": {
+          "code": "not_found",
+          "details": null
+        }
+      }
+    },
+    {
+      "step": "signer 2 downloads the original after the expiry",
+      "status": 404,
+      "body": {
+        "error": {
+          "code": "not_found",
+          "details": null
+        }
+      }
+    },
+    {
+      "step": "sender status after the expiry",
+      "status": 200,
+      "body": {
+        "envelopeId": "<id>",
+        "evidenceSha256": null,
+        "finalPdfSha256": null,
+        "invitation": null,
+        "notifyByEmail": false,
+        "participants": [
+          {
+            "completionEmailStatus": null,
+            "decision": {
+              "acceptedAt": "<instant>",
+              "accessMethod": "invitation-link",
+              "action": "accept",
+              "consent": "I have reviewed this version of the agreement and agree to sign it electronically.",
+              "consentVersion": "pressjet-en-v1",
+              "email": "cliente@example.test",
+              "envelopeId": "<id>",
+              "ipAddress": "127.0.0.1",
+              "ipAddressSource": "connection",
+              "name": "Ana Núñez",
+              "participantId": "<id>",
+              "pdfSha256": "<sha256>",
+              "priorAcceptanceId": null,
+              "receiptId": "<id>",
+              "revisionId": "<id>",
+              "role": "cliente",
+              "userAgent": "Mozilla/5.0 PressJet-Scenarios/1"
+            },
+            "email": "cliente@example.test",
+            "invitationEmailStatus": null,
+            "role": "cliente"
+          },
+          {
+            "completionEmailStatus": null,
+            "decision": null,
+            "email": "empresa@example.test",
+            "invitationEmailStatus": null,
+            "role": "empresa"
+          }
+        ],
+        "revisionId": "<id>",
+        "status": "expired"
+      }
+    },
+    {
+      "step": "sender revokes after the expiry",
+      "status": 409,
+      "body": {
+        "error": {
+          "code": "envelope_expired",
+          "details": null
+        }
+      }
+    },
+    {
+      "step": "sender status after the refused revoke",
+      "status": 200,
+      "body": {
+        "envelopeId": "<id>",
+        "evidenceSha256": null,
+        "finalPdfSha256": null,
+        "invitation": null,
+        "notifyByEmail": false,
+        "participants": [
+          {
+            "completionEmailStatus": null,
+            "decision": {
+              "acceptedAt": "<instant>",
+              "accessMethod": "invitation-link",
+              "action": "accept",
+              "consent": "I have reviewed this version of the agreement and agree to sign it electronically.",
+              "consentVersion": "pressjet-en-v1",
+              "email": "cliente@example.test",
+              "envelopeId": "<id>",
+              "ipAddress": "127.0.0.1",
+              "ipAddressSource": "connection",
+              "name": "Ana Núñez",
+              "participantId": "<id>",
+              "pdfSha256": "<sha256>",
+              "priorAcceptanceId": null,
+              "receiptId": "<id>",
+              "revisionId": "<id>",
+              "role": "cliente",
+              "userAgent": "Mozilla/5.0 PressJet-Scenarios/1"
+            },
+            "email": "cliente@example.test",
+            "invitationEmailStatus": null,
+            "role": "cliente"
+          },
+          {
+            "completionEmailStatus": null,
+            "decision": null,
+            "email": "empresa@example.test",
+            "invitationEmailStatus": null,
+            "role": "empresa"
+          }
+        ],
+        "revisionId": "<id>",
+        "status": "expired"
+      }
+    },
+    {
+      "step": "signer 1 accepts an expired envelope",
+      "status": 404,
+      "body": {
+        "error": {
+          "code": "not_found",
+          "details": null
+        }
+      }
+    },
+    {
+      "step": "sender revokes an envelope that expired before any decision",
+      "status": 409,
+      "body": {
+        "error": {
+          "code": "envelope_expired",
+          "details": null
+        }
+      }
+    },
+    {
+      "step": "sender revokes",
+      "status": 200,
+      "body": {
+        "status": "revoked"
+      }
+    },
+    {
+      "step": "sender revokes a revoked envelope that has expired",
+      "status": 200,
+      "body": {
+        "status": "revoked"
+      }
+    },
+    {
+      "step": "sender status of a revoked envelope that has expired",
+      "status": 200,
+      "body": {
+        "envelopeId": "<id>",
+        "evidenceSha256": null,
+        "finalPdfSha256": null,
+        "invitation": null,
+        "notifyByEmail": false,
+        "participants": [
+          {
+            "completionEmailStatus": null,
+            "decision": null,
+            "email": "cliente@example.test",
+            "invitationEmailStatus": null,
+            "role": "cliente"
+          },
+          {
+            "completionEmailStatus": null,
+            "decision": null,
+            "email": "empresa@example.test",
+            "invitationEmailStatus": null,
+            "role": "empresa"
+          }
+        ],
+        "revisionId": "<id>",
+        "status": "revoked"
+      }
+    }
+  ],
+  "14 malformed requests": [
+    {
+      "step": "decide without a token",
+      "status": 401,
+      "body": {
+        "error": {
+          "code": "credential_required",
+          "details": null
+        }
+      }
+    },
+    {
+      "step": "decide with a short token",
+      "status": 404,
+      "body": {
+        "error": {
+          "code": "not_found",
+          "details": null
+        }
+      }
+    },
+    {
+      "step": "decide with an unknown token",
+      "status": 404,
+      "body": {
+        "error": {
+          "code": "not_found",
+          "details": null
+        }
+      }
+    },
+    {
+      "step": "decide with the sender's key",
+      "status": 404,
+      "body": {
+        "error": {
+          "code": "not_found",
+          "details": null
+        }
+      }
+    },
+    {
+      "step": "decide with the wrong content type",
+      "status": 415,
+      "body": {
+        "error": {
+          "code": "json_required",
+          "details": null
+        }
+      }
+    },
+    {
+      "step": "decide with invalid JSON",
+      "status": 400,
+      "body": {
+        "error": {
+          "code": "invalid_json",
+          "details": null
+        }
+      }
+    },
+    {
+      "step": "decide with an empty body",
+      "status": 400,
+      "body": {
+        "error": {
+          "code": "invalid_json",
+          "details": null
+        }
+      }
+    },
+    {
+      "step": "decide with an unknown member",
+      "status": 400,
+      "body": {
+        "error": {
+          "code": "invalid_json",
+          "details": null
+        }
+      }
+    },
+    {
+      "step": "decide with a missing revision id",
+      "status": 400,
+      "body": {
+        "error": {
+          "code": "invalid_json",
+          "details": null
+        }
+      }
+    },
+    {
+      "step": "decide with an unknown action in a different case",
+      "status": 400,
+      "body": {
+        "error": {
+          "code": "invalid_json",
+          "details": null
+        }
+      }
+    },
+    {
+      "step": "decide with a number as the name",
+      "status": 400,
+      "body": {
+        "error": {
+          "code": "invalid_json",
+          "details": null
+        }
+      }
+    },
+    {
+      "step": "view without a token",
+      "status": 401,
+      "body": {
+        "error": {
+          "code": "credential_required",
+          "details": null
+        }
+      }
+    },
+    {
+      "step": "view with an unknown token",
+      "status": 404,
+      "body": {
+        "error": {
+          "code": "not_found",
+          "details": null
+        }
+      }
+    },
+    {
+      "step": "view with the sender's key",
+      "status": 404,
+      "body": {
+        "error": {
+          "code": "not_found",
+          "details": null
+        }
+      }
+    },
+    {
+      "step": "status of an unknown envelope",
+      "status": 404,
+      "body": {
+        "error": {
+          "code": "not_found",
+          "details": null
+        }
+      }
+    },
+    {
+      "step": "status of another project's envelope",
+      "status": 404,
+      "body": {
+        "error": {
+          "code": "not_found",
+          "details": null
+        }
+      }
+    },
+    {
+      "step": "status without credentials",
+      "status": 401,
+      "body": {
+        "error": {
+          "code": "panel_session_required",
+          "details": null
+        }
+      }
+    }
+  ]
+}

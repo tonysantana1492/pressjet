@@ -33,23 +33,29 @@ CUSTOM_ORIGIN = "http://127.0.0.1:8092"
 OTHER_ORIGIN = "http://127.0.0.1:8094"
 
 
-def call(url, token, method, path, payload=None, expected=200, headers=None, with_headers=False,
-         source_address=None):
+def exchange(url, token, method, path, payload=None, headers=None, source_address=None):
+    """Send one request and return `(status, response headers, body bytes)` without judging it."""
     host, port = url
     connection = HTTPConnection(host, port, timeout=20, source_address=source_address)
     request_headers = ({"Authorization": f"Bearer {token}"} if token else {}) | (headers or {})
     if payload is not None:
-        payload = json.dumps(payload).encode()
-        request_headers["Content-Type"] = "application/json"
+        if not isinstance(payload, bytes):
+            payload = json.dumps(payload).encode()
+        request_headers.setdefault("Content-Type", "application/json")
     try:
         connection.request(method, path, payload, request_headers)
         response = connection.getresponse()
-        body = response.read()
-        assert response.status == expected, (path, response.status, body[:2000])
-        result = json.loads(body) if "json" in response.getheader("Content-Type", "") else body
-        return (result, response.headers) if with_headers else result
+        return response.status, response.headers, response.read()
     finally:
         connection.close()
+
+
+def call(url, token, method, path, payload=None, expected=200, headers=None, with_headers=False,
+         source_address=None):
+    status, response_headers, body = exchange(url, token, method, path, payload, headers, source_address)
+    assert status == expected, (path, status, body[:2000])
+    result = json.loads(body) if "json" in response_headers.get("Content-Type", "") else body
+    return (result, response_headers) if with_headers else result
 
 
 def openssl(directory, *args, capture=True):
