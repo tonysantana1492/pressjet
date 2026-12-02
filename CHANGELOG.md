@@ -13,11 +13,19 @@ All notable changes are listed here. The format follows
 - Render supported react-pdf components directly with `@pressjet/wasm/react-pdf`.
 - Record the signer IP address and reported browser in acceptance receipts and signed evidence.
 - Support up to 32 ordered signers, with multiple visible signature and initials boxes per signer.
+- Add `POST /v1/stamp` to put images, text and a `VOIDED`-style watermark on any unsigned PDF, positioned
+  as `/v1/rasterize` draws the page. It refuses signed PDFs with `pdf_already_signed` and PDFs with form
+  fields with `pdf_has_form_fields`.
+- Add `stamp` to the `pressjet-engine` crate and `Renderer::stamp` to the Rust SDK.
+- Add `stamp` to the TypeScript, Go, PHP and Python SDKs.
 
 ### Changed
 
 - GitHub releases queue verified npm publication of the WebAssembly SDK through a trusted publisher.
 - Shape document and flow text with HarfRust.
+- Breaking for the `pressjet-engine` crate: `Error` gains a public `code` field, so struct literals must
+  add `code: None`. `Operation` gains `Stamp`, and `Operation::ALL` now has 11 entries.
+- Secret keys without an explicit operations list can now call `stamp`.
 
 ### Fixed
 

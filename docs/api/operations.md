@@ -72,12 +72,17 @@ A request is refused with HTTP 422 when:
 - The PDF has form fields (`pdf_has_form_fields`). Flatten the form first, then stamp.
 - The PDF is encrypted (even with an empty user password), damaged, needs repair, or has page content that cannot be stamped consistently (`invalid_document`).
 - A limit is exceeded (`limit_exceeded`).
+- A mark falls outside its page, a text does not fit its box, an image is not a PNG within the limits, an image index is out of range, or the watermark label is invalid (`invalid_document`).
+
+A request with no mark and no watermark, or with a malformed mark or watermark (both `image` and `text`, neither, or unknown keys), is refused with HTTP 400 `invalid_request`.
 
 The key must have the `stamp` permission. Secret keys have it by default, and `GET /v1/info` lists it among the operations. A key without it receives `forbidden`.
 
 The result is not signed. Marks are drawn as tagged-PDF artifacts, so they do not alter the document's reading order. Call `POST /v1/sign` on the result to certify it.
 
-The default request limit of 20 MiB fits a PDF of about 14 MiB once it is base64-encoded in JSON. Raise `PRESSJET_MAX_REQUEST_BYTES` to send larger files, up to the 16 MiB PDF limit.
+Text marks and the watermark use the standard Helvetica font, which is not embedded, and the watermark is translucent, so a PDF/A or PDF/UA file is no longer conformant after a text or watermark stamp. Image-only stamps keep PDF/A-2 and later. See [PDF profiles](../guides/pdf-profiles.md) for re-validating a file after later edits.
+
+The default request limit of 20 MiB fits a PDF of about 14 MiB once it is base64-encoded in JSON. Using the full caps (a 16 MiB PDF plus 32 images of 128 KiB) needs `PRESSJET_MAX_REQUEST_BYTES` of about 28 MiB, because base64 adds a third.
 
 ## Sign the final packet
 

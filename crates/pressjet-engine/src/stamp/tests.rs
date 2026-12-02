@@ -795,6 +795,36 @@ fn a_watermark_crosses_every_page_and_stays_see_through() {
 }
 
 #[test]
+fn stamps_pdfs_other_tools_made() {
+    for (name, bytes) in [
+        ("chrome", &include_bytes!("../../../../spec/fixtures/stamp/chrome.pdf")[..]),
+        ("reportlab", &include_bytes!("../../../../spec/fixtures/stamp/reportlab.pdf")[..]),
+    ] {
+        let image = png(60, 60, MAGENTA);
+        let marks = [StampMark {
+            page: 1,
+            x: 40.0,
+            y: 30.0,
+            width: 60.0,
+            height: 60.0,
+            content: StampContent::Image(0),
+        }];
+        let out = stamp(
+            bytes,
+            &StampRequest { images: &[&image], marks: &marks, watermark: Some("VOIDED") },
+            &LIMITS,
+        )
+        .unwrap_or_else(|error| panic!("{name}: {error:?}"));
+        assert_box(&shown(&out, 2.0), 2.0, (40.0, 30.0, 60.0, 60.0), MAGENTA);
+        assert_eq!(
+            lopdf::Document::load_mem(&out).unwrap().get_pages().len(),
+            lopdf::Document::load_mem(bytes).unwrap().get_pages().len(),
+            "{name}"
+        );
+    }
+}
+
+#[test]
 fn refuses_a_watermark_label_outside_the_rules() {
     for label in ["", &"A".repeat(25), "作废", " VOID", "VOID "] {
         assert_eq!(
@@ -803,7 +833,7 @@ fn refuses_a_watermark_label_outside_the_rules() {
                 &StampRequest { images: &[], marks: &[], watermark: Some(label) },
                 &LIMITS
             ),
-            Err(StampError::InvalidMark),
+            Err(StampError::InvalidWatermark),
             "{label:?}"
         );
     }

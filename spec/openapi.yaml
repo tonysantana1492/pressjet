@@ -371,8 +371,8 @@ paths:
                     required: [page, x, y, width, height]
                     properties:
                       page: { type: integer, minimum: 1 }
-                      x: { type: number }
-                      y: { type: number }
+                      x: { type: number, minimum: 0 }
+                      y: { type: number, minimum: 0 }
                       width: { type: number, exclusiveMinimum: 0 }
                       height: { type: number, exclusiveMinimum: 0 }
                       image: { type: integer, minimum: 0, description: Index into images. }

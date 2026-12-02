@@ -85,6 +85,36 @@ fn the_input_budget_is_shared_across_parts() {
 }
 
 #[test]
+fn a_stamped_pdf_can_then_be_signed() {
+    let renderer = Renderer::default();
+    let html = r#"<!doctype html><html lang="en"><title>Memo</title><h1>Memo</h1></html>"#;
+    let pdf = renderer.render_html(Html { html, ..Html::default() }).unwrap().pdf;
+    let request = StampRequest { watermark: Some("VOIDED"), ..Default::default() };
+    let stamped = renderer.stamp(&pdf, &request).unwrap();
+    let archive =
+        std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../../spec/fixtures/test-signer.p12"))
+            .unwrap();
+    let signer = Signer {
+        identity: Identity::from_pkcs12(&archive, "pressjet-test").unwrap(),
+        location: String::new(),
+        contact: String::new(),
+    };
+    let signed = renderer
+        .sign(
+            &stamped,
+            Signature {
+                name: "Author",
+                reason: "Approval",
+                signing_time: "2026-01-02T03:04:05Z",
+                certify: false,
+            },
+            &signer,
+        )
+        .unwrap();
+    assert!(signed.starts_with(b"%PDF-"));
+}
+
+#[test]
 fn stamps_a_rendered_pdf_and_refuses_a_signed_one() {
     let renderer = Renderer::default();
     let html = r#"<!doctype html><html lang="en"><title>Memo</title><h1>Memo</h1></html>"#;

@@ -52,6 +52,7 @@ pub struct StampRequest<'a> {
 
 /// A refusal to stamp.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum StampError {
     InvalidPdf,
     SignedPdf,
@@ -59,6 +60,7 @@ pub enum StampError {
     UnsupportedPage,
     InvalidRequest,
     InvalidMark,
+    InvalidWatermark,
     InvalidImage,
     LimitExceeded,
     WriteFailed,
@@ -74,6 +76,9 @@ impl fmt::Display for StampError {
             Self::InvalidRequest => "Send at least one mark or a watermark",
             Self::InvalidMark => {
                 "A mark falls outside its page, is too small or its text does not fit"
+            }
+            Self::InvalidWatermark => {
+                "The watermark label must be 1 to 24 Latin-1 characters without leading or trailing spaces"
             }
             Self::InvalidImage => "A stamp image is not a PNG within the limits",
             Self::LimitExceeded => "Stamp budget exceeded",
@@ -101,7 +106,7 @@ pub fn stamp(
     if let Some(label) = request.watermark
         && (!valid_signing_name(label) || label.chars().count() > MAX_WATERMARK_CHARS)
     {
-        return Err(StampError::InvalidMark);
+        return Err(StampError::InvalidWatermark);
     }
     check_marks(request, &source)?;
     let source::Source { mut document, pages } = source;
@@ -216,7 +221,12 @@ impl From<StampError> for Error {
             StampError::FormFields => (ErrorKind::Document, Some("pdf_has_form_fields")),
             StampError::InvalidRequest => (ErrorKind::Request, None),
             StampError::LimitExceeded => (ErrorKind::Limit, None),
-            _ => (ErrorKind::Document, None),
+            StampError::InvalidPdf
+            | StampError::UnsupportedPage
+            | StampError::InvalidMark
+            | StampError::InvalidWatermark
+            | StampError::InvalidImage
+            | StampError::WriteFailed => (ErrorKind::Document, None),
         };
 
         Error { kind, message: error.to_string(), code }
