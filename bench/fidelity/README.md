@@ -15,3 +15,21 @@ The twelve fixtures in `fixtures/html` each exercise one feature, use only the b
 Chromium reference (`chromium: true`).
 
 Run the tests with `python3 -m unittest bench/fidelity/test_corpus.py`.
+
+## Pinned toolchain
+
+All comparisons run in the `pressjet-fidelity` image (`Dockerfile`: Debian trixie-slim pinned by
+digest, `python3`, `poppler-utils`), so rasterization and text extraction are identical on every
+machine:
+
+    bench/fidelity/run.sh <tool.py> [args...]
+
+The repository is mounted read-only at `/repo` (the working directory) and `$FIDELITY_OUT`
+(default `target/fidelity`, created if missing) read-write at `/out`; the tool sees
+`FIDELITY_OUT=/out`. The image is built on first use. The container runs as the host user.
+
+Recorded versions: `pdftoppm version 25.03.0` (Debian package `poppler-utils 25.03.0-5+deb13u4`).
+`run.sh -c 'import subprocess; print(subprocess.run(["pdftoppm","-v"],capture_output=True,text=True).stderr)'`
+prints the same on every invocation. The Debian package is not snapshot-pinned, so a rebuilt
+image after a security update can carry a newer poppler build; the tools print the version in
+their report header and goldens must be re-recorded if it changes.
