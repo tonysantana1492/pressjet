@@ -5662,7 +5662,7 @@ Used by:
   - num-conv 0.2.2 <https://github.com/jhpratt/num-conv>
   - p12-keystore 0.4.1 <https://github.com/ancwrd1/p12-keystore>
   - pdf-writer 0.15.0 <https://github.com/typst/pdf-writer>
-  - pin-project-lite 0.2.18 <https://github.com/taiki-e/pin-project-lite>
+  - pin-project-lite 0.2.19 <https://github.com/taiki-e/pin-project-lite>
   - proc-macro2 1.0.107 <https://github.com/dtolnay/proc-macro2>
   - quote 1.0.47 <https://github.com/dtolnay/quote>
   - rand 0.10.4 <https://github.com/rust-random/rand>
