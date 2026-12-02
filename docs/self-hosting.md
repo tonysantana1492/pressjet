@@ -133,9 +133,10 @@ A value out of range stops the start with a message naming the variable.
 Every successful response says how it was produced in `x-pressjet-served`: `rendered`, `shared`
 (an identical request was rendering at the same moment and its result answered both) or `cache`.
 Benchmarks should send distinct requests and verify this header to measure rendering.
-With `PRESSJET_SERVER_TIMING=1`, fresh renders also include `Server-Timing`. The `queue` duration covers admission to the job pool
-through acquiring a worker slot. The `render` duration covers wall time holding that slot,
-including worker communication and any reference service call. Both are in milliseconds.
+With `PRESSJET_SERVER_TIMING=1`, fresh renders also include `Server-Timing`.
+The `queue` duration covers admission to the job pool through acquiring a worker
+slot. The `render` duration covers wall time holding that slot, including worker
+communication and any reference service call. Both are in milliseconds.
 HTTP upload, authorization, job hashing and response transfer fall outside these two intervals.
 
 ## TLS and reverse proxy
@@ -151,6 +152,8 @@ timeouts: the server's limits protect one process, not a public edge.
   layer behind the proxy's own.
 - Probe `/health` from inside the container (`pressjet healthcheck`), not through the public edge.
 - If you publish the port yourself, bind it to the interface the proxy uses, not `0.0.0.0`.
+- The Compose file publishes `127.0.0.1:8080:8080`. To publish on all interfaces, change the
+  mapping to `"8080:8080"` (only behind a TLS proxy).
 
 ## Sizing and scaling
 
