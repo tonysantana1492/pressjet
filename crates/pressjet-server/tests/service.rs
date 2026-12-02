@@ -254,6 +254,56 @@ fn html_renders_deeply_nested_plain_wrappers() {
 }
 
 #[test]
+fn html_nested_beyond_the_limit_is_refused_with_a_diagnostic() {
+    let server = Server::start(&[]);
+    let too_deep = format!("<!doctype html>{}x", "<div>".repeat(100_000));
+    let reply = server.post("/v1/html", &json!({"version": 1, "html": too_deep}));
+
+    assert_eq!(reply.status, 422, "{}", String::from_utf8_lossy(&reply.body));
+    assert!(reply.json()["detail"].as_str().expect("a detail").contains("html_too_deep"));
+
+    let report = server.post("/v1/check", &json!({"version": 1, "html": too_deep})).json();
+
+    assert_eq!(report["ok"], false);
+    assert_eq!(report["diagnostics"][0]["code"], "html_too_deep");
+
+    // A level inside the limit is rendered, and nesting that the renderer cannot lay out is
+    // refused as a document, never by stopping the worker.
+    let plain = format!("<!doctype html>{}x{}", "<div>".repeat(509), "</div>".repeat(509));
+    let boxed = format!(
+        "<!doctype html>{}x{}",
+        "<div style='border: 1px solid #000'>".repeat(509),
+        "</div>".repeat(509)
+    );
+
+    assert_eq!(server.post("/v1/html", &json!({"version": 1, "html": plain})).status, 200);
+    assert_eq!(server.post("/v1/html", &json!({"version": 1, "html": boxed})).status, 422);
+    // The check reports the layout limit instead of failing on how deep the document is.
+    let report = server.post("/v1/check", &json!({"version": 1, "html": boxed})).json();
+
+    assert_eq!(report["ok"], false, "{report}");
+    assert!(report["diagnostics"].to_string().contains("nesting is too deep"), "{report}");
+    assert_eq!(
+        server.post("/v1/html", &json!({"version": 1, "html": "<p>Still working</p>"})).status,
+        200
+    );
+}
+
+#[test]
+fn native_json_nested_100_000_deep_is_refused_as_invalid_json() {
+    // serde_json stops reading at 128 levels, long before the layout limit applies.
+    let server = Server::start(&[]);
+    let nested =
+        format!("{{\"version\":1,\"layout\":{}0{}}}", "[".repeat(100_000), "]".repeat(100_000));
+    let headers =
+        [("authorization", &*format!("Bearer {KEY}")), ("content-type", "application/json")];
+    let reply = server.request("POST", "/v1/generate", Some(nested.as_bytes()), &headers);
+
+    assert_eq!(reply.status, 400, "{}", String::from_utf8_lossy(&reply.body));
+    assert_eq!(reply.json()["code"], "invalid_request");
+}
+
+#[test]
 fn html_grid_and_flex_items_keep_their_plain_wrappers() {
     // A plain wrapper that is a grid or flex item takes the track width or flex size; the box
     // inside it keeps its own width instead of taking the item's.

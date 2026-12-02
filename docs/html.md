@@ -80,6 +80,12 @@ know. Two things stop a document: an image that is not attached (`missing_resour
 family that is not available with no generic family after it (`font_substituted`). A family that
 is not available but has a fallback is reported and the fallback is used.
 
+Markup may nest elements at most 512 levels deep, counting `<html>` as the first level (so `<body>`
+is the second and 510 nested elements fit inside it). Deeper markup stops the document with
+`html_too_deep`; the parser stops reading well before it has built the whole tree. The renderer's
+own nesting limit for the layout (32 levels, after plain wrappers are left out) applies on top of
+this one and is reported on its own, so `/v1/check` shows it as a layout diagnostic.
+
 An absolute box with a fixed-length first-page top inset can resolve against the initial
 containing block through ordinary static block ancestors. Its placement on the page and
 its original position in the pagination flow are tracked separately. Positioned ancestors,

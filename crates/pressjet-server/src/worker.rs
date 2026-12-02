@@ -109,13 +109,11 @@ pub fn run_job(
                 Err(diagnostics) => (None, diagnostics.to_json()),
             };
             let mut report: Value = match &body {
-                Some(body) => serde_json::from_slice(&render(
-                    Operation::Check,
-                    body.to_string().as_bytes(),
-                    limits,
-                    None,
-                )?)
-                .map_err(|_| refusal(ErrorKind::Document, "The report could not be written"))?,
+                // The compiled document is checked as a value: writing it out and reading it back
+                // would refuse nesting that the layout checker reports precisely.
+                Some(body) => {
+                    pressjet_engine::check_layout(body.get("layout"), body.get("fonts"), limits)
+                }
                 None => {
                     serde_json::json!({ "ok": false, "pageCount": 0, "pages": [], "diagnostics": [] })
                 }

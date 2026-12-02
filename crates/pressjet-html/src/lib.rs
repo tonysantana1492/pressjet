@@ -111,7 +111,14 @@ pub fn compile_with_images(
         images.insert(name, String::new());
     }
 
-    let (mut elements, quirks) = dom::parse(html);
+    let Ok((mut elements, quirks)) = dom::parse(html) else {
+        diagnostics.error(
+            "html_too_deep",
+            format!("the HTML nests elements more than {} levels deep", dom::MAXIMUM_DEPTH),
+            "Flatten the markup; <html> counts as the first level.",
+        );
+        return Err(diagnostics);
+    };
     let mut author_text = Vec::new();
 
     for element in &elements {
@@ -855,6 +862,76 @@ mod tests {
 
         find(&body["layout"], &mut found, wanted);
         found
+    }
+
+    /// Unoptimised frames of the layout walk are large; 512 levels use well under this.
+    const DEBUG_STACK: usize = 32 << 20;
+
+    /// Compiles on a thread with a stack of known size, so a walk that recurses with the nesting
+    /// of the markup fails here instead of depending on the stack of the test runner.
+    fn compile_on_small_stack(html: String, stack: usize) -> Result<Value, Vec<&'static str>> {
+        std::thread::Builder::new()
+            .stack_size(stack)
+            .spawn(move || {
+                let request = json!({ "version": 1, "html": html });
+                let families: Vec<String> =
+                    ["Helvetica", "Times-Roman", "Courier", "Archivo"].map(str::to_owned).to_vec();
+
+                match compile(request.as_object().expect("an object"), &families) {
+                    Ok(compiled) => Ok(compiled.body),
+                    Err(diagnostics) => {
+                        Err(diagnostics.list.iter().map(|entry| entry.code).collect())
+                    }
+                }
+            })
+            .expect("a thread")
+            .join()
+            .expect("the compiler survives the nesting")
+    }
+
+    #[test]
+    fn html_nested_100_000_deep_is_refused_not_aborted() {
+        for tag in ["div", "span", "b"] {
+            let html = format!("{}x", format!("<{tag}>").repeat(100_000));
+
+            assert_eq!(
+                compile_on_small_stack(html, 2 << 20).expect_err("refused"),
+                ["html_too_deep"],
+                "{tag}"
+            );
+        }
+    }
+
+    #[test]
+    fn html_nested_512_deep_compiles() {
+        // <html> is the first level and <body> the second.
+        let wrap = |open: &str, close: &str| format!("{}x{}", open.repeat(510), close.repeat(510));
+        let documents = [
+            wrap("<div>", "</div>"),
+            wrap("<div style=\"border: 1px solid #000; padding: 1px\">", "</div>"),
+            wrap("<span style=\"color: #123\">", "</span>"),
+            wrap("<div style=\"display: flex\">", "</div>"),
+            wrap("<div style=\"display: grid\">", "</div>"),
+            wrap("<div style=\"float: left; width: 50%\">", "</div>"),
+            format!("{}x{}", "<ul><li>".repeat(255), "</li></ul>".repeat(255)),
+            format!(
+                "{}x{}",
+                "<table><tbody><tr><td>".repeat(127),
+                "</td></tr></tbody></table>".repeat(127)
+            ),
+        ];
+
+        for html in documents {
+            compile_on_small_stack(html, DEBUG_STACK).expect("512 levels compile");
+        }
+
+        let at_limit = format!("<div>{}x", "<div>".repeat(509));
+        let past_limit = format!("<div>{}x", "<div>".repeat(510));
+        compile_on_small_stack(at_limit, DEBUG_STACK).expect("the last allowed level compiles");
+        assert_eq!(
+            compile_on_small_stack(past_limit, DEBUG_STACK).expect_err("one level too many"),
+            ["html_too_deep"]
+        );
     }
 
     #[test]

@@ -20,6 +20,11 @@ All notable changes are listed here. The format follows
 
 ### Changed
 
+- HTML that nests elements more than 512 levels deep (`<html>` counts as the first level) is
+  refused with the `html_too_deep` diagnostic (HTTP 422), instead of being walked to any depth.
+  `/v1/check` reports a compiled document that is too deep for the renderer as a layout
+  diagnostic rather than as invalid JSON.
+
 - **Breaking:** Signed verification codes name the key scope they were issued for (the first 16
   hex digits of the SHA-256 of the API key that asked for the document), and the signature covers
   it: the text form is `PJV1:<id>:<digest>:<page>/<total>:<key scope>:<signature>` and the url

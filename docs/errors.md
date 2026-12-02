@@ -42,3 +42,8 @@ The SDKs raise these as typed errors with the same fields, and retry the ones ma
 | <a id="render-timeout"></a>`render_timeout` | 504 | Rendering (with its wait in the queue) passed `PRESSJET_TIMEOUT_MS`. The worker was replaced. | Retried. Simplify the document or raise the deadline. |
 | <a id="render-failed"></a>`render_failed` | 502 | The worker stopped, usually by hitting its memory cap. | Retried. Raise `PRESSJET_WORKER_HEAP_MB` or shrink images. |
 | <a id="internal-error"></a>`internal_error` | 500 | A bug. | Report it with the `requestId`. |
+
+HTML that nests elements more than 512 levels deep (`<html>` counts as the first) is refused as
+`invalid_document` (422), and its `detail` names the diagnostic `html_too_deep`. `/v1/check` returns
+it as a diagnostic of that code. Flatten the markup. JSON documents are read to 128 levels of
+nesting; deeper ones are refused as `invalid_request` (400).
