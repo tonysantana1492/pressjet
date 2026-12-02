@@ -308,8 +308,13 @@ pub const PROPERTY_COST: usize = 256;
 /// properties, structural pseudo-classes); documents measured use 3.7 to 11.3 KB per native node.
 pub const STYLE_BYTES_PER_NODE: usize = 16_000;
 
-/// The style bytes of a document at the highest node limit any renderer configuration accepts.
-pub const MAXIMUM_STYLE_BYTES: usize = crate::dom::MAXIMUM_ELEMENTS * STYLE_BYTES_PER_NODE;
+/// The style bytes of a document at the highest node limit any renderer configuration accepts,
+/// or as many as `usize` holds where it is narrower (32-bit targets).
+pub const MAXIMUM_STYLE_BYTES: usize = {
+    let bytes = crate::dom::MAXIMUM_ELEMENTS as u64 * STYLE_BYTES_PER_NODE as u64;
+
+    if bytes > usize::MAX as u64 { usize::MAX } else { bytes as usize }
+};
 
 /// The style budget of a document limited to `maximum_nodes` native nodes.
 pub fn style_budget(maximum_nodes: usize) -> usize {
@@ -1276,6 +1281,17 @@ mod tests {
     use std::collections::HashMap;
 
     use super::{Declared, ElementIndex, Matched, Resolutions, StyleBudget, Variables, expand};
+
+    #[test]
+    fn the_style_budget_fits_the_pointer_width() {
+        #[cfg(target_pointer_width = "64")]
+        assert_eq!(super::MAXIMUM_STYLE_BYTES, 8_000_000_000);
+        #[cfg(target_pointer_width = "32")]
+        assert_eq!(super::MAXIMUM_STYLE_BYTES, usize::MAX);
+
+        assert_eq!(super::style_budget(20_000), 320_000_000);
+        assert_eq!(super::style_budget(usize::MAX), super::MAXIMUM_STYLE_BYTES);
+    }
 
     #[test]
     fn each_variable_reference_is_resolved_once_per_scope() {
