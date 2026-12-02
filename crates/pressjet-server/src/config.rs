@@ -186,8 +186,17 @@ pub(crate) fn signer() -> Result<Option<Arc<Signer>>, String> {
 /// The envelope key ring from `PRESSJET_SIGNING_KEYS` or the file `PRESSJET_SIGNING_KEYS_FILE`,
 /// read and checked once at start so a wrong ring fails the boot.
 pub(crate) fn signing_keys() -> Result<Option<Arc<Vec<u8>>>, String> {
-    let inline = env::var("PRESSJET_SIGNING_KEYS").ok().filter(|text| !text.trim().is_empty());
-    let file = env::var_os("PRESSJET_SIGNING_KEYS_FILE").filter(|path| !path.is_empty());
+    // Unset or empty means no ring; text that is blank or not Unicode is a mistake.
+    let read = |name: &str| match env::var_os(name) {
+        None => Ok(None),
+        Some(value) if value.is_empty() => Ok(None),
+        Some(value) => match value.into_string() {
+            Ok(text) if !text.trim().is_empty() => Ok(Some(text)),
+            _ => Err(format!("{} (expected non-blank Unicode text)", invalid(name))),
+        },
+    };
+    let inline = read("PRESSJET_SIGNING_KEYS")?;
+    let file = read("PRESSJET_SIGNING_KEYS_FILE")?;
 
     let (name, bytes) = match (inline, file) {
         (Some(_), Some(_)) => {
@@ -203,6 +212,14 @@ pub(crate) fn signing_keys() -> Result<Option<Arc<Vec<u8>>>, String> {
                 .map_err(|error| format!("{} ({error})", invalid("PRESSJET_SIGNING_KEYS_FILE")))?,
         ),
     };
+
+    if bytes.len() > crate::protocol::MAX_KEY_RING_BYTES {
+        return Err(format!(
+            "{} (larger than {} bytes)",
+            invalid(name),
+            crate::protocol::MAX_KEY_RING_BYTES
+        ));
+    }
 
     pressjet_engine::envelope::KeyRing::from_json(&bytes)
         .map_err(|error| format!("{} ({error})", invalid(name)))?;

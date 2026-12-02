@@ -1,8 +1,9 @@
 //! The frames exchanged between the HTTP process and a worker process over its standard streams.
 //!
-//! A job frame carries the operation, the limits, the request body and, for a sign job only, the
-//! signing identity; an envelope signing job also carries the raw key-ring JSON. A result frame carries a status byte and the output or the failure reason;
-//! the status says which kind of failure it was.
+//! A job frame carries the operation, the limits, the request body, the signing identity for the
+//! jobs that sign (`/v1/sign`, the pilot's seal and envelope signing), and the raw key-ring JSON
+//! for envelope signing jobs only. A result frame carries a status byte and the output or the
+//! failure reason; the status says which kind of failure it was.
 //! Every integer is little endian; every byte string is prefixed with its length as `u32`.
 
 use std::collections::BTreeMap;
@@ -22,6 +23,8 @@ const MCP_FLAG: u8 = 0x80;
 /// original trailer byte for byte: `0`, or `1` and the signer.
 const TRAILER_SIGNER: u8 = 1;
 const TRAILER_KEYS: u8 = 2;
+/// The largest key ring a job may carry. The server refuses a larger ring when it starts.
+pub const MAX_KEY_RING_BYTES: usize = 64 * 1024;
 
 pub struct Job {
     pub mcp: bool,
@@ -181,7 +184,17 @@ pub fn read_job(source: &mut impl Read) -> io::Result<Option<Job>> {
         None
     };
 
-    let keys = if flags & TRAILER_KEYS != 0 { Some(read_bytes(source)?) } else { None };
+    let keys = if flags & TRAILER_KEYS != 0 {
+        let length = read_u32(source)? as usize;
+        if length > MAX_KEY_RING_BYTES {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+        let mut keys = vec![0u8; length];
+        source.read_exact(&mut keys)?;
+        Some(keys)
+    } else {
+        None
+    };
 
     Ok(Some(Job { mcp, operation, limits, body, images, signer, keys }))
 }
@@ -239,5 +252,11 @@ mod tests {
         assert!(job.keys.is_none());
 
         assert!(read_job(&mut frame(Operation::Generate, Some(ring)).as_slice()).is_err());
+
+        let largest = vec![b' '; MAX_KEY_RING_BYTES];
+        let job = read_job(&mut frame(Operation::Signing, Some(&largest)).as_slice()).unwrap();
+        assert_eq!(job.unwrap().keys.map(|keys| keys.len()), Some(MAX_KEY_RING_BYTES));
+        let larger = vec![b' '; MAX_KEY_RING_BYTES + 1];
+        assert!(read_job(&mut frame(Operation::Signing, Some(&larger)).as_slice()).is_err());
     }
 }

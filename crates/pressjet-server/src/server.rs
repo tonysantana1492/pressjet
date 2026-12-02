@@ -287,6 +287,7 @@ fn signing_problem(refusal: SigningRefusal, request_id: &str) -> Response {
     match refusal.details {
         None => {}
         Some(Value::String(detail)) => body["detail"] = detail.into(),
+        Some(diagnostics) if refusal.code == "layout_invalid" => body["diagnostics"] = diagnostics,
         Some(Value::Object(members)) => {
             let document = body.as_object_mut().expect("a problem document is an object");
             for (name, value) in members {
@@ -499,6 +500,15 @@ impl App {
 
         exchange.operation = Some(operation);
 
+        // The one place that names the envelope operation: every signing check, the job body and
+        // the answer follow from it.
+        let signing = match operation {
+            Operation::Signing => {
+                Some(Operation::signing_operation(&path).ok_or(Failure::new(404, "not_found"))?)
+            }
+            _ => None,
+        };
+
         if method != Method::POST {
             return Err(Failure::new(405, "method_not_allowed"));
         }
@@ -518,8 +528,7 @@ impl App {
             })
             .transpose()?;
 
-        let signing = Operation::signing_operation(&path);
-        if operation == Operation::Signing && self.config.signing_keys.is_none() {
+        if signing.is_some() && self.config.signing_keys.is_none() {
             return Err(Failure::new(501, "signing_keys_not_configured"));
         }
 
@@ -861,4 +870,77 @@ async fn handle(State(app): State<Arc<App>>, request: Request) -> Response {
 
 pub fn router(app: Arc<App>) -> Router {
     Router::new().fallback(handle).with_state(app)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    async fn answer(worker: &[u8]) -> (u16, Value) {
+        let response = signing_response(worker, "request-1");
+        let status = response.status().as_u16();
+        let bytes = to_bytes(response.into_body(), 1 << 20).await.unwrap();
+        (status, serde_json::from_slice(&bytes).unwrap())
+    }
+
+    #[tokio::test]
+    async fn a_signing_result_is_answered_as_is() {
+        let (status, body) = answer(br#"{"ok":{"valid":true}}"#).await;
+        assert_eq!((status, body), (200, serde_json::json!({"valid": true})));
+    }
+
+    #[tokio::test]
+    async fn a_broken_worker_reply_is_an_internal_error() {
+        for reply in [&b"not json"[..], b"{}", br#"{"ok":1,"error":{"code":"x","status":422}}"#] {
+            let (status, body) = answer(reply).await;
+            assert_eq!((status, body["code"].as_str()), (500, Some("internal_error")));
+        }
+    }
+
+    #[tokio::test]
+    async fn an_out_of_range_status_is_an_internal_error() {
+        for code in [99, 200, 302, 600] {
+            let reply = format!(r#"{{"error":{{"code":"envelope_closed","status":{code}}}}}"#);
+            let (status, body) = answer(reply.as_bytes()).await;
+            assert_eq!((status, body["status"].as_u64()), (500, Some(500)), "{code}");
+            assert_eq!(body["code"], "envelope_closed");
+        }
+    }
+
+    #[tokio::test]
+    async fn details_become_members_without_replacing_the_standard_ones() {
+        let reply = br#"{"error":{"code":"recipient_count_mismatch","status":422,"details":
+            {"expected":2,"status":200,"code":"x","type":"y","title":"z","requestId":"r"}}}"#;
+        let (status, body) = answer(reply).await;
+        assert_eq!(status, 422);
+        assert_eq!(body["expected"], 2);
+        assert_eq!(body["status"], 422);
+        assert_eq!(body["code"], "recipient_count_mismatch");
+        assert_eq!(body["title"], "The recipients do not match the signing roles");
+        assert_eq!(body["requestId"], "request-1");
+        assert!(body["type"].as_str().unwrap().ends_with("#recipient-count-mismatch"));
+
+        let reply = br#"{"error":{"code":"event_chain_broken","status":422,"details":{"seq":2}}}"#;
+        assert_eq!(answer(reply).await.1["seq"], 2);
+
+        let reply = br#"{"error":{"code":"invalid_request","status":400,"details":"Bad"}}"#;
+        let (status, body) = answer(reply).await;
+        assert_eq!((status, body["detail"].as_str()), (400, Some("Bad")));
+    }
+
+    #[tokio::test]
+    async fn layout_diagnostics_stay_under_their_own_member() {
+        let reply =
+            br#"{"error":{"code":"layout_invalid","status":422,"details":[{"code":"overflow"}]}}"#;
+        let (status, body) = answer(reply).await;
+        assert_eq!(status, 422);
+        assert_eq!(body["diagnostics"], serde_json::json!([{"code": "overflow"}]));
+
+        // Whatever shape the details take, they never spill into the document.
+        let reply =
+            br#"{"error":{"code":"layout_invalid","status":422,"details":{"ok":false,"pages":[]}}}"#;
+        let body = answer(reply).await.1;
+        assert_eq!(body["diagnostics"], serde_json::json!({"ok": false, "pages": []}));
+        assert!(body.get("ok").is_none() && body.get("pages").is_none());
+    }
 }

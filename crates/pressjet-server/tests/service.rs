@@ -1555,6 +1555,12 @@ fn signing_errors_keep_their_codes_and_details() {
 
 /// The standard error of a start that fails within ten seconds, or `None` when it keeps running.
 fn boot_failure(variables: &[(&str, &str)]) -> Option<String> {
+    let variables: Vec<(&str, &std::ffi::OsStr)> =
+        variables.iter().map(|(name, value)| (*name, std::ffi::OsStr::new(*value))).collect();
+    boot_failure_os(&variables)
+}
+
+fn boot_failure_os(variables: &[(&str, &std::ffi::OsStr)]) -> Option<String> {
     let mut command = Command::new(BINARY);
     command
         .env_clear()
@@ -1647,12 +1653,24 @@ fn signing_needs_a_secret_key_and_a_key_ring() {
     ])
     .expect("a missing ring file is refused");
     assert!(missing.contains("PRESSJET_SIGNING_KEYS_FILE"), "{missing}");
+    let blank = boot_failure(&[("PRESSJET_API_KEY", KEY), ("PRESSJET_SIGNING_KEYS", "  \n")])
+        .expect("a blank ring is refused");
+    assert!(blank.contains("PRESSJET_SIGNING_KEYS"), "{blank}");
+    for name in ["PRESSJET_SIGNING_KEYS", "PRESSJET_SIGNING_KEYS_FILE"] {
+        use std::os::unix::ffi::OsStrExt;
+        let not_unicode = std::ffi::OsStr::from_bytes(b"{\xff}");
+        let refused = boot_failure_os(&[("PRESSJET_API_KEY", KEY.as_ref()), (name, not_unicode)])
+            .unwrap_or_else(|| panic!("{name} that is not Unicode is refused"));
+        assert!(refused.contains(name), "{refused}");
+    }
 
     let _ = std::fs::remove_dir_all(&directory);
 }
 
+/// Identical requests over HTTP each render. Their bodies differ by the server's clock, so this
+/// does not prove the cache bypass: `pool::frame_tests` covers that with identical jobs.
 #[test]
-fn signing_results_are_never_cached() {
+fn identical_signing_requests_each_render() {
     let directory =
         std::env::temp_dir().join(format!("pressjet-signing-cache-{}", std::process::id()));
     std::fs::create_dir_all(&directory).expect("a directory");

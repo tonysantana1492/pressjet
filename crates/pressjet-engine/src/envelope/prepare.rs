@@ -68,7 +68,11 @@ pub fn prepare_template(
     let (report, pdf) =
         crate::layout::checked_signing_pdf(&layout, limits).map_err(incompatible)?;
     let Some(pdf) = pdf else {
-        let diagnostics = report.get("diagnostics").cloned().unwrap_or(report);
+        // Always a list, so the problem document carries it as `diagnostics` and nothing else.
+        let diagnostics = match report.get("diagnostics") {
+            Some(list @ Value::Array(_)) => list.clone(),
+            _ => Value::Array(Vec::new()),
+        };
         return Err(EnvelopeError::LayoutInvalid(diagnostics));
     };
     if pdf.len() > MAX_STAMP_PDF_BYTES {

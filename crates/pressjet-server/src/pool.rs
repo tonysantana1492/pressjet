@@ -3,8 +3,9 @@
 //!
 //! Each job runs in a separate process started from this same binary in `worker` mode. A job that
 //! passes its deadline has its process killed and replaced, so a document that loops or exhausts
-//! memory cannot take the HTTP process down. Workers start without the service's environment;
-//! only a sign job receives the signing identity, and only an envelope signing job the key ring.
+//! memory cannot take the HTTP process down. Workers start without the service's environment:
+//! only the jobs that sign (`/v1/sign`, the pilot's seal and envelope signing) receive the signing
+//! identity, and only envelope signing jobs receive the key ring.
 //!
 //! Cached results are kept per API key: one caller can never learn, from a fast answer, that
 //! another caller rendered the same document. Envelope signing results are never cached nor
@@ -361,9 +362,12 @@ impl Shared {
 
 impl Pool {
     pub fn new(config: Arc<Config>) -> std::io::Result<Pool> {
-        let executable = std::env::current_exe()?;
+        Ok(Pool::with_executable(config, std::env::current_exe()?))
+    }
 
-        Ok(Pool {
+    /// A pool whose workers run `executable worker <heap>`: this binary, or a stand-in in tests.
+    fn with_executable(config: Arc<Config>, executable: PathBuf) -> Pool {
+        Pool {
             shared: Arc::new(Shared {
                 slots: Semaphore::new(config.workers - usize::from(!config.short_wait.is_zero())),
                 short_slot: (!config.short_wait.is_zero()).then(|| Semaphore::new(1)),
@@ -377,7 +381,7 @@ impl Pool {
                 cache_hits: AtomicU64::new(0),
                 uncached: AtomicU64::new(0),
             }),
-        })
+        }
     }
 
     pub fn status(&self) -> Status {
@@ -668,8 +672,12 @@ mod frame_tests {
     use super::*;
 
     fn test_pool(workers: usize, short_wait: Duration) -> Pool {
+        Pool::new(Arc::new(test_config(workers, short_wait))).unwrap()
+    }
+
+    fn test_config(workers: usize, short_wait: Duration) -> Config {
         let timeout = Duration::from_secs(5);
-        Pool::new(Arc::new(Config {
+        Config {
             host: "127.0.0.1".into(),
             port: 0,
             authentication: crate::config::Authentication::Disabled { rate_limit: None },
@@ -693,8 +701,65 @@ mod frame_tests {
             signer: None,
             signing_keys: None,
             html_socket: None,
-        }))
-        .unwrap()
+        }
+    }
+
+    /// A pool with a result cache whose worker is a shell script answering every job with `{}`,
+    /// so the cache and the in-flight sharing can be observed without the real engine.
+    fn answering_pool(name: &str) -> (Pool, PathBuf) {
+        use std::os::unix::fs::PermissionsExt;
+
+        let directory =
+            std::env::temp_dir().join(format!("pressjet-pool-{name}-{}", std::process::id()));
+        std::fs::create_dir_all(&directory).unwrap();
+        let script = directory.join("worker");
+        // Result frames ahead of the jobs: status 0, length 2, `{}`. The pipe paces them.
+        std::fs::write(
+            &script,
+            "#!/bin/sh\nwhile printf '\\000\\002\\000\\000\\000{}'; do :; done\n",
+        )
+        .unwrap();
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let mut config = test_config(1, Duration::ZERO);
+        config.cache_bytes = 1024 * 1024;
+        (Pool::with_executable(Arc::new(config), script), directory)
+    }
+
+    async fn served(pool: &Pool, operation: Operation) -> Served {
+        let payload = Payload {
+            body: Bytes::from_static(b"{\"same\":true}"),
+            images: BTreeMap::new(),
+            format: Format::Json,
+        };
+        let (bytes, served) = pool.submit_served(operation, &[7; 32], payload, ()).await.unwrap();
+        assert_eq!(&bytes[..], b"{}");
+        served
+    }
+
+    #[tokio::test]
+    async fn signing_results_skip_the_cache_and_in_flight_sharing() {
+        let (pool, directory) = answering_pool("signing");
+        let rendered = |served: Served| matches!(served, Served::Rendered(_));
+
+        // The stand-in worker does let other operations be cached and shared.
+        assert!(rendered(served(&pool, Operation::Generate).await));
+        assert_eq!(served(&pool, Operation::Generate).await, Served::Cache);
+        let cached = pool.status().cache_bytes;
+        assert!(cached > 0);
+
+        // Identical signing jobs, one after the other, both render and are never stored.
+        assert!(rendered(served(&pool, Operation::Signing).await));
+        assert!(rendered(served(&pool, Operation::Signing).await));
+        assert_eq!(pool.status().cache_bytes, cached);
+
+        // Identical signing jobs at the same time both render too.
+        let (first, second) =
+            tokio::join!(served(&pool, Operation::Signing), served(&pool, Operation::Signing));
+        assert!(rendered(first) && rendered(second), "{first:?} {second:?}");
+        assert_eq!(pool.status().cache_bytes, cached);
+
+        pool.close();
+        let _ = std::fs::remove_dir_all(directory);
     }
 
     #[tokio::test]
