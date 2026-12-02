@@ -4,7 +4,8 @@
 #   bench/fidelity/run.sh -c 'import subprocess; ...'
 # The repository is mounted read-only at /repo; $FIDELITY_OUT (default target/fidelity) is
 # mounted read-write at /out and exported to the tool as FIDELITY_OUT=/out. Only
-# bench/fidelity/golden.json is writable inside the repository, and the host's current commit is
+# bench/fidelity/golden.json and bench/fidelity/chromium-baseline.json are writable inside the
+# repository, and the host's current commit is
 # exported as FIDELITY_COMMIT (golden.py accept-visual records it) with FIDELITY_DIRTY=1 when the
 # tree has uncommitted changes other than golden.json (accept-visual then refuses).
 set -euo pipefail
@@ -17,6 +18,8 @@ case "$out" in /*) ;; *) out="$repo/$out" ;; esac
 mkdir -p "$out"
 golden="$here/golden.json"
 [ -e "$golden" ] || printf '{}\n' > "$golden"
+chromium_baseline="$here/chromium-baseline.json"
+[ -e "$chromium_baseline" ] || printf '{}\n' > "$chromium_baseline"
 commit="$(git -C "$repo" rev-parse --short=7 HEAD 2>/dev/null || true)"
 dirty=1
 if status="$(git -C "$repo" status --porcelain -- . ':!bench/fidelity/golden.json' 2>/dev/null)" \
@@ -32,6 +35,7 @@ exec docker run --rm \
   --user "$(id -u):$(id -g)" \
   -v "$repo:/repo:ro" \
   -v "$golden:/repo/bench/fidelity/golden.json" \
+  -v "$chromium_baseline:/repo/bench/fidelity/chromium-baseline.json" \
   -v "$out:/out" \
   -e FIDELITY_OUT=/out \
   -e FIDELITY_COMMIT="$commit" \

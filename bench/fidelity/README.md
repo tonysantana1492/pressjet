@@ -14,8 +14,9 @@ The twelve fixtures in `fixtures/html` each exercise one feature, use only the b
 (Archivo, Liberation, DejaVu) and embed any image as a `data:` URI. Every HTML fixture has a
 Chromium reference (`chromium: true`).
 
-Run the tests with `python3 -m unittest bench/fidelity/test_corpus.py bench/fidelity/test_golden.py`
-(`test_golden.py` uses a fake renderer and a fake poppler, so it needs neither).
+Run the tests with `python3 -m unittest bench/fidelity/test_corpus.py bench/fidelity/test_golden.py
+bench/fidelity/test_chromium.py` (`test_golden.py` and `test_chromium.py` use a fake renderer and a
+fake poppler, so they need neither).
 
 ## Pinned toolchain
 
@@ -35,8 +36,8 @@ prints the same on every invocation. The Debian package is not snapshot-pinned, 
 image after a security update can carry a newer poppler build; the tools print the version in
 their report header and goldens must be re-recorded if it changes.
 
-`run.sh` also bind-mounts `bench/fidelity/golden.json` read-write (creating it as `{}` when
-missing) so `golden.py` can record into it, and exports the host's `git rev-parse --short=7 HEAD`
+`run.sh` also bind-mounts `bench/fidelity/golden.json` and `bench/fidelity/chromium-baseline.json`
+read-write (creating them as `{}` when missing) so `golden.py` and `chromium.py` can record into them, and exports the host's `git rev-parse --short=7 HEAD`
 as `FIDELITY_COMMIT`.
 
 ## Gate A: same bytes or same look (`golden.py`)
@@ -285,3 +286,128 @@ discrepancy; for the defects what they leave and which rules fail them. `n/a`: n
 | justify-hyphenate | 32 / 0.0 / 0 | 44 / 0.0 / 0 | 0.5x97.1 #bbbbbb: 204, fails on pixels+ink | fails on words+pixels+ink | 56, tile 34 %, fails on pixels+ink | n/a | 78, tile 100 %, fails on pixels |
 | rtl-arabic-hebrew | 47 / 0.0 / 2 | 0 / 0.0 / 0 | 191.1x0.5 #777777: 411, fails on pixels+ink | fails on words+pixels+ink | 64, tile 44 %, fails on pixels+ink | n/a | 78, tile 100 %, fails on pixels |
 | borders-radius-backgrounds | 11 / 0.4 / 0 | 11 / 0.0 / 0 | n/a | fails on words+pixels+ink | 58, tile 41 %, fails on pixels+ink | 46, tile 74 %, fails on pixels | 78, tile 100 %, fails on pixels |
+
+## Gate B: no further from Chromium (`chromium.py`)
+
+Gate B does not ask the engine to match Chromium; it records how far every HTML fixture is from
+Chromium's rendering and fails a change that moves a fixture further away.
+
+    bench/fidelity/chromium.py reference                                    # on the host: Docker
+    bench/fidelity/run.sh bench/fidelity/chromium.py score <pressjet-bin>
+    bench/fidelity/run.sh bench/fidelity/chromium.py record target/fidelity/bin/c05ade5/pressjet
+    bench/fidelity/run.sh bench/fidelity/chromium.py check <pressjet-bin>
+    bench/fidelity/run.sh bench/fidelity/chromium.py ratchet <pressjet-bin>
+
+### References
+
+`reference/<id>.pdf` is Chromium's rendering of every `chromium: true` fixture (all html fixtures).
+`chromium.py reference` builds `chromium/Dockerfile` as `pressjet-chromium`: Gotenberg 9.10.3
+(the version `bench/competitors/compose.yaml` pins), pinned by index digest, with
+`crates/pressjet-engine/fonts/*.ttf` copied to `/usr/local/share/fonts` and `fc-cache` run (the
+build context is the fonts directory, so nothing else is sent). It starts the image on a random
+loopback port, posts each fixture as `index.html` to `/forms/chromium/convert/html` with
+`preferCssPageSize=true`, `printBackground=true` and all four margins `0`, writes the PDFs, stops
+the container and records `reference/VERSION.json`:
+
+    {"gotenberg": "9.10.3", "chromium": "156.0.8078.108",
+     "image": "gotenberg/gotenberg:9.10.3@sha256:a7726e0f52a4344656031393f0f61fdf35cd28aaf697c7ac3aea9519d72d726e"}
+
+(`gotenberg` from the service's `/version`, `chromium` from `chromium --version` inside the
+container, `image` from the Dockerfile's `FROM`). Every fixture embeds its images as data: URIs, so
+the page is the only file sent. Faces the bundled fonts lack (DejaVu Sans Bold, DejaVu Sans Mono)
+come from the Gotenberg image's own fonts. Chromium stamps a creation date into each PDF, so
+regenerated references differ in bytes; `chromium-baseline.json` records each reference's sha256 and
+`check` fails a fixture whose reference changed until `record` is run again.
+
+Margins `0` matter only where the CSS sets no `@page` margin: `intake` and `simple-invoice` (no
+`@page` rule) are then drawn from the page edge by Chromium but 0.4 in from it by Pressjet (its
+default, Chromium's own default print margin). With Gotenberg's default margins instead,
+`simple-invoice` measured `tolerant` 1.06 % and `word_delta_pt` 12.4 (against 1.16 % and 40.1
+below) and `intake` 3.17 % (against 3.36 %). Every other fixture sets its `@page` margins, which
+Chromium uses instead of the form's.
+
+### Score
+
+`score <bin>` renders each fixture and prints, against its reference:
+
+- `pages`: candidate and reference page counts;
+- `text`: whether `pdftotext` gives the same text with whitespace collapsed (page and line breaks
+  ignored);
+- `strict`: the fraction of pixels that differ in any channel, and `tolerant`: the fraction that
+  differ by more than **32** in some channel, both rasterized with `pdftoppm -r 144` over the
+  pages both PDFs have; a pair of pages of different sizes (Chromium's A4 is 594.96 × 841.92 pt,
+  Pressjet's 595.28 × 841.89) is compared over the larger size, the smaller padded with white;
+- `word_delta_pt`: the largest difference of any edge of a word box (`pdftotext -bbox`) between
+  words matched in reading order page by page, `inf` when the page count or any page's word
+  sequence differs (a word wrapped onto another page, a hyphenation, a word pdftotext splits
+  differently).
+
+A fixture without a reference PDF fails (`no Chromium reference`), as does an html fixture marked
+`chromium: false`; neither is skipped.
+
+### Baseline, check and ratchet
+
+`record <bin>` writes `chromium-baseline.json` (`poppler`, the references' `VERSION.json`, and per
+fixture the reference hash and the score; an infinite `word_delta_pt` is stored as `"inf"`), and
+refuses to write when any fixture fails. `check <bin>` fails a fixture when, compared with its
+entry:
+
+- the page counts were equal and now differ, or the text was the same and now differs;
+- `word_delta_pt` grew by more than **0.25 pt** (an `inf` entry cannot get worse; a finite one
+  that becomes `inf` has);
+- `tolerant` grew by more than **0.02 percentage points**.
+
+`strict` is printed for information only. A failing fixture gets `$FIDELITY_OUT/<id>-p<n>-chromium.png`
+for every page both PDFs have (Chromium, the candidate, and Chromium faded with the pixels counted in
+`tolerant` in red). `check` also fails a baseline entry whose fixture left the corpus, a fixture
+without an entry and a fixture whose reference changed.
+
+`ratchet <bin>` runs the same check and rewrites the entry of a fixture only when nothing got worse
+and `tolerant` or `word_delta_pt` improved by more than its margin, so later changes are held to
+the better score; a fixture that got better on one measure and worse on another fails and keeps its
+entry. It exits non-zero when any fixture fails.
+
+Fixtures known to differ from Chromium by design stay in and only record their distance:
+`margin-boxes` uses `string-set` and running elements in page margin boxes, and
+`justify-hyphenate` relies on `hyphens: auto`.
+
+### Baseline (`c05ade5`, poppler 25.03.0, Chromium 156.0.8078.108)
+
+| fixture | pages (Pressjet / Chromium) | text | strict | tolerant | word_delta_pt |
+|---|---|---|---|---|---|
+| notice | 2 / 2 | same | 5.66 % | 3.89 % | 0.749 |
+| addendum | 4 / 4 | same | 10.42 % | 7.77 % | 0.919 |
+| lease10 | 10 / 10 | same | 10.61 % | 8.09 % | 9.634 |
+| lease20 | 20 / 20 | same | 12.51 % | 9.53 % | 9.634 |
+| lease50 | 47 / 47 | same | 13.57 % | 10.35 % | 9.634 |
+| table-80-rows | 3 / 3 | differs | 3.48 % | 2.99 % | inf |
+| site-html | 1 / 1 | same | 4.34 % | 3.71 % | 5.646 |
+| statement | 2 / 2 | differs | 8.30 % | 5.95 % | inf |
+| intake | 1 / 1 | differs | 3.75 % | 3.36 % | inf |
+| simple-invoice | 1 / 1 | same | 1.32 % | 1.16 % | 40.113 |
+| table-auto-widths | 1 / 1 | differs | 5.93 % | 3.85 % | inf |
+| table-rowspan | 1 / 1 | differs | 5.14 % | 4.70 % | inf |
+| table-page-break | 3 / 3 | differs | 12.38 % | 11.21 % | inf |
+| mixed-font-baseline | 1 / 1 | same | 2.35 % | 1.89 % | 14.201 |
+| inline-image | 1 / 1 | same | 20.59 % | 4.32 % | 8.902 |
+| inline-svg | 1 / 1 | same | 2.23 % | 1.46 % | 5.663 |
+| floats | 1 / 1 | differs | 8.53 % | 7.72 % | inf |
+| margin-boxes | 3 / 3 | differs | 0.89 % | 0.72 % | inf |
+| lists-nested | 1 / 1 | differs | 3.92 % | 3.36 % | inf |
+| justify-hyphenate | 1 / 1 | differs | 5.21 % | 4.21 % | inf |
+| rtl-arabic-hebrew | 1 / 1 | differs | 3.29 % | 2.87 % | inf |
+| borders-radius-backgrounds | 1 / 1 | differs | 14.05 % | 8.37 % | inf |
+
+Worst five by `tolerant`, the input to Phase F:
+
+1. `table-page-break` 11.21 % (text and words differ);
+2. `lease50` 10.35 % (words 9.634 pt);
+3. `lease20` 9.53 % (words 9.634 pt);
+4. `borders-radius-backgrounds` 8.37 % (text and words differ);
+5. `lease10` 8.09 % (words 9.634 pt).
+
+The three leases are one document family (`bench/leases`) with the same worst word, so they very
+likely share a cause; next come `addendum` 7.77 % (the same family) and `floats` 7.72 %. Of the
+fixtures whose words all match, `simple-invoice` (40.1 pt, mostly the margin difference above),
+`mixed-font-baseline` (14.2 pt) and the leases (9.6 pt) are furthest; twelve fixtures have
+`word_delta_pt` `inf`.

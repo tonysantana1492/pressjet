@@ -1,0 +1,252 @@
+{
+  "poppler": "25.03.0",
+  "references": {
+    "gotenberg": "9.10.3",
+    "chromium": "156.0.8078.108",
+    "image": "gotenberg/gotenberg:9.10.3@sha256:a7726e0f52a4344656031393f0f61fdf35cd28aaf697c7ac3aea9519d72d726e"
+  },
+  "fixtures": {
+    "notice": {
+      "reference": "0e12ca97fbefa559b13d3e27d9331d03c42113dc8422e357d6950422cb567cfe",
+      "pages": [
+        2,
+        2
+      ],
+      "text": true,
+      "strict": 0.05657422,
+      "tolerant": 0.03890312,
+      "word_delta_pt": 0.7487
+    },
+    "addendum": {
+      "reference": "25755690c44ed5ce37af0d7be455c8cee8f054382b7467b03d575063d13ece1a",
+      "pages": [
+        4,
+        4
+      ],
+      "text": true,
+      "strict": 0.10416202,
+      "tolerant": 0.07771547,
+      "word_delta_pt": 0.9195
+    },
+    "lease10": {
+      "reference": "39e0d51260567bb080f22730fc95c927ae11c32a9ed48d3bca9ddfe885854da8",
+      "pages": [
+        10,
+        10
+      ],
+      "text": true,
+      "strict": 0.10605359,
+      "tolerant": 0.08087766,
+      "word_delta_pt": 9.6338
+    },
+    "lease20": {
+      "reference": "d0714810cc8085c793c4e7e90654dcaa0cfa969be91fd4c872f18d795d87da66",
+      "pages": [
+        20,
+        20
+      ],
+      "text": true,
+      "strict": 0.12508044,
+      "tolerant": 0.09532039,
+      "word_delta_pt": 9.6338
+    },
+    "lease50": {
+      "reference": "21c0433c73176a4b2e71493695da362dce22505317dd670c8619bcc76459719d",
+      "pages": [
+        47,
+        47
+      ],
+      "text": true,
+      "strict": 0.13574468,
+      "tolerant": 0.10352957,
+      "word_delta_pt": 9.6338
+    },
+    "table-80-rows": {
+      "reference": "4b3c9148e9ddcb150f4b2b0b9f63046cd49dcb9ac26608f69f18bad7b54d8f2c",
+      "pages": [
+        3,
+        3
+      ],
+      "text": false,
+      "strict": 0.03484205,
+      "tolerant": 0.02989247,
+      "word_delta_pt": "inf"
+    },
+    "site-html": {
+      "reference": "3a51e66e10b56453e42a4e2932bdb1715f49e3d5bb22c89a226a872f745e9410",
+      "pages": [
+        1,
+        1
+      ],
+      "text": true,
+      "strict": 0.04339534,
+      "tolerant": 0.03711558,
+      "word_delta_pt": 5.6464
+    },
+    "statement": {
+      "reference": "de77f1038013cda441f642eeb84083e9d4a1158a3c251e18053f00b43d4e9091",
+      "pages": [
+        2,
+        2
+      ],
+      "text": false,
+      "strict": 0.08297599,
+      "tolerant": 0.0595473,
+      "word_delta_pt": "inf"
+    },
+    "intake": {
+      "reference": "01940054e9387db4e21b69886e58f467103aec55b675e34c96d1e0718cbe69a2",
+      "pages": [
+        1,
+        1
+      ],
+      "text": false,
+      "strict": 0.03752187,
+      "tolerant": 0.03357358,
+      "word_delta_pt": "inf"
+    },
+    "simple-invoice": {
+      "reference": "9f879e6f00d7f4233de810724d929b2b6c6db4f2ee5e43c8b09f9d2833fd2abf",
+      "pages": [
+        1,
+        1
+      ],
+      "text": true,
+      "strict": 0.01319981,
+      "tolerant": 0.01158491,
+      "word_delta_pt": 40.1128
+    },
+    "table-auto-widths": {
+      "reference": "5119a1b19cc4946eb79a17eb9bc18aa1bbe7b9d3bacfa027575c8740d9f78e5b",
+      "pages": [
+        1,
+        1
+      ],
+      "text": false,
+      "strict": 0.05930664,
+      "tolerant": 0.03846146,
+      "word_delta_pt": "inf"
+    },
+    "table-rowspan": {
+      "reference": "6850b61998d00c2a6399014a9ca967e77195dda70ce3afc2c225d879dcc76812",
+      "pages": [
+        1,
+        1
+      ],
+      "text": false,
+      "strict": 0.05139945,
+      "tolerant": 0.04701084,
+      "word_delta_pt": "inf"
+    },
+    "table-page-break": {
+      "reference": "156d02477f590a5c0b38a0a41c80bf01bb8b1039f33f722c8cfc9009293e1a14",
+      "pages": [
+        3,
+        3
+      ],
+      "text": false,
+      "strict": 0.12378235,
+      "tolerant": 0.11205661,
+      "word_delta_pt": "inf"
+    },
+    "mixed-font-baseline": {
+      "reference": "1ce269d4f1bd3ca2393eb428ba84a8f2c264408ea0a851d25e7d2351625a736b",
+      "pages": [
+        1,
+        1
+      ],
+      "text": true,
+      "strict": 0.02351614,
+      "tolerant": 0.01893606,
+      "word_delta_pt": 14.2015
+    },
+    "inline-image": {
+      "reference": "0b81c8322a23f1e52417b2e3f99e3e3cec880bbabee7806e21bdc3ac999e624f",
+      "pages": [
+        1,
+        1
+      ],
+      "text": true,
+      "strict": 0.20589995,
+      "tolerant": 0.04318015,
+      "word_delta_pt": 8.9023
+    },
+    "inline-svg": {
+      "reference": "979f4bfae1203f9ced92c54f7809482f2ee06e4e12cbd5b822241e2917d4185e",
+      "pages": [
+        1,
+        1
+      ],
+      "text": true,
+      "strict": 0.02234195,
+      "tolerant": 0.01460728,
+      "word_delta_pt": 5.6629
+    },
+    "floats": {
+      "reference": "b536e1083797441326ed702f4d909c88a8155548a5c9a45f562aa11df3a5a151",
+      "pages": [
+        1,
+        1
+      ],
+      "text": false,
+      "strict": 0.08529929,
+      "tolerant": 0.07717122,
+      "word_delta_pt": "inf"
+    },
+    "margin-boxes": {
+      "reference": "096fc323b29f8e538d4e83795709cdf2021907088e3e39ceb743498fabd96560",
+      "pages": [
+        3,
+        3
+      ],
+      "text": false,
+      "strict": 0.00894675,
+      "tolerant": 0.00723774,
+      "word_delta_pt": "inf"
+    },
+    "lists-nested": {
+      "reference": "624a971d554d3833ee6a00572f2fbc1957aa1f0cf1e9feb3e24ebd19c98d9af6",
+      "pages": [
+        1,
+        1
+      ],
+      "text": false,
+      "strict": 0.03918492,
+      "tolerant": 0.03362361,
+      "word_delta_pt": "inf"
+    },
+    "justify-hyphenate": {
+      "reference": "14737f9872810a370eb62f52f33e9241c8566aead6f8d92310d877acfe52249c",
+      "pages": [
+        1,
+        1
+      ],
+      "text": false,
+      "strict": 0.05209648,
+      "tolerant": 0.04206429,
+      "word_delta_pt": "inf"
+    },
+    "rtl-arabic-hebrew": {
+      "reference": "783d8ed0a590a5e0dbcd491715dc02a590000e9988314747730d059dd8a77157",
+      "pages": [
+        1,
+        1
+      ],
+      "text": false,
+      "strict": 0.0328842,
+      "tolerant": 0.02869752,
+      "word_delta_pt": "inf"
+    },
+    "borders-radius-backgrounds": {
+      "reference": "7cddee1d079eaf504d3b76d3a8db422eff0c10abaf18104e0b006c6bb17b93e8",
+      "pages": [
+        1,
+        1
+      ],
+      "text": false,
+      "strict": 0.14052893,
+      "tolerant": 0.08371476,
+      "word_delta_pt": "inf"
+    }
+  }
+}

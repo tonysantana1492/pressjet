@@ -208,6 +208,35 @@ def _first_difference(a, b):
     return b[max(0, index - 10):index + 20]
 
 
+def render(binary, fixture, target):
+    """Renders `fixture` with `binary` into `target`; returns (target, None) or (None, error)."""
+    target = pathlib.Path(target)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.unlink(missing_ok=True)
+    binary = str(pathlib.Path(binary).resolve())
+    if fixture["kind"] == "template":
+        command = [binary, "template", "render", fixture["path"], fixture["data"], str(target)]
+    else:
+        command = [binary, "render", fixture["path"], "-o", str(target), "--quiet"]
+    result, error = run(binary, command)
+    if error is None and not target.is_file():
+        error = f"exit status {result.returncode}"
+    return (None, error) if error else (target, None)
+
+
+def run(binary, command):
+    """Runs `command` without PRESSJET_* variables; returns (result, error)."""
+    env = {key: value for key, value in os.environ.items() if not key.startswith("PRESSJET_")}
+    try:
+        result = subprocess.run(command, capture_output=True, env=env, timeout=600)
+    except (OSError, subprocess.TimeoutExpired) as error:
+        return None, f"cannot run {binary}: {error}"
+    if result.returncode != 0:
+        lines = result.stderr.decode(errors="replace").strip().splitlines()
+        return result, lines[0] if lines else f"exit status {result.returncode}"
+    return result, None
+
+
 class Gate:
     def __init__(self, fixtures, golden_path, out, poppler, baseline_bin, limits=None):
         self.fixtures, self.golden_path, self.out = fixtures, pathlib.Path(golden_path), pathlib.Path(out)
@@ -217,37 +246,13 @@ class Gate:
 
     def render(self, binary, fixture, role):
         """Renders `fixture` with `binary` into out/golden/<role>/<id>.pdf; returns (path, error)."""
-        target = self.out / "golden" / role / f"{fixture['id']}.pdf"
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.unlink(missing_ok=True)
-        binary = str(pathlib.Path(binary).resolve())
-        if fixture["kind"] == "template":
-            command = [binary, "template", "render", fixture["path"], fixture["data"], str(target)]
-        else:
-            command = [binary, "render", fixture["path"], "-o", str(target), "--quiet"]
-        result, error = self.run(binary, command)
-        if error is None and not target.is_file():
-            error = f"exit status {result.returncode}"
-        return (None, error) if error else (target, None)
-
-    @staticmethod
-    def run(binary, command):
-        """Runs `command` without PRESSJET_* variables; returns (result, error)."""
-        env = {key: value for key, value in os.environ.items() if not key.startswith("PRESSJET_")}
-        try:
-            result = subprocess.run(command, capture_output=True, env=env, timeout=600)
-        except (OSError, subprocess.TimeoutExpired) as error:
-            return None, f"cannot run {binary}: {error}"
-        if result.returncode != 0:
-            lines = result.stderr.decode(errors="replace").strip().splitlines()
-            return result, lines[0] if lines else f"exit status {result.returncode}"
-        return result, None
+        return render(binary, fixture, self.out / "golden" / role / f"{fixture['id']}.pdf")
 
     def tree(self, binary, fixture, role):
         """The native JSON tree `pressjet compile` prints for an html fixture, saved as
         out/golden/<role>/<id>.tree.json; returns (sha256, error)."""
         binary = str(pathlib.Path(binary).resolve())
-        result, error = self.run(binary, [binary, "compile", fixture["path"]])
+        result, error = run(binary, [binary, "compile", fixture["path"]])
         if error:
             return None, error
         if not result.stdout.strip():

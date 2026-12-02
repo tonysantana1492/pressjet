@@ -1,7 +1,8 @@
 """Page images and word boxes for the fidelity gates, with the standard library only.
 
 PPM (P6) pages as pdftoppm writes them, the per-page pixel difference used by the
-visual-equivalence rule, the words of `pdftotext -bbox`, and side-by-side review images as PNG.
+visual-equivalence rule (Gate A) and the pixel score against Chromium (Gate B), the words of
+`pdftotext -bbox`, and side-by-side review images as PNG.
 """
 import html
 import re
@@ -191,6 +192,50 @@ def compare(baseline, candidate, channel, tile, reach=0, hue=None, record=False)
             diff.mask[y * width + x] = 1
             diff.tiles[key] = diff.tiles.get(key, 0) + 1
     return diff
+
+
+_NONZERO = re.compile(rb"[^\x00]+")
+
+
+def _padded(image, y, width):
+    """Row `y` of `image` widened to `width` pixels; rows and columns beyond the image are white."""
+    row = image.row(y) if y < image.height else b""
+    return row + b"\xff" * (width * 3 - len(row))
+
+
+class Mask:
+    """Differing pixels of a page pair compared over their padded size, for `review`."""
+
+    size_mismatch = None
+
+    def __init__(self, width, height):
+        self.width, self.height = width, height
+        self.mask = bytearray(width * height)
+
+
+def score(a, b, channel, mask=None):
+    """Gate B's pixel score of two pages compared over the larger of their sizes, the smaller one
+    padded with white: (pixels differing in any channel, pixels differing by more than `channel`
+    in some channel, pixels compared). With `mask` (a Mask of that size) the pixels counted in the
+    second number are marked."""
+    width, height = max(a.width, b.width), max(a.height, b.height)
+    strict = tolerant = 0
+    for y in range(height):
+        ra, rb = _padded(a, y, width), _padded(b, y, width)
+        if ra == rb:
+            continue
+        xor = (int.from_bytes(ra, "big") ^ int.from_bytes(rb, "big")).to_bytes(len(ra), "big")
+        last = -1
+        for run in _NONZERO.finditer(xor):
+            for x in range(max(last + 1, run.start() // 3), (run.end() - 1) // 3 + 1):
+                i = x * 3
+                strict += 1
+                if max(abs(ra[i] - rb[i]), abs(ra[i + 1] - rb[i + 1]), abs(ra[i + 2] - rb[i + 2])) > channel:
+                    tolerant += 1
+                    if mask is not None:
+                        mask.mask[y * width + x] = 1
+                last = x
+    return strict, tolerant, width * height
 
 
 class Bands:
