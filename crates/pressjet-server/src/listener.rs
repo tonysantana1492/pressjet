@@ -24,7 +24,12 @@ pub struct Limits {
     pub maximum_connections: usize,
     /// How long a request's headers may take to arrive, which also bounds an idle keep-alive.
     pub header_timeout: Duration,
+    /// How long a pending write may wait for the peer without progress.
     pub write_timeout: Duration,
+    /// How long an answer may take to reach a client when no minimum rate is set.
+    pub response_deadline: Duration,
+    /// Bytes per second a client must take, on average, after the first ten seconds of an answer.
+    pub minimum_write_rate: u64,
 }
 
 /// Builds a router for each peer and lets open requests drain for up to 30 seconds after `stop`.
@@ -35,6 +40,12 @@ pub async fn serve(
     stop: impl std::future::Future<Output = ()>,
 ) -> std::io::Result<()> {
     let slots = Arc::new(Semaphore::new(limits.maximum_connections));
+    let pacing = write_timeout::Pacing {
+        stall: limits.write_timeout,
+        deadline: limits.response_deadline,
+        minimum_rate: limits.minimum_write_rate,
+        window: write_timeout::WINDOW,
+    };
     let graceful = GracefulShutdown::new();
     let mut builder = http1::Builder::new();
 
@@ -63,7 +74,7 @@ pub async fn serve(
         let _ = stream.set_nodelay(true);
 
         let service = TowerToHyperService::new(router(peer));
-        let stream = write_timeout::WriteTimeout::new(stream, limits.write_timeout);
+        let stream = write_timeout::WriteTimeout::new(stream, pacing);
         let connection = builder.serve_connection(TokioIo::new(stream), service);
         let watched = graceful.watch(connection);
 

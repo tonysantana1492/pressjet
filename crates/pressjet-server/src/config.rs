@@ -36,7 +36,15 @@ pub struct Config {
     pub maximum_connections: usize,
     /// How long request headers may take to arrive.
     pub header_timeout: Duration,
+    /// How long a pending response write may wait for the client without progress.
     pub write_timeout: Duration,
+    /// How long an answer may take to reach its client when no minimum rate is set.
+    pub response_write: Duration,
+    /// Bytes per second a client must take, on average, after the first ten seconds of an
+    /// answer; zero turns the check off.
+    pub minimum_write_rate: u64,
+    /// Bytes of rendered answers held for their clients at once, across all requests.
+    pub maximum_inflight_response_bytes: usize,
     /// How long a request body may take to arrive once admitted.
     pub body_timeout: Duration,
     pub timeout: Duration,
@@ -204,6 +212,10 @@ fn read_modes(authenticated: bool, signs: bool) -> Result<Config, String> {
         return Err("PRESSJET_SHORT_JOB_WAIT_MS needs at least two PRESSJET_WORKERS".into());
     }
     let maximum_queue = integer("PRESSJET_MAX_QUEUE", 32, 1, 4096)?;
+    let maximum_response_bytes = integer("PRESSJET_MAX_RESPONSE_BYTES", 64 * MIB, 1024, 512 * MIB)?;
+    // Counted in a semaphore whose single reservation is at most `u32::MAX` bytes; the floor lets
+    // the largest answer fit.
+    let inflight_ceiling = u32::MAX as usize;
 
     Ok(Config {
         host: env::var("PRESSJET_HOST").unwrap_or_else(|_| "0.0.0.0".into()),
@@ -235,6 +247,20 @@ fn read_modes(authenticated: bool, signs: bool) -> Result<Config, String> {
             100,
             300_000,
         )? as u64),
+        response_write: Duration::from_secs(integer(
+            "PRESSJET_RESPONSE_WRITE_SECONDS",
+            120,
+            1,
+            86_400,
+        )? as u64),
+        minimum_write_rate: integer("PRESSJET_MIN_WRITE_BYTES_PER_SECOND", 16_384, 0, 1 << 30)?
+            as u64,
+        maximum_inflight_response_bytes: integer(
+            "PRESSJET_MAX_INFLIGHT_RESPONSE_BYTES",
+            (4 * maximum_response_bytes).min(inflight_ceiling),
+            maximum_response_bytes,
+            inflight_ceiling,
+        )?,
         body_timeout: Duration::from_millis(integer(
             "PRESSJET_BODY_TIMEOUT_MS",
             10_000,
@@ -247,12 +273,7 @@ fn read_modes(authenticated: bool, signs: bool) -> Result<Config, String> {
             maximum_pages: integer("PRESSJET_MAX_PAGES", 200, 1, 2_000)?,
             maximum_pixels: maximum_pixels()?,
             maximum_nodes: integer("PRESSJET_MAX_NODES", 20_000, 1, 500_000)?,
-            maximum_response_bytes: integer(
-                "PRESSJET_MAX_RESPONSE_BYTES",
-                64 * MIB,
-                1024,
-                512 * MIB,
-            )?,
+            maximum_response_bytes,
         },
         worker_heap_mb: integer("PRESSJET_WORKER_HEAP_MB", 512, 64, 16_384)?,
         cache_bytes: integer("PRESSJET_CACHE_BYTES", 64 * MIB, 0, 4096 * MIB)?,

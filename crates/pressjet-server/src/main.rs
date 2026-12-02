@@ -945,6 +945,8 @@ async fn serve(config: Arc<Config>, keys: KeyRing) -> std::io::Result<()> {
         maximum_connections: config.maximum_connections,
         header_timeout: config.header_timeout,
         write_timeout: config.write_timeout,
+        response_deadline: config.response_write,
+        minimum_write_rate: config.minimum_write_rate,
     };
 
     let router = server::router(app);

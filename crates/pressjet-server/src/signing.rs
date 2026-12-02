@@ -282,6 +282,8 @@ pub fn command(mode: &str) -> Result<(), String> {
             maximum_connections: config.maximum_connections,
             header_timeout: config.header_timeout,
             write_timeout: config.write_timeout,
+            response_deadline: config.response_write,
+            minimum_write_rate: config.minimum_write_rate,
         };
         let router = http::router(app);
         crate::listener::serve(

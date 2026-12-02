@@ -94,6 +94,9 @@ nothing untrusted can reach; the server warns at start.
 | `PRESSJET_MAX_CONNECTIONS` | `1024` | Open connections at once; more wait in the kernel's queue. |
 | `PRESSJET_HEADER_TIMEOUT_MS` | `10000` | Time for request headers to arrive; also closes idle keep-alive connections. |
 | `PRESSJET_WRITE_TIMEOUT_MS` | `30000` | Close a connection if a pending response write makes no progress for this long. |
+| `PRESSJET_MIN_WRITE_BYTES_PER_SECOND` | `16384` | Slowest a client may take an answer. Checked every 10 seconds after the first 10: since the answer started, not counting those first 10 seconds, the client must have averaged this rate, or the connection is closed. `0` turns the check off. |
+| `PRESSJET_RESPONSE_WRITE_SECONDS` | `120` | With the minimum rate turned off, the longest an answer may take to reach its client. With it on, a client that keeps up the minimum rate may take longer, so a large document still reaches a slow link. |
+| `PRESSJET_MAX_INFLIGHT_RESPONSE_BYTES` | 4 × `PRESSJET_MAX_RESPONSE_BYTES` | Bytes of rendered answers held for their clients at once, across all requests (from `PRESSJET_MAX_RESPONSE_BYTES` to just under 4 GiB). A finished answer waits for room until its job's deadline, then gets `503 server_busy`. |
 | `PRESSJET_BODY_TIMEOUT_MS` | `10000` | Time for an admitted request's body to arrive. |
 | `PRESSJET_TIMEOUT_MS` | `30000` | Deadline for rendering, including the wait in the queue. |
 | `PRESSJET_MAX_REQUEST_BYTES` | 20 MiB | Largest request body. |
@@ -146,6 +149,11 @@ When a mixed workload needs a latency target, `PRESSJET_SHORT_JOB_WAIT_MS` lets 
   the key's `maxConcurrent`); beyond it the key gets `429 rate_limited`, so one busy or slow
   caller cannot starve the others. Connections are capped (`PRESSJET_MAX_CONNECTIONS`) and must
   send their headers and body within their deadlines.
+- A request stays in progress, and its answer stays counted against
+  `PRESSJET_MAX_INFLIGHT_RESPONSE_BYTES`, until the client has taken the answer. A client that
+  reads more slowly than `PRESSJET_MIN_WRITE_BYTES_PER_SECOND` is disconnected; it receives fewer
+  bytes than the answer's `Content-Length`, so a truncated document is never mistaken for a
+  complete one. At the default, a 60 MiB PDF needs about an hour on the slowest link allowed.
 
 ## Observability
 

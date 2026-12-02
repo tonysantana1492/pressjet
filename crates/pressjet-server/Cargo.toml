@@ -44,6 +44,7 @@ dlmalloc = { version = "0.2", features = ["global"] }
 
 [dev-dependencies]
 lopdf.workspace = true
+tokio = { version = "1", features = ["test-util"] }
 
 [lints]
 workspace = true

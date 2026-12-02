@@ -1213,3 +1213,256 @@ fn signs_verification_codes_and_reads_them_back() {
     assert_eq!(verify("hello", &stamped).json()["valid"], false);
     assert_eq!(server.post("/v1/verify", &json!({ "version": 1 })).status, 422);
 }
+
+const MIB: usize = 1024 * 1024;
+
+/// A merge request whose answer is about `copies` × 2 MiB: merging copies page content streams
+/// as they are, so the answer is as large as the documents sent.
+fn large_merge(label: &str, copies: usize) -> Vec<u8> {
+    use lopdf::{Document, Object, Stream, dictionary};
+
+    let mut document = Document::with_version("1.7");
+    let pages_id = document.new_object_id();
+    let mut content = format!("% {label}\n").into_bytes();
+
+    content.resize(2 * MIB, b' ');
+
+    let content_id = document.add_object(Stream::new(dictionary! {}, content));
+    let page_id = document.add_object(dictionary! {
+        "Type" => "Page",
+        "Parent" => pages_id,
+        "MediaBox" => vec![0.into(), 0.into(), 200.into(), 300.into()],
+        "Resources" => dictionary! {},
+        "Contents" => content_id,
+    });
+
+    document.objects.insert(
+        pages_id,
+        Object::Dictionary(dictionary! {
+            "Type" => "Pages",
+            "Kids" => vec![page_id.into()],
+            "Count" => 1,
+        }),
+    );
+
+    let catalog_id = document.add_object(dictionary! { "Type" => "Catalog", "Pages" => pages_id });
+
+    document.trailer.set("Root", catalog_id);
+
+    let mut bytes = Vec::new();
+
+    document.save_to(&mut bytes).expect("a PDF");
+
+    let pdf = STANDARD.encode(bytes);
+
+    json!({ "version": 1, "pdfs": vec![pdf; copies] }).to_string().into_bytes()
+}
+
+/// A request on a connection of its own, for tests that choose how fast the answer is read.
+struct Raw {
+    stream: std::net::TcpStream,
+    status: u16,
+    headers: Vec<(String, String)>,
+}
+
+impl Raw {
+    /// Sends the request and reads only the status line and headers of the answer.
+    fn send(server: &Server, path: &str, body: &[u8]) -> Raw {
+        use std::io::Write;
+
+        let address = server.origin.trim_start_matches("http://");
+        let mut stream = std::net::TcpStream::connect(address).expect("a connection");
+
+        write!(
+            stream,
+            "POST {path} HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer {KEY}\r\n\
+             Content-Type: application/json\r\nContent-Length: {}\r\n\r\n",
+            body.len()
+        )
+        .expect("a request head");
+        stream.write_all(body).expect("a request body");
+        stream.set_read_timeout(Some(Duration::from_secs(60))).expect("a timeout");
+
+        // One byte at a time, so nothing of the body is taken off the connection.
+        let mut head = Vec::new();
+        let mut byte = [0u8];
+
+        while !head.ends_with(b"\r\n\r\n") {
+            stream.read_exact(&mut byte).expect("a response head");
+            head.push(byte[0]);
+        }
+
+        let head = String::from_utf8(head).expect("a text head");
+        let mut lines = head.split("\r\n");
+        let status = lines
+            .next()
+            .and_then(|line| line.split(' ').nth(1))
+            .and_then(|code| code.parse().ok())
+            .expect("a status");
+        let headers = lines
+            .filter_map(|line| line.split_once(':'))
+            .map(|(name, value)| (name.trim().to_ascii_lowercase(), value.trim().to_owned()))
+            .collect();
+
+        Raw { stream, status, headers }
+    }
+
+    fn header(&self, name: &str) -> &str {
+        self.headers.iter().find(|(key, _)| key == name).map_or("", |(_, value)| value.as_str())
+    }
+
+    fn length(&self) -> usize {
+        self.header("content-length").parse().expect("a content length")
+    }
+
+    /// Reads at most `limit` bytes of the body, stopping early if the server closes.
+    fn read(&mut self, limit: usize) -> Vec<u8> {
+        let mut body = vec![0; limit];
+        let mut filled = 0;
+
+        while filled < limit {
+            match self.stream.read(&mut body[filled..]) {
+                Ok(0) | Err(_) => break,
+                Ok(read) => filled += read,
+            }
+        }
+
+        body.truncate(filled);
+        body
+    }
+
+    /// Reads the rest of the body as fast as it arrives.
+    fn finish(&mut self, already: usize) -> usize {
+        already + self.read(self.length() - already).len()
+    }
+}
+
+#[test]
+fn admission_is_held_until_the_body_is_read() {
+    let server = Server::start(&[
+        ("PRESSJET_MAX_CONCURRENT_PER_KEY", "1"),
+        ("PRESSJET_MAX_REQUEST_BYTES", "33554432"),
+    ]);
+
+    // Sixteen MiB is far more than the connection's buffers hold for a client reading nothing.
+    let mut held = Raw::send(&server, "/v1/merge", &large_merge("held", 8));
+
+    assert_eq!(held.status, 200);
+    assert_eq!(held.length() / MIB, 16);
+    thread::sleep(Duration::from_millis(500));
+
+    // The key's one request is still being written, so it is still in progress.
+    assert_eq!(server.metric("pressjet_requests_admitted"), 1.0);
+
+    let second = server.post("/v1/generate", &generate_body("while held"));
+
+    assert_eq!((second.status, second.json()["code"].as_str()), (429, Some("rate_limited")));
+
+    // Once the client has the whole answer the key is free again.
+    assert_eq!(held.finish(0), held.length());
+
+    let deadline = Instant::now() + Duration::from_secs(10);
+
+    while server.metric("pressjet_requests_admitted") != 0.0 {
+        assert!(Instant::now() < deadline, "the admission was released");
+        thread::sleep(Duration::from_millis(20));
+    }
+
+    assert_eq!(server.post("/v1/generate", &generate_body("after")).status, 200);
+}
+
+#[test]
+fn inflight_response_bytes_are_bounded() {
+    let budget = (20 * MIB).to_string();
+    let server = Server::start(&[
+        ("PRESSJET_MAX_REQUEST_BYTES", "33554432"),
+        ("PRESSJET_MAX_RESPONSE_BYTES", &budget),
+        ("PRESSJET_MAX_INFLIGHT_RESPONSE_BYTES", &budget),
+        ("PRESSJET_TIMEOUT_MS", "5000"),
+    ]);
+
+    // The first answer takes most of the budget while its client reads nothing.
+    let mut first = Raw::send(&server, "/v1/merge", &large_merge("first", 8));
+
+    assert_eq!(first.status, 200);
+
+    // The second waits for room until its deadline, then is told to come back.
+    let started = Instant::now();
+    let mut second = Raw::send(&server, "/v1/merge", &large_merge("second", 8));
+    let waited = started.elapsed();
+    let answer = second.read(second.length());
+
+    assert_eq!(second.status, 503, "the second answer was refused");
+    assert_eq!(serde_json::from_slice::<Value>(&answer).expect("a problem")["code"], "server_busy");
+    assert_eq!(second.header("retry-after"), "1");
+    assert!(waited >= Duration::from_secs(2), "the second answer waited: {waited:?}");
+
+    // When the first client has its answer, the budget is free for the next one.
+    assert_eq!(first.finish(0), first.length());
+
+    let mut third = Raw::send(&server, "/v1/merge", &large_merge("third", 8));
+
+    assert_eq!(third.status, 200);
+    assert_eq!(third.finish(0), third.length());
+}
+
+#[test]
+fn a_reader_below_the_minimum_rate_is_disconnected() {
+    let server = Server::start(&[
+        ("PRESSJET_MAX_REQUEST_BYTES", "33554432"),
+        ("PRESSJET_MIN_WRITE_BYTES_PER_SECOND", "1048576"),
+    ]);
+    let mut slow = Raw::send(&server, "/v1/merge", &large_merge("slow", 8));
+
+    assert_eq!(slow.status, 200);
+
+    // Sixteen KiB a second is far below the one MiB a second this server asks for.
+    let started = Instant::now();
+    let mut received = 0;
+
+    while started.elapsed() < Duration::from_secs(25) {
+        received += slow.read(1024).len();
+        thread::sleep(Duration::from_millis(62));
+    }
+
+    // The server has closed the connection: what is left arrives, then the answer stops short
+    // of its declared length, so the client cannot mistake it for a complete document.
+    let total = slow.finish(received);
+
+    assert!(total < slow.length(), "the slow answer was cut: {total} of {}", slow.length());
+
+    // The server lets go of the request and keeps serving.
+    let deadline = Instant::now() + Duration::from_secs(10);
+
+    while server.metric("pressjet_requests_admitted") != 0.0 {
+        assert!(Instant::now() < deadline, "the admission was released");
+        thread::sleep(Duration::from_millis(20));
+    }
+
+    assert_eq!(server.post("/v1/generate", &generate_body("after")).status, 200);
+}
+
+#[test]
+fn a_fast_client_is_unaffected() {
+    let server = Server::start(&[
+        ("PRESSJET_MAX_REQUEST_BYTES", "33554432"),
+        ("PRESSJET_MIN_WRITE_BYTES_PER_SECOND", "1048576"),
+        ("PRESSJET_RESPONSE_WRITE_SECONDS", "1"),
+    ]);
+
+    // A client that reads as fast as the answer arrives gets every byte.
+    for label in ["fast", "again"] {
+        let mut fast = Raw::send(&server, "/v1/merge", &large_merge(label, 8));
+        let started = Instant::now();
+
+        assert_eq!(fast.status, 200);
+        assert_eq!(fast.finish(0), fast.length());
+        assert!(started.elapsed() < Duration::from_secs(5));
+    }
+
+    let pdf = server.post("/v1/merge", &serde_json::from_slice(&large_merge("whole", 2)).unwrap());
+
+    assert_eq!(pdf.status, 200);
+    assert_eq!(pdf.header("content-length"), pdf.body.len().to_string());
+    assert!(pdf.body.starts_with(b"%PDF-"));
+}

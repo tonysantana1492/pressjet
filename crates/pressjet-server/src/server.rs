@@ -4,6 +4,7 @@
 //! human `title`, and for refused documents a `detail` that names the failing place. Details come
 //! from the engine and never quote document content.
 
+mod admitted;
 mod artifacts;
 mod jobs;
 mod mcp_http;
@@ -29,6 +30,7 @@ use crate::keys::{Key, KeyRing, Kind, RateLimit, operation_name};
 use crate::limiter::{Decision, Limiter};
 use crate::metrics::Metrics;
 use crate::pool::{Failure, Payload, Pool};
+use admitted::{Admitted, ByteBudget, Slices};
 
 const JSON: &str = "application/json";
 const PROBLEM: &str = "application/problem+json";
@@ -51,6 +53,8 @@ pub struct App {
     templates: Option<crate::template_registry::Registry>,
     jobs: Option<jobs::Jobs>,
     admitted: Arc<AtomicUsize>,
+    /// Bytes of rendered answers waiting for their clients.
+    response_bytes: ByteBudget,
     multipart_slots: Arc<tokio::sync::Semaphore>,
     /// Requests admitted per key id, so one key cannot take every slot.
     admitted_per_key: Arc<Mutex<HashMap<String, usize>>>,
@@ -213,6 +217,7 @@ impl App {
 
         App {
             multipart_slots: Arc::new(tokio::sync::Semaphore::new(config.workers)),
+            response_bytes: ByteBudget::new(config.maximum_inflight_response_bytes),
             config,
             artifacts: Mutex::default(),
             templates,
@@ -405,7 +410,8 @@ impl App {
         }
 
         let config = &self.config;
-        let admission = self.admit(&key)?;
+        // Shared by the job and the answer: whichever is dropped last releases it.
+        let admission = Arc::new(self.admit(&key)?);
 
         // A binary upload can be larger than a JSON HTML request. Reserve a worker-sized
         // admission slot through upload and rendering, independently of the regular queue.
@@ -467,14 +473,25 @@ impl App {
         } else {
             "native"
         });
+        let queued = tokio::time::Instant::now();
         let (bytes, served) = self
             .pool
-            .submit_served(operation, &key.cache_scope, payload, (admission, multipart_slot))
+            .submit_served(
+                operation,
+                &key.cache_scope,
+                payload,
+                (admission.clone(), multipart_slot),
+            )
             .await?;
+
+        // The answer counts against the in-flight byte budget, waiting for room until the job's
+        // deadline, and keeps the request admitted until the client has taken it.
+        let reserved = self.response_bytes.reserve(bytes.len(), queued + config.timeout).await?;
 
         exchange.bytes_out = Some(bytes.len());
 
-        let mut response = with_body(StatusCode::OK, operation.content_type(), bytes);
+        let body = Body::new(Admitted::new(Slices::new(bytes), admission, reserved));
+        let mut response = with_body(StatusCode::OK, operation.content_type(), body);
         if let Some(template) = template {
             response.headers_mut().insert("pressjet-template-digest", template.digest.clone());
         }
@@ -503,7 +520,7 @@ impl App {
         Ok(response)
     }
 
-    fn admit(&self, key: &Key) -> Result<(Admission, KeyAdmission), Failure> {
+    fn admit(&self, key: &Key) -> Result<admitted::Slots, Failure> {
         let per_key = self.admit_for_key(key)?;
         let previous = self.admitted.fetch_add(1, Ordering::Relaxed);
         let admission = Admission(self.admitted.clone());

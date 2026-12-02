@@ -480,6 +480,8 @@ impl Pool {
 
                 let queued_at = Instant::now();
                 tokio::spawn(async move {
+                    // Held until the job ends even if the caller leaves. A caller that shares its
+                    // admission with the answer keeps it until the client has the answer.
                     let _admission = admission;
                     let outcome = pool.run(operation, payload, queued_at).await;
                     let mut state = pool.shared.state.lock().expect("pool state");
@@ -653,6 +655,9 @@ mod frame_tests {
             maximum_connections: 1,
             header_timeout: timeout,
             write_timeout: timeout,
+            response_write: timeout,
+            minimum_write_rate: 0,
+            maximum_inflight_response_bytes: 1 << 20,
             body_timeout: timeout,
             timeout,
             maximum_request_bytes: 1024,

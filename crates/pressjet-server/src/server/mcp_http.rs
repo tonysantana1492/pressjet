@@ -1,4 +1,5 @@
 //! Streamable HTTP with one JSON reply per request and stateless legacy initialization.
+use super::admitted::{ByteBudgetGuard, Slots};
 use super::*;
 use crate::mcp::{self, CAPABILITIES, LEGACY, MODERN, PROTOCOL, remote, tools};
 use axum::body::Bytes;
@@ -138,15 +139,15 @@ fn version(headers: &HeaderMap, rpc: &Value, method: &str) -> Result<bool, Box<R
     Ok(modern)
 }
 
-type Slots = (Admission, KeyAdmission);
-
 // Hold admission through the transfer. A slow reader or a disconnect releases the same
-// guards as a completed response, and each poll materializes at most one chunk.
+// guards as a completed response, and each poll materializes at most one chunk. The bytes
+// already live in the artifact store, so they take nothing from the response byte budget.
 fn transfer(chunks: impl Iterator<Item = Bytes> + Send + 'static, slots: Slots) -> Body {
-    Body::from_stream(futures_util::stream::iter(chunks.map(move |chunk| {
-        let _keep = &slots;
-        Ok::<_, std::convert::Infallible>(chunk)
-    })))
+    let stream = Body::from_stream(futures_util::stream::iter(
+        chunks.map(Ok::<_, std::convert::Infallible>),
+    ));
+
+    Body::new(Admitted::new(stream, Arc::new(slots), ByteBudgetGuard::none()))
 }
 
 fn chunks(mut file: Bytes) -> impl Iterator<Item = Bytes> {
