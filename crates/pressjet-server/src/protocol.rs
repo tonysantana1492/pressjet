@@ -1,7 +1,7 @@
 //! The frames exchanged between the HTTP process and a worker process over its standard streams.
 //!
 //! A job frame carries the operation, the limits, the request body and, for a sign job only, the
-//! signing identity. A result frame carries a status byte and the output or the failure reason;
+//! signing identity; an envelope signing job also carries the raw key-ring JSON. A result frame carries a status byte and the output or the failure reason;
 //! the status says which kind of failure it was.
 //! Every integer is little endian; every byte string is prefixed with its length as `u32`.
 
@@ -18,6 +18,10 @@ pub const STATUS_LIMIT: u8 = 3;
 pub const STATUS_CODED: u8 = 4;
 
 const MCP_FLAG: u8 = 0x80;
+/// Trailer flags: the first byte after the attachments. A job without a key ring keeps the
+/// original trailer byte for byte: `0`, or `1` and the signer.
+const TRAILER_SIGNER: u8 = 1;
+const TRAILER_KEYS: u8 = 2;
 
 pub struct Job {
     pub mcp: bool,
@@ -26,6 +30,8 @@ pub struct Job {
     pub body: Vec<u8>,
     pub images: BTreeMap<String, Vec<u8>>,
     pub signer: Option<Signer>,
+    /// The envelope key ring as raw JSON, sent with `Operation::Signing` jobs only.
+    pub keys: Option<Vec<u8>>,
 }
 
 fn put_bytes(target: &mut Vec<u8>, bytes: &[u8]) {
@@ -52,27 +58,31 @@ pub fn encode_job_header(
     frame
 }
 
-/// The part of a job frame that follows the body.
-pub fn encode_job_trailer(signer: Option<&Signer>) -> Vec<u8> {
+/// The part of a job frame that follows the body: a flags byte, the signer when flagged, then
+/// the key ring when flagged.
+pub fn encode_job_trailer(signer: Option<&Signer>, keys: Option<&[u8]>) -> Vec<u8> {
     let mut frame = Vec::new();
+    let flags = if signer.is_some() { TRAILER_SIGNER } else { 0 }
+        | if keys.is_some() { TRAILER_KEYS } else { 0 };
 
-    let Some(Signer { identity, location, contact }) = signer else {
-        frame.push(0);
+    frame.push(flags);
 
-        return frame;
-    };
+    if let Some(Signer { identity, location, contact }) = signer {
+        put_bytes(&mut frame, &identity.key);
+        frame.extend_from_slice(&(identity.signer as u32).to_le_bytes());
+        frame.extend_from_slice(&(identity.certificates.len() as u32).to_le_bytes());
 
-    frame.push(1);
-    put_bytes(&mut frame, &identity.key);
-    frame.extend_from_slice(&(identity.signer as u32).to_le_bytes());
-    frame.extend_from_slice(&(identity.certificates.len() as u32).to_le_bytes());
+        for certificate in &identity.certificates {
+            put_bytes(&mut frame, certificate);
+        }
 
-    for certificate in &identity.certificates {
-        put_bytes(&mut frame, certificate);
+        put_bytes(&mut frame, location.as_bytes());
+        put_bytes(&mut frame, contact.as_bytes());
     }
 
-    put_bytes(&mut frame, location.as_bytes());
-    put_bytes(&mut frame, contact.as_bytes());
+    if let Some(keys) = keys {
+        put_bytes(&mut frame, keys);
+    }
 
     frame
 }
@@ -145,7 +155,14 @@ pub fn read_job(source: &mut impl Read) -> io::Result<Option<Job>> {
         }
     }
 
-    let signer = if read_u8(source)? == 1 {
+    let flags = read_u8(source)?;
+    if flags & !(TRAILER_SIGNER | TRAILER_KEYS) != 0
+        || (flags & TRAILER_KEYS != 0 && operation != Operation::Signing)
+    {
+        return Err(io::ErrorKind::InvalidData.into());
+    }
+
+    let signer = if flags & TRAILER_SIGNER != 0 {
         let key = read_bytes(source)?;
         let signer = read_u32(source)? as usize;
         let count = read_u32(source)? as usize;
@@ -164,7 +181,9 @@ pub fn read_job(source: &mut impl Read) -> io::Result<Option<Job>> {
         None
     };
 
-    Ok(Some(Job { mcp, operation, limits, body, images, signer }))
+    let keys = if flags & TRAILER_KEYS != 0 { Some(read_bytes(source)?) } else { None };
+
+    Ok(Some(Job { mcp, operation, limits, body, images, signer, keys }))
 }
 
 pub fn write_result(target: &mut impl Write, result: &Result<Vec<u8>, Error>) -> io::Result<()> {
@@ -192,4 +211,33 @@ pub fn write_result(target: &mut impl Write, result: &Result<Vec<u8>, Error>) ->
     target.write_all(&(payload.len() as u32).to_le_bytes())?;
     target.write_all(payload)?;
     target.flush()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn frame(operation: Operation, keys: Option<&[u8]>) -> Vec<u8> {
+        let mut frame = encode_job_header(operation, &Limits::default(), 2, false);
+        frame.extend_from_slice(b"{}");
+        frame.extend_from_slice(&0u32.to_le_bytes());
+        frame.extend_from_slice(&encode_job_trailer(None, keys));
+        frame
+    }
+
+    #[test]
+    fn a_key_ring_travels_with_signing_jobs_only() {
+        // A job without a key ring keeps the original one-byte trailer.
+        assert_eq!(encode_job_trailer(None, None), [0]);
+
+        let ring = br#"{"current":"a","keys":{}}"#;
+        let job = read_job(&mut frame(Operation::Signing, Some(ring)).as_slice()).unwrap().unwrap();
+        assert_eq!(job.keys.as_deref(), Some(&ring[..]));
+        assert!(job.signer.is_none());
+
+        let job = read_job(&mut frame(Operation::Generate, None).as_slice()).unwrap().unwrap();
+        assert!(job.keys.is_none());
+
+        assert!(read_job(&mut frame(Operation::Generate, Some(ring)).as_slice()).is_err());
+    }
 }

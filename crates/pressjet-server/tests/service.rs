@@ -1291,3 +1291,441 @@ fn signs_verification_codes_and_reads_them_back() {
     assert_eq!(verify("hello", &stamped).json()["valid"], false);
     assert_eq!(server.post("/v1/verify", &json!({ "version": 1 })).status, 422);
 }
+
+const SIGNING_KEYS: &str = include_str!("../../../spec/fixtures/envelope/keys.json");
+const SIGNER_P12: &[u8] = include_bytes!("../../../spec/fixtures/test-signer.p12");
+const OWN_PDF: &[u8] = include_bytes!("../../../spec/fixtures/stamp/chrome.pdf");
+const SIGNING_OPERATIONS: [&str; 10] = [
+    "prepare",
+    "open",
+    "view",
+    "decide",
+    "revoke",
+    "seal",
+    "void",
+    "void-copy",
+    "effects",
+    "verify",
+];
+
+/// A server with the phase 2 test key ring, the test certificate and `extra` on top.
+fn signing_server(extra: &[(&str, &str)]) -> Server {
+    let certificate = STANDARD.encode(SIGNER_P12);
+    let mut variables = vec![
+        ("PRESSJET_SIGNING_KEYS", SIGNING_KEYS),
+        ("PRESSJET_SIGNING_P12_BASE64", certificate.as_str()),
+        ("PRESSJET_SIGNING_P12_PASSPHRASE", "pressjet-test"),
+    ];
+    variables.extend_from_slice(extra);
+    Server::start(&variables)
+}
+
+/// A solid red RGBA PNG, written by hand: one stored deflate block, no compression.
+fn png(width: u32, height: u32) -> Vec<u8> {
+    fn crc32(bytes: &[u8]) -> u32 {
+        let mut crc = !0u32;
+        for &byte in bytes {
+            crc ^= u32::from(byte);
+            for _ in 0..8 {
+                crc = if crc & 1 == 1 { (crc >> 1) ^ 0xEDB8_8320 } else { crc >> 1 };
+            }
+        }
+        !crc
+    }
+    fn chunk(target: &mut Vec<u8>, kind: &[u8; 4], data: &[u8]) {
+        target.extend_from_slice(&(data.len() as u32).to_be_bytes());
+        let start = target.len();
+        target.extend_from_slice(kind);
+        target.extend_from_slice(data);
+        let crc = crc32(&target[start..]);
+        target.extend_from_slice(&crc.to_be_bytes());
+    }
+
+    // Each row is the filter byte 0, then its pixels.
+    let row: Vec<u8> = std::iter::once(0).chain([255, 0, 0, 255].repeat(width as usize)).collect();
+    let rows = row.repeat(height as usize);
+    let length = u16::try_from(rows.len()).expect("a small image");
+    let mut zlib = vec![0x78, 0x01, 1];
+    zlib.extend_from_slice(&length.to_le_bytes());
+    zlib.extend_from_slice(&(!length).to_le_bytes());
+    zlib.extend_from_slice(&rows);
+    let (mut a, mut b) = (1u32, 0u32);
+    for &byte in &rows {
+        a = (a + u32::from(byte)) % 65_521;
+        b = (b + a) % 65_521;
+    }
+    zlib.extend_from_slice(&((b << 16) | a).to_be_bytes());
+
+    let mut header = Vec::new();
+    header.extend_from_slice(&width.to_be_bytes());
+    header.extend_from_slice(&height.to_be_bytes());
+    header.extend_from_slice(&[8, 6, 0, 0, 0]);
+    let mut image = b"\x89PNG\r\n\x1a\n".to_vec();
+    chunk(&mut image, b"IHDR", &header);
+    chunk(&mut image, b"IDAT", &zlib);
+    chunk(&mut image, b"IEND", &[]);
+    image
+}
+
+fn two_signature_fields() -> Value {
+    json!([
+        {"role": "cliente", "mark": "signature", "page": 1, "x": 50, "y": 20, "width": 200, "height": 20},
+        {"role": "empresa", "mark": "signature", "page": 1, "x": 50, "y": 44, "width": 200, "height": 20},
+    ])
+}
+
+fn invite_token(transition: &Value, email: &str) -> String {
+    transition["effects"]
+        .as_array()
+        .expect("effects")
+        .iter()
+        .find(|effect| effect["kind"] == "invite" && effect["email"] == email)
+        .unwrap_or_else(|| panic!("no invitation for {email}: {transition}"))["token"]
+        .as_str()
+        .expect("a token")
+        .to_owned()
+}
+
+fn acceptance(view: &Value, name: &str, prior: Option<&str>) -> Value {
+    json!({
+        "action": "accept",
+        "name": name,
+        "revisionId": view["revisionId"],
+        "pdfSha256": view["pdfSha256"],
+        "priorAcceptanceId": prior,
+        "consentVersion": view["consentVersion"],
+        "consent": true,
+    })
+}
+
+/// Posts one signing operation and expects a 200 JSON answer.
+fn signing_ok(server: &Server, operation: &str, input: &Value) -> Value {
+    let reply = server.post(&format!("/v1/signing/{operation}"), input);
+    assert_eq!(reply.status, 200, "{operation}: {}", String::from_utf8_lossy(&reply.body));
+    assert_eq!(reply.header("content-type"), "application/json");
+    reply.json()
+}
+
+fn own_revision(server: &Server) -> Value {
+    let input = json!({"pdf": STANDARD.encode(OWN_PDF), "fields": two_signature_fields()});
+    signing_ok(server, "prepare", &input)["revision"].clone()
+}
+
+fn opened(server: &Server) -> Value {
+    let input = json!({
+        "revision": own_revision(server),
+        "recipients": ["a@example.test", "b@example.test"],
+    });
+    signing_ok(server, "open", &input)
+}
+
+#[test]
+fn signing_operations_run_a_whole_agreement() {
+    let server = signing_server(&[]);
+    let info = server.request("GET", "/v1/info", None, &[]).json();
+    assert!(info["operations"].as_array().unwrap().contains(&json!("signing")));
+
+    let mut events: Vec<Value> = Vec::new();
+    let opened = opened(&server);
+    events.extend(opened["events"].as_array().unwrap().clone());
+    let mut envelope = opened["envelope"].clone();
+    let first = invite_token(&opened, "a@example.test");
+
+    let view = signing_ok(&server, "view", &json!({"envelope": envelope, "token": first}));
+    assert_eq!((view["role"].as_str(), view["status"].as_str()), (Some("cliente"), Some("open")));
+
+    // The first signer draws a signature.
+    let drawn = png(40, 20);
+    let decided = signing_ok(
+        &server,
+        "decide",
+        &json!({
+            "envelope": envelope,
+            "token": first,
+            "decision": acceptance(&view, "Ana Ruiz", None),
+            "client": {"ipAddress": "203.0.113.9", "userAgent": "Mozilla/5.0"},
+            "signatureImage": STANDARD.encode(&drawn),
+        }),
+    );
+    let receipt = decided["receipt"]["receiptId"].as_str().expect("a receipt").to_owned();
+    let transition = &decided["transition"];
+    events.extend(transition["events"].as_array().unwrap().clone());
+    envelope = transition["envelope"].clone();
+    let second = invite_token(transition, "b@example.test");
+
+    // The second signer types a name.
+    let view = signing_ok(&server, "view", &json!({"envelope": envelope, "token": second}));
+    assert_eq!(view["priorAcceptance"]["receiptId"], receipt);
+    let decided = signing_ok(
+        &server,
+        "decide",
+        &json!({
+            "envelope": envelope,
+            "token": second,
+            "decision": acceptance(&view, "Luis Prado", Some(&receipt)),
+        }),
+    );
+    let transition = &decided["transition"];
+    events.extend(transition["events"].as_array().unwrap().clone());
+    envelope = transition["envelope"].clone();
+    assert_eq!(envelope["status"], "finalizing");
+
+    let sealed = signing_ok(
+        &server,
+        "seal",
+        &json!({
+            "envelope": envelope,
+            "pdf": STANDARD.encode(OWN_PDF),
+            "images": [STANDARD.encode(&drawn)],
+        }),
+    );
+    let pdf = STANDARD.decode(sealed["pdf"].as_str().expect("a PDF")).expect("base64");
+    assert!(pdf.starts_with(b"%PDF-"));
+    let evidence = STANDARD.decode(sealed["evidence"].as_str().expect("evidence")).expect("base64");
+    assert!(!evidence.is_empty());
+    events.extend(sealed["transition"]["events"].as_array().unwrap().clone());
+    envelope = sealed["transition"]["envelope"].clone();
+    assert_eq!(envelope["status"], "available");
+
+    let voided =
+        signing_ok(&server, "void", &json!({"envelope": envelope, "reason": "Signed by mistake"}));
+    events.extend(voided["events"].as_array().unwrap().clone());
+    envelope = voided["envelope"].clone();
+    assert_eq!(envelope["status"], "voided");
+
+    let copy = signing_ok(
+        &server,
+        "void-copy",
+        &json!({"envelope": envelope, "pdf": sealed["pdf"], "label": "VOID"}),
+    );
+    let copy = STANDARD.decode(copy["pdf"].as_str().expect("a PDF")).expect("base64");
+    assert!(copy.starts_with(b"%PDF-"));
+
+    let owed = signing_ok(&server, "effects", &json!({"envelope": envelope}));
+    assert!(owed["effects"].is_array());
+
+    let verified = signing_ok(&server, "verify", &json!({"envelope": envelope, "events": events}));
+    assert_eq!(verified, json!({"valid": true}));
+}
+
+#[test]
+fn signing_errors_keep_their_codes_and_details() {
+    let server = signing_server(&[]);
+
+    let mut tampered = opened(&server)["envelope"].clone();
+    tampered["status"] = json!("revoked");
+    let reply = server.post("/v1/signing/effects", &json!({"envelope": tampered}));
+    assert_eq!(reply.status, 422);
+    assert_eq!(reply.header("content-type"), "application/problem+json");
+    let problem = reply.json();
+    assert_eq!(problem["code"], "envelope_seal_invalid");
+    assert_eq!(problem["status"], 422);
+    assert_eq!(problem["title"], "The envelope was changed outside PressJet");
+    assert!(problem["requestId"].as_str().is_some_and(|id| !id.is_empty()));
+    assert!(problem.get("detail").is_none());
+
+    let recipients: Vec<String> = (0..33).map(|n| format!("s{n}@example.test")).collect();
+    let reply = server.post(
+        "/v1/signing/open",
+        &json!({"revision": own_revision(&server), "recipients": recipients}),
+    );
+    assert_eq!(reply.status, 422);
+    let problem = reply.json();
+    assert_eq!(problem["code"], "signer_count_invalid");
+    assert_eq!(problem["max"], 32);
+    assert!(problem.get("details").is_none());
+
+    // A refused input names its reason in `detail`.
+    let reply = server.post("/v1/signing/effects", &json!({"envelope": tampered, "extra": 1}));
+    assert_eq!(reply.status, 400);
+    assert_eq!(reply.json()["code"], "invalid_request");
+    assert!(reply.json()["detail"].is_string());
+
+    // A body that is not JSON never reaches a worker.
+    let authorization = format!("Bearer {KEY}");
+    let reply = server.request(
+        "POST",
+        "/v1/signing/effects",
+        Some(b"not json"),
+        &[("authorization", &authorization), ("content-type", "application/json")],
+    );
+    assert_eq!(reply.status, 400);
+    assert_eq!(reply.json()["code"], "invalid_request");
+}
+
+/// The standard error of a start that fails within ten seconds, or `None` when it keeps running.
+fn boot_failure(variables: &[(&str, &str)]) -> Option<String> {
+    let mut command = Command::new(BINARY);
+    command
+        .env_clear()
+        .env("PRESSJET_HOST", "127.0.0.1")
+        .env("PRESSJET_PORT", "0")
+        .env("PRESSJET_WORKERS", "1")
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped());
+    for (name, value) in variables {
+        command.env(name, value);
+    }
+    let mut child = command.spawn().expect("the binary runs");
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        if let Some(status) = child.try_wait().expect("a status") {
+            let mut stderr = String::new();
+            child.stderr.take().expect("stderr").read_to_string(&mut stderr).expect("text");
+            return (!status.success()).then_some(stderr);
+        }
+        if Instant::now() > deadline {
+            let _ = child.kill();
+            let _ = child.wait();
+            return None;
+        }
+        thread::sleep(Duration::from_millis(20));
+    }
+}
+
+#[test]
+fn signing_needs_a_secret_key_and_a_key_ring() {
+    let certificate = STANDARD.encode(SIGNER_P12);
+    let server = Server::start(&[
+        ("PRESSJET_SIGNING_P12_BASE64", certificate.as_str()),
+        ("PRESSJET_SIGNING_P12_PASSPHRASE", "pressjet-test"),
+    ]);
+    for operation in SIGNING_OPERATIONS {
+        let reply = server.post(&format!("/v1/signing/{operation}"), &json!({}));
+        assert_eq!(reply.status, 501, "{operation}");
+        assert_eq!(reply.json()["code"], "signing_keys_not_configured", "{operation}");
+    }
+    let info = server.request("GET", "/v1/info", None, &[]).json();
+    assert!(!info["operations"].as_array().unwrap().contains(&json!("signing")));
+    assert!(info["operations"].as_array().unwrap().contains(&json!("sign")));
+
+    // A secret key may sign envelopes only when it lists `signing`.
+    let directory = std::env::temp_dir().join(format!("pressjet-signing-{}", std::process::id()));
+    std::fs::create_dir_all(&directory).expect("a directory");
+    let file = directory.join("keys.json");
+    let (without, mut without_entry) = new_key(&["--id", "without"]);
+    let (with, mut with_entry) = new_key(&["--id", "with"]);
+    without_entry["operations"] = json!(["generate"]);
+    with_entry["operations"] = json!(["signing"]);
+    std::fs::write(&file, json!({ "keys": [without_entry, with_entry] }).to_string())
+        .expect("the key file");
+    let path = file.to_str().expect("a path");
+    let keyed = signing_server(&[("PRESSJET_API_KEYS_FILE", path)]);
+    let body = json!({"pdf": STANDARD.encode(OWN_PDF), "fields": two_signature_fields()});
+    let denied = keyed.post_as(&without, "/v1/signing/prepare", &body, &[]);
+    assert_eq!(denied.status, 403);
+    assert_eq!(denied.json()["code"], "forbidden");
+    assert_eq!(keyed.post_as(&with, "/v1/signing/prepare", &body, &[]).status, 200);
+    drop(keyed);
+
+    // A browser key that lists `signing` stops the start.
+    let (_, mut browser) = new_key(&["--id", "browser", "--publishable"]);
+    browser["allowedOrigins"] = json!(["https://app.example.com"]);
+    browser["operations"] = json!(["signing"]);
+    std::fs::write(&file, json!({ "keys": [browser] }).to_string()).expect("the key file");
+    let refused = boot_failure(&[("PRESSJET_API_KEYS_FILE", path)]).expect("a refused start");
+    assert!(refused.contains("cannot sign envelopes"), "{refused}");
+
+    // The key ring is checked when the server starts.
+    let ring = directory.join("ring.json");
+    std::fs::write(&ring, SIGNING_KEYS).expect("the ring file");
+    let ring = ring.to_str().expect("a path");
+    let both = boot_failure(&[
+        ("PRESSJET_API_KEY", KEY),
+        ("PRESSJET_SIGNING_KEYS", SIGNING_KEYS),
+        ("PRESSJET_SIGNING_KEYS_FILE", ring),
+    ])
+    .expect("both is refused");
+    assert!(both.contains("PRESSJET_SIGNING_KEYS_FILE"), "{both}");
+    let broken = boot_failure(&[("PRESSJET_API_KEY", KEY), ("PRESSJET_SIGNING_KEYS", "{}")])
+        .expect("an invalid ring is refused");
+    assert!(broken.contains("PRESSJET_SIGNING_KEYS"), "{broken}");
+    let missing = boot_failure(&[
+        ("PRESSJET_API_KEY", KEY),
+        ("PRESSJET_SIGNING_KEYS_FILE", "/nonexistent/pressjet-ring.json"),
+    ])
+    .expect("a missing ring file is refused");
+    assert!(missing.contains("PRESSJET_SIGNING_KEYS_FILE"), "{missing}");
+
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn signing_results_are_never_cached() {
+    let directory =
+        std::env::temp_dir().join(format!("pressjet-signing-cache-{}", std::process::id()));
+    std::fs::create_dir_all(&directory).expect("a directory");
+    let ring = directory.join("ring.json");
+    std::fs::write(&ring, SIGNING_KEYS).expect("the ring file");
+    let server = Server::start(&[("PRESSJET_SIGNING_KEYS_FILE", ring.to_str().expect("a path"))]);
+
+    let envelope = opened(&server)["envelope"].clone();
+    let body = json!({"envelope": envelope});
+    for _ in 0..2 {
+        let reply = server.post("/v1/signing/effects", &body);
+        assert_eq!(reply.status, 200, "{}", String::from_utf8_lossy(&reply.body));
+        assert_eq!(reply.header("x-pressjet-served"), "rendered");
+    }
+
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn unknown_signing_routes_are_not_found() {
+    let server = signing_server(&[]);
+    let reply = server.post("/v1/signing/delete", &json!({}));
+    assert_eq!(reply.status, 404);
+    assert_eq!(reply.json()["code"], "not_found");
+    let authorization = format!("Bearer {KEY}");
+    let reply =
+        server.request("GET", "/v1/signing/view", None, &[("authorization", &authorization)]);
+    assert_eq!(reply.status, 405);
+    assert_eq!(reply.json()["code"], "method_not_allowed");
+}
+
+#[test]
+fn seal_without_a_certificate_is_not_configured() {
+    let server = Server::start(&[("PRESSJET_SIGNING_KEYS", SIGNING_KEYS)]);
+    for operation in ["seal", "void-copy"] {
+        let reply = server.post(&format!("/v1/signing/{operation}"), &json!({}));
+        assert_eq!(reply.status, 501, "{operation}");
+        assert_eq!(reply.json()["code"], "signing_not_configured", "{operation}");
+    }
+    let opened = opened(&server);
+    assert_eq!(opened["envelope"]["status"], "open");
+}
+
+#[test]
+fn signing_prepares_a_registry_template_by_its_digest() {
+    let template = include_str!("../../../examples/signing/servicio.template.json");
+    let digest: String = {
+        use sha2::{Digest, Sha256};
+        Sha256::digest(template.as_bytes()).iter().map(|byte| format!("{byte:02x}")).collect()
+    };
+    let directory =
+        std::env::temp_dir().join(format!("pressjet-signing-templates-{}", std::process::id()));
+    std::fs::create_dir_all(&directory).expect("a directory");
+    std::fs::write(directory.join("servicio.template.json"), template).expect("the template");
+    let server = signing_server(&[("PRESSJET_TEMPLATE_DIR", directory.to_str().expect("a path"))]);
+
+    let prepared = signing_ok(
+        &server,
+        "prepare",
+        &json!({"templateId": "servicio", "templateSha256": digest, "data": {"clausulas": "Pay."}}),
+    );
+    assert_eq!(prepared["revision"]["templateSha256"], digest.as_str());
+    let pdf = STANDARD.decode(prepared["pdf"].as_str().expect("a PDF")).expect("base64");
+    assert!(pdf.starts_with(b"%PDF-"));
+
+    let changed = server.post(
+        "/v1/signing/prepare",
+        &json!({"templateId": "servicio", "templateSha256": "0".repeat(64), "data": {}}),
+    );
+    assert_eq!((changed.status, changed.json()["code"].as_str()), (409, Some("template_changed")));
+
+    let unknown = server.post("/v1/signing/prepare", &json!({"templateId": "absent", "data": {}}));
+    assert_eq!((unknown.status, unknown.json()["code"].as_str()), (404, Some("not_found")));
+
+    let _ = std::fs::remove_dir_all(&directory);
+}

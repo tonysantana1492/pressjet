@@ -33,7 +33,7 @@ mod documents;
 mod error;
 mod fields;
 mod instant;
-pub mod job;
+pub(crate) mod job;
 mod keys;
 mod model;
 mod prepare;

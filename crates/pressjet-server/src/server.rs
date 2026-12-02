@@ -22,7 +22,12 @@ use axum::http::header::{
 };
 use axum::http::{HeaderMap, HeaderName, HeaderValue, Method, StatusCode};
 use axum::response::Response;
+use base64::Engine;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use pressjet_engine::{Operation, PAGE_SIZES, PROTOCOL_VERSION, font_families};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use serde_json::value::RawValue;
 
 use crate::config::{Authentication, Config};
 use crate::keys::{Key, KeyRing, Kind, RateLimit, operation_name};
@@ -127,8 +132,85 @@ fn title(code: &str) -> &'static str {
         "limit_exceeded" => "The document exceeds a server limit",
         "render_timeout" => "Rendering took longer than the server allows",
         "render_failed" => "The renderer stopped unexpectedly",
+        "signing_keys_not_configured" => "This server has no envelope key ring",
+        "signer_count_invalid" => "An envelope needs 1 to 32 signers",
+        "distinct_recipients_required" => "Every signer needs a distinct recipient",
+        "recipient_count_mismatch" => "The recipients do not match the signing roles",
+        "revision_hash_mismatch" => "The PDF is not the one of this envelope",
+        "envelope_closed" => "The envelope is no longer open",
+        "envelope_expired" => "The envelope has expired",
+        "decision_already_recorded" => "This signer already decided",
+        "waiting_for_previous_signer" => "An earlier signer has not decided yet",
+        "prior_acceptance_changed" => "An earlier acceptance no longer matches",
+        "signature_name_invalid" => "The signature name is not valid",
+        "signature_initials_invalid" => "The initials are not valid",
+        "consent_required" => "Consent to sign electronically is required",
+        "decline_has_signature_values" => "A declined decision carries no signature values",
+        "template_changed" => "The template changed since it was read",
+        "incompatible_template" => "The template cannot be used for signing",
+        "layout_invalid" => "The template has layout errors",
+        "prepared_pdf_too_large" => "The prepared PDF is too large",
+        "invalid_template_sha256" => "The template hash is not valid",
+        "envelope_seal_invalid" => "The envelope was changed outside PressJet",
+        "envelope_version_unsupported" => "The envelope version is not supported",
+        "invitation_invalid" => "The invitation is not valid",
+        "signing_field_invalid" => "A signing field is not valid",
+        "signature_image_invalid" => "The signature image is not a PNG within the limits",
+        "signature_image_missing" => "A drawn signature image is missing",
+        "expiry_invalid" => "The expiry is not within the allowed range",
+        "void_reason_invalid" => "The void reason is not valid",
+        "event_chain_broken" => "The event chain does not verify",
+        "clock_behind" => "The instant is earlier than one the envelope already records",
+        "signing_failed" => "Certifying the PDF or signing the evidence failed",
         _ => "Internal error",
     }
+}
+
+/// The envelope operations that certify a PDF, and so need the signing certificate.
+const CERTIFYING_SIGNING_OPERATIONS: [&str; 2] = ["seal", "void-copy"];
+
+/// One envelope signing job, as `pressjet_engine::run_signing` reads it. The client's JSON goes
+/// under `input` byte for byte.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct SigningJob<'a> {
+    operation: &'a str,
+    now: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    revision_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    template: Option<SigningTemplate<'a>>,
+    input: &'a RawValue,
+}
+
+/// A registry template for `prepare`: its id and its file text exactly as read, so the hash the
+/// worker computes equals the registry digest.
+#[derive(Serialize)]
+struct SigningTemplate<'a> {
+    id: &'a str,
+    bytes: &'a str,
+}
+
+/// The part of a `prepare` input the server reads: which template, if any, it names.
+#[derive(Deserialize)]
+struct TemplateProbe {
+    #[serde(rename = "templateId")]
+    template_id: Option<String>,
+}
+
+/// What a signing worker answers: `{"ok": result}` or `{"error": {code, status, details?}}`.
+#[derive(Deserialize)]
+struct SigningOutcome<'a> {
+    #[serde(borrow)]
+    ok: Option<&'a RawValue>,
+    error: Option<SigningRefusal>,
+}
+
+#[derive(Deserialize)]
+struct SigningRefusal {
+    code: String,
+    status: u16,
+    details: Option<Value>,
 }
 
 fn now_ms() -> u128 {
@@ -172,21 +254,63 @@ fn with_body(status: StatusCode, content_type: &'static str, body: impl Into<Bod
     response
 }
 
+fn problem_body(status: u16, code: &str, request_id: &str) -> Value {
+    serde_json::json!({
+        "type": format!("{ERRORS_URL}#{}", code.replace('_', "-")),
+        "title": title(code),
+        "status": status,
+        "code": code,
+        "requestId": request_id,
+    })
+}
+
 fn problem(failure: &Failure, request_id: &str) -> Response {
     let status = StatusCode::from_u16(failure.status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
-    let mut body = serde_json::json!({
-        "type": format!("{ERRORS_URL}#{}", failure.code.replace('_', "-")),
-        "title": title(failure.code),
-        "status": failure.status,
-        "code": failure.code,
-        "requestId": request_id,
-    });
+    let mut body = problem_body(failure.status, failure.code, request_id);
 
     if let Some(detail) = &failure.detail {
         body["detail"] = detail.as_ref().into();
     }
 
     with_body(status, PROBLEM, body.to_string())
+}
+
+/// A signing refusal as a problem document. A text `details` becomes `detail`, an object's
+/// members become extension members, and a list of layout diagnostics becomes `diagnostics`.
+fn signing_problem(refusal: SigningRefusal, request_id: &str) -> Response {
+    let status = StatusCode::from_u16(refusal.status)
+        .ok()
+        .filter(|status| status.is_client_error() || status.is_server_error())
+        .unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
+    let mut body = problem_body(status.as_u16(), &refusal.code, request_id);
+
+    match refusal.details {
+        None => {}
+        Some(Value::String(detail)) => body["detail"] = detail.into(),
+        Some(Value::Object(members)) => {
+            let document = body.as_object_mut().expect("a problem document is an object");
+            for (name, value) in members {
+                document.entry(name).or_insert(value);
+            }
+        }
+        Some(diagnostics @ Value::Array(_)) => body["diagnostics"] = diagnostics,
+        Some(other) => body["detail"] = other.to_string().into(),
+    }
+
+    with_body(status, PROBLEM, body.to_string())
+}
+
+/// The answer to a signing request from its worker's JSON: the result with 200, or a problem.
+fn signing_response(bytes: &[u8], request_id: &str) -> Response {
+    match serde_json::from_slice::<SigningOutcome<'_>>(bytes) {
+        Ok(SigningOutcome { ok: Some(result), error: None }) => {
+            with_body(StatusCode::OK, JSON, result.get().to_owned())
+        }
+        Ok(SigningOutcome { ok: None, error: Some(refusal) }) => {
+            signing_problem(refusal, request_id)
+        }
+        _ => problem(&Failure::new(500, "internal_error"), request_id),
+    }
 }
 
 fn header_number(value: u64) -> HeaderValue {
@@ -245,6 +369,9 @@ impl App {
             .into_iter()
             .filter(|operation| *operation != Operation::Sign || self.config.signer.is_some())
             .filter(|operation| *operation != Operation::TemplateRender || self.templates.is_some())
+            .filter(|operation| {
+                *operation != Operation::Signing || self.config.signing_keys.is_some()
+            })
             .map(operation_name)
             .collect()
     }
@@ -391,7 +518,13 @@ impl App {
             })
             .transpose()?;
 
-        if operation == Operation::Sign && self.config.signer.is_none() {
+        let signing = Operation::signing_operation(&path);
+        if operation == Operation::Signing && self.config.signing_keys.is_none() {
+            return Err(Failure::new(501, "signing_keys_not_configured"));
+        }
+
+        let certifies = signing.is_some_and(|name| CERTIFYING_SIGNING_OPERATIONS.contains(&name));
+        if (operation == Operation::Sign || certifies) && self.config.signer.is_none() {
             return Err(Failure::new(501, "signing_not_configured"));
         }
 
@@ -457,6 +590,10 @@ impl App {
             payload.body = template.job(&payload.body);
         }
 
+        if let Some(name) = signing {
+            payload.body = self.signing_job(name, &payload.body)?;
+        }
+
         let reference = operation == Operation::Html
             && !multipart
             && crate::pool::reference_engine(&payload.body);
@@ -476,7 +613,11 @@ impl App {
 
         exchange.bytes_out = Some(bytes.len());
 
-        let mut response = with_body(StatusCode::OK, operation.content_type(), bytes);
+        let mut response = if signing.is_some() {
+            signing_response(&bytes, &exchange.request_id)
+        } else {
+            with_body(StatusCode::OK, operation.content_type(), bytes)
+        };
         if let Some(template) = template {
             response.headers_mut().insert("pressjet-template-digest", template.digest.clone());
         }
@@ -503,6 +644,52 @@ impl App {
         }
 
         Ok(response)
+    }
+
+    /// Wraps a client's signing request as a worker job: the operation, the server's clock and,
+    /// for `prepare`, a fresh revision id and the registry template the input names.
+    fn signing_job(&self, operation: &str, body: &[u8]) -> Result<axum::body::Bytes, Failure> {
+        let internal = || Failure::new(500, "internal_error");
+        let input: &RawValue = serde_json::from_slice(body).map_err(|error| Failure {
+            detail: Some(format!("The request body is not JSON: {error}").into()),
+            ..Failure::new(400, "invalid_request")
+        })?;
+
+        let millis = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .ok()
+            .and_then(|elapsed| i64::try_from(elapsed.as_millis()).ok());
+        let now = millis
+            .and_then(pressjet_engine::envelope::Instant::from_unix_millis)
+            .ok_or_else(internal)?;
+
+        let (revision_id, template) = if operation == "prepare" {
+            let mut random = [0u8; 24];
+            getrandom::fill(&mut random).map_err(|_| internal())?;
+
+            let named = serde_json::from_str::<TemplateProbe>(input.get())
+                .ok()
+                .and_then(|probe| probe.template_id);
+            let template = match named {
+                Some(id) => {
+                    let (id, entry) = self
+                        .templates
+                        .as_ref()
+                        .and_then(|registry| registry.get_key_value(id.as_str()))
+                        .ok_or(Failure::new(404, "not_found"))?;
+                    Some(SigningTemplate { id, bytes: entry.text() })
+                }
+                None => None,
+            };
+
+            (Some(URL_SAFE_NO_PAD.encode(random)), template)
+        } else {
+            (None, None)
+        };
+
+        let job = SigningJob { operation, now: now.to_string(), revision_id, template, input };
+
+        serde_json::to_vec(&job).map(Into::into).map_err(|_| internal())
     }
 
     fn admit(&self, key: &Key) -> Result<(Admission, KeyAdmission), Failure> {

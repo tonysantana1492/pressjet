@@ -4,10 +4,11 @@
 //! Each job runs in a separate process started from this same binary in `worker` mode. A job that
 //! passes its deadline has its process killed and replaced, so a document that loops or exhausts
 //! memory cannot take the HTTP process down. Workers start without the service's environment;
-//! only a sign job receives the signing identity.
+//! only a sign job receives the signing identity, and only an envelope signing job the key ring.
 //!
 //! Cached results are kept per API key: one caller can never learn, from a fast answer, that
-//! another caller rendered the same document.
+//! another caller rendered the same document. Envelope signing results are never cached nor
+//! shared: they carry invitation tokens and the clock of their own request.
 
 use std::collections::{BTreeMap, HashMap};
 use std::io::{self, IoSlice};
@@ -327,6 +328,8 @@ struct Shared {
     active: AtomicUsize,
     completed: AtomicU64,
     cache_hits: AtomicU64,
+    /// Makes the in-flight key of every uncached job unique.
+    uncached: AtomicU64,
 }
 
 #[derive(Clone)]
@@ -372,6 +375,7 @@ impl Pool {
                 active: AtomicUsize::new(0),
                 completed: AtomicU64::new(0),
                 cache_hits: AtomicU64::new(0),
+                uncached: AtomicU64::new(0),
             }),
         })
     }
@@ -445,6 +449,11 @@ impl Pool {
             digest.update((bytes.len() as u64).to_le_bytes());
             digest.update(bytes);
         }
+        // Signing answers are never read from or stored in the cache, nor shared in flight.
+        let cached = operation != Operation::Signing;
+        if !cached {
+            digest.update(shared.uncached.fetch_add(1, Ordering::Relaxed).to_le_bytes());
+        }
         let key: Key = digest.finalize().into();
 
         let mut shared_job = false;
@@ -455,14 +464,14 @@ impl Pool {
                 return Err(SHUTTING_DOWN);
             }
 
-            if let Some(bytes) = state.cache.get(&key, Instant::now()) {
+            if cached && let Some(bytes) = state.cache.get(&key, Instant::now()) {
                 shared.cache_hits.fetch_add(1, Ordering::Relaxed);
 
                 return Ok((bytes, Served::Cache));
             }
 
             // An identical job already in flight answers this request too.
-            if let Some(receiver) = state.pending.get(&key) {
+            if let Some(receiver) = state.pending.get(&key).filter(|_| cached) {
                 shared_job = true;
                 receiver.clone()
             } else {
@@ -486,7 +495,7 @@ impl Pool {
 
                     state.pending.remove(&key);
 
-                    if let (Ok((bytes, _)), false) = (&outcome, state.closed) {
+                    if let (Ok((bytes, _)), false, true) = (&outcome, state.closed, cached) {
                         state.cache.store(key, bytes.clone(), Instant::now(), &pool.shared.config);
                     }
 
@@ -592,12 +601,18 @@ impl Pool {
         };
 
         let signer = match operation {
-            Operation::Sign | Operation::SealSigning => config.signer.as_deref(),
+            Operation::Sign | Operation::SealSigning | Operation::Signing => {
+                config.signer.as_deref()
+            }
+            _ => None,
+        };
+        let keys = match operation {
+            Operation::Signing => config.signing_keys.as_deref().map(Vec::as_slice),
             _ => None,
         };
 
         let header = encode_job_header(operation, &config.limits, body.len(), mcp);
-        let trailer = encode_job_trailer(signer);
+        let trailer = encode_job_trailer(signer, keys);
 
         // An expired or broken worker is dropped, which kills its process; the next job starts one.
         let result = match timeout_at(
@@ -676,6 +691,7 @@ mod frame_tests {
             access_log: false,
             metrics_token: None,
             signer: None,
+            signing_keys: None,
             html_socket: None,
         }))
         .unwrap()

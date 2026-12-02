@@ -53,6 +53,9 @@ pub struct Config {
     pub metrics_token: Option<String>,
     /// `None` when no certificate is configured: the sign operation then answers 501.
     pub signer: Option<Arc<Signer>>,
+    /// The envelope key ring as raw JSON, checked at start; `None` makes `/v1/signing/*` answer
+    /// 501. It travels to the worker with each signing job only.
+    pub signing_keys: Option<Arc<Vec<u8>>>,
     pub html_socket: Option<PathBuf>,
 }
 
@@ -180,8 +183,37 @@ pub(crate) fn signer() -> Result<Option<Arc<Signer>>, String> {
     })))
 }
 
+/// The envelope key ring from `PRESSJET_SIGNING_KEYS` or the file `PRESSJET_SIGNING_KEYS_FILE`,
+/// read and checked once at start so a wrong ring fails the boot.
+pub(crate) fn signing_keys() -> Result<Option<Arc<Vec<u8>>>, String> {
+    let inline = env::var("PRESSJET_SIGNING_KEYS").ok().filter(|text| !text.trim().is_empty());
+    let file = env::var_os("PRESSJET_SIGNING_KEYS_FILE").filter(|path| !path.is_empty());
+
+    let (name, bytes) = match (inline, file) {
+        (Some(_), Some(_)) => {
+            return Err(
+                "Set either PRESSJET_SIGNING_KEYS or PRESSJET_SIGNING_KEYS_FILE, not both".into()
+            );
+        }
+        (None, None) => return Ok(None),
+        (Some(text), None) => ("PRESSJET_SIGNING_KEYS", text.into_bytes()),
+        (None, Some(path)) => (
+            "PRESSJET_SIGNING_KEYS_FILE",
+            std::fs::read(&path)
+                .map_err(|error| format!("{} ({error})", invalid("PRESSJET_SIGNING_KEYS_FILE")))?,
+        ),
+    };
+
+    pressjet_engine::envelope::KeyRing::from_json(&bytes)
+        .map_err(|error| format!("{} ({error})", invalid(name)))?;
+
+    Ok(Some(Arc::new(bytes)))
+}
+
 pub fn read() -> Result<Config, String> {
-    read_modes(true, true)
+    let mut config = read_modes(true, true)?;
+    config.signing_keys = signing_keys()?;
+    Ok(config)
 }
 
 pub fn read_signing(serve: bool, worker: bool) -> Result<Config, String> {
@@ -263,6 +295,7 @@ fn read_modes(authenticated: bool, signs: bool) -> Result<Config, String> {
         access_log: flag("PRESSJET_ACCESS_LOG", true)?,
         metrics_token,
         signer: if signs { signer()? } else { None },
+        signing_keys: None,
         html_socket: env::var_os("PRESSJET_HTML_SOCKET").map(PathBuf::from),
     })
 }
