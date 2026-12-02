@@ -1,5 +1,18 @@
-//! The sealed signing envelope: pure, deterministic types and rules. This module reads no clock,
-//! no randomness, no files and no network; the caller supplies every instant and every secret.
+//! The multi-signer signing flow as a pure library over a sealed JSON envelope.
+//!
+//! The integrator stores the envelope in their own database and calls [`prepare_template`] or
+//! [`prepare_pdf`], [`open`], [`decide`], [`seal`], [`void`] and [`void_copy`]. The module reads no
+//! clock, no randomness, no files and no network; the caller supplies every instant and every
+//! secret.
+//!
+//! # What PressJet guarantees
+//!
+//! PressJet rejects a stored envelope or event that was changed without the signing key, and the
+//! sealed PDF and evidence fix the final history under the organisation's certificate. In this mode
+//! PressJet does not witness the signer: the integrator reports who accepted, from where and when
+//! the request arrived. PressJet cannot detect an older, valid copy of an envelope restored before
+//! sealing, nor any change by someone who holds both the database and the key. Keep the key in the
+//! PressJet server, away from the database.
 
 mod canonical;
 mod chain;
@@ -37,6 +50,7 @@ mod tests {
     mod chain;
     mod documents;
     mod foundations;
+    mod pilot;
     mod prepare;
     mod rules;
     mod scenarios;

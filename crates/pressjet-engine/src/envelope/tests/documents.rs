@@ -118,7 +118,10 @@ fn do_seal(
 
 /// Dark pixels (all channels under 110) inside `field`, and whether anything outside the boxes
 /// (2 points of margin) changed between `before` and `after`.
-fn dark_pixels(image: &::image::RgbaImage, field: &crate::envelope::SigningField) -> usize {
+pub(super) fn dark_pixels(
+    image: &::image::RgbaImage,
+    field: &crate::envelope::SigningField,
+) -> usize {
     let (x0, y0) = (field.x as u32, field.y as u32);
     let (x1, y1) = ((field.x + field.width) as u32, (field.y + field.height) as u32);
     let mut count = 0;

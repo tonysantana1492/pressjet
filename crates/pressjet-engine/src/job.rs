@@ -49,7 +49,7 @@ pub fn run(
         Operation::PrepareSigning => return crate::signing_flow::prepare(body, limits),
         Operation::SealSigning => {
             let signer = signer.ok_or_else(|| Error::request("No signing certificate"))?;
-            return crate::signing_flow::seal(body, signer).map_err(Error::from_reason);
+            return crate::signing_flow::seal(body, signer, limits).map_err(Error::from_reason);
         }
         _ => {}
     }
