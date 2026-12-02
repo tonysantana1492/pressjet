@@ -24,7 +24,8 @@ pub use model::{
 };
 pub use prepare::{FieldInput, Prepared, TemplateInput, prepare_pdf, prepare_template};
 pub use rules::{
-    CONSENT, CONSENT_VERSION, DEFAULT_LIFETIME_DAYS, PriorAcceptance, View, open, revoke, view,
+    CONSENT, CONSENT_VERSION, ClientFacts, DEFAULT_LIFETIME_DAYS, Decided, DecisionImages,
+    DecisionInput, PriorAcceptance, View, decide, open, revoke, view,
 };
 
 #[cfg(test)]
@@ -35,5 +36,6 @@ mod tests {
     mod foundations;
     mod prepare;
     mod rules;
+    mod scenarios;
     mod seal;
 }

@@ -323,7 +323,6 @@ fn derive(domain: &[u8], parts: &[&[u8]]) -> String {
     URL_SAFE_NO_PAD.encode(&digest.finalize()[..24])
 }
 
-// `receipt_id` is for `decide` (the next task); the others are used by `open` and `view`.
 pub(crate) fn envelope_id(revision_id: &str) -> String {
     derive(ENVELOPE_ID_DOMAIN, &[revision_id.as_bytes()])
 }
@@ -332,7 +331,6 @@ pub(crate) fn participant_id(envelope_id: &str, position: u32) -> String {
     derive(PARTICIPANT_ID_DOMAIN, &[envelope_id.as_bytes(), b"\0", position.to_string().as_bytes()])
 }
 
-#[allow(dead_code)]
 pub(crate) fn receipt_id(participant_id: &str) -> String {
     derive(RECEIPT_ID_DOMAIN, &[participant_id.as_bytes()])
 }

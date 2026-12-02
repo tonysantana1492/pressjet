@@ -33,6 +33,13 @@ pub(super) fn decode(png: &[u8], pixels_left: &mut u64) -> Result<RgbaImage, Sta
     Ok(image.into_rgba8())
 }
 
+/// Checks that `png` is a PNG within the byte and pixel limits and decodes completely, without
+/// keeping the pixels. A single image gets the whole pixel allowance.
+pub(crate) fn check_png(png: &[u8]) -> Result<(), StampError> {
+    let mut allowance = MAX_STAMP_IMAGE_PIXELS;
+    decode(png, &mut allowance).map(drop)
+}
+
 /// One image XObject per input, with an SMask when any pixel is not opaque.
 pub(super) fn embed(
     document: &mut Document,

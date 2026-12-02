@@ -7,10 +7,16 @@ use serde_json::Value;
 
 use crate::envelope::canonical::{seal_envelope, seal_revision, sha256_hex};
 use crate::envelope::chain;
-use crate::envelope::{
-    Action, Envelope, Event, EventKind, Final, Instant, KeyRing, PageSize, Participant, Receipt,
-    Revision, RevisionSource, SCHEMA_VERSION, Seal, SigningField, SigningMark, Status, Voided,
+use crate::envelope::rules::{
+    CONSENT_VERSION, ClientFacts, Decided, DecisionImages, DecisionInput, decide, open,
 };
+use crate::envelope::{
+    Action, Envelope, EnvelopeError, Event, EventKind, FieldInput, Final, Instant, KeyRing,
+    PageSize, Participant, Receipt, Revision, RevisionSource, SCHEMA_VERSION, Seal, SigningField,
+    SigningMark, Status, Transition, Voided, prepare_pdf,
+};
+use crate::limits::Limits;
+use crate::stamp::tests::build;
 
 pub(crate) fn ring_json(current: &str) -> Vec<u8> {
     let a = URL_SAFE_NO_PAD.encode([1u8; 32]);
@@ -378,7 +384,7 @@ pub(crate) fn floats_for_integers(value: &Value) -> String {
     })
 }
 
-pub(crate) fn accept(envelope: &mut Envelope, index: usize, at: Instant) -> String {
+fn hand_accept(envelope: &mut Envelope, index: usize, at: Instant) -> String {
     let revision_id = envelope.revision.id.clone();
     let pdf_sha256 = envelope.revision.pdf_sha256.clone();
     let envelope_id = envelope.envelope_id.clone();
@@ -452,11 +458,11 @@ pub(crate) fn four_events_with(keys: &KeyRing) -> (Envelope, Vec<Event>) {
         .unwrap(),
     );
     let first = t("2026-12-02T10:05:00.250Z");
-    let receipt_id = accept(&mut envelope, 0, first);
+    let receipt_id = hand_accept(&mut envelope, 0, first);
     let kind = EventKind::Accepted { participant_id: ids[0].clone(), receipt_id };
     events.push(chain::advance(&mut envelope, kind, first, keys).unwrap());
     let second = t("2026-12-02T10:07:00.500Z");
-    let receipt_id = accept(&mut envelope, 1, second);
+    let receipt_id = hand_accept(&mut envelope, 1, second);
     envelope.status = Status::Finalizing;
     let kind = EventKind::Accepted { participant_id: ids[1].clone(), receipt_id };
     events.push(chain::advance(&mut envelope, kind, second, keys).unwrap());
@@ -473,14 +479,106 @@ pub(crate) fn four_events() -> (Envelope, Vec<Event>) {
     four_events_with(&keys())
 }
 
-/// The signer at `position` accepts, built by hand until `decide` exists: the receipt is
-/// stored, the event appended, and the status becomes `finalizing` after the last signer.
-pub(crate) fn accepted(envelope: &mut Envelope, position: usize, at: Instant, keys: &KeyRing) {
-    let participant_id = envelope.participants[position].id.clone();
-    let receipt_id = accept(envelope, position, at);
-    if position + 1 == envelope.participants.len() {
-        envelope.status = Status::Finalizing;
+/// A letter-size, one-page PDF.
+pub(crate) fn letter() -> Vec<u8> {
+    build(0, 1.0, |doc, _| {
+        let id = *doc.get_pages().values().next().unwrap();
+        let page = doc.get_dictionary_mut(id).unwrap();
+        page.set("MediaBox", vec![0.into(), 0.into(), 612.into(), 792.into()]);
+        page.remove(b"CropBox");
+    })
+}
+
+pub(crate) fn field_input(role: &str, mark: SigningMark, y: f32, width: f32) -> FieldInput {
+    FieldInput { role: role.into(), mark, page: 1, x: 50.0, y, width, height: 20.0 }
+}
+
+/// The role of the signer at `index`: `cliente`, `empresa`, then `signer-3` and so on.
+pub(crate) fn role_of(index: usize) -> String {
+    match index {
+        0 => "cliente".into(),
+        1 => "empresa".into(),
+        n => format!("signer-{}", n + 1),
     }
-    let kind = EventKind::Accepted { participant_id, receipt_id };
-    chain::advance(envelope, kind, at, keys).unwrap();
+}
+
+/// A revision of a letter page with one signature box per signer, stacked 24 points apart.
+pub(crate) fn revision_for(signers: usize) -> Revision {
+    let fields: Vec<FieldInput> = (0..signers)
+        .map(|n| field_input(&role_of(n), SigningMark::Signature, 20.0 + 24.0 * n as f32, 200.0))
+        .collect();
+    prepare_pdf(&letter(), &fields, [7; 24], &keys(), &Limits::default()).unwrap()
+}
+
+pub(crate) fn opened_from(revision: &Revision, signers: usize) -> Envelope {
+    let emails: Vec<String> = (0..signers).map(|n| format!("s{n}@example.test")).collect();
+    open(revision, &emails, None, t("2026-12-02T10:00:00.123Z"), &keys()).unwrap().envelope
+}
+
+/// The invitation token of the signer at `position`.
+pub(crate) fn token_of(envelope: &Envelope, position: usize) -> String {
+    chain::token(envelope, &envelope.participants[position], &keys()).unwrap()
+}
+
+/// A plain acceptance of what the envelope shows the signer at `position` today.
+pub(crate) fn acceptance(envelope: &Envelope, position: usize) -> DecisionInput {
+    DecisionInput {
+        action: Action::Accept,
+        name: Some("Ana Ruiz".into()),
+        initials: None,
+        revision_id: envelope.revision.id.clone(),
+        pdf_sha256: envelope.revision.pdf_sha256.clone(),
+        prior_acceptance_id: position.checked_sub(1).and_then(|before| {
+            envelope.participants[before].decision.as_ref().map(|r| r.receipt_id.clone())
+        }),
+        consent_version: Some(CONSENT_VERSION.into()),
+        consent: true,
+    }
+}
+
+pub(crate) fn declination(envelope: &Envelope, position: usize) -> DecisionInput {
+    DecisionInput {
+        action: Action::Decline,
+        name: None,
+        consent_version: None,
+        consent: false,
+        ..acceptance(envelope, position)
+    }
+}
+
+pub(crate) fn client() -> ClientFacts {
+    ClientFacts {
+        ip_address: Some("203.0.113.9".parse().unwrap()),
+        user_agent: Some("Mozilla/5.0".into()),
+    }
+}
+
+/// Decides for the signer at `position` with the real `decide` one minute after the previous
+/// step; the envelope is replaced by the result and the transition returned.
+pub(crate) fn decide_for(
+    envelope: &mut Envelope,
+    position: usize,
+    input: &DecisionInput,
+) -> Result<Decided, EnvelopeError> {
+    let token = token_of(envelope, position);
+    let at = t("2026-12-02T10:00:00.123Z");
+    let at = Instant::from_unix_millis(at.unix_millis() + 60_000 * (position as i64 + 1)).unwrap();
+    let decided =
+        decide(envelope, &token, input, &client(), DecisionImages::default(), at, &keys())?;
+    if let Some(transition) = &decided.transition {
+        *envelope = transition.envelope.clone();
+    }
+    Ok(decided)
+}
+
+/// The signer at `position` accepts with the real `decide`.
+pub(crate) fn accept(envelope: &mut Envelope, position: usize) -> Transition {
+    let input = acceptance(envelope, position);
+    decide_for(envelope, position, &input).unwrap().transition.unwrap()
+}
+
+/// The signer at `position` declines with the real `decide`.
+pub(crate) fn decline(envelope: &mut Envelope, position: usize) -> Transition {
+    let input = declination(envelope, position);
+    decide_for(envelope, position, &input).unwrap().transition.unwrap()
 }

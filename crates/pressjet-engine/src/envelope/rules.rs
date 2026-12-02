@@ -2,14 +2,18 @@
 //! given: the caller supplies `now` and the keys, and stores what comes back.
 
 use std::collections::HashSet;
+use std::net::IpAddr;
+
+use serde::{Deserialize, Serialize};
 
 use super::canonical::{check_envelope, check_revision, sha256_hex};
 use super::chain::{self, GENESIS, advance};
-use super::model::{PageSize, Participant, Receipt, Revision, Status};
+use super::model::{Action, PageSize, Participant, Receipt, Revision, Status};
 use super::{
     Envelope, EnvelopeError, EventKind, Instant, KeyRing, MAX_SIGNING_PARTICIPANTS, SCHEMA_VERSION,
-    Seal, SigningField, Transition, effects,
+    Seal, SigningField, SigningMark, Transition, effects, valid_signing_name,
 };
+use crate::stamp::image::check_png;
 
 /// The consent text the signer agrees to.
 pub const CONSENT: &str =
@@ -202,4 +206,226 @@ pub fn revoke(
     let event = advance(&mut next, EventKind::Revoked {}, now, keys)?;
     let effects = effects(&next, now, keys)?;
     Ok(Transition { envelope: next, events: vec![event], effects })
+}
+
+const DECISION_DOMAIN: &[u8] = b"pressjet-signing-decision-v1\0";
+const MAX_USER_AGENT_BYTES: usize = 512;
+const MAX_INITIALS_CHARS: usize = 12;
+
+/// What the signer sent. Optional members that are absent are left out of the request hash.
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct DecisionInput {
+    pub action: Action,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub initials: Option<String>,
+    pub revision_id: String,
+    pub pdf_sha256: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prior_acceptance_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub consent_version: Option<String>,
+    pub consent: bool,
+}
+
+/// What the integrator's backend saw of the signer's connection. Never part of the request hash.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ClientFacts {
+    pub ip_address: Option<IpAddr>,
+    pub user_agent: Option<String>,
+}
+
+/// The drawn PNGs that came with the decision.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct DecisionImages<'a> {
+    pub signature: Option<&'a [u8]>,
+    pub initials: Option<&'a [u8]>,
+}
+
+/// The receipt, and the transition that stores it: none when the decision was already recorded.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Decided {
+    pub receipt: Receipt,
+    pub transition: Option<Transition>,
+}
+
+fn request_sha256(input: &DecisionInput, images: &DecisionImages<'_>) -> String {
+    let mut bytes = DECISION_DOMAIN.to_vec();
+    bytes.extend(serde_json::to_vec(input).expect("a decision always serialises"));
+    for image in [images.signature, images.initials] {
+        bytes.push(0);
+        if let Some(image) = image {
+            bytes.extend(sha256_hex(image).as_bytes());
+        }
+    }
+    sha256_hex(&bytes)
+}
+
+/// The name that goes with a drawn signature: not painted, so only its shape is checked.
+fn drawn_name_valid(name: &str) -> bool {
+    name == name.trim()
+        && !name.is_empty()
+        && name.chars().count() <= 64
+        && !name.chars().any(char::is_control)
+}
+
+/// Checks what an acceptance carries against the signer's boxes.
+fn check_acceptance(
+    fields: &[&SigningField],
+    input: &DecisionInput,
+    images: &DecisionImages<'_>,
+) -> Result<(), EnvelopeError> {
+    let name = input.name.as_deref();
+    let initials = input.initials.as_deref();
+    let signatures = fields.iter().filter(|field| field.mark == SigningMark::Signature);
+    let name_fits = match images.signature {
+        Some(_) => name.is_some_and(drawn_name_valid),
+        None => name.is_some_and(|name| signatures.clone().all(|field| field.fits_text(name))),
+    };
+    if !name_fits {
+        return Err(EnvelopeError::SignatureNameInvalid);
+    }
+    let boxes: Vec<&&SigningField> =
+        fields.iter().filter(|field| field.mark == SigningMark::Initials).collect();
+    let initials_ok = if boxes.is_empty() {
+        initials.is_none() && images.initials.is_none()
+    } else if images.initials.is_some() {
+        initials.is_none_or(|text| {
+            valid_signing_name(text) && text.chars().count() <= MAX_INITIALS_CHARS
+        })
+    } else {
+        initials.is_some_and(|text| boxes.iter().all(|field| field.fits_text(text)))
+    };
+    if !initials_ok {
+        return Err(EnvelopeError::SignatureInitialsInvalid);
+    }
+    for image in [images.signature, images.initials].into_iter().flatten() {
+        check_png(image).map_err(|_| EnvelopeError::SignatureImageInvalid)?;
+    }
+    if !input.consent || input.consent_version.as_deref() != Some(CONSENT_VERSION) {
+        return Err(EnvelopeError::ConsentRequired);
+    }
+    Ok(())
+}
+
+/// Records the decision of the holder of `token`: the pilot's rules, with an identical repeat
+/// answering the stored receipt in any status. Client facts are the integrator's word.
+pub fn decide(
+    envelope: &Envelope,
+    token: &str,
+    decision: &DecisionInput,
+    client: &ClientFacts,
+    images: DecisionImages<'_>,
+    now: Instant,
+    keys: &KeyRing,
+) -> Result<Decided, EnvelopeError> {
+    check_envelope(envelope, keys)?;
+    let participant =
+        chain::participant_for_token(envelope, token).ok_or(EnvelopeError::InvitationInvalid)?;
+    let request = request_sha256(decision, &images);
+    if let Some(receipt) = &participant.decision {
+        if participant.request_sha256.as_deref() == Some(request.as_str()) {
+            return Ok(Decided { receipt: receipt.clone(), transition: None });
+        }
+        return Err(EnvelopeError::DecisionAlreadyRecorded);
+    }
+    if envelope.status != Status::Open {
+        return Err(EnvelopeError::EnvelopeClosed);
+    }
+    if now >= envelope.expires_at {
+        return Err(EnvelopeError::EnvelopeExpired);
+    }
+    if decision.revision_id != envelope.revision.id
+        || decision.pdf_sha256 != envelope.revision.pdf_sha256
+    {
+        return Err(EnvelopeError::RevisionHashMismatch);
+    }
+    let prior = match participant.position.checked_sub(1) {
+        None => None,
+        Some(before) => Some(
+            envelope
+                .participants
+                .iter()
+                .find(|p| p.position == before)
+                .and_then(|p| p.decision.as_ref())
+                .filter(|receipt| receipt.action == Action::Accept)
+                .map(|receipt| receipt.receipt_id.as_str())
+                .ok_or(EnvelopeError::WaitingForPreviousSigner)?,
+        ),
+    };
+    if decision.prior_acceptance_id.as_deref() != prior {
+        return Err(EnvelopeError::PriorAcceptanceChanged);
+    }
+    let accept = decision.action == Action::Accept;
+    if accept {
+        let fields: Vec<&SigningField> =
+            envelope.revision.fields.iter().filter(|f| f.role == participant.role).collect();
+        check_acceptance(&fields, decision, &images)?;
+    } else if decision.consent
+        || decision.consent_version.is_some()
+        || decision.name.is_some()
+        || decision.initials.is_some()
+        || images.signature.is_some()
+        || images.initials.is_some()
+    {
+        return Err(EnvelopeError::DeclineHasSignatureValues);
+    }
+
+    let reported_agent = client
+        .user_agent
+        .as_deref()
+        .map(str::trim)
+        .filter(|agent| !agent.is_empty() && agent.len() <= MAX_USER_AGENT_BYTES);
+    let receipt = Receipt {
+        receipt_id: chain::receipt_id(&participant.id),
+        role: participant.role.clone(),
+        action: decision.action,
+        envelope_id: envelope.envelope_id.clone(),
+        revision_id: decision.revision_id.clone(),
+        pdf_sha256: decision.pdf_sha256.clone(),
+        name: accept.then(|| decision.name.clone()).flatten(),
+        email: participant.email.clone(),
+        participant_id: participant.id.clone(),
+        access_method: "invitation-link".to_owned(),
+        consent_version: accept.then(|| CONSENT_VERSION.to_owned()),
+        consent: accept.then(|| CONSENT.to_owned()),
+        prior_acceptance_id: prior.map(str::to_owned),
+        accepted_at: now,
+        initials: accept.then(|| decision.initials.clone()).flatten(),
+        ip_address: client.ip_address.filter(|_| accept),
+        ip_address_source: client.ip_address.filter(|_| accept).map(|_| "integrator".to_owned()),
+        user_agent: reported_agent.filter(|_| accept).map(str::to_owned),
+        signature_image_sha256: images.signature.map(sha256_hex),
+        initials_image_sha256: images.initials.map(sha256_hex),
+    };
+
+    let position = participant.position;
+    let last = position as usize + 1 == envelope.participants.len();
+    let mut next = envelope.clone();
+    let stored = next
+        .participants
+        .iter_mut()
+        .find(|p| p.position == position)
+        .expect("the participant was just found");
+    let participant_id = stored.id.clone();
+    stored.decision = Some(receipt.clone());
+    stored.request_sha256 = Some(request);
+    let receipt_id = receipt.receipt_id.clone();
+    let kind = if !accept {
+        next.status = Status::Declined;
+        EventKind::Declined { participant_id, receipt_id }
+    } else {
+        if last {
+            next.status = Status::Finalizing;
+        }
+        EventKind::Accepted { participant_id, receipt_id }
+    };
+    let event = advance(&mut next, kind, now, keys)?;
+    let effects = effects(&next, now, keys)?;
+    Ok(Decided {
+        receipt,
+        transition: Some(Transition { envelope: next, events: vec![event], effects }),
+    })
 }

@@ -1,12 +1,16 @@
-use super::support::{self, accepted, keys, t};
+use super::support::{self, keys, t};
+use crate::envelope::canonical::sha256_hex;
 use crate::envelope::chain::{GENESIS, envelope_id, token};
-use crate::envelope::rules::{CONSENT, CONSENT_VERSION, open, revoke, view};
+use crate::envelope::rules::{
+    CONSENT, CONSENT_VERSION, ClientFacts, Decided, DecisionImages, DecisionInput, decide, open,
+    revoke, view,
+};
 use crate::envelope::{
-    EffectKind, Envelope, EnvelopeError, EventKind, FieldInput, Instant, Revision, SigningMark,
-    Status, prepare_pdf,
+    Action, EffectKind, Envelope, EnvelopeError, EventKind, FieldInput, Instant, Revision,
+    SigningMark, Status, prepare_pdf,
 };
 use crate::limits::Limits;
-use crate::stamp::tests::build;
+use crate::stamp::tests::{build, png};
 
 fn revision() -> Revision {
     let pdf = build(0, 1.0, |doc, _| {
@@ -172,7 +176,7 @@ fn view_shows_each_signer_their_turn() {
         assert_eq!(error, EnvelopeError::InvitationInvalid, "{garbage}");
     }
 
-    support::accepted(&mut envelope, 0, t("2026-12-02T10:05:00.000Z"), &keys);
+    support::accept(&mut envelope, 0);
     let own = view(&envelope, &first, now(), &keys).unwrap();
     assert_eq!(own.decision.as_ref(), envelope.participants[0].decision.as_ref());
     let next = view(&envelope, &second, now(), &keys).unwrap();
@@ -188,7 +192,7 @@ fn view_shows_each_signer_their_turn() {
     let before = Instant::from_unix_millis(late.unix_millis() - 1).unwrap();
     assert_eq!(view(&envelope, &second, before, &keys).unwrap().status, "open");
 
-    accepted(&mut envelope, 1, t("2026-12-02T10:06:00.000Z"), &keys);
+    support::accept(&mut envelope, 1);
     assert_eq!(view(&envelope, &second, late, &keys).unwrap().status, "finalizing");
 
     let mut tampered = envelope.clone();
@@ -223,4 +227,548 @@ fn revoke_only_stops_an_open_envelope() {
     let mut tampered = envelope.clone();
     tampered.version += 1;
     assert_eq!(refused(revoke(&tampered, at, &keys())), EnvelopeError::EnvelopeSealInvalid);
+}
+
+// ---- decide ----
+
+fn later(minutes: i64) -> Instant {
+    Instant::from_unix_millis(now().unix_millis() + minutes * 60_000).unwrap()
+}
+
+fn go(
+    envelope: &Envelope,
+    position: usize,
+    input: &DecisionInput,
+    images: DecisionImages<'_>,
+) -> Result<Decided, EnvelopeError> {
+    let token = support::token_of(envelope, position);
+    decide(envelope, &token, input, &support::client(), images, later(5), &keys())
+}
+
+fn plain(
+    envelope: &Envelope,
+    position: usize,
+    input: &DecisionInput,
+) -> Result<Decided, EnvelopeError> {
+    go(envelope, position, input, DecisionImages::default())
+}
+
+fn accept_input(envelope: &Envelope, position: usize) -> DecisionInput {
+    support::acceptance(envelope, position)
+}
+
+/// Cliente has a signature box and an initials box; empresa has a signature box.
+fn with_initials() -> Envelope {
+    let field = support::field_input;
+    let fields = [
+        field("cliente", SigningMark::Signature, 50.0, 200.0),
+        field("cliente", SigningMark::Initials, 90.0, 60.0),
+        field("empresa", SigningMark::Signature, 130.0, 200.0),
+    ];
+    let revision =
+        prepare_pdf(&support::letter(), &fields, [9; 24], &keys(), &Limits::default()).unwrap();
+    support::opened_from(&revision, 2)
+}
+
+#[test]
+fn decide_checks_the_seal_first() {
+    let mut envelope = opened();
+    let token = support::token_of(&envelope, 0);
+    let input = accept_input(&envelope, 0);
+    envelope.version += 1;
+    let result = decide(
+        &envelope,
+        &token,
+        &input,
+        &support::client(),
+        DecisionImages::default(),
+        later(1),
+        &keys(),
+    );
+    assert_eq!(refused(result), EnvelopeError::EnvelopeSealInvalid);
+}
+
+#[test]
+fn decide_names_invitation_invalid() {
+    let envelope = opened();
+    let input = accept_input(&envelope, 0);
+    for token in ["", "nope", "x.y", &format!("{}.AAAA", envelope.envelope_id)] {
+        let result = decide(
+            &envelope,
+            token,
+            &input,
+            &support::client(),
+            DecisionImages::default(),
+            later(1),
+            &keys(),
+        );
+        assert_eq!(refused(result), EnvelopeError::InvitationInvalid, "{token}");
+    }
+}
+
+#[test]
+fn decide_names_decision_already_recorded() {
+    let mut envelope = opened();
+    support::accept(&mut envelope, 0);
+    let mut other = accept_input(&envelope, 0);
+    other.prior_acceptance_id = None;
+    other.name = Some("Otra Persona".into());
+    assert_eq!(refused(plain(&envelope, 0, &other)), EnvelopeError::DecisionAlreadyRecorded);
+    let decline = support::declination(&envelope, 0);
+    assert_eq!(refused(plain(&envelope, 0, &decline)), EnvelopeError::DecisionAlreadyRecorded);
+}
+
+#[test]
+fn decide_names_envelope_closed() {
+    let envelope = opened();
+    let revoked = revoke(&envelope, later(1), &keys()).unwrap().envelope;
+    let input = accept_input(&revoked, 0);
+    assert_eq!(refused(plain(&revoked, 0, &input)), EnvelopeError::EnvelopeClosed);
+    let mut declined = opened();
+    support::decline(&mut declined, 0);
+    assert_eq!(declined.status, Status::Declined);
+    let input = accept_input(&declined, 1);
+    assert_eq!(refused(plain(&declined, 1, &input)), EnvelopeError::EnvelopeClosed);
+}
+
+#[test]
+fn decide_names_envelope_expired() {
+    let envelope = opened();
+    let input = accept_input(&envelope, 0);
+    let token = support::token_of(&envelope, 0);
+    let at = |instant| {
+        decide(
+            &envelope,
+            &token,
+            &input,
+            &support::client(),
+            DecisionImages::default(),
+            instant,
+            &keys(),
+        )
+    };
+    assert_eq!(refused(at(envelope.expires_at)), EnvelopeError::EnvelopeExpired);
+    let before = Instant::from_unix_millis(envelope.expires_at.unix_millis() - 1).unwrap();
+    assert!(at(before).is_ok());
+}
+
+#[test]
+fn decide_names_revision_hash_mismatch() {
+    let envelope = opened();
+    let mut input = accept_input(&envelope, 0);
+    input.revision_id = "other".into();
+    assert_eq!(refused(plain(&envelope, 0, &input)), EnvelopeError::RevisionHashMismatch);
+    let mut input = accept_input(&envelope, 0);
+    input.pdf_sha256 = "0".repeat(64);
+    assert_eq!(refused(plain(&envelope, 0, &input)), EnvelopeError::RevisionHashMismatch);
+}
+
+#[test]
+fn decide_names_waiting_for_previous_signer() {
+    let envelope = opened();
+    let input = accept_input(&envelope, 1);
+    assert_eq!(refused(plain(&envelope, 1, &input)), EnvelopeError::WaitingForPreviousSigner);
+}
+
+#[test]
+fn decide_names_prior_acceptance_changed() {
+    let mut envelope = opened();
+    let mut input = accept_input(&envelope, 0);
+    input.prior_acceptance_id = Some("x".repeat(32));
+    assert_eq!(refused(plain(&envelope, 0, &input)), EnvelopeError::PriorAcceptanceChanged);
+    support::accept(&mut envelope, 0);
+    let mut input = accept_input(&envelope, 1);
+    input.prior_acceptance_id = None;
+    assert_eq!(refused(plain(&envelope, 1, &input)), EnvelopeError::PriorAcceptanceChanged);
+    input.prior_acceptance_id = Some("x".repeat(32));
+    assert_eq!(refused(plain(&envelope, 1, &input)), EnvelopeError::PriorAcceptanceChanged);
+}
+
+#[test]
+fn decide_names_signature_name_invalid() {
+    let envelope = opened();
+    let names = [
+        None,
+        Some(String::new()),
+        Some(" Ana".to_owned()),
+        Some("Ana\u{7}".to_owned()),
+        Some("\u{410}\u{43d}\u{430} \u{420}\u{443}\u{438}\u{441}".to_owned()),
+        Some("A".repeat(65)),
+        // Fits the 64-character rule but not a 200-point box: 188 / 6.6 = 28 characters.
+        Some("A".repeat(29)),
+    ];
+    for name in names {
+        let mut input = accept_input(&envelope, 0);
+        input.name = name.clone();
+        let error = refused(plain(&envelope, 0, &input));
+        assert_eq!(error, EnvelopeError::SignatureNameInvalid, "{name:?}");
+    }
+    let mut input = accept_input(&envelope, 0);
+    input.name = Some("A".repeat(28));
+    assert!(plain(&envelope, 0, &input).is_ok());
+}
+
+#[test]
+fn decide_names_signature_initials_invalid() {
+    let envelope = opened();
+    let mut input = accept_input(&envelope, 0);
+    input.initials = Some("AR".into());
+    // A document without initials boxes refuses initials.
+    assert_eq!(refused(plain(&envelope, 0, &input)), EnvelopeError::SignatureInitialsInvalid);
+    let initials = with_initials();
+    for bad in [None, Some("ABCDEFGHIJKLM".to_owned()), Some("\u{410}\u{411}".to_owned())] {
+        let mut input = accept_input(&initials, 0);
+        input.initials = bad.clone();
+        let error = refused(plain(&initials, 0, &input));
+        assert_eq!(error, EnvelopeError::SignatureInitialsInvalid, "{bad:?}");
+    }
+}
+
+#[test]
+fn decide_names_signature_image_invalid() {
+    let envelope = opened();
+    let input = accept_input(&envelope, 0);
+    let fine = png(300, 80, [10, 20, 30, 255]);
+    let jpeg = {
+        let image = ::image::RgbImage::from_pixel(8, 8, ::image::Rgb([1, 2, 3]));
+        let mut bytes = Vec::new();
+        image.write_to(&mut std::io::Cursor::new(&mut bytes), ::image::ImageFormat::Jpeg).unwrap();
+        bytes
+    };
+    let huge = png(2001, 600, [0, 0, 0, 255]);
+    let big_file = {
+        let mut noisy = ::image::RgbaImage::new(400, 400);
+        let mut state = 7u32;
+        for pixel in noisy.pixels_mut() {
+            state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            *pixel = ::image::Rgba(state.to_le_bytes());
+        }
+        let mut bytes = Vec::new();
+        noisy.write_to(&mut std::io::Cursor::new(&mut bytes), ::image::ImageFormat::Png).unwrap();
+        assert!(bytes.len() > 128 * 1024);
+        bytes
+    };
+    for bad in [&jpeg, &huge, &big_file, &Vec::new(), &b"not a png".to_vec()] {
+        let images = DecisionImages { signature: Some(bad), initials: None };
+        assert_eq!(refused(go(&envelope, 0, &input, images)), EnvelopeError::SignatureImageInvalid);
+    }
+    let images = DecisionImages { signature: Some(&fine), initials: None };
+    assert!(go(&envelope, 0, &input, images).is_ok());
+
+    let initials = with_initials();
+    let mut input = accept_input(&initials, 0);
+    input.initials = Some("AR".into());
+    let images = DecisionImages { signature: None, initials: Some(&jpeg) };
+    assert_eq!(refused(go(&initials, 0, &input, images)), EnvelopeError::SignatureImageInvalid);
+}
+
+#[test]
+fn decide_names_consent_required() {
+    let envelope = opened();
+    let edits: [fn(&mut DecisionInput); 3] = [
+        |input| input.consent = false,
+        |input| input.consent_version = None,
+        |input| input.consent_version = Some("pressjet-en-v0".into()),
+    ];
+    for edit in edits {
+        let mut input = accept_input(&envelope, 0);
+        edit(&mut input);
+        assert_eq!(refused(plain(&envelope, 0, &input)), EnvelopeError::ConsentRequired);
+    }
+}
+
+#[test]
+fn decide_names_decline_has_signature_values() {
+    let envelope = opened();
+    let image = png(300, 80, [0, 0, 0, 255]);
+    let edits: [fn(&mut DecisionInput); 4] = [
+        |input| input.consent = true,
+        |input| input.consent_version = Some(CONSENT_VERSION.into()),
+        |input| input.name = Some("Ana Ruiz".into()),
+        |input| input.initials = Some("AR".into()),
+    ];
+    for edit in edits {
+        let mut input = support::declination(&envelope, 0);
+        edit(&mut input);
+        let error = refused(plain(&envelope, 0, &input));
+        assert_eq!(error, EnvelopeError::DeclineHasSignatureValues);
+    }
+    let input = support::declination(&envelope, 0);
+    for images in [
+        DecisionImages { signature: Some(&image), initials: None },
+        DecisionImages { signature: None, initials: Some(&image) },
+    ] {
+        let error = refused(go(&envelope, 0, &input, images));
+        assert_eq!(error, EnvelopeError::DeclineHasSignatureValues);
+    }
+}
+
+#[test]
+fn an_acceptance_is_recorded_in_a_receipt() {
+    let envelope = opened();
+    let input = accept_input(&envelope, 0);
+    let decided = plain(&envelope, 0, &input).unwrap();
+    let transition = decided.transition.unwrap();
+    let receipt = &decided.receipt;
+    let participant = &envelope.participants[0];
+    assert_eq!(receipt.receipt_id, crate::envelope::chain::receipt_id(&participant.id));
+    assert_eq!(receipt.action, Action::Accept);
+    assert_eq!(receipt.role, "cliente");
+    assert_eq!(receipt.envelope_id, envelope.envelope_id);
+    assert_eq!(receipt.participant_id, participant.id);
+    assert_eq!(receipt.email, participant.email);
+    assert_eq!(receipt.name.as_deref(), Some("Ana Ruiz"));
+    assert_eq!(receipt.access_method, "invitation-link");
+    assert_eq!(receipt.consent.as_deref(), Some(CONSENT));
+    assert_eq!(receipt.consent_version.as_deref(), Some(CONSENT_VERSION));
+    assert_eq!(receipt.prior_acceptance_id, None);
+    assert_eq!(receipt.accepted_at, later(5));
+    assert_eq!(receipt.ip_address, Some("203.0.113.9".parse().unwrap()));
+    assert_eq!(receipt.ip_address_source.as_deref(), Some("integrator"));
+    assert_eq!(receipt.user_agent.as_deref(), Some("Mozilla/5.0"));
+    assert!(receipt.initials.is_none() && receipt.signature_image_sha256.is_none());
+
+    let next = &transition.envelope;
+    assert_eq!(next.status, Status::Open);
+    assert_eq!(next.version, envelope.version + 1);
+    assert_eq!(next.participants[0].decision.as_ref(), Some(receipt));
+    assert!(next.participants[1].decision.is_none());
+    assert_eq!(transition.events.len(), 1);
+    let kind = EventKind::Accepted {
+        participant_id: participant.id.clone(),
+        receipt_id: receipt.receipt_id.clone(),
+    };
+    assert_eq!(transition.events[0].kind, kind);
+    assert_eq!(transition.events[0].at, later(5));
+    crate::envelope::verify(next, None, &keys()).unwrap();
+    // The next signer is invited.
+    assert_eq!(transition.effects.len(), 1);
+    match &transition.effects[0].kind {
+        EffectKind::Invite { participant_id, .. } => {
+            assert_eq!(participant_id, &next.participants[1].id)
+        }
+        other => panic!("{other:?}"),
+    }
+
+    // The second signer carries the first one's receipt id; being last, they finalise.
+    let mut envelope = envelope;
+    support::accept(&mut envelope, 0);
+    let first = envelope.participants[0].decision.clone().unwrap();
+    let input = accept_input(&envelope, 1);
+    let transition = plain(&envelope, 1, &input).unwrap().transition.unwrap();
+    let second = transition.envelope.participants[1].decision.clone().unwrap();
+    assert_eq!(second.prior_acceptance_id.as_deref(), Some(first.receipt_id.as_str()));
+    assert_eq!(transition.envelope.status, Status::Finalizing);
+    assert!(matches!(transition.effects[0].kind, EffectKind::Seal {}));
+}
+
+#[test]
+fn client_facts_are_trimmed_and_bounded() {
+    let envelope = opened();
+    let input = accept_input(&envelope, 0);
+    let token = support::token_of(&envelope, 0);
+    let receipt = |client: ClientFacts| {
+        decide(&envelope, &token, &input, &client, DecisionImages::default(), later(1), &keys())
+            .unwrap()
+            .receipt
+    };
+    let facts =
+        |ua: Option<&str>| ClientFacts { ip_address: None, user_agent: ua.map(str::to_owned) };
+    let none = receipt(facts(None));
+    assert!(none.ip_address.is_none() && none.ip_address_source.is_none());
+    assert!(none.user_agent.is_none());
+    assert!(receipt(facts(Some("  "))).user_agent.is_none());
+    assert!(receipt(facts(Some(&"a".repeat(513)))).user_agent.is_none());
+    assert_eq!(receipt(facts(Some(&"a".repeat(512)))).user_agent.unwrap().len(), 512);
+    assert_eq!(receipt(facts(Some("  Mozilla  "))).user_agent.as_deref(), Some("Mozilla"));
+    let v6 = ClientFacts { ip_address: Some("2001:db8::1".parse().unwrap()), user_agent: None };
+    let with_ip = receipt(v6);
+    assert_eq!(with_ip.ip_address, Some("2001:db8::1".parse().unwrap()));
+    assert_eq!(with_ip.ip_address_source.as_deref(), Some("integrator"));
+}
+
+#[test]
+fn the_request_hash_follows_the_decision_and_the_images() {
+    let envelope = opened();
+    let input = accept_input(&envelope, 0);
+    let image = png(300, 80, [5, 5, 5, 255]);
+    let images = DecisionImages { signature: Some(&image), initials: None };
+    let stored = go(&envelope, 0, &input, images).unwrap().transition.unwrap().envelope;
+    let mut bytes = b"pressjet-signing-decision-v1\0".to_vec();
+    bytes.extend(serde_json::to_vec(&input).unwrap());
+    bytes.push(0);
+    bytes.extend(sha256_hex(&image).as_bytes());
+    bytes.push(0);
+    assert_eq!(stored.participants[0].request_sha256.as_deref(), Some(sha256_hex(&bytes).as_str()));
+    let json = String::from_utf8(serde_json::to_vec(&input).unwrap()).unwrap();
+    assert!(json.starts_with("{\"action\":\"accept\",\"name\":\"Ana Ruiz\",\"revisionId\""));
+    assert!(!json.contains("initials") && !json.contains("priorAcceptanceId"));
+}
+
+#[test]
+fn a_repeated_decision_returns_the_same_receipt() {
+    let envelope = opened();
+    let input = accept_input(&envelope, 0);
+    let first = plain(&envelope, 0, &input).unwrap();
+    let stored = first.transition.unwrap().envelope;
+    let token = support::token_of(&stored, 0);
+    let elsewhere =
+        ClientFacts { ip_address: Some("198.51.100.1".parse().unwrap()), user_agent: None };
+    let again =
+        decide(&stored, &token, &input, &elsewhere, DecisionImages::default(), later(9), &keys())
+            .unwrap();
+    assert!(again.transition.is_none());
+    assert_eq!(again.receipt, first.receipt);
+    // Even once the envelope has expired.
+    let expired = decide(
+        &stored,
+        &token,
+        &input,
+        &elsewhere,
+        DecisionImages::default(),
+        stored.expires_at,
+        &keys(),
+    )
+    .unwrap();
+    assert!(expired.transition.is_none());
+    assert_eq!(expired.receipt, first.receipt);
+    // And once the envelope is closed.
+    let revoked = revoke(&stored, later(10), &keys()).unwrap().envelope;
+    let closed =
+        decide(&revoked, &token, &input, &elsewhere, DecisionImages::default(), later(11), &keys())
+            .unwrap();
+    assert!(closed.transition.is_none());
+
+    let mut changed = input.clone();
+    changed.name = Some("Ana Ruiz ".trim_end().to_owned() + "B");
+    assert_eq!(refused(plain(&stored, 0, &changed)), EnvelopeError::DecisionAlreadyRecorded);
+    // The same decision with an image is another request.
+    let image = png(300, 80, [5, 5, 5, 255]);
+    let images = DecisionImages { signature: Some(&image), initials: None };
+    assert_eq!(refused(go(&stored, 0, &input, images)), EnvelopeError::DecisionAlreadyRecorded);
+}
+
+#[test]
+fn a_drawn_signature_is_recorded_by_hash() {
+    let envelope = opened();
+    let mut input = accept_input(&envelope, 0);
+    input.name = Some("\u{410}\u{43d}\u{430} \u{420}\u{443}\u{438}\u{441}".into());
+    let image = png(300, 80, [10, 20, 30, 255]);
+    let images = DecisionImages { signature: Some(&image), initials: None };
+    let decided = go(&envelope, 0, &input, images).unwrap();
+    assert_eq!(decided.receipt.signature_image_sha256, Some(sha256_hex(&image)));
+    assert_eq!(decided.receipt.name, input.name);
+    assert!(decided.receipt.initials_image_sha256.is_none());
+    assert_eq!(refused(plain(&envelope, 0, &input)), EnvelopeError::SignatureNameInvalid);
+    // The name is not painted, so length is the only limit: 64 characters even in a small box.
+    let mut long = accept_input(&envelope, 0);
+    long.name = Some("A".repeat(64));
+    assert!(go(&envelope, 0, &long, images).is_ok());
+    long.name = Some("A".repeat(65));
+    assert_eq!(refused(go(&envelope, 0, &long, images)), EnvelopeError::SignatureNameInvalid);
+    for bad in [" Ana", "Ana ", "", "A\nB"] {
+        long.name = Some(bad.into());
+        assert_eq!(refused(go(&envelope, 0, &long, images)), EnvelopeError::SignatureNameInvalid);
+    }
+    long.name = None;
+    assert_eq!(refused(go(&envelope, 0, &long, images)), EnvelopeError::SignatureNameInvalid);
+}
+
+#[test]
+fn initials_follow_the_document() {
+    let envelope = with_initials();
+    let image = png(120, 60, [0, 0, 0, 255]);
+    let drawn = DecisionImages { signature: None, initials: Some(&image) };
+    let mut input = accept_input(&envelope, 0);
+    assert_eq!(refused(plain(&envelope, 0, &input)), EnvelopeError::SignatureInitialsInvalid);
+    // An image alone is enough.
+    let decided = go(&envelope, 0, &input, drawn).unwrap();
+    assert_eq!(decided.receipt.initials_image_sha256, Some(sha256_hex(&image)));
+    assert!(decided.receipt.initials.is_none());
+    // Text alone is enough, and both are recorded.
+    input.initials = Some("AR".into());
+    let typed = plain(&envelope, 0, &input).unwrap();
+    assert_eq!(typed.receipt.initials.as_deref(), Some("AR"));
+    let both = go(&envelope, 0, &input, drawn).unwrap();
+    assert_eq!(both.receipt.initials.as_deref(), Some("AR"));
+    assert_eq!(both.receipt.initials_image_sha256, Some(sha256_hex(&image)));
+    // With an image the text need not fit the box (60 wide), but must be valid and short.
+    input.initials = Some("ABCDEFGHIJ".into());
+    assert!(go(&envelope, 0, &input, drawn).is_ok());
+    assert_eq!(refused(plain(&envelope, 0, &input)), EnvelopeError::SignatureInitialsInvalid);
+    for bad in ["ABCDEFGHIJKLM", "\u{410}", " A", ""] {
+        input.initials = Some(bad.into());
+        assert_eq!(
+            refused(go(&envelope, 0, &input, drawn)),
+            EnvelopeError::SignatureInitialsInvalid,
+            "{bad:?}"
+        );
+    }
+    // A signer without initials boxes may not send initials, as text or as an image.
+    let mut input = accept_input(&envelope, 0);
+    let mut second = envelope.clone();
+    support::decide_for(&mut second, 0, &{
+        input.initials = Some("AR".into());
+        input.clone()
+    })
+    .unwrap();
+    let mut input = accept_input(&second, 1);
+    assert!(plain(&second, 1, &input).is_ok());
+    input.initials = Some("AR".into());
+    assert_eq!(refused(plain(&second, 1, &input)), EnvelopeError::SignatureInitialsInvalid);
+    input.initials = None;
+    assert_eq!(refused(go(&second, 1, &input, drawn)), EnvelopeError::SignatureInitialsInvalid);
+}
+
+#[test]
+fn declines_carry_no_signature_values() {
+    let envelope = opened();
+    let input = support::declination(&envelope, 0);
+    let decided = plain(&envelope, 0, &input).unwrap();
+    let receipt = &decided.receipt;
+    assert_eq!(receipt.action, Action::Decline);
+    assert!(receipt.name.is_none() && receipt.initials.is_none());
+    assert!(receipt.consent.is_none() && receipt.consent_version.is_none());
+    assert!(receipt.ip_address.is_none() && receipt.ip_address_source.is_none());
+    assert!(receipt.user_agent.is_none());
+    assert!(receipt.signature_image_sha256.is_none() && receipt.initials_image_sha256.is_none());
+    assert_eq!(receipt.prior_acceptance_id, None);
+    let transition = decided.transition.unwrap();
+    assert_eq!(transition.envelope.status, Status::Declined);
+    assert!(matches!(transition.events[0].kind, EventKind::Declined { .. }));
+    assert!(transition.effects.is_empty());
+
+    let mut envelope = envelope;
+    support::accept(&mut envelope, 0);
+    let input = support::declination(&envelope, 1);
+    let decided = plain(&envelope, 1, &input).unwrap();
+    let first = envelope.participants[0].decision.as_ref().unwrap();
+    assert_eq!(decided.receipt.prior_acceptance_id.as_deref(), Some(first.receipt_id.as_str()));
+    assert_eq!(decided.transition.unwrap().envelope.status, Status::Declined);
+}
+
+#[test]
+fn view_after_a_decline_hides_the_next_signer_and_shows_final_statuses() {
+    let mut declined = opened();
+    support::decline(&mut declined, 0);
+    let first = support::token_of(&declined, 0);
+    let second = support::token_of(&declined, 1);
+    assert_eq!(refused(view(&declined, &second, now(), &keys())), EnvelopeError::InvitationInvalid);
+    let own = view(&declined, &first, now(), &keys()).unwrap();
+    assert_eq!(own.status, "declined");
+    assert_eq!(own.decision.unwrap().action, Action::Decline);
+
+    let mut open_one = opened();
+    support::accept(&mut open_one, 0);
+    let revoked = revoke(&open_one, later(20), &keys()).unwrap().envelope;
+    let next = support::token_of(&revoked, 1);
+    assert_eq!(view(&revoked, &next, later(21), &keys()).unwrap().status, "revoked");
+    // The second signer, after a decline by the first one, never sees a prior acceptance.
+    let mut second_declined = opened();
+    support::accept(&mut second_declined, 0);
+    support::decline(&mut second_declined, 1);
+    let token = support::token_of(&second_declined, 1);
+    let seen = view(&second_declined, &token, later(30), &keys()).unwrap();
+    assert_eq!(seen.status, "declined");
+    assert!(seen.prior_acceptance.is_some());
 }

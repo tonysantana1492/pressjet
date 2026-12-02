@@ -1,7 +1,7 @@
 //! Stamping: images, text and a watermark painted onto an unsigned PDF, in boxes measured on
 //! the page as `rasterize` draws it.
 
-mod image;
+pub(crate) mod image;
 mod paint;
 pub(crate) mod source;
 #[cfg(test)]
