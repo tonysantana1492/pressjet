@@ -72,6 +72,8 @@ pub struct Config {
     pub log_failures: bool,
     /// When true, one JSON line per request goes to standard output.
     pub access_log: bool,
+    /// When true, fresh renders carry a `Server-Timing` header with queue and render durations.
+    pub server_timing: bool,
     /// The bearer token that opens `/metrics`; without one the endpoint does not exist.
     pub metrics_token: Option<String>,
     /// `None` when no certificate is configured: the sign operation then answers 501.
@@ -401,6 +403,7 @@ fn read_modes(authenticated: bool, signs: bool) -> Result<Config, String> {
         ),
         log_failures: flag("PRESSJET_LOG_FAILURES", false)?,
         access_log: flag("PRESSJET_ACCESS_LOG", true)?,
+        server_timing: flag("PRESSJET_SERVER_TIMING", false)?,
         metrics_token,
         signer: if signs { signer()? } else { None },
         html_socket: env::var_os("PRESSJET_HTML_SOCKET").map(PathBuf::from),

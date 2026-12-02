@@ -120,6 +120,7 @@ refuses to start, because every caller could sign with it, unless you also set
 | `PRESSJET_FONTS_DIR` | | A folder of `.ttf` and `.otf` files (64 at most) installed for every document at startup, in the server, its workers and the CLI. `/v1/info` lists their families. Fonts whose license forbids embedding stop the start. |
 | `PRESSJET_ACCESS_LOG` | `true` | One JSON line per request on standard output. |
 | `PRESSJET_LOG_FAILURES` | `false` | Also write each refusal's reason to standard error. |
+| `PRESSJET_SERVER_TIMING` | `false` | `true` (or `1`) adds a `Server-Timing` header to fresh renders. Its queue duration shows how busy the server is to every key holder, so it is off unless you are measuring. |
 | `PRESSJET_METRICS_TOKEN` | | Enables `GET /metrics` behind this bearer token (32+ characters). |
 | `PRESSJET_SIGNING_P12_BASE64` | | PKCS#12 certificate and key for `/v1/sign`, base64. |
 | `PRESSJET_SIGNING_P12_PASSPHRASE` | | Its passphrase. |
@@ -132,10 +133,24 @@ A value out of range stops the start with a message naming the variable.
 Every successful response says how it was produced in `x-pressjet-served`: `rendered`, `shared`
 (an identical request was rendering at the same moment and its result answered both) or `cache`.
 Benchmarks should send distinct requests and verify this header to measure rendering.
-Fresh renders also include `Server-Timing`. The `queue` duration covers admission to the job pool
+With `PRESSJET_SERVER_TIMING=1`, fresh renders also include `Server-Timing`. The `queue` duration covers admission to the job pool
 through acquiring a worker slot. The `render` duration covers wall time holding that slot,
 including worker communication and any reference service call. Both are in milliseconds.
 HTTP upload, authorization, job hashing and response transfer fall outside these two intervals.
+
+## TLS and reverse proxy
+
+Pressjet speaks plain HTTP and does not terminate TLS. The compose file publishes the port on
+`127.0.0.1` only. To serve the internet, put a TLS-terminating reverse proxy or load balancer in
+front of it, and give that proxy its own connection limits, request-size limits and slow-client
+timeouts: the server's limits protect one process, not a public edge.
+
+- List the proxy's address in `PRESSJET_PROXY_ADDRESSES`. A proxy in another container or on
+  another host otherwise counts as a single client against `PRESSJET_MAX_CONNECTIONS_PER_ADDRESS`.
+- Keep the first-byte, header, write-rate and response settings in the table above as a second
+  layer behind the proxy's own.
+- Probe `/health` from inside the container (`pressjet healthcheck`), not through the public edge.
+- If you publish the port yourself, bind it to the interface the proxy uses, not `0.0.0.0`.
 
 ## Sizing and scaling
 

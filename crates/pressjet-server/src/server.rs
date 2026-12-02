@@ -500,7 +500,8 @@ impl App {
         // flight, or cached: benchmarks must send distinct documents to measure rendering.
         response.headers_mut().insert("x-pressjet-served", HeaderValue::from_static(served.name()));
 
-        if let crate::pool::Served::Rendered(timing) = served {
+        // Queue wait reflects the whole server's load, so the header is opt-in.
+        if let (true, crate::pool::Served::Rendered(timing)) = (config.server_timing, served) {
             let header = format!(
                 "queue;dur={:.3}, render;dur={:.3}",
                 timing.queue.as_secs_f64() * 1000.0,

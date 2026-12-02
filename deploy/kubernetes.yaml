@@ -20,7 +20,7 @@ spec:
         seccompProfile: { type: RuntimeDefault }
       containers:
         - name: pressjet
-          image: ghcr.io/tonysantana1492/pressjet:0.1.0-beta.7
+          image: ghcr.io/tonysantana1492/pressjet:0.1.0-beta.7@sha256:e414a8f13d9150f4e3c1d625d6ff7be2031096c4b07cf046aa0791e66c15bdee
           ports:
             - containerPort: 8080
           env:

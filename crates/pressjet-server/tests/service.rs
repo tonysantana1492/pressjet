@@ -190,7 +190,7 @@ impl Server {
 
 #[test]
 fn html_binary_images_preserve_jpeg_bytes_and_cache_by_content() {
-    let server = Server::start(&[]);
+    let server = Server::start(&[("PRESSJET_SERVER_TIMING", "1")]);
     let first = include_bytes!("../../../web/assets/samples/invoice-batch-first.jpg");
     let last = include_bytes!("../../../web/assets/samples/invoice-batch-last.jpg");
     let name = "photos/report.jpg";
@@ -220,6 +220,22 @@ fn html_binary_images_preserve_jpeg_bytes_and_cache_by_content() {
     assert!(render.strip_prefix("render;dur=").unwrap().parse::<f64>().unwrap() > 0.0);
     assert_ne!(changed.body, binary.body);
     assert!(changed.body.windows(last.len()).any(|bytes| bytes == last));
+}
+
+#[test]
+fn server_timing_is_sent_only_when_enabled() {
+    let body = json!({"version": 1, "html": "<p>timing</p>"});
+
+    let off = Server::start(&[]);
+    let reply = off.post("/v1/html", &body);
+    assert_eq!(reply.status, 200);
+    assert_eq!(reply.header("x-pressjet-served"), "rendered");
+    assert_eq!(reply.header("server-timing"), "");
+
+    let on = Server::start(&[("PRESSJET_SERVER_TIMING", "1")]);
+    let reply = on.post("/v1/html", &body);
+    assert_eq!(reply.status, 200);
+    assert!(reply.header("server-timing").starts_with("queue;dur="));
 }
 
 #[test]
@@ -1806,6 +1822,7 @@ fn one_key_cannot_hold_every_worker() {
     let (server, first, second) = two_keys(
         "running-share",
         &[
+            ("PRESSJET_SERVER_TIMING", "1"),
             ("PRESSJET_WORKERS", "2"),
             ("PRESSJET_MAX_QUEUE", "8"),
             ("PRESSJET_MAX_CONCURRENT_PER_KEY", "6"),
@@ -1854,6 +1871,7 @@ fn one_busy_key_may_use_every_idle_worker() {
     let (server, first, _) = two_keys(
         "idle-workers",
         &[
+            ("PRESSJET_SERVER_TIMING", "1"),
             ("PRESSJET_WORKERS", "2"),
             ("PRESSJET_MAX_QUEUE", "8"),
             ("PRESSJET_MAX_CONCURRENT_PER_KEY", ""),

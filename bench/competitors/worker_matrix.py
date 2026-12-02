@@ -58,7 +58,7 @@ def main():
             command = ["docker", "run", "-d", "--name", name, "--network", "pj-invoice-bench",
                        "--cpuset-cpus", cpuset, f"--cpus={quota}", "--memory=1g", "--memory-swap=1g",
                        "--user", "65534:65534", "-e", "PRESSJET_API_KEY", "-e", f"PRESSJET_WORKERS={workers}",
-                       "-e", "PRESSJET_CACHE_BYTES=0", "-e", "PRESSJET_ACCESS_LOG=false",
+                       "-e", "PRESSJET_CACHE_BYTES=0", "-e", "PRESSJET_ACCESS_LOG=false", "-e", "PRESSJET_SERVER_TIMING=1",
                        "-v", f"{binary.resolve(strict=True)}:/bench/pressjet:ro"]
             if label == "candidate" and args.candidate_short_wait:
                 command += ["-e", f"PRESSJET_SHORT_JOB_WAIT_MS={args.candidate_short_wait}"]

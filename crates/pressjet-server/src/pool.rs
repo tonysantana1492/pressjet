@@ -885,6 +885,7 @@ mod frame_tests {
             cache_ttl: timeout,
             log_failures: false,
             access_log: false,
+            server_timing: false,
             metrics_token: None,
             signer: None,
             html_socket: None,

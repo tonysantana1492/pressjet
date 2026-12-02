@@ -16,6 +16,9 @@ All notable changes are listed here. The format follows
 
 ### Changed
 
+- **Breaking:** `Server-Timing` is sent only when `PRESSJET_SERVER_TIMING=1`. The Compose file
+  publishes the port on `127.0.0.1`, and `docs/self-hosting.md` describes the TLS reverse proxy
+  required for internet exposure. Base images are pinned by digest.
 - **Breaking:** The signing service records a signer's address in a receipt only when its source
   is authenticated. A connection from loopback with no trusted proxy now records
   `"ipAddress": null` and `"ipAddressSource": "unavailable"` instead of the loopback address.
