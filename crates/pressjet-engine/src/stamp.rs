@@ -96,11 +96,21 @@ pub fn stamp(
     request: &StampRequest<'_>,
     limits: &Limits,
 ) -> Result<Vec<u8>, StampError> {
+    stamp_with(pdf, request, limits, MAX_STAMP_IMAGES)
+}
+
+/// [`stamp`] with its own cap on the number of images, for callers that paint more than 32.
+pub(crate) fn stamp_with(
+    pdf: &[u8],
+    request: &StampRequest<'_>,
+    limits: &Limits,
+    max_images: usize,
+) -> Result<Vec<u8>, StampError> {
     let source = source::load(pdf, limits)?;
     if request.marks.is_empty() && request.watermark.is_none() {
         return Err(StampError::InvalidRequest);
     }
-    if request.marks.len() > MAX_STAMP_MARKS || request.images.len() > MAX_STAMP_IMAGES {
+    if request.marks.len() > MAX_STAMP_MARKS || request.images.len() > max_images {
         return Err(StampError::LimitExceeded);
     }
     if let Some(label) = request.watermark

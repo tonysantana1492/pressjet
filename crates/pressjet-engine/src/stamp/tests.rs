@@ -218,23 +218,23 @@ fn stamp_images(pdf: &[u8], images: &[&[u8]], marks: &[StampMark]) -> Vec<u8> {
 }
 
 /// Page 1 as `rasterize` draws it at `scale`.
-fn shown(pdf: &[u8], scale: f32) -> ::image::RgbaImage {
+pub(crate) fn shown(pdf: &[u8], scale: f32) -> ::image::RgbaImage {
     let preview =
         crate::raster::rasterize(pdf, Some(&serde_json::json!({"scale": scale})), &LIMITS).unwrap();
     ::image::load_from_memory(&preview.pages[0].png).unwrap().to_rgba8()
 }
 
-fn near(pixel: [u8; 4], colour: [u8; 4]) -> bool {
+pub(crate) fn near(pixel: [u8; 4], colour: [u8; 4]) -> bool {
     pixel.iter().zip(colour).all(|(&got, want)| got.abs_diff(want) <= 6)
 }
 
-fn pixel_at(image: &::image::RgbaImage, scale: f32, (x, y): (f32, f32)) -> [u8; 4] {
+pub(crate) fn pixel_at(image: &::image::RgbaImage, scale: f32, (x, y): (f32, f32)) -> [u8; 4] {
     image.get_pixel((x * scale) as u32, (y * scale) as u32).0
 }
 
 /// The box's centre shows `colour` and the points 3 points outside each edge's midpoint do not.
 #[track_caller]
-fn assert_box(
+pub(crate) fn assert_box(
     image: &::image::RgbaImage,
     scale: f32,
     (x, y, width, height): (f32, f32, f32, f32),

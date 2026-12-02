@@ -3,6 +3,7 @@
 
 mod canonical;
 mod chain;
+mod documents;
 mod error;
 mod fields;
 mod instant;
@@ -12,6 +13,7 @@ mod prepare;
 mod rules;
 
 pub use chain::{Effect, EffectKind, Event, EventKind, Transition, effects, verify};
+pub use documents::{MAX_SEAL_IMAGES, Sealed, seal};
 pub use error::EnvelopeError;
 pub use fields::{
     MAX_SIGNING_MARKS, MAX_SIGNING_PARTICIPANTS, SigningField, SigningMark, valid_signing_name,
@@ -33,6 +35,7 @@ mod tests {
     pub(crate) mod support;
 
     mod chain;
+    mod documents;
     mod foundations;
     mod prepare;
     mod rules;
