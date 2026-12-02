@@ -378,7 +378,7 @@ pub(crate) fn floats_for_integers(value: &Value) -> String {
     })
 }
 
-fn accept(envelope: &mut Envelope, index: usize, at: Instant) -> String {
+pub(crate) fn accept(envelope: &mut Envelope, index: usize, at: Instant) -> String {
     let revision_id = envelope.revision.id.clone();
     let pdf_sha256 = envelope.revision.pdf_sha256.clone();
     let envelope_id = envelope.envelope_id.clone();
@@ -471,4 +471,16 @@ pub(crate) fn four_events_with(keys: &KeyRing) -> (Envelope, Vec<Event>) {
 
 pub(crate) fn four_events() -> (Envelope, Vec<Event>) {
     four_events_with(&keys())
+}
+
+/// The signer at `position` accepts, built by hand until `decide` exists: the receipt is
+/// stored, the event appended, and the status becomes `finalizing` after the last signer.
+pub(crate) fn accepted(envelope: &mut Envelope, position: usize, at: Instant, keys: &KeyRing) {
+    let participant_id = envelope.participants[position].id.clone();
+    let receipt_id = accept(envelope, position, at);
+    if position + 1 == envelope.participants.len() {
+        envelope.status = Status::Finalizing;
+    }
+    let kind = EventKind::Accepted { participant_id, receipt_id };
+    chain::advance(envelope, kind, at, keys).unwrap();
 }

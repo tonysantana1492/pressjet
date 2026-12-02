@@ -9,6 +9,7 @@ mod instant;
 mod keys;
 mod model;
 mod prepare;
+mod rules;
 
 pub use chain::{Effect, EffectKind, Event, EventKind, Transition, effects, verify};
 pub use error::EnvelopeError;
@@ -22,6 +23,9 @@ pub use model::{
     SCHEMA_VERSION, Seal, Status, Voided,
 };
 pub use prepare::{FieldInput, Prepared, TemplateInput, prepare_pdf, prepare_template};
+pub use rules::{
+    CONSENT, CONSENT_VERSION, DEFAULT_LIFETIME_DAYS, PriorAcceptance, View, open, revoke, view,
+};
 
 #[cfg(test)]
 mod tests {
@@ -30,5 +34,6 @@ mod tests {
     mod chain;
     mod foundations;
     mod prepare;
+    mod rules;
     mod seal;
 }

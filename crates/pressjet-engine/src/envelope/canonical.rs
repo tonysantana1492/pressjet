@@ -121,7 +121,6 @@ pub(crate) fn seal_revision(revision: &mut Revision, keys: &KeyRing) -> Result<(
     Ok(())
 }
 
-#[allow(dead_code)]
 pub(crate) fn check_revision(revision: &Revision, keys: &KeyRing) -> Result<(), EnvelopeError> {
     check(keys, &revision.seal, REVISION_DOMAIN, &canonical(&UnsealedRevision(revision)))
 }

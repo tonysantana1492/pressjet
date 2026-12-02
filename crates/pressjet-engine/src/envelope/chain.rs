@@ -323,13 +323,11 @@ fn derive(domain: &[u8], parts: &[&[u8]]) -> String {
     URL_SAFE_NO_PAD.encode(&digest.finalize()[..24])
 }
 
-// The operations of the next tasks (open, decide, seal) are the callers of the items below.
-#[allow(dead_code)]
+// `receipt_id` is for `decide` (the next task); the others are used by `open` and `view`.
 pub(crate) fn envelope_id(revision_id: &str) -> String {
     derive(ENVELOPE_ID_DOMAIN, &[revision_id.as_bytes()])
 }
 
-#[allow(dead_code)]
 pub(crate) fn participant_id(envelope_id: &str, position: u32) -> String {
     derive(PARTICIPANT_ID_DOMAIN, &[envelope_id.as_bytes(), b"\0", position.to_string().as_bytes()])
 }
@@ -358,7 +356,6 @@ pub(crate) fn token(
 
 /// The participant a token names: the prefix is the envelope id and the token's hash is the
 /// stored `tokenSha256`. No key is needed.
-#[allow(dead_code)]
 pub(crate) fn participant_for_token<'e>(
     envelope: &'e Envelope,
     token: &str,
@@ -375,7 +372,6 @@ pub(crate) fn participant_for_token<'e>(
 /// as `prevHash`, the head moves to the event's hash and the envelope is sealed again with the
 /// current key. The caller changes status and other members first. On an error the envelope is
 /// left as it was.
-#[allow(dead_code)]
 pub(crate) fn advance(
     envelope: &mut Envelope,
     kind: EventKind,
