@@ -55,7 +55,7 @@
       </div>
     </fieldset>
     <label class="field">Your full name
-      <input type="text" id="name" autocomplete="name" maxlength="120">
+      <input type="text" id="name" autocomplete="name" maxlength="64">
     </label>
     <div id="draw-area">
       <canvas id="canvas" width="600" height="200" aria-label="Draw your signature here"></canvas>
@@ -214,9 +214,12 @@ for (const radio of document.querySelectorAll("input[name=mode]")) radio.addEven
 $("name").addEventListener("input", () => { $("typed").textContent = $("name").value; });
 
 async function send(action) {
-  const body = { action };
+  // Echo what this page showed, so the decision is bound to it: the server refuses a mismatch.
+  const body = { action, revisionId: view.revisionId, pdfSha256: view.pdfSha256,
+                 priorAcceptanceId: view.priorAcceptance ? view.priorAcceptance.receiptId : null };
   if (action === "accept") {
     body.name = $("name").value.trim();
+    body.consentVersion = view.consentVersion;
     body.consent = $("consent").checked;
     if (!body.name) { say("Enter your full name.", true); return; }
     if (!body.consent) { say("Confirm that you agree to sign.", true); return; }
@@ -236,6 +239,9 @@ async function send(action) {
 }
 $("accept").addEventListener("click", () => send("accept"));
 $("decline").addEventListener("click", () => { if (confirm("Decline to sign this agreement?")) send("decline"); });
+
+// Another signer's link opened in this tab changes only the fragment: start over with that token.
+window.addEventListener("hashchange", () => location.reload());
 
 load();
 </script>

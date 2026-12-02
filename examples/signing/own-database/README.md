@@ -14,8 +14,8 @@ You need Python 3.11 or later and a PressJet server that has the signing key rin
 certificate ([the guide](../../../docs/signing-library.md) says how to set one up).
 
 ```sh
-# 1. Install the SDK (or skip this and set PYTHONPATH=sdks/python/src, see below)
-pip install pressjet
+# 1. Use the SDK in this clone (it has no dependencies)
+export PYTHONPATH="$PWD/sdks/python/src"
 
 # 2. Point the app at your server
 export PRESSJET_URL=http://127.0.0.1:8080 PRESSJET_API_KEY=<a secret key that may use signing>
@@ -30,8 +30,8 @@ python examples/signing/own-database/app.py serve --port 8000
 #    console prints. After the second signature the owner page offers the sealed PDF.
 ```
 
-Without `pip`, run it from a clone of this repository:
-`PYTHONPATH=sdks/python/src python3 examples/signing/own-database/app.py serve --port 8000`.
+Step 1 uses the SDK in this repository because the signing calls are not in a released
+`pressjet` package yet. Once a release includes signing, `pip install pressjet` replaces it.
 
 The server's test key ring and certificate for local tries are `spec/fixtures/envelope/keys.json`
 (`PRESSJET_SIGNING_KEYS_FILE`) and `spec/fixtures/test-signer.p12` with the passphrase
@@ -61,16 +61,22 @@ already done).
 - **Files by hash.** The PDF, each drawn PNG, the sealed PDF and the evidence file.
 - **Effects after the save.** `invite` prints the signing link, `seal` seals and stores the files,
   `notifyCompletion` prints a line. Each effect id is recorded, and on start `serve` asks PressJet
-  for the effects each envelope still calls for, so a crash between saving and performing loses nothing.
+  for the effects each envelope still calls for (at start, every 30 seconds, and when a signer retries
+  a decision already saved), so a failed effect or a crash between saving and performing loses
+  nothing. A failed effect never turns a saved decision into an error.
+- **The decision is bound to what the signer saw.** The page sends back the revision, PDF digest,
+  consent version and prior acceptance from its own view, and PressJet refuses a mismatch.
 - **The token stays in the URL fragment** (`/sign/<id>#<token>`), so browsers do not send it to
   servers. The signer page posts it in request bodies to this app only.
 
 ## What to change for a real application
 
 - **Authentication.** The owner page and the downloads are open. Put your sign-in in front of
-  `/`, `/agreements` and `/download/...`, and tie each agreement to its owner.
-- **Email.** `App.invite` and the `notifyCompletion` branch of `App.perform` print instead of
-  sending. Send the link there, to that signer only; the token is a bearer secret.
+  `/`, `/agreements` and `/download/...`, and tie each agreement to its owner. Once sign-in uses
+  cookies, protect `POST /agreements` against CSRF with a token or an `Origin` check.
+- **Email.** Printing signing links to the console is for this demo only: a link is a bearer
+  secret and the console is not a delivery channel. `App.invite` and the `notifyCompletion` branch
+  of `App.perform_one` print instead of sending. Send the link there, to that signer only; the token is a bearer secret.
 - **Your own database.** Replace `Store` with your own tables, keeping its five behaviours:
   insert if absent, update if the version matches (and report whether a row changed), append events
   in the same transaction, store by hash, and load by id. For PostgreSQL or MySQL, treat a

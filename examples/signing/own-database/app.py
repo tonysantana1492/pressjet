@@ -26,6 +26,7 @@ import struct
 import sys
 import tempfile
 import threading
+import time
 import urllib.error
 import urllib.request
 import zlib
@@ -41,6 +42,7 @@ HERE = Path(__file__).resolve().parent
 SAMPLE_PDF = HERE / "sample.pdf"
 SIGNER_PAGE = HERE / "signer.html"
 MAX_UPLOAD = 10 * 2**20
+MAX_NAME = 64
 RASTER_SCALE = 1.25  # pixels per point; the signer page places boxes by percentages of the page
 
 # Two signature boxes in the blank space near the bottom of page 1 (points from the top-left).
@@ -95,6 +97,11 @@ class Store:
         for event in events:
             self.db.execute("INSERT INTO events(envelope_id, seq, body) VALUES (?, ?, ?)",
                             (envelope_id, event["seq"], json.dumps(event)))
+
+    # Transactions: `with self.db:` commits on success and rolls back on an exception. Python's
+    # sqlite3 opens the transaction implicitly at the first INSERT/UPDATE, so the envelope write and
+    # the events appended after it commit together or not at all. SQLite allows one writer at a
+    # time, which is enough here; on another database use an explicit transaction.
 
     def insert_if_absent(self, transition: pressjet.Transition, title: str) -> bool:
         """Contract 1, for a new envelope: save it only if none exists. Events go in the same
@@ -175,7 +182,9 @@ class App:
         self.db_path = db_path
         self.public_url = public_url.rstrip("/")
         self.log = log
-        self.links: dict[str, str] = {}  # the last signing link printed for each email
+        # Only the self-test sets this, to read the links it would otherwise get by email. `serve`
+        # keeps no token in memory.
+        self.on_link: Callable[[str, str], None] | None = None
         self.rasters: dict[str, pressjet.Raster] = {}
         self.lock = threading.Lock()  # only guards the small in-memory caches above
         Store.init(db_path)
@@ -196,9 +205,14 @@ class App:
                 if envelope is None:
                     raise Refused(404, "This agreement does not exist.", "not_found")
                 result, transition = call(envelope)
-                if transition is None:  # nothing to store: an identical decision, or nothing to do
+                if transition is None:
+                    # Nothing to store: an identical repeat, or nothing to do. A repeat is also the
+                    # signer's retry after an effect failed, so do what the envelope still calls for.
+                    self.perform_pending(envelope_id, envelope)
                     return result
                 if store.update_if_version(transition, envelope["version"]):
+                    # Saved. A failing effect must not turn the saved decision into an error: it
+                    # is logged, and `recover` (or a retry) performs it later.
                     self.perform(envelope_id, transition.effects)
                     return result
             finally:
@@ -207,32 +221,49 @@ class App:
 
     # -- effects: what the application owes --------------------------------------------------
 
+    def perform_pending(self, envelope_id: str, envelope: Any) -> None:
+        """Perform what PressJet says the stored envelope still calls for. Never raises."""
+        try:
+            self.perform(envelope_id, self.client.signing.effects(envelope))
+        except Exception as error:
+            self.log(f"[effects] {envelope_id}: could not list the effects: {type(error).__name__}: {error}")
+
     def perform(self, envelope_id: str, effects: list[pressjet.Effect]) -> None:
+        """Perform each effect not yet done. A failure is logged (never with a token) and the next
+        effect still runs; the failed one is retried by `recover` or by the signer's retry."""
         for effect in effects:
-            store = self.store()
             try:
-                if store.performed(effect["effectId"]):
-                    continue
-                kind = effect["kind"]
-                if kind == "invite":
-                    self.invite(effect)
-                elif kind == "seal":
-                    self.seal(envelope_id)
-                elif kind == "notifyCompletion":
-                    self.log(f"[effect] notifyCompletion: tell {effect['email']} "
-                             f"({effect['role']}) the agreement is complete")
-                else:
-                    continue  # an effect kind this app does not know: leave it for a later version
-                store.mark_performed(effect["effectId"])
-            finally:
-                store.close()
+                self.perform_one(envelope_id, effect)
+            except Exception as error:
+                self.log(f"[effect failed] {effect.get('kind')} for {envelope_id}: "
+                         f"{type(error).__name__}: {error}")
+
+    def perform_one(self, envelope_id: str, effect: pressjet.Effect) -> None:
+        store = self.store()
+        try:
+            if store.performed(effect["effectId"]):
+                return
+            kind = effect["kind"]
+            if kind == "invite":
+                self.invite(effect)
+            elif kind == "seal":
+                self.seal(envelope_id)
+            elif kind == "notifyCompletion":
+                self.log(f"[effect] notifyCompletion: tell {effect['email']} "
+                         f"({effect['role']}) the agreement is complete")
+            else:
+                return  # an effect kind this app does not know: leave it for a later version
+            store.mark_performed(effect["effectId"])
+        finally:
+            store.close()
 
     def invite(self, effect: pressjet.Effect) -> None:
         """A real application emails this. The token is a secret for that signer only, so it goes
         in the URL fragment: browsers do not send it to servers, logs or Referer headers."""
         envelope_id = effect["token"].split(".", 1)[0]
         link = f"{self.public_url}/sign/{envelope_id}#{effect['token']}"
-        self.links[effect["email"]] = link
+        if self.on_link is not None:
+            self.on_link(effect["email"], link)
         self.log(f"[effect] invite {effect['email']} ({effect['role']}): {link}")
 
     def seal(self, envelope_id: str) -> None:
@@ -270,10 +301,7 @@ class App:
                 envelope = store.load(envelope_id)
             finally:
                 store.close()
-            try:
-                self.perform(envelope_id, self.client.signing.effects(envelope))
-            except (APIError, pressjet.PressjetError) as error:
-                self.log(f"[recover] {envelope_id}: {error}")
+            self.perform_pending(envelope_id, envelope)
 
     # -- owner side ---------------------------------------------------------------------------
 
@@ -338,26 +366,41 @@ class App:
             except (binascii.Error, ValueError):
                 raise Refused(400, "The drawn signature is not valid.", "signature_image_invalid") from None
 
+        # The decision is bound to what the signer saw: the page echoes the values of its own view
+        # and they go to PressJet unchanged. PressJet refuses a decision whose revision, PDF digest,
+        # consent version or prior acceptance differ from the envelope's. The reload-and-repeat loop
+        # in `advance` is for version conflicts only; it never refreshes these values.
+        seen = {key: body.get(key) for key in ("revisionId", "pdfSha256")}
+        if not all(isinstance(value, str) and value for value in seen.values()):
+            raise Refused(400, "The page did not say which document it showed.", "view_missing")
+        prior = body.get("priorAcceptanceId")
+        if prior is not None and not isinstance(prior, str):
+            raise Refused(400, "The earlier signature is not valid.", "prior_invalid")
+        decision: pressjet.Decision = {
+            "action": action,
+            "revisionId": seen["revisionId"],
+            "pdfSha256": seen["pdfSha256"],
+            "priorAcceptanceId": prior,
+            "consent": action == "accept" and body.get("consent") is True,
+        }
+        if action == "accept":
+            name = str(body.get("name", "")).strip()
+            if not 1 <= len(name) <= MAX_NAME:
+                raise Refused(400, f"Enter your full name, up to {MAX_NAME} characters.", "name_invalid")
+            decision["name"] = name
+            version = body.get("consentVersion")
+            if not isinstance(version, str) or not version:
+                raise Refused(400, "The page did not say which consent it showed.", "view_missing")
+            decision["consentVersion"] = version
+        if image is not None:
+            # Keep the drawn PNG by hash before saving the envelope that mentions it.
+            store = self.store()
+            try:
+                store.put_file(image)
+            finally:
+                store.close()
+
         def call(envelope: Any) -> tuple[pressjet.Receipt, pressjet.Transition | None]:
-            view = self.client.signing.view(envelope, token)
-            prior = view.get("priorAcceptance")
-            decision: pressjet.Decision = {
-                "action": action,
-                "revisionId": view["revisionId"],
-                "pdfSha256": view["pdfSha256"],
-                "priorAcceptanceId": prior["receiptId"] if prior else None,
-                "consent": action == "accept" and body.get("consent") is True,
-            }
-            if action == "accept":
-                decision["name"] = str(body.get("name", "")).strip()
-                decision["consentVersion"] = view["consentVersion"]
-            if image is not None:
-                # Keep the drawn PNG by hash before saving the envelope that mentions it.
-                store = self.store()
-                try:
-                    store.put_file(image)
-                finally:
-                    store.close()
             decided = self.client.signing.decide(
                 envelope, token, decision,
                 client={"ipAddress": ip_address, "userAgent": user_agent},
@@ -495,8 +538,15 @@ def make_handler(app: App) -> type[BaseHTTPRequestHandler]:
         def send_json(self, status: int, value: Any) -> None:
             self.send(status, json.dumps(value).encode(), "application/json")
 
-        def read_body(self, limit: int) -> bytes:
-            length = int(self.headers.get("Content-Length") or 0)
+        def read_body(self, limit: int, required: bool = False) -> bytes:
+            header = self.headers.get("Content-Length")
+            if header is None:
+                if required:
+                    raise Refused(411, "The request has no Content-Length.", "length_required")
+                return b""
+            if not header.isascii() or not header.isdigit():  # an integer >= 0
+                raise Refused(400, "The Content-Length is not valid.", "length_invalid")
+            length = int(header)
             if length > limit:
                 raise Refused(413, "That file is too large for this example.", "too_large")
             return self.rfile.read(length)
@@ -521,6 +571,16 @@ def make_handler(app: App) -> type[BaseHTTPRequestHandler]:
                 self.send_json(status, {"error": error.code, "message": error.detail or error.title})
             except pressjet.PressjetError as error:
                 self.send_json(502, {"error": "pressjet_unreachable", "message": str(error)})
+            except Exception as error:
+                # Anything else (a bug, a database error): log it here, answer a fixed message and
+                # keep the connection from dropping. Never put the cause in the answer.
+                app.log(f"[error] {self.command} {self.path.split('?', 1)[0]}: "
+                        f"{type(error).__name__}: {error}")
+                try:
+                    self.send_json(500, {"error": "internal_error",
+                                         "message": "Something went wrong. Try again."})
+                except OSError:
+                    pass
 
         # -- routes --
         def do_GET(self) -> None:
@@ -564,7 +624,7 @@ def make_handler(app: App) -> type[BaseHTTPRequestHandler]:
                 raise Refused(404, "Not found.", "not_found")
 
         def create(self) -> None:
-            body = self.read_body(MAX_UPLOAD + 100_000)
+            body = self.read_body(MAX_UPLOAD + 100_000, required=True)
             fields = parse_multipart(self.headers.get("Content-Type", ""), body)
             filename, pdf = fields.get("pdf", ("", b""))
             title = filename or "sample.pdf"
@@ -594,6 +654,13 @@ def make_handler(app: App) -> type[BaseHTTPRequestHandler]:
                 self.send_json(200, {"receipt": receipt})
 
     return Handler
+
+
+def recover_forever(app: App, every: float = 30.0) -> None:
+    """Perform effects that failed or were lost to a crash, while `serve` runs."""
+    while True:
+        time.sleep(every)
+        app.recover()
 
 
 def serve(app: App, host: str, port: int) -> ThreadingHTTPServer:
@@ -660,39 +727,58 @@ def post_json(url: str, value: dict[str, Any]) -> tuple[int, bytes]:
 
 
 def run_flow(client: pressjet.Client, app: App, base: str, db_path: str, out: Path) -> None:
-    # 1. The owner uploads a PDF and names two signers (a multipart form, as the page sends it).
-    pdf = SAMPLE_PDF.read_bytes()
-    boundary = "----own-database-self-test"
-    parts = []
-    for name, value, filename in (("pdf", pdf, "sample.pdf"), ("email1", b"ana@example.test", None),
-                                  ("email2", b"luis@example.test", None)):
-        disposition = f'form-data; name="{name}"' + (f'; filename="{filename}"' if filename else "")
-        parts.append(f"--{boundary}\r\nContent-Disposition: {disposition}\r\n\r\n".encode() + value + b"\r\n")
-    form = b"".join(parts) + f"--{boundary}--\r\n".encode()
-    request = urllib.request.Request(
-        base + "/agreements", form, method="POST",
-        headers={"Content-Type": f"multipart/form-data; boundary={boundary}"})
+    links: dict[tuple[str, str], str] = {}  # (envelope id, email) -> signing link
+
+    def on_link(email: str, link: str) -> None:
+        links[(link.split("/sign/", 1)[1].split("#", 1)[0], email)] = link
+
+    app.on_link = on_link
 
     class NoRedirect(urllib.request.HTTPRedirectHandler):
         def redirect_request(self, *args: Any, **kwargs: Any) -> None:
             return None
 
-    try:
-        urllib.request.build_opener(NoRedirect).open(request, timeout=60)
-        raise SelfTestFailed("creating the agreement did not redirect")
-    except urllib.error.HTTPError as error:
-        expect(error.code == 303, f"creating the agreement answered {error.code}")
+    def create_agreement(email1: bytes, email2: bytes) -> str:
+        """The owner uploads a PDF and names two signers (a multipart form, as the page sends it)."""
+        boundary = "----own-database-self-test"
+        parts = []
+        for name, value, filename in (("pdf", SAMPLE_PDF.read_bytes(), "sample.pdf"),
+                                      ("email1", email1, None), ("email2", email2, None)):
+            disposition = f'form-data; name="{name}"' + (f'; filename="{filename}"' if filename else "")
+            parts.append(f"--{boundary}\r\nContent-Disposition: {disposition}\r\n\r\n".encode() + value + b"\r\n")
+        form = b"".join(parts) + f"--{boundary}--\r\n".encode()
+        request = urllib.request.Request(
+            base + "/agreements", form, method="POST",
+            headers={"Content-Type": f"multipart/form-data; boundary={boundary}"})
+        try:
+            urllib.request.build_opener(NoRedirect).open(request, timeout=60)
+            raise SelfTestFailed("creating the agreement did not redirect")
+        except urllib.error.HTTPError as error:
+            expect(error.code == 303, f"creating the agreement answered {error.code}")
+        store = app.store()
+        try:
+            return store.agreements()[0][0]
+        finally:
+            store.close()
 
-    store = app.store()
-    envelope_id = store.agreements()[0][0]
-    store.close()
-    expect(set(app.links) == {"ana@example.test"}, "only the first signer is invited at first")
+    envelope_id = create_agreement(b"ana@example.test", b"luis@example.test")
+    expect({email for (_, email) in links} == {"ana@example.test"}, "only the first signer is invited at first")
 
     def signer(email: str) -> tuple[str, str]:
-        link = app.links[email]
+        link = links[(envelope_id, email)]
         fragment = link.split("#", 1)[1]
         expect(link.startswith(f"{base}/sign/{envelope_id}#"), "the link carries the token in the fragment")
         return link, fragment
+
+    def seen(token: str) -> dict[str, Any]:
+        """What the signer page echoes back: the values of its own view."""
+        status, body = post_json(f"{base}/api/view/{envelope_id}", {"token": token})
+        expect(status == 200, f"view answered {status}")
+        view = json.loads(body)
+        prior = view.get("priorAcceptance")
+        return {"token": token, "revisionId": view["revisionId"], "pdfSha256": view["pdfSha256"],
+                "consentVersion": view["consentVersion"],
+                "priorAcceptanceId": prior["receiptId"] if prior else None}
 
     # 2. Signer 1 follows the link: view, page image, then a drawn signature.
     _, token = signer("ana@example.test")
@@ -703,9 +789,18 @@ def run_flow(client: pressjet.Client, app: App, base: str, db_path: str, out: Pa
     status, _ = post_json(f"{base}/api/view/{envelope_id}", {"token": token[:-3] + "xyz"})
     expect(400 <= status < 500, "a wrong token was not refused")
     drawn = png_rgba(600, 200)
-    status, body = post_json(f"{base}/api/decide/{envelope_id}", {
-        "token": token, "action": "accept", "name": "Ana Ruiz", "consent": True,
-        "signatureImage": base64.b64encode(drawn).decode()})
+    drawn_body = seen(token) | {"action": "accept", "name": "Ana Ruiz", "consent": True,
+                                "signatureImage": base64.b64encode(drawn).decode()}
+    # A token is good for its own envelope only: another agreement's URL refuses it.
+    other_id = create_agreement(b"eva@example.test", b"omar@example.test")
+    status, _ = post_json(f"{base}/api/view/{other_id}", {"token": token})
+    expect(400 <= status < 500, f"a token of one envelope was accepted on another ({status})")
+    status, _ = post_json(f"{base}/api/decide/{other_id}", drawn_body)
+    expect(400 <= status < 500, f"a decision with a token of another envelope was accepted ({status})")
+    # The decision is bound to what the signer saw: a stale digest is refused, nothing is stored.
+    status, _ = post_json(f"{base}/api/decide/{envelope_id}", drawn_body | {"pdfSha256": "0" * 64})
+    expect(400 <= status < 500, f"a decision for a document the signer did not see was accepted ({status})")
+    status, body = post_json(f"{base}/api/decide/{envelope_id}", drawn_body)
     expect(status == 200, f"signer 1's decision answered {status}: {body[:200]!r}")
     receipt_one = json.loads(body)["receipt"]
     expect(receipt_one["ipAddress"] == "127.0.0.1" and receipt_one["userAgent"] == "own-database-self-test/1",
@@ -714,12 +809,11 @@ def run_flow(client: pressjet.Client, app: App, base: str, db_path: str, out: Pa
            "the receipt names another image")
 
     # 3. The invitation of the second signer was performed by the effect.
-    expect(set(app.links) == {"ana@example.test", "luis@example.test"}, "the second signer was not invited")
+    expect({e for (i, e) in links if i == envelope_id} == {"ana@example.test", "luis@example.test"},
+           "the second signer was not invited")
 
     # 4. A lost response: signer 1's identical request again answers the same receipt.
-    status, body = post_json(f"{base}/api/decide/{envelope_id}", {
-        "token": token, "action": "accept", "name": "Ana Ruiz", "consent": True,
-        "signatureImage": base64.b64encode(drawn).decode()})
+    status, body = post_json(f"{base}/api/decide/{envelope_id}", drawn_body)
     expect(status == 200 and json.loads(body)["receipt"] == receipt_one, "a repeated decision changed the receipt")
     store = app.store()
     expect(len(store.events(envelope_id)) == 2, "a repeated decision appended events")
@@ -727,8 +821,8 @@ def run_flow(client: pressjet.Client, app: App, base: str, db_path: str, out: Pa
 
     # 5. Signer 2 types a name.
     _, token_two = signer("luis@example.test")
-    status, body = post_json(f"{base}/api/decide/{envelope_id}", {
-        "token": token_two, "action": "accept", "name": "Luis Prado", "consent": True})
+    status, body = post_json(f"{base}/api/decide/{envelope_id}", seen(token_two) | {
+        "action": "accept", "name": "Luis Prado", "consent": True})
     expect(status == 200, f"signer 2's decision answered {status}: {body[:200]!r}")
     receipt_two = json.loads(body)["receipt"]
     expect("signatureImageSha256" not in receipt_two, "a typed name has no image")
@@ -801,6 +895,7 @@ def main() -> int:
     app = App(client, args.db, public_url)
     app.recover()
     httpd = serve(app, args.host, args.port)
+    threading.Thread(target=recover_forever, args=(app,), daemon=True).start()
     print(f"Owner page: http://{args.host}:{args.port}/   (database: {args.db})", flush=True)
     print("Signing links appear here when an agreement is created. Ctrl+C stops the app.", flush=True)
     try:
