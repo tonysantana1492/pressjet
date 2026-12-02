@@ -2,6 +2,7 @@
 //! inline content become text with nested spans, and lists, tables, grids and page margin boxes
 //! become the views that lay them out the way a browser prints them.
 
+use std::cell::OnceCell;
 use std::collections::{HashMap, HashSet};
 
 use serde_json::{Map, Value, json};
@@ -593,6 +594,47 @@ pub struct Context<'a> {
     pub anchor_ids: HashMap<&'a str, usize>,
     pub placed_floats: HashSet<usize>,
     pub svg_pixels_remaining: u32,
+    /// For each element, how many of its earlier siblings are list items; counted when the
+    /// first list item is numbered.
+    pub list_items_before: OnceCell<Vec<usize>>,
+}
+
+/// For each element, how many of its earlier siblings have `display: list-item`, in one pass over
+/// the children of each element.
+fn list_items_before(elements: &[Element], computed: &[Computed]) -> Vec<usize> {
+    let mut before = vec![0; elements.len()];
+
+    for element in elements {
+        let mut items = 0;
+
+        for child in &element.children {
+            crate::work::add(1);
+            if let Child::Element(child) = child {
+                before[*child] = items;
+                if computed[*child].display() == "list-item" {
+                    items += 1;
+                }
+            }
+        }
+    }
+
+    before
+}
+
+/// The first way of counting a list item's earlier siblings, which reads all of them for each
+/// item; kept to check that [`list_items_before`] counts the same.
+#[cfg(test)]
+fn list_items_before_quadratic(elements: &[Element], computed: &[Computed], index: usize) -> usize {
+    let Some(parent) = elements[index].parent else { return 0 };
+
+    elements[parent]
+        .children
+        .iter()
+        .filter(|child| {
+            matches!(child, Child::Element(child)
+                if *child < index && computed[*child].display() == "list-item")
+        })
+        .count()
 }
 
 /// Gets element text without markup or script/style content.
@@ -2215,18 +2257,9 @@ impl Context<'_> {
             .attribute("start")
             .and_then(|value| value.parse().ok())
             .unwrap_or(1);
-        let before = self.elements[parent]
-            .children
-            .iter()
-            .filter_map(|child| match child {
-                Child::Element(child)
-                    if *child < index && self.style_of(*child).display() == "list-item" =>
-                {
-                    Some(())
-                }
-                _ => None,
-            })
-            .count();
+        let before = self
+            .list_items_before
+            .get_or_init(|| list_items_before(self.elements, self.computed))[index];
 
         start + before
     }
@@ -3090,5 +3123,44 @@ fn has_visible_text(value: &Value) -> bool {
             .and_then(Value::as_array)
             .is_some_and(|children| children.iter().any(has_visible_text)),
         _ => false,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Computed, list_items_before, list_items_before_quadratic};
+    use crate::dom::parse;
+
+    #[test]
+    fn list_item_counts_match_the_quadratic_count() {
+        let items: String = (0..2_000)
+            .map(|number| match number % 5 {
+                0 => "<li>a</li>".to_owned(),
+                1 => "<li class=block>b</li>".to_owned(),
+                2 => "<p class=item>c</p> text ".to_owned(),
+                3 => format!("<li value={number}><ol><li>d<li>e</ol></li>"),
+                _ => "<div>f</div>".to_owned(),
+            })
+            .collect();
+        let (elements, _) = parse(&format!("<ol start=4>{items}</ol>")).expect("parses");
+        let computed: Vec<Computed> = elements
+            .iter()
+            .map(|element| {
+                let item = (element.name == "li" && element.attribute("class") != Some("block"))
+                    || element.attribute("class") == Some("item");
+                let mut style = Computed::default();
+
+                style
+                    .values
+                    .insert("display".into(), if item { "list-item" } else { "block" }.to_owned());
+                style
+            })
+            .collect();
+        let before = list_items_before(&elements, &computed);
+
+        assert!(elements.len() > 2_500);
+        for (index, count) in before.iter().enumerate() {
+            assert_eq!(*count, list_items_before_quadratic(&elements, &computed, index), "{index}");
+        }
     }
 }

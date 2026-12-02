@@ -1,14 +1,14 @@
 //! The document as html5ever parses it, flattened into a list of elements.
 
 use std::borrow::Cow;
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use html5ever::serialize::{SerializeOpts, TraversalScope, serialize};
 use html5ever::tendril::{StrTendril, TendrilSink};
 use html5ever::tree_builder::{ElementFlags, NodeOrText, Quirks, QuirksMode, TreeSink};
 use html5ever::{Attribute, ExpandedName, ParseOpts, QualName, parse_document};
-use markup5ever_rcdom::{Handle, NodeData, RcDom, SerializableHandle};
+use markup5ever_rcdom::{Handle, Node, NodeData, RcDom, SerializableHandle};
 
 /// A child of an element: another element, by index, or text.
 #[derive(Clone, Debug)]
@@ -183,7 +183,15 @@ impl TreeSink for GuardedDom {
     ) {
         let node = Self::attached(&child);
 
-        self.dom.append_based_on_parent_node(element, previous, child);
+        // As `RcDom` does, but through this sink's own `append_before_sibling`.
+        let parent = element.parent.take();
+        let has_parent = parent.is_some();
+        element.parent.set(parent);
+        if has_parent {
+            insert_before_sibling(element, child);
+        } else {
+            self.dom.append(previous, child);
+        }
         if let Some(node) = node {
             self.check(&node);
         }
@@ -221,7 +229,7 @@ impl TreeSink for GuardedDom {
     fn append_before_sibling(&self, sibling: &Handle, child: NodeOrText<Handle>) {
         let node = Self::attached(&child);
 
-        self.dom.append_before_sibling(sibling, child);
+        insert_before_sibling(sibling, child);
         if let Some(node) = node {
             self.check(&node);
         }
@@ -241,7 +249,7 @@ impl TreeSink for GuardedDom {
     }
 
     fn remove_from_parent(&self, target: &Handle) {
-        self.dom.remove_from_parent(target);
+        remove_from_parent(target);
     }
 
     fn reparent_children(&self, node: &Handle, new_parent: &Handle) {
@@ -272,6 +280,65 @@ impl TreeSink for GuardedDom {
     fn maybe_clone_an_option_into_selectedcontent(&self, option: &Handle) {
         self.dom.maybe_clone_an_option_into_selectedcontent(option);
     }
+}
+
+/// The parent of a node and the node's place among the parent's children.
+///
+/// `RcDom` finds the place by searching from the first child, though the tree builder mostly
+/// inserts and removes next to the newest children (content moved in front of the table being
+/// built, an element the adoption agency moves). This search works in from both ends at once:
+/// at most twice `RcDom`'s comparisons, few when the node is near either end. A node sits once
+/// among its parent's children, so both find the same place.
+fn parent_and_index(target: &Handle) -> Option<(Handle, usize)> {
+    let weak = target.parent.take()?;
+    let parent = weak.upgrade().expect("a parent outlives its children");
+
+    target.parent.set(Some(weak));
+    let index = {
+        let children = parent.children.borrow();
+        let last = children.len().saturating_sub(1);
+        let mut steps = 0;
+        let found = (0..children.len().div_ceil(2)).find_map(|step| {
+            steps += 1;
+            [last - step, step].into_iter().find(|&index| Rc::ptr_eq(&children[index], target))
+        });
+
+        crate::work::add(steps);
+        found.expect("a node is among its parent's children")
+    };
+
+    Some((parent, index))
+}
+
+fn remove_from_parent(target: &Handle) {
+    if let Some((parent, index)) = parent_and_index(target) {
+        parent.children.borrow_mut().remove(index);
+        target.parent.set(None);
+    }
+}
+
+/// `RcDom::append_before_sibling`, with the place found by [`parent_and_index`].
+fn insert_before_sibling(sibling: &Handle, child: NodeOrText<Handle>) {
+    let (parent, index) =
+        parent_and_index(sibling).expect("the tree builder inserts next to an attached node");
+    let child = match child {
+        NodeOrText::AppendText(text) => {
+            // Text right after a text node joins it.
+            if index > 0
+                && let NodeData::Text { contents } = &parent.children.borrow()[index - 1].data
+            {
+                contents.borrow_mut().push_slice(&text);
+                return;
+            }
+            Node::new(NodeData::Text { contents: RefCell::new(text) })
+        }
+        NodeOrText::AppendNode(node) => node,
+    };
+
+    // As in `RcDom`, the place is found before the child leaves its old parent.
+    remove_from_parent(&child);
+    child.parent.set(Some(Rc::downgrade(&parent)));
+    parent.children.borrow_mut().insert(index, child);
 }
 
 /// Reads the markup in chunks and stops as soon as either guard trips. Also returns how many
@@ -334,11 +401,13 @@ fn visit_all(roots: Vec<Handle>, elements: &mut Vec<Element>) -> Result<(), Refu
                     return Err(Refusal::TooDeep);
                 }
                 let index = elements.len();
-                let previous =
-                    elements[parent].children.iter().rev().find_map(|child| match child {
+                let previous = elements[parent].children.iter().rev().find_map(|child| {
+                    crate::work::add(1);
+                    match child {
                         Child::Element(index) => Some(*index),
                         Child::Text(_) => None,
-                    });
+                    }
+                });
                 let mut attributes: Vec<(String, String)> = attrs
                     .borrow()
                     .iter()
@@ -440,7 +509,43 @@ fn svg_title(handle: &Handle) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
+    use html5ever::serialize::{SerializeOpts, serialize};
+    use html5ever::tendril::TendrilSink;
+    use html5ever::{ParseOpts, parse_document};
+    use markup5ever_rcdom::{RcDom, SerializableHandle};
+
     use super::{Refusal, build_tree, node_budget};
+
+    fn serialized(dom: &RcDom) -> String {
+        let mut bytes = Vec::new();
+        let document = SerializableHandle::from(dom.document.clone());
+
+        serialize(&mut bytes, &document, SerializeOpts::default()).expect("serializes");
+        String::from_utf8(bytes).expect("utf-8")
+    }
+
+    #[test]
+    fn moved_content_lands_where_rcdom_puts_it() {
+        // Content moved in front of a table, joined to the text before it, and elements the
+        // adoption agency moves between parents.
+        let samples = [
+            "<table>x<td>a</td>y<b>z</b>w</table>tail",
+            "<table><br>x<table><br>y<tr>z</table>",
+            "<p>a<table>b<i>c</i>d<tr><td>e</td>f</tr>g</table>h",
+            "<b><i><div><span></b>x</i>y</div>",
+            "<a><p>1<a>2</a>3</p></a><table><a>4<td>5</a></table>",
+            "<div><b>a<p>b</b>c</p><table>d<b>e<tr><td>f</b>g</table></div>",
+        ];
+
+        for sample in samples {
+            let html = sample.repeat(20);
+            let reference =
+                parse_document(RcDom::default(), ParseOpts::default()).one(html.as_str());
+            let guarded = build_tree(&html).0.expect("parses");
+
+            assert_eq!(serialized(&guarded), serialized(&reference), "{sample}");
+        }
+    }
 
     #[test]
     fn deep_markup_stops_the_parser_long_before_the_end() {

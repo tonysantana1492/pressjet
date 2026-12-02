@@ -16,6 +16,32 @@ mod dom;
 mod selectors;
 mod svg;
 
+/// Units of work done by the passes over an element's children, so tests can check that this
+/// work grows with the number of siblings and not with its square. Counted only in tests.
+#[cfg(test)]
+mod work {
+    use std::cell::Cell;
+
+    thread_local! {
+        static UNITS: Cell<u64> = const { Cell::new(0) };
+    }
+
+    pub fn add(units: usize) {
+        UNITS.with(|counted| counted.set(counted.get() + units as u64));
+    }
+
+    /// The units counted on this thread since the last call.
+    pub fn take() -> u64 {
+        UNITS.with(|counted| counted.replace(0))
+    }
+}
+
+#[cfg(not(test))]
+mod work {
+    #[inline(always)]
+    pub fn add(_: usize) {}
+}
+
 use std::collections::HashMap;
 
 use serde_json::{Map, Value, json};
@@ -342,6 +368,7 @@ pub fn compile_with_images(
         anchor_ids,
         placed_floats: Default::default(),
         svg_pixels_remaining: 8_000_000,
+        list_items_before: Default::default(),
     };
     let mut children = margin_boxes(&pages, &page, root_size, &computed, html_index, &mut context);
 
@@ -1063,6 +1090,69 @@ mod tests {
         );
         assert!(all(&body, &|node| node["properties"]["style"]["orphans"] == 3).len() == 1);
         assert!(codes.iter().any(|code| code.starts_with("ignored_css: the property box-shadow")));
+    }
+
+    #[test]
+    fn work_on_siblings_grows_linearly() {
+        let shapes = [
+            ("", "<p>", ""),
+            ("", "<br>", ""),
+            ("", "<table></table>", ""),
+            ("", "<table></table><br>", ""),
+            ("", "<table><br>", ""),
+            ("", "<table>x", ""),
+            ("<ol start=3>", "<li>a<li value=7>b<div>c</div>", "</ol>"),
+            (
+                "<style>p:nth-child(2n+1), p:last-of-type, b:nth-last-of-type(3), p:not(.x) \
+                 { color: red }</style>",
+                "<p class=x>a<b>b</b></p><b>c</b>",
+                "",
+            ),
+        ];
+
+        let mut superlinear = Vec::new();
+
+        for (head, unit, tail) in shapes {
+            let units = |count: usize| {
+                let html = format!("{head}{}{tail}", unit.repeat(count));
+
+                crate::work::take();
+                compiled(&html);
+                crate::work::take()
+            };
+            let (small, large) = (units(500), units(2_000));
+
+            if large > small * 5 {
+                superlinear.push(format!("{unit}: {small} units for 500, {large} for 2 000"));
+            }
+        }
+
+        assert!(superlinear.is_empty(), "{superlinear:#?}");
+    }
+
+    #[test]
+    fn list_numbers_match() {
+        // The number of an item is its `value`, or its list's `start` plus the list items before
+        // it; `reversed` is not read.
+        let (body, _) = compiled(
+            "<ol><li>a<li>b<li>c</ol>
+             <ol start=5><li>a<li value=20>b<li>c<div>not an item</div><li>d</ol>
+             <ol start=3 reversed><li>a<li>b<li value=x>c</ol>
+             <ol><li>a<li style='display: block'>b<p style='display: list-item'>c</p><li>d</ol>
+             <ol start=2><li>a<li><ol start=9><li>inner<li>inner</ol><li>c</ol>",
+        );
+        let numbers: Vec<&str> = all(&body, &|node| node["properties"]["role"] == "label")
+            .iter()
+            .filter_map(|label| label["children"][0].as_str())
+            .collect();
+
+        assert_eq!(
+            numbers,
+            [
+                "1.", "2.", "3.", "5.", "20.", "7.", "8.", "3.", "4.", "5.", "1.", "1.", "2.",
+                "2.", "3.", "9.", "10.", "4."
+            ]
+        );
     }
 
     #[test]
