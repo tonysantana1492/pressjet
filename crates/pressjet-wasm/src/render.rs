@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::io::{self, Read, Write};
 
 use pressjet_engine::{Limits, generate_request};
@@ -16,8 +17,14 @@ pub fn render(html: bool) -> Result<(), Box<dyn std::error::Error>> {
     })?;
     let body = if html {
         let fields = value.as_object().ok_or("HTML request must be an object")?;
-        let compiled = pressjet_html::compile(fields, &pressjet_engine::font_families())
-            .map_err(|errors| serde_json::Value::Array(errors.to_json()).to_string())?;
+        // The parser and the style budget stop at what a document within the node limit holds.
+        let compiled = pressjet_html::compile_with_node_limit(
+            fields,
+            &pressjet_engine::font_families(),
+            &HashMap::new(),
+            limits.maximum_nodes,
+        )
+        .map_err(|errors| serde_json::Value::Array(errors.to_json()).to_string())?;
         if !compiled.diagnostics.list.is_empty() {
             eprintln!("{}", serde_json::Value::Array(compiled.diagnostics.to_json()));
         }

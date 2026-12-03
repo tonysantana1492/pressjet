@@ -951,13 +951,24 @@ async fn serve(config: Arc<Config>, keys: KeyRing) -> std::io::Result<()> {
         tokio::spawn(watch_keys(app.clone(), path.clone()));
     }
 
+    let unauthenticated = matches!(config.authentication, Authentication::Disabled { .. });
+
     if config.unauthenticated_signing() {
         eprintln!(
             "pressjet: authentication is disabled and PRESSJET_ALLOW_UNAUTHENTICATED_SIGNING lets \
              every caller sign with the configured certificate; keep this server off public networks"
         );
-    } else if matches!(config.authentication, Authentication::Disabled { .. }) {
+    } else if unauthenticated {
         eprintln!("pressjet: authentication is disabled; keep this server off public networks");
+    }
+
+    // The key ring alone does not refuse the start, but it opens /v1/signing/* to every caller.
+    if unauthenticated && config.signing_keys.is_some() {
+        eprintln!(
+            "pressjet: authentication is disabled, so every caller may run the envelope signing \
+             operations under /v1/signing/* with the configured key ring; keep this server off \
+             public networks"
+        );
     }
 
     // With port 0 the system picks a free port; this line is how a test harness learns it.

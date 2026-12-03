@@ -292,8 +292,10 @@ that envelope fail with `501 signing_keys_not_configured`, because its invitatio
 checked.
 
 **Who may call.** The single `PRESSJET_API_KEY`, and secret keys whose `operations` list names
-`signing`; a key without an `operations` list does not get it. See [API keys](#api-keys). A server's keys
-share one trust domain: any key with `signing` can operate on any envelope. It also lets that key prepare any template in the
+`signing`; a key without an `operations` list does not get it. See [API keys](#api-keys). With
+`PRESSJET_AUTH=disabled` and a key ring, every caller that reaches the server may run the
+envelope operations, and the server logs a warning when it starts; keep such a server on a
+private network. A server's keys share one trust domain: any key with `signing` can operate on any envelope. It also lets that key prepare any template in the
 registry, even one whose explicit list lacks `template-render`. A request is limited by
 `PRESSJET_MAX_REQUEST_BYTES` like any other, and the signing routes set no limit of their own. PDFs may be
 16 MiB and drawn images 128 KiB. A 16 MiB PDF is 21.3 MiB as base64, so the default 20 MiB fits PDFs up to

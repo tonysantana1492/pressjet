@@ -8,7 +8,9 @@
 //!   an `operations` list, every operation except `sign` and `signing`, which a key gets only by
 //!   listing them.
 //! - `pj_pk_` publishable keys, for browsers. They work only from the origins they list, and by
-//!   default only for `generate` and `preview`, so one copied from a web page is of little use.
+//!   default only for `generate`, `preview`, `check` and `verify`, so one copied from a web page is
+//!   of little use. They can never `sign`, run `signing` or `template-render`, or sign
+//!   verification codes.
 //!
 //! Verification codes are signed only for keys with the `verification:sign` capability
 //! (`signVerificationCodes` in the file): secret keys have it unless their entry sets it to

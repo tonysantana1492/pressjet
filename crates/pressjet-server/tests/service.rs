@@ -324,12 +324,12 @@ fn html_nested_beyond_the_limit_is_refused_with_a_diagnostic() {
     assert_eq!(report["ok"], false);
     assert_eq!(report["diagnostics"][0]["code"], "html_too_deep");
 
-    // Formatting elements that stay open are re-opened by every paragraph; the parser stops. (At
-    // the highest node limit, so the element limit is not what stops it.)
+    // Markup that makes the parser create far more elements than its size explains is refused
+    // (at the highest node limit, so the element limit is not what stops it).
     let setup: String = (0..500).map(|number| format!("<b x={number}>")).collect();
-    let reopened = format!("<p>{setup}{}", "<p>x".repeat(20_000));
+    let dense = format!("<p>{setup}{}", "<p>x".repeat(20_000));
     let roomy = Server::start(&[("PRESSJET_MAX_NODES", "500000")]);
-    let reply = roomy.post("/v1/html", &json!({"version": 1, "html": reopened}));
+    let reply = roomy.post("/v1/html", &json!({"version": 1, "html": dense}));
 
     assert_eq!(reply.status, 422, "{}", String::from_utf8_lossy(&reply.body));
     assert!(reply.json()["detail"].as_str().expect("a detail").contains("html_too_many_elements"));
@@ -1766,19 +1766,26 @@ const MIB: usize = 1024 * 1024;
 /// A merge request whose answer is about `copies` × 2 MiB: merging copies page content streams
 /// as they are, so the answer is as large as the documents sent.
 fn large_merge(label: &str, copies: usize) -> Vec<u8> {
+    let pdf = STANDARD.encode(large_pdf(label, 2 * MIB, 200));
+
+    json!({ "version": 1, "pdfs": vec![pdf; copies] }).to_string().into_bytes()
+}
+
+/// A one-page PDF `width` points wide whose content stream is `size` bytes, mostly blank.
+fn large_pdf(label: &str, size: usize, width: i64) -> Vec<u8> {
     use lopdf::{Document, Object, Stream, dictionary};
 
     let mut document = Document::with_version("1.7");
     let pages_id = document.new_object_id();
     let mut content = format!("% {label}\n").into_bytes();
 
-    content.resize(2 * MIB, b' ');
+    content.resize(size, b' ');
 
     let content_id = document.add_object(Stream::new(dictionary! {}, content));
     let page_id = document.add_object(dictionary! {
         "Type" => "Page",
         "Parent" => pages_id,
-        "MediaBox" => vec![0.into(), 0.into(), 200.into(), 300.into()],
+        "MediaBox" => vec![0.into(), 0.into(), width.into(), 300.into()],
         "Resources" => dictionary! {},
         "Contents" => content_id,
     });
@@ -1799,10 +1806,7 @@ fn large_merge(label: &str, copies: usize) -> Vec<u8> {
     let mut bytes = Vec::new();
 
     document.save_to(&mut bytes).expect("a PDF");
-
-    let pdf = STANDARD.encode(bytes);
-
-    json!({ "version": 1, "pdfs": vec![pdf; copies] }).to_string().into_bytes()
+    bytes
 }
 
 /// A request on a connection of its own, for tests that choose how fast the answer is read.
@@ -3399,6 +3403,66 @@ fn opened(server: &Server) -> Value {
         "recipients": ["a@example.test", "b@example.test"],
     });
     signing_ok(server, "open", &input)
+}
+
+/// A signing answer is held like a rendered one: its request stays admitted, and its bytes count
+/// against the key's share of the in-flight response budget, until the client has taken it.
+#[test]
+fn a_signing_answer_holds_its_admission_and_byte_budget_until_it_is_read() {
+    let share = (20 * MIB).to_string();
+    let server = signing_server(&[
+        ("PRESSJET_MAX_QUEUE", "8"),
+        ("PRESSJET_MAX_REQUEST_BYTES", "33554432"),
+        ("PRESSJET_MAX_RESPONSE_BYTES", &share),
+        ("PRESSJET_MAX_INFLIGHT_RESPONSE_BYTES_PER_KEY", &share),
+    ]);
+
+    // A revoked envelope over a 12 MiB PDF, whose voided copy is a 16 MiB base64 answer.
+    let pdf = large_pdf("void", 12 * MIB, 612);
+    let fields = two_signature_fields();
+    let revision =
+        signing_ok(&server, "prepare", &json!({"pdf": STANDARD.encode(&pdf), "fields": fields}));
+    let input = json!({
+        "revision": revision["revision"],
+        "recipients": ["a@example.test", "b@example.test"],
+    });
+    let opened = signing_ok(&server, "open", &input);
+    let revoked = signing_ok(&server, "revoke", &json!({"envelope": opened["envelope"]}));
+    let copy = json!({"envelope": revoked["envelope"], "pdf": STANDARD.encode(&pdf)});
+    let mut held = Raw::send(&server, "/v1/signing/void-copy", copy.to_string().as_bytes());
+
+    assert_eq!(held.status, 200);
+    assert!(held.length() > 16 * MIB, "{}", held.length());
+    thread::sleep(Duration::from_millis(500));
+
+    // The answer is still being written: its request is in progress and its bytes are held.
+    assert_eq!(server.metric("pressjet_requests_admitted"), 1.0);
+
+    // Another answer from the same key does not fit beside it in the key's share.
+    let mut second = Raw::send(&server, "/v1/merge", &large_merge("while held", 4));
+    let answer = second.read(second.length());
+    let problem: Value = serde_json::from_slice(&answer).expect("a problem");
+
+    assert_eq!((second.status, problem["code"].as_str()), (429, Some("rate_limited")));
+    assert!(
+        problem["detail"].as_str().expect("a detail").contains("bytes of answers"),
+        "{problem}"
+    );
+
+    // Once the client has the whole answer, the admission and the bytes are free again.
+    assert_eq!(held.finish(0), held.length());
+
+    let deadline = Instant::now() + Duration::from_secs(10);
+
+    while server.metric("pressjet_requests_admitted") != 0.0 {
+        assert!(Instant::now() < deadline, "the admission was released");
+        thread::sleep(Duration::from_millis(20));
+    }
+
+    let mut third = Raw::send(&server, "/v1/merge", &large_merge("after", 4));
+
+    assert_eq!(third.status, 200);
+    assert_eq!(third.finish(0), third.length());
 }
 
 #[test]

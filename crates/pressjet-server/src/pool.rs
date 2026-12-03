@@ -939,6 +939,11 @@ mod frame_tests {
     /// A pool with a result cache whose worker is a shell script answering every job with `{}`,
     /// so the cache and the in-flight sharing can be observed without the real engine.
     fn answering_pool(name: &str) -> (Pool, PathBuf) {
+        answering_pool_with(name, |_| {})
+    }
+
+    /// [`answering_pool`] with its configuration changed by `configure`.
+    fn answering_pool_with(name: &str, configure: impl FnOnce(&mut Config)) -> (Pool, PathBuf) {
         use std::os::unix::fs::PermissionsExt;
 
         let directory =
@@ -954,12 +959,17 @@ mod frame_tests {
         std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
         let mut config = test_config(1, 1);
         config.cache_bytes = 1024 * 1024;
+        configure(&mut config);
         (Pool::with_executable(Arc::new(config), script), directory)
     }
 
     async fn served(pool: &Pool, operation: Operation) -> Served {
+        served_body(pool, operation, b"{\"same\":true}").await
+    }
+
+    async fn served_body(pool: &Pool, operation: Operation, body: &'static [u8]) -> Served {
         let payload = Payload {
-            body: Bytes::from_static(b"{\"same\":true}"),
+            body: Bytes::from_static(body),
             images: BTreeMap::new(),
             format: Format::Json,
         };
@@ -982,16 +992,47 @@ mod frame_tests {
         let cached = pool.status().cache_bytes;
         assert!(cached > 0);
 
-        // Identical signing jobs, one after the other, both render and are never stored.
-        assert!(rendered(served(&pool, Operation::Signing).await));
-        assert!(rendered(served(&pool, Operation::Signing).await));
-        assert_eq!(pool.status().cache_bytes, cached);
+        for operation in [Operation::Sign, Operation::SealSigning, Operation::Signing] {
+            // Identical signing jobs, one after the other, both render and are never stored.
+            assert!(rendered(served(&pool, operation).await), "{operation:?}");
+            assert!(rendered(served(&pool, operation).await), "{operation:?}");
+            assert_eq!(pool.status().cache_bytes, cached, "{operation:?}");
 
-        // Identical signing jobs at the same time both render too.
-        let (first, second) =
-            tokio::join!(served(&pool, Operation::Signing), served(&pool, Operation::Signing));
-        assert!(rendered(first) && rendered(second), "{first:?} {second:?}");
-        assert_eq!(pool.status().cache_bytes, cached);
+            // Identical signing jobs at the same time both render too.
+            let (first, second) = tokio::join!(served(&pool, operation), served(&pool, operation));
+            assert!(rendered(first) && rendered(second), "{operation:?}: {first:?} {second:?}");
+            assert_eq!(pool.status().cache_bytes, cached, "{operation:?}");
+        }
+
+        pool.close();
+        let _ = std::fs::remove_dir_all(directory);
+    }
+
+    /// The process ids of the idle workers.
+    fn idle_workers(pool: &Pool) -> Vec<Option<u32>> {
+        let idle = pool.shared.idle.lock().expect("idle workers");
+        idle.iter().map(|worker| worker._child.id()).collect()
+    }
+
+    #[tokio::test]
+    async fn a_worker_that_received_the_key_ring_is_replaced_without_a_certificate() {
+        let (pool, directory) = answering_pool_with("key-ring", |config| {
+            config.signing_keys = Some(Arc::new(b"{\"keys\":[]}".to_vec()));
+        });
+        assert!(pool.shared.config.signer.is_none());
+
+        // An ordinary job leaves its worker idle for the next one.
+        served_body(&pool, Operation::Generate, b"{\"first\":true}").await;
+        let first = idle_workers(&pool);
+        assert_eq!(first.len(), 1);
+        served_body(&pool, Operation::Generate, b"{\"second\":true}").await;
+        assert_eq!(idle_workers(&pool), first);
+
+        // An envelope job hands the worker the key ring, so a fresh process takes its place.
+        served(&pool, Operation::Signing).await;
+        let after = idle_workers(&pool);
+        assert_eq!(after.len(), 1);
+        assert_ne!(after, first, "the worker that held the key ring was kept");
 
         pool.close();
         let _ = std::fs::remove_dir_all(directory);
