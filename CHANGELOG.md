@@ -45,6 +45,7 @@ All notable changes are listed here. The format follows
 
 ### Changed
 
+- Base images of the local console, the benchmark containers and the Vercel demo are pinned by digest.
 - TypeScript, PHP and Python SDKs make `signingTime` optional and the Go SDK omits a zero
   `SigningTime`, so the server's clock is used. PHP subclasses that override `sign` must make
   `$signingTime` optional (`?\DateTimeInterface $signingTime = null`) too.
