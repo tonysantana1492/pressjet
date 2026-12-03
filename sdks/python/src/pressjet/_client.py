@@ -443,13 +443,14 @@ class _Operations:
 
     @staticmethod
     def sign(
-        pdf: Binary, name: str, reason: str, signing_time: datetime, certify: bool
+        pdf: Binary, name: str, reason: str, signing_time: datetime | None, certify: bool
     ) -> Call[bytes]:
         signature: dict[str, str | bool] = {
             "name": name,
             "reason": reason,
-            "signingTime": rfc3339(signing_time),
         }
+        if signing_time is not None:
+            signature["signingTime"] = rfc3339(signing_time)
         if certify:
             signature["certify"] = True
         body = {
@@ -679,15 +680,17 @@ class Client:
         *,
         name: str,
         reason: str,
-        signing_time: datetime,
+        signing_time: datetime | None = None,
         certify: bool = False,
         timeout: float | None = None,
         headers: Mapping[str, str] | None = None,
     ) -> bytes:
         """Signs a PDF with the server's certificate (PAdES B-B).
 
-        ``signing_time`` must be timezone-aware; it is sent as RFC 3339 in UTC. A naive
-        ``datetime`` raises ``ValueError`` because its moment is ambiguous.
+        ``signing_time`` is optional: leave it out and the server records its own clock (a time
+        more than 300 seconds from it is refused). When given it must be timezone-aware and is
+        sent as RFC 3339 in UTC. A naive ``datetime`` raises ``ValueError`` because its moment is
+        ambiguous.
         """
         return self._run(
             _Operations.sign(pdf, name, reason, signing_time, certify), timeout, headers
@@ -929,12 +932,12 @@ class AsyncClient:
         *,
         name: str,
         reason: str,
-        signing_time: datetime,
+        signing_time: datetime | None = None,
         certify: bool = False,
         timeout: float | None = None,
         headers: Mapping[str, str] | None = None,
     ) -> bytes:
-        """Signs a PDF with the server's certificate; ``signing_time`` must be timezone-aware."""
+        """Signs a PDF with the server's certificate; an optional ``signing_time`` must be aware."""
         return await self._run(
             _Operations.sign(pdf, name, reason, signing_time, certify), timeout, headers
         )

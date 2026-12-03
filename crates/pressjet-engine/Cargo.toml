@@ -46,6 +46,7 @@ unicode-bidi = "0.3"
 unicode-linebreak = "0.1"
 unicode-normalization = "0.1"
 usvg = { version = "0.50", default-features = false }
+zeroize = "1"
 
 [features]
 # Makes dhat the global allocator of the `speed` example, which then writes dhat-heap.json. The

@@ -203,9 +203,11 @@ or `oblique`) say which face the file is.
 | `merge(pdfs)`                                   | One PDF with the pages of every input, in order                                                                                           |
 | `overlay(pdf, marks, { fonts }?)`               | The PDF with each mark painted over its pages, upright as a reader shows them                                                             |
 | `rasterize(bytes, rasterOptions?)`              | `{ totalPages, pages }` as in `preview`                                                                                                   |
-| `sign(pdf, { name, reason, signingTime })`      | The signed PDF (PAdES B-B). `signingTime` is a `Date` or an RFC 3339 string                                                               |
+| `sign(pdf, { name, reason, signingTime? })`     | The signed PDF (PAdES B-B). `signingTime` is an optional `Date` or RFC 3339 string                                                        |
 | `info()`                                        | The server's operations, fonts, page sizes, limits and `verificationKey`                                                                  |
 | `health()`                                      | `{ status, version }`                                                                                                                     |
+
+`signingTime` may be left out: the server records its own clock and refuses a time more than 300 s from it.
 
 Binary inputs accept `Uint8Array`, `ArrayBuffer`, or a string that is already base64 or a `data:`
 URL. Every method takes a last, optional argument `{ timeoutMs, headers, signal }` for that call;

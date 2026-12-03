@@ -943,7 +943,8 @@ async fn serve(config: Arc<Config>, keys: KeyRing) -> std::io::Result<()> {
 
     let listener = tokio::net::TcpListener::bind((config.host.as_str(), config.port)).await?;
     let key_count = keys.len();
-    let mut app = server::App::new(config.clone(), pool.clone(), keys, templates);
+    let cuts = Arc::new(listener::Cuts::default());
+    let mut app = server::App::new(config.clone(), pool.clone(), keys, templates, cuts.clone());
     app.start_jobs().await?;
     let app = Arc::new(app);
 
@@ -971,6 +972,8 @@ async fn serve(config: Arc<Config>, keys: KeyRing) -> std::io::Result<()> {
         );
     }
 
+    listener::warn_about_broad_proxy_ranges(&config.proxy_addresses);
+
     // With port 0 the system picks a free port; this line is how a test harness learns it.
     eprintln!(
         "pressjet {VERSION} listening on {} with {} worker(s) and {key_count} key(s)",
@@ -987,6 +990,7 @@ async fn serve(config: Arc<Config>, keys: KeyRing) -> std::io::Result<()> {
         write_timeout: config.write_timeout,
         response_deadline: config.response_write,
         minimum_write_rate: config.minimum_write_rate,
+        cuts,
     };
 
     let router = server::router(app);

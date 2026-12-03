@@ -411,7 +411,8 @@ class Client
      * @param string|Base64 $pdf Raw bytes, or a {@see Base64} value.
      * @param string $name Who signs.
      * @param string $reason Why.
-     * @param \DateTimeInterface $signingTime Sent as RFC 3339 in UTC.
+     * @param \DateTimeInterface|null $signingTime Sent as RFC 3339 in UTC; null leaves it out and the
+     *     server records its own clock. A time more than 300 seconds from it is refused.
      * @param bool $certify Mark the document final with a certification signature.
      *
      * @return string The signed PDF file contents.
@@ -422,7 +423,7 @@ class Client
         string|Base64 $pdf,
         string $name,
         string $reason,
-        \DateTimeInterface $signingTime,
+        ?\DateTimeInterface $signingTime = null,
         ?RequestOptions $options = null,
         bool $certify = false,
     ): string {
@@ -431,8 +432,8 @@ class Client
             'signature' => [
                 'name' => $name,
                 'reason' => $reason,
-                'signingTime' => Time::rfc3339($signingTime),
-            ] + ($certify ? ['certify' => true] : []),
+            ] + ($signingTime === null ? [] : ['signingTime' => Time::rfc3339($signingTime)])
+              + ($certify ? ['certify' => true] : []),
         ], $options)->body;
     }
 

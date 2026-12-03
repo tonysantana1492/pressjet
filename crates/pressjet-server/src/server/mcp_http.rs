@@ -412,7 +412,8 @@ impl App {
                 op
             }
         };
-        let payload = Payload { body: args, images: files, format: crate::pool::Format::Mcp };
+        let payload =
+            Payload { body: args, images: files, format: crate::pool::Format::Mcp, certify: false };
         let tenant = crate::pool::Tenant::new(&key.id, self.running_share());
         let submitted = self.pool.submit_served(
             op,

@@ -2235,6 +2235,7 @@ dependencies = [
  "unicode-linebreak",
  "unicode-normalization",
  "usvg",
+ "zeroize",
 ]
 
 [[package]]

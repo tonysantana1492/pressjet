@@ -496,8 +496,12 @@ async fn render_one(
         Err(Failure::new(500, "render_failed"))
     } else {
         let scope = Sha256::digest(project.as_bytes()).into();
-        let payload =
-            Payload { body: body.into(), images: Default::default(), format: Format::Json };
+        let payload = Payload {
+            body: body.into(),
+            images: Default::default(),
+            format: Format::Json,
+            certify: false,
+        };
         // The loop runs one job at a time, so it never waits for the project's interactive jobs,
         // but its job counts toward the project's share of the workers.
         let tenant = crate::pool::Tenant::counted(project);

@@ -71,14 +71,15 @@ Methods (each takes per-call options to override the timeout and add headers, wh
 | `merge(pdfs)` | `POST /v1/merge` `{version, pdfs}` | PDF bytes |
 | `overlay(pdf, marks, fonts?)` | `POST /v1/overlay` `{version, pdf, marks, fonts?}` | PDF bytes |
 | `rasterize(bytes, options?)` | `POST /v1/rasterize` `{version, bytes, options}` | `{ totalPages, pages }` as in preview |
-| `sign(pdf, { name, reason, signingTime })` | `POST /v1/sign` | PDF bytes |
+| `sign(pdf, { name, reason, signingTime? })` | `POST /v1/sign` | PDF bytes |
 | `signing` group | `POST /v1/signing/*` (no `version` member) | see [Signing](#signing) |
 | `info()` | `GET /v1/info` | the server's capabilities |
 | `health()` | `GET /health` | `{ status, version }` |
 
 Binary inputs accept the language's byte type; the SDK base64-encodes them. A string input is
-passed through unchanged (it is already base64 or a `data:` URL). `signingTime` accepts the
-language's date-time type and is sent as RFC 3339 in UTC. The answer's page images are decoded from
+passed through unchanged (it is already base64 or a `data:` URL). `signingTime` is optional: it
+accepts the language's date-time type and is sent as RFC 3339 in UTC, and when it is left out the
+server records its own clock. The answer's page images are decoded from
 their `data:image/png;base64,` URLs into bytes.
 
 Each SDK also offers a multipart HTML call for raw JPEG and PNG attachments. Use

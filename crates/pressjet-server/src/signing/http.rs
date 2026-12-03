@@ -136,10 +136,11 @@ const SHARED_ALLOWANCE: u32 = 10;
 
 /// Spends one request from the client address's allowance and one from the credential's, so
 /// neither many credentials from one address nor one credential from many addresses reach the
-/// database without bound. Requests from the machine's own address have no client address of
-/// their own (a reverse proxy there is told apart from its clients only through
-/// `PRESSJET_SIGNING_TRUSTED_PROXY_IP`), so they share one larger allowance instead. A CORS
-/// preflight is answered without the database and spends nothing.
+/// database without bound. Requests without an authenticated client address (any loopback peer
+/// other than the trusted proxy, and a forwarded request without the proxy's secret) share one
+/// larger allowance instead, and so do requests whose address is the machine's own. A request
+/// refused for its address spends nothing from its credential's allowance. A CORS preflight is
+/// answered without the database and spends nothing.
 async fn rate_limit(
     State(app): State<Arc<App>>,
     ConnectInfo(peer): ConnectInfo<SocketAddr>,
@@ -151,17 +152,21 @@ async fn rate_limit(
     }
 
     let address = envelopes::client_ip(peer.ip(), app.trusted_proxy.as_ref(), request.headers())
-        .map_or(peer.ip(), |(address, _)| address);
-    let by_address = if crate::listener::is_local(address) {
-        let limit = app.request_limit;
-        let shared = RateLimit {
-            per_minute: limit.per_minute.saturating_mul(SHARED_ALLOWANCE),
-            burst: limit.burst.saturating_mul(SHARED_ALLOWANCE),
-        };
+        .map(|(address, _)| address)
+        .filter(|&address| !crate::listener::is_local(address));
+    let by_address = match address {
+        Some(address) => {
+            (format!("address {}", crate::listener::address_group(address)), app.request_limit)
+        }
+        None => {
+            let limit = app.request_limit;
+            let shared = RateLimit {
+                per_minute: limit.per_minute.saturating_mul(SHARED_ALLOWANCE),
+                burst: limit.burst.saturating_mul(SHARED_ALLOWANCE),
+            };
 
-        ("without an address".to_owned(), shared)
-    } else {
-        (format!("address {}", crate::listener::address_group(address)), app.request_limit)
+            ("without an address".to_owned(), shared)
+        }
     };
     // A credential's allowance is named by the first four hex digits of its digest: the secret is
     // never kept, and made-up credentials cannot grow the table past 65 536 allowances. The rare
