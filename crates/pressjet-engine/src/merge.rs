@@ -187,7 +187,7 @@ fn merge_inputs(documents: &[impl AsRef<[u8]>], limits: &Limits) -> Result<Vec<u
     catalog.set("Type", Object::Name(b"Catalog".to_vec()));
     catalog.set("Pages", pages_id);
 
-    tags.finish(&mut merged, &mut catalog, documents.len());
+    tags.finish(&mut merged, &mut catalog, documents.len())?;
     let catalog_id = merged.add_object(catalog);
 
     merged.trailer.set("Root", catalog_id);
@@ -317,7 +317,15 @@ mod tests {
             .unwrap()
             .as_array()
             .unwrap();
-        let children = root.get(b"K").unwrap().as_array().unwrap();
+        let children = root
+            .get_deref(b"K", &output)
+            .unwrap()
+            .as_dict()
+            .unwrap()
+            .get(b"K")
+            .unwrap()
+            .as_array()
+            .unwrap();
         assert_eq!((parents.len(), ids.len(), children.len()), (4, 4, 2));
         assert_ne!(ids[0], ids[2]);
         for (index, child) in children.iter().enumerate() {

@@ -192,12 +192,18 @@ impl Tags {
         Ok(ParentKeys(keys))
     }
 
-    pub(super) fn finish(self, document: &mut Document, catalog: &mut Dictionary, inputs: usize) {
-        let Some(root) = self.root else { return };
-        let mut tree = dictionary! {
-            "Type" => "StructTreeRoot",
-            "K" => self.children,
-        };
+    pub(super) fn finish(
+        mut self,
+        document: &mut Document,
+        catalog: &mut Dictionary,
+        inputs: usize,
+    ) -> Result<(), &'static str> {
+        let Some(root) = self.root else { return Ok(()) };
+        let children = std::mem::take(&mut self.children);
+        let mut tree = dictionary! { "Type" => "StructTreeRoot" };
+        if !children.is_empty() {
+            tree.set("K", self.document_root(document, root, children)?);
+        }
         if !self.parents.is_empty() {
             tree.set("ParentTreeNextKey", (self.parents.len() / 2) as i64);
             let parents = document.add_object(dictionary! { "Nums" => self.parents });
@@ -232,6 +238,80 @@ impl Tags {
         if let Some(language) = self.language {
             catalog.set("Lang", language);
         }
+        Ok(())
+    }
+
+    /// Readers expect one Document element at the root. Keep each input's subtree together,
+    /// using Part for former Document elements in the legacy tag set.
+    fn document_root(
+        &mut self,
+        document: &mut Document,
+        root: ObjectId,
+        children: Vec<Object>,
+    ) -> Result<Object, &'static str> {
+        if let [child] = children.as_slice() {
+            let tag = document
+                .get_dictionary(child.as_reference().map_err(|_| INVALID)?)
+                .map_err(|_| INVALID)?;
+            if self.is_document(tag) {
+                return Ok(child.clone());
+            }
+        }
+
+        let id = document.new_object_id();
+        for child in &children {
+            let tag = document
+                .get_dictionary_mut(child.as_reference().map_err(|_| INVALID)?)
+                .map_err(|_| INVALID)?;
+            tag.set("P", id);
+            if !tag.has(b"NS") && self.is_document(tag) {
+                tag.set("S", "Part");
+            }
+        }
+        let mut tag = dictionary! {
+            "Type" => "StructElem",
+            "S" => "Document",
+            "P" => root,
+            "K" => children,
+        };
+        if document.version == "2.0" {
+            const STANDARD: &str = "http://iso.org/pdf2/ssn";
+            let standard = self
+                .namespaces
+                .iter()
+                .find(|namespace| {
+                    document
+                        .dereference(namespace)
+                        .ok()
+                        .and_then(|(_, value)| value.as_dict().ok())
+                        .and_then(|value| value.get_deref(b"NS", document).ok())
+                        .and_then(|uri| uri.as_str().ok())
+                        == Some(STANDARD.as_bytes())
+                })
+                .cloned()
+                .unwrap_or_else(|| {
+                    let namespace = Object::Reference(document.add_object(dictionary! {
+                        "Type" => "Namespace", "NS" => Object::string_literal(STANDARD),
+                    }));
+                    self.namespaces.push(namespace.clone());
+                    namespace
+                });
+            tag.set("NS", standard);
+        }
+        document.objects.insert(id, Object::Dictionary(tag));
+        Ok(Object::Reference(id))
+    }
+
+    fn is_document(&self, tag: &Dictionary) -> bool {
+        let Ok(mut role) = tag.get(b"S").and_then(Object::as_name) else { return false };
+        if !tag.has(b"NS") {
+            // Custom roles in the implicit namespace may map through other custom roles.
+            for _ in 0..self.roles.len() {
+                let Ok(mapped) = self.roles.get(role).and_then(Object::as_name) else { break };
+                role = mapped;
+            }
+        }
+        role == b"Document"
     }
 }
 

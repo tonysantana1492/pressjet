@@ -423,7 +423,11 @@ fn merge_keeps_the_tagged_reading_order_through_certification() {
     };
     let lease = render("Lease", "en", "<p>Read the <a href='https://example.com'>terms</a>.</p>");
     let certificate = render("Certificate", "es", "<ul><li>Firmado</li></ul>");
-    let expected = format!("{} {}", tags(&lease), tags(&certificate));
+    let expected = format!(
+        "Document({} {})",
+        tags(&lease).replacen("Document", "Part", 1),
+        tags(&certificate).replacen("Document", "Part", 1)
+    );
     let reply = server.post(
         "/v1/merge",
         &json!({ "version": 1, "pdfs": [STANDARD.encode(lease), STANDARD.encode(certificate)] }),
