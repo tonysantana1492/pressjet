@@ -39,7 +39,7 @@ pub fn load(bytes: &[u8]) -> Result<Document, String> {
 }
 
 /// The value of an inheritable attribute, looked up through the page's ancestors.
-fn inherited(document: &Document, page: ObjectId, key: &[u8]) -> Option<Object> {
+pub(crate) fn inherited(document: &Document, page: ObjectId, key: &[u8]) -> Option<Object> {
     let mut current = page;
     let mut visited = HashSet::new();
 
@@ -56,7 +56,7 @@ fn inherited(document: &Document, page: ObjectId, key: &[u8]) -> Option<Object> 
     None
 }
 
-fn references(object: &Object, found: &mut Vec<ObjectId>) {
+pub(crate) fn references(object: &Object, found: &mut Vec<ObjectId>) {
     match object {
         Object::Reference(id) => found.push(*id),
         Object::Array(items) => items.iter().for_each(|item| references(item, found)),

@@ -32,6 +32,7 @@ from ._types import (
     Conformance,
     DocumentNode,
     FontStyle,
+    OverlayMark,
     RasterOptions,
     StampMark,
     VerificationSettings,
@@ -436,6 +437,19 @@ class _Operations:
         return Call("POST", "/v1/stamp", body, _bytes)
 
     @staticmethod
+    def overlay(
+        pdf: Binary, marks: Sequence[OverlayMark], fonts: Sequence[FontFace] | None
+    ) -> Call[bytes]:
+        body: dict[str, Any] = {
+            "version": API_VERSION,
+            "pdf": encode_binary(pdf),
+            "marks": list(marks),
+        }
+        if fonts is not None:
+            body["fonts"] = _encode_fonts(fonts)
+        return Call("POST", "/v1/overlay", body, _bytes)
+
+    @staticmethod
     def rasterize(data: Binary, options: Options | None) -> Call[Raster]:
         body = {
             "version": API_VERSION,
@@ -663,6 +677,22 @@ class Client:
         ``images`` by index; positions are in points from the top-left of the 1-based page. A
         signed PDF or one with form fields is refused."""
         return self._run(_Operations.stamp(pdf, marks, images, watermark), timeout, headers)
+
+    def overlay(
+        self,
+        pdf: Binary,
+        marks: Sequence[OverlayMark],
+        *,
+        fonts: Sequence[FontFace] | None = None,
+        timeout: float | None = None,
+        headers: Mapping[str, str] | None = None,
+    ) -> bytes:
+        """Paints marks over the pages of an unsigned PDF, in order.
+
+        Each mark's ``content`` is rendered into its box and drawn upright on the page as a
+        reader shows it. ``fonts`` are faces the marks may name in ``fontFamily``.
+        """
+        return self._run(_Operations.overlay(pdf, marks, fonts), timeout, headers)
 
     def rasterize(
         self,
@@ -912,6 +942,22 @@ class AsyncClient:
         ``images`` by index; positions are in points from the top-left of the 1-based page. A
         signed PDF or one with form fields is refused."""
         return await self._run(_Operations.stamp(pdf, marks, images, watermark), timeout, headers)
+
+    async def overlay(
+        self,
+        pdf: Binary,
+        marks: Sequence[OverlayMark],
+        *,
+        fonts: Sequence[FontFace] | None = None,
+        timeout: float | None = None,
+        headers: Mapping[str, str] | None = None,
+    ) -> bytes:
+        """Paints marks over the pages of an unsigned PDF, in order.
+
+        Each mark's ``content`` is rendered into its box and drawn upright on the page as a
+        reader shows it. ``fonts`` are faces the marks may name in ``fontFamily``.
+        """
+        return await self._run(_Operations.overlay(pdf, marks, fonts), timeout, headers)
 
     async def rasterize(
         self,

@@ -52,6 +52,7 @@ Every method takes a `context.Context` first.
 | `Verify(ctx, code, *VerifyOptions{PublicKey, Layout})` | `*VerifyResult{Valid, Reason, ID, Digest, Page, TotalPages, Signature, DocumentMatches}` for the decoded text of a scanned verification code |
 | `Draw(ctx, flow, appendPDFs...)` | PDF bytes |
 | `Merge(ctx, pdfs...)` | PDF bytes |
+| `Overlay(ctx, pdf, marks, ...CallOption)` | PDF bytes with each `OverlayMark` painted over its pages |
 | `Rasterize(ctx, data, *RasterOptions)` | `*RasterResult{TotalPages, Pages}` |
 | `Stamp(ctx, pdf, StampRequest{Images, Marks, Watermark})` | stamped PDF bytes; refuses a signed PDF (`CodePDFAlreadySigned`) or one with form fields (`CodePDFHasFormFields`) |
 | `Sign(ctx, pdf, SignatureDetails{Name, Reason, SigningTime})` | signed PDF bytes |

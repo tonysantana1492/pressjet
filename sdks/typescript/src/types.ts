@@ -552,6 +552,24 @@ export interface TableNode {
 /** A node that can sit inside a page or a view. */
 export type BlockNode = ViewNode | TextNode | ImageNode | BarcodeNode | TableNode;
 
+/** A mark for `overlay`: content in a box, painted over the chosen pages of a PDF. */
+export interface OverlayMark {
+  /** Page numbers from 1, or `"all"`. */
+  pages: "all" | readonly number[];
+  /** Points from the left edge of the page as shown to the box. Leave `x` and `y` out to center the box. */
+  x?: number;
+  /** Points from the top edge of the page as shown to the box. */
+  y?: number;
+  /** The box, in points. */
+  width: number;
+  height: number;
+  /**
+   * Centered in the box and clipped to it. Fields, links, anchors, page numbers, page breaks and
+   * fixed content are refused.
+   */
+  content: BlockNode;
+}
+
 /** A child of a text node. */
 export type InlineNode = string | TextNode | ImageNode;
 

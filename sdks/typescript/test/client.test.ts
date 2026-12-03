@@ -10,6 +10,7 @@ import {
   PressjetTimeoutError,
   VERSION,
   type FontFile,
+  type OverlayMark,
 } from "pressjet";
 import { afterEach, describe, expect, it } from "vitest";
 import { backoffDelayMs, parseRetryAfter } from "../src/http.js";
@@ -374,6 +375,26 @@ describe("requests", () => {
       "version",
       "watermark",
     ]);
+  });
+
+  it("sends overlay marks with the PDF and the request fonts", async () => {
+    const fake = await serve(ok(PDF_BYTES));
+    const mark: OverlayMark = {
+      pages: "all",
+      width: 300,
+      height: 80,
+      content: { type: "text", properties: {}, children: ["VOIDED"] },
+    };
+    await client(fake.url).overlay(new Uint8Array([1, 2, 3]), [mark], {
+      fonts: [{ family: "Brand", src: new Uint8Array([4, 5, 6]) }],
+    });
+    expect(fake.requests[0]?.url).toBe("/v1/overlay");
+    expect(parseBody(fake.requests[0]?.body ?? "{}")).toEqual({
+      version: 1,
+      pdf: "AQID",
+      marks: [mark],
+      fonts: [{ family: "Brand", src: "BAUG" }],
+    });
   });
 
   it("decodes page images and the preview PDF into bytes", async () => {

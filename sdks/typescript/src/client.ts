@@ -27,6 +27,7 @@ import type {
   HealthResult,
   HtmlCheckOptions,
   HtmlOptions,
+  OverlayMark,
   PreviewResult,
   RasterOptions,
   RasterResult,
@@ -74,7 +75,10 @@ export interface PressjetOptions {
 /** A document to render: a {@link DocumentNode} from the builders, or a `<Document>` JSX element. */
 export type DocumentInput = DocumentNode | PressjetElement;
 
-/** Per-call options of {@link Pressjet.generate}, {@link Pressjet.preview} and {@link Pressjet.check}. */
+/**
+ * Per-call options of {@link Pressjet.generate}, {@link Pressjet.preview}, {@link Pressjet.check}
+ * and {@link Pressjet.overlay}.
+ */
 export interface RenderOptions extends RequestOptions {
   /** Font files the document may name in `fontFamily`, besides the built-in and installed ones; up to 32. */
   fonts?: readonly FontFile[] | undefined;
@@ -307,6 +311,17 @@ export class Pressjet {
     if (request.marks !== undefined) body.marks = request.marks;
     if (request.watermark !== undefined) body.watermark = request.watermark;
     return this.#bytes("/v1/stamp", body, options);
+  }
+
+  /**
+   * Paints marks over the pages of an unsigned PDF (`POST /v1/overlay`). Each mark's content is
+   * rendered into its box and drawn upright on the page as a reader shows it, in order.
+   */
+  overlay(pdf: BinaryInput, marks: readonly OverlayMark[], options: RenderOptions = {}): Promise<Uint8Array> {
+    const { fonts, ...request } = options;
+    const body: Record<string, unknown> = { version: PROTOCOL_VERSION, pdf: toBase64Input(pdf), marks };
+    if (fonts !== undefined) body.fonts = encodeFonts(fonts);
+    return this.#bytes("/v1/overlay", body, request);
   }
 
   /** Turns a PDF's pages, or an image, into PNG images (`POST /v1/rasterize`). */

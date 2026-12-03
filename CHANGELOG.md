@@ -30,6 +30,8 @@ All notable changes are listed here. The format follows
   (`examples/signing/own-database/`).
 - Add `scripts/check-signing-recipes.py`, which runs the guide's storage recipes against PostgreSQL, MySQL and
   MongoDB.
+- Paint marks, such as signature images, stamps and watermarks, over the pages of an unsigned PDF
+  with `POST /v1/overlay`, the SDKs' `overlay` and `Renderer::overlay`.
 
 ### Changed
 

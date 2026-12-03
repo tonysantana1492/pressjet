@@ -223,6 +223,15 @@ final class ServerTest extends TestCase
         self::assertStringStartsWith('%PDF-', self::client()->draw($flow));
     }
 
+    public function testOverlay(): void
+    {
+        $client = self::client();
+        $invoice = $client->generate(Fixtures::invoice());
+        $mark = ['pages' => 'all', 'width' => 300, 'height' => 80, 'content' => text([], 'VOIDED')];
+
+        self::assertStringStartsWith('%PDF-', $client->overlay($invoice, [$mark]));
+    }
+
     public function testMerge(): void
     {
         $client = self::client();
