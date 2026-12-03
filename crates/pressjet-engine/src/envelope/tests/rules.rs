@@ -907,3 +907,160 @@ fn the_request_hash_is_pinned() {
         "8fe57982cf8bd0d962d64f9bac756bec9d18df70ecc63fff25213906fe993615"
     );
 }
+
+use crate::envelope::rules::{DecisionContext, check_decision, check_recipients};
+
+#[test]
+fn check_recipients_names_each_refusal() {
+    let many = |count: usize| (0..count).map(|n| format!("s{n}@example.test")).collect::<Vec<_>>();
+    for count in [0, 33] {
+        let error = refused(check_recipients(&many(count), 2));
+        assert_eq!(error, EnvelopeError::SignerCountInvalid, "{count}");
+    }
+    let same = emails(&["a@b.test", "A@B.test"]);
+    assert_eq!(refused(check_recipients(&same, 2)), EnvelopeError::DistinctRecipientsRequired);
+    let no_at = emails(&["no-at-sign", "luis@example.test"]);
+    assert_eq!(refused(check_recipients(&no_at, 2)), EnvelopeError::DistinctRecipientsRequired);
+    let long = format!("{}@b.test", "a".repeat(255 - "@b.test".len()));
+    assert_eq!(long.len(), 255);
+    let too_long = vec![long, "luis@example.test".to_owned()];
+    assert_eq!(refused(check_recipients(&too_long, 2)), EnvelopeError::DistinctRecipientsRequired);
+    let three = emails(&["a@b.test", "c@d.test", "e@f.test"]);
+    assert_eq!(
+        refused(check_recipients(&three, 2)),
+        EnvelopeError::RecipientCountMismatch { expected: 2 }
+    );
+    let two = emails(&["a@b.test", "c@d.test"]);
+    assert_eq!(check_recipients(&two, 2), Ok(()));
+}
+
+fn context<'a>(
+    envelope: &'a Envelope,
+    position: usize,
+    prior: Option<&'a str>,
+) -> DecisionContext<'a> {
+    DecisionContext {
+        fields: &envelope.revision.fields,
+        role: &envelope.participants[position].role,
+        revision_id: &envelope.revision.id,
+        pdf_sha256: &envelope.revision.pdf_sha256,
+        position,
+        prior_acceptance_id: prior,
+    }
+}
+
+#[test]
+fn check_decision_follows_the_decide_order() {
+    let envelope = opened();
+    let none = DecisionImages::default();
+    let prior = "p".repeat(32);
+
+    let mut input = accept_input(&envelope, 0);
+    input.revision_id = "x".repeat(32);
+    assert_eq!(
+        refused(check_decision(&context(&envelope, 0, None), &input, &none)),
+        EnvelopeError::RevisionHashMismatch
+    );
+    let mut input = accept_input(&envelope, 0);
+    input.pdf_sha256 = "0".repeat(64);
+    assert_eq!(
+        refused(check_decision(&context(&envelope, 0, None), &input, &none)),
+        EnvelopeError::RevisionHashMismatch
+    );
+
+    // The second signer with no accepted predecessor waits.
+    let mut input = accept_input(&envelope, 1);
+    input.prior_acceptance_id = Some(prior.clone());
+    assert_eq!(
+        refused(check_decision(&context(&envelope, 1, None), &input, &none)),
+        EnvelopeError::WaitingForPreviousSigner
+    );
+    // A wrong or missing prior id is a change.
+    for wrong in [None, Some("q".repeat(32))] {
+        let mut input = accept_input(&envelope, 1);
+        input.prior_acceptance_id = wrong;
+        assert_eq!(
+            refused(check_decision(&context(&envelope, 1, Some(&prior)), &input, &none)),
+            EnvelopeError::PriorAcceptanceChanged
+        );
+    }
+    let mut first = accept_input(&envelope, 0);
+    first.prior_acceptance_id = Some(prior.clone());
+    assert_eq!(
+        refused(check_decision(&context(&envelope, 0, None), &first, &none)),
+        EnvelopeError::PriorAcceptanceChanged
+    );
+
+    let mut input = accept_input(&envelope, 0);
+    input.name = None;
+    assert_eq!(
+        refused(check_decision(&context(&envelope, 0, None), &input, &none)),
+        EnvelopeError::SignatureNameInvalid
+    );
+    let initials = with_initials();
+    let mut input = accept_input(&initials, 0);
+    input.initials = None;
+    assert_eq!(
+        refused(check_decision(&context(&initials, 0, None), &input, &none)),
+        EnvelopeError::SignatureInitialsInvalid
+    );
+    let mut input = accept_input(&envelope, 0);
+    input.name = Some("Ana Ruiz".into());
+    let bad = DecisionImages { signature: Some(b"not a png"), initials: None };
+    assert_eq!(
+        refused(check_decision(&context(&envelope, 0, None), &input, &bad)),
+        EnvelopeError::SignatureImageInvalid
+    );
+    let mut input = accept_input(&envelope, 0);
+    input.consent = false;
+    assert_eq!(
+        refused(check_decision(&context(&envelope, 0, None), &input, &none)),
+        EnvelopeError::ConsentRequired
+    );
+    let mut input = support::declination(&envelope, 0);
+    input.name = Some("Ana Ruiz".into());
+    assert_eq!(
+        refused(check_decision(&context(&envelope, 0, None), &input, &none)),
+        EnvelopeError::DeclineHasSignatureValues
+    );
+
+    // Combined: a wrong revision and an out-of-turn signer answer the revision first.
+    let mut input = accept_input(&envelope, 1);
+    input.revision_id = "x".repeat(32);
+    assert_eq!(
+        refused(check_decision(&context(&envelope, 1, None), &input, &none)),
+        EnvelopeError::RevisionHashMismatch
+    );
+    // Waiting comes before the prior check, which comes before the acceptance checks.
+    let mut input = accept_input(&envelope, 1);
+    input.name = None;
+    input.prior_acceptance_id = Some("q".repeat(32));
+    assert_eq!(
+        refused(check_decision(&context(&envelope, 1, None), &input, &none)),
+        EnvelopeError::WaitingForPreviousSigner
+    );
+    assert_eq!(
+        refused(check_decision(&context(&envelope, 1, Some(&prior)), &input, &none)),
+        EnvelopeError::PriorAcceptanceChanged
+    );
+}
+
+#[test]
+fn check_decision_accepts_what_decide_accepts() {
+    let envelope = opened();
+    let none = DecisionImages::default();
+    let typed = accept_input(&envelope, 0);
+    assert_eq!(check_decision(&context(&envelope, 0, None), &typed, &none), Ok(()));
+
+    let drawn =
+        DecisionImages { signature: Some(&png(300, 80, [10, 20, 30, 255])), initials: None };
+    assert_eq!(check_decision(&context(&envelope, 0, None), &typed, &drawn), Ok(()));
+
+    let prior = "p".repeat(32);
+    let mut second = accept_input(&envelope, 1);
+    second.prior_acceptance_id = Some(prior.clone());
+    assert_eq!(check_decision(&context(&envelope, 1, Some(&prior)), &second, &none), Ok(()));
+
+    let decline = support::declination(&envelope, 0);
+    assert_eq!(check_decision(&context(&envelope, 0, None), &decline, &none), Ok(()));
+}

@@ -57,6 +57,27 @@ fn email_valid(email: &str) -> bool {
         && email.bytes().all(|byte| byte.is_ascii_graphic())
 }
 
+/// The recipient rules of `open`: 1 to 32 valid, distinct (case-insensitive) emails, one per
+/// signer.
+pub fn check_recipients(recipients: &[String], signers: usize) -> Result<(), EnvelopeError> {
+    if !(1..=MAX_SIGNING_PARTICIPANTS).contains(&recipients.len()) {
+        return Err(EnvelopeError::SignerCountInvalid);
+    }
+    let mut seen = HashSet::new();
+    if !recipients.iter().all(|email| email_valid(email) && seen.insert(email.to_ascii_lowercase()))
+    {
+        return Err(EnvelopeError::DistinctRecipientsRequired);
+    }
+    if signers != recipients.len() {
+        return Err(EnvelopeError::RecipientCountMismatch { expected: signers });
+    }
+    Ok(())
+}
+
+fn roles_of(fields: &[SigningField]) -> Vec<&str> {
+    fields.chunk_by(|a, b| a.role == b.role).map(|group| group[0].role.as_str()).collect()
+}
+
 /// Opens an envelope for `recipients`, one per role in field order. The first signer is invited.
 pub fn open(
     revision: &Revision,
@@ -69,19 +90,8 @@ pub fn open(
     if !(1..=MAX_SIGNING_PARTICIPANTS).contains(&recipients.len()) {
         return Err(EnvelopeError::SignerCountInvalid);
     }
-    let mut seen = HashSet::new();
-    if !recipients.iter().all(|email| email_valid(email) && seen.insert(email.to_ascii_lowercase()))
-    {
-        return Err(EnvelopeError::DistinctRecipientsRequired);
-    }
-    let roles: Vec<&str> = revision
-        .fields
-        .chunk_by(|a, b| a.role == b.role)
-        .map(|group| group[0].role.as_str())
-        .collect();
-    if roles.len() != recipients.len() {
-        return Err(EnvelopeError::RecipientCountMismatch { expected: roles.len() });
-    }
+    let roles = roles_of(&revision.fields);
+    check_recipients(recipients, roles.len())?;
     let default = now.plus_days(DEFAULT_LIFETIME_DAYS).ok_or(EnvelopeError::ExpiryInvalid)?;
     let expires_at = expires_at.unwrap_or(default);
     let latest = now.plus_days(MAX_LIFETIME_DAYS).ok_or(EnvelopeError::ExpiryInvalid)?;
@@ -400,6 +410,59 @@ fn check_acceptance(
     Ok(())
 }
 
+/// What a decision is checked against, read from wherever the caller stores it.
+#[derive(Clone, Copy, Debug)]
+pub struct DecisionContext<'a> {
+    /// Every field of the revision; the signer's own are those with `role == role`.
+    pub fields: &'a [SigningField],
+    pub role: &'a str,
+    pub revision_id: &'a str,
+    pub pdf_sha256: &'a str,
+    /// The signer's position, counting from 0.
+    pub position: usize,
+    /// The receipt id of the previous signer's acceptance, if that signer accepted.
+    pub prior_acceptance_id: Option<&'a str>,
+}
+
+/// The decision rules of `decide`, in this order: `revision_hash_mismatch`,
+/// `waiting_for_previous_signer`, `prior_acceptance_changed`, then for an acceptance
+/// `signature_name_invalid`, `signature_initials_invalid`, `signature_image_invalid` and
+/// `consent_required`, or for a decline `decline_has_signature_values`.
+///
+/// It does not look up the token, answer an identical repeat or check the status, the expiry
+/// and the clock: those depend on the caller's storage. A signer with no fields of their own is
+/// not checked here; that is the caller's internal error.
+pub fn check_decision(
+    context: &DecisionContext<'_>,
+    input: &DecisionInput,
+    images: &DecisionImages<'_>,
+) -> Result<(), EnvelopeError> {
+    if input.revision_id != context.revision_id || input.pdf_sha256 != context.pdf_sha256 {
+        return Err(EnvelopeError::RevisionHashMismatch);
+    }
+    if context.position > 0 && context.prior_acceptance_id.is_none() {
+        return Err(EnvelopeError::WaitingForPreviousSigner);
+    }
+    if input.prior_acceptance_id.as_deref() != context.prior_acceptance_id {
+        return Err(EnvelopeError::PriorAcceptanceChanged);
+    }
+    if input.action == Action::Accept {
+        let fields: Vec<&SigningField> =
+            context.fields.iter().filter(|f| f.role == context.role).collect();
+        check_acceptance(&fields, input, images)
+    } else if input.consent
+        || input.consent_version.is_some()
+        || input.name.is_some()
+        || input.initials.is_some()
+        || images.signature.is_some()
+        || images.initials.is_some()
+    {
+        Err(EnvelopeError::DeclineHasSignatureValues)
+    } else {
+        Ok(())
+    }
+}
+
 /// Records the decision of the holder of `token`: the pilot's rules, with an identical repeat
 /// answering the stored receipt in any status. Client facts are the integrator's word.
 pub fn decide(
@@ -430,41 +493,26 @@ pub fn decide(
     if now >= envelope.expires_at {
         return Err(EnvelopeError::EnvelopeExpired);
     }
-    if decision.revision_id != envelope.revision.id
-        || decision.pdf_sha256 != envelope.revision.pdf_sha256
-    {
-        return Err(EnvelopeError::RevisionHashMismatch);
-    }
     let prior = match participant.position.checked_sub(1) {
         None => None,
-        Some(before) => Some(
-            envelope
-                .participants
-                .iter()
-                .find(|p| p.position == before)
-                .and_then(|p| p.decision.as_ref())
-                .filter(|receipt| receipt.action == Action::Accept)
-                .map(|receipt| receipt.receipt_id.as_str())
-                .ok_or(EnvelopeError::WaitingForPreviousSigner)?,
-        ),
+        Some(before) => envelope
+            .participants
+            .iter()
+            .find(|p| p.position == before)
+            .and_then(|p| p.decision.as_ref())
+            .filter(|receipt| receipt.action == Action::Accept)
+            .map(|receipt| receipt.receipt_id.as_str()),
     };
-    if decision.prior_acceptance_id.as_deref() != prior {
-        return Err(EnvelopeError::PriorAcceptanceChanged);
-    }
+    let context = DecisionContext {
+        fields: &envelope.revision.fields,
+        role: &participant.role,
+        revision_id: &envelope.revision.id,
+        pdf_sha256: &envelope.revision.pdf_sha256,
+        position: participant.position as usize,
+        prior_acceptance_id: prior,
+    };
+    check_decision(&context, decision, &images)?;
     let accept = decision.action == Action::Accept;
-    if accept {
-        let fields: Vec<&SigningField> =
-            envelope.revision.fields.iter().filter(|f| f.role == participant.role).collect();
-        check_acceptance(&fields, decision, &images)?;
-    } else if decision.consent
-        || decision.consent_version.is_some()
-        || decision.name.is_some()
-        || decision.initials.is_some()
-        || images.signature.is_some()
-        || images.initials.is_some()
-    {
-        return Err(EnvelopeError::DeclineHasSignatureValues);
-    }
 
     let reported_agent = client.user_agent.as_deref().and_then(reported_user_agent);
     let receipt = Receipt {
