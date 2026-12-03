@@ -5,6 +5,12 @@
   "version": "0.1.0",
   "publisher": "pressjet",
   "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/tonysantana1492/pressjet.git",
+    "directory": "tools/vscode"
+  },
+  "bugs": { "url": "https://github.com/tonysantana1492/pressjet/issues" },
   "engines": { "vscode": "^1.95.0" },
   "categories": ["Other"],
   "main": "./extension.cjs",
