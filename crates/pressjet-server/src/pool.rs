@@ -127,8 +127,8 @@ impl Tenant {
 
 /// Jobs on workers, and jobs waiting for one, per key. A key at its share waits here, outside the
 /// queue for workers, so other keys' jobs reach a free worker first. The share applies only while
-/// another key has a job waiting that is not itself held at its share: otherwise, a key may take
-/// any idle worker.
+/// another key has a job waiting that is not itself held at that key's share: otherwise, a key may
+/// take any idle worker.
 #[derive(Default)]
 struct Lanes {
     state: Mutex<LaneState>,
@@ -141,9 +141,29 @@ struct LaneState {
     running: HashMap<Arc<str>, usize>,
     waiting: HashMap<Arc<str>, usize>,
     waiting_in_all: usize,
-    /// Waiting jobs held in [`Lanes::enter`] because their key is at its running share.
-    held: HashMap<Arc<str>, usize>,
-    held_in_all: usize,
+    /// Waiting jobs held in [`Lanes::enter`] because their key was at its running share.
+    held: HashMap<Arc<str>, HeldJobs>,
+}
+
+/// A key's jobs held at its share, and that share.
+struct HeldJobs {
+    jobs: usize,
+    share: usize,
+}
+
+impl LaneState {
+    /// Waiting jobs of keys other than `key` that are held at their share and still at it: they
+    /// cannot take a worker, so they do not keep `key` from an idle one. The held jobs of a key
+    /// back below its share count as waiting until they wake and take their turn.
+    fn others_held(&self, key: &Arc<str>) -> usize {
+        self.held
+            .iter()
+            .filter(|(other, held)| {
+                *other != key && self.running.get(*other).copied().unwrap_or(0) >= held.share
+            })
+            .map(|(_, held)| held.jobs)
+            .sum()
+    }
 }
 
 fn give_back(counts: &mut HashMap<Arc<str>, usize>, key: &Arc<str>) {
@@ -203,11 +223,11 @@ impl Lanes {
             let _held = {
                 let mut state = self.state.lock().expect("jobs per key");
                 let own_waiting = state.waiting.get(&tenant.key).copied().unwrap_or(0);
-                let own_held = state.held.get(&tenant.key).copied().unwrap_or(0);
-                // Jobs held at their own share cannot take a worker this one would leave idle.
-                let others_waiting = (state.waiting_in_all - own_waiting)
-                    .saturating_sub(state.held_in_all - own_held)
-                    > 0;
+                let others_held = state.others_held(&tenant.key);
+                let others = state.waiting_in_all - own_waiting;
+
+                debug_assert!(others_held <= others, "every held job is counted as waiting");
+                let others_waiting = others - others_held > 0;
                 let count = state.running.entry(tenant.key.clone()).or_default();
 
                 let worker = if *count < tenant.running {
@@ -227,8 +247,13 @@ impl Lanes {
                 // The key is at its share. Counted as held under the same lock as the look, so of
                 // two keys that each wait only for the other, the second to look sees the first
                 // held and takes the idle worker.
-                *state.held.entry(tenant.key.clone()).or_default() += 1;
-                state.held_in_all += 1;
+                let held = state
+                    .held
+                    .entry(tenant.key.clone())
+                    .or_insert(HeldJobs { jobs: 0, share: tenant.running });
+
+                held.jobs += 1;
+                held.share = tenant.running;
 
                 Held { lanes: self, key: tenant.key.clone() }
             };
@@ -249,8 +274,13 @@ impl Drop for Held<'_> {
     fn drop(&mut self) {
         let mut state = self.lanes.state.lock().expect("jobs per key");
 
-        give_back(&mut state.held, &self.key);
-        state.held_in_all -= 1;
+        if let Some(held) = state.held.get_mut(&self.key) {
+            held.jobs -= 1;
+
+            if held.jobs == 0 {
+                state.held.remove(&self.key);
+            }
+        }
     }
 }
 
@@ -1128,11 +1158,17 @@ mod frame_tests {
         .unwrap();
     }
 
+    /// Jobs held at their key's share, across every key.
+    fn held(lanes: &Lanes) -> usize {
+        lanes.state.lock().unwrap().held.values().map(|held| held.jobs).sum()
+    }
+
     #[tokio::test]
     async fn a_key_at_its_running_share_waits_while_another_key_runs() {
         let lanes = Lanes::default();
         let tenant = Tenant::new("first", 1);
         let first = lanes.enter(&tenant, || None::<()>).await;
+        let _waiting = lanes.wait(&tenant);
         let mut waiting = Box::pin(lanes.enter(&tenant, || None::<()>));
         tokio::select! {
             biased;
@@ -1153,6 +1189,7 @@ mod frame_tests {
 
         drop(counted);
         let _next = tokio::time::timeout(Duration::from_secs(5), waiting).await.unwrap();
+        assert_eq!(held(&lanes), 0);
     }
 
     #[tokio::test]
@@ -1168,16 +1205,19 @@ mod frame_tests {
 
         // Once another key has a job waiting, the key is held to its share.
         let other = lanes.wait(&Tenant::new("other", 1));
-        let mut held = Box::pin(lanes.enter(&busy, || Some(())));
+        let _waiting = lanes.wait(&busy);
+        let mut beyond = Box::pin(lanes.enter(&busy, || Some(())));
         tokio::select! {
             biased;
-            _ = &mut held => panic!("another key is waiting"),
+            _ = &mut beyond => panic!("another key is waiting"),
             _ = std::future::ready(()) => {}
         }
+        assert_eq!(held(&lanes), 1);
 
         // When the other key stops waiting, the held job goes.
         drop(other);
-        let _next = tokio::time::timeout(Duration::from_secs(5), held).await.unwrap();
+        let _next = tokio::time::timeout(Duration::from_secs(5), beyond).await.unwrap();
+        assert_eq!(held(&lanes), 0);
     }
 
     #[tokio::test(start_paused = true)]
@@ -1208,6 +1248,52 @@ mod frame_tests {
 
         assert_eq!(worker, Some(()));
         assert!(!idle.load(Ordering::SeqCst));
+        // The job still held was given up with the other branch.
+        assert_eq!(held(&lanes), 0);
+    }
+
+    #[test]
+    fn a_worker_freed_by_a_key_goes_to_that_key_below_its_share() {
+        use std::future::Future;
+        use std::task::{Context, Poll, Waker};
+
+        let mut context = Context::from_waker(Waker::noop());
+        let lanes = Lanes::default();
+        let first: &'static Tenant = Box::leak(Box::new(Tenant::new("first", 1)));
+        let second: &'static Tenant = Box::leak(Box::new(Tenant::new("second", 1)));
+        let idle = std::sync::atomic::AtomicBool::new(false);
+        let idle_worker = || idle.swap(false, Ordering::SeqCst).then_some(());
+        let entering = |tenant: &'static Tenant| Box::pin(lanes.enter(tenant, &idle_worker));
+        let Poll::Ready(first_running) = entering(first).as_mut().poll(&mut context) else {
+            panic!("the first key is below its share")
+        };
+        let Poll::Ready(_second_running) = entering(second).as_mut().poll(&mut context) else {
+            panic!("the second key is below its share")
+        };
+
+        // Each key has a second job held at its share, with no worker idle.
+        let _first_waiting = lanes.wait(first);
+        let mut first_next = entering(first);
+        assert!(first_next.as_mut().poll(&mut context).is_pending());
+        let _second_waiting = lanes.wait(second);
+        let mut second_next = entering(second);
+        assert!(second_next.as_mut().poll(&mut context).is_pending());
+
+        // The first key's job ends and frees its worker. The second key, still at its share,
+        // looks first but leaves the worker to the first key, now below its share.
+        idle.store(true, Ordering::SeqCst);
+        drop(first_running);
+        assert!(second_next.as_mut().poll(&mut context).is_pending(), "the second key is held");
+
+        let Poll::Ready((_lane, worker)) = first_next.as_mut().poll(&mut context) else {
+            panic!("the first key is below its share")
+        };
+        assert_eq!(worker, None, "a job below its share queues for workers in turn");
+        assert!(idle.load(Ordering::SeqCst), "the freed worker is left for the queue");
+        assert_eq!(held(&lanes), 1);
+
+        drop(second_next);
+        assert_eq!(held(&lanes), 0);
     }
 
     #[test]
