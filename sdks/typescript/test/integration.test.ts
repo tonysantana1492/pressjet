@@ -116,6 +116,19 @@ describe.skipIf(!url || !apiKey)("integration", () => {
     expect([...(raster.pages[0]?.png.subarray(0, 8) ?? [])]).toEqual(PNG_SIGNATURE);
   });
 
+  it("overlays a mark on every page", async () => {
+    const invoice = await pressjet.generate(buildInvoice());
+    const marked = await pressjet.overlay(invoice, [
+      {
+        pages: "all",
+        width: 300,
+        height: 80,
+        content: { type: "text", properties: { style: { fontSize: 48 } }, children: ["VOIDED"] },
+      },
+    ]);
+    expect(startsWithPdf(marked)).toBe(true);
+  });
+
   it("signs with a Date signing time", async () => {
     const pdf = await pressjet.generate(buildInvoice());
     const signed = await pressjet.sign(pdf, {
@@ -154,5 +167,20 @@ describe.skipIf(!url || !apiKey)("integration", () => {
     expect(error).toBeInstanceOf(PressjetError);
     expect(error).toMatchObject({ code: ErrorCode.Unauthorized, status: 401 });
     expect(error instanceof PressjetError ? error.requestId : "").not.toBe("");
+  });
+  it("prepares an own PDF, opens it and views it with the first signer's token", async (context) => {
+    const info = await pressjet.info();
+    if (!info.operations?.includes("signing")) context.skip();
+    const pdf = await pressjet.generate(buildInvoice());
+    const { revision } = await pressjet.signing.preparePdf({
+      pdf,
+      fields: [{ role: "cliente", mark: "signature", page: 1, x: 72, y: 600, width: 180, height: 48 }],
+    });
+    const opened = await pressjet.signing.open({ revision, recipients: ["ana@example.test"] });
+    const invite = opened.effects.find((effect) => effect.kind === "invite");
+    expect(invite?.token).toBeTruthy();
+    const view = await pressjet.signing.view({ envelope: opened.envelope, token: invite?.token ?? "" });
+    expect(view.status).toBe("open");
+    expect(view.role).toBe("cliente");
   });
 });

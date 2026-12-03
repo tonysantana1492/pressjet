@@ -15,13 +15,30 @@ pub enum Operation {
     TemplateRender = 10,
     PrepareSigning = 11,
     SealSigning = 12,
+    Signing = 14,
+    Overlay = 15,
 }
 
+/// The ten stateless envelope routes served under `/v1/signing/`.
+pub const SIGNING_OPERATIONS: [&str; 10] = [
+    "prepare",
+    "open",
+    "view",
+    "decide",
+    "revoke",
+    "seal",
+    "void",
+    "void-copy",
+    "effects",
+    "verify",
+];
+
 impl Operation {
-    pub const ALL: [Operation; 10] = [
+    pub const ALL: [Operation; 12] = [
         Operation::Generate,
         Operation::Draw,
         Operation::Merge,
+        Operation::Overlay,
         Operation::Preview,
         Operation::Rasterize,
         Operation::Sign,
@@ -29,6 +46,7 @@ impl Operation {
         Operation::Check,
         Operation::Verify,
         Operation::TemplateRender,
+        Operation::Signing,
     ];
 
     pub fn path(self) -> &'static str {
@@ -36,6 +54,7 @@ impl Operation {
             Operation::Generate => "/v1/generate",
             Operation::Draw => "/v1/draw",
             Operation::Merge => "/v1/merge",
+            Operation::Overlay => "/v1/overlay",
             Operation::Preview => "/v1/preview",
             Operation::Rasterize => "/v1/rasterize",
             Operation::Html => "/v1/html",
@@ -43,15 +62,26 @@ impl Operation {
             Operation::Check => "/v1/check",
             Operation::Verify => "/v1/verify",
             Operation::TemplateRender => "/v1/templates/{id}/render",
+            Operation::Signing => "/v1/signing",
             Operation::PrepareSigning => "prepare-signing",
             Operation::SealSigning => "seal-signing",
         }
     }
 
     pub fn from_path(path: &str) -> Option<Operation> {
-        Operation::ALL
-            .into_iter()
-            .find(|operation| *operation != Operation::TemplateRender && operation.path() == path)
+        if Operation::signing_operation(path).is_some() {
+            return Some(Operation::Signing);
+        }
+        Operation::ALL.into_iter().find(|operation| {
+            !matches!(operation, Operation::TemplateRender | Operation::Signing)
+                && operation.path() == path
+        })
+    }
+
+    /// The envelope operation named by a `/v1/signing/<name>` path, if it is one of the ten.
+    pub fn signing_operation(path: &str) -> Option<&'static str> {
+        let name = path.strip_prefix("/v1/signing/")?;
+        SIGNING_OPERATIONS.into_iter().find(|operation| *operation == name)
     }
 
     pub fn from_code(code: u8) -> Option<Operation> {
@@ -64,10 +94,40 @@ impl Operation {
     /// Previews, rasterized pages and layout reports travel as JSON; everything else is a PDF.
     pub fn content_type(self) -> &'static str {
         match self {
-            Operation::Preview | Operation::Rasterize | Operation::Check | Operation::Verify => {
-                "application/json"
-            }
+            Operation::Preview
+            | Operation::Rasterize
+            | Operation::Check
+            | Operation::Verify
+            | Operation::Signing => "application/json",
             _ => "application/pdf",
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn signing_paths_map_to_one_operation() {
+        for name in SIGNING_OPERATIONS {
+            let path = format!("/v1/signing/{name}");
+            assert_eq!(Operation::from_path(&path), Some(Operation::Signing), "{path}");
+            assert_eq!(Operation::signing_operation(&path), Some(name));
+        }
+        for path in [
+            "/v1/signing",
+            "/v1/signing/",
+            "/v1/signing/seal/x",
+            "/v1/signing/SEAL",
+            "/v1/signing/x",
+        ] {
+            assert_eq!(Operation::from_path(path), None, "{path}");
+            assert_eq!(Operation::signing_operation(path), None, "{path}");
+        }
+        assert_eq!(Operation::Signing.path().trim_start_matches("/v1/"), "signing");
+        assert_eq!(Operation::Signing.content_type(), "application/json");
+        assert_eq!(Operation::from_code(14), Some(Operation::Signing));
+        assert!(Operation::ALL.contains(&Operation::Signing));
     }
 }

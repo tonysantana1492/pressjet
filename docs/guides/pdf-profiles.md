@@ -16,6 +16,32 @@ Send a profile alongside the document. This request asks for PDF/UA-1.
 }
 ```
 
+## Tag forms, tables and language changes
+
+For PDF/UA forms, use a visible label associated with each control. Set the order in the HTML
+or native tree so keyboard focus follows the surrounding labels and content. PressJet adds the
+widget references to that same structure. Test keyboard navigation, labels, values and choices
+with a PDF reader and assistive technology.
+
+For radio groups in HTML, place the inputs in a `fieldset` with a `legend` and give each input
+its own associated label. Pressjet carries the group name and option names into the PDF. In
+native layouts, use `label` for the group and `optionLabel` for each option. Some reader and
+screen reader combinations announce a control's role and state without its label, so include
+these controls in keyboard checks.
+
+Specify row and column header scopes with HTML `th scope="row"` or `th scope="col"`. PressJet
+uses `rowspan` and `colspan` for both layout and table tags. A zero row span extends through
+the remaining rows of its group. Rows joined by a span stay on one page, so keep each joined
+group short enough to fit in the printable area. For complex associations,
+give each `th` an `id` and list the associated IDs in the cell's `headers` attribute. Use
+`lang` on a block or an inline element for a passage in another language. In native documents,
+use the corresponding [structure properties](../document-format.md#structure-standards-and-anchors).
+
+To distribute a static copy of an unsigned form, use `pressjet form flatten input.pdf output.pdf`
+or the Rust `flatten_form` API. The static field keeps its position in the structure tree and
+retains a description and its selected state where applicable. PDF/UA validation applies to the
+output again after any subsequent edit.
+
 ## Archive and validate the output
 
 See [HTML profile values and combined conformance](../html.md). Supply a creation date when requesting archival output, for example `"created": "2026-11-30T15:30:00Z"`. Run veraPDF with the applicable profile and review reading order and alternative text in a PDF reader with assistive technology. Validate sample outputs that cover tables, inline images, and all template variants.

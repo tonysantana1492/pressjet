@@ -62,11 +62,13 @@ Each page's code carries:
 | `id` | The document's reference, such as a contract number: 1 to 64 letters, digits or `- _ . : /`. |
 | `d` | A digest of the source: the first 16 bytes of the SHA-256 of the document JSON with its keys sorted and the `verification` property left out, in base64url. |
 | `p` | The page number and the page count, such as `3/12`. A missing page shows. |
-| `s` | An Ed25519 signature of the id, the digest and the page count, when the server holds a verification key. |
+| `k` | The [key scope](#key-scopes) the code was issued for: 16 hex digits naming the API key that asked for the document. Present only in signed codes. |
+| `s` | An Ed25519 signature of the key scope, the id, the digest and the page count, when the server holds a verification key and the key that asked may obtain signed codes. |
 
-With `url`, the code is that address with `id`, `v`, `d`, `p` and `s` query parameters, so a
+With `url`, the code is that address with `id`, `v`, `d`, `p`, `k` and `s` query parameters, so a
 phone camera opens the issuer's page. Without it, the code is the text
-`PJV1:<id>:<digest>:<page>/<total>:<signature>`.
+`PJV1:<id>:<digest>:<page>/<total>:<key scope>:<signature>`, or
+`PJV1:<id>:<digest>:<page>/<total>` when it is not signed.
 
 | Option | Default | Meaning |
 | --- | --- | --- |
@@ -96,27 +98,76 @@ drawn over is reported as `barcode_covered`: choose another `position` or a wide
   "digest": "QY7VmyuA4Q_ang5sqG8xaA",
   "page": 3,
   "totalPages": 12,
-  "signature": "valid"
+  "signature": "valid",
+  "keyScope": "34c26e154bab5ff5"
 }
 ```
 
 - **`signature`** is `valid` or `invalid` when a public key is known (the request's `publicKey`,
   or else the server's own key), `unchecked` when the code is signed and no key is known, and
   `absent` when the code carries no signature.
+- **`keyScope`** is the key scope a signed code names. Send `keyScope` (16 hex digits) in the
+  request to accept only the codes issued for that scope: a code issued for another key, one that
+  names no scope, or one whose signature no key could check (`unchecked`) is then not valid.
+- **`legacy`** is `true` for a code signed before codes named a key scope. Such codes keep
+  verifying, but say nothing about which key asked for them.
 - **`layout`**, the source document the issuer kept, adds `documentMatches`: whether the code was
   printed from exactly that source.
-- **`valid`** is false when the text is not a verification code, the page is outside `1…total`,
-  the signature is invalid or the document does not match. A code whose signature is `absent` or
-  `unchecked` and that was not compared with a document proves only that it is well formed.
+- **`valid`** is false when the text is not a verification code, or when anything checked
+  contradicts it; `reason` then says what: `page` (outside `1…total`), `unsigned` (a public key
+  is known but the code carries no signature), `signature` (the signature is invalid), `scope`
+  (not issued for the `keyScope` asked for), `unchecked` (a `keyScope` was asked for but no public
+  key is known to check the signature) or `document` (the document does not match).
+- **Shapes.** A code's id is 1 to 64 letters, digits or `- _ . : /`, and its digest is 22
+  base64url characters, as every stamp writes them; text of any other shape is not a code.
+- **Unsigned codes.** When a public key is known, an unsigned code is not valid: a deployment that
+  signs its codes never prints one without a signature for its own documents. Without any key
+  (a deployment without `PRESSJET_VERIFICATION_KEY`, and no `publicKey` in the request), an
+  unsigned code is valid when its page and document check out; it proves only what
+  `documentMatches` says, as does a code whose signature is `unchecked`.
 
 `/v1/verify` answers JSON and may be called with a publishable key, so a verification page can
 check codes from the browser. The CLI does the same without a server:
 
 ```bash
-pressjet verify '<scanned text>' --key <public key> --document lease.json
+pressjet verify '<scanned text>' --key <public key> --document lease.json --key-scope 34c26e154bab5ff5
 ```
 
 It prints the answer and exits 1 when the code does not hold.
+
+Codes that name a key scope are read by this version and later; an older `pressjet verify` or
+server reports their signature as invalid.
+
+## Key scopes
+
+On a server with several API keys, one deployment key signs the codes of every key's documents.
+So that a verifier can tell its own documents from those another key asked for, each signed code
+names the key scope it was issued for, and the signature covers it:
+
+| Who asks for the document | Key scope |
+| --- | --- |
+| A key in `PRESSJET_API_KEYS_FILE` | The first 16 hex digits of the SHA-256 of the key: the start of its `hash` after `sha256:`. |
+| The single `PRESSJET_API_KEY` | The first 16 hex digits of the SHA-256 of that key. |
+| Anyone, with `PRESSJET_AUTH=disabled` | `0000000000000000`, the anonymous scope. |
+| `pressjet render` and renders in your own process with the Rust crates | `0000000000000000`. |
+| A durable job | The scope of the key that queued it. |
+| A signing project of the signing service | The first 16 hex digits of the SHA-256 of the project's name. |
+
+To find the scope of a key you hold:
+
+```bash
+printf %s "$PRESSJET_API_KEY" | sha256sum | cut -c1-16
+```
+
+Rotating a key changes its scope: codes printed before keep verifying (they carry the old scope),
+so a verifier that checks `keyScope` should accept the old and the new scope during the rotation.
+
+**Who gets signed codes.** Signing a code is the `verification:sign` capability of a key. Secret
+keys have it; a key file entry can turn it off with `"signVerificationCodes": false`. Publishable
+keys never have it (an entry that sets it to `true` is refused), so documents rendered with a
+publishable key, such as a preview in the browser, carry an unsigned code, which `/v1/verify`
+reports as `unsigned` on a server that holds a key. Render the documents you issue with a secret
+key.
 
 ## Keys
 
@@ -127,13 +178,13 @@ pressjet keys verification
 prints a new seed and its public key. Set the seed as `PRESSJET_VERIFICATION_KEY` on the server
 (and wherever `pressjet render` should sign), and publish the public key: `/v1/info` lists it as
 `verificationKey`. Without a key, codes carry no signature and `/v1/verify` can only compare
-digests. Rotating the key does not invalidate codes already printed if verifiers keep the old
-public key.
+digests. Installing a key makes codes printed unsigned before it fail with `unsigned`. Rotating
+the key does not invalidate codes already printed if verifiers keep the old public key.
 
 ## What a code does not prove
 
 - **It is not a digital signature of the PDF.** It proves that the issuer produced a document with
-  this id, source and page count. To bind the PDF bytes themselves, also sign it with
+  this id, source and page count for the key scope it names. To bind the PDF bytes themselves, also sign it with
   [`/v1/sign`](self-hosting.md#signing).
 - **A copy can be edited around the code.** The code proves which document a page belongs to; to
   know whether a printed page says what the source says, compare it with the issuer's copy, which

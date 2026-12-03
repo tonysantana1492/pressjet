@@ -1,32 +1,32 @@
+use std::net::{IpAddr, SocketAddr};
 use std::sync::Arc;
 
 use axum::Json;
-use axum::extract::{Extension, Path, Request, State};
-use axum::http::{HeaderMap, StatusCode};
+use axum::extract::{ConnectInfo, Extension, Path, Request, State};
+use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::Response;
+use pressjet_engine::SigningField;
+use pressjet_engine::envelope::{
+    self, Action, CONSENT, CONSENT_VERSION, DecisionContext, DecisionImages, DecisionInput,
+    check_decision, check_recipients,
+};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use super::super::{
-    App, CONSENT, CONSENT_VERSION, ROLES, database, digest, invitation, mail, new_id, position,
-};
-use super::{Failure, InvitationOrigin, Result, attachment, project, read_body, token_sha};
+use super::super::{App, database, digest, invitation, mail, new_id};
+use super::super::{PROXY_SECRET_HEADER, TrustedProxy};
+use super::{Failure, InvitationOrigin, Result, attachment, project, read_body, shared, token_sha};
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Open {
     revision_id: String,
     pdf_sha256: String,
-    recipients: [String; 2],
+    recipients: Vec<String>,
 }
 
-fn email_valid(email: &str) -> bool {
-    let Some((local, domain)) = email.split_once('@') else { return false };
-    email.len() <= 254
-        && !local.is_empty()
-        && !domain.is_empty()
-        && !domain.contains('@')
-        && email.bytes().all(|byte| byte.is_ascii_graphic())
+fn stored_fields(value: Value) -> Result<Vec<SigningField>> {
+    serde_json::from_value(value).map_err(|_| Failure::internal())
 }
 
 pub async fn open(
@@ -35,16 +35,14 @@ pub async fn open(
 ) -> Result<(StatusCode, Json<Value>)> {
     let sender = project(&app, request.headers()).await?;
     let (_, input): (_, Open) = read_body(&app, request).await?;
-    if !input.recipients.iter().all(|email| email_valid(email))
-        || input.recipients[0].eq_ignore_ascii_case(&input.recipients[1])
-    {
-        return Err(Failure::bad("two_distinct_recipients_required"));
-    }
+    // The count and email rules come before the revision lookup, and the role count after the
+    // hash check, as the pilot always answered: one signer per recipient cannot mismatch here.
+    check_recipients(&input.recipients, input.recipients.len()).map_err(shared)?;
     let mut connection = app.db.get().await?;
     let tx = connection.transaction().await?;
     let revision = tx
         .query_opt(
-            "SELECT pdf_sha FROM signing_revisions WHERE project = $1
+            "SELECT pdf_sha, fields FROM signing_revisions WHERE project = $1
                                 AND id = $2 FOR UPDATE",
             &[&sender.project, &input.revision_id],
         )
@@ -53,6 +51,10 @@ pub async fn open(
     if revision.get::<_, String>(0) != input.pdf_sha256 {
         return Err(Failure::conflict("revision_hash_mismatch"));
     }
+    let fields = stored_fields(revision.get(1))?;
+    let roles: Vec<_> =
+        fields.chunk_by(|a, b| a.role == b.role).map(|group| &group[0].role).collect();
+    check_recipients(&input.recipients, roles.len()).map_err(shared)?;
     let envelope = if let Some(row) = tx
         .query_opt(
             "SELECT id FROM signing_envelopes WHERE project = $1 AND revision_id = $2",
@@ -89,13 +91,13 @@ pub async fn open(
                    &sender.signer_ui.as_ref().map(|ui| ui.origin.as_str())],
             )
             .await?;
-        for (index, email) in input.recipients.into_iter().enumerate() {
+        for (index, (email, role)) in input.recipients.iter().zip(roles).enumerate() {
             let participant = new_id()?;
             let token_sha = digest(invitation(&app.link_secret, &participant).as_bytes());
             tx.execute(
-                "INSERT INTO signing_participants (id, envelope_id, position, email, token_sha)
-                        VALUES ($1,$2,$3,$4,$5)",
-                &[&participant, &envelope, &(index as i32), &email, &token_sha],
+                "INSERT INTO signing_participants (id, envelope_id, position, email, token_sha, signing_role)
+                        VALUES ($1,$2,$3,$4,$5,$6)",
+                &[&participant, &envelope, &(index as i32), email, &token_sha, role],
             )
             .await?;
         }
@@ -117,7 +119,7 @@ pub async fn status(
     let rows = connection
         .query(
             "SELECT e.status, e.expires_at <= clock_timestamp(), e.revision_id, p.id,
-                p.email, p.position, p.decision, a.pdf_sha, a.evidence_sha, e.notify_by_email,
+                p.email, p.signing_role, p.decision, a.pdf_sha, a.evidence_sha, e.notify_by_email,
                 invitation.status, completion.status, e.signer_ui
          FROM signing_envelopes e JOIN signing_participants p ON p.envelope_id = e.id
          LEFT JOIN signing_artifacts a ON a.envelope_id = e.id
@@ -137,7 +139,7 @@ pub async fn status(
     let participants: Vec<_> = rows
         .iter()
         .map(|row| {
-            let role = ROLES[position(row.get(5))];
+            let role: &str = row.get(5);
             let decision: Option<Value> = row.get(6);
             if !notify_by_email && next.is_none() && status == "open" && decision.is_none() {
                 let participant: &str = row.get(3);
@@ -204,10 +206,10 @@ pub async fn view(
 ) -> Result<Json<Value>> {
     let hash = token_sha(&headers)?;
     let row = app.db.get().await?.query_opt(
-        "SELECT e.status, e.revision_id, r.pdf_sha, r.fields, r.pages, p.position, p.decision, prior.decision
+        "SELECT e.status, e.revision_id, r.pdf_sha, r.fields, r.pages, p.signing_role, p.decision, prior.decision
          FROM signing_participants p JOIN signing_envelopes e ON e.id = p.envelope_id
          JOIN signing_revisions r ON r.id = e.revision_id AND r.project = e.project
-         JOIN signing_participants prior ON prior.envelope_id = e.id AND prior.position = 0
+         LEFT JOIN signing_participants prior ON prior.envelope_id = e.id AND prior.position = p.position - 1
          LEFT JOIN signing_artifacts a ON a.envelope_id = e.id
          WHERE p.token_sha = $1 AND ($2::text IS NULL OR e.signer_origin = $2)
            AND (CASE WHEN e.status = 'available' THEN a.published_at + interval '7 days'
@@ -215,11 +217,11 @@ pub async fn view(
            AND (p.position = 0 OR prior.decision->>'action' = 'accept')",
         &[&hash, &origin],
     ).await?.ok_or_else(Failure::missing)?;
-    let index = position(row.get(5));
+    let role: &str = row.get(5);
     let prior: Option<Value> = row.get(7);
     let state: &str = row.get(0);
     let decision: Option<Value> = row.get(6);
-    let prior = prior.filter(|_| index != 0).map(|value| {
+    let prior = prior.map(|value| {
         json!({
             "receiptId": value["receiptId"], "name": value["name"], "role": value["role"],
         })
@@ -227,37 +229,56 @@ pub async fn view(
     Ok(Json(json!({
         "status": state, "revisionId": row.get::<_, &str>(1), "pdfSha256": row.get::<_, &str>(2),
         "fields": row.get::<_, Value>(3), "pages": row.get::<_, Value>(4),
-        "role": ROLES[index], "decision": decision, "priorAcceptance": prior,
+        "role": role, "decision": decision, "priorAcceptance": prior,
         "consentVersion": CONSENT_VERSION, "consent": CONSENT,
     })))
 }
 
-#[derive(Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "lowercase")]
-enum Action {
-    Accept,
-    Decline,
+/// The address recorded as the signer's, and where it came from. A forwarded address counts only
+/// when the request also carries the proxy's shared secret; a loopback peer has no address of its
+/// own, so without that proof nothing is recorded.
+pub(super) fn client_ip(
+    peer: IpAddr,
+    trusted_proxy: Option<&TrustedProxy>,
+    headers: &HeaderMap,
+) -> Option<(IpAddr, &'static str)> {
+    if trusted_proxy.is_none_or(|proxy| proxy.ip != peer) {
+        return (!peer.to_canonical().is_loopback()).then_some((peer, "connection"));
+    }
+    let proxy = trusted_proxy?;
+    let mut secrets = headers.get_all(PROXY_SECRET_HEADER).iter();
+    let secret = secrets.next()?;
+    if secrets.next().is_some() || !crate::server::same_bytes(secret.as_bytes(), &proxy.secret) {
+        return None;
+    }
+    // The trusted proxy replaces X-Real-IP with one address. Never accept a client-supplied chain.
+    let mut values = headers.get_all("x-real-ip").iter();
+    let value = values.next()?.to_str().ok()?;
+    if values.next().is_some() {
+        return None;
+    }
+    value.parse().ok().map(|ip| (ip, "trusted-proxy"))
 }
 
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct Decision {
-    revision_id: String,
-    pdf_sha256: String,
-    action: Action,
-    name: Option<String>,
-    prior_acceptance_id: Option<String>,
-    consent_version: Option<String>,
-    consent: bool,
+/// The `User-Agent` header a receipt records: none when the header is missing or not visible
+/// ASCII, otherwise the module's rule.
+fn reported_user_agent(headers: &HeaderMap) -> Option<&str> {
+    headers
+        .get(header::USER_AGENT)
+        .and_then(|value| value.to_str().ok())
+        .and_then(envelope::reported_user_agent)
 }
 
 pub async fn decide(
     State(app): State<Arc<App>>,
     Extension(InvitationOrigin(origin)): Extension<InvitationOrigin>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
     request: Request,
 ) -> Result<Json<Value>> {
     let hash = token_sha(request.headers())?;
-    let (body, input): (_, Decision) = read_body(&app, request).await?;
+    let address = client_ip(peer.ip(), app.trusted_proxy.as_ref(), request.headers());
+    let user_agent = reported_user_agent(request.headers()).map(str::to_owned);
+    let (body, input): (_, DecisionInput) = read_body(&app, request).await?;
     let body_sha = digest(&body);
     let mut connection = app.db.get().await?;
     let tx = connection.transaction().await?;
@@ -275,8 +296,13 @@ pub async fn decide(
     let id: &str = envelope.get(0);
     let participant = tx
         .query_one(
-            "SELECT id, position, email, decision, request_sha
-        FROM signing_participants WHERE envelope_id = $1 AND token_sha = $2",
+            "SELECT p.id, p.position, p.email, p.decision, p.request_sha, p.signing_role, prior.decision,
+                    EXISTS (SELECT 1 FROM signing_participants next
+                        WHERE next.envelope_id = p.envelope_id AND next.position = p.position + 1)
+             FROM signing_participants p
+             LEFT JOIN signing_participants prior
+               ON prior.envelope_id = p.envelope_id AND prior.position = p.position - 1
+             WHERE p.envelope_id = $1 AND p.token_sha = $2",
             &[&id, &hash],
         )
         .await?;
@@ -289,48 +315,33 @@ pub async fn decide(
     if envelope.get::<_, &str>(1) != "open" {
         return Err(Failure::conflict("envelope_closed"));
     }
-    if input.revision_id != envelope.get::<_, &str>(2)
-        || input.pdf_sha256 != envelope.get::<_, &str>(3)
-    {
-        return Err(Failure::conflict("revision_hash_mismatch"));
-    }
-    let index = position(participant.get(1));
-    let prior: Option<String> =
-        if index == 0 {
-            None
-        } else {
-            let row = tx.query_one(
-            "SELECT decision FROM signing_participants WHERE envelope_id = $1 AND position = 0",
-            &[&id],
-        ).await?;
-            let decision: Option<Value> = row.get(0);
-            let receipt = decision
-                .as_ref()
-                .filter(|decision| decision["action"] == "accept")
-                .and_then(|decision| decision["receiptId"].as_str())
-                .ok_or_else(|| Failure::conflict("waiting_for_first_signer"))?;
-            Some(receipt.to_owned())
-        };
-    if input.prior_acceptance_id != prior {
-        return Err(Failure::conflict("prior_acceptance_changed"));
-    }
+    let index: i32 = participant.get(1);
+    let previous: Option<Value> = participant.get(6);
+    let prior = previous
+        .as_ref()
+        .filter(|decision| decision["action"] == "accept")
+        .and_then(|decision| decision["receiptId"].as_str());
+    let role: &str = participant.get(5);
     let name = input.name.as_deref();
+    let initials = input.initials.as_deref();
     let accept = input.action == Action::Accept;
-    if accept {
-        let fields: Value = envelope.get(4);
-        let width = fields[index]["width"].as_f64().ok_or_else(Failure::internal)?;
-        if !name.is_some_and(|name| {
-            pressjet_engine::valid_signing_name(name)
-                && (width - 12.0) >= 6.0 * 1.1 * name.chars().count() as f64
-        }) {
-            return Err(Failure::invalid("signature_name_invalid", Value::Null));
-        }
-        if !input.consent || input.consent_version.as_deref() != Some(CONSENT_VERSION) {
-            return Err(Failure::invalid("consent_required", Value::Null));
-        }
-    } else if input.consent || input.consent_version.is_some() || name.is_some() {
-        return Err(Failure::bad("decline_has_signature_values"));
+    // Only an acceptance reads the fields. The stored-fields parse and the no-own-fields guard run
+    // first on purpose: only data the pilot wrote can reach them, and a signer with none of
+    // their own is the pilot's internal error, which the shared rules leave to the caller.
+    let fields = if accept { stored_fields(envelope.get(4))? } else { Vec::new() };
+    if accept && !fields.iter().any(|field| field.role == role) {
+        return Err(Failure::internal());
     }
+    let context = DecisionContext {
+        fields: &fields,
+        role,
+        revision_id: envelope.get(2),
+        pdf_sha256: envelope.get(3),
+        position: usize::try_from(index).map_err(|_| Failure::internal())?,
+        prior_acceptance_id: prior,
+    };
+    let images = DecisionImages::default();
+    check_decision(&context, &input, &images).map_err(shared)?;
     let existing: &str = participant.get(0);
     let now = tx.query_one(
         "SELECT to_char(moment AT TIME ZONE 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"'), moment < expires_at
@@ -340,14 +351,22 @@ pub async fn decide(
     if !now.get::<_, bool>(1) {
         return Err(Failure::conflict("envelope_expired"));
     }
-    let receipt = json!({
-        "receiptId": new_id()?, "role": ROLES[index], "action": if accept {"accept"} else {"decline"},
+    let mut receipt = json!({
+        "receiptId": new_id()?, "role": role, "action": if accept {"accept"} else {"decline"},
         "envelopeId": id, "revisionId": input.revision_id, "pdfSha256": input.pdf_sha256,
         "name": name, "email": participant.get::<_, &str>(2), "participantId": existing,
         "accessMethod": "invitation-link",
         "consentVersion": input.consent_version, "consent": accept.then_some(CONSENT),
         "priorAcceptanceId": prior, "acceptedAt": now.get::<_, &str>(0),
     });
+    if accept {
+        if let Some(initials) = initials {
+            receipt["initials"] = json!(initials);
+        }
+        receipt["ipAddress"] = json!(address.map(|(ip, _)| ip));
+        receipt["ipAddressSource"] = json!(address.map_or("unavailable", |(_, source)| source));
+        receipt["userAgent"] = json!(user_agent);
+    }
     tx.execute(
         "UPDATE signing_participants SET decision = $1, request_sha = $2 WHERE id = $3",
         &[&receipt, &body_sha, &existing],
@@ -356,12 +375,12 @@ pub async fn decide(
     if !accept {
         tx.execute("UPDATE signing_envelopes SET status = 'declined' WHERE id = $1", &[&id])
             .await?;
-    } else if index == 1 {
+    } else if participant.get::<_, bool>(7) {
+        database::enqueue_invitation(&tx, id, index + 1).await?;
+    } else {
         tx.execute("UPDATE signing_envelopes SET status = 'finalizing' WHERE id = $1", &[&id])
             .await?;
         tx.execute("INSERT INTO signing_close_jobs (envelope_id) VALUES ($1)", &[&id]).await?;
-    } else {
-        database::enqueue_invitation(&tx, id, 1).await?;
     }
     tx.commit().await?;
     Ok(Json(receipt))
@@ -404,7 +423,7 @@ pub async fn participant_artifact(
                 "SELECT r.pdf, r.pdf_sha FROM signing_participants p
              JOIN signing_envelopes e ON e.id = p.envelope_id
              JOIN signing_revisions r ON r.id = e.revision_id AND r.project = e.project
-             JOIN signing_participants prior ON prior.envelope_id = e.id AND prior.position = 0
+             LEFT JOIN signing_participants prior ON prior.envelope_id = e.id AND prior.position = p.position - 1
              LEFT JOIN signing_artifacts a ON a.envelope_id = e.id
              WHERE p.token_sha = $1 AND ($2::text IS NULL OR e.signer_origin = $2)
                AND (CASE WHEN e.status = 'available' THEN a.published_at + interval '7 days'
@@ -450,5 +469,97 @@ fn final_artifact(kind: &str) -> Result<(&'static str, &'static str, &'static st
             "application/pkcs7-mime",
         )),
         _ => Err(Failure::missing()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axum::http::HeaderValue;
+
+    const SECRET: &str = "0123456789abcdef0123456789abcdef";
+
+    fn proxy(ip: &str) -> TrustedProxy {
+        TrustedProxy { ip: ip.parse().unwrap(), secret: SECRET.as_bytes().to_vec() }
+    }
+
+    fn forwarded(address: &'static str) -> HeaderMap {
+        let mut headers = HeaderMap::new();
+        headers.insert("x-pressjet-proxy-secret", HeaderValue::from_static(SECRET));
+        headers.insert("x-real-ip", HeaderValue::from_static(address));
+        headers
+    }
+
+    #[test]
+    fn client_ip_accepts_only_a_single_address_from_the_configured_proxy() {
+        let direct = "127.0.0.1".parse().unwrap();
+        let trusted = proxy("127.0.0.2");
+        let peer = trusted.ip;
+        let mut headers = HeaderMap::new();
+        headers.insert("x-forwarded-for", HeaderValue::from_static("198.51.100.1"));
+        headers.insert("x-pressjet-proxy-secret", HeaderValue::from_static(SECRET));
+        assert_eq!(client_ip(peer, Some(&trusted), &headers), None);
+        let mut headers = forwarded("2001:db8::42");
+        assert_eq!(client_ip(direct, Some(&trusted), &headers), None);
+        assert_eq!(
+            client_ip(peer, Some(&trusted), &headers),
+            Some(("2001:db8::42".parse().unwrap(), "trusted-proxy"))
+        );
+        headers.append("x-real-ip", HeaderValue::from_static("198.51.100.2"));
+        assert_eq!(client_ip(peer, Some(&trusted), &headers), None);
+        headers.insert("x-real-ip", HeaderValue::from_static("198.51.100.1, 198.51.100.2"));
+        assert_eq!(client_ip(peer, Some(&trusted), &headers), None);
+    }
+
+    #[test]
+    fn loopback_without_a_proxy_records_no_address() {
+        let headers = forwarded("2001:db8::42");
+        for peer in ["127.0.0.1", "127.0.0.2", "::1"] {
+            assert_eq!(client_ip(peer.parse().unwrap(), None, &headers), None, "{peer}");
+        }
+        // A peer with an address of its own is still recorded as the connection.
+        let remote: IpAddr = "198.51.100.7".parse().unwrap();
+        assert_eq!(client_ip(remote, None, &headers), Some((remote, "connection")));
+        assert_eq!(
+            client_ip(remote, Some(&proxy("127.0.0.2")), &headers),
+            Some((remote, "connection"))
+        );
+    }
+
+    #[test]
+    fn a_forwarded_address_without_the_proxy_secret_is_ignored() {
+        let trusted = proxy("127.0.0.2");
+        let mut headers = forwarded("2001:db8::42");
+        assert!(client_ip(trusted.ip, Some(&trusted), &headers).is_some());
+
+        headers.remove("x-pressjet-proxy-secret");
+        assert_eq!(client_ip(trusted.ip, Some(&trusted), &headers), None);
+        headers.insert("x-pressjet-proxy-secret", HeaderValue::from_static("wrong"));
+        assert_eq!(client_ip(trusted.ip, Some(&trusted), &headers), None);
+        headers.insert(
+            "x-pressjet-proxy-secret",
+            HeaderValue::from_static("0123456789abcdef0123456789abcdeX"),
+        );
+        assert_eq!(client_ip(trusted.ip, Some(&trusted), &headers), None);
+        headers.append("x-pressjet-proxy-secret", HeaderValue::from_static(SECRET));
+        assert_eq!(client_ip(trusted.ip, Some(&trusted), &headers), None);
+    }
+
+    #[test]
+    fn reported_user_agent_omits_missing_empty_and_oversized_values() {
+        let mut headers = HeaderMap::new();
+        assert_eq!(reported_user_agent(&headers), None);
+        headers.insert(header::USER_AGENT, HeaderValue::from_static(" "));
+        assert_eq!(reported_user_agent(&headers), None);
+        headers.insert(header::USER_AGENT, HeaderValue::from_str(&"a".repeat(513)).unwrap());
+        assert_eq!(reported_user_agent(&headers), None);
+        let longest = "a".repeat(envelope::MAX_USER_AGENT_BYTES);
+        headers
+            .insert(header::USER_AGENT, HeaderValue::from_str(&format!("\t{longest} ")).unwrap());
+        assert_eq!(reported_user_agent(&headers), Some(longest.as_str()));
+        headers.insert(header::USER_AGENT, HeaderValue::from_bytes(b"caf\xc3\xa9").unwrap());
+        assert_eq!(reported_user_agent(&headers), None);
+        headers.insert(header::USER_AGENT, HeaderValue::from_static("Mozilla/5.0 TestBrowser/1"));
+        assert_eq!(reported_user_agent(&headers), Some("Mozilla/5.0 TestBrowser/1"));
     }
 }

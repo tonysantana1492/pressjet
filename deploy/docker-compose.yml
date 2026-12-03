@@ -1,12 +1,15 @@
 # Pressjet behind Docker Compose. Start with:
 #   docker compose -f deploy/docker-compose.yml up -d
+# The port is published on loopback only: put a TLS reverse proxy in front for other hosts
+# (docs/self-hosting.md, "TLS and reverse proxy"). To publish on all interfaces, change the
+# mapping to "8080:8080" (only behind a TLS proxy).
 # Keys live in deploy/keys.json (copy keys.example.json and add entries from `pressjet keys new`).
 services:
   pressjet:
     image: ghcr.io/tonysantana1492/pressjet:0.1.0-beta.7
     restart: unless-stopped
     ports:
-      - "8080:8080"
+      - "127.0.0.1:8080:8080"
     environment:
       PRESSJET_API_KEYS_FILE: /keys/keys.json
       PRESSJET_WORKERS: "2"

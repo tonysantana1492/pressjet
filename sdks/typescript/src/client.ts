@@ -17,6 +17,7 @@ import { toBase64Input } from "./base64.js";
 import type { PressjetElement } from "./components.js";
 import { type FetchLike, type HttpRequest, type RequestOptions, send, type TransportConfig } from "./http.js";
 import { isBrowser, readEnvironment } from "./runtime.js";
+import { Signing } from "./signing.js";
 import type {
   BinaryInput,
   CheckResult,
@@ -26,6 +27,7 @@ import type {
   HealthResult,
   HtmlCheckOptions,
   HtmlOptions,
+  OverlayMark,
   PreviewResult,
   RasterOptions,
   RasterResult,
@@ -72,7 +74,10 @@ export interface PressjetOptions {
 /** A document to render: a {@link DocumentNode} from the builders, or a `<Document>` JSX element. */
 export type DocumentInput = DocumentNode | PressjetElement;
 
-/** Per-call options of {@link Pressjet.generate}, {@link Pressjet.preview} and {@link Pressjet.check}. */
+/**
+ * Per-call options of {@link Pressjet.generate}, {@link Pressjet.preview}, {@link Pressjet.check}
+ * and {@link Pressjet.overlay}.
+ */
 export interface RenderOptions extends RequestOptions {
   /** Font files the document may name in `fontFamily`, besides the built-in and installed ones; up to 32. */
   fonts?: readonly FontFile[] | undefined;
@@ -153,6 +158,9 @@ function defaultFetch(): FetchLike {
 export class Pressjet {
   readonly #config: TransportConfig;
 
+  /** The stateless signing routes, for keeping envelopes in your own database. */
+  readonly signing: Signing;
+
   /** Creates a client; options fall back to the environment, then to the defaults. */
   constructor(options: PressjetOptions = {}) {
     const baseUrl = options.baseUrl ?? readEnvironment("PRESSJET_URL") ?? DEFAULT_BASE_URL;
@@ -166,6 +174,9 @@ export class Pressjet {
       fetch: options.fetch ?? defaultFetch(),
       userAgent: isBrowser() ? undefined : `pressjet-typescript/${VERSION}`,
     };
+    this.signing = new Signing((path, body, request) =>
+      this.#json({ method: "POST", path, accept: JSON_TYPE, body }, request),
+    );
   }
 
   /** The server origin this client talks to. */
@@ -287,6 +298,17 @@ export class Pressjet {
   /** Joins PDFs into one, in order (`POST /v1/merge`). */
   merge(pdfs: readonly BinaryInput[], options?: RequestOptions): Promise<Uint8Array> {
     return this.#bytes("/v1/merge", { version: PROTOCOL_VERSION, pdfs: pdfs.map(toBase64Input) }, options);
+  }
+
+  /**
+   * Paints marks over the pages of an unsigned PDF (`POST /v1/overlay`). Each mark's content is
+   * rendered into its box and drawn upright on the page as a reader shows it, in order.
+   */
+  overlay(pdf: BinaryInput, marks: readonly OverlayMark[], options: RenderOptions = {}): Promise<Uint8Array> {
+    const { fonts, ...request } = options;
+    const body: Record<string, unknown> = { version: PROTOCOL_VERSION, pdf: toBase64Input(pdf), marks };
+    if (fonts !== undefined) body.fonts = encodeFonts(fonts);
+    return this.#bytes("/v1/overlay", body, request);
   }
 
   /** Turns a PDF's pages, or an image, into PNG images (`POST /v1/rasterize`). */

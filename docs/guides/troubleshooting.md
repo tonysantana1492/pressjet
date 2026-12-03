@@ -18,4 +18,4 @@ Run `pressjet check input.html` locally or [send the request to `/v1/check`](../
 
 ## The deployment is slow
 
-Measure a representative request and preserve the request ID. Use `Server-Timing` to separate time waiting for a worker from rendering. Check `x-pressjet-served` to distinguish a fresh render from a cache hit or shared work. [Configuration and timing headers](../self-hosting.md#configuration)
+Measure a representative request and preserve the request ID. Set `PRESSJET_SERVER_TIMING=1` first, then use `Server-Timing` to separate time waiting for a worker from rendering. Check `x-pressjet-served` to distinguish a fresh render from a cache hit or shared work. [Configuration and timing headers](../self-hosting.md#configuration)

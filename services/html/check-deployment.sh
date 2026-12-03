@@ -30,7 +30,7 @@ for attempt in $(seq 1 50); do
     sleep 0.2
 done
 docker run --rm --network none --read-only --tmpfs /tmp:size=32m --entrypoint python -w /test \
-    -v "$PWD/experiments/html-invoices:/test:ro" pressjet-html:check -B -m unittest
+    -e PYTHONPATH=/opt/html -v "$PWD/experiments/html-invoices:/test:ro" pressjet-html:check -B -m unittest
 docker run --rm --network none --read-only --tmpfs /tmp:size=32m --entrypoint python \
     -e PYTHONPATH=/opt/html:/bench -v "$PWD/bench:/bench:ro" \
     -v "$PWD/services/html/test_native_rows.py:/test_native_rows.py:ro" \

@@ -1,0 +1,35 @@
+Third-party marks and fonts on pressjet.dev
+==========================================
+
+Competitor logos (web/assets/logos/)
+------------------------------------
+The logos below identify the open-source renderers measured in the PressJet
+benchmarks (bench/competitors/). They are shown only to name each project next
+to its own measurements. Each logo remains the property of its owner; PressJet
+is not affiliated with or endorsed by these projects. Project licenses:
+
+  gotenberg.png    Gotenberg. Project license: MIT. https://github.com/gotenberg/gotenberg
+  browserless.png  Browserless. Project license: SSPL-1.0 or commercial. https://github.com/browserless/browserless
+  dompdf.png       Dompdf. Project license: LGPL-2.1. https://github.com/dompdf/dompdf
+  weasyprint.svg   WeasyPrint. Project license: BSD-3-Clause. https://github.com/Kozea/WeasyPrint
+  react-pdf.png    react-pdf. Project license: MIT. https://github.com/diegomura/react-pdf
+  jspdf.svg        jsPDF. Project license: MIT. https://github.com/parallax/jsPDF
+
+The Gotenberg logo was reduced to 96 px and the dompdf logo to 64 px; the others
+are unmodified.
+
+Fonts (web/assets/fonts/)
+-------------------------
+Geist and Geist Mono, copyright 2023 Vercel, in collaboration with
+basement.studio. Licensed under the SIL Open Font License 1.1; the full text is
+in fonts/OFL-Geist.txt. Taken from the geist npm package, version 1.4.2.
+
+Barcodes (web/assets/barcodes/)
+-------------------------------
+Rendered by the PressJet engine and converted to SVG with Poppler's pdftocairo.
+
+Code editor (assets/runtime/monaco/)
+------------------------------------
+Monaco Editor 0.52.2, copyright Microsoft Corporation, MIT license. Installed
+from npm by scripts/build-site-runtime.sh; the license is copied to
+assets/runtime/licenses/monaco-editor.txt.

@@ -466,7 +466,8 @@ fn paint_text(surface: &mut Surface, node: &Node, bounds: Bounds, tags: &mut Tag
 
     surface.set_stroke(None);
 
-    let tagged_links = marking && tags.ua2 && shaped.spans.iter().any(|span| span.href.is_some());
+    let tagged_runs_needed =
+        marking && shaped.spans.iter().any(|span| span.href.is_some() || span.lang.is_some());
     let mut first_run = 0;
     for line in &node.lines {
         let baseline = origin_y + line.y + line.ascent;
@@ -479,7 +480,7 @@ fn paint_text(surface: &mut Surface, node: &Node, bounds: Bounds, tags: &mut Tag
                 &shaped.text[glyph_range.first()?.start as usize..glyph_range.last()?.end as usize],
             )
         });
-        let marked = (marking && !tagged_links).then(|| {
+        let marked = (marking && !tagged_runs_needed).then(|| {
             surface.start_tagged(ContentTag::Span(SpanTag::empty().with_actual_text(actual_text)))
         });
         let selected_hyphen =
@@ -527,11 +528,7 @@ fn paint_text(surface: &mut Surface, node: &Node, bounds: Bounds, tags: &mut Tag
                 pen += advance;
 
                 // A line break has no shape of its own; drawing it would show the missing-glyph box.
-                let id = if control {
-                    face.shaper().glyph_index(' ').map_or(0, |id| u32::from(id.0))
-                } else {
-                    u32::from(glyph.id)
-                };
+                let id = if control { face.space_glyph() } else { u32::from(glyph.id) };
 
                 glyphs.push(KrillaGlyph::new(
                     GlyphId::new(id),
@@ -554,7 +551,7 @@ fn paint_text(surface: &mut Surface, node: &Node, bounds: Bounds, tags: &mut Tag
             if glyphs.is_empty() {
                 continue;
             }
-            let tagged_run = tagged_links.then(|| {
+            let tagged_run = tagged_runs_needed.then(|| {
                 let text =
                     &shaped.text[slice[0].start as usize..slice[slice.len() - 1].end as usize];
                 let actual = order.is_some().then_some(text);
@@ -604,7 +601,7 @@ fn paint_text(surface: &mut Surface, node: &Node, bounds: Bounds, tags: &mut Tag
                 surface.pop();
             }
 
-            let link = if (tags.links_enabled || tagged_links)
+            let link = if (tags.links_enabled || tagged_runs_needed)
                 && let Some(href) = &span.href
                 && let Some(rect) =
                     Rect::from_xywh(run_start, origin_y + line.y, pen - run_start, line.height)
@@ -640,6 +637,7 @@ fn paint_text(surface: &mut Surface, node: &Node, bounds: Bounds, tags: &mut Tag
                 tagged_runs.push((
                     logical_slot,
                     identifier,
+                    span.lang.as_deref(),
                     link.map(|(rect, href)| (rect, href, run_text.trim().to_owned())),
                 ));
             } else if let Some((rect, href)) = link {
@@ -648,12 +646,20 @@ fn paint_text(surface: &mut Surface, node: &Node, bounds: Bounds, tags: &mut Tag
         }
 
         tagged_runs.sort_unstable_by_key(|run| run.0);
-        for (_, identifier, link) in tagged_runs {
+        for (_, identifier, lang, link) in tagged_runs {
             if let Some((rect, href, label)) = link {
                 let content = tags.content.entry(node.id).or_default();
                 let index = content.len();
-                content.push(group(Tag::Link, vec![identifier.into()]).into());
+                content.push(
+                    group(Tag::Link.with_lang(lang.map(str::to_owned)), vec![identifier.into()])
+                        .into(),
+                );
                 tags.links.push(Link { rect, href, marked: Some((node.id, index, label)) });
+            } else if let Some(lang) = lang {
+                tags.content.entry(node.id).or_default().push(
+                    group(Tag::Span.with_lang(Some(lang.to_owned())), vec![identifier.into()])
+                        .into(),
+                );
             } else {
                 tags.add(node.id, identifier);
             }
@@ -798,7 +804,11 @@ fn paint_image(
     bounds: Bounds,
     collect_bounds: bool,
 ) -> Option<Rect> {
-    let picture = node.picture.as_ref()?;
+    let picture = node.picture.as_deref();
+    let vector = node.vector.as_deref();
+    let size = picture
+        .map(|picture| (picture.width, picture.height))
+        .or_else(|| vector.map(super::vector::Vector::size))?;
     let frame = &node.frame;
     let x = bounds.x + frame.padding[LEFT] + frame.border[LEFT];
     let y = bounds.y + frame.padding[TOP] + frame.border[TOP];
@@ -818,25 +828,37 @@ fn paint_image(
     }
 
     let (width, height, x_offset, y_offset) =
-        object_fit(node, (container_width, container_height), (picture.width, picture.height));
+        object_fit(node, (container_width, container_height), size);
     let (left, top) = (x + x_offset, y + y_offset);
-    let (transform, size) = picture.placement(left, top, width, height)?;
     let clip = rounded_path(bounds, corner_radii(node, bounds))?;
     let opacity = node.style.opacity.unwrap_or(1.0).clamp(0.0, 1.0);
 
-    surface.push_clip_path(&clip, &FillRule::NonZero);
-    surface.push_transform(&transform);
-
-    if opacity < 1.0 {
-        surface.push_opacity(NormalizedF32::new(opacity).unwrap_or(NormalizedF32::ONE));
-        surface.draw_image(picture.image.clone(), size);
+    if let Some(picture) = picture {
+        let (transform, size) = picture.placement(left, top, width, height)?;
+        surface.push_clip_path(&clip, &FillRule::NonZero);
+        surface.push_transform(&transform);
+        if opacity < 1.0 {
+            surface.push_opacity(NormalizedF32::new(opacity).unwrap_or(NormalizedF32::ONE));
+            surface.draw_image(picture.image.clone(), size);
+            surface.pop();
+        } else {
+            surface.draw_image(picture.image.clone(), size);
+        }
         surface.pop();
-    } else {
-        surface.draw_image(picture.image.clone(), size);
+        surface.pop();
+    } else if let Some(vector) = vector {
+        surface.push_clip_path(&clip, &FillRule::NonZero);
+        if opacity < 1.0 {
+            surface.push_opacity(NormalizedF32::new(opacity).unwrap_or(NormalizedF32::ONE));
+            surface.push_isolated();
+        }
+        vector.paint(surface, left, top, width, height);
+        if opacity < 1.0 {
+            surface.pop();
+            surface.pop();
+        }
+        surface.pop();
     }
-
-    surface.pop();
-    surface.pop();
 
     if !collect_bounds {
         return None;
@@ -991,22 +1013,39 @@ fn paint_node(
         Kind::Image | Kind::Barcode => {
             let marked = marking.then(|| surface.start_tagged(ContentTag::Other));
 
+            let image_link = node.image_link.as_deref().filter(|_| marking || tags.links_enabled);
             let figure = if node.kind == Kind::Image {
-                paint_image(surface, node, bounds, tags.ua2 && marking)
+                paint_image(surface, node, bounds, (tags.ua2 && marking) || image_link.is_some())
             } else {
                 paint_barcode(surface, node, bounds);
                 None
             };
 
+            let link = figure.zip(image_link);
             if let Some(identifier) = marked {
                 surface.end_tagged();
-                tags.add(node.id, identifier);
-                if let Some(rect) = figure {
+                if let Some((rect, link)) = link {
+                    let content = tags.content.entry(node.id).or_default();
+                    let slot = content.len();
+                    content.push(group(Tag::Link, vec![identifier.into()]).into());
+                    tags.links.push(Link {
+                        rect,
+                        href: Rc::clone(&link.href),
+                        marked: Some((node.id, slot, link.label.clone())),
+                    });
+                } else {
+                    tags.add(node.id, identifier);
+                }
+                if tags.ua2
+                    && let Some(rect) = figure
+                {
                     tags.figures
                         .entry(node.id)
                         .and_modify(|bounds| *bounds = None)
                         .or_insert(Some(BBox::new(tags.page_index, rect)));
                 }
+            } else if let Some((rect, link)) = link {
+                tags.links.push(Link { rect, href: Rc::clone(&link.href), marked: None });
             }
         }
         Kind::Page | Kind::View => {
@@ -1034,6 +1073,9 @@ fn tag_nodes(id: u32, structure: &[Option<Structure>], tags: &mut Tags) -> Vec<T
     if entry.role == Some(Role::Artifact) {
         return Vec::new();
     }
+    if entry.field {
+        return vec![TagGroup::new(super::fields::form_tag(id)).into()];
+    }
 
     let mut children = tags.content.remove(&id).unwrap_or_default();
 
@@ -1041,7 +1083,7 @@ fn tag_nodes(id: u32, structure: &[Option<Structure>], tags: &mut Tags) -> Vec<T
         children.extend(tag_nodes(*child, structure, tags));
     }
 
-    if children.is_empty() {
+    if children.is_empty() && entry.table_cell.is_none() {
         return Vec::new();
     }
 
@@ -1052,7 +1094,7 @@ fn tag_nodes(id: u32, structure: &[Option<Structure>], tags: &mut Tags) -> Vec<T
             _ => None,
         })
     };
-    let kind: TagKind = match (entry.role, entry.kind) {
+    let mut kind: TagKind = match (entry.role, entry.kind) {
         (Some(Role::Heading(level)), _) => {
             let title = tags.headings.get(&id).map(|heading| {
                 if tags.ua2 { super::ua2::heading_token(id) } else { heading.1.clone() }
@@ -1073,13 +1115,31 @@ fn tag_nodes(id: u32, structure: &[Option<Structure>], tags: &mut Tags) -> Vec<T
         (Some(Role::TableHead), _) => Tag::THead.into(),
         (Some(Role::TableBody), _) => Tag::TBody.into(),
         (Some(Role::Row), _) => Tag::TR.into(),
-        (Some(Role::HeaderCell), _) => Tag::TH(TableHeaderScope::Column).into(),
-        (Some(Role::Cell), _) => Tag::TD.into(),
+        (Some(Role::HeaderCell), _) => {
+            let mut tag = Tag::TH(entry.header_scope.unwrap_or(TableHeaderScope::Column))
+                .with_col_span(entry.column_span);
+            if let Some(cell) = &entry.table_cell {
+                tag = tag.with_row_span(cell.row_span).with_headers(cell.references());
+                if cell.name.is_some() {
+                    tag = tag.with_id(Some(super::table_tags::tag_id(id)));
+                }
+            }
+            tag.into()
+        }
+        (Some(Role::Cell), _) => {
+            let mut tag = Tag::TD.with_col_span(entry.column_span);
+            if let Some(cell) = &entry.table_cell {
+                tag = tag.with_row_span(cell.row_span).with_headers(cell.references());
+            }
+            tag.into()
+        }
         (Some(Role::Caption), _) => Tag::Caption.into(),
         (Some(Role::Section), _) => Tag::Section.into(),
         (Some(Role::Quote), _) => Tag::BlockQuote.into(),
+        (None, _) if entry.lang.is_some() => Tag::Div.into(),
         (None, _) | (Some(Role::Artifact), _) => return children,
     };
+    kind.as_any_mut().set_lang(entry.lang.clone());
 
     vec![group(kind, children).into()]
 }
@@ -1204,6 +1264,7 @@ pub struct Info {
     pub conformance: Conformance,
     pub(super) attachments: Vec<krilla::embed::EmbeddedFile>,
     pub(super) factur_x: Option<super::factur_x::Profile>,
+    pub(super) has_fields: bool,
 }
 
 fn configuration(conformance: Conformance) -> Result<Configuration, String> {
@@ -1322,7 +1383,7 @@ pub fn write(
                 let Some(TagNode::Group(link)) =
                     tags.content.get_mut(&node).and_then(|groups| groups.get_mut(slot))
                 else {
-                    return Err("Could not associate a PDF/UA-2 annotation with its content".into());
+                    return Err("Could not associate a PDF/UA annotation with its content".into());
                 };
                 link.push(identifier);
                 tagged_annotations.push(super::ua2::LinkAnnotation {
@@ -1389,14 +1450,27 @@ pub fn write(
     }
 
     document.set_metadata(metadata);
-    let pdf = document.finish().map_err(refusal)?;
+    let bytes = document.finish().map_err(refusal)?;
+    if let Some(profile) = info.factur_x
+        && !tags.ua2
+    {
+        return super::factur_x::finish(&bytes, profile);
+    }
+    if !tags.ua2 && !info.has_fields {
+        return Ok(bytes);
+    }
+
+    // Each post-processing feature can share this parsed object graph and final serialization.
+    let mut pdf = crate::merge::load(&bytes)?;
     if tags.ua2 {
         let headings =
             tags.headings.into_iter().map(|(id, (_, title, _, _))| (id, title)).collect();
-        super::ua2::finish(&pdf, &headings, &destinations, &tagged_annotations)
-    } else if let Some(profile) = info.factur_x {
-        super::factur_x::finish(&pdf, profile)
-    } else {
-        Ok(pdf)
+        super::ua2::finish(&mut pdf, &headings, &destinations, &tagged_annotations)?;
     }
+    if info.has_fields {
+        super::fields::add_widgets(&mut pdf, pages, tagged)?;
+    }
+    let mut result = Vec::new();
+    pdf.save_to(&mut result).map_err(|_| "Could not save the PDF structure")?;
+    Ok(result)
 }

@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Inline SVG</title>
+<style>
+@page { size: A4; margin: 20mm 18mm; }
+body { font-family: Archivo, sans-serif; font-size: 10pt; }
+svg { display: block; margin: 8pt 0; }
+</style></head><body>
+<h1 style="font-size:15pt">Vector graphics</h1>
+<svg width="240" height="120" viewBox="0 0 240 120">
+  <rect x="4" y="4" width="232" height="112" fill="#f3f6fb" stroke="#334" stroke-width="1.5"/>
+  <circle cx="60" cy="60" r="36" fill="#d9534f" stroke="#222" stroke-width="2"/>
+  <ellipse cx="150" cy="60" rx="50" ry="26" fill="none" stroke="#2a6" stroke-width="3"/>
+  <line x1="10" y1="110" x2="230" y2="14" stroke="#06c" stroke-width="1"/>
+  <polygon points="190,100 214,100 202,78" fill="#fc3" stroke="#a60"/>
+  <path d="M20 20 C 60 -10, 100 50, 140 20" fill="none" stroke="#639" stroke-width="2"/>
+</svg>
+<svg width="200" height="80" viewBox="0 0 100 40">
+  <rect width="100" height="40" fill="#e8eef8"/>
+  <path d="M5 35 L25 12 L45 28 L65 6 L95 30" fill="none" stroke="#36c" stroke-width="2"/>
+  <path d="M5 38 H95" stroke="#333" stroke-width="0.5"/>
+</svg>
+<p>Text after the graphics keeps flowing.</p>
+</body></html>

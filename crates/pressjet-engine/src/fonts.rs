@@ -18,14 +18,19 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
-use krilla::text::Font;
-use rustybuzz::{Direction, GlyphBuffer, ShapePlan, UnicodeBuffer, script};
+use harfrust::{
+    Direction, FontRef, GlyphBuffer, ShapeOptions, ShapePlan, Shaper, ShaperData, UnicodeBuffer,
+    script,
+};
+use krilla::text::{Font, GlyphId, KrillaGlyph};
+
 use serde_json::Value;
 use sha2::{Digest, Sha256};
+use skrifa::{MetadataProvider, charmap::Charmap, raw::TableProvider, string::StringId};
 
 self_cell::self_cell!(
     /// A shaping face over font bytes it owns.
-    struct Shaper {
+    struct FontFaces {
         owner: Arc<[u8]>,
 
         #[covariant]
@@ -33,7 +38,12 @@ self_cell::self_cell!(
     }
 );
 
-type ShapingFace<'a> = rustybuzz::Face<'a>;
+struct ShapingFace<'a> {
+    metrics: skrifa::FontRef<'a>,
+    charmap: Charmap<'a>,
+    font: FontRef<'a>,
+    shaper: ShaperData,
+}
 
 /// A font family of the catalog a document renders with: an index into its family names.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -69,12 +79,13 @@ impl Family {
 }
 
 pub struct Face {
-    shaper: Shaper,
+    faces: FontFaces,
     // Immutable OpenType plans for our two most frequent left-to-right segments.
     latin_plan: OnceLock<ShapePlan>,
     neutral_plan: OnceLock<ShapePlan>,
     pub font: Font,
     pub units_per_em: f32,
+    inline_metrics: (f32, f32),
     /// Distances from the baseline as fractions of the font size; the descent is negative.
     pub ascent: f32,
     pub descent: f32,
@@ -91,18 +102,61 @@ pub struct Face {
 }
 
 impl Face {
-    pub fn shaper(&self) -> &rustybuzz::Face<'_> {
-        self.shaper.borrow_dependent()
+    fn shaper(&self) -> Shaper<'_> {
+        let face = self.faces.borrow_dependent();
+        face.shaper.shaper(&face.font).build()
+    }
+
+    fn charmap(&self) -> &Charmap<'_> {
+        &self.faces.borrow_dependent().charmap
+    }
+
+    pub fn space_glyph(&self) -> u32 {
+        self.charmap().map(' ').map_or(0, |id| id.to_u32())
+    }
+
+    pub fn flow_glyphs(&self, text: &str) -> Vec<KrillaGlyph> {
+        let mut buffer = UnicodeBuffer::new();
+        buffer.push_str(text);
+        buffer.guess_segment_properties();
+        let rtl = buffer.direction() == Direction::RightToLeft;
+        let shaped = self.shaper().shape(buffer, ShapeOptions::new());
+        let positions = shaped.glyph_positions();
+        let mut groups = shaped.glyph_infos().chunk_by(|a, b| a.cluster == b.cluster).peekable();
+        let mut glyphs = Vec::with_capacity(positions.len());
+        let mut previous = text.len();
+        while let Some(group) = groups.next() {
+            let start = group[0].cluster as usize;
+            let end = if rtl {
+                std::mem::replace(&mut previous, start)
+            } else {
+                groups.peek().map_or(text.len(), |next| next[0].cluster as usize)
+            };
+            let offset = glyphs.len();
+            let units = self.units_per_em;
+            glyphs.extend(group.iter().zip(&positions[offset..]).map(|(info, pos)| {
+                KrillaGlyph::new(
+                    GlyphId::new(info.glyph_id),
+                    pos.x_advance as f32 / units,
+                    pos.x_offset as f32 / units,
+                    pos.y_offset as f32 / units,
+                    pos.y_advance as f32 / units,
+                    start..end,
+                    None,
+                )
+            }));
+        }
+        glyphs
     }
 
     /// The part of a CSS line box below its baseline, in points. Use the face's
     /// own metrics rather than the standard-PDF metrics used to shape native text.
     pub fn inline_descent(&self, size: f32, line_height: Option<f32>) -> f32 {
         const CSS_PIXEL: f32 = 0.75;
-        let metrics = self.shaper().tables().hhea;
+        let (ascent, descent) = self.inline_metrics;
         let scale = size / (self.units_per_em * CSS_PIXEL);
-        let ascent = (f32::from(metrics.ascender) * scale).ceil();
-        let descent = (-f32::from(metrics.descender) * scale).ceil();
+        let ascent = (ascent * scale).ceil();
+        let descent = (-descent * scale).ceil();
 
         let below = match line_height {
             Some(height) => {
@@ -120,7 +174,7 @@ impl Face {
     pub fn covers(&self, character: char) -> bool {
         match self.ascii.get(character as usize) {
             Some(covered) => *covered,
-            None => self.shaper().glyph_index(character).is_some(),
+            None => self.charmap().map(character).is_some_and(|id| id.to_u32() != 0),
         }
     }
 
@@ -131,48 +185,56 @@ impl Face {
         italic: bool,
         standard_metrics: Option<(f32, f32)>,
     ) -> Option<Face> {
-        let shaper =
-            Shaper::try_new(data.clone(), |data| rustybuzz::Face::from_slice(data, 0).ok_or(()))
-                .ok()?;
-        let face = shaper.borrow_dependent();
-        let units_per_em = face.units_per_em() as f32;
+        let faces = FontFaces::try_new(data.clone(), |data| {
+            let metrics = skrifa::FontRef::new(data).map_err(|_| ())?;
+            let charmap = metrics.charmap();
+            let font = FontRef::new(data).map_err(|_| ())?;
+            let shaper = ShaperData::new(&font);
+            Ok::<_, ()>(ShapingFace { metrics, charmap, font, shaper })
+        })
+        .ok()?;
+        let face = faces.borrow_dependent();
+        let font = &face.metrics;
+        let units_per_em = f32::from(font.head().ok()?.units_per_em());
+        if units_per_em == 0.0 {
+            return None;
+        }
+        let hhea = font.hhea().ok()?;
+        let ascender = f32::from(hhea.ascender().to_i16());
+        let descender = f32::from(hhea.descender().to_i16());
 
         let (ascent, descent, line_gap) = match standard_metrics {
             Some((ascent, descent)) => (ascent / 1000.0, descent / 1000.0, 0.0),
-            None => {
-                let table = face.tables().hhea;
-
-                (
-                    f32::from(table.ascender) / units_per_em,
-                    f32::from(table.descender) / units_per_em,
-                    f32::from(table.line_gap) / units_per_em,
-                )
-            }
+            None => (
+                ascender / units_per_em,
+                descender / units_per_em,
+                f32::from(hhea.line_gap().to_i16()) / units_per_em,
+            ),
         };
 
-        let metrics = |found: Option<rustybuzz::ttf_parser::LineMetrics>, fallback: (f32, f32)| {
-            found.map_or(fallback, |line| {
-                (
-                    f32::from(line.position) / units_per_em,
-                    f32::from(line.thickness).max(1.0) / units_per_em,
-                )
-            })
+        let metrics = |position: i16, thickness: i16| {
+            (f32::from(position) / units_per_em, f32::from(thickness).max(1.0) / units_per_em)
         };
-        let underline = metrics(face.underline_metrics(), (-0.1, 0.05));
-        let strikeout = metrics(face.strikeout_metrics(), (0.3, 0.05));
+        let underline = font.post().ok().map_or((-0.1, 0.05), |post| {
+            metrics(post.underline_position().to_i16(), post.underline_thickness().to_i16())
+        });
+        let strikeout = font
+            .os2()
+            .ok()
+            .map_or((0.3, 0.05), |os2| metrics(os2.y_strikeout_position(), os2.y_strikeout_size()));
         let ascii = std::array::from_fn(|code| {
-            char::from_u32(code as u32)
-                .is_some_and(|character| face.glyph_index(character).is_some())
+            face.charmap.map(code as u32).is_some_and(|id| id.to_u32() != 0)
         });
         let bytes: Arc<dyn AsRef<[u8]> + Send + Sync> = Arc::new(data);
         let font = Font::new(bytes.into(), 0)?;
 
         Some(Face {
-            shaper,
+            faces,
             latin_plan: OnceLock::new(),
             neutral_plan: OnceLock::new(),
             font,
             units_per_em,
+            inline_metrics: (ascender, descender),
             ascent,
             descent,
             line_gap,
@@ -278,7 +340,10 @@ fn built_in() -> &'static [Arc<Face>] {
 }
 
 /// A face read from font bytes that are not embedded, before it joins a catalog.
+#[derive(Clone)]
 struct Added {
+    /// The bound on the shaping data its layout tables build, read once when it is accepted.
+    layout_bytes: usize,
     family: String,
     weight: f32,
     italic: bool,
@@ -303,20 +368,87 @@ pub fn fonts() -> Rc<Fonts> {
     })
 }
 
-/// Runs `render` with a catalog that adds `extra` (a request's `fonts`) to the embedded and
-/// installed faces, then restores the previous one.
+/// Immutable, caller-owned font data that can be reused across requests.
+#[derive(Default)]
+pub struct FontCatalog {
+    faces: Vec<Added>,
+    bytes: usize,
+}
+
+impl FontCatalog {
+    /// Validates and stores one face, returning its effective family name.
+    pub fn add(
+        &mut self,
+        bytes: Vec<u8>,
+        family: Option<&str>,
+        weight: Option<f32>,
+        italic: Option<bool>,
+    ) -> Result<String, String> {
+        let size = self
+            .bytes
+            .checked_add(bytes.len())
+            .filter(|total| *total <= MAXIMUM_REQUEST_FONT_BYTES)
+            .ok_or("fonts exceed 24 MiB")?;
+        if self.faces.len() >= MAXIMUM_REQUEST_FACES {
+            return Err(format!("at most {MAXIMUM_REQUEST_FACES} fonts per request"));
+        }
+        if weight.is_some_and(|weight| !(1.0..=1000.0).contains(&weight)) {
+            return Err("font weight is a number from 1 to 1000".into());
+        }
+        let face = read_added(bytes, family, weight, italic)?;
+        let family = face.family.clone();
+        self.faces.push(face);
+        self.bytes = size;
+        Ok(family)
+    }
+
+    /// Returns the total size of the registered font programs.
+    pub fn byte_len(&self) -> usize {
+        self.bytes
+    }
+
+    /// Returns the family names of the faces added to this catalog.
+    pub fn families(&self) -> impl Iterator<Item = &str> {
+        self.faces.iter().map(|face| face.family.as_str())
+    }
+}
+
+/// Runs `render` with the request font catalog and restores the previous context.
 pub fn with_request_fonts<T>(
     extra: Option<&Value>,
     render: impl FnOnce() -> Result<T, String>,
 ) -> Result<T, String> {
-    let added = read_request_fonts(extra)?;
+    with_font_catalog(None, extra, render)
+}
+
+pub(crate) fn with_font_catalog<T>(
+    catalog: Option<&FontCatalog>,
+    extra: Option<&Value>,
+    render: impl FnOnce() -> Result<T, String>,
+) -> Result<T, String> {
+    let mut added = read_request_fonts(extra)?;
+    if let Some(catalog) = catalog {
+        if added.len() + catalog.faces.len() > MAXIMUM_REQUEST_FACES {
+            return Err(format!("at most {MAXIMUM_REQUEST_FACES} fonts per request"));
+        }
+        if catalog.bytes + added.iter().map(|face| face.data.len()).sum::<usize>()
+            > MAXIMUM_REQUEST_FONT_BYTES
+        {
+            return Err("fonts exceed 24 MiB".into());
+        }
+        added.extend(catalog.faces.iter().cloned());
+    }
     let catalog = Rc::new(Fonts::new(&added)?);
-    let previous = CURRENT.with(|current| current.replace(Some(catalog)));
-    let result = render();
 
-    CURRENT.with(|current| current.replace(previous));
-
-    result
+    // Restore the caller's catalog on errors, nested calls, and unwinding in an embedding app.
+    struct Restore(Option<Rc<Fonts>>);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            CURRENT.with(|current| current.replace(self.0.take()));
+        }
+    }
+    let _restore = Restore(CURRENT.with(|current| current.replace(Some(catalog))));
+    render()
 }
 
 impl Fonts {
@@ -334,7 +466,13 @@ impl Fonts {
             });
             let family = Family(u16::try_from(index).map_err(|_| "too many font families")?);
 
-            faces.push(cached_face(&added.data, family, added.weight, added.italic)?);
+            faces.push(cached_face(
+                &added.data,
+                added.layout_bytes,
+                family,
+                added.weight,
+                added.italic,
+            )?);
         }
 
         Ok(Fonts { faces, families })
@@ -383,21 +521,21 @@ impl Fonts {
             buffer.set_post_context(after);
         }
         buffer.set_direction(if rtl { Direction::RightToLeft } else { Direction::LeftToRight });
+        buffer.guess_segment_properties();
 
         let face = &self.faces[face_id];
+        let shaper = face.shaper();
         if rtl {
-            return rustybuzz::shape(face.shaper(), &[], buffer);
+            return shaper.shape(buffer, ShapeOptions::new());
         }
-        buffer.guess_segment_properties();
         let (slot, script) = match buffer.script() {
             script::LATIN => (&face.latin_plan, Some(script::LATIN)),
             script::UNKNOWN => (&face.neutral_plan, None),
-            _ => return rustybuzz::shape(face.shaper(), &[], buffer),
+            _ => return shaper.shape(buffer, ShapeOptions::new()),
         };
-        let plan = slot.get_or_init(|| {
-            ShapePlan::new(face.shaper(), Direction::LeftToRight, script, None, &[])
-        });
-        rustybuzz::shape_with_plan(face.shaper(), plan, buffer)
+        let plan =
+            slot.get_or_init(|| ShapePlan::new(&shaper, Direction::LeftToRight, script, None, &[]));
+        shaper.shape(buffer, ShapeOptions::new().plan(Some(plan)))
     }
 
     /// Selects a face as CSS font matching does: the style first (an italic face, else an
@@ -451,61 +589,330 @@ const MAXIMUM_REQUEST_FACES: usize = 32;
 const MAXIMUM_FACE_BYTES: usize = 8 * 1024 * 1024;
 const MAXIMUM_REQUEST_FONT_BYTES: usize = 24 * 1024 * 1024;
 const CACHED_FACES: usize = 64;
+/// The most memory the request-font cache keeps, in charged bytes (see [`face_cost`]).
+const CACHED_FACE_BYTES: usize = 48 << 20;
 
 /// A face by the digest of its bytes and the family, weight and style it is registered under.
 type FaceKey = ([u8; 32], u16, u32, bool);
 
+/// What a cached face holds for as long as it stays cached: the font file once (the parsed face
+/// and the PDF font borrow it rather than copy it) plus the most shaping data the shaper can
+/// build from the file's layout tables (see [`layout_bound`]), which is not proportional to the
+/// file's length.
+fn face_cost(data: &[u8], layout_bytes: usize) -> usize {
+    data.len().saturating_add(layout_bytes)
+}
+
+// The sizes below are those of HarfRust 0.12's lazily built shaping data (`LookupCache` slots,
+// `LookupInfo`, `SubtableInfo` with its inline external cache, and the boxed `PairPosFormat2Cache`
+// of 3 x 512 bytes given to each of a lookup's first 8 subtables), rounded up to allow for the
+// allocator. They are tied to that version: `layout_bound_covers_what_the_shaper_builds` measures
+// the real allocations and fails when an upgrade makes them too small.
+const LOOKUP_SLOT_BYTES: usize = 16;
+const LOOKUP_INFO_BYTES: usize = 96;
+const SUBTABLE_INFO_BYTES: usize = 384;
+const SUBTABLE_CACHE_BYTES: usize = 1568;
+const CACHED_SUBTABLES: usize = 8;
+const MARK_SET_DIGEST_BYTES: usize = 24;
+// `ShaperData::new` builds one cache per subtable of `kern`, `kerx` and `morx` when a face loads:
+// the subtable's struct, a 512 byte class cache and up to two glyph sets. The glyph ids a set
+// holds reach 131 069 (a first glyph plus an index, both 16-bit), which takes at most 256 pages
+// of 72 bytes and an 8 byte index entry, about 20.5 KiB, rounded up to 21 KiB.
+const AAT_SUBTABLE_BYTES: usize = 128 + 512 + 2 * 21 * 1024;
+// A shape plan keeps one entry (12 bytes, up to twice that while its vector grows) for every
+// lookup index its features list, and the required feature of a language system is added again
+// when the feature tags found it too, so an index may be kept twice. A face keeps two plans.
+const PLAN_ENTRY_BYTES: usize = 2 * 2 * 2 * 12;
+
+/// The most subtables (and morx chains) of `kern`, `kerx` and `morx` a font may have.
+const MAXIMUM_AAT_SUBTABLES: usize = 256;
+/// The most lookup indices all the features of a font may list together, which also bounds the
+/// work of building a shape plan. Every feature record, variation record and substitution counts
+/// for at least one, so walking them is bounded too.
+const MAXIMUM_FEATURE_LOOKUPS: usize = 16_384;
+/// The most feature variation records one of GSUB and GPOS may have.
+const MAXIMUM_FEATURE_VARIATIONS: usize = 4_096;
+
+/// What a font's layout tables ask the shaper to build: the subtables (and chains) of the AAT
+/// tables, and the lookup indices listed by all GSUB and GPOS features, shared feature tables
+/// and feature variations included. Counting stops at the first limit passed, so the work is
+/// bounded however the tables point at each other.
+fn layout_counts(font: &skrifa::FontRef) -> Result<(usize, usize), String> {
+    use skrifa::raw::{FontData, Offset, TableProvider};
+
+    let mut aat = 0usize;
+    let mut subtable = |table: &str| {
+        aat += 1;
+
+        if aat > MAXIMUM_AAT_SUBTABLES {
+            Err(format!("the font's {table} table has more than {MAXIMUM_AAT_SUBTABLES} subtables"))
+        } else {
+            Ok(())
+        }
+    };
+
+    if let Ok(kern) = font.kern() {
+        for _ in kern.subtables() {
+            subtable("kern")?;
+        }
+    }
+
+    if let Ok(kerx) = font.kerx() {
+        for _ in kerx.subtables().iter() {
+            subtable("kerx")?;
+        }
+    }
+
+    if let Ok(morx) = font.morx() {
+        for chain in morx.chains().iter() {
+            subtable("morx")?;
+
+            let Ok(chain) = chain else { continue };
+
+            for _ in chain.subtables().iter() {
+                subtable("morx")?;
+            }
+        }
+    }
+
+    // The number of lookup indices of the Feature table `offset` bytes into `data`, and one for
+    // the entry that names it.
+    let indices = |data: FontData, offset: usize| {
+        1 + data
+            .split_off(offset)
+            .and_then(|feature| feature.read_at::<u16>(2).ok())
+            .map_or(0, usize::from)
+    };
+    let mut entries = 0usize;
+
+    macro_rules! features {
+        ($table:expr, $name:literal) => {
+            if let Ok(table) = $table {
+                let too_many = || {
+                    format!(
+                        "the font's {} features list more than {MAXIMUM_FEATURE_LOOKUPS} lookup \
+                         indices",
+                        $name
+                    )
+                };
+
+                if let Ok(list) = table.feature_list() {
+                    for record in list.feature_records() {
+                        entries += indices(list.offset_data(), record.feature_offset().to_usize());
+
+                        if entries > MAXIMUM_FEATURE_LOOKUPS {
+                            return Err(too_many());
+                        }
+                    }
+                }
+
+                if let Some(Ok(variations)) = table.feature_variations() {
+                    if variations.feature_variation_record_count() as usize
+                        > MAXIMUM_FEATURE_VARIATIONS
+                    {
+                        return Err(format!(
+                            "the font's {} FeatureVariations table has more than \
+                             {MAXIMUM_FEATURE_VARIATIONS} records",
+                            $name
+                        ));
+                    }
+
+                    for record in variations.feature_variation_records() {
+                        entries += 1;
+
+                        let Some(Ok(substitution)) =
+                            record.feature_table_substitution(variations.offset_data())
+                        else {
+                            continue;
+                        };
+
+                        for alternate in substitution.substitutions() {
+                            entries += indices(
+                                substitution.offset_data(),
+                                alternate.alternate_feature_offset().to_usize(),
+                            );
+
+                            if entries > MAXIMUM_FEATURE_LOOKUPS {
+                                return Err(too_many());
+                            }
+                        }
+
+                        if entries > MAXIMUM_FEATURE_LOOKUPS {
+                            return Err(too_many());
+                        }
+                    }
+                }
+            }
+        };
+    }
+
+    features!(font.gsub(), "GSUB");
+    features!(font.gpos(), "GPOS");
+
+    Ok((aat, entries))
+}
+
+/// The largest layout tables whose shaping data a font may make the shaper build, in bytes. Real
+/// fonts, including large Noto families, use a small fraction of it.
+const MAXIMUM_LAYOUT_BYTES: usize = 16 << 20;
+
+/// An upper bound on the heap the shaper builds for a font's GSUB and GPOS lookups and GDEF mark
+/// sets. It is built lazily, one entry per lookup in the lookup list however many bytes the
+/// lookup takes, so the bound counts entries and subtable offsets rather than the bytes they point
+/// at. Refuses a font that passes a limit, naming what to fix.
+fn layout_bound(font: &skrifa::FontRef) -> Result<usize, String> {
+    let (aat, entries) = layout_counts(font)?;
+
+    use skrifa::raw::tables::gpos::PositionLookup;
+    use skrifa::raw::tables::gsub::SubstitutionLookup;
+
+    // What the shaper builds for a lookup with `subtables` subtables.
+    fn lookup(subtables: usize) -> usize {
+        LOOKUP_SLOT_BYTES
+            + LOOKUP_INFO_BYTES
+            + subtables * SUBTABLE_INFO_BYTES
+            + subtables.min(CACHED_SUBTABLES) * SUBTABLE_CACHE_BYTES
+    }
+
+    let mut total = 0usize;
+
+    if let Some(list) = font.gsub().ok().and_then(|table| table.lookup_list().ok()) {
+        for entry in list.lookups().iter() {
+            let subtables = entry.map_or(0, |entry| {
+                usize::from(match entry {
+                    SubstitutionLookup::Single(l) => l.sub_table_count(),
+                    SubstitutionLookup::Multiple(l) => l.sub_table_count(),
+                    SubstitutionLookup::Alternate(l) => l.sub_table_count(),
+                    SubstitutionLookup::Ligature(l) => l.sub_table_count(),
+                    SubstitutionLookup::Contextual(l) => l.sub_table_count(),
+                    SubstitutionLookup::ChainContextual(l) => l.sub_table_count(),
+                    SubstitutionLookup::Extension(l) => l.sub_table_count(),
+                    SubstitutionLookup::Reverse(l) => l.sub_table_count(),
+                })
+            });
+
+            total = total.saturating_add(lookup(subtables));
+        }
+    }
+
+    if let Some(list) = font.gpos().ok().and_then(|table| table.lookup_list().ok()) {
+        for entry in list.lookups().iter() {
+            let subtables = entry.map_or(0, |entry| {
+                usize::from(match entry {
+                    PositionLookup::Single(l) => l.sub_table_count(),
+                    PositionLookup::Pair(l) => l.sub_table_count(),
+                    PositionLookup::Cursive(l) => l.sub_table_count(),
+                    PositionLookup::MarkToBase(l) => l.sub_table_count(),
+                    PositionLookup::MarkToLig(l) => l.sub_table_count(),
+                    PositionLookup::MarkToMark(l) => l.sub_table_count(),
+                    PositionLookup::Contextual(l) => l.sub_table_count(),
+                    PositionLookup::ChainContextual(l) => l.sub_table_count(),
+                    PositionLookup::Extension(l) => l.sub_table_count(),
+                })
+            });
+
+            total = total.saturating_add(lookup(subtables));
+        }
+    }
+
+    if let Some(Ok(sets)) = font.gdef().ok().and_then(|table| table.mark_glyph_sets_def()) {
+        total =
+            total.saturating_add(usize::from(sets.mark_glyph_set_count()) * MARK_SET_DIGEST_BYTES);
+    }
+
+    let total = total
+        .saturating_add(aat.saturating_mul(AAT_SUBTABLE_BYTES))
+        .saturating_add(entries.saturating_mul(PLAN_ENTRY_BYTES));
+
+    if total > MAXIMUM_LAYOUT_BYTES {
+        return Err("the font's layout tables are too large".into());
+    }
+
+    Ok(total)
+}
+
+/// Recently used faces, oldest first, evicted by count and by the bytes they are charged.
+struct FaceCache {
+    entries: VecDeque<(FaceKey, usize, Arc<Face>)>,
+    bytes: usize,
+}
+
+impl FaceCache {
+    const fn new() -> FaceCache {
+        FaceCache { entries: VecDeque::new(), bytes: 0 }
+    }
+
+    fn get(&self, key: &FaceKey) -> Option<Arc<Face>> {
+        self.entries.iter().find(|(found, ..)| found == key).map(|(.., face)| face.clone())
+    }
+
+    /// Keeps `face` unless it alone would take more than a quarter of the byte budget. Dropping
+    /// an entry only releases the cache's reference: a render still using the face keeps it.
+    fn insert(&mut self, key: FaceKey, cost: usize, face: Arc<Face>) {
+        if cost > CACHED_FACE_BYTES / 4 {
+            return;
+        }
+
+        while self.entries.len() >= CACHED_FACES || self.bytes + cost > CACHED_FACE_BYTES {
+            let Some((_, evicted, _)) = self.entries.pop_front() else { break };
+            self.bytes -= evicted;
+        }
+
+        self.bytes += cost;
+        self.entries.push_back((key, cost, face));
+    }
+}
+
+static CACHE: Mutex<FaceCache> = Mutex::new(FaceCache::new());
+
 /// Parsed faces by the digest of their bytes, so a font sent with every request is read once.
 fn cached_face(
     data: &Arc<[u8]>,
+    layout_bytes: usize,
     family: Family,
     weight: f32,
     italic: bool,
 ) -> Result<Arc<Face>, String> {
-    static CACHE: Mutex<VecDeque<(FaceKey, Arc<Face>)>> = Mutex::new(VecDeque::new());
-
     let digest: [u8; 32] = Sha256::digest(data.as_ref()).into();
     let key = (digest, family.0, weight.to_bits(), italic);
     let mut cache = CACHE.lock().map_err(|_| "font cache unavailable")?;
 
-    if let Some((_, found)) = cache.iter().find(|(found, _)| *found == key) {
-        return Ok(found.clone());
+    if let Some(found) = cache.get(&key) {
+        return Ok(found);
     }
 
     let face = Arc::new(
         Face::load(data.clone(), family, weight, italic, None).ok_or("a font could not be read")?,
     );
 
-    if cache.len() == CACHED_FACES {
-        cache.pop_front();
-    }
-
-    cache.push_back((key, face.clone()));
+    cache.insert(key, face_cost(data, layout_bytes), face.clone());
 
     Ok(face)
 }
 
-/// What a font file says about itself: its family name, weight and whether it is italic. Fonts
-/// whose license forbids embedding them in a document are refused.
-fn describe(data: &[u8]) -> Result<(String, f32, bool), String> {
-    let face =
-        rustybuzz::ttf_parser::Face::parse(data, 0).map_err(|_| "a font could not be read")?;
-
-    if face.permissions() == Some(rustybuzz::ttf_parser::Permissions::Restricted) {
+/// What a font file says about itself: its family name, weight, whether it is italic, and the
+/// bound on its layout data. Fonts whose license forbids embedding them in a document, or whose
+/// layout tables ask too much of the shaper, are refused.
+fn describe(data: &[u8]) -> Result<(String, f32, bool, usize), String> {
+    let face = skrifa::FontRef::new(data).map_err(|_| "a font could not be read")?;
+    let layout_bytes = layout_bound(&face)?;
+    let os2 = face.os2().ok();
+    if os2.as_ref().is_some_and(|table| {
+        let flags = table.fs_type() & 0xF;
+        if table.version() <= 2 { flags != 0 && flags & 0xC == 0 } else { flags == 2 }
+    }) {
         return Err("a font's license does not allow embedding it".into());
     }
 
-    let name = |id: u16| {
-        face.names()
-            .into_iter()
-            .filter(|name| name.name_id == id && name.is_unicode())
-            .find_map(|name| name.to_string())
-    };
-    let family = name(rustybuzz::ttf_parser::name_id::TYPOGRAPHIC_FAMILY)
-        .or_else(|| name(rustybuzz::ttf_parser::name_id::FAMILY))
+    let name = |id| face.localized_strings(id).next().map(|value| value.to_string());
+    let family = name(StringId::TYPOGRAPHIC_FAMILY_NAME)
+        .or_else(|| name(StringId::FAMILY_NAME))
         .ok_or("a font has no family name")?;
-
-    Ok((family, f32::from(face.weight().to_number()), face.is_italic()))
+    let weight = os2.as_ref().map_or(400, |table| table.us_weight_class());
+    let italic = os2.is_some_and(|table| {
+        table.fs_selection().contains(skrifa::raw::tables::os2::SelectionFlags::ITALIC)
+    }) || face.post().is_ok_and(|post| post.italic_angle().to_bits() != 0);
+    Ok((family, f32::from(weight), italic, layout_bytes))
 }
 
 fn read_added(
@@ -518,7 +925,7 @@ fn read_added(
         return Err("a font exceeds 8 MiB".into());
     }
 
-    let (own_family, own_weight, own_italic) = describe(&data)?;
+    let (own_family, own_weight, own_italic, layout_bytes) = describe(&data)?;
     let family = family.map_or(own_family, str::to_owned);
 
     if family.is_empty()
@@ -530,6 +937,7 @@ fn read_added(
     }
 
     Ok(Added {
+        layout_bytes,
         family,
         weight: weight.unwrap_or(own_weight),
         italic: italic.unwrap_or(own_italic),
@@ -638,7 +1046,381 @@ pub fn font_families() -> Vec<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Family, choose_weight, fonts};
+    use std::sync::{Arc, Mutex};
+
+    use sha2::Digest;
+
+    use super::{
+        CACHE, CACHED_FACE_BYTES, FaceKey, Family, cached_face, choose_weight, face_cost, fonts,
+    };
+
+    /// Serialises the tests that share the process-wide font cache.
+    static CACHE_TESTS: Mutex<()> = Mutex::new(());
+
+    /// A valid font made distinct by trailing padding, so its digest differs.
+    fn padded_font(seed: u32, length: usize) -> Arc<[u8]> {
+        let mut bytes = include_bytes!("../fonts/Archivo_400Regular.ttf").to_vec();
+        bytes.resize(length, 0);
+        let end = bytes.len();
+        bytes[end - 4..].copy_from_slice(&seed.to_le_bytes());
+        Arc::from(bytes)
+    }
+
+    /// What accepting a font records as the bound on its layout data.
+    fn charged(data: &[u8]) -> usize {
+        super::layout_bound(&skrifa::FontRef::new(data).unwrap()).unwrap()
+    }
+
+    fn cache_bytes() -> usize {
+        CACHE.lock().unwrap().bytes
+    }
+
+    fn is_cached(data: &[u8], family: Family) -> bool {
+        let key: FaceKey = (sha2::Sha256::digest(data).into(), family.0, 400.0f32.to_bits(), false);
+        CACHE.lock().unwrap().get(&key).is_some()
+    }
+
+    #[test]
+    fn the_font_cache_never_exceeds_its_byte_cap() {
+        let _serial = CACHE_TESTS.lock().unwrap_or_else(|e| e.into_inner());
+        let family = Family(7);
+        let mut held = Vec::new();
+
+        for seed in 0..20 {
+            let data = padded_font(seed, 4 << 20);
+            held.push(cached_face(&data, charged(&data), family, 400.0, false).unwrap());
+            assert!(cache_bytes() <= CACHED_FACE_BYTES, "after font {seed}");
+        }
+
+        // The newest font is kept, and faces evicted while held still shape text.
+        assert!(is_cached(&padded_font(19, 4 << 20), family));
+        assert!(!is_cached(&padded_font(0, 4 << 20), family));
+        assert_ne!(held[0].space_glyph(), u32::MAX);
+    }
+
+    #[test]
+    fn a_face_over_a_quarter_of_the_cap_is_used_but_not_cached() {
+        let _serial = CACHE_TESTS.lock().unwrap_or_else(|e| e.into_inner());
+        let length = CACHED_FACE_BYTES / 4 + 1024;
+        let data = padded_font(1000, length);
+        assert!(face_cost(&data, charged(&data)) > CACHED_FACE_BYTES / 4);
+        let face = cached_face(&data, charged(&data), Family(7), 400.0, false).unwrap();
+
+        // Only this font's own entry is checked: other tests may share the cache.
+        assert!(!is_cached(&data, Family(7)));
+        assert_ne!(face.space_glyph(), u32::MAX);
+    }
+
+    /// Identity of the output rests on the golden gate; this checks that a cache hit hands back
+    /// the same face and that the face shapes like one loaded afresh.
+    #[test]
+    fn a_cached_font_still_shapes_identically() {
+        let _serial = CACHE_TESTS.lock().unwrap_or_else(|e| e.into_inner());
+        let data = padded_font(2000, 1 << 20);
+        let first = cached_face(&data, charged(&data), Family(7), 400.0, false).unwrap();
+        let second = cached_face(&data, charged(&data), Family(7), 400.0, false).unwrap();
+        assert!(Arc::ptr_eq(&first, &second));
+
+        let glyphs = |face: &super::Face| {
+            face.flow_glyphs("Office naïve 1.234")
+                .iter()
+                .map(|glyph| format!("{glyph:?}"))
+                .collect::<Vec<_>>()
+        };
+        let fresh = super::Face::load(data.clone(), Family(7), 400.0, false, None).unwrap();
+        assert_eq!(glyphs(&second), glyphs(&fresh));
+    }
+
+    fn with_gpos(font: &[u8], gpos: &[u8]) -> Vec<u8> {
+        with_table(font, *b"GPOS", gpos)
+    }
+
+    /// Replaces or adds a font's table, rebuilding the table directory.
+    fn with_table(font: &[u8], replaced: [u8; 4], table: &[u8]) -> Vec<u8> {
+        let count = usize::from(u16::from_be_bytes([font[4], font[5]]));
+        let mut tables: Vec<([u8; 4], Vec<u8>)> = (0..count)
+            .map(|i| {
+                let record = &font[12 + 16 * i..28 + 16 * i];
+                let offset = u32::from_be_bytes(record[8..12].try_into().unwrap()) as usize;
+                let length = u32::from_be_bytes(record[12..16].try_into().unwrap()) as usize;
+                (record[..4].try_into().unwrap(), font[offset..offset + length].to_vec())
+            })
+            .filter(|(tag, _)| *tag != replaced)
+            .collect();
+        tables.push((replaced, table.to_vec()));
+        tables.sort_by_key(|(tag, _)| *tag);
+
+        let mut out = font[..4].to_vec();
+        out.extend((tables.len() as u16).to_be_bytes());
+        out.extend([0; 6]);
+        let mut offset = 12 + 16 * tables.len();
+        for (tag, data) in &tables {
+            out.extend(tag);
+            out.extend(0u32.to_be_bytes());
+            out.extend((offset as u32).to_be_bytes());
+            out.extend((data.len() as u32).to_be_bytes());
+            offset += data.len().next_multiple_of(4);
+        }
+        for (_, data) in &tables {
+            out.extend(data);
+            out.resize(out.len().next_multiple_of(4), 0);
+        }
+        out
+    }
+
+    /// A GPOS table whose `kern` feature lists `lookups` lookups that all point at one pair
+    /// lookup of eight subtables that all point at one class pair table: a few bytes of file for
+    /// each lookup, and a lot of shaping data.
+    fn repeated_lookups(lookups: usize) -> Vec<u8> {
+        let be = |values: &[u16]| values.iter().flat_map(|v| v.to_be_bytes()).collect::<Vec<u8>>();
+        let n = lookups as u16;
+        let script = [be(&[1]), b"DFLT".to_vec(), be(&[8, 4, 0, 0, 0xFFFF, 1, 0])].concat();
+        let mut feature = [be(&[1]), b"kern".to_vec(), be(&[8, 0, n])].concat();
+        feature.extend((0..n).flat_map(u16::to_be_bytes));
+        let list_at = 10 + script.len() + feature.len();
+        let mut list = be(&[n]);
+        list.extend((0..n).flat_map(|_| (2 + 2 * n).to_be_bytes()));
+        list.extend(be(&[2, 0, 8]));
+        list.extend((0..8).flat_map(|_| 22u16.to_be_bytes()));
+        list.extend(be(&[2, 18, 4, 0, 24, 24, 1, 1, 0, 1, 1, 36, 2, 0]));
+        [be(&[1, 0, 10, (10 + script.len()) as u16, list_at as u16]), script, feature, list]
+            .concat()
+    }
+
+    fn be(values: &[u16]) -> Vec<u8> {
+        values.iter().flat_map(|v| v.to_be_bytes()).collect()
+    }
+
+    fn be32(values: &[u32]) -> Vec<u8> {
+        values.iter().flat_map(|v| v.to_be_bytes()).collect()
+    }
+
+    /// An OpenType `kern` table of `n` six-byte subtables.
+    fn kern_v0(n: usize) -> Vec<u8> {
+        [be(&[0, n as u16]), (0..n).flat_map(|_| be(&[0, 6, 1])).collect()].concat()
+    }
+
+    /// An Apple `kern` table of `n` eight-byte subtables.
+    fn kern_apple(n: usize) -> Vec<u8> {
+        [be32(&[0x0001_0000, n as u32]), (0..n).flat_map(|_| be32(&[8, 0])).collect()].concat()
+    }
+
+    /// A `kerx` table of `n` header-only subtables.
+    fn kerx(n: usize) -> Vec<u8> {
+        [be(&[2, 0]), be32(&[n as u32]), (0..n).flat_map(|_| be32(&[12, 0, 0])).collect()].concat()
+    }
+
+    /// A `morx` table of one chain of `n` header-only subtables.
+    fn morx(n: usize) -> Vec<u8> {
+        [
+            be(&[2, 0]),
+            be32(&[1, 1, 16 + 12 * n as u32, 0, n as u32]),
+            (0..n).flat_map(|_| be32(&[12, 0, 1])).collect(),
+        ]
+        .concat()
+    }
+
+    /// A GPOS table of seven features that share one feature table listing lookup 0 `listed`
+    /// times, each of them used by the default language system.
+    fn shared_features(listed: usize) -> Vec<u8> {
+        let tags = ["kern", "mark", "mkmk", "curs", "dist", "abvm", "blwm"];
+        let script =
+            [be(&[1]), b"DFLT".to_vec(), be(&[8, 4, 0, 0, 0xFFFF, 7, 0, 1, 2, 3, 4, 5, 6])]
+                .concat();
+        let mut features = be(&[7]);
+        for tag in tags {
+            features.extend(tag.as_bytes());
+            features.extend(be(&[44]));
+        }
+        features.extend(be(&[0, listed as u16]));
+        features.extend((0..listed).flat_map(|_| 0u16.to_be_bytes()));
+        let mut list = be(&[1, 4, 2, 0, 8]);
+        list.extend((0..8).flat_map(|_| 22u16.to_be_bytes()));
+        list.extend(be(&[2, 18, 4, 0, 24, 24, 1, 1, 0, 1, 1, 36, 2, 0]));
+        let list_at = 10 + script.len() + features.len();
+
+        [be(&[1, 0, 10, (10 + script.len()) as u16, list_at as u16]), script, features, list]
+            .concat()
+    }
+
+    /// A GSUB 1.1 table with `records` feature variation records, all sharing one substitution
+    /// table of `substitutions` substitutions that all name one feature table without lookups.
+    fn shared_substitutions(records: usize, substitutions: usize) -> Vec<u8> {
+        let at = 20 + 8 + 8 * records;
+        let mut table = [be(&[1, 1, 14, 16, 18]), be32(&[20]), be(&[0, 0, 0])].concat();
+        table.extend(be(&[1, 0]));
+        table.extend(be32(&[records as u32]));
+        table.extend((0..records).flat_map(|_| be32(&[0, (at - 20) as u32])));
+        table.extend(be(&[1, 0, substitutions as u16]));
+        let feature = 6 + 6 * substitutions;
+        table.extend((0..substitutions).flat_map(|_| [be(&[0]), be32(&[feature as u32])].concat()));
+        table.extend(be(&[0, 0]));
+        table
+    }
+
+    fn refusal(font: Vec<u8>) -> Option<String> {
+        super::read_added(font, None, None, None).err()
+    }
+
+    #[test]
+    fn fonts_with_too_many_kerning_subtables_or_feature_lookups_are_refused() {
+        let archivo = include_bytes!("../fonts/Archivo_400Regular.ttf");
+
+        for (table, font) in [
+            ("kern", with_table(archivo, *b"kern", &kern_v0(300))),
+            ("kern", with_table(archivo, *b"kern", &kern_apple(300))),
+            ("kerx", with_table(archivo, *b"kerx", &kerx(300))),
+            ("morx", with_table(archivo, *b"morx", &morx(300))),
+        ] {
+            assert_eq!(
+                refusal(font),
+                Some(format!("the font's {table} table has more than 256 subtables"))
+            );
+        }
+
+        assert_eq!(
+            refusal(with_gpos(archivo, &shared_features(3_000))),
+            Some("the font's GPOS features list more than 16384 lookup indices".into())
+        );
+
+        // Moderate numbers of them are read.
+        for font in [
+            with_table(archivo, *b"kern", &kern_v0(200)),
+            with_table(archivo, *b"kern", &kern_apple(200)),
+            with_table(archivo, *b"kerx", &kerx(200)),
+            with_table(archivo, *b"morx", &morx(200)),
+            with_gpos(archivo, &shared_features(1_000)),
+            with_table(archivo, *b"GSUB", &shared_substitutions(1, 1)),
+        ] {
+            assert!(refusal(font).is_none());
+        }
+    }
+
+    /// Each feature variation record and substitution counts toward the limits by itself, so the
+    /// walk stops at the limits.
+    #[test]
+    fn feature_variations_sharing_one_substitution_table_are_refused_early() {
+        let archivo = include_bytes!("../fonts/Archivo_400Regular.ttf");
+
+        // Many records are refused from their count, before any is walked.
+        assert_eq!(
+            refusal(with_table(archivo, *b"GSUB", &shared_substitutions(100_000, 1))),
+            Some("the font's GSUB FeatureVariations table has more than 4096 records".into())
+        );
+
+        // Few records with many substitutions each stop at the lookup index limit.
+        assert_eq!(
+            refusal(with_table(archivo, *b"GSUB", &shared_substitutions(4_000, 60_000))),
+            Some("the font's GSUB features list more than 16384 lookup indices".into())
+        );
+    }
+
+    #[test]
+    fn a_font_whose_lookups_would_build_oversized_shaping_data_is_refused() {
+        let archivo = include_bytes!("../fonts/Archivo_400Regular.ttf");
+        let crafted = with_gpos(archivo, &repeated_lookups(2_000));
+
+        assert!(crafted.len() < 300_000);
+        assert_eq!(refusal(crafted).as_deref(), Some("the font's layout tables are too large"));
+        assert!(super::read_added(archivo.to_vec(), None, None, None).is_ok());
+    }
+
+    #[test]
+    fn the_bundled_fonts_use_a_small_part_of_the_layout_limit() {
+        for data in [
+            &include_bytes!("../fonts/Archivo_400Regular.ttf")[..],
+            include_bytes!("../fonts/DejaVuSans.ttf"),
+            include_bytes!("../fonts/LiberationSerif-Regular.ttf"),
+        ] {
+            let bound = charged(data);
+            assert!(bound * 4 < super::MAXIMUM_LAYOUT_BYTES, "{bound}");
+            assert!(super::read_added(data.to_vec(), None, None, None).is_ok());
+        }
+    }
+
+    thread_local! {
+        static LIVE: std::cell::Cell<isize> = const { std::cell::Cell::new(0) };
+    }
+
+    /// Counts the bytes the current thread holds, to compare with the bound.
+    struct Counting;
+
+    // SAFETY: every call is forwarded to the system allocator unchanged.
+    #[allow(unsafe_code)]
+    unsafe impl std::alloc::GlobalAlloc for Counting {
+        unsafe fn alloc(&self, layout: std::alloc::Layout) -> *mut u8 {
+            let _ = LIVE.try_with(|live| live.set(live.get() + layout.size() as isize));
+            unsafe { std::alloc::System.alloc(layout) }
+        }
+        unsafe fn dealloc(&self, pointer: *mut u8, layout: std::alloc::Layout) {
+            let _ = LIVE.try_with(|live| live.set(live.get() - layout.size() as isize));
+            unsafe { std::alloc::System.dealloc(pointer, layout) }
+        }
+        unsafe fn realloc(
+            &self,
+            pointer: *mut u8,
+            layout: std::alloc::Layout,
+            new: usize,
+        ) -> *mut u8 {
+            let _ =
+                LIVE.try_with(|live| live.set(live.get() + new as isize - layout.size() as isize));
+            unsafe { std::alloc::System.realloc(pointer, layout, new) }
+        }
+    }
+
+    #[global_allocator]
+    static COUNTING: Counting = Counting;
+
+    /// The heap a face holds after shaping one word, beyond its font file.
+    fn retained_after_shaping(data: &Arc<[u8]>) -> usize {
+        let before = LIVE.get();
+        let face = super::Face::load(data.clone(), Family(7), 400.0, false, None).unwrap();
+        assert!(!face.flow_glyphs("Hello").is_empty());
+        let held = (LIVE.get() - before) as usize;
+        drop(face);
+
+        held
+    }
+
+    /// The constants of `layout_bound` are those of HarfRust 0.12: when an upgrade makes the
+    /// shaper retain more than the bound says, this fails and they must be revised.
+    #[test]
+    fn layout_bound_covers_what_the_shaper_builds() {
+        let archivo = include_bytes!("../fonts/Archivo_400Regular.ttf");
+        let crafted: Arc<[u8]> = Arc::from(with_gpos(archivo, &repeated_lookups(1_000)));
+        let bound = charged(&crafted);
+        let held = retained_after_shaping(&crafted);
+
+        assert!(held <= bound, "{held} > {bound}");
+        // And the bound is not wildly above it, which would refuse fonts for nothing.
+        assert!(held * 2 >= bound, "{held} * 2 < {bound}");
+
+        // Legacy kerning subtables and shape plans built from shared feature tables.
+        for font in [
+            with_table(archivo, *b"kern", &kern_v0(200)),
+            with_table(archivo, *b"kern", &kern_apple(200)),
+            with_table(archivo, *b"kerx", &kerx(200)),
+            with_table(archivo, *b"morx", &morx(200)),
+            with_gpos(archivo, &shared_features(2_000)),
+        ] {
+            let font: Arc<[u8]> = Arc::from(font);
+            let bound = charged(&font);
+            let held = retained_after_shaping(&font);
+
+            assert!(held <= bound, "{held} > {bound}");
+        }
+
+        for data in [
+            &include_bytes!("../fonts/Archivo_400Regular.ttf")[..],
+            include_bytes!("../fonts/DejaVuSans.ttf"),
+            include_bytes!("../fonts/LiberationSerif-Regular.ttf"),
+        ] {
+            let data: Arc<[u8]> = Arc::from(data);
+            let bound = charged(&data);
+
+            assert!(retained_after_shaping(&data) <= bound + data.len());
+        }
+    }
 
     #[test]
     fn repeated_shapes_match_fresh_plans_across_faces_and_scripts() {
@@ -646,12 +1428,14 @@ mod tests {
         for family in [Family::HELVETICA, Family::from_name("Archivo").unwrap()] {
             let (id, _) = catalog.resolve(family, 400.0, false);
             for text in ["Page 12", "€ 1.234", "Ελλάδα", "office naïve", "", "42"] {
-                let mut buffer = rustybuzz::UnicodeBuffer::new();
+                let mut buffer = harfrust::UnicodeBuffer::new();
                 buffer.push_str(text);
-                buffer.set_direction(rustybuzz::Direction::LeftToRight);
-                let expected = rustybuzz::shape(catalog.face(id).shaper(), &[], buffer);
+                buffer.set_direction(harfrust::Direction::LeftToRight);
+                buffer.guess_segment_properties();
+                let expected =
+                    catalog.face(id).shaper().shape(buffer, harfrust::ShapeOptions::new());
                 let actual = catalog.shape(id, text);
-                let glyphs = |b: &rustybuzz::GlyphBuffer| {
+                let glyphs = |b: &harfrust::GlyphBuffer| {
                     b.glyph_infos()
                         .iter()
                         .zip(b.glyph_positions())

@@ -1,43 +1,88 @@
-use lopdf::content::{Content, Operation};
-use lopdf::{Dictionary, Document, Object, Stream, dictionary};
+mod accessibility;
+
+use std::collections::{HashMap, HashSet};
+
+use krilla::tagging::{Tag, TagKind};
+use lopdf::{Dictionary, Document, Object, ObjectId, dictionary, text_string};
 use serde_json::{Map, Value};
 
+use super::form_appearance::{
+    Appearance, BoxSize, ChoiceOption, Marks, appearance, color, display_text,
+};
 use super::paginate::LaidPage;
+use super::tree::Node;
+
+const MULTILINE: i64 = 1 << 12;
+const RADIO: i64 = 1 << 15;
+const NO_TOGGLE_TO_OFF: i64 = 1 << 14;
+const COMBO: i64 = 1 << 17;
+const MULTI_SELECT: i64 = 1 << 21;
 
 #[derive(Clone, Debug)]
-pub(super) enum Kind {
-    Text(String),
-    Checkbox(bool),
+enum Kind {
+    Text {
+        multiline: bool,
+        value: String,
+        default: String,
+    },
+    Checkbox {
+        value: bool,
+        default: bool,
+    },
+    Radio {
+        option: String,
+        option_label: Option<String>,
+        value: bool,
+        default: bool,
+    },
+    Choice {
+        combo: bool,
+        multiple: bool,
+        options: Vec<ChoiceOption>,
+        value: Vec<usize>,
+        default: Vec<usize>,
+    },
+    Signature,
 }
 
 #[derive(Clone, Debug)]
 pub(super) struct Field {
-    pub name: String,
+    name: String,
     label: String,
     kind: Kind,
     flags: i64,
+    tab_index: Option<u16>,
+    appearance: Appearance,
 }
 
 fn name(value: &str) -> Object {
     Object::Name(value.as_bytes().to_vec())
 }
 
+fn identifier(value: &str) -> bool {
+    (1..=64).contains(&value.len())
+        && value.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
+}
+
+fn field_label(value: &Value) -> Option<&str> {
+    value.as_str().filter(|label| {
+        !label.trim().is_empty()
+            && label.chars().count() <= 150
+            && !label.chars().any(char::is_control)
+    })
+}
+
 impl Field {
     pub(super) fn parse(properties: &Map<String, Value>) -> Result<Self, &'static str> {
-        let ascii = |key: &str, length: usize| {
-            properties.get(key).and_then(Value::as_str).filter(|value| {
-                value.len() <= length && value.bytes().all(|byte| (0x20..=0x7e).contains(&byte))
-            })
-        };
-        let name = ascii("name", 64)
-            .filter(|s| {
-                !s.is_empty()
-                    && s.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
-            })
+        let name = properties
+            .get("name")
+            .and_then(Value::as_str)
+            .filter(|value| identifier(value))
             .ok_or("field name needs 1 to 64 letters, digits, hyphens or underscores")?;
-        let label = ascii("label", 150)
-            .filter(|s| !s.trim().is_empty())
-            .ok_or("field label needs 1 to 150 printable ASCII characters")?;
+        let label = properties
+            .get("label")
+            .and_then(field_label)
+            .ok_or("field label needs 1 to 150 printable characters")?;
         let style =
             properties.get("style").and_then(Value::as_object).ok_or("field needs a style")?;
         for side in ["width", "height"] {
@@ -49,161 +94,527 @@ impl Field {
         if style.contains_key("transform") {
             return Err("field widgets require untransformed coordinates");
         }
-        let flag = |key| properties.get(key).is_some_and(|value| value == true);
-        let initial = properties.get("value");
-        let kind = match (properties.get("kind").and_then(Value::as_str), initial) {
-            (Some("text"), None) => Kind::Text(String::new()),
-            (Some("text"), Some(_)) => Kind::Text(
-                ascii("value", 200)
-                    .ok_or("field value needs up to 200 printable ASCII characters")?
-                    .to_owned(),
-            ),
-            (Some("checkbox"), None) => Kind::Checkbox(false),
-            (Some("checkbox"), Some(Value::Bool(value))) => Kind::Checkbox(*value),
-            _ => {
-                return Err(
-                    "field kind and value must be text or checkbox with the matching value type",
-                );
+        let kind = properties.get("kind").and_then(Value::as_str).ok_or("field needs a kind")?;
+        for (property, applicable) in [
+            ("option", kind == "radio"),
+            ("optionLabel", kind == "radio"),
+            ("options", matches!(kind, "dropdown" | "listbox")),
+            ("multiple", kind == "listbox"),
+        ] {
+            if properties.contains_key(property) && !applicable {
+                return Err("a field property does not apply to its kind");
             }
+        }
+        let flag = |key| {
+            properties
+                .get(key)
+                .map_or(Ok(false), |value| value.as_bool().ok_or("field flag needs a boolean"))
         };
+        let initial = properties.get("value");
+        let default = properties.get("defaultValue").or(initial);
+        let initial = initial.or(default);
+        let kind = match kind {
+            "text" | "multiline" => {
+                let multiline = kind == "multiline";
+                let text = |value: Option<&Value>| {
+                    value.map_or(Ok(String::new()), |value| {
+                        let value = value.as_str().ok_or("field value needs text")?;
+                        let value = value.replace("\r\n", "\n").replace('\r', "\n");
+                        if value.chars().count() > 200 || !display_text(&value, multiline) {
+                            return Err("field value needs up to 200 WinAnsi characters, with newlines only in multiline fields");
+                        }
+                        Ok(value)
+                    })
+                };
+                Kind::Text { multiline, value: text(initial)?, default: text(default)? }
+            }
+            "checkbox" | "radio" => {
+                let checked = |value: Option<&Value>| {
+                    value.map_or(Ok(false), |value| {
+                        value.as_bool().ok_or("field value needs a boolean")
+                    })
+                };
+                let (value, default) = (checked(initial)?, checked(default)?);
+                if kind == "radio" {
+                    let option = properties
+                        .get("option")
+                        .and_then(Value::as_str)
+                        .filter(|option| *option != "Off" && identifier(option))
+                        .ok_or("radio widgets need an option identifier other than Off")?
+                        .to_owned();
+                    let option_label = properties
+                        .get("optionLabel")
+                        .map(|value| {
+                            field_label(value)
+                                .map(str::to_owned)
+                                .ok_or("radio option label needs 1 to 150 printable characters")
+                        })
+                        .transpose()?;
+                    Kind::Radio { option, option_label, value, default }
+                } else {
+                    Kind::Checkbox { value, default }
+                }
+            }
+            "dropdown" | "listbox" => {
+                let options = parse_options(properties.get("options"))?;
+                let multiple = flag("multiple")?;
+                let selection = |value| select(&options, multiple, value);
+                Kind::Choice {
+                    combo: kind == "dropdown",
+                    multiple,
+                    value: selection(initial)?,
+                    default: selection(default)?,
+                    options,
+                }
+            }
+            "signature" if initial.is_none() => Kind::Signature,
+            "signature" => return Err("a signature field starts empty"),
+            _ => return Err("unknown field kind"),
+        };
+        let tab_index = properties
+            .get("tabIndex")
+            .map(|value| {
+                value
+                    .as_u64()
+                    .and_then(|value| u16::try_from(value).ok())
+                    .filter(|value| *value > 0)
+                    .ok_or("field tabIndex needs an integer from 1 to 65535")
+            })
+            .transpose()?;
         Ok(Self {
             name: name.to_owned(),
             label: label.to_owned(),
             kind,
-            flags: i64::from(flag("readOnly")) | (i64::from(flag("required")) << 1),
+            flags: i64::from(flag("readOnly")?) | (i64::from(flag("required")?) << 1),
+            tab_index,
+            appearance: Appearance::parse(properties.get("appearance"))?,
         })
     }
 }
 
-fn appearance(
-    document: &mut Document,
-    resources: &Dictionary,
-    width: f32,
-    height: f32,
-    value: &str,
-    checked: bool,
-) -> Result<Object, String> {
-    let border = vec![0.5_f32.into(), 0.5_f32.into(), (width - 1.0).into(), (height - 1.0).into()];
-    let mut operations = vec![
-        Operation::new("q", vec![]),
-        Operation::new("re", border.clone()),
-        Operation::new("W", vec![]),
-        Operation::new("n", vec![]),
-        Operation::new("re", border),
-        Operation::new("S", vec![]),
-    ];
-    if checked {
-        let size = width.min(height);
-        operations.extend([
-            Operation::new("m", vec![(size * 0.2).into(), (size * 0.48).into()]),
-            Operation::new("l", vec![(size * 0.42).into(), (size * 0.25).into()]),
-            Operation::new("l", vec![(size * 0.82).into(), (size * 0.77).into()]),
-            Operation::new("S", vec![]),
-        ]);
-    } else if !value.is_empty() {
-        operations.extend([
-            Operation::new("BT", vec![]),
-            Operation::new("Tf", vec![name("Helvetica"), 10.into()]),
-            Operation::new("Td", vec![3.into(), ((height - 10.0) / 2.0 + 1.0).into()]),
-            Operation::new("Tj", vec![Object::string_literal(value)]),
-            Operation::new("ET", vec![]),
-        ]);
-    }
-    operations.push(Operation::new("Q", vec![]));
-    let contents =
-        Content { operations }.encode().map_err(|_| "Unable to write field appearance")?;
-    Ok(Object::Reference(document.add_object(Stream::new(
-        dictionary! {
-            "Type" => name("XObject"), "Subtype" => name("Form"),
-            "BBox" => vec![0.into(), 0.into(), width.into(), height.into()],
-            "Resources" => resources.clone(),
-        },
-        contents,
-    ))))
+fn parse_options(value: Option<&Value>) -> Result<Vec<ChoiceOption>, &'static str> {
+    let invalid =
+        "choice fields need 1 to 100 options with unique values and printable WinAnsi labels";
+    let items = value
+        .and_then(Value::as_array)
+        .filter(|items| (1..=100).contains(&items.len()))
+        .ok_or(invalid)?;
+    let mut values = HashSet::new();
+    items
+        .iter()
+        .map(|item| {
+            let (value, label) = if let Some(text) = item.as_str() {
+                (text, text)
+            } else {
+                let item = item.as_object().filter(|item| item.len() == 2).ok_or(invalid)?;
+                (
+                    item.get("value").and_then(Value::as_str).ok_or(invalid)?,
+                    item.get("label").and_then(Value::as_str).ok_or(invalid)?,
+                )
+            };
+            if value.chars().count() > 200
+                || value.chars().any(char::is_control)
+                || !values.insert(value)
+                || label.trim().is_empty()
+                || label.chars().count() > 200
+                || !display_text(label, false)
+            {
+                return Err(invalid);
+            }
+            Ok(ChoiceOption { value: value.to_owned(), label: label.to_owned() })
+        })
+        .collect()
 }
 
-pub(super) fn add_widgets(pdf: &[u8], pages: &[LaidPage]) -> Result<Vec<u8>, String> {
+fn select(
+    options: &[ChoiceOption],
+    multiple: bool,
+    value: Option<&Value>,
+) -> Result<Vec<usize>, &'static str> {
+    let invalid = "choice selection must name distinct configured options";
+    let Some(value) = value else { return Ok(Vec::new()) };
+    let values = if multiple {
+        value.as_array().filter(|values| values.len() <= options.len()).ok_or(invalid)?.as_slice()
+    } else {
+        std::slice::from_ref(value)
+    };
+    let mut selected = Vec::new();
+    for value in values {
+        let value = value.as_str().ok_or(invalid)?;
+        let index = options.iter().position(|option| option.value == value).ok_or(invalid)?;
+        if selected.contains(&index) {
+            return Err(invalid);
+        }
+        selected.push(index);
+    }
+    selected.sort_unstable();
+    Ok(selected)
+}
+
+#[derive(Default)]
+pub(super) struct Roster(HashMap<String, Registration>);
+
+struct Registration {
+    label: String,
+    flags: i64,
+    radio: Option<RadioRegistration>,
+}
+
+#[derive(Default)]
+struct RadioRegistration {
+    options: HashSet<String>,
+    selected: bool,
+    default: bool,
+}
+
+impl Roster {
+    pub(super) fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    pub(super) fn register(&mut self, field: &Field) -> Result<(), &'static str> {
+        let radio = match &field.kind {
+            Kind::Radio { option, value, default, .. } => Some((option, *value, *default)),
+            _ => None,
+        };
+        use std::collections::hash_map::Entry;
+        let registration = match self.0.entry(field.name.clone()) {
+            Entry::Vacant(entry) => entry.insert(Registration {
+                flags: field.flags,
+                label: field.label.clone(),
+                radio: radio.map(|_| RadioRegistration::default()),
+            }),
+            Entry::Occupied(entry) if radio.is_some() && entry.get().radio.is_some() => {
+                entry.into_mut()
+            }
+            Entry::Occupied(_) => return Err("another field has this name"),
+        };
+        if let Some((option, selected, default)) = radio {
+            let group = registration.radio.as_mut().expect("radio registration");
+            if registration.label != field.label || registration.flags != field.flags {
+                return Err("radio widgets sharing a name need the same label and flags");
+            }
+            if !group.options.insert(option.clone())
+                || (selected && group.selected)
+                || (default && group.default)
+            {
+                return Err(
+                    "radio options must be unique with at most one selected and one default",
+                );
+            }
+            group.selected |= selected;
+            group.default |= default;
+        }
+        Ok(())
+    }
+}
+
+fn with_identity(field: &Field, dictionary: &mut Dictionary) {
+    dictionary.set("T", text_string(&field.name));
+    dictionary.set("TU", text_string(&field.label));
+    dictionary.set("Ff", field.flags);
+}
+
+fn set_selection(
+    dictionary: &mut Dictionary,
+    key: &str,
+    options: &[ChoiceOption],
+    indices: &[usize],
+    multiple: bool,
+) {
+    if !indices.is_empty() {
+        let mut values = indices.iter().map(|&i| text_string(&options[i].value));
+        dictionary.set(
+            key,
+            if multiple { Object::Array(values.collect()) } else { values.next().unwrap() },
+        );
+    }
+}
+
+struct Placed<'a> {
+    id: u32,
+    field: &'a Field,
+    x: f32,
+    top: f32,
+    size: BoxSize,
+}
+
+fn placed<'a>(
+    node: &'a Node,
+    x: f32,
+    top: f32,
+    restricted: bool,
+    output: &mut Vec<Placed<'a>>,
+) -> Result<(), String> {
+    let x = x + node.frame.left;
+    let top = top + node.frame.top;
+    let restricted = restricted || !node.style.transform.is_empty() || node.is_fixed();
+    if let Some(field) = &node.field {
+        if restricted {
+            return Err("PDF fields require untransformed, non-repeating containers".into());
+        }
+        output.push(Placed {
+            id: node.id,
+            field,
+            x,
+            top,
+            size: BoxSize { width: node.frame.width, height: node.frame.height },
+        });
+    }
+    for child in &node.children {
+        placed(child, x, top, restricted, output)?;
+    }
+    Ok(())
+}
+
+fn annotations(document: &Document, page: ObjectId) -> Result<Vec<Object>, String> {
     let invalid = || "Unable to attach PDF fields".to_owned();
-    let mut document = crate::merge::load(pdf)?;
+    let dictionary = document.get_dictionary(page).map_err(|_| invalid())?;
+    match dictionary.get(b"Annots") {
+        Ok(value) => document
+            .dereference(value)
+            .and_then(|(_, value)| value.as_array())
+            .cloned()
+            .map_err(|_| invalid()),
+        Err(_) => Ok(Vec::new()),
+    }
+}
+
+pub(super) fn form_tag(node: u32) -> TagKind {
+    let id = format!("{}{node}", accessibility::FORM_ID);
+    Tag::Form.with_id(Some(id.bytes().into())).into()
+}
+
+pub(super) fn add_widgets(
+    document: &mut Document,
+    pages: &[LaidPage],
+    tagged: bool,
+) -> Result<(), String> {
+    let invalid = || "Unable to attach PDF fields".to_owned();
+    let mut tags = tagged.then(|| accessibility::WidgetTags::new(document)).transpose()?;
     let catalog =
         document.trailer.get(b"Root").and_then(Object::as_reference).map_err(|_| invalid())?;
-    let font = document.add_object(dictionary! {
-        "Type" => name("Font"), "Subtype" => name("Type1"), "BaseFont" => name("Helvetica"),
-        "Encoding" => name("WinAnsiEncoding")
-    });
+    let font = if tagged {
+        accessibility::embed_font(document)?
+    } else {
+        document.add_object(dictionary! {
+            "Type" => name("Font"), "Subtype" => name("Type1"), "BaseFont" => name("Helvetica"),
+            "Encoding" => name("WinAnsiEncoding")
+        })
+    };
     let resources = dictionary! { "Font" => dictionary! { "Helvetica" => font } };
     let mut fields = Vec::new();
-    for (id, page) in document.get_pages().into_values().zip(pages) {
-        let mut placed: Vec<_> =
-            page.node.children.iter().filter(|node| node.field.is_some()).collect();
-        placed.sort_by_key(|node| node.paint_index);
-        if placed.is_empty() {
+    let mut radio_parents = HashMap::new();
+    let mut signature_fields = false;
+    let mut seen = HashSet::new();
+    let page_ids = document.get_pages();
+    if page_ids.len() != pages.len() {
+        return Err(invalid());
+    }
+    for (id, page) in page_ids.into_values().zip(pages) {
+        let mut widgets = Vec::new();
+        placed(&page.node, 0.0, 0.0, false, &mut widgets)?;
+        if widgets.is_empty() {
             continue;
         }
-        let annotations = document.get_dictionary(id).map_err(|_| invalid())?.get(b"Annots").ok();
-        let mut widgets = match annotations {
-            Some(reference @ Object::Reference(_)) => document
-                .dereference(reference)
-                .and_then(|(_, object)| object.as_array())
-                .map_err(|_| invalid())?
-                .clone(),
-            Some(object) => object.as_array().map_err(|_| invalid())?.clone(),
-            None => Vec::new(),
-        };
-        for node in placed {
-            let field = node.field.as_ref().expect("field nodes only");
-            let f = &node.frame;
-            let x = page.node.frame.left + f.left;
-            let top = page.node.frame.top + f.top;
+        widgets.sort_by_key(|placed| {
+            (
+                placed.field.tab_index.unwrap_or(u16::MAX),
+                placed.field.tab_index.is_none(),
+                placed.id,
+            )
+        });
+        let custom_order = widgets.iter().any(|placed| placed.field.tab_index.is_some());
+        if tagged && !widgets.is_sorted_by_key(|widget| widget.id) {
+            return Err("PDF/UA field tabIndex must follow the document reading order".into());
+        }
+        let mut annotations = annotations(document, id)?;
+        for Placed { id: node, field, x, top, size } in widgets {
+            let BoxSize { width, height } = size;
+            if !seen.insert(node) {
+                return Err("A PDF field appears on more than one page".into());
+            }
             if x < 0.0
                 || top < 0.0
-                || f.width <= 1.0
-                || f.height <= 1.0
-                || x + f.width > page.width + 0.01
-                || top + f.height > page.height + 0.01
+                || width <= 1.0
+                || height <= 1.0
+                || x + width > page.width + 0.01
+                || top + height > page.height + 0.01
             {
                 return Err("A PDF field falls outside its page".into());
             }
-            let y = page.height - top - f.height;
+            let y = page.height - top - height;
+            let appearance = |document: &mut Document, marks| {
+                appearance(document, &resources, &size, &field.appearance, marks)
+            };
             let mut widget = dictionary! {
                 "Type" => name("Annot"), "Subtype" => name("Widget"), "F" => 4, "P" => id,
-                "Rect" => vec![x.into(), y.into(), (x+f.width).into(), (y+f.height).into()],
-                "Ff" => field.flags, "T" => Object::string_literal(field.name.as_str()),
-                "TU" => Object::string_literal(field.label.as_str()),
+                "Rect" => vec![x.into(), y.into(), (x+width).into(), (y+height).into()],
             };
+            let option_label = match &field.kind {
+                Kind::Radio { option_label, .. } => option_label.as_deref(),
+                _ => None,
+            };
+            let widget_label = option_label.unwrap_or(&field.label);
+            if tagged || option_label.is_some() {
+                widget.set("Contents", text_string(widget_label));
+            }
+            let mut look = Dictionary::new();
+            if let Some(background) = field.appearance.background {
+                look.set("BG", color(background));
+            }
+            look.set("BC", color(field.appearance.border));
+            widget.set("MK", look);
+            widget
+                .set("BS", dictionary! { "W" => field.appearance.border_width, "S" => name("S") });
+            let mut parent = None;
+            if !matches!(field.kind, Kind::Radio { .. }) {
+                with_identity(field, &mut widget);
+            }
             let normal = match &field.kind {
-                Kind::Text(value) => {
+                Kind::Text { multiline, value, default } => {
                     widget.set("FT", name("Tx"));
-                    widget.set("V", Object::string_literal(value.as_str()));
-                    widget.set("DV", Object::string_literal(value.as_str()));
+                    widget.set("DA", field.appearance.default_appearance());
+                    widget.set("V", text_string(value));
+                    widget.set("DV", text_string(default));
                     widget.set("MaxLen", 200);
-                    appearance(&mut document, &resources, f.width, f.height, value, false)?
+                    if *multiline {
+                        widget.set("Ff", field.flags | MULTILINE);
+                    }
+                    appearance(document, Marks::Lines(value.split('\n').collect(), *multiline))?
                 }
-                Kind::Checkbox(checked) => {
-                    let value = name(if *checked { "Yes" } else { "Off" });
+                Kind::Checkbox { value, default } => {
+                    let state = |checked| name(if checked { "Yes" } else { "Off" });
                     widget.set("FT", name("Btn"));
-                    widget.set("V", value.clone());
-                    widget.set("DV", value.clone());
-                    widget.set("AS", value);
+                    widget.set("V", state(*value));
+                    widget.set("DV", state(*default));
+                    widget.set("AS", state(*value));
                     Object::Dictionary(dictionary! {
-                        "Yes" => appearance(&mut document, &resources, f.width, f.height, "", true)?,
-                        "Off" => appearance(&mut document, &resources, f.width, f.height, "", false)?,
+                        "Yes" => appearance(document, Marks::Check)?,
+                        "Off" => appearance(document, Marks::Empty)?,
                     })
+                }
+                Kind::Radio { option, value, default, .. } => {
+                    let parent_id =
+                        *radio_parents.entry(field.name.as_str()).or_insert_with(|| {
+                            let mut parent = dictionary! { "FT" => name("Btn"), "V" => name("Off"),
+                            "DV" => name("Off"), "Kids" => Vec::<Object>::new() };
+                            with_identity(field, &mut parent);
+                            parent.set("Ff", field.flags | RADIO | NO_TOGGLE_TO_OFF);
+                            let parent = document.add_object(parent);
+                            fields.push(Object::Reference(parent));
+                            parent
+                        });
+                    let group = document.get_dictionary_mut(parent_id).map_err(|_| invalid())?;
+                    if *value {
+                        group.set("V", name(option));
+                    }
+                    if *default {
+                        group.set("DV", name(option));
+                    }
+                    widget.set("AS", name(if *value { option } else { "Off" }));
+                    widget.set("Parent", parent_id);
+                    parent = Some(parent_id);
+                    let mut states = dictionary! { "Off" => appearance(document, Marks::Empty)? };
+                    states.set(option.as_str(), appearance(document, Marks::Radio)?);
+                    Object::Dictionary(states)
+                }
+                Kind::Choice { combo, multiple, options, value, default } => {
+                    widget.set("FT", name("Ch"));
+                    widget.set("DA", field.appearance.default_appearance());
+                    widget.set(
+                        "Ff",
+                        field.flags
+                            | if *combo {
+                                COMBO
+                            } else if *multiple {
+                                MULTI_SELECT
+                            } else {
+                                0
+                            },
+                    );
+                    widget.set(
+                        "Opt",
+                        options
+                            .iter()
+                            .map(|item| {
+                                Object::Array(vec![
+                                    text_string(&item.value),
+                                    text_string(&item.label),
+                                ])
+                            })
+                            .collect::<Vec<_>>(),
+                    );
+                    set_selection(&mut widget, "V", options, value, *multiple);
+                    set_selection(&mut widget, "DV", options, default, *multiple);
+                    if *multiple && !value.is_empty() {
+                        widget.set(
+                            "I",
+                            value
+                                .iter()
+                                .map(|&index| Object::Integer(index as i64))
+                                .collect::<Vec<_>>(),
+                        );
+                    }
+                    let marks = if *combo {
+                        Marks::Lines(
+                            value
+                                .first()
+                                .map(|&index| options[index].label.as_str())
+                                .into_iter()
+                                .collect(),
+                            false,
+                        )
+                    } else {
+                        Marks::Options(options, value)
+                    };
+                    appearance(document, marks)?
+                }
+                Kind::Signature => {
+                    signature_fields = true;
+                    widget.set("FT", name("Sig"));
+                    appearance(document, Marks::Empty)?
                 }
             };
             widget.set("AP", dictionary! { "N" => normal });
-            let reference = Object::Reference(document.add_object(widget));
-            widgets.push(reference.clone());
-            fields.push(reference);
+            let widget = document.add_object(widget);
+            if let Some(tags) = &mut tags {
+                tags.attach(document, node, id, widget, widget_label)?;
+            }
+            let reference = Object::Reference(widget);
+            annotations.push(reference.clone());
+            if let Some(parent) = parent {
+                document
+                    .get_dictionary_mut(parent)
+                    .and_then(|parent| parent.get_mut(b"Kids"))
+                    .and_then(Object::as_array_mut)
+                    .map_err(|_| invalid())?
+                    .push(reference);
+            } else {
+                fields.push(reference);
+            }
         }
-        document.get_dictionary_mut(id).map_err(|_| invalid())?.set("Annots", widgets);
+        if custom_order && !tagged {
+            document.version = "2.0".into();
+        }
+        let page = document.get_dictionary_mut(id).map_err(|_| invalid())?;
+        if tagged {
+            page.set("Tabs", name("S"));
+        } else if custom_order {
+            page.set("Tabs", name("A"));
+        }
+        page.set("Annots", annotations);
     }
-
-    let acro = document.add_object(dictionary! {
+    let mut acro = dictionary! {
         "Fields" => fields, "DR" => resources, "DA" => Object::string_literal("/Helvetica 10 Tf 0 g"),
-    });
+    };
+    if signature_fields {
+        acro.set("SigFlags", 1);
+    }
+    let acro = document.add_object(acro);
     document.get_dictionary_mut(catalog).map_err(|_| invalid())?.set("AcroForm", acro);
-    let mut result = Vec::new();
-    document.save_to(&mut result).map_err(|_| invalid())?;
-    Ok(result)
+    if let Some(tags) = tags {
+        tags.finish(document)?;
+    }
+    Ok(())
 }

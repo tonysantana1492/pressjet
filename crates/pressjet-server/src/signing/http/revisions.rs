@@ -5,11 +5,12 @@ use axum::extract::{Path, Request, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::Response;
 use pressjet_engine::Operation;
+use pressjet_engine::envelope::MAX_PREPARED_PDF_BYTES;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
 use super::super::{App, digest, new_id, unbundle, worker_job};
-use super::{Failure, Result, attachment, project, read_body};
+use super::{Failure, Result, attachment, project, read_body, sender};
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -42,7 +43,7 @@ pub async fn prepare(
     State(app): State<Arc<App>>,
     request: Request,
 ) -> Result<(StatusCode, Json<Value>)> {
-    let sender = project(&app, request.headers()).await?;
+    let (sender, verification_codes) = sender(&app, request.headers()).await?;
     let intent = request
         .headers()
         .get("idempotency-key")
@@ -78,6 +79,7 @@ pub async fn prepare(
         &app.renderer,
         Operation::PrepareSigning,
         &sender.project,
+        verification_codes,
         entry.job(job.as_bytes()),
     )
     .await
@@ -96,10 +98,10 @@ pub async fn prepare(
     if !pdf.starts_with(b"%PDF-") {
         return Err(Failure::invalid("layout_invalid", metadata["diagnostics"].clone()));
     }
-    if pdf.len() > 16 * 1024 * 1024 {
+    if pdf.len() > MAX_PREPARED_PDF_BYTES {
         return Err(Failure::invalid(
             "prepared_pdf_too_large",
-            json!({"maxBytes": 16 * 1024 * 1024}),
+            json!({"maxBytes": MAX_PREPARED_PDF_BYTES}),
         ));
     }
     let revision = new_id()?;

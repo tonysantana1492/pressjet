@@ -8,7 +8,7 @@ Start with a standard HTML doctype. An optional plain title supplies the PDF tit
 
 ## Migrate a published template
 
-For an invoice based on one of the two reviewed designs, use `migrate_reference.py anvil` or `migrate_reference.py sparksuite` in place of `import_invoice.py` in the container command below. Supply that family's populated original HTML on stdin. The local profile reads the values and item rows from this input, applies its reviewed layout and emits a document for `pressjet render`. Changes to the input structure or embedded stylesheet require a profile review. The two profiles read their bundled template and image assets from the pilot directory. They never resolve a URL or file path supplied by the invoice. See the [comparison and test command](references/README.md).
+For an invoice based on one of the two reviewed designs, use `/pilot/migrate_reference.py anvil` or `/pilot/migrate_reference.py sparksuite` in place of `-m import_invoice` in the container command below. Supply that family's populated original HTML on stdin. The local profile reads the values and item rows from this input, applies its reviewed layout and emits a document for `pressjet render`. Changes to the input structure or embedded stylesheet require a profile review. The two profiles read their bundled template and image assets from the pilot directory. They never resolve a URL or file path supplied by the invoice. See the [comparison and test command](references/README.md).
 
 ## Reproduce the first invoice
 
@@ -19,10 +19,10 @@ docker build -t pressjet-invoice-pilot -f bench/competitors/WeasyPrint.Dockerfil
 pilot="$PWD/experiments/html-invoices"
 out=$(mktemp -d)
 docker run --rm -i --read-only --network none --cap-drop ALL --memory 128m \
-  -v "$pilot:/pilot:ro" --entrypoint python pressjet-invoice-pilot \
-  -B /pilot/import_invoice.py < "$pilot/simple.html" > "$out/document.json" &&
+  -e PYTHONPATH=/service -v "$PWD/services/html:/service:ro" -v "$pilot:/pilot:ro" --entrypoint python pressjet-invoice-pilot \
+  -B -m import_invoice < "$pilot/simple.html" > "$out/document.json" &&
   target/static/release/pressjet render "$out/document.json" -o "$out/invoice.pdf"
-docker run --rm --read-only --network none -v "$pilot:/pilot:ro" -w /pilot \
+docker run --rm --read-only --network none -e PYTHONPATH=/service -v "$PWD/services/html:/service:ro" -v "$pilot:/pilot:ro" -w /pilot \
   --entrypoint python pressjet-invoice-pilot -B -m unittest -v
 pdftotext -raw -nopgbrk "$out/invoice.pdf" -
 ```

@@ -620,8 +620,25 @@ pub fn number_pages(pages: &mut [LaidPage]) -> Result<(), String> {
         if page.node.resolve_page_numbers(index + 1, total, false) {
             layout_page(&mut page.node, page.width, page.height, Some(page.height))?;
         }
+        check_table_grid_fits(&page.node, 0.0, page.height - page.node.frame.padding[BOTTOM])?;
     }
 
+    Ok(())
+}
+
+fn check_table_grid_fits(node: &Node, parent_top: f32, bottom: f32) -> Result<(), String> {
+    if !node.has_table_grid {
+        return Ok(());
+    }
+    let top = parent_top + node.frame.top;
+    if node.table_grid.is_some() && top + node.frame.height > bottom + SAFETY_THRESHOLD {
+        return Err(
+            "A group of rows joined by table spans exceeds the printable page height".into()
+        );
+    }
+    for child in &node.children {
+        check_table_grid_fits(child, top, bottom)?;
+    }
     Ok(())
 }
 

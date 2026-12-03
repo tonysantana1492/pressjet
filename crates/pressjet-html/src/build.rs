@@ -2,11 +2,14 @@
 //! inline content become text with nested spans, and lists, tables, grids and page margin boxes
 //! become the views that lay them out the way a browser prints them.
 
+use std::cell::{Cell, OnceCell};
 use std::collections::{HashMap, HashSet};
 
 use serde_json::{Map, Value, json};
 
-use crate::css::{self, Declared, Length, Variables, list_marker, tokens};
+use crate::css::{
+    self, Declared, Length, PROPERTY_COST, StyleBudget, Variables, list_marker, tokens,
+};
 use crate::diagnostics::Diagnostics;
 use crate::dom::{Child, Element};
 
@@ -161,25 +164,30 @@ impl Computed {
     }
 }
 
-/// Resolves inheritance and font sizes, parents first (elements are in document order).
+/// Resolves inheritance and font sizes, parents first (elements are in document order). Each
+/// computed property is charged to the budget; once it is spent the styles are left incomplete,
+/// and the caller refuses the document.
 pub fn compute(
     elements: &[Element],
     declared: &[HashMap<String, Declared>],
     default_font_family: &str,
     diagnostics: &mut Diagnostics,
+    budget: &mut StyleBudget,
 ) -> Vec<Computed> {
     let mut computed: Vec<Computed> = Vec::with_capacity(elements.len());
     let mut ignored: Vec<String> = Vec::new();
     let mut environments: Vec<Variables<'_>> = Vec::with_capacity(elements.len());
+    let mut resolutions = css::Resolutions::default();
+    // Each computed property is charged as it is set.
+    let cost = |name: &str, value: &str| PROPERTY_COST + name.len() + value.len();
 
     for (index, element) in elements.iter().enumerate() {
-        let parent = element.parent.map(|parent| computed[parent].clone());
-        let parent_size = parent.as_ref().map_or(12.0, |parent| parent.font_size);
+        // Read in place: the parent's style is not copied for each child.
+        let parent = element.parent.map(|parent| &computed[parent]);
+        let parent_size = parent.map_or(12.0, |parent| parent.font_size);
         let root_size = computed.get(1).map_or(12.0, |root| root.font_size);
-        let mut line_height_source =
-            parent.as_ref().map_or(index, |style| style.line_height_source);
-        let mut letter_spacing_source =
-            parent.as_ref().map_or(index, |style| style.letter_spacing_source);
+        let mut line_height_source = parent.map_or(index, |style| style.line_height_source);
+        let mut letter_spacing_source = parent.map_or(index, |style| style.letter_spacing_source);
         let mut values: HashMap<String, String> = HashMap::new();
         let environment = element
             .parent
@@ -187,19 +195,23 @@ pub fn compute(
             .unwrap_or_default()
             .with(&declared[index]);
 
-        if let Some(parent) = &parent {
+        if let Some(parent) = parent {
             for name in INHERITED {
                 if let Some(value) = parent.values.get(name) {
+                    budget.charge(cost(name, value));
                     values.insert(name.to_owned(), value.clone());
                 }
             }
         }
 
         for (name, declaration) in &declared[index] {
+            if budget.spent() {
+                break;
+            }
             if name.starts_with("--") {
                 continue;
             }
-            let value = declaration.resolved(name, &environment);
+            let value = declaration.resolved(name, &environment, &mut resolutions, budget);
             let value = value.as_deref().unwrap_or("unset").trim();
             let keyword = match css::css_wide_keyword(value) {
                 Some("unset") if INHERITED.contains(&name.as_str()) => Some("inherit"),
@@ -208,8 +220,9 @@ pub fn compute(
             };
 
             if keyword == Some("inherit")
-                && let Some(value) = parent.as_ref().and_then(|parent| parent.values.get(name))
+                && let Some(value) = parent.and_then(|parent| parent.values.get(name))
             {
+                budget.charge(cost(name, value));
                 values.insert(name.clone(), value.clone());
                 continue;
             }
@@ -241,6 +254,7 @@ pub fn compute(
                 "letter-spacing" => letter_spacing_source = index,
                 _ => {}
             }
+            budget.charge(cost(name, value));
             values.insert(name.clone(), value.to_owned());
         }
 
@@ -257,9 +271,15 @@ pub fn compute(
             None => parent_size,
         };
 
-        values.insert("font-size".to_owned(), format!("{font_size}pt"));
+        let font_size_value = format!("{font_size}pt");
+
+        budget.charge(cost("font-size", &font_size_value));
+        values.insert("font-size".to_owned(), font_size_value);
         computed.push(Computed { values, font_size, line_height_source, letter_spacing_source });
         environments.push(environment);
+        if budget.spent() {
+            break;
+        }
     }
 
     for name in ignored {
@@ -298,6 +318,30 @@ impl Native<'_> {
     fn set(&mut self, native: &str, value: Value) {
         self.style.insert(native.to_owned(), value);
     }
+}
+
+/// Runs one level of the recursive build on a stack that grows on demand. Nested markup is built
+/// level by level, and a caller's thread (an embedding application's, or a 2 MiB default one)
+/// may not have room for the deepest document the compiler accepts. The red zone is large
+/// because each level also copies and walks the finished subtree below it, recursively, after
+/// the deeper levels return: unoptimised builds of a 510-level grid need about 2 MiB for that.
+/// The memory is only reserved; it is touched as the document needs it.
+#[cfg(not(target_family = "wasm"))]
+fn grow_stack<R>(level: impl FnOnce() -> R) -> R {
+    const RED_ZONE: usize = 4 * 1024 * 1024;
+    const GROWTH: usize = 16 * 1024 * 1024;
+
+    stacker::maybe_grow(RED_ZONE, GROWTH, level)
+}
+
+/// WebAssembly runs on the fixed stack the module was linked with, which the growth library
+/// cannot measure: it would take a fresh 16 MiB segment from the heap for every document, and
+/// linear memory never shrinks, so a reused instance would keep growing. Overflowing that stack
+/// traps instead of corrupting memory; the reactor in pressjet-wasm links a stack that holds a
+/// document at the depth limit.
+#[cfg(target_family = "wasm")]
+fn grow_stack<R>(level: impl FnOnce() -> R) -> R {
+    level()
 }
 
 fn round(value: f32) -> f32 {
@@ -536,8 +580,63 @@ fn family_list(value: &str) -> String {
         .join(", ")
 }
 
-fn node(kind: &str, properties: Map<String, Value>, children: Vec<Value>) -> Value {
-    json!({ "type": kind, "properties": properties, "children": children })
+thread_local! {
+    /// The native nodes the document being compiled on this thread may still build, or `None`
+    /// once it has asked for more.
+    static NODES_LEFT: Cell<Option<usize>> = const { Cell::new(Some(usize::MAX)) };
+}
+
+/// How many native nodes the compiler may build per node the caller allows: some it builds are
+/// left out again (plain wrappers whose child takes their place). Documents measured build at
+/// most as many as they keep; the renderer refuses a document with more than the limit anyway.
+pub const BUILT_NODES_PER_NODE: usize = 2;
+
+/// The native nodes the compiler may build for a document limited to `maximum_nodes`.
+pub fn built_node_limit(maximum_nodes: usize) -> usize {
+    maximum_nodes.saturating_mul(BUILT_NODES_PER_NODE)
+}
+
+/// Bounds the native nodes built while it is held: past `limit`, [`node`] returns empty nodes
+/// and drops what it was given, so the tree stops growing, and [`NodeBudget::spent`] is true.
+pub(crate) struct NodeBudget;
+
+impl NodeBudget {
+    pub(crate) fn start(limit: usize) -> Self {
+        NODES_LEFT.with(|left| left.set(Some(limit)));
+        Self
+    }
+
+    pub(crate) fn spent(&self) -> bool {
+        nodes_spent()
+    }
+}
+
+/// Whether the document being built has asked for more native nodes than it may have.
+fn nodes_spent() -> bool {
+    NODES_LEFT.with(|left| left.get().is_none())
+}
+
+impl Drop for NodeBudget {
+    fn drop(&mut self) {
+        NODES_LEFT.with(|left| left.set(Some(usize::MAX)));
+    }
+}
+
+pub(crate) fn node(kind: &str, properties: Map<String, Value>, children: Vec<Value>) -> Value {
+    // Past the budget the node keeps its shape but not its content; the document is refused.
+    let built = NODES_LEFT.with(|left| {
+        left.set(left.get().and_then(|remaining| remaining.checked_sub(1)));
+        left.get().is_some()
+    });
+    let (properties, children) =
+        if built { (properties, children) } else { (Map::new(), Vec::new()) };
+    // Built by moving the parts: `json!` would copy every descendant at every level.
+    let mut value = Map::new();
+
+    value.insert("type".to_owned(), Value::String(kind.to_owned()));
+    value.insert("properties".to_owned(), Value::Object(properties));
+    value.insert("children".to_owned(), Value::Array(children));
+    Value::Object(value)
 }
 
 fn with_style(style: Map<String, Value>) -> Map<String, Value> {
@@ -570,9 +669,111 @@ pub struct Context<'a> {
     pub initial_page_margins: [f32; 4],
     pub initial_page_content_height: f32,
     pub initial_positioned: Vec<Value>,
+    pub labels: HashMap<&'a str, String>,
     pub anchor_ids: HashMap<&'a str, usize>,
     pub placed_floats: HashSet<usize>,
     pub svg_pixels_remaining: u32,
+    /// For each element, how many of its earlier siblings are list items; counted when the
+    /// first list item is numbered.
+    pub list_items_before: OnceCell<Vec<usize>>,
+}
+
+/// For each element, how many of its earlier siblings have `display: list-item`, in one pass over
+/// the children of each element.
+fn list_items_before(elements: &[Element], computed: &[Computed]) -> Vec<usize> {
+    let mut before = vec![0; elements.len()];
+
+    for element in elements {
+        let mut items = 0;
+
+        for child in &element.children {
+            crate::work::add(1);
+            if let Child::Element(child) = child {
+                before[*child] = items;
+                if computed[*child].display() == "list-item" {
+                    items += 1;
+                }
+            }
+        }
+    }
+
+    before
+}
+
+/// The first way of counting a list item's earlier siblings, which reads all of them for each
+/// item; kept to check that [`list_items_before`] counts the same.
+#[cfg(test)]
+fn list_items_before_quadratic(elements: &[Element], computed: &[Computed], index: usize) -> usize {
+    let Some(parent) = elements[index].parent else { return 0 };
+
+    elements[parent]
+        .children
+        .iter()
+        .filter(|child| {
+            matches!(child, Child::Element(child)
+                if *child < index && computed[*child].display() == "list-item")
+        })
+        .count()
+}
+
+/// Gets element text without markup or script/style content.
+fn element_text(elements: &[Element], index: usize) -> String {
+    let mut output = String::new();
+    let mut children: Vec<_> = elements[index].children.iter().rev().collect();
+    while let Some(child) = children.pop() {
+        match child {
+            Child::Text(text) => output.push_str(text),
+            Child::Element(index)
+                if !matches!(elements[*index].name.as_str(), "script" | "style") =>
+            {
+                children.extend(elements[*index].children.iter().rev());
+            }
+            Child::Element(_) => {}
+        }
+    }
+    output
+}
+
+pub fn field_labels(elements: &[Element]) -> HashMap<&str, String> {
+    let mut labels = HashMap::new();
+    for (index, element) in elements.iter().enumerate() {
+        if element.name == "label"
+            && let Some(target) = element.attribute("for")
+        {
+            labels.entry(target).or_insert_with(|| {
+                element_text(elements, index).split_whitespace().collect::<Vec<_>>().join(" ")
+            });
+        }
+    }
+    labels
+}
+
+fn field_kind(element: &Element) -> Option<&'static str> {
+    element.attribute("name").filter(|value| !value.is_empty())?;
+    match element.name.as_str() {
+        "textarea" => Some("multiline"),
+        "select"
+            if element.attribute("multiple").is_some()
+                || element
+                    .attribute("size")
+                    .and_then(|size| size.parse::<u16>().ok())
+                    .is_some_and(|size| size > 1) =>
+        {
+            Some("listbox")
+        }
+        "select" => Some("dropdown"),
+        "input" => {
+            match element.attribute("type").unwrap_or("text").to_ascii_lowercase().as_str() {
+                "text" | "email" | "search" | "tel" | "url" => Some("text"),
+                "checkbox" => Some("checkbox"),
+                "radio" => Some("radio"),
+                "hidden" | "password" | "file" => None,
+                _ => None,
+            }
+        }
+        "pressjet-signature" => Some("signature"),
+        _ => None,
+    }
 }
 
 /// Stand-ins for the page counters in generated text, replaced when the text is written.
@@ -660,9 +861,19 @@ enum Inline {
     Span {
         style: Map<String, Value>,
         href: Option<String>,
+        lang: Option<String>,
         children: Vec<Inline>,
     },
     Break,
+}
+
+fn element_language(lang: Option<&str>) -> Option<&str> {
+    lang.map(str::trim).filter(|value| {
+        (2..=35).contains(&value.len())
+            && value.split('-').all(|part| {
+                !part.is_empty() && part.bytes().all(|byte| byte.is_ascii_alphanumeric())
+            })
+    })
 }
 
 fn is_block(display: &str) -> bool {
@@ -922,6 +1133,92 @@ impl Context<'_> {
         (total <= 100.0).then_some(pair)
     }
 
+    /// One explicitly sized float followed by an ordinary paragraph.
+    fn floating_paragraph(&mut self, floated: usize, next: usize) -> Option<Value> {
+        let float_style = self.style_of(floated);
+        let side = match float_style.get("float")? {
+            "left" => "left",
+            "right" => "right",
+            _ => return None,
+        };
+        let paragraph = self.style_of(next);
+        if self.elements[next].name != "p"
+            || paragraph.display() != "block"
+            || !is_in_flow(paragraph)
+            || !matches!(paragraph.get("clear"), None | Some("none"))
+            || !matches!(float_style.get("position"), None | Some("static"))
+            || !matches!(float_style.get("clear"), None | Some("none"))
+            || paragraph.get("width").is_some()
+            || ["break-before", "break-after"].into_iter().any(|key| {
+                is_forced_break(float_style.get(key)) || is_forced_break(paragraph.get(key))
+            })
+        {
+            return None;
+        }
+
+        let (mut artwork, false) = self.block(floated)? else { return None };
+        let (mut text, false) = self.block(next)? else { return None };
+        if text["type"] != "text" || text["properties"].get("pageNumberText").is_some() {
+            return None;
+        }
+        let art_style = artwork["properties"]["style"].as_object()?;
+        let text_style = text["properties"]["style"].as_object()?;
+        let dimension = |style: &Map<String, Value>, key| {
+            style.get(key).map_or(Some(0.0), |value| value.as_f64()).filter(|n| *n >= 0.0)
+        };
+        if [art_style, text_style].into_iter().any(|style| {
+            style.iter().any(|(key, value)| {
+                (key.starts_with("padding") || key.starts_with("border"))
+                    && value.as_f64() != Some(0.0)
+            })
+        }) || has_paint(text_style)
+            || dimension(text_style, "marginLeft")? != 0.0
+            || dimension(text_style, "marginRight")? != 0.0
+        {
+            return None;
+        }
+        let width = dimension(art_style, "width")?;
+        let height = dimension(art_style, "height")?;
+        let total_width =
+            width + dimension(art_style, "marginLeft")? + dimension(art_style, "marginRight")?;
+        let total_height =
+            height + dimension(art_style, "marginTop")? + dimension(art_style, "marginBottom")?;
+        let exclusion_height = total_height - dimension(text_style, "marginTop")?;
+        if width == 0.0
+            || height == 0.0
+            || total_width > 2000.0
+            || total_height > 2000.0
+            || exclusion_height <= 0.0
+        {
+            return None;
+        }
+
+        set_style(
+            &mut artwork,
+            Map::from_iter([
+                ("position".into(), json!("absolute")),
+                (side.into(), json!(0)),
+                ("top".into(), json!(0)),
+            ]),
+        );
+        set_property(
+            &mut text,
+            "floatExclusion",
+            json!({
+                "side": side, "width": total_width, "height": exclusion_height,
+            }),
+        );
+        self.placed_floats.insert(floated);
+        Some(node(
+            "view",
+            Map::from_iter([
+                ("style".into(), json!({ "minHeight": total_height })),
+                ("keepTogether".into(), json!(true)),
+            ]),
+            vec![artwork, text],
+        ))
+    }
+
     /// The native children and any forced break after the last in-flow child.
     fn block_children(&mut self, index: usize) -> (Vec<Value>, bool) {
         let mut output = Vec::new();
@@ -941,6 +1238,10 @@ impl Context<'_> {
             self.clears_floats[index] || self.style_of(index).display() == "flow-root";
         let mut children = children.into_iter().peekable();
         while let Some(child) = children.next() {
+            // Past the node budget the document is refused; what follows is not built.
+            if nodes_spent() {
+                break;
+            }
             match child {
                 Child::Text(text) => run.push(Inline::Text(text)),
                 Child::Element(child) => {
@@ -993,7 +1294,37 @@ impl Context<'_> {
                         }
                     }
 
-                    if self.elements[child].name == "br" {
+                    if self.style_of(index).display() == "block"
+                        && matches!(self.style_of(child).get("float"), Some("left" | "right"))
+                        && run.iter().all(|item| matches!(item, Inline::Text(text) if text.chars().all(is_collapsible_space)))
+                    {
+                        while matches!(children.peek(), Some(Child::Text(text)) if text.chars().all(is_collapsible_space)) {
+                            children.next();
+                        }
+                        if let Some(Child::Element(next)) = children.peek()
+                            && let Some(mut wrapped) = self.floating_paragraph(child, *next)
+                        {
+                            children.next();
+                            run.clear();
+                            if pending_break {
+                                set_property(&mut wrapped, "break", json!(true));
+                                pending_break = false;
+                            }
+                            output.push(wrapped);
+                            continue;
+                        }
+                    }
+
+                    if field_kind(&self.elements[child]).is_some() {
+                        self.flush_block_run(index, &mut run, &mut output, &mut pending_break);
+                        if let Some((mut field, break_after)) = self.block(child) {
+                            if pending_break {
+                                set_property(&mut field, "break", json!(true));
+                            }
+                            pending_break = break_after;
+                            output.push(field);
+                        }
+                    } else if self.elements[child].name == "br" {
                         run.push(Inline::Break);
                     } else if self.elements[child].is_image() && display != "block" && !absolute {
                         if let Some(image) = self.inline_image(child) {
@@ -1165,13 +1496,19 @@ impl Context<'_> {
             Child::Element(child) => {
                 let display = self.style_of(*child).display();
 
-                (is_block(display) && display != "inline-block") || self.has_block_child(*child)
+                (is_block(display) && display != "inline-block")
+                    || field_kind(&self.elements[*child]).is_some()
+                    || self.has_block_child(*child)
             }
             Child::Text(_) => false,
         })
     }
 
     fn inline(&mut self, index: usize) -> Inline {
+        grow_stack(|| self.inline_in(index))
+    }
+
+    fn inline_in(&mut self, index: usize) -> Inline {
         let computed = &self.computed[index];
         let parent = self.elements[index].parent.map(|parent| &self.computed[parent]);
         let mut native = Native { style: Map::new(), computed, root_size: self.root_size };
@@ -1231,7 +1568,8 @@ impl Context<'_> {
             .map(str::trim)
             .filter(|href| supported_href(href))
             .map(str::to_owned);
-        Inline::Span { style, href, children }
+        let lang = element_language(self.elements[index].attribute("lang")).map(str::to_owned);
+        Inline::Span { style, href, lang, children }
     }
 
     fn transform(&self, index: usize, text: &str) -> String {
@@ -1323,6 +1661,16 @@ impl Context<'_> {
         last_space: &mut bool,
         parent: usize,
     ) -> Option<Value> {
+        grow_stack(|| self.inline_value_in(item, preserve, last_space, parent))
+    }
+
+    fn inline_value_in(
+        &mut self,
+        item: Inline,
+        preserve: bool,
+        last_space: &mut bool,
+        parent: usize,
+    ) -> Option<Value> {
         match item {
             Inline::Image(image) => Some(image),
             Inline::Break => {
@@ -1339,7 +1687,7 @@ impl Context<'_> {
 
                 (!text.is_empty()).then(|| json!(text))
             }
-            Inline::Span { style, href, children: items } => {
+            Inline::Span { style, href, lang, children: items } => {
                 let children: Vec<Value> = items
                     .into_iter()
                     .filter_map(|item| self.inline_value(item, preserve, last_space, parent))
@@ -1352,6 +1700,9 @@ impl Context<'_> {
                 let mut properties = with_style(style);
                 if let Some(href) = href {
                     properties.insert("href".into(), json!(href));
+                }
+                if let Some(lang) = lang {
+                    properties.insert("lang".into(), json!(lang));
                 }
 
                 Some(node("text", properties, children))
@@ -1421,6 +1772,14 @@ impl Context<'_> {
         let mut properties = with_style(style);
 
         properties.insert("src".into(), json!(data));
+        let anchor = std::iter::successors(element.parent, |&parent| self.elements[parent].parent)
+            .map(|parent| &self.elements[parent])
+            .find(|parent| parent.name == "a");
+        if let Some(href) =
+            anchor.and_then(|anchor| anchor.attribute("href")).filter(|href| supported_href(href))
+        {
+            properties.insert("href".into(), json!(href));
+        }
 
         let alt = if svg.is_some() {
             if element.attribute("aria-hidden") == Some("true") {
@@ -1455,13 +1814,136 @@ impl Context<'_> {
         Some(image)
     }
 
-    /// A native block and whether its following sibling must start a new page.
+    fn radio_group_label(&self, index: usize) -> Option<String> {
+        let mut ancestor = self.elements[index].parent;
+        while let Some(index) = ancestor {
+            let element = &self.elements[index];
+            if element.name == "fieldset" {
+                let label =
+                    element.attribute("aria-label").filter(|label| !label.trim().is_empty());
+                let text = label.map(str::to_owned).or_else(|| {
+                    let legend = element.children.iter().find_map(|child| match child {
+                        Child::Element(id) if self.elements[*id].name == "legend" => Some(*id),
+                        _ => None,
+                    })?;
+                    Some(element_text(self.elements, legend))
+                })?;
+                let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+                return (!text.is_empty()).then_some(text);
+            }
+            ancestor = element.parent;
+        }
+        None
+    }
+
+    /// Translate a printed HTML control into an interactive PDF field.
+    fn form_field(&self, index: usize, kind: &str) -> Value {
+        let element = &self.elements[index];
+        let attr = |name| element.attribute(name);
+        let name = attr("name").expect("named field");
+        let explicit_label = attr("aria-label").filter(|label| !label.trim().is_empty());
+        let linked_label = attr("id")
+            .and_then(|id| self.labels.get(id).map(String::as_str))
+            .filter(|label| !label.is_empty());
+        let group_label = (kind == "radio").then(|| self.radio_group_label(index)).flatten();
+        let label = if kind == "radio" {
+            group_label.as_deref().or(explicit_label).unwrap_or(name)
+        } else {
+            explicit_label.or(linked_label).unwrap_or(name)
+        };
+        let computed = &self.computed[index];
+        let mut style = box_style(computed, self.root_size, None);
+        let (width, height) = match kind {
+            "checkbox" | "radio" => (18, 18),
+            "multiline" | "listbox" => (180, 62),
+            _ => (180, 22),
+        };
+        style.entry("width").or_insert(json!(width));
+        style.entry("height").or_insert(json!(height));
+        let mut properties = json!({
+            "name": name, "label": label, "kind": kind, "style": style,
+            "readOnly": attr("readonly").is_some() || attr("disabled").is_some(),
+            "required": attr("required").is_some(),
+        });
+        if let Some(order) =
+            attr("tabindex").and_then(|value| value.parse::<u16>().ok()).filter(|order| *order > 0)
+        {
+            properties["tabIndex"] = json!(order);
+        }
+        match kind {
+            "text" => properties["value"] = json!(attr("value").unwrap_or("")),
+            "multiline" => properties["value"] = json!(element_text(self.elements, index)),
+            "checkbox" | "radio" => {
+                properties["value"] = json!(attr("checked").is_some());
+                if kind == "radio" {
+                    properties["option"] = json!(attr("value").unwrap_or("on"));
+                    if let Some(option_label) =
+                        explicit_label.filter(|option| *option != label).or(linked_label)
+                    {
+                        properties["optionLabel"] = json!(option_label);
+                    }
+                }
+            }
+            "dropdown" | "listbox" => {
+                let mut options = Vec::new();
+                let mut selected = Vec::new();
+                let mut children: Vec<_> = element.children.iter().rev().collect();
+                while let Some(child) = children.pop() {
+                    let Child::Element(index) = child else { continue };
+                    let option = &self.elements[*index];
+                    if option.name == "optgroup" && option.attribute("disabled").is_none() {
+                        children.extend(option.children.iter().rev());
+                    } else if option.name == "option" && option.attribute("disabled").is_none() {
+                        let content = element_text(self.elements, *index);
+                        let text = content.split_whitespace().collect::<Vec<_>>().join(" ");
+                        let value = option.attribute("value").unwrap_or(&text);
+                        let label = option.attribute("label").unwrap_or(&text);
+                        if option.attribute("selected").is_some() {
+                            selected.push(value.to_owned());
+                        }
+                        options.push(json!({ "value": value, "label": label }));
+                    }
+                }
+                if attr("multiple").is_some() {
+                    properties["multiple"] = json!(true);
+                    properties["value"] = json!(selected);
+                } else if let Some(value) =
+                    selected.last().cloned().map(Value::String).or_else(|| {
+                        (kind == "dropdown")
+                            .then(|| options.first().map(|option| option["value"].clone()))
+                            .flatten()
+                    })
+                {
+                    properties["value"] = value;
+                }
+                properties["options"] = json!(options);
+            }
+            _ => {}
+        }
+        node("field", properties.as_object().expect("field properties").clone(), Vec::new())
+    }
+
     pub fn block(&mut self, index: usize) -> Option<(Value, bool)> {
+        grow_stack(|| self.block_in(index))
+    }
+
+    fn block_in(&mut self, index: usize) -> Option<(Value, bool)> {
         let name = self.elements[index].name.clone();
         let display = self.style_of(index).display().to_owned();
         let style = self.style_of(index);
         let in_flow = is_in_flow(style);
         let break_after = in_flow && is_forced_break(style.get("break-after"));
+
+        if let Some(kind) = field_kind(&self.elements[index]) {
+            if style.get("visibility") == Some("hidden") || display == "none" {
+                return None;
+            }
+            let mut value = self.form_field(index, kind);
+            if is_forced_break(style.get("break-before")) {
+                set_property(&mut value, "break", json!(true));
+            }
+            return Some((value, break_after));
+        }
 
         if self.elements[index].is_image() {
             return self.image(index).map(|image| (image, break_after));
@@ -1477,6 +1959,9 @@ impl Context<'_> {
         };
 
         self.flags(index, &mut value, &name);
+        if let Some(lang) = element_language(self.elements[index].attribute("lang")) {
+            set_property(&mut value, "lang", json!(lang));
+        }
 
         // Only in an ordinary block: a grid or flex item gets its track width or flex size set on
         // this box, which its child must not take instead. A running element keeps its own rule
@@ -1855,18 +2340,9 @@ impl Context<'_> {
             .attribute("start")
             .and_then(|value| value.parse().ok())
             .unwrap_or(1);
-        let before = self.elements[parent]
-            .children
-            .iter()
-            .filter_map(|child| match child {
-                Child::Element(child)
-                    if *child < index && self.style_of(*child).display() == "list-item" =>
-                {
-                    Some(())
-                }
-                _ => None,
-            })
-            .count();
+        let before = self
+            .list_items_before
+            .get_or_init(|| list_items_before(self.elements, self.computed))[index];
 
         start + before
     }
@@ -1961,11 +2437,31 @@ impl Context<'_> {
                     .collect()
             })
             .collect();
-        let columns = cells
-            .iter()
-            .map(|row| row.iter().map(|cell| span(&self.elements[*cell])).sum::<usize>())
-            .max()
-            .unwrap_or(0);
+        let grid = if cells.iter().flatten().any(|cell| row_span(&self.elements[*cell]) != 1) {
+            match TableGrid::place(&rows, &cells, self.elements) {
+                Ok(grid) => grid,
+                Err(reason) => {
+                    self.diagnostics.error(
+                        "html-table-grid",
+                        reason.into(),
+                        "Check the table row and column spans.",
+                    );
+                    return None;
+                }
+            }
+        } else {
+            None
+        };
+        let columns = grid.as_ref().map_or_else(
+            || {
+                cells
+                    .iter()
+                    .map(|row| row.iter().map(|cell| span(&self.elements[*cell])).sum::<usize>())
+                    .max()
+                    .unwrap_or(0)
+            },
+            |grid| grid.columns,
+        );
 
         if columns == 0 {
             return None;
@@ -1977,11 +2473,14 @@ impl Context<'_> {
         let mut fixed = vec![None; columns];
         let mut width_hints = vec![None; columns];
 
-        for row in &cells {
+        for (row_index, row) in cells.iter().enumerate() {
             let mut column = 0;
 
-            for cell in row {
+            for (cell_index, cell) in row.iter().enumerate() {
                 let spans = span(&self.elements[*cell]);
+                if let Some(grid) = &grid {
+                    column = grid.rows[row_index][cell_index].column;
+                }
 
                 if spans == 1 && column < columns {
                     let length = self.table_content_weight(*cell, self.style_of(*cell).font_size);
@@ -2005,6 +2504,18 @@ impl Context<'_> {
             }
         }
 
+        let grid_tracks = grid.as_ref().map(|_| {
+            fixed
+                .iter()
+                .zip(&width_hints)
+                .zip(&weights)
+                .map(|((width, hint), weight)| match width.or(*hint) {
+                    Some(Length::Points(points)) => json!(format!("{}pt", round(points))),
+                    Some(Length::Percent(percent)) => json!(format!("{percent}%")),
+                    Some(Length::Auto) | None => json!(round(*weight)),
+                })
+                .collect::<Vec<_>>()
+        });
         let widths: Vec<Option<Value>> = fixed
             .into_iter()
             .zip(width_hints)
@@ -2038,13 +2549,18 @@ impl Context<'_> {
             native_rows.push(value);
         }
 
+        let mut grid_rows = Vec::new();
+        let mut grid_end = 0;
         for (row_index, ((row, header), row_cells)) in rows.iter().zip(&cells).enumerate() {
+            if nodes_spent() {
+                break;
+            }
             let row_computed = self.computed[*row].clone();
             let mut row_style = box_style(&row_computed, self.root_size, Some(&computed));
 
             row_style.insert("flexDirection".into(), json!("row"));
 
-            if spacing > 0.0 {
+            if spacing > 0.0 && grid.is_none() {
                 row_style.insert("gap".into(), json!(format!("0 {spacing}")));
                 row_style.insert("paddingHorizontal".into(), json!(spacing));
                 row_style.insert("marginTop".into(), json!(spacing));
@@ -2053,8 +2569,14 @@ impl Context<'_> {
             let mut column = 0;
             let mut native_cells = Vec::new();
 
-            for cell in row_cells {
+            grid_end = grid_end.max(row_index + 1);
+            for (cell_index, cell) in row_cells.iter().enumerate() {
                 let spans = span(&self.elements[*cell]);
+                let position = grid.as_ref().map(|grid| &grid.rows[row_index][cell_index]);
+                if let Some(position) = position {
+                    column = position.column;
+                    grid_end = grid_end.max(row_index + position.height);
+                }
                 let mut value = self.cell(
                     *cell,
                     collapse,
@@ -2064,7 +2586,16 @@ impl Context<'_> {
                 )?;
                 let mut size = Map::new();
 
-                if spans == 1
+                if let Some(position) = position {
+                    if position.height > 1 {
+                        set_property(&mut value, "rowSpan", json!(position.height));
+                    }
+                    if let Some(style) =
+                        value["properties"].get_mut("style").and_then(Value::as_object_mut)
+                    {
+                        style.remove("width");
+                    }
+                } else if spans == 1
                     && let Some(width) = &widths[column.min(columns - 1)]
                 {
                     size.insert("width".into(), width.clone());
@@ -2084,7 +2615,7 @@ impl Context<'_> {
 
             properties.insert("role".into(), json!("row"));
 
-            if *header {
+            if *header && grid.is_none() {
                 properties.insert("fixed".into(), json!(true));
             }
 
@@ -2092,7 +2623,27 @@ impl Context<'_> {
                 properties.insert("wrap".into(), json!(false));
             }
 
-            native_rows.push(node("view", properties, native_cells));
+            let row = node("view", properties, native_cells);
+            if let Some(tracks) = &grid_tracks {
+                grid_rows.push(row);
+                if row_index + 1 == grid_end {
+                    let mut group = Map::new();
+                    if spacing > 0.0 {
+                        group.insert("gap".into(), json!(spacing));
+                        group.insert("paddingHorizontal".into(), json!(spacing));
+                        group.insert("marginTop".into(), json!(spacing));
+                    }
+                    let mut properties = with_style(group);
+                    properties.insert("wrap".into(), json!(false));
+                    properties.insert("tableColumns".into(), json!(tracks));
+                    if *header {
+                        properties.insert("fixed".into(), json!(true));
+                    }
+                    native_rows.push(node("view", properties, std::mem::take(&mut grid_rows)));
+                }
+            } else {
+                native_rows.push(row);
+            }
         }
 
         style.insert("display".into(), json!("block"));
@@ -2118,6 +2669,30 @@ impl Context<'_> {
     ) -> Option<Value> {
         let element = &self.elements[cell];
         let header = element.name == "th";
+        let column_span = span(element);
+        let header_id = header
+            .then(|| element.attribute("id"))
+            .flatten()
+            .filter(|name| {
+                (1..=64).contains(&name.len())
+                    && name
+                        .bytes()
+                        .all(|byte| byte.is_ascii_alphanumeric() || b"_.:-".contains(&byte))
+            })
+            .map(str::to_owned);
+        let headers = element
+            .attribute("headers")
+            .map(|value| value.split_ascii_whitespace().map(str::to_owned).collect::<Vec<_>>())
+            .filter(|names| !names.is_empty());
+        let header_scope = if header {
+            match element.attribute("scope") {
+                Some("row" | "rowgroup") => Some("row"),
+                Some("col" | "colgroup") => Some("column"),
+                _ => None,
+            }
+        } else {
+            None
+        };
         let mut value = match self.plain_block(cell, "block") {
             Some((value, _)) => value,
             None => {
@@ -2155,6 +2730,19 @@ impl Context<'_> {
         }
 
         set_property(&mut value, "role", json!(if header { "headerCell" } else { "cell" }));
+
+        if let Some(scope) = header_scope {
+            set_property(&mut value, "headerScope", json!(scope));
+        }
+        if column_span > 1 {
+            set_property(&mut value, "columnSpan", json!(column_span));
+        }
+        if let Some(id) = header_id {
+            set_property(&mut value, "tableHeaderId", json!(id));
+        }
+        if let Some(headers) = headers {
+            set_property(&mut value, "headers", json!(headers));
+        }
 
         Some(value)
     }
@@ -2283,6 +2871,77 @@ fn is_box_key(key: &str) -> bool {
 
 fn span(element: &Element) -> usize {
     element.attribute("colspan").and_then(|value| value.parse().ok()).unwrap_or(1).clamp(1, 64)
+}
+
+fn row_span(element: &Element) -> usize {
+    if !matches!(element.name.as_str(), "td" | "th") {
+        return 1;
+    }
+    element.attribute("rowspan").and_then(|value| value.trim().parse().ok()).unwrap_or(1)
+}
+
+struct TablePosition {
+    column: usize,
+    height: usize,
+}
+
+struct TableGrid {
+    columns: usize,
+    rows: Vec<Vec<TablePosition>>,
+}
+
+impl TableGrid {
+    fn place(
+        rows: &[(usize, bool)],
+        cells: &[Vec<usize>],
+        elements: &[Element],
+    ) -> Result<Option<Self>, &'static str> {
+        const MAX_COLUMNS: usize = 256;
+        let mut group_ends = vec![rows.len(); rows.len()];
+        for (index, pair) in rows.windows(2).enumerate().rev() {
+            group_ends[index] = if elements[pair[0].0].parent == elements[pair[1].0].parent {
+                group_ends[index + 1]
+            } else {
+                index + 1
+            };
+        }
+        let mut occupied = [0; MAX_COLUMNS];
+        let mut widest = 0;
+        let mut spanning = false;
+        let mut positions = Vec::with_capacity(rows.len());
+        for (index, cells) in cells.iter().enumerate() {
+            let group_remaining = group_ends[index] - index;
+            let mut next = 0;
+            let mut row = Vec::with_capacity(cells.len().min(MAX_COLUMNS));
+            for cell in cells {
+                let element = &elements[*cell];
+                let height = match row_span(element) {
+                    0 => group_remaining,
+                    span => span.min(group_remaining),
+                };
+                if height > 64 {
+                    return Err("A table cell may span at most 64 rows.");
+                }
+                spanning |= height > 1;
+                while occupied.get(next).is_some_and(|until| *until > index) {
+                    next += 1;
+                }
+                let end = next + span(element);
+                let slots = occupied
+                    .get_mut(next..end)
+                    .ok_or("A table with row spans may have at most 256 columns.")?;
+                if slots.iter().any(|until| *until > index) {
+                    return Err("The table has overlapping cells.");
+                }
+                slots.fill(index + height);
+                row.push(TablePosition { column: next, height });
+                widest = widest.max(end);
+                next = end;
+            }
+            positions.push(row);
+        }
+        Ok(spanning.then_some(Self { columns: widest, rows: positions }))
+    }
 }
 
 fn image_attribute_length(element: &Element, attribute: &str) -> Option<f32> {
@@ -2493,7 +3152,9 @@ fn flatten_images(items: Vec<Inline>) -> Vec<Inline> {
 
     for item in items {
         match item {
-            Inline::Span { style, href, children: inner } if inner.iter().any(contains_image) => {
+            Inline::Span { style, href, lang, children: inner }
+                if inner.iter().any(contains_image) =>
+            {
                 let mut pending = Vec::new();
 
                 for piece in flatten_images(inner) {
@@ -2502,6 +3163,7 @@ fn flatten_images(items: Vec<Inline>) -> Vec<Inline> {
                             out.push(Inline::Span {
                                 style: style.clone(),
                                 href: href.clone(),
+                                lang: lang.clone(),
                                 children: std::mem::take(&mut pending),
                             });
                         }
@@ -2513,7 +3175,7 @@ fn flatten_images(items: Vec<Inline>) -> Vec<Inline> {
                 }
 
                 if !pending.is_empty() {
-                    out.push(Inline::Span { style, href, children: pending });
+                    out.push(Inline::Span { style, href, lang, children: pending });
                 }
             }
             other => out.push(other),
@@ -2547,5 +3209,45 @@ fn has_visible_text(value: &Value) -> bool {
             .and_then(Value::as_array)
             .is_some_and(|children| children.iter().any(has_visible_text)),
         _ => false,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Computed, list_items_before, list_items_before_quadratic};
+    use crate::dom::{MAXIMUM_ELEMENTS, parse};
+
+    #[test]
+    fn list_item_counts_match_the_quadratic_count() {
+        let items: String = (0..2_000)
+            .map(|number| match number % 5 {
+                0 => "<li>a</li>".to_owned(),
+                1 => "<li class=block>b</li>".to_owned(),
+                2 => "<p class=item>c</p> text ".to_owned(),
+                3 => format!("<li value={number}><ol><li>d<li>e</ol></li>"),
+                _ => "<div>f</div>".to_owned(),
+            })
+            .collect();
+        let (elements, _) =
+            parse(&format!("<ol start=4>{items}</ol>"), MAXIMUM_ELEMENTS).expect("parses");
+        let computed: Vec<Computed> = elements
+            .iter()
+            .map(|element| {
+                let item = (element.name == "li" && element.attribute("class") != Some("block"))
+                    || element.attribute("class") == Some("item");
+                let mut style = Computed::default();
+
+                style
+                    .values
+                    .insert("display".into(), if item { "list-item" } else { "block" }.to_owned());
+                style
+            })
+            .collect();
+        let before = list_items_before(&elements, &computed);
+
+        assert!(elements.len() > 2_500);
+        for (index, count) in before.iter().enumerate() {
+            assert_eq!(*count, list_items_before_quadratic(&elements, &computed, index), "{index}");
+        }
     }
 }

@@ -18,23 +18,39 @@ barcoders = { version = "2", default-features = false }
 base64.workspace = true
 csscolorparser = "0.9"
 datamatrix = "0.3"
+# Heap profiling of the `speed` example only (feature `dhat-heap`, bench/perf/profile.sh --dhat).
+dhat = { version = "0.3", optional = true }
 ed25519-dalek = "3"
+getrandom = "0.4"
+harfrust = "0.12"
 hayro = "0.9"
+hayro-jbig2 = { version = "0.4", default-features = false }
+hayro-jpeg2000 = { version = "0.5", default-features = false }
+hmac = "0.13"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
-krilla = { version = "0.8", features = ["raster-images"] }
+krilla = { version = "0.8", default-features = false, features = ["raster-images"] }
 lopdf.workspace = true
 p12-keystore = "0.4"
 qrcode = { version = "0.15", default-features = false }
+regex = { version = "1", default-features = false, features = ["std", "unicode", "perf"] }
 rsa = { version = "0.10", features = ["pkcs1v15"] }
 roxmltree = "0.21"
-rustybuzz = "0.20"
 self_cell = "1"
-serde_json.workspace = true
+serde = { version = "1", features = ["derive"] }
+serde_json = { workspace = true, features = ["float_roundtrip"] }
 sha2.workspace = true
+skrifa = "0.49"
 taffy = "0.16"
 time = { version = "0.3", features = ["parsing", "formatting", "macros"] }
 unicode-bidi = "0.3"
 unicode-linebreak = "0.1"
+unicode-normalization = "0.1"
+usvg = { version = "0.50", default-features = false }
+
+[features]
+# Makes dhat the global allocator of the `speed` example, which then writes dhat-heap.json. The
+# library itself never uses it.
+dhat-heap = ["dep:dhat"]
 
 [dev-dependencies]
 pressjet-html = { path = "../pressjet-html" }
@@ -42,8 +58,3 @@ getrandom = { version = "0.4", features = ["sys_rng"] }
 
 [lints]
 workspace = true
-
-[[example]]
-name = "browser-sdk"
-path = "examples/browser-sdk.rs"
-crate-type = ["cdylib"]

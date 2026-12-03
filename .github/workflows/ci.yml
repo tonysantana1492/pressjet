@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, release/beta-8]
   pull_request:
 
 permissions:
@@ -29,6 +29,8 @@ jobs:
         with:
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: Check release versions against the Cargo workspace
+        run: python3 scripts/check-release.py
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - run: cargo test --workspace --locked
@@ -122,6 +124,67 @@ jobs:
           python3 bench/leases/check.py ./pressjet --table \
             --verapdf verapdf/cli@sha256:3252b49319482369382ab44bcc661d5f7ac6f14d0d5d84a62df2d89b936c28c0 \
             >> "$GITHUB_STEP_SUMMARY"
+
+  fidelity:
+    name: Visual equivalence and Chromium ratchet
+    runs-on: ubuntu-24.04
+    needs: binary
+    env:
+      FIDELITY_OUT: ${{ github.workspace }}/target/fidelity
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: pressjet-binary
+      - name: List the baseline commits named in golden.json
+        id: baselines
+        run: |
+          commits=$(python3 -c 'import json; print(" ".join(sorted({f["baseline"] for f in json.load(open("bench/fidelity/golden.json"))["fixtures"].values()})))')
+          echo "commits=$commits" >> "$GITHUB_OUTPUT"
+          echo "key=$(echo "$commits" | tr ' ' '-')" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: target/fidelity/bin
+          key: fidelity-baselines-${{ steps.baselines.outputs.key }}
+      - name: Build the baseline binaries that are not cached
+        env:
+          COMMITS: ${{ steps.baselines.outputs.commits }}
+        run: |
+          for commit in $COMMITS; do
+            python3 bench/fidelity/golden.py baseline "$commit"
+          done
+      - name: Gate A, same bytes or same look as the baseline
+        run: |
+          chmod +x pressjet
+          status=0
+          bench/fidelity/run.sh bench/fidelity/golden.py check ./pressjet --require visual \
+            > "$RUNNER_TEMP/gate-a.txt" 2>&1 || status=$?
+          { echo '### Gate A: visual equivalence'; echo '```'; cat "$RUNNER_TEMP/gate-a.txt"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          cat "$RUNNER_TEMP/gate-a.txt"
+          exit "$status"
+      - name: Gate B, no further from Chromium
+        if: ${{ !cancelled() }}
+        run: |
+          chmod +x pressjet
+          status=0
+          bench/fidelity/run.sh bench/fidelity/chromium.py check ./pressjet \
+            > "$RUNNER_TEMP/gate-b.txt" 2>&1 || status=$?
+          { echo '### Gate B: Chromium ratchet'; echo '```'; cat "$RUNNER_TEMP/gate-b.txt"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          cat "$RUNNER_TEMP/gate-b.txt"
+          exit "$status"
+      - name: Upload the review images
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: fidelity-diffs
+          path: |
+            ${{ env.FIDELITY_OUT }}/*-diff.png
+            ${{ env.FIDELITY_OUT }}/*-chromium.png
+          if-no-files-found: ignore
+          retention-days: 7
 
   barcodes:
     name: Barcodes and verification stamps read back by zxing-cpp
@@ -217,7 +280,7 @@ jobs:
       - run: |
           chmod +x pressjet
           python3 -m venv "$RUNNER_TEMP/ua2-readers"
-          "$RUNNER_TEMP/ua2-readers/bin/pip" install pymupdf==2.2 pypdfium2==5.15.2
+          "$RUNNER_TEMP/ua2-readers/bin/pip" install pymupdf==2.2 pypdfium2==5.15.2 pypdf==7.2.0
           "$RUNNER_TEMP/ua2-readers/bin/python" bench/pdf-profiles/check-native.py ./pressjet --check-readers
 
   durable-jobs:
@@ -248,6 +311,14 @@ jobs:
         run: |
           chmod +x pressjet
           python3 scripts/check-durable-jobs.py ./pressjet
+      - name: Verify legacy and multi-signer envelopes
+        env:
+          PRESSJET_SIGNING_DATABASE_URL: host=127.0.0.1 port=${{ job.services.postgres.ports['5432'] }} user=pressjet dbname=pressjet_jobs
+        run: |
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends openssl poppler-utils postgresql-client
+          python3 scripts/check-native-signing.py --binary ./pressjet
+          python3 scripts/check-native-signing.py --binary ./pressjet --signers 4 --email --custom-ui --trusted-proxy
+          python3 scripts/check-pilot-scenarios.py --binary ./pressjet --check
 
   factur-x:
     name: Factur-X PDF and XML validation
@@ -284,7 +355,7 @@ jobs:
         with:
           name: pressjet-binary
       - run: |
-          sudo apt-get update && sudo apt-get install -y poppler-utils tesseract-ocr
+          sudo apt-get update && sudo apt-get install -y poppler-utils tesseract-ocr qpdf
           python3 -m venv "$RUNNER_TEMP/redaction"
           "$RUNNER_TEMP/redaction/bin/pip" install pypdf==7.2.0
           chmod +x pressjet

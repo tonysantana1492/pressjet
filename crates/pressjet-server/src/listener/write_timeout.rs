@@ -1,4 +1,18 @@
-//! Limits the time a pending socket write may spend waiting for the peer.
+//! Bounds how long and how slowly the peer may take what the server writes.
+//!
+//! A transfer runs from the first write after the connection was last flushed until the peer has
+//! taken everything written so far, which for an answer means until its last bytes are out.
+//! Three bounds apply:
+//!
+//! - a pending write may wait `stall` for the peer without any progress;
+//! - at the end of every window after the first, the peer must have taken `minimum_rate` bytes
+//!   per second since the transfer began, not counting the first window. The average is
+//!   cumulative, so a client that keeps up passes however the kernel's buffers batch its bytes;
+//! - when the minimum rate is zero, a transfer may run for `deadline` at most. A client that keeps
+//!   up a minimum rate may take longer, so that a large answer still reaches a slow link.
+//!
+//! A transfer that breaks a bound fails with `TimedOut` and the connection closes before the
+//! answer is complete, which a client sees as fewer bytes than the declared length.
 
 use std::future::Future;
 use std::io::{self, IoSlice};
@@ -7,33 +21,127 @@ use std::task::{Context, Poll};
 use std::time::Duration;
 
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
-use tokio::time::{Sleep, sleep};
+use tokio::time::{Instant, Sleep, sleep_until};
+
+/// How often a transfer's rate is checked, and the grace before the first check.
+pub(super) const WINDOW: Duration = Duration::from_secs(10);
+
+#[derive(Clone, Copy)]
+pub(super) struct Pacing {
+    /// How long one write may wait for the peer without progress.
+    pub stall: Duration,
+    /// How long a transfer may take when no minimum rate is set.
+    pub deadline: Duration,
+    /// Bytes per second a transfer must average after its first window; zero turns this off.
+    pub minimum_rate: u64,
+    pub window: Duration,
+}
+
+struct Transfer {
+    started: Instant,
+    written: u64,
+}
+
+impl Pacing {
+    /// When the transfer breaks its bound unless it writes more; `None` when that is never.
+    fn cut(&self, transfer: &Transfer) -> Option<Instant> {
+        if self.minimum_rate == 0 {
+            return transfer.started.checked_add(self.deadline);
+        }
+
+        // Bytes owed per window. At the end of window `k` (counting from 1) the transfer must
+        // have written `k - 1` quotas, so with `written` bytes it fails at the end of window
+        // `written / quota + 2`.
+        let quota = (u128::from(self.minimum_rate) * self.window.as_millis() / 1000).max(1);
+        let windows = u32::try_from(u128::from(transfer.written) / quota + 2).ok()?;
+
+        transfer.started.checked_add(self.window.checked_mul(windows)?)
+    }
+}
 
 pub(super) struct WriteTimeout<T> {
     stream: T,
-    duration: Duration,
+    pacing: Pacing,
+    transfer: Option<Transfer>,
+    stalled_since: Option<Instant>,
     timer: Option<Pin<Box<Sleep>>>,
 }
 
 impl<T> WriteTimeout<T> {
-    pub(super) fn new(stream: T, duration: Duration) -> Self {
-        Self { stream, duration, timer: None }
+    pub(super) fn new(stream: T, pacing: Pacing) -> Self {
+        Self { stream, pacing, transfer: None, stalled_since: None, timer: None }
     }
 
-    fn check<R>(
+    /// When the current transfer breaks a bound unless the peer takes more.
+    fn wake(&mut self, now: Instant) -> Option<Instant> {
+        let transfer = self.transfer.get_or_insert(Transfer { started: now, written: 0 });
+        let stall = self.stalled_since.map(|since| since + self.pacing.stall);
+
+        [self.pacing.cut(transfer), stall].into_iter().flatten().min()
+    }
+
+    /// Writes through `write` unless the transfer is already past a bound, in which case
+    /// nothing more is sent.
+    fn write(
         &mut self,
         cx: &mut Context<'_>,
-        result: Poll<io::Result<R>>,
-    ) -> Poll<io::Result<R>> {
-        if result.is_ready() {
-            self.timer = None;
-            return result;
-        }
+        write: impl FnOnce(Pin<&mut T>, &mut Context<'_>) -> Poll<io::Result<usize>>,
+    ) -> Poll<io::Result<usize>>
+    where
+        T: Unpin,
+    {
+        let now = Instant::now();
 
-        let timer = self.timer.get_or_insert_with(|| Box::pin(sleep(self.duration)));
-        if timer.as_mut().poll(cx).is_ready() {
+        if self.wake(now).is_some_and(|wake| wake <= now) {
             return Poll::Ready(Err(io::ErrorKind::TimedOut.into()));
         }
+
+        let result = write(Pin::new(&mut self.stream), cx);
+
+        self.check(cx, result)
+    }
+
+    fn check(
+        &mut self,
+        cx: &mut Context<'_>,
+        result: Poll<io::Result<usize>>,
+    ) -> Poll<io::Result<usize>> {
+        let now = Instant::now();
+
+        match result {
+            // A write that went through is reported as such; a bound it crossed stops the next.
+            Poll::Ready(Ok(written)) => {
+                let transfer = self.transfer.get_or_insert(Transfer { started: now, written: 0 });
+
+                transfer.written = transfer.written.saturating_add(written as u64);
+                self.stalled_since = None;
+
+                return Poll::Ready(Ok(written));
+            }
+            Poll::Ready(Err(error)) => return Poll::Ready(Err(error)),
+            Poll::Pending => {
+                self.stalled_since.get_or_insert(now);
+            }
+        }
+
+        let wake = self.wake(now);
+
+        if wake.is_some_and(|wake| wake <= now) {
+            return Poll::Ready(Err(io::ErrorKind::TimedOut.into()));
+        }
+
+        if let Some(wake) = wake {
+            let timer = self.timer.get_or_insert_with(|| Box::pin(sleep_until(wake)));
+
+            if timer.deadline() != wake {
+                timer.as_mut().reset(wake);
+            }
+
+            if timer.as_mut().poll(cx).is_ready() {
+                return Poll::Ready(Err(io::ErrorKind::TimedOut.into()));
+            }
+        }
+
         Poll::Pending
     }
 }
@@ -54,8 +162,7 @@ impl<T: AsyncWrite + Unpin> AsyncWrite for WriteTimeout<T> {
         cx: &mut Context<'_>,
         bytes: &[u8],
     ) -> Poll<io::Result<usize>> {
-        let result = Pin::new(&mut self.stream).poll_write(cx, bytes);
-        self.check(cx, result)
+        self.write(cx, |stream, cx| stream.poll_write(cx, bytes))
     }
 
     fn poll_write_vectored(
@@ -63,16 +170,24 @@ impl<T: AsyncWrite + Unpin> AsyncWrite for WriteTimeout<T> {
         cx: &mut Context<'_>,
         buffers: &[IoSlice<'_>],
     ) -> Poll<io::Result<usize>> {
-        let result = Pin::new(&mut self.stream).poll_write_vectored(cx, buffers);
-        self.check(cx, result)
+        self.write(cx, |stream, cx| stream.poll_write_vectored(cx, buffers))
     }
 
     fn is_write_vectored(&self) -> bool {
         self.stream.is_write_vectored()
     }
 
+    /// The connection flushes once it has handed the peer everything it buffered, which ends the
+    /// transfer: a client that has caught up is not behind.
     fn poll_flush(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
-        Pin::new(&mut self.stream).poll_flush(cx)
+        let result = Pin::new(&mut self.stream).poll_flush(cx);
+
+        if matches!(result, Poll::Ready(Ok(()))) {
+            self.transfer = None;
+            self.stalled_since = None;
+        }
+
+        result
     }
 
     fn poll_shutdown(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
@@ -83,12 +198,63 @@ impl<T: AsyncWrite + Unpin> AsyncWrite for WriteTimeout<T> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use tokio::io::{AsyncReadExt, AsyncWriteExt, duplex};
+    use tokio::io::{AsyncReadExt, AsyncWriteExt, DuplexStream, duplex};
+    use tokio::time::sleep;
+
+    const HOUR: Duration = Duration::from_secs(3600);
+
+    fn pacing(minimum_rate: u64, deadline: Duration) -> Pacing {
+        Pacing { stall: Duration::from_secs(30), deadline, minimum_rate, window: WINDOW }
+    }
+
+    type Outcome = Result<(), (io::ErrorKind, Duration)>;
+
+    /// Writes `total` bytes and flushes, as an answer is written; says when it failed, if it did.
+    fn answer(
+        stream: DuplexStream,
+        pacing: Pacing,
+        total: usize,
+    ) -> tokio::task::JoinHandle<Outcome> {
+        tokio::spawn(async move {
+            let started = Instant::now();
+            let mut stream = WriteTimeout::new(stream, pacing);
+            let chunk = vec![b'x'; 64 * 1024];
+            let mut sent = 0;
+
+            while sent < total {
+                let size = chunk.len().min(total - sent);
+
+                stream
+                    .write_all(&chunk[..size])
+                    .await
+                    .map_err(|error| (error.kind(), started.elapsed()))?;
+                sent += size;
+            }
+
+            stream.flush().await.map_err(|error| (error.kind(), started.elapsed()))
+        })
+    }
+
+    /// Reads `rate` bytes a second until the writer goes away; returns what arrived.
+    async fn read_at(mut peer: DuplexStream, rate: usize) -> usize {
+        let mut buffer = vec![0; rate];
+        let mut received = 0;
+
+        loop {
+            match peer.read(&mut buffer).await {
+                Ok(0) | Err(_) => return received,
+                Ok(read) => received += read,
+            }
+
+            sleep(Duration::from_secs(1)).await;
+        }
+    }
 
     #[tokio::test]
     async fn blocked_writes_expire_and_idle_time_before_a_write_is_free() {
         let (stream, mut peer) = duplex(1);
-        let mut stream = WriteTimeout::new(stream, Duration::from_millis(10));
+        let pacing = Pacing { stall: Duration::from_millis(10), ..pacing(0, HOUR) };
+        let mut stream = WriteTimeout::new(stream, pacing);
         stream.write_all(b"a").await.unwrap();
         sleep(Duration::from_millis(20)).await;
         assert_eq!(peer.read_u8().await.unwrap(), b'a');
@@ -98,5 +264,69 @@ mod tests {
             .unwrap()
             .unwrap_err();
         assert_eq!(error.kind(), io::ErrorKind::TimedOut);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_reader_below_the_minimum_rate_is_cut_after_the_first_window() {
+        let (stream, peer) = duplex(64 * 1024);
+        let writer = answer(stream, pacing(16 * 1024, Duration::from_secs(120)), 4 << 20);
+        let received = read_at(peer, 1024).await;
+
+        // Every read lets the writer progress, so only the rate can end this transfer.
+        assert_eq!(writer.await.unwrap(), Err((io::ErrorKind::TimedOut, 2 * WINDOW)));
+        assert!(received < 4 << 20);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_reader_at_the_minimum_rate_may_take_longer_than_the_deadline() {
+        // Six MiB at 20 KiB a second take five minutes, more than twice the deadline.
+        let (stream, peer) = duplex(256 * 1024);
+        let writer = answer(stream, pacing(16 * 1024, Duration::from_secs(120)), 6 << 20);
+        let received = read_at(peer, 20 * 1024).await;
+
+        assert_eq!(writer.await.unwrap(), Ok(()));
+        assert_eq!(received, 6 << 20);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn without_a_minimum_rate_the_deadline_ends_a_transfer() {
+        let (stream, peer) = duplex(64 * 1024);
+        let writer = answer(stream, pacing(0, Duration::from_secs(120)), 4 << 20);
+        let _ = read_at(peer, 16 * 1024).await;
+
+        assert_eq!(writer.await.unwrap(), Err((io::ErrorKind::TimedOut, Duration::from_secs(120))));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_write_past_the_bound_sends_nothing() {
+        let (stream, mut peer) = duplex(1 << 20);
+        let mut stream = WriteTimeout::new(stream, pacing(0, Duration::from_secs(1)));
+
+        stream.write_all(b"a").await.unwrap();
+        sleep(Duration::from_secs(2)).await;
+
+        let error = stream.write_all(b"b").await.unwrap_err();
+
+        drop(stream);
+
+        let mut received = Vec::new();
+
+        peer.read_to_end(&mut received).await.unwrap();
+        assert_eq!((error.kind(), received.as_slice()), (io::ErrorKind::TimedOut, &b"a"[..]));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_flushed_connection_starts_each_answer_afresh() {
+        // Answers far apart on one connection, each taken promptly, never add up to a cut.
+        let (stream, mut peer) = duplex(1 << 20);
+        let mut stream = WriteTimeout::new(stream, pacing(16 * 1024, Duration::from_secs(1)));
+        let mut buffer = [0; 1000];
+
+        for _ in 0..5 {
+            stream.write_all(&buffer).await.unwrap();
+            stream.flush().await.unwrap();
+            peer.read_exact(&mut buffer).await.unwrap();
+            sleep(Duration::from_secs(60)).await;
+        }
     }
 }

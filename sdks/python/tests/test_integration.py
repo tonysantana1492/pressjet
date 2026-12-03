@@ -144,6 +144,25 @@ def test_draw(client: Client, invoice_pdf: bytes) -> None:
     assert client.rasterize(with_appendix, {"scale": 0.2}).total_pages == 4
 
 
+def test_overlay(client: Client, invoice_pdf: bytes) -> None:
+    marked = client.overlay(
+        invoice_pdf,
+        [
+            {
+                "pages": "all",
+                "width": 300,
+                "height": 80,
+                "content": {
+                    "type": "text",
+                    "properties": {"style": {"fontSize": 48}},
+                    "children": ["VOIDED"],
+                },
+            }
+        ],
+    )
+    assert marked.startswith(b"%PDF-")
+
+
 def test_merge(client: Client, invoice_pdf: bytes) -> None:
     merged = client.merge([invoice_pdf, invoice_pdf])
     assert client.rasterize(merged, {"scale": 0.2, "maximumPages": 1}).total_pages == 4
@@ -228,3 +247,29 @@ def test_async_generate(invoice: Any) -> None:
             return await client.generate(invoice)
 
     assert asyncio.run(run()).startswith(b"%PDF-")
+
+
+def test_signing_prepare_open_and_view(client: Client, invoice_pdf: bytes) -> None:
+    if "signing" not in client.info()["operations"]:
+        pytest.skip("the server does not list signing")
+    signing = client.signing
+    revision = signing.prepare_pdf(
+        invoice_pdf,
+        [
+            {
+                "role": "cliente",
+                "mark": "signature",
+                "page": 1,
+                "x": 72,
+                "y": 600,
+                "width": 180,
+                "height": 48,
+            }
+        ],
+    )
+    opened = signing.open(revision, ["ana@example.test"])
+    tokens = [e["token"] for e in opened.effects if e["kind"] == "invite" and "token" in e]
+    assert len(tokens) == 1
+    view = signing.view(opened.envelope, tokens[0])
+    assert view["status"] == "open"
+    assert view["role"] == "cliente"

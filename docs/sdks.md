@@ -4,6 +4,7 @@ Choose a client for the language you already use. HTTP clients call a [PressJet 
 
 | SDK | Run options | Start here |
 | --- | --- | --- |
+| Rust | Native in-process Cargo library | [Rust SDK](guides/rust.md) |
 | JavaScript / TypeScript | HTTP client or local Node.js renderer on supported Linux architectures | [TypeScript SDK](../sdks/typescript/README.md) |
 | Python | HTTP client. Linux platform wheels also install the CLI. | [Python SDK](../sdks/python/README.md) |
 | Go | HTTP client | [Go SDK](../sdks/go/README.md) |
@@ -11,6 +12,9 @@ Choose a client for the language you already use. HTTP clients call a [PressJet 
 | Other languages | HTTP and JSON | [HTTP API](http-api.md) |
 
 Find versioned packages and copyable commands in [Install PressJet](beta.md#choose-an-sdk).
+
+The Rust, TypeScript, Python, Go and PHP SDKs can also run multi-signer agreements that you keep in your
+own database. See [Signing with your own database](signing-library.md).
 
 ## Browser and edge
 

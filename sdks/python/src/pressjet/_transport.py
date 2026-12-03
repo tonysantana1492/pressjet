@@ -9,13 +9,13 @@ import time
 import urllib.error
 import urllib.request
 import uuid
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from email.message import Message
 from http import HTTPStatus
 from http.client import HTTPException, HTTPResponse
-from typing import Any
+from typing import Any, Generic, TypeVar
 
 from ._deadline import DeadlineHTTPHandler, DeadlineHTTPSHandler, response_deadline
 from ._errors import (
@@ -52,6 +52,20 @@ class Response:
 
     def json(self) -> Any:
         return json.loads(self.body)
+
+
+T = TypeVar("T")
+
+
+@dataclass(frozen=True)
+class Call(Generic[T]):
+    """One request and how to read its answer; the clients run it, sync or async."""
+
+    method: str
+    path: str
+    body: Mapping[str, Any] | bytes | None
+    parse: Callable[[Response], T]
+    content_type: str | None = None
 
 
 @dataclass(frozen=True)
@@ -250,6 +264,9 @@ def parse_retry_after(value: str | None) -> float | None:
     return max(seconds, 0.0) if math.isfinite(seconds) else None
 
 
+_PROBLEM_MEMBERS = frozenset({"type", "title", "status", "code", "detail", "instance", "requestId"})
+
+
 def _problem(response: Response) -> APIError:
     status = response.status
     retry_after = parse_retry_after(response.headers.get("Retry-After"))
@@ -273,6 +290,7 @@ def _problem(response: Response) -> APIError:
             detail=detail if isinstance(detail, str) else None,
             request_id=request_id if isinstance(request_id, str) else header_id,
             retry_after=retry_after,
+            extensions={k: v for k, v in document.items() if k not in _PROBLEM_MEMBERS},
         )
     return APIError(
         status=status,

@@ -16,6 +16,32 @@ mod dom;
 mod selectors;
 mod svg;
 
+/// Units of work done by the passes over an element's children, so tests can check that this
+/// work grows with the number of siblings and not with its square. Counted only in tests.
+#[cfg(test)]
+mod work {
+    use std::cell::Cell;
+
+    thread_local! {
+        static UNITS: Cell<u64> = const { Cell::new(0) };
+    }
+
+    pub fn add(units: usize) {
+        UNITS.with(|counted| counted.set(counted.get() + units as u64));
+    }
+
+    /// The units counted on this thread since the last call.
+    pub fn take() -> u64 {
+        UNITS.with(|counted| counted.replace(0))
+    }
+}
+
+#[cfg(not(test))]
+mod work {
+    #[inline(always)]
+    pub fn add(_: usize) {}
+}
+
 use std::collections::HashMap;
 
 use serde_json::{Map, Value, json};
@@ -62,7 +88,55 @@ pub fn compile_with_images(
     families: &[String],
     image_references: &HashMap<String, String>,
 ) -> Result<Compiled, Diagnostics> {
+    compile_within(
+        request,
+        families,
+        image_references,
+        dom::MAXIMUM_ELEMENTS,
+        css::MAXIMUM_STYLE_BYTES,
+        build::built_node_limit(dom::MAXIMUM_ELEMENTS),
+    )
+}
+
+/// Compiles HTML as [`compile_with_images`] does, for a renderer that lays out at most
+/// `maximum_nodes` native nodes: markup with more elements and comments than such a document can
+/// hold is refused while it is read, and styles that set more than it can hold are refused while
+/// they are applied (`html_too_large`), before the document is built.
+pub fn compile_with_node_limit(
+    request: &Map<String, Value>,
+    families: &[String],
+    image_references: &HashMap<String, String>,
+    maximum_nodes: usize,
+) -> Result<Compiled, Diagnostics> {
+    compile_within(
+        request,
+        families,
+        image_references,
+        dom::element_limit(maximum_nodes),
+        css::style_budget(maximum_nodes),
+        build::built_node_limit(maximum_nodes),
+    )
+}
+
+/// Compiles with the parser building at most `element_limit` nodes, styles holding at most
+/// `style_bytes` (see [`css::StyleBudget`]) and at most `node_limit` native nodes built.
+fn compile_within(
+    request: &Map<String, Value>,
+    families: &[String],
+    image_references: &HashMap<String, String>,
+    element_limit: usize,
+    style_bytes: usize,
+    node_limit: usize,
+) -> Result<Compiled, Diagnostics> {
     let mut diagnostics = Diagnostics::default();
+    let mut budget = css::StyleBudget::new(style_bytes);
+    let too_many_styles = |diagnostics: &mut Diagnostics| {
+        diagnostics.error(
+            "html_too_large",
+            "the HTML has too many styled elements for the node limit".into(),
+            "Split the document into several renders, or set fewer properties on each element.",
+        );
+    };
 
     for key in request.keys().filter(|key| !REQUEST_KEYS.contains(&key.as_str())) {
         let short: String = key.chars().take(40).collect();
@@ -111,7 +185,33 @@ pub fn compile_with_images(
         images.insert(name, String::new());
     }
 
-    let (mut elements, quirks) = dom::parse(html);
+    let (mut elements, quirks) = match dom::parse(html, element_limit) {
+        Ok(parsed) => parsed,
+        Err(dom::Refusal::TooDeep) => {
+            diagnostics.error(
+                "html_too_deep",
+                format!("the HTML nests elements more than {} levels deep", dom::MAXIMUM_DEPTH),
+                "Flatten the markup; <html> counts as the first level.",
+            );
+            return Err(diagnostics);
+        }
+        Err(dom::Refusal::TooManyElements) => {
+            diagnostics.error(
+                "html_too_many_elements",
+                "the HTML makes the parser create far more elements than its size explains".into(),
+                "Close formatting elements such as <b> and <i> before starting new blocks.",
+            );
+            return Err(diagnostics);
+        }
+        Err(dom::Refusal::PastElementLimit) => {
+            diagnostics.error(
+                "html_too_large",
+                "the HTML has more elements and comments than a document may lay out".into(),
+                "Split the document into several renders.",
+            );
+            return Err(diagnostics);
+        }
+    };
     let mut author_text = Vec::new();
 
     for element in &elements {
@@ -163,7 +263,12 @@ pub fn compile_with_images(
         })
         .collect();
 
-    selectors::mark(&mut elements, &nths, &excluded_classes);
+    selectors::mark(&mut elements, &nths, &excluded_classes, &mut budget);
+
+    if budget.spent() {
+        too_many_styles(&mut diagnostics);
+        return Err(diagnostics);
+    }
 
     let mut declared: Vec<HashMap<String, Declared>> = vec![HashMap::new(); elements.len()];
     let mut before: Vec<HashMap<String, Declared>> = vec![HashMap::new(); elements.len()];
@@ -172,7 +277,7 @@ pub fn compile_with_images(
     let user_agent = StyleSheet::parse(css::USER_AGENT);
     let element_index = css::ElementIndex::new(&elements);
 
-    css::cascade(&user_agent, 0, &element_index, &mut declared, &mut order);
+    css::cascade(&user_agent, 0, &element_index, &mut declared, &mut order, &mut budget);
 
     let default_font_family = request.get("fontFamily").and_then(Value::as_str).unwrap_or("serif");
     if let Some(root) = elements.iter().position(|element| element.name == "html") {
@@ -188,6 +293,7 @@ pub fn compile_with_images(
             &element_index,
             &mut declared,
             &mut order,
+            &mut budget,
         );
         css::cascade(
             &css::author_stylesheet(&sheet.before),
@@ -195,6 +301,7 @@ pub fn compile_with_images(
             &element_index,
             &mut before,
             &mut order,
+            &mut budget,
         );
         css::cascade(
             &css::author_stylesheet(&sheet.after),
@@ -202,22 +309,31 @@ pub fn compile_with_images(
             &element_index,
             &mut after,
             &mut order,
+            &mut budget,
         );
     }
 
-    let generated = |declared: &[HashMap<String, Declared>]| -> Vec<Option<String>> {
+    // Generated text is kept as it is generated and again in the native text it becomes, so it
+    // is charged twice; past the budget nothing more is generated.
+    let generated = |declared: &[HashMap<String, Declared>],
+                     budget: &mut css::StyleBudget|
+     -> Vec<Option<String>> {
         declared
             .iter()
             .zip(&elements)
             .map(|(declared, element)| {
-                declared
+                let text = declared
                     .get("content")
-                    .and_then(|content| build::generated(&content.value, element))
+                    .filter(|_| !budget.spent())
+                    .and_then(|content| build::generated(&content.value, element));
+
+                budget.charge(text.as_ref().map_or(0, |text| 2 * text.len()));
+                text
             })
             .collect()
     };
-    let before = generated(&before);
-    let generated_after = generated(&after);
+    let before = generated(&before, &mut budget);
+    let generated_after = generated(&after, &mut budget);
     let clears_floats: Vec<bool> = after
         .iter()
         .zip(&generated_after)
@@ -229,12 +345,26 @@ pub fn compile_with_images(
     let after = generated_after;
 
     for (index, element) in elements.iter().enumerate() {
+        if budget.spent() {
+            break;
+        }
         if let Some(style) = element.attribute("style") {
-            css::inline(style, &mut declared[index], &mut order);
+            css::inline(style, &mut declared[index], &mut order, &mut budget);
         }
     }
 
-    let mut computed = build::compute(&elements, &declared, default_font_family, &mut diagnostics);
+    if budget.spent() {
+        too_many_styles(&mut diagnostics);
+        return Err(diagnostics);
+    }
+
+    let mut computed =
+        build::compute(&elements, &declared, default_font_family, &mut diagnostics, &mut budget);
+
+    if budget.spent() {
+        too_many_styles(&mut diagnostics);
+        return Err(diagnostics);
+    }
     let root_size = elements
         .iter()
         .position(|element| element.name == "html")
@@ -320,14 +450,27 @@ pub fn compile_with_images(
         initial_page_margins: page.margins,
         initial_page_content_height: page.height - page.margins[0] - page.margins[2],
         initial_positioned: Vec::new(),
+        labels: build::field_labels(&elements),
         anchor_ids,
         placed_floats: Default::default(),
         svg_pixels_remaining: 8_000_000,
+        list_items_before: Default::default(),
     };
+    let built = build::NodeBudget::start(node_limit);
     let mut children = margin_boxes(&pages, &page, root_size, &computed, html_index, &mut context);
 
     context.root_size *= body_scale;
     let content = body.and_then(|index| context.block(index));
+
+    if built.spent() {
+        context.diagnostics.error(
+            "html_too_large",
+            "the HTML makes more layout nodes than the node limit allows".into(),
+            "Split the document into several renders.",
+        );
+        return Err(diagnostics);
+    }
+    drop(built);
     if computed.iter().enumerate().any(|(index, style)| {
         style.get("float").is_some_and(|value| value != "none")
             && !context.placed_floats.contains(&index)
@@ -429,12 +572,14 @@ pub fn compile_with_images(
     page_properties.insert("size".into(), json!(page.size));
     page_properties.insert("style".into(), Value::Object(page_style));
 
-    let layout = json!({
-        "type": "document",
-        "properties": document,
-        "children": [{ "type": "page", "properties": page_properties, "children": children }],
-    });
-    let mut body = json!({ "version": 1, "layout": layout });
+    // The tree is moved into place; `json!` would copy it, and a deep tree is copied recursively.
+    let page = build::node("page", page_properties, children);
+    let layout = build::node("document", document, vec![page]);
+    let mut body = Map::new();
+
+    body.insert("version".into(), json!(1));
+    body.insert("layout".into(), layout);
+    let mut body = Value::Object(body);
 
     if !fonts.is_empty() {
         body["fonts"] = Value::Array(fonts);
@@ -711,7 +856,18 @@ fn margin_boxes(
                     "font-weight" => {
                         style.insert(
                             "fontWeight".into(),
-                            json!(if value == "bold" { "bold".to_owned() } else { value.clone() }),
+                            json!(match value.as_str() {
+                                "bolder" => "bold",
+                                "lighter" => "normal",
+                                weight => weight,
+                            }),
+                        );
+                    }
+                    "font-style" => {
+                        let italic = matches!(value.as_str(), "italic" | "oblique");
+                        style.insert(
+                            "fontStyle".into(),
+                            json!(if italic { "italic" } else { "normal" }),
                         );
                     }
                     "text-align" => {
@@ -845,6 +1001,97 @@ mod tests {
         found
     }
 
+    /// The thread stack the compiler must work on, whatever the embedding application's threads
+    /// have: far below the 2 MiB default of spawned threads.
+    const SMALL_STACK: usize = 256 << 10;
+
+    /// Compiles on a thread with a stack of known size, so a walk that recurses with the nesting
+    /// of the markup fails here instead of depending on the stack of the test runner.
+    fn compile_on_small_stack(html: String, stack: usize) -> Result<Value, Vec<&'static str>> {
+        std::thread::Builder::new()
+            .stack_size(stack)
+            .spawn(move || {
+                let request = json!({ "version": 1, "html": html });
+                let families: Vec<String> =
+                    ["Helvetica", "Times-Roman", "Courier", "Archivo"].map(str::to_owned).to_vec();
+
+                match compile(request.as_object().expect("an object"), &families) {
+                    Ok(compiled) => Ok(compiled.body),
+                    Err(diagnostics) => {
+                        Err(diagnostics.list.iter().map(|entry| entry.code).collect())
+                    }
+                }
+            })
+            .expect("a thread")
+            .join()
+            .expect("the compiler survives the nesting")
+    }
+
+    #[test]
+    fn html_nested_100_000_deep_is_refused_not_aborted() {
+        for tag in ["div", "span", "b"] {
+            let html = format!("{}x", format!("<{tag}>").repeat(100_000));
+
+            assert_eq!(
+                compile_on_small_stack(html, SMALL_STACK).expect_err("refused"),
+                ["html_too_deep"],
+                "{tag}"
+            );
+        }
+    }
+
+    #[test]
+    fn html_nested_512_deep_compiles() {
+        // <html> is the first level and <body> the second.
+        let wrap = |open: &str, close: &str| format!("{}x{}", open.repeat(510), close.repeat(510));
+        let documents = [
+            wrap("<div>", "</div>"),
+            wrap("<div style=\"border: 1px solid #000; padding: 1px\">", "</div>"),
+            wrap("<span style=\"color: #123\">", "</span>"),
+            wrap("<div style=\"display: flex\">", "</div>"),
+            wrap("<div style=\"display: grid\">", "</div>"),
+            wrap("<blockquote>", "</blockquote>"),
+            format!("{}x{}", "<div><span>".repeat(255), "</span></div>".repeat(255)),
+            wrap("<div style=\"position: absolute; top: 1pt\">", "</div>"),
+            format!("{}x{}", "<dl><dd>".repeat(255), "</dd></dl>".repeat(255)),
+            format!("{}x{}", "<ol><li>".repeat(255), "</li></ol>".repeat(255)),
+            wrap("<div style=\"float: left; width: 50%\">", "</div>"),
+            format!("{}x{}", "<ul><li>".repeat(255), "</li></ul>".repeat(255)),
+            format!(
+                "{}x{}",
+                "<table><tbody><tr><td>".repeat(127),
+                "</td></tr></tbody></table>".repeat(127)
+            ),
+        ];
+
+        for html in documents {
+            let label: String = html.chars().take(50).collect();
+            compile_on_small_stack(html, SMALL_STACK)
+                .unwrap_or_else(|codes| panic!("{codes:?} for {}", label));
+        }
+
+        let at_limit = format!("<div>{}x", "<div>".repeat(509));
+        let past_limit = format!("<div>{}x", "<div>".repeat(510));
+        compile_on_small_stack(at_limit, SMALL_STACK).expect("the last allowed level compiles");
+        assert_eq!(
+            compile_on_small_stack(past_limit, SMALL_STACK).expect_err("one level too many"),
+            ["html_too_deep"]
+        );
+    }
+
+    #[test]
+    fn html_with_more_elements_than_its_size_explains_is_refused_quickly() {
+        let setup: String = (0..500).map(|number| format!("<b x={number}>")).collect();
+        let html = format!("<p>{setup}{}", "<p>x".repeat(20_000));
+        let started = std::time::Instant::now();
+
+        assert_eq!(
+            compile_on_small_stack(html, SMALL_STACK).expect_err("refused"),
+            ["html_too_many_elements"]
+        );
+        assert!(started.elapsed() < std::time::Duration::from_secs(5), "{:?}", started.elapsed());
+    }
+
     #[test]
     fn lengths_resolve_to_points() {
         assert_eq!(length("16px", 12.0, 12.0), Some(Length::Points(12.0)));
@@ -877,6 +1124,20 @@ mod tests {
             content_text("\"Page \" counter(page) \" of \" counter(pages)"),
             ("Page {pageNumber} of {totalPages}".to_owned(), true)
         );
+    }
+
+    #[test]
+    fn margin_box_font_shorthand_respects_declaration_order() {
+        let (body, _) = compiled(
+            "<style>@page { @bottom-left { content: counter(page); font-weight: bold;
+             font: italic 8pt Helvetica, sans-serif; font-size: 7pt } }</style><p>Invoice</p>",
+        );
+        let footer = all(&body, &|node| node["properties"]["pageNumberText"] == "{pageNumber}");
+        let style = &footer[0]["properties"]["style"];
+        assert_eq!(style["fontFamily"], "Helvetica, sans-serif");
+        assert_eq!(style["fontSize"], 7.0);
+        assert_eq!(style["fontWeight"], "normal");
+        assert_eq!(style["fontStyle"], "italic");
     }
 
     #[test]
@@ -925,6 +1186,191 @@ mod tests {
         );
         assert!(all(&body, &|node| node["properties"]["style"]["orphans"] == 3).len() == 1);
         assert!(codes.iter().any(|code| code.starts_with("ignored_css: the property box-shadow")));
+    }
+
+    #[test]
+    fn work_on_siblings_grows_linearly() {
+        let shapes = [
+            ("", "<p>", ""),
+            ("", "<br>", ""),
+            ("", "<table></table>", ""),
+            ("", "<table></table><br>", ""),
+            ("", "<table><br>", ""),
+            ("", "<table>x", ""),
+            ("<ol start=3>", "<li>a<li value=7>b<div>c</div>", "</ol>"),
+            (
+                "<style>p:nth-child(2n+1), p:last-of-type, b:nth-last-of-type(3), p:not(.x) \
+                 { color: red }</style>",
+                "<p class=x>a<b>b</b></p><b>c</b>",
+                "",
+            ),
+        ];
+
+        let mut superlinear = Vec::new();
+
+        for (head, unit, tail) in shapes {
+            let units = |count: usize| {
+                let html = format!("{head}{}{tail}", unit.repeat(count));
+
+                crate::work::take();
+                compiled(&html);
+                crate::work::take()
+            };
+            let (small, large) = (units(500), units(2_000));
+
+            if large > small * 5 {
+                superlinear.push(format!("{unit}: {small} units for 500, {large} for 2 000"));
+            }
+        }
+
+        assert!(superlinear.is_empty(), "{superlinear:#?}");
+    }
+
+    #[test]
+    fn html_past_the_node_limit_is_refused_while_it_is_read() {
+        let request = |html: String| json!({ "version": 1, "html": html });
+        let families = ["Helvetica".to_owned()];
+        let compile = |html: String, nodes: usize| {
+            super::compile_with_node_limit(
+                request(html).as_object().expect("an object"),
+                &families,
+                &Default::default(),
+                nodes,
+            )
+            .map(|_| ())
+            .map_err(|diagnostics| {
+                diagnostics.list.iter().map(|entry| entry.code).collect::<Vec<_>>()
+            })
+        };
+        // A long statement: 1 500 rows of four cells, about 7 600 elements.
+        let rows: String = (0..1_500)
+            .map(|row| {
+                format!("<tr><td>{row}</td><td>Rent</td><td>2026-01-01</td><td>9.00</td></tr>")
+            })
+            .collect();
+        let statement = format!("<h1>Statement</h1><table>{rows}</table>");
+
+        assert_eq!(compile(statement.clone(), 20_000), Ok(()));
+        assert_eq!(compile(statement, 500), Err(vec!["html_too_large"]));
+        assert_eq!(compile("<p>".repeat(200_000), 1_000), Err(vec!["html_too_large"]));
+    }
+
+    #[test]
+    fn styles_and_layout_nodes_past_the_node_limit_are_refused() {
+        let families = ["Helvetica".to_owned()];
+        let messages = |html: String, nodes: usize| {
+            let request = json!({ "version": 1, "html": html });
+
+            super::compile_with_node_limit(
+                request.as_object().expect("an object"),
+                &families,
+                &Default::default(),
+                nodes,
+            )
+            .map(|_| ())
+            .map_err(|diagnostics| {
+                diagnostics
+                    .list
+                    .iter()
+                    .map(|entry| format!("{}: {}", entry.code, entry.message))
+                    .collect::<Vec<_>>()
+            })
+        };
+        let properties = "color: #333; font-family: Helvetica; font-size: 10pt; line-height: 1.4; \
+            margin: 1px; padding: 1px; border: 1px solid #ccc; background-color: #fff; \
+            text-align: left; font-weight: 400; font-style: normal; letter-spacing: 0; \
+            white-space: normal; text-transform: none; vertical-align: baseline; width: auto; \
+            height: auto; display: block; opacity: 1; text-decoration: none";
+        let styled_message =
+            "html_too_large: the HTML has too many styled elements for the node limit";
+
+        // 1 500 paragraphs are within the element limit at 500 nodes, their styles are not.
+        let styled = format!("<style>* {{ {properties} }}</style>{}", "<p>x".repeat(1_500));
+
+        assert_eq!(messages(styled.clone(), 500), Err(vec![styled_message.to_owned()]));
+        assert_eq!(messages(styled, 20_000), Ok(()));
+
+        let inline = format!("<p style='{properties}'>x").repeat(1_500);
+
+        assert_eq!(messages(inline.clone(), 500), Err(vec![styled_message.to_owned()]));
+        assert_eq!(messages(inline, 20_000), Ok(()));
+
+        // Structural pseudo-classes mark every element they match with an attribute; at most 64
+        // different ones of each kind are read.
+        let nth: String =
+            (0..1_000).map(|k| format!("p:nth-child(n+{k}) {{ color: red }}")).collect();
+        let not: String = (0..1_000).map(|k| format!("p:not(.c{k}) {{ color: red }}")).collect();
+
+        // Markers for 64 structural pseudo-classes on the many children of one parent.
+        let both: String = (0..32)
+            .map(|k| format!("p:nth-child(n+{k}), p:nth-last-child(n+{k}) {{ color: red }}"))
+            .collect();
+        let siblings = format!("<style>{both}</style><div>{}</div>", "<p>x".repeat(2_000));
+
+        assert_eq!(messages(siblings.clone(), 500), Err(vec![styled_message.to_owned()]));
+        assert_eq!(messages(siblings, 20_000), Ok(()));
+
+        for rules in [nth, not] {
+            let marked = format!("<style>{rules}</style>{}", "<p>x".repeat(2_000));
+
+            assert_eq!(
+                messages(marked.clone(), 500),
+                Err(vec![
+                    "ignored_css: the style sheets use more than 64 different :nth-* or :not() \
+                     pseudo-classes; the rules past them are ignored"
+                        .to_owned(),
+                    styled_message.to_owned()
+                ])
+            );
+            assert_eq!(messages(marked, 20_000), Ok(()));
+        }
+
+        // A long variable resolved for every element.
+        let variable = format!(
+            "<style>:root {{ --x: {} }} * {{ font-family: var(--x), serif }}</style>{}",
+            "a".repeat(20_000),
+            "<p>x".repeat(2_000)
+        );
+
+        assert_eq!(messages(variable.clone(), 500), Err(vec![styled_message.to_owned()]));
+        assert_eq!(messages(variable, 20_000), Ok(()));
+
+        // Each list item becomes several layout nodes: far more than 1 000 for 1 000 items.
+        let list = format!("<ul>{}</ul>", "<li>a".repeat(1_000));
+
+        assert_eq!(
+            messages(list.clone(), 1_000),
+            Err(vec![
+                "html_too_large: the HTML makes more layout nodes than the node limit allows"
+                    .to_owned()
+            ])
+        );
+        assert_eq!(messages(list, 20_000), Ok(()));
+    }
+
+    #[test]
+    fn list_numbers_match() {
+        // The number of an item is its `value`, or its list's `start` plus the list items before
+        // it; `reversed` is not read.
+        let (body, _) = compiled(
+            "<ol><li>a<li>b<li>c</ol>
+             <ol start=5><li>a<li value=20>b<li>c<div>not an item</div><li>d</ol>
+             <ol start=3 reversed><li>a<li>b<li value=x>c</ol>
+             <ol><li>a<li style='display: block'>b<p style='display: list-item'>c</p><li>d</ol>
+             <ol start=2><li>a<li><ol start=9><li>inner<li>inner</ol><li>c</ol>",
+        );
+        let numbers: Vec<&str> = all(&body, &|node| node["properties"]["role"] == "label")
+            .iter()
+            .filter_map(|label| label["children"][0].as_str())
+            .collect();
+
+        assert_eq!(
+            numbers,
+            [
+                "1.", "2.", "3.", "5.", "20.", "7.", "8.", "3.", "4.", "5.", "1.", "1.", "2.",
+                "2.", "3.", "9.", "10.", "4."
+            ]
+        );
     }
 
     #[test]
@@ -1074,6 +1520,45 @@ mod tests {
             assert_eq!(row["children"][1]["properties"]["style"]["width"], "40%");
             assert!(row["children"][2]["properties"]["style"].get("width").is_none());
         }
+    }
+
+    #[test]
+    fn table_spans_stop_at_the_row_group_and_share_column_tracks() {
+        let (body, _) = compiled(
+            "<table><thead><tr><th width='80'>Group</th><th>First</th><th>Second</th></tr></thead>
+             <tbody><tr><th rowspan='0'>North</th><td colspan='2'>Both</td></tr>
+             <tr><td>A</td><td>B</td></tr></tbody>
+             <tbody><tr><th rowspan='8'>South</th><td>C</td><td>D</td></tr></tbody></table>",
+        );
+        let groups = all(&body, &|node| node["properties"].get("tableColumns").is_some());
+        assert_eq!(groups.len(), 3);
+        assert_eq!(groups[0]["properties"]["fixed"], true);
+        assert_eq!(groups[0]["properties"]["tableColumns"][0], "60pt");
+        assert_eq!(
+            groups[0]["properties"]["tableColumns"],
+            groups[2]["properties"]["tableColumns"]
+        );
+        assert_eq!(groups[1]["children"].as_array().unwrap().len(), 2);
+        assert_eq!(groups[1]["children"][0]["children"][0]["properties"]["rowSpan"], 2);
+        assert_eq!(groups[1]["children"][0]["children"][1]["properties"]["columnSpan"], 2);
+        assert!(groups[2]["children"][0]["children"][0]["properties"].get("rowSpan").is_none());
+    }
+
+    #[test]
+    fn radios_preserve_the_group_name_and_individual_option_names() {
+        let (body, _) = compiled(
+            "<fieldset><legend>Contacto preferido</legend>
+              <label for='mail'>Correo</label>
+              <input type='radio' name='contact' id='mail' value='mail' checked>
+              <input type='radio' name='contact' value='phone' aria-label='Teléfono'>
+             </fieldset>",
+        );
+        let fields = all(&body, &|node| node["type"] == "field");
+        assert_eq!(fields.len(), 2);
+        assert_eq!(fields[0]["properties"]["label"], "Contacto preferido");
+        assert_eq!(fields[1]["properties"]["label"], "Contacto preferido");
+        assert_eq!(fields[0]["properties"]["optionLabel"], "Correo");
+        assert_eq!(fields[1]["properties"]["optionLabel"], "Teléfono");
     }
 
     #[test]
@@ -1378,6 +1863,37 @@ mod tests {
             headings[0]["properties"]["style"]["color"],
             headings[1]["properties"]["style"]["color"]
         );
+    }
+
+    #[test]
+    fn a_sized_left_or_right_float_wraps_the_next_paragraph() {
+        for side in ["left", "right"] {
+            let (body, diagnostics) = compiled(&format!(
+                "<div><div style='float:{side}; width:48pt; height:31pt; background:red'></div>
+                 <p style='margin:0'>The first lines share space with the float.</p></div>"
+            ));
+            let text = all(&body, &|node| node["properties"].get("floatExclusion").is_some());
+            assert_eq!(text.len(), 1, "{diagnostics:?}");
+            assert_eq!(
+                text[0]["properties"]["floatExclusion"],
+                json!({
+                    "side": side, "width": 48.0, "height": 31.0
+                })
+            );
+            assert!(!diagnostics.iter().any(|value| value.contains("float")));
+        }
+    }
+
+    #[test]
+    fn image_link_uses_the_ancestor_anchor() {
+        let (body, _) = compiled(
+            "<p><a href='https://example.org'><span><img src='data:image/png;base64,AAAA' alt='Logo'></span></a>
+             <a href='javascript:alert(1)'><img src='data:image/png;base64,AAAA' alt='Unsafe'></a></p>",
+        );
+        let images = all(&body, &|node| node["type"] == "image");
+        assert_eq!(images.len(), 2);
+        assert_eq!(images[0]["properties"]["href"], "https://example.org");
+        assert!(images[1]["properties"].get("href").is_none());
     }
 
     #[test]

@@ -23,12 +23,23 @@ const CHILDREN: Record<Kind, readonly Kind[]> = {
   barcode: [],
 };
 const BOX_KEYS = ["style", "wrap", "break", "fixed", "hideOnFirstPage", "keepWithNext", "role", "alt", "id"];
+const TAGGED_BLOCK_KEYS = [
+  "keepTogether",
+  "level",
+  "lang",
+  "headerScope",
+  "columnSpan",
+  "rowSpan",
+  "tableHeaderId",
+  "headers",
+];
+const HEADER_NAME = /^[A-Za-z0-9_.:-]{1,64}$/;
 const PROPERTIES: Record<Kind, readonly string[]> = {
   document: ["title", "author", "lang", "created", "conformance", "verification", "facturX"],
   page: ["size", "style"],
-  view: [...BOX_KEYS, "keepTogether", "level"],
-  text: [...BOX_KEYS, "keepTogether", "level", "pageNumberText", "href"],
-  image: [...BOX_KEYS, "src", "inlineBaseline"],
+  view: [...BOX_KEYS, ...TAGGED_BLOCK_KEYS, "tableColumns"],
+  text: [...BOX_KEYS, ...TAGGED_BLOCK_KEYS, "pageNumberText", "href", "floatExclusion"],
+  image: [...BOX_KEYS, "src", "inlineBaseline", "href"],
   barcode: [...BOX_KEYS, "format", "value", "errorCorrection", "columns"],
 };
 // The keys of the document's `verification` object and the JSON type of each.
@@ -228,12 +239,65 @@ function readProperties(
     } else if (BOOLEAN_KEYS.has(key)) {
       if (typeof value !== "boolean") fail(path, `${key} must be a boolean`);
       props[key] = value;
+    } else if (key === "floatExclusion") {
+      if (!record(value) || Object.keys(value).length !== 3) fail(path, "invalid float exclusion");
+      const side = own(value, "side", path);
+      const width = own(value, "width", path);
+      const height = own(value, "height", path);
+      const dimension = (number: unknown): number is number =>
+        typeof number === "number" && number > 0 && number <= 2000;
+      if ((side !== "left" && side !== "right") || !dimension(width) || !dimension(height)) {
+        fail(path, "invalid float exclusion");
+      }
+      units += side.length + String(width).length + String(height).length;
+      props.floatExclusion = { side, width, height };
     } else if (key === "level") {
       if (typeof value !== "number" || !Number.isInteger(value) || value < 1 || value > 6) {
         fail(path, "level must be an integer from 1 to 6");
       }
       units += 1;
       props[key] = value;
+    } else if (key === "columnSpan" || key === "rowSpan") {
+      if (typeof value !== "number" || !Number.isInteger(value) || value < 1 || value > 64) {
+        fail(path, `${key} must be an integer from 1 to 64`);
+      }
+      units += 2;
+      props[key] = value;
+    } else if (key === "tableColumns") {
+      if (!Array.isArray(value) || value.length < 1 || value.length > 256) {
+        fail(path, "a table grid needs 1 to 256 columns");
+      }
+      const tracks: (number | string)[] = [];
+      for (let index = 0; index < value.length; index++) {
+        const track = own(value, index, path);
+        if (typeof track === "number" && track >= 0.01 && track <= 10_000) {
+          units += 10;
+        } else if (
+          typeof track === "string" &&
+          /^\d+(?:\.\d+)?(?:pt|%)$/.test(track) &&
+          Number.parseFloat(track) <= (track.endsWith("%") ? 100 : 100_000)
+        ) {
+          units += track.length;
+        } else {
+          fail(path, "a table column is a positive track weight, point length or percentage");
+        }
+        tracks.push(track);
+      }
+      props[key] = tracks;
+    } else if (key === "headers") {
+      if (!Array.isArray(value) || value.length < 1 || value.length > 64) {
+        fail(path, "headers must list 1 to 64 distinct header names");
+      }
+      const names = new Set<string>();
+      for (let index = 0; index < value.length; index++) {
+        const name = own(value, index, path);
+        if (typeof name !== "string" || !HEADER_NAME.test(name) || names.has(name)) {
+          fail(path, "headers must list 1 to 64 distinct header names");
+        }
+        names.add(name);
+        units += name.length;
+      }
+      props[key] = [...names];
     } else if (key === "conformance" && Array.isArray(value)) {
       if (value.length > 2) fail(path, "conformance lists at most 2 standards");
       const standards: string[] = [];
@@ -294,6 +358,10 @@ function readProperties(
       if (key === "size" && (value.length > 64 || !PAGE_SIZE.test(value))) fail(path, "unknown page size");
       if (key === "src" && !embeddedImage(value)) fail(path, "image src must be embedded base64");
       if (key === "value") barcodeValue(value, path);
+      if (key === "tableHeaderId" && !HEADER_NAME.test(value)) fail(path, "invalid table header name");
+      if (key === "headerScope" && !["row", "column", "both"].includes(value)) {
+        fail(path, "headerScope must be row, column or both");
+      }
       units += value.length;
       props[key] = value;
     }

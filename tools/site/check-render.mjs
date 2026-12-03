@@ -42,7 +42,59 @@ invoice.input.lines[0].quantity += 1;
 const data = prepareInvoiceData(invoice.input);
 assert.equal(data.balance, "$2,638.69");
 await render({ template: invoice.template, data }, 1);
+const printedHtml = await render({
+  html: '<style>@page { size: A5 } .next { break-before: page }</style><h1>Invoice</h1><p class="next">Terms</p>',
+}, 2);
+assert.match(printedHtml, /\/MediaBox\s*\[0(?:\.0)? 0(?:\.0)? 419\.\d+ 595\.\d+\]/);
 
 console.log(
   "The browser engine rendered the edited invoice and the invoice batch at 1 and 200 pages.",
 );
+
+const { createRenderer } = await import("../../web/assets/runtime/renderer.js");
+const engine = await WebAssembly.compile(await readFile(new URL("../../web/assets/runtime/pressjet.wasm", import.meta.url)));
+const renderer = createRenderer(engine);
+const html = await renderer.renderHtml("<style>p { unknown-property: 1 }</style><p>SDK invoice</p>");
+assert.match(Buffer.from(html.pdf).toString("latin1"), /^%PDF-/);
+assert(html.diagnostics.some(({ code }) => code === "ignored_css"));
+await assert.rejects(() => renderer.renderHtml('<img src="missing.png">'), /missing_resource/);
+
+// Interleaved callers must get independent bytes and diagnostics, including when a
+// preceding request retires the shared reactor. Keep an earlier result alive and verify it.
+const first = await renderer.renderHtml("<p>Crédito € 12,50</p>");
+const snapshot = Buffer.from(first.pdf);
+const next = "<p>Factura de otro cliente £ 23.45</p>";
+const expected = await createRenderer(engine).renderHtml(next);
+const [bad, good, repeat] = await Promise.allSettled([
+  renderer.renderHtml('<img src="missing.png">'),
+  renderer.renderHtml(next),
+  renderer.renderHtml("<p>Crédito € 12,50</p>"),
+]);
+assert.equal(bad.status, "rejected");
+assert.match(bad.reason.message, /missing_resource/);
+assert.deepEqual(good.value, expected);
+assert.deepEqual(repeat.value, first);
+assert.deepEqual(Buffer.from(first.pdf), snapshot);
+assert.deepEqual(first.diagnostics, []);
+const custom = "<p style='font-family:InvoiceBrand'>Importe € 12,50</p>";
+const font = await readFile(new URL("../../crates/pressjet-engine/fonts/Archivo_400Regular.ttf", import.meta.url));
+await renderer.renderHtml(custom, { fonts: [{ family: "InvoiceBrand", src: font.toString("base64") }] });
+await assert.rejects(() => renderer.renderHtml(custom), /font_substituted/);
+
+// A fresh instance per small PDF was the main warm-latency regression.
+const instantiate = WebAssembly.instantiate;
+let instances = 0;
+WebAssembly.instantiate = (...args) => {
+  instances++;
+  return instantiate(...args);
+};
+try {
+  const shared = createRenderer(engine);
+  await Promise.all([shared.renderHtml("<p>One</p>"), shared.renderHtml("<p>Two</p>")]);
+  assert.equal(instances, 1);
+  await assert.rejects(() => shared.renderHtml('<img src="missing.png">'), /missing_resource/);
+  await shared.renderHtml("<p>Recovered</p>");
+  assert.equal(instances, 2);
+} finally {
+  WebAssembly.instantiate = instantiate;
+}

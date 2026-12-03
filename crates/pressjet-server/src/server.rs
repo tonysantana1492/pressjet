@@ -4,6 +4,7 @@
 //! human `title`, and for refused documents a `detail` that names the failing place. Details come
 //! from the engine and never quote document content.
 
+mod admitted;
 mod artifacts;
 mod jobs;
 mod mcp_http;
@@ -22,13 +23,19 @@ use axum::http::header::{
 };
 use axum::http::{HeaderMap, HeaderName, HeaderValue, Method, StatusCode};
 use axum::response::Response;
+use base64::Engine;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use pressjet_engine::{Operation, PAGE_SIZES, PROTOCOL_VERSION, font_families};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use serde_json::value::RawValue;
 
 use crate::config::{Authentication, Config};
 use crate::keys::{Key, KeyRing, Kind, RateLimit, operation_name};
 use crate::limiter::{Decision, Limiter};
 use crate::metrics::Metrics;
 use crate::pool::{Failure, Payload, Pool};
+use admitted::{Admitted, ByteBudget, Slices};
 
 const JSON: &str = "application/json";
 const PROBLEM: &str = "application/problem+json";
@@ -51,6 +58,8 @@ pub struct App {
     templates: Option<crate::template_registry::Registry>,
     jobs: Option<jobs::Jobs>,
     admitted: Arc<AtomicUsize>,
+    /// Bytes of rendered answers waiting for their clients.
+    response_bytes: ByteBudget,
     multipart_slots: Arc<tokio::sync::Semaphore>,
     /// Requests admitted per key id, so one key cannot take every slot.
     admitted_per_key: Arc<Mutex<HashMap<String, usize>>>,
@@ -92,6 +101,9 @@ struct Exchange {
     request_id: String,
     started: Instant,
     operation: Option<Operation>,
+    /// The signing operation (`view`, `seal`, ...) of a `/v1/signing/*` request. It is logged,
+    /// never a metrics label.
+    signing_operation: Option<&'static str>,
     key: Option<Arc<Key>>,
     /// The origin to echo in CORS headers, once a key allows it.
     cors_origin: Option<HeaderValue>,
@@ -122,11 +134,83 @@ fn title(code: &str) -> &'static str {
         "job_quota" => "This project has reached its asynchronous rendering quota",
         "invalid_request" => "The request is malformed",
         "invalid_document" => "The document cannot be rendered",
+        "pdf_already_signed" => "The PDF is already signed",
+        "pdf_has_form_fields" => "The PDF has form fields",
         "limit_exceeded" => "The document exceeds a server limit",
         "render_timeout" => "Rendering took longer than the server allows",
         "render_failed" => "The renderer stopped unexpectedly",
+        "signing_keys_not_configured" => "The envelope key ring is missing or lacks a needed key",
+        "signer_count_invalid" => "An envelope needs 1 to 32 signers",
+        "distinct_recipients_required" => "Every signer needs a distinct recipient",
+        "recipient_count_mismatch" => "The recipients do not match the signing roles",
+        "revision_hash_mismatch" => "The PDF is not the one of this envelope",
+        "envelope_closed" => "The envelope is no longer open",
+        "envelope_expired" => "The envelope has expired",
+        "decision_already_recorded" => "This signer already decided",
+        "waiting_for_previous_signer" => "An earlier signer has not decided yet",
+        "prior_acceptance_changed" => "An earlier acceptance no longer matches",
+        "signature_name_invalid" => "The signature name is not valid",
+        "signature_initials_invalid" => "The initials are not valid",
+        "consent_required" => "Consent to sign electronically is required",
+        "decline_has_signature_values" => "A declined decision carries no signature values",
+        "template_changed" => "The template changed since it was read",
+        "incompatible_template" => "The template cannot be used for signing",
+        "layout_invalid" => "The template has layout errors",
+        "prepared_pdf_too_large" => "The prepared PDF is too large",
+        "invalid_template_sha256" => "The template hash is not valid",
+        "envelope_seal_invalid" => "The envelope was changed outside PressJet",
+        "envelope_version_unsupported" => "The envelope version is not supported",
+        "invitation_invalid" => "The invitation is not valid",
+        "signing_field_invalid" => "A signing field is not valid",
+        "signature_image_invalid" => "The signature image is not a PNG within the limits",
+        "signature_image_missing" => "A drawn signature image is missing",
+        "expiry_invalid" => "The expiry is not within the allowed range",
+        "void_reason_invalid" => "The void reason is not valid",
+        "event_chain_broken" => "The event chain does not verify",
+        "clock_behind" => "The instant is earlier than one the envelope already records",
+        "signing_failed" => "Certifying the PDF or signing the evidence failed",
         _ => "Internal error",
     }
+}
+
+/// The envelope operations that certify a PDF, and so need the signing certificate.
+const CERTIFYING_SIGNING_OPERATIONS: [&str; 2] = ["seal", "void-copy"];
+
+/// One envelope signing job, as `pressjet_engine::run_signing` reads it. The client's JSON goes
+/// under `input` byte for byte.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct SigningJob<'a> {
+    operation: &'a str,
+    now: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    revision_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    template: Option<SigningTemplate<'a>>,
+    input: &'a RawValue,
+}
+
+/// A registry template for `prepare`: its id and its file text exactly as read, so the hash the
+/// worker computes equals the registry digest.
+#[derive(Serialize)]
+struct SigningTemplate<'a> {
+    id: &'a str,
+    bytes: &'a str,
+}
+
+/// What a signing worker answers: `{"ok": result}` or `{"error": {code, status, details?}}`.
+#[derive(Deserialize)]
+struct SigningOutcome<'a> {
+    #[serde(borrow)]
+    ok: Option<&'a RawValue>,
+    error: Option<SigningRefusal>,
+}
+
+#[derive(Deserialize)]
+struct SigningRefusal {
+    code: String,
+    status: u16,
+    details: Option<Value>,
 }
 
 fn now_ms() -> u128 {
@@ -170,21 +254,76 @@ fn with_body(status: StatusCode, content_type: &'static str, body: impl Into<Bod
     response
 }
 
+fn problem_body(status: u16, code: &str, request_id: &str) -> Value {
+    serde_json::json!({
+        "type": format!("{ERRORS_URL}#{}", code.replace('_', "-")),
+        "title": title(code),
+        "status": status,
+        "code": code,
+        "requestId": request_id,
+    })
+}
+
 fn problem(failure: &Failure, request_id: &str) -> Response {
     let status = StatusCode::from_u16(failure.status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
-    let mut body = serde_json::json!({
-        "type": format!("{ERRORS_URL}#{}", failure.code.replace('_', "-")),
-        "title": title(failure.code),
-        "status": failure.status,
-        "code": failure.code,
-        "requestId": request_id,
-    });
+    let mut body = problem_body(failure.status, failure.code, request_id);
 
     if let Some(detail) = &failure.detail {
         body["detail"] = detail.as_ref().into();
     }
 
     with_body(status, PROBLEM, body.to_string())
+}
+
+/// A signing refusal as a problem document. A text `details` becomes `detail`, an object's
+/// members become extension members, and a list of layout diagnostics becomes `diagnostics`.
+fn signing_problem(refusal: SigningRefusal, request_id: &str) -> (StatusCode, Value) {
+    let status = StatusCode::from_u16(refusal.status)
+        .ok()
+        .filter(|status| status.is_client_error() || status.is_server_error())
+        .unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
+    let mut body = problem_body(status.as_u16(), &refusal.code, request_id);
+
+    match refusal.details {
+        None => {}
+        Some(Value::String(detail)) => body["detail"] = detail.into(),
+        Some(diagnostics) if refusal.code == "layout_invalid" => body["diagnostics"] = diagnostics,
+        Some(Value::Object(members)) => {
+            let document = body.as_object_mut().expect("a problem document is an object");
+            for (name, value) in members {
+                document.entry(name).or_insert(value);
+            }
+        }
+        Some(diagnostics @ Value::Array(_)) => body["diagnostics"] = diagnostics,
+        Some(other) => body["detail"] = other.to_string().into(),
+    }
+
+    (status, body)
+}
+
+/// The answer to a signing request from its worker's JSON: the result with 200, or a problem,
+/// as its status, content type and body.
+fn signing_answer(bytes: &[u8], request_id: &str) -> (StatusCode, &'static str, axum::body::Bytes) {
+    match serde_json::from_slice::<SigningOutcome<'_>>(bytes) {
+        Ok(SigningOutcome { ok: Some(result), error: None }) => {
+            (StatusCode::OK, JSON, result.get().to_owned().into())
+        }
+        Ok(SigningOutcome { ok: None, error: Some(refusal) }) => {
+            let (status, body) = signing_problem(refusal, request_id);
+            (status, PROBLEM, body.to_string().into())
+        }
+        _ => {
+            let body = problem_body(500, "internal_error", request_id);
+            (StatusCode::INTERNAL_SERVER_ERROR, PROBLEM, body.to_string().into())
+        }
+    }
+}
+
+/// The answer to a signing request as a response, outside the admitted path.
+#[cfg(test)]
+fn signing_response(bytes: &[u8], request_id: &str) -> Response {
+    let (status, content_type, body) = signing_answer(bytes, request_id);
+    with_body(status, content_type, body)
 }
 
 fn header_number(value: u64) -> HeaderValue {
@@ -198,6 +337,9 @@ impl App {
         keys: KeyRing,
         templates: Option<crate::template_registry::Registry>,
     ) -> App {
+        // Without keys every caller is this one key. It may sign only when a certificate is
+        // configured, which `config::read` refuses unless the operator allowed it explicitly.
+        // Its verification codes are signed for the anonymous key scope (all zeros).
         let anonymous = match &config.authentication {
             Authentication::Disabled { rate_limit } => Some(Arc::new(Key {
                 id: "anonymous".into(),
@@ -207,12 +349,14 @@ impl App {
                 allowed_origins: Vec::new(),
                 rate_limit: *rate_limit,
                 maximum_concurrent: None,
+                sign_verification_codes: true,
             })),
             _ => None,
         };
 
         App {
             multipart_slots: Arc::new(tokio::sync::Semaphore::new(config.workers)),
+            response_bytes: ByteBudget::new(config.maximum_inflight_response_bytes),
             config,
             artifacts: Mutex::default(),
             templates,
@@ -243,6 +387,9 @@ impl App {
             .into_iter()
             .filter(|operation| *operation != Operation::Sign || self.config.signer.is_some())
             .filter(|operation| *operation != Operation::TemplateRender || self.templates.is_some())
+            .filter(|operation| {
+                *operation != Operation::Signing || self.config.signing_keys.is_some()
+            })
             .map(operation_name)
             .collect()
     }
@@ -370,6 +517,16 @@ impl App {
 
         exchange.operation = Some(operation);
 
+        // The one place that names the envelope operation: every signing check, the job body and
+        // the answer follow from it.
+        let signing = match operation {
+            Operation::Signing => {
+                Some(Operation::signing_operation(&path).ok_or(Failure::new(404, "not_found"))?)
+            }
+            _ => None,
+        };
+        exchange.signing_operation = signing;
+
         if method != Method::POST {
             return Err(Failure::new(405, "method_not_allowed"));
         }
@@ -389,7 +546,12 @@ impl App {
             })
             .transpose()?;
 
-        if operation == Operation::Sign && self.config.signer.is_none() {
+        if signing.is_some() && self.config.signing_keys.is_none() {
+            return Err(Failure::new(501, "signing_keys_not_configured"));
+        }
+
+        let certifies = signing.is_some_and(|name| CERTIFYING_SIGNING_OPERATIONS.contains(&name));
+        if (operation == Operation::Sign || certifies) && self.config.signer.is_none() {
             return Err(Failure::new(501, "signing_not_configured"));
         }
 
@@ -405,7 +567,8 @@ impl App {
         }
 
         let config = &self.config;
-        let admission = self.admit(&key)?;
+        // Shared by the job and the answer: whichever is dropped last releases it.
+        let admission = Arc::new(self.admit(&key)?);
 
         // A binary upload can be larger than a JSON HTML request. Reserve a worker-sized
         // admission slot through upload and rendering, independently of the regular queue.
@@ -455,6 +618,10 @@ impl App {
             payload.body = template.job(&payload.body);
         }
 
+        if let Some(name) = signing {
+            payload.body = self.signing_job(name, &payload.body)?;
+        }
+
         let reference = operation == Operation::Html
             && !multipart
             && crate::pool::reference_engine(&payload.body);
@@ -467,14 +634,31 @@ impl App {
         } else {
             "native"
         });
+        let queued = tokio::time::Instant::now();
+        let tenant = crate::pool::Tenant::new(&key.id, self.running_share());
         let (bytes, served) = self
             .pool
-            .submit_served(operation, &key.cache_scope, payload, (admission, multipart_slot))
+            .submit_served(
+                operation,
+                &key.cache_scope,
+                key.verification_scope(),
+                tenant,
+                payload,
+                (admission.clone(), multipart_slot),
+            )
             .await?;
 
         exchange.bytes_out = Some(bytes.len());
 
-        let mut response = with_body(StatusCode::OK, operation.content_type(), bytes);
+        // A signing answer is the worker's JSON unwrapped, or a problem document; either way it
+        // counts against the byte budget and keeps the request admitted until it is written.
+        let (status, content_type, bytes) = if signing.is_some() {
+            signing_answer(&bytes, &exchange.request_id)
+        } else {
+            (StatusCode::OK, operation.content_type(), bytes)
+        };
+        let body = self.admitted_answer(&key, admission, bytes, queued + config.timeout).await?;
+        let mut response = with_body(status, content_type, body);
         if let Some(template) = template {
             response.headers_mut().insert("pressjet-template-digest", template.digest.clone());
         }
@@ -482,6 +666,18 @@ impl App {
         // Whether this answer was rendered for the request, shared with an identical request in
         // flight, or cached: benchmarks must send distinct documents to measure rendering.
         response.headers_mut().insert("x-pressjet-served", HeaderValue::from_static(served.name()));
+
+        // Queue wait reflects the whole server's load, so the header is opt-in.
+        if let (true, crate::pool::Served::Rendered(timing)) = (config.server_timing, served) {
+            let header = format!(
+                "queue;dur={:.3}, render;dur={:.3}",
+                timing.queue.as_secs_f64() * 1000.0,
+                timing.render.as_secs_f64() * 1000.0,
+            );
+            response
+                .headers_mut()
+                .insert("server-timing", header.parse().expect("numeric timings"));
+        }
 
         if let Some(engine) = engine {
             // Which layout engine printed an HTML document: the native compiler or the reference
@@ -492,7 +688,73 @@ impl App {
         Ok(response)
     }
 
-    fn admit(&self, key: &Key) -> Result<(Admission, KeyAdmission), Failure> {
+    /// An answer that counts against the in-flight byte budget and the key's share of it,
+    /// waiting for room until `deadline`, and keeps the request admitted until the client has
+    /// taken it.
+    async fn admitted_answer(
+        &self,
+        key: &Key,
+        admission: Arc<admitted::Slots>,
+        bytes: axum::body::Bytes,
+        deadline: tokio::time::Instant,
+    ) -> Result<Body, Failure> {
+        let share = self.config.response_byte_share(self.key_ring().len());
+        let reserved = self.response_bytes.reserve(&key.id, share, bytes.len(), deadline).await?;
+
+        Ok(Body::new(Admitted::new(Slices::new(bytes), admission, reserved)))
+    }
+
+    /// Wraps a client's signing request as a worker job: the operation, the server's clock and,
+    /// for `prepare`, a fresh revision id and the registry template the input names.
+    fn signing_job(&self, operation: &str, body: &[u8]) -> Result<axum::body::Bytes, Failure> {
+        let internal = || Failure::new(500, "internal_error");
+        let input: &RawValue = serde_json::from_slice(body).map_err(|error| Failure {
+            detail: Some(format!("The request body is not JSON: {error}").into()),
+            ..Failure::new(400, "invalid_request")
+        })?;
+
+        let millis = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .ok()
+            .and_then(|elapsed| i64::try_from(elapsed.as_millis()).ok());
+        let now = millis
+            .and_then(pressjet_engine::envelope::Instant::from_unix_millis)
+            .ok_or_else(internal)?;
+
+        let (revision_id, template) = if operation == "prepare" {
+            let mut random = [0u8; 24];
+            getrandom::fill(&mut random).map_err(|_| internal())?;
+
+            // A body with a PDF is never a template preparation: the worker refuses one that has
+            // both, so the registry is not asked (and cannot answer 404) in that case.
+            let named =
+                serde_json::from_str::<serde_json::Map<String, serde_json::Value>>(input.get())
+                    .ok()
+                    .filter(|members| !members.contains_key("pdf"))
+                    .and_then(|members| members.get("templateId")?.as_str().map(str::to_owned));
+            let template = match named {
+                Some(id) => {
+                    let (id, entry) = self
+                        .templates
+                        .as_ref()
+                        .and_then(|registry| registry.get_key_value(id.as_str()))
+                        .ok_or(Failure::new(404, "not_found"))?;
+                    Some(SigningTemplate { id, bytes: entry.text() })
+                }
+                None => None,
+            };
+
+            (Some(URL_SAFE_NO_PAD.encode(random)), template)
+        } else {
+            (None, None)
+        };
+
+        let job = SigningJob { operation, now: now.to_string(), revision_id, template, input };
+
+        serde_json::to_vec(&job).map(Into::into).map_err(|_| internal())
+    }
+
+    fn admit(&self, key: &Key) -> Result<admitted::Slots, Failure> {
         let per_key = self.admit_for_key(key)?;
         let previous = self.admitted.fetch_add(1, Ordering::Relaxed);
         let admission = Admission(self.admitted.clone());
@@ -502,9 +764,15 @@ impl App {
         Ok((admission, per_key))
     }
 
+    /// Jobs one key may have on workers at once.
+    fn running_share(&self) -> usize {
+        self.config.running_share(self.key_ring().len())
+    }
+
     /// Takes one of the key's admission slots, or refuses when it has all its share in use.
     fn admit_for_key(&self, key: &Key) -> Result<KeyAdmission, Failure> {
-        let limit = key.maximum_concurrent.unwrap_or(self.config.maximum_per_key);
+        let limit =
+            key.maximum_concurrent.unwrap_or(self.config.admission_share(self.key_ring().len()));
         let mut counts = self.admitted_per_key.lock().expect("admissions per key");
         let count = counts.entry(key.id.clone()).or_default();
 
@@ -571,6 +839,7 @@ impl App {
                 "requestId": exchange.request_id,
                 "key": exchange.key.as_ref().map(|key| key.id.as_str()),
                 "operation": exchange.operation.map(operation_name),
+                "signingOperation": exchange.signing_operation,
                 "status": status,
                 "ms": (elapsed.as_secs_f64() * 1000.0 * 10.0).round() / 10.0,
                 "bytesIn": exchange.bytes_in,
@@ -585,7 +854,7 @@ impl App {
 }
 
 /// Compares in time that depends only on the length of the expected value.
-fn same_bytes(actual: &[u8], expected: &[u8]) -> bool {
+pub(crate) fn same_bytes(actual: &[u8], expected: &[u8]) -> bool {
     actual.len() == expected.len()
         && actual
             .iter()
@@ -615,6 +884,7 @@ async fn handle(State(app): State<Arc<App>>, request: Request) -> Response {
         request_id: request_id(request.headers()),
         started: Instant::now(),
         operation: None,
+        signing_operation: None,
         key: None,
         cors_origin: None,
         rate: None,
@@ -661,4 +931,77 @@ async fn handle(State(app): State<Arc<App>>, request: Request) -> Response {
 
 pub fn router(app: Arc<App>) -> Router {
     Router::new().fallback(handle).with_state(app)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    async fn answer(worker: &[u8]) -> (u16, Value) {
+        let response = signing_response(worker, "request-1");
+        let status = response.status().as_u16();
+        let bytes = to_bytes(response.into_body(), 1 << 20).await.unwrap();
+        (status, serde_json::from_slice(&bytes).unwrap())
+    }
+
+    #[tokio::test]
+    async fn a_signing_result_is_answered_as_is() {
+        let (status, body) = answer(br#"{"ok":{"valid":true}}"#).await;
+        assert_eq!((status, body), (200, serde_json::json!({"valid": true})));
+    }
+
+    #[tokio::test]
+    async fn a_broken_worker_reply_is_an_internal_error() {
+        for reply in [&b"not json"[..], b"{}", br#"{"ok":1,"error":{"code":"x","status":422}}"#] {
+            let (status, body) = answer(reply).await;
+            assert_eq!((status, body["code"].as_str()), (500, Some("internal_error")));
+        }
+    }
+
+    #[tokio::test]
+    async fn an_out_of_range_status_is_an_internal_error() {
+        for code in [99, 200, 302, 600] {
+            let reply = format!(r#"{{"error":{{"code":"envelope_closed","status":{code}}}}}"#);
+            let (status, body) = answer(reply.as_bytes()).await;
+            assert_eq!((status, body["status"].as_u64()), (500, Some(500)), "{code}");
+            assert_eq!(body["code"], "envelope_closed");
+        }
+    }
+
+    #[tokio::test]
+    async fn details_become_members_without_replacing_the_standard_ones() {
+        let reply = br#"{"error":{"code":"recipient_count_mismatch","status":422,"details":
+            {"expected":2,"status":200,"code":"x","type":"y","title":"z","requestId":"r"}}}"#;
+        let (status, body) = answer(reply).await;
+        assert_eq!(status, 422);
+        assert_eq!(body["expected"], 2);
+        assert_eq!(body["status"], 422);
+        assert_eq!(body["code"], "recipient_count_mismatch");
+        assert_eq!(body["title"], "The recipients do not match the signing roles");
+        assert_eq!(body["requestId"], "request-1");
+        assert!(body["type"].as_str().unwrap().ends_with("#recipient-count-mismatch"));
+
+        let reply = br#"{"error":{"code":"event_chain_broken","status":422,"details":{"seq":2}}}"#;
+        assert_eq!(answer(reply).await.1["seq"], 2);
+
+        let reply = br#"{"error":{"code":"invalid_request","status":400,"details":"Bad"}}"#;
+        let (status, body) = answer(reply).await;
+        assert_eq!((status, body["detail"].as_str()), (400, Some("Bad")));
+    }
+
+    #[tokio::test]
+    async fn layout_diagnostics_stay_under_their_own_member() {
+        let reply =
+            br#"{"error":{"code":"layout_invalid","status":422,"details":[{"code":"overflow"}]}}"#;
+        let (status, body) = answer(reply).await;
+        assert_eq!(status, 422);
+        assert_eq!(body["diagnostics"], serde_json::json!([{"code": "overflow"}]));
+
+        // Whatever shape the details take, they never spill into the document.
+        let reply =
+            br#"{"error":{"code":"layout_invalid","status":422,"details":{"ok":false,"pages":[]}}}"#;
+        let body = answer(reply).await.1;
+        assert_eq!(body["diagnostics"], serde_json::json!({"ok": false, "pages": []}));
+        assert!(body.get("ok").is_none() && body.get("pages").is_none());
+    }
 }

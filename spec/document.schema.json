@@ -691,7 +691,12 @@
             "kind": {
               "enum": [
                 "text",
-                "checkbox"
+                "multiline",
+                "checkbox",
+                "radio",
+                "dropdown",
+                "listbox",
+                "signature"
               ]
             },
             "name": {
@@ -706,8 +711,16 @@
             "value": {
               "type": [
                 "string",
-                "boolean"
-              ]
+                "boolean",
+                "array"
+              ],
+              "maxLength": 200,
+              "maxItems": 100,
+              "uniqueItems": true,
+              "items": {
+                "type": "string",
+                "maxLength": 200
+              }
             },
             "readOnly": {
               "type": "boolean"
@@ -739,30 +752,273 @@
                   }
                 }
               ]
-            }
-          },
-          "if": {
-            "properties": {
-              "kind": {
-                "const": "checkbox"
-              }
-            }
-          },
-          "then": {
-            "properties": {
-              "value": {
-                "type": "boolean"
-              }
-            }
-          },
-          "else": {
-            "properties": {
-              "value": {
+            },
+            "defaultValue": {
+              "type": [
+                "string",
+                "boolean",
+                "array"
+              ],
+              "maxLength": 200,
+              "maxItems": 100,
+              "uniqueItems": true,
+              "items": {
                 "type": "string",
                 "maxLength": 200
               }
+            },
+            "option": {
+              "type": "string",
+              "pattern": "^(?!Off$)[a-zA-Z0-9_-]{1,64}$"
+            },
+            "optionLabel": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 150,
+              "description": "Accessible name of this radio option. The label property still names the group."
+            },
+            "options": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 100,
+              "items": {
+                "oneOf": [
+                  {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "value",
+                      "label"
+                    ],
+                    "properties": {
+                      "value": {
+                        "type": "string",
+                        "maxLength": 200
+                      },
+                      "label": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200
+                      }
+                    }
+                  }
+                ]
+              }
+            },
+            "multiple": {
+              "type": "boolean"
+            },
+            "tabIndex": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 65535
+            },
+            "break": {
+              "type": "boolean"
+            },
+            "appearance": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "fontSize": {
+                  "type": "number",
+                  "minimum": 4,
+                  "maximum": 42
+                },
+                "borderWidth": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 5
+                },
+                "backgroundColor": {
+                  "type": "array",
+                  "minItems": 3,
+                  "maxItems": 3,
+                  "items": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1
+                  }
+                },
+                "borderColor": {
+                  "type": "array",
+                  "minItems": 3,
+                  "maxItems": 3,
+                  "items": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1
+                  }
+                },
+                "textColor": {
+                  "type": "array",
+                  "minItems": 3,
+                  "maxItems": 3,
+                  "items": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1
+                  }
+                }
+              }
             }
-          }
+          },
+          "allOf": [
+            {
+              "if": {
+                "properties": {
+                  "kind": {
+                    "enum": [
+                      "checkbox",
+                      "radio"
+                    ]
+                  }
+                }
+              },
+              "then": {
+                "properties": {
+                  "value": {
+                    "type": "boolean"
+                  },
+                  "defaultValue": {
+                    "type": "boolean"
+                  }
+                }
+              }
+            },
+            {
+              "if": {
+                "properties": {
+                  "kind": {
+                    "enum": [
+                      "text",
+                      "multiline",
+                      "dropdown"
+                    ]
+                  }
+                }
+              },
+              "then": {
+                "properties": {
+                  "value": {
+                    "type": "string"
+                  },
+                  "defaultValue": {
+                    "type": "string"
+                  }
+                }
+              }
+            },
+            {
+              "if": {
+                "properties": {
+                  "kind": {
+                    "const": "radio"
+                  }
+                }
+              },
+              "then": {
+                "required": [
+                  "option"
+                ]
+              },
+              "else": {
+                "not": {"anyOf": [{"required": ["option"]}, {"required": ["optionLabel"]}]}
+              }
+            },
+            {
+              "if": {
+                "properties": {
+                  "kind": {
+                    "enum": [
+                      "dropdown",
+                      "listbox"
+                    ]
+                  }
+                }
+              },
+              "then": {
+                "required": [
+                  "options"
+                ]
+              },
+              "else": {
+                "not": {
+                  "required": [
+                    "options"
+                  ]
+                }
+              }
+            },
+            {
+              "if": {
+                "properties": {
+                  "kind": {
+                    "const": "listbox"
+                  }
+                }
+              },
+              "then": {
+                "if": {
+                  "required": [
+                    "multiple"
+                  ],
+                  "properties": {
+                    "multiple": {
+                      "const": true
+                    }
+                  }
+                },
+                "then": {
+                  "properties": {
+                    "value": {
+                      "type": "array"
+                    },
+                    "defaultValue": {
+                      "type": "array"
+                    }
+                  }
+                },
+                "else": {
+                  "properties": {
+                    "value": {
+                      "type": "string"
+                    },
+                    "defaultValue": {
+                      "type": "string"
+                    }
+                  }
+                }
+              },
+              "else": {
+                "not": {
+                  "required": [
+                    "multiple"
+                  ]
+                }
+              }
+            },
+            {
+              "if": {
+                "properties": {
+                  "kind": {
+                    "const": "signature"
+                  }
+                }
+              },
+              "then": {
+                "properties": {
+                  "value": false,
+                  "defaultValue": false
+                }
+              }
+            }
+          ]
         },
         "children": {
           "type": "array",
@@ -801,7 +1057,7 @@
         "children": {
           "type": "array",
           "items": {
-            "oneOf": [{ "$ref": "#/$defs/block" }, { "$ref": "#/$defs/field" }]
+            "$ref": "#/$defs/block"
           }
         }
       }
@@ -818,10 +1074,16 @@
           "$ref": "#/$defs/image"
         },
         {
+          "$ref": "#/$defs/svg"
+        },
+        {
           "$ref": "#/$defs/barcode"
         },
         {
           "$ref": "#/$defs/table"
+        },
+        {
+          "$ref": "#/$defs/field"
         }
       ]
     },
@@ -896,6 +1158,44 @@
               ],
               "description": "The node's place in the logical structure of a tagged (PDF/UA) document; artifact leaves decoration out of it."
             },
+            "headerScope": {
+              "enum": ["row", "column", "both"],
+              "description": "The direction of the associations for a headerCell node."
+            },
+            "columnSpan": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 64,
+              "description": "The number of columns occupied by a table cell in the tagged structure."
+            },
+            "tableColumns": {
+              "type": "array", "minItems": 1, "maxItems": 256,
+              "items": {"oneOf": [
+                {"type": "number", "minimum": 0.01, "maximum": 10000},
+                {"type": "string", "pattern": "^[0-9]+(?:\\.[0-9]+)?(?:pt|%)$"}
+              ]},
+              "description": "Native column tracks for an indivisible group of table rows. Numbers are relative weights. Fixed tracks use points or percentages. Requires wrap: false and row children."
+            },
+            "rowSpan": {
+              "type": "integer", "minimum": 1, "maximum": 64,
+              "description": "Rows occupied by a native table cell in the tagged structure."
+            },
+            "tableHeaderId": {
+              "type": "string", "pattern": "^[A-Za-z0-9_.:-]{1,64}$",
+              "description": "The header cell's identifier within its logical table."
+            },
+            "headers": {
+              "type": "array", "minItems": 1, "maxItems": 64, "uniqueItems": true,
+              "items": {"type": "string", "pattern": "^[A-Za-z0-9_.:-]{1,64}$"},
+              "description": "Header IDs associated with this cell in its logical table."
+            },
+            "lang": {
+              "type": "string",
+              "minLength": 2,
+              "maxLength": 35,
+              "pattern": "^[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*$",
+              "description": "The language of this tagged block."
+            },
             "level": {
               "type": "integer",
               "minimum": 1,
@@ -960,6 +1260,17 @@
               "type": "boolean",
               "description": "Start this node on a new page."
             },
+            "floatExclusion": {
+              "type": "object",
+              "description": "A rectangular exclusion at the top of the text block, in points.",
+              "additionalProperties": false,
+              "required": ["side", "width", "height"],
+              "properties": {
+                "side": { "enum": ["left", "right"] },
+                "width": { "type": "number", "exclusiveMinimum": 0, "maximum": 2000 },
+                "height": { "type": "number", "exclusiveMinimum": 0, "maximum": 2000 }
+              }
+            },
             "pageNumberText": {
               "type": "string",
               "description": "Replaces the children with this template; {pageNumber} and {totalPages} are filled in."
@@ -1003,6 +1314,36 @@
               ],
               "description": "The node's place in the logical structure of a tagged (PDF/UA) document; artifact leaves decoration out of it."
             },
+            "rowSpan": {
+              "type": "integer", "minimum": 1, "maximum": 64,
+              "description": "Rows occupied by a native table cell in the tagged structure."
+            },
+            "tableHeaderId": {
+              "type": "string", "pattern": "^[A-Za-z0-9_.:-]{1,64}$",
+              "description": "The header cell's identifier within its logical table."
+            },
+            "headers": {
+              "type": "array", "minItems": 1, "maxItems": 64, "uniqueItems": true,
+              "items": {"type": "string", "pattern": "^[A-Za-z0-9_.:-]{1,64}$"},
+              "description": "Header IDs associated with this cell in its logical table."
+            },
+            "lang": {
+              "type": "string",
+              "minLength": 2,
+              "maxLength": 35,
+              "pattern": "^[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*$",
+              "description": "The language of this tagged block."
+            },
+            "headerScope": {
+              "enum": ["row", "column", "both"],
+              "description": "The direction of the associations for a headerCell node."
+            },
+            "columnSpan": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 64,
+              "description": "The number of columns occupied by a table cell in the tagged structure."
+            },
             "level": {
               "type": "integer",
               "minimum": 1,
@@ -1037,6 +1378,104 @@
               }
             ]
           }
+        }
+      }
+    },
+    "svg": {
+      "type": "object",
+      "description": "Self-contained artwork rendered as PDF vector paths.",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "properties",
+        "children"
+      ],
+      "properties": {
+        "type": {
+          "const": "svg"
+        },
+        "properties": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "src"
+          ],
+          "properties": {
+            "style": {
+              "$ref": "#/$defs/style"
+            },
+            "fixed": {
+              "type": "boolean",
+              "description": "Repeat on every page the parent spans (headers, footers)."
+            },
+            "hideOnFirstPage": {
+              "type": "boolean",
+              "default": false,
+              "description": "With fixed: true, leave the node off the first page it would repeat on, such as a running header that starts on page 2."
+            },
+            "wrap": {
+              "type": "boolean",
+              "default": true,
+              "description": "false keeps the node on one page, moving it whole to the next."
+            },
+            "break": {
+              "type": "boolean",
+              "description": "Start this node on a new page."
+            },
+            "src": {
+              "type": "string",
+              "maxLength": 131072,
+              "description": "Inline SVG markup with basic vector shapes and solid paints."
+            },
+            "href": {
+              "type": "string",
+              "maxLength": 2048,
+              "pattern": "^(https?://[!-~]+|#[A-Za-z0-9_.:-]{1,64})$",
+              "description": "An HTTP(S) URL or a named destination for the visible image."
+            },
+            "keepWithNext": {
+              "type": "boolean",
+              "default": false,
+              "description": "No page break between this node and the start of the next one (CSS break-after: avoid)."
+            },
+            "role": {
+              "type": "string",
+              "enum": [
+                "heading",
+                "paragraph",
+                "list",
+                "listItem",
+                "label",
+                "listBody",
+                "table",
+                "tableHead",
+                "tableBody",
+                "row",
+                "headerCell",
+                "cell",
+                "figure",
+                "caption",
+                "section",
+                "quote",
+                "artifact"
+              ],
+              "description": "The node's place in the logical structure of a tagged (PDF/UA) document; artifact leaves decoration out of it."
+            },
+            "alt": {
+              "type": "string",
+              "maxLength": 2000,
+              "description": "Alternative text of an image or figure."
+            },
+            "id": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_.:-]{1,64}$",
+              "description": "A unique name: the layout report lists where the node was placed, and the PDF carries it as a named destination."
+            }
+          }
+        },
+        "children": {
+          "type": "array",
+          "maxItems": 0
         }
       }
     },
@@ -1084,6 +1523,12 @@
             "src": {
               "type": "string",
               "description": "PNG or JPEG bytes as base64, or a data: URL. Never fetched from a network."
+            },
+            "href": {
+              "type": "string",
+              "maxLength": 2048,
+              "pattern": "^(https?://[!-~]+|#[A-Za-z0-9_.:-]{1,64})$",
+              "description": "An HTTP(S) URL or a named destination for the visible image."
             },
             "inlineBaseline": {
               "type": "boolean",

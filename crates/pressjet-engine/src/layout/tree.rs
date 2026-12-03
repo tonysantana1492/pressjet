@@ -6,10 +6,12 @@
 
 use std::cell::{OnceCell, RefCell};
 use std::collections::{HashMap, VecDeque};
+use std::num::NonZeroU32;
 use std::rc::Rc;
 use std::sync::Arc;
 
 use krilla::configure::Archival;
+use krilla::tagging::TableHeaderScope;
 use serde_json::{Map, Value};
 
 use crate::barcode::{Format, Spec, Symbol, encode};
@@ -102,6 +104,9 @@ const MAXIMUM_STYLE_TEXT: usize = 160;
 const MAXIMUM_NUMBER: f64 = 100_000.0;
 const MAXIMUM_TEXT: usize = 100_000;
 
+/// The shortest and longest page side a layout accepts, in points.
+pub(crate) const PAGE_SIDE: std::ops::RangeInclusive<f32> = 36.0..=14_400.0;
+
 /// Named page sizes in points.
 /// A page size: a name (`LETTER`, `A4`, `LEGAL`, `A5`) optionally followed by `landscape`, or a
 /// width and a height in points or with units (`"210mm 297mm"`). `None` when it is neither.
@@ -116,7 +121,7 @@ pub(crate) fn page_size(size: Option<&str>) -> Option<(f32, f32)> {
         _ => None,
     };
     let length = |part: &str| match crate::layout::style::length_in_points(part) {
-        Some(points) if (36.0..=14_400.0).contains(&points) => Some(points),
+        Some(points) if PAGE_SIDE.contains(&points) => Some(points),
         _ => None,
     };
 
@@ -148,7 +153,8 @@ pub struct Barcode {
     pub value: String,
     /// The value with `{pageNumber}`, `{totalPages}` or `{signature}` still to fill in.
     pub template: Option<Rc<str>>,
-    /// What `{signature}` signs, with the total number of pages appended.
+    /// What `{signature}` signs (version, key scope, id and digest), with the total number of
+    /// pages appended. `None` when the code is stamped unsigned.
     pub signed: Option<Rc<str>>,
 }
 
@@ -205,11 +211,16 @@ pub struct TextBlock {
     pub spans: Vec<Span>,
     shaped: OnceCell<Shaped>,
     broken: RefCell<Vec<Broken>>,
+    float: Option<super::text::FloatExclusion>,
 }
 
 impl TextBlock {
     pub fn new(spans: Vec<Span>) -> Rc<TextBlock> {
-        Rc::new(TextBlock { spans, shaped: OnceCell::new(), broken: RefCell::new(Vec::new()) })
+        Rc::new(Self::with_float(spans, None))
+    }
+
+    fn with_float(spans: Vec<Span>, float: Option<super::text::FloatExclusion>) -> Self {
+        Self { spans, shaped: OnceCell::new(), broken: RefCell::new(Vec::new()), float }
     }
 
     pub fn shaped(&self) -> &Shaped {
@@ -223,10 +234,27 @@ impl TextBlock {
         let found = broken.iter().position(|entry| entry.width == key && entry.align == align);
 
         let index = found.unwrap_or_else(|| {
-            let lines = self.shaped().lines(width, align);
-            let natural_width = lines.iter().map(|line| line.width).fold(0.0, f32::max);
-            let natural_height = lines.iter().map(|line| line.height).sum();
+            let lines = if self.float.is_some() {
+                self.shaped().lines_with_float(width, align, self.float)
+            } else {
+                self.shaped().lines(width, align)
+            };
+            let natural_width = lines
+                .iter()
+                .map(|line| {
+                    let inset = self
+                        .float
+                        .filter(|float| width.is_finite() && line.y < float.height)
+                        .map_or(0.0, |float| float.width);
+                    line.width + inset
+                })
+                .fold(0.0, f32::max);
+            let natural_height = lines.last().map_or(0.0, |line| line.y + line.height);
 
+            // A shared paragraph can appear in many columns of different widths.
+            if broken.len() == 8 {
+                broken.remove(0);
+            }
             broken.push(Broken { width: key, align, lines, natural_width, natural_height });
             broken.len() - 1
         });
@@ -258,7 +286,23 @@ pub(crate) fn properties_of(kind: &str) -> Option<&'static [&'static str]> {
             "facturX",
         ],
         "page" => &["size", "style"],
-        "field" => &["kind", "name", "label", "value", "readOnly", "required", "style"],
+        "field" => &[
+            "kind",
+            "name",
+            "label",
+            "value",
+            "defaultValue",
+            "readOnly",
+            "required",
+            "style",
+            "option",
+            "optionLabel",
+            "options",
+            "multiple",
+            "tabIndex",
+            "appearance",
+            "break",
+        ],
         "view" => &[
             "fixed",
             "hideOnFirstPage",
@@ -266,8 +310,15 @@ pub(crate) fn properties_of(kind: &str) -> Option<&'static [&'static str]> {
             "break",
             "style",
             "keepTogether",
+            "tableColumns",
             "keepWithNext",
             "role",
+            "lang",
+            "headerScope",
+            "columnSpan",
+            "rowSpan",
+            "tableHeaderId",
+            "headers",
             "level",
             "alt",
             "id",
@@ -279,10 +330,30 @@ pub(crate) fn properties_of(kind: &str) -> Option<&'static [&'static str]> {
             "break",
             "style",
             "pageNumberText",
+            "floatExclusion",
             "keepWithNext",
             "keepTogether",
             "role",
+            "lang",
+            "headerScope",
+            "columnSpan",
+            "rowSpan",
+            "tableHeaderId",
+            "headers",
             "level",
+            "alt",
+            "id",
+            "href",
+        ],
+        "svg" => &[
+            "fixed",
+            "hideOnFirstPage",
+            "wrap",
+            "break",
+            "style",
+            "src",
+            "keepWithNext",
+            "role",
             "alt",
             "id",
             "href",
@@ -299,6 +370,7 @@ pub(crate) fn properties_of(kind: &str) -> Option<&'static [&'static str]> {
             "alt",
             "id",
             "inlineBaseline",
+            "href",
         ],
         "barcode" => &[
             "fixed",
@@ -394,6 +466,11 @@ pub struct Structure {
     pub kind: Kind,
     pub role: Option<Role>,
     pub alt: Option<String>,
+    pub field: bool,
+    pub header_scope: Option<TableHeaderScope>,
+    pub column_span: Option<NonZeroU32>,
+    pub(super) table_cell: Option<Box<super::table_tags::Cell>>,
+    pub lang: Option<String>,
     pub children: Vec<u32>,
 }
 
@@ -405,6 +482,11 @@ pub struct Conformance {
     /// Tagged for assistive technology.
     pub accessible: bool,
     pub ua2: bool,
+}
+
+pub(super) struct ImageLink {
+    pub href: Rc<str>,
+    pub label: String,
 }
 
 #[derive(Clone)]
@@ -445,8 +527,12 @@ pub struct Node {
     /// Text that names the page: `{pageNumber}` and `{totalPages}` are filled in per page.
     pub page_number_text: Option<Rc<str>>,
     pub picture: Option<Arc<Picture>>,
+    pub(super) vector: Option<Rc<super::vector::Vector>>,
+    pub(super) image_link: Option<Rc<ImageLink>>,
     pub barcode: Option<Box<Barcode>>,
     pub(super) field: Option<Box<super::fields::Field>>,
+    pub(super) table_grid: Option<Rc<super::table_grid::Grid>>,
+    pub(super) has_table_grid: bool,
     pub frame: Frame,
     pub lines: Vec<Line>,
     /// Set on the two halves of a text split across pages: their lines are not laid out again.
@@ -487,7 +573,7 @@ impl Node {
                 .replace("{pageNumber}", &page_number.to_string())
                 .replace("{totalPages}", &total_pages.to_string());
 
-            self.text = Some(TextBlock::new(vec![span(&self.style, text, None, None)]));
+            self.text = Some(TextBlock::new(vec![span(&self.style, text, None, None, None)]));
             self.lines.clear();
             self.lines_kept = false;
             changed = true;
@@ -617,7 +703,13 @@ fn quoted(key: &str) -> String {
     format!("\"{short}\"")
 }
 
-fn span(style: &Style, text: String, background: Option<Color>, href: Option<&Rc<str>>) -> Span {
+fn span(
+    style: &Style,
+    text: String,
+    background: Option<Color>,
+    href: Option<&Rc<str>>,
+    lang: Option<&Rc<str>>,
+) -> Span {
     let family = style.font_family.unwrap_or(Family::HELVETICA);
     let weight = style.font_weight.unwrap_or(400.0);
     let size = style.font_size.unwrap_or(DEFAULT_FONT_SIZE);
@@ -636,7 +728,15 @@ fn span(style: &Style, text: String, background: Option<Color>, href: Option<&Rc
         line_height: style.line_height.and_then(|height| height.points(size)),
         background,
         href: href.cloned(),
+        lang: lang.cloned(),
     }
+}
+
+struct InlineStyle<'a> {
+    style: &'a Style,
+    background: Option<Color>,
+    href: Option<&'a Rc<str>>,
+    lang: Option<&'a Rc<str>>,
 }
 
 /// The kind, properties and children of a node that passed inspection.
@@ -647,6 +747,7 @@ struct Builder<'a> {
     assets: Option<&'a ImageAssets>,
     budget: PixelBudget,
     pictures: HashMap<String, Arc<Picture>>,
+    vector_segments: usize,
     nodes: usize,
     pages: usize,
     /// The JSON Pointer of the node being read, one segment per entry.
@@ -660,7 +761,7 @@ struct Builder<'a> {
     pub(crate) signed: Option<Rc<str>>,
     /// The ids named so far, which must be unique.
     anchors: std::collections::HashSet<String>,
-    field_names: std::collections::HashSet<String>,
+    fields: super::fields::Roster,
     paragraphs: HashMap<String, Rc<TextBlock>>,
     minimum_shared_text_bytes: usize,
 }
@@ -843,7 +944,7 @@ impl Builder<'_> {
         }
 
         if let Some(href) = properties.get("href")
-            && !href.as_str().is_some_and(valid_text_href)
+            && !href.as_str().is_some_and(valid_href)
         {
             return Err(self.at("expected an HTTP(S) URL or a #destination", "/properties/href"));
         }
@@ -934,10 +1035,17 @@ impl Builder<'_> {
             }
         }
 
-        if kind == "image"
+        if matches!(kind, "image" | "svg")
             && !(children.is_empty() && properties.get("src").is_some_and(Value::is_string))
         {
-            return Err(self.at("an image needs a src and no children", ""));
+            return Err(self.at(
+                if kind == "svg" {
+                    "an svg needs a src and no children"
+                } else {
+                    "an image needs a src and no children"
+                },
+                "",
+            ));
         }
 
         if kind == "barcode"
@@ -962,18 +1070,24 @@ impl Builder<'_> {
         let (kind, properties, children) = self.inspect(value, Some(parent), depth)?;
         let id = (self.nodes - 1) as u32;
         let field = if kind == "field" {
-            if parent != "page" || !children.is_empty() || !parent_style.transform.is_empty() {
-                return Err(self.at("fields must be empty direct children of a page", ""));
+            if !children.is_empty() {
+                return Err(self.at("fields must be empty", ""));
             }
             let field = super::fields::Field::parse(properties)
                 .map_err(|error| self.at(error, "/properties"))?;
-            if !self.field_names.insert(field.name.clone()) {
-                return Err(self.at("another field has this name", "/properties/name"));
-            }
+            self.fields.register(&field).map_err(|error| self.at(error, "/properties/name"))?;
             Some(Box::new(field))
         } else {
             None
         };
+        let table_grid = properties
+            .get("tableColumns")
+            .map(|columns| super::table_grid::Grid::read(columns, children).map(Rc::new))
+            .transpose()
+            .map_err(|reason| self.at(reason, "/properties/tableColumns"))?;
+        if table_grid.is_some() && properties.get("wrap") != Some(&Value::Bool(false)) {
+            return Err(self.at("a table row grid needs wrap: false", "/properties/wrap"));
+        }
         let mut style =
             Style::resolve(properties.get("style").and_then(Value::as_object), container)
                 .map_err(|reason| self.at(reason, "/properties/style"))?;
@@ -987,20 +1101,61 @@ impl Builder<'_> {
             .and_then(Value::as_str)
             .and_then(|name| Role::parse(name, level));
 
+        let header_scope = match properties.get("headerScope") {
+            Some(value) if role == Some(Role::HeaderCell) => Some(match value.as_str() {
+                Some("row") => TableHeaderScope::Row,
+                Some("column") => TableHeaderScope::Column,
+                Some("both") => TableHeaderScope::Both,
+                _ => {
+                    return Err(self
+                        .at("headerScope must be row, column or both", "/properties/headerScope"));
+                }
+            }),
+            Some(_) => {
+                return Err(
+                    self.at("headerScope requires a headerCell node", "/properties/headerScope")
+                );
+            }
+            None => None,
+        };
+        let column_span = match properties.get("columnSpan") {
+            Some(value) if matches!(role, Some(Role::HeaderCell | Role::Cell)) => Some(
+                value
+                    .as_u64()
+                    .filter(|value| (1..=64).contains(value))
+                    .and_then(|value| NonZeroU32::new(value as u32))
+                    .ok_or_else(|| {
+                        self.at(
+                            "columnSpan must be an integer from 1 to 64",
+                            "/properties/columnSpan",
+                        )
+                    })?,
+            ),
+            Some(_) => {
+                return Err(
+                    self.at("columnSpan requires a table cell node", "/properties/columnSpan")
+                );
+            }
+            None => None,
+        };
+
+        let mut table_cell = super::table_tags::Cell::read(properties, role)
+            .map_err(|(reason, suffix)| self.at(reason, &format!("/properties{suffix}")))?;
+
         let mut node = Node {
             id,
             kind: match kind {
                 "page" => Kind::Page,
                 "text" => Kind::Text,
-                "image" => Kind::Image,
+                "image" | "svg" => Kind::Image,
                 "barcode" => Kind::Barcode,
                 _ => Kind::View,
             },
             fixed: flag("fixed"),
             hide_on_first_page: flag("hideOnFirstPage").unwrap_or(false),
-            // An image never splits across pages.
-            // Images and barcodes never split across pages.
-            wrap: !matches!(kind, "image" | "barcode" | "field") && flag("wrap").unwrap_or(true),
+            // Artwork, barcodes and form fields never split across pages.
+            wrap: !matches!(kind, "image" | "svg" | "barcode" | "field")
+                && flag("wrap").unwrap_or(true),
             keep_together: flag("keepTogether").unwrap_or(false),
             keep_with_next: flag("keepWithNext").unwrap_or(false),
             role,
@@ -1015,8 +1170,12 @@ impl Builder<'_> {
             text: None,
             page_number_text: None,
             picture: None,
+            vector: None,
+            image_link: None,
             barcode: None,
             field,
+            has_table_grid: table_grid.is_some(),
+            table_grid,
             frame: Frame::default(),
             lines: Vec::new(),
             lines_kept: false,
@@ -1032,15 +1191,31 @@ impl Builder<'_> {
                 node.barcode = Some(Box::new(barcode));
             }
             Kind::Image => {
-                let picture = self
-                    .load_picture(properties.get("src"))
-                    .map_err(|reason| self.at(reason, "/properties/src"))?;
-
-                node.picture = Some(picture);
+                if kind == "svg" {
+                    let source = properties["src"].as_str().expect("validated SVG source");
+                    let vector = super::vector::Vector::parse(source, &mut self.vector_segments)
+                        .map_err(|reason| self.at(reason, "/properties/src"))?;
+                    node.vector = Some(Rc::new(vector));
+                } else {
+                    node.picture = Some(
+                        self.load_picture(properties.get("src"))
+                            .map_err(|reason| self.at(reason, "/properties/src"))?,
+                    );
+                }
+                node.image_link = properties.get("href").and_then(Value::as_str).map(|href| {
+                    Rc::new(ImageLink {
+                        href: Rc::from(href),
+                        label: properties
+                            .get("alt")
+                            .and_then(Value::as_str)
+                            .unwrap_or("")
+                            .to_owned(),
+                    })
+                });
                 if flag("inlineBaseline") == Some(true)
                     && let Length::Points(margin) = node.style.margin[BOTTOM]
                 {
-                    let font = span(parent_style, String::new(), None, None);
+                    let font = span(parent_style, String::new(), None, None, None);
                     let descent =
                         fonts().face(font.face).inline_descent(font.size, font.line_height);
                     node.style.margin[BOTTOM] = Length::Points(margin + descent);
@@ -1050,7 +1225,17 @@ impl Builder<'_> {
                 let mut spans = Vec::new();
 
                 let href = properties.get("href").and_then(Value::as_str).map(Rc::from);
-                self.spans(children, &node.style, None, href.as_ref(), depth, &mut spans)?;
+                self.spans(
+                    children,
+                    &InlineStyle {
+                        style: &node.style,
+                        background: None,
+                        href: href.as_ref(),
+                        lang: None,
+                    },
+                    depth,
+                    &mut spans,
+                )?;
 
                 let template = properties
                     .get("pageNumberText")
@@ -1059,7 +1244,43 @@ impl Builder<'_> {
 
                 node.page_number_text = template.map(Rc::from);
                 node.numbered = node.page_number_text.is_some();
-                node.text = Some(self.text_block(spans));
+                let float = properties
+                    .get("floatExclusion")
+                    .map(|value| {
+                        let valid = |number: Option<f64>| {
+                            number.filter(|n| *n > 0.0 && *n <= 2_000.0).map(|n| n as f32)
+                        };
+                        let fields = value.as_object().filter(|fields| fields.len() == 3);
+                        fields
+                            .and_then(|fields| {
+                                let left = match fields.get("side")?.as_str()? {
+                                    "left" => true,
+                                    "right" => false,
+                                    _ => return None,
+                                };
+                                let width = valid(fields.get("width")?.as_f64())?;
+                                let height = valid(fields.get("height")?.as_f64())?;
+                                Some(super::text::FloatExclusion { left, width, height })
+                            })
+                            .ok_or_else(|| {
+                                self.at(
+                                    "invalid text float exclusion",
+                                    "/properties/floatExclusion",
+                                )
+                            })
+                    })
+                    .transpose()?;
+                node.text = Some(if let Some(float) = float {
+                    if node.numbered {
+                        return Err(self.at(
+                            "a page-number text node cannot wrap around a float",
+                            "/properties/floatExclusion",
+                        ));
+                    }
+                    Rc::new(TextBlock::with_float(spans, Some(float)))
+                } else {
+                    self.text_block(spans)
+                });
             }
             Kind::Page | Kind::View => {
                 for (index, child) in children.iter().enumerate() {
@@ -1072,14 +1293,27 @@ impl Builder<'_> {
                         builder.node(child, kind, style, container, depth + 1)
                     })?;
 
+                    node.has_table_grid |= child.has_table_grid;
                     node.children.push_back(child);
                 }
 
                 out_of_flow_first(&mut node.children);
-                node.breaks_inside = node
-                    .children
-                    .iter()
-                    .any(|child| (child.page_break && !child.is_fixed()) || child.breaks_inside);
+                if node.table_grid.is_some()
+                    && node.children.iter().any(|row| {
+                        row.style.absolute
+                            || row.is_fixed()
+                            || row
+                                .children
+                                .iter()
+                                .any(|cell| cell.style.absolute || cell.is_fixed())
+                    })
+                {
+                    return Err(self.at("table rows and cells must be in flow", "/children"));
+                }
+                node.breaks_inside = node.table_grid.is_none()
+                    && node.children.iter().any(|child| {
+                        (child.page_break && !child.is_fixed()) || child.breaks_inside
+                    });
 
                 if let Some(structure) = self.structure.as_mut() {
                     let mut children: Vec<&Node> = node.children.iter().collect();
@@ -1090,6 +1324,11 @@ impl Builder<'_> {
                         kind: node.kind,
                         role,
                         alt: properties.get("alt").and_then(Value::as_str).map(str::to_owned),
+                        field: node.field.is_some(),
+                        header_scope,
+                        column_span,
+                        table_cell: table_cell.take(),
+                        lang: properties.get("lang").and_then(Value::as_str).map(str::to_owned),
                         children: children.iter().map(|child| child.id).collect(),
                     };
 
@@ -1118,6 +1357,11 @@ impl Builder<'_> {
                 kind: node.kind,
                 role,
                 alt: properties.get("alt").and_then(Value::as_str).map(str::to_owned),
+                field: false,
+                header_scope,
+                column_span,
+                table_cell,
+                lang: properties.get("lang").and_then(Value::as_str).map(str::to_owned),
                 children: Vec::new(),
             };
 
@@ -1209,16 +1453,12 @@ impl Builder<'_> {
     fn spans(
         &mut self,
         children: &[Value],
-        style: &Style,
-        background: Option<Color>,
-        href: Option<&Rc<str>>,
+        style: &InlineStyle<'_>,
         depth: usize,
         spans: &mut Vec<Span>,
     ) -> Result<(), String> {
         for (index, child) in children.iter().enumerate() {
-            self.within(index, |builder| {
-                builder.span_child(child, style, background, href, depth, spans)
-            })?;
+            self.within(index, |builder| builder.span_child(child, style, depth, spans))?;
         }
 
         Ok(())
@@ -1227,9 +1467,7 @@ impl Builder<'_> {
     fn span_child(
         &mut self,
         child: &Value,
-        style: &Style,
-        background: Option<Color>,
-        href: Option<&Rc<str>>,
+        style: &InlineStyle<'_>,
         depth: usize,
         spans: &mut Vec<Span>,
     ) -> Result<(), String> {
@@ -1239,7 +1477,13 @@ impl Builder<'_> {
             }
 
             if !text.is_empty() {
-                spans.push(span(style, text.to_owned(), background, href));
+                spans.push(span(
+                    style.style,
+                    text.to_owned(),
+                    style.background,
+                    style.href,
+                    style.lang,
+                ));
             }
 
             return Ok(());
@@ -1251,7 +1495,7 @@ impl Builder<'_> {
             Style::resolve(properties.get("style").and_then(Value::as_object), container)
                 .map_err(|reason| self.at(reason, "/properties/style"))?;
 
-        nested_style.inherit(style);
+        nested_style.inherit(style.style);
 
         match kind {
             "image" => {
@@ -1259,14 +1503,16 @@ impl Builder<'_> {
                     .map_err(|reason| self.at(reason, "/properties/src"))?;
             }
             "text" => {
-                let background = nested_style.background.or(background);
                 let local_href = properties.get("href").and_then(Value::as_str).map(Rc::from);
-
+                let local_lang = properties.get("lang").and_then(Value::as_str).map(Rc::from);
                 self.spans(
                     nested,
-                    &nested_style,
-                    background,
-                    local_href.as_ref().or(href),
+                    &InlineStyle {
+                        style: &nested_style,
+                        background: nested_style.background.or(style.background),
+                        href: local_href.as_ref().or(style.href),
+                        lang: local_lang.as_ref().or(style.lang),
+                    },
                     depth + 1,
                     spans,
                 )?;
@@ -1278,7 +1524,7 @@ impl Builder<'_> {
     }
 }
 
-fn valid_text_href(href: &str) -> bool {
+fn valid_href(href: &str) -> bool {
     if let Some(id) = href.strip_prefix('#') {
         return (1..=64).contains(&id.len())
             && id.bytes().all(|byte| byte.is_ascii_alphanumeric() || b"_.:-".contains(&byte));
@@ -1336,6 +1582,7 @@ fn build_with(
         assets,
         budget: PixelBudget::new(limits.maximum_pixels),
         pictures: HashMap::new(),
+        vector_segments: super::vector::MAXIMUM_SEGMENTS,
         nodes: 0,
         pages: 0,
         path: Vec::new(),
@@ -1343,7 +1590,7 @@ fn build_with(
         structure: None,
         ua2: false,
         anchors: std::collections::HashSet::new(),
-        field_names: std::collections::HashSet::new(),
+        fields: super::fields::Roster::default(),
         paragraphs: HashMap::new(),
         minimum_shared_text_bytes: 24,
         signed: crate::verification::current_identity(),
@@ -1459,10 +1706,14 @@ fn build_with(
         return Err(format!("{INVALID}: a document needs at least one page"));
     }
 
-    if !builder.field_names.is_empty() && (standards.accessible || standards.archival.is_some()) {
-        return Err(
-            builder.at("interactive fields need default PDF output", "/properties/conformance")
-        );
+    if !builder.fields.is_empty() && standards.archival.is_some() {
+        return Err(builder.at(
+            "interactive fields cannot be combined with an archival profile",
+            "/properties/conformance",
+        ));
+    }
+    if let Some(structure) = builder.structure.as_mut() {
+        super::table_tags::resolve(structure, pages.iter().map(|page| page.node.id))?;
     }
     let document = Document {
         title: text("title"),
@@ -1472,7 +1723,7 @@ fn build_with(
         attachments,
         factur_x,
         conformance: standards,
-        has_fields: !builder.field_names.is_empty(),
+        has_fields: !builder.fields.is_empty(),
         pages,
         structure: builder.structure.take().unwrap_or_default(),
     };
@@ -1484,6 +1735,33 @@ fn build_with(
 mod validation_properties {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn repeated_paragraphs_keep_their_appearance_links_and_line_breaks() {
+        let content =
+            "Repeated words in a paragraph with enough text to wrap across several lines.";
+        let text =
+            |properties| json!({"type":"text", "properties":properties, "children":[content]});
+        let page = json!({"type":"page", "properties":{}, "children":[
+            text(json!({})), text(json!({"style":{"width":120}})),
+            text(json!({"style":{"color":"red"}})), text(json!({"href":"https://example.com"}))
+        ]});
+        let layout = json!({"type":"document","properties":{},"children":[page]});
+        let doc = build(Some(&layout), &Limits::default(), None).unwrap();
+        let blocks = &doc.pages[0].node.children;
+        let block = |i: usize| blocks[i].text.as_ref().unwrap();
+        assert!(Rc::ptr_eq(block(0), block(1)));
+        assert!(!Rc::ptr_eq(block(0), block(2)));
+        assert!(!Rc::ptr_eq(block(0), block(3)));
+
+        let align = TextAlign::Left;
+        let narrow = block(0).natural_size(72.0, align);
+        assert!(narrow.1 > block(1).natural_size(250.0, align).1);
+        for width in 100..120 {
+            block(1).natural_size(width as f32, TextAlign::Right);
+        }
+        assert_eq!(narrow, block(0).natural_size(72.0, align));
+    }
 
     #[test]
     fn properties_belong_to_their_schema_node() {

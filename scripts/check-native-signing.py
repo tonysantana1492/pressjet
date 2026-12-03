@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""Exercise the local signing service with two senders, two signers and a worker restart."""
+"""Exercise ordered signers, appearance placement and a worker restart."""
 
 import argparse
 import base64
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack, contextmanager
+from datetime import datetime, timedelta
 from email import policy
 from email.parser import BytesParser
 from hashlib import sha256
@@ -18,6 +19,7 @@ from queue import Empty, Queue
 import secrets
 import shutil
 import subprocess
+import sys
 from socketserver import StreamRequestHandler, ThreadingTCPServer
 from threading import Lock, Thread
 import tempfile
@@ -29,24 +31,32 @@ ROOT = Path(__file__).resolve().parents[1]
 CUSTOM_UI = "http://127.0.0.1:8092/review"
 CUSTOM_ORIGIN = "http://127.0.0.1:8092"
 OTHER_ORIGIN = "http://127.0.0.1:8094"
+PROXY_SECRET = "check-proxy-secret-0123456789abcdef"
 
 
-def call(url, token, method, path, payload=None, expected=200, headers=None, with_headers=False):
+def exchange(url, token, method, path, payload=None, headers=None, source_address=None):
+    """Send one request and return `(status, response headers, body bytes)` without judging it."""
     host, port = url
-    connection = HTTPConnection(host, port, timeout=20)
+    connection = HTTPConnection(host, port, timeout=20, source_address=source_address)
     request_headers = ({"Authorization": f"Bearer {token}"} if token else {}) | (headers or {})
     if payload is not None:
-        payload = json.dumps(payload).encode()
-        request_headers["Content-Type"] = "application/json"
+        if not isinstance(payload, bytes):
+            payload = json.dumps(payload).encode()
+        request_headers.setdefault("Content-Type", "application/json")
     try:
         connection.request(method, path, payload, request_headers)
         response = connection.getresponse()
-        body = response.read()
-        assert response.status == expected, (path, response.status, body[:2000])
-        result = json.loads(body) if "json" in response.getheader("Content-Type", "") else body
-        return (result, response.headers) if with_headers else result
+        return response.status, response.headers, response.read()
     finally:
         connection.close()
+
+
+def call(url, token, method, path, payload=None, expected=200, headers=None, with_headers=False,
+         source_address=None):
+    status, response_headers, body = exchange(url, token, method, path, payload, headers, source_address)
+    assert status == expected, (path, status, body[:2000])
+    result = json.loads(body) if "json" in response_headers.get("Content-Type", "") else body
+    return (result, response_headers) if with_headers else result
 
 
 def openssl(directory, *args, capture=True):
@@ -123,7 +133,7 @@ def environment(directory, database):
         "PRESSJET_SIGNING_DATABASE_URL": database,
     }
     for key in ("PRESSJET_API_KEY", "PRESSJET_SIGNING_EMAIL", "PRESSJET_SIGNING_P12_BASE64",
-                "PRESSJET_SIGNING_P12_PASSPHRASE"):
+                "PRESSJET_SIGNING_P12_PASSPHRASE", "PRESSJET_SIGNING_TRUSTED_PROXY_IP", "PRESSJET_SIGNING_PROXY_SECRET"):
         env.pop(key, None)
     return env, first, second
 
@@ -334,6 +344,28 @@ def preparation(url, first, second, directory):
     return data, a, original
 
 
+def multipage_preparation(url, sender, fixture, count):
+    data = {f"page_{page}": f"The parties agree to the terms on page {page}."
+            for page in range(1, 6)}
+    body = {"templateId": "multipage", "templateSha256": sha256(fixture.read_bytes()).hexdigest(),
+            "data": data}
+    route = "/v1/signing/revisions"
+    revision = call(url, sender, "POST", route, body, 201, {"Idempotency-Key": "same-contract"})
+    assert len(revision["pages"]) == 5
+    assert len(revision["fields"]) == count * 5
+    for index in range(1, count + 1):
+        fields = [field for field in revision["fields"] if field["role"] == f"signer-{index}"]
+        assert [(field["page"], field["mark"]) for field in fields] == [
+            (1, "initials"), (2, "initials"), (3, "initials"), (4, "initials"), (5, "signature"),
+        ]
+    for bad in fixture.parent.glob("bad-multipage-*.template.json"):
+        template_id = bad.name.removesuffix(".template.json")
+        call(url, sender, "POST", route, body | {
+            "templateId": template_id, "templateSha256": sha256(bad.read_bytes()).hexdigest(),
+        }, 422, {"Idempotency-Key": template_id})
+    return body, revision, call(url, sender, "GET", revision["pdfUrl"])
+
+
 def check_preflights(url, route):
     headers = {"Origin": CUSTOM_ORIGIN, "Access-Control-Request-Method": "POST",
                "Access-Control-Request-Headers": "authorization,content-type"}
@@ -349,12 +381,19 @@ def check_preflights(url, route):
     assert not sender.get("Access-Control-Allow-Origin")
 
 
-def acceptances(url, first, second, revision, original, mailbox=None, custom_ui=False):
+def acceptances(url, first, second, revision, original, mailbox=None, custom_ui=False, trusted_proxy=False):
+    roles = list(dict.fromkeys(field["role"] for field in revision["fields"]))
+    emails = [f"{role}@example.test" for role in roles]
     body = {"revisionId": revision["revisionId"], "pdfSha256": revision["pdfSha256"],
-            "recipients": ["cliente@example.test", "empresa@example.test"]}
+            "recipients": emails}
+    wrong_count = emails[:-1] if len(emails) == 32 else [*emails, "extra@example.test"]
+    call(url, first, "POST", "/v1/signing/envelopes", body | {"recipients": wrong_count}, 422)
+    if len(emails) > 1:
+        call(url, first, "POST", "/v1/signing/envelopes",
+             body | {"recipients": [emails[0], emails[0].upper(), *emails[2:]]}, 400)
     if mailbox:
         call(url, first, "POST", "/v1/signing/envelopes",
-             body | {"recipients": ["cliente@example.org", "empresa@example.test"]}, 400)
+             body | {"recipients": ["blocked@example.org", *emails[1:]]}, 400)
     opened = call(url, first, "POST", "/v1/signing/envelopes", body, 201)
     assert call(url, first, "POST", "/v1/signing/envelopes", body, 201) == opened
     path = f"/v1/signing/envelopes/{opened['envelopeId']}"
@@ -365,8 +404,17 @@ def acceptances(url, first, second, revision, original, mailbox=None, custom_ui=
         check_preflights(url, invitation)
     prior = None
     tokens = []
-    for role, name in [("cliente", "Ana Núñez"), ("empresa", "Luis García")]:
+    receipts = []
+    for index, role in enumerate(roles):
+        name = {"cliente": "Ana Núñez", "empresa": "Luis García"}.get(role, f"Signer {index + 1} García")
+        source_ip = "127.0.0.2" if index == 1 else "127.0.0.1"
+        browser = f"Mozilla/5.0 PressJet-Browser-Fixture/{index + 1}"
+        needs_initials = any(field["role"] == role and field.get("mark") == "initials"
+                             for field in revision["fields"])
         tracking = call(url, first, "GET", path)
+        assert tracking["status"] == "open"
+        assert [p["role"] for p in tracking["participants"] if p["decision"] is None] == roles[index:]
+        call(url, first, "GET", path + "/evidence", expected=404)
         if mailbox:
             assert tracking["notifyByEmail"] and tracking["invitation"] is None
             token = mailbox.token(f"{role}@example.test", "Agreement ready for your signature",
@@ -387,27 +435,64 @@ def acceptances(url, first, second, revision, original, mailbox=None, custom_ui=
             call(url, token, "GET", invitation + "/original", expected=404, headers={"Origin": OTHER_ORIGIN})
         assert call(url, token, "GET", invitation, headers=invite_headers) == first_view
         assert first_view["decision"] is None and first_view["role"] == role
+        if prior:
+            assert first_view["priorAcceptance"] == {
+                key: receipts[-1][key] for key in ("receiptId", "name", "role")
+            }
+        else:
+            assert first_view["priorAcceptance"] is None
         assert call(url, token, "GET", invitation + "/original", headers=invite_headers) == original
         attempt = {"revisionId": revision["revisionId"], "pdfSha256": revision["pdfSha256"],
                    "action": "accept", "name": name, "consent": True,
                    "consentVersion": first_view["consentVersion"], "priorAcceptanceId": prior}
+        if needs_initials:
+            call(url, token, "POST", invitation, attempt, 422, invite_headers)
+            attempt["initials"] = f"S{index + 1}"
+        if prior:
+            call(url, token, "POST", invitation, attempt | {"priorAcceptanceId": None}, 409, invite_headers)
         if custom_ui:
             call(url, token, "POST", invitation, attempt, 404, {"Origin": OTHER_ORIGIN})
         call(url, token, "POST", invitation, attempt | {"pdfSha256": "wrong"}, 409, invite_headers)
         call(url, token, "POST", invitation, attempt | {"consent": False}, 422, invite_headers)
+        call(url, token, "POST", invitation, attempt | {"ipAddress": "203.0.113.1"}, 400, invite_headers)
+        source_address = (source_ip, 0)
+        from_proxy = trusted_proxy and index == 1
+        forwarded_ip = "2001:db8::42" if from_proxy else "203.0.113.1"
+        signing_headers = (invite_headers or {}) | {
+            "User-Agent": browser,
+            "X-Real-IP": forwarded_ip,
+            **({"X-Pressjet-Proxy-Secret": PROXY_SECRET} if from_proxy else {}),
+            "X-Forwarded-For": "192.0.2.50",
+            "Forwarded": "for=192.0.2.51",
+        }
         with ThreadPoolExecutor(max_workers=2) as executor:
-            jobs = [executor.submit(call, url, token, "POST", invitation, attempt, headers=invite_headers) for _ in range(2)]
+            jobs = [
+                executor.submit(call, url, token, "POST", invitation, attempt,
+                                headers=signing_headers, source_address=source_address)
+                for _ in range(2)
+            ]
             a, b = (job.result() for job in jobs)
         assert a == b
+        # Loopback peers have no address of their own; only the proxy's secret authenticates one.
+        assert a["ipAddress"] == (forwarded_ip if from_proxy else None)
+        assert a["ipAddressSource"] == ("trusted-proxy" if from_proxy else "unavailable")
+        assert a["userAgent"] == browser
+        assert a.get("initials") == attempt.get("initials")
+        assert a["acceptedAt"].endswith("Z")
+        assert datetime.fromisoformat(a["acceptedAt"]).utcoffset() == timedelta(0)
+        replay = call(url, token, "POST", invitation, attempt,
+                      headers=(invite_headers or {}) | {"User-Agent": "Changed on retry"})
+        assert replay == a
+        receipts.append(a)
         prior = a["receiptId"]
         call(url, token, "POST", invitation, attempt | {"name": "Otra persona"}, 409, invite_headers)
     assert call(url, first, "GET", path)["status"] == "finalizing"
     call(url, first, "GET", path + "/pdf", expected=404)
     call(url, first, "POST", path + "/revoke", expected=409)
-    return path, tokens
+    return path, tokens, receipts
 
 
-def verify(url, first, path, tokens, directory, original, custom_ui=False):
+def verify(url, first, path, tokens, receipts, directory, original, custom_ui=False):
     report = call(url, first, "GET", path)
     pdf = call(url, first, "GET", path + "/pdf")
     evidence = call(url, first, "GET", path + "/evidence")
@@ -430,18 +515,21 @@ def verify(url, first, path, tokens, directory, original, custom_ui=False):
     decoded = json.loads((directory / "evidence.json").read_bytes())
     assert decoded["originalPdfSha256"] == sha256(original).hexdigest()
     assert decoded["finalPdfSha256"] == sha256(pdf).hexdigest()
-    a, b = decoded["acceptances"]
-    assert a["role"] == "cliente" and b["role"] == "empresa"
-    assert a["consentVersion"] == b["consentVersion"] == "pressjet-en-v1"
-    assert a["consent"] == b["consent"] == (
-        "I have reviewed this version of the agreement and agree to sign it electronically."
-    )
-    assert a["name"] == "Ana Núñez" and b["name"] == "Luis García"
-    assert b["priorAcceptanceId"] == a["receiptId"]
-    assert decoded["sealedAt"] >= b["acceptedAt"]
+    assert decoded["acceptances"] == receipts
+    prior = None
+    for receipt in receipts:
+        assert receipt["priorAcceptanceId"] == prior
+        prior = receipt["receiptId"]
+        assert receipt["consentVersion"] == "pressjet-en-v1"
+        assert receipt["consent"] == (
+            "I have reviewed this version of the agreement and agree to sign it electronically."
+        )
+    assert decoded["sealedAt"] >= receipts[-1]["acceptedAt"]
     xml = subprocess.check_output(["pdftotext", "-bbox", directory / "signed.pdf", "-"])
     pages = ElementTree.fromstring(xml).findall(".//{*}page")
-    for field, receipt in zip(decoded["fields"], decoded["acceptances"], strict=True):
+    by_role = {receipt["role"]: receipt for receipt in receipts}
+    for field in decoded["fields"]:
+        receipt = by_role[field["role"]]
         page = pages[field["page"] - 1]
         words = [
             word.text for word in page.findall("{*}word")
@@ -450,10 +538,11 @@ def verify(url, first, path, tokens, directory, original, custom_ui=False):
             and float(word.attrib["xMax"]) <= field["x"] + field["width"]
             and float(word.attrib["yMax"]) <= field["y"] + field["height"]
         ]
-        assert " ".join(words) == receipt["name"], (field, words)
+        expected = receipt["initials"] if field.get("mark") == "initials" else receipt["name"]
+        assert " ".join(words) == expected, (field, words)
 
 
-def run(binary, database, directory, email=False, custom_ui=False):
+def run(binary, database, directory, email=False, custom_ui=False, trusted_proxy=False, signer_count=2):
     templates = directory / "templates"
     templates.mkdir()
     fixture = templates / "servicio.template.json"
@@ -468,7 +557,25 @@ def run(binary, database, directory, email=False, custom_ui=False):
     }
     for label, template in variants.items():
         (templates / f"bad-{label}.template.json").write_text(template)
+    if signer_count != 2:
+        fixture = templates / "multipage.template.json"
+        fixture.write_bytes(subprocess.check_output([
+            sys.executable, ROOT / "examples/signing/multi-page-template.py", "--signers", str(signer_count),
+        ]))
+        source = fixture.read_text()
+        invalid = {
+            "overlap": source.replace('"bottom": 45', '"bottom": 83', 1) if signer_count > 8 else
+                source.replace('"left": 107', '"left": 45', 1),
+            "missing-signature": source.replace("sig:1:signature:page-5", "sig:1:initials:page-5"),
+            "out-of-order": source.replace("sig:1:", "sig:32:"),
+        }
+        for label, template in invalid.items():
+            if source != template:
+                (templates / f"bad-multipage-{label}.template.json").write_text(template)
     env, first, second = environment(directory, database)
+    if trusted_proxy:
+        env["PRESSJET_SIGNING_TRUSTED_PROXY_IP"] = "127.0.0.2"
+        env["PRESSJET_SIGNING_PROXY_SECRET"] = PROXY_SECRET
     if custom_ui:
         grants = json.loads(env["PRESSJET_SIGNING_PROJECTS"])
         grants["first"]["signerUi"] = CUSTOM_UI
@@ -483,8 +590,13 @@ def run(binary, database, directory, email=False, custom_ui=False):
             if mailbox:
                 phase.enter_context(process(binary, "mail", mail_environment(env, url, mailbox), directory))
             check_panel_sessions(url, first, second, directory)
-            data, revision, original = preparation(url, first, second, directory)
-            path, tokens = acceptances(url, first, second, revision, original, mailbox, custom_ui)
+            if signer_count == 2:
+                data, revision, original = preparation(url, first, second, directory)
+            else:
+                data, revision, original = multipage_preparation(url, first, fixture, signer_count)
+            path, tokens, receipts = acceptances(
+                url, first, second, revision, original, mailbox, custom_ui, trusted_proxy,
+            )
             if mailbox:
                 mailbox.quiet()
         # The first server exits while the durable close job still awaits a worker.
@@ -508,27 +620,28 @@ def run(binary, database, directory, email=False, custom_ui=False):
                     time.sleep(.1)
                 else:
                     raise RuntimeError((directory / "worker.log").read_text())
-                verify(url, first, path, tokens, directory, original, custom_ui)
+                verify(url, first, path, tokens, receipts, directory, original, custom_ui)
                 if mailbox:
+                    links = {receipt["email"]: token for receipt, token in zip(receipts, tokens, strict=True)}
                     completed = set()
                     for _ in tokens:
                         message = mailbox.messages.get(timeout=15)
                         recipient = message["To"].addresses[0].addr_spec
                         assert str(message["Subject"]) == "Your signed agreement is ready"
-                        index = ["cliente@example.test", "empresa@example.test"].index(recipient)
                         ui = CUSTOM_UI if custom_ui else f"http://{url[0]}:{url[1]}/sign"
-                        assert f"{ui}#{tokens[index]}" in message.get_content()
+                        assert f"{ui}#{links[recipient]}" in message.get_content()
                         completed.add(recipient)
-                    assert len(completed) == 2
+                    assert completed == set(links)
                     mailbox.quiet()
-                    assert len(mailbox.attempts) == 5 and mailbox.attempts[0] == mailbox.attempts[1]
-                    assert len(set(mailbox.attempts)) == 4
+                    assert len(mailbox.attempts) == 2 * len(tokens) + 1
+                    assert mailbox.attempts[0] == mailbox.attempts[1]
+                    assert len(set(mailbox.attempts)) == 2 * len(tokens)
                     status = call(url, first, "GET", path)
                     for signer in status["participants"]:
                         assert signer["invitationEmailStatus"] == "accepted"
                         assert signer["completionEmailStatus"] == "accepted"
-                    print("Verified ordered email invitations, two copies and a retry with the same Message-ID.")
-    print("Verified two identical recipient packages, durable receipts, replay, restart and visible PDF signatures.")
+                    print("Verified ordered email invitations, all final copies and a retry with the same Message-ID.")
+    print(f"Verified {signer_count} signers, signed receipts, replay, restart and visible PDF marks.")
 
 
 def main():
@@ -537,14 +650,19 @@ def main():
     parser.add_argument("--output", type=Path, help="Empty directory for test files and diagnostics")
     parser.add_argument("--email", action="store_true", help="Exercise SMTP with a local fixture")
     parser.add_argument("--custom-ui", action="store_true", help="Verify scoped CORS and custom landing URLs")
+    parser.add_argument("--trusted-proxy", action="store_true", help="Verify trusted client IP forwarding")
+    parser.add_argument("--signers", type=int, choices=range(1, 33), default=2,
+                        help="Use the legacy template for two signers, or test a five-page template.")
     args = parser.parse_args()
     database = os.environ["PRESSJET_SIGNING_DATABASE_URL"]
     if args.output:
         args.output.mkdir(parents=True, exist_ok=False)
-        run(args.binary.resolve(), database, args.output.resolve(), args.email, args.custom_ui)
+        run(args.binary.resolve(), database, args.output.resolve(), args.email, args.custom_ui,
+            args.trusted_proxy, args.signers)
     else:
         with tempfile.TemporaryDirectory(prefix="pressjet-signing-") as directory:
-            run(args.binary.resolve(), database, Path(directory), args.email, args.custom_ui)
+            run(args.binary.resolve(), database, Path(directory), args.email, args.custom_ui,
+                args.trusted_proxy, args.signers)
 
 
 if __name__ == "__main__":

@@ -25,6 +25,7 @@ from __future__ import annotations
 import argparse
 import http.client
 import json
+from html import escape
 import os
 import statistics
 import subprocess
@@ -80,13 +81,13 @@ def pressjet_document(rows: int) -> dict:
     return node("document", {"title": unique_title()}, page)
 
 
-def gotenberg_html(rows: int) -> str:
+def gotenberg_html(rows: int, *, title: str | None = None) -> str:
     body = "".join(
         f"<div class=row><div class=d>{label}</div><div class=q>1</div><div class=a>{amount}</div></div>"
         for label, amount in (charge(index) for index in range(rows))
     )
     total = sum(100 + index * 1.25 for index in range(rows))
-    return f"""<!doctype html><html><head><meta charset="utf-8"><title>{unique_title()}</title><style>
+    return f"""<!doctype html><html><head><meta charset="utf-8"><title>{escape(unique_title() if title is None else title)}</title><style>
 @page {{ size: Letter; margin: 32pt 32pt 48pt; }}
 body {{ font: 9pt Helvetica, Arial, sans-serif; margin: 0; color: #111; }}
 .top {{ display: flex; justify-content: space-between; align-items: center; background: #242424; color: #fff; padding: 12pt; margin-bottom: 12pt; }}

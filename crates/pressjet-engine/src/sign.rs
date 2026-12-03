@@ -6,19 +6,22 @@
 //! signing-certificate-v2 attributes. The signing time lives in the PDF's `/M` entry, as PAdES
 //! asks.
 
-use lopdf::{Dictionary, Object, ObjectId, StringFormat};
+use std::time::{Duration, SystemTime};
+
+use lopdf::{Dictionary, IncrementalDocument, Object, ObjectId, StringFormat};
 use p12_keystore::{KeyStore, KeyStoreEntry, Pkcs12ImportPolicy};
 use rsa::pkcs8::{DecodePrivateKey, DecodePublicKey};
 use rsa::{Pkcs1v15Sign, PrivateKey, PublicKey};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use time::OffsetDateTime;
+use time::format_description::well_known::Rfc3339;
 
 use crate::dates;
 use crate::der;
-use crate::merge::load;
+use crate::{Limits, merge::load};
 
-const SUB_FILTER: &str = "ETSI.CAdES.detached";
+pub(crate) const SUB_FILTER: &str = "ETSI.CAdES.detached";
 /// Bytes reserved for the CMS: a 4096-bit key with a three-certificate chain fits with room.
 const RESERVED_BYTES: usize = 16_384;
 const MAXIMUM_TEXT_LENGTH: usize = 300;
@@ -170,6 +173,35 @@ pub fn read_signature_details(value: Option<&Value>) -> Result<SignatureDetails,
     })
 }
 
+/// Writes `now` as the `signingTime` of a v1 signature object, so the signature records the
+/// signer's own clock. A time already in the object must be within `tolerance` of `now`.
+pub fn stamp_signing_time(
+    signature: &mut Value,
+    now: SystemTime,
+    tolerance: Duration,
+) -> Result<(), String> {
+    let fields = signature.as_object_mut().ok_or("Invalid signature details")?;
+    let now = OffsetDateTime::from(now);
+
+    if let Some(given) = fields.get("signingTime") {
+        let given = given.as_str().and_then(dates::parse).ok_or("Invalid signature details")?;
+
+        if (given - now).unsigned_abs() > tolerance {
+            return Err(format!(
+                "signingTime must be within {} seconds of the server's clock; omit it to sign \
+                 with the server's time",
+                tolerance.as_secs()
+            ));
+        }
+    }
+
+    let stamp = now.format(&Rfc3339).map_err(|_| "The signing time could not be written")?;
+
+    fields.insert("signingTime".into(), Value::String(stamp));
+
+    Ok(())
+}
+
 /// Signs a PDF using the same signature details as a v1 sign request.
 pub fn sign_pdf(bytes: &[u8], details: Option<&Value>, signer: &Signer) -> Result<Vec<u8>, String> {
     sign_document(bytes, &read_signature_details(details)?, signer)
@@ -210,7 +242,7 @@ fn add_placeholder(
             "Certification needs a document without an existing permissions dictionary".into()
         );
     }
-    if details.certify && crate::redact::signed(document) {
+    if details.certify && crate::pdf_signature::has_signature(document) {
         return Err("Certification must be the first signature".into());
     }
     if let Ok(permissions) = catalog.get(b"Perms")
@@ -222,37 +254,10 @@ fn add_placeholder(
     {
         return Err("The document already carries a certification signature".into());
     }
-    if crate::redact::signed(document) {
+    if crate::pdf_signature::protected_by_signature(document) {
         return Err("Signing would invalidate an existing signature".into());
     }
-    let range = Object::Integer(RANGE_PLACEHOLDER);
-    let mut signature = Dictionary::new();
-
-    signature.set("Type", name("Sig"));
-    signature.set("Filter", name("Adobe.PPKLite"));
-    signature.set("SubFilter", name(SUB_FILTER));
-    signature.set("ByteRange", vec![Object::Integer(0), range.clone(), range.clone(), range]);
-    signature.set("Contents", Object::String(vec![0u8; RESERVED_BYTES], StringFormat::Hexadecimal));
-    signature.set("Reason", text_string(&details.reason));
-    signature.set(
-        "M",
-        Object::String(dates::pdf_date(details.signing_time).into_bytes(), StringFormat::Literal),
-    );
-    signature.set("ContactInfo", text_string(&signing.contact));
-    signature.set("Name", text_string(&details.name));
-    signature.set("Location", text_string(&signing.location));
-
-    if details.certify {
-        let mut parameters = Dictionary::new();
-        parameters.set("Type", name("TransformParams"));
-        parameters.set("P", 1);
-        parameters.set("V", name("1.2"));
-        let mut reference = Dictionary::new();
-        reference.set("Type", name("SigRef"));
-        reference.set("TransformMethod", name("DocMDP"));
-        reference.set("TransformParams", parameters);
-        signature.set("Reference", vec![Object::Dictionary(reference)]);
-    }
+    let signature = signature_placeholder(details, signing);
     let signature_id = document.add_object(signature);
     if details.certify {
         let mut permissions = Dictionary::new();
@@ -313,6 +318,38 @@ fn add_placeholder(
     Ok(())
 }
 
+fn signature_placeholder(details: &SignatureDetails, signing: &Signer) -> Dictionary {
+    let range = Object::Integer(RANGE_PLACEHOLDER);
+    let mut signature = Dictionary::new();
+
+    signature.set("Type", name("Sig"));
+    signature.set("Filter", name("Adobe.PPKLite"));
+    signature.set("SubFilter", name(SUB_FILTER));
+    signature.set("ByteRange", vec![Object::Integer(0), range.clone(), range.clone(), range]);
+    signature.set("Contents", Object::String(vec![0u8; RESERVED_BYTES], StringFormat::Hexadecimal));
+    signature.set("Reason", text_string(&details.reason));
+    signature.set(
+        "M",
+        Object::String(dates::pdf_date(details.signing_time).into_bytes(), StringFormat::Literal),
+    );
+    signature.set("ContactInfo", text_string(&signing.contact));
+    signature.set("Name", text_string(&details.name));
+    signature.set("Location", text_string(&signing.location));
+
+    if details.certify {
+        let mut parameters = Dictionary::new();
+        parameters.set("Type", name("TransformParams"));
+        parameters.set("P", 1);
+        parameters.set("V", name("1.2"));
+        let mut reference = Dictionary::new();
+        reference.set("Type", name("SigRef"));
+        reference.set("TransformMethod", name("DocMDP"));
+        reference.set("TransformParams", parameters);
+        signature.set("Reference", vec![Object::Dictionary(reference)]);
+    }
+    signature
+}
+
 fn find(haystack: &[u8], needle: &[u8], from: usize) -> Option<usize> {
     haystack
         .get(from..)?
@@ -343,7 +380,7 @@ fn cms_signature(
     content: Option<&[u8]>,
 ) -> Result<Vec<u8>, String> {
     let failed = || "The document could not be signed".to_string();
-    let certificate = &identity.certificates[identity.signer];
+    let certificate = identity.certificates.get(identity.signer).ok_or_else(failed)?;
     let parts = certificate_parts(certificate).ok_or_else(failed)?;
     let certificate_digest = Sha256::digest(certificate);
     let certificate_hash = der::item(der::OCTET_STRING, &certificate_digest);
@@ -428,17 +465,23 @@ pub(crate) fn sign_loaded(
     let mut bytes = Vec::with_capacity(input_size + RESERVED_BYTES * 2 + 4096);
 
     document.save_to(&mut bytes).map_err(|_| failed())?;
+    seal_revision(&mut bytes, 0, signing)?;
+    Ok(bytes)
+}
 
-    // The placeholder is the only run of this many zeros between angle brackets.
+fn seal_revision(bytes: &mut [u8], start: usize, signing: &Signer) -> Result<(), String> {
+    let failed = || "The document could not be signed".to_string();
+    // Only this revision's serialized placeholders can match.
     let mut placeholder = vec![b'0'; RESERVED_BYTES * 2 + 2];
 
     placeholder[0] = b'<';
     placeholder[RESERVED_BYTES * 2 + 1] = b'>';
 
-    let contents_start = unique_offset(&bytes, &placeholder).ok_or_else(failed)?;
+    let contents_start = start + unique_offset(&bytes[start..], &placeholder).ok_or_else(failed)?;
     let contents_end = contents_start + placeholder.len();
     let range_marker = format!("{RANGE_PLACEHOLDER} {RANGE_PLACEHOLDER} {RANGE_PLACEHOLDER}");
-    let range_start = unique_offset(&bytes, range_marker.as_bytes()).ok_or_else(failed)?;
+    let range_start =
+        start + unique_offset(&bytes[start..], range_marker.as_bytes()).ok_or_else(failed)?;
     let range = format!("{} {} {}", contents_start, contents_end, bytes.len() - contents_end);
 
     if range.len() > range_marker.len() {
@@ -469,7 +512,142 @@ pub(crate) fn sign_loaded(
         bytes[position + 1] = HEX[usize::from(byte & 0x0f)];
     }
 
-    Ok(bytes)
+    Ok(())
+}
+
+/// In-memory sequence of approvals over fields declared before the first signature.
+///
+/// Every approval is an incremental revision. This type owns the unsigned source and
+/// exposes only immutable bytes, so an external revision cannot enter the sequence.
+pub struct ApprovalChain {
+    bytes: Vec<u8>,
+    limits: Limits,
+    count: u8,
+}
+
+impl ApprovalChain {
+    /// Starts a sequence from one unsigned, unrecovered revision.
+    pub fn new(pdf: Vec<u8>, limits: Limits) -> Result<Self, String> {
+        if pdf.len() > limits.maximum_response_bytes.min(32 * 1024 * 1024) {
+            return Err("Approval PDF byte budget exceeded".into());
+        }
+        let document = load(&pdf)?;
+        if document.xref_recovery.is_some()
+            || document.revision_count() != 1
+            || crate::pdf_signature::protected_by_signature(&document)
+        {
+            return Err("Sequential approval needs an unsigned PDF with one revision".into());
+        }
+        if document.get_pages().len() > limits.maximum_pages {
+            return Err("Approval PDF page budget exceeded".into());
+        }
+        Ok(Self { bytes: pdf, limits, count: 0 })
+    }
+
+    /// The current revision, including all earlier bytes.
+    pub fn as_bytes(&self) -> &[u8] {
+        &self.bytes
+    }
+
+    /// Consumes the sequence and returns the complete PDF with every revision.
+    pub fn into_bytes(self) -> Vec<u8> {
+        self.bytes
+    }
+
+    /// Fills an existing unsigned approval widget. A refusal leaves the current revision intact.
+    pub fn approve(&mut self, field: &str, details: &Value, signer: &Signer) -> Result<(), String> {
+        if self.count == 8 {
+            return Err("Approval signature budget exceeded".into());
+        }
+        let details = read_signature_details(Some(details))?;
+        if details.certify {
+            return Err("Sequential approvals do not certify the document".into());
+        }
+        let document = load(&self.bytes)?;
+        let (form, field, mut widget) = approval_widget(&document, field)?;
+        let update_form = if self.count == 0 {
+            let mut updated =
+                document.get_dictionary(form).map_err(|_| "Invalid approval form")?.clone();
+            let flags = updated.get(b"SigFlags").and_then(Object::as_i64).unwrap_or(0);
+            updated.set("SigFlags", flags | 3);
+            Some(updated)
+        } else {
+            None
+        };
+        let start = self.bytes.len();
+        let mut incremental = IncrementalDocument::create_from(self.bytes.clone(), document);
+        let signature =
+            incremental.new_document.add_object(signature_placeholder(&details, signer));
+        widget.set("V", signature);
+        incremental.new_document.set_object(field, widget);
+        if let Some(updated) = update_form {
+            incremental.new_document.set_object(form, updated);
+        }
+        let mut next = Vec::with_capacity(start + RESERVED_BYTES * 2 + 4096);
+        incremental.save_to(&mut next).map_err(|_| "Could not write the approval revision")?;
+        if next.len() > self.limits.maximum_response_bytes.min(32 * 1024 * 1024) {
+            return Err("Approval PDF byte budget exceeded".into());
+        }
+        if !next.starts_with(&self.bytes) {
+            return Err("Could not preserve previous PDF revisions".into());
+        }
+        seal_revision(&mut next, start, signer)?;
+        self.bytes = next;
+        self.count += 1;
+        Ok(())
+    }
+}
+
+fn approval_widget(
+    document: &lopdf::Document,
+    name: &str,
+) -> Result<(ObjectId, ObjectId, Dictionary), String> {
+    const INVALID: &str = "An approval needs a unique, unlocked, empty signature field";
+    let form_id = document
+        .catalog()
+        .and_then(|catalog| catalog.get(b"AcroForm"))
+        .and_then(Object::as_reference)
+        .map_err(|_| INVALID)?;
+    let form = document.get_dictionary(form_id).map_err(|_| INVALID)?;
+    if form.has(b"XFA") {
+        return Err(INVALID.into());
+    }
+    let fields =
+        form.get_deref(b"Fields", document).and_then(Object::as_array).map_err(|_| INVALID)?;
+    let mut found = None;
+    for field in fields {
+        let id = field.as_reference().map_err(|_| INVALID)?;
+        let field = document.get_dictionary(id).map_err(|_| INVALID)?;
+        let Ok(label) = field.get(b"T").and_then(lopdf::decode_text_string) else { continue };
+        if label != name {
+            continue;
+        }
+        if found.is_some()
+            || !field.get(b"FT").and_then(Object::as_name).is_ok_and(|kind| kind == b"Sig")
+            || !field.get(b"Subtype").and_then(Object::as_name).is_ok_and(|kind| kind == b"Widget")
+            || field.get(b"V").is_ok_and(|value| !matches!(value, Object::Null))
+            || field.get(b"Ff").and_then(Object::as_i64).is_ok_and(|flags| flags & 1 != 0)
+            || [b"Lock".as_slice(), b"SV", b"Kids", b"Parent", b"AA", b"A"]
+                .iter()
+                .any(|key| field.has(key))
+        {
+            return Err(INVALID.into());
+        }
+        let page = field.get(b"P").and_then(Object::as_reference).map_err(|_| INVALID)?;
+        if !document.get_pages().into_values().any(|id| id == page) {
+            return Err(INVALID.into());
+        }
+        let annotations = document
+            .get_dictionary(page)
+            .and_then(|page| page.get_deref(b"Annots", document))
+            .and_then(Object::as_array)
+            .map_err(|_| INVALID)?;
+        if !annotations.contains(&Object::Reference(id)) {
+            return Err(INVALID.into());
+        }
+        found = Some((form_id, id, field.clone()));
+    }
+    found.ok_or_else(|| INVALID.to_owned())
 }
 
 #[cfg(test)]
@@ -589,6 +767,21 @@ mod tests {
             sign_document(&signed, &details, &signing).unwrap_err(),
             "Signing would invalidate an existing signature"
         );
+        let unsigned = document();
+        for inputs in [
+            &[signed.clone()][..],
+            &[signed.clone(), unsigned.clone()],
+            &[unsigned, signed.clone()],
+        ] {
+            assert_eq!(
+                crate::merge::merge_documents(
+                    inputs,
+                    &crate::Limits { maximum_pages: 8, ..crate::Limits::default() }
+                )
+                .unwrap_err(),
+                "Merging requires unsigned PDFs"
+            );
+        }
         let range = numbers_after(&signed, b"/ByteRange[");
 
         assert_eq!(range.len(), 4);
@@ -629,6 +822,39 @@ mod tests {
         );
 
         assert!(verified.is_ok());
+    }
+
+    #[test]
+    fn two_approval_revisions_keep_both_signed_byte_ranges() {
+        let (_, archive) = archive();
+        let signing = Signer {
+            identity: Identity::from_pkcs12(&archive, PASSPHRASE).unwrap(),
+            location: String::new(),
+            contact: String::new(),
+        };
+        let widget = |name: &str| {
+            json!({
+                "type":"field","properties":{"kind":"signature","name":name,"label":name,
+                "style":{"width":100,"height":24}},"children":[]
+            })
+        };
+        let layout = json!({"type":"document","properties":{},"children":[
+            {"type":"page","properties":{},"children":[widget("One"), widget("Two")]}
+        ]});
+        let unsigned = crate::generate(Some(&layout), None, &LIMITS).unwrap();
+        let mut chain = super::ApprovalChain::new(unsigned.clone(), LIMITS).unwrap();
+        let details = json!({"name":"Approval","reason":"Approve fixture","signingTime":"2026-11-03T12:00:00Z"});
+        chain.approve("One", &details, &signing).unwrap();
+        let first = chain.as_bytes().to_vec();
+        assert!(first.starts_with(&unsigned));
+        assert!(chain.approve("One", &details, &signing).is_err());
+        assert_eq!(chain.as_bytes(), first);
+        chain.approve("Two", &details, &signing).unwrap();
+        assert!(chain.as_bytes().starts_with(&first));
+        let output = chain.into_bytes();
+        assert_eq!(lopdf::Document::load_mem(&output).unwrap().revision_count(), 3);
+        assert!(super::ApprovalChain::new(output.clone(), LIMITS).is_err());
+        assert!(crate::merge::merge_pdf_slices(&[&output], &LIMITS).is_err());
     }
 
     #[test]
@@ -696,5 +922,43 @@ mod tests {
         ));
         assert!(!read(json!({ "name": "A", "reason": "B", "signingTime": "yesterday" })));
         assert!(!read(json!({ "name": "A", "reason": "B" })));
+    }
+
+    #[test]
+    fn a_stamped_signature_carries_the_given_clock() {
+        use std::time::{Duration, SystemTime};
+
+        // 2026-12-01T12:00:00Z
+        let now = SystemTime::UNIX_EPOCH + Duration::from_secs(1_796_126_400);
+        let tolerance = Duration::from_secs(300);
+        let stamp = |mut signature: serde_json::Value| {
+            super::stamp_signing_time(&mut signature, now, tolerance).map(|()| signature)
+        };
+        let moment = |signature: &serde_json::Value| {
+            read_signature_details(Some(signature)).expect("details").signing_time
+        };
+
+        // Absent or near: the given clock is written.
+        for signature in [
+            json!({ "name": "A", "reason": "B" }),
+            json!({ "name": "A", "reason": "B", "signingTime": "2026-12-01T11:55:00Z" }),
+            json!({ "name": "A", "reason": "B", "signingTime": "2026-12-01T13:05:00+01:00" }),
+        ] {
+            let stamped = stamp(signature).expect("stamped");
+
+            assert_eq!(moment(&stamped), time::OffsetDateTime::from(now));
+        }
+
+        // Farther than the tolerance, or not a time at all: refused.
+        for signature in [
+            json!({ "name": "A", "reason": "B", "signingTime": "2026-12-01T11:54:59Z" }),
+            json!({ "name": "A", "reason": "B", "signingTime": "2026-12-01T12:05:01Z" }),
+            json!({ "name": "A", "reason": "B", "signingTime": "2020-01-01" }),
+            json!({ "name": "A", "reason": "B", "signingTime": "yesterday" }),
+            json!({ "name": "A", "reason": "B", "signingTime": 1 }),
+            json!("not an object"),
+        ] {
+            assert!(stamp(signature).is_err());
+        }
     }
 }

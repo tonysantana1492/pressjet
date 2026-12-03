@@ -14,6 +14,9 @@
 - **`pressjet-engine`** is a library and pure computation: it reads no files, opens no sockets,
   starts no threads. `pressjet_engine::run(operation, body, limits, signer)` takes a request body
   and returns bytes or a refusal with a kind (request, document, limit). Fonts are compiled in.
+- **`pressjet-html`** compiles HTML and CSS into the native document tree.
+- **`pressjet`** exposes the in-process Rust SDK.
+- **`pressjet-wasm`** exports the WASI render function used by the browser SDK and playground.
 - **`pressjet-server`** builds the `pressjet` binary: the HTTP server, the worker pool, keys, rate
   limits, metrics and the command line. `pressjet render` and `pressjet check` call the engine
   in the same process, with no server, and print the layout report as text; `pressjet guide`
@@ -62,7 +65,7 @@ tree. A refusal names the failing place as a JSON Pointer.
 **Styles** (`layout/style.rs`) resolve units, expand shorthands and apply inherited values.
 
 **Layout** (`layout/engine.rs`) uses [Taffy](https://github.com/DioxusLabs/taffy) with column direction by default and unrounded coordinates. Text (`layout/text.rs`) is shaped once with
-[rustybuzz](https://github.com/RazrFalcon/rustybuzz) and broken into lines once per width.
+[HarfRust](https://github.com/harfbuzz/harfrust) and broken into lines once per width.
 
 **Pagination** (`layout/paginate.rs`) lays the remaining content out without a height limit, cuts it
 at the page bottom, lays the part above the cut out again at the real height, and continues with

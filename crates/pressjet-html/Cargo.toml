@@ -20,5 +20,9 @@ resvg = { version = "0.50", default-features = false }
 serde_json.workspace = true
 simplecss = "0.2"
 
+# WebAssembly has a fixed stack that a growth library cannot measure; see build.rs.
+[target.'cfg(not(target_family = "wasm"))'.dependencies]
+stacker = "0.1"
+
 [lints]
 workspace = true

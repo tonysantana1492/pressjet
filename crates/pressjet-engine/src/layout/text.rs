@@ -1,6 +1,6 @@
 //! Text shaping and line breaking.
 //!
-//! A text block is shaped once with rustybuzz; breaking it into lines for a given width is then a
+//! A text block is shaped once with HarfRust; breaking it into lines for a given width is then a
 //! walk over the shaped glyphs. Lines break at Unicode line-break opportunities, first fit, and a
 //! word wider than the line breaks between its characters. The tallest run sets the line
 //! height, and the baseline sits half the leading and one ascent below the top, as in CSS.
@@ -32,6 +32,7 @@ pub struct Span {
     pub background: Option<Color>,
     pub decoration: Decoration,
     pub href: Option<Rc<str>>,
+    pub lang: Option<Rc<str>>,
 }
 
 /// Lines drawn with the text, as CSS `text-decoration-line`.
@@ -80,6 +81,13 @@ pub struct Shaped {
     pub runs: Vec<Run>,
     breaks: Vec<Break>,
     paragraphs: Vec<unicode_bidi::ParagraphInfo>,
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct FloatExclusion {
+    pub left: bool,
+    pub width: f32,
+    pub height: f32,
 }
 
 #[derive(Clone, Debug)]
@@ -239,16 +247,28 @@ impl Shaped {
 
     /// Breaks the text into lines no wider than `width` and positions them.
     pub fn lines(&self, width: f32, align: TextAlign) -> Vec<Line> {
+        self.lines_with_float(width, align, None)
+    }
+
+    pub(super) fn lines_with_float(
+        &self,
+        width: f32,
+        align: TextAlign,
+        float: Option<FloatExclusion>,
+    ) -> Vec<Line> {
         if self.runs.is_empty() {
             return Vec::new();
         }
 
-        let limit = width + 0.01;
+        let float = float.filter(|_| width.is_finite() && width > 0.0);
+        let mut y = float.filter(|float| float.width >= width).map_or(0.0, |float| float.height);
         let mut lines = Vec::new();
         let mut start = 0;
         let mut next_break = 0;
 
         while start < self.glyphs.len() {
+            let inset = float.filter(|float| y < float.height).map_or(0.0, |float| float.width);
+            let limit = width - inset + 0.01;
             let (mut end, mut inked, mut broken_word, mut hyphen) =
                 self.choose_break(start, limit, &mut next_break);
             let mut reshaped = self.reshape_at_breaks(start..end);
@@ -297,8 +317,8 @@ impl Shaped {
             lines.push(Line {
                 glyphs: start..end,
                 reshaped: reshaped.map(Rc::new),
-                x: 0.0,
-                y: 0.0,
+                x: float.filter(|float| float.left).map_or(0.0, |_| inset),
+                y,
                 width: inked,
                 height,
                 ascent,
@@ -306,17 +326,16 @@ impl Shaped {
                 broken_word,
                 hyphen,
             });
+            y += height;
             start = end;
         }
 
-        let mut y = 0.0;
         let count = lines.len();
 
         for (index, line) in lines.iter_mut().enumerate() {
-            let free = (width - line.width).max(0.0);
-
-            line.y = y;
-            y += line.height;
+            let inset =
+                float.filter(|float| line.y < float.height).map_or(0.0, |float| float.width);
+            let free = (width - inset - line.width).max(0.0);
 
             if !width.is_finite() {
                 continue;
@@ -324,8 +343,8 @@ impl Shaped {
 
             match align {
                 TextAlign::Left => {}
-                TextAlign::Center => line.x = free * 0.5,
-                TextAlign::Right => line.x = free,
+                TextAlign::Center => line.x += free * 0.5,
+                TextAlign::Right => line.x += free,
                 TextAlign::Justify => {
                     let ends_paragraph = index + 1 == count || self.ends_with_newline(&line.glyphs);
                     let (glyphs, _, range) = line.content(self);
@@ -633,6 +652,7 @@ mod tests {
             line_height: None,
             background: None,
             href: None,
+            lang: None,
         }])
     }
 
@@ -647,6 +667,27 @@ mod tests {
                 shaped.text[start..end].trim_end().to_owned()
             })
             .collect()
+    }
+
+    #[test]
+    fn a_float_narrows_only_the_lines_above_its_bottom() {
+        let sample = shaped(
+            "one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen",
+        );
+        for left in [true, false] {
+            let float = super::FloatExclusion { left, width: 45.0, height: 26.0 };
+            let lines = sample.lines_with_float(105.0, TextAlign::Left, Some(float));
+            let before: Vec<_> = lines.iter().filter(|line| line.y < float.height).collect();
+            let after: Vec<_> = lines.iter().filter(|line| line.y >= float.height).collect();
+            assert!(!before.is_empty() && !after.is_empty());
+            assert!(
+                before
+                    .iter()
+                    .all(|line| line.width <= 60.01 && line.x == if left { 45.0 } else { 0.0 })
+            );
+            assert!(after.iter().any(|line| line.width > 60.01));
+            assert!(after.iter().all(|line| line.x == 0.0));
+        }
     }
 
     #[test]

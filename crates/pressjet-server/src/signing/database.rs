@@ -165,7 +165,8 @@ async fn create_artifacts(
         STANDARD.encode(pdf),
     ]);
     let body = serde_json::to_vec(&body)?;
-    let result = worker_job(pool, Operation::SealSigning, &project, body.into())
+    // Sealing stamps no verification code.
+    let result = worker_job(pool, Operation::SealSigning, &project, false, body.into())
         .await
         .map_err(|failure| format!("closing job failed ({})", failure.code))?;
     let (evidence, pdf) = unbundle(result).ok_or("invalid closing worker result")?;

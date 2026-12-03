@@ -11,10 +11,11 @@ use crate::layout::{check, generate};
 use crate::limits::Limits;
 use crate::merge::{merge_documents, read_pdf_list};
 use crate::operation::Operation;
+use crate::overlay::overlay_pdf;
 use crate::raster::rasterize;
 use crate::sign::{Signer, sign_pdf};
 
-const REQUEST_KEYS: [&str; 12] = [
+const REQUEST_KEYS: [&str; 14] = [
     "version",
     "layout",
     "fonts",
@@ -24,9 +25,11 @@ const REQUEST_KEYS: [&str; 12] = [
     "appendPdfs",
     "pdfs",
     "pdf",
+    "marks",
     "signature",
     "code",
     "publicKey",
+    "keyScope",
 ];
 
 const PROTOCOL_VERSION: f64 = 1.0;
@@ -46,8 +49,9 @@ pub fn run(
         Operation::PrepareSigning => return crate::signing_flow::prepare(body, limits),
         Operation::SealSigning => {
             let signer = signer.ok_or_else(|| Error::request("No signing certificate"))?;
-            return crate::signing_flow::seal(body, signer).map_err(Error::from_reason);
+            return crate::signing_flow::seal(body, signer, limits).map_err(Error::from_reason);
         }
+        Operation::Signing => return Err(Error::request("Signing jobs need a key ring")),
         _ => {}
     }
 
@@ -67,6 +71,13 @@ pub fn check_and_generate(
     let fields = request_fields(request)?;
     crate::layout::checked_pdf(fields.get("layout"), fields.get("fonts"), limits, trace)
         .map_err(Error::from_reason)
+}
+
+/// Generates a PDF from a parsed versioned request. Generation-only clients can omit
+/// the sign, rasterize and merge implementations from their linked module.
+pub fn generate_request(request: &Value, limits: &Limits) -> Result<Vec<u8>, Error> {
+    let fields = request_fields(request)?;
+    generate(fields.get("layout"), fields.get("fonts"), limits).map_err(Error::from_reason)
 }
 
 fn request_fields(request: &Value) -> Result<&serde_json::Map<String, Value>, Error> {
@@ -93,11 +104,20 @@ fn render(
     signer: Option<&Signer>,
 ) -> Result<Vec<u8>, String> {
     match operation {
-        Operation::TemplateRender | Operation::PrepareSigning | Operation::SealSigning => {
+        Operation::TemplateRender
+        | Operation::PrepareSigning
+        | Operation::SealSigning
+        | Operation::Signing => {
             unreachable!("handled before reading the native request")
         }
         Operation::Draw => draw_flow(fields.get("flow"), fields.get("appendPdfs"), limits),
         Operation::Merge => merge_documents(&read_pdf_list(fields.get("pdfs"), limits)?, limits),
+        Operation::Overlay => {
+            let pdf = decode_base64(fields.get("pdf"))?;
+            overlay_pdf(&pdf, fields.get("marks"), limits, |layout| {
+                generate(Some(layout), fields.get("fonts"), limits)
+            })
+        }
         Operation::Sign => {
             let signing = signer.ok_or("No signing certificate")?;
             let pdf = decode_base64(fields.get("pdf"))?;
@@ -117,8 +137,19 @@ fn render(
                 .and_then(Value::as_str)
                 .ok_or("Send the scanned code as \"code\"")?;
             let key = fields.get("publicKey").and_then(Value::as_str);
+            let scope = match fields.get("keyScope") {
+                None => None,
+                Some(scope) => Some(
+                    scope
+                        .as_str()
+                        .filter(|scope| {
+                            scope.len() == 16 && scope.bytes().all(|byte| byte.is_ascii_hexdigit())
+                        })
+                        .ok_or("keyScope is the 16 hexadecimal digits of a key scope")?,
+                ),
+            };
 
-            Ok(crate::verification::verify(code, key, fields.get("layout"))
+            Ok(crate::verification::verify_with_key_scope(code, key, fields.get("layout"), scope)
                 .to_string()
                 .into_bytes())
         }

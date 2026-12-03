@@ -4,14 +4,22 @@ declare(strict_types=1);
 
 namespace Pressjet;
 
-/** An interactive text field or checkbox, placed directly on a page. */
+/** An interactive PDF form field, placed directly on a page. */
 final class Field extends Node
 {
-    public const PROPERTIES = ['kind', 'name', 'label', 'style', 'value', 'readOnly', 'required'];
+    public const PROPERTIES = [
+        'kind', 'name', 'label', 'style', 'value', 'readOnly', 'required',
+        'defaultValue', 'option', 'optionLabel', 'options', 'multiple', 'tabIndex', 'break', 'appearance',
+    ];
 
     /** @param array<mixed> $properties */
     public function __construct(array $properties)
     {
+        // The schema accepts an empty appearance object.
+        if (isset($properties['appearance']) && is_array($properties['appearance'])) {
+            $properties['appearance'] = (object) $properties['appearance'];
+        }
+
         parent::__construct('field', self::properties('field', $properties, self::PROPERTIES), []);
     }
 }

@@ -87,3 +87,35 @@ func ExampleIsRetryable() {
 	fmt.Println(pressjet.IsRetryable(err), err)
 	// Output: true Busy (server_busy, request r1)
 }
+
+// A signing flow over your own storage: prepare, open, then show the first signer their view.
+func ExampleSigning_Open() {
+	ctx := context.Background()
+	client := pressjet.NewClient()
+	signing := client.Signing()
+
+	pdf, _ := os.ReadFile("agreement.pdf")
+	revision, err := signing.PreparePDF(ctx, pdf, []pressjet.FieldInput{
+		{Role: "cliente", Mark: "signature", Page: 1, X: 72, Y: 600, Width: 180, Height: 48},
+	})
+	if err != nil {
+		return
+	}
+	opened, err := signing.Open(ctx, pressjet.OpenRequest{Revision: revision, Recipients: []string{"ana@example.com"}})
+	if err != nil {
+		var problem *pressjet.Error
+		if errors.As(err, &problem) && problem.Code == pressjet.CodeSignerCountInvalid {
+			var most int
+			_ = json.Unmarshal(problem.Extensions["max"], &most)
+			fmt.Println("at most", most, "signers")
+		}
+		return
+	}
+	// Store opened.Envelope and opened.Events in one transaction, then perform the effects.
+	for _, effect := range opened.Effects {
+		if effect.Kind == "invite" {
+			view, _ := signing.View(ctx, opened.Envelope, effect.Token)
+			fmt.Println(view.Role, view.Status)
+		}
+	}
+}

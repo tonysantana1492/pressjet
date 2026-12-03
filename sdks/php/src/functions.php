@@ -153,7 +153,29 @@ function page(array $properties, mixed ...$children): Page
 /**
  * Adds an interactive field directly to a page.
  *
- * @param array{kind: 'text'|'checkbox', name: string, label: string, style: array{width: int|float, height: int|float, ...}, value?: string|bool, readOnly?: bool, required?: bool} $properties
+ * @param array{
+ *     kind: 'text'|'multiline'|'checkbox'|'radio'|'dropdown'|'listbox'|'signature',
+ *     name: string,
+ *     label: string,
+ *     style: array{width: int|float, height: int|float, ...},
+ *     value?: string|bool|list<string>,
+ *     defaultValue?: string|bool|list<string>,
+ *     readOnly?: bool,
+ *     required?: bool,
+ *     option?: string,
+ *     optionLabel?: string,
+ *     options?: list<string|array{value: string, label: string}>,
+ *     multiple?: bool,
+ *     tabIndex?: int,
+ *     break?: bool,
+ *     appearance?: array{
+ *         fontSize?: int|float,
+ *         borderWidth?: int|float,
+ *         backgroundColor?: array{int|float, int|float, int|float},
+ *         borderColor?: array{int|float, int|float, int|float},
+ *         textColor?: array{int|float, int|float, int|float}
+ *     }
+ * } $properties
  */
 function field(array $properties): Field
 {
@@ -249,6 +271,13 @@ function field(array $properties): Field
  *     keepWithNext?: bool|null,
  *     role?: 'heading'|'paragraph'|'list'|'listItem'|'label'|'listBody'|'table'|'tableHead'|'tableBody'|'row'|'headerCell'|'cell'|'figure'|'caption'|'section'|'quote'|'artifact'|null,
  *     level?: int|null,
+ *     tableColumns?: list<int|float|string>|null,
+ *     lang?: string|null,
+ *     headerScope?: 'row'|'column'|'both'|null,
+ *     columnSpan?: int|null,
+ *     rowSpan?: int|null,
+ *     tableHeaderId?: string|null,
+ *     headers?: list<string>|null,
  *     alt?: string|null,
  *     id?: string|null,
  * } $properties `fixed` repeats the node on every page its parent spans (`hideOnFirstPage`
@@ -352,10 +381,17 @@ function view(array $properties, mixed ...$children): View
  *     break?: bool|null,
  *     pageNumberText?: string|null,
  *     href?: string|null,
+ *     floatExclusion?: array{side: 'left'|'right', width: int|float, height: int|float}|null,
  *     keepWithNext?: bool|null,
  *     keepTogether?: bool|null,
  *     role?: 'heading'|'paragraph'|'list'|'listItem'|'label'|'listBody'|'table'|'tableHead'|'tableBody'|'row'|'headerCell'|'cell'|'figure'|'caption'|'section'|'quote'|'artifact'|null,
  *     level?: int|null,
+ *     lang?: string|null,
+ *     headerScope?: 'row'|'column'|'both'|null,
+ *     columnSpan?: int|null,
+ *     rowSpan?: int|null,
+ *     tableHeaderId?: string|null,
+ *     headers?: list<string>|null,
  *     alt?: string|null,
  *     id?: string|null,
  * } $properties `keepWithNext` allows no page break before the next node, `keepTogether`
@@ -471,6 +507,7 @@ function image(
     ?string $id = null,
     ?bool $hideOnFirstPage = null,
     ?bool $inlineBaseline = null,
+    ?string $href = null,
 ): Image {
     return new Image(
         src: $src,
@@ -485,6 +522,7 @@ function image(
         id: $id,
         hideOnFirstPage: $hideOnFirstPage,
         inlineBaseline: $inlineBaseline,
+        href: $href,
     );
 }
 

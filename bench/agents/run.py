@@ -331,6 +331,13 @@ def main() -> int:
         return 1
 
     out = HERE / "results" / options.name
+    out.mkdir(parents=True, exist_ok=True)
+    # Multiple batches and resumed runs can contribute to the same study.
+    revision = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
+    provenance = {"commit": revision, "command": ["python3", "bench/agents/run.py", *sys.argv[1:]],
+                  "python": sys.version.split()[0]}
+    with (out / "invocations.jsonl").open("a") as history:
+        history.write(json.dumps(provenance) + "\n")
     options.tools = options.work / "tools"
     options.tools.mkdir(parents=True, exist_ok=True)
     if options.matched:

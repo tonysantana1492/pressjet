@@ -9,6 +9,7 @@
     <meta name="robots" content="index, follow, max-image-preview:large" />
     <link rel="canonical" href="https://pressjet.dev/html-to-pdf/" />
     <link rel="icon" href="../pressjet-icon.svg" />
+    <link rel="preload" href="../assets/fonts/Geist-Variable.woff2" as="font" type="font/woff2" crossorigin />
     <link rel="stylesheet" href="../assets/site.css" />
     <link rel="stylesheet" href="../assets/code.css" />
     <meta property="og:type" content="website" />
@@ -34,18 +35,23 @@
       }
     </script>
   </head>
-  <body>
-    <header>
-      <div class="wrap">
-        <a class="brand" href="../"><img src="../pressjet-icon.svg" alt="" />Pressjet</a>
-        <nav aria-label="Navigation">
-          <a href="../#benchmarks">Benchmarks</a>
-          <a href="../blog/">Blog</a>
-          <a href="../beta.html">Install beta</a>
-        </nav>
+  <body data-nav="">
+    <!-- site-header -->
+    <a class="skip" href="#main">Skip to content</a>
+    <header class="site-header">
+      <div class="bar">
+        <a class="brand" href="../"><img src="../pressjet-icon.svg" alt="" width="34" height="34" />PressJet</a>
+        <nav class="site-nav" aria-label="Main"><a href="../benchmarks/">Benchmarks</a><a href="../use-cases/">Use cases</a><a href="../features/">Features</a><a href="../signing/">Signing</a><a href="../playground/">Playground</a><a href="../docs/">Docs</a><a href="../blog/">Blog</a></nav>
+        <div class="header-actions">
+          <a class="gh" href="https://github.com/tonysantana1492/pressjet">GitHub<span class="ext" aria-hidden="true"></span></a>
+          <a class="btn ink sm" href="../get-started/">Get started</a>
+          <button class="menu-toggle" type="button" aria-expanded="false" aria-controls="mobile-menu" aria-label="Open menu"><svg class="open" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg><svg class="close" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+        </div>
       </div>
+      <nav class="mobile-menu" id="mobile-menu" aria-label="Main menu" hidden><a class="item" href="../benchmarks/">Benchmarks</a><a class="item" href="../use-cases/">Use cases</a><a class="item" href="../features/">Features</a><a class="item" href="../signing/">Signing</a><a class="item" href="../playground/">Playground</a><a class="item" href="../docs/">Docs</a><a class="item" href="../blog/">Blog</a><div class="row"><a class="btn sm" href="https://github.com/tonysantana1492/pressjet">GitHub<span class="ext" aria-hidden="true"></span></a><a class="btn sm" href="../beta.html">Install beta</a></div></nav>
     </header>
-    <main class="wrap">
+    <!-- /site-header -->
+    <main id="main" class="wrap">
       <section class="hero guide-hero">
         <div>
           <nav class="guide-breadcrumb micro" aria-label="Breadcrumb">
@@ -76,7 +82,7 @@
     "html": "&lt;style&gt;@page { size: A4 }&lt;/style&gt;&lt;h1&gt;Invoice 42&lt;/h1&gt;"
   }' \
   --output invoice.pdf</code></pre>
-            <a href="https://github.com/tonysantana1492/pressjet/blob/main/docs/html.md">Read the HTML API guide ↗</a>
+            <a href="../docs/html/">Read the HTML API guide<span class="ext" aria-hidden="true"></span></a>
           </article>
           <article class="panel">
             <h3>Render a local file</h3>
@@ -92,26 +98,32 @@
           <article class="panel">
             <h3>Page sizes, breaks and tables</h3>
             <p>Use <code>@page</code> for page size and margins, CSS page breaks to keep sections together, and <code>&lt;thead&gt;</code> for repeated table headings. Supply images and fonts with the request. Render dynamic content before sending the HTML.</p>
-            <a href="https://github.com/tonysantana1492/pressjet/blob/main/docs/html.md#what-the-compiler-reads">See supported print CSS ↗</a>
+            <a href="../docs/html/#what-the-compiler-reads">See supported print CSS<span class="ext" aria-hidden="true"></span></a>
           </article>
           <article class="panel">
             <h3>Compare a real invoice</h3>
             <p>Inspect the same invoice in HTML and native JSON, or see how pagination and text carried over from Gotenberg in the lease tests.</p>
-            <a href="../#formats">Compare HTML and JSON</a> · <a href="../blog/migrate-one-invoice.html">Read the migration guide</a>
+            <a href="../playground/">Compare HTML and JSON</a> · <a href="../blog/migrate-one-invoice.html">Read the migration guide</a>
           </article>
         </div>
       </section>
     </main>
+    <!-- site-footer -->
     <footer class="site-footer">
-      <div class="wrap footer-layout">
-        <a class="brand" href="../"><img src="../pressjet-icon.svg" alt="" />Pressjet</a>
-        <nav class="footer-links" aria-label="Footer">
-          <a href="../#benchmarks">Benchmarks</a>
-          <a href="../digital-signatures/">Digital signatures</a>
-          <a href="../blog/">Blog</a>
-          <a href="../beta.html">Install beta</a>
-        </nav>
+      <div class="wrap">
+        <div class="footer-cols">
+          <div class="footer-about">
+            <a class="brand" href="../"><img src="../pressjet-icon.svg" alt="" width="30" height="30" />PressJet</a>
+            <span>A self-hosted engine that turns JSON and HTML into signed, accessible PDFs.</span>
+          </div>
+          <nav aria-label="Product"><b>Product</b><a href="../features/">Features</a><a href="../signing/">Signing</a><a href="../benchmarks/">Benchmarks</a><a href="../playground/">Playground</a><a href="../template-builder/">Template builder</a></nav>
+          <nav aria-label="Developers"><b>Developers</b><a href="../get-started/">Get started</a><a href="../beta.html">Install beta</a><a href="../docs/">Docs</a><a href="../html-to-pdf/">HTML to PDF</a><a href="https://github.com/tonysantana1492/pressjet">GitHub</a></nav>
+          <nav aria-label="Learn"><b>Learn</b><a href="../use-cases/">Use cases</a><a href="../digital-signatures/">Digital signatures</a><a href="../blog/">Blog</a><a href="https://github.com/sponsors/tonysantana1492">Sponsor</a></nav>
+        </div>
+        <div class="footer-base"><span>© 2026 Tony Santana. PressJet is a project by Tony Santana.</span><a href="../assets/NOTICES.txt">Logo and font notices</a></div>
       </div>
     </footer>
+    <!-- /site-footer -->
+    <script type="module" src="../assets/common.js"></script>
   </body>
 </html>
