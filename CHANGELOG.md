@@ -8,6 +8,7 @@ All notable changes are listed here. The format follows
 
 ### Added
 
+- Deploy the PDF API or the PDF API with a temporary signing demo to Vercel.
 - Add native SVG artwork using basic vector shapes, paths and solid paints.
 - Wrap the next ordinary HTML paragraph around one explicitly sized left or right float.
 - Render supported react-pdf components directly with `@pressjet/wasm/react-pdf`.

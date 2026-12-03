@@ -14,10 +14,99 @@ docker run -d --name pressjet -p 127.0.0.1:8080:8080 \
   ghcr.io/tonysantana1492/pressjet:0.1.0-beta.7
 ```
 
-`GET /health` answers `{"status":"ok"}`; the image's `HEALTHCHECK` uses `pressjet healthcheck`, so
-it works without a shell. `GET /v1/info` lists the operations, fonts and limits the server offers.
+`GET /health` returns `200` with `status` set to `ok`. The image's `HEALTHCHECK` uses
+`pressjet healthcheck` and works without a shell. `GET /v1/info` lists the operations, fonts and
+limits the server offers.
 
 Examples for Docker Compose and Kubernetes are in [deploy/](../deploy).
+
+## Deploy to Vercel
+
+Use **Deploy with Vercel** to copy the repository to your Git account. For an existing fork, import
+it as a new Vercel project and keep the root directory at the repository root.
+[Pressjet README](https://github.com/tonysantana1492/pressjet#self-hosting)
+
+Vercel builds the existing `Dockerfile` with its Container Runtime, available in beta on all plans.
+Vercel Hobby is free within its included quotas for personal, non-commercial projects. On Hobby, copy
+the repository to a personal Git account. Commercial deployments on Vercel require Pro or Enterprise.
+[Container Runtime](https://vercel.com/docs/functions/runtimes/container) ·
+[Hobby plan](https://vercel.com/docs/plans/hobby) ·
+[Git repository limits](https://vercel.com/docs/limits#connecting-a-project-to-a-git-repository) ·
+[Commercial use](https://vercel.com/docs/limits/fair-use-guidelines#commercial-usage)
+
+1. Generate a secret with `openssl rand -hex 32` and save it in Vercel as `PRESSJET_API_KEY`.
+2. Keep `PORT` at `8080` so Vercel sends requests to the port exposed by the container. The button
+   fills in this value. Set it manually when importing a fork.
+3. Deploy and use the HTTPS deployment URL as the base URL in your backend or Pressjet SDK.
+
+After deployment, check the API and render a PDF. Set `PRESSJET_API_KEY` in your terminal to the
+same secret you saved in Vercel before running these commands.
+
+```bash
+PRESSJET_URL=https://your-project.vercel.app
+curl -fsS "$PRESSJET_URL/health"
+curl -fsS "$PRESSJET_URL/v1/html" \
+  -H "Authorization: Bearer $PRESSJET_API_KEY" -H 'Content-Type: application/json' \
+  -d '{"version":1,"html":"<p>Hello from Pressjet</p>"}' -o pressjet.pdf
+```
+
+Vercel Functions apply request size, response size, and duration limits in addition to Pressjet's
+own settings. Plan for a 4.5 MB request limit and a 4.5 MB limit for non-streamed responses. Cache
+entries and rate limits are local to each autoscaled instance. [Vercel Functions limits](https://vercel.com/docs/functions/limitations)
+
+## Deploy the signing demo to Vercel
+
+This button deploys the entire PDF API and the two-recipient signing workflow in one Vercel
+project. Both use the same base URL and API key. The image uses Pressjet Beta 7 and starts the
+sender dashboard, signing worker and a private, temporary PostgreSQL database. It creates a
+test certificate at startup for both the signing workflow and direct PDF signing through
+`POST /v1/sign`. [Deploy the PDF API and signing demo to Vercel](https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2Ftonysantana1492%2Fpressjet&root-directory=deploy%2Fvercel-signing-demo&project-name=pressjet-signing-demo&env=PRESSJET_API_KEY%2CPORT&envDefaults=%7B%22PORT%22%3A%228080%22%7D&envDescription=Generate%20a%20demo%20key%20with%20openssl%20rand%20-hex%2032%20and%20leave%20PORT%20set%20to%208080.%20This%20demo%20clears%20all%20documents%20on%20restart.&envLink=https%3A%2F%2Fgithub.com%2Ftonysantana1492%2Fpressjet%2Fblob%2Fmain%2Fdocs%2Fself-hosting.md%23deploy-the-signing-demo-to-vercel)
+
+**Temporary data.** Use fictitious recipients and sample documents. The database, invitations,
+signatures, PDFs and evidence disappear when Vercel stops, replaces or restarts the instance.
+Requests routed to a different instance have their own separate state. Try the flow from the
+production URL in one sitting and download the files you want to keep.
+[Use your own database for signing](#use-your-own-database-for-signing) ·
+[Vercel instance lifecycle](https://vercel.com/docs/functions/runtimes/container#scale-in-behavior)
+
+1. In Vercel, set `PRESSJET_API_KEY` to the output of `openssl rand -hex 32` and leave `PORT`
+   at `8080`. For a manual import, set Root Directory to `deploy/vercel-signing-demo`.
+2. Use the deployment URL as the PDF API base URL. Check `GET /health` and `GET /v1/info`,
+   then try the [PDF rendering example](#deploy-to-vercel). To use the signing workflow, open
+   the same URL in your browser and choose **Use a project API key**. Enter the key you set in Vercel.
+3. Prepare the sample agreement with two distinct test addresses, such as `client@example.test`
+   and `company@example.test`. Review the preview and send it for signature.
+4. Open or copy the first invitation from the dashboard. Sign with a test name, return to the
+   dashboard, and open the second invitation when it appears. Demo invitations are shared manually.
+5. After the second acceptance, download the signed PDF and evidence from the dashboard.
+
+## Use your own database for signing
+
+The [stateless signing API](signing-library.md) lets your application store the envelope in its
+own database and send the invitations. PressJet validates invitation tokens, enforces the signing
+order, and seals the PDF with signed evidence.
+
+### Use the built-in signing panel
+
+Keep your application database and sign-in system. Your backend checks the sender’s project
+permissions, then calls the signing API with a project secret key. To open the built-in panel
+from your application, call `POST /v1/signing/panel-links` and send the browser to the returned
+short-lived URL. You can also call the signing API from your own sender and signer interfaces.
+[Open the panel from your application](https://github.com/tonysantana1492/pressjet/blob/main/docs/signing.md#open-the-panel-from-your-application) ·
+[Build your own interface](https://github.com/tonysantana1492/pressjet/blob/main/docs/signing.md#bring-your-own-interface)
+
+PressJet authorizes each recipient through their invitation token, enforces signing order and
+records consent against the exact PDF version the recipient reviewed. The signing worker seals
+the final PDF with the configured PKCS#12 identity and publishes it with cryptographically
+signed evidence. Your backend can keep the envelope ID with its own records and retrieve both
+files from the signing API. [Signing endpoints](https://github.com/tonysantana1492/pressjet/blob/main/docs/signing.md#http-entry-points)
+
+For persistent signing, point `pressjet signing serve` and `pressjet signing worker` at the
+same PostgreSQL database you manage using `PRESSJET_SIGNING_DATABASE_URL`. Use a dedicated
+database on persistent storage for envelopes, invitations, consent records, PDFs and evidence.
+Keep `PRESSJET_SIGNING_LINK_SECRET` and the worker’s signing identity stable across restarts.
+The current self-hosted pilot connects to PostgreSQL over loopback or a Unix socket.
+[Start the self-hosted pilot](https://github.com/tonysantana1492/pressjet/blob/main/docs/signing.md#start-the-pilot)
 
 ## API keys
 
