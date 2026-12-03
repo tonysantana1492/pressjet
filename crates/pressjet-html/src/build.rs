@@ -685,7 +685,8 @@ pub struct Context<'a> {
     pub labels: HashMap<&'a str, String>,
     pub anchor_ids: HashMap<&'a str, usize>,
     pub placed_floats: HashSet<usize>,
-    pub svg_pixels_remaining: u32,
+    /// The document's inline SVGs, each rasterised once.
+    pub svg_rasters: crate::svg::Rasters<'a>,
     /// For each element, how many of its earlier siblings are list items; counted when the
     /// first list item is numbered.
     pub list_items_before: OnceCell<Vec<usize>>,
@@ -1083,7 +1084,7 @@ pub fn discard_quirky_top_margins(
     }
 }
 
-impl Context<'_> {
+impl<'a> Context<'a> {
     fn style_of(&self, index: usize) -> &Computed {
         &self.computed[index]
     }
@@ -1731,12 +1732,12 @@ impl Context<'_> {
     }
 
     fn image(&mut self, index: usize) -> Option<Value> {
-        let element = &self.elements[index];
+        let element: &'a Element = &self.elements[index];
         let svg = if let Some(markup) = &element.svg {
             let rendered = markup
                 .as_deref()
                 .map_err(|reason| *reason)
-                .and_then(|value| crate::svg::rasterize(value, &mut self.svg_pixels_remaining));
+                .and_then(|value| self.svg_rasters.place(value));
             match rendered {
                 Ok(image) => Some(image),
                 Err(message) => {

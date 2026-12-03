@@ -1,11 +1,97 @@
 //! Turn a self-contained inline SVG into an image for the native layout.
+use std::collections::HashMap;
+
 use base64::{Engine, engine::general_purpose::STANDARD};
 use resvg::{tiny_skia, usvg};
 
-pub(crate) fn rasterize(
-    markup: &str,
-    remaining: &mut u32,
-) -> Result<(String, f32, f32), &'static str> {
+use crate::dom::Element;
+
+/// The pixels a document's inline SVGs may be drawn with, all distinct images together.
+pub(crate) const PIXELS: u32 = 8_000_000;
+
+/// The bytes of PNG text a document's inline SVG placements may copy into the tree, all
+/// placements together. A raster's base64 PNG is at most 4/3 of 4 bytes per pixel, one per row
+/// and a fixed header, so 8 bytes per pixel of [`PIXELS`] holds the PNG text of the pixel budget
+/// drawn in full: what charging every placement its pixels let a document place.
+pub(crate) const PLACED_BYTES: usize = 8 * PIXELS as usize;
+
+/// A rasterised SVG: its PNG in base64, and its width and height in points.
+type Raster = (String, f32, f32);
+
+/// A document's inline SVGs, each rasterised once however often it is placed.
+///
+/// The raster depends on the markup alone: [`rasterize`] reads nothing else (fixed options, no
+/// fonts, no external resources, no inherited style), so equal markup gives an equal image and
+/// the markup is the key. Rasterising charges [`PIXELS`] once per distinct image; every placement
+/// copies the PNG text into the tree and charges [`PLACED_BYTES`] for that copy.
+pub(crate) struct Rasters<'a> {
+    /// The placements still to come of each markup that occurs more than once, and its raster
+    /// once drawn; the last placement takes the raster instead of copying it.
+    repeated: HashMap<&'a str, (usize, Option<Raster>)>,
+    pixels_remaining: u32,
+    placed_bytes_remaining: usize,
+}
+
+impl<'a> Rasters<'a> {
+    pub fn new(elements: &'a [Element]) -> Self {
+        let mut repeated: HashMap<&'a str, (usize, Option<Raster>)> = HashMap::new();
+
+        for element in elements {
+            if let Some(Ok(markup)) = &element.svg {
+                repeated.entry(markup.as_str()).or_default().0 += 1;
+            }
+        }
+        repeated.retain(|_, (placements, _)| *placements > 1);
+
+        Rasters { repeated, pixels_remaining: PIXELS, placed_bytes_remaining: PLACED_BYTES }
+    }
+
+    /// The image for one placement of `markup`.
+    pub fn place(&mut self, markup: &'a str) -> Result<Raster, &'static str> {
+        let Some((placements, cached)) = self.repeated.get_mut(markup) else {
+            let raster = rasterize(markup, &mut self.pixels_remaining)?;
+            charge(&mut self.placed_bytes_remaining, &raster)?;
+            return Ok(raster);
+        };
+        // A placement beyond those counted finds no raster and draws the image again, charged again.
+        let raster = match cached.take() {
+            Some(raster) => raster,
+            None => rasterize(markup, &mut self.pixels_remaining)?,
+        };
+
+        *placements = placements.saturating_sub(1);
+        // The last placement takes the raster; the others copy it once their copy is charged.
+        if *placements == 0 {
+            charge(&mut self.placed_bytes_remaining, &raster)?;
+            return Ok(raster);
+        }
+        let placed = charge(&mut self.placed_bytes_remaining, &raster).map(|()| raster.clone());
+        *cached = Some(raster);
+        placed
+    }
+}
+
+fn charge(remaining: &mut usize, (png, _, _): &Raster) -> Result<(), &'static str> {
+    *remaining = remaining
+        .checked_sub(png.len())
+        .ok_or("Inline SVGs exceed the document image size limit")?;
+    Ok(())
+}
+
+#[cfg(test)]
+thread_local! {
+    static RASTERISED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// The inline SVGs rasterised on this thread since the last call.
+#[cfg(test)]
+pub(crate) fn take_rasterised() -> usize {
+    RASTERISED.with(|counted| counted.replace(0))
+}
+
+fn rasterize(markup: &str, remaining: &mut u32) -> Result<(String, f32, f32), &'static str> {
+    #[cfg(test)]
+    RASTERISED.with(|counted| counted.set(counted.get() + 1));
     let options = usvg::Options {
         image_href_resolver: usvg::ImageHrefResolver {
             resolve_data: Box::new(|_, _, _| None),

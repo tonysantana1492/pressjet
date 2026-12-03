@@ -51,6 +51,12 @@ use crate::build::{Computed, Context};
 use crate::css::{Declared, Length};
 pub use crate::diagnostics::{Diagnostic, Diagnostics, Severity};
 
+thread_local! {
+    /// The user-agent sheet, parsed once per thread. It is the constant [`css::USER_AGENT`] and
+    /// nothing else: no request changes it.
+    static USER_AGENT: StyleSheet<'static> = StyleSheet::parse(css::USER_AGENT);
+}
+
 /// The keys an HTML request may carry.
 pub const REQUEST_KEYS: [&str; 15] = [
     "version",
@@ -272,10 +278,11 @@ fn compile_within(
     let mut before: Vec<HashMap<String, Declared>> = vec![HashMap::new(); elements.len()];
     let mut after: Vec<HashMap<String, Declared>> = vec![HashMap::new(); elements.len()];
     let mut order = 0;
-    let user_agent = StyleSheet::parse(css::USER_AGENT);
     let element_index = css::ElementIndex::new(&elements);
 
-    css::cascade(&user_agent, 0, &element_index, &mut declared, &mut order, &mut budget);
+    USER_AGENT.with(|sheet| {
+        css::cascade(sheet, 0, &element_index, &mut declared, &mut order, &mut budget)
+    });
 
     let default_font_family = request.get("fontFamily").and_then(Value::as_str).unwrap_or("serif");
     if let Some(root) = elements.iter().position(|element| element.name == "html") {
@@ -451,7 +458,7 @@ fn compile_within(
         labels: build::field_labels(&elements),
         anchor_ids,
         placed_floats: Default::default(),
-        svg_pixels_remaining: 8_000_000,
+        svg_rasters: svg::Rasters::new(&elements),
         list_items_before: Default::default(),
     };
     let built = build::NodeBudget::start(node_limit);
@@ -2122,5 +2129,103 @@ mod tests {
         assert_eq!(footer.len(), 1);
         assert_eq!(inline.len(), 1);
         assert!(codes.iter().any(|code| code.contains("p:not(.x,.y)")));
+    }
+
+    /// Compiles `html` and returns the body, or the messages of the errors that stopped it.
+    fn compiled_or_errors(html: &str) -> Result<Value, Vec<String>> {
+        let request = json!({ "version": 1, "html": html });
+        let families = ["Helvetica".to_owned()];
+
+        compile(request.as_object().expect("an object"), &families)
+            .map(|compiled| compiled.body)
+            .map_err(|diagnostics| {
+                diagnostics
+                    .list
+                    .iter()
+                    .map(|entry| format!("{}: {}", entry.code, entry.message))
+                    .collect()
+            })
+    }
+
+    fn image_sources(body: &Value) -> Vec<String> {
+        all(body, &|node| node["type"] == "image")
+            .iter()
+            .map(|node| node["properties"]["src"].as_str().expect("a source").to_owned())
+            .collect()
+    }
+
+    const SVG_LIMIT: &str = "unsupported_svg: Inline SVGs exceed the document image size limit";
+
+    #[test]
+    fn a_repeated_svg_is_rasterised_once() {
+        let icon = "<svg width='24' height='24'><circle cx='12' cy='12' r='9' fill='#c33'/></svg>";
+        let other = "<svg width='24' height='24'><rect width='20' height='20' fill='#33c'/></svg>";
+        let html = format!("<p>{icon} one</p><p>{icon} two</p><p>{other}</p><p>{icon} three</p>");
+
+        crate::svg::take_rasterised();
+        let (body, codes) = compiled(&html);
+
+        assert_eq!(crate::svg::take_rasterised(), 2);
+        assert!(codes.is_empty(), "{codes:?}");
+        let images = all(&body, &|node| node["type"] == "image");
+        assert_eq!(images.len(), 4);
+        // Every placement of the icon carries the same image at the same size.
+        for repeat in [1, 3] {
+            assert_eq!(images[repeat]["properties"], images[0]["properties"]);
+        }
+        assert_ne!(images[2]["properties"]["src"], images[0]["properties"]["src"]);
+    }
+
+    #[test]
+    fn svg_pixel_budget_is_charged_once_per_distinct_image_and_still_enforced() {
+        // Each of these is drawn at 2048 x 2048 pixels: half the document's pixel budget.
+        let square = |fill: &str| {
+            format!(
+                "<svg width='1024' height='1024'><rect width='9' height='9' fill='{fill}'/></svg>"
+            )
+        };
+        let red = square("red");
+
+        // Placing one image many times charges its pixels once.
+        let repeated = compiled_or_errors(&format!("<div>{red}{red}{red}{red}</div>"))
+            .expect("a repeated image is within the budget");
+        assert_eq!(image_sources(&repeated).len(), 4);
+
+        // Two distinct images of that size are still past the budget.
+        let distinct = compiled_or_errors(&format!("<div>{red}{red}{}</div>", square("blue")));
+        assert_eq!(distinct.map(|_| ()), Err(vec![SVG_LIMIT.to_owned()]));
+    }
+
+    #[test]
+    fn svg_placements_are_charged_for_the_image_data_they_copy() {
+        // Noise does not compress: its PNG is about as large as its pixels.
+        let noise = "<svg width='512' height='512'><filter id='n'>\
+            <feTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='3'/></filter>\
+            <rect width='512' height='512' filter='url(#n)'/></svg>";
+        let placed =
+            |count: usize| compiled_or_errors(&format!("<div>{}</div>", noise.repeat(count)));
+        let once = image_sources(&placed(1).expect("one placement compiles"))[0].len();
+        let fit = crate::svg::PLACED_BYTES / once;
+
+        // More placements fit than the pixel budget would allow if each were charged its pixels.
+        assert!(
+            fit as u64 * 1024 * 1024 > u64::from(crate::svg::PIXELS),
+            "{once} bytes per placement"
+        );
+        crate::svg::take_rasterised();
+        assert_eq!(placed(fit).map(|body| image_sources(&body).len()), Ok(fit));
+        assert_eq!(crate::svg::take_rasterised(), 1);
+        assert_eq!(placed(fit + 1).map(|_| ()), Err(vec![SVG_LIMIT.to_owned()]));
+    }
+
+    #[test]
+    fn the_user_agent_sheet_styles_every_document_alike() {
+        let html = "<h1>Title</h1><ul><li>one</li></ul><table><tr><td>a</td></tr></table>";
+        let first = compiled(html);
+
+        // Later documents on the same thread reuse the parsed sheet and come out the same.
+        assert_eq!(compiled(html), first);
+        let other = std::thread::spawn(move || compiled(html)).join().expect("compiles");
+        assert_eq!(other, first);
     }
 }
