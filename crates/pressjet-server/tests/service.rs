@@ -408,6 +408,88 @@ fn merge_and_draw_refuse_signed_inputs() {
 }
 
 #[test]
+fn merge_keeps_the_tagged_reading_order_through_certification() {
+    use lopdf::Object;
+
+    let server = signing_server(&[]);
+    let render = |title: &str, lang: &str, content: &str| {
+        let html = format!(
+            "<!doctype html><html lang='{lang}'><title>{title}</title><h1>{title}</h1>{content}"
+        );
+        let reply =
+            server.post("/v1/html", &json!({ "version": 1, "html": html, "profile": "pdf-ua-1" }));
+        assert_eq!(reply.status, 200, "{}", String::from_utf8_lossy(&reply.body));
+        reply.body
+    };
+    let lease = render("Lease", "en", "<p>Read the <a href='https://example.com'>terms</a>.</p>");
+    let certificate = render("Certificate", "es", "<ul><li>Firmado</li></ul>");
+    let expected = format!("{} {}", tags(&lease), tags(&certificate));
+    let reply = server.post(
+        "/v1/merge",
+        &json!({ "version": 1, "pdfs": [STANDARD.encode(lease), STANDARD.encode(certificate)] }),
+    );
+    assert_eq!(reply.status, 200, "{}", String::from_utf8_lossy(&reply.body));
+    assert_eq!(tags(&reply.body), expected);
+
+    let merged = lopdf::Document::load_mem(&reply.body).unwrap();
+    let catalog = merged.catalog().unwrap();
+    assert!(
+        catalog
+            .get_deref(b"MarkInfo", &merged)
+            .unwrap()
+            .as_dict()
+            .unwrap()
+            .get(b"Marked")
+            .unwrap()
+            .as_bool()
+            .unwrap()
+    );
+    let root = catalog.get_deref(b"StructTreeRoot", &merged).unwrap().as_dict().unwrap();
+    let parents = root
+        .get_deref(b"ParentTree", &merged)
+        .unwrap()
+        .as_dict()
+        .unwrap()
+        .get(b"Nums")
+        .unwrap()
+        .as_array()
+        .unwrap();
+    let pages = merged.get_pages();
+    assert_eq!(pages.len(), 2);
+    let key = |page: lopdf::ObjectId| {
+        merged.get_dictionary(page).unwrap().get(b"StructParents").unwrap().as_i64().unwrap()
+    };
+    assert_ne!(key(pages[&1]), key(pages[&2]));
+    let (entries, rest) = parents.as_chunks::<2>();
+    assert!(rest.is_empty());
+    for page in pages.values() {
+        let [_, entry] =
+            entries.iter().find(|pair| pair[0] == Object::Integer(key(*page))).unwrap();
+        let tag =
+            merged.dereference(entry).unwrap().1.as_array().unwrap()[0].as_reference().unwrap();
+        assert_eq!(
+            merged.get_dictionary(tag).unwrap().get(b"Pg").unwrap().as_reference().unwrap(),
+            *page
+        );
+    }
+    let signed = server.post(
+        "/v1/sign",
+        &json!({
+            "version": 1, "pdf": STANDARD.encode(reply.body),
+            "signature": {
+                "name": "PressJet QA", "reason": "Certificate",
+                "signingTime": "2026-12-02T10:00:00Z", "certify": true
+            }
+        }),
+    );
+    assert_eq!(signed.status, 200, "{}", String::from_utf8_lossy(&signed.body));
+    assert_eq!(tags(&signed.body), expected);
+    let signed = lopdf::Document::load_mem(&signed.body).unwrap();
+    let perms = signed.catalog().unwrap().get_deref(b"Perms", &signed).unwrap();
+    assert!(perms.as_dict().unwrap().has(b"DocMDP"));
+}
+
+#[test]
 fn stamps_marks_and_names_its_refusals() {
     let server = Server::start(&[]);
     let unsigned = server.post("/v1/generate", &generate_body("Stamp me"));

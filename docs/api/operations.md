@@ -9,6 +9,10 @@ Send unsigned PDFs in the order you want their pages to appear. Both `/v1/merge`
 a digital signature or a PDF permissions dictionary. Flatten form fields before merging
 if their appearance must be retained. Assemble the packet before signing.
 
+The merge retains the source reading order and tag trees of tagged inputs. Any untagged
+pages remain untagged. The result is a new document and carries no PDF/A or PDF/UA
+conformance claim from its inputs. Validate the complete packet if you need a specific profile.
+
 ```bash
 first="$(base64 < invoice.pdf | tr -d '\n')"
 second="$(base64 < terms.pdf | tr -d '\n')"

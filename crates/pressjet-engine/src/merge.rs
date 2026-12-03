@@ -9,6 +9,8 @@ use serde_json::Value;
 use crate::images::decode_base64;
 use crate::limits::Limits;
 
+mod tags;
+
 const PDF_MAGIC: &[u8] = b"%PDF-";
 /// The attributes a page may inherit from its ancestors in the page tree.
 const INHERITED: [&[u8]; 4] = [b"Resources", b"MediaBox", b"CropBox", b"Rotate"];
@@ -69,7 +71,12 @@ fn references(object: &Object, found: &mut Vec<ObjectId>) {
 }
 
 /// Moves the pages of `source` into `target` and returns their new ids, in order.
-fn copy_pages(target: &mut Document, mut source: Document, parent: ObjectId) -> Vec<ObjectId> {
+fn copy_pages(
+    target: &mut Document,
+    mut source: Document,
+    parent: ObjectId,
+    tags: &mut tags::Tags,
+) -> Result<Vec<ObjectId>, String> {
     let page_ids: Vec<ObjectId> = source.get_pages().into_values().collect();
 
     // A page keeps what it inherited once it no longer has its ancestors.
@@ -92,6 +99,9 @@ fn copy_pages(target: &mut Document, mut source: Document, parent: ObjectId) -> 
 
     let page_ids: Vec<ObjectId> = source.get_pages().into_values().collect();
     let mut pending: Vec<ObjectId> = page_ids.clone();
+    // Reserve all renumbered IDs before importing the structure root.
+    target.max_id = target.max_id.max(source.max_id);
+    let parent_keys = tags.add(&mut source, target, &mut pending)?;
     let mut copied: HashSet<ObjectId> = HashSet::new();
     let mut objects: BTreeMap<ObjectId, Object> = std::mem::take(&mut source.objects);
 
@@ -100,7 +110,8 @@ fn copy_pages(target: &mut Document, mut source: Document, parent: ObjectId) -> 
             continue;
         }
 
-        let Some(object) = objects.remove(&id) else { continue };
+        let Some(mut object) = objects.remove(&id) else { continue };
+        parent_keys.remap(&mut object)?;
 
         references(&object, &mut pending);
         target.objects.insert(id, object);
@@ -112,9 +123,7 @@ fn copy_pages(target: &mut Document, mut source: Document, parent: ObjectId) -> 
         }
     }
 
-    target.max_id = target.max_id.max(source.max_id);
-
-    page_ids
+    Ok(page_ids)
 }
 
 /// Copies pages into a fresh PDF. Inputs with signature evidence or document permissions
@@ -136,6 +145,7 @@ fn merge_inputs(documents: &[impl AsRef<[u8]>], limits: &Limits) -> Result<Vec<u
     let mut merged = Document::with_version("1.7");
     let pages_id = merged.new_object_id();
     let mut kids: Vec<Object> = Vec::new();
+    let mut tags = tags::Tags::default();
 
     for bytes in documents {
         let source = load(bytes.as_ref())?;
@@ -148,7 +158,21 @@ fn merge_inputs(documents: &[impl AsRef<[u8]>], limits: &Limits) -> Result<Vec<u
             return Err("Merged PDF page budget exceeded".into());
         }
 
-        kids.extend(copy_pages(&mut merged, source, pages_id).into_iter().map(Object::Reference));
+        if source.version == "2.0"
+            || source
+                .catalog()
+                .and_then(|catalog| catalog.get(b"Version"))
+                .and_then(Object::as_name)
+                .ok()
+                == Some(b"2.0")
+        {
+            merged.version = "2.0".into();
+        }
+        kids.extend(
+            copy_pages(&mut merged, source, pages_id, &mut tags)?
+                .into_iter()
+                .map(Object::Reference),
+        );
     }
 
     let mut pages = Dictionary::new();
@@ -163,6 +187,7 @@ fn merge_inputs(documents: &[impl AsRef<[u8]>], limits: &Limits) -> Result<Vec<u
     catalog.set("Type", Object::Name(b"Catalog".to_vec()));
     catalog.set("Pages", pages_id);
 
+    tags.finish(&mut merged, &mut catalog, documents.len());
     let catalog_id = merged.add_object(catalog);
 
     merged.trailer.set("Root", catalog_id);
@@ -226,6 +251,87 @@ mod tests {
             content_streams(&source, source.get_pages()[&1])
         );
         assert!(!content_streams(&merged, pages[&3]).is_empty());
+    }
+
+    #[test]
+    fn combines_nested_parent_trees_and_source_local_structure_names() {
+        use lopdf::{Dictionary, dictionary};
+
+        let make_source = |mapped_role: &'static str| {
+            let mut document = Document::load_mem(&drawn("Marked", 1)).unwrap();
+            let page = document.get_pages()[&1];
+            document.get_dictionary_mut(page).unwrap().set("StructParents", 7);
+            let root = document.new_object_id();
+            let tag = document.add_object(dictionary! {
+                "Type" => "StructElem", "S" => "Custom", "Pg" => page, "P" => root,
+                "C" => "Summary", "ID" => Object::string_literal("heading"), "K" => 0,
+            });
+            let parents = document.add_object(dictionary! {
+                "Nums" => vec![Object::Integer(7), Object::Array(vec![tag.into()])],
+                "Limits" => vec![Object::Integer(7), Object::Integer(7)],
+            });
+            let roles = dictionary! { "Custom" => mapped_role };
+            let attributes = dictionary! {
+                "O" => "Table", "Headers" => vec![Object::string_literal("heading")],
+            };
+            document.objects.insert(
+                root,
+                Object::Dictionary(dictionary! {
+                    "Type" => "StructTreeRoot", "K" => tag, "RoleMap" => roles,
+                    "ClassMap" => dictionary! { "Summary" => attributes },
+                    "ParentTree" => dictionary! { "Kids" => vec![Object::Reference(parents)] },
+                }),
+            );
+            let catalog = document.catalog_mut().unwrap();
+            catalog.set("StructTreeRoot", root);
+            catalog.set("MarkInfo", dictionary! { "Marked" => true });
+            let mut bytes = Vec::new();
+            document.save_to(&mut bytes).unwrap();
+            bytes
+        };
+        let output = merge_documents(&[make_source("H1"), make_source("H2")], &LIMITS).unwrap();
+        let output = Document::load_mem(&output).unwrap();
+        let root = output
+            .catalog()
+            .unwrap()
+            .get_deref(b"StructTreeRoot", &output)
+            .unwrap()
+            .as_dict()
+            .unwrap();
+        let read_map = |key| -> &Dictionary { root.get(key).unwrap().as_dict().unwrap() };
+        let parents = root
+            .get_deref(b"ParentTree", &output)
+            .unwrap()
+            .as_dict()
+            .unwrap()
+            .get(b"Nums")
+            .unwrap()
+            .as_array()
+            .unwrap();
+        let ids = root
+            .get_deref(b"IDTree", &output)
+            .unwrap()
+            .as_dict()
+            .unwrap()
+            .get(b"Names")
+            .unwrap()
+            .as_array()
+            .unwrap();
+        let children = root.get(b"K").unwrap().as_array().unwrap();
+        assert_eq!((parents.len(), ids.len(), children.len()), (4, 4, 2));
+        assert_ne!(ids[0], ids[2]);
+        for (index, child) in children.iter().enumerate() {
+            let tag = output.get_dictionary(child.as_reference().unwrap()).unwrap();
+            let role = tag.get(b"S").unwrap().as_name().unwrap();
+            let expected: &[u8] = if index == 0 { b"H1" } else { b"H2" };
+            assert_eq!(read_map(b"RoleMap").get(role).unwrap().as_name().unwrap(), expected);
+            let class = tag.get(b"C").unwrap().as_name().unwrap();
+            let attributes = read_map(b"ClassMap").get(class).unwrap().as_dict().unwrap();
+            let headers = attributes.get(b"Headers").unwrap().as_array().unwrap();
+            assert_eq!(headers, &[tag.get(b"ID").unwrap().clone()]);
+            assert_eq!(parents[index * 2], Object::Integer(index as i64));
+            assert_eq!(parents[index * 2 + 1].as_array().unwrap(), std::slice::from_ref(child));
+        }
     }
 
     #[test]
