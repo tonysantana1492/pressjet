@@ -1,5 +1,7 @@
 # Signing with your own database
 
+**Requires the Beta 9 release candidate or a newer server.** If you installed Beta 7, start with the [PostgreSQL signing pilot](signing.md).
+
 PressJet can run a multi-signer agreement without keeping any of it. Your application stores each
 agreement, called an *envelope*, in its own database: PostgreSQL, MySQL, MongoDB or any store that
 can save a JSON value under a key with a version check. It calls the stateless `/v1/signing/*` routes

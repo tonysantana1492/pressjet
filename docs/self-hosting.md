@@ -4,6 +4,13 @@ Pressjet is one binary, `pressjet`, shipped as the image `ghcr.io/tonysantana149
 (`linux/amd64` and `linux/arm64`) and as release binaries. The image has no shell and runs as a
 non-root user.
 
+[Run the API locally](#run-it){ .pj-action .pj-action--primary }
+[Deploy to Vercel](#deploy-to-vercel){ .pj-action }
+[Configure a server](guides/server-configuration.md){ .pj-action }
+[Set up signing](signing.md){ .pj-action }
+
+The commands under **Run it** use the published Beta 7 image. The configuration reference covers the current source tree. Check `pressjet serve --help` and `GET /v1/info` against your installed build when applying an example.
+
 ## Run it
 
 ```bash
@@ -24,9 +31,10 @@ Examples for Docker Compose and Kubernetes are in [deploy/](../deploy).
 
 ## Deploy to Vercel
 
-Use **Deploy with Vercel** to copy the repository to your Git account. For an existing fork, import
+Use the deploy button to copy the repository to your Git account. For an existing fork, import
 it as a new Vercel project and keep the root directory at the repository root.
-[Pressjet README](https://github.com/tonysantana1492/pressjet#self-hosting)
+
+[Open the Vercel deploy instructions](https://pressjet.dev/beta.html#vercel){ .pj-action .pj-action--primary }
 
 Vercel builds the existing `Dockerfile` with its Container Runtime, available in beta on all plans.
 Vercel Hobby is free within its included quotas for personal, non-commercial projects. On Hobby, copy
@@ -61,11 +69,10 @@ entries and rate limits are local to each autoscaled instance. [Vercel Functions
 
 ## Deploy the signing demo to Vercel
 
-This button deploys the entire PDF API and the two-recipient signing workflow in one Vercel
-project. Both use the same base URL and API key. The image uses Pressjet Beta 7 and starts the
+This demo deploys the PDF API and the two-recipient signing workflow in one Vercel project. Both use the same base URL and API key. The image uses Pressjet Beta 7 and starts the
 sender dashboard, signing worker and a private, temporary PostgreSQL database. It creates a
 test certificate at startup for both the signing workflow and direct PDF signing through
-`POST /v1/sign`. [Deploy the PDF API and signing demo to Vercel](https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2Ftonysantana1492%2Fpressjet&root-directory=deploy%2Fvercel-signing-demo&project-name=pressjet-signing-demo&env=PRESSJET_API_KEY%2CPORT&envDefaults=%7B%22PORT%22%3A%228080%22%7D&envDescription=Generate%20a%20demo%20key%20with%20openssl%20rand%20-hex%2032%20and%20leave%20PORT%20set%20to%208080.%20This%20demo%20clears%20all%20documents%20on%20restart.&envLink=https%3A%2F%2Fgithub.com%2Ftonysantana1492%2Fpressjet%2Fblob%2Fmain%2Fdocs%2Fself-hosting.md%23deploy-the-signing-demo-to-vercel)
+`POST /v1/sign`. [Deploy the PDF API and signing demo to Vercel](https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2Ftonysantana1492%2Fpressjet&root-directory=deploy%2Fvercel-signing-demo&project-name=pressjet-signing-demo&env=PRESSJET_API_KEY%2CPORT&envDefaults=%7B%22PORT%22%3A%228080%22%7D&envDescription=Generate%20a%20demo%20key%20with%20openssl%20rand%20-hex%2032%20and%20leave%20PORT%20set%20to%208080.%20This%20demo%20clears%20all%20documents%20on%20restart.&envLink=https%3A%2F%2Fpressjet.dev%2Fdocs%2Fself-hosting%2F%23deploy-the-signing-demo-to-vercel)
 
 **Temporary data.** Use fictitious recipients and sample documents. The database, invitations,
 signatures, PDFs and evidence disappear when Vercel stops, replaces or restarts the instance.
@@ -87,7 +94,7 @@ production URL in one sitting and download the files you want to keep.
 
 ## Use your own database for signing
 
-The [stateless signing API](signing-library.md) lets your application store the envelope in its
+The Beta 9 RC [stateless signing API](signing-library.md) lets your application store the envelope in its
 own database and send the invitations. PressJet validates invitation tokens, enforces the signing
 order, and seals the PDF with signed evidence.
 
@@ -97,21 +104,21 @@ Keep your application database and sign-in system. Your backend checks the sende
 permissions, then calls the signing API with a project secret key. To open the built-in panel
 from your application, call `POST /v1/signing/panel-links` and send the browser to the returned
 short-lived URL. You can also call the signing API from your own sender and signer interfaces.
-[Open the panel from your application](https://github.com/tonysantana1492/pressjet/blob/main/docs/signing.md#open-the-panel-from-your-application) ·
-[Build your own interface](https://github.com/tonysantana1492/pressjet/blob/main/docs/signing.md#bring-your-own-interface)
+[Open the panel from your application](signing-pages.md#open-the-panel-from-your-application) ·
+[Build your own interface](signing-pages.md#bring-your-own-interface)
 
 PressJet authorizes each recipient through their invitation token, enforces signing order and
 records consent against the exact PDF version the recipient reviewed. The signing worker seals
 the final PDF with the configured PKCS#12 identity and publishes it with cryptographically
 signed evidence. Your backend can keep the envelope ID with its own records and retrieve both
-files from the signing API. [Signing endpoints](https://github.com/tonysantana1492/pressjet/blob/main/docs/signing.md#http-entry-points)
+files from the signing API. [Signing endpoints](signing-api.md)
 
 For persistent signing, point `pressjet signing serve` and `pressjet signing worker` at the
 same PostgreSQL database you manage using `PRESSJET_SIGNING_DATABASE_URL`. Use a dedicated
 database on persistent storage for envelopes, invitations, consent records, PDFs and evidence.
 Keep `PRESSJET_SIGNING_LINK_SECRET` and the worker’s signing identity stable across restarts.
 The current self-hosted pilot connects to PostgreSQL over loopback or a Unix socket.
-[Start the self-hosted pilot](https://github.com/tonysantana1492/pressjet/blob/main/docs/signing.md#start-the-pilot)
+[Start the self-hosted pilot](signing.md#start-the-pilot)
 
 ## API keys
 
@@ -175,55 +182,7 @@ refuses to start, because every caller could sign with it, unless you also set
 
 ## Configuration
 
-| Variable | Default | Meaning |
-| --- | --- | --- |
-| `PRESSJET_HOST` | `0.0.0.0` | Address to listen on. |
-| `PRESSJET_PORT` | `8080` | Port; `0` picks a free one and prints it. |
-| `PRESSJET_API_KEY` | | One secret key (32+ characters). |
-| `PRESSJET_API_KEYS_FILE` | | Path of the key file. |
-| `PRESSJET_AUTH` | | `disabled` to run without keys. |
-| `PRESSJET_ALLOW_UNAUTHENTICATED_SIGNING` | `false` | `true` (or `1`) lets a server with `PRESSJET_AUTH=disabled` start with a signing certificate, so every caller may sign. Without it, that combination stops the start. |
-| `PRESSJET_RATE_LIMIT_PER_MINUTE` | `0` (none) | Rate limit for `PRESSJET_API_KEY` or a server without keys. |
-| `PRESSJET_RATE_LIMIT_BURST` | a sixth of the above | Burst for that limit. |
-| `PRESSJET_WORKERS` | CPU count | Worker processes, one job each at a time. |
-| `PRESSJET_SHORT_JOB_WAIT_MS` | `0` | With at least two workers, a positive value reserves one worker for small jobs whose queue wait reaches this age in milliseconds. Zero enables the regular FIFO pool for all workers. |
-| `PRESSJET_MAX_QUEUE` | `32` | Requests that may wait for a worker before new ones get `503 server_busy`. |
-| `PRESSJET_MAX_CONCURRENT_PER_KEY` | with several keys, `PRESSJET_MAX_RUNNING_PER_KEY` + a quarter of `PRESSJET_MAX_QUEUE` (at least 1); with one key or `PRESSJET_AUTH=disabled`, half of workers + queue | Requests one key may have in progress at once (1–8192), from arrival until its client has the answer, so one caller cannot take every slot. Beyond it the key gets `429 rate_limited`. A value set here applies however many keys there are; a key's `maxConcurrent` overrides it. |
-| `PRESSJET_MAX_RUNNING_PER_KEY` | with several keys, one fewer than `PRESSJET_WORKERS` (at least 1); with one key or `PRESSJET_AUTH=disabled`, every worker | Jobs one key may have on workers at once (1–64) while another key has a job waiting for a worker. When nobody else is waiting, a key may also take any idle worker, so a single busy key still uses the whole machine. Once another key's job is waiting, the busy key's next jobs wait until it is back under this number, and the other key's job takes the next worker that comes free, within one job's time. Jobs already running are never stopped. With a single worker there is nothing to share. A value set here applies however many keys there are. Durable jobs count toward their project's jobs but never wait for them. |
-| `PRESSJET_MAX_CONNECTIONS` | `1024` | Open connections at once. A connection beyond it is closed as soon as it is accepted. Sixteen more are kept for the machine's own address (`127.0.0.1`, `::1`, or `127.0.1.1` where the system maps its hostname there), so a health check run inside the container, such as the image's `HEALTHCHECK` or `pressjet healthcheck`, still gets an answer when every other slot is taken. A probe from outside, such as a Kubernetes `httpGet` probe from the node, has no reserve. |
-| `PRESSJET_MAX_CONNECTIONS_PER_ADDRESS` | `64` | Open connections at once from one client address; an IPv6 `/64` counts as one address. A connection beyond it is closed as soon as it is accepted, so one host cannot take every slot. The machine's own addresses (`127.0.0.1`, `::1`, `127.0.1.1`) are not counted, so a reverse proxy in the same network namespace (the same pod, or the same host without container networking) is not limited. A proxy in another container or on another host connects from its own address: list it in `PRESSJET_PROXY_ADDRESSES`. Raise the cap when many clients reach the server through one address that is not a proxy you run (a NAT gateway), or set `0` to turn it off. |
-| `PRESSJET_PROXY_ADDRESSES` | | Addresses and ranges, separated by commas (`10.0.0.0/8, 192.0.2.10`), whose connections are not counted against `PRESSJET_MAX_CONNECTIONS_PER_ADDRESS`: the reverse proxies, ingress controllers or load balancers that carry many clients' connections. They still count against `PRESSJET_MAX_CONNECTIONS`. On Kubernetes, list the pod and node ranges the ingress and Service traffic arrive from. |
-| `PRESSJET_FIRST_BYTE_SECONDS` | `2` | Time a new connection may stay silent before the first byte of its request (1 to 120). After that byte, `PRESSJET_HEADER_TIMEOUT_MS` applies. |
-| `PRESSJET_HEADER_TIMEOUT_MS` | `10000` | Time for request headers to arrive once the request has begun; also closes idle keep-alive connections. |
-| `PRESSJET_WRITE_TIMEOUT_MS` | `30000` | Close a connection if a pending response write makes no progress for this long. |
-| `PRESSJET_MIN_WRITE_BYTES_PER_SECOND` | `16384` | Slowest a client may take an answer, as an average since the answer started. Every 10 seconds after the first 10, the bytes sent so far must reach this rate times the time elapsed less 10 seconds, or the connection is closed. The burst that first fills the socket buffers (up to a few MiB) counts, so a client reading far below the rate is cut after minutes, not seconds. `0` turns the check off. |
-| `PRESSJET_RESPONSE_WRITE_SECONDS` | `120` | With the minimum rate turned off, the longest an answer may take to reach its client. With it on, a client that keeps up the minimum rate may take longer, so a large document still reaches a slow link. |
-| `PRESSJET_MAX_INFLIGHT_RESPONSE_BYTES` | 4 × `PRESSJET_MAX_RESPONSE_BYTES` | Bytes of rendered answers held for their clients at once, across all requests (from `PRESSJET_MAX_RESPONSE_BYTES` to just under 4 GiB). A finished answer that does not fit waits for room until its job's deadline, then gets `503 server_busy`; an answer that fits never waits behind a larger one. The count is approximate: an answer is charged in full even when the cache shares its bytes, and it is released once the last part is handed to the socket, which may still be sending it. |
-| `PRESSJET_MAX_INFLIGHT_RESPONSE_BYTES_PER_KEY` | with several keys, a quarter of the above and at least `PRESSJET_MAX_RESPONSE_BYTES`; with one key or `PRESSJET_AUTH=disabled`, all of it | The part of that budget one key may hold. A key whose next answer would exceed it gets `429 rate_limited` with `Retry-After`, so one key's slow clients cannot keep other keys' answers waiting. With a single key (`PRESSJET_API_KEY`, a key file listing one key, or no keys) there is no one to share with, so by default that key may use the whole budget. A value set here applies however many keys there are. |
-| `PRESSJET_BODY_TIMEOUT_MS` | `10000` | Time for an admitted request's body to arrive. |
-| `PRESSJET_TIMEOUT_MS` | `30000` | Deadline for rendering, including the wait in the queue. |
-| `PRESSJET_MAX_REQUEST_BYTES` | 20 MiB | Largest request body. |
-| `PRESSJET_MAX_RESPONSE_BYTES` | 64 MiB | Largest PDF or preview a job may produce. |
-| `PRESSJET_MAX_PAGES` | `200` | Pages per document (up to 2,000). |
-| `PRESSJET_MAX_NODES` | `20000` | Nodes per document. HTML may have 6 elements and comments and 16 000 bytes of styles per node. Raising it needs a proportionally larger `PRESSJET_WORKER_HEAP_MB`. |
-| `PRESSJET_MAX_PIXELS` | 24,000,000 | Image pixels per request, counted from image dimensions. |
-| `PRESSJET_WORKER_HEAP_MB` | `512` | Memory cap of each worker process. Sized for the default `PRESSJET_MAX_NODES`; raise it in proportion when raising that. |
-| `PRESSJET_CACHE_BYTES` | 64 MiB | Result cache size; `0` disables it. Signed answers are never cached. |
-| `PRESSJET_CACHE_TTL_MS` | `60000` | How long a cached result is kept. |
-| `PRESSJET_FONTS_DIR` | | A folder of `.ttf` and `.otf` files (64 at most) installed for every document at startup, in the server, its workers and the CLI. `/v1/info` lists their families. Fonts whose license forbids embedding stop the start. |
-| `PRESSJET_ACCESS_LOG` | `true` | One JSON line per request on standard output. |
-| `PRESSJET_LOG_FAILURES` | `false` | Also write each refusal's reason to standard error. |
-| `PRESSJET_SERVER_TIMING` | `false` | `true` (or `1`) adds a `Server-Timing` header to fresh renders. Its queue duration shows how busy the server is to every key holder, so it is off unless you are measuring. |
-| `PRESSJET_METRICS_TOKEN` | | Enables `GET /metrics` behind this bearer token (32+ characters). |
-| `PRESSJET_SIGNING_P12_BASE64` | | PKCS#12 certificate and key for `/v1/sign`, base64. |
-| `PRESSJET_SIGNING_P12_PASSPHRASE` | | Its passphrase. |
-| `PRESSJET_SIGNING_LOCATION` | | Location shown by PDF readers. |
-| `PRESSJET_SIGNING_CONTACT` | | Contact shown by PDF readers. |
-| `PRESSJET_VERIFICATION_KEY` | | Seed of the Ed25519 key that signs [verification codes](verification.md), base64 (`pressjet keys verification` makes one). The server, its workers and the CLI sign with it; `/v1/info` lists the public half. |
-| `PRESSJET_SIGNING_KEYS` | | The key ring for `/v1/signing/*`, as JSON text. Set this or the file variable, not both. See [Envelope signing keys](#envelope-signing-keys). |
-| `PRESSJET_SIGNING_KEYS_FILE` | | Path of a file holding the key ring. |
-
-A value out of range stops the start with a message naming the variable.
+Use the [server configuration reference](guides/server-configuration.md) for defaults and limits. Start by checking [listener and authentication](guides/server-configuration.md#listener-and-authentication), [workers and queues](guides/server-configuration.md#workers-and-queues) and [render limits](guides/server-configuration.md#render-limits-and-caching).
 
 Every successful response says how it was produced in `x-pressjet-served`: `rendered`, `shared`
 (an identical request was rendering at the same moment and its result answered both) or `cache`.

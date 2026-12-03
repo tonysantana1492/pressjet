@@ -59,6 +59,7 @@ nav:
       - AI agents and MCP: agents/README.md
   - Deploy and operate:
       - Self-host PressJet: self-hosting.md
+      - Server configuration: guides/server-configuration.md
       - Troubleshoot a deployment: guides/troubleshooting.md
       - Durable render jobs: durable-jobs.md
   - Reference:
@@ -68,13 +69,13 @@ nav:
       - Release notes: release-notes.md
 not_in_nav: |
   /agents/examples/README.md
-  /legal/**
   /licensing.md
   /architecture.md
   /sdk-design.md
   /roadmap.md
   /product-delivery/reader-acceptance.md
 exclude_docs: |
+  /legal/**
   /agents/plan.md
   /product-delivery/*.md
   !/product-delivery/reader-acceptance.md
@@ -96,6 +97,7 @@ markdown_extensions:
       permalink: true
       toc_depth: 2
 extra:
+  published_version: 0.1.0-beta.7
   # Header links. `match` lists the source paths that mark a link as the current section.
   sections:
     - title: Guides

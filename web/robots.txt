@@ -2,3 +2,4 @@ User-agent: *
 Allow: /
 
 Sitemap: https://pressjet.dev/sitemap.xml
+Sitemap: https://pressjet.dev/docs/sitemap.xml
