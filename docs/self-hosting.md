@@ -189,10 +189,10 @@ refuses to start, because every caller could sign with it, unless you also set
 | `PRESSJET_SHORT_JOB_WAIT_MS` | `0` | With at least two workers, a positive value reserves one worker for small jobs whose queue wait reaches this age in milliseconds. Zero enables the regular FIFO pool for all workers. |
 | `PRESSJET_MAX_QUEUE` | `32` | Requests that may wait for a worker before new ones get `503 server_busy`. |
 | `PRESSJET_MAX_CONCURRENT_PER_KEY` | with several keys, `PRESSJET_MAX_RUNNING_PER_KEY` + a quarter of `PRESSJET_MAX_QUEUE` (at least 1); with one key or `PRESSJET_AUTH=disabled`, half of workers + queue | Requests one key may have in progress at once (1–8192), from arrival until its client has the answer, so one caller cannot take every slot. Beyond it the key gets `429 rate_limited`. A value set here applies however many keys there are; a key's `maxConcurrent` overrides it. |
-| `PRESSJET_MAX_RUNNING_PER_KEY` | with several keys, one fewer than `PRESSJET_WORKERS` (at least 1); with one key or `PRESSJET_AUTH=disabled`, every worker | Jobs one key may have on workers at once (1–64) while another key has a job waiting for a worker. When nobody else is waiting, a key may also take any idle worker, so a single busy key still uses the whole machine. Once another key's job is waiting, the busy key's next jobs wait until it is back under this number, and the other key's job takes the next worker that comes free, within one job's time. Jobs already running are never stopped. With a single worker there is nothing to share. A value set here applies however many keys there are. Durable jobs count toward their project's jobs but never wait for them. |
-| `PRESSJET_MAX_CONNECTIONS` | `1024` | Open connections at once. A connection beyond it is closed as soon as it is accepted. Sixteen more are kept for the machine's own address (`127.0.0.1`, `::1`, or `127.0.1.1` where the system maps its hostname there), so a health check run inside the container, such as the image's `HEALTHCHECK` or `pressjet healthcheck`, still gets an answer when every other slot is taken. A probe from outside, such as a Kubernetes `httpGet` probe from the node, has no reserve. |
-| `PRESSJET_MAX_CONNECTIONS_PER_ADDRESS` | `64` | Open connections at once from one client address; an IPv6 `/64` counts as one address. A connection beyond it is closed as soon as it is accepted, so one host cannot take every slot. The machine's own addresses (`127.0.0.1`, `::1`, `127.0.1.1`) are not counted, so a reverse proxy in the same network namespace (the same pod, or the same host without container networking) is not limited. A proxy in another container or on another host connects from its own address: list it in `PRESSJET_PROXY_ADDRESSES`. Raise the cap when many clients reach the server through one address that is not a proxy you run (a NAT gateway), or set `0` to turn it off. |
-| `PRESSJET_PROXY_ADDRESSES` | | Addresses and ranges, separated by commas (`10.0.0.0/8, 192.0.2.10`), whose connections are not counted against `PRESSJET_MAX_CONNECTIONS_PER_ADDRESS`: the reverse proxies, ingress controllers or load balancers that carry many clients' connections. They still count against `PRESSJET_MAX_CONNECTIONS`. On Kubernetes, list the pod and node ranges the ingress and Service traffic arrive from. |
+| `PRESSJET_MAX_RUNNING_PER_KEY` | with several keys, one fewer than `PRESSJET_WORKERS` (at least 1); with one key or `PRESSJET_AUTH=disabled`, every worker | Jobs one key may have on workers at once (1–64) while another key has a job waiting for a worker. When nobody else is waiting, a key may also take any idle worker, so a single busy key still uses the whole machine. Once another key's job is waiting and not itself held at its own share, the busy key's next jobs wait until it is back under this number, and the other key's job takes the next worker that comes free, within one job's time. Jobs already running are never stopped. With a single worker there is nothing to share. A value set here applies however many keys there are. Durable jobs count toward their project's jobs but never wait for them. |
+| `PRESSJET_MAX_CONNECTIONS` | `1024` | Open connections at once. A connection beyond it is closed as soon as it is accepted. Sixteen more are kept for the machine's own address (`127.0.0.1`, `::1`, or `127.0.1.1` where the system maps its hostname there), so a health check run inside the container, such as the image's `HEALTHCHECK` or `pressjet healthcheck`, still gets an answer when every other slot is taken. The reserve also covers a server bound to one address (`PRESSJET_HOST`) when the check connects from that same address, as `pressjet healthcheck` does with `PRESSJET_HOST` set. A reverse proxy on the same machine also connects from the machine's own address, so it can take the reserved connections too. A probe from outside, such as a Kubernetes `httpGet` probe from the node, has no reserve. |
+| `PRESSJET_MAX_CONNECTIONS_PER_ADDRESS` | `64` | Open connections at once from one client address; an IPv6 `/64` counts as one address. A connection beyond it is closed as soon as it is accepted, so one host cannot take every slot. The machine's own addresses (`127.0.0.1`, `::1`, `127.0.1.1`, and the address the server is bound to when a connection also comes from it) are not counted, so a reverse proxy in the same network namespace (the same pod, or the same host without container networking) is not limited. A proxy in another container or on another host connects from its own address: list it in `PRESSJET_PROXY_ADDRESSES`. Raise the cap when many clients reach the server through one address that is not a proxy you run (a NAT gateway), or set `0` to turn it off. |
+| `PRESSJET_PROXY_ADDRESSES` | | Addresses and ranges, separated by commas (`10.0.0.0/8, 192.0.2.10`), whose connections are not counted against `PRESSJET_MAX_CONNECTIONS_PER_ADDRESS`: the reverse proxies, ingress controllers or load balancers that carry many clients' connections. They still count against `PRESSJET_MAX_CONNECTIONS`. On Kubernetes, list the pod and node ranges the ingress and Service traffic arrive from. The server warns at start about a range wider than an IPv4 `/8` or an IPv6 `/32`. |
 | `PRESSJET_FIRST_BYTE_SECONDS` | `2` | Time a new connection may stay silent before the first byte of its request (1 to 120). After that byte, `PRESSJET_HEADER_TIMEOUT_MS` applies. |
 | `PRESSJET_HEADER_TIMEOUT_MS` | `10000` | Time for request headers to arrive once the request has begun; also closes idle keep-alive connections. |
 | `PRESSJET_WRITE_TIMEOUT_MS` | `30000` | Close a connection if a pending response write makes no progress for this long. |
@@ -222,6 +222,8 @@ refuses to start, because every caller could sign with it, unless you also set
 | `PRESSJET_VERIFICATION_KEY` | | Seed of the Ed25519 key that signs [verification codes](verification.md), base64 (`pressjet keys verification` makes one). The server, its workers and the CLI sign with it; `/v1/info` lists the public half. |
 | `PRESSJET_SIGNING_KEYS` | | The key ring for `/v1/signing/*`, as JSON text. Set this or the file variable, not both. See [Envelope signing keys](#envelope-signing-keys). |
 | `PRESSJET_SIGNING_KEYS_FILE` | | Path of a file holding the key ring. |
+| `PRESSJET_SIGNING_TRUSTED_PROXY_IP` | | Signing service only. The loopback IPv4 address the reverse proxy connects from; its `X-Real-IP` then counts as the client address for rate limits and receipts. Needs `PRESSJET_SIGNING_PROXY_SECRET`. See [signing API](signing-api.md#acceptance-receipts-and-signed-evidence). |
+| `PRESSJET_SIGNING_PROXY_SECRET` | | Signing service only. The secret that proxy sends as `X-Pressjet-Proxy-Secret`: at least 32 visible ASCII characters. See [signing API](signing-api.md#acceptance-receipts-and-signed-evidence). |
 
 A value out of range stops the start with a message naming the variable.
 
@@ -243,6 +245,8 @@ timeouts: the server's limits protect one process, not a public edge.
 
 - List the proxy's address in `PRESSJET_PROXY_ADDRESSES`. A proxy in another container or on
   another host otherwise counts as a single client against `PRESSJET_MAX_CONNECTIONS_PER_ADDRESS`.
+- For the signing service, set `PRESSJET_SIGNING_TRUSTED_PROXY_IP` and
+  `PRESSJET_SIGNING_PROXY_SECRET` as described in [signing API](signing-api.md#limits).
 - Keep the first-byte, header, write-rate and response settings in the table above as a second
   layer behind the proxy's own.
 - Probe `/health` from inside the container (`pressjet healthcheck`), not through the public edge.
@@ -292,7 +296,11 @@ When a mixed workload needs a latency target, `PRESSJET_SHORT_JOB_WAIT_MS` lets 
 - **Request ids.** A safe `X-Request-Id` from the caller is kept, otherwise one is made; it is in the
   response header, the access log and every error body.
 - **Metrics.** With `PRESSJET_METRICS_TOKEN` set, `GET /metrics` serves Prometheus text: requests by
-  operation and status, time spent, queue and worker gauges, cache hits.
+  operation and status, time spent, queue and worker gauges, cache hits, and
+  `pressjet_responses_cut_total`, the answers closed because the client took them too slowly, by
+  `reason`: `rate` (below `PRESSJET_MIN_WRITE_BYTES_PER_SECOND`), `deadline` (past
+  `PRESSJET_RESPONSE_WRITE_SECONDS` with no minimum rate) or `stall` (no progress for
+  `PRESSJET_WRITE_TIMEOUT_MS`).
 
 ## Security model
 
@@ -301,9 +309,11 @@ When a mixed workload needs a latency target, `PRESSJET_SHORT_JOB_WAIT_MS` lets 
 - Nothing is fetched: images arrive in the request. Nothing is read from disk while rendering; fonts
   are compiled in.
 - Each job runs in a separate worker process started without the server's environment, with a
-  memory cap (`RLIMIT_DATA`) and a deadline after which it is killed and replaced. Only sign jobs
-  receive the signing key, in a buffer wiped once it is sent; the worker that received it is
-  ended after that one job and a fresh one takes its place.
+  memory cap (`RLIMIT_DATA`) and a deadline after which it is killed and replaced. Only the jobs
+  that certify a PDF (`/v1/sign`, the signing pilot's seal and the envelope's `seal` and
+  `void-copy`) receive the signing key, in a buffer wiped once it is sent; the worker that
+  received it is ended after that one job and a fresh one takes its place. Envelope calls receive
+  the key ring the same way, and a worker that holds it serves only envelope calls.
 - Error details describe the request's structure (for example
   `unknown font family at /children/0/…/fontFamily`); they repeat no document content beyond the
   key names the caller wrote, shortened.
@@ -346,6 +356,12 @@ database, and PressJet seals it with a secret so that a changed copy is refused.
 key ring. Without one, all ten routes answer `501 signing_keys_not_configured` and `/v1/info` leaves
 `signing` out of its operations. `seal` and `void-copy` also need the certificate of
 [Signing](#signing) and otherwise answer `501 signing_not_configured`.
+
+Only `seal` and `void-copy`, the two calls that certify a PDF, receive the certificate, and the
+worker that ran one is replaced afterwards. Every envelope call receives the key ring. At most one
+worker that received only the key ring is kept apart, for the next envelope call that does not
+certify a PDF; a job of another kind that finds it the only idle worker ends it and runs on a fresh
+worker. So neither secret stays in a worker that serves other jobs.
 
 This is an example: generate your own; never use this one. It is public, so anyone can forge envelopes
 sealed with it.
@@ -403,8 +419,11 @@ an instant earlier than one it already records. A clock that steps back, or skew
 request once the skew has passed.
 
 **Load.** Every signing call, including each signer-page `view`, takes a worker slot and counts toward
-`PRESSJET_MAX_QUEUE`, `503 server_busy` and the per-key `maxConcurrent`. A worker that ran a signing
-call received the key ring, so it is replaced by a fresh one afterwards. To keep signer traffic from
+`PRESSJET_MAX_QUEUE`, `503 server_busy` and the per-key `maxConcurrent`. The worker kept apart for
+envelope calls counts toward `PRESSJET_WORKERS`. Envelope calls that do not certify a PDF and run one
+after another reuse it, adding well under a millisecond; concurrent ones beyond the first run on a
+worker that is then replaced. A job of another kind that finds only that worker idle ends it and waits
+for a fresh process, which adds about 5 ms to a small render. To keep signer traffic from
 crowding out rendering (or the reverse), give signing its own key with its own `maxConcurrent`.
 
 ## Verification codes

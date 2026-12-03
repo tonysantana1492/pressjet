@@ -42,9 +42,24 @@ All notable changes are listed here. The format follows
   MongoDB.
 - Paint marks, such as signature images, stamps and watermarks, over the pages of an unsigned PDF
   with `POST /v1/overlay`, the SDKs' `overlay` and `Renderer::overlay`.
+- `/metrics` reports `pressjet_responses_cut_total`, the answers closed because the client took
+  them too slowly, by `reason` (`rate`, `deadline` or `stall`).
 
 ### Changed
 
+- Base images of the local console, the benchmark containers and the Vercel demo are pinned by digest.
+- The TypeScript and Python SDKs make `signingTime` optional and the Go SDK omits a zero
+  `SigningTime`, so the server's clock is used.
+- **Breaking:** PHP `Client::sign()` takes `?\DateTimeInterface $signingTime = null`; subclasses
+  that override `sign` must declare it the same way.
+- The engine's envelope key ring wipes its secrets when dropped.
+- The signing certificate is sent only to the envelope operations that certify a PDF (`seal`,
+  `void-copy`); the other envelope operations receive only the key ring.
+- A worker that received the envelope key ring never serves another kind of job. At most one
+  worker that received only the key ring is kept apart for the next envelope operation that does
+  not certify a PDF; any other job that finds only that worker idle ends it and runs on a fresh
+  process, and a worker that received the signing certificate is still replaced after its job.
+  The kept worker counts toward `PRESSJET_WORKERS`.
 - **Breaking:** HTML that nests elements more than 512 levels deep (`<html>` counts as the first
   level) is refused with the `html_too_deep` diagnostic (HTTP 422), instead of being walked to any
   depth. `/v1/check` reports a compiled document that is too deep for the renderer as a layout
@@ -71,6 +86,10 @@ All notable changes are listed here. The format follows
   records. Real fonts, including the Noto families, use under a fifth of each limit, and reading a
   font's tables is bounded by them. The request-font cache charges each face its file size plus
   the same bound.
+- **Breaking:** The fonts of one request, together with those of a `FontCatalog` it renders
+  with, may need at most 64 MiB of shaping data by the same bound; more is refused with "fonts
+  need more than 64 MiB of shaping data" (`invalid_document`, HTTP 422). The largest real faces,
+  Noto Serif Tibetan, need under 3 MiB each. Installed fonts do not count.
 - A document with 100 or more warnings and an error lost the error from its diagnostics and was
   rendered; it is now refused with that error.
 - Style sheets may use at most 64 different `:nth-*()` and 64 different `:not(.class)`
@@ -84,6 +103,10 @@ All notable changes are listed here. The format follows
   `"legacy": true`. Earlier versions of `/v1/verify` and `pressjet verify` report the new codes'
   signatures as invalid, so upgrade verifiers with the server. With `PRESSJET_AUTH=disabled`, and
   for `pressjet render` and other renders in your own process, the scope is `0000000000000000`.
+  A code is read only when its id and digest have the shapes a stamp writes. An unsigned url-form
+  code without an `id` parameter takes its last path segment as its id, so the unsigned codes of a
+  `url` that puts `{id}` in its query are still read; a signed code whose `url` puts `{id}`
+  anywhere but the last path segment does not verify.
 - **Breaking:** When a public key is known (`PRESSJET_VERIFICATION_KEY` is set, or the request
   sends `publicKey`), `/v1/verify` answers an unsigned code with `"valid": false` and
   `"reason": "unsigned"`. Without a key, unsigned codes are answered as before.
@@ -100,9 +123,10 @@ All notable changes are listed here. The format follows
 - **Breaking:** The signing service records a signer's address in a receipt only when its source
   is authenticated. A connection from loopback with no trusted proxy now records
   `"ipAddress": null` and `"ipAddressSource": "unavailable"` instead of the loopback address.
-  `PRESSJET_SIGNING_TRUSTED_PROXY_IP` now also requires `PRESSJET_SIGNING_PROXY_SECRET` (at least
-  32 characters) and the proxy must send it as `X-Pressjet-Proxy-Secret`; the service refuses to
-  start with one and not the other, and ignores `X-Real-IP` on requests without the secret.
+  `PRESSJET_SIGNING_TRUSTED_PROXY_IP` now also requires `PRESSJET_SIGNING_PROXY_SECRET`, at least
+  32 visible ASCII characters (no spaces, control characters or non-ASCII), and the proxy must
+  send it as `X-Pressjet-Proxy-Secret`; the service refuses to start with one and not the other or
+  with any other secret, and ignores `X-Real-IP` on requests without the secret.
 - **Breaking:** A secret key in `PRESSJET_API_KEYS_FILE` without an `operations` list may no
   longer sign: `/v1/sign` and the MCP `sign_pdf` tool answer `403 forbidden`. To restore signing
   for a key, list its operations with `sign` among them; for every operation, add
@@ -119,10 +143,11 @@ All notable changes are listed here. The format follows
   `400 invalid_request`; one within that window is replaced by the server's time, and the field
   may now be left out (the HTTP MCP `sign_pdf` schema no longer requires it). Signed answers are
   not kept in the result cache, so each request gets a new signature. A worker process that
-  receives the signing certificate, for `/v1/sign`, MCP signing or a signing pilot seal, or the
-  envelope key ring for `/v1/signing/*`, is ended after that job and a fresh one takes its place;
-  jobs waiting for it run on the fresh worker. The key and the key ring are wiped from the
-  buffers that carry them to the worker.
+  receives the signing certificate, for `/v1/sign`, MCP signing, a signing pilot seal or an
+  envelope `seal` or `void-copy`, is ended after that job and a fresh one takes its place; jobs
+  waiting for it run on the fresh worker. A worker that receives only the envelope key ring may
+  instead be kept apart for envelope operations, as the key-ring worker entry above describes. The
+  key and the key ring are wiped from the buffers that carry them to the worker.
 - MCP artifacts have a per-key quota of 32 files and 16 MiB (instance totals stay 256 files and
   64 MiB). Going over it removes that key's own oldest files first, and one artifact or group over
   the quota is refused with 422 `limit_exceeded`.
@@ -143,10 +168,15 @@ All notable changes are listed here. The format follows
   (`PRESSJET_SIGNING_RATE_LIMIT_PER_MINUTE`, `PRESSJET_SIGNING_RATE_LIMIT_BURST`), answering
   `429 rate_limited`, and answers `503 database_unavailable` with `Retry-After` after waiting two
   seconds for a database connection.
+- Every signing request without an authenticated client address, including one from a loopback
+  address other than the trusted proxy's (such as `127.0.0.2`), shares the allowance for requests
+  without an address instead of getting one of its own.
+- The metrics token and the signing proxy secret are compared through their SHA-256 digests, so
+  the time taken does not depend on how much of the presented value matches.
 - With more than one API key, a busy key may still use every idle worker, but while another
-  key has a job waiting it may have at most one job fewer than the workers running
-  (`PRESSJET_MAX_RUNNING_PER_KEY`), so the other key's job takes the next free worker, within one
-  job's time.
+  key, not itself held at its own share, has a job waiting, the busy key may have at most one job
+  fewer than the workers running (`PRESSJET_MAX_RUNNING_PER_KEY`), so the other key's job takes
+  the next free worker, within one job's time.
 - **Breaking:** With more than one API key, by default a key may have its running share plus a
   quarter of `PRESSJET_MAX_QUEUE` (at least one) requests in progress
   (`PRESSJET_MAX_CONCURRENT_PER_KEY`, previously half of workers plus queue) and gets
@@ -164,9 +194,16 @@ All notable changes are listed here. The format follows
   A client whose average since the answer started falls below
   `PRESSJET_MIN_WRITE_BYTES_PER_SECOND` (default 16384, checked every 10 seconds after the first
   10, which are not counted) is disconnected before the declared `Content-Length`; with that check
-  off (`0`), `PRESSJET_RESPONSE_WRITE_SECONDS` (default 120) bounds the transfer.
+  off (`0`), `PRESSJET_RESPONSE_WRITE_SECONDS` (default 120) bounds the transfer. Both apply to the
+  whole answer, however many parts it is written in; time the server spends with nothing to send,
+  such as between answers on a kept-alive connection, is not counted against the client.
 - Downloading a durable job's PDF counts toward the key's requests in progress and the in-flight
   response byte budget until the client has the file, the same way as a rendered answer.
+- A connection from the address the server is bound to, such as `pressjet healthcheck` with
+  `PRESSJET_HOST` set to the machine's own address, is treated like one from loopback: it is not
+  counted per address and may use the sixteen reserved connections.
+- The server warns at start when `PRESSJET_PROXY_ADDRESSES` holds a range wider than an IPv4 `/8`
+  or an IPv6 `/32`, whose connections are all exempt from the per-address cap.
 - Shape document and flow text with HarfRust.
 - **Breaking:** A redaction plan's ID is an HMAC-SHA256 of the plan under a plan key, compared
   in constant time, so an edited plan (for example one with `reviewedPages` added) is refused even
@@ -230,7 +267,6 @@ All notable changes are listed here. The format follows
 ### Fixed
 
 - Preserve the accessibility tags and reading order of tagged PDFs when merging pages.
-
 - Preserve links on images and emit tagged link annotations in PDF/UA output.
 - Merge, draw `appendPdfs`, overlay, signing, form and redaction operations now refuse every encrypted PDF, including one with an empty user password. Merge, draw, overlay and sign answer `Encrypted PDFs are not supported; decrypt the file first`; decrypt such a file first, for example with `qpdf --decrypt`.
 

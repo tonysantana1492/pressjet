@@ -11,6 +11,7 @@ import subprocess
 import sys
 import time
 
+PYTHON_IMAGE = "python:3.13-slim@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7"
 DRIVER = Path(__file__).with_name("mixed_load.py")
 
 
@@ -63,10 +64,10 @@ def main():
             if label == "candidate" and args.candidate_short_wait:
                 command += ["-e", f"PRESSJET_SHORT_JOB_WAIT_MS={args.candidate_short_wait}"]
             if label == "split":
-                command += ["--entrypoint", "sh", "python:3.13-slim", "-c",
+                command += ["--entrypoint", "sh", PYTHON_IMAGE, "-c",
                             "PRESSJET_PORT=8081 /bench/pressjet & exec /bench/pressjet"]
             else:
-                command += ["--entrypoint", "/bench/pressjet", "python:3.13-slim"]
+                command += ["--entrypoint", "/bench/pressjet", PYTHON_IMAGE]
             subprocess.run(command, check=True, stdout=subprocess.DEVNULL, env=environment)
             started.append(name)
             host = subprocess.check_output(["docker", "inspect", "-f",

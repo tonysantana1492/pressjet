@@ -315,7 +315,7 @@ func (r *CheckResult) Errors() []Diagnostic {
 	return found
 }
 
-// SignatureDetails describe a signature. A zero SigningTime means now.
+// SignatureDetails describe a signature. A zero SigningTime is left out and the server records its own clock.
 type SignatureDetails struct {
 	Name        string
 	Reason      string
@@ -726,9 +726,9 @@ func (c *Client) Rasterize(ctx context.Context, data []byte, opts *RasterOptions
 // Sign signs a PDF with the server's certificate (PAdES B-B). A server without a certificate
 // refuses with [CodeSigningNotConfigured].
 func (c *Client) Sign(ctx context.Context, pdf []byte, signature SignatureDetails) ([]byte, error) {
-	signingTime := signature.SigningTime
-	if signingTime.IsZero() {
-		signingTime = time.Now()
+	signingTime := ""
+	if !signature.SigningTime.IsZero() {
+		signingTime = signature.SigningTime.UTC().Format(time.RFC3339)
 	}
 	return c.send(ctx, http.MethodPost, "/v1/sign", map[string]any{
 		"version": protocolVersion,
@@ -736,9 +736,9 @@ func (c *Client) Sign(ctx context.Context, pdf []byte, signature SignatureDetail
 		"signature": struct {
 			Name        string `json:"name"`
 			Reason      string `json:"reason"`
-			SigningTime string `json:"signingTime"`
+			SigningTime string `json:"signingTime,omitempty"`
 			Certify     bool   `json:"certify,omitempty"`
-		}{signature.Name, signature.Reason, signingTime.UTC().Format(time.RFC3339), signature.Certify},
+		}{signature.Name, signature.Reason, signingTime, signature.Certify},
 	})
 }
 

@@ -4,9 +4,10 @@
 //! Each job runs in a separate process started from this same binary in `worker` mode. A job that
 //! passes its deadline has its process killed and replaced, so a document that loops or exhausts
 //! memory cannot take the HTTP process down. Workers start without the service's environment:
-//! only the jobs that sign (`/v1/sign`, the pilot's seal and envelope signing) receive the signing
-//! identity, only envelope signing jobs receive the key ring, and a worker that received either is
-//! replaced after its job.
+//! only the jobs that certify a PDF (`/v1/sign`, the pilot's seal and the envelope's seal and void
+//! copy) receive the signing identity, and their worker is replaced after the job. Every envelope
+//! job receives the key ring; a worker that received the key ring and nothing more serves only
+//! later envelope jobs that also receive the key ring and nothing more.
 //!
 //! Cached results are kept per API key: one caller can never learn, from a fast answer, that
 //! another caller rendered the same document. Envelope signing results are never cached nor
@@ -27,7 +28,7 @@ use tokio::process::{Child, ChildStdin, ChildStdout, Command};
 use tokio::sync::{AcquireError, Semaphore, SemaphorePermit, watch};
 use tokio::time::timeout_at;
 
-use pressjet_engine::Operation;
+use pressjet_engine::{Operation, Signer};
 
 use crate::config::Config;
 use crate::protocol::{
@@ -127,7 +128,8 @@ impl Tenant {
 
 /// Jobs on workers, and jobs waiting for one, per key. A key at its share waits here, outside the
 /// queue for workers, so other keys' jobs reach a free worker first. The share applies only while
-/// another key has a job waiting: with nobody else waiting, a key may take any idle worker.
+/// another key has a job waiting that is not itself held at that key's share: otherwise, a key may
+/// take any idle worker.
 #[derive(Default)]
 struct Lanes {
     state: Mutex<LaneState>,
@@ -140,6 +142,29 @@ struct LaneState {
     running: HashMap<Arc<str>, usize>,
     waiting: HashMap<Arc<str>, usize>,
     waiting_in_all: usize,
+    /// Waiting jobs held in [`Lanes::enter`] because their key was at its running share.
+    held: HashMap<Arc<str>, HeldJobs>,
+}
+
+/// A key's jobs held at its share, and that share.
+struct HeldJobs {
+    jobs: usize,
+    share: usize,
+}
+
+impl LaneState {
+    /// Waiting jobs of keys other than `key` that are held at their share and still at it: they
+    /// cannot take a worker, so they do not keep `key` from an idle one. The held jobs of a key
+    /// back below its share count as waiting until they wake and take their turn.
+    fn others_held(&self, key: &Arc<str>) -> usize {
+        self.held
+            .iter()
+            .filter(|(other, held)| {
+                *other != key && self.running.get(*other).copied().unwrap_or(0) >= held.share
+            })
+            .map(|(_, held)| held.jobs)
+            .sum()
+    }
 }
 
 fn give_back(counts: &mut HashMap<Arc<str>, usize>, key: &Arc<str>) {
@@ -164,6 +189,12 @@ struct Waiting<'a> {
     key: Arc<str>,
 }
 
+/// A waiting job held at its key's share, counted until it wakes or gives up.
+struct Held<'a> {
+    lanes: &'a Lanes,
+    key: Arc<str>,
+}
+
 impl Lanes {
     /// Counts a job of `tenant`'s key as waiting for a worker.
     fn wait(&self, tenant: &Tenant) -> Waiting<'_> {
@@ -176,7 +207,8 @@ impl Lanes {
     }
 
     /// Waits for the key's turn: below its running share, or, when no other key has a job
-    /// waiting, as soon as `idle_worker` hands over a free worker, which is then returned too.
+    /// waiting other than ones held at their own share, as soon as `idle_worker` hands over a
+    /// free worker, which is then returned too.
     async fn enter<W>(
         &self,
         tenant: &Tenant,
@@ -189,10 +221,14 @@ impl Lanes {
             // Registered before looking, so a job that ends between the look and the wait is seen.
             freed.as_mut().enable();
 
-            {
+            let _held = {
                 let mut state = self.state.lock().expect("jobs per key");
-                let own = state.waiting.get(&tenant.key).copied().unwrap_or(0);
-                let others_waiting = state.waiting_in_all > own;
+                let own_waiting = state.waiting.get(&tenant.key).copied().unwrap_or(0);
+                let others_held = state.others_held(&tenant.key);
+                let others = state.waiting_in_all - own_waiting;
+
+                debug_assert!(others_held <= others, "every held job is counted as waiting");
+                let others_waiting = others - others_held > 0;
                 let count = state.running.entry(tenant.key.clone()).or_default();
 
                 let worker = if *count < tenant.running {
@@ -209,10 +245,19 @@ impl Lanes {
                     return (Lane { lanes: self, key: tenant.key.clone() }, worker);
                 }
 
-                if *count == 0 {
-                    state.running.remove(&tenant.key);
-                }
-            }
+                // The key is at its share. Counted as held under the same lock as the look, so of
+                // two keys that each wait only for the other, the second to look sees the first
+                // held and takes the idle worker.
+                let held = state
+                    .held
+                    .entry(tenant.key.clone())
+                    .or_insert(HeldJobs { jobs: 0, share: tenant.running });
+
+                held.jobs += 1;
+                held.share = tenant.running;
+
+                Held { lanes: self, key: tenant.key.clone() }
+            };
 
             freed.await;
         }
@@ -223,6 +268,20 @@ impl Drop for Lane<'_> {
     fn drop(&mut self) {
         give_back(&mut self.lanes.state.lock().expect("jobs per key").running, &self.key);
         self.lanes.freed.notify_waiters();
+    }
+}
+
+impl Drop for Held<'_> {
+    fn drop(&mut self) {
+        let mut state = self.lanes.state.lock().expect("jobs per key");
+
+        if let Some(held) = state.held.get_mut(&self.key) {
+            held.jobs -= 1;
+
+            if held.jobs == 0 {
+                state.held.remove(&self.key);
+            }
+        }
     }
 }
 
@@ -241,6 +300,25 @@ pub struct Payload {
     pub body: Bytes,
     pub images: BTreeMap<String, Bytes>,
     pub format: Format,
+    /// Whether an envelope job certifies a PDF and so needs the signing certificate.
+    pub certify: bool,
+}
+
+/// The signing certificate and key ring a job receives. Only the whole-document signing
+/// operations get the certificate; envelope jobs get it only when they certify a PDF.
+fn job_secrets(
+    operation: Operation,
+    certify: bool,
+    config: &Config,
+) -> (Option<&Signer>, Option<&[u8]>) {
+    let signer = config.signer.as_deref();
+    match operation {
+        Operation::Sign | Operation::SealSigning => (signer, None),
+        Operation::Signing => {
+            (if certify { signer } else { None }, config.signing_keys.as_deref().map(Vec::as_slice))
+        }
+        _ => (None, None),
+    }
 }
 
 type Key = [u8; 32];
@@ -334,6 +412,23 @@ struct Worker {
     _child: Child,
     input: ChildStdin,
     output: ChildStdout,
+    #[cfg(test)]
+    executable: PathBuf,
+}
+
+/// The live and the largest number of workers by executable, so a test can count its own pool's.
+#[cfg(test)]
+static LIVE_WORKERS: Mutex<BTreeMap<PathBuf, (usize, usize)>> = Mutex::new(BTreeMap::new());
+
+#[cfg(test)]
+impl Drop for Worker {
+    fn drop(&mut self) {
+        if let Some((live, _)) =
+            LIVE_WORKERS.lock().expect("live workers").get_mut(&self.executable)
+        {
+            *live -= 1;
+        }
+    }
 }
 
 /// Validate the worker's frame header before reserving memory in the server process.
@@ -371,7 +466,22 @@ impl Worker {
         let input = child.stdin.take().ok_or(std::io::ErrorKind::BrokenPipe)?;
         let output = child.stdout.take().ok_or(std::io::ErrorKind::BrokenPipe)?;
 
-        Ok(Worker { _child: child, input, output })
+        #[cfg(test)]
+        {
+            let mut counts = LIVE_WORKERS.lock().expect("live workers");
+            let (live, most) = counts.entry(executable.clone()).or_default();
+
+            *live += 1;
+            *most = (*most).max(*live);
+        }
+
+        Ok(Worker {
+            _child: child,
+            input,
+            output,
+            #[cfg(test)]
+            executable: executable.clone(),
+        })
     }
 
     /// Sends one job and reads its result: `Ok(Ok(bytes))` done, `Ok(Err((status, reason)))`
@@ -461,7 +571,7 @@ struct Shared {
     slots: Semaphore,
     short_slot: Option<Semaphore>,
     lanes: Lanes,
-    idle: Mutex<Vec<Worker>>,
+    idle: Mutex<Idle>,
     state: Mutex<State>,
     queued: AtomicUsize,
     active: AtomicUsize,
@@ -476,18 +586,33 @@ pub struct Pool {
     shared: Arc<Shared>,
 }
 
+/// The workers waiting for a job. Together with the busy ones they never exceed the configured
+/// count.
+#[derive(Default)]
+struct Idle {
+    /// Workers that never received a signing secret, for any job.
+    workers: Vec<Worker>,
+    /// At most one worker that received only the envelope key ring. Only an envelope job that
+    /// receives the key ring and nothing more takes it.
+    key_ring: Option<Worker>,
+}
+
 /// What becomes of a worker after a job that finished in time.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum AfterJob {
     /// It goes back among the idle workers for the next job.
     Keep,
+    /// It received only the envelope key ring: it waits apart for the next envelope job that
+    /// receives the key ring and nothing more, or is replaced when another such worker waits.
+    KeepForKeyRing,
     /// Its process is ended and a fresh one takes its place, for a worker that should not serve
     /// another job, such as one that held the signing key.
     Replace,
 }
 
 impl Shared {
-    /// Hands a worker back after its job. A worker to be replaced is ended first; its fresh
+    /// Hands a worker back after its job. A worker that held only the key ring waits apart when
+    /// no other such worker does. A worker to be replaced is ended first; its fresh
     /// successor waits among the idle workers, so queued jobs do not wait for a process start.
     /// If the successor cannot start, the next job starts one as it would after a crash. The
     /// caller still holds the job's slot, so the number of workers never exceeds the configured
@@ -496,7 +621,16 @@ impl Shared {
         let closed = || self.state.lock().expect("pool state").closed;
         let worker = match after {
             AfterJob::Keep => worker,
-            AfterJob::Replace => {
+            AfterJob::KeepForKeyRing | AfterJob::Replace => {
+                if after == AfterJob::KeepForKeyRing && !closed() {
+                    let mut idle = self.idle.lock().expect("idle workers");
+
+                    if idle.key_ring.is_none() {
+                        idle.key_ring = Some(worker);
+                        return;
+                    }
+                }
+
                 // Dropping the child kills it: `kill_on_drop` is set when it starts.
                 drop(worker);
 
@@ -513,8 +647,26 @@ impl Shared {
 
         // Checked again, so a worker started while the pool closes is not kept either.
         if !closed() {
-            self.idle.lock().expect("idle workers").push(worker);
+            self.idle.lock().expect("idle workers").workers.push(worker);
         }
+    }
+
+    /// Takes an idle worker for a job, or starts one. Only a job that receives the key ring and
+    /// nothing more takes the worker kept for such jobs. Any other job that finds no other idle
+    /// worker ends that one before starting its own, so the count stays within the configured one.
+    fn take_worker(&self, key_ring_only: bool) -> std::io::Result<Worker> {
+        let mut idle = self.idle.lock().expect("idle workers");
+        let kept = if key_ring_only { idle.key_ring.take() } else { None };
+
+        if let Some(worker) = kept.or_else(|| idle.workers.pop()) {
+            return Ok(worker);
+        }
+
+        let ended = idle.key_ring.take();
+
+        drop(idle);
+        drop(ended);
+        Worker::start(&self.executable, self.config.worker_heap_mb)
     }
 
     async fn acquire_slot(
@@ -552,7 +704,7 @@ impl Pool {
                 config,
                 executable,
                 lanes: Lanes::default(),
-                idle: Mutex::new(Vec::new()),
+                idle: Mutex::new(Idle::default()),
                 state: Mutex::new(State::default()),
                 queued: AtomicUsize::new(0),
                 active: AtomicUsize::new(0),
@@ -581,9 +733,9 @@ impl Pool {
         let shared = &self.shared;
         let mut idle = shared.idle.lock().expect("idle workers");
 
-        while idle.len() < shared.config.workers {
+        while idle.workers.len() < shared.config.workers {
             match Worker::start(&shared.executable, shared.config.worker_heap_mb) {
-                Ok(worker) => idle.push(worker),
+                Ok(worker) => idle.workers.push(worker),
                 Err(_) => break,
             }
         }
@@ -595,7 +747,7 @@ impl Pool {
 
         state.closed = true;
         state.cache = Cache::default();
-        self.shared.idle.lock().expect("idle workers").clear();
+        *self.shared.idle.lock().expect("idle workers") = Idle::default();
     }
 
     /// Runs `body` as `operation` for the caller `scope` (its credential digest), or answers from the cache.
@@ -607,7 +759,8 @@ impl Pool {
         body: Bytes,
         admission: impl Send + 'static,
     ) -> Outcome {
-        let payload = Payload { body, images: BTreeMap::new(), format: Format::Json };
+        let payload =
+            Payload { body, images: BTreeMap::new(), format: Format::Json, certify: false };
         let tenant = Tenant::counted("test");
         self.submit_served(operation, scope, None, tenant, payload, admission)
             .await
@@ -768,6 +921,7 @@ impl Pool {
                         &layout,
                         &BTreeMap::new(),
                         false,
+                        false,
                         deadline,
                     )
                     .await
@@ -782,6 +936,7 @@ impl Pool {
                 &payload.body,
                 &payload.images,
                 payload.format == Format::Mcp,
+                payload.certify,
                 deadline,
             )
             .await
@@ -802,6 +957,7 @@ impl Pool {
         })
     }
 
+    #[allow(clippy::too_many_arguments)]
     async fn run_on_worker(
         &self,
         operation: Operation,
@@ -809,31 +965,21 @@ impl Pool {
         body: &Bytes,
         images: &BTreeMap<String, Bytes>,
         mcp: bool,
+        certify: bool,
         deadline: tokio::time::Instant,
     ) -> Outcome {
         let shared = &self.shared;
         let config = &shared.config;
-        let idle = shared.idle.lock().expect("idle workers").pop();
-
-        let mut worker = match idle {
-            Some(worker) => worker,
-            None => Worker::start(&shared.executable, config.worker_heap_mb)
-                .map_err(|_| WORKER_FAILED)?,
+        let (signer, keys) = job_secrets(operation, certify, config);
+        // A worker that received the signing key serves no other job; one that received only the
+        // key ring serves only envelope jobs that receive the key ring and nothing more.
+        let after = match (signer, keys) {
+            (Some(_), _) => AfterJob::Replace,
+            (None, Some(_)) => AfterJob::KeepForKeyRing,
+            (None, None) => AfterJob::Keep,
         };
-
-        let signer = match operation {
-            Operation::Sign | Operation::SealSigning | Operation::Signing => {
-                config.signer.as_deref()
-            }
-            _ => None,
-        };
-        let keys = match operation {
-            Operation::Signing => config.signing_keys.as_deref().map(Vec::as_slice),
-            _ => None,
-        };
-        // A worker that received the signing key or the key ring serves no other job.
-        let after =
-            if signer.is_some() || keys.is_some() { AfterJob::Replace } else { AfterJob::Keep };
+        let mut worker =
+            shared.take_worker(after == AfterJob::KeepForKeyRing).map_err(|_| WORKER_FAILED)?;
 
         let header = encode_job_header(operation, &config.limits, verification, body.len(), mcp);
         let trailer = encode_job_trailer(signer, keys);
@@ -968,10 +1114,21 @@ mod frame_tests {
     }
 
     async fn served_body(pool: &Pool, operation: Operation, body: &'static [u8]) -> Served {
+        served_job(pool, operation, body, false).await
+    }
+
+    /// Runs one job; `certify` marks an envelope job that certifies a PDF.
+    async fn served_job(
+        pool: &Pool,
+        operation: Operation,
+        body: &'static [u8],
+        certify: bool,
+    ) -> Served {
         let payload = Payload {
             body: Bytes::from_static(body),
             images: BTreeMap::new(),
             format: Format::Json,
+            certify,
         };
         let (bytes, served) = pool
             .submit_served(operation, &[7; 32], None, Tenant::counted("test"), payload, ())
@@ -1008,14 +1165,51 @@ mod frame_tests {
         let _ = std::fs::remove_dir_all(directory);
     }
 
-    /// The process ids of the idle workers.
-    fn idle_workers(pool: &Pool) -> Vec<Option<u32>> {
+    /// A stand-in signing certificate: the stand-in worker never reads it.
+    fn test_signer() -> Arc<Signer> {
+        Arc::new(Signer {
+            identity: pressjet_engine::Identity {
+                key: Vec::new(),
+                certificates: Vec::new(),
+                signer: 0,
+            },
+            location: String::new(),
+            contact: String::new(),
+        })
+    }
+
+    #[test]
+    fn job_secrets_follow_the_operation() {
+        let mut config = test_config(1, 1);
+        config.signer = Some(test_signer());
+        config.signing_keys = Some(Arc::new(b"{\"keys\":[]}".to_vec()));
+        let held =
+            |secrets: (Option<&Signer>, Option<&[u8]>)| (secrets.0.is_some(), secrets.1.is_some());
+
+        assert_eq!(held(job_secrets(Operation::Sign, false, &config)), (true, false));
+        assert_eq!(held(job_secrets(Operation::SealSigning, false, &config)), (true, false));
+        assert_eq!(held(job_secrets(Operation::Signing, true, &config)), (true, true));
+        assert_eq!(held(job_secrets(Operation::Signing, false, &config)), (false, true));
+        assert_eq!(held(job_secrets(Operation::Generate, true, &config)), (false, false));
+    }
+
+    /// The process ids of the idle workers, and of the one kept for envelope jobs.
+    fn idle_workers(pool: &Pool) -> (Vec<Option<u32>>, Option<Option<u32>>) {
         let idle = pool.shared.idle.lock().expect("idle workers");
-        idle.iter().map(|worker| worker._child.id()).collect()
+        let workers = idle.workers.iter().map(|worker| worker._child.id()).collect();
+
+        (workers, idle.key_ring.as_ref().map(|worker| worker._child.id()))
+    }
+
+    /// The live and the largest number of workers the pool has run so far.
+    fn worker_counts(pool: &Pool) -> (usize, usize) {
+        let counts = LIVE_WORKERS.lock().expect("live workers");
+
+        counts.get(&pool.shared.executable).copied().unwrap_or_default()
     }
 
     #[tokio::test]
-    async fn a_worker_that_received_the_key_ring_is_replaced_without_a_certificate() {
+    async fn a_worker_that_received_the_key_ring_serves_only_envelope_jobs_without_a_certificate() {
         let (pool, directory) = answering_pool_with("key-ring", |config| {
             config.signing_keys = Some(Arc::new(b"{\"keys\":[]}".to_vec()));
         });
@@ -1023,16 +1217,124 @@ mod frame_tests {
 
         // An ordinary job leaves its worker idle for the next one.
         served_body(&pool, Operation::Generate, b"{\"first\":true}").await;
-        let first = idle_workers(&pool);
-        assert_eq!(first.len(), 1);
+        let (first, kept) = idle_workers(&pool);
+        assert_eq!((first.len(), kept), (1, None));
         served_body(&pool, Operation::Generate, b"{\"second\":true}").await;
-        assert_eq!(idle_workers(&pool), first);
+        assert_eq!(idle_workers(&pool), (first.clone(), None));
 
-        // An envelope job hands the worker the key ring, so a fresh process takes its place.
+        // An envelope job hands the worker the key ring, so it waits apart from the others, for
+        // the next envelope job only.
         served(&pool, Operation::Signing).await;
-        let after = idle_workers(&pool);
-        assert_eq!(after.len(), 1);
-        assert_ne!(after, first, "the worker that held the key ring was kept");
+        assert_eq!(idle_workers(&pool), (Vec::new(), Some(first[0])));
+        served(&pool, Operation::Signing).await;
+        assert_eq!(idle_workers(&pool), (Vec::new(), Some(first[0])));
+
+        // Any other job ends it and runs on a fresh process.
+        served_body(&pool, Operation::Generate, b"{\"third\":true}").await;
+        let (after, kept) = idle_workers(&pool);
+        assert_eq!((after.len(), kept), (1, None));
+        assert_ne!(after, first, "the worker that held the key ring ran another job");
+        assert!(worker_counts(&pool).1 <= 1);
+
+        pool.close();
+        let _ = std::fs::remove_dir_all(directory);
+    }
+
+    #[tokio::test]
+    async fn generate_never_runs_on_a_worker_that_held_the_key_ring() {
+        let (pool, directory) = answering_pool_with("key-ring-generate", |config| {
+            config.workers = 2;
+            config.cache_bytes = 0;
+            config.signing_keys = Some(Arc::new(b"{\"keys\":[]}".to_vec()));
+        });
+        pool.warm();
+
+        for _ in 0..4 {
+            served(&pool, Operation::Signing).await;
+            let (ordinary, kept) = idle_workers(&pool);
+            let kept = kept.expect("the worker that held the key ring waits apart");
+            assert!(!ordinary.contains(&kept));
+
+            // Generate takes the other idle worker, which goes back among the ordinary ones.
+            served(&pool, Operation::Generate).await;
+            assert_eq!(idle_workers(&pool), (ordinary.clone(), Some(kept)));
+
+            // With only the kept worker idle, Generate ends it and runs on a fresh process.
+            let busy = pool.shared.idle.lock().expect("idle workers").workers.pop();
+            served(&pool, Operation::Generate).await;
+            let (fresh, none) = idle_workers(&pool);
+            assert_eq!((fresh.len(), none), (1, None));
+            assert!(!fresh.contains(&kept), "Generate ran on the worker that held the key ring");
+            pool.shared.idle.lock().expect("idle workers").workers.extend(busy);
+        }
+        assert_eq!(worker_counts(&pool), (2, 2));
+
+        pool.close();
+        let _ = std::fs::remove_dir_all(directory);
+    }
+
+    #[tokio::test]
+    async fn a_job_that_receives_the_certificate_always_replaces_its_worker() {
+        let (pool, directory) = answering_pool_with("certificate", |config| {
+            config.signer = Some(test_signer());
+            config.signing_keys = Some(Arc::new(b"{\"keys\":[]}".to_vec()));
+        });
+
+        // A worker kept for envelope jobs is not given the certificate: a certifying job ends it.
+        served(&pool, Operation::Signing).await;
+        let (_, kept) = idle_workers(&pool);
+        let kept = kept.expect("the worker that held the key ring waits apart");
+        let mut seen = vec![kept];
+
+        for (operation, certify) in
+            [(Operation::Signing, true), (Operation::Sign, false), (Operation::SealSigning, false)]
+        {
+            for _ in 0..2 {
+                served_job(&pool, operation, b"{\"same\":true}", certify).await;
+                let (fresh, none) = idle_workers(&pool);
+                assert_eq!((fresh.len(), none), (1, None), "{operation:?}");
+                assert!(!seen.contains(&fresh[0]), "{operation:?} kept its worker");
+                seen.push(fresh[0]);
+            }
+        }
+        assert!(worker_counts(&pool).1 <= 1);
+
+        pool.close();
+        let _ = std::fs::remove_dir_all(directory);
+    }
+
+    #[tokio::test]
+    async fn mixed_jobs_never_run_more_workers_than_configured() {
+        let (pool, directory) = answering_pool_with("worker-count", |config| {
+            config.workers = 3;
+            config.maximum_queue = 64;
+            config.cache_bytes = 0;
+            config.signer = Some(test_signer());
+            config.signing_keys = Some(Arc::new(b"{\"keys\":[]}".to_vec()));
+        });
+        pool.warm();
+
+        for _ in 0..8 {
+            let mut jobs = tokio::task::JoinSet::new();
+
+            for job in 0..24 {
+                let pool = pool.clone();
+                let (operation, certify) = match job % 4 {
+                    0 => (Operation::Generate, false),
+                    1 | 2 => (Operation::Signing, false),
+                    _ => (Operation::Signing, true),
+                };
+                jobs.spawn(async move { served_job(&pool, operation, b"{}", certify).await });
+            }
+            while let Some(job) = jobs.join_next().await {
+                job.expect("a job");
+            }
+            let (ordinary, kept) = idle_workers(&pool);
+            assert!(ordinary.len() + usize::from(kept.is_some()) <= 3);
+        }
+        let (live, most) = worker_counts(&pool);
+        assert!(most <= 3, "{most} workers ran at once");
+        assert!(live <= 3);
 
         pool.close();
         let _ = std::fs::remove_dir_all(directory);
@@ -1100,11 +1402,17 @@ mod frame_tests {
         .unwrap();
     }
 
+    /// Jobs held at their key's share, across every key.
+    fn held(lanes: &Lanes) -> usize {
+        lanes.state.lock().unwrap().held.values().map(|held| held.jobs).sum()
+    }
+
     #[tokio::test]
     async fn a_key_at_its_running_share_waits_while_another_key_runs() {
         let lanes = Lanes::default();
         let tenant = Tenant::new("first", 1);
         let first = lanes.enter(&tenant, || None::<()>).await;
+        let _waiting = lanes.wait(&tenant);
         let mut waiting = Box::pin(lanes.enter(&tenant, || None::<()>));
         tokio::select! {
             biased;
@@ -1125,6 +1433,7 @@ mod frame_tests {
 
         drop(counted);
         let _next = tokio::time::timeout(Duration::from_secs(5), waiting).await.unwrap();
+        assert_eq!(held(&lanes), 0);
     }
 
     #[tokio::test]
@@ -1140,16 +1449,95 @@ mod frame_tests {
 
         // Once another key has a job waiting, the key is held to its share.
         let other = lanes.wait(&Tenant::new("other", 1));
-        let mut held = Box::pin(lanes.enter(&busy, || Some(())));
+        let _waiting = lanes.wait(&busy);
+        let mut beyond = Box::pin(lanes.enter(&busy, || Some(())));
         tokio::select! {
             biased;
-            _ = &mut held => panic!("another key is waiting"),
+            _ = &mut beyond => panic!("another key is waiting"),
             _ = std::future::ready(()) => {}
         }
+        assert_eq!(held(&lanes), 1);
 
         // When the other key stops waiting, the held job goes.
         drop(other);
-        let _next = tokio::time::timeout(Duration::from_secs(5), held).await.unwrap();
+        let _next = tokio::time::timeout(Duration::from_secs(5), beyond).await.unwrap();
+        assert_eq!(held(&lanes), 0);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn keys_held_at_their_share_do_not_keep_each_other_from_an_idle_worker() {
+        let lanes = Lanes::default();
+        let first = Tenant::new("first", 1);
+        let second = Tenant::new("second", 1);
+        let _first_running = lanes.enter(&first, || None::<()>).await;
+        let _second_running = lanes.enter(&second, || None::<()>).await;
+
+        // Each key queues a second job, as `run` does, and one worker is idle.
+        let idle = std::sync::atomic::AtomicBool::new(true);
+        let idle_worker = || idle.swap(false, Ordering::SeqCst).then_some(());
+        let _first_waiting = lanes.wait(&first);
+        let _second_waiting = lanes.wait(&second);
+        let first_next = lanes.enter(&first, &idle_worker);
+        let second_next = lanes.enter(&second, &idle_worker);
+
+        // Each waits only for the other, which is itself held at its share: one takes the worker.
+        let (_lane, worker) = tokio::time::timeout(Duration::from_millis(100), async {
+            tokio::select! {
+                entered = first_next => entered,
+                entered = second_next => entered,
+            }
+        })
+        .await
+        .expect("a held job takes the idle worker");
+
+        assert_eq!(worker, Some(()));
+        assert!(!idle.load(Ordering::SeqCst));
+        // The job still held was given up with the other branch.
+        assert_eq!(held(&lanes), 0);
+    }
+
+    #[test]
+    fn a_worker_freed_by_a_key_goes_to_that_key_below_its_share() {
+        use std::future::Future;
+        use std::task::{Context, Poll, Waker};
+
+        let mut context = Context::from_waker(Waker::noop());
+        let lanes = Lanes::default();
+        let first: &'static Tenant = Box::leak(Box::new(Tenant::new("first", 1)));
+        let second: &'static Tenant = Box::leak(Box::new(Tenant::new("second", 1)));
+        let idle = std::sync::atomic::AtomicBool::new(false);
+        let idle_worker = || idle.swap(false, Ordering::SeqCst).then_some(());
+        let entering = |tenant: &'static Tenant| Box::pin(lanes.enter(tenant, &idle_worker));
+        let Poll::Ready(first_running) = entering(first).as_mut().poll(&mut context) else {
+            panic!("the first key is below its share")
+        };
+        let Poll::Ready(_second_running) = entering(second).as_mut().poll(&mut context) else {
+            panic!("the second key is below its share")
+        };
+
+        // Each key has a second job held at its share, with no worker idle.
+        let _first_waiting = lanes.wait(first);
+        let mut first_next = entering(first);
+        assert!(first_next.as_mut().poll(&mut context).is_pending());
+        let _second_waiting = lanes.wait(second);
+        let mut second_next = entering(second);
+        assert!(second_next.as_mut().poll(&mut context).is_pending());
+
+        // The first key's job ends and frees its worker. The second key, still at its share,
+        // looks first but leaves the worker to the first key, now below its share.
+        idle.store(true, Ordering::SeqCst);
+        drop(first_running);
+        assert!(second_next.as_mut().poll(&mut context).is_pending(), "the second key is held");
+
+        let Poll::Ready((_lane, worker)) = first_next.as_mut().poll(&mut context) else {
+            panic!("the first key is below its share")
+        };
+        assert_eq!(worker, None, "a job below its share queues for workers in turn");
+        assert!(idle.load(Ordering::SeqCst), "the freed worker is left for the queue");
+        assert_eq!(held(&lanes), 1);
+
+        drop(second_next);
+        assert_eq!(held(&lanes), 0);
     }
 
     #[test]

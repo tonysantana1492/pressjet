@@ -113,7 +113,8 @@ fn optional(name: &str) -> Result<Option<String>, String> {
 }
 
 /// Reads the proxy settings. A proxy address without a secret of at least
-/// `MINIMUM_SECRET_LENGTH` characters is refused, and so is a secret without an address.
+/// `MINIMUM_SECRET_LENGTH` visible ASCII characters is refused, and so is a secret without an
+/// address.
 fn trusted_proxy(ip: Option<&str>, secret: Option<&str>) -> Result<Option<TrustedProxy>, String> {
     let Some(ip) = ip else {
         return match secret {
@@ -128,12 +129,18 @@ fn trusted_proxy(ip: Option<&str>, secret: Option<&str>) -> Result<Option<Truste
         .ok()
         .filter(Ipv4Addr::is_loopback)
         .ok_or("PRESSJET_SIGNING_TRUSTED_PROXY_IP must be one loopback IPv4 address")?;
-    let secret = secret.filter(|secret| secret.len() >= config::MINIMUM_SECRET_LENGTH).ok_or_else(|| {
-        format!(
-            "PRESSJET_SIGNING_TRUSTED_PROXY_IP needs PRESSJET_SIGNING_PROXY_SECRET of at least {} characters",
-            config::MINIMUM_SECRET_LENGTH
-        )
-    })?;
+    let secret = secret
+        .filter(|secret| {
+            secret.len() >= config::MINIMUM_SECRET_LENGTH
+                && secret.bytes().all(|byte| byte.is_ascii_graphic())
+        })
+        .ok_or_else(|| {
+            format!(
+                "PRESSJET_SIGNING_TRUSTED_PROXY_IP needs PRESSJET_SIGNING_PROXY_SECRET of at least \
+                 {} visible ASCII characters",
+                config::MINIMUM_SECRET_LENGTH
+            )
+        })?;
 
     Ok(Some(TrustedProxy { ip: IpAddr::V4(ip), secret: secret.as_bytes().to_vec() }))
 }
@@ -164,7 +171,8 @@ async fn worker_job(
     verification_codes: bool,
     body: Bytes,
 ) -> Result<Bytes, crate::pool::Failure> {
-    let payload = Payload { body, images: Default::default(), format: Format::Json };
+    let payload =
+        Payload { body, images: Default::default(), format: Format::Json, certify: false };
     let tenant = crate::pool::Tenant::counted(project);
     let scope = crate::keys::digest(project);
     let verification = verification_codes.then(|| crate::keys::verification_scope(&scope));
@@ -342,11 +350,12 @@ pub fn command(mode: &str) -> Result<(), String> {
         eprintln!("PressJet signing listening on {bound}");
         if trusted_proxy.is_none() {
             eprintln!(
-                "pressjet: PRESSJET_SIGNING_TRUSTED_PROXY_IP is not set, so requests through a \
-                 reverse proxy are counted together rather than per client address, and receipts \
-                 record no signer address"
+                "pressjet: PRESSJET_SIGNING_TRUSTED_PROXY_IP and PRESSJET_SIGNING_PROXY_SECRET \
+                 are not set, so requests through a reverse proxy share one rate-limit allowance \
+                 and receipts record no signer address"
             );
         }
+        crate::listener::warn_about_broad_proxy_ranges(&config.proxy_addresses);
         let limits = crate::listener::Limits {
             maximum_connections: config.maximum_connections,
             maximum_per_address: config.maximum_connections_per_address,
@@ -364,6 +373,8 @@ pub fn command(mode: &str) -> Result<(), String> {
             write_timeout: config.write_timeout,
             response_deadline: config.response_write,
             minimum_write_rate: config.minimum_write_rate,
+            // This listener's cuts are not reported anywhere.
+            cuts: Arc::default(),
         };
         let router = http::router(app);
         crate::listener::serve(
@@ -390,14 +401,22 @@ mod tests {
 
     const TEST_SECRET: &str = "0123456789abcdef0123456789abcdef";
 
-    /// A signing service with no database behind it: every request that gets past the limits
-    /// reaches the database and fails there.
-    fn app(trusted_proxy_ip: Option<IpAddr>) -> Arc<App> {
+    /// The allowance the tests give each address and each credential.
+    const LIMIT: RateLimit = RateLimit { per_minute: 60, burst: 3 };
+
+    /// An allowance that earns nothing back while a test runs.
+    const SLOW_LIMIT: RateLimit = RateLimit { per_minute: 1, burst: 3 };
+
+    /// A signing service whose database is expected at `database_port` on loopback. On port 1
+    /// nothing listens, so every request that gets past the limits fails at the database.
+    fn app(trusted_proxy_ip: Option<IpAddr>, database_port: u16, limit: RateLimit) -> Arc<App> {
         let trusted_proxy =
             trusted_proxy_ip.map(|ip| TrustedProxy { ip, secret: TEST_SECRET.as_bytes().to_vec() });
         let config = Arc::new(config::read_signing(false, false).expect("a configuration"));
         let database: tokio_postgres::Config =
-            "host=127.0.0.1 port=1 user=pressjet dbname=pressjet".parse().expect("a database");
+            format!("host=127.0.0.1 port={database_port} user=pressjet dbname=pressjet")
+                .parse()
+                .expect("a database");
         let db = Database::builder(Manager::new(database, NoTls))
             .max_size(2)
             .wait_timeout(Some(DATABASE_WAIT))
@@ -418,13 +437,18 @@ mod tests {
             body_timeout: std::time::Duration::from_secs(5),
             trusted_proxy,
             notify_by_email: false,
-            request_limit: RateLimit { per_minute: 60, burst: 3 },
+            request_limit: limit,
             limiter: Limiter::default(),
         })
     }
 
-    /// Serves the signing routes on a free loopback port; the runtime must outlive the test.
+    /// Serves the signing routes with no database behind them.
     fn start(trusted_proxy_ip: Option<IpAddr>) -> (tokio::runtime::Runtime, SocketAddr) {
+        start_app(app(trusted_proxy_ip, 1, LIMIT))
+    }
+
+    /// Serves `app` on a free loopback port; the runtime must outlive the test.
+    fn start_app(app: Arc<App>) -> (tokio::runtime::Runtime, SocketAddr) {
         let runtime = tokio::runtime::Builder::new_multi_thread()
             .worker_threads(1)
             .enable_all()
@@ -434,7 +458,7 @@ mod tests {
             let listener =
                 tokio::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.expect("a port");
             let address = listener.local_addr().expect("an address");
-            let router = http::router(app(trusted_proxy_ip));
+            let router = http::router(app);
             let limits = crate::listener::Limits {
                 maximum_connections: 64,
                 maximum_per_address: 64,
@@ -444,6 +468,7 @@ mod tests {
                 write_timeout: std::time::Duration::from_secs(5),
                 response_deadline: std::time::Duration::from_secs(5),
                 minimum_write_rate: 0,
+                cuts: Arc::default(),
             };
 
             tokio::spawn(crate::listener::serve(
@@ -461,8 +486,18 @@ mod tests {
     /// Sends one request for the invitation on behalf of `client`; returns the status and the
     /// whole answer.
     fn send(address: SocketAddr, method: &str, client: &str, token: &str) -> (u16, String) {
-        let mut stream = std::net::TcpStream::connect(address).expect("a connection");
+        let stream = std::net::TcpStream::connect(address).expect("a connection");
 
+        exchange(stream, method, client, token)
+    }
+
+    /// Sends one request for the invitation on `stream`; returns the status and the whole answer.
+    fn exchange(
+        mut stream: std::net::TcpStream,
+        method: &str,
+        client: &str,
+        token: &str,
+    ) -> (u16, String) {
         write!(
             stream,
             "{method} /v1/signing/invitation HTTP/1.1\r\nHost: x\r\n\
@@ -485,6 +520,19 @@ mod tests {
         send(address, "GET", client, token).0
     }
 
+    /// Runs `count` requests and checks them against `LIMIT`: the burst is allowed, at most one
+    /// more request per second (and one for rounding) gets through, and some are refused.
+    fn assert_limited(count: usize, mut request: impl FnMut(usize) -> u16) {
+        let started = std::time::Instant::now();
+        let statuses: Vec<u16> = (0..count).map(&mut request).collect();
+        let elapsed = started.elapsed().as_secs_f64().ceil() as usize;
+        let allowed = statuses.iter().filter(|&&status| status != 429).count();
+
+        assert!(statuses[..3].iter().all(|&status| status != 429), "{statuses:?}");
+        assert!(allowed <= 3 + elapsed + 1, "{statuses:?} in {elapsed} s");
+        assert!(statuses.contains(&429), "{statuses:?}");
+    }
+
     #[test]
     fn signing_requests_are_rate_limited_per_address() {
         let (_runtime, address) = start(Some(IpAddr::V4(Ipv4Addr::LOCALHOST)));
@@ -496,11 +544,7 @@ mod tests {
         assert!(answer.contains("\r\nretry-after: "), "{answer}");
 
         // Fresh credentials from one address: the address runs out, whatever the credential.
-        let statuses: Vec<u16> =
-            (0..12).map(|index| ask(address, "198.51.100.1", &format!("{index:0>43}"))).collect();
-
-        assert_ne!(statuses[0], 429, "{statuses:?}");
-        assert_eq!(statuses.last(), Some(&429), "{statuses:?}");
+        assert_limited(12, |index| ask(address, "198.51.100.1", &format!("{index:0>43}")));
 
         // A CORS preflight does not reach the database and is not counted against the address.
         assert_ne!(send(address, "OPTIONS", "198.51.100.1", "").0, 429);
@@ -510,19 +554,108 @@ mod tests {
 
         // One credential from many addresses runs out too.
         let token = "t".repeat(43);
+        assert_limited(12, |index| ask(address, &format!("203.0.113.{index}"), &token));
+    }
+
+    #[test]
+    fn a_refusal_for_the_address_does_not_spend_the_credential() {
+        let (_runtime, address) =
+            start_app(app(Some(IpAddr::V4(Ipv4Addr::LOCALHOST)), 1, SLOW_LIMIT));
+        let token = "t".repeat(43);
+
+        // The address runs out on other credentials, then refuses this one.
+        for index in 0..3 {
+            assert_ne!(ask(address, "198.51.100.1", &format!("{index:0>43}")), 429);
+        }
+        for _ in 0..5 {
+            assert_eq!(ask(address, "198.51.100.1", &token), 429);
+        }
+
+        // The credential's own allowance is untouched.
+        assert_ne!(ask(address, "198.51.100.2", &token), 429);
+    }
+
+    /// Another loopback address is no client address either: without a trusted proxy it shares
+    /// the allowance of requests that have none.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn other_loopback_addresses_share_the_allowance_without_an_address() {
+        let (runtime, address) = start_app(app(None, 1, SLOW_LIMIT));
         let statuses: Vec<u16> =
-            (0..12).map(|index| ask(address, &format!("203.0.113.{index}"), &token)).collect();
+            (0..40).map(|index| ask(address, "198.51.100.1", &format!("{index:0>43}"))).collect();
 
         assert_eq!(statuses.last(), Some(&429), "{statuses:?}");
+
+        let stream = runtime
+            .block_on(async {
+                let socket = tokio::net::TcpSocket::new_v4()?;
+                socket.bind(SocketAddr::from((Ipv4Addr::new(127, 0, 0, 2), 0)))?;
+                socket.connect(address).await?.into_std()
+            })
+            .expect("a connection from 127.0.0.2");
+        stream.set_nonblocking(false).expect("a blocking connection");
+
+        let (status, answer) = exchange(stream, "GET", "198.51.100.2", &format!("{:0>43}", 99));
+
+        assert_eq!(status, 429, "{answer}");
+    }
+
+    #[test]
+    fn a_request_that_waits_too_long_for_the_database_is_told_to_retry() {
+        // A database that accepts connections and never answers: each connection being opened
+        // holds one of the pool's two slots.
+        let database = std::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).expect("a port");
+        let database_port = database.local_addr().expect("an address").port();
+        let accepted = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let counted = accepted.clone();
+        std::thread::spawn(move || {
+            let mut held = Vec::new();
+            for stream in database.incoming().flatten() {
+                held.push(stream);
+                counted.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            }
+        });
+        let (_runtime, address) = start_app(app(None, database_port, LIMIT));
+
+        let mut waiting = Vec::new();
+        for index in 0..2 {
+            let mut stream = std::net::TcpStream::connect(address).expect("a connection");
+            write!(
+                stream,
+                "GET /v1/signing/invitation HTTP/1.1\r\nHost: x\r\n\
+                 Authorization: Bearer {index:0>43}\r\nConnection: close\r\n\r\n"
+            )
+            .expect("a request");
+            waiting.push(stream);
+        }
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while accepted.load(std::sync::atomic::Ordering::SeqCst) < 2 {
+            assert!(std::time::Instant::now() < deadline, "the pool never opened two connections");
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+
+        let started = std::time::Instant::now();
+        let (status, answer) = send(address, "GET", "198.51.100.1", &format!("{:0>43}", 2));
+        let waited = started.elapsed();
+
+        assert_eq!(status, 503, "{answer}");
+        assert!(answer.contains("\"database_unavailable\""), "{answer}");
+        assert!(answer.contains("\r\nretry-after: "), "{answer}");
+        assert!(
+            waited >= DATABASE_WAIT - std::time::Duration::from_secs(1)
+                && waited <= DATABASE_WAIT + std::time::Duration::from_secs(1),
+            "{waited:?}"
+        );
+        drop(waiting);
     }
 
     #[test]
     fn requests_without_a_client_address_share_one_allowance() {
         // Without a trusted proxy every request comes from loopback, which has no address of its
         // own to count against; fresh credentials still run out of a shared allowance.
-        let (_runtime, address) = start(None);
+        let (_runtime, address) = start_app(app(None, 1, SLOW_LIMIT));
         let statuses: Vec<u16> =
-            (0..60).map(|index| ask(address, "198.51.100.1", &format!("{index:0>43}"))).collect();
+            (0..40).map(|index| ask(address, "198.51.100.1", &format!("{index:0>43}"))).collect();
 
         assert_ne!(statuses[0], 429, "{statuses:?}");
         assert_eq!(statuses.last(), Some(&429), "{statuses:?}");
@@ -530,9 +663,10 @@ mod tests {
 
     #[test]
     fn a_forwarded_address_without_the_proxy_secret_shares_the_allowance_without_an_address() {
-        let (_runtime, address) = start(Some(IpAddr::V4(Ipv4Addr::LOCALHOST)));
+        let (_runtime, address) =
+            start_app(app(Some(IpAddr::V4(Ipv4Addr::LOCALHOST)), 1, SLOW_LIMIT));
         // Distinct claimed addresses and credentials, but no proof the proxy sent them.
-        let statuses: Vec<u16> = (0..60)
+        let statuses: Vec<u16> = (0..40)
             .map(|index| {
                 let mut stream = std::net::TcpStream::connect(address).expect("a connection");
                 write!(
@@ -549,6 +683,7 @@ mod tests {
             })
             .collect();
 
+        assert_ne!(statuses[0], 429, "{statuses:?}");
         assert_eq!(statuses.last(), Some(&429), "{statuses:?}");
     }
 
@@ -561,6 +696,25 @@ mod tests {
         assert!(trusted_proxy(Some("127.0.0.2"), Some("short")).is_err());
         assert!(trusted_proxy(None, Some(secret)).is_err());
         assert!(trusted_proxy(Some("198.51.100.1"), Some(secret)).is_err());
+    }
+
+    #[test]
+    fn a_proxy_secret_is_visible_ascii() {
+        let refusal = "PRESSJET_SIGNING_TRUSTED_PROXY_IP needs PRESSJET_SIGNING_PROXY_SECRET of at \
+                       least 32 visible ASCII characters";
+        let edges = format!("{}{}", "!".repeat(16), "~".repeat(16));
+        assert!(trusted_proxy(Some("127.0.0.2"), Some(&edges)).unwrap().is_some());
+
+        for secret in [
+            "0123456789abcdef 123456789abcdef",
+            "0123456789abcdef0123456789abcd\u{e9}",
+            "0123456789abcdef0123456789abcde",
+        ] {
+            assert_eq!(
+                trusted_proxy(Some("127.0.0.2"), Some(secret)).err().as_deref(),
+                Some(refusal)
+            );
+        }
     }
 
     /// The pilot shows and records the module's consent: these are the strings it always used.
