@@ -1,6 +1,42 @@
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use super::*;
+
+/// The environment variable naming a directory to keep every report the tests render in, so
+/// `scripts/check-spec.py` can validate them against `spec/inspection.schema.json`.
+const KEEP_REPORTS: &str = "PRESSJET_INSPECTION_REPORTS";
+
+/// [`crate::inspect`], keeping the report in the directory [`KEEP_REPORTS`] names, if any.
+fn inspect(
+    request: &serde_json::Value,
+    limits: &crate::limits::Limits,
+    options: &InspectOptions,
+) -> Result<Inspected, crate::Error> {
+    let inspected = crate::inspect(request, limits, options)?;
+
+    keep(&inspected.inspection);
+
+    Ok(inspected)
+}
+
+fn keep(report: &serde_json::Value) {
+    static KEPT: AtomicUsize = AtomicUsize::new(0);
+
+    let Some(directory) = std::env::var_os(KEEP_REPORTS) else {
+        return;
+    };
+    let directory = std::path::PathBuf::from(directory);
+    let test = std::thread::current().name().unwrap_or("report").replace("::", "-");
+    let index = KEPT.fetch_add(1, Ordering::Relaxed);
+
+    std::fs::create_dir_all(&directory).expect("the report directory");
+    std::fs::write(
+        directory.join(format!("{test}-{index}.json")),
+        serde_json::to_vec(report).expect("JSON"),
+    )
+    .expect("a kept report");
+}
 
 fn sleep(ms: u64) {
     std::thread::sleep(Duration::from_millis(ms));
@@ -71,9 +107,10 @@ mod report {
     use base64::Engine;
     use serde_json::{Value, json};
 
+    use super::inspect;
     use crate::inspect::InspectOptions;
     use crate::limits::Limits;
-    use crate::{check_and_generate, generate_request, inspect};
+    use crate::{check_and_generate, generate_request};
 
     fn node(kind: &str, properties: Value, children: Vec<Value>) -> Value {
         json!({ "type": kind, "properties": properties, "children": children })
@@ -366,11 +403,13 @@ mod report {
         let fonts = inspection["fonts"].as_array().expect("fonts");
 
         assert!(
-            fonts.contains(&json!({ "family": "Brand", "weight": 400.0, "style": "normal", "source": "request" })),
+            fonts.contains(
+                &json!({ "family": "Brand", "weight": 400, "style": "normal", "source": "request" })
+            ),
             "{fonts:?}"
         );
         assert!(
-            fonts.contains(&json!({ "family": "Helvetica", "weight": 400.0, "style": "normal", "source": "builtIn" })),
+            fonts.contains(&json!({ "family": "Helvetica", "weight": 400, "style": "normal", "source": "builtIn" })),
             "{fonts:?}"
         );
         assert_eq!(fonts.len(), 2, "{fonts:?}");
@@ -395,6 +434,130 @@ mod report {
         assert!(pdf.is_none());
         assert_eq!(report["diagnostics"], inspected.inspection["diagnostics"]);
     }
+
+    #[test]
+    fn omitted_diagnostics_counts_what_the_cap_dropped() {
+        let wide: Vec<Value> = (0..60)
+            .map(|_| node("view", json!({ "style": { "width": 2000, "height": 5 } }), vec![]))
+            .collect();
+        let request = request(wide);
+        let inspection = inspected(&request);
+        let (report, _) = check_and_generate(&request, &Limits::default(), false).unwrap();
+
+        assert_eq!(inspection["diagnostics"].as_array().unwrap().len(), 50);
+        assert!(report["dropped"].as_u64().unwrap() >= 10, "{}", report["dropped"]);
+        assert_eq!(inspection["omittedDiagnostics"], report["dropped"]);
+        assert_eq!(inspected(&self::request(vec![]))["omittedDiagnostics"], 0);
+    }
+
+    #[test]
+    fn style_values_as_declared() {
+        let text = node(
+            "text",
+            json!({ "style": { "width": "50%", "lineHeight": "14pt", "fontWeight": 700 } }),
+            vec![json!("Bold")],
+        );
+        let inspection = inspected(&request(vec![text]));
+        let text = &by_pointer(&inspection, "/children/0/children/0")[0];
+
+        assert_eq!(text["style"]["width"], "50%");
+        assert_eq!(text["style"]["lineHeight"], "14pt");
+        assert_eq!(text["style"]["fontWeight"], json!(700));
+        assert!(
+            inspection["fonts"].as_array().unwrap().iter().any(|font| font["weight"] == json!(700)),
+            "{}",
+            inspection["fonts"]
+        );
+    }
+
+    fn invoice() -> Value {
+        let layout: Value =
+            serde_json::from_str(include_str!("../../../../spec/fixtures/invoice.document.json"))
+                .expect("fixture");
+
+        json!({ "version": 1, "layout": layout })
+    }
+
+    /// The report of the invoice fixture, timings removed, is the golden one the WebAssembly
+    /// renderer must also return. `PRESSJET_UPDATE_GOLDEN=1` writes it again.
+    #[test]
+    fn golden_inspection() {
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../spec/fixtures/inspection/invoice.inspection.json"
+        );
+        let mut inspection = inspected(&invoice());
+
+        inspection.as_object_mut().expect("a report").remove("timings");
+        if std::env::var_os("PRESSJET_UPDATE_GOLDEN").is_some() {
+            let text = serde_json::to_string_pretty(&inspection).expect("JSON") + "\n";
+            std::fs::write(path, text).expect("the golden report");
+        }
+        let golden: Value =
+            serde_json::from_str(&std::fs::read_to_string(path).expect("the golden report"))
+                .expect("JSON");
+
+        assert!(inspection == golden, "the inspection of the invoice differs from {path}");
+    }
+
+    /// Renders a report of every shape the schema describes. Run with
+    /// `PRESSJET_INSPECTION_REPORTS` naming a directory, these and every other report the tests
+    /// render are kept there, and `scripts/check-spec.py` validates them against
+    /// `spec/inspection.schema.json`.
+    #[test]
+    fn reports_match_schema() {
+        let _ = crate::verification::install_verification_key(&[7; 32]);
+        // Every style the report lists; too many keys for one `json!`.
+        let style: Value = serde_json::from_str(
+            r##"{
+                "display": "block", "boxSizing": "content-box", "flexDirection": "row",
+                "flexWrap": "wrap", "alignItems": "center", "alignSelf": "flex-end",
+                "justifyContent": "space-between", "flex": 1, "gap": 4, "width": "50%",
+                "height": 120, "minWidth": 10, "minHeight": 10, "maxWidth": 400,
+                "maxHeight": 300, "padding": 6, "margin": "auto", "position": "absolute",
+                "top": 10, "left": "5%", "borderWidth": 1, "borderColor": "#336699",
+                "borderStyle": "dashed", "borderRadius": 4, "backgroundColor": "#ff000080",
+                "objectFit": "contain", "objectPosition": "left top", "transform": "rotate(5deg)",
+                "transformOrigin": "0 0", "color": "#123456", "fontFamily": "Courier",
+                "fontSize": 9, "fontWeight": "bold", "fontStyle": "italic",
+                "textDecoration": "underline", "letterSpacing": 0.5, "lineHeight": "14pt",
+                "textAlign": "center", "opacity": 0.5, "orphans": 3, "widows": 3
+            }"##,
+        )
+        .expect("JSON");
+        let every_style = node(
+            "view",
+            json!({ "style": style }),
+            vec![node("text", json!({}), vec![json!("Styled")])],
+        );
+        let mut sources = serde_json::Map::new();
+        sources.insert("/children/0/children/0".into(), json!({ "line": 3, "tag": "div" }));
+        let html = crate::inspect::HtmlSources {
+            sources,
+            phases: vec![("htmlParse", 0.5), ("css", 0.25), ("htmlBuild", 0.125)],
+        };
+        let styled = inspect(
+            &request(vec![every_style]),
+            &Limits::default(),
+            &InspectOptions { pages: None, html: Some(html) },
+        )
+        .expect("an inspection")
+        .inspection;
+        let range = InspectOptions { pages: Some((1, 1)), ..InspectOptions::default() };
+
+        assert!(styled["sources"].is_object());
+        assert!(styled["pages"][0]["boxes"][0]["style"].as_object().unwrap().len() > 30);
+        // Some fixtures hold defects the render refuses; the others are kept whole and in part.
+        for (_, request) in fixtures() {
+            for options in [&InspectOptions::default(), &range] {
+                let _ = inspect(&request, &Limits::default(), options);
+            }
+        }
+        if let Some(directory) = std::env::var_os(super::KEEP_REPORTS) {
+            let kept = std::fs::read_dir(directory).expect("the report directory").count();
+            assert!(kept > 0);
+        }
+    }
 }
 
 /// One fixture per pagination reason. Pages are LETTER without padding: 612 by 792 points, with
@@ -402,7 +565,7 @@ mod report {
 mod breaks {
     use serde_json::{Value, json};
 
-    use crate::inspect;
+    use super::inspect;
     use crate::inspect::InspectOptions;
     use crate::limits::Limits;
 

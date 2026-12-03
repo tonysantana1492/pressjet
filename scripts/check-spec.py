@@ -3,9 +3,16 @@ and the OpenAPI document is valid OpenAPI 3.1 with its schema references resolve
 
     pip install jsonschema openapi-spec-validator
     python scripts/check-spec.py
+
+With PRESSJET_INSPECTION_REPORTS naming the directory the engine tests kept their inspection
+reports in, it also validates each of them against inspection.schema.json:
+
+    PRESSJET_INSPECTION_REPORTS=/tmp/reports cargo test -p pressjet-engine inspect::
+    PRESSJET_INSPECTION_REPORTS=/tmp/reports python scripts/check-spec.py
 """
 
 import json
+import os
 import pathlib
 import sys
 
@@ -85,6 +92,32 @@ def check_signing_wire(specification) -> None:
         validate(response, schema, f"{where} response")
 
 
+def check_inspection_reports() -> None:
+    """The golden inspection follows inspection.schema.json once the timings it leaves out are put
+    back, and so does every report the engine tests kept in PRESSJET_INSPECTION_REPORTS."""
+    check = json.loads((SPEC / "check.schema.json").read_text())
+    schema = json.loads((SPEC / "inspection.schema.json").read_text())
+    jsonschema.Draft202012Validator.check_schema(schema)
+    registry = Registry().with_resource(check["$id"], Resource.from_contents(check))
+    validator = jsonschema.Draft202012Validator(schema, registry=registry)
+    golden = json.loads((SPEC / "fixtures/inspection/invoice.inspection.json").read_text())
+    assert "timings" not in golden, "the golden inspection leaves its timings out"
+    validator.validate({**golden, "timings": {"totalMs": 0, "phases": []}})
+    print("invoice.inspection.json follows inspection.schema.json")
+
+    directory = os.environ.get("PRESSJET_INSPECTION_REPORTS")
+    if not directory:
+        return
+    reports = sorted(pathlib.Path(directory).glob("*.json"))
+    assert reports, f"no inspection reports in {directory}"
+    for path in reports:
+        try:
+            validator.validate(json.loads(path.read_text()))
+        except jsonschema.ValidationError as error:
+            raise SystemExit(f"{path.name}: {error.message} at {error.json_path}") from error
+    print(f"{len(reports)} inspection reports the engine tests kept follow inspection.schema.json")
+
+
 def main() -> int:
     for fixture, schema_name in FIXTURES.items():
         schema = json.loads((SPEC / schema_name).read_text())
@@ -101,6 +134,8 @@ def main() -> int:
     for path in sorted((SPEC.parent / "sdks/typescript/templates").glob("*.json")):
         validator.validate(json.loads(path.read_text()))
         print(f"{path.name} follows template.schema.json")
+
+    check_inspection_reports()
 
     specification, base_uri = read_from_filename(str(SPEC / "openapi.yaml"))
     validate(specification, base_uri=base_uri)

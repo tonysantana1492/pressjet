@@ -89,3 +89,30 @@ const withInline = await renderer.renderHtml(
 assert.deepEqual(withHelpers.diagnostics, withInline.diagnostics);
 assert.deepEqual(withHelpers.pdf, withInline.pdf);
 console.log("Print helpers matched the equivalent inline CSS byte for byte");
+
+// The workflow copies these two fixtures next to this file.
+const invoice = JSON.parse(readFileSync(new URL("invoice.document.json", import.meta.url), "utf8"));
+const golden = JSON.parse(readFileSync(new URL("invoice.inspection.json", import.meta.url), "utf8"));
+const plainInvoice = await renderer.renderDocument(invoice);
+const inspectedInvoice = await renderer.renderDocument(invoice, { inspect: true });
+assert.equal("inspection" in plainInvoice, false);
+const { timings, ...untimed } = inspectedInvoice.inspection;
+assert.ok(timings.totalMs >= 0 && timings.phases.some(({ name }) => name === "layout"));
+assert.deepEqual(untimed, golden);
+assert.deepEqual(inspectedInvoice.pdf, plainInvoice.pdf);
+assert.deepEqual(inspectedInvoice.diagnostics, plainInvoice.diagnostics);
+const firstPage = await renderer.renderDocument(invoice, { inspect: true, pages: { from: 1, to: 1 } });
+assert.deepEqual(firstPage.inspection.pages.map(({ number }) => number), [1]);
+await assert.rejects(renderer.renderDocument(invoice, { pages: { from: 1, to: 1 } }), TypeError);
+await assert.rejects(renderer.renderDocument(invoice, { inspect: true, pages: { from: 2, to: 1 } }), /inspectPages/);
+console.log("The inspection of a document matched the native golden report");
+
+const sectioned = "<section>\n  <h1>Invoice 42</h1>\n  <p>Due on receipt</p>\n</section>";
+const plainHtml = await renderer.renderHtml(sectioned, { lang: "en" });
+const inspectedHtml = await renderer.renderHtml(sectioned, { lang: "en", inspect: true });
+assert.equal("inspection" in plainHtml, false);
+assert.ok(Object.values(inspectedHtml.inspection.sources).some(({ tag, line }) => tag === "h1" && line === 2));
+assert.equal(inspectedHtml.inspection.timings.phases[0].name, "htmlParse");
+assert.deepEqual(inspectedHtml.pdf, plainHtml.pdf);
+assert.deepEqual(inspectedHtml.diagnostics, plainHtml.diagnostics);
+console.log("The inspection of HTML carried its source lines and the same PDF");

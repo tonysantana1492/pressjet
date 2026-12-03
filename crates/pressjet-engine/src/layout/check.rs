@@ -1315,8 +1315,13 @@ fn lint(root: &Value, report: &mut Report) {
 }
 
 /// The findings [`check`] reports, for a layout already laid out as `laid`: those of the request
-/// itself, then those of the pages. `layout` is the stamped layout the pages were built from.
-pub(crate) fn diagnostics(layout: Option<&Value>, laid: &Laid, pointers: &[String]) -> Vec<Value> {
+/// itself, then those of the pages, and how many more its cap left out (its `dropped`). `layout`
+/// is the stamped layout the pages were built from.
+pub(crate) fn diagnostics(
+    layout: Option<&Value>,
+    laid: &Laid,
+    pointers: &[String],
+) -> (Vec<Value>, usize) {
     let mut report = Report::default();
 
     if let Some(root) = layout {
@@ -1324,7 +1329,7 @@ pub(crate) fn diagnostics(layout: Option<&Value>, laid: &Laid, pointers: &[Strin
     }
     inspect(laid, pointers, None, &mut report);
 
-    report.diagnostics
+    (report.diagnostics, report.dropped)
 }
 
 fn check_with_fonts<T>(

@@ -1,9 +1,13 @@
 use std::collections::HashMap;
 use std::io::{self, Read, Write};
 
-use pressjet_engine::{Limits, generate_request};
+use pressjet_engine::{HtmlSources, InspectOptions, Limits, generate_request};
+use serde_json::{Value, json};
 
-pub fn render(html: bool) -> Result<(), Box<dyn std::error::Error>> {
+/// The request field naming the pages to inspect; removed before the render.
+const INSPECT_PAGES: &str = "inspectPages";
+
+pub fn render(html: bool, inspect: bool) -> Result<(), Box<dyn std::error::Error>> {
     const MAX_REQUEST_BYTES: usize = 4 * 1024 * 1024;
     let mut request = Vec::new();
     io::stdin().take((MAX_REQUEST_BYTES + 1) as u64).read_to_end(&mut request)?;
@@ -12,29 +16,100 @@ pub fn render(html: bool) -> Result<(), Box<dyn std::error::Error>> {
     }
     // The 200-page batch renders an itemized invoice on every page.
     let limits = Limits { maximum_nodes: 25_000, ..Limits::default() };
-    let value: serde_json::Value = serde_json::from_slice(&request).map_err(|error| {
+    let mut value: Value = serde_json::from_slice(&request).map_err(|error| {
         if html { error.to_string() } else { "The request body is not valid JSON".to_owned() }
     })?;
-    let body = if html {
+    let pages = if inspect { inspect_pages(&mut value)? } else { None };
+    let (body, diagnostics, sources) = if html {
         let fields = value.as_object().ok_or("HTML request must be an object")?;
+        let families = pressjet_engine::font_families();
+        let refused =
+            |errors: pressjet_html::Diagnostics| Value::Array(errors.to_json()).to_string();
         // The parser and the style budget stop at what a document within the node limit holds.
-        let compiled = pressjet_html::compile_with_node_limit(
-            fields,
-            &pressjet_engine::font_families(),
-            &HashMap::new(),
-            limits.maximum_nodes,
-        )
-        .map_err(|errors| serde_json::Value::Array(errors.to_json()).to_string())?;
-        if !compiled.diagnostics.list.is_empty() {
-            eprintln!("{}", serde_json::Value::Array(compiled.diagnostics.to_json()));
-        }
-        compiled.body
+        let (compiled, sources) = if inspect {
+            let (compiled, map) = pressjet_html::compile_with_sources(
+                fields,
+                &families,
+                &HashMap::new(),
+                Some(limits.maximum_nodes),
+            )
+            .map_err(refused)?;
+            (compiled, Some(HtmlSources { sources: map.sources, phases: map.phases }))
+        } else {
+            let compiled = pressjet_html::compile_with_node_limit(
+                fields,
+                &families,
+                &HashMap::new(),
+                limits.maximum_nodes,
+            )
+            .map_err(refused)?;
+            (compiled, None)
+        };
+        (compiled.body, compiled.diagnostics.to_json(), sources)
     } else {
-        value
+        (value, Vec::new(), None)
     };
-    let pdf = generate_request(&body, &limits)?;
+    let pdf = if inspect {
+        let options = InspectOptions { pages, html: sources };
+        let inspected = pressjet_engine::inspect(&body, &limits, &options)?;
+        eprintln!("{}", json!({ "diagnostics": diagnostics, "inspection": inspected.inspection }));
+        inspected.pdf
+    } else {
+        if !diagnostics.is_empty() {
+            eprintln!("{}", Value::Array(diagnostics));
+        }
+        generate_request(&body, &limits)?
+    };
     let mut output = io::stdout().lock();
     output.write_all(&pdf)?;
     output.flush()?;
     Ok(())
+}
+
+/// Removes `inspectPages` from the request and reads it as the first and last page to inspect.
+fn inspect_pages(request: &mut Value) -> Result<Option<(usize, usize)>, String> {
+    let Some(pages) = request.as_object_mut().and_then(|fields| fields.remove(INSPECT_PAGES))
+    else {
+        return Ok(None);
+    };
+    let page = |key: &str| pages.get(key).and_then(Value::as_u64).filter(|page| *page > 0);
+    let known = pages.as_object().is_some_and(|fields| fields.len() == 2);
+
+    match (page("from"), page("to")) {
+        (Some(from), Some(to)) if known && from <= to => Ok(Some((from as usize, to as usize))),
+        _ => {
+            Err(format!("{INSPECT_PAGES} must be {{\"from\": n, \"to\": n}} with 1 <= from <= to"))
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::inspect_pages;
+
+    #[test]
+    fn inspect_pages_is_removed_and_read() {
+        let mut request = json!({ "version": 1, "inspectPages": { "from": 2, "to": 3 } });
+
+        assert_eq!(inspect_pages(&mut request), Ok(Some((2, 3))));
+        assert_eq!(request, json!({ "version": 1 }));
+        assert_eq!(inspect_pages(&mut request), Ok(None));
+    }
+
+    #[test]
+    fn inspect_pages_refuses_a_bad_range() {
+        for pages in [
+            json!({ "from": 2, "to": 1 }),
+            json!({ "from": 0, "to": 1 }),
+            json!({ "from": 1 }),
+            json!({ "from": 1, "to": 2, "step": 1 }),
+            json!([1, 2]),
+        ] {
+            let mut request = json!({ "version": 1, "inspectPages": pages });
+
+            assert!(inspect_pages(&mut request).is_err(), "{pages}");
+        }
+    }
 }

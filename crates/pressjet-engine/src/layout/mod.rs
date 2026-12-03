@@ -327,6 +327,8 @@ pub(crate) struct Rendered {
     pub pages: Vec<LaidPage>,
     pub pointers: Vec<String>,
     pub diagnostics: Vec<Value>,
+    /// The findings the checker's cap left out of `diagnostics`.
+    pub omitted_diagnostics: usize,
     pub fonts: Rc<crate::fonts::Fonts>,
 }
 
@@ -343,10 +345,17 @@ pub(crate) fn generate_inspected(
         let (mut document, pointers) =
             crate::inspect::span(Phase::Build, || tree::build_with_pointers(layout, limits))?;
         let laid = lay_out(std::mem::take(&mut document.pages), limits)?;
-        let diagnostics = check::diagnostics(layout, &laid, &pointers);
+        let (diagnostics, omitted_diagnostics) = check::diagnostics(layout, &laid, &pointers);
         let pdf = paint_document(document, &laid, limits)?;
 
-        Ok(Rendered { pdf, pages: laid.pages, pointers, diagnostics, fonts: crate::fonts::fonts() })
+        Ok(Rendered {
+            pdf,
+            pages: laid.pages,
+            pointers,
+            diagnostics,
+            omitted_diagnostics,
+            fonts: crate::fonts::fonts(),
+        })
     })
 }
 

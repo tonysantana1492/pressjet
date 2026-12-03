@@ -1,0 +1,759 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/tonysantana1492/pressjet/blob/main/spec/inspection.schema.json",
+  "title": "Inspection report",
+  "description": "How one render was made: the boxes of its laid-out pages, why each page broke where it did, the fonts it used, the layout checker's findings and the time each phase took. Coordinates are points from the top left corner of the page and sides are ordered [top, right, bottom, left]. The WebAssembly renderer returns it as `inspection`, beside the HTML compiler's own `diagnostics`.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "version",
+    "pages",
+    "breaks",
+    "fonts",
+    "diagnostics",
+    "timings",
+    "omittedBoxes",
+    "omittedBreaks",
+    "omittedDiagnostics"
+  ],
+  "properties": {
+    "version": {
+      "const": 1,
+      "description": "The version of the report's shape."
+    },
+    "pages": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/page"
+      },
+      "description": "Every page, or those of the requested page range."
+    },
+    "breaks": {
+      "type": "array",
+      "maxItems": 5000,
+      "items": {
+        "$ref": "#/$defs/break"
+      },
+      "description": "The decisions pagination made at each page break, in the order it made them, for the pages listed. At most 5,000; the rest are counted in omittedBreaks."
+    },
+    "fonts": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/font"
+      },
+      "description": "Each face the render set text in, once, in the order first used. Covers the whole render, whatever the page range."
+    },
+    "diagnostics": {
+      "type": "array",
+      "items": {
+        "$ref": "check.schema.json#/$defs/diagnostic"
+      },
+      "description": "The layout checker's findings, the same objects /v1/check returns. They never withhold the PDF here. Cover the whole render."
+    },
+    "timings": {
+      "$ref": "#/$defs/timings"
+    },
+    "sources": {
+      "type": "object",
+      "description": "For HTML input only: for each JSON Pointer of a node of the compiled layout, the element it was built for. Nodes the compiler synthesizes take the element that caused them; the document, the page and margin boxes made from CSS alone are not listed.",
+      "additionalProperties": {
+        "$ref": "#/$defs/source"
+      }
+    },
+    "omittedBoxes": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Boxes beyond the 20,000 listed."
+    },
+    "omittedBreaks": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Page break decisions beyond the 5,000 listed."
+    },
+    "omittedDiagnostics": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Checker findings beyond the 50 listed; /v1/check calls this dropped."
+    }
+  },
+  "$defs": {
+    "length": {
+      "description": "Points as a number, a share of the containing box as declared (\"50%\"), or \"auto\".",
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "const": "auto"
+        },
+        {
+          "type": "string",
+          "pattern": "^-?[0-9]+(\\.[0-9]+)?%$"
+        }
+      ]
+    },
+    "color": {
+      "type": "string",
+      "pattern": "^#[0-9a-f]{6}([0-9a-f]{2})?$",
+      "description": "#rrggbb, or #rrggbbaa when not opaque."
+    },
+    "align": {
+      "enum": [
+        "flex-start",
+        "center",
+        "flex-end",
+        "stretch",
+        "baseline",
+        "space-between",
+        "space-around",
+        "space-evenly"
+      ]
+    },
+    "sides": {
+      "type": "array",
+      "items": {
+        "type": "number"
+      },
+      "minItems": 4,
+      "maxItems": 4,
+      "description": "Points, [top, right, bottom, left]."
+    },
+    "page": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "number",
+        "width",
+        "height",
+        "remaining",
+        "repeated",
+        "boxes"
+      ],
+      "properties": {
+        "number": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "width": {
+          "type": "number",
+          "description": "Points."
+        },
+        "height": {
+          "type": "number",
+          "description": "Points."
+        },
+        "remaining": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Points left in the page's content area below the last content that flows on it. Fixed and absolutely positioned nodes do not count."
+        },
+        "repeated": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "The pointers of the fixed nodes repeated on this page, such as headers and footers, in layout order. Their descendants repeat with them and are not listed."
+        },
+        "boxes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/box"
+          },
+          "description": "The top-level boxes of the page."
+        }
+      }
+    },
+    "box": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "pointer",
+        "kind",
+        "x",
+        "y",
+        "width",
+        "height",
+        "margin",
+        "border",
+        "padding",
+        "style",
+        "children"
+      ],
+      "properties": {
+        "id": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "The node's number in the render. The parts of a node a break divided share it."
+        },
+        "pointer": {
+          "type": "string",
+          "description": "RFC 6901 JSON Pointer to the node in the layout."
+        },
+        "kind": {
+          "enum": [
+            "page",
+            "view",
+            "text",
+            "image",
+            "barcode"
+          ]
+        },
+        "part": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "index",
+            "count"
+          ],
+          "description": "Present only on nodes a page break divided: which part this is, from 0, of how many.",
+          "properties": {
+            "index": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "count": {
+              "type": "integer",
+              "minimum": 2
+            }
+          }
+        },
+        "x": {
+          "type": "number",
+          "description": "Points from the page's left edge to the border box, before transforms."
+        },
+        "y": {
+          "type": "number",
+          "description": "Points from the page's top edge to the border box, before transforms."
+        },
+        "width": {
+          "type": "number",
+          "description": "The border box, in points."
+        },
+        "height": {
+          "type": "number",
+          "description": "The border box, in points."
+        },
+        "margin": {
+          "$ref": "#/$defs/sides"
+        },
+        "border": {
+          "$ref": "#/$defs/sides"
+        },
+        "padding": {
+          "$ref": "#/$defs/sides"
+        },
+        "style": {
+          "$ref": "#/$defs/style"
+        },
+        "lines": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Text boxes only: the lines of this part of the text."
+        },
+        "children": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/box"
+          }
+        }
+      }
+    },
+    "style": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "The properties that differ from their defaults, in the request's camelCase names, after inheritance. Lengths are points as numbers; percentages and line heights in points stay strings as declared (\"50%\", \"14pt\").",
+      "properties": {
+        "display": {
+          "enum": [
+            "block",
+            "flex"
+          ]
+        },
+        "boxSizing": {
+          "enum": [
+            "border-box",
+            "content-box"
+          ]
+        },
+        "flexDirection": {
+          "enum": [
+            "column",
+            "column-reverse",
+            "row",
+            "row-reverse"
+          ]
+        },
+        "flexWrap": {
+          "enum": [
+            "nowrap",
+            "wrap",
+            "wrap-reverse"
+          ]
+        },
+        "alignItems": {
+          "$ref": "#/$defs/align"
+        },
+        "alignSelf": {
+          "$ref": "#/$defs/align"
+        },
+        "justifyContent": {
+          "$ref": "#/$defs/align"
+        },
+        "flex": {
+          "type": "string",
+          "description": "Grow, shrink and basis, as in \"1 1 0pt\"; the basis is \"auto\", points (\"12pt\") or a percentage."
+        },
+        "gap": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/length"
+          },
+          "minItems": 2,
+          "maxItems": 2,
+          "description": "Row gap, then column gap."
+        },
+        "width": {
+          "$ref": "#/$defs/length"
+        },
+        "height": {
+          "$ref": "#/$defs/length"
+        },
+        "minWidth": {
+          "$ref": "#/$defs/length"
+        },
+        "minHeight": {
+          "$ref": "#/$defs/length"
+        },
+        "maxWidth": {
+          "$ref": "#/$defs/length"
+        },
+        "maxHeight": {
+          "$ref": "#/$defs/length"
+        },
+        "padding": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/length"
+          },
+          "minItems": 4,
+          "maxItems": 4,
+          "description": "[top, right, bottom, left]."
+        },
+        "margin": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/length"
+          },
+          "minItems": 4,
+          "maxItems": 4,
+          "description": "[top, right, bottom, left]."
+        },
+        "top": {
+          "$ref": "#/$defs/length"
+        },
+        "right": {
+          "$ref": "#/$defs/length"
+        },
+        "bottom": {
+          "$ref": "#/$defs/length"
+        },
+        "left": {
+          "$ref": "#/$defs/length"
+        },
+        "position": {
+          "enum": [
+            "absolute",
+            "relative"
+          ]
+        },
+        "borderWidth": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "minItems": 4,
+          "maxItems": 4,
+          "description": "Points, [top, right, bottom, left]."
+        },
+        "borderColor": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/color"
+          },
+          "minItems": 4,
+          "maxItems": 4
+        },
+        "borderStyle": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "solid",
+              "dashed",
+              "dotted"
+            ]
+          },
+          "minItems": 4,
+          "maxItems": 4
+        },
+        "borderRadius": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/length"
+          },
+          "minItems": 4,
+          "maxItems": 4,
+          "description": "[top left, top right, bottom right, bottom left]."
+        },
+        "backgroundColor": {
+          "$ref": "#/$defs/color"
+        },
+        "objectFit": {
+          "enum": [
+            "fill",
+            "contain",
+            "cover",
+            "none",
+            "scale-down"
+          ]
+        },
+        "transform": {
+          "type": "string",
+          "description": "The transform functions in order, such as \"rotate(30deg) translate(10pt, 5%)\". Box coordinates are before the transform."
+        },
+        "transformOrigin": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/length"
+          },
+          "minItems": 2,
+          "maxItems": 2,
+          "description": "Horizontal, then vertical."
+        },
+        "objectPosition": {
+          "type": "array",
+          "items": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/length"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "minItems": 2,
+          "maxItems": 2,
+          "description": "Horizontal, then vertical; null where the request left it to the default."
+        },
+        "color": {
+          "$ref": "#/$defs/color"
+        },
+        "fontFamily": {
+          "type": "string"
+        },
+        "fontSize": {
+          "type": "number",
+          "description": "Points."
+        },
+        "fontWeight": {
+          "type": "number",
+          "description": "A whole number such as 400 or 700, unless the request asked for a fraction."
+        },
+        "fontStyle": {
+          "enum": [
+            "normal",
+            "italic"
+          ]
+        },
+        "textDecoration": {
+          "enum": [
+            "none",
+            "underline",
+            "line-through",
+            "underline line-through"
+          ]
+        },
+        "letterSpacing": {
+          "type": "number",
+          "description": "Points."
+        },
+        "lineHeight": {
+          "anyOf": [
+            {
+              "const": "normal"
+            },
+            {
+              "type": "number",
+              "description": "A multiple of the font size."
+            },
+            {
+              "type": "string",
+              "pattern": "^-?[0-9]+(\\.[0-9]+)?pt$",
+              "description": "Points as declared, such as \"14pt\"."
+            }
+          ]
+        },
+        "textAlign": {
+          "enum": [
+            "left",
+            "center",
+            "right",
+            "justify"
+          ]
+        },
+        "opacity": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "orphans": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "widows": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "break": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "page",
+        "id",
+        "pointer",
+        "decision",
+        "reason",
+        "remaining",
+        "needed"
+      ],
+      "description": "One decision at a page break, at each nesting level the cut passes through: the first node that does not stay whole, plus any relaxation and overflow.",
+      "anyOf": [
+        {
+          "properties": {
+            "decision": {
+              "const": "moved"
+            },
+            "reason": {
+              "enum": [
+                "forced_break",
+                "unsplittable",
+                "keep_together",
+                "keep_with_next",
+                "row_kept_whole",
+                "nothing_left_here"
+              ]
+            }
+          }
+        },
+        {
+          "properties": {
+            "decision": {
+              "const": "split"
+            },
+            "reason": {
+              "enum": [
+                "text_lines",
+                "view_children",
+                "break_inside"
+              ]
+            }
+          }
+        },
+        {
+          "properties": {
+            "decision": {
+              "const": "overflowed"
+            },
+            "reason": {
+              "enum": [
+                "taller_than_page",
+                "no_room_to_move"
+              ]
+            }
+          }
+        },
+        {
+          "properties": {
+            "decision": {
+              "const": "relaxed"
+            },
+            "reason": {
+              "enum": [
+                "keep_with_next_chain_too_tall",
+                "orphans_widows"
+              ]
+            }
+          }
+        }
+      ],
+      "properties": {
+        "page": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "The page the break ends."
+        },
+        "id": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "pointer": {
+          "type": "string"
+        },
+        "decision": {
+          "enum": [
+            "moved",
+            "split",
+            "overflowed",
+            "relaxed"
+          ]
+        },
+        "reason": {
+          "enum": [
+            "forced_break",
+            "unsplittable",
+            "keep_together",
+            "keep_with_next",
+            "row_kept_whole",
+            "nothing_left_here",
+            "text_lines",
+            "view_children",
+            "break_inside",
+            "taller_than_page",
+            "no_room_to_move",
+            "keep_with_next_chain_too_tall",
+            "orphans_widows"
+          ]
+        },
+        "remaining": {
+          "type": "number",
+          "description": "The room left at the node's own nesting level, measured from its top: points from the top of the node to the cut."
+        },
+        "needed": {
+          "type": "number",
+          "description": "Points: the height of the node, or of its keepWithNext chain."
+        },
+        "keptLines": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "text_lines: the lines that stay on the page."
+        },
+        "movedLines": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "text_lines: the lines that move on."
+        },
+        "orphans": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "text_lines, orphans_widows: the orphans rule in effect."
+        },
+        "widows": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "text_lines, orphans_widows: the widows rule in effect."
+        }
+      }
+    },
+    "font": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "family",
+        "weight",
+        "style",
+        "source"
+      ],
+      "properties": {
+        "family": {
+          "type": "string"
+        },
+        "weight": {
+          "type": "number",
+          "description": "A whole number such as 400, unless the face's weight is a fraction."
+        },
+        "style": {
+          "enum": [
+            "normal",
+            "italic"
+          ]
+        },
+        "source": {
+          "enum": [
+            "builtIn",
+            "installed",
+            "request"
+          ],
+          "description": "builtIn: compiled into the engine. installed: installed by the deployment. request: sent with the request or from the caller's font catalog."
+        }
+      }
+    },
+    "timings": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "totalMs",
+        "phases"
+      ],
+      "description": "Wall-clock time, which varies between runs. Phases are exclusive and listed in render order; those that never ran are absent.",
+      "properties": {
+        "totalMs": {
+          "type": "number",
+          "minimum": 0,
+          "description": "The whole render, HTML compilation included."
+        },
+        "phases": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "name",
+              "ms"
+            ],
+            "properties": {
+              "name": {
+                "enum": [
+                  "htmlParse",
+                  "css",
+                  "htmlBuild",
+                  "fonts",
+                  "images",
+                  "build",
+                  "layout",
+                  "pagination",
+                  "paint"
+                ]
+              },
+              "ms": {
+                "type": "number",
+                "minimum": 0
+              }
+            }
+          }
+        }
+      }
+    },
+    "source": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "line",
+        "tag"
+      ],
+      "properties": {
+        "line": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "The line of the element's start tag in the submitted HTML, from 1."
+        },
+        "tag": {
+          "type": "string",
+          "description": "The element name."
+        }
+      }
+    }
+  }
+}

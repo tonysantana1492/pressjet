@@ -22,7 +22,8 @@ export function createRenderer(module, { maxInputBytes = maxBytes } = {}) {
     return { wasi, instance };
   }
 
-  async function render(mode, request) {
+  async function render(mode, request, inspect = false) {
+    if (inspect && !reusable) throw new Error("This engine module cannot inspect a render");
     const input = encoder.encode(JSON.stringify(request));
     if (input.length > maxInputBytes) throw new RangeError(`Render input exceeds ${maxInputBytes} bytes`);
     const output = new File([]);
@@ -47,10 +48,14 @@ export function createRenderer(module, { maxInputBytes = maxBytes } = {}) {
     wasi.args = ["pressjet", mode];
     try {
       // Synchronous until all request descriptors are detached, including on exceptions.
-      const status = reusable ? instance.exports.pressjet_render(Number(mode === "html")) : wasi.start(instance);
+      // Flags: bit 0 an HTML request, bit 1 inspect the render.
+      const flags = (mode === "html" ? 1 : 0) | (inspect ? 2 : 0);
+      const status = reusable ? instance.exports.pressjet_render(flags) : wasi.start(instance);
       const detail = decoder.decode(errors.data).trim();
       if (status !== 0) throw new Error(detail || "Pressjet render failed");
-      return { pdf: output.data, diagnostics: detail ? JSON.parse(detail) : [] };
+      if (!inspect) return { pdf: output.data, diagnostics: detail ? JSON.parse(detail) : [] };
+      const { diagnostics, inspection } = JSON.parse(detail);
+      return { pdf: output.data, diagnostics, inspection };
     } catch (error) {
       if (current === pending) current = undefined;
       throw error;
@@ -59,12 +64,21 @@ export function createRenderer(module, { maxInputBytes = maxBytes } = {}) {
       if (current === pending && instance.exports.memory.buffer.byteLength > maxIdleBytes) current = undefined;
     }
   }
+  // The guest removes `inspectPages` from the request before it compiles or renders it.
+  function inspection({ inspect = false, pages } = {}) {
+    if (pages !== undefined && !inspect) throw new TypeError("pages needs inspect: true");
+    return { inspect: Boolean(inspect), fields: pages === undefined ? {} : { inspectPages: pages } };
+  }
   return {
-    renderDocument(layout) {
-      return render("generate", { version: 1, layout });
+    async renderDocument(layout, options) {
+      const { inspect, fields } = inspection(options);
+      return render("generate", { ...fields, version: 1, layout }, inspect);
     },
-    renderHtml(html, options = {}) {
-      return render("html", { ...options, version: 1, html });
+    async renderHtml(html, options = {}) {
+      // `compile` refuses keys it does not know, so the inspection options stay out of the request.
+      const { inspect: wanted, pages, ...htmlOptions } = options;
+      const { inspect, fields } = inspection({ inspect: wanted, pages });
+      return render("html", { ...htmlOptions, ...fields, version: 1, html }, inspect);
     },
   };
 }

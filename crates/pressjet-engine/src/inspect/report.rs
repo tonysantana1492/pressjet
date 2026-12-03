@@ -55,7 +55,7 @@ pub(crate) fn assemble(
     recording: Recording,
     options: &InspectOptions,
 ) -> Inspected {
-    let Rendered { pdf, pages, pointers, diagnostics, fonts } = rendered;
+    let Rendered { pdf, pages, pointers, diagnostics, omitted_diagnostics, fonts } = rendered;
     let mut boxes = Boxes {
         pointers: &pointers,
         fonts: &fonts,
@@ -108,6 +108,7 @@ pub(crate) fn assemble(
     }
     report.insert("omittedBoxes".into(), json!(boxes.omitted));
     report.insert("omittedBreaks".into(), json!(omitted_breaks));
+    report.insert("omittedDiagnostics".into(), json!(omitted_diagnostics));
 
     Inspected { pdf, inspection: Value::Object(report) }
 }
@@ -283,6 +284,13 @@ fn round(value: f32) -> f64 {
 
 fn number_value(value: f32) -> Value {
     json!(round(value))
+}
+
+/// A font weight: a whole number, such as 400, unless the request asked for a fraction.
+fn weight(value: f32) -> Value {
+    let rounded = round(value);
+
+    if rounded.fract() == 0.0 { json!(rounded as i64) } else { json!(rounded) }
 }
 
 fn numbers(sides: [f32; 4]) -> Value {
@@ -472,8 +480,8 @@ fn style(style: &Style, default: &Style, fonts: &Fonts) -> Map<String, Value> {
     if let Some(size) = style.font_size {
         put("fontSize", number_value(size));
     }
-    if let Some(weight) = style.font_weight {
-        put("fontWeight", number_value(weight));
+    if let Some(value) = style.font_weight {
+        put("fontWeight", weight(value));
     }
     if let Some(italic) = style.italic {
         put("fontStyle", json!(if italic { "italic" } else { "normal" }));
@@ -530,7 +538,7 @@ fn fonts_used(recording: &Recording) -> Value {
 
         json!({
             "family": font.family,
-            "weight": f64::from(font.weight),
+            "weight": weight(font.weight),
             "style": if font.italic { "italic" } else { "normal" },
             "source": source,
         })
