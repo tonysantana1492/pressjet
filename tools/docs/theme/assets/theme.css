@@ -27,7 +27,7 @@
 
 *, *::before, *::after { box-sizing: border-box; }
 
-html { scroll-padding-top: calc(var(--header-h) + 16px); -webkit-text-size-adjust: 100%; }
+html { scroll-padding-top: calc(var(--header-h) + 16px); -webkit-text-size-adjust: 100%; -webkit-tap-highlight-color: transparent; }
 
 body {
   margin: 0;
@@ -139,9 +139,8 @@ a:hover > .pj-ext { opacity: 1; transform: translate(1px, -1px); }
 }
 .pj-lang[hidden] { display: none; }
 
-/* Styled select: assets/select.js keeps the native element underneath. The open list matches the website. */
+/* Styled select: assets/select.js hides the native control after enhancement. */
 .pj-select { position: relative; display: block; font: 600 14px/1 var(--sans); }
-.pj-select-native { position: absolute; inset: 0; opacity: 0; pointer-events: none; }
 .pj-select-button {
   display: flex; align-items: center; justify-content: space-between; gap: 18px;
   width: 100%; min-height: 38px; padding: 0 12px 0 14px;
@@ -150,8 +149,8 @@ a:hover > .pj-ext { opacity: 1; transform: translate(1px, -1px); }
   transition: background-color .15s ease, box-shadow .15s ease;
 }
 .pj-select-button:hover { background: var(--wash-strong); }
-.pj-select-button[aria-expanded="true"], .pj-select-button:focus-visible {
-  outline: none; background: var(--wash-strong); box-shadow: 0 0 0 3px rgba(21, 39, 34, .1);
+.pj-select-button[aria-expanded="true"] {
+  background: var(--wash-strong); box-shadow: 0 0 0 3px rgba(21, 39, 34, .1);
 }
 .pj-select-button svg { width: 16px; height: 16px; flex: none; color: var(--muted); transition: transform .18s ease; }
 .pj-select-button[aria-expanded="true"] svg { transform: rotate(180deg); }

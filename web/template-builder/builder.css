@@ -1,4 +1,5 @@
 :root {
+  -webkit-tap-highlight-color: transparent;
   color-scheme: light;
   font: 15px/1.4 system-ui, sans-serif;
   color: #182423;

@@ -59,7 +59,7 @@
   scrim?.addEventListener("click", () => setDrawer(false, true));
   document.addEventListener("keydown", (event) => {
     if (!body.hasAttribute("data-nav-open")) return;
-    if (event.key === "Escape") setDrawer(false, true);
+    if (event.key === "Escape" && !event.defaultPrevented) setDrawer(false, true);
     if (event.key === "Tab") {
       const stops = [menu, ...[...sidebar.querySelectorAll("a[href], button:not([disabled])")]
         .filter((element) => element.getClientRects().length)];
