@@ -255,4 +255,51 @@ and WASM crate) pass them to the engine as plain data.
 
 ## Results
 
-(Filled by Task 7.)
+Status: the off-gate holds; the on-cost and the size targets do not.
+
+Machine: the development laptop (Intel i7-1265U, shared with other containers; load average 6 to 50
+during the runs). Wall time varied by up to 40% between passes of the same binary, so wall time
+cannot gate here; retired user-space instructions (the method of `bench/perf`) are the figure to
+trust. Base is `f8d018a` (the pre-phase engine), head is `feat/developer-experience` after Task 7's
+speed example change.
+
+Commands (the same `pressjet-dev:1.100` image and target directory; each binary copied out after its
+build):
+
+```sh
+cargo build --release -p pressjet-engine --example speed
+docker run --rm -v $HOME/.cache/pressjet-signing-library:/cache pressjet-dev:1.100 \
+  /cache/speed-base --json --only <case>               # also speed-head, and speed-head --inspect
+docker run --rm --user 0 --cap-add PERFMON --cpuset-cpus 2 ... taskset -c 2 \
+  perf stat -x, -e cpu_core/instructions/u /cache/speed-head --runs 15 --only <case> --json
+```
+
+Instructions per render are the `--runs 15` count minus `--runs 0`, divided by 15.
+
+| case | base | head | head vs base | `--inspect` | inspect vs head |
+| --- | --- | --- | --- | --- | --- |
+| invoice-30 | 12.16M | 12.15M | -0.09% | 18.72M | +54.1% |
+| invoice-330 | 135.78M | 135.65M | -0.09% | 206.85M | +52.5% |
+| invoice-1650 | 687.61M | 687.20M | -0.06% | 1042.83M | +51.8% |
+| invoice-6600 | 2786.19M | 2783.86M | -0.08% | 3947.84M | +41.8% |
+| report-12 | 17.19M | 17.19M | -0.01% | 19.81M | +15.3% |
+| report-240 | 278.46M | 278.47M | +0.00% | 328.37M | +17.9% |
+| html-invoice-1 | 5.47M | 5.42M | -1.02% | 6.59M | +21.7% |
+| html-invoice-100 | 118.21M | 118.14M | -0.06% | 165.92M | +40.4% |
+| html-invoice-500 | 602.68M | 602.77M | +0.02% | 838.91M | +39.2% |
+| html-invoice-8000 | 9747.75M | 9748.22M | +0.00% | 12192.82M | +25.1% |
+| invoice-logo-png | 49.38M | 49.37M | -0.02% | 64.01M | +29.7% |
+
+- **Off-gate:** by instructions every case is within -1.02% to +0.02% of base. By wall time (3
+  interleaved runs of 15 renders each, medians) the cases ranged from -21% to +55% in both
+  directions, which is the machine's noise, not a signal; wall time could not confirm or refute
+  the 2% target.
+- **On-cost, native `invoice-330` (the native invoice closest to 500 rows):** +52.5% instructions
+  and +50% wall time (18.4 ms against 12.3 ms, consistent over three runs). Target: at most +25%.
+  Not met. `html-invoice-500` (exactly 500 rows, compile included) is +39.2% by instructions.
+- **Size:** the inspection JSON is 485,929 bytes against a 23,763-byte PDF for `invoice-330`
+  (20.5x), 1,374,102 against 50,992 for `html-invoice-500` (26.9x). Target: at most 3x. Not met.
+  It is below 3x only for `report-12`, `report-240`, `html-invoice-1` and `invoice-logo-png`, the
+  cases with few boxes per page; the table cases grow with their row count (20x at 6,600 rows).
+- `peak_anon_kib`: the largest increase with `--inspect` is +56% on `invoice-1650` (47.8 to 74.5
+  MiB); without it the head is within noise of base.
