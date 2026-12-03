@@ -7,7 +7,7 @@ use serde_json::Value;
 use crate::error::Error;
 use crate::flow::draw_flow;
 use crate::images::decode_base64;
-use crate::layout::{check, generate};
+use crate::layout::{check, generate, generate_with_images_owned};
 use crate::limits::Limits;
 use crate::merge::{merge_documents, read_pdf_list};
 use crate::operation::Operation;
@@ -57,7 +57,36 @@ pub fn run(
 
     let request: Value = serde_json::from_slice(body)
         .map_err(|_| Error::request("The request body is not valid JSON"))?;
-    render(operation, request_fields(&request)?, limits, signer).map_err(Error::from_reason)
+    request_fields(&request)?;
+    let Value::Object(mut fields) = request else {
+        unreachable!("request_fields accepts only an object")
+    };
+
+    match operation {
+        // The layout and fonts are handed over: the request is released once its tree is built.
+        Operation::Generate => {
+            let (layout, fonts) = layout_and_fonts(fields);
+
+            generate_with_images_owned(layout, fonts, limits, None)
+        }
+        Operation::Preview => {
+            let options = fields.remove("options");
+            let (layout, fonts) = layout_and_fonts(fields);
+
+            generate_with_images_owned(layout, fonts, limits, None).and_then(|pdf| {
+                let preview = rasterize(&pdf, options.as_ref(), limits)?;
+
+                Ok(preview.finish(Some(&STANDARD.encode(&pdf))))
+            })
+        }
+        _ => render(operation, &fields, limits, signer),
+    }
+    .map_err(Error::from_reason)
+}
+
+/// The layout and fonts of a request, which is released with every other field it holds.
+fn layout_and_fonts(mut fields: serde_json::Map<String, Value>) -> (Option<Value>, Option<Value>) {
+    (fields.remove("layout"), fields.remove("fonts"))
 }
 
 /// Checks and paints the same paginated layout using one font catalog.
@@ -110,6 +139,9 @@ fn render(
         | Operation::Signing => {
             unreachable!("handled before reading the native request")
         }
+        Operation::Generate | Operation::Preview => {
+            unreachable!("rendered from the request run hands over")
+        }
         Operation::Draw => draw_flow(fields.get("flow"), fields.get("appendPdfs"), limits),
         Operation::Merge => merge_documents(&read_pdf_list(fields.get("pdfs"), limits)?, limits),
         Operation::Overlay => {
@@ -129,7 +161,6 @@ fn render(
             Ok(rasterize(&bytes, fields.get("options"), limits)?.finish(None))
         }
         Operation::Html => Err("HTML requires a configured layout service".into()),
-        Operation::Generate => generate(fields.get("layout"), fields.get("fonts"), limits),
         Operation::Check => Ok(check(fields.get("layout"), fields.get("fonts"), limits)),
         Operation::Verify => {
             let code = fields
@@ -153,12 +184,6 @@ fn render(
                 .to_string()
                 .into_bytes())
         }
-        Operation::Preview => {
-            let pdf = generate(fields.get("layout"), fields.get("fonts"), limits)?;
-            let preview = rasterize(&pdf, fields.get("options"), limits)?;
-
-            Ok(preview.finish(Some(&STANDARD.encode(&pdf))))
-        }
     }
 }
 
@@ -174,5 +199,55 @@ fn render_template(body: &[u8], limits: &Limits) -> Result<Vec<u8>, Error> {
         .filter(|data| data.is_object())
         .ok_or_else(|| Error::request("Expected exactly version 1 and an object named data"))?;
     let layout = crate::expand_template(&template, data).map_err(Error::from_reason)?;
-    generate(Some(&layout), None, limits).map_err(Error::from_reason)
+
+    // The template and its data are released before the expanded layout is laid out.
+    drop((template, request));
+    generate_with_images_owned(Some(layout), None, limits, None).map_err(Error::from_reason)
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::{Value, json};
+
+    use super::{generate_request, run};
+    use crate::limits::Limits;
+    use crate::operation::Operation;
+
+    const LIMITS: Limits = Limits {
+        maximum_pages: 8,
+        maximum_pixels: 2_000_000,
+        maximum_nodes: 1_000,
+        maximum_response_bytes: 1 << 24,
+    };
+
+    fn request(layout: Value) -> Value {
+        json!({ "version": 1, "layout": layout, "options": { "dpi": 36 } })
+    }
+
+    #[test]
+    fn a_request_released_before_layout_renders_what_a_borrowed_one_does() {
+        let table = json!({ "type": "table", "properties": {
+            "columns": ["Item", { "header": "Total", "align": "right" }],
+            "rows": [["Freight", 12.5], ["Handling", "3.00"]] }, "children": [] });
+        let page = json!({ "type": "page", "properties": { "size": "A5" }, "children": [table] });
+        let stamped = json!({ "type": "document",
+            "properties": { "title": "Owned", "verification": { "id": "INV-7" } },
+            "children": [page] });
+        let plain = json!({ "type": "document", "properties": {}, "children": [page] });
+
+        for layout in [stamped, plain] {
+            let request = request(layout);
+            let body = request.to_string();
+            let borrowed = generate_request(&request, &LIMITS).expect("a PDF");
+
+            assert_eq!(run(Operation::Generate, body.as_bytes(), &LIMITS, None), Ok(borrowed));
+        }
+
+        let missing = json!({ "version": 1 }).to_string();
+
+        assert_eq!(
+            run(Operation::Generate, missing.as_bytes(), &LIMITS, None).map_err(|e| e.to_string()),
+            generate_request(&json!({ "version": 1 }), &LIMITS).map_err(|e| e.to_string())
+        );
+    }
 }

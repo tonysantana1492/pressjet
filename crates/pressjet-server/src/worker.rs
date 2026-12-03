@@ -9,7 +9,8 @@ use std::time::{Duration, SystemTime};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use pressjet_engine::envelope::{EnvelopeError, KeyRing};
 use pressjet_engine::{
-    Error, ErrorKind, ImageAssets, Limits, Operation, Signer, generate_with_images, run as render,
+    Error, ErrorKind, ImageAssets, Limits, Operation, Signer, generate_with_images_owned,
+    run as render,
 };
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -153,13 +154,16 @@ pub fn run_job(
 
             Ok(report.to_string().into_bytes())
         }
-        (_, Ok(compiled)) => generate_with_images(
-            compiled.body.get("layout"),
-            compiled.body.get("fonts"),
-            limits,
-            Some(&assets),
-        )
-        .map_err(Error::from_reason),
+        // The compiled layout is handed over and released once its tree is built.
+        (_, Ok(compiled)) => {
+            let (layout, fonts) = match compiled.body {
+                Value::Object(mut body) => (body.remove("layout"), body.remove("fonts")),
+                _ => (None, None),
+            };
+
+            generate_with_images_owned(layout, fonts, limits, Some(&assets))
+                .map_err(Error::from_reason)
+        }
         (_, Err(diagnostics)) => {
             // The reason names only diagnostic codes: messages can name the caller's resources.
             let mut codes: Vec<&str> = diagnostics.list.iter().map(|entry| entry.code).collect();

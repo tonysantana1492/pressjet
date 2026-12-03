@@ -56,7 +56,10 @@ pub use error::{Error, ErrorKind};
 pub use form_flatten::flatten_form;
 pub use images::ImageAssets;
 pub use job::{check_and_generate, generate_request, run};
-pub use layout::{check_layout, generate, generate_with_images, generate_with_resources};
+pub use layout::{
+    check_layout, generate, generate_with_images, generate_with_images_owned,
+    generate_with_resources,
+};
 pub use limits::Limits;
 pub use merge::{merge_documents, merge_pdf_slices};
 pub use operation::Operation;

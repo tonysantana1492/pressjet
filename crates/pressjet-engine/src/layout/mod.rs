@@ -19,6 +19,7 @@ pub(crate) mod tree;
 mod ua2;
 mod vector;
 
+use std::borrow::Cow;
 use std::collections::HashSet;
 use std::rc::Rc;
 
@@ -303,7 +304,24 @@ pub fn generate_with_images(
     limits: &Limits,
     assets: Option<&ImageAssets>,
 ) -> Result<Vec<u8>, String> {
-    crate::fonts::with_request_fonts(fonts, || generate_with_fonts(layout, limits, assets))
+    crate::fonts::with_request_fonts(fonts, || {
+        generate_with_fonts(layout.map(Cow::Borrowed), limits, assets)
+    })
+}
+
+/// Writes a native layout as [`generate_with_images`] does from a layout and fonts the caller hands
+/// over. Their JSON is released once it is read: the fonts before layout starts and the layout
+/// once its tree is built, so a large document is not held twice while its pages are laid out
+/// and painted.
+pub fn generate_with_images_owned(
+    layout: Option<Value>,
+    fonts: Option<Value>,
+    limits: &Limits,
+    assets: Option<&ImageAssets>,
+) -> Result<Vec<u8>, String> {
+    crate::fonts::with_owned_request_fonts(fonts, move || {
+        generate_with_fonts(layout.map(Cow::Owned), limits, assets)
+    })
 }
 
 /// Renders with caller-owned compressed images and font data alongside inline request fonts.
@@ -315,18 +333,20 @@ pub fn generate_with_resources(
     assets: &ImageAssets,
 ) -> Result<Vec<u8>, String> {
     crate::fonts::with_font_catalog(Some(fonts), inline_fonts, || {
-        generate_with_fonts(Some(layout), limits, Some(assets))
+        generate_with_fonts(Some(Cow::Borrowed(layout)), limits, Some(assets))
     })
 }
 
 fn generate_with_fonts(
-    layout: Option<&Value>,
+    layout: Option<Cow<'_, Value>>,
     limits: &Limits,
     assets: Option<&ImageAssets>,
 ) -> Result<Vec<u8>, String> {
-    let stamped = crate::verification::stamp(layout);
-    let layout = stamped.as_ref().or(layout);
-    let mut document = tree::build(layout, limits, assets)?;
+    let stamped = crate::verification::stamp(layout.as_deref());
+    // A stamped copy takes the layout's place; a layout handed over is released here.
+    let layout = stamped.map(Cow::Owned).or(layout);
+    // An owned layout is released when its tree is built, before pages are laid out.
+    let mut document = tree::build_from(layout, limits, assets)?;
     let laid = lay_out(std::mem::take(&mut document.pages), limits)?;
     paint_document(document, &laid, limits)
 }

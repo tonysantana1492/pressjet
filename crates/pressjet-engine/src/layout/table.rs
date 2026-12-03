@@ -2,6 +2,8 @@
 //! needs no helper code: its header row repeats on every page it reaches, a row is never split
 //! across pages, and the rows and cells carry their roles for a tagged PDF.
 
+use std::borrow::Cow;
+
 use serde_json::{Map, Value, json};
 
 /// The most columns a table may have.
@@ -21,17 +23,27 @@ const TABLE_PROPERTIES: [&str; 9] = [
 
 const COLUMN_KEYS: [&str; 4] = ["header", "width", "align", "style"];
 
-/// The document with every table replaced by its views, or `None` when it has no table.
-pub(crate) fn expand(layout: &Value) -> Result<Option<Value>, String> {
+/// The document with every table replaced by its views. A document without a table is the
+/// layout itself, not a copy; otherwise only the nodes on the way to a table are copied around
+/// the views each table becomes, and each table is read where it is rather than from a copy.
+pub(crate) fn rewrite(layout: &Value) -> Result<Cow<'_, Value>, String> {
     if !has_table(layout) {
-        return Ok(None);
+        return Ok(Cow::Borrowed(layout));
     }
 
-    let mut copy = layout.clone();
+    Ok(match rewritten(layout, &mut String::new())? {
+        Some(copy) => Cow::Owned(copy),
+        None => Cow::Borrowed(layout),
+    })
+}
 
-    rewrite(&mut copy, &mut String::new())?;
+/// Replaces every table of a document the caller owns by its views, copying nothing else.
+pub(crate) fn rewrite_in_place(layout: &mut Value) -> Result<(), String> {
+    if !has_table(layout) {
+        return Ok(());
+    }
 
-    Ok(Some(copy))
+    replace_tables(layout, &mut String::new())
 }
 
 fn has_table(node: &Value) -> bool {
@@ -42,7 +54,58 @@ fn has_table(node: &Value) -> bool {
             .is_some_and(|children| children.iter().any(has_table))
 }
 
-fn rewrite(node: &mut Value, pointer: &mut String) -> Result<(), String> {
+/// `node` with its tables replaced, or `None` when it holds no table. The tables are visited in
+/// the order [`replace_tables`] visits them, so the first refusal is the same.
+fn rewritten(node: &Value, pointer: &mut String) -> Result<Option<Value>, String> {
+    if node.get("type").and_then(Value::as_str) == Some("table") {
+        return table(node, pointer).map(Some);
+    }
+
+    let Some(children) = node.get("children").and_then(Value::as_array) else {
+        return Ok(None);
+    };
+    let mut replaced: Vec<Option<Value>> = Vec::new();
+
+    for (index, child) in children.iter().enumerate() {
+        let length = pointer.len();
+
+        pointer.push_str(&format!("/children/{index}"));
+        let child = rewritten(child, pointer)?;
+        pointer.truncate(length);
+
+        if let Some(child) = child {
+            replaced.resize(index, None);
+            replaced.push(Some(child));
+        }
+    }
+
+    if replaced.is_empty() {
+        return Ok(None);
+    }
+    replaced.resize(children.len(), None);
+
+    let mut copy = Map::new();
+
+    for (key, value) in node.as_object().into_iter().flatten() {
+        let value = if key == "children" {
+            Value::Array(
+                children
+                    .iter()
+                    .zip(&mut replaced)
+                    .map(|(child, new)| new.take().unwrap_or_else(|| child.clone()))
+                    .collect(),
+            )
+        } else {
+            value.clone()
+        };
+
+        copy.insert(key.clone(), value);
+    }
+
+    Ok(Some(Value::Object(copy)))
+}
+
+fn replace_tables(node: &mut Value, pointer: &mut String) -> Result<(), String> {
     if node.get("type").and_then(Value::as_str) == Some("table") {
         *node = table(node, pointer)?;
 
@@ -57,7 +120,7 @@ fn rewrite(node: &mut Value, pointer: &mut String) -> Result<(), String> {
         let length = pointer.len();
 
         pointer.push_str(&format!("/children/{index}"));
-        rewrite(child, pointer)?;
+        replace_tables(child, pointer)?;
         pointer.truncate(length);
     }
 
@@ -362,20 +425,30 @@ pub(crate) fn table(node: &Value, pointer: &str) -> Result<Value, String> {
 
 #[cfg(test)]
 mod tests {
-    use serde_json::json;
+    use std::borrow::Cow;
 
-    use super::expand;
+    use serde_json::{Value, json};
+
+    use super::{rewrite, rewrite_in_place};
+
+    /// The document as the earlier rewrite made it: the whole layout copied, then every table
+    /// replaced in the copy.
+    fn cloned_and_rewritten(layout: &Value) -> Result<Value, String> {
+        let mut copy = layout.clone();
+
+        rewrite_in_place(&mut copy).map(|()| copy)
+    }
+
+    fn expand(layout: &Value) -> Result<Option<Value>, String> {
+        rewrite(layout).map(|rewritten| match rewritten {
+            Cow::Borrowed(_) => None,
+            Cow::Owned(copy) => Some(copy),
+        })
+    }
 
     fn document(table: serde_json::Value) -> serde_json::Value {
         json!({ "type": "document", "properties": {}, "children": [
             { "type": "page", "properties": {}, "children": [table] } ] })
-    }
-
-    #[test]
-    fn a_document_without_tables_is_left_alone() {
-        let layout = document(json!({ "type": "text", "properties": {}, "children": ["Hi"] }));
-
-        assert_eq!(expand(&layout), Ok(None));
     }
 
     #[test]
@@ -419,5 +492,67 @@ mod tests {
             Err("this row has 1 cells and the table has 2 columns at /children/0/children/0/properties/rows/1".into())
         );
         assert!(expand(&unknown).unwrap_err().starts_with("unknown property \"zebra\""));
+    }
+
+    #[test]
+    fn a_document_without_tables_is_not_cloned() {
+        let layout = document(json!({ "type": "text", "properties": {}, "children": ["Hi"] }));
+        let lease: Value =
+            serde_json::from_str(include_str!("../../../../spec/fixtures/lease.document.json"))
+                .expect("the lease fixture");
+
+        for layout in [&layout, &lease] {
+            match rewrite(layout) {
+                Ok(Cow::Borrowed(same)) => assert!(std::ptr::eq(same, layout)),
+                other => panic!("expected the layout itself, got {other:?}"),
+            }
+        }
+    }
+
+    #[test]
+    fn table_rewrite_equals_the_cloning_implementation() {
+        let lease: Value =
+            serde_json::from_str(include_str!("../../../../spec/fixtures/lease.document.json"))
+                .expect("the lease fixture");
+        let spanned = json!({ "type": "view", "properties": { "rowSpan": 2, "style": { "width": 80 } },
+                              "children": [{ "type": "text", "properties": {}, "children": ["Both"] }] });
+        let table = |rows: Value| {
+            json!({ "type": "table", "properties": {
+                "columns": [{ "header": "Group", "width": 80 }, "Item", { "header": "Total", "align": "right" }],
+                "rows": rows, "headerStyle": { "color": "#333333" }, "id": "lines" }, "children": [] })
+        };
+        let text =
+            |content: &str| json!({ "type": "text", "properties": {}, "children": [content] });
+        let mut with_tables = lease.clone();
+        let pages = with_tables["children"].as_array_mut().expect("pages");
+
+        pages[0]["children"].as_array_mut().expect("page content").splice(
+            1..1,
+            [
+                table(json!([[spanned, "Freight", 12.5], [null, "Handling", "3.00"]])),
+                json!({ "type": "view", "properties": {}, "children": [
+                    text("Before"), { "type": "view", "properties": {}, "children": [table(json!([["A", "B", 1]]))] }, text("After")
+                ] }),
+            ],
+        );
+
+        let mut short_row = with_tables.clone();
+        short_row["children"][0]["children"][2]["children"][1]["children"][0]["properties"]["rows"] =
+            json!([["A", "B"]]);
+
+        for layout in [&lease, &with_tables, &short_row] {
+            assert_eq!(
+                rewrite(layout).map(Cow::into_owned),
+                cloned_and_rewritten(layout),
+                "{}",
+                layout["children"][0]["children"].as_array().map_or(0, Vec::len)
+            );
+        }
+        assert!(matches!(rewrite(&with_tables), Ok(Cow::Owned(_))));
+        assert!(
+            rewrite(&short_row)
+                .unwrap_err()
+                .ends_with("/children/0/children/2/children/1/children/0/properties/rows/0")
+        );
     }
 }

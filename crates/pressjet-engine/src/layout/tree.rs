@@ -4,6 +4,7 @@
 //! and strings, a depth and node budget, and a document that contains pages and nothing else. A
 //! refusal names the failing place as a JSON Pointer into the layout.
 
+use std::borrow::Cow;
 use std::cell::{OnceCell, RefCell};
 use std::collections::{HashMap, VecDeque};
 use std::num::NonZeroU32;
@@ -1555,8 +1556,20 @@ fn out_of_flow_first(children: &mut VecDeque<Node>) {
 }
 
 /// Validates the request's layout and builds the typed tree, one source page per page node.
+#[cfg(test)]
 pub fn build(
     layout: Option<&Value>,
+    limits: &Limits,
+    assets: Option<&ImageAssets>,
+) -> Result<Document, String> {
+    build_from(layout.map(Cow::Borrowed), limits, assets)
+}
+
+/// Validates the request's layout and builds the typed tree, one source page per page node. An
+/// owned layout is rewritten in place and released before this returns, so the caller holds only
+/// the tree.
+pub(crate) fn build_from(
+    layout: Option<Cow<'_, Value>>,
     limits: &Limits,
     assets: Option<&ImageAssets>,
 ) -> Result<Document, String> {
@@ -1568,11 +1581,11 @@ pub fn build_with_pointers(
     layout: Option<&Value>,
     limits: &Limits,
 ) -> Result<(Document, Vec<String>), String> {
-    build_with(layout, limits, true, None)
+    build_with(layout.map(Cow::Borrowed), limits, true, None)
 }
 
 fn build_with(
-    layout: Option<&Value>,
+    layout: Option<Cow<'_, Value>>,
     limits: &Limits,
     with_pointers: bool,
     assets: Option<&ImageAssets>,
@@ -1596,9 +1609,16 @@ fn build_with(
         signed: crate::verification::current_identity(),
     };
     let root = layout.ok_or_else(|| format!("{INVALID}: the request has no layout"))?;
-    // Tables become views first; everything after reads them as the views they are.
-    let expanded = super::table::expand(root).map_err(|reason| format!("{INVALID}: {reason}"))?;
-    let root = expanded.as_ref().unwrap_or(root);
+    // Tables become views first; everything after reads them as the views they are. A layout
+    // handed over is rewritten in place; a borrowed one is copied only where it holds a table.
+    let root = match root {
+        Cow::Borrowed(root) => super::table::rewrite(root),
+        Cow::Owned(mut root) => {
+            super::table::rewrite_in_place(&mut root).map(|()| Cow::Owned(root))
+        }
+    }
+    .map_err(|reason| format!("{INVALID}: {reason}"))?;
+    let root: &Value = &root;
     let (_, properties, children) = builder.inspect(root, None, 0)?;
     if children.len() > 1 {
         builder.minimum_shared_text_bytes = 1;

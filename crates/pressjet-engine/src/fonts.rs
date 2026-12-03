@@ -429,12 +429,31 @@ pub fn with_request_fonts<T>(
     with_font_catalog(None, extra, render)
 }
 
+/// Runs `render` as [`with_request_fonts`] does with fonts the caller hands over: their JSON is
+/// released once the faces are read, before `render` starts.
+pub(crate) fn with_owned_request_fonts<T>(
+    extra: Option<Value>,
+    render: impl FnOnce() -> Result<T, String>,
+) -> Result<T, String> {
+    let added = read_request_fonts(extra.as_ref())?;
+
+    drop(extra);
+    with_added_fonts(None, added, render)
+}
+
 pub(crate) fn with_font_catalog<T>(
     catalog: Option<&FontCatalog>,
     extra: Option<&Value>,
     render: impl FnOnce() -> Result<T, String>,
 ) -> Result<T, String> {
-    let mut added = read_request_fonts(extra)?;
+    with_added_fonts(catalog, read_request_fonts(extra)?, render)
+}
+
+fn with_added_fonts<T>(
+    catalog: Option<&FontCatalog>,
+    mut added: Vec<Added>,
+    render: impl FnOnce() -> Result<T, String>,
+) -> Result<T, String> {
     if let Some(catalog) = catalog {
         if added.len() + catalog.faces.len() > MAXIMUM_REQUEST_FACES {
             return Err(format!("at most {MAXIMUM_REQUEST_FACES} fonts per request"));
