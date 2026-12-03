@@ -80,8 +80,8 @@ Usage:
   pressjet check <file> [--json]    Report layout problems without writing a PDF
   pressjet inspect <file> [options] Explain how a document was laid out: pages, page breaks, timings
       --html [--css <file>]         Read the file as HTML (the default for .html and .htm files)
-      --json                        Read the file as JSON; --data <file> reads a template instead
-      --root <dir>                  The directory the files must be in (with --html, --json, --data)
+      --json                        Read the file as JSON (the default for any other file)
+      --data <file>                 Read the file as a template and expand it with this data
       --pages <from>-<to>           List the boxes of these pages only
       --json-report                 Print the inspection as JSON
       -o, --output <file>           Also write the PDF
@@ -387,7 +387,7 @@ fn compile_html_recording(
             fields,
             &families,
             &std::collections::HashMap::new(),
-            config::local_limits()?.maximum_nodes,
+            None,
         )
         .map(|(compiled, map)| {
             (
@@ -471,7 +471,14 @@ fn attach_fonts(body: &mut Value, base: &Path) -> Result<(), String> {
 
 /// Reads a document or request file into a request body, with image and font files attached.
 fn read_request(input: &str, embedded_images_only: bool) -> Result<Value, String> {
-    read_request_recording(input, embedded_images_only, false).map(|(body, _)| body)
+    read_request_recording(input, embedded_images_only, false, None, None).map(|(body, _)| body)
+}
+
+/// How a file is read when its name does not say: as HTML or as a JSON document.
+#[derive(Clone, Copy)]
+enum Format {
+    Html,
+    Json,
 }
 
 /// Reads a request as [`read_request`] does; with `sources`, an HTML file also yields its source map.
@@ -479,6 +486,8 @@ fn read_request_recording(
     input: &str,
     embedded_images_only: bool,
     sources: bool,
+    format: Option<Format>,
+    styles: Option<&str>,
 ) -> Result<(Value, Option<pressjet_engine::HtmlSources>), String> {
     let mut text = Vec::new();
 
@@ -492,7 +501,11 @@ fn read_request_recording(
 
     let base = Path::new(input).parent().unwrap_or(Path::new(""));
     let lowered = input.to_ascii_lowercase();
-    let value: Value = if lowered.ends_with(".html") || lowered.ends_with(".htm") {
+    let html_file = match format {
+        Some(format) => matches!(format, Format::Html),
+        None => lowered.ends_with(".html") || lowered.ends_with(".htm"),
+    };
+    let mut value: Value = if html_file {
         let html = String::from_utf8(text).map_err(|_| format!("{input} is not UTF-8"))?;
         let images = local_resources(&html, base);
 
@@ -500,6 +513,16 @@ fn read_request_recording(
     } else {
         serde_json::from_slice(&text).map_err(|error| format!("{input} is not JSON: {error}"))?
     };
+
+    if let Some(path) = styles {
+        let css = std::fs::read_to_string(path)
+            .map_err(|error| format!("cannot read {path}: {error}"))?;
+
+        match value.as_object_mut().filter(|fields| fields.contains_key("html")) {
+            Some(fields) => fields.insert("stylesheets".into(), serde_json::json!([css])),
+            None => return Err("--css needs an HTML document".into()),
+        };
+    }
 
     if value.get("html").is_some() {
         return compile_html_recording(value, sources);

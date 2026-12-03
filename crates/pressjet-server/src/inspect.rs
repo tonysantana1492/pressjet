@@ -1,10 +1,8 @@
 //! `pressjet inspect`: how a document was laid out, as text or as the engine's JSON report.
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use pressjet_engine::{HtmlSources, InspectOptions, Inspected, Limits};
 use serde_json::Value;
-
-use crate::dev::Input;
 
 /// Renders a request body into its PDF and inspection. The diagnostics the HTML compiler
 /// reported join the checker's, as they do in the layout report.
@@ -43,7 +41,7 @@ fn page_range(text: &str) -> Result<(usize, usize), String> {
 
 /// Prints the inspection of a file and returns whether it is free of errors.
 pub(crate) fn command(arguments: &[&str]) -> Result<bool, String> {
-    const WITH_VALUE: [&str; 6] = ["-o", "--output", "--pages", "--data", "--css", "--root"];
+    const WITH_VALUE: [&str; 5] = ["-o", "--output", "--pages", "--data", "--css"];
 
     crate::known_flags(arguments, &WITH_VALUE, &["--html", "--json", "--json-report"])?;
 
@@ -53,19 +51,32 @@ pub(crate) fn command(arguments: &[&str]) -> Result<bool, String> {
     };
     let output = crate::option(arguments, &["-o", "--output"])?;
     let pages = crate::option(arguments, &["--pages"])?.map(page_range).transpose()?;
+    let data = crate::option(arguments, &["--data"])?;
+    let styles = crate::option(arguments, &["--css"])?;
+    let format = match (arguments.contains(&"--html"), arguments.contains(&"--json")) {
+        (true, true) => return Err("Select at most one of --html and --json".into()),
+        (true, false) => Some(crate::Format::Html),
+        (false, true) => Some(crate::Format::Json),
+        (false, false) => None,
+    };
     let limits = crate::local_limits()?;
-    let explicit =
-        ["--data", "--css", "--html", "--json"].iter().any(|flag| arguments.contains(flag));
-    let (body, html) = if explicit {
-        let source = Input::from_arguments(arguments, PathBuf::from(input))?;
-        let files = source.files()?;
+    let (body, html) = match data {
+        Some(data) => {
+            if format.is_some() || styles.is_some() {
+                return Err("--data reads a template; it takes no --html, --json or --css".into());
+            }
+            // As `pressjet template render` reads a template and its data.
+            let mut layout = pressjet_engine::expand_template(
+                &crate::template::read_json(input)?,
+                &crate::template::read_json(data)?,
+            )?;
 
-        source.body(&files, true).map(|(body, html, _)| (body, html))?
-    } else {
-        if crate::option(arguments, &["--root"])?.is_some() {
-            return Err("--root needs --html, --json or --data".into());
+            crate::date_archival_layout(Some(&mut layout));
+
+            (serde_json::json!({ "version": 1, "layout": layout }), None)
         }
-        crate::read_request_recording(input, false, true)?
+        // As `render` and `check` read a file, with its images and fonts.
+        None => crate::read_request_recording(input, false, true, format, styles)?,
     };
     let inspected = inspect_body(&body, html, pages, &limits)?;
     let inspection = &inspected.inspection;

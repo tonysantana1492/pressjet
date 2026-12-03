@@ -4045,3 +4045,74 @@ fn dev_inspection_route() {
 
     let _ = std::fs::remove_dir_all(directory);
 }
+
+const ONE_PIXEL_PNG: &str = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
+
+#[test]
+fn inspect_reads_html_as_render_does() {
+    let directory =
+        std::env::temp_dir().join(format!("pressjet-inspect-same-{}", std::process::id()));
+
+    std::fs::create_dir_all(&directory).expect("a directory");
+    std::fs::write(directory.join("logo.png"), STANDARD.decode(ONE_PIXEL_PNG).expect("a PNG"))
+        .expect("the image");
+    std::fs::write(
+        directory.join("doc.html"),
+        "<!DOCTYPE html>\n<body>\n<p>Hello</p>\n<img src=\"logo.png\" width=\"40\" height=\"40\">\n</body>\n",
+    )
+    .expect("the input");
+
+    let run = |arguments: &[&str]| {
+        Command::new(BINARY)
+            .args(arguments)
+            .current_dir(&directory)
+            .output()
+            .expect("the command runs")
+    };
+    let rendered = run(&["render", "doc.html", "-o", "rendered.pdf", "--quiet"]);
+
+    assert!(rendered.status.success(), "{}", String::from_utf8_lossy(&rendered.stderr));
+
+    let expected = std::fs::read(directory.join("rendered.pdf")).expect("the PDF");
+
+    // The extension and the explicit flag read the file the same way.
+    for flags in [&["--html"][..], &[][..]] {
+        let mut arguments = vec!["inspect", "doc.html", "--json-report", "-o", "inspected.pdf"];
+
+        arguments.extend_from_slice(flags);
+
+        let inspected = run(&arguments);
+        let report: Value = serde_json::from_slice(&inspected.stdout).expect("a JSON report");
+
+        assert_eq!(
+            inspected.status.code(),
+            Some(0),
+            "{}",
+            String::from_utf8_lossy(&inspected.stderr)
+        );
+        assert!(!report["sources"].as_object().expect("sources").is_empty());
+        assert_eq!(std::fs::read(directory.join("inspected.pdf")).expect("the PDF"), expected);
+    }
+
+    // The image made it into both PDFs.
+    assert!(expected.windows(6).any(|window| window == b"/Image"));
+
+    let _ = std::fs::remove_dir_all(directory);
+}
+
+#[test]
+fn inspect_and_render_accept_the_same_large_html() {
+    let html = format!("<!DOCTYPE html>\n<body>\n{}</body>\n", "<p>x</p>\n".repeat(6_000));
+    let (inspected, directory) = inspect_run("large.html", &html, &["--json-report"]);
+    let report: Value = serde_json::from_slice(&inspected.stdout).expect("a JSON report");
+    let rendered = Command::new(BINARY)
+        .args(["render", "large.html", "--quiet", "-o", "large.pdf"])
+        .current_dir(&directory)
+        .output()
+        .expect("render runs");
+
+    assert_eq!(inspected.status.code(), Some(0), "{}", String::from_utf8_lossy(&inspected.stderr));
+    assert!(rendered.status.success(), "{}", String::from_utf8_lossy(&rendered.stderr));
+    assert!(report["pages"].as_array().is_some_and(|pages| pages.len() > 10));
+    let _ = std::fs::remove_dir_all(directory);
+}

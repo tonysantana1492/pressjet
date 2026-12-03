@@ -112,18 +112,31 @@ pub fn compile_with_sources(
     request: &Map<String, Value>,
     families: &[String],
     image_references: &HashMap<String, String>,
-    maximum_nodes: usize,
+    maximum_nodes: Option<usize>,
 ) -> Result<(Compiled, SourceMap), Diagnostics> {
     let mut recording = Recording { since: Instant::now(), map: SourceMap::default() };
-    let compiled = compile_within(
-        request,
-        families,
-        image_references,
-        dom::element_limit(maximum_nodes),
-        css::style_budget(maximum_nodes),
-        build::built_node_limit(maximum_nodes),
-        Some(&mut recording),
-    )?;
+    // `None` compiles under the limits of `compile_with_images`, `Some` under those of
+    // `compile_with_node_limit`.
+    let compiled = match maximum_nodes {
+        None => compile_within(
+            request,
+            families,
+            image_references,
+            dom::MAXIMUM_ELEMENTS,
+            css::MAXIMUM_STYLE_BYTES,
+            build::built_node_limit(dom::MAXIMUM_ELEMENTS),
+            Some(&mut recording),
+        ),
+        Some(maximum_nodes) => compile_within(
+            request,
+            families,
+            image_references,
+            dom::element_limit(maximum_nodes),
+            css::style_budget(maximum_nodes),
+            build::built_node_limit(maximum_nodes),
+            Some(&mut recording),
+        ),
+    }?;
 
     Ok((compiled, recording.map))
 }
@@ -1077,13 +1090,8 @@ mod tests {
         let request = request.as_object().expect("an object");
         let result = compile(request, &families).expect("compiles");
         // Recording sources leaves the body as it is, byte for byte.
-        let (mapped, _) = super::compile_with_sources(
-            request,
-            &families,
-            &HashMap::new(),
-            crate::dom::MAXIMUM_ELEMENTS,
-        )
-        .expect("compiles with sources");
+        let (mapped, _) = super::compile_with_sources(request, &families, &HashMap::new(), None)
+            .expect("compiles with sources");
 
         assert_eq!(mapped.body.to_string(), result.body.to_string());
         let codes = result
@@ -1204,6 +1212,20 @@ mod tests {
             ["html_too_many_elements"]
         );
         assert!(started.elapsed() < std::time::Duration::from_secs(5), "{:?}", started.elapsed());
+    }
+
+    #[test]
+    fn recording_sources_without_a_limit_accepts_what_compile_accepts() {
+        let html = format!("<!DOCTYPE html><body>{}</body>", "<p>x</p>".repeat(30_000));
+        let request = json!({ "version": 1, "html": html });
+        let request = request.as_object().expect("an object");
+        let families = ["Helvetica".to_owned()];
+        let plain = compile(request, &families).expect("compiles");
+        let (mapped, map) = super::compile_with_sources(request, &families, &HashMap::new(), None)
+            .expect("compiles with sources");
+
+        assert_eq!(mapped.body.to_string(), plain.body.to_string());
+        assert!(!map.sources.is_empty());
     }
 
     #[test]
@@ -2245,7 +2267,7 @@ mod tests {
             request.as_object().expect("an object"),
             &families,
             &HashMap::new(),
-            20_000,
+            Some(20_000),
         )
         .unwrap_or_else(|diagnostics| panic!("compiles: {:?}", diagnostics.list));
 
@@ -2367,7 +2389,7 @@ mod tests {
                 let plain =
                     super::compile_with_node_limit(request, &families, &HashMap::new(), 20_000);
                 let mapped =
-                    super::compile_with_sources(request, &families, &HashMap::new(), 20_000);
+                    super::compile_with_sources(request, &families, &HashMap::new(), Some(20_000));
 
                 match (plain, mapped) {
                     (Ok(plain), Ok((mapped, map))) => {
