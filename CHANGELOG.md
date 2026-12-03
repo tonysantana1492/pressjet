@@ -254,6 +254,9 @@ All notable changes are listed here. The format follows
 
 ### Fixed
 
+- Unsigned url-form verification codes whose last path segment is not a verification id, such as
+  those of a `url` that puts `{id}` in its query, parse again; the segment is read as the id. A
+  signed code is read as strictly as before.
 - The minimum write rate (`PRESSJET_MIN_WRITE_BYTES_PER_SECOND`) and the write deadline
   (`PRESSJET_RESPONSE_WRITE_SECONDS`) apply to the whole answer, however many parts it is written
   in. Time the server spends with nothing to send, such as between answers on a kept-alive

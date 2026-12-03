@@ -70,6 +70,11 @@ phone camera opens the issuer's page. Without it, the code is the text
 `PJV1:<id>:<digest>:<page>/<total>:<key scope>:<signature>`, or
 `PJV1:<id>:<digest>:<page>/<total>` when it is not signed.
 
+In a `url`, put `{id}` as the last path segment, as in `https://verify.example.com/check/{id}`,
+and the code carries the id there instead of as `id`; or leave `{id}` out and the code carries
+`id=`. A code without `id` is read with its last path segment as the id, so a signed code whose
+url puts `{id}` anywhere else does not verify.
+
 | Option | Default | Meaning |
 | --- | --- | --- |
 | `format` | `qr` | `qr`, `pdf417` or `datamatrix`. |
