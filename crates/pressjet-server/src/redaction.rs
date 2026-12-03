@@ -36,6 +36,8 @@ const REFUSED: i32 = 3;
 const GRACE: Duration = Duration::from_millis(250);
 /// The code and message of a redaction stopped by its memory, processor or time limit.
 const RESOURCES: &str = "redaction_resources_exceeded";
+/// The code of a redacted PDF larger than the response limit.
+const TOO_LARGE: &str = "redaction_output_too_large";
 
 pub(super) fn run(arguments: &[&str], limits: &Limits) -> Result<(), String> {
     let mut key_file = None;
@@ -105,12 +107,16 @@ enum Failure {
     Refused(String),
     /// The child passed its memory, processor or time limit, or ended abnormally.
     Resources(String),
+    /// The redacted PDF is larger than the response limit.
+    TooLarge(String),
 }
 
 impl From<Failure> for String {
     fn from(failure: Failure) -> Self {
         match failure {
-            Failure::Refused(message) | Failure::Resources(message) => message,
+            Failure::Refused(message)
+            | Failure::Resources(message)
+            | Failure::TooLarge(message) => message,
         }
     }
 }
@@ -219,6 +225,13 @@ fn isolated(
     let _ = writer.join();
     let output = reader.join().unwrap_or_default();
     let message = errors.join().unwrap_or_default();
+    // Output past the limit is not read, so the child cannot finish writing it.
+    if output.len() as u64 > output_limit {
+        return Err(Failure::TooLarge(format!(
+            "The redacted PDF exceeds the {output_limit}-byte response limit ({TOO_LARGE}); \
+             redact fewer pages at a time"
+        )));
+    }
     match status {
         None => Err(Failure::Resources(format!(
             "Redaction time budget exceeded ({RESOURCES}): the redaction was stopped"
@@ -577,6 +590,7 @@ fn apply_job(job: &Job, directory: &Path, limits: &Limits, key: &[u8]) -> Result
         isolated(Operation::Apply, &pdf, &plan, key, limits).map_err(|failure| match failure {
             Failure::Refused(_) => "redaction_refused",
             Failure::Resources(_) => RESOURCES,
+            Failure::TooLarge(_) => TOO_LARGE,
         })?;
     publish(&output, &bytes).map_err(|_| "output_error")
 }

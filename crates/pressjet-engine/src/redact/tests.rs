@@ -1590,3 +1590,49 @@ fn mesh_shadings_are_bounded_and_charged_for_their_triangles() {
     // 200 pt square at two pixels per point.
     assert!(pixels::measure(&source, &unbounded).unwrap() >= 400 * 400);
 }
+
+#[test]
+fn deeply_nested_operands_do_not_exhaust_a_small_stack() {
+    for content in ["[".repeat(1_000_000), "<<".repeat(500_000)] {
+        let mut doc = Document::with_version("1.7");
+        let mut contents = Stream::new(dictionary! {}, content.into_bytes());
+        contents.compress().unwrap();
+        let contents = doc.add_object(contents);
+        let pdf = page_with(
+            &mut doc,
+            b"",
+            dictionary! {},
+            dictionary! { "Contents" => vec![
+                Object::Reference(contents)
+            ] },
+        );
+        // Opening, planning and measuring run in a thread with a 512 KiB stack; reaching the
+        // end of the thread, with any answer, shows the nesting was bounded.
+        let worker = std::thread::Builder::new()
+            .stack_size(512 * 1024)
+            .spawn(move || {
+                let limits = Limits::default();
+                let unbounded = Deadline::after_reads(None);
+                let opened = Source::open(&pdf, &limits, &unbounded)
+                    .map(|source| pixels::measure(&source, &unbounded).is_ok());
+                let planned =
+                    plan_redaction(&pdf, &request(json!([{"type":"page","page":1}])), &limits)
+                        .is_ok();
+                (opened.is_ok(), planned)
+            })
+            .unwrap();
+        assert!(worker.join().is_ok());
+    }
+}
+
+#[test]
+fn inline_images_end_where_the_renderer_ends_them() {
+    // The first image's data is `a` and ends at `EI` with no white space before it, as the
+    // renderer reads it; a chain of forms follows, then another image.
+    let mut doc = Document::with_version("1.7");
+    let deep = form_chain(&mut doc, 7);
+    let resources = dictionary! { "XObject" => dictionary! { "Fm0" => deep } };
+    let content =
+        b"BI /W 1 /H 1 /CS /G /BPC 8 ID aEI\n/Fm0 Do\nBI /W 1 /H 1 /CS /G /BPC 8 ID a EI\n";
+    refused_when_opened(&page_with(&mut doc, content, resources, dictionary! {}));
+}

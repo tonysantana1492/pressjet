@@ -26,8 +26,10 @@ use std::rc::Rc;
 
 use lopdf::{Dictionary, Document, Object, ObjectId};
 
-use super::content::{Lexer, Token, Value};
-use super::pixels::{Coding, MAX_IMAGE_PIXELS, decoded_pixels};
+use hayro::hayro_interpret::hayro_syntax::content::UntypedIter;
+use hayro::hayro_interpret::hayro_syntax::object::Object as Syntax;
+
+use super::pixels::{Coding, MAX_IMAGE_PIXELS, decoded_pixels, inline_image_pixels};
 use super::{Deadline, RedactionError, Result};
 
 /// Content operators one redaction may interpret per pass, with forms, patterns, glyph
@@ -393,50 +395,6 @@ fn stored_pixels(document: &Document, stream: &lopdf::Stream) -> Option<u64> {
         columns,
         &stream.content,
     )
-}
-
-/// The pixels an inline image decodes to, by the same rule as stored images.
-fn inline_pixels(entries: &[(Vec<u8>, Value)], data: &[u8]) -> Option<u64> {
-    let value = |long: &[u8], short: &[u8]| {
-        entries.iter().find(|(key, _)| key == long || key == short).map(|(_, value)| value)
-    };
-    let number = |long: &[u8], short: &[u8]| match value(long, short) {
-        Some(Value::Number(number)) => number.max(0.0) as u64,
-        _ => 0,
-    };
-    let names: Vec<&[u8]> = match value(b"Filter", b"F") {
-        Some(Value::Name(filter)) => vec![filter.as_slice()],
-        Some(Value::Array { items, .. }) => items
-            .iter()
-            .filter_map(|item| match item {
-                Value::Name(filter) => Some(filter.as_slice()),
-                _ => None,
-            })
-            .collect(),
-        _ => Vec::new(),
-    };
-    let codings: Vec<Coding> = names
-        .into_iter()
-        .map(|filter| match filter {
-            b"JPXDecode" => Coding::Jpx,
-            b"JBIG2Decode" => Coding::Jbig2,
-            b"CCITTFaxDecode" | b"CCF" => Coding::Ccitt,
-            _ => Coding::Other,
-        })
-        .collect();
-    let columns_of = |parameters: &Value| match parameters {
-        Value::Dictionary(entries) => entries.iter().find_map(|(key, value)| match value {
-            Value::Number(columns) if key == b"Columns" => Some(columns.max(0.0) as u32),
-            _ => None,
-        }),
-        _ => None,
-    };
-    let columns = match value(b"DecodeParms", b"DP") {
-        Some(Value::Array { items, .. }) => items.iter().filter_map(columns_of).max(),
-        Some(parameters) => columns_of(parameters),
-        None => None,
-    };
-    decoded_pixels(number(b"Width", b"W"), number(b"Height", b"H"), &codings, columns, data)
 }
 
 /// The length of a path being built, as its control polygon, and where it stands.
@@ -815,37 +773,33 @@ impl<'d> Walker<'d> {
             .get_plain_content_with_limit(MAX_STREAM_BYTES)
             .map_err(|_| RedactionError::LimitExceeded)?;
         let mut summary = Summary::default();
-        let mut operands: Vec<Value> = Vec::with_capacity(8);
         let mut path = PathLength::default();
-        for token in Lexer::new(&bytes) {
-            let operator = match token {
-                Token::Operand(value) => {
-                    // Operators take at most six operands; older ones are dropped.
-                    if operands.len() == 8 {
-                        operands.remove(0);
-                    }
-                    operands.push(value);
-                    continue;
-                }
-                Token::Image { entries, data } => {
-                    summary.events.push(Event::Inline(inline_pixels(&entries, data)));
-                    b"BI".as_slice()
-                }
-                Token::Operator(operator) => operator,
-            };
+        // The interpreter's own reader, so that operators and inline images are split exactly
+        // as it splits them; it bounds the nesting and the number of operands itself.
+        let mut instructions = UntypedIter::new(&bytes);
+        while let Some(instruction) = instructions.next() {
+            let operator: &[u8] = instruction.operator;
+            let operands: Vec<&Syntax<'_>> = instruction.operands().collect();
+            if operator == b"BI" {
+                let pixels = match operands.last() {
+                    Some(Syntax::Stream(image)) => inline_image_pixels(image),
+                    _ => None,
+                };
+                summary.events.push(Event::Inline(pixels));
+            }
             summary.operators += 1;
             if summary.operators > MAX_OPERATORS {
                 return Err(RedactionError::LimitExceeded);
             }
             let last = operands.last();
             let named = || match last {
-                Some(Value::Name(name)) => Some(name.clone()),
+                Some(Syntax::Name(name)) => Some(name.to_vec()),
                 _ => None,
             };
             let numbers: Vec<f64> = operands
                 .iter()
                 .map(|value| match value {
-                    Value::Number(number) => *number,
+                    Syntax::Number(number) => number.as_f64(),
                     _ => 0.0,
                 })
                 .collect();
@@ -867,20 +821,35 @@ impl<'d> Walker<'d> {
                 b"gs" => named().map(Event::State),
                 b"sh" => named().map(Event::Shading),
                 b"Tf" => match operands.len().checked_sub(2).and_then(|at| operands.get(at)) {
-                    Some(Value::Name(font)) => Some(Event::Font(font.clone())),
+                    Some(Syntax::Name(font)) => Some(Event::Font(font.to_vec())),
                     _ => None,
                 },
                 b"Tj" | b"'" | b"\"" => Some(Event::Text(match last {
-                    Some(Value::Text(bytes)) => *bytes,
+                    Some(Syntax::String(text)) => text.as_bytes().len() as u64,
                     _ => 0,
                 })),
+                // The interpreter shows the strings at the array's top level.
                 b"TJ" => Some(Event::Text(match last {
-                    Some(Value::Array { text, .. }) => *text,
+                    Some(Syntax::Array(items)) => items
+                        .iter::<Syntax<'_>>()
+                        .map(|item| match item {
+                            Syntax::String(text) => text.as_bytes().len() as u64,
+                            _ => 0,
+                        })
+                        .fold(0, u64::saturating_add),
                     _ => 0,
                 })),
                 b"d" => match operands.len().checked_sub(2).and_then(|at| operands.get(at)) {
-                    Some(Value::Array { sum, numbers, .. }) => {
-                        Some(Event::Dash(if *numbers % 2 == 1 { sum * 2.0 } else { *sum }))
+                    Some(Syntax::Array(lengths)) => {
+                        let lengths: Vec<f64> = lengths
+                            .iter::<Syntax<'_>>()
+                            .filter_map(|item| match item {
+                                Syntax::Number(number) => Some(number.as_f64().abs()),
+                                _ => None,
+                            })
+                            .collect();
+                        let sum: f64 = lengths.iter().sum();
+                        Some(Event::Dash(if lengths.len() % 2 == 1 { sum * 2.0 } else { sum }))
                     }
                     _ => None,
                 },
@@ -931,7 +900,6 @@ impl<'d> Walker<'d> {
                 _ => None,
             };
             summary.events.extend(event);
-            operands.clear();
         }
         self.summarised = self.summarised.saturating_add(summary.operators);
         if self.summarised > MAX_SUMMARISED {

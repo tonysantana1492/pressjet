@@ -300,6 +300,15 @@ pub(super) fn decoded_pixels(
     }
 }
 
+/// The pixels an inline image decodes to, by the rule for stored images.
+pub(super) fn inline_image_pixels(image: &SyntaxStream<'_>) -> Option<u64> {
+    let dict = image.dict();
+    let side = |long: &[u8], short: &[u8]| {
+        dict.get::<u32>(long).or_else(|| dict.get::<u32>(short)).map_or(0, u64::from)
+    };
+    stream_pixels(image, side(WIDTH, W), side(HEIGHT, H))
+}
+
 /// The pixels a hayro image stream decodes to.
 fn stream_pixels(stream: &SyntaxStream<'_>, width: u64, height: u64) -> Option<u64> {
     let codings: Vec<Coding> = stream

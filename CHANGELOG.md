@@ -156,11 +156,14 @@ All notable changes are listed here. The format follows
   rectangle command and each batch job) in a child process that limits its own memory
   (`PRESSJET_REDACTION_HEAP_MB`, default 1 024) and processor time (`PRESSJET_REDACTION_CPU_MS`,
   default the time budget) and is killed once the time budget has passed. A redaction stopped by
-  a limit fails with `redaction_resources_exceeded` and writes nothing.
+  a limit fails with `redaction_resources_exceeded`, and one whose redacted PDF passes the
+  response limit with `redaction_output_too_large`; neither writes anything. Batch jobs run one
+  after another, each with the full time budget.
 - The engine and SDK redaction functions run in the caller's process, where their static bounds
   are best effort: mesh shadings beyond their triangle cap and box-area charge, the re-render of
-  a soft mask for each transformation it is set under, glyph area and ICC profile tables are not
-  fully modelled. Redact untrusted PDFs with `pressjet redact` or in a subprocess you limit.
+  a soft mask for each transformation it is set under, glyph area, the flattening of curves far
+  off the page, the drawing area inside pattern cells, soft masks and Type 3 glyphs, and ICC
+  profile tables are not fully modelled. Redact untrusted PDFs with `pressjet redact` or in a subprocess you limit.
 - **Breaking:** `RedactionReviewReason` is `#[non_exhaustive]` and gains `VectorTextPossible`:
   a `match` on it needs a wildcard arm.
 - **Breaking:** Redaction plans flag a page with the review reason `vectorTextPossible` when it
