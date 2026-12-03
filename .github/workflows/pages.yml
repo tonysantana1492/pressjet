@@ -38,6 +38,8 @@ jobs:
           node tools/site/check-render.mjs
           node tools/site/check-builder.mjs
       - name: Build documentation
+        env:
+          PRESSJET_DOCS_REVISION: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
           python -m pip install -r tools/docs/requirements.txt
           python -m mkdocs build --strict --site-dir web/docs
