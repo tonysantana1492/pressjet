@@ -79,6 +79,10 @@ All notable changes are listed here. The format follows
   records. Real fonts, including the Noto families, use under a fifth of each limit, and reading a
   font's tables is bounded by them. The request-font cache charges each face its file size plus
   the same bound.
+- **Breaking:** The fonts of one request, together with those of a `FontCatalog` it renders
+  with, may need at most 64 MiB of shaping data by the same bound; more is refused with "fonts
+  need more than 64 MiB of shaping data" (`invalid_document`, HTTP 422). The largest real faces,
+  Noto Serif Tibetan, need under 3 MiB each. Installed fonts do not count.
 - A document with 100 or more warnings and an error lost the error from its diagnostics and was
   rendered; it is now refused with that error.
 - Style sheets may use at most 64 different `:nth-*()` and 64 different `:not(.class)`
