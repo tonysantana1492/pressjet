@@ -30,8 +30,6 @@ All notable changes are listed here. The format follows
 
 ### Changed
 
-- Replace the development-only `POST /v1/stamp` operation and its SDK methods with
-  `overlay`. Scoped keys for marking PDFs now use the `overlay` permission.
 - Signing and overlay share the code that paints marks over existing pages.
 - GitHub releases queue verified npm publication of the WebAssembly SDK through a trusted publisher.
 - Shape document and flow text with HarfRust.

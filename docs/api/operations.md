@@ -34,12 +34,6 @@ each mark is drawn over it as an artifact, so a tagged PDF keeps its structure. 
 it returns HTTP 422 with code `invalid_document` for a signed PDF or one with a permissions
 dictionary. Overlay first, then sign. Scoped API keys need the `overlay` permission.
 
-If you used the earlier development endpoint `/v1/stamp`, send the PDF to `/v1/overlay` and
-change `stamp()` to `overlay()` in SDK calls. Use a `text` or `image` node as the mark's
-`content`, and replace a single `page` with `pages: [page]`. For a watermark, use
-`pages: "all"` with a text node and set the opacity and rotation in its style. Update scoped
-API keys to grant `overlay` in place of `stamp`.
-
 Each mark has:
 
 - `pages`: page numbers from 1, or `"all"`.
