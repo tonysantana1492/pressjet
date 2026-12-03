@@ -152,6 +152,7 @@ fn main() {
         ["signing", mode @ ("serve" | "worker" | "mail")] => report(signing::command(mode)),
         ["template", args @ ..] => template::command(args),
         ["dev", args @ ..] => report(dev::command(args)),
+        [redaction::CHILD] => redaction::child(local_limits()),
         ["redact", arguments @ ..] => {
             report(local_limits().and_then(|limits| redaction::run(arguments, &limits)))
         }

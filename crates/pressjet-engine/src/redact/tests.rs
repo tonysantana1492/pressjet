@@ -1477,3 +1477,116 @@ fn spot_colour_images_and_gradients_like_the_corpus_are_accepted() {
     let plan = plan_redaction(&pdf, &request(json!([{"type":"page","page":1}])), &limits).unwrap();
     assert!(apply_redaction(&pdf, &plan, &limits).is_ok());
 }
+
+#[test]
+fn a_stream_of_too_many_operators_is_refused_while_it_is_read() {
+    // Over two million `n` operators, a few kilobytes compressed.
+    let mut doc = Document::with_version("1.7");
+    let mut form = Stream::new(
+        dictionary! {
+            "Type" => "XObject", "Subtype" => "Form", "Resources" => dictionary! {},
+            "BBox" => vec![0.into(), 0.into(), 10.into(), 10.into()]
+        },
+        "n\n".repeat(2_100_000).into_bytes(),
+    );
+    form.compress().unwrap();
+    let form = doc.add_object(form);
+    let resources = dictionary! { "XObject" => dictionary! { "Fm0" => form } };
+    let pdf = page_with(&mut doc, b"/Fm0 Do\n", resources, dictionary! {});
+    assert!(pdf.len() < 64 * 1024, "{}", pdf.len());
+    refused_when_opened(&pdf);
+}
+
+#[test]
+fn the_walk_visits_a_bounded_number_of_events() {
+    // Three thousand inline Type 3 fonts, each with resources of its own, share one glyph of
+    // 4 000 fills: every font is costed through the glyph again.
+    let mut doc = Document::with_version("1.7");
+    let mut glyph = Stream::new(dictionary! {}, fills(4_000));
+    glyph.compress().unwrap();
+    let glyph = doc.add_object(glyph);
+    let mut fonts = Dictionary::new();
+    for n in 0..3_000 {
+        fonts.set(
+            format!("T{n}").into_bytes(),
+            dictionary! {
+                "Type" => "Font", "Subtype" => "Type3",
+                "FontBBox" => vec![0.into(), 0.into(), 1.into(), 1.into()],
+                "FontMatrix" => vec![0.001.into(), 0.into(), 0.into(), 0.001.into(), 0.into(), 0.into()],
+                "CharProcs" => dictionary! { "g" => glyph },
+                "Encoding" => dictionary! {
+                    "Type" => "Encoding", "Differences" => vec![0.into(), Object::Name(b"g".to_vec())]
+                },
+                "FirstChar" => 0, "LastChar" => 0, "Widths" => vec![1000.into()],
+                "Resources" => dictionary! {}
+            },
+        );
+    }
+    let resources = dictionary! { "Font" => fonts };
+    refused_when_opened(&page_with(&mut doc, b"", resources, dictionary! {}));
+}
+
+#[test]
+fn dashes_are_charged_along_the_whole_stroke() {
+    // A dash period of 0.02 pt along a line of a million points: fifty million dashes.
+    let line = b"[0.01 0.01] 0 d 0 0 m 1000000 0 l S\n";
+    let mut doc = Document::with_version("1.7");
+    refused_when_opened(&page_with(&mut doc, line, dictionary! {}, dictionary! {}));
+
+    // The same in a pattern cell, which only the rasterizer interprets.
+    let mut doc = Document::with_version("1.7");
+    let resources = cell_pattern(&mut doc, line, dictionary! {});
+    refused_when_opened(&page_with(&mut doc, PATTERN_FILL, resources, dictionary! {}));
+
+    // A dash pattern set on the page applies to the strokes of the forms drawn after it.
+    let mut doc = Document::with_version("1.7");
+    let form = doc.add_object(Stream::new(
+        dictionary! {
+            "Type" => "XObject", "Subtype" => "Form", "Resources" => dictionary! {},
+            "BBox" => vec![0.into(), 0.into(), 10.into(), 10.into()]
+        },
+        b"0 0 m 1000000 0 l S".to_vec(),
+    ));
+    let resources = dictionary! { "XObject" => dictionary! { "Fm0" => form } };
+    let page = b"[0.01 0.01] 0 d /Fm0 Do\n";
+    refused_when_opened(&page_with(&mut doc, page, resources, dictionary! {}));
+
+    // Ordinary dashed borders are accepted.
+    let mut doc = Document::with_version("1.7");
+    let borders = "[3 3] 0 d 10 10 180 180 re S\n".repeat(20);
+    let pdf = page_with(&mut doc, borders.as_bytes(), dictionary! {}, dictionary! {});
+    assert!(Source::open(&pdf, &Limits::default(), &Deadline::after_reads(None)).is_ok());
+}
+
+/// A free-form triangle mesh with 8-bit flags, coordinates and gray, over `data`.
+fn triangle_mesh(doc: &mut Document, data: Vec<u8>) -> lopdf::ObjectId {
+    let mut mesh = Stream::new(
+        dictionary! {
+            "ShadingType" => 4, "ColorSpace" => "DeviceGray",
+            "BitsPerCoordinate" => 8, "BitsPerComponent" => 8, "BitsPerFlag" => 8,
+            "Decode" => vec![0.into(), 200.into(), 0.into(), 200.into(), 0.into(), 1.into()]
+        },
+        data,
+    );
+    mesh.compress().unwrap();
+    doc.add_object(mesh)
+}
+
+#[test]
+fn mesh_shadings_are_bounded_and_charged_for_their_triangles() {
+    // Two megabytes of vertices would make over half a million triangles.
+    let mut doc = Document::with_version("1.7");
+    let mesh = triangle_mesh(&mut doc, vec![0; 2 * 1024 * 1024]);
+    let resources = dictionary! { "Shading" => dictionary! { "Sh0" => mesh } };
+    refused_when_opened(&page_with(&mut doc, b"/Sh0 sh\n", resources, dictionary! {}));
+
+    // One triangle across the page is accepted and charged for the pixels of its box.
+    let mut doc = Document::with_version("1.7");
+    let mesh = triangle_mesh(&mut doc, vec![0, 0, 0, 0, 0, 255, 0, 255, 0, 0, 255, 128]);
+    let resources = dictionary! { "Shading" => dictionary! { "Sh0" => mesh } };
+    let pdf = page_with(&mut doc, b"/Sh0 sh\n", resources, dictionary! {});
+    let unbounded = Deadline::after_reads(None);
+    let source = Source::open(&pdf, &Limits::default(), &unbounded).unwrap();
+    // 200 pt square at two pixels per point.
+    assert!(pixels::measure(&source, &unbounded).unwrap() >= 400 * 400);
+}

@@ -11,8 +11,10 @@ use hayro::hayro_interpret::hayro_syntax::object::dict::keys::{
 use hayro::hayro_interpret::hayro_syntax::object::{
     Array, Dict, Object as SyntaxObject, Stream as SyntaxStream,
 };
+use hayro::hayro_interpret::kurbo::PathEl;
 use hayro::hayro_interpret::kurbo::{Affine, BezPath, Rect, Shape};
-use hayro::hayro_interpret::pattern::Pattern;
+use hayro::hayro_interpret::pattern::{Pattern, ShadingPattern};
+use hayro::hayro_interpret::shading::{ShadingType, Triangle};
 use hayro::hayro_interpret::{
     BlendMode, ClipPath, Context, Device, DrawMode, DrawProps, Image, ImageDrawProps,
     InterpreterCache, InterpreterSettings, Paint, SoftMask, TransformExt, interpret_page,
@@ -70,6 +72,49 @@ impl Work<'_> {
         }
     }
 
+    /// The work of rasterizing a mesh shading's triangles: one unit for each device pixel of each
+    /// triangle's box on the page, which the interpreter visits to sample it; patches count as
+    /// the triangles they are split into. A mesh past the triangle limit takes all the budget.
+    fn mesh(&self, shading: &ShadingPattern) -> u64 {
+        let mut split = Vec::new();
+        let given: &[Triangle] = match shading.shading.shading_type.as_ref() {
+            ShadingType::TriangleMesh { triangles, .. } => triangles,
+            ShadingType::CoonsPatchMesh { patches, .. } => {
+                for patch in patches {
+                    patch.to_triangles(&mut split);
+                }
+                &[]
+            }
+            ShadingType::TensorProductPatchMesh { patches, .. } => {
+                for patch in patches {
+                    patch.to_triangles(&mut split);
+                }
+                &[]
+            }
+            _ => return 0,
+        };
+        if (given.len() + split.len()) as u64 > super::expansion::MAX_MESH_TRIANGLES {
+            return u64::MAX;
+        }
+        given
+            .iter()
+            .chain(split.iter())
+            .map(|triangle| {
+                let covered = shading
+                    .matrix
+                    .transform_rect_bbox(triangle.bounding_box())
+                    .intersect(self.page);
+                if covered.is_finite() && covered.width() > 0.0 && covered.height() > 0.0 {
+                    covered.area().ceil() as u64
+                } else if covered.is_finite() {
+                    0
+                } else {
+                    self.page.area() as u64
+                }
+            })
+            .fold(0u64, u64::saturating_add)
+    }
+
     /// Adds work and reads the clock every [`DEADLINE_STRIDE`] calls; once the deadline has
     /// passed, the rest of the page is not measured.
     fn charge(&mut self, units: u64) {
@@ -93,18 +138,39 @@ impl<'a> Device<'a> for Work<'_> {
         };
         let bounds = props.transform.transform_rect_bbox(path.bounding_box()).inflate(half, half);
         let area = self.area(bounds);
-        // A shading is sampled at every device pixel it covers, each sample evaluating its
-        // functions; `sh` arrives here as a fill of the clip.
-        let shading = match &props.paint {
-            Paint::Pattern(pattern) if matches!(**pattern, Pattern::Shading(_)) => {
-                area.saturating_mul(AREA_PIXELS as u64).saturating_mul(self.shading_sample)
-                    / FUNCTION_OPERATIONS
+        // Each dash of a dashed stroke is a separate piece, along the whole path whatever is
+        // clipped: the path's length over the pattern's period, both in user space.
+        let dashes = match mode {
+            DrawMode::Stroke(stroke) | DrawMode::FillAndStroke(_, stroke)
+                if !stroke.dash_array.is_empty() =>
+            {
+                let sum: f64 = stroke.dash_array.iter().map(|length| f64::from(length.abs())).sum();
+                let period = if stroke.dash_array.len() % 2 == 1 { sum * 2.0 } else { sum };
+                let pieces = (polygon_length(path) / period).ceil();
+                match period > 0.0 {
+                    false => 0,
+                    true if pieces.is_finite() => pieces as u64,
+                    true => u64::MAX,
+                }
             }
             _ => 0,
         };
-        self.charge(
-            (path.elements().len() as u64 + 1).saturating_add(area).saturating_add(shading),
-        );
+        // A shading is sampled at every device pixel it covers, each sample evaluating its
+        // functions; `sh` arrives here as a fill of the clip.
+        let shading = match &props.paint {
+            Paint::Pattern(pattern) => match &**pattern {
+                Pattern::Shading(shading) => {
+                    let sampled =
+                        area.saturating_mul(AREA_PIXELS as u64).saturating_mul(self.shading_sample)
+                            / FUNCTION_OPERATIONS;
+                    sampled.saturating_add(self.mesh(shading))
+                }
+                Pattern::Tiling(_) => 0,
+            },
+            Paint::Color(_) => 0,
+        };
+        let elements = path.elements().len() as u64 + 1;
+        self.charge(elements.saturating_add(area).saturating_add(shading).saturating_add(dashes));
     }
     fn push_clip_path(&mut self, clip: &ClipPath) {
         let area = self.area(clip.path.bounding_box());
@@ -134,6 +200,35 @@ impl<'a> Device<'a> for Work<'_> {
     }
     fn pop_clip(&mut self) {}
     fn pop_transparency_group(&mut self) {}
+}
+
+/// The length of a path's control polygon, at least the length of the path.
+fn polygon_length(path: &BezPath) -> f64 {
+    let (mut length, mut start, mut current) = (0.0f64, (0.0, 0.0), (0.0, 0.0));
+    let mut to = |point: (f64, f64), current: &mut (f64, f64)| {
+        length += (point.0 - current.0).hypot(point.1 - current.1);
+        *current = point;
+    };
+    for element in path.elements() {
+        match *element {
+            PathEl::MoveTo(point) => {
+                start = (point.x, point.y);
+                current = start;
+            }
+            PathEl::LineTo(point) => to((point.x, point.y), &mut current),
+            PathEl::QuadTo(a, b) => {
+                to((a.x, a.y), &mut current);
+                to((b.x, b.y), &mut current);
+            }
+            PathEl::CurveTo(a, b, c) => {
+                to((a.x, a.y), &mut current);
+                to((b.x, b.y), &mut current);
+                to((c.x, c.y), &mut current);
+            }
+            PathEl::ClosePath => to(start, &mut current),
+        }
+    }
+    length
 }
 
 /// The pixels an image and its masks decode to.

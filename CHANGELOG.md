@@ -152,6 +152,15 @@ All notable changes are listed here. The format follows
 - **Breaking:** `pressjet redact batch` accepts only manifest paths relative to the manifest's
   folder, without `..` and without symbolic links that lead outside it; such a job fails with
   `invalid_path` and writes nothing.
+- **Breaking:** `pressjet redact` interprets and renders every PDF (plan, preview, apply, the
+  rectangle command and each batch job) in a child process that limits its own memory
+  (`PRESSJET_REDACTION_HEAP_MB`, default 1 024) and processor time (`PRESSJET_REDACTION_CPU_MS`,
+  default the time budget) and is killed once the time budget has passed. A redaction stopped by
+  a limit fails with `redaction_resources_exceeded` and writes nothing.
+- The engine and SDK redaction functions run in the caller's process, where their static bounds
+  are best effort: mesh shadings beyond their triangle cap and box-area charge, the re-render of
+  a soft mask for each transformation it is set under, glyph area and ICC profile tables are not
+  fully modelled. Redact untrusted PDFs with `pressjet redact` or in a subprocess you limit.
 - **Breaking:** `RedactionReviewReason` is `#[non_exhaustive]` and gains `VectorTextPossible`:
   a `match` on it needs a wildcard arm.
 - **Breaking:** Redaction plans flag a page with the review reason `vectorTextPossible` when it
@@ -177,8 +186,11 @@ All notable changes are listed here. The format follows
   cells, soft masks and Type 3 glyphs would run more than about a billion function operations, is
   refused;
   before any page is rasterized, a document whose drawing work (elements, plus the page area
-  each path, clip, image and group covers, and for shadings that area times the work of one
-  evaluation of their functions) exceeds a fixed budget is refused. Documents
+  each path, clip, image and group covers, for shadings that area times the work of one
+  evaluation of their functions, for dashed strokes one unit per dash along the whole path, and
+  for mesh shadings the pixels of each triangle's box) exceeds a fixed budget is refused. Mesh
+  shadings are limited to 262 144 triangles, content streams are read operator by operator up to
+  the operator cap, and the walk visits at most 2^24 drawing events. Documents
   accepted before may now be refused as "Redaction budget exceeded". None returns partial output.
 
 ### Fixed

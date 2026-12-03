@@ -40,14 +40,32 @@ fn stamped_sign_request(body: &[u8]) -> Result<Option<Vec<u8>>, Error> {
         .map_err(|_| refusal(ErrorKind::Request, "The request body could not be read"))
 }
 
-/// Caps the memory one worker may allocate, so a hostile document ends its own process only.
+/// A limit a process sets on itself.
+pub(crate) enum Limit {
+    /// Memory it may allocate, in megabytes.
+    Memory(usize),
+    /// Processor time, in seconds; the process is signalled when it is used up and killed a
+    /// second later.
+    Processor(u64),
+}
+
+/// Caps a resource of this process, so a hostile document ends its own process only.
 #[allow(unsafe_code)]
-fn limit_memory(megabytes: usize) -> io::Result<()> {
-    let bytes = (megabytes as libc::rlim_t).saturating_mul(1024 * 1024);
-    let limit = libc::rlimit { rlim_cur: bytes, rlim_max: bytes };
+pub(crate) fn limit(limit: Limit) -> io::Result<()> {
+    let (resource, soft, hard) = match limit {
+        Limit::Memory(megabytes) => {
+            let bytes = (megabytes as libc::rlim_t).saturating_mul(1024 * 1024);
+            (libc::RLIMIT_DATA, bytes, bytes)
+        }
+        Limit::Processor(seconds) => {
+            let seconds = seconds as libc::rlim_t;
+            (libc::RLIMIT_CPU, seconds, seconds.saturating_add(1))
+        }
+    };
+    let value = libc::rlimit { rlim_cur: soft, rlim_max: hard };
 
     // SAFETY: `setrlimit` only reads the struct it is given; a failure leaves the process as it was.
-    if unsafe { libc::setrlimit(libc::RLIMIT_DATA, &limit) } != 0 {
+    if unsafe { libc::setrlimit(resource, &value) } != 0 {
         return Err(io::Error::last_os_error());
     }
     Ok(())
@@ -174,7 +192,7 @@ fn refusal(kind: ErrorKind, message: &str) -> Error {
 
 pub fn run(heap_mb: Option<usize>) -> io::Result<()> {
     if let Some(megabytes) = heap_mb {
-        limit_memory(megabytes)?;
+        limit(Limit::Memory(megabytes))?;
     }
 
     let mut input = BufReader::with_capacity(1 << 16, io::stdin().lock());

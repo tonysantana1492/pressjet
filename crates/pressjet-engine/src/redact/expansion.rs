@@ -24,9 +24,9 @@
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
-use lopdf::content::Content;
 use lopdf::{Dictionary, Document, Object, ObjectId};
 
+use super::content::{Lexer, Token, Value};
 use super::pixels::{Coding, MAX_IMAGE_PIXELS, decoded_pixels};
 use super::{Deadline, RedactionError, Result};
 
@@ -66,6 +66,16 @@ const TABLE_ENTRIES: u64 = 256;
 pub(super) const MAX_GLYPH_PAINTS: u64 = 4_096;
 /// Rounds of the glyph paint fixpoint at most: one per level of glyphs showing text.
 const MAX_GLYPH_ROUNDS: usize = 8;
+/// Operators summarised over the whole walk, which bounds the memory the summaries take.
+const MAX_SUMMARISED: u64 = 2 * MAX_OPERATORS;
+/// Events the walk may visit, all streams and rounds together.
+pub(super) const MAX_EVENTS: u64 = 1 << 24;
+/// Events visited between two reads of the clock.
+const EVENT_STRIDE: u64 = 4_096;
+/// Triangles one mesh shading may make, a patch counting as the 722 it is split into.
+pub(super) const MAX_MESH_TRIANGLES: u64 = 1 << 18;
+/// Triangles the interpreter splits one patch of a patch mesh into: a 20 by 20 grid.
+pub(super) const PATCH_TRIANGLES: u64 = 2 * 19 * 19;
 
 const PAINTS: &[&str] = &["f", "F", "f*", "B", "B*", "b", "b*", "S", "s"];
 
@@ -83,6 +93,11 @@ enum Event {
     Inline(Option<u64>),
     /// A shading painted by `sh`, which is also a paint.
     Shading(Vec<u8>),
+    /// A stroke, which is also a paint, and the length of its path (its control polygon) in
+    /// the user space it is stroked in.
+    Stroke(u64),
+    /// A dash pattern set by `d`: the length of one period, 0 for solid lines.
+    Dash(f64),
 }
 
 #[derive(Default)]
@@ -104,6 +119,9 @@ struct Cost {
     pixels: u64,
     /// Function operations: evaluations times the cost of each.
     evaluations: u64,
+    /// The length of the strokes in it and its forms, which a dash pattern set before them
+    /// applies to.
+    stroked: u64,
 }
 
 /// What interpreting every page once would cost.
@@ -141,7 +159,7 @@ struct Found<'d> {
     fonts: Vec<&'d Dictionary>,
     functions: Vec<&'d Object>,
     spaces: Vec<&'d Object>,
-    shadings: Vec<&'d Dictionary>,
+    shadings: Vec<&'d Object>,
 }
 
 /// A resource dictionary, identified by its place in the parsed document.
@@ -166,7 +184,11 @@ struct Walker<'d> {
     glyphs: HashMap<(usize, usize), Cost>,
     images: HashMap<ObjectId, u64>,
     functions: HashMap<usize, u64>,
+    meshes: HashMap<usize, u64>,
     active: HashSet<(ObjectId, usize, bool)>,
+    /// Operators summarised so far, and events visited so far.
+    summarised: u64,
+    events: u64,
 }
 
 /// Refuses a document whose pages would interpret more than [`MAX_OPERATORS`] operators or draw
@@ -198,7 +220,10 @@ pub(super) fn totals(document: &Document, deadline: &Deadline) -> Result<Totals>
         glyphs: HashMap::new(),
         images: HashMap::new(),
         functions: HashMap::new(),
+        meshes: HashMap::new(),
         active: HashSet::new(),
+        summarised: 0,
+        events: 0,
     };
     let mut found = Found::default();
     for object in document.objects.values() {
@@ -213,7 +238,10 @@ pub(super) fn totals(document: &Document, deadline: &Deadline) -> Result<Totals>
     }
     let mut totals = Totals::default();
     for shading in &found.shadings {
-        let (_, sample) = walker.shading(shading, walker.empty)?;
+        // Every mesh is bounded, used or not, before the interpreter can build it.
+        walker.mesh_triangles(shading)?;
+        let Some(dictionary) = walker.dictionary(shading) else { continue };
+        let (_, sample) = walker.shading(dictionary, walker.empty)?;
         totals.shading_sample = totals.shading_sample.max(sample);
     }
     totals.glyph_paints = walker.glyph_paints(&found.fonts)?;
@@ -242,6 +270,15 @@ fn add(total: &mut u64, value: u64) {
 }
 
 impl Cost {
+    /// Charges a dash pattern set before the strokes counted so far: one operator for each dash
+    /// along them. A pattern of no length draws solid lines.
+    fn charge_dashes(&mut self, period: f64) {
+        if period > 0.0 {
+            let dashes = (self.stroked as f64 / period).ceil();
+            add(&mut self.operators, if dashes.is_finite() { dashes as u64 } else { u64::MAX });
+        }
+    }
+
     /// Adds `other` drawn `times` times, without its paints and shown bytes.
     fn charge(&mut self, other: Cost, times: u64) {
         add(&mut self.operators, other.operators.saturating_mul(times));
@@ -277,7 +314,7 @@ fn collect<'d>(object: &'d Object, depth: u8, found: &mut Found<'d>) {
         found.functions.push(object);
     }
     if dictionary.has(b"ShadingType") {
-        found.shadings.push(dictionary);
+        found.shadings.push(object);
     }
     for (_, value) in dictionary.iter() {
         collect(value, depth + 1, found);
@@ -356,6 +393,65 @@ fn stored_pixels(document: &Document, stream: &lopdf::Stream) -> Option<u64> {
         columns,
         &stream.content,
     )
+}
+
+/// The pixels an inline image decodes to, by the same rule as stored images.
+fn inline_pixels(entries: &[(Vec<u8>, Value)], data: &[u8]) -> Option<u64> {
+    let value = |long: &[u8], short: &[u8]| {
+        entries.iter().find(|(key, _)| key == long || key == short).map(|(_, value)| value)
+    };
+    let number = |long: &[u8], short: &[u8]| match value(long, short) {
+        Some(Value::Number(number)) => number.max(0.0) as u64,
+        _ => 0,
+    };
+    let names: Vec<&[u8]> = match value(b"Filter", b"F") {
+        Some(Value::Name(filter)) => vec![filter.as_slice()],
+        Some(Value::Array { items, .. }) => items
+            .iter()
+            .filter_map(|item| match item {
+                Value::Name(filter) => Some(filter.as_slice()),
+                _ => None,
+            })
+            .collect(),
+        _ => Vec::new(),
+    };
+    let codings: Vec<Coding> = names
+        .into_iter()
+        .map(|filter| match filter {
+            b"JPXDecode" => Coding::Jpx,
+            b"JBIG2Decode" => Coding::Jbig2,
+            b"CCITTFaxDecode" | b"CCF" => Coding::Ccitt,
+            _ => Coding::Other,
+        })
+        .collect();
+    let columns_of = |parameters: &Value| match parameters {
+        Value::Dictionary(entries) => entries.iter().find_map(|(key, value)| match value {
+            Value::Number(columns) if key == b"Columns" => Some(columns.max(0.0) as u32),
+            _ => None,
+        }),
+        _ => None,
+    };
+    let columns = match value(b"DecodeParms", b"DP") {
+        Some(Value::Array { items, .. }) => items.iter().filter_map(columns_of).max(),
+        Some(parameters) => columns_of(parameters),
+        None => None,
+    };
+    decoded_pixels(number(b"Width", b"W"), number(b"Height", b"H"), &codings, columns, data)
+}
+
+/// The length of a path being built, as its control polygon, and where it stands.
+#[derive(Default)]
+struct PathLength {
+    start: (f64, f64),
+    current: (f64, f64),
+    length: f64,
+}
+
+impl PathLength {
+    fn to(&mut self, point: (f64, f64)) {
+        self.length += (point.0 - self.current.0).hypot(point.1 - self.current.1);
+        self.current = point;
+    }
 }
 
 impl<'d> Walker<'d> {
@@ -578,6 +674,80 @@ impl<'d> Walker<'d> {
         })
     }
 
+    /// The colour components a colour space has, for the size of mesh data; 1 when unknown,
+    /// which counts the most vertices.
+    fn components(&self, space: Option<&'d Object>) -> u64 {
+        let Some(space) = space.and_then(|space| self.resolve(space)) else { return 1 };
+        match space {
+            Object::Name(name) => match name.as_slice() {
+                b"DeviceRGB" | b"RGB" => 3,
+                b"DeviceCMYK" | b"CMYK" => 4,
+                _ => 1,
+            },
+            Object::Array(items) => match items.first().and_then(name) {
+                Some(b"ICCBased") => items
+                    .get(1)
+                    .and_then(|profile| self.dictionary(profile))
+                    .and_then(|profile| profile.get(b"N").and_then(Object::as_i64).ok())
+                    .map_or(1, |n| n.clamp(1, 32) as u64),
+                Some(b"DeviceN") => items
+                    .get(1)
+                    .and_then(|names| self.resolve(names))
+                    .and_then(|names| names.as_array().ok())
+                    .map_or(1, |names| names.len().clamp(1, 32) as u64),
+                Some(b"Lab" | b"CalRGB") => 3,
+                _ => 1,
+            },
+            _ => 1,
+        }
+    }
+
+    /// The triangles a mesh shading (types 4 to 7) can make: its data's bits over the fewest
+    /// bits one vertex, or one patch, takes, a patch counting as the triangles it is split into.
+    /// Refused past [`MAX_MESH_TRIANGLES`]; other shadings make none.
+    fn mesh_triangles(&mut self, shading: &'d Object) -> Result<u64> {
+        let Some(Object::Stream(stream)) = self.resolve(shading) else { return Ok(0) };
+        let key = std::ptr::from_ref(stream) as usize;
+        if let Some(triangles) = self.meshes.get(&key) {
+            return Ok(*triangles);
+        }
+        let dict = &stream.dict;
+        let kind = dict.get(b"ShadingType").and_then(Object::as_i64).ok();
+        if !matches!(kind, Some(4..=7)) {
+            return Ok(0);
+        }
+        let number = |key: &[u8]| {
+            dict.get(key)
+                .ok()
+                .and_then(|value| self.resolve(value))
+                .and_then(|value| value.as_i64().ok())
+                .map_or(0, |bits| bits.clamp(0, 64) as u64)
+        };
+        let (coordinate, component, flag) =
+            (number(b"BitsPerCoordinate"), number(b"BitsPerComponent"), number(b"BitsPerFlag"));
+        let colours =
+            if dict.has(b"Function") { 1 } else { self.components(dict.get(b"ColorSpace").ok()) };
+        let bits = stream
+            .get_plain_content_with_limit(MAX_STREAM_BYTES)
+            .map_err(|_| RedactionError::LimitExceeded)?
+            .len() as u64
+            * 8;
+        let over = |size: u64| bits / size.max(1);
+        let triangles = match kind {
+            Some(4) => over(flag + 2 * coordinate + colours * component),
+            Some(5) => 2 * over(2 * coordinate + colours * component),
+            Some(6) => over(flag + 16 * coordinate + 2 * colours * component)
+                .saturating_mul(PATCH_TRIANGLES),
+            _ => over(flag + 24 * coordinate + 2 * colours * component)
+                .saturating_mul(PATCH_TRIANGLES),
+        };
+        if triangles > MAX_MESH_TRIANGLES {
+            return Err(RedactionError::LimitExceeded);
+        }
+        self.meshes.insert(key, triangles);
+        Ok(triangles)
+    }
+
     /// A shading's function operations once per use, and per device pixel.
     fn shading(&mut self, shading: &'d Dictionary, scope: Scope<'d>) -> Result<(u64, u64)> {
         let function = match shading.get(b"Function") {
@@ -645,40 +815,127 @@ impl<'d> Walker<'d> {
             .get_plain_content_with_limit(MAX_STREAM_BYTES)
             .map_err(|_| RedactionError::LimitExceeded)?;
         let mut summary = Summary::default();
-        match Content::decode(&bytes) {
-            Ok(content) => {
-                for operation in &content.operations {
-                    summary.operators += 1;
-                    let operator = operation.operator.as_str();
-                    let operands = &operation.operands;
-                    let last = operands.last();
-                    let named = || last.and_then(name).map(<[u8]>::to_vec);
-                    summary.names_resources |= match operator {
-                        "Do" | "gs" | "Tf" | "sh" => true,
-                        "scn" | "SCN" | "BDC" => last.and_then(name).is_some(),
-                        _ => false,
-                    };
-                    let event = match operator {
-                        "Do" => named().map(Event::Form),
-                        "scn" | "SCN" => named().map(Event::Pattern),
-                        "gs" => named().map(Event::State),
-                        "sh" => named().map(Event::Shading),
-                        "Tf" => {
-                            operands.first().and_then(name).map(|font| Event::Font(font.to_vec()))
-                        }
-                        "Tj" | "'" | "\"" | "TJ" => Some(Event::Text(shown(last))),
-                        "BI" => Some(Event::Inline(match operands.as_slice() {
-                            [Object::Stream(image)] => stored_pixels(self.document, image),
-                            _ => None,
-                        })),
-                        _ if PAINTS.contains(&operator) => Some(Event::Paint),
-                        _ => None,
-                    };
-                    summary.events.extend(event);
+        let mut operands: Vec<Value> = Vec::with_capacity(8);
+        let mut path = PathLength::default();
+        for token in Lexer::new(&bytes) {
+            let operator = match token {
+                Token::Operand(value) => {
+                    // Operators take at most six operands; older ones are dropped.
+                    if operands.len() == 8 {
+                        operands.remove(0);
+                    }
+                    operands.push(value);
+                    continue;
                 }
+                Token::Image { entries, data } => {
+                    summary.events.push(Event::Inline(inline_pixels(&entries, data)));
+                    b"BI".as_slice()
+                }
+                Token::Operator(operator) => operator,
+            };
+            summary.operators += 1;
+            if summary.operators > MAX_OPERATORS {
+                return Err(RedactionError::LimitExceeded);
             }
-            // Every operator takes at least two bytes with its separator.
-            Err(_) => summary.operators = bytes.len() as u64 / 2 + 1,
+            let last = operands.last();
+            let named = || match last {
+                Some(Value::Name(name)) => Some(name.clone()),
+                _ => None,
+            };
+            let numbers: Vec<f64> = operands
+                .iter()
+                .map(|value| match value {
+                    Value::Number(number) => *number,
+                    _ => 0.0,
+                })
+                .collect();
+            let point = |index: usize| -> (f64, f64) {
+                let at = numbers.len().saturating_sub(index * 2);
+                (
+                    numbers.get(at).copied().unwrap_or(0.0),
+                    numbers.get(at + 1).copied().unwrap_or(0.0),
+                )
+            };
+            summary.names_resources |= match operator {
+                b"Do" | b"gs" | b"Tf" | b"sh" => true,
+                b"scn" | b"SCN" | b"BDC" => named().is_some(),
+                _ => false,
+            };
+            let event = match operator {
+                b"Do" => named().map(Event::Form),
+                b"scn" | b"SCN" => named().map(Event::Pattern),
+                b"gs" => named().map(Event::State),
+                b"sh" => named().map(Event::Shading),
+                b"Tf" => match operands.len().checked_sub(2).and_then(|at| operands.get(at)) {
+                    Some(Value::Name(font)) => Some(Event::Font(font.clone())),
+                    _ => None,
+                },
+                b"Tj" | b"'" | b"\"" => Some(Event::Text(match last {
+                    Some(Value::Text(bytes)) => *bytes,
+                    _ => 0,
+                })),
+                b"TJ" => Some(Event::Text(match last {
+                    Some(Value::Array { text, .. }) => *text,
+                    _ => 0,
+                })),
+                b"d" => match operands.len().checked_sub(2).and_then(|at| operands.get(at)) {
+                    Some(Value::Array { sum, numbers, .. }) => {
+                        Some(Event::Dash(if *numbers % 2 == 1 { sum * 2.0 } else { *sum }))
+                    }
+                    _ => None,
+                },
+                b"m" => {
+                    path.start = point(1);
+                    path.current = path.start;
+                    None
+                }
+                b"l" => {
+                    path.to(point(1));
+                    None
+                }
+                b"c" => {
+                    for index in [3, 2, 1] {
+                        path.to(point(index));
+                    }
+                    None
+                }
+                b"v" | b"y" => {
+                    for index in [2, 1] {
+                        path.to(point(index));
+                    }
+                    None
+                }
+                b"re" => {
+                    let (width, height) = point(1);
+                    path.length += 2.0 * (width.abs() + height.abs());
+                    path.start = point(2);
+                    path.current = path.start;
+                    None
+                }
+                b"h" => {
+                    path.to(path.start);
+                    None
+                }
+                b"S" | b"s" | b"B" | b"B*" | b"b" | b"b*" => {
+                    let length = path.length.ceil();
+                    path.length = 0.0;
+                    Some(Event::Stroke(if length.is_finite() { length as u64 } else { u64::MAX }))
+                }
+                b"f" | b"F" | b"f*" | b"n" => {
+                    path.length = 0.0;
+                    Some(Event::Paint)
+                }
+                _ if PAINTS.contains(&std::str::from_utf8(operator).unwrap_or("")) => {
+                    Some(Event::Paint)
+                }
+                _ => None,
+            };
+            summary.events.extend(event);
+            operands.clear();
+        }
+        self.summarised = self.summarised.saturating_add(summary.operators);
+        if self.summarised > MAX_SUMMARISED {
+            return Err(RedactionError::LimitExceeded);
         }
         let summary = Rc::new(summary);
         self.summaries.insert(id, summary.clone());
@@ -743,7 +1000,26 @@ impl<'d> Walker<'d> {
             let summary = self.summary(*id)?;
             add(&mut cost.operators, summary.operators);
             for event in summary.events.iter().rev() {
+                self.events += 1;
+                if self.events > MAX_EVENTS {
+                    return Err(RedactionError::LimitExceeded);
+                }
+                if self.events.is_multiple_of(EVENT_STRIDE) {
+                    self.deadline.check()?;
+                }
+                if cost.operators > MAX_OPERATORS
+                    || cost.pixels > MAX_DOCUMENT_PIXELS
+                    || cost.evaluations > MAX_FUNCTION_OPERATIONS
+                {
+                    return Err(RedactionError::LimitExceeded);
+                }
                 match event {
+                    Event::Stroke(length) => {
+                        add(&mut cost.stroked, *length);
+                        add(&mut cost.paints, 1);
+                        add(&mut cost.evaluations, self.largest_tint.per_pixel);
+                    }
+                    Event::Dash(period) => cost.charge_dashes(*period),
                     Event::Paint => {
                         add(&mut cost.paints, 1);
                         add(&mut cost.evaluations, self.largest_tint.per_pixel);
@@ -766,14 +1042,18 @@ impl<'d> Walker<'d> {
                     }
                     Event::Shading(key) => {
                         add(&mut cost.paints, 1);
-                        let shading = self.entry(scope, b"Shading", key);
-                        let Some(shading) = shading.and_then(|s| self.dictionary(s)) else {
-                            continue;
-                        };
+                        let Some(object) = self.entry(scope, b"Shading", key) else { continue };
+                        let Some(shading) = self.dictionary(object) else { continue };
                         let (per_use, per_pixel) = self.shading(shading, scope)?;
+                        let triangles = self.mesh_triangles(object)?;
                         add(&mut cost.evaluations, per_use);
                         if self.hidden {
-                            add(&mut cost.evaluations, per_pixel.saturating_mul(PAGE_PIXELS));
+                            // Each triangle of a mesh is sampled over its box, up to the page.
+                            let area = PAGE_PIXELS.saturating_mul(triangles.max(1));
+                            add(
+                                &mut cost.evaluations,
+                                per_pixel.saturating_add(1).saturating_mul(area),
+                            );
                         }
                     }
                     Event::Form(key) => {
@@ -787,6 +1067,7 @@ impl<'d> Walker<'d> {
                                 cost.charge(inner, 1);
                                 add(&mut cost.paints, inner.paints);
                                 add(&mut cost.text, inner.text);
+                                add(&mut cost.stroked, inner.stroked);
                             }
                             Some(b"Image") => {
                                 let pixels = self.image(child)?;
@@ -833,6 +1114,24 @@ impl<'d> Walker<'d> {
                             let cost_of = self.function_cost(transfer, 0)?;
                             add(&mut cost.evaluations, TABLE_ENTRIES.saturating_mul(cost_of));
                         }
+                        // A graphics state's /D [array phase] sets the dash pattern as d does.
+                        let dashes = state
+                            .get(b"D")
+                            .ok()
+                            .and_then(|dash| self.resolve(dash))
+                            .and_then(|dash| dash.as_array().ok())
+                            .and_then(|dash| dash.first())
+                            .and_then(|array| self.resolve(array))
+                            .and_then(|array| array.as_array().ok());
+                        if let Some(array) = dashes {
+                            let lengths: Vec<f64> = array
+                                .iter()
+                                .map(|length| length.as_float().map_or(0.0, |n| f64::from(n).abs()))
+                                .collect();
+                            let sum: f64 = lengths.iter().sum();
+                            let period = if lengths.len() % 2 == 1 { sum * 2.0 } else { sum };
+                            cost.charge_dashes(period);
+                        }
                         // A graphics state's /Font [font size] selects the font as Tf does.
                         let font = state
                             .get(b"Font")
@@ -844,6 +1143,7 @@ impl<'d> Walker<'d> {
                         if let Some(font) = font {
                             let glyph = self.glyph_of(font, scope)?;
                             cost.charge(glyph, cost.text);
+                            add(&mut cost.stroked, glyph.stroked.saturating_mul(cost.text));
                         }
                     }
                     Event::Pattern(key) => {
@@ -851,16 +1151,18 @@ impl<'d> Walker<'d> {
                         let Some(pattern_id) = self.stream_id(pattern) else {
                             // A shading pattern: its table once, and its pixels for every paint
                             // the measuring pass does not see.
-                            let shading = self
+                            let object = self
                                 .dictionary(pattern)
-                                .and_then(|pattern| pattern.get(b"Shading").ok())
-                                .and_then(|shading| self.dictionary(shading));
-                            if let Some(shading) = shading {
+                                .and_then(|pattern| pattern.get(b"Shading").ok());
+                            let shading = object.and_then(|shading| self.dictionary(shading));
+                            if let (Some(object), Some(shading)) = (object, shading) {
                                 let (per_use, per_pixel) = self.shading(shading, self.empty)?;
+                                let triangles = self.mesh_triangles(object)?;
                                 add(&mut cost.evaluations, per_use);
                                 if self.hidden {
-                                    let area = per_pixel.saturating_mul(PAGE_PIXELS);
-                                    add(&mut cost.evaluations, area.saturating_mul(cost.paints));
+                                    let area = PAGE_PIXELS.saturating_mul(triangles.max(1));
+                                    let each = per_pixel.saturating_add(1).saturating_mul(area);
+                                    add(&mut cost.evaluations, each.saturating_mul(cost.paints));
                                 }
                             }
                             continue;
@@ -885,6 +1187,8 @@ impl<'d> Walker<'d> {
                         };
                         let glyph = self.glyph_of(font, scope)?;
                         cost.charge(glyph, cost.text);
+                        // Glyph procedures stroke with the dash pattern of the text.
+                        add(&mut cost.stroked, glyph.stroked.saturating_mul(cost.text));
                     }
                 }
             }
@@ -923,22 +1227,10 @@ impl<'d> Walker<'d> {
             largest.paints = largest.paints.max(cost.paints);
             largest.pixels = largest.pixels.max(cost.pixels);
             largest.evaluations = largest.evaluations.max(cost.evaluations);
+            largest.stroked = largest.stroked.max(cost.stroked);
         }
         self.glyphs.insert(memo, largest);
         Ok(largest)
-    }
-}
-
-/// The bytes a text-showing operator's last operand shows.
-fn shown(operand: Option<&Object>) -> u64 {
-    let string = |object: &Object| match object {
-        Object::String(text, _) => text.len() as u64,
-        _ => 0,
-    };
-    match operand {
-        Some(Object::Array(items)) => items.iter().map(string).sum(),
-        Some(other) => string(other),
-        None => 0,
     }
 }
 

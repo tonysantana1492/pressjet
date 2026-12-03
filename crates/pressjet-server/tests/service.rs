@@ -2996,3 +2996,77 @@ fn the_command_line_keeps_a_private_plan_key_per_user() {
 
     let _ = std::fs::remove_dir_all(&root);
 }
+
+#[test]
+fn redaction_runs_in_a_child_process_that_stops_at_its_limits() {
+    let root = std::path::Path::new(env!("CARGO_TARGET_TMPDIR"))
+        .join(format!("pressjet-redaction-limits-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&root).expect("a folder");
+    let path = |name: &str| root.join(name).to_str().expect("a path").to_owned();
+    let run = |args: &[&str], variables: &[(&str, &str)]| {
+        let mut command = Command::new(BINARY);
+        command.env_clear().args(args);
+        for (name, value) in variables {
+            command.env(name, value);
+        }
+        command.output().expect("runs")
+    };
+    // A 2 000 pt square page, whose rendering at two pixels per point takes 64 MB.
+    let objects = [
+        "<< /Type /Catalog /Pages 2 0 R >>".to_owned(),
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_owned(),
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 2000 2000] /Contents 4 0 R >>".to_owned(),
+        "<< /Length 23 >>\nstream\n0 0 1 rg 0 0 50 50 re f\nendstream".to_owned(),
+    ];
+    let mut pdf = b"%PDF-1.7\n".to_vec();
+    let mut offsets = Vec::new();
+    for (index, object) in objects.iter().enumerate() {
+        offsets.push(pdf.len());
+        pdf.extend_from_slice(format!("{} 0 obj\n{object}\nendobj\n", index + 1).as_bytes());
+    }
+    let table = pdf.len();
+    pdf.extend_from_slice(
+        format!("xref\n0 {}\n0000000000 65535 f \n", objects.len() + 1).as_bytes(),
+    );
+    for offset in offsets {
+        pdf.extend_from_slice(format!("{offset:010} 00000 n \n").as_bytes());
+    }
+    pdf.extend_from_slice(
+        format!(
+            "trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{table}\n%%EOF\n",
+            objects.len() + 1
+        )
+        .as_bytes(),
+    );
+    std::fs::write(root.join("source.pdf"), pdf).expect("input");
+    std::fs::write(
+        root.join("regions.json"),
+        json!([{"page": 1, "x": 10, "y": 10, "width": 50, "height": 20}]).to_string(),
+    )
+    .expect("regions");
+    let redact = |output: &str, variables: &[(&str, &str)]| {
+        run(&["redact", &path("source.pdf"), &path("regions.json"), &path(output)], variables)
+    };
+
+    // With the default limits the child renders the page and the parent publishes it.
+    let done = redact("done.pdf", &[]);
+    assert!(done.status.success(), "{}", String::from_utf8_lossy(&done.stderr));
+    assert!(root.join("done.pdf").exists());
+
+    // Sixteen megabytes cannot hold the rendered page: the child ends, the command refuses
+    // with its own code, and nothing is written.
+    let starved = redact("starved.pdf", &[("PRESSJET_REDACTION_HEAP_MB", "16")]);
+    assert!(!starved.status.success());
+    let message = String::from_utf8_lossy(&starved.stderr);
+    assert!(message.contains("redaction_resources_exceeded"), "{message}");
+    assert!(!root.join("starved.pdf").exists());
+    let leftovers = std::fs::read_dir(&root)
+        .expect("a listing")
+        .filter_map(Result::ok)
+        .filter(|entry| entry.file_name().to_string_lossy().ends_with(".tmp"))
+        .count();
+    assert_eq!(leftovers, 0);
+
+    let _ = std::fs::remove_dir_all(&root);
+}

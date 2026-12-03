@@ -34,7 +34,10 @@ slices and refuses signed inputs. Redaction uses a plan and preview bound to the
 and to the key that issued the plan: by default a random key per process, or the
 `RedactionPlanKey` set with `with_redaction_options` when plans must outlive the process. The
 same `RedactionOptions` set the time budget (`with_maximum_millis`, default 30 000 ms). Match
-`RedactionReviewReason` with a wildcard arm: new reasons may be added.
+`RedactionReviewReason` with a wildcard arm: new reasons may be added. Redaction runs in your
+process, where its static bounds are best effort (mesh shadings, soft-mask re-renders, glyph area
+and ICC profiles are not fully modelled): redact untrusted PDFs with `pressjet redact`, which
+isolates each one in a limited child process, or in a subprocess you limit yourself.
 `sign` uses a caller-supplied identity and ISO 8601 time. Use typed errors to distinguish invalid
 documents, operation failures, and budget limits. See the runnable [in-memory example](../../crates/pressjet/examples/in-memory.rs)
 and the [redaction guide](redaction.md).

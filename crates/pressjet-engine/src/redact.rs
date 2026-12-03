@@ -1,5 +1,6 @@
 //! Plan and apply redactions to bounded PDFs. Redaction output is built from fresh page pixels.
 
+mod content;
 mod expansion;
 mod history;
 mod index;

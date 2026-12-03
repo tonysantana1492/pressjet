@@ -1,21 +1,41 @@
 //! File-based redaction commands. Artifacts are published exclusively and have private permissions.
+//!
+//! Each command reads and checks its files, then interprets and renders the PDF in a child
+//! process that limits its own memory and processor time; the parent kills it at the time
+//! budget. Only the parent writes files, and only after the child has succeeded.
 
 use std::fs::{DirBuilder, File, OpenOptions};
 use std::io::{ErrorKind, Read, Write};
 use std::os::fd::AsRawFd;
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};
+use std::os::unix::process::ExitStatusExt;
 use std::path::{Component, Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
 
 use pressjet_engine::{
     Limits, RedactionOptions, RedactionPlan, RedactionPlanKey, apply_redaction_with,
     plan_redaction_with, preview_redaction_with, redact_flattened_with,
 };
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+use crate::worker::{Limit, limit};
 
 const MAX_PDF: u64 = 32 * 1024 * 1024;
 const MAX_JSON: u64 = 128 * 1024;
+/// Bytes a redaction plan, as sent to the child, may take.
+const MAX_PLAN: u64 = 8 * 1024 * 1024;
 const MAX_KEY: u64 = 1024;
 const KEY_FLAG: &str = "--plan-key-file";
+/// The hidden command that runs one redaction in a child process.
+pub(super) const CHILD: &str = "__redact-child";
+/// The child's exit code for a redaction the engine refused; its message is on standard error.
+const REFUSED: i32 = 3;
+/// Time past the budget the child is given to refuse on its own before it is killed.
+const GRACE: Duration = Duration::from_millis(250);
+/// The code and message of a redaction stopped by its memory, processor or time limit.
+const RESOURCES: &str = "redaction_resources_exceeded";
 
 pub(super) fn run(arguments: &[&str], limits: &Limits) -> Result<(), String> {
     let mut key_file = None;
@@ -33,31 +53,240 @@ pub(super) fn run(arguments: &[&str], limits: &Limits) -> Result<(), String> {
     }
     match rest.as_slice() {
         ["plan", input, selectors, output] => {
-            let options = plan_options(key_file)?;
+            let key = plan_key(key_file)?;
             let pdf = read(input.as_ref(), MAX_PDF)?;
-            let request = read_json(selectors.as_ref())?;
-            let plan = plan_redaction_with(&pdf, &request, limits, &options)
-                .map_err(|error| error.to_string())?;
-            let json = serde_json::to_vec_pretty(&plan).map_err(|error| error.to_string())?;
-            publish(output.as_ref(), &json)
+            let request: Value = read_json(selectors.as_ref())?;
+            let request = serde_json::to_vec(&request).map_err(|error| error.to_string())?;
+            let plan = isolated(Operation::Plan, &pdf, &request, &key, limits)?;
+            publish(output.as_ref(), &plan)
         }
         [action @ ("apply" | "preview"), input, plan, output] => {
-            let options = plan_options(key_file)?;
+            let key = plan_key(key_file)?;
             let pdf = read(input.as_ref(), MAX_PDF)?;
             let plan: RedactionPlan = read_json(plan.as_ref())?;
-            let render =
-                if *action == "apply" { apply_redaction_with } else { preview_redaction_with };
-            let bytes = render(&pdf, &plan, limits, &options).map_err(|error| error.to_string())?;
-            publish(output.as_ref(), &bytes)
+            let plan = serde_json::to_vec(&plan).map_err(|error| error.to_string())?;
+            let operation = if *action == "apply" { Operation::Apply } else { Operation::Preview };
+            publish(output.as_ref(), &isolated(operation, &pdf, &plan, &key, limits)?)
         }
-        ["batch", manifest] => batch(manifest.as_ref(), limits, &plan_options(key_file)?),
+        ["batch", manifest] => batch(manifest.as_ref(), limits, &plan_key(key_file)?),
         [input, rectangles, output] => {
-            let options = RedactionOptions::default().with_maximum_millis(timeout()?);
             let pdf = read(input.as_ref(), MAX_PDF)?;
-            let regions = read_json(rectangles.as_ref())?;
-            publish(output.as_ref(), &redact_flattened_with(&pdf, &regions, limits, &options)?)
+            let regions: Value = read_json(rectangles.as_ref())?;
+            let regions = serde_json::to_vec(&regions).map_err(|error| error.to_string())?;
+            publish(output.as_ref(), &isolated(Operation::Flatten, &pdf, &regions, &[], limits)?)
         }
         _ => Err(usage()),
+    }
+}
+
+/// What a child process does with its PDF.
+#[derive(Clone, Copy, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+enum Operation {
+    Plan,
+    Preview,
+    Apply,
+    Flatten,
+}
+
+/// The limits a child runs under, sent ahead of its inputs.
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Header {
+    operation: Operation,
+    maximum_millis: u64,
+    memory_megabytes: usize,
+    processor_seconds: u64,
+}
+
+/// Why a child produced no output.
+enum Failure {
+    /// The engine refused the redaction, with its message.
+    Refused(String),
+    /// The child passed its memory, processor or time limit, or ended abnormally.
+    Resources(String),
+}
+
+impl From<Failure> for String {
+    fn from(failure: Failure) -> Self {
+        match failure {
+            Failure::Refused(message) | Failure::Resources(message) => message,
+        }
+    }
+}
+
+/// The time budget, and the memory and processor time a child may use.
+fn budget(operation: Operation) -> Result<Header, String> {
+    let maximum_millis = timeout()?;
+    let memory_megabytes = crate::config::integer("PRESSJET_REDACTION_HEAP_MB", 1024, 16, 65_536)?;
+    let processor_millis =
+        crate::config::integer("PRESSJET_REDACTION_CPU_MS", maximum_millis as usize, 100, 600_000)?;
+    Ok(Header {
+        operation,
+        maximum_millis,
+        memory_megabytes,
+        processor_seconds: (processor_millis as u64).div_ceil(1000),
+    })
+}
+
+fn frame(buffer: &mut Vec<u8>, bytes: &[u8]) {
+    buffer.extend_from_slice(&(bytes.len() as u64).to_le_bytes());
+    buffer.extend_from_slice(bytes);
+}
+
+fn read_frame(input: &mut impl Read, limit: u64) -> Result<Vec<u8>, String> {
+    let mut length = [0; 8];
+    input.read_exact(&mut length).map_err(|error| error.to_string())?;
+    let length = u64::from_le_bytes(length);
+    if length > limit {
+        return Err("A redaction input exceeds its byte limit".into());
+    }
+    let mut bytes = vec![0; length as usize];
+    input.read_exact(&mut bytes).map_err(|error| error.to_string())?;
+    Ok(bytes)
+}
+
+/// Runs one redaction in a child process of this program and returns what it wrote. The child
+/// is killed once the time budget, and a short grace, has passed; a child that ends on a signal
+/// or with an unexpected status, as an exhausted memory or processor limit makes it, is reported
+/// as `redaction_resources_exceeded`.
+fn isolated(
+    operation: Operation,
+    pdf: &[u8],
+    input: &[u8],
+    key: &[u8],
+    limits: &Limits,
+) -> Result<Vec<u8>, Failure> {
+    let header = budget(operation).map_err(Failure::Refused)?;
+    let resources = || {
+        Failure::Resources(format!(
+            "Redaction resources exceeded ({RESOURCES}): the redaction needed more memory or \
+             processor time than PRESSJET_REDACTION_HEAP_MB and PRESSJET_REDACTION_CPU_MS allow"
+        ))
+    };
+    let mut request = Vec::with_capacity(pdf.len() + input.len() + 256);
+    frame(&mut request, &serde_json::to_vec(&header).map_err(|e| Failure::Refused(e.to_string()))?);
+    frame(&mut request, pdf);
+    frame(&mut request, input);
+    frame(&mut request, key);
+    let program = std::env::current_exe().map_err(|error| Failure::Refused(error.to_string()))?;
+    let mut child = Command::new(program)
+        .arg(CHILD)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|error| Failure::Refused(format!("Unable to start the redaction: {error}")))?;
+    let (Some(mut stdin), Some(stdout), Some(stderr)) =
+        (child.stdin.take(), child.stdout.take(), child.stderr.take())
+    else {
+        let _ = child.kill();
+        let _ = child.wait();
+        return Err(Failure::Refused("Unable to start the redaction".into()));
+    };
+    let writer = std::thread::spawn(move || {
+        // A child that stops reading has ended; its status says why.
+        let _ = stdin.write_all(&request);
+    });
+    let output_limit = limits.maximum_response_bytes as u64;
+    let reader = std::thread::spawn(move || {
+        let mut output = Vec::new();
+        let _ = stdout.take(output_limit + 1).read_to_end(&mut output);
+        output
+    });
+    let errors = std::thread::spawn(move || {
+        let mut message = Vec::new();
+        let _ = stderr.take(64 * 1024).read_to_end(&mut message);
+        message
+    });
+    let deadline = Instant::now() + Duration::from_millis(header.maximum_millis) + GRACE;
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break Some(status),
+            Ok(None) if Instant::now() >= deadline => {
+                let _ = child.kill();
+                let _ = child.wait();
+                break None;
+            }
+            Ok(None) => std::thread::sleep(Duration::from_millis(5)),
+            Err(error) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(Failure::Refused(error.to_string()));
+            }
+        }
+    };
+    let _ = writer.join();
+    let output = reader.join().unwrap_or_default();
+    let message = errors.join().unwrap_or_default();
+    match status {
+        None => Err(Failure::Resources(format!(
+            "Redaction time budget exceeded ({RESOURCES}): the redaction was stopped"
+        ))),
+        Some(status) if status.success() && output.len() as u64 <= output_limit => Ok(output),
+        Some(status) if status.signal().is_none() && status.code() == Some(REFUSED) => {
+            Err(Failure::Refused(String::from_utf8_lossy(&message).trim().to_owned()))
+        }
+        Some(_) => Err(resources()),
+    }
+}
+
+fn parse<T: serde::de::DeserializeOwned>(bytes: &[u8]) -> Result<T, String> {
+    serde_json::from_slice(bytes).map_err(|error| error.to_string())
+}
+
+/// The child process: limits itself, reads one redaction from standard input, and writes the
+/// result to standard output. Returns the process exit code.
+pub(super) fn child(limits: Result<Limits, String>) -> i32 {
+    let result = (|| {
+        let mut input = std::io::stdin().lock();
+        let header: Header = serde_json::from_slice(&read_frame(&mut input, MAX_JSON)?)
+            .map_err(|error| error.to_string())?;
+        limit(Limit::Memory(header.memory_megabytes)).map_err(|error| error.to_string())?;
+        limit(Limit::Processor(header.processor_seconds)).map_err(|error| error.to_string())?;
+        let pdf = read_frame(&mut input, MAX_PDF)?;
+        let request = read_frame(&mut input, MAX_PLAN)?;
+        let key = read_frame(&mut input, MAX_KEY)?;
+        let limits = limits?;
+        let mut options = RedactionOptions::default().with_maximum_millis(header.maximum_millis);
+        if !key.is_empty() {
+            let key = RedactionPlanKey::new(&key).map_err(|error| error.to_string())?;
+            options = options.with_plan_key(key);
+        }
+        match header.operation {
+            Operation::Plan => {
+                let request: Value = parse(&request)?;
+                let plan = plan_redaction_with(&pdf, &request, &limits, &options)
+                    .map_err(|error| error.to_string())?;
+                serde_json::to_vec_pretty(&plan).map_err(|error| error.to_string())
+            }
+            Operation::Preview | Operation::Apply => {
+                let plan: RedactionPlan = parse(&request)?;
+                let render = if matches!(header.operation, Operation::Apply) {
+                    apply_redaction_with
+                } else {
+                    preview_redaction_with
+                };
+                render(&pdf, &plan, &limits, &options).map_err(|error| error.to_string())
+            }
+            Operation::Flatten => {
+                let regions: Value = parse(&request)?;
+                redact_flattened_with(&pdf, &regions, &limits, &options)
+            }
+        }
+    })();
+    match result {
+        Ok(bytes) => {
+            let mut output = std::io::stdout().lock();
+            match output.write_all(&bytes).and_then(|()| output.flush()) {
+                Ok(()) => 0,
+                Err(_) => REFUSED,
+            }
+        }
+        Err(message) => {
+            eprintln!("{message}");
+            REFUSED
+        }
     }
 }
 
@@ -72,8 +301,8 @@ fn timeout() -> Result<u64, String> {
 
 /// Plans are issued by one command and checked by later ones, so every command that issues or
 /// reads a plan uses the same key: the file named by `--plan-key-file`, or else this user's key,
-/// made on first use.
-fn plan_options(key_file: Option<&str>) -> Result<RedactionOptions, String> {
+/// made on first use. Returns the key's bytes, checked.
+fn plan_key(key_file: Option<&str>) -> Result<Vec<u8>, String> {
     let secret = match key_file {
         Some(path) => {
             let path = Path::new(path);
@@ -88,8 +317,8 @@ fn plan_options(key_file: Option<&str>) -> Result<RedactionOptions, String> {
         }
         None => user_key()?,
     };
-    let key = RedactionPlanKey::new(&secret).map_err(|error| format!("plan key: {error}"))?;
-    Ok(RedactionOptions::default().with_plan_key(key).with_maximum_millis(timeout()?))
+    RedactionPlanKey::new(&secret).map_err(|error| format!("plan key: {error}"))?;
+    Ok(secret)
 }
 
 fn open_key(path: &Path) -> Result<(File, std::fs::Metadata), String> {
@@ -307,7 +536,7 @@ struct JobOutcome {
     error: Option<&'static str>,
 }
 
-fn batch(manifest_path: &Path, limits: &Limits, options: &RedactionOptions) -> Result<(), String> {
+fn batch(manifest_path: &Path, limits: &Limits, key: &[u8]) -> Result<(), String> {
     let manifest: Manifest = read_json(manifest_path)?;
     if manifest.version != 1 || !(1..=64).contains(&manifest.jobs.len()) {
         return Err("Send a version 1 batch manifest with 1 to 64 jobs".into());
@@ -322,7 +551,7 @@ fn batch(manifest_path: &Path, limits: &Limits, options: &RedactionOptions) -> R
         .enumerate()
         .map(|(index, job)| JobOutcome {
             job: index + 1,
-            error: apply_job(job, &directory, limits, options).err(),
+            error: apply_job(job, &directory, limits, key).err(),
         })
         .collect();
     let summary = serde_json::json!({ "version": 1, "jobs": results });
@@ -333,12 +562,7 @@ fn batch(manifest_path: &Path, limits: &Limits, options: &RedactionOptions) -> R
     Ok(())
 }
 
-fn apply_job(
-    job: &Job,
-    directory: &Path,
-    limits: &Limits,
-    options: &RedactionOptions,
-) -> Result<(), &'static str> {
+fn apply_job(job: &Job, directory: &Path, limits: &Limits, key: &[u8]) -> Result<(), &'static str> {
     let (input, plan, (output, _)) = (
         within(directory, &job.input, Some("invalid_input"))?,
         within(directory, &job.plan, Some("invalid_plan"))?,
@@ -348,8 +572,12 @@ fn apply_job(
     let plan: RedactionPlan =
         serde_json::from_slice(&read_confined(directory, plan, MAX_JSON, "invalid_plan")?)
             .map_err(|_| "invalid_plan")?;
+    let plan = serde_json::to_vec(&plan).map_err(|_| "invalid_plan")?;
     let bytes =
-        apply_redaction_with(&pdf, &plan, limits, options).map_err(|_| "redaction_refused")?;
+        isolated(Operation::Apply, &pdf, &plan, key, limits).map_err(|failure| match failure {
+            Failure::Refused(_) => "redaction_refused",
+            Failure::Resources(_) => RESOURCES,
+        })?;
     publish(&output, &bytes).map_err(|_| "output_error")
 }
 
