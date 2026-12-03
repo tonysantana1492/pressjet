@@ -2,7 +2,7 @@
 //!
 //! The page's own streams are wrapped in `q` … `Q`, so a coordinate change or colour they leave
 //! set does not reach what is painted after them, and each XObject is drawn with its own matrix.
-//! Overlay checks for unmatched restores and closes any saves left open by the page.
+//! Callers can check for unmatched restores and close any saves left open by the page.
 
 use std::collections::HashSet;
 
@@ -60,6 +60,16 @@ pub(crate) struct Placement {
     pub appearance: Object,
     pub matrix: [f32; 6],
     pub marked: Option<Operation>,
+}
+
+impl Placement {
+    pub(crate) fn artifact(form: ObjectId, matrix: [f32; 6]) -> Self {
+        Self {
+            appearance: Object::Reference(form),
+            matrix,
+            marked: Some(Operation::new("BMC", vec![Object::Name(b"Artifact".to_vec())])),
+        }
+    }
 }
 
 /// Why a page could not be painted.
@@ -130,7 +140,12 @@ pub(crate) fn paint_page(
     }
     resources.set("XObject", xobjects);
     let prefix = document.add_object(Stream::new(Dictionary::new(), b"q\n".to_vec()));
-    let contents = Content { operations }.encode().map_err(|_| PaintError::Write)?;
+    let operations = Content { operations }.encode().map_err(|_| PaintError::Write)?;
+    // Separate the operators from the preceding stream even if it ends without whitespace.
+    let mut contents = Vec::with_capacity(operations.len() + 2);
+    contents.push(b'\n');
+    contents.extend(operations);
+    contents.push(b'\n');
     let suffix = document.add_object(Stream::new(Dictionary::new(), contents));
     let streams = std::iter::once(prefix)
         .chain(document.get_page_contents(page))

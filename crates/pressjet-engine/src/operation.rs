@@ -15,7 +15,6 @@ pub enum Operation {
     TemplateRender = 10,
     PrepareSigning = 11,
     SealSigning = 12,
-    Stamp = 13,
     Signing = 14,
     Overlay = 15,
 }
@@ -35,7 +34,7 @@ pub const SIGNING_OPERATIONS: [&str; 10] = [
 ];
 
 impl Operation {
-    pub const ALL: [Operation; 13] = [
+    pub const ALL: [Operation; 12] = [
         Operation::Generate,
         Operation::Draw,
         Operation::Merge,
@@ -47,7 +46,6 @@ impl Operation {
         Operation::Check,
         Operation::Verify,
         Operation::TemplateRender,
-        Operation::Stamp,
         Operation::Signing,
     ];
 
@@ -64,7 +62,6 @@ impl Operation {
             Operation::Check => "/v1/check",
             Operation::Verify => "/v1/verify",
             Operation::TemplateRender => "/v1/templates/{id}/render",
-            Operation::Stamp => "/v1/stamp",
             Operation::Signing => "/v1/signing",
             Operation::PrepareSigning => "prepare-signing",
             Operation::SealSigning => "seal-signing",

@@ -859,11 +859,20 @@ fn the_stamp_drawing_is_marked_as_an_artifact() {
     let image = png(8, 8, MAGENTA);
     let out = stamp_images(&fixture(0, 1.0), &[&image], &[image_mark(40.0, 30.0, 60.0, 60.0, 0)]);
     let document = Document::load_mem(&out).unwrap();
-    let content = String::from_utf8(document.get_page_content(page_id(&document))).unwrap();
-    let begin = content.find("/Artifact BMC").expect("marked content begins");
-    let draw = content.find(" Do Q").expect("a form is drawn");
-    let end = content.rfind("EMC").expect("marked content ends");
-    assert!(begin < draw && draw < end);
+    let bytes = document.get_page_content(page_id(&document)).unwrap();
+    let content = lopdf::content::Content::decode(&bytes).unwrap();
+    let artifact = content
+        .operations
+        .iter()
+        .position(|operation| {
+            operation.operator == "BMC"
+                && operation.operands == [Object::Name(b"Artifact".to_vec())]
+        })
+        .expect("artifact begins");
+    let marked = &content.operations[artifact + 1..];
+    let end =
+        marked.iter().position(|operation| operation.operator == "EMC").expect("artifact ends");
+    assert!(marked[..end].iter().any(|operation| operation.operator == "Do"));
 }
 
 #[test]
@@ -881,53 +890,4 @@ fn only_translucent_images_get_a_soft_mask() {
     };
     assert_eq!(masks(&png(8, 8, MAGENTA)), 0);
     assert_eq!(masks(&png(8, 8, [255, 0, 255, 254])), 1);
-}
-
-#[test]
-fn runs_stamp_from_a_json_request() {
-    use base64::Engine;
-    use base64::engine::general_purpose::STANDARD;
-    use serde_json::{Value, json};
-
-    use crate::error::ErrorKind;
-    use crate::job::run;
-    use crate::operation::Operation;
-
-    let body = json!({"version": 1, "pdf": STANDARD.encode(fixture(0, 1.0)), "images": [STANDARD.encode(png(8, 8, MAGENTA))],
-        "marks": [{"page": 1, "x": 40, "y": 30, "width": 60, "height": 60, "image": 0}], "watermark": {"label": "VOIDED"}});
-    let out = run(Operation::Stamp, body.to_string().as_bytes(), &LIMITS, None).unwrap();
-    assert!(out.starts_with(b"%PDF-"));
-
-    let refused = |body: Value| {
-        run(Operation::Stamp, body.to_string().as_bytes(), &LIMITS, None).unwrap_err()
-    };
-    let pdf = STANDARD.encode(fixture(0, 1.0));
-    for bad in [
-        json!({"version": 1, "pdf": pdf}),
-        json!({"version": 1, "pdf": pdf, "marks": [{"page": 1, "x": 1, "y": 1, "width": 50, "height": 20}]}),
-        json!({"version": 1, "pdf": pdf, "marks": [{"page": 1, "x": 1, "y": 1, "width": 50, "height": 20, "image": 0, "text": "a"}]}),
-        json!({"version": 1, "pdf": pdf, "marks": [{"page": 1, "x": 1, "y": 1, "width": 50, "height": 20, "text": "a", "color": "red"}]}),
-        json!({"version": 1, "pdf": pdf, "watermark": {"label": "VOIDED", "angle": 10}}),
-        json!({"version": 1, "pdf": pdf, "marks": "none"}),
-    ] {
-        assert_eq!(refused(bad).kind, ErrorKind::Request);
-    }
-    let signed = refused(
-        json!({"version": 1, "pdf": STANDARD.encode(signed_fixture()), "watermark": {"label": "VOIDED"}}),
-    );
-    assert_eq!((signed.kind, signed.code), (ErrorKind::Document, Some("pdf_already_signed")));
-    let form = refused(
-        json!({"version": 1, "pdf": STANDARD.encode(form_fixture()), "watermark": {"label": "VOIDED"}}),
-    );
-    assert_eq!(form.code, Some("pdf_has_form_fields"));
-}
-
-#[test]
-fn stamp_has_a_path_and_a_name() {
-    use crate::operation::Operation;
-
-    assert_eq!(Operation::from_path("/v1/stamp"), Some(Operation::Stamp));
-    assert_eq!(Operation::from_code(13), Some(Operation::Stamp));
-    assert_eq!(Operation::Stamp.content_type(), "application/pdf");
-    assert!(Operation::ALL.contains(&Operation::Stamp));
 }

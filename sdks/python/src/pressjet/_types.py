@@ -455,20 +455,6 @@ class RasterOptions(TypedDict, total=False):
     """For an image input, the longest side of the output. The server default is 1600."""
 
 
-class StampMark(TypedDict, total=False):
-    """One mark placed on a page by ``stamp``: an image (an index into ``images``) or ``text``.
-    Positions and sizes are in points from the top-left of the page."""
-
-    page: Required[int]
-    """The 1-based page number."""
-    x: Required[float]
-    y: Required[float]
-    width: Required[float]
-    height: Required[float]
-    image: int
-    text: str
-
-
 # --- Signing (``/v1/signing/*``) -----------------------------------------------------------
 #
 # ``Envelope``, ``Revision`` and ``SigningEvent`` are views over the plain ``dict`` the server

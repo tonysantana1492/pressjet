@@ -7,7 +7,7 @@ use std::{collections::HashMap, fmt, sync::Arc};
 
 pub use pressjet_engine::{
     ApprovalChain, ErrorKind, FormError, Identity, Limits, RedactionError, RedactionPlan,
-    RedactionRegion, Signer, StampContent, StampError, StampMark, StampRequest,
+    RedactionRegion, Signer, StampError,
 };
 use pressjet_engine::{FontCatalog, ImageAssets};
 pub use pressjet_html::{Diagnostic, Severity};
@@ -48,7 +48,6 @@ pub enum Error {
     Engine { operation: Operation, error: pressjet_engine::Error },
     Form(FormError),
     Redaction(RedactionError),
-    Stamp(StampError),
     Signing(signing::EnvelopeError),
 }
 
@@ -68,7 +67,6 @@ impl fmt::Display for Error {
             Self::Engine { error, .. } => error.fmt(f),
             Self::Form(error) => error.fmt(f),
             Self::Redaction(error) => error.fmt(f),
-            Self::Stamp(error) => error.fmt(f),
             Self::Signing(error) => error.fmt(f),
         }
     }
@@ -86,7 +84,6 @@ impl std::error::Error for Error {
             Self::Engine { error, .. } => Some(error),
             Self::Form(error) => Some(error),
             Self::Redaction(error) => Some(error),
-            Self::Stamp(error) => Some(error),
             Self::Signing(error) => Some(error),
             _ => None,
         }
@@ -273,16 +270,6 @@ impl Renderer {
     pub fn flatten_form(&self, pdf: &[u8]) -> Result<Vec<u8>, Error> {
         self.check_bytes([pdf.len()])?;
         pressjet_engine::flatten_form(pdf, &self.limits).map_err(Error::Form)
-    }
-
-    /// Puts image and text marks and an optional watermark on an unsigned PDF.
-    pub fn stamp(&self, pdf: &[u8], request: &StampRequest<'_>) -> Result<Vec<u8>, Error> {
-        self.check_bytes(
-            std::iter::once(pdf.len())
-                .chain(request.images.iter().map(|image| image.len()))
-                .chain(request.watermark.map(str::len)),
-        )?;
-        pressjet_engine::stamp(pdf, request, &self.limits).map_err(Error::Stamp)
     }
 
     /// Renders a template and seals a revision of the PDF. The caller supplies the revision id.

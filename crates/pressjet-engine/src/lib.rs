@@ -64,11 +64,7 @@ pub use redact::{
     apply_redaction, plan_redaction, preview_redaction, redact_flattened,
 };
 pub use sign::{ApprovalChain, Identity, Signer, sign_pdf};
-pub use stamp::{
-    MAX_STAMP_IMAGE_BYTES, MAX_STAMP_IMAGE_PIXELS, MAX_STAMP_IMAGES, MAX_STAMP_MARKS,
-    MAX_STAMP_PDF_BYTES, MAX_WATERMARK_CHARS, StampContent, StampError, StampMark, StampRequest,
-    stamp,
-};
+pub use stamp::StampError;
 pub use template::{expand_template, template_text_fields, validate_template};
 
 /// The version of the request body format this engine reads (the `version` field).

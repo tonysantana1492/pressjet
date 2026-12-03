@@ -494,81 +494,46 @@ fn merge_keeps_the_tagged_reading_order_through_certification() {
 }
 
 #[test]
-fn stamps_marks_and_names_its_refusals() {
+fn overlay_is_the_advertised_mark_operation_and_requires_permission() {
     let server = Server::start(&[]);
-    let unsigned = server.post("/v1/generate", &generate_body("Stamp me"));
+    let unsigned = server.post("/v1/generate", &generate_body("Mark me"));
     assert_eq!(unsigned.status, 200);
-    let unsigned = STANDARD.encode(unsigned.body);
+    let body = json!({
+        "version": 1,
+        "pdf": STANDARD.encode(unsigned.body),
+        "marks": [{
+            "pages": "all", "width": 300, "height": 80,
+            "content": node("text", json!({}), vec![json!("VOIDED")])
+        }]
+    });
 
-    // 1. A watermark stamps an unsigned PDF.
-    let stamped = server.post(
-        "/v1/stamp",
-        &json!({ "version": 1, "pdf": unsigned, "watermark": { "label": "VOIDED" } }),
-    );
-    assert_eq!(stamped.status, 200, "{}", String::from_utf8_lossy(&stamped.body));
-    assert_eq!(stamped.header("content-type"), "application/pdf");
-    assert!(stamped.body.starts_with(b"%PDF-"));
-
-    // 2. The answer is a valid PDF: it rasterizes.
-    let raster = server.post(
-        "/v1/rasterize",
-        &json!({
-            "version": 1, "bytes": STANDARD.encode(&stamped.body), "options": { "scale": 1 }
-        }),
-    );
-    assert_eq!(raster.status, 200, "{}", String::from_utf8_lossy(&raster.body));
-
-    // 3. A signed PDF is refused with its own code.
-    let signed = STANDARD.encode(include_bytes!("../../../web/blog/samples/signed-invoice.pdf"));
-    let refused = server.post(
-        "/v1/stamp",
-        &json!({ "version": 1, "pdf": signed, "watermark": { "label": "VOIDED" } }),
-    );
-    assert_eq!(refused.status, 422);
-    assert_eq!(refused.header("content-type"), "application/problem+json");
-    assert_eq!(refused.json()["code"], "pdf_already_signed");
-    assert_eq!(refused.json()["title"], "The PDF is already signed");
-    assert_eq!(refused.json()["detail"], "Stamping needs an unsigned PDF");
-
-    // 4. A PDF with form fields is refused with its own code.
-    let html = include_str!("../../../examples/forms/intake.html");
-    let form = server.post("/v1/html", &json!({ "version": 1, "html": html }));
-    assert_eq!(form.status, 200, "{}", String::from_utf8_lossy(&form.body));
-    let refused = server.post(
-        "/v1/stamp",
-        &json!({
-            "version": 1, "pdf": STANDARD.encode(form.body), "watermark": { "label": "VOIDED" }
-        }),
-    );
-    assert_eq!(refused.status, 422);
-    assert_eq!(refused.json()["code"], "pdf_has_form_fields");
-    assert_eq!(refused.json()["title"], "The PDF has form fields");
-
-    // 5. A request with nothing to stamp is malformed.
-    let empty = server.post("/v1/stamp", &json!({ "version": 1, "pdf": unsigned }));
-    assert_eq!(empty.status, 400);
-    assert_eq!(empty.json()["code"], "invalid_request");
-
-    // 7. /v1/info lists the operation.
     let info = server.request("GET", "/v1/info", None, &[]).json();
-    assert!(info["operations"].as_array().unwrap().contains(&json!("stamp")));
+    let operations = info["operations"].as_array().unwrap();
+    assert!(operations.contains(&json!("overlay")));
+    assert!(!operations.contains(&json!("stamp")));
+    assert_eq!(server.post("/v1/stamp", &body).status, 404);
 
-    // 6. A key's operations decide whether it may stamp.
-    let directory = std::env::temp_dir().join(format!("pressjet-stamp-{}", std::process::id()));
+    let directory = std::env::temp_dir().join(format!("pressjet-overlay-{}", std::process::id()));
     std::fs::create_dir_all(&directory).expect("a directory");
     let file = directory.join("keys.json");
     let (without, mut without_entry) = new_key(&["--id", "without"]);
     let (with, mut with_entry) = new_key(&["--id", "with"]);
     without_entry["operations"] = json!(["generate"]);
-    with_entry["operations"] = json!(["generate", "stamp"]);
+    with_entry["operations"] = json!(["generate", "overlay"]);
     std::fs::write(&file, json!({ "keys": [without_entry, with_entry] }).to_string())
         .expect("the key file");
     let keyed = Server::start(&[("PRESSJET_API_KEYS_FILE", file.to_str().expect("a path"))]);
-    let body = json!({ "version": 1, "pdf": unsigned, "watermark": { "label": "VOIDED" } });
-    let denied = keyed.post_as(&without, "/v1/stamp", &body, &[]);
+    let denied = keyed.post_as(&without, "/v1/overlay", &body, &[]);
     assert_eq!(denied.status, 403);
     assert_eq!(denied.json()["code"], "forbidden");
-    assert_eq!(keyed.post_as(&with, "/v1/stamp", &body, &[]).status, 200);
+    let overlaid = keyed.post_as(&with, "/v1/overlay", &body, &[]);
+    assert_eq!(overlaid.status, 200, "{}", String::from_utf8_lossy(&overlaid.body));
+
+    let raster = server.post(
+        "/v1/rasterize",
+        &json!({ "version": 1, "bytes": STANDARD.encode(overlaid.body), "options": { "scale": 1 } }),
+    );
+    assert_eq!(raster.status, 200, "{}", String::from_utf8_lossy(&raster.body));
 }
 
 #[test]

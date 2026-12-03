@@ -942,34 +942,6 @@ export interface SignatureOptions {
   certify?: boolean | undefined;
 }
 
-/** One mark placed on a page by stamp: an image, or text. Positions are in points from the top-left. */
-export interface StampMark {
-  /** The page, counting from 1. */
-  page: number;
-  /** The distance from the left edge. */
-  x: number;
-  /** The distance from the top edge. */
-  y: number;
-  /** The mark's width. */
-  width: number;
-  /** The mark's height. */
-  height: number;
-  /** The index in the request's `images` to draw. */
-  image?: number | undefined;
-  /** Text to draw instead of an image. */
-  text?: string | undefined;
-}
-
-/** What stamp draws on a PDF. */
-export interface StampRequest {
-  /** Images the marks refer to by index: bytes, base64 or a `data:` URL. */
-  images?: readonly BinaryInput[] | undefined;
-  /** The marks to draw. */
-  marks?: readonly StampMark[] | undefined;
-  /** A diagonal label across every page. */
-  watermark?: { label: string } | undefined;
-}
-
 /** A TrueType or OpenType font a request may name in `fontFamily`, besides the built-in and installed ones. */
 export interface FontFile {
   /** The family name, up to 64 characters. Defaults to the family the font file names. */

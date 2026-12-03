@@ -139,7 +139,6 @@ from pressjet import document, page, view, text, image, barcode, table, page_num
 | `verify(code, *, public_key=None, layout=None)` | `Verification`, what a scanned verification code says |
 | `draw(flow, append_pdfs=None)` | PDF `bytes` |
 | `merge(pdfs)` | PDF `bytes` |
-| `stamp(pdf, *, marks=(), images=(), watermark=None)` | PDF `bytes`, with image and text marks and a watermark drawn; refuses signed PDFs (`pdf_already_signed`) and PDFs with form fields (`pdf_has_form_fields`) |
 | `overlay(pdf, marks, fonts=)` | PDF `bytes` |
 | `rasterize(data, options=None)` | `Raster(total_pages, pages)` |
 | `sign(pdf, *, name, reason, signing_time)` | PDF `bytes` |

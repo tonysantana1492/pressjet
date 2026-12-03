@@ -153,7 +153,7 @@ fn signing_refusal(error: &EnvelopeError) -> Vec<u8> {
 }
 
 fn refusal(kind: ErrorKind, message: &str) -> Error {
-    Error { kind, message: message.to_owned(), code: None }
+    Error { kind, message: message.to_owned() }
 }
 
 pub fn run(heap_mb: Option<usize>) -> io::Result<()> {
@@ -186,7 +186,6 @@ pub fn run(heap_mb: Option<usize>) -> io::Result<()> {
                 Err(Error {
                     kind: ErrorKind::Limit,
                     message: "Output byte budget exceeded".to_string(),
-                    code: None,
                 })
             } else {
                 Ok(bytes)
