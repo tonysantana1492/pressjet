@@ -9,6 +9,10 @@ const LIMITS: Limits = Limits {
     maximum_response_bytes: 32 << 20,
 };
 
+fn stamp(pdf: &[u8], request: &StampRequest<'_>, limits: &Limits) -> Result<Vec<u8>, StampError> {
+    stamp_with(pdf, request, limits, MAX_STAMP_IMAGES, limits.maximum_pixels)
+}
+
 pub(crate) fn build(
     rotation: i32,
     unit: f64,
