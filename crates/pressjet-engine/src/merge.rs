@@ -12,6 +12,11 @@ use crate::limits::Limits;
 mod tags;
 
 const PDF_MAGIC: &[u8] = b"%PDF-";
+/// The refusal of a damaged or unreadable PDF.
+pub(crate) const INVALID_PDF: &str = "Invalid PDF";
+/// The refusal of an encrypted PDF, whatever its passwords: rewriting it would drop the owner's
+/// restrictions, so it must be decrypted first.
+pub(crate) const ENCRYPTED_PDF: &str = "Encrypted PDFs are not supported; decrypt the file first";
 /// The attributes a page may inherit from its ancestors in the page tree.
 const INHERITED: [&[u8]; 4] = [b"Resources", b"MediaBox", b"CropBox", b"Rotate"];
 
@@ -26,10 +31,10 @@ pub fn read_pdf_list(value: Option<&Value>, limits: &Limits) -> Result<Vec<Vec<u
 
 pub fn load(bytes: &[u8]) -> Result<Document, String> {
     if !bytes.starts_with(PDF_MAGIC) {
-        return Err("Invalid PDF".into());
+        return Err(INVALID_PDF.into());
     }
 
-    let document = Document::load_mem(bytes).map_err(|_| "Invalid PDF")?;
+    let document = Document::load_mem(bytes).map_err(|_| INVALID_PDF)?;
 
     // lopdf decrypts a file whose user password is empty and drops `Encrypt` from the trailer,
     // so the state it keeps is the only trace; rewriting would store the plaintext.
@@ -37,7 +42,7 @@ pub fn load(bytes: &[u8]) -> Result<Document, String> {
         || document.encryption_state.is_some()
         || document.trailer.has(b"Encrypt")
     {
-        return Err("Invalid PDF".into());
+        return Err(ENCRYPTED_PDF.into());
     }
 
     Ok(document)

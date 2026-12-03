@@ -494,19 +494,32 @@ fn merge_keeps_the_tagged_reading_order_through_certification() {
 }
 
 #[test]
-fn merge_refuses_an_encrypted_pdf() {
-    let server = Server::start(&[]);
+fn merge_draw_and_sign_refuse_an_encrypted_pdf() {
+    const DETAIL: &str = "Encrypted PDFs are not supported; decrypt the file first";
+    let server = signing_server(&[]);
     let unsigned = server.post("/v1/generate", &generate_body("Merge me"));
     assert_eq!(unsigned.status, 200);
+    let unsigned = STANDARD.encode(unsigned.body);
     let encrypted =
         STANDARD.encode(include_bytes!("../../../spec/fixtures/stamp/empty-password.pdf"));
-    let refused = server.post(
-        "/v1/merge",
-        &json!({ "version": 1, "pdfs": [STANDARD.encode(unsigned.body), encrypted] }),
-    );
-    assert_eq!(refused.status, 422, "{}", String::from_utf8_lossy(&refused.body));
-    assert_eq!(refused.header("content-type"), "application/problem+json");
-    assert!(!refused.body.starts_with(b"%PDF-"));
+    let flow = json!({
+        "page": { "width": 200, "height": 300, "margin": 20 },
+        "defaults": { "size": 12, "gap": 18 },
+        "commands": [{ "type": "text", "text": "Cover page" }]
+    });
+    let signature =
+        json!({ "name": "Ada", "reason": "Approval", "signingTime": "2026-12-02T11:00:00Z" });
+    let merge = server.post("/v1/merge", &json!({ "version": 1, "pdfs": [unsigned, encrypted] }));
+    let append =
+        server.post("/v1/draw", &json!({ "version": 1, "flow": flow, "appendPdfs": [encrypted] }));
+    let sign = server
+        .post("/v1/sign", &json!({ "version": 1, "pdf": encrypted, "signature": signature }));
+    for refused in [merge, append, sign] {
+        assert_eq!(refused.status, 422, "{}", String::from_utf8_lossy(&refused.body));
+        assert_eq!(refused.header("content-type"), "application/problem+json");
+        assert_eq!(refused.json()["code"], "invalid_document");
+        assert_eq!(refused.json()["detail"], DETAIL);
+    }
 }
 
 #[test]

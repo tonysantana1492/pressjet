@@ -308,6 +308,10 @@ an error. Run the [native example](../crates/pressjet-engine/examples/acroform.r
 render, fill and flatten a form. From the CLI, `pressjet form flatten input.pdf output.pdf`
 writes to a new file.
 
+Reading, filling and flattening refuse an encrypted PDF with `FormError::InvalidPdf`, even
+when its user password is empty. Decrypt it first, for example with
+`qpdf --decrypt in.pdf out.pdf`.
+
 ```sh
 cargo run -p pressjet-engine --example acroform -- ./target/form-example pdf-ua-2
 ```

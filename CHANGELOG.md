@@ -40,7 +40,7 @@ All notable changes are listed here. The format follows
 - Preserve the accessibility tags and reading order of tagged PDFs when merging pages.
 
 - Preserve links on images and emit tagged link annotations in PDF/UA output.
-- Merge, signing, form, redaction and stamp operations now refuse every encrypted PDF, including one with an empty user password.
+- Merge, draw `appendPdfs`, signing, form, redaction and stamp operations now refuse every encrypted PDF, including one with an empty user password. Merge, draw and sign answer `Encrypted PDFs are not supported; decrypt the file first`; decrypt such a file first, for example with `qpdf --decrypt`.
 
 ## 0.1.0-beta.7
 

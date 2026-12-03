@@ -55,7 +55,7 @@ The command prints one JSON summary with a result per job. Its exit status is no
 
 ## Limits and compatibility
 
-Redaction accepts up to 32 MiB of source bytes, 20 pages, 32 selectors, 256 regions, and eight prior incremental revisions. The default pixel budget is 24 million across all pages, configurable through `PRESSJET_MAX_PIXELS` up to a redaction ceiling of 35 million. Output is bounded by the engine response limit. Encrypted inputs, PDFs with signature evidence or unsupported revision history, and renderer-reported incomplete output are refused.
+Redaction accepts up to 32 MiB of source bytes, 20 pages, 32 selectors, 256 regions, and eight prior incremental revisions. The default pixel budget is 24 million across all pages, configurable through `PRESSJET_MAX_PIXELS` up to a redaction ceiling of 35 million. Output is bounded by the engine response limit. Encrypted inputs (even with an empty user password), PDFs with signature evidence or unsupported revision history, and renderer-reported incomplete output are refused. Decrypt an encrypted input first, for example with `qpdf --decrypt in.pdf out.pdf`.
 
 The original rectangle array command continues to work. It uses the same rasterization and masking path.
 

@@ -13,6 +13,10 @@ The merge retains the source reading order and tag trees of tagged inputs. Any u
 pages remain untagged. The result is a new document and carries no PDF/A or PDF/UA
 conformance claim from its inputs. Validate the complete packet if you need a specific profile.
 
+An encrypted input is refused with HTTP 422 `invalid_document` and the detail
+`Encrypted PDFs are not supported; decrypt the file first`, even when its user password
+is empty. Decrypt it first, for example with `qpdf --decrypt in.pdf out.pdf`.
+
 ```bash
 first="$(base64 < invoice.pdf | tr -d '\n')"
 second="$(base64 < terms.pdf | tr -d '\n')"
@@ -74,7 +78,7 @@ Send `{"version":1,"bytes":"<base64>","options":{"scale":1,"maximumPages":1}}` t
 
 ## Sign the final packet
 
-Configure a [server-side signing certificate](../self-hosting.md#signing) before calling `POST /v1/sign`. Send the PDF and a `signature` object with `name`, `reason`, and an RFC 3339 `signingTime`. Attach or merge any supporting pages before signing the final bytes. For a multi-party approval flow, read the [native signing pilot](../signing.md), or
+Configure a [server-side signing certificate](../self-hosting.md#signing) before calling `POST /v1/sign`. Send the PDF and a `signature` object with `name`, `reason`, and an RFC 3339 `signingTime`. Attach or merge any supporting pages before signing the final bytes. An encrypted PDF is refused with HTTP 422 `invalid_document` and the detail `Encrypted PDFs are not supported; decrypt the file first`, even when its user password is empty; decrypt it first, for example with `qpdf --decrypt in.pdf out.pdf`. For a multi-party approval flow, read the [native signing pilot](../signing.md), or
 [sign with your own database](../signing-library.md) to keep every record in your own storage.
 
 The [OpenAPI contract](../../spec/openapi.yaml) describes exact fields, options, and response types.
