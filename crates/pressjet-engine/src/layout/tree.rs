@@ -18,6 +18,7 @@ use serde_json::{Map, Value};
 use crate::barcode::{Format, Spec, Symbol, encode};
 use crate::fonts::{Family, fonts};
 use crate::images::{ImageAssets, Picture, PixelBudget, decode_base64};
+use crate::layout::engine::ChildScan;
 use crate::layout::style::{BOTTOM, Color, Container, DEFAULT_FONT_SIZE, Length, Style, TextAlign};
 use crate::layout::text::{Line, Shaped, Span};
 use crate::limits::Limits;
@@ -546,6 +547,8 @@ pub struct Node {
     /// The children a pass over the remaining content laid out: the first `window_end`. The rest
     /// of a long column starts more than a page below the cut and waits for a later pass.
     pub window_end: usize,
+    /// What window planning needs to know about all the children, kept as pagination moves them.
+    pub(super) child_scan: ChildScan,
     /// Whether `frame` was set by a layout of this node as it is now. A part left over by a cut
     /// has not been laid out yet.
     pub measured: bool,
@@ -1299,6 +1302,7 @@ impl Builder<'_> {
             forced_start: false,
             children: VecDeque::new(),
             window_end: 0,
+            child_scan: ChildScan::default(),
             measured: false,
             numbered: false,
             text: None,
@@ -1432,6 +1436,7 @@ impl Builder<'_> {
                 }
 
                 out_of_flow_first(&mut node.children);
+                node.child_scan = ChildScan::of(&node.children, &node.style);
                 if node.table_grid.is_some()
                     && node.children.iter().any(|row| {
                         row.style.absolute

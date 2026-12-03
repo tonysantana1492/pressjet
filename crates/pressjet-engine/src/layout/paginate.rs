@@ -23,8 +23,10 @@
 
 use std::collections::VecDeque;
 
-use crate::layout::engine::{Reach, layout_page, layout_remaining};
-use crate::layout::style::{BOTTOM, BOTTOM_LEFT, BOTTOM_RIGHT, Length, TOP, TOP_LEFT, TOP_RIGHT};
+use crate::layout::engine::{ChildScan, Reach, layout_page, layout_remaining};
+use crate::layout::style::{
+    BOTTOM, BOTTOM_LEFT, BOTTOM_RIGHT, Length, Style, TOP, TOP_LEFT, TOP_RIGHT,
+};
 use crate::layout::tree::{Kind, Node, PageSource, Renumbered};
 
 /// Keeps a node from being cut by a rounding error.
@@ -459,22 +461,33 @@ fn cut_view(mut node: Node, available: f32, plan: Plan) -> (Node, Node) {
         node.style.height = Some(Length::Points(remaining));
     }
 
-    let (kept, moving) = apply_plan(children, plan);
+    let (kept, moving, scan) = apply_plan(&node.style, children, node.child_scan, plan);
 
+    staying.child_scan = ChildScan::of(&kept, &staying.style);
     staying.children = kept;
     node.children = moving;
+    node.child_scan = scan;
 
     (staying, node)
 }
 
-/// Divides a list of children as planned: what stays, and what the next page starts with.
-fn apply_plan(mut rest: VecDeque<Node>, plan: Plan) -> (VecDeque<Node>, VecDeque<Node>) {
+/// Divides the children of a column as planned: what stays, and what the next page starts with,
+/// returned with its [`ChildScan`]. `parent` is the column's style and `scan` the scan of `rest`.
+fn apply_plan(
+    parent: &Style,
+    mut rest: VecDeque<Node>,
+    scan: ChildScan,
+    plan: Plan,
+) -> (VecDeque<Node>, VecDeque<Node>, ChildScan) {
     let decided = plan.fates.len();
     let mut staying = VecDeque::new();
     let mut moving = Vec::new();
+    let mut taken_not_stacking = 0;
 
     for fate in plan.fates {
         let Some(mut child) = rest.pop_front() else { break };
+
+        taken_not_stacking += ChildScan::counts(&child, parent);
 
         match fate {
             Fate::Stays => staying.push_back(child),
@@ -511,23 +524,28 @@ fn apply_plan(mut rest: VecDeque<Node>, plan: Plan) -> (VecDeque<Node>, VecDeque
     }
 
     // What moves on goes before the children nobody looked at, in the order it had.
+    let front = moving.len();
+
     for node in moving.into_iter().rev() {
         rest.push_front(node);
     }
 
-    (staying, rest)
+    let scan = scan.after_cut(taken_not_stacking, &rest, front, parent);
+
+    (staying, rest, scan)
 }
 
-/// Drops the top margins that touch the top of a page an unforced cut started: the first node
-/// that flows, and its first descendants while no padding or border separates them from the cut.
-/// Reports whether a margin changed.
-fn drop_margins_at_cut(children: &mut VecDeque<Node>) -> bool {
-    let Some(first) = children.iter_mut().find(|child| flows(child)) else { return false };
+/// Drops the top margins that touch the top of a page an unforced cut started: the first child
+/// of `parent` that flows, and its first descendants while no padding or border separates them
+/// from the cut. Reports whether a margin changed.
+fn drop_margins_at_cut(parent: &mut Node) -> bool {
+    let Some(first) = parent.children.iter_mut().find(|child| flows(child)) else { return false };
 
     if first.forced_start {
         return false;
     }
 
+    let before = ChildScan::counts(first, &parent.style);
     let mut changed = first.style.margin[TOP] != Length::ZERO;
 
     first.style.margin[TOP] = Length::ZERO;
@@ -536,12 +554,14 @@ fn drop_margins_at_cut(children: &mut VecDeque<Node>) -> bool {
         && first.style.padding[TOP] == Length::ZERO
         && first.style.border_width[TOP] == 0.0
     {
-        changed |= drop_margins_at_cut(&mut first.children);
+        changed |= drop_margins_at_cut(first);
     }
 
     if changed {
         first.measured = false;
     }
+
+    parent.child_scan.restack(before, ChildScan::counts(first, &parent.style));
 
     changed
 }
@@ -595,16 +615,18 @@ pub(crate) fn paginate_with(
         let content_area = height - padding_bottom - padding_top;
         let children = std::mem::take(&mut page.children);
         let plan = plan_cut(wrap_area, content_area, &children, page.window_end, false);
-        let (staying, moving) = apply_plan(children, plan);
+        let (staying, moving, scan) = apply_plan(&page.style, children, page.child_scan, plan);
         let mut current = page.clone();
 
+        current.child_scan = ChildScan::of(&staying, &current.style);
         current.children = staying;
         layout_page(&mut current, width, height, Some(height))?;
         pages.push(LaidPage { width, height, node: current });
 
         if !moving.is_empty() && !moving.iter().all(Node::is_fixed) {
             page.children = moving;
-            drop_margins_at_cut(&mut page.children);
+            page.child_scan = scan;
+            drop_margins_at_cut(&mut page);
             pending = Some(page);
         }
     }
@@ -685,7 +707,7 @@ mod tests {
 
     use super::{LaidPage, number_pages, number_pages_reference, paginate, paginate_with};
     use crate::layout::drop_first_copies;
-    use crate::layout::engine::{PASSES, Reach};
+    use crate::layout::engine::{CHILDREN_SCANNED, PASSES, Reach, WINDOW_PLANS_CHECKED};
     use crate::layout::style::{Length, TOP};
     use crate::layout::tree::{Kind, Node, build};
     use crate::limits::Limits;
@@ -1652,5 +1674,159 @@ mod tests {
             .collect();
 
         numbered_both_ways(json!({ "padding": 32 }), numbered);
+    }
+
+    /// The native invoice the speed cases time: a page-number footer and a table whose header row
+    /// repeats on every page.
+    fn invoice(rows: usize) -> Vec<Value> {
+        let cell = |value: String, width: Option<f32>| {
+            let size = width.map_or(json!({ "flex": 1 }), |width| json!({ "width": width }));
+
+            node("text", json!({ "style": size }), vec![json!(value)])
+        };
+        let row = |values: [String; 3], fixed: bool| {
+            node(
+                "view",
+                json!({ "fixed": fixed, "wrap": false,
+                        "style": { "flexDirection": "row", "gap": 8, "paddingVertical": 4,
+                                   "borderBottomWidth": 0.5, "borderBottomColor": "#dddddd" } }),
+                vec![
+                    cell(values[0].clone(), None),
+                    cell(values[1].clone(), Some(40.0)),
+                    cell(values[2].clone(), Some(70.0)),
+                ],
+            )
+        };
+        let footer = node(
+            "text",
+            json!({ "fixed": true, "pageNumberText": "Page {pageNumber} of {totalPages}",
+                    "style": { "position": "absolute", "bottom": 24, "left": 48, "right": 48,
+                               "textAlign": "right", "fontSize": 8 } }),
+            vec![],
+        );
+        let mut table = vec![row(["Item".into(), "Qty".into(), "Price".into()], true)];
+
+        table.extend((0..rows).map(|index| {
+            row(
+                [
+                    format!("Freight charge {index}, pallet and handling"),
+                    "2".into(),
+                    format!("{index}.50"),
+                ],
+                false,
+            )
+        }));
+
+        vec![footer, node("view", json!({}), table)]
+    }
+
+    #[test]
+    fn window_planning_looks_at_each_child_a_bounded_number_of_times() {
+        let rows = 600;
+        let before = CHILDREN_SCANNED.get();
+        let laid = pages(invoice(rows));
+        let scanned = CHILDREN_SCANNED.get() - before;
+
+        // The footer, the table, its header row, and each row with its three cells.
+        let nodes = 3 + 4 * (rows + 1);
+
+        assert!(laid.len() > 12, "{} pages", laid.len());
+        // A node is looked at when the tree is built, and a row again when the cut of its page
+        // takes it off the table and when it stays there: not once for every page before it.
+        assert!(
+            scanned < 2 * nodes,
+            "{scanned} children looked at for {nodes} nodes on {} pages",
+            laid.len()
+        );
+    }
+
+    #[test]
+    fn window_plans_match_the_scanning_implementation() {
+        // Every pass over the remaining content requires the plan the scanning implementation
+        // makes and a kept scan that matches every node's children (see `plan_next_cut`). These
+        // are the documents with the most such passes.
+        let checked = || WINDOW_PLANS_CHECKED.get();
+        let before = checked();
+
+        leaving_out_the_tail_of_long_columns_changes_no_page();
+        a_footer_written_last_leaves_the_page_windowed_and_painted_last();
+        repeated_nodes_never_push_a_block_onto_an_identical_page();
+        columns_whose_layout_depends_on_their_tail_are_laid_out_whole();
+        renumbering_matches_laying_every_page_out_again();
+
+        let corpus = checked() - before;
+
+        assert!(corpus > 500, "{corpus} plans compared");
+
+        // Blocks that pull themselves up by a margin, each the first on its page, where the cut
+        // drops that margin: on the page and inside a column.
+        let pulled: Vec<Value> = (0..30)
+            .map(|index| {
+                let margin = if index % 7 == 0 && index > 0 { -3 } else { 0 };
+
+                node(
+                    "view",
+                    json!({ "wrap": false, "style": { "height": 100, "marginTop": margin } }),
+                    vec![],
+                )
+            })
+            .collect();
+        let before = checked();
+
+        assert!(same_with_both_reaches(json!({ "padding": 32 }), pulled.clone()) > 4);
+        assert!(
+            same_with_both_reaches(json!({ "padding": 32 }), vec![node("view", json!({}), pulled)])
+                > 4
+        );
+        assert!(checked() - before >= 8);
+
+        // The speed cases' documents, smaller.
+        let limits = Limits {
+            maximum_pages: 200,
+            maximum_pixels: 1_000_000,
+            maximum_nodes: 50_000,
+            maximum_response_bytes: 1 << 28,
+        };
+        let render = |body: Value| {
+            let before = checked();
+
+            crate::run(crate::Operation::Generate, body.to_string().as_bytes(), &limits, None)
+                .map_err(|error| error.message)
+                .expect("a PDF");
+            checked() - before
+        };
+        let page = node(
+            "page",
+            json!({ "size": "A4", "style": { "fontFamily": "Archivo", "fontSize": 10, "lineHeight": 1.4, "padding": 48, "paddingBottom": 60 } }),
+            invoice(1650),
+        );
+        let native = json!({ "version": 1, "layout": node("document", json!({}), vec![page]) });
+
+        assert!(render(native) > 50);
+
+        let rows: String = (0..500)
+            .map(|index| {
+                format!(
+                    "<tr><td>Freight charge {index}, pallet and handling</td><td>2</td><td>{index}.50</td></tr>"
+                )
+            })
+            .collect();
+        let html = format!(
+            "<meta charset='utf-8'><style>@page {{ size: A4; margin: 36pt }}
+             body {{ font-family: Archivo; font-size: 10pt }}
+             table {{ width: 100%; border-collapse: collapse }}
+             td, th {{ padding: 4pt; text-align: left; border-bottom: 0.5pt solid #dddddd }}
+             tr {{ break-inside: avoid }}</style>
+             <table><thead><tr><th>Item</th><th>Qty</th><th>Price</th></tr></thead>
+             <tbody>{rows}</tbody></table>"
+        );
+        let request = json!({ "version": 1, "html": html });
+        let compiled = pressjet_html::compile(
+            request.as_object().expect("an object"),
+            &crate::font_families(),
+        )
+        .expect("compiled");
+
+        assert!(render(compiled.body.clone()) > 10);
     }
 }
