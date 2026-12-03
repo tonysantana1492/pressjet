@@ -653,9 +653,9 @@ mod tests {
     fn requests_without_a_client_address_share_one_allowance() {
         // Without a trusted proxy every request comes from loopback, which has no address of its
         // own to count against; fresh credentials still run out of a shared allowance.
-        let (_runtime, address) = start(None);
+        let (_runtime, address) = start_app(app(None, 1, SLOW_LIMIT));
         let statuses: Vec<u16> =
-            (0..60).map(|index| ask(address, "198.51.100.1", &format!("{index:0>43}"))).collect();
+            (0..40).map(|index| ask(address, "198.51.100.1", &format!("{index:0>43}"))).collect();
 
         assert_ne!(statuses[0], 429, "{statuses:?}");
         assert_eq!(statuses.last(), Some(&429), "{statuses:?}");
@@ -663,9 +663,10 @@ mod tests {
 
     #[test]
     fn a_forwarded_address_without_the_proxy_secret_shares_the_allowance_without_an_address() {
-        let (_runtime, address) = start(Some(IpAddr::V4(Ipv4Addr::LOCALHOST)));
+        let (_runtime, address) =
+            start_app(app(Some(IpAddr::V4(Ipv4Addr::LOCALHOST)), 1, SLOW_LIMIT));
         // Distinct claimed addresses and credentials, but no proof the proxy sent them.
-        let statuses: Vec<u16> = (0..60)
+        let statuses: Vec<u16> = (0..40)
             .map(|index| {
                 let mut stream = std::net::TcpStream::connect(address).expect("a connection");
                 write!(
@@ -682,6 +683,7 @@ mod tests {
             })
             .collect();
 
+        assert_ne!(statuses[0], 429, "{statuses:?}");
         assert_eq!(statuses.last(), Some(&429), "{statuses:?}");
     }
 

@@ -2587,7 +2587,10 @@ fn one_busy_key_may_use_every_idle_worker() {
 
     let job = timing(&alone, "render");
 
-    assert!(job > 400.0, "the document renders in {job} ms, too fast to measure a wait");
+    // The second request arrives 50 ms after the first. Had it waited for the first worker, it
+    // would have queued for about `job - 50` ms, which is at least `job / 2` once a job takes
+    // longer than 100 ms; 200 ms leaves room for renders that vary between runs.
+    assert!(job > 200.0, "the document renders in {job} ms, too fast to measure a wait");
 
     let replies: Vec<Reply> = thread::scope(|scope| {
         let handles: Vec<_> = (0..2)
@@ -2728,7 +2731,12 @@ impl Server {
 #[cfg(target_os = "linux")]
 #[test]
 fn a_worker_is_replaced_after_signing() {
-    let server = Server::signing(&[("PRESSJET_MAX_QUEUE", "8")]);
+    let server = Server::signing(&[
+        ("PRESSJET_MAX_QUEUE", "8"),
+        ("PRESSJET_MAX_PAGES", "16"),
+        ("PRESSJET_MAX_PIXELS", "24000000"),
+        ("PRESSJET_TIMEOUT_MS", "60000"),
+    ]);
     let pdf = server.post("/v1/generate", &generate_body("Lease"));
 
     assert_eq!(pdf.status, 200);
@@ -2755,24 +2763,29 @@ fn a_worker_is_replaced_after_signing() {
         thread::sleep(Duration::from_millis(20));
     }
 
-    // Jobs queued behind a sign job run on the worker that replaces it. The sign request differs
-    // from the first one and goes first, so it is a job of its own, not an earlier answer.
-    let (queued_sign, replies) = thread::scope(|scope| {
+    // Jobs queued behind a sign job run on the worker that replaces it. A slow preview holds the
+    // only worker, so the sign request waits in the queue ahead of the others. It differs from
+    // the first one, so it is a job of its own, not an earlier answer.
+    let (blocker, queued_sign, replies) = thread::scope(|scope| {
         let server = &server;
         let pdf = &pdf.body;
         let mut body = sign_body(pdf, Some(&rfc3339(epoch_seconds())));
 
         body["signature"]["reason"] = json!("Queued approval");
 
+        let blocker = scope.spawn(move || server.post("/v1/preview", &slow("blocker", 16)));
+        let deadline = Instant::now() + Duration::from_secs(10);
+
+        while server.metric("pressjet_jobs_active") != 1.0 {
+            assert!(Instant::now() < deadline, "the blocking job never started");
+            thread::sleep(Duration::from_millis(5));
+        }
+
         let sign = scope.spawn(move || server.post("/v1/sign", &body));
 
-        // The sign job is running, not queued, before the others arrive.
-        let started = Instant::now() + Duration::from_secs(10);
-
-        while server.metric("pressjet_jobs_active") != 1.0
-            || server.metric("pressjet_jobs_queued") != 0.0
-        {
-            assert!(Instant::now() < started, "the sign job never started");
+        // The sign job waits behind the blocking one before the others arrive.
+        while server.metric("pressjet_jobs_queued") < 1.0 {
+            assert!(Instant::now() < deadline, "the sign job never queued");
             thread::sleep(Duration::from_millis(5));
         }
 
@@ -2786,9 +2799,10 @@ fn a_worker_is_replaced_after_signing() {
         let replies: Vec<Reply> =
             handles.into_iter().map(|handle| handle.join().expect("a reply")).collect();
 
-        (sign.join().expect("a reply"), replies)
+        (blocker.join().expect("a reply"), sign.join().expect("a reply"), replies)
     });
 
+    assert_eq!(blocker.status, 200, "{}", said(&blocker));
     assert_eq!(queued_sign.status, 200, "{}", said(&queued_sign));
     assert_eq!(queued_sign.header("x-pressjet-served"), "rendered");
 
