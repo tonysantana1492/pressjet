@@ -1,13 +1,13 @@
 # Performance and Security: design
 
 Status: approved 2026-12-01 · Branch `performance-and-security` · Base and PR target `release/beta-8`
-(`c05ade5`) · Plans: `01-fidelity-and-measurement.md`, `02-quick-wins.md`, `03-structural.md`,
-`SECURITY.private.md` (not committed, see §8).
+(`c05ade5`) · Plans: `01-fidelity-and-measurement.md`, `02-quick-wins.md`, `03-structural.md`
+(security hardening: see §8).
 
 ## 1. Goal
 
 Halve render time, peak memory and CPU per document against `release/beta-8` @ `c05ade5`, and close
-the security findings, without any visible change to today's output. Chromium's print output is the
+the hardening in §8, without any visible change to today's output. Chromium's print output is the
 reference of correctness: documents must look the way Chromium prints them. A change may make output
 look closer to Chromium, never visibly further away. Exact pixel identity is not required: differences
 a reader cannot see (antialiasing, sub-pixel rounding) are acceptable.
@@ -94,7 +94,7 @@ so width sums autovectorize; PGO + fat LTO for code layout; optional `x86-64-v3`
 | Phase | Plan | Output contract |
 |---|---|---|
 | 0. Fidelity gates and measurement | 01 | none (tooling only) |
-| 1. Security | `SECURITY.private.md` | looks the same (bytes expected) |
+| 1. Security | §8 | looks the same (bytes expected) |
 | 2. Quick wins | 02 | looks the same (bytes expected) |
 | 3. Structural rewrites | 03 | looks the same (bytes expected except where a task says otherwise) |
 | 4. Build (PGO, LTO) and final measurement | 03 | looks the same (bytes expected) |
@@ -110,12 +110,10 @@ static lazy fonts alone; large-document peak −55 % from dropping the request t
 
 ## 8. Security
 
-Seventeen findings were traced by reading code at `c05ade5`; none was exploited. The repository is
-public and `docs/` is the published site, so findings and their fix tasks live in
-`SECURITY.private.md`, which is listed in `.git/info/exclude` and must not be pushed before the
-fixes are released. Fix commits use neutral messages. Categories: resource exhaustion by slow or idle
-clients, cross-tenant fairness, verification-code validation, artifact quotas, signing-key hygiene,
-input depth limits, redaction review coverage, cache byte caps.
+The hardening covers response admission and byte budgets, connection limits, fairness across keys,
+verification codes bound to the issuing key, artifact quotas, signing-key handling, input size and
+depth limits, font and cache bounds, and redaction review and work limits. Each change is described
+in `CHANGELOG.md`.
 
 ## 9. Approaches considered
 

@@ -26,7 +26,7 @@
 - Numbers such as `1e400`, `-0`, `0.1` and 20-digit integers: parsed to the same `f64`/integer as serde_json with `float_roundtrip`.
 - A node cut across three pages: its layout slots are reused and no stale cached size survives a change of available height.
 - Text mixing ASCII with one non-ASCII character, or a face with contextual lookups: the fast path is not taken.
-- An HTML document with 10 000 nested inline elements: the new `TreeSink` builds it without recursion (depth cap from `SECURITY.private.md`).
+- An HTML document with 10 000 nested inline elements: the new `TreeSink` builds it without recursion (the same 512-level depth cap as the current HTML front end).
 
 ---
 
