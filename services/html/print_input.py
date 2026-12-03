@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Input policy for the local HTML print-layout importer."""
 
 import io

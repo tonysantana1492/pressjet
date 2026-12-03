@@ -1,5 +1,5 @@
 //! Standalone WASI command for a single render.
-#[path = "browser/render.rs"]
+#[path = "../src/render.rs"]
 mod browser;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {

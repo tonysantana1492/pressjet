@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """CSS accepted by the local text-block invoice profile."""
 
 import math

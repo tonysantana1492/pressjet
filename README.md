@@ -417,12 +417,18 @@ Earlier runs, kept for reference: [27 November five-renderer run](bench/competit
 
 ```text
 crates/pressjet-engine   the engine: layout, pagination, PDF writing, raster, merge, sign
-crates/pressjet-server   the `pressjet` binary: HTTP server, worker pool, keys, CLI
+crates/pressjet-html     HTML and CSS compiler for the native engine
+crates/pressjet-server   HTTP, CLI, MCP and isolated workers
+crates/pressjet          in-process Rust SDK
+crates/pressjet-wasm     WASI runtime shared by the browser SDK and playground
 spec/                    JSON Schemas, OpenAPI, conformance fixtures
-sdks/                    typescript, go, php, python
-docs/                    guides and design notes
+sdks/                    TypeScript, Go, PHP, Python and browser WASM packages
+services/                HTML reference worker and local console
+docs/                    MkDocs guides published at pressjet.dev/docs/
+web/                     product website and interactive playground
+examples/                runnable integration examples
 deploy/                  Compose and Kubernetes examples
-bench/                   benchmark scripts
+bench/                   benchmark suites, fixtures and reference measurements
 ```
 
 ## Sponsors

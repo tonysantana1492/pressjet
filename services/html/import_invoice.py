@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Convert a small, populated HTML invoice on stdin to a Pressjet document."""
 
 import io

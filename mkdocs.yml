@@ -1,6 +1,6 @@
 site_name: PressJet Docs
 site_description: Generate, preview, and deploy PDFs with PressJet.
-site_url: !ENV [PRESSJET_DOCS_URL, "https://docs.pressjet.dev/"]
+site_url: https://pressjet.dev/docs/
 repo_url: https://github.com/tonysantana1492/pressjet
 repo_name: PressJet
 edit_uri: edit/main/docs/

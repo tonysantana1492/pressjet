@@ -26,7 +26,9 @@ test -n "$previous"
 sed -i -e "s/^version = \"$previous\"$/version = \"$version\"/" \
   -e "/^pressjet-\(engine\|html\) = /s/version = \"$previous\"/version = \"$version\"/" Cargo.toml
 crates=(pressjet-engine pressjet-html pressjet)
+package_args=()
 for package in "${crates[@]}"; do
+  package_args+=(-p "$package")
   sed -i 's/^publish\.workspace = true$/publish = ["crates-io"]/' "crates/$package/Cargo.toml"
 done
 
@@ -35,7 +37,7 @@ export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$stage/target}"
 (
   unset CARGO_REGISTRY_TOKEN CARGO_REGISTRIES_CRATES_IO_TOKEN
   cargo update --workspace
-  cargo package --workspace --exclude pressjet-server --locked
+  cargo package --locked "${package_args[@]}"
 )
 for package in "${crates[@]}"; do
   archive="$package-$version.crate"
