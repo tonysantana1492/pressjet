@@ -11,9 +11,11 @@
 //! - `pressjet healthcheck` asks the running server for its health, so an image without a shell
 //!   can still be probed.
 
-// The static Linux binary uses dlmalloc, and glibc builds keep the system allocator. This was
-// chosen by measurement in bench/perf/ALLOCATOR.md: musl's malloc took 30-89 % more CPU, and
-// mimalloc used up to 45 % more peak memory and, by default, does not fit the worker's heap limit.
+// Releases ship a glibc build (glibc 2.28 and later, the default Linux binary and the Docker
+// image), which keeps the system allocator, and a static musl build, which uses dlmalloc. Both
+// were chosen by measurement in bench/perf/ALLOCATOR.md: musl's malloc took 30-89 % more CPU,
+// mimalloc used up to 45 % more peak memory and, by default, does not fit the worker's heap limit,
+// and the glibc build renders with less CPU than the static one (15 % less on invoice-1650).
 #[cfg(target_env = "musl")]
 #[global_allocator]
 static ALLOCATOR: dlmalloc::GlobalDlmalloc = dlmalloc::GlobalDlmalloc;

@@ -87,24 +87,47 @@ jobs:
         with:
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@d5e4d57b030548f435d0befec15ff413a2c60eff # 1.100
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: gnu
+      - run: sudo apt-get update && sudo apt-get install -y poppler-utils
+      # The release's default Linux binary: glibc 2.28 and later, built in the pinned
+      # manylinux_2_28 image with this job's toolchain.
+      - run: CARGO_HOME_DIR="${CARGO_HOME:-$HOME/.cargo}" scripts/build-binary.sh --gnu
+      - name: Verify both MCP revisions over stdio
+        run: timeout 90s python3 scripts/check-mcp-stdio.py target/gnu/release/pressjet
+      - name: Verify both MCP revisions over HTTP
+        run: timeout 90s python3 scripts/check-mcp-http.py target/gnu/release/pressjet
+      - name: Verify local preview, stored templates and console isolation
+        run: timeout 90s python3 scripts/check-local-delivery.py target/gnu/release/pressjet
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: pressjet-binary
+          path: target/gnu/release/pressjet
+          retention-days: 3
+
+  binary-musl:
+    name: Test static musl binary
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@d5e4d57b030548f435d0befec15ff413a2c60eff # 1.100
         with:
           targets: x86_64-unknown-linux-musl
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: musl
-      - run: sudo apt-get update && sudo apt-get install -y musl-tools poppler-utils
+      - run: sudo apt-get update && sudo apt-get install -y musl-tools
       - run: cargo build --release --locked -p pressjet-server --target x86_64-unknown-linux-musl
-      - name: Verify both MCP revisions over stdio
-        run: timeout 90s python3 scripts/check-mcp-stdio.py target/x86_64-unknown-linux-musl/release/pressjet
-      - name: Verify both MCP revisions over HTTP
-        run: timeout 90s python3 scripts/check-mcp-http.py target/x86_64-unknown-linux-musl/release/pressjet
-      - name: Verify local preview, stored templates and console isolation
-        run: timeout 90s python3 scripts/check-local-delivery.py target/x86_64-unknown-linux-musl/release/pressjet
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: pressjet-binary
-          path: target/x86_64-unknown-linux-musl/release/pressjet
-          retention-days: 3
+      - name: Run the static binary without any shared library
+        run: |
+          binary=target/x86_64-unknown-linux-musl/release/pressjet
+          if readelf -d "$binary" | grep -q NEEDED; then echo "$binary links shared libraries" >&2; exit 1; fi
+          "$binary" --version | grep -q '^pressjet '
+          "$binary" render spec/fixtures/invoice.document.json -o "$RUNNER_TEMP/test.pdf"
+          test "$(head -c 5 "$RUNNER_TEMP/test.pdf")" = '%PDF-'
 
   leases:
     name: Lease fidelity against Chromium
@@ -402,12 +425,12 @@ jobs:
       - run: pnpm build
       - run: pnpm test
         env:
-          PRESSJET_TEST_BINARY: ${{ github.workspace }}/target/static/release/pressjet
+          PRESSJET_TEST_BINARY: ${{ github.workspace }}/target/gnu/release/pressjet
       - name: Export from installed npm packages
         run: |
           stage=$(mktemp -d)
           version=$(node -p "require('./package.json').version")
-          node scripts/stage-renderer.mjs x64 "$version" "$GITHUB_WORKSPACE/target/static/release/pressjet" "$stage/renderer"
+          node scripts/stage-renderer.mjs x64 gnu "$version" "$GITHUB_WORKSPACE/target/gnu/release/pressjet" "$stage/renderer"
           npm pack --ignore-scripts --pack-destination "$stage" --silent
           cd "$stage"
           npm pack ./renderer --silent

@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Run at the tagged checkout with the two release binary archives in binaries/.
+# Run at the tagged checkout with the four release binary archives (x86_64 and aarch64, each as a
+# glibc build, *-unknown-linux-gnu, and a static build, *-unknown-linux-musl) in binaries/.
 set -euo pipefail
 tag=${1:?release tag}
 binaries=${2:?absolute binary archive directory}
@@ -12,22 +13,25 @@ python3 -m build --outdir "$assets" sdks/python
 version=${tag#v}
 py_version=${version/-beta./b}
 universal="$assets/pressjet-$py_version-py3-none-any.whl"
+renderers=()
 for arch in x64 arm64; do
   target=x86_64
   if [[ $arch == arm64 ]]; then target=aarch64; fi
-  name="pressjet-$tag-$target-unknown-linux-musl"
-  (cd "$binaries" && sha256sum --check "$name.tar.gz.sha256")
-  tar xzf "$binaries/$name.tar.gz" -C "$work"
-  node sdks/typescript/scripts/stage-renderer.mjs "$arch" "$version" "$work/$name/pressjet" "$work/$arch"
-  (cd "$work/$arch" && npm pack --ignore-scripts --pack-destination "$assets")
-  python3 scripts/package-python-wheel.py "$universal" "$target" "$work/$name/pressjet" "$assets"
+  for libc in gnu musl; do
+    name="pressjet-$tag-$target-unknown-linux-$libc"
+    (cd "$binaries" && sha256sum --check "$name.tar.gz.sha256")
+    tar xzf "$binaries/$name.tar.gz" -C "$work"
+    node sdks/typescript/scripts/stage-renderer.mjs "$arch" "$libc" "$version" "$work/$name/pressjet" "$work/$arch-$libc"
+    (cd "$work/$arch-$libc" && npm pack --ignore-scripts --pack-destination "$assets")
+    renderers+=("optionalDependencies.$(node -p 'require(process.argv[1]).name' "$work/$arch-$libc/package.json")=$version")
+    python3 scripts/package-python-wheel.py "$universal" "$target" "$libc" "$work/$name/pressjet" "$assets"
+  done
 done
 (cd sdks/typescript && pnpm install --frozen-lockfile && pnpm build)
 # Stage the publish manifest in a temporary directory, leaving the workspace lockfile intact.
 mkdir "$work/sdk"
 (cd sdks/typescript && npm pack --ignore-scripts --pack-destination "$work/sdk")
 tar xzf "$work/sdk/"*.tgz -C "$work/sdk"
-(cd "$work/sdk/package" && npm pkg set "optionalDependencies.pressjet-linux-x64=$version" \
-  "optionalDependencies.pressjet-linux-arm64=$version" && npm pack --ignore-scripts --pack-destination "$assets")
+(cd "$work/sdk/package" && npm pkg set "${renderers[@]}" && npm pack --ignore-scripts --pack-destination "$assets")
 git archive -o "$assets/pressjet-go-$tag.zip" "HEAD:sdks/go"
 git archive -o "$assets/pressjet-php-$tag.zip" "HEAD:sdks/php"

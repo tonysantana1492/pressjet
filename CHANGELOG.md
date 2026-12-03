@@ -45,6 +45,15 @@ All notable changes are listed here. The format follows
 
 ### Changed
 
+- Linux releases ship a glibc build (glibc 2.28 and later) of the `pressjet` binary as the default,
+  alongside the static musl build for Alpine and older systems: tarballs
+  `pressjet-<tag>-<arch>-unknown-linux-gnu.tar.gz` next to `…-unknown-linux-musl.tar.gz`. The npm
+  packages `pressjet-linux-x64` and `pressjet-linux-arm64` now carry the glibc build (`"libc":
+  ["glibc"]`); the static build moves to the new `pressjet-linux-x64-musl` and
+  `pressjet-linux-arm64-musl` (`"libc": ["musl"]`), and the SDK picks the one for the running C
+  library. The Python CLI wheels are tagged `manylinux_2_28` (glibc build) and `musllinux_1_2`
+  (static build) instead of one wheel with both tags. The glibc build renders about 1.4 times as
+  many one-page documents per second on one core (bench/perf/ALLOCATOR.md).
 - Decoded images are reused across documents rendered by the same API key; request fonts and
   images cached in a worker are kept apart per API key. `pressjet_engine` adds
   `with_cache_scope`, which keeps the process-wide caches of one caller apart from another's.

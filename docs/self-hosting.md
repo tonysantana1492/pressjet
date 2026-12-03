@@ -445,7 +445,12 @@ keys, and entries with `"signVerificationCodes": false`, get unsigned codes.
 
 ## Without Docker
 
-Release binaries are static Linux executables. Build one yourself with Rust 1.100+:
+Releases include Linux binaries for glibc 2.28+, and a static musl build for Alpine and older
+systems (`pressjet-<tag>-<arch>-unknown-linux-gnu.tar.gz` and `…-unknown-linux-musl.tar.gz`, for
+`x86_64` and `aarch64`). Prefer the glibc build where it runs: on one core it renders about 1.4
+times as many one-page documents per second as the static build
+([measurement](../bench/perf/ALLOCATOR.md#glibc-vs-static-musl)). Build one yourself with Rust
+1.100+:
 
 ```bash
 cargo build --release -p pressjet-server

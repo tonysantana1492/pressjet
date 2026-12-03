@@ -175,4 +175,95 @@ about 1.3 times as many one-page documents per second as the static musl server 
   instructions (mimalloc with eager arena commit off), together with passing that option to every
   process the server limits.
 - Shipping a glibc-linked binary (for example on a distroless `cc` base) instead of the static musl
-  one. This is a packaging decision outside this task, but it is where the measured gap is.
+  one. This is a packaging decision outside this task, but it is where the measured gap is. Done
+  in Task 19: see [glibc vs static musl](#glibc-vs-static-musl).
+
+## glibc vs static musl
+
+Plan 02 Task 19. Measured on 2026-12-03 at `34051ad` (same machine, CPU 2). **Decision: ship a glibc build as the
+default Linux binary**, next to the static musl build, which stays for Alpine and systems with a
+glibc older than 2.28. The Docker image was already a glibc build (`distroless/cc-debian13`).
+
+### Decision rule and result
+
+Adopt the glibc build only if, against the static musl binary (dlmalloc):
+
+| rule | measured | result |
+|---|---|---|
+| one-page invoice at least 10 % faster | HTTP, one client: **+42 %** documents/s (546 against 385), CPU per document 1.3 against 2.0–2.1 ms | passes |
+| `invoice-1650` `cpu_ms` at least 10 % lower | **−15 %** (72.5 against 85.4 ms; instructions −1.0 %) | passes |
+| no case's `peak_anon_kib` more than 10 % higher | worst **+5.9 %** (html-invoice-1, 8164 against 7712 KiB); invoice-6600 −23 %, html-invoice-8000 −11 % | passes |
+| every case renders under the worker's 512 MiB heap limit (`RLIMIT_DATA`, which glibc's thread arenas count against) | every case rendered in every pass, html-invoice-8000 included (332 MB anonymous peak) | passes |
+
+`html-invoice-1` takes about 1 ms per job, below what `cpu_ms` per job resolves on this machine
+(the five passes spread from 0.6 to 1.3 ms for glibc, 0.9 to 1.4 ms for musl); its instructions are
+5.7 % lower on glibc. The one-page rule is therefore judged on the HTTP throughput, which is what
+the 1.3× figure of the allocator measurement above came from.
+
+### Binaries
+
+- **glibc**: `scripts/build-binary.sh --gnu`: a release build of `pressjet-server` in
+  `quay.io/pypa/manylinux_2_28_x86_64:2026.12.01-1`
+  (`sha256:13fcfc34ebda190dc5781b8abef30bb4ebd41b947cc9e48af93a21ce73492fd4`; AlmaLinux 8,
+  glibc 2.28, gcc-toolset 14) with the Rust 1.100.1 toolchain of the local `rust:1.100` image.
+  Its newest glibc symbol version is `GLIBC_2.28`; it links libc, libm, libpthread, libdl and
+  libgcc_s. This is the build the release workflow ships (with the runner's 1.100 toolchain; the
+  aarch64 build uses `manylinux_2_28_aarch64:2026.12.01-1`,
+  `sha256:05d90f7f4d0ebc1992532a5da93eaf1e513356ce6c43eed885faf773e41583d5`).
+- **musl**: `scripts/build-binary.sh` (rust:1.100-alpine, static, dlmalloc), the shipped static
+  binary.
+
+Both run in the dev image (`pressjet-dev:1.100`, Debian trixie, glibc 2.41) for the measurement.
+
+### Worker results
+
+`bench/perf/allocator.py`, method as above, five passes, medians; the binaries' order rotates.
+
+```bash
+python3 bench/perf/allocator.py --passes 5 --out target/glibc/worker.json \
+  musl=target/glibc/musl-dlmalloc gnu=target/glibc/gnu-2.28
+```
+
+| case | musl `cpu_ms` | glibc `cpu_ms` | cpu | musl instr (M) | instr | musl `peak_anon` / `peak` (KiB) | glibc `peak_anon` / `peak` (KiB) | peak_anon |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| invoice-30 | 1.4 | 1.1 | −26 % | 12.3 | −1.2 % | 8596 / 23916 | 8532 / 25256 | −1 % |
+| invoice-330 | 14.1 | 11.6 | −18 % | 136.5 | −1.1 % | 16824 / 32316 | 17208 / 33912 | +2 % |
+| invoice-1650 | 85.4 | 72.5 | −15 % | 690.1 | −1.0 % | 48360 / 63556 | 48376 / 65120 | +0 % |
+| invoice-6600 | 415.7 | 384.1 | −8 % | 2801.8 | −1.3 % | 214052 / 229540 | 164740 / 181356 | −23 % |
+| report-12 | 2.9 | 2.5 | −14 % | 16.8 | −1.9 % | 8008 / 23200 | 8324 / 24880 | +4 % |
+| report-240 | 44.1 | 41.4 | −6 % | 270.5 | −2.2 % | 11440 / 26708 | 11724 / 28192 | +2 % |
+| html-invoice-1 | 1.0 | 1.0 | +0 % | 4.8 | −5.7 % | 7712 / 24124 | 8164 / 26028 | +6 % |
+| html-invoice-100 | 15.2 | 10.4 | −31 % | 108.6 | −7.7 % | 12352 / 28540 | 11728 / 29428 | −5 % |
+| html-invoice-500 | 92.6 | 69.4 | −25 % | 557.4 | −7.7 % | 34144 / 50548 | 32628 / 50408 | −4 % |
+| html-invoice-8000 | 1253.0 | 1029.5 | −18 % | 9049.3 | −7.7 % | 371888 / 388332 | 332228 / 350152 | −11 % |
+| invoice-logo-png | 5.3 | 3.6 | −32 % | 37.5 | −7.1 % | 9396 / 26104 | 9524 / 27524 | +1 % |
+
+`peak_kib` (VmHWM) is 1–8 % higher for glibc on the small cases because it includes the shared
+libraries' resident pages; `peak_anon_kib` leaves them out. The load average fell from about 10 to
+2.5 during the run; instructions and memory do not depend on it, `cpu_ms` does (invoice-1650's
+passes: 74–94 ms musl, 62–105 ms glibc).
+
+Before this run, `target/alloc-frames/` held job frames written before the job frame gained its
+cache scope (`afde13b`); `allocator.py` reuses frames that exist, so every job was refused. Delete
+that directory after a protocol change.
+
+### HTTP throughput (`bench/bench.py throughput --clients 1 4 16 --seconds 20`)
+
+Set up as above (one P-core, 1 GiB, one worker, cache off, client on the E-cores); two rounds per
+binary in the order musl, glibc, glibc, musl. Documents per second are the mean of the two rounds;
+latencies and CPU give the range over the two:
+
+| clients | musl documents/s | glibc documents/s | glibc / musl | musl p50 / p95 ms | glibc p50 / p95 ms | CPU ms per document, musl / glibc |
+|---:|---:|---:|---:|---:|---:|---:|
+| 1 | 384.7 | 545.9 | 1.42 | 2.3–2.4 / 3.4–3.5 | 1.6–1.7 / 2.5 | 2.0–2.1 / 1.3 |
+| 4 | 478.2 | 742.5 | 1.55 | 7.6–7.9 / 11.0–11.2 | 5.1 / 7.6–8.0 | 2.1 / 1.3–1.4 |
+| 16 | 477.6 | 713.8 | 1.49 | 31.0–31.9 / 46.1–47.1 | 20.9–21.4 / 31.4–33.2 | 2.1 / 1.4 |
+
+The gap is larger over HTTP than in the worker alone: the HTTP process is multi-threaded, and
+dlmalloc's single lock and musl's `memcpy`/`memset` (see `PROFILE-c05ade5.md`) cost it more there.
+
+### Fidelity
+
+Gate A against the glibc binary: every fixture has the same bytes as the goldens (recorded from
+the musl build), so musl's and glibc's `libm` give the same results for what the engine computes.
+Gate B (Chromium ratchet) passes with the glibc binary.

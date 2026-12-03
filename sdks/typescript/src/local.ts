@@ -2,6 +2,7 @@ import { parseJson, readCheck } from "./answers.js";
 import type { CheckResult } from "./types.js";
 import { execFile } from "node:child_process";
 import { DEFAULT_MAX_RESPONSE_BYTES, DEFAULT_TIMEOUT_MS, type DocumentInput } from "./client.js";
+import { rendererPackages, runsOnGlibc } from "./platform.js";
 
 export interface LocalRenderOptions {
   /** An executable to use instead of the packaged binary. Also configurable via PRESSJET_BINARY. */
@@ -13,9 +14,10 @@ export interface LocalRenderOptions {
 }
 
 export async function packagedBinary(): Promise<string | undefined> {
-  if (process.platform === "linux" && (process.arch === "x64" || process.arch === "arm64")) {
+  const glibc = process.platform === "linux" && runsOnGlibc();
+  for (const name of rendererPackages(process.platform, process.arch, glibc)) {
     try {
-      const renderer = await import(`pressjet-linux-${process.arch}`);
+      const renderer = await import(name);
       return renderer.default;
     } catch (error) {
       const code = (error as NodeJS.ErrnoException).code;

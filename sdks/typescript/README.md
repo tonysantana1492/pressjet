@@ -31,10 +31,14 @@ const invoice = document({ title: "Invoice 42" }, page({}, text({}, "Invoice 42"
 await writeFile("invoice-42.pdf", await renderLocal(invoice));
 ```
 
-For local rendering on Linux, also install the platform package from the same release:
+For local rendering on Linux, also install the platform package from the same release.
+`pressjet-linux-<arch>` needs glibc 2.28 or later; on Alpine or an older glibc, install the
+static `pressjet-linux-<arch>-musl` instead. From npm, `pressjet` lists both as optional
+dependencies, the package manager installs the one for your C library, and the SDK uses the glibc
+renderer when both are present and the C library is glibc.
 
 ```sh
-arch=$(node -p 'process.arch')
+arch=$(node -p 'process.arch')   # on Alpine: arch="$(node -p 'process.arch')-musl"
 npm install "$release/pressjet-linux-$arch-0.1.0-beta.7.tgz"
 ```
 
