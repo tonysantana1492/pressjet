@@ -12,7 +12,10 @@ export function createRenderer(module, { maxInputBytes = maxBytes } = {}) {
     throw new RangeError("maxInputBytes must be between 1 and 4194304");
   }
   if (!(module instanceof WebAssembly.Module)) throw new TypeError("Expected a compiled WebAssembly.Module");
-  const reusable = WebAssembly.Module.exports(module).some(({ name }) => name === "pressjet_render");
+  const exports = WebAssembly.Module.exports(module).map(({ name }) => name);
+  const reusable = exports.includes("pressjet_render");
+  // Reactors built before the inspect flag lack this export and read any non-zero flags as HTML.
+  const inspectable = reusable && exports.includes("pressjet_abi_version");
   let current;
 
   async function instantiate() {
@@ -23,7 +26,7 @@ export function createRenderer(module, { maxInputBytes = maxBytes } = {}) {
   }
 
   async function render(mode, request, inspect = false) {
-    if (inspect && !reusable) throw new Error("This engine module cannot inspect a render");
+    if (inspect && !inspectable) throw new Error("This engine module cannot inspect a render");
     const input = encoder.encode(JSON.stringify(request));
     if (input.length > maxInputBytes) throw new RangeError(`Render input exceeds ${maxInputBytes} bytes`);
     const output = new File([]);
@@ -54,8 +57,12 @@ export function createRenderer(module, { maxInputBytes = maxBytes } = {}) {
       const detail = decoder.decode(errors.data).trim();
       if (status !== 0) throw new Error(detail || "Pressjet render failed");
       if (!inspect) return { pdf: output.data, diagnostics: detail ? JSON.parse(detail) : [] };
-      const { diagnostics, inspection } = JSON.parse(detail);
-      return { pdf: output.data, diagnostics, inspection };
+      const report = detail ? JSON.parse(detail) : null;
+      const isObject = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
+      if (!isObject(report) || !isObject(report.inspection) || !Array.isArray(report.diagnostics)) {
+        throw new Error("The engine module returned no inspection report");
+      }
+      return { pdf: output.data, diagnostics: report.diagnostics, inspection: report.inspection };
     } catch (error) {
       if (current === pending) current = undefined;
       throw error;
@@ -71,12 +78,12 @@ export function createRenderer(module, { maxInputBytes = maxBytes } = {}) {
   }
   return {
     async renderDocument(layout, options) {
-      const { inspect, fields } = inspection(options);
+      const { inspect, fields } = inspection(options ?? {});
       return render("generate", { ...fields, version: 1, layout }, inspect);
     },
-    async renderHtml(html, options = {}) {
+    async renderHtml(html, options) {
       // `compile` refuses keys it does not know, so the inspection options stay out of the request.
-      const { inspect: wanted, pages, ...htmlOptions } = options;
+      const { inspect: wanted, pages, ...htmlOptions } = options ?? {};
       const { inspect, fields } = inspection({ inspect: wanted, pages });
       return render("html", { ...htmlOptions, ...fields, version: 1, html }, inspect);
     },

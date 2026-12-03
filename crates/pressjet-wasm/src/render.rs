@@ -52,11 +52,11 @@ pub fn render(html: bool, inspect: bool) -> Result<(), Box<dyn std::error::Error
     let pdf = if inspect {
         let options = InspectOptions { pages, html: sources };
         let inspected = pressjet_engine::inspect(&body, &limits, &options)?;
-        eprintln!("{}", json!({ "diagnostics": diagnostics, "inspection": inspected.inspection }));
+        report(&json!({ "diagnostics": diagnostics, "inspection": inspected.inspection }))?;
         inspected.pdf
     } else {
         if !diagnostics.is_empty() {
-            eprintln!("{}", Value::Array(diagnostics));
+            report(&Value::Array(diagnostics))?;
         }
         generate_request(&body, &limits)?
     };
@@ -64,6 +64,24 @@ pub fn render(html: bool, inspect: bool) -> Result<(), Box<dyn std::error::Error
     output.write_all(&pdf)?;
     output.flush()?;
     Ok(())
+}
+
+/// Writes `value` and a newline to stderr in one write. `eprintln!` would write each token on its
+/// own, and the browser's WASI shim copies the whole file on every write, which makes a large
+/// report quadratic.
+fn report(value: &Value) -> io::Result<()> {
+    let mut bytes = serde_json::to_vec(value)?;
+
+    bytes.push(b'\n');
+    write_error(&bytes)
+}
+
+/// Writes `bytes` to stderr in one write.
+pub fn write_error(bytes: &[u8]) -> io::Result<()> {
+    let mut stderr = io::stderr().lock();
+
+    stderr.write_all(bytes)?;
+    stderr.flush()
 }
 
 /// Removes `inspectPages` from the request and reads it as the first and last page to inspect.
@@ -96,6 +114,15 @@ mod tests {
         assert_eq!(inspect_pages(&mut request), Ok(Some((2, 3))));
         assert_eq!(request, json!({ "version": 1 }));
         assert_eq!(inspect_pages(&mut request), Ok(None));
+    }
+
+    #[test]
+    fn one_write_holds_the_bytes_eprintln_wrote() {
+        let value = json!([{ "code": "ignored_css", "message": "a \"quoted\" é", "n": 1.5 }]);
+        let mut bytes = serde_json::to_vec(&value).unwrap();
+
+        bytes.push(b'\n');
+        assert_eq!(bytes, format!("{value}\n").into_bytes());
     }
 
     #[test]

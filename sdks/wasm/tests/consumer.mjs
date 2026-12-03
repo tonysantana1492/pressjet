@@ -116,3 +116,36 @@ assert.equal(inspectedHtml.inspection.timings.phases[0].name, "htmlParse");
 assert.deepEqual(inspectedHtml.pdf, plainHtml.pdf);
 assert.deepEqual(inspectedHtml.diagnostics, plainHtml.diagnostics);
 console.log("The inspection of HTML carried its source lines and the same PDF");
+
+const nullHtml = await renderer.renderHtml("<p>Invoice 42</p>", null);
+assert.equal("inspection" in nullHtml, false);
+assert.deepEqual(nullHtml.pdf, direct.pdf);
+const nullDocument = await renderer.renderDocument(invoice, null);
+assert.equal("inspection" in nullDocument, false);
+assert.deepEqual(nullDocument.pdf, plainInvoice.pdf);
+console.log("Renders with null options kept their earlier result");
+
+// The guest writes the report in one piece: the WASI shim copies its whole file on every write.
+const rows = Array.from({ length: 3000 }, (_, index) =>
+  ({ type: "text", properties: { style: { fontSize: 8 } }, children: [`Row ${index}`] }));
+const long = { type: "document", properties: {}, children: [{ type: "page", properties: {}, children: rows }] };
+const started = performance.now();
+const longReport = await renderer.renderDocument(long, { inspect: true });
+const elapsed = performance.now() - started;
+const reportBytes = JSON.stringify(longReport.inspection).length;
+assert.ok(reportBytes >= 300_000, `report of ${reportBytes} bytes`);
+assert.ok(elapsed < 5000, `a report of ${reportBytes} bytes took ${Math.round(elapsed)} ms`);
+console.log(`A report of ${reportBytes} bytes took ${Math.round(elapsed)} ms`);
+
+// A reactor without the inspection marker reads flag 2 as HTML: the renderer refuses instead.
+const withoutMarker = new Uint8Array([
+  0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00,
+  0x01, 0x06, 0x01, 0x60, 0x01, 0x7f, 0x01, 0x7f,
+  0x03, 0x02, 0x01, 0x00,
+  0x07, 0x13, 0x01, 0x0f, ...new TextEncoder().encode("pressjet_render"), 0x00, 0x00,
+  0x0a, 0x06, 0x01, 0x04, 0x00, 0x20, 0x00, 0x0b,
+]);
+const older = createRenderer(await WebAssembly.compile(withoutMarker));
+await assert.rejects(older.renderHtml("<p>x</p>", { inspect: true }), /cannot inspect a render/);
+await assert.rejects(older.renderDocument(invoice, { inspect: true }), /cannot inspect a render/);
+console.log("An engine module without the inspection marker refuses to inspect");

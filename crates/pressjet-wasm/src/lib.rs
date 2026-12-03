@@ -13,6 +13,10 @@
 //! With it, stderr carries one JSON object, `{"diagnostics": [...], "inspection": {...}}`, the
 //! diagnostics being the HTML compiler's. On failure the call returns 1 and stderr carries the
 //! error. Earlier hosts pass 0 or 1, which keep their meaning.
+//!
+//! `pressjet_abi_version()` returns 2 for this ABI. Modules built before the inspect flag lack the
+//! export and read any non-zero flags as HTML, so a host asks for an inspection only when it is
+//! there.
 mod render;
 
 /// The request is an HTML request.
@@ -33,8 +37,15 @@ pub extern "C" fn pressjet_render(flags: u32) -> u32 {
     match result {
         Ok(()) => 0,
         Err(error) => {
-            eprintln!("{error}");
+            let _ = render::write_error(format!("{error}\n").as_bytes());
             1
         }
     }
+}
+
+/// The version of the `pressjet_render` ABI: 2 added the inspect flag (bit 1).
+#[allow(unsafe_code)]
+#[unsafe(no_mangle)]
+pub extern "C" fn pressjet_abi_version() -> u32 {
+    2
 }
