@@ -29,7 +29,7 @@ use crate::envelope::{
 };
 use crate::images::ImageAssets;
 use crate::inspect::Phase;
-use crate::layout::paginate::LaidPage;
+pub(crate) use crate::layout::paginate::LaidPage;
 use crate::layout::tree::{Node, PageSource};
 use crate::limits::Limits;
 
@@ -317,6 +317,36 @@ pub fn generate_with_resources(
 ) -> Result<Vec<u8>, String> {
     crate::fonts::with_font_catalog(Some(fonts), inline_fonts, || {
         generate_with_fonts(Some(layout), limits, Some(assets))
+    })
+}
+
+/// A render with what its inspection report needs: the laid-out pages, the pointer of each node
+/// by id, the checker's findings and the font catalog the render used.
+pub(crate) struct Rendered {
+    pub pdf: Vec<u8>,
+    pub pages: Vec<LaidPage>,
+    pub pointers: Vec<String>,
+    pub diagnostics: Vec<Value>,
+    pub fonts: Rc<crate::fonts::Fonts>,
+}
+
+/// Renders as [`generate`] does, with the same PDF and the same refusals, and keeps what the
+/// inspection report reads. The checker's findings never withhold the PDF here.
+pub(crate) fn generate_inspected(
+    layout: Option<&Value>,
+    fonts: Option<&Value>,
+    limits: &Limits,
+) -> Result<Rendered, String> {
+    crate::fonts::with_request_fonts(fonts, || {
+        let stamped = crate::verification::stamp(layout);
+        let layout = stamped.as_ref().or(layout);
+        let (mut document, pointers) =
+            crate::inspect::span(Phase::Build, || tree::build_with_pointers(layout, limits))?;
+        let laid = lay_out(std::mem::take(&mut document.pages), limits)?;
+        let diagnostics = check::diagnostics(layout, &laid, &pointers);
+        let pdf = paint_document(document, &laid, limits)?;
+
+        Ok(Rendered { pdf, pages: laid.pages, pointers, diagnostics, fonts: crate::fonts::fonts() })
     })
 }
 

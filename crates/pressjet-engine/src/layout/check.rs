@@ -661,13 +661,7 @@ fn ink(node: &Node, x: f32, y: f32) -> Rect {
 }
 
 fn kind_name(node: &Node) -> &'static str {
-    match node.kind {
-        Kind::Page => "page",
-        Kind::View => "view",
-        Kind::Text => "text",
-        Kind::Image => "image",
-        Kind::Barcode => "barcode",
-    }
+    node.kind.name()
 }
 
 /// The sides that pass an edge, as a phrase and as the details of a finding.
@@ -1305,6 +1299,34 @@ fn check_then<T>(
     })
 }
 
+/// Reports what is wrong with the request's layout before it is laid out.
+fn lint(root: &Value, report: &mut Report) {
+    let conformance = root.pointer("/properties/conformance");
+    let accessible = ["pdf-ua-2", "pdf-ua-1"].into_iter().find(|profile| {
+        conformance.is_some_and(|value| {
+            value.as_str() == Some(profile)
+                || value
+                    .as_array()
+                    .is_some_and(|names| names.iter().any(|name| name.as_str() == Some(profile)))
+        })
+    });
+
+    Lint { report, path: Vec::new(), accessible }.node(root, None, 0);
+}
+
+/// The findings [`check`] reports, for a layout already laid out as `laid`: those of the request
+/// itself, then those of the pages. `layout` is the stamped layout the pages were built from.
+pub(crate) fn diagnostics(layout: Option<&Value>, laid: &Laid, pointers: &[String]) -> Vec<Value> {
+    let mut report = Report::default();
+
+    if let Some(root) = layout {
+        lint(root, &mut report);
+    }
+    inspect(laid, pointers, None, &mut report);
+
+    report.diagnostics
+}
+
 fn check_with_fonts<T>(
     layout: Option<&Value>,
     limits: &Limits,
@@ -1322,17 +1344,7 @@ fn check_with_fonts<T>(
         return (report.finish(Vec::new()), None);
     };
 
-    let conformance = root.pointer("/properties/conformance");
-    let accessible = ["pdf-ua-2", "pdf-ua-1"].into_iter().find(|profile| {
-        conformance.is_some_and(|value| {
-            value.as_str() == Some(profile)
-                || value
-                    .as_array()
-                    .is_some_and(|names| names.iter().any(|name| name.as_str() == Some(profile)))
-        })
-    });
-
-    Lint { report: &mut report, path: Vec::new(), accessible }.node(root, None, 0);
+    lint(root, &mut report);
 
     if report.errors > 0 {
         return (report.finish(Vec::new()), None);

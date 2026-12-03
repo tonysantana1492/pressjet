@@ -143,6 +143,19 @@ pub enum Kind {
     Barcode,
 }
 
+impl Kind {
+    /// The name reports give the kind.
+    pub fn name(self) -> &'static str {
+        match self {
+            Kind::Page => "page",
+            Kind::View => "view",
+            Kind::Text => "text",
+            Kind::Image => "image",
+            Kind::Barcode => "barcode",
+        }
+    }
+}
+
 /// A barcode node's symbol, and how to encode it again when its value names the page or carries
 /// a verification signature.
 #[derive(Clone, Debug)]
@@ -192,7 +205,14 @@ pub struct Frame {
     pub height: f32,
     pub padding: [f32; 4],
     pub border: [f32; 4],
-    pub margin_bottom: f32,
+    /// The resolved margins, `[top, right, bottom, left]`.
+    pub margin: [f32; 4],
+}
+
+impl Frame {
+    pub fn margin_bottom(&self) -> f32 {
+        self.margin[BOTTOM]
+    }
 }
 
 /// Lines broken at one width, with the size they take.

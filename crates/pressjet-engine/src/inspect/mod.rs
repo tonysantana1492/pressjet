@@ -1,18 +1,27 @@
-//! Records what an inspected render did: how long each phase took, and later the box tree,
-//! fonts and page breaks. The recorder is thread-local and off unless [`record`] is running, so
-//! an ordinary render pays one flag check per span and its output does not change.
+//! Records what an inspected render did: how long each phase took, which fonts it used, and
+//! later its page breaks; `report` turns that and the laid-out pages into the report. The
+//! recorder is thread-local and off unless [`record`] is running, so an ordinary render pays one
+//! flag check per span and its output does not change.
 
 use std::cell::{Cell, RefCell};
 use std::time::Instant;
 
+mod report;
 #[cfg(test)]
 mod tests;
+
+pub(crate) use report::assemble;
+pub use report::{HtmlSources, InspectOptions, Inspected};
 
 /// A stage of a render, in the order a render runs them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum Phase {
+    // The HTML compiler measures these itself and hands them over in `HtmlSources`.
+    #[allow(dead_code)]
     HtmlParse,
+    #[allow(dead_code)]
     Css,
+    #[allow(dead_code)]
     HtmlBuild,
     Fonts,
     Images,
@@ -39,11 +48,28 @@ impl Phase {
     }
 }
 
-/// A font face the render used. Task 2 adds its fields.
-#[derive(Clone, Debug, Default, PartialEq)]
-pub(crate) struct FontUse {}
+/// Where a font face the render used came from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FontSource {
+    /// Compiled into the engine.
+    BuiltIn,
+    /// Installed by the deployment with `install_fonts`.
+    Installed,
+    /// Sent with the request, or from the caller's font catalog.
+    Request,
+}
+
+/// A font face the render set text in.
+#[derive(Clone, Debug, PartialEq)]
+pub struct FontUse {
+    pub family: String,
+    pub weight: f32,
+    pub italic: bool,
+    pub source: FontSource,
+}
 
 /// One page break and the reason for it. Task 3 adds its fields.
+#[allow(dead_code)]
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct BreakEntry {}
 
@@ -54,9 +80,12 @@ pub(crate) struct Recording {
     pub phases: Vec<(Phase, f64)>,
     /// Wall-clock milliseconds of the whole recorded call.
     pub total_ms: f64,
+    /// Each face shaping chose, once, in the order first used.
     pub fonts: Vec<FontUse>,
+    #[allow(dead_code)]
     pub breaks: Vec<BreakEntry>,
     /// Repeated nodes as (page, node id).
+    #[allow(dead_code)]
     pub repeated: Vec<(usize, u32)>,
 }
 
@@ -116,8 +145,26 @@ pub(crate) fn span<T>(phase: Phase, work: impl FnOnce() -> T) -> T {
     result
 }
 
+/// Records that text was set in a face, once per face. Callers check [`is_on`] first.
+pub(crate) fn note_font(family: &str, weight: f32, italic: bool, source: FontSource) {
+    STATE.with_borrow_mut(|state| {
+        let known = state.fonts.iter().any(|font| {
+            font.family == family
+                && font.weight == weight
+                && font.italic == italic
+                && font.source == source
+        });
+
+        if !known {
+            state.fonts.push(FontUse { family: family.to_owned(), weight, italic, source });
+        }
+    });
+}
+
 /// Switches the recorder on for `work` and off again when it returns or unwinds. A nested call is
-/// a programming error; in release builds it records into the outer recording.
+/// a programming error: in release builds it runs `work` and returns an empty `Recording`, while
+/// the outer call keeps recording. A panic caught inside `work` leaves the span accounting
+/// undefined.
 pub(crate) fn record<T>(work: impl FnOnce() -> T) -> (T, Recording) {
     debug_assert!(!is_on(), "inspect::record does not nest");
     if is_on() {

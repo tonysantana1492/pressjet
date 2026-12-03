@@ -510,7 +510,7 @@ fn assign(
             layout.padding.left,
         ],
         border: [layout.border.top, layout.border.right, layout.border.bottom, layout.border.left],
-        margin_bottom: layout.margin.bottom,
+        margin: [layout.margin.top, layout.margin.right, layout.margin.bottom, layout.margin.left],
     };
 
     node.measured = true;
@@ -545,7 +545,7 @@ fn assign(
         // The children left out follow the last one laid out, and nothing pulls them up.
         let last = node.children.iter().take(end).rev().find(|child| !child.style.absolute);
         let bottom = last
-            .map(|child| top + child.frame.top + child.frame.height + child.frame.margin_bottom);
+            .map(|child| top + child.frame.top + child.frame.height + child.frame.margin_bottom());
 
         if bottom.is_none_or(|bottom| bottom < reached.threshold) {
             reached.proven = false;
