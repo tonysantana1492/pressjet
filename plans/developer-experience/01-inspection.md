@@ -255,51 +255,79 @@ and WASM crate) pass them to the engine as plain data.
 
 ## Results
 
-Status: the off-gate holds; the on-cost and the size targets do not.
+Status after the final fix wave: the off-gate holds; the on-cost target is met for the native
+invoice (+24.6%) and missed for the HTML invoice (+28.3%, source map included); the uncompressed
+size target (3x the PDF) is still missed, but gzip-compressed the report is smaller than the PDF
+for every case.
 
-Machine: the development laptop (Intel i7-1265U, shared with other containers; load average 6 to 50
-during the runs). Wall time varied by up to 40% between passes of the same binary, so wall time
-cannot gate here; retired user-space instructions (the method of `bench/perf`) are the figure to
-trust. Base is `f8d018a` (the pre-phase engine), head is `feat/developer-experience` after Task 7's
-speed example change.
+Machine: the development laptop (Intel i7-1265U), shared with other containers (load average 18 to
+26 during the runs). Wall time varies too much there to gate, so the figure is retired user-space
+instructions per render, the method of `bench/perf`, which repeats to within 0.1%. Base is
+`f8d018a` (the engine before this phase), built in this worktree with `git checkout --detach` for
+Task 7; head is `feat/developer-experience` after the fix wave (`8c14389` and later, whose speed
+example compiles HTML cases with `compile_with_sources` and passes the `HtmlSources` when
+inspecting).
 
-Commands (the same `pressjet-dev:1.100` image and target directory; each binary copied out after its
-build):
+Commands (the `pressjet-dev:1.100` image; `$CACHE` is the shared cargo cache directory, mounted at
+`/cache`; each binary is copied out after its build):
 
 ```sh
-cargo build --release -p pressjet-engine --example speed
-docker run --rm -v $HOME/.cache/pressjet-signing-library:/cache pressjet-dev:1.100 \
-  /cache/speed-base --json --only <case>               # also speed-head, and speed-head --inspect
-docker run --rm --user 0 --cap-add PERFMON --cpuset-cpus 2 ... taskset -c 2 \
-  perf stat -x, -e cpu_core/instructions/u /cache/speed-head --runs 15 --only <case> --json
+cargo build --release -p pressjet-engine --example speed   # then cp target/release/examples/speed $CACHE/speed-head
+docker run --rm --user 0 --cap-add PERFMON --cap-add SYS_ADMIN --cpuset-cpus 2 -v $CACHE:/cache pressjet-dev:1.100 \
+  taskset -c 2 perf stat -x, -e cpu_core/instructions/u /cache/speed-head --runs 15 --only <case> --json [--inspect]
+docker run --rm -v $CACHE:/cache pressjet-dev:1.100 /cache/speed-head --inspect --runs 1 --save /cache/reports
 ```
 
-Instructions per render are the `--runs 15` count minus `--runs 0`, divided by 15.
+Instructions per render are the `--runs 15` count minus the `--runs 0` count, divided by 15. Memory
+is `peak_anon_kib` from the `--runs 15` line (one case per process), shown in MiB (KiB / 1024).
 
-| case | base | head | head vs base | `--inspect` | inspect vs head |
-| --- | --- | --- | --- | --- | --- |
-| invoice-30 | 12.16M | 12.15M | -0.09% | 18.72M | +54.1% |
-| invoice-330 | 135.78M | 135.65M | -0.09% | 206.85M | +52.5% |
-| invoice-1650 | 687.61M | 687.20M | -0.06% | 1042.83M | +51.8% |
-| invoice-6600 | 2786.19M | 2783.86M | -0.08% | 3947.84M | +41.8% |
-| report-12 | 17.19M | 17.19M | -0.01% | 19.81M | +15.3% |
-| report-240 | 278.46M | 278.47M | +0.00% | 328.37M | +17.9% |
-| html-invoice-1 | 5.47M | 5.42M | -1.02% | 6.59M | +21.7% |
-| html-invoice-100 | 118.21M | 118.14M | -0.06% | 165.92M | +40.4% |
-| html-invoice-500 | 602.68M | 602.77M | +0.02% | 838.91M | +39.2% |
-| html-invoice-8000 | 9747.75M | 9748.22M | +0.00% | 12192.82M | +25.1% |
-| invoice-logo-png | 49.38M | 49.37M | -0.02% | 64.01M | +29.7% |
+| case | base | head | head vs base | `--inspect` | inspect vs head | head anon MiB | inspect anon MiB | inspect anon vs head |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| invoice-30 | 12.15M | 12.14M | -0.10% | 15.18M | +25.1% | 8.0 | 8.1 | +0.9% |
+| invoice-330 | 135.47M | 135.48M | +0.00% | 168.74M | +24.6% | 16.5 | 17.4 | +5.6% |
+| invoice-1650 | 687.59M | 687.22M | -0.05% | 851.69M | +23.9% | 46.7 | 52.0 | +11.5% |
+| invoice-6600 | 2786.68M | 2784.17M | -0.09% | 3392.43M | +21.8% | 163.1 | 177.0 | +8.5% |
+| report-12 | 17.19M | 17.19M | -0.01% | 18.64M | +8.5% | 7.8 | 7.8 | +0.3% |
+| report-240 | 278.46M | 278.46M | +0.00% | 306.20M | +10.0% | 11.7 | 11.9 | +1.6% |
+| html-invoice-1 | 5.47M | 5.41M | -1.05% | 6.28M | +16.0% | 7.6 | 7.6 | +0.3% |
+| html-invoice-100 | 118.23M | 118.09M | -0.12% | 152.63M | +29.2% | 11.5 | 12.6 | +10.1% |
+| html-invoice-500 | 602.70M | 602.64M | -0.01% | 773.15M | +28.3% | 28.2 | 36.4 | +29.1% |
+| html-invoice-8000 | 9748.27M | 9746.15M | -0.02% | 12106.16M | +24.2% | 344.2 | 406.9 | +18.2% |
+| invoice-logo-png | 49.37M | 49.37M | -0.02% | 60.15M | +21.8% | 9.0 | 9.2 | +2.7% |
 
-- **Off-gate:** by instructions every case is within -1.02% to +0.02% of base. By wall time (3
-  interleaved runs of 15 renders each, medians) the cases ranged from -21% to +55% in both
-  directions, which is the machine's noise, not a signal; wall time could not confirm or refute
-  the 2% target.
-- **On-cost, native `invoice-330` (the native invoice closest to 500 rows):** +52.5% instructions
-  and +50% wall time (18.4 ms against 12.3 ms, consistent over three runs). Target: at most +25%.
-  Not met. `html-invoice-500` (exactly 500 rows, compile included) is +39.2% by instructions.
-- **Size:** the inspection JSON is 485,929 bytes against a 23,763-byte PDF for `invoice-330`
-  (20.5x), 1,374,102 against 50,992 for `html-invoice-500` (26.9x). Target: at most 3x. Not met.
-  It is below 3x only for `report-12`, `report-240`, `html-invoice-1` and `invoice-logo-png`, the
-  cases with few boxes per page; the table cases grow with their row count (20x at 6,600 rows).
-- `peak_anon_kib`: the largest increase with `--inspect` is +56% on `invoice-1650` (46.7 to 72.7
-  MiB); without it the head is at most 1.8% above base (`invoice-330`) and lower on the HTML cases.
+| case | report bytes | PDF bytes | report / PDF | gzip bytes | gzip / PDF | boxes | bytes per box | gzip bytes per box |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| invoice-30 | 21,234 | 7,829 | 2.71x | 2,173 | 0.28x | 126 | 168.5 | 17.2 |
+| invoice-330 | 226,884 | 23,763 | 9.55x | 17,149 | 0.72x | 1,386 | 163.7 | 12.4 |
+| invoice-1650 | 1,142,108 | 93,677 | 12.19x | 76,548 | 0.82x | 6,924 | 164.9 | 11.1 |
+| invoice-6600 | 3,348,495 | 356,267 | 9.40x | 217,592 | 0.61x | 20,000 (cap) | 167.4 | 10.9 |
+| report-12 | 7,122 | 14,594 | 0.49x | 1,172 | 0.08x | 40 | 178.1 | 29.3 |
+| report-240 | 130,974 | 101,745 | 1.29x | 10,235 | 0.10x | 784 | 167.1 | 13.1 |
+| html-invoice-1 | 4,682 | 8,422 | 0.56x | 926 | 0.11x | 16 | 292.6 | 57.9 |
+| html-invoice-100 | 155,909 | 16,943 | 9.20x | 11,666 | 0.69x | 727 | 214.5 | 16.0 |
+| html-invoice-500 | 776,918 | 50,992 | 15.24x | 48,259 | 0.95x | 3,626 | 214.3 | 13.3 |
+| html-invoice-8000 | 4,393,244 | 684,833 | 6.42x | 255,854 | 0.37x | 20,000 (cap) | 219.7 | 12.8 |
+| invoice-logo-png | 48,776 | 56,598 | 0.86x | 4,364 | 0.08x | 221 | 220.7 | 19.7 |
+
+Gzip is Python's `gzip.compress` at level 6. Bytes per box divide the whole report, tables and
+diagnostics included, by the boxes listed.
+
+- **Off-gate:** every case is within -1.05% to +0.00% of base by instructions. Target: within ±2%.
+  Met. (`html-invoice-1` at -1.05% was -1.02% in Task 7's run as well.)
+- **On-cost, instructions:** `invoice-330` +24.6% (Task 7: +52.5%); `html-invoice-500` +28.3%
+  with the source map now included (Task 7: +39.2% without it). Target: at most +25%. Met for the
+  native invoice, by a small margin; missed by 3.3 points for the HTML invoice, where recording and
+  reporting the source map (a pointer, line and tag per node) is the extra work.
+- **On-cost, memory:** `invoice-330` +5.6% anon peak (16.5 to 17.4 MiB); `html-invoice-500`
+  +29.1% (28.2 to 36.4 MiB). Task 7 measured +56% on `invoice-1650` (46.7 to 72.7 MiB); it is now
+  +11.5% (46.7 to 52.0 MiB).
+- **Size:** `invoice-330` is 226,884 bytes (Task 7: 485,929), 9.55x the PDF uncompressed and 0.72x
+  gzip-compressed; `html-invoice-500` is 776,918 bytes (Task 7: 1,374,102), 15.2x uncompressed and
+  0.95x compressed. Target: at most 3x uncompressed. Not met, and Ruling Q records that the PDF is
+  Flate-compressed, so the gzip ratio and bytes per box (about 165 for native invoices, 215 for
+  HTML, 11 to 13 compressed) are the figures to track. The `nodes` table is 37% to 46% of a report:
+  pointers are long and every listed node has one.
+- `nodes` as an object costs 4% to 15% more than an array indexed by id would in a full report
+  (84,936 against 76,768 bytes for `invoice-330`), and less when ids are sparse
+  (`html-invoice-8000`, with the box cap: 2,008,842 against 2,045,934). It stays an object so a page
+  range does not write a `null` for every id it skips.
