@@ -1,6 +1,6 @@
 use pressjet::{
-    Accessibility, Error, Html, Identity, Operation, RedactionError, Renderer, Signature, Signer, StampError,
-    StampRequest, signing::Envelope,
+    Accessibility, Error, Html, Identity, Operation, RedactionError, Renderer, Signature, Signer,
+    StampError, StampRequest, signing::Envelope,
 };
 use serde_json::json;
 
@@ -318,6 +318,7 @@ fn the_signing_wrappers_apply_the_input_budget() {
     assert!(matches!(
         small.prepare_signing_template(&input, &keys),
         Err(Error::InputBudgetExceeded)
+    ));
 }
 
 #[test]

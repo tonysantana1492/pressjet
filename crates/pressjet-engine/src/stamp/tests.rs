@@ -422,7 +422,9 @@ fn refuses_page_content_it_cannot_read() {
             let page = page_id(doc);
             doc.get_dictionary_mut(page).unwrap().set("Contents", contents);
         }),
-        build(0, 1.0, |doc, _| with_content(doc, &b"n\n".repeat(paint::MAX_CONTENT_OPERATORS + 1))),
+        build(0, 1.0, |doc, _| {
+            with_content(doc, &b"n\n".repeat(crate::page_paint::MAX_CONTENT_OPERATORS + 1))
+        }),
     ];
     for pdf in pdfs {
         assert_eq!(

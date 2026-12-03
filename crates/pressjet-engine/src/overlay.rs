@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 use crate::layout::tree::PAGE_SIDE;
 use crate::limits::Limits;
 use crate::merge::{inherited, load, references};
-use crate::page_paint::{PaintError, Placement, paint_page};
+use crate::page_paint::{PaintError, Placement, open_saves, paint_page};
 
 const MARK_KEYS: [&str; 6] = ["pages", "x", "y", "width", "height", "content"];
 /// A layout page measures at least this many points on each side.
@@ -66,6 +66,9 @@ pub fn overlay_pdf(
 ) -> Result<Vec<u8>, String> {
     let marks = read_marks(marks, limits)?;
     let mut document = load(pdf)?;
+    if document.encryption_state.is_some() || document.xref_recovery.is_some() {
+        return Err("Invalid PDF".into());
+    }
     if crate::pdf_signature::protected_by_signature(&document) {
         return Err("Overlays require unsigned PDFs".into());
     }
@@ -106,17 +109,20 @@ pub fn overlay_pdf(
 
     let stamps = render(&stamp_layout(&marks, archival.is_some())).map_err(point_at_marks)?;
     let forms = carry_forms(&mut document, &stamps, &marks)?;
-    let mut placements: BTreeMap<u32, Vec<Placement>> = BTreeMap::new();
+    let mut placements: BTreeMap<u32, (Shown, Vec<Placement>)> = BTreeMap::new();
 
     for (mark, form) in marks.iter().zip(forms) {
-        let numbers: Vec<u32> =
-            mark.pages.clone().unwrap_or_else(|| pages.keys().copied().collect());
+        let all = if mark.pages.is_none() { pages.len() } else { 0 };
+        let numbers = mark.pages.iter().flatten().chain(pages.keys().take(all));
 
-        for number in numbers {
-            let matrix = placement(&shown(&document, pages[&number]), mark);
+        for &number in numbers {
+            let (geometry, list) = placements
+                .entry(number)
+                .or_insert_with(|| (shown(&document, pages[&number]), Vec::new()));
+            let matrix = placement(geometry, mark);
             let artifact = Operation::new("BMC", vec![Object::Name(b"Artifact".to_vec())]);
 
-            placements.entry(number).or_default().push(Placement {
+            list.push(Placement {
                 appearance: Object::Reference(form),
                 matrix,
                 marked: Some(artifact),
@@ -124,11 +130,13 @@ pub fn overlay_pdf(
         }
     }
 
-    for (number, list) in placements {
-        paint_page(&mut document, pages[&number], "PressjetMark", list).map_err(
+    for (number, (_, list)) in placements {
+        let page = pages[&number];
+        let saves = open_saves(&document, page).map_err(|_| "Invalid PDF page content")?;
+        paint_page(&mut document, page, "PressjetMark", saves, list).map_err(
             |error| match error {
                 PaintError::Write => "The PDF could not be written",
-                PaintError::Page | PaintError::Reference => "Invalid PDF",
+                PaintError::Page | PaintError::Reference | PaintError::Content => "Invalid PDF",
             },
         )?;
     }
@@ -512,7 +520,7 @@ fn placement(page: &Shown, mark: &Mark) -> [f32; 6] {
 #[cfg(test)]
 mod tests {
     use lopdf::content::Content;
-    use lopdf::{Document, Object, dictionary};
+    use lopdf::{Dictionary, Document, Object, Stream, dictionary};
     use serde_json::{Value, json};
 
     use super::{
@@ -729,6 +737,28 @@ mod tests {
             overlay(&bytes, &mark(json!({}))).unwrap_err(),
             "Overlays require unsigned PDFs"
         );
+    }
+
+    #[test]
+    fn restores_the_graphics_state_before_painting_marks() {
+        let mut document = Document::load_mem(&sample(1)).unwrap();
+        let page = document.get_pages()[&1];
+        let saves =
+            document.add_object(Stream::new(Dictionary::new(), b"q q 1 0 0 1 20 20 cm\n".to_vec()));
+        let contents: Vec<Object> = std::iter::once(saves)
+            .chain(document.get_page_contents(page))
+            .map(Object::Reference)
+            .collect();
+        document.get_dictionary_mut(page).unwrap().set("Contents", contents);
+        let mut input = Vec::new();
+        document.save_to(&mut input).unwrap();
+        let marks =
+            json!([{ "pages": "all", "width": 80, "height": 40, "content": text("Draft") }]);
+        let output = Document::load_mem(&overlay(&input, &marks).unwrap()).unwrap();
+        let streams = output.get_page_contents(output.get_pages()[&1]);
+        let suffix = output.get_object(*streams.last().unwrap()).unwrap().as_stream().unwrap();
+        let operations = Content::decode(&suffix.content).unwrap().operations;
+        assert_eq!(operations.iter().take_while(|op| op.operator == "Q").count(), 3);
     }
 
     #[test]

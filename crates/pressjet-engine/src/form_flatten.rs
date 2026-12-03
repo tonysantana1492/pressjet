@@ -178,11 +178,11 @@ fn paint_page(document: &mut Document, page: ObjectId, appearances: Vec<Paint>) 
             }),
         })
         .collect();
-    page_paint::paint_page(document, page, "PressjetWidget", placements).map_err(
-        |error| match error {
-            PaintError::Page => FormError::InvalidPdf,
+    page_paint::paint_page(document, page, "PressjetWidget", 0, placements).map_err(|error| {
+        match error {
+            PaintError::Page | PaintError::Content => FormError::InvalidPdf,
             PaintError::Reference => FormError::InvalidForm,
             PaintError::Write => FormError::WriteFailed,
-        },
-    )
+        }
+    })
 }

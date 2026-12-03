@@ -4,19 +4,11 @@
 use std::collections::HashSet;
 use std::fmt::Write;
 
-use lopdf::content::Content;
 use lopdf::{Dictionary, Document, Object, ObjectId, Stream, dictionary};
 
 use super::StampError;
 use super::source::Page;
-
-/// The most operators read from one page's content while looking for saves it leaves open.
-pub(super) const MAX_CONTENT_OPERATORS: usize = 1_000_000;
-/// The most decoded bytes read from one page's content for the same reason.
-const MAX_CONTENT_BYTES: usize = 32 << 20;
-/// Appended after the page's content: lopdf's parser stops quietly at a token it cannot read,
-/// so the content was read to its end only when this operator comes out last.
-const END_OF_CONTENT: &str = "PressjetEndOfContent";
+use crate::page_paint::open_saves;
 
 /// A Form XObject with BBox [0 0 width height] and its own Resources, in a y-up space.
 pub(super) fn form(
@@ -128,7 +120,9 @@ pub(super) fn append(
     let mut next_name = 0;
     // Close the saves the content leaves open, then the one opened before it.
     let mut suffix = String::from("\n");
-    suffix.push_str(&"Q\n".repeat(open_saves(document, page)? + 1));
+    suffix.push_str(
+        &"Q\n".repeat(open_saves(document, page).map_err(|_| StampError::UnsupportedPage)? + 1),
+    );
     suffix.push_str("/Artifact BMC\n");
     for &(form, matrix) in forms {
         let name = loop {
@@ -158,43 +152,6 @@ pub(super) fn append(
     page.set("Resources", resources);
     page.set("Contents", streams);
     Ok(())
-}
-
-/// How many `q` the page's content leaves without their `Q`, its streams read joined as a viewer
-/// reads them. A `Q` with nothing of the page's to restore is refused: a viewer ignores it on the
-/// bare page, but inside the stamp's `q` it would restore that save and the page would draw
-/// differently from its preview.
-fn open_saves(document: &Document, page: ObjectId) -> Result<usize, StampError> {
-    let mut content = Vec::new();
-    for id in document.get_page_contents(page) {
-        let Ok(stream) = document.get_object(id).and_then(Object::as_stream) else { continue };
-        let remaining = MAX_CONTENT_BYTES.saturating_sub(content.len());
-        let data = stream
-            .decompressed_content_with_limit(remaining)
-            .map_err(|_| StampError::UnsupportedPage)?;
-        content.extend(data);
-        content.push(b'\n');
-    }
-    content.extend_from_slice(END_OF_CONTENT.as_bytes());
-    content.push(b'\n');
-    let mut depth = 0usize;
-    let mut last = None;
-    for (count, operation) in Content::decode_iter(&content).enumerate() {
-        if count > MAX_CONTENT_OPERATORS {
-            return Err(StampError::UnsupportedPage);
-        }
-        let operation = operation.map_err(|_| StampError::UnsupportedPage)?;
-        match operation.operator.as_str() {
-            "q" => depth += 1,
-            "Q" => depth = depth.checked_sub(1).ok_or(StampError::UnsupportedPage)?,
-            _ => {}
-        }
-        last = Some(operation.operator);
-    }
-    if last.as_deref() != Some(END_OF_CONTENT) {
-        return Err(StampError::UnsupportedPage);
-    }
-    Ok(depth)
 }
 
 /// local (u, v) y-up inside a box at reader (x, y) of height h → page user space.
