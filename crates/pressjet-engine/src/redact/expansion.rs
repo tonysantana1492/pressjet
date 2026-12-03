@@ -8,10 +8,18 @@
 //! the pattern cell's cost for every paint, and the largest glyph procedure's cost for every
 //! shown byte, that follow in the stream and in the forms it draws afterwards. A shown byte counts
 //! as one paint plus the most paints any Type 3 glyph of the document makes, wherever its font is
-//! selected. Every image drawn in any of these contexts is measured, and refused past the
-//! per-image limit, and the pixels of all drawings together are bounded. Costs are memoised per
-//! stream and resource dictionary, so the walk visits each pair once, and a cycle is refused,
-//! since the interpreter would expand it to its nesting limit.
+//! selected, found as a fixpoint so that glyphs showing text in other Type 3 fonts count theirs.
+//! Every image drawn in any of these contexts is measured, and refused past the per-image limit,
+//! and the pixels of all drawings together are bounded.
+//!
+//! Functions are costed per evaluation (calculator operators, sampled-table corners, stitched
+//! parts) and refused past fixed limits. Evaluations the interpreter makes per use (the 256-entry
+//! tables of Separation colour spaces and transfer functions) or per pixel (DeviceN images,
+//! shadings) are counted as function operations. Shadings drawn where the measuring pass sees
+//! them are charged there by their device area; in pattern cells, soft masks and Type 3 glyphs,
+//! which only the rasterizer interprets, they are charged here for the largest page area.
+//! Costs are memoised per stream, resource dictionary and context, so the walk visits each once,
+//! and a cycle is refused, since the interpreter would expand it to its nesting limit.
 
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
@@ -34,10 +42,32 @@ const MAX_SCOPES: usize = 65_536;
 const MAX_STREAM_BYTES: usize = 64 * 1024 * 1024;
 /// Tile copies counted per axis at most, so the product stays finite.
 const MAX_COPIES: f64 = 1_000_000.0;
-/// Nesting followed while looking for Type 3 fonts inside one object.
+/// Nesting followed while looking for fonts, functions, colour spaces and shadings in one object.
 const MAX_OBJECT_DEPTH: u8 = 32;
+/// Operators (with their operands) one PostScript calculator function may hold. Tint transforms
+/// written by layout programs hold tens.
+pub(super) const MAX_CALCULATOR_OPERATORS: u64 = 1_024;
+/// Work one evaluation of any function may take: calculator operators, sampled-table corners
+/// times their inputs and outputs, stitched parts.
+const MAX_FUNCTION_COST: u64 = 4_096;
+/// Values one sampled function's table may hold.
+const MAX_FUNCTION_SAMPLES: u64 = 1 << 20;
+/// Functions nested inside one function at most.
+const MAX_FUNCTION_DEPTH: u8 = 8;
+/// Function operations one redaction may run per pass outside the measuring pass's view: about
+/// 1.3 seconds of calculator operators, as the measuring pass's work budget allows.
+pub(super) const MAX_FUNCTION_OPERATIONS: u64 = 1 << 30;
+/// The device pixels of the largest page: 2 000 pt at two pixels per point, squared.
+const PAGE_PIXELS: u64 = 4_000 * 4_000;
+/// Entries of the tables the interpreter builds for Separation colour spaces and transfer
+/// functions, each one evaluation.
+const TABLE_ENTRIES: u64 = 256;
+/// Most paints one Type 3 glyph may make, the glyphs of the text it shows included.
+pub(super) const MAX_GLYPH_PAINTS: u64 = 4_096;
+/// Rounds of the glyph paint fixpoint at most: one per level of glyphs showing text.
+const MAX_GLYPH_ROUNDS: usize = 8;
 
-const PAINTS: &[&str] = &["f", "F", "f*", "B", "B*", "b", "b*", "S", "s", "sh"];
+const PAINTS: &[&str] = &["f", "F", "f*", "B", "B*", "b", "b*", "S", "s"];
 
 /// What a content stream does, in order, as far as the bound needs.
 enum Event {
@@ -51,6 +81,8 @@ enum Event {
     State(Vec<u8>),
     /// An inline image and the pixels it decodes to, if they can be told.
     Inline(Option<u64>),
+    /// A shading painted by `sh`, which is also a paint.
+    Shading(Vec<u8>),
 }
 
 #[derive(Default)]
@@ -70,6 +102,8 @@ struct Cost {
     paints: u64,
     text: u64,
     pixels: u64,
+    /// Function operations: evaluations times the cost of each.
+    evaluations: u64,
 }
 
 /// What interpreting every page once would cost.
@@ -77,6 +111,37 @@ struct Cost {
 pub(super) struct Totals {
     pub(super) operators: u64,
     pub(super) pixels: u64,
+    pub(super) evaluations: u64,
+    /// The most function operations one device pixel of any shading in the document takes.
+    pub(super) shading_sample: u64,
+    /// The most paints one Type 3 glyph makes.
+    pub(super) glyph_paints: u64,
+}
+
+/// The function operations a colour space takes: once per use, to fill a table, and per pixel.
+#[derive(Clone, Copy, Default)]
+struct Tint {
+    per_use: u64,
+    per_pixel: u64,
+}
+
+impl Tint {
+    fn max(self, other: Tint) -> Tint {
+        Tint {
+            per_use: self.per_use.max(other.per_use),
+            per_pixel: self.per_pixel.max(other.per_pixel),
+        }
+    }
+}
+
+/// What the document holds that is costed on its own: Type 3 fonts, functions, colour spaces
+/// with tint transforms, and shadings.
+#[derive(Default)]
+struct Found<'d> {
+    fonts: Vec<&'d Dictionary>,
+    functions: Vec<&'d Object>,
+    spaces: Vec<&'d Object>,
+    shadings: Vec<&'d Dictionary>,
 }
 
 /// A resource dictionary, identified by its place in the parsed document.
@@ -92,22 +157,30 @@ struct Walker<'d> {
     empty: &'d Dictionary,
     /// The most paints one Type 3 glyph of the document makes.
     glyph_paints: u64,
+    /// The most a colour space of the document takes, for images whose colour space is a name.
+    largest_tint: Tint,
+    /// Whether the streams being costed are ones only the rasterizer interprets.
+    hidden: bool,
     summaries: HashMap<ObjectId, Rc<Summary>>,
-    costs: HashMap<(ObjectId, usize), Cost>,
+    costs: HashMap<(ObjectId, usize, bool), Cost>,
     glyphs: HashMap<(usize, usize), Cost>,
     images: HashMap<ObjectId, u64>,
-    active: HashSet<(ObjectId, usize)>,
+    functions: HashMap<usize, u64>,
+    active: HashSet<(ObjectId, usize, bool)>,
 }
 
 /// Refuses a document whose pages would interpret more than [`MAX_OPERATORS`] operators or draw
 /// more than [`MAX_DOCUMENT_PIXELS`] image pixels, or that draws an image past the per-image
 /// limit anywhere.
-pub(super) fn check(document: &Document, deadline: &Deadline) -> Result<()> {
+pub(super) fn check(document: &Document, deadline: &Deadline) -> Result<Totals> {
     let totals = totals(document, deadline)?;
-    if totals.operators > MAX_OPERATORS || totals.pixels > MAX_DOCUMENT_PIXELS {
+    if totals.operators > MAX_OPERATORS
+        || totals.pixels > MAX_DOCUMENT_PIXELS
+        || totals.evaluations > MAX_FUNCTION_OPERATIONS
+    {
         return Err(RedactionError::LimitExceeded);
     }
-    Ok(())
+    Ok(totals)
 }
 
 /// The expanded cost of every page together.
@@ -118,22 +191,42 @@ pub(super) fn totals(document: &Document, deadline: &Deadline) -> Result<Totals>
         deadline,
         empty: &empty,
         glyph_paints: 0,
+        largest_tint: Tint::default(),
+        hidden: false,
         summaries: HashMap::new(),
         costs: HashMap::new(),
         glyphs: HashMap::new(),
         images: HashMap::new(),
+        functions: HashMap::new(),
         active: HashSet::new(),
     };
-    walker.glyph_paints = walker.type3_fonts()?;
-    // Costs found before the glyph paints were known count text with none.
-    walker.costs.clear();
-    walker.glyphs.clear();
+    let mut found = Found::default();
+    for object in document.objects.values() {
+        collect(object, 0, &mut found);
+    }
+    // Every function is costed, and refused past the limits, whether or not it is used.
+    for function in &found.functions {
+        walker.function_cost(function, 0)?;
+    }
+    for space in &found.spaces {
+        walker.largest_tint = walker.largest_tint.max(walker.tint(space, walker.empty, 0)?);
+    }
     let mut totals = Totals::default();
+    for shading in &found.shadings {
+        let (_, sample) = walker.shading(shading, walker.empty)?;
+        totals.shading_sample = totals.shading_sample.max(sample);
+    }
+    totals.glyph_paints = walker.glyph_paints(&found.fonts)?;
+    walker.glyph_paints = totals.glyph_paints;
     for page in document.get_pages().into_values() {
         let cost = walker.page(page)?;
         add(&mut totals.operators, cost.operators);
         add(&mut totals.pixels, cost.pixels);
-        if totals.operators > MAX_OPERATORS || totals.pixels > MAX_DOCUMENT_PIXELS {
+        add(&mut totals.evaluations, cost.evaluations);
+        if totals.operators > MAX_OPERATORS
+            || totals.pixels > MAX_DOCUMENT_PIXELS
+            || totals.evaluations > MAX_FUNCTION_OPERATIONS
+        {
             break;
         }
     }
@@ -153,11 +246,12 @@ impl Cost {
     fn charge(&mut self, other: Cost, times: u64) {
         add(&mut self.operators, other.operators.saturating_mul(times));
         add(&mut self.pixels, other.pixels.saturating_mul(times));
+        add(&mut self.evaluations, other.evaluations.saturating_mul(times));
     }
 }
 
-/// Collects the Type 3 font dictionaries in an object, without following references.
-fn collect_type3<'d>(object: &'d Object, depth: u8, fonts: &mut Vec<&'d Dictionary>) {
+/// Collects what is costed on its own in an object, without following references.
+fn collect<'d>(object: &'d Object, depth: u8, found: &mut Found<'d>) {
     if depth > MAX_OBJECT_DEPTH {
         return;
     }
@@ -165,19 +259,51 @@ fn collect_type3<'d>(object: &'d Object, depth: u8, fonts: &mut Vec<&'d Dictiona
         Object::Dictionary(dictionary) => dictionary,
         Object::Stream(stream) => &stream.dict,
         Object::Array(items) => {
+            let kind = items.first().and_then(name);
+            if matches!(kind, Some(b"Separation" | b"DeviceN" | b"Indexed")) {
+                found.spaces.push(object);
+            }
             for item in items {
-                collect_type3(item, depth + 1, fonts);
+                collect(item, depth + 1, found);
             }
             return;
         }
         _ => return,
     };
     if dictionary.get(b"Subtype").ok().and_then(name) == Some(b"Type3") {
-        fonts.push(dictionary);
+        found.fonts.push(dictionary);
+    }
+    if dictionary.has(b"FunctionType") {
+        found.functions.push(object);
+    }
+    if dictionary.has(b"ShadingType") {
+        found.shadings.push(dictionary);
     }
     for (_, value) in dictionary.iter() {
-        collect_type3(value, depth + 1, fonts);
+        collect(value, depth + 1, found);
     }
+}
+
+/// The operators and operands of a PostScript calculator function.
+fn calculator_operators(program: &[u8]) -> u64 {
+    let mut count = 0u64;
+    let mut comment = false;
+    let mut token = false;
+    for byte in program {
+        match byte {
+            b'%' => comment = true,
+            b'\n' | b'\r' if comment => comment = false,
+            _ if comment => {}
+            b'{' | b'}' | b' ' | b'\t' | b'\n' | b'\r' | b'\x0c' | b'\0' => token = false,
+            _ => {
+                if !token {
+                    count += 1;
+                }
+                token = true;
+            }
+        }
+    }
+    count
 }
 
 /// The pixels a stored image decodes to, by the same rule as the measuring pass; `None` when
@@ -285,17 +411,184 @@ impl<'d> Walker<'d> {
         self.own(child).unwrap_or(parent)
     }
 
-    /// Checks every Type 3 font of the document and returns the most paints one glyph makes.
-    fn type3_fonts(&mut self) -> Result<u64> {
-        let mut fonts = Vec::new();
-        for object in self.document.objects.values() {
-            collect_type3(object, 0, &mut fonts);
+    /// The most paints one glyph of any Type 3 font makes, where a glyph that shows text counts
+    /// each byte as one paint plus that most: found by rounds until it no longer grows. A font
+    /// whose glyphs show text in itself is refused as a cycle; one that still grows after
+    /// [`MAX_GLYPH_ROUNDS`] rounds, or makes more than [`MAX_GLYPH_PAINTS`], is refused.
+    fn glyph_paints(&mut self, fonts: &[&'d Dictionary]) -> Result<u64> {
+        let mut paints = 0;
+        for _ in 0..MAX_GLYPH_ROUNDS {
+            self.glyph_paints = paints;
+            self.costs.clear();
+            self.glyphs.clear();
+            let mut largest = 0;
+            for font in fonts {
+                largest = largest.max(self.glyph_of(font, self.empty)?.paints);
+            }
+            if largest > MAX_GLYPH_PAINTS {
+                return Err(RedactionError::LimitExceeded);
+            }
+            if largest == paints {
+                // Costs found in the rounds count text with fewer paints than they have.
+                self.costs.clear();
+                self.glyphs.clear();
+                return Ok(paints);
+            }
+            paints = largest;
         }
-        let mut largest = 0;
-        for font in fonts {
-            largest = largest.max(self.glyph_of(font, self.empty)?.paints);
+        Err(RedactionError::LimitExceeded)
+    }
+
+    /// The work of one evaluation of a function, refused past the limits.
+    fn function_cost(&mut self, function: &'d Object, depth: u8) -> Result<u64> {
+        if depth > MAX_FUNCTION_DEPTH {
+            return Err(RedactionError::LimitExceeded);
         }
-        Ok(largest)
+        let Some(resolved) = self.resolve(function) else { return Ok(0) };
+        let key = std::ptr::from_ref(resolved) as usize;
+        if let Some(cost) = self.functions.get(&key) {
+            return Ok(*cost);
+        }
+        let (dictionary, stream) = match resolved {
+            // A function per output, each evaluated.
+            Object::Array(parts) => {
+                let mut total = 0u64;
+                for part in parts {
+                    add(&mut total, self.function_cost(part, depth + 1)?);
+                }
+                return Ok(total);
+            }
+            Object::Dictionary(dictionary) => (dictionary, None),
+            Object::Stream(stream) => (&stream.dict, Some(stream)),
+            _ => return Ok(0),
+        };
+        let numbers = |key: &[u8]| -> Vec<u64> {
+            dictionary
+                .get(key)
+                .ok()
+                .and_then(|value| self.resolve(value))
+                .and_then(|value| value.as_array().ok())
+                .map(|items| {
+                    items.iter().map(|item| item.as_i64().map_or(1, |n| n.max(0) as u64)).collect()
+                })
+                .unwrap_or_default()
+        };
+        let inputs = (numbers(b"Domain").len() / 2) as u64;
+        let outputs = ((numbers(b"Range").len() / 2).max(numbers(b"C0").len()).max(1)) as u64;
+        let cost = match dictionary.get(b"FunctionType").and_then(Object::as_i64).ok() {
+            Some(0) => {
+                let samples = numbers(b"Size")
+                    .into_iter()
+                    .fold(outputs, |total, size| total.saturating_mul(size));
+                if samples > MAX_FUNCTION_SAMPLES || inputs > 32 {
+                    return Err(RedactionError::LimitExceeded);
+                }
+                // Each evaluation interpolates between 2^inputs corners of the table.
+                (1u64 << inputs).saturating_mul(inputs + outputs)
+            }
+            Some(2) => outputs + 1,
+            Some(3) => {
+                let parts = dictionary
+                    .get(b"Functions")
+                    .ok()
+                    .and_then(|parts| self.resolve(parts))
+                    .and_then(|parts| parts.as_array().ok());
+                let mut largest = 0u64;
+                for part in parts.into_iter().flatten() {
+                    largest = largest.max(self.function_cost(part, depth + 1)?);
+                }
+                largest.saturating_add(parts.map_or(0, |parts| parts.len() as u64))
+            }
+            Some(4) => {
+                let program = stream
+                    .map(|stream| stream.get_plain_content_with_limit(MAX_STREAM_BYTES))
+                    .transpose()
+                    .map_err(|_| RedactionError::LimitExceeded)?
+                    .unwrap_or_default();
+                let operators = calculator_operators(&program);
+                if operators > MAX_CALCULATOR_OPERATORS {
+                    return Err(RedactionError::LimitExceeded);
+                }
+                operators
+            }
+            _ => 1,
+        };
+        if cost > MAX_FUNCTION_COST {
+            return Err(RedactionError::LimitExceeded);
+        }
+        self.functions.insert(key, cost);
+        Ok(cost)
+    }
+
+    /// The function operations a colour space takes. Separation and one-colourant DeviceN
+    /// spaces, and the palettes of Indexed ones, are evaluated into a 256-entry table each time
+    /// one is made; DeviceN spaces of more colourants are evaluated for each pixel.
+    fn tint(&mut self, space: &'d Object, scope: Scope<'d>, depth: u8) -> Result<Tint> {
+        if depth > MAX_FUNCTION_DEPTH {
+            return Err(RedactionError::LimitExceeded);
+        }
+        let Some(space) = self.resolve(space) else { return Ok(Tint::default()) };
+        let items = match space {
+            Object::Name(named) => {
+                return match self.entry(scope, b"ColorSpace", named) {
+                    Some(resource) => self.tint(resource, self.empty, depth + 1),
+                    None => Ok(Tint::default()),
+                };
+            }
+            Object::Array(items) => items,
+            _ => return Ok(Tint::default()),
+        };
+        Ok(match items.first().and_then(name) {
+            Some(b"Separation") => {
+                let cost = match items.get(3) {
+                    Some(function) => self.function_cost(function, 0)?,
+                    None => 0,
+                };
+                Tint { per_use: TABLE_ENTRIES.saturating_mul(cost), per_pixel: 0 }
+            }
+            Some(b"DeviceN") => {
+                let cost = match items.get(3) {
+                    Some(function) => self.function_cost(function, 0)?,
+                    None => 0,
+                };
+                let colourants = items
+                    .get(1)
+                    .and_then(|names| self.resolve(names))
+                    .and_then(|names| names.as_array().ok())
+                    .map_or(0, Vec::len);
+                if colourants <= 1 {
+                    Tint { per_use: TABLE_ENTRIES.saturating_mul(cost), per_pixel: 0 }
+                } else {
+                    Tint { per_use: 0, per_pixel: cost }
+                }
+            }
+            Some(b"Indexed") => {
+                let base = match items.get(1) {
+                    Some(base) => self.tint(base, scope, depth + 1)?,
+                    None => Tint::default(),
+                };
+                let palette = TABLE_ENTRIES.saturating_mul(base.per_pixel);
+                Tint { per_use: base.per_use.saturating_add(palette), per_pixel: 0 }
+            }
+            Some(b"Pattern") => match items.get(1) {
+                Some(base) => self.tint(base, scope, depth + 1)?,
+                None => Tint::default(),
+            },
+            _ => Tint::default(),
+        })
+    }
+
+    /// A shading's function operations once per use, and per device pixel.
+    fn shading(&mut self, shading: &'d Dictionary, scope: Scope<'d>) -> Result<(u64, u64)> {
+        let function = match shading.get(b"Function") {
+            Ok(function) => self.function_cost(function, 0)?,
+            Err(_) => 0,
+        };
+        let tint = match shading.get(b"ColorSpace") {
+            Ok(space) => self.tint(space, scope, 0)?,
+            Err(_) => Tint::default(),
+        };
+        Ok((tint.per_use, function.saturating_add(tint.per_pixel)))
     }
 
     fn page(&mut self, page: ObjectId) -> Result<Cost> {
@@ -369,6 +662,7 @@ impl<'d> Walker<'d> {
                         "Do" => named().map(Event::Form),
                         "scn" | "SCN" => named().map(Event::Pattern),
                         "gs" => named().map(Event::State),
+                        "sh" => named().map(Event::Shading),
                         "Tf" => {
                             operands.first().and_then(name).map(|font| Event::Font(font.to_vec()))
                         }
@@ -393,7 +687,7 @@ impl<'d> Walker<'d> {
 
     /// The memoised cost of one stream interpreted with `scope`.
     fn stream(&mut self, id: ObjectId, scope: Scope<'d>) -> Result<Cost> {
-        let key = (id, scope_key(scope));
+        let key = (id, scope_key(scope), self.hidden);
         if let Some(cost) = self.costs.get(&key) {
             return Ok(*cost);
         }
@@ -404,6 +698,16 @@ impl<'d> Walker<'d> {
         self.active.remove(&key);
         self.costs.insert(key, cost);
         Ok(cost)
+    }
+
+    /// The memoised cost of a stream only the rasterizer interprets.
+    fn hidden_stream(&mut self, id: ObjectId, scope: Scope<'d>) -> Result<Cost> {
+        let visible = !std::mem::replace(&mut self.hidden, true);
+        let cost = self.stream(id, scope);
+        if visible {
+            self.hidden = false;
+        }
+        cost
     }
 
     /// The pixels an image XObject and its masks decode to, refused past the per-image limit.
@@ -440,10 +744,14 @@ impl<'d> Walker<'d> {
             add(&mut cost.operators, summary.operators);
             for event in summary.events.iter().rev() {
                 match event {
-                    Event::Paint => add(&mut cost.paints, 1),
+                    Event::Paint => {
+                        add(&mut cost.paints, 1);
+                        add(&mut cost.evaluations, self.largest_tint.per_pixel);
+                    }
                     Event::Text(bytes) => {
                         add(&mut cost.text, *bytes);
                         add(&mut cost.paints, (*bytes).max(1).saturating_mul(per_byte));
+                        add(&mut cost.evaluations, self.largest_tint.per_pixel);
                     }
                     Event::Inline(pixels) => {
                         let pixels = pixels
@@ -451,6 +759,22 @@ impl<'d> Walker<'d> {
                             .ok_or(RedactionError::LimitExceeded)?;
                         add(&mut cost.pixels, pixels);
                         add(&mut cost.paints, 1);
+                        // An inline image's colour space is costed as the document's largest.
+                        let tint = self.largest_tint;
+                        let per_pixel = tint.per_pixel.saturating_mul(pixels);
+                        add(&mut cost.evaluations, tint.per_use.saturating_add(per_pixel));
+                    }
+                    Event::Shading(key) => {
+                        add(&mut cost.paints, 1);
+                        let shading = self.entry(scope, b"Shading", key);
+                        let Some(shading) = shading.and_then(|s| self.dictionary(s)) else {
+                            continue;
+                        };
+                        let (per_use, per_pixel) = self.shading(shading, scope)?;
+                        add(&mut cost.evaluations, per_use);
+                        if self.hidden {
+                            add(&mut cost.evaluations, per_pixel.saturating_mul(PAGE_PIXELS));
+                        }
                     }
                     Event::Form(key) => {
                         add(&mut cost.paints, 1);
@@ -467,6 +791,12 @@ impl<'d> Walker<'d> {
                             Some(b"Image") => {
                                 let pixels = self.image(child)?;
                                 add(&mut cost.pixels, pixels);
+                                let tint = match form.get(b"ColorSpace") {
+                                    Ok(space) => self.tint(space, scope, 0)?,
+                                    Err(_) => Tint::default(),
+                                };
+                                let per_pixel = tint.per_pixel.saturating_mul(pixels);
+                                add(&mut cost.evaluations, tint.per_use.saturating_add(per_pixel));
                             }
                             _ => {}
                         }
@@ -487,8 +817,21 @@ impl<'d> Walker<'d> {
                         if let Some(group) = group
                             && let Some(form) = self.stream_dictionary(group)
                         {
-                            let mask = self.stream(group, self.scope(form, scope))?;
+                            let mask = self.hidden_stream(group, self.scope(form, scope))?;
                             cost.charge(mask, 1);
+                        }
+                        // Transfer functions, of the soft mask and of the state, are evaluated
+                        // into 256-entry tables each time they are used.
+                        let mask_transfer = state
+                            .get(b"SMask")
+                            .ok()
+                            .and_then(|mask| self.dictionary(mask))
+                            .and_then(|mask| mask.get(b"TR").ok());
+                        let transfers =
+                            [mask_transfer, state.get(b"TR2").ok(), state.get(b"TR").ok()];
+                        for transfer in transfers.into_iter().flatten() {
+                            let cost_of = self.function_cost(transfer, 0)?;
+                            add(&mut cost.evaluations, TABLE_ENTRIES.saturating_mul(cost_of));
                         }
                         // A graphics state's /Font [font size] selects the font as Tf does.
                         let font = state
@@ -505,16 +848,34 @@ impl<'d> Walker<'d> {
                     }
                     Event::Pattern(key) => {
                         let Some(pattern) = self.entry(scope, b"Pattern", key) else { continue };
-                        let Some(pattern) = self.stream_id(pattern) else { continue };
+                        let Some(pattern_id) = self.stream_id(pattern) else {
+                            // A shading pattern: its table once, and its pixels for every paint
+                            // the measuring pass does not see.
+                            let shading = self
+                                .dictionary(pattern)
+                                .and_then(|pattern| pattern.get(b"Shading").ok())
+                                .and_then(|shading| self.dictionary(shading));
+                            if let Some(shading) = shading {
+                                let (per_use, per_pixel) = self.shading(shading, self.empty)?;
+                                add(&mut cost.evaluations, per_use);
+                                if self.hidden {
+                                    let area = per_pixel.saturating_mul(PAGE_PIXELS);
+                                    add(&mut cost.evaluations, area.saturating_mul(cost.paints));
+                                }
+                            }
+                            continue;
+                        };
+                        let pattern = pattern_id;
                         let Some(dictionary) = self.stream_dictionary(pattern) else { continue };
                         let copies = tile_copies(dictionary);
                         // A pattern cell is interpreted with its own resources only.
                         let own = self.scope(dictionary, self.empty);
-                        let mut cell = self.stream(pattern, own)?;
+                        let mut cell = self.hidden_stream(pattern, own)?;
                         let repeat =
                             |value: u64| (value as f64 * copies).min(u64::MAX as f64) as u64;
                         cell.operators = repeat(cell.operators);
                         cell.pixels = repeat(cell.pixels);
+                        cell.evaluations = repeat(cell.evaluations);
                         cost.charge(cell, cost.paints);
                     }
                     Event::Font(key) => {
@@ -557,10 +918,11 @@ impl<'d> Walker<'d> {
             if own.is_none() && self.summary(procedure)?.names_resources {
                 return Err(RedactionError::UnsupportedContent);
             }
-            let cost = self.stream(procedure, own.unwrap_or(scope))?;
+            let cost = self.hidden_stream(procedure, own.unwrap_or(scope))?;
             largest.operators = largest.operators.max(cost.operators);
             largest.paints = largest.paints.max(cost.paints);
             largest.pixels = largest.pixels.max(cost.pixels);
+            largest.evaluations = largest.evaluations.max(cost.evaluations);
         }
         self.glyphs.insert(memo, largest);
         Ok(largest)

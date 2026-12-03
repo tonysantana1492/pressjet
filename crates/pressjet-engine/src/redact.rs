@@ -445,6 +445,8 @@ impl PageSize {
 struct Source {
     pdf: Pdf,
     sizes: Vec<PageSize>,
+    /// The most function operations one device pixel of any shading in the document takes.
+    shading_sample: u64,
 }
 
 impl Source {
@@ -475,7 +477,7 @@ impl Source {
                     .ok_or(RedactionError::InvalidPdf)
             })
             .collect::<Result<Vec<_>>>()?;
-        expansion::check(&document, deadline)?;
+        let shading_sample = expansion::check(&document, deadline)?.shading_sample;
         drop(document);
         let pdf = Pdf::new(Arc::new(bytes.to_vec())).map_err(|_| RedactionError::InvalidPdf)?;
         if pdf.pages().len() != units.len() {
@@ -505,7 +507,7 @@ impl Source {
                 Ok(PageSize { width, height, unit, columns, rows })
             })
             .collect::<Result<Vec<_>>>()?;
-        Ok(Self { pdf, sizes })
+        Ok(Self { pdf, sizes, shading_sample })
     }
 
     fn validate_regions(&self, regions: &[RedactionRegion]) -> Result<()> {

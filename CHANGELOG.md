@@ -170,9 +170,15 @@ All notable changes are listed here. The format follows
   and every tiling pattern and Type 3 font (selected by `Tf` or a graphics state's `/Font`)
   charged for the paints and shown bytes after it is selected (in forms drawn later too), would
   exceed 2 million, whose forms draw themselves, that draws an image decoding to more than 64 Mi
-  pixels anywhere, or whose image drawings together decode more than 256 Mi pixels, is refused;
+  pixels anywhere, whose image drawings together decode more than 256 Mi pixels, whose Type 3
+  glyphs, counting the glyphs of the text they show, make more than 4 096 paints or show text in
+  their own font, whose functions take more than 1 024 calculator operators or 4 096 steps per
+  evaluation, or whose shadings, colour-space tint transforms and transfer functions in pattern
+  cells, soft masks and Type 3 glyphs would run more than about a billion function operations, is
+  refused;
   before any page is rasterized, a document whose drawing work (elements, plus the page area
-  each path, clip, image and group covers) exceeds a fixed budget is refused. Documents
+  each path, clip, image and group covers, and for shadings that area times the work of one
+  evaluation of their functions) exceeds a fixed budget is refused. Documents
   accepted before may now be refused as "Redaction budget exceeded". None returns partial output.
 
 ### Fixed

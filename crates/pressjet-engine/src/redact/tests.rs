@@ -1291,3 +1291,189 @@ fn image_drawings_are_bounded_together() {
     let once = page_with(&mut doc, b"q 1 0 0 1 50 50 cm /Im0 Do Q\n", resources, dictionary! {});
     assert!(Source::open(&once, &Limits::default(), &Deadline::after_reads(None)).is_ok());
 }
+
+#[test]
+fn glyphs_that_show_text_in_another_type3_font_count_its_paints() {
+    // F1's glyph shows 300 bytes in F2, whose glyph makes 100 fills, all under a pattern.
+    let mut doc = Document::with_version("1.7");
+    let inner = type3(&mut doc, &fills(100), None, None);
+    let text = [b"0 0 d0 BT /F2 12 Tf (".as_slice(), &[0u8; 300], b") Tj ET"].concat();
+    let outer =
+        type3(&mut doc, &text, None, Some(dictionary! { "Font" => dictionary! { "F2" => inner } }));
+    let mut cell = Stream::new(
+        dictionary! {
+            "Type" => "Pattern", "PatternType" => 1, "PaintType" => 1, "TilingType" => 1,
+            "BBox" => vec![0.into(), 0.into(), 10.into(), 10.into()],
+            "XStep" => 10, "YStep" => 10, "Resources" => dictionary! {}
+        },
+        "0 0 1 1 re f\n".repeat(200).into_bytes(),
+    );
+    cell.compress().unwrap();
+    let pattern = doc.add_object(cell);
+    let resources = dictionary! {
+        "Font" => dictionary! { "F1" => outer },
+        "Pattern" => dictionary! { "P0" => pattern }
+    };
+    let page = b"/Pattern cs /P0 scn BT /F1 12 Tf (\x00) Tj ET\n";
+    refused_when_opened(&page_with(&mut doc, page, resources, dictionary! {}));
+
+    // A font whose glyph shows text in itself is refused.
+    let mut doc = Document::with_version("1.7");
+    let font = doc.new_object_id();
+    let glyph =
+        doc.add_object(Stream::new(dictionary! {}, b"0 0 d0 BT /F1 12 Tf (\x00) Tj ET".to_vec()));
+    doc.set_object(
+        font,
+        dictionary! {
+            "Type" => "Font", "Subtype" => "Type3",
+            "FontBBox" => vec![0.into(), 0.into(), 1.into(), 1.into()],
+            "FontMatrix" => vec![0.001.into(), 0.into(), 0.into(), 0.001.into(), 0.into(), 0.into()],
+            "CharProcs" => dictionary! { "g" => glyph },
+            "Encoding" => dictionary! {
+                "Type" => "Encoding", "Differences" => vec![0.into(), Object::Name(b"g".to_vec())]
+            },
+            "FirstChar" => 0, "LastChar" => 0, "Widths" => vec![1000.into()],
+            "Resources" => dictionary! { "Font" => dictionary! { "F1" => font } }
+        },
+    );
+    let resources = dictionary! { "Font" => dictionary! { "F3" => font } };
+    refused_when_opened(&page_with(
+        &mut doc,
+        b"BT /F3 12 Tf (\x00) Tj ET\n",
+        resources,
+        dictionary! {},
+    ));
+}
+
+/// A page dictionary entry making the page 2 000 pt square.
+fn large_page() -> Dictionary {
+    dictionary! { "MediaBox" => vec![0.into(), 0.into(), 2000.into(), 2000.into()] }
+}
+
+/// A PostScript calculator function of one input and `outputs` outputs.
+fn calculator(doc: &mut Document, program: &str, outputs: usize) -> lopdf::ObjectId {
+    let range: Vec<Object> = (0..outputs).flat_map(|_| [0.into(), 1.into()]).collect();
+    doc.add_object(Stream::new(
+        dictionary! { "FunctionType" => 4, "Domain" => vec![0.into(), 1.into()], "Range" => range },
+        program.as_bytes().to_vec(),
+    ))
+}
+
+/// A one-input, one-output calculator function that runs `operators` operators.
+fn long_calculator(doc: &mut Document, operators: usize) -> lopdf::ObjectId {
+    let program = format!("{{ {}}}", "dup pop ".repeat(operators / 2));
+    calculator(doc, &program, 1)
+}
+
+/// An axial gray shading across a 2 000 pt page, with `function`.
+fn axial(doc: &mut Document, function: lopdf::ObjectId) -> lopdf::ObjectId {
+    doc.add_object(dictionary! {
+        "ShadingType" => 2, "ColorSpace" => "DeviceGray",
+        "Coords" => vec![0.into(), 0.into(), 2000.into(), 0.into()],
+        "Function" => function, "Extend" => vec![true.into(), true.into()]
+    })
+}
+
+#[test]
+fn calculator_functions_are_charged_for_every_pixel_they_shade() {
+    let limits = Limits::default();
+    let unbounded = Deadline::after_reads(None);
+
+    // Over the operator limit, a calculator function is refused wherever it is.
+    let mut doc = Document::with_version("1.7");
+    long_calculator(&mut doc, 2_000);
+    let pdf = page_with(&mut doc, b"", dictionary! {}, dictionary! {});
+    refused_when_opened(&pdf);
+
+    // A 500-operator function shading a whole 2 000 pt page: the measuring pass refuses it.
+    let mut doc = Document::with_version("1.7");
+    let function = long_calculator(&mut doc, 500);
+    let shading = axial(&mut doc, function);
+    let resources = dictionary! { "Shading" => dictionary! { "Sh0" => shading } };
+    let pdf = page_with(&mut doc, b"/Sh0 sh", resources, large_page());
+    let source = Source::open(&pdf, &limits, &unbounded).unwrap();
+    assert_eq!(pixels::measure(&source, &unbounded), Err(RedactionError::LimitExceeded));
+    let plan = plan_redaction(&pdf, &request(json!([{"type":"page","page":1}])), &limits).unwrap();
+    assert_eq!(apply_redaction(&pdf, &plan, &limits), Err(RedactionError::LimitExceeded));
+
+    // The same in a pattern cell, which only the rasterizer interprets, is refused when opened.
+    let mut doc = Document::with_version("1.7");
+    let function = long_calculator(&mut doc, 500);
+    let shading = axial(&mut doc, function);
+    let cell = doc.add_object(Stream::new(
+        dictionary! {
+            "Type" => "Pattern", "PatternType" => 1, "PaintType" => 1, "TilingType" => 1,
+            "BBox" => vec![0.into(), 0.into(), 10.into(), 10.into()],
+            "XStep" => 10, "YStep" => 10,
+            "Resources" => dictionary! { "Shading" => dictionary! { "Sh0" => shading } }
+        },
+        b"/Sh0 sh".to_vec(),
+    ));
+    let resources = dictionary! { "Pattern" => dictionary! { "P0" => cell } };
+    refused_when_opened(&page_with(
+        &mut doc,
+        b"/Pattern cs /P0 scn 0 0 10 10 re f\n",
+        resources,
+        dictionary! {},
+    ));
+
+    // A sampled function interpolating between too many corners is refused.
+    let mut doc = Document::with_version("1.7");
+    let inputs = 24;
+    let domain: Vec<Object> = (0..inputs).flat_map(|_| [0.into(), 1.into()]).collect();
+    let size: Vec<Object> = (0..inputs).map(|_| 2.into()).collect();
+    doc.add_object(Stream::new(
+        dictionary! {
+            "FunctionType" => 0, "Domain" => domain, "Range" => vec![0.into(), 1.into()],
+            "Size" => size, "BitsPerSample" => 8
+        },
+        vec![0; 16],
+    ));
+    refused_when_opened(&page_with(&mut doc, b"", dictionary! {}, dictionary! {}));
+}
+
+#[test]
+fn spot_colour_images_and_gradients_like_the_corpus_are_accepted() {
+    let limits = Limits::default();
+    let unbounded = Deadline::after_reads(None);
+    // A 1 000 x 1 000 image in a spot colour, with the 14-operator tint transform a layout
+    // program writes, and a page-wide two-stop gradient.
+    let mut doc = Document::with_version("1.7");
+    let tint =
+        calculator(&mut doc, "{dup 0 mul exch dup 0.91 mul exch dup 0.76 mul exch 0 mul}", 4);
+    let mut image = Stream::new(
+        dictionary! {
+            "Type" => "XObject", "Subtype" => "Image", "Width" => 1_000, "Height" => 1_000,
+            "ColorSpace" => vec![
+                Object::Name(b"Separation".to_vec()), Object::Name(b"PANTONE_185_C".to_vec()),
+                Object::Name(b"DeviceCMYK".to_vec()), Object::Reference(tint)
+            ],
+            "BitsPerComponent" => 8
+        },
+        vec![128; 1_000_000],
+    );
+    image.compress().unwrap();
+    let image = doc.add_object(image);
+    let gradient = doc.add_object(dictionary! {
+        "FunctionType" => 2, "Domain" => vec![0.into(), 1.into()],
+        "C0" => vec![0.into()], "C1" => vec![1.into()], "N" => 1
+    });
+    let shading = doc.add_object(dictionary! {
+        "ShadingType" => 2, "ColorSpace" => "DeviceGray",
+        "Coords" => vec![0.into(), 0.into(), 612.into(), 0.into()], "Function" => gradient
+    });
+    let resources = dictionary! {
+        "XObject" => dictionary! { "Im0" => image },
+        "Shading" => dictionary! { "Sh0" => shading }
+    };
+    let pdf = page_with(
+        &mut doc,
+        b"q /Sh0 sh Q q 100 0 0 100 50 50 cm /Im0 Do Q\n",
+        resources,
+        dictionary! {},
+    );
+    let source = Source::open(&pdf, &limits, &unbounded).unwrap();
+    assert!(pixels::measure(&source, &unbounded).is_ok());
+    let plan = plan_redaction(&pdf, &request(json!([{"type":"page","page":1}])), &limits).unwrap();
+    assert!(apply_redaction(&pdf, &plan, &limits).is_ok());
+}

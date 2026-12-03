@@ -12,9 +12,10 @@ use hayro::hayro_interpret::hayro_syntax::object::{
     Array, Dict, Object as SyntaxObject, Stream as SyntaxStream,
 };
 use hayro::hayro_interpret::kurbo::{Affine, BezPath, Rect, Shape};
+use hayro::hayro_interpret::pattern::Pattern;
 use hayro::hayro_interpret::{
     BlendMode, ClipPath, Context, Device, DrawMode, DrawProps, Image, ImageDrawProps,
-    InterpreterCache, InterpreterSettings, SoftMask, TransformExt, interpret_page,
+    InterpreterCache, InterpreterSettings, Paint, SoftMask, TransformExt, interpret_page,
 };
 use hayro::vello_cpu::{
     Pixels, Pixmap, RasterizerSettings, RenderContext, Resources, TargetInit,
@@ -36,6 +37,9 @@ pub(super) const MAX_RENDER_WORK: u64 = 20_000_000;
 const GLYPH_WORK: u64 = 16;
 /// Device pixels per unit of area work.
 const AREA_PIXELS: f64 = 1024.0;
+/// Function operations per unit of work: a calculator operator takes about 1.3 ns per pixel in a
+/// release build, so the work budget allows about 1.3 billion, some 1.6 seconds.
+const FUNCTION_OPERATIONS: u64 = 64;
 /// Pixels one image, with its masks, may decode to.
 pub(super) const MAX_IMAGE_PIXELS: u64 = 64 * 1024 * 1024;
 /// Device callbacks between two reads of the clock.
@@ -49,6 +53,8 @@ struct Work<'d> {
     timed_out: bool,
     /// The page in device pixels.
     page: Rect,
+    /// The most function operations one device pixel of any shading in the document takes.
+    shading_sample: u64,
 }
 
 impl Work<'_> {
@@ -87,7 +93,18 @@ impl<'a> Device<'a> for Work<'_> {
         };
         let bounds = props.transform.transform_rect_bbox(path.bounding_box()).inflate(half, half);
         let area = self.area(bounds);
-        self.charge((path.elements().len() as u64 + 1).saturating_add(area));
+        // A shading is sampled at every device pixel it covers, each sample evaluating its
+        // functions; `sh` arrives here as a fill of the clip.
+        let shading = match &props.paint {
+            Paint::Pattern(pattern) if matches!(**pattern, Pattern::Shading(_)) => {
+                area.saturating_mul(AREA_PIXELS as u64).saturating_mul(self.shading_sample)
+                    / FUNCTION_OPERATIONS
+            }
+            _ => 0,
+        };
+        self.charge(
+            (path.elements().len() as u64 + 1).saturating_add(area).saturating_add(shading),
+        );
     }
     fn push_clip_path(&mut self, clip: &ClipPath) {
         let area = self.area(clip.path.bounding_box());
@@ -226,7 +243,14 @@ fn stream_pixels(stream: &SyntaxStream<'_>, width: u64, height: u64) -> Option<u
 /// The work of rasterizing every page, refusing a document over the work budget.
 pub(super) fn measure(source: &Source, deadline: &Deadline) -> Result<u64> {
     let cache = InterpreterCache::new();
-    let mut work = Work { units: 0, deadline, calls: 0, timed_out: false, page: Rect::ZERO };
+    let mut work = Work {
+        units: 0,
+        deadline,
+        calls: 0,
+        timed_out: false,
+        page: Rect::ZERO,
+        shading_sample: source.shading_sample,
+    };
     for (page, size) in source.pdf.pages().iter().zip(&source.sizes) {
         deadline.check()?;
         let transform =
