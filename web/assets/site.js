@@ -113,15 +113,96 @@ const agentStudy = {
   },
 };
 
+function playAgentRace(race) {
+  if (!window.IntersectionObserver || !Element.prototype.animate) return;
+
+  const controls = $("#race-controls");
+  const pause = $("#race-pause");
+  const motion = matchMedia("(prefers-reduced-motion: reduce)");
+  const sessions = new Map([...race.querySelectorAll(".term")].map((terminal) => [terminal, {
+    visible: false,
+    animations: [],
+  }]));
+  const lineDelay = 240;
+  const lineInterval = 840;
+  const lastLine = (count) => lineDelay + (count - 1) * lineInterval;
+  const longest = Math.max(...[...sessions.keys()].map((terminal) => terminal.querySelectorAll("li").length));
+  const duration = lastLine(longest) + 4000;
+  let paused = false;
+
+  const syncPlayback = () => {
+    for (const { visible, animations } of sessions.values()) {
+      const playing = visible && !paused && !document.hidden;
+      for (const animation of animations) {
+        if (playing && animation.playState !== "running") animation.play();
+        if (!playing && animation.playState === "running") animation.pause();
+      }
+    }
+    pause.textContent = paused ? "Resume animation" : "Pause animation";
+  };
+  const restart = () => {
+    if (paused) return;
+    for (const { animations } of sessions.values()) {
+      for (const animation of animations) animation.currentTime = 0;
+    }
+    syncPlayback();
+  };
+  const syncMotion = () => {
+    for (const [terminal, session] of sessions) {
+      for (const animation of session.animations) animation.cancel();
+      session.animations = [];
+      if (motion.matches) continue;
+      const animate = (node, frames) => {
+        const animation = node.animate(frames, { duration, iterations: Infinity });
+        animation.pause();
+        animation.currentTime = 0;
+        session.animations.push(animation);
+      };
+      const lines = [...terminal.querySelectorAll("li")];
+      lines.forEach((line, index) => animate(line, [
+        { opacity: 0, easing: "steps(1, end)" },
+        { opacity: 1, offset: (lineDelay + index * lineInterval) / duration },
+        { opacity: 1 },
+      ]));
+      for (const meter of terminal.querySelectorAll(".rail i")) {
+        animate(meter, [
+          { transform: "scaleX(0)" },
+          { transform: "scaleX(1)", offset: lastLine(lines.length) / duration },
+          { transform: "scaleX(1)" },
+        ]);
+      }
+    }
+    controls.hidden = motion.matches;
+    syncPlayback();
+  };
+  const threshold = 0.3;
+  const observer = new IntersectionObserver((entries) => {
+    for (const { target, intersectionRatio } of entries) {
+      sessions.get(target).visible = intersectionRatio >= threshold;
+    }
+    syncPlayback();
+  }, { threshold });
+  for (const terminal of sessions.keys()) observer.observe(terminal);
+  pause.addEventListener("click", () => {
+    paused = !paused;
+    syncPlayback();
+  });
+  $("#replay").addEventListener("click", () => {
+    paused = false;
+    restart();
+  });
+  motion.addEventListener("change", syncMotion);
+  document.addEventListener("visibilitychange", syncPlayback);
+  syncMotion();
+  return restart;
+}
+
 function agents() {
   const tabs = $("#agent-tabs");
   if (!tabs) return;
   let agent = "claude";
   let measure = "out";
-  const restart = () => {
-    const race = $("#race");
-    race.replaceWith(race.cloneNode(true));
-  };
+  const restart = playAgentRace($("#race"));
   const renderTasks = () => {
     const column = { in: 1, out: 2, time: 3 }[measure];
     $("#task-bars").innerHTML = agentStudy[agent].tasks
@@ -141,7 +222,7 @@ function agents() {
       .map(([label, big, detail]) => `<div class="stat"><span class="label">${label}</span><span class="big">${big}</span><span class="detail">${detail}</span></div>`)
       .join("");
     renderTasks();
-    restart();
+    restart?.();
   };
   singleSelection(tabs, (button) => {
     agent = button.dataset.agent;
@@ -151,7 +232,6 @@ function agents() {
     measure = button.dataset.task;
     renderTasks();
   }, { initialize: false });
-  $("#replay").addEventListener("click", restart);
 }
 
 // ---------------------------------------------------------------- Playground

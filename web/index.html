@@ -98,6 +98,7 @@
           <div class="row">
             <a class="btn accent lg" href="get-started/">Get started <span aria-hidden="true">→</span></a>
             <a class="btn lg" href="#playground"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M8 5.5v13a1 1 0 0 0 1.5.86l10.6-6.5a1 1 0 0 0 0-1.72L9.5 4.64A1 1 0 0 0 8 5.5z"/></svg>Try it with your invoice</a>
+            <a class="btn lg" href="#deploy">Deploy on Vercel</a>
           </div>
           <div class="checks">
             <span><svg class="icon s22 tone-green" aria-hidden="true"><use href="assets/icons.svg#success" /></svg>No headless browser</span>
@@ -344,39 +345,42 @@
           </div>
           <div class="race" id="race">
             <div class="term">
-              <div class="top"><span class="lights"><i></i><i></i><i></i></span><b>Agent alone</b><span class="tag">writes PDF code</span></div>
+              <div class="top"><span aria-hidden="true">›_</span><b>Agent alone</b></div>
               <ol>
-                <li class="prompt" style="--i: 0">Make an invoice PDF for Corsa Logistics</li>
-                <li class="write" style="--i: 1">Writing invoice.py with a PDF library</li>
-                <li class="write" style="--i: 2">Hand-coding the table, totals and page breaks</li>
-                <li class="write" style="--i: 3">Running python invoice.py</li>
-                <li class="warn" style="--i: 4">Totals fell alone on page 2</li>
-                <li class="write" style="--i: 5">Editing the layout and running again</li>
-                <li class="ok" style="--i: 6">invoice.pdf</li>
+                <li class="prompt">Make an invoice PDF for Corsa Logistics</li>
+                <li class="write">Writing invoice.py with a PDF library</li>
+                <li class="write">Hand-coding the table, totals and page breaks</li>
+                <li class="command">python invoice.py</li>
+                <li class="warn">Totals fell alone on page 2</li>
+                <li class="write">Editing the layout and running again</li>
+                <li class="ok">invoice.pdf</li>
               </ol>
               <div class="meters">
-                <div class="meter"><span>Output tokens</span><span class="rail"><i style="width: 100%; --d: 6.25s"></i></span><b data-k="base-tokens">2,441</b></div>
-                <div class="meter"><span>Session time</span><span class="rail"><i style="width: 100%; --d: 6.25s"></i></span><b data-k="base-time">19.9 s</b></div>
+                <div class="meter"><span>Output tokens</span><span class="rail"><i style="width: 100%"></i></span><b data-k="base-tokens">2,441</b></div>
+                <div class="meter"><span>Session time</span><span class="rail"><i style="width: 100%"></i></span><b data-k="base-time">19.9 s</b></div>
               </div>
             </div>
             <div class="term win">
-              <div class="top"><span class="lights"><i></i><i></i><i></i></span><b>Agent + PressJet MCP</b><span class="tag">calls tools</span></div>
+              <div class="top"><span aria-hidden="true">›_</span><b>Agent + PressJet MCP</b></div>
               <ol>
-                <li class="prompt" style="--i: 0">Make an invoice PDF for Corsa Logistics</li>
-                <li class="tool" style="--i: 1">authoring_guide</li>
-                <li class="tool" style="--i: 2">render_document invoice.json</li>
-                <li class="tool" style="--i: 3">check_document → 0 warnings</li>
-                <li class="ok" style="--i: 4">invoice.pdf · 1 page, checked</li>
+                <li class="prompt">Make an invoice PDF for Corsa Logistics</li>
+                <li class="tool">authoring_guide</li>
+                <li class="tool">render_document invoice.json</li>
+                <li class="tool">check_document → 0 warnings</li>
+                <li class="ok">invoice.pdf · 1 page, checked</li>
               </ol>
               <div class="meters">
-                <div class="meter"><span>Output tokens</span><span class="rail"><i data-k="pj-tokens-bar" style="width: 61%; --d: 4.55s"></i></span><b data-k="pj-tokens">1,497</b></div>
-                <div class="meter"><span>Session time</span><span class="rail"><i data-k="pj-time-bar" style="width: 71%; --d: 4.55s"></i></span><b data-k="pj-time">14.1 s</b></div>
+                <div class="meter"><span>Output tokens</span><span class="rail"><i data-k="pj-tokens-bar" style="width: 61%"></i></span><b data-k="pj-tokens">1,497</b></div>
+                <div class="meter"><span>Session time</span><span class="rail"><i data-k="pj-time-bar" style="width: 71%"></i></span><b data-k="pj-time">14.1 s</b></div>
               </div>
             </div>
           </div>
           <div class="split" style="align-items: center; margin-top: -12px">
             <span class="small">Illustration of one invoice session. Token and time figures are the study's means over 20 sessions per side.</span>
-            <button type="button" class="btn sm" id="replay"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5" /></svg>Replay the race</button>
+            <div class="row" id="race-controls" style="gap: 8px" hidden>
+              <button type="button" class="btn sm" id="race-pause" aria-controls="race">Pause animation</button>
+              <button type="button" class="btn sm" id="replay" aria-controls="race"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5" /></svg>Replay</button>
+            </div>
           </div>
           <div class="grid-stats" id="agent-stats">
             <div class="stat"><span class="label">Output tokens</span><span class="big">−38.7%</span><span class="detail">2,441 → 1,497 per export</span></div>
@@ -408,7 +412,7 @@
             </div>
             <div class="stack" style="flex: 1 1 360px; min-width: 0">
               <div class="card flat pad stack" style="gap: 12px">
-                <div class="row" style="flex-wrap: nowrap"><span class="square"><svg class="icon s26" style="--f: #ff6038; --b: #3a5249"><use href="assets/icons.svg#mcp" /></svg></span><b style="font-size: 18px">MCP server and Claude Code plugin</b></div>
+                <div class="row" style="flex-wrap: nowrap"><img class="mcp-mark" src="assets/logos/mcp.svg" width="40" height="40" alt="Model Context Protocol" loading="lazy" /><b style="font-size: 18px">MCP server and Claude Code plugin</b></div>
                 <span class="muted" style="font-size: 14px">Agents validate, render, preview, merge and sign PDFs locally. Nothing leaves your workspace while rendering.</span>
                 <div class="row" style="gap: 6px"><code class="chip">authoring_guide</code><code class="chip">check_document</code><code class="chip">render_document</code><code class="chip">preview_pages</code><code class="chip">merge_pdfs</code><code class="chip">sign_pdf</code></div>
                 <div class="codebox"><div class="bar"><span>Command</span><button type="button" class="copy" data-copy="#plugin-cmd">Copy</button></div><pre id="plugin-cmd" tabindex="0">/plugin install pressjet --marketplace tonysantana1492/pressjet</pre></div>
@@ -544,15 +548,41 @@
         </div>
       </section>
 
-      <section class="band-deep band-grid" aria-labelledby="cta-title">
+      <section class="band-night band-grid" id="deploy" aria-labelledby="deploy-title">
+        <div class="wrap section deploy-section">
+          <img class="vercel-logo" src="assets/logos/vercel.svg" alt="Vercel" width="112" height="22" loading="lazy" />
+          <h2 class="h2" id="deploy-title">Deploy in one click. <em>Test it yourself.</em></h2>
+          <p class="lede">Vercel copies the public PressJet source to your Git account and builds the Docker container in your Vercel project. Choose a demo and add your own API key in the setup wizard.</p>
+          <div class="deploy-options">
+            <article class="deploy-option">
+              <h3>PDF API</h3>
+              <p>Render HTML and JSON as PDFs using your own HTTPS endpoint.</p>
+              <div class="quick-actions">
+                <a class="btn ink" href="https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2Ftonysantana1492%2Fpressjet&amp;project-name=pressjet-api&amp;env=PRESSJET_API_KEY%2CPORT%2CPRESSJET_MAX_CONNECTIONS_PER_ADDRESS&amp;envDefaults=%7B%22PORT%22%3A%228080%22%2C%22PRESSJET_MAX_CONNECTIONS_PER_ADDRESS%22%3A%220%22%7D&amp;envDescription=Generate%20your%20own%20key%20with%20openssl%20rand%20-hex%2032.&amp;envLink=https%3A%2F%2Fpressjet.dev%2Fdocs%2Fself-hosting%2F%23deploy-to-vercel">Deploy PDF API<span class="ext" aria-hidden="true"></span></a>
+                <a class="btn" href="docs/self-hosting/#deploy-to-vercel">Setup guide</a>
+              </div>
+            </article>
+            <article class="deploy-option">
+              <h3>PDF API + signing demo</h3>
+              <p>Try the sender dashboard and sign a sample agreement with two recipients. Demo data is temporary.</p>
+              <div class="quick-actions">
+                <a class="btn ink" href="https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2Ftonysantana1492%2Fpressjet&amp;project-name=pressjet-signing-demo&amp;env=PRESSJET_API_KEY%2CPORT&amp;envDefaults=%7B%22PORT%22%3A%228080%22%7D&amp;envDescription=Generate%20your%20own%20key%20with%20openssl%20rand%20-hex%2032.&amp;envLink=https%3A%2F%2Fpressjet.dev%2Fdocs%2Fself-hosting%2F%23deploy-the-signing-demo-to-vercel&amp;root-directory=deploy%2Fvercel-signing-demo">Deploy signing demo<span class="ext" aria-hidden="true"></span></a>
+                <a class="btn" href="docs/self-hosting/#deploy-the-signing-demo-to-vercel">Demo guide</a>
+              </div>
+            </article>
+          </div>
+          <p class="small">Vercel, the Vercel design, Next.js and related marks, designs and logos are trademarks or registered trademarks of Vercel, Inc. or its affiliates in the US and other countries.</p>
+        </div>
+      </section>
+
+      <section class="band-deep" aria-labelledby="cta-title">
         <div class="wrap section cta-row">
           <div class="stack" style="gap: 14px; max-width: 680px">
             <h2 class="h2" id="cta-title">Generate your <em>first PDF</em><span class="dot">.</span></h2>
-            <p class="lede" style="font-size: 17px">Try a sample locally or deploy the API for your application.</p>
+            <p class="lede" style="font-size: 17px">Run the API locally and render a sample document.</p>
           </div>
           <div class="stack" style="flex: 1 1 300px; min-width: 0; max-width: 520px; gap: 10px">
             <a class="btn cream lg" href="get-started/">Run the API with Docker <span aria-hidden="true">→</span></a>
-            <a class="btn cream" href="beta.html#vercel">Deploy the API to Vercel</a>
           </div>
         </div>
       </section>

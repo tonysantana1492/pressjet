@@ -18,6 +18,17 @@ is not affiliated with or endorsed by these projects. Project licenses:
 The Gotenberg logo was reduced to 96 px and the dompdf logo to 64 px; the others
 are unmodified.
 
+Model Context Protocol mark (web/assets/logos/mcp.svg)
+-----------------------------------------------------
+Unmodified favicon from the Model Context Protocol project's documentation.
+It identifies the protocol supported by the PressJet MCP server.
+https://github.com/modelcontextprotocol/modelcontextprotocol/blob/3b05e1498d027d03c79358dcd22d3d5620ba341d/docs/favicon.svg
+
+Vercel logotype (web/assets/logos/vercel.svg)
+--------------------------------------------
+Unmodified logotype for dark backgrounds from the official Vercel asset kit.
+https://vercel.com/geist/brands
+
 Fonts (web/assets/fonts/)
 -------------------------
 Geist and Geist Mono, copyright 2023 Vercel, in collaboration with

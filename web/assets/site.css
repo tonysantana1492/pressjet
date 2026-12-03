@@ -1404,45 +1404,34 @@ a.card:hover {
 .term {
   flex: 1 1 380px;
   min-width: 0;
-  border-radius: 20px;
-  background: #1b1f1e;
+  border: 1px solid #414c47;
+  border-radius: 12px;
+  background: #151918;
   color: var(--cream);
   display: flex;
   flex-direction: column;
   overflow: hidden;
 }
 .term.win {
-  box-shadow: 0 0 0 2px var(--accent), 0 24px 48px rgba(21, 39, 34, 0.2);
+  border-color: #b55f48;
 }
 .term .top {
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 12px 16px;
-  background: rgba(255, 255, 255, 0.04);
+  padding: 10px 16px;
+  border-bottom: 1px solid #414c47;
+  background: #262e2a;
+  font: 500 13px/1.4 var(--mono);
 }
 .term .top b {
-  flex: 1;
-  font-size: 14px;
+  font-weight: 600;
 }
-.lights {
-  display: flex;
-  gap: 5px;
+.term .top span {
+  color: var(--sage);
 }
-.lights i {
-  width: 9px;
-  height: 9px;
-  border-radius: 50%;
-  background: #3a4a44;
-}
-.term .tag {
-  background: rgba(255, 255, 255, 0.08);
-  color: var(--mist);
-  font-size: 11px;
-}
-.term.win .tag {
-  background: var(--accent);
-  color: var(--ink);
+.term.win .top span {
+  color: var(--peach);
 }
 .term ol {
   flex: 1;
@@ -1451,36 +1440,36 @@ a.card:hover {
   list-style: none;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 5px;
   font: 400 13px/1.5 var(--mono);
-  min-height: 250px;
+  min-height: 206px;
+  overflow-wrap: anywhere;
 }
 .term li {
   display: flex;
   gap: 8px;
-  animation: pj-tag 1s ease-out both;
-  animation-delay: calc(0.3s + var(--i) * 0.85s);
 }
 .term li::before {
   width: 14px;
   flex: none;
 }
 .term .prompt { color: var(--cream); font-weight: 600; }
-.term .prompt::before { content: "›"; }
+.term .prompt::before, .term .command::before { content: "$"; color: var(--peach); }
 .term .write { color: var(--mist); }
-.term .write::before { content: "+"; }
+.term .write::before { content: "·"; color: var(--sage); }
 .term .warn { color: #ffd28a; }
 .term .warn::before { content: "!"; }
 .term .tool { color: var(--peach); }
-.term .tool::before { content: "⚙"; }
+.term .tool::before { content: "→"; }
 .term .ok { color: #8fe0b0; font-weight: 700; }
 .term .ok::before { content: "✓"; }
 .meters {
-  padding: 14px 16px 18px;
+  padding: 10px 16px 12px;
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  background: rgba(255, 255, 255, 0.03);
+  gap: 8px;
+  border-top: 1px solid #414c47;
+  background: #202723;
 }
 .meter {
   display: grid;
@@ -1491,7 +1480,7 @@ a.card:hover {
   color: var(--mist);
 }
 .meter .rail {
-  height: 10px;
+  height: 5px;
   border-radius: 999px;
   background: rgba(255, 255, 255, 0.1);
   overflow: hidden;
@@ -1502,7 +1491,6 @@ a.card:hover {
   border-radius: 999px;
   background: var(--slate);
   transform-origin: left;
-  animation: pj-grow var(--d, 6s) linear both;
 }
 .term.win .meter .rail i {
   background: var(--accent);
@@ -1511,6 +1499,9 @@ a.card:hover {
   font: 600 12px/1 var(--mono);
   text-align: right;
   color: var(--cream);
+}
+.mcp-mark {
+  flex: none;
 }
 .task-bars {
   display: flex;
@@ -2637,6 +2628,56 @@ a.card:hover {
   font: 400 14px/1 var(--sans);
   color: var(--ink);
   outline: none;
+}
+
+/* Homepage deployment */
+.deploy-section {
+  display: grid;
+  gap: 20px;
+}
+.vercel-logo {
+  width: 112px;
+  height: auto;
+}
+.deploy-section .lede {
+  max-width: 660px;
+  margin: 0;
+}
+.deploy-options {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 360px), 1fr));
+  gap: 16px;
+  margin-top: 8px;
+}
+.deploy-option {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+  padding: clamp(20px, 3vw, 32px);
+  border-radius: 16px;
+  background: var(--surface);
+  color: var(--ink);
+}
+.deploy-option h3 {
+  margin: 0;
+  font-size: clamp(23px, 3vw, 30px);
+  line-height: 1.15;
+}
+.deploy-option p {
+  flex: 1;
+  margin: 0;
+  color: var(--muted);
+}
+.deploy-option .quick-actions {
+  margin-top: 8px;
+}
+.deploy-option .btn {
+  padding-inline: 14px;
+}
+.deploy-section > .small {
+  margin: 0;
 }
 
 /* CTA */
