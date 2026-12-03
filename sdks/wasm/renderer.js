@@ -73,6 +73,8 @@ export function createRenderer(module, { maxInputBytes = maxBytes } = {}) {
   }
   // The guest removes `inspectPages` from the request before it compiles or renders it.
   function inspection({ inspect = false, pages } = {}) {
+    // `null` means no range, as `undefined` does.
+    if (pages === null) pages = undefined;
     if (pages !== undefined && !inspect) throw new TypeError("pages needs inspect: true");
     return { inspect: Boolean(inspect), fields: pages === undefined ? {} : { inspectPages: pages } };
   }

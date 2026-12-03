@@ -301,5 +301,5 @@ Instructions per render are the `--runs 15` count minus `--runs 0`, divided by 1
   (20.5x), 1,374,102 against 50,992 for `html-invoice-500` (26.9x). Target: at most 3x. Not met.
   It is below 3x only for `report-12`, `report-240`, `html-invoice-1` and `invoice-logo-png`, the
   cases with few boxes per page; the table cases grow with their row count (20x at 6,600 rows).
-- `peak_anon_kib`: the largest increase with `--inspect` is +56% on `invoice-1650` (47.8 to 74.5
-  MiB); without it the head is within noise of base.
+- `peak_anon_kib`: the largest increase with `--inspect` is +56% on `invoice-1650` (46.7 to 72.7
+  MiB); without it the head is at most 1.8% above base (`invoice-330`) and lower on the HTML cases.

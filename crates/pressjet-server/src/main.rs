@@ -82,7 +82,7 @@ Usage:
       --html [--css <file>]         Read the file as HTML (the default for .html and .htm files)
       --json                        Read the file as JSON (the default for any other file)
       --data <file>                 Read the file as a template and expand it with this data
-      --pages <from>-<to>           List the boxes of these pages only
+      --pages <from>-<to>           Limit the boxes (JSON) and breaks to these pages
       --json-report                 Print the inspection as JSON
       -o, --output <file>           Also write the PDF
   pressjet template check <template> <data>          Check a v1 template against JSON data

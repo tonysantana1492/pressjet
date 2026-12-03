@@ -97,12 +97,12 @@ document format can produce it. The definitions above are the contract; the fixt
 ## Inspection report
 
 `pressjet check` says what is wrong. `pressjet inspect` explains how the document was laid out: the
-page each box landed on, why a block broke or moved to the next page, how long each phase took and
-which fonts were used. It renders the document, so it can also write the PDF.
+pages, why a block broke or moved to the next page, how long each phase took and which fonts were
+used. The JSON report (`--json-report`) also lists every box on its page. It renders the document, so it can also write the PDF.
 
 ```sh
 pressjet inspect invoice.html                    # sections of short lines
-pressjet inspect invoice.html --pages 2-3        # list the boxes of pages 2 and 3 only
+pressjet inspect invoice.html --pages 2-3        # only the breaks of pages 2 and 3
 pressjet inspect invoice.html --json-report      # the whole report as JSON
 pressjet inspect invoice.html -o invoice.pdf     # also write the PDF
 pressjet inspect template.json --data data.json  # a template expanded with data
@@ -113,7 +113,7 @@ pressjet inspect template.json --data data.json  # a template expanded with data
 | `--html [--css <file>]` | Read the file as HTML (the default for `.html` and `.htm`), with an optional stylesheet. |
 | `--json` | Read the file as a JSON document (the default for any other extension). |
 | `--data <file>` | Read the file as a template and expand it with this JSON data. It takes no `--html`, `--json` or `--css`. |
-| `--pages <from>-<to>` | List the boxes of these pages only, such as `2-4` or `3`. Timings, fonts and diagnostics always cover the whole render. |
+| `--pages <from>-<to>` | Limit the report to these pages, such as `2-4` or `3`: the boxes in the JSON report, and the breaks in the text. Timings, fonts and diagnostics always cover the whole render. |
 | `--json-report` | Print the report as JSON, in the format of [spec/inspection.schema.json](../spec/inspection.schema.json), instead of text. |
 | `-o`, `--output <file>` | Also write the PDF. |
 

@@ -54,8 +54,8 @@ for (const entry of inspection.breaks) console.log(entry.page, entry.reason, ent
 
 Without `inspect` the result has no `inspection` key and the render costs what it did before.
 `pages` limits the listed boxes and breaks; timings, fonts and diagnostics cover the whole render.
-Both options may be omitted or `null`. An engine module built before this option refuses `inspect`
-instead of ignoring it; rebuild it from the same release as the package.
+`options`, `inspect` and `pages` may each be omitted or `null`; `pages` without `inspect: true` throws a `TypeError`.
+An engine module built before this option refuses `inspect` instead of ignoring it; rebuild it from the same release as the package.
 
 - Timings are wall clock and vary between runs.
 - The `images` phase covers reading and admitting images. Pixel decoding done while the PDF is

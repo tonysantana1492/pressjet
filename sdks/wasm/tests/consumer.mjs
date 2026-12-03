@@ -104,6 +104,12 @@ assert.deepEqual(inspectedInvoice.diagnostics, plainInvoice.diagnostics);
 const firstPage = await renderer.renderDocument(invoice, { inspect: true, pages: { from: 1, to: 1 } });
 assert.deepEqual(firstPage.inspection.pages.map(({ number }) => number), [1]);
 await assert.rejects(renderer.renderDocument(invoice, { pages: { from: 1, to: 1 } }), TypeError);
+const nullPages = await renderer.renderDocument(invoice, { pages: null });
+assert.equal("inspection" in nullPages, false);
+const nullPagesInspected = await renderer.renderDocument(invoice, { inspect: true, pages: null });
+assert.equal(nullPagesInspected.inspection.pages.length, inspectedInvoice.inspection.pages.length);
+assert.equal("inspection" in (await renderer.renderHtml("<p>x</p>", { pages: null })), false);
+assert.ok("inspection" in (await renderer.renderHtml("<p>x</p>", { inspect: true, pages: null })));
 await assert.rejects(renderer.renderDocument(invoice, { inspect: true, pages: { from: 2, to: 1 } }), /inspectPages/);
 console.log("The inspection of a document matched the native golden report");
 
