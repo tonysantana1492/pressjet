@@ -326,11 +326,22 @@ impl Native<'_> {
 /// because each level also copies and walks the finished subtree below it, recursively, after
 /// the deeper levels return: unoptimised builds of a 510-level grid need about 2 MiB for that.
 /// The memory is only reserved; it is touched as the document needs it.
+#[cfg(not(target_family = "wasm"))]
 fn grow_stack<R>(level: impl FnOnce() -> R) -> R {
     const RED_ZONE: usize = 4 * 1024 * 1024;
     const GROWTH: usize = 16 * 1024 * 1024;
 
     stacker::maybe_grow(RED_ZONE, GROWTH, level)
+}
+
+/// WebAssembly runs on the fixed stack the module was linked with, which the growth library
+/// cannot measure: it would take a fresh 16 MiB segment from the heap for every document, and
+/// linear memory never shrinks, so a reused instance would keep growing. Overflowing that stack
+/// traps instead of corrupting memory; the reactor in pressjet-wasm links a stack that holds a
+/// document at the depth limit.
+#[cfg(target_family = "wasm")]
+fn grow_stack<R>(level: impl FnOnce() -> R) -> R {
+    level()
 }
 
 fn round(value: f32) -> f32 {
