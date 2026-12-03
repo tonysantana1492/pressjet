@@ -1064,3 +1064,36 @@ fn check_decision_accepts_what_decide_accepts() {
     let decline = support::declination(&envelope, 0);
     assert_eq!(check_decision(&context(&envelope, 0, None), &decline, &none), Ok(()));
 }
+
+#[test]
+fn the_first_refused_box_names_the_error() {
+    let envelope = with_initials();
+    let none = DecisionImages::default();
+    let mut input = accept_input(&envelope, 0);
+    input.name = Some("\u{3a9}".into());
+    input.initials = Some("ABCDEFGHIJ".into());
+    input.consent = false;
+    // Cliente's signature box comes first, then the initials box.
+    assert_eq!(
+        refused(check_decision(&context(&envelope, 0, None), &input, &none)),
+        EnvelopeError::SignatureNameInvalid
+    );
+    // With the initials box first, as in a document initialled before it is signed, the
+    // initials are refused first, as the pilot answers.
+    let mut fields = envelope.revision.fields.clone();
+    fields.swap(0, 1);
+    assert_eq!(fields[0].mark, SigningMark::Initials);
+    let swapped = DecisionContext { fields: &fields, ..context(&envelope, 0, None) };
+    assert_eq!(
+        refused(check_decision(&swapped, &input, &none)),
+        EnvelopeError::SignatureInitialsInvalid
+    );
+    // Either order: a good name with bad initials, or bad name with good initials, names the one.
+    input.initials = Some("AR".into());
+    assert_eq!(
+        refused(check_decision(&swapped, &input, &none)),
+        EnvelopeError::SignatureNameInvalid
+    );
+    input.name = Some("Ana Ruiz".into());
+    assert_eq!(refused(check_decision(&swapped, &input, &none)), EnvelopeError::ConsentRequired);
+}

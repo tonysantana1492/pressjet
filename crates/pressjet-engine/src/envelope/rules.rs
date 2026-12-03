@@ -371,7 +371,9 @@ fn drawn_name_valid(name: &str) -> bool {
     name == name.trim() && !name.is_empty() && name.chars().count() <= 64 && plain_text(name)
 }
 
-/// Checks what an acceptance carries against the signer's boxes.
+/// Checks what an acceptance carries against the signer's boxes. The boxes are checked in
+/// document order, so when the name and the initials are both refused, the signer's first
+/// refused box names the error, as the pilot always answered.
 fn check_acceptance(
     fields: &[&SigningField],
     input: &DecisionInput,
@@ -379,26 +381,40 @@ fn check_acceptance(
 ) -> Result<(), EnvelopeError> {
     let name = input.name.as_deref();
     let initials = input.initials.as_deref();
-    let signatures = fields.iter().filter(|field| field.mark == SigningMark::Signature);
-    let name_fits = match images.signature {
+    let name_fits = |field: &SigningField| match images.signature {
         Some(_) => name.is_some_and(drawn_name_valid),
-        None => name.is_some_and(|name| signatures.clone().all(|field| field.fits_text(name))),
+        None => name.is_some_and(|name| field.fits_text(name)),
     };
-    if !name_fits {
-        return Err(EnvelopeError::SignatureNameInvalid);
-    }
-    let boxes: Vec<&&SigningField> =
-        fields.iter().filter(|field| field.mark == SigningMark::Initials).collect();
-    let initials_ok = if boxes.is_empty() {
-        initials.is_none() && images.initials.is_none()
-    } else if images.initials.is_some() {
-        initials.is_none_or(|text| {
+    let initials_fit = |field: &SigningField| match images.initials {
+        Some(_) => initials.is_none_or(|text| {
             valid_signing_name(text) && text.chars().count() <= MAX_INITIALS_CHARS
-        })
-    } else {
-        initials.is_some_and(|text| boxes.iter().all(|field| field.fits_text(text)))
+        }),
+        None => initials.is_some_and(|text| field.fits_text(text)),
     };
-    if !initials_ok {
+    for field in fields {
+        match field.mark {
+            SigningMark::Signature if !name_fits(field) => {
+                return Err(EnvelopeError::SignatureNameInvalid);
+            }
+            SigningMark::Initials if !initials_fit(field) => {
+                return Err(EnvelopeError::SignatureInitialsInvalid);
+            }
+            _ => {}
+        }
+    }
+    // A signer without a signature box still gives a name; one without initials boxes sends no
+    // initials, as text or as an image.
+    let has = |mark: SigningMark| fields.iter().any(|field| field.mark == mark);
+    if !has(SigningMark::Signature) {
+        let named = match images.signature {
+            Some(_) => name.is_some_and(drawn_name_valid),
+            None => name.is_some(),
+        };
+        if !named {
+            return Err(EnvelopeError::SignatureNameInvalid);
+        }
+    }
+    if !has(SigningMark::Initials) && (initials.is_some() || images.initials.is_some()) {
         return Err(EnvelopeError::SignatureInitialsInvalid);
     }
     for image in [images.signature, images.initials].into_iter().flatten() {
@@ -426,8 +442,9 @@ pub struct DecisionContext<'a> {
 
 /// The decision rules of `decide`, in this order: `revision_hash_mismatch`,
 /// `waiting_for_previous_signer`, `prior_acceptance_changed`, then for an acceptance
-/// `signature_name_invalid`, `signature_initials_invalid`, `signature_image_invalid` and
-/// `consent_required`, or for a decline `decline_has_signature_values`.
+/// `signature_name_invalid` or `signature_initials_invalid` (from the signer's first refused box,
+/// in document order), `signature_image_invalid` and `consent_required`, or for a decline
+/// `decline_has_signature_values`.
 ///
 /// It does not look up the token, answer an identical repeat or check the status, the expiry
 /// and the clock: those depend on the caller's storage. A signer with no fields of their own is
