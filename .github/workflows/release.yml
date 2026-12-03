@@ -601,6 +601,8 @@ jobs:
         if: ${{ !inputs.verify_crates_oidc }}
         env:
           CARGO_REGISTRY_TOKEN: ${{ steps.crates-auth.outputs.token }}
+          # Only for a crate's first version on crates.io, before its trusted publisher exists.
+          CRATES_IO_BOOTSTRAP_TOKEN: ${{ secrets.CRATES_IO_BOOTSTRAP_TOKEN }}
         run: |
           export PRESSJET_EXPECTED_CRATES="$PWD/rust-expected"
           scripts/package-rust-sdk.sh "${RELEASE_TAG#v}" rust-final --publish
