@@ -487,6 +487,15 @@ Implemented: the pilot shares the rules through the storage-neutral checks
 receipts hold microsecond instants and random ids. Its answers and evidence are unchanged, pinned
 by `scripts/check-pilot-scenarios.py`.
 
+Rules that intentionally stay in the pilot, because they are tied to its SQL, its clock or its
+HTTP surface rather than to the module's values:
+- Prepare checks (the template-sha format, `template_changed`, the 16 MiB limit, which uses
+  `MAX_STAMP_PDF_BYTES`), the 7-day default lifetime in `schema.sql` (pinned equal to
+  `DEFAULT_LIFETIME_DAYS`) and user-agent normalisation at the header level (a non-ASCII header is
+  dropped; the rest is the module's `reported_user_agent`).
+- View visibility and availability, decided in SQL; revoke (Decision 3 of `05-pilot.md`); and the
+  accept, decline and finalizing transitions, written by the pilot's SQL with its own receipts.
+
 ## 8. Testing
 
 - **Rules:** every branch of today's `decide`, `open`, `view`, `revoke` as unit tests of the module,

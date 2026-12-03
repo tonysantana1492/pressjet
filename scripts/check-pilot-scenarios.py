@@ -4,6 +4,10 @@
 `--write` records the baseline. `--check` runs the same scenarios and fails with a diff when any
 answer differs. Ids, instants, hashes and invitation tokens are replaced by placeholders, so two runs
 against fresh databases give identical output.
+
+The answers also depend on the `examples/signing/*` templates (their roles and boxes) and on text
+metrics (which names and initials fit a box). A change to either shows up as a baseline diff: review
+it, and re-run `--write` only deliberately, when the new answers are the intended ones.
 """
 
 import argparse

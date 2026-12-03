@@ -70,8 +70,9 @@ pub struct DecisionContext<'a> {
 
 /// The decision rules of `decide`, in this order:
 /// revision_hash_mismatch → waiting_for_previous_signer → prior_acceptance_changed →
-/// (accept) each of the signer's boxes in document order (name for a signature box, initials for
-/// an initials box), then images, then consent, or (decline) decline_has_signature_values.
+/// (accept) each of the signer's boxes, in the order of the signer's boxes in the revision (name
+/// for a signature box, initials for an initials box), then images, then consent, or (decline)
+/// decline_has_signature_values.
 pub fn check_decision(context: &DecisionContext<'_>, input: &DecisionInput, images: &DecisionImages<'_>)
     -> Result<(), EnvelopeError>;
 ```
@@ -135,10 +136,10 @@ pub fn check_decision(context: &DecisionContext<'_>, input: &DecisionInput, imag
 - **Output.** `--write` writes the baseline JSON. `--check` compares with it and prints a unified diff on any difference, exiting 1.
 - **CI.** Add `python3 scripts/check-pilot-scenarios.py --binary ./pressjet --check` to the same CI step, after the two `check-native-signing.py` lines.
 
-- [ ] **Step 1:** Write the script.
-- [ ] **Step 2:** Build the pilot binary at this commit (the debug `pressjet` from `cargo build -p pressjet-server --locked` in docker). Start PostgreSQL, then run `--write`. Inspect the baseline by eye: every scenario must show the code the pilot's source says it answers.
-- [ ] **Step 3:** Run `--check` twice against fresh databases. Expected: exit 0 both times, which proves the placeholders remove all nondeterminism.
-- [ ] **Step 4:** Commit `test(signing): pin the pilot's answers before it adopts the shared rules`.
+- [x] **Step 1:** Write the script.
+- [x] **Step 2:** Build the pilot binary at this commit (the debug `pressjet` from `cargo build -p pressjet-server --locked` in docker). Start PostgreSQL, then run `--write`. Inspect the baseline by eye: every scenario must show the code the pilot's source says it answers.
+- [x] **Step 3:** Run `--check` twice against fresh databases. Expected: exit 0 both times, which proves the placeholders remove all nondeterminism.
+- [x] **Step 4:** Commit `test(signing): pin the pilot's answers before it adopts the shared rules`.
 
 ---
 
@@ -149,16 +150,16 @@ pub fn check_decision(context: &DecisionContext<'_>, input: &DecisionInput, imag
 
 **Interfaces:** the binding interfaces above.
 
-- [ ] **Step 1: Write the failing tests** in `tests/rules.rs`:
+- [x] **Step 1: Write the failing tests** in `tests/rules.rs`:
   - `check_recipients_names_each_refusal`: covers 0, 33, a duplicate differing in case, `no-at-sign`, a 255-byte email, and a count mismatch with `expected`.
   - `check_decision_follows_the_decide_order`: one case per code, plus a combined case proving the order (a wrong revision and an out-of-turn signer together answer `revision_hash_mismatch`).
   - `check_decision_accepts_what_decide_accepts`: a typed acceptance, a drawn acceptance and a plain decline all answer `Ok`.
-- [ ] **Step 2:** Run them. Expected: compile failure.
-- [ ] **Step 3: Implement.**
+- [x] **Step 2:** Run them. Expected: compile failure.
+- [x] **Step 3: Implement.**
   - Move the existing logic into the two functions without changing it, with `check_acceptance` called inside `check_decision`.
   - Make `open` and `decide` call them, building `DecisionContext` from the envelope.
-- [ ] **Step 4:** Run the gates. Expected: PASS, with **no edits to any pre-existing test**.
-- [ ] **Step 5:** Commit `refactor(envelope): expose the open and decide rules as storage-neutral checks`.
+- [x] **Step 4:** Run the gates. Expected: PASS, with **no edits to any pre-existing test**.
+- [x] **Step 5:** Commit `refactor(envelope): expose the open and decide rules as storage-neutral checks`.
 
 ---
 
@@ -180,10 +181,10 @@ pub fn check_decision(context: &DecisionContext<'_>, input: &DecisionInput, imag
 - **Constants.** Delete the pilot's `CONSENT`, `CONSENT_VERSION` and `email_valid`, and use the module's.
 - **Review Focus 4.** After this task, `envelopes.rs` must contain no `fits_text`, `SigningMark` matching, consent comparison, email validation or decline-value logic.
 
-- [ ] **Step 1:** Make the changes.
-- [ ] **Step 2:** Run the gates, then rebuild the debug binary.
-- [ ] **Step 3:** Run `scripts/check-pilot-scenarios.py --check`, `check-native-signing.py` and `check-native-signing.py --signers 4 --email --custom-ui --trusted-proxy` against fresh PostgreSQL databases. Expected: all exit 0, and the baseline is unchanged.
-- [ ] **Step 4:** Commit `refactor(signing): the pilot applies the shared envelope rules`.
+- [x] **Step 1:** Make the changes.
+- [x] **Step 2:** Run the gates, then rebuild the debug binary.
+- [x] **Step 3:** Run `scripts/check-pilot-scenarios.py --check`, `check-native-signing.py` and `check-native-signing.py --signers 4 --email --custom-ui --trusted-proxy` against fresh PostgreSQL databases. Expected: all exit 0, and the baseline is unchanged.
+- [x] **Step 4:** Commit `refactor(signing): the pilot applies the shared envelope rules`.
 
 ---
 
@@ -192,5 +193,5 @@ pub fn check_decision(context: &DecisionContext<'_>, input: &DecisionInput, imag
 **Files:**
 - Modify: `plans/signing-library/00-design.md` (status line: all five phases implemented; a short note under §7 recording Decision 1 of this plan), `CHANGELOG.md` (under Unreleased → Changed: "The signing pilot applies the same rules as the envelope library; its answers and evidence are unchanged.")
 
-- [ ] **Step 1:** Edit both files.
-- [ ] **Step 2:** Commit `docs(signing): the pilot shares the envelope rules`.
+- [x] **Step 1:** Edit both files.
+- [x] **Step 2:** Commit `docs(signing): the pilot shares the envelope rules`.

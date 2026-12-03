@@ -549,6 +549,7 @@ Checks, in this order (the pilot's `decide` plus §5.14 and Decisions 5–7):
    - **Initials fields.** Each needs either an initials text that fits or an initials image. Initials or an initials image when the signer has no initials fields → `signature_initials_invalid`.
    - **Images.** Each must pass `check_png` → `signature_image_invalid`.
    - **Consent.** `consent` must be true and `consentVersion == CONSENT_VERSION` → `consent_required`.
+   - Note (phase 5): the signature and initials boxes are now checked together, in the order of the signer's boxes in the revision, to match the pilot; the signer's first refused box names the error.
 8. **Decline:** any of consent, consent version, name, initials or an image → `decline_has_signature_values`.
 9. Build the receipt:
    - `receiptId = receipt_id(participant)`, `acceptedAt = now`, `accessMethod "invitation-link"`, and `consent` = CONSENT on accept.
