@@ -1338,7 +1338,10 @@ fn check_with_fonts<T>(
         return (report.finish(Vec::new()), None);
     }
 
-    let laid = tree::build_with_pointers(layout, limits).and_then(|(mut document, pointers)| {
+    let laid = crate::inspect::span(crate::inspect::Phase::Build, || {
+        tree::build_with_pointers(layout, limits)
+    })
+    .and_then(|(mut document, pointers)| {
         let laid = lay_out(std::mem::take(&mut document.pages), limits)?;
         Ok((document, laid, pointers))
     });

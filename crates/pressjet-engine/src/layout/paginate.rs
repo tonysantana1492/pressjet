@@ -567,6 +567,17 @@ pub(crate) fn paginate_with(
     maximum_pages: usize,
     reach: Reach,
 ) -> Result<Vec<LaidPage>, String> {
+    crate::inspect::span(crate::inspect::Phase::Pagination, || {
+        paginate_untimed(source, first_page_number, maximum_pages, reach)
+    })
+}
+
+fn paginate_untimed(
+    source: PageSource,
+    first_page_number: usize,
+    maximum_pages: usize,
+    reach: Reach,
+) -> Result<Vec<LaidPage>, String> {
     let PageSource { width, height, node } = source;
     let mut pages = Vec::new();
     let mut pending = Some(node);
@@ -614,6 +625,10 @@ pub(crate) fn paginate_with(
 
 /// Fills in the final page numbers and lays the affected pages out once more.
 pub fn number_pages(pages: &mut [LaidPage]) -> Result<(), String> {
+    crate::inspect::span(crate::inspect::Phase::Pagination, || number_pages_untimed(pages))
+}
+
+fn number_pages_untimed(pages: &mut [LaidPage]) -> Result<(), String> {
     let total = pages.len();
 
     for (index, page) in pages.iter_mut().enumerate() {

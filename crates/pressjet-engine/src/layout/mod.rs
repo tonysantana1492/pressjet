@@ -28,6 +28,7 @@ use crate::envelope::{
     MAX_SIGNING_MARKS, MAX_SIGNING_PARTICIPANTS, SigningField, SigningMark, positive_zero,
 };
 use crate::images::ImageAssets;
+use crate::inspect::Phase;
 use crate::layout::paginate::LaidPage;
 use crate::layout::tree::{Node, PageSource};
 use crate::limits::Limits;
@@ -326,7 +327,7 @@ fn generate_with_fonts(
 ) -> Result<Vec<u8>, String> {
     let stamped = crate::verification::stamp(layout);
     let layout = stamped.as_ref().or(layout);
-    let mut document = tree::build(layout, limits, assets)?;
+    let mut document = crate::inspect::span(Phase::Build, || tree::build(layout, limits, assets))?;
     let laid = lay_out(std::mem::take(&mut document.pages), limits)?;
     paint_document(document, &laid, limits)
 }
@@ -358,7 +359,7 @@ fn paint_document(
         factur_x,
         has_fields,
     };
-    let pdf = paint::write(info, &structure, &laid.pages)?;
+    let pdf = crate::inspect::span(Phase::Paint, || paint::write(info, &structure, &laid.pages))?;
 
     if pdf.len() > limits.maximum_response_bytes {
         return Err("PDF byte budget exceeded".into());

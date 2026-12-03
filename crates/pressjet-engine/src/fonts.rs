@@ -426,19 +426,21 @@ pub(crate) fn with_font_catalog<T>(
     extra: Option<&Value>,
     render: impl FnOnce() -> Result<T, String>,
 ) -> Result<T, String> {
-    let mut added = read_request_fonts(extra)?;
-    if let Some(catalog) = catalog {
-        if added.len() + catalog.faces.len() > MAXIMUM_REQUEST_FACES {
-            return Err(format!("at most {MAXIMUM_REQUEST_FACES} fonts per request"));
+    let catalog = crate::inspect::span(crate::inspect::Phase::Fonts, || {
+        let mut added = read_request_fonts(extra)?;
+        if let Some(catalog) = catalog {
+            if added.len() + catalog.faces.len() > MAXIMUM_REQUEST_FACES {
+                return Err(format!("at most {MAXIMUM_REQUEST_FACES} fonts per request"));
+            }
+            if catalog.bytes + added.iter().map(|face| face.data.len()).sum::<usize>()
+                > MAXIMUM_REQUEST_FONT_BYTES
+            {
+                return Err("fonts exceed 24 MiB".into());
+            }
+            added.extend(catalog.faces.iter().cloned());
         }
-        if catalog.bytes + added.iter().map(|face| face.data.len()).sum::<usize>()
-            > MAXIMUM_REQUEST_FONT_BYTES
-        {
-            return Err("fonts exceed 24 MiB".into());
-        }
-        added.extend(catalog.faces.iter().cloned());
-    }
-    let catalog = Rc::new(Fonts::new(&added)?);
+        Fonts::new(&added).map(Rc::new)
+    })?;
 
     // Restore the caller's catalog on errors, nested calls, and unwinding in an embedding app.
     struct Restore(Option<Rc<Fonts>>);

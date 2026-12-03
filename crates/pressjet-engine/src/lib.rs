@@ -30,6 +30,9 @@ mod flow;
 mod fonts;
 mod form_flatten;
 mod images;
+#[allow(dead_code)]
+// the CLI and WASM bridges, and the box tree, use the rest of the recorder in later tasks.
+mod inspect;
 mod job;
 mod layout;
 mod limits;
