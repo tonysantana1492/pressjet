@@ -13,6 +13,7 @@ use axum::{
     Json, Router,
     middleware::{self, Next},
 };
+use pressjet_engine::envelope::EnvelopeError;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 
@@ -50,6 +51,15 @@ impl Failure {
 impl IntoResponse for Failure {
     fn into_response(self) -> Response {
         (self.0, Json(json!({"error": {"code": self.1, "details": self.2}}))).into_response()
+    }
+}
+
+/// A refusal of the shared envelope rules, answered with the module's code, status and details.
+impl From<EnvelopeError> for Failure {
+    fn from(error: EnvelopeError) -> Self {
+        let status =
+            StatusCode::from_u16(error.http_status()).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
+        Self(status, error.code(), error.details().unwrap_or(Value::Null))
     }
 }
 

@@ -26,10 +26,6 @@ use crate::keys::KeyRing;
 use crate::pool::{Format, Payload, Pool};
 use crate::template_registry::{self, Registry};
 
-const CONSENT: &str =
-    "I have reviewed this version of the agreement and agree to sign it electronically.";
-const CONSENT_VERSION: &str = "pressjet-en-v1";
-
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Project {
@@ -295,4 +291,19 @@ pub fn command(mode: &str) -> Result<(), String> {
         renderer.close();
         Ok(())
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use pressjet_engine::envelope;
+
+    /// The pilot shows and records the module's consent: these are the strings it always used.
+    #[test]
+    fn the_consent_is_the_one_the_pilot_always_used() {
+        assert_eq!(
+            envelope::CONSENT,
+            "I have reviewed this version of the agreement and agree to sign it electronically."
+        );
+        assert_eq!(envelope::CONSENT_VERSION, "pressjet-en-v1");
+    }
 }
