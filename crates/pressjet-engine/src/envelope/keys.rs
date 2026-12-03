@@ -92,8 +92,9 @@ fn unique_keys<'de, D: serde::Deserializer<'de>>(
 
 /// The secrets of an integrator, by key id, and which one issues new tokens and seals.
 ///
-/// The derived subkeys are wiped when the ring is dropped, and so are the secrets read while
-/// parsing. The MAC state of a single call is not wiped.
+/// The derived subkeys are wiped when the ring is dropped, and the decoded secrets once the
+/// subkeys are derived. Copies outside the ring, such as the caller's JSON text and the parser's
+/// buffers, are not, and neither is the MAC state of a single call.
 pub struct KeyRing {
     current: String,
     keys: BTreeMap<String, Subkeys>,

@@ -4,9 +4,10 @@
 //! Each job runs in a separate process started from this same binary in `worker` mode. A job that
 //! passes its deadline has its process killed and replaced, so a document that loops or exhausts
 //! memory cannot take the HTTP process down. Workers start without the service's environment:
-//! only the jobs that sign (`/v1/sign`, the pilot's seal and envelope signing) receive the signing
-//! identity, only envelope signing jobs receive the key ring, and a worker that received either is
-//! replaced after its job.
+//! only the jobs that certify a PDF (`/v1/sign`, the pilot's seal and the envelope's seal and void
+//! copy) receive the signing identity, and their worker is replaced after the job. Every envelope
+//! job receives the key ring; a worker that received the key ring and nothing more serves only
+//! later envelope jobs that also receive the key ring and nothing more.
 //!
 //! Cached results are kept per API key: one caller can never learn, from a fast answer, that
 //! another caller rendered the same document. Envelope signing results are never cached nor

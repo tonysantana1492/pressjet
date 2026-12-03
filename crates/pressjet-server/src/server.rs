@@ -863,8 +863,8 @@ impl App {
     }
 }
 
-/// Compares the SHA-256 digests of both values, so the comparison takes the same time whatever
-/// the presented value's length or content.
+/// Compares both values through their SHA-256 digests, so the time taken does not depend on how
+/// much of the presented value matches.
 pub(crate) fn same_bytes(actual: &[u8], expected: &[u8]) -> bool {
     use sha2::{Digest, Sha256};
 
