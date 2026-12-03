@@ -126,5 +126,8 @@ fn redaction_refuses_an_encrypted_input() {
     let limits = Limits::default();
     let request = json!({ "version": 1, "selectors": [], "scrubMetadata": true });
     assert!(plan_redaction(PLAIN, &request, &limits).is_ok());
-    assert_eq!(plan_redaction(ENCRYPTED, &request, &limits).err(), Some(RedactionError::InvalidPdf));
+    assert_eq!(
+        plan_redaction(ENCRYPTED, &request, &limits).err(),
+        Some(RedactionError::InvalidPdf)
+    );
 }

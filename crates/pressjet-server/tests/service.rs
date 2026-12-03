@@ -512,8 +512,8 @@ fn merge_draw_and_sign_refuse_an_encrypted_pdf() {
     let merge = server.post("/v1/merge", &json!({ "version": 1, "pdfs": [unsigned, encrypted] }));
     let append =
         server.post("/v1/draw", &json!({ "version": 1, "flow": flow, "appendPdfs": [encrypted] }));
-    let sign = server
-        .post("/v1/sign", &json!({ "version": 1, "pdf": encrypted, "signature": signature }));
+    let sign =
+        server.post("/v1/sign", &json!({ "version": 1, "pdf": encrypted, "signature": signature }));
     for refused in [merge, append, sign] {
         assert_eq!(refused.status, 422, "{}", String::from_utf8_lossy(&refused.body));
         assert_eq!(refused.header("content-type"), "application/problem+json");
