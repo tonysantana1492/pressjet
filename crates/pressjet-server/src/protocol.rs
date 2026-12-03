@@ -34,8 +34,9 @@ pub struct Job {
     pub limits: Limits,
     /// The key scope the job's verification codes are signed for; `None` leaves them unsigned.
     pub verification: Option<[u8; 8]>,
-    /// The scope of the worker's caches for this job: the first 8 bytes of the digest of the
-    /// key's credential, sent for every key whether or not it may sign verification codes.
+    /// The scope of the worker's caches for this job: the first 8 bytes of the caller's scope
+    /// digest (the key's credential digest for requests, the digest of the key id for durable and
+    /// signing jobs), sent for every caller whether or not it may sign verification codes.
     pub cache_scope: [u8; 8],
     pub body: Vec<u8>,
     pub images: BTreeMap<String, Vec<u8>>,

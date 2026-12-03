@@ -327,8 +327,9 @@ type Key = [u8; 32];
 /// verification scope, sent only for callers that may sign verification codes.
 type Scopes = ([u8; 8], Option<[u8; 8]>);
 
-/// The worker cache scope of a caller: the first 8 bytes of its credential digest. Without
-/// authentication every caller is the anonymous key, whose digest is fixed.
+/// The worker cache scope of a caller: the first 8 bytes of its scope digest (the key's credential
+/// digest for requests, the digest of the key id for durable and signing jobs). Without
+/// authentication every request is the anonymous key's, whose digest is fixed.
 fn cache_scope(scope: &[u8; 32]) -> [u8; 8] {
     let mut prefix = [0; 8];
 

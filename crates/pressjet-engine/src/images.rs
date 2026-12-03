@@ -143,7 +143,7 @@ impl PixelBudget {
         };
 
         let pixels = u64::from(stored_width) * u64::from(stored_height);
-        let cost = retained_bound(format, &mut decoder, bytes.len(), pixels)
+        let cost = retained_bound(format, &mut decoder, bytes.capacity(), pixels)
             .filter(|cost| *cost <= LARGEST_CACHED_IMAGE);
 
         drop(decoder);
@@ -228,26 +228,36 @@ const ENTRY_BYTES: usize = 1024;
 /// What a prepared picture keeps for as long as it stays cached, from its header alone: an upper
 /// bound, since krilla does not report it. A PNG keeps its pixels deflated, colour and alpha apart
 /// and without PNG's row filters, so it can keep more than the file but never more than the raw
-/// pixels plus deflate's stored-block overhead; the file itself is not kept. A JPEG keeps its file.
-/// Either keeps a copy of its colour profile. `None` when the profile cannot be read.
+/// pixels plus deflate's stored-block overhead; the file itself is not kept. A JPEG keeps its file
+/// (`file_capacity` is the capacity of the buffer that holds it). Either keeps its colour profile,
+/// deflated. `None` when the profile cannot be read.
 fn retained_bound(
     format: ImageFormat,
     decoder: &mut impl ImageDecoder,
-    file_bytes: usize,
+    file_capacity: usize,
     pixels: u64,
 ) -> Option<usize> {
-    let profile = decoder.icc_profile().ok()?.map_or(0, |profile| profile.len());
+    let profile = match decoder.icc_profile().ok()? {
+        Some(profile) => deflated_capacity(u64::try_from(profile.len()).ok()?)?,
+        None => 0,
+    };
     let data = match format {
-        ImageFormat::Png => {
-            let raw = pixels.checked_mul(u64::from(decoder.color_type().bytes_per_pixel()))?;
-            // Two zlib streams (colour, alpha) of at most `raw` bytes in all, each with its header
-            // and checksum, and a 5-byte header for every stored block of at most 65 535 bytes.
-            usize::try_from(raw.checked_add(raw / 1024 + 64)?).ok()?
-        }
-        _ => file_bytes,
+        ImageFormat::Png => deflated_capacity(
+            pixels.checked_mul(u64::from(decoder.color_type().bytes_per_pixel()))?,
+        )?,
+        _ => u64::try_from(file_capacity).ok()?,
     };
 
-    data.checked_add(profile)?.checked_add(ENTRY_BYTES)
+    usize::try_from(data.checked_add(profile)?.checked_add(ENTRY_BYTES as u64)?).ok()
+}
+
+/// The most memory krilla's deflated copy of `length` bytes keeps, in one or two zlib streams.
+/// Each stream is at most its input plus a header and checksum and a 5-byte header for every
+/// stored block of at most 65 535 bytes. krilla returns each stream in the `Vec` the encoder
+/// appended to, unshrunk; a `Vec` grown by appending holds less than twice its length (it
+/// doubles, or grows to exactly the length needed), so the bound is twice the longest output.
+fn deflated_capacity(length: u64) -> Option<u64> {
+    length.checked_add(length / 1024 + 64)?.checked_mul(2)
 }
 
 /// A prepared picture by the cache scope of the render that prepared it (see
@@ -420,12 +430,13 @@ mod tests {
     #[test]
     fn the_cache_never_exceeds_its_byte_cap() {
         let _serial = CACHE_TESTS.lock().unwrap_or_else(|e| e.into_inner());
-        // About 2.9 MiB charged each: 14 of them are more than the cap.
-        assert!(charged(&png(1000, 1000, 0)) * 14 > CACHED_IMAGE_BYTES);
+        // About 2.1 MiB charged each: 16 of them are more than the cap.
+        assert!(charged(&png(600, 600, 0)) * 16 > CACHED_IMAGE_BYTES);
+        assert!(charged(&png(600, 600, 0)) <= LARGEST_CACHED_IMAGE);
         with_cache_scope(*b"bytecap1", || {
             let mut held = Vec::new();
-            for seed in 0..14 {
-                held.push(PixelBudget::new(u64::MAX).admit(png(1000, 1000, seed)).unwrap());
+            for seed in 0..16 {
+                held.push(PixelBudget::new(u64::MAX).admit(png(600, 600, seed)).unwrap());
                 let cache = IMAGES.lock().unwrap();
                 assert!(cache.bytes <= CACHED_IMAGE_BYTES, "after image {seed}");
                 assert!(cache.entries.len() <= CACHED_IMAGES);
@@ -433,18 +444,18 @@ mod tests {
 
             // The newest picture is kept, the oldest was evicted while still in use.
             let before = decodes();
-            PixelBudget::new(u64::MAX).admit(png(1000, 1000, 13)).unwrap();
+            PixelBudget::new(u64::MAX).admit(png(600, 600, 15)).unwrap();
             assert_eq!(decodes(), before);
-            PixelBudget::new(u64::MAX).admit(png(1000, 1000, 0)).unwrap();
+            PixelBudget::new(u64::MAX).admit(png(600, 600, 0)).unwrap();
             assert_eq!(decodes(), before + 1);
-            assert_eq!(held[0].image.size(), (1000, 1000));
+            assert_eq!(held[0].image.size(), (600, 600));
         });
     }
 
     #[test]
     fn a_picture_charged_over_the_entry_limit_is_used_but_not_cached() {
         let _serial = CACHE_TESTS.lock().unwrap_or_else(|e| e.into_inner());
-        // 1200x1200 RGB: 4.1 MiB of raw pixels, from a file of a few KiB.
+        // 1200x1200 RGB: 4.1 MiB of raw pixels (charged twice that), from a file of a few KiB.
         let bytes = png(1200, 1200, 1);
         assert!(bytes.len() < 64 * 1024);
         assert!(charged(&bytes) > LARGEST_CACHED_IMAGE);
@@ -457,7 +468,9 @@ mod tests {
     }
 
     /// The charge must cover what a cached picture keeps. krilla embeds the recompressed pixels
-    /// unchanged, so the image and soft-mask streams of a PDF are what the picture holds.
+    /// unchanged, so the image and soft-mask streams of a PDF are the lengths of what the picture
+    /// holds. Their capacity is not observable; grown by appending, each buffer holds less than
+    /// twice its length (the logo's 45 256-byte colour stream sits in a 65 536-byte buffer).
     #[test]
     fn the_charge_covers_what_a_prepared_png_keeps() {
         for bytes in [logo(), png(300, 200, 3)] {
@@ -481,8 +494,7 @@ mod tests {
                 .map(|stream| stream.content.len())
                 .sum();
             assert!(kept > 0);
-            assert!(kept <= charged(&bytes), "{kept} kept, {} charged", charged(&bytes));
-            eprintln!("file {} bytes, kept {kept} bytes, charged {}", bytes.len(), charged(&bytes));
+            assert!(2 * kept <= charged(&bytes), "{kept} kept, {} charged", charged(&bytes));
         }
     }
 
