@@ -48,6 +48,7 @@ nav:
       - Signing with your own database: signing-library.md
       - Sender and signer pages: signing-pages.md
       - Signing API: signing-api.md
+      - PDF signatures, validation and encryption: pdf-signatures.md
   - Integrate:
       - HTTP API overview: http-api.md
       - Render and preview: api/render.md

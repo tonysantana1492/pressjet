@@ -243,6 +243,72 @@ def test_sign_sends_rfc3339_in_utc(server: FakeServer) -> None:
     }
 
 
+def test_sign_sends_pades_options(server: FakeServer) -> None:
+    server.reply(Reply(200, PDF))
+    moment = datetime(2026, 1, 2, 3, 4, 5, tzinfo=UTC)
+    client_for(server).sign(
+        b"pdf",
+        name="Ana",
+        reason="Approval",
+        signing_time=moment,
+        certify=2,
+        level="B-LTA",
+        field="Buyer",
+        visible={"page": 1, "rect": (72, 72, 272, 132), "lines": ["Ana"]},
+        lock={"action": "include", "fields": ["Total"]},
+        digest="SHA-384",
+        rsa_padding="pss",
+    )
+    assert server.received[0].json()["signature"] == {
+        "name": "Ana",
+        "reason": "Approval",
+        "signingTime": "2026-01-02T03:04:05Z",
+        "certify": 2,
+        "level": "B-LTA",
+        "field": "Buyer",
+        "visible": {"page": 1, "rect": [72, 72, 272, 132], "lines": ["Ana"]},
+        "lock": {"action": "include", "fields": ["Total"]},
+        "digest": "SHA-384",
+        "rsaPadding": "pss",
+    }
+    with pytest.raises(ValueError, match="certify"):
+        client_for(server).sign(b"pdf", name="a", reason="b", signing_time=moment, certify=4)
+
+
+def test_validate_signatures_and_encrypt(server: FakeServer) -> None:
+    report = {"valid": True, "validationTime": "2026-01-02T03:04:05Z", "signatures": []}
+    server.reply(Reply(200, json.dumps(report).encode()))
+    server.reply(Reply(200, PDF))
+    client = client_for(server)
+    moment = datetime(2026, 1, 2, 3, 4, 5, tzinfo=UTC)
+    assert client.validate_signatures(b"pdf", trust_anchors="PEM", validation_time=moment) == report
+    assert client.encrypt(b"pdf", owner_password="owner", permissions=["print"]) == PDF
+    assert server.received[0].path == "/v1/validate-signatures"
+    assert server.received[0].json() == {
+        "version": 1,
+        "pdf": "cGRm",
+        "trustAnchors": "PEM",
+        "validationTime": "2026-01-02T03:04:05Z",
+    }
+    assert server.received[1].path == "/v1/encrypt"
+    assert server.received[1].json() == {
+        "version": 1,
+        "pdf": "cGRm",
+        "encryption": {"ownerPassword": "owner", "permissions": ["print"]},
+    }
+
+
+def test_async_validate_signatures_refuses_a_malformed_report(server: FakeServer) -> None:
+    server.reply(Reply(200, json.dumps({"valid": "yes"}).encode()))
+
+    async def run() -> object:
+        async with AsyncClient(api_key="k", base_url=server.url) as client:
+            return await client.validate_signatures(b"pdf")
+
+    with pytest.raises(PressjetError, match="validation report"):
+        asyncio.run(run())
+
+
 def test_async_overlay(server: FakeServer) -> None:
     server.reply(Reply(200, PDF))
     marks: list[OverlayMark] = [

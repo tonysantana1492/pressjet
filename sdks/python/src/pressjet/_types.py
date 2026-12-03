@@ -409,6 +409,59 @@ class OverlayMark(_OverlayBox, total=False):
     y: float
 
 
+SignatureLevel = Literal["B-B", "B-T", "B-LT", "B-LTA"]
+"""A PAdES baseline level (ETSI EN 319 142-1). Above ``B-B`` the server needs a time-stamp
+authority (``PRESSJET_TSA_URL``)."""
+SignatureDigest = Literal["SHA-256", "SHA-384", "SHA-512"]
+RsaPadding = Literal["pkcs1", "pss"]
+RevocationMode = Literal["require", "bestEffort", "off"]
+"""How ``validate_signatures`` treats missing revocation data."""
+EncryptionPermission = Literal[
+    "print",
+    "printHighQuality",
+    "modify",
+    "copy",
+    "annotate",
+    "fillForms",
+    "accessibility",
+    "assemble",
+]
+
+
+class _VisibleSignatureBox(TypedDict):
+    page: int
+    """The page, counted from 1."""
+    rect: tuple[float, float, float, float] | list[float]
+    """``[left, bottom, right, top]`` in points, in the page's default user space."""
+
+
+class VisibleSignature(_VisibleSignatureBox, total=False):
+    """Where a signature is shown. ``lines`` default to the signer's name and the time."""
+
+    lines: list[str]
+
+
+class _FieldLockAction(TypedDict):
+    action: Literal["all", "include", "exclude"]
+
+
+class FieldLock(_FieldLockAction, total=False):
+    """Form fields a signature locks once applied (FieldMDP)."""
+
+    fields: list[str]
+
+
+class SignatureValidationReport(TypedDict):
+    """The answer of ``validate_signatures``, as the server writes it (camelCase keys). Each
+    entry of ``signatures`` has ``field``, ``kind``, ``indication`` (``PASSED``, ``FAILED`` or
+    ``INDETERMINATE``), ``level``, ``signer``, ``modifications``, ``errors`` and ``warnings``;
+    ``spec/openapi.yaml`` lists every key."""
+
+    valid: bool
+    validationTime: str
+    signatures: list[dict[str, Any]]
+
+
 TableCell: TypeAlias = str | int | float | BlockNode | None
 """A table cell: a string, a number, ``None`` for an empty cell, or a node."""
 

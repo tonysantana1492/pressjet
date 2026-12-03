@@ -358,6 +358,28 @@ if (result.valid && result.signature === "valid" && result.documentMatches) {
 or the signature or the document contradicts it. A `signature` of `absent` or `unchecked` (signed,
 but no key to check it with) proves only what `documentMatches` says.
 
+## PAdES signatures, validation and encryption
+
+```ts
+const signed = await pressjet.sign(pdf, {
+  name: "Ada Lovelace",
+  reason: "Approved",
+  signingTime: new Date(),
+  level: "B-LTA",
+  certify: 2,
+  visible: { page: 1, rect: [72, 72, 272, 132] },
+});
+const report = await pressjet.validateSignatures(signed, { trustAnchors: rootPem });
+const protectedPdf = await pressjet.encrypt(pdf, {
+  ownerPassword: "owner",
+  userPassword: "reader",
+  permissions: ["print"],
+});
+```
+
+Each signature is an incremental revision, so a signed PDF can be signed again. Levels above
+`B-B` need a time-stamp authority on the server. See [PDF signatures](../../docs/pdf-signatures.md).
+
 ## Signing with your own database
 
 `pressjet.signing` wraps the stateless `/v1/signing/*` routes. You store the envelope and its events

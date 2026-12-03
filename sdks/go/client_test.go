@@ -768,3 +768,78 @@ func assertJSONEqual(t *testing.T, got []byte, want string) {
 		t.Fatalf("body %s, want %s", got, want)
 	}
 }
+
+func TestSignSendsPAdESOptions(t *testing.T) {
+	var body struct {
+		Signature map[string]any `json:"signature"`
+	}
+	client := testClient(t, func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		_, _ = w.Write([]byte("%PDF"))
+	})
+	_, err := client.Sign(context.Background(), []byte("%PDF"), SignatureDetails{
+		Name: "Ada", Reason: "Approval", SigningTime: time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC),
+		CertifyLevel: 2, Level: LevelBLTA, Field: "Buyer", Digest: "SHA-384",
+		Visible: &VisibleSignature{Page: 1, Rect: [4]float64{72, 72, 272, 132}},
+		Lock:    &FieldLock{Action: "include", Fields: []string{"Total"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	signature := body.Signature
+	if signature["certify"] != 2.0 || signature["level"] != "B-LTA" || signature["field"] != "Buyer" ||
+		signature["digest"] != "SHA-384" || signature["rsaPadding"] != nil {
+		t.Fatalf("unexpected signature %+v", signature)
+	}
+	visible := signature["visible"].(map[string]any)
+	if visible["page"] != 1.0 || len(visible["rect"].([]any)) != 4 || visible["lines"] != nil {
+		t.Fatalf("unexpected visible %+v", visible)
+	}
+	if lock := signature["lock"].(map[string]any); lock["action"] != "include" {
+		t.Fatalf("unexpected lock %+v", lock)
+	}
+	if _, err := client.Sign(context.Background(), nil, SignatureDetails{CertifyLevel: 4}); err == nil {
+		t.Fatal("CertifyLevel 4 was accepted")
+	}
+}
+
+func TestValidateSignaturesAndEncrypt(t *testing.T) {
+	var paths []string
+	var bodies []map[string]any
+	client := testClient(t, func(w http.ResponseWriter, r *http.Request) {
+		paths = append(paths, r.URL.Path)
+		var body map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		bodies = append(bodies, body)
+		if r.URL.Path == "/v1/validate-signatures" {
+			w.Header().Set("content-type", "application/json")
+			_, _ = w.Write([]byte(`{"valid":false,"validationTime":"2026-05-01T12:00:00Z","signatures":[{"field":"Signature1","kind":"signature","indication":"FAILED","level":null,"modifications":{"level":"other","details":["page changed"]},"errors":["tampered"],"warnings":[]}]}`))
+			return
+		}
+		_, _ = w.Write([]byte("%PDF"))
+	})
+	when := time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC)
+	report, err := client.ValidateSignatures(context.Background(), []byte("%PDF"),
+		&ValidationOptions{TrustAnchors: []string{"PEM"}, ValidationTime: &when})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if report.Valid || len(report.Signatures) != 1 || report.Signatures[0].Indication != "FAILED" ||
+		report.Signatures[0].Modifications.Level != "other" || report.Signatures[0].Errors[0] != "tampered" {
+		t.Fatalf("unexpected report %+v", report)
+	}
+	if bodies[0]["validationTime"] != "2026-05-01T12:00:00Z" || bodies[0]["trustAnchors"].([]any)[0] != "PEM" {
+		t.Fatalf("unexpected body %+v", bodies[0])
+	}
+	if _, err := client.Encrypt(context.Background(), []byte("%PDF"),
+		EncryptOptions{OwnerPassword: "owner", Permissions: []string{"print"}}); err != nil {
+		t.Fatal(err)
+	}
+	encryption := bodies[1]["encryption"].(map[string]any)
+	if paths[1] != "/v1/encrypt" || encryption["ownerPassword"] != "owner" || encryption["userPassword"] != nil {
+		t.Fatalf("unexpected encrypt request %s %+v", paths[1], encryption)
+	}
+	if _, err := client.Encrypt(context.Background(), nil, EncryptOptions{}); err == nil {
+		t.Fatal("an empty owner password was accepted")
+	}
+}

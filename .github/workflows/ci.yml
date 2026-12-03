@@ -499,3 +499,29 @@ jobs:
       - run: ruff check . && ruff format --check .
       - run: mypy --strict src tests
       - run: pytest -q
+
+  pades:
+    name: PAdES interoperability, HSM and robustness
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@d5e4d57b030548f435d0befec15ff413a2c60eff # 1.100
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - run: sudo apt-get update && sudo apt-get install -y libnss3-tools poppler-utils softhsm2
+      - name: Every provider feature, the cloud key stand-ins and the mutation tests
+        run: cargo test --locked -p pressjet-pades --features testkit,network,pkcs11
+      - name: PKCS#11 against SoftHSM2
+        run: scripts/check-pkcs11.sh
+      - name: Validate every level with pyHanko and pdfsig
+        run: |
+          cargo run --locked --release -p pressjet-pades --features testkit --example interop -- "$RUNNER_TEMP/pades"
+          python3 -m venv "$RUNNER_TEMP/pades-venv"
+          "$RUNNER_TEMP/pades-venv/bin/pip" install pyhanko==0.38.2
+          "$RUNNER_TEMP/pades-venv/bin/python" scripts/check-pades-interop.py "$RUNNER_TEMP/pades" --pdfsig
+      - name: The signature core builds for WebAssembly (WASI and browsers) without network or HSM support
+        run: |
+          rustup target add wasm32-wasip1 wasm32-unknown-unknown
+          cargo build --locked -p pressjet-pades --target wasm32-wasip1
+          cargo build --locked -p pressjet-pades --target wasm32-unknown-unknown
