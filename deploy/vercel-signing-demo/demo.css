@@ -1,0 +1,12 @@
+.demo-notice {
+  background: #fff3cd;
+  border-bottom: 1px solid #caa24a;
+  color: #3d2900;
+  padding: 0.8rem 1.5rem;
+  font: 0.925rem/1.45 system-ui, sans-serif;
+  text-align: center;
+}
+
+.demo-notice strong {
+  margin-inline-end: 0.4rem;
+}

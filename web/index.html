@@ -588,6 +588,10 @@
           <article class="install">
             <h3>Start your own service</h3>
             <p>
+              <a href="beta.html#vercel">Deploy to Vercel →</a> to run the API
+              in your own Vercel account.
+            </p>
+            <p>
               Start the versioned beta image on loopback. Keep the same key in
               your client environment for subsequent requests.
             </p>
@@ -602,7 +606,7 @@ docker run --rm -p 127.0.0.1:8080:8080 \
               and horizontal scaling.
             </p>
             <a
-              href="https://github.com/tonysantana1492/pressjet/blob/ac8e676a6030781a4e2bf28c46c9f9e3b9f2436e/docs/self-hosting.md"
+              href="https://github.com/tonysantana1492/pressjet/blob/main/docs/self-hosting.md"
               >Self-hosting guide ↗</a
             >
             ·
@@ -1752,7 +1756,7 @@ export default document(
         </p>
       </section>
       <section class="section" id="signing" aria-labelledby="signing-title">
-        <div class="eyebrow"><i class="square"></i> Local signing pilot</div>
+        <div class="eyebrow"><i class="square"></i> Electronic signatures</div>
         <div class="sectionhead">
           <h2 id="signing-title">Send for signature.</h2>
         </div>
@@ -1775,12 +1779,16 @@ export default document(
             <small>PDF + signed evidence</small>
           </li>
         </ol>
+        <a class="btn signing-start" href="https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2Ftonysantana1492%2Fpressjet&amp;root-directory=deploy%2Fvercel-signing-demo&amp;project-name=pressjet-signing-demo&amp;env=PRESSJET_API_KEY%2CPORT&amp;envDefaults=%7B%22PORT%22%3A%228080%22%7D&amp;envDescription=Generate%20a%20demo%20key%20with%20openssl%20rand%20-hex%2032%20and%20leave%20PORT%20set%20to%208080.%20This%20demo%20clears%20all%20documents%20on%20restart.&amp;envLink=https%3A%2F%2Fgithub.com%2Ftonysantana1492%2Fpressjet%2Fblob%2Fmain%2Fdocs%2Fself-hosting.md%23deploy-the-signing-demo-to-vercel"
+          >Deploy PDF API and signing demo ↗</a>
         <a class="btn alt signing-start" href="https://github.com/tonysantana1492/pressjet/blob/main/docs/signing.md#start-the-pilot"
-          >Run the signing pilot ↗</a>
+          >Run the pilot locally ↗</a>
         <details class="signing-details">
           <summary>Setup and integration</summary>
           <p class="small">Build from source with PostgreSQL and a test PKCS#12 certificate.</p>
           <ul class="small">
+            <li><a href="beta.html#vercel-signing-demo">Vercel signing demo guide</a></li>
+            <li><a href="https://github.com/tonysantana1492/pressjet/blob/main/docs/self-hosting.md#use-your-own-database-for-signing">Use your own database and sign-in ↗</a></li>
             <li><a href="digital-signatures/">Digitally sign a PDF through the API</a></li>
             <li><a href="https://github.com/tonysantana1492/pressjet/blob/main/docs/signing.md#bring-your-own-interface">Signing API and custom interface ↗</a></li>
             <li><a href="https://github.com/tonysantana1492/pressjet/blob/main/docs/signing.md#verify-and-test">Verify the PDF and signed evidence ↗</a></li>
