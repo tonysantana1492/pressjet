@@ -758,9 +758,8 @@ const MAXIMUM_LAYOUT_BYTES: usize = 16 << 20;
 
 /// An upper bound on the heap the shaper builds for a font's GSUB and GPOS lookups and GDEF mark
 /// sets. It is built lazily, one entry per lookup in the lookup list however many bytes the
-/// lookup takes, so lookup lists and subtable offsets that all point at one shared table can make
-/// a small file cost far more memory than its length. Refuses a font that passes a limit, naming
-/// what to fix.
+/// lookup takes, so the bound counts entries and subtable offsets rather than the bytes they point
+/// at. Refuses a font that passes a limit, naming what to fix.
 fn layout_bound(font: &skrifa::FontRef) -> Result<usize, String> {
     let (aat, entries) = layout_counts(font)?;
 
@@ -1297,9 +1296,8 @@ mod tests {
         }
     }
 
-    /// Feature variations that share one substitution table of features without lookups add no
-    /// lookup indices, so each record and substitution must count by itself: the walk stops at
-    /// the limits instead of running over every pair.
+    /// Each feature variation record and substitution counts toward the limits by itself, so the
+    /// walk stops at the limits.
     #[test]
     fn feature_variations_sharing_one_substitution_table_are_refused_early() {
         let archivo = include_bytes!("../fonts/Archivo_400Regular.ttf");

@@ -44,7 +44,7 @@ or absolute. Symlinks and parent traversal are rejected. Input files are parsed 
 | --- | --- | --- |
 | `preview_pages` | `pdf`, optional `firstPage`, `count` (1–8), `scale` (0–4, exclusive of 0) | Total pages and paths to PNGs of the requested range |
 | `merge_pdfs` | `pdfs` in reading order (1–32 paths) | Path to a merged PDF |
-| `sign_pdf` | `pdf` and `signature` with `name`, `reason`, `signingTime` | Path to a signed copy. Advertised when the process has a [signing certificate](../self-hosting.md#signing) |
+| `sign_pdf` | `pdf` and `signature` with `name`, `reason`, `signingTime` (optional over HTTP, where the server records its own clock) | Path to a signed copy. Advertised when the process has a [signing certificate](../self-hosting.md#signing) |
 | `authoring_guide` | Optional `topic` | Available topics, or the selected section |
 
 Output files have unique names in the workspace, remain available after exit, and can be passed
@@ -72,8 +72,8 @@ URI to `resources/read`, or download the raw bytes with an authenticated GET to 
 URI and download path.
 
 Tools run with the key's existing operation permissions, rate limit and admission limits.
-Signing requires the server's certificate and a key whose `operations` list `sign`. Over HTTP,
-`signingTime` is optional: the signature records the server's clock, and a time more than 300
+Signing requires the server's certificate and either the single `PRESSJET_API_KEY` or a key whose
+`operations` list names `sign`. Over HTTP, `signingTime` is optional: the signature records the server's clock, and a time more than 300
 seconds from it is refused. Browser clients also need an
 origin listed for their key. Files belong to the credential that created them. With authentication
 disabled, callers share one anonymous identity. Tool calls and downloads use the server's memory.

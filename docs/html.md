@@ -83,8 +83,7 @@ is not available but has a fallback is reported and the fallback is used.
 Markup may nest elements at most 512 levels deep, counting `<html>` as the first level (so `<body>`
 is the second and 510 nested elements fit inside it). Deeper markup stops the document with
 `html_too_deep`. The parser also stops when it would create far more elements than the size of the
-markup explains (more than a third of the number of bytes plus 10 000, which browsers reach only when
-many formatting elements such as `<b>` stay open across blocks); that stops the document with
+markup explains (more than a third of the number of bytes plus 10 000); that stops the document with
 `html_too_many_elements`. It also stops past the number of elements and comments a document
 within the node limit can hold: 6 per native node of `PRESSJET_MAX_NODES` (the SDK uses its
 renderer's `maximum_nodes`), and never more than 500 000. Elements and comments are not native

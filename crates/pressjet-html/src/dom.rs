@@ -88,8 +88,8 @@ pub enum Refusal {
 /// open elements, so such a sink must count the parser's open-element stack itself.
 const PARSER_DEPTH_GUARD: usize = MAXIMUM_DEPTH + 64;
 
-/// How much markup the parser reads between checks of the guards. Small, so that work a chunk
-/// can cause (for example elements the tree builder re-opens) stays small.
+/// How much markup the parser reads between checks of the guards. Small, so that the work one
+/// chunk can cause stays small.
 const PARSE_CHUNK: usize = 512;
 
 /// A node count a document of `bytes` bytes may reach: one node per three bytes, the densest
@@ -110,7 +110,7 @@ enum Stop {
 /// Builds the tree with `RcDom`, measures how deep each node it attaches sits, and counts the
 /// nodes created, and reports when either guard trips so the caller can stop feeding the parser.
 /// Bounded this way: the depth of the tree the parser has built (to [`PARSER_DEPTH_GUARD`]) and
-/// the number of nodes it creates, including elements it re-opens (to [`node_budget`], and to
+/// the number of nodes it creates, whatever creates them (to [`node_budget`], and to
 /// the caller's [`element_limit`] whatever the size of the markup). Both are checked between
 /// chunks of [`PARSE_CHUNK`] bytes. Depth is read from the parent pointers of the tree itself, so
 /// it stays true when the tree builder moves nodes around.

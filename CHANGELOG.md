@@ -42,41 +42,38 @@ All notable changes are listed here. The format follows
 
 ### Changed
 
-- HTML that nests elements more than 512 levels deep (`<html>` counts as the first level) is
-  refused with the `html_too_deep` diagnostic (HTTP 422), instead of being walked to any depth.
-  `/v1/check` reports a compiled document that is too deep for the renderer as a layout
+- **Breaking:** HTML that nests elements more than 512 levels deep (`<html>` counts as the first
+  level) is refused with the `html_too_deep` diagnostic (HTTP 422), instead of being walked to any
+  depth. `/v1/check` reports a compiled document that is too deep for the renderer as a layout
   diagnostic rather than as invalid JSON.
-- HTML that makes the parser create far more elements than its size explains (for example
-  hundreds of formatting elements left open and re-opened by every paragraph) is refused with the
-  `html_too_many_elements` diagnostic (HTTP 422). The HTML compiler grows its stack on demand, so
-  deeply nested documents compile on threads with small stacks.
-- HTML with more elements and comments than a document within the node limit can hold (6 per
-  native node of `PRESSJET_MAX_NODES`, or of the SDK renderer's `maximum_nodes`, and at most
-  500 000) is refused with the `html_too_large` diagnostic, answered as `limit_exceeded` (HTTP
-  422), while the markup is read instead of after it is compiled. So is HTML whose styles hold
-  more than 16 000 bytes per allowed node (declared and computed properties, structural
-  pseudo-class markers, resolved variables), or that builds more than twice the allowed layout
-  nodes. `pressjet_html` adds `compile_with_node_limit`. Raising `PRESSJET_MAX_NODES` needs a
-  proportionally larger `PRESSJET_WORKER_HEAP_MB`.
+- **Breaking:** HTML that makes the parser create far more elements than its size explains is
+  refused with the `html_too_many_elements` diagnostic (HTTP 422). The HTML compiler grows its
+  stack on demand, so deeply nested documents compile on threads with small stacks.
+- **Breaking:** HTML with more elements and comments than a document within the node limit can
+  hold (6 per native node of `PRESSJET_MAX_NODES`, of the SDK renderer's `maximum_nodes` or of
+  the WebAssembly SDK's 25 000 nodes, and at most 500 000) is refused with the `html_too_large` diagnostic, answered as
+  `limit_exceeded` (HTTP 422), while the markup is read instead of after it is compiled. So is
+  HTML whose styles hold more than 16 000 bytes per allowed node (declared and computed
+  properties, structural pseudo-class markers, resolved variables), or that builds more than
+  twice the allowed layout nodes. `pressjet_html` adds `compile_with_node_limit`. Raising
+  `PRESSJET_MAX_NODES` needs a proportionally larger `PRESSJET_WORKER_HEAP_MB`.
 - The cache of fonts sent with requests is bounded by memory as well as by count: it keeps at
   most 48 MiB, charging each face its file size plus the most shaping data its layout tables can
   make the shaper build, and a face that would take more than a quarter of that is used for its
   request without being cached. Output is unchanged.
-- A font is refused, with a message naming what to fix, when its layout tables would make the
-  shaper build more than 16 MiB of data ("the font's layout tables are too large", for example
-  from GSUB or GPOS lookup lists that name the same lookup many times), when it has more than 256
-  `kern`, `kerx` or `morx` subtables, when its features list more than 16 384 lookup indices
-  together (every feature, variation record and substitution counts for at least one), or when
-  GSUB or GPOS has more than 4 096 feature variation records. Real fonts, including the Noto
-  families, use under a fifth of each limit, and reading a font's tables is bounded by them.
-  The request-font cache charges each face its file size plus the same bound.
+- **Breaking:** A font is refused, with a message naming what to fix, when its layout tables
+  would make the shaper build more than 16 MiB of data ("the font's layout tables are too large"),
+  when it has more than 256 `kern`, `kerx` or `morx` subtables, when its features list more than
+  16 384 lookup indices together, or when GSUB or GPOS has more than 4 096 feature variation
+  records. Real fonts, including the Noto families, use under a fifth of each limit, and reading a
+  font's tables is bounded by them. The request-font cache charges each face its file size plus
+  the same bound.
 - A document with 100 or more warnings and an error lost the error from its diagnostics and was
   rendered; it is now refused with that error.
 - Style sheets may use at most 64 different `:nth-*()` and 64 different `:not(.class)`
   pseudo-classes; rules past them are ignored with an `ignored_css` warning.
 - The HTML compiler's work on an element's children grows linearly with their number (structural
   pseudo-classes, list numbering, content the parser moves in front of a table).
-
 - **Breaking:** Signed verification codes name the key scope they were issued for (the first 16
   hex digits of the SHA-256 of the API key that asked for the document), and the signature covers
   it: the text form is `PJV1:<id>:<digest>:<page>/<total>:<key scope>:<signature>` and the url
@@ -118,13 +115,17 @@ All notable changes are listed here. The format follows
   the signing time. A `signingTime` more than 300 seconds from it is refused with
   `400 invalid_request`; one within that window is replaced by the server's time, and the field
   may now be left out (the HTTP MCP `sign_pdf` schema no longer requires it). Signed answers are
-  not kept in the result cache, so each request gets a new signature. A worker that received the
-  signing certificate or the envelope key ring is replaced by a fresh one after that job.
+  not kept in the result cache, so each request gets a new signature. A worker process that
+  receives the signing certificate, for `/v1/sign`, MCP signing or a signing pilot seal, or the
+  envelope key ring for `/v1/signing/*`, is ended after that job and a fresh one takes its place;
+  jobs waiting for it run on the fresh worker. The key and the key ring are wiped from the
+  buffers that carry them to the worker.
 - MCP artifacts have a per-key quota of 32 files and 16 MiB (instance totals stay 256 files and
   64 MiB). Going over it removes that key's own oldest files first, and one artifact or group over
   the quota is refused with 422 `limit_exceeded`.
 - Signing and overlay share the code that paints marks over existing pages.
-- The signing pilot applies the same rules as the envelope library; its answers and evidence are unchanged.
+- The signing pilot applies the same rules as the envelope library; that change alone leaves its
+  answers and evidence unchanged.
 - GitHub releases queue verified npm publication of the WebAssembly SDK through a trusted publisher.
 - One client address may hold at most 64 open connections
   (`PRESSJET_MAX_CONNECTIONS_PER_ADDRESS`; an IPv6 `/64` counts as one address, `0` turns it
@@ -142,18 +143,28 @@ All notable changes are listed here. The format follows
 - With more than one API key, a busy key may still use every idle worker, but while another
   key has a job waiting it may have at most one job fewer than the workers running
   (`PRESSJET_MAX_RUNNING_PER_KEY`), so the other key's job takes the next free worker, within one
-  job's time. By default a key may have that many plus a quarter of `PRESSJET_MAX_QUEUE` (at
-  least one) requests in progress (`PRESSJET_MAX_CONCURRENT_PER_KEY`, previously half of workers
-  plus queue). A single key keeps the previous defaults.
+  job's time.
+- **Breaking:** With more than one API key, by default a key may have its running share plus a
+  quarter of `PRESSJET_MAX_QUEUE` (at least one) requests in progress
+  (`PRESSJET_MAX_CONCURRENT_PER_KEY`, previously half of workers plus queue) and gets
+  `429 rate_limited` beyond it. A single key keeps the previous defaults.
 - Durable jobs are taken from projects in turn, and completion webhooks are sent up to eight at a
   time, one at a time per receiver; a receiver that fails five times in a row gets no
   notifications for 60 seconds.
+- **Breaking:** A rendered answer keeps its request admitted, globally and per key, until the
+  client has taken its last byte, and its bytes count against
+  `PRESSJET_MAX_INFLIGHT_RESPONSE_BYTES` (default four times `PRESSJET_MAX_RESPONSE_BYTES`, at most
+  just under 4 GiB); an answer that finds no room waits until its job's deadline, then gets
+  `503 server_busy`. With several keys, one key may hold a share of it
+  (`PRESSJET_MAX_INFLIGHT_RESPONSE_BYTES_PER_KEY`, default a quarter and at least one largest
+  answer; a share set there applies to a single key too) and gets `429 rate_limited` beyond it.
+  A client whose average since the answer started falls below
+  `PRESSJET_MIN_WRITE_BYTES_PER_SECOND` (default 16384, checked every 10 seconds after the first
+  10, which are not counted) is disconnected before the declared `Content-Length`; with that check
+  off (`0`), `PRESSJET_RESPONSE_WRITE_SECONDS` (default 120) bounds the transfer.
 - Downloading a durable job's PDF counts toward the key's requests in progress and the in-flight
-  response byte budget until the client has the file, like a rendered answer.
+  response byte budget until the client has the file, the same way as a rendered answer.
 - Shape document and flow text with HarfRust.
-- A worker process that receives the signing key, for `/v1/sign`, MCP signing or a signing
-  pilot seal, is ended after that job and a fresh one takes its place; jobs waiting for it run on
-  the fresh worker. The key is wiped from the buffers that carry it to the worker.
 - **Breaking:** A redaction plan's ID is an HMAC-SHA256 of the plan under a plan key, compared
   in constant time, so an edited plan (for example one with `reviewedPages` added) is refused even
   when its ID is recomputed. Without a key, the engine and the SDK use a random key made once per
@@ -179,10 +190,8 @@ All notable changes are listed here. The format follows
   response limit with `redaction_output_too_large`; neither writes anything. Batch jobs run one
   after another, each with the full time budget.
 - The engine and SDK redaction functions run in the caller's process, where their static bounds
-  are best effort: mesh shadings beyond their triangle cap and box-area charge, the re-render of
-  a soft mask for each transformation it is set under, glyph area, the flattening of curves far
-  off the page, the drawing area inside pattern cells, soft masks and Type 3 glyphs, and ICC
-  profile tables are not fully modelled. Redact untrusted PDFs with `pressjet redact` or in a subprocess you limit.
+  are best effort and do not model every rendering cost. Redact untrusted PDFs with
+  `pressjet redact` or in a subprocess you limit.
 - **Breaking:** `RedactionReviewReason` is `#[non_exhaustive]` and gains `VectorTextPossible`:
   a `match` on it needs a wildcard arm.
 - **Breaking:** Redaction plans flag a page with the review reason `vectorTextPossible` when it

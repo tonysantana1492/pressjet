@@ -30,7 +30,9 @@ are on different physical cores of the i7-1265U, and CPU 2 is the less used by t
 per case. Each case runs twice under `perf stat -e cpu_core/instructions/u` (the hybrid CPU needs the
 `cpu_core` PMU; the container runs as root with `--cap-add PERFMON`): once with `--runs 15` and once
 with `--runs 0` (setup, two warm-up renders, page count, nothing timed). `instructions` is the
-difference divided by 15. A busy machine (load above 1.0) only prints a warning.
+difference divided by 15. A busy machine (load above 1.0) only prints a warning. Cargo's registry
+cache is `target/cargo-home` in the checkout (`run.sh` and `profile.sh` create it); set
+`CARGO_HOME_DIR` to an absolute path to share one cache between checkouts.
 
 ### Informational quiet-machine timing
 

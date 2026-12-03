@@ -34,8 +34,8 @@ The SDKs raise these as typed errors with the same fields, and retry the ones ma
 | <a id="unsupported-media-type"></a>`unsupported_media_type` | 415 | The body is not `application/json`. | Set `Content-Type: application/json`. |
 | <a id="payload-too-large"></a>`payload_too_large` | 413 | The body exceeds `PRESSJET_MAX_REQUEST_BYTES`. | Shrink images, or raise the limit on your server. |
 | <a id="request-timeout"></a>`request_timeout` | 408 | The body took longer than the deadline to arrive. | |
-| <a id="rate-limited"></a>`rate_limited` | 429 | The key spent its rate limit (`RateLimit-*` headers show the budget), or already has its share of requests in progress (`detail` says so). `Retry-After` says when to try again. | Retried. Slow down, or raise the key's `rateLimit` or `maxConcurrent`. |
-| <a id="server-busy"></a>`server_busy` | 503 | Every worker is busy and the queue is full. `Retry-After: 1`. | Retried. Add workers or instances. |
+| <a id="rate-limited"></a>`rate_limited` | 429 | The key spent its rate limit (`RateLimit-*` headers show the budget), already has its share of requests in progress, or already has its share of the in-flight response bytes (`PRESSJET_MAX_INFLIGHT_RESPONSE_BYTES_PER_KEY`) held by answers its clients have not yet taken (`detail` says which). `Retry-After` says when to try again. | Retried. Slow down, or raise the key's `rateLimit` or `maxConcurrent`. |
+| <a id="server-busy"></a>`server_busy` | 503 | Every worker is busy and the queue is full, or a finished answer waited for room in the in-flight response byte budget (`PRESSJET_MAX_INFLIGHT_RESPONSE_BYTES`) until its job's deadline and found none. `Retry-After: 1`. | Retried. Add workers or instances, or raise the response byte budget. |
 | <a id="shutting-down"></a>`shutting_down` | 503 | The server is stopping. | Retried. |
 | <a id="html-not-configured"></a>`html_not_configured` | 501 | The HTML service is disabled. | Enable the HTML Compose overlay. |
 | <a id="signing-not-configured"></a>`signing_not_configured` | 501 | The server has no signing certificate. | Configure `PRESSJET_SIGNING_P12_BASE64`. |
@@ -81,14 +81,13 @@ The SDKs raise these as typed errors with the same fields, and retry the ones ma
 HTML that nests elements more than 512 levels deep (`<html>` counts as the first) is refused as
 `invalid_document` (422), and its `detail` names the diagnostic `html_too_deep`. So is HTML that
 makes the parser create far more elements than its size explains (`html_too_many_elements`; see
-[HTML](html.md)). `/v1/check` returns either as a diagnostic of that code. Flatten the markup, or
-close formatting elements such as `<b>` before starting new blocks. HTML with more elements and
-comments, styles or layout nodes than a document within the server's node limit can hold
-(`html_too_large`; see [HTML](html.md)) is refused as `limit_exceeded` (422), with `detail` naming
-the diagnostic, and `/v1/check` reports it as that diagnostic. Split the document into several
-renders, set fewer properties on each element, or raise `PRESSJET_MAX_NODES` together with a
-proportionally larger `PRESSJET_WORKER_HEAP_MB`. JSON
-documents are read to 128 levels of nesting; deeper ones are refused as `invalid_request` (400).
+[HTML](html.md)). `/v1/check` returns either as a diagnostic of that code. Flatten the markup.
+HTML with more elements and comments, styles or layout nodes than a document within the server's
+node limit can hold (`html_too_large`; see [HTML](html.md)) is refused as `limit_exceeded` (422),
+with `detail` naming the diagnostic, and `/v1/check` reports it as that diagnostic. Split the
+document into several renders, set fewer properties on each element, or raise `PRESSJET_MAX_NODES`
+together with a proportionally larger `PRESSJET_WORKER_HEAP_MB`. JSON documents are read to 128
+levels of nesting; deeper ones are refused as `invalid_request` (400).
 
 ## Local redaction
 

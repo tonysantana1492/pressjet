@@ -40,11 +40,16 @@ esac
 [ $# -gt 0 ] || { sed -n '2,5p' "$0" >&2; exit 2; }
 mkdir -p "$out"
 
+# The cargo registry cache; CARGO_HOME_DIR points at a shared one. Made here so Docker does not
+# create it as root.
+cargo_home=${CARGO_HOME_DIR:-$root/target/cargo-home}
+mkdir -p "$cargo_home"
+
 docker_run() {
     docker run --rm --user "$(id -u):$(id -g)" --cap-add PERFMON \
         -e CARGO_HOME=/cargo-home -e CARGO_TARGET_DIR=/app/target/profile \
         -e CARGO_PROFILE_RELEASE_DEBUG=1 -e CARGO_PROFILE_RELEASE_STRIP=false \
-        -v "${CARGO_HOME_DIR:-$root/.superpowers/cargo-home}:/cargo-home" \
+        -v "$cargo_home:/cargo-home" \
         -v "$root:/app" -w /app "$@"
 }
 
@@ -274,7 +279,7 @@ worker)
     docker_run "$image" cargo build --release --locked -p pressjet-server
     docker run --rm -e CARGO_HOME=/cargo-home -e CARGO_TARGET_DIR=/app/target/profile-musl \
         -e CARGO_PROFILE_RELEASE_DEBUG=1 -e CARGO_PROFILE_RELEASE_STRIP=false \
-        -v "${CARGO_HOME_DIR:-$root/.superpowers/cargo-home}:/cargo-home" -v "$root:/app" -w /app \
+        -v "$cargo_home:/cargo-home" -v "$root:/app" -w /app \
         rust:1.100-alpine sh -c "apk add --no-cache musl-dev >/dev/null &&
             cargo build --release --locked -p pressjet-server; status=\$?;
             chown -R $(id -u):$(id -g) /app/target/profile-musl /cargo-home; exit \$status"

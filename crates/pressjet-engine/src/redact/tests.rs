@@ -654,8 +654,8 @@ fn nested_forms_are_bounded_before_interpretation() {
     let plan = plan_redaction(&shallow, &keep, &limits).unwrap();
     assert!(apply_redaction(&shallow, &plan, &limits).is_ok());
 
-    // Seven levels of ten would interpret hundreds of millions of operators from under 4 KB.
-    // The document is refused while it is opened, before any page is interpreted.
+    // Seven levels of ten pass the operator cap. The document is refused while it is opened,
+    // before any page is interpreted.
     let deep = nested_forms(7, 10, false);
     assert!(deep.len() < 4096, "{}", deep.len());
     assert!(matches!(Source::open(&deep, &limits, &unbounded), Err(RedactionError::LimitExceeded)));
@@ -1046,7 +1046,7 @@ fn images_that_decode_past_the_pixel_limit_are_refused() {
         image.compress().unwrap();
         image
     };
-    // 30 000 x 30 000 gray pixels on a 1 pt square: 900 million pixels from a small file.
+    // A 30 000 x 30 000 gray image on a 1 pt square is over the decoded pixel cap.
     let large = one_image(gray(30_000, 30_000, vec![0; 30_000]));
     assert_eq!(measured(&large), Err(RedactionError::LimitExceeded));
     let planned = plan_redaction(&large, &request(json!([{"type":"page","page":1}])), &limits);
@@ -1574,7 +1574,7 @@ fn triangle_mesh(doc: &mut Document, data: Vec<u8>) -> lopdf::ObjectId {
 
 #[test]
 fn mesh_shadings_are_bounded_and_charged_for_their_triangles() {
-    // Two megabytes of vertices would make over half a million triangles.
+    // Two megabytes of vertices are more triangles than the mesh cap.
     let mut doc = Document::with_version("1.7");
     let mesh = triangle_mesh(&mut doc, vec![0; 2 * 1024 * 1024]);
     let resources = dictionary! { "Shading" => dictionary! { "Sh0" => mesh } };

@@ -20,10 +20,15 @@ if [ "$(awk "BEGIN{print ($load > 1.0)}")" = 1 ]; then
     echo "warning: load average $load is above 1.0; wall times are unreliable (instructions are not)" >&2
 fi
 
+# The cargo registry cache; CARGO_HOME_DIR points at a shared one. Made here so Docker does not
+# create it as root.
+cargo_home=${CARGO_HOME_DIR:-$root/target/cargo-home}
+mkdir -p "$cargo_home"
+
 docker_run() {
     docker run --rm --user "$(id -u):$(id -g)" --cap-add PERFMON \
         -e CARGO_HOME=/cargo-home -e CARGO_TARGET_DIR=/app/target \
-        -v "${CARGO_HOME_DIR:-$root/.superpowers/cargo-home}:/cargo-home" \
+        -v "$cargo_home:/cargo-home" \
         -v "$root:/app" -w /app "$@"
 }
 

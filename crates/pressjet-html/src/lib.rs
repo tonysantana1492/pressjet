@@ -1080,8 +1080,7 @@ mod tests {
     }
 
     #[test]
-    fn html_that_reopens_formatting_elements_without_end_is_refused_quickly() {
-        // Every paragraph start re-opens each of the 500 formatting elements that are still open.
+    fn html_with_more_elements_than_its_size_explains_is_refused_quickly() {
         let setup: String = (0..500).map(|number| format!("<b x={number}>")).collect();
         let html = format!("<p>{setup}{}", "<p>x".repeat(20_000));
         let started = std::time::Instant::now();
