@@ -30,8 +30,8 @@ export interface RenderResult {
   inspection?: Inspection;
 }
 export interface Renderer {
-  renderDocument(layout: object, options?: InspectOptions): Promise<RenderResult>;
-  renderHtml(html: string, options?: HtmlOptions): Promise<RenderResult>;
+  renderDocument(layout: object, options?: InspectOptions | null): Promise<RenderResult>;
+  renderHtml(html: string, options?: HtmlOptions | null): Promise<RenderResult>;
 }
 
 /** How far a node reaches past each edge it passes, in points. */

@@ -37,6 +37,34 @@ export default {
 };
 ```
 
+## Inspect a render
+
+Pass `inspect: true` to `renderHtml` or `renderDocument` to learn how the render was laid out. The
+result then has an `inspection` key beside `pdf` and `diagnostics`: the box tree by page, the
+reason for each page break, phase timings, the fonts used and the layout checker's findings. The
+format is [spec/inspection.schema.json](../../spec/inspection.schema.json), typed as `Inspection`.
+
+```js
+const { pdf, diagnostics, inspection } = await renderer.renderHtml(html, {
+  inspect: true,
+  pages: { from: 2, to: 3 }, // list the boxes of these pages only (optional, from 1)
+});
+for (const entry of inspection.breaks) console.log(entry.page, entry.reason, entry.pointer);
+```
+
+Without `inspect` the result has no `inspection` key and the render costs what it did before.
+`pages` limits the listed boxes and breaks; timings, fonts and diagnostics cover the whole render.
+Both options may be omitted or `null`. An engine module built before this option refuses `inspect`
+instead of ignoring it; rebuild it from the same release as the package.
+
+- Timings are wall clock and vary between runs.
+- The `images` phase covers reading and admitting images. Pixel decoding done while the PDF is
+  written counts under `paint`.
+- The checker pass counts only in `totalMs`.
+- A break entry's `remaining` is the room at the node's own nesting level.
+- HTML `sources` lines are the line where the parser finished reading the start tag, so a tag split
+  over several lines maps to its last line.
+
 ## Framework entry points
 
 Install the corresponding framework in the consuming application. The adapters use its server renderer to convert components to static HTML, then pass that HTML to the in-process Pressjet compiler. For scoped or external CSS, pass the compiled print stylesheet using `{ stylesheets: [css] }`. JavaScript event handlers and browser lifecycle hooks do not run during printing.
