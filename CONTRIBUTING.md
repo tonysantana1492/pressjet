@@ -118,9 +118,20 @@ Python SDK. The PHP mirror uses the optional `SPLIT_TOKEN` secret.
 
 Use `publish_crates` on `main` to publish the Rust packages of an existing GitHub release.
 Configure the `crates-io` environment, repository and `release.yml` workflow as a trusted
-publisher for `pressjet-engine`, `pressjet-html` and `pressjet` on crates.io. The release job
-checks the archive hashes before publishing and tests a registry installation on both Linux
-architectures. Use `verify_crates` to repeat the installation check separately.
+publisher for `pressjet-pades`, `pressjet-engine`, `pressjet-html` and `pressjet` on crates.io. The
+release job checks the archive hashes before publishing and tests a registry installation on both
+Linux architectures. Use `verify_crates` to repeat the installation check separately.
+
+crates.io lets a crate have a trusted publisher only once it exists, so a crate's first version
+is published with a token instead. Before the first release that includes a new crate:
+
+1. On crates.io, create an API token with only the `publish-new` scope, limited to that crate's
+   name, and a short expiry.
+2. Save it as the `CRATES_IO_BOOTSTRAP_TOKEN` secret of the `crates-io` environment.
+3. Run the release. The job refuses to start publishing when a new crate has no token, publishes
+   the new crates first with it, and the rest through OIDC.
+4. Add the trusted publisher on the new crate's settings page, then delete the secret and revoke
+   the token.
 
 To verify the OIDC exchange by itself, dispatch the workflow from `main` with
 `verify_crates_oidc`. This mode takes no tag and does not publish any packages.

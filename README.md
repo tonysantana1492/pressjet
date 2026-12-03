@@ -426,6 +426,7 @@ Earlier runs, kept for reference: [27 November five-renderer run](bench/competit
 ```text
 crates/pressjet-engine   the engine: layout, pagination, PDF writing, raster, merge, sign
 crates/pressjet-html     HTML and CSS compiler for the native engine
+crates/pressjet-pades    PAdES signing, validation and signing providers
 crates/pressjet-server   HTTP, CLI, MCP and isolated workers
 crates/pressjet          in-process Rust SDK
 crates/pressjet-wasm     WASI runtime shared by the browser SDK and playground
