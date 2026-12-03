@@ -37,6 +37,9 @@ const OID_SHA256: &str = "2.16.840.1.101.3.4.2.1";
 const OID_RSA_ENCRYPTION: &str = "1.2.840.113549.1.1.1";
 
 /// The signing key and the certificates that travel in the signature, all as DER.
+///
+/// `key` is secret: a caller that holds an `Identity` should overwrite `key` (for example with
+/// `zeroize`) once it no longer signs. The type has no `Drop` because its fields are public.
 pub struct Identity {
     /// The RSA private key as PKCS#8.
     pub key: Vec<u8>,

@@ -8,6 +8,7 @@ use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use hmac::{Hmac, KeyInit, Mac};
 use serde::Deserialize;
 use sha2::Sha256;
+use zeroize::{Zeroize, Zeroizing};
 
 use super::EnvelopeError;
 
@@ -38,22 +39,35 @@ struct Subkeys {
     invitation: [u8; 32],
 }
 
+impl Subkeys {
+    fn wipe(&mut self) {
+        self.state.zeroize();
+        self.invitation.zeroize();
+    }
+}
+
+impl Drop for Subkeys {
+    fn drop(&mut self) {
+        self.wipe();
+    }
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct File {
     current: String,
     #[serde(deserialize_with = "unique_keys")]
-    keys: BTreeMap<String, String>,
+    keys: BTreeMap<String, Zeroizing<String>>,
 }
 
 /// Reads a map and refuses a repeated key, where serde would keep the last value.
 fn unique_keys<'de, D: serde::Deserializer<'de>>(
     deserializer: D,
-) -> Result<BTreeMap<String, String>, D::Error> {
+) -> Result<BTreeMap<String, Zeroizing<String>>, D::Error> {
     struct Unique;
 
     impl<'de> serde::de::Visitor<'de> for Unique {
-        type Value = BTreeMap<String, String>;
+        type Value = BTreeMap<String, Zeroizing<String>>;
 
         fn expecting(&self, formatter: &mut fmt::Formatter) -> fmt::Result {
             formatter.write_str("a map of key ids to secrets")
@@ -65,7 +79,7 @@ fn unique_keys<'de, D: serde::Deserializer<'de>>(
         ) -> Result<Self::Value, A::Error> {
             let mut keys = BTreeMap::new();
             while let Some((kid, secret)) = map.next_entry::<String, String>()? {
-                if keys.insert(kid, secret).is_some() {
+                if keys.insert(kid, Zeroizing::new(secret)).is_some() {
                     return Err(serde::de::Error::custom("duplicate key id"));
                 }
             }
@@ -77,6 +91,9 @@ fn unique_keys<'de, D: serde::Deserializer<'de>>(
 }
 
 /// The secrets of an integrator, by key id, and which one issues new tokens and seals.
+///
+/// The derived subkeys are wiped when the ring is dropped, and so are the secrets read while
+/// parsing. The MAC state of a single call is not wiped.
 pub struct KeyRing {
     current: String,
     keys: BTreeMap<String, Subkeys>,
@@ -126,14 +143,15 @@ impl KeyRing {
                 ));
             }
             let secret = URL_SAFE_NO_PAD
-                .decode(secret)
+                .decode(secret.as_bytes())
+                .map(Zeroizing::new)
                 .ok()
                 .filter(|secret| secret.len() == 32)
                 .ok_or_else(|| {
                     format!("the secret of key \"{kid}\" is not 32 bytes of base64url")
                 })?;
             let derive = |purpose: Purpose| {
-                let mut mac = hmac(&secret);
+                let mut mac = hmac(secret.as_slice());
                 mac.update(purpose.label());
                 <[u8; 32]>::from(mac.finalize().into_bytes())
             };
@@ -180,5 +198,38 @@ impl fmt::Debug for KeyRing {
             .field("current", &self.current)
             .field("kids", &self.keys.keys().collect::<Vec<_>>())
             .finish_non_exhaustive()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn file(secrets: &[(&str, &str)], current: &str) -> Vec<u8> {
+        let keys: Vec<String> =
+            secrets.iter().map(|(kid, secret)| format!("\"{kid}\":\"{secret}\"")).collect();
+        format!("{{\"current\":\"{current}\",\"keys\":{{{}}}}}", keys.join(",")).into_bytes()
+    }
+
+    #[test]
+    fn wipe_clears_both_subkeys() {
+        let mut subkeys = Subkeys { state: [7; 32], invitation: [9; 32] };
+        subkeys.wipe();
+        assert_eq!(subkeys.state, [0; 32]);
+        assert_eq!(subkeys.invitation, [0; 32]);
+    }
+
+    #[test]
+    fn parse_accepts_a_ring_and_refuses_a_bad_second_key() {
+        let good = URL_SAFE_NO_PAD.encode([1u8; 32]);
+        let ok = file(&[("a", &good), ("b", &good)], "a");
+        assert!(KeyRing::from_json(&ok).is_ok());
+        let short = URL_SAFE_NO_PAD.encode([1u8; 31]);
+        let bad = file(&[("a", &good), ("b", &short)], "a");
+        assert_eq!(
+            KeyRing::defect(&bad).unwrap_err(),
+            "the secret of key \"b\" is not 32 bytes of base64url"
+        );
+        assert!(KeyRing::from_json(&bad).is_err());
     }
 }

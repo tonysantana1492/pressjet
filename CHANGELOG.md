@@ -45,6 +45,7 @@ All notable changes are listed here. The format follows
 
 ### Changed
 
+- The engine's envelope key ring wipes its secrets when dropped.
 - The signing certificate is sent only to the envelope operations that certify a PDF (`seal`,
   `void-copy`); the other envelope operations receive only the key ring.
 - **Breaking:** HTML that nests elements more than 512 levels deep (`<html>` counts as the first
