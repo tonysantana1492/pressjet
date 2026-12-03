@@ -15,7 +15,7 @@
     <meta property="og:type" content="website" />
     <meta property="og:url" content="https://pressjet.dev/" />
     <meta property="og:title" content="PressJet · Generate PDFs from JSON and HTML, fast" />
-    <meta property="og:description" content="A self-hosted PDF engine: up to 47× faster than the tools you use today, with a fraction of the memory. Signed, accessible and ready to send." />
+    <meta property="og:description" content="A self-hosted PDF engine for invoices, contracts, labels and reports. Supports accessible PDF profiles and digital signatures." />
     <meta property="og:site_name" content="PressJet" />
     <meta property="og:locale" content="en_US" />
     <meta property="og:image" content="https://pressjet.dev/assets/pressjet-social-invoice-batch.jpg" />
@@ -25,7 +25,7 @@
     <meta property="og:image:alt" content="PressJet folded P and a 36.6 ms median HTTP time for a 20-page invoice batch." />
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:title" content="PressJet · Generate PDFs from JSON and HTML, fast" />
-    <meta name="twitter:description" content="A self-hosted PDF engine: up to 47× faster than the tools you use today, with a fraction of the memory." />
+    <meta name="twitter:description" content="Generate PDFs from JSON or HTML with a self-hosted engine." />
     <meta name="twitter:image" content="https://pressjet.dev/assets/pressjet-social-invoice-batch.jpg" />
     <meta name="twitter:image:alt" content="PressJet folded P and a 36.6 ms median HTTP time for a 20-page invoice batch." />
     <script type="application/ld+json">
@@ -94,9 +94,9 @@
         <div class="hero-copy">
           <span class="eyebrow">Self-hosted PDF engine · public beta</span>
           <h1 class="display">Generate PDFs from <em>JSON and HTML</em>, <span class="underline">fast</span><span class="dot">.</span></h1>
-          <p class="lede">Invoices, contracts, labels and reports from your data, <b>up to 47× faster</b> than the tools you use today, with a fraction of the memory. Signed, accessible and ready to send.</p>
+          <p class="lede">Generate invoices, contracts, labels and reports without running a headless browser. Deploy the API on your infrastructure or try the engine in your browser.</p>
           <div class="row">
-            <a class="btn accent lg" href="get-started/">Get started free <span aria-hidden="true">→</span></a>
+            <a class="btn accent lg" href="get-started/">Get started <span aria-hidden="true">→</span></a>
             <a class="btn lg" href="#playground"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M8 5.5v13a1 1 0 0 0 1.5.86l10.6-6.5a1 1 0 0 0 0-1.72L9.5 4.64A1 1 0 0 0 8 5.5z"/></svg>Try it with your invoice</a>
           </div>
           <div class="checks">
@@ -163,11 +163,11 @@
             <div class="stat"><span class="label">Peak memory</span><span class="big">22×<small> less RAM</small></span><span class="detail">25.7 MiB vs 573.2 MiB in Gotenberg, 817.7 in Browserless</span></div>
           </div>
           <div class="chart-card">
-            <div class="metric-tabs" role="tablist" aria-label="Metric" id="metric-tabs" hidden>
-              <button type="button" role="tab" aria-selected="true" data-metric="time"><svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><span>Speed<small>per invoice</small></span></button>
-              <button type="button" role="tab" aria-selected="false" data-metric="cpu"><svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="5" width="14" height="14" rx="2"/><rect x="9" y="9" width="6" height="6" rx="1"/><path d="M9 2v3M15 2v3M9 19v3M15 19v3M2 9h3M2 15h3M19 9h3M19 15h3"/></svg><span>CPU<small>processor use</small></span></button>
-              <button type="button" role="tab" aria-selected="false" data-metric="ram"><svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="6" width="18" height="11" rx="2"/><path d="M7 10v3M11 10v3M15 10v3M7 17v3M12 17v3M17 17v3"/></svg><span>Memory<small>peak RAM</small></span></button>
-              <button type="button" role="tab" aria-selected="false" data-metric="scale"><svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 17l6-6 4 4 8-8"/><path d="M15 7h6v6"/></svg><span>Scaling<small>as size grows</small></span></button>
+            <div class="metric-tabs" role="radiogroup" aria-label="Metric" id="metric-tabs" hidden>
+              <button type="button" role="radio" aria-checked="true" data-metric="time"><svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><span>Speed<small>per invoice</small></span></button>
+              <button type="button" role="radio" aria-checked="false" data-metric="cpu"><svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="5" width="14" height="14" rx="2"/><rect x="9" y="9" width="6" height="6" rx="1"/><path d="M9 2v3M15 2v3M9 19v3M15 19v3M2 9h3M2 15h3M19 9h3M19 15h3"/></svg><span>CPU<small>processor use</small></span></button>
+              <button type="button" role="radio" aria-checked="false" data-metric="ram"><svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="6" width="18" height="11" rx="2"/><path d="M7 10v3M11 10v3M15 10v3M7 17v3M12 17v3M17 17v3"/></svg><span>Memory<small>peak RAM</small></span></button>
+              <button type="button" role="radio" aria-checked="false" data-metric="scale"><svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 17l6-6 4 4 8-8"/><path d="M15 7h6v6"/></svg><span>Scaling<small>as size grows</small></span></button>
             </div>
             <div class="split" style="align-items: baseline">
               <div class="stack" style="gap: 4px">
@@ -286,7 +286,7 @@
         <div class="wrap section stack" style="gap: 28px">
           <h2 class="h2" id="work-title">See it <em>work</em>.</h2>
           <div class="grid-cards">
-            <article class="card pad stack">
+            <a class="card pad stack" href="signing/">
               <div class="demo" aria-hidden="true">
                 <div class="page-mini" style="width: 240px; height: auto; padding: 16px; gap: 6px; box-shadow: 0 10px 24px rgba(21, 39, 34, 0.12)">
                   <span style="font-size: 11px; font-weight: 700; letter-spacing: 0.08em">SERVICE AGREEMENT</span>
@@ -299,8 +299,9 @@
               </div>
               <b class="title" style="font-size: 22px">Signatures built in</b>
               <span class="muted">Send the PDF you just made for signature. Signers open a link, review and sign in order, and the result is sealed with proof.</span>
-            </article>
-            <article class="card pad stack">
+              <span class="card-action">Learn about signing →</span>
+            </a>
+            <a class="card pad stack" href="docs/guides/pdf-profiles/">
               <div class="demo" aria-hidden="true">
                 <div class="page-mini" style="width: 180px; height: auto; padding: 14px; gap: 10px">
                   <div class="outline-tag" style="--c: #2f6fd1"><span class="role">H1</span><span style="font-size: 12px; font-weight: 700">Invoice</span></div>
@@ -312,17 +313,19 @@
                   <div>“Heading level 1, Invoice. Table, 3 rows.”</div>
                 </div>
               </div>
-              <b class="title" style="font-size: 22px">Accessible by default</b>
-              <span class="muted">Every heading, paragraph and table is tagged, so screen readers read it right. PDF/UA and PDF/A when you need them.</span>
-            </article>
-            <article class="card pad stack">
+              <b class="title" style="font-size: 22px">PDFs with a reading order</b>
+              <span class="muted">Use tagged headings, paragraphs and tables for assistive technology. Choose and validate a PDF/UA or PDF/A profile for delivery.</span>
+              <span class="card-action">Choose a PDF profile →</span>
+            </a>
+            <a class="card pad stack" href="benchmarks/">
               <div class="demo dark" aria-hidden="true">
                 <svg width="250" height="150" viewBox="0 0 320 180" class="demo-gauge"></svg>
                 <span>Gotenberg: 1,453.5 ms for the same batch</span>
               </div>
-              <b class="title" style="font-size: 22px">Fast at any size</b>
-              <span class="muted">A 200-page invoice batch in 276.1 ms over HTTP. One page or two hundred, there is no browser to start, only the layout engine.</span>
-            </article>
+              <b class="title" style="font-size: 22px">Compare a 200-page batch</b>
+              <span class="muted">PressJet rendered this batch in a median 276.1 ms over HTTP. See the fixture, hardware and results on the benchmarks page.</span>
+              <span class="card-action">Compare benchmark results →</span>
+            </a>
           </div>
         </div>
       </section>
@@ -331,14 +334,14 @@
         <div class="wrap section stack" style="gap: 32px">
           <div class="split" style="gap: 24px">
             <div class="stack" style="max-width: 780px">
-              <h2 class="h2" id="agents-title">Ask your AI for a PDF. <em style="color: var(--accent-ink)">It nails it</em> with up to 53% fewer tokens<span class="dot">.</span></h2>
+              <h2 class="h2" id="agents-title">Generate PDFs from an agent. <em style="color: var(--accent-ink)">Codex used 53% fewer output tokens</em> in our four-task study<span class="dot">.</span></h2>
               <p class="lede">Without PressJet, a coding agent writes PDF code by hand and guesses at page breaks. With the PressJet MCP server it calls one tool, checks the result and is done.</p>
             </div>
             <div class="stack" style="gap: 8px; align-items: flex-end">
               <span class="small">Measured with</span>
-              <div class="seg" role="tablist" aria-label="Coding agent" id="agent-tabs">
-                <button type="button" role="tab" aria-selected="true" data-agent="claude">Claude Code</button>
-                <button type="button" role="tab" aria-selected="false" data-agent="codex">Codex</button>
+              <div class="seg" role="radiogroup" aria-label="Coding agent" id="agent-tabs">
+                <button type="button" role="radio" aria-checked="true" data-agent="claude">Claude Code</button>
+                <button type="button" role="radio" aria-checked="false" data-agent="codex">Codex</button>
               </div>
             </div>
           </div>
@@ -391,10 +394,10 @@
                   <b style="font-size: 18px">What each task cost, alone vs with PressJet</b>
                   <span class="small">The agent alone is the full gray bar. The orange bar is what it needed with PressJet.</span>
                 </div>
-                <div class="seg" role="tablist" aria-label="Measure" id="task-tabs">
-                  <button type="button" role="tab" aria-selected="true" data-task="out">Output tokens</button>
-                  <button type="button" role="tab" aria-selected="false" data-task="time">Time</button>
-                  <button type="button" role="tab" aria-selected="false" data-task="in">Input tokens</button>
+                <div class="seg" role="radiogroup" aria-label="Measure" id="task-tabs">
+                  <button type="button" role="radio" aria-checked="true" data-task="out">Output tokens</button>
+                  <button type="button" role="radio" aria-checked="false" data-task="time">Time</button>
+                  <button type="button" role="radio" aria-checked="false" data-task="in">Input tokens</button>
                 </div>
               </div>
               <div class="task-bars" id="task-bars">
@@ -411,7 +414,7 @@
                 <div class="row" style="flex-wrap: nowrap"><span class="square"><svg class="icon s26" style="--f: #ff6038; --b: #3a5249"><use href="assets/icons.svg#mcp" /></svg></span><b style="font-size: 18px">MCP server and Claude Code plugin</b></div>
                 <span class="muted" style="font-size: 14px">Agents validate, render, preview, merge and sign PDFs locally. Nothing leaves your workspace while rendering.</span>
                 <div class="row" style="gap: 6px"><code class="chip">authoring_guide</code><code class="chip">check_document</code><code class="chip">render_document</code><code class="chip">preview_pages</code><code class="chip">merge_pdfs</code><code class="chip">sign_pdf</code></div>
-                <div class="cmd"><span class="text" id="plugin-cmd">/plugin install pressjet --marketplace tonysantana1492/pressjet</span><button type="button" class="copy" data-copy="#plugin-cmd">Copy</button></div>
+                <div class="codebox"><div class="bar"><span>Command</span><button type="button" class="copy" data-copy="#plugin-cmd">Copy</button></div><pre id="plugin-cmd" tabindex="0">/plugin install pressjet --marketplace tonysantana1492/pressjet</pre></div>
                 <span class="small">Also in the MCP Registry as <code>dev.pressjet/pressjet</code> for any MCP client.</span>
               </div>
               <div class="card flat pad stack" style="gap: 14px">
@@ -468,14 +471,19 @@
             <div class="stack" style="gap: 8px">
               <span style="font-size: 14px; font-weight: 600" id="batch-label">Stress test</span>
               <div class="radios" role="radiogroup" aria-labelledby="batch-label" id="batch">
-                <button type="button" role="radio" aria-checked="true" data-pages="20">20-page invoice batch</button>
-                <button type="button" role="radio" aria-checked="false" data-pages="200">200-page invoice batch</button>
+                <button type="button" role="radio" aria-checked="true" data-pages="20">20 pages</button>
+                <button type="button" role="radio" aria-checked="false" data-pages="200">200 pages</button>
               </div>
-              <span class="small" id="batch-note" hidden>200 pages runs with the JSON source. In the browser the engine accepts up to 25,000 elements per document, and 200 copies of an HTML invoice go past that.</span>
+              <span class="small" id="batch-note" hidden>Choose JSON to render a 200-page batch.</span>
             </div>
             <button type="button" class="btn accent lg wide" id="render"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M8 5.5v13a1 1 0 0 0 1.5.86l10.6-6.5a1 1 0 0 0 0-1.72L9.5 4.64A1 1 0 0 0 8 5.5z"/></svg><span>Render PDF</span></button>
+            <p class="small render-feedback" id="caption" role="status">Press Render PDF to test this batch on your device.</p>
+            <div class="quick-actions" id="result-actions" hidden>
+              <a class="btn ink sm" id="download" download>Download PDF</a>
+              <a class="btn sm" id="open-pdf" target="_blank" rel="noopener">Open PDF</a>
+            </div>
           </div>
-          <div class="play-out" aria-live="polite">
+          <div class="play-out">
             <div class="clock-head"><span>RENDER CLOCK</span><span id="clock-state">READY</span></div>
             <svg class="gauge" viewBox="0 0 320 190" role="img" aria-labelledby="gauge-label">
               <title id="gauge-label">Render clock</title>
@@ -488,7 +496,6 @@
               <text x="160" y="128" text-anchor="middle" fill="#f2efe6" font-size="40" font-weight="600" font-family="Geist Mono, monospace" id="readout">0.0</text>
               <text x="160" y="148" text-anchor="middle" fill="#9fb0a9" font-size="11" font-family="Geist Mono, monospace" letter-spacing="2">MILLISECONDS</text>
             </svg>
-            <span class="caption" id="caption">Press Render PDF to start the clock</span>
             <div class="progress" id="progress" hidden><i></i></div>
             <div class="vs" id="vs" hidden>
               <div><span>Your browser</span><i class="pj" id="vs-you"></i><span id="vs-you-ms"></span></div>
@@ -496,22 +503,18 @@
               <div style="color: var(--mist)"><span>Gotenberg over HTTP</span><i style="width: 100%"></i><span id="vs-them-ms"></span></div>
               <span class="small" style="grid-column: 1 / -1">Server figures: median of 7 HTTP requests, same batch, one logical CPU.</span>
             </div>
-            <div class="row" id="result-actions" hidden>
-              <button type="button" class="btn cream sm" id="download">Download PDF</button>
-              <a class="btn ghost sm" id="open-pdf" target="_blank" rel="noopener">Open preview</a>
-            </div>
           </div>
         </div>
         <div class="sample">
           <div class="stack" style="flex: 1 1 280px; gap: 12px">
-            <span class="kicker" id="sample-kicker">Sample output · page 1</span>
-            <b style="font-size: 26px; line-height: 1.15; letter-spacing: -0.03em">A real invoice, not a toy.</b>
+            <span class="kicker" >JSON sample · page 1</span>
+            <b style="font-size: 26px; line-height: 1.15; letter-spacing: -0.03em">Sample invoice</b>
             <span class="muted" style="font-size: 15px">This page was rendered by PressJet from the JSON sample: two addresses, purchase order, eight line items, discount, sales tax, deposit and a page counter in the footer. Each page of the batch gets its own customer and numbers.</span>
             <div class="row" style="gap: 8px"><span class="tag">Repeating table header</span><span class="tag">Embedded logo</span><span class="tag">Page counter</span><span class="tag">Totals that add up</span></div>
           </div>
           <div class="paper-stack">
             <img src="assets/invoice-json.png" width="743" height="1050" alt="First page of the sample invoice INV-1042 from North Quay Supply, rendered by PressJet" loading="lazy" />
-            <span class="badge" id="sample-badge">A4 · 8 line items</span>
+            <span class="badge" >A4 · 8 line items</span>
           </div>
         </div>
       </section>
@@ -547,13 +550,12 @@
       <section class="band-deep band-grid" aria-labelledby="cta-title">
         <div class="wrap section cta-row">
           <div class="stack" style="gap: 14px; max-width: 680px">
-            <h2 class="h2" id="cta-title">Your first PDF in <em>two minutes</em><span class="dot">.</span></h2>
-            <p class="lede" style="font-size: 17px">One container, one request, one PDF. Then plug it into your app.</p>
+            <h2 class="h2" id="cta-title">Generate your <em>first PDF</em><span class="dot">.</span></h2>
+            <p class="lede" style="font-size: 17px">Try a sample locally or deploy the API for your application.</p>
           </div>
           <div class="stack" style="flex: 1 1 300px; min-width: 0; max-width: 520px; gap: 10px">
-            <div class="cmd"><span class="prompt">$</span><span class="text" id="docker-cmd">docker run -p 127.0.0.1:8080:8080 -e PRESSJET_API_KEY ghcr.io/tonysantana1492/pressjet:0.1.0-beta.7</span><button type="button" class="copy" data-copy="#docker-cmd">Copy</button></div>
-            <a class="btn cream lg" href="get-started/">Read the quickstart <span aria-hidden="true">→</span></a>
-            <a class="btn ghost" href="beta.html#vercel">Deploy to Vercel</a>
+            <a class="btn cream lg" href="get-started/">Run the API with Docker <span aria-hidden="true">→</span></a>
+            <a class="btn cream" href="beta.html#vercel">Deploy the API to Vercel</a>
           </div>
         </div>
       </section>

@@ -1,6 +1,6 @@
 # Paginated account statement
 
-[Download statement.html](files/statement.html){ download="statement.html" }
+[Download statement.html](files/statement.html){ .pj-action .pj-action--primary download="statement.html" }
 
 This sample contains 22 synthetic line items and a total of $550.00. The CSS uses A5 pages, a repeating account header, an automatically repeated table header, and page numbers in the footer.
 

@@ -7,6 +7,18 @@ const byId = (id) => document.getElementById(id);
 const status = byId("status");
 const download = byId("download");
 const preview = byId("preview");
+const openPreview = byId("open-preview");
+const workspace = document.querySelector(".workspace");
+const panelButtons = [...document.querySelectorAll(".panel-choices button")];
+const compact = matchMedia("(max-width: 740px)");
+const statusPanel = document.querySelector(".builder-controls");
+const previewToolbar = document.querySelector(".preview-title");
+function placeStatus() {
+  if (compact.matches) statusPanel.append(status);
+  else previewToolbar.insertBefore(status, openPreview);
+}
+compact.addEventListener("change", placeStatus);
+placeStatus();
 const data = byId("data");
 const blocks = byId("blocks");
 const inspector = byId("inspector");
@@ -27,6 +39,16 @@ let pdfUrl;
 let importId = 0;
 let dragging;
 
+function showPanel(panel, focus = false) {
+  workspace.dataset.panel = panel;
+  for (const button of panelButtons) button.setAttribute("aria-pressed", String(button.dataset.panel === panel));
+  if (focus && compact.matches) byId("inspector-title").focus();
+}
+for (const button of panelButtons) {
+  button.addEventListener("click", () => showPanel(button.dataset.panel));
+}
+showPanel("outline");
+
 function show(message, error = false) {
   status.textContent = message;
   status.toggleAttribute("data-error", error);
@@ -40,6 +62,7 @@ function updatePDF() {
   const current = ++revision;
   ready = undefined;
   download.hidden = true;
+  openPreview.hidden = true;
   clearTimeout(timer);
   show("Updating preview…");
   timer = setTimeout(() => {
@@ -58,10 +81,11 @@ function complete(message) {
     } else {
       const previous = pdfUrl;
       pdfUrl = URL.createObjectURL(new Blob([message.pdf], { type: "application/pdf" }));
-      preview.src = download.href = pdfUrl;
+      preview.src = download.href = openPreview.href = pdfUrl;
       const title = typeof template.root[1].title === "string" ? template.root[1].title : "document";
       download.download = `${title.replace(/[^\p{L}\p{N} _-]/gu, "").slice(0, 80) || "document"}.pdf`;
       download.hidden = false;
+      openPreview.hidden = false;
       if (previous) URL.revokeObjectURL(previous);
       show(`Rendered in ${Math.round(message.elapsed)} ms`);
     }
@@ -203,7 +227,10 @@ function renderOutline() {
       if (dragging !== undefined) moveBlock(dragging, index);
       dragging = undefined;
     });
-    const control = button(blockLabel(block), () => selectBlock(index));
+    const control = button(blockLabel(block), () => {
+      selectBlock(index);
+      if (compact.matches) showPanel("properties", true);
+    });
     control.setAttribute("aria-current", String(index === blockIndex));
     row.append(handle, control);
     blocks.append(row);
@@ -429,7 +456,10 @@ byId("insert").addEventListener("click", (event) => {
         const src = await readImage(choose.files[0]);
         if (pageList()[number] && unwrap(pageList()[number]).block === page) {
           page.push(["image", { src, alt: "", style: { width: 140, height: 100, objectFit: "contain" } }]);
-          if (pageIndex === number) selectBlock(page.length - 3);
+          if (pageIndex === number) {
+            selectBlock(page.length - 3);
+            if (compact.matches) showPanel("properties", true);
+          }
           updatePDF();
         }
       } catch (error) { showError(error); }
@@ -439,6 +469,7 @@ byId("insert").addEventListener("click", (event) => {
   }
   page.push(newBlock(type));
   selectBlock(page.length - 3);
+  if (compact.matches) showPanel("properties", true);
   updatePDF();
 });
 
@@ -461,6 +492,7 @@ byId("import").addEventListener("change", async (event) => {
     if (input.root.length <= 2) throw new Error("The template has no pages.");
     template = input;
     pageIndex = 0;
+    if (compact.matches) showPanel("outline");
     selectBlock(-1);
     updatePDF();
   } catch (error) { if (current === importId) showError(error); }

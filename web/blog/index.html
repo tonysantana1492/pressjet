@@ -55,7 +55,7 @@
         </div>
       </section>
 
-      <section class="wrap" style="padding-bottom: 24px">
+      <section class="wrap" style="padding-bottom: 24px" data-topic="Signing">
         <a class="feature-post" href="sign-the-final-packet.html">
           <div class="art" aria-hidden="true">
             <div class="page-mini">
@@ -76,6 +76,7 @@
       <section class="wrap stack" style="gap: 20px; padding-top: 24px; padding-bottom: 80px">
         <div class="pills" role="radiogroup" aria-label="Topic" id="topics" hidden>
           <button type="button" role="radio" aria-checked="true" data-topic="all">All posts</button>
+          <button type="button" role="radio" aria-checked="false" data-topic="Signing">Signing</button>
           <button type="button" role="radio" aria-checked="false" data-topic="Migration">Migration</button>
           <button type="button" role="radio" aria-checked="false" data-topic="Accessibility">Accessibility</button>
           <button type="button" role="radio" aria-checked="false" data-topic="Performance">Performance</button>
@@ -108,10 +109,10 @@
       </div>
     </footer>
     <!-- /site-footer -->
-    <script type="module" src="../assets/common.js"></script>
     <script type="module">
-      const posts = [...document.querySelectorAll("#posts .post-card")];
-      const buttons = [...document.querySelectorAll("#topics button")];
+      import { singleSelection } from "../assets/common.js";
+      const posts = [...document.querySelectorAll("main [data-topic]:is(a, section)")];
+      const topics = document.getElementById("topics");
       const search = document.getElementById("search");
       let topic = "all";
       const apply = () => {
@@ -124,14 +125,11 @@
         }
         document.getElementById("empty").hidden = shown > 0;
       };
-      document.getElementById("topics").hidden = false;
-      for (const button of buttons) {
-        button.addEventListener("click", () => {
-          topic = button.dataset.topic;
-          for (const other of buttons) other.setAttribute("aria-checked", String(other === button));
-          apply();
-        });
-      }
+      topics.hidden = false;
+      singleSelection(topics, (button) => {
+        topic = button.dataset.topic;
+        apply();
+      });
       search.addEventListener("input", apply);
     </script>
   </body>

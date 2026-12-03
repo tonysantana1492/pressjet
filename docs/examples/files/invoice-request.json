@@ -1,0 +1,4 @@
+{
+  "version": 1,
+  "html": "<!doctype html>\n<html lang=\"en\">\n<meta charset=\"utf-8\">\n<title>Invoice 42</title>\n<style>@page { size: A4; margin: 20mm; } body { font-family: sans-serif; }</style>\n<h1>Invoice 42</h1>\n<p>Print production — $120.00</p>\n<p><strong>Total due: $120.00</strong></p>\n</html>"
+}

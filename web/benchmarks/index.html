@@ -41,23 +41,23 @@
           <div class="split" style="gap: 24px">
             <div class="stack" style="gap: 14px; max-width: 720px">
               <span class="kicker">Benchmarks · measured Nov 30, 2026</span>
-              <h1 class="display" style="font-size: clamp(42px, 5vw, 68px)">Seven renderers. <em>One invoice.</em> No contest<span class="dot">.</span></h1>
+              <h1 class="display" style="font-size: clamp(42px, 5vw, 68px)">PDF rendering <em>benchmarks</em><span class="dot">.</span></h1>
               <p class="lede">The same invoice data rendered by every engine over HTTP, 21 requests each, on one logical CPU with 1 GiB of memory. Pick a size and a metric.</p>
             </div>
-            <a class="btn ghost" href="#method">How we measured</a>
+            <a class="btn cream" href="#method">How we measured</a>
           </div>
           <div class="split" style="align-items: center">
-            <div class="seg dark" role="radiogroup" aria-label="Invoice size" id="sizes" hidden>
-              <button type="button" role="radio" aria-checked="false" data-size="1">1 item · 1 page</button>
-              <button type="button" role="radio" aria-checked="false" data-size="100">100 items · 4 pages</button>
-              <button type="button" role="radio" aria-checked="true" data-size="500">500 items · 17 pages</button>
+            <div class="seg dark bench-sizes" role="radiogroup" aria-label="Invoice size" id="sizes" hidden>
+              <button type="button" role="radio" aria-checked="false" data-size="1"><span>1 item</span><small>1 page</small></button>
+              <button type="button" role="radio" aria-checked="false" data-size="100"><span>100 items</span><small>4 pages</small></button>
+              <button type="button" role="radio" aria-checked="true" data-size="500"><span>500 items</span><small>17 pages</small></button>
             </div>
-            <div class="seg dark" role="tablist" aria-label="Metric" id="metrics" hidden>
-              <button type="button" role="tab" aria-selected="true" data-metric="median">Median</button>
-              <button type="button" role="tab" aria-selected="false" data-metric="p95">p95</button>
-              <button type="button" role="tab" aria-selected="false" data-metric="cpu">CPU</button>
-              <button type="button" role="tab" aria-selected="false" data-metric="ram">Memory</button>
-              <button type="button" role="tab" aria-selected="false" data-metric="pdf">PDF size</button>
+            <div class="seg dark" role="radiogroup" aria-label="Metric" id="metrics" hidden>
+              <button type="button" role="radio" aria-checked="true" data-metric="median">Median</button>
+              <button type="button" role="radio" aria-checked="false" data-metric="p95">p95</button>
+              <button type="button" role="radio" aria-checked="false" data-metric="cpu">CPU</button>
+              <button type="button" role="radio" aria-checked="false" data-metric="ram">Memory</button>
+              <button type="button" role="radio" aria-checked="false" data-metric="pdf">PDF size</button>
             </div>
           </div>
           <div class="grid-stats" id="tiles">
@@ -137,7 +137,7 @@
             <li>Every PDF is checked: invoice IDs, totals, every line item and page counters.</li>
             <li>dompdf gets the invoice as an HTML table and jsPDF draws it with jspdf-autotable, since neither reads flexbox print HTML.</li>
           </ul>
-          <div class="cmd" style="background: var(--night-2)"><span class="prompt">$</span><span class="text" id="bench-cmd">python3 bench/compare.py --both-inputs --rows 1 100 500 --samples 21 --resource-csv samples.csv</span><button type="button" class="copy" data-copy="#bench-cmd">Copy</button></div>
+          <div class="codebox"><div class="bar"><span>Command</span><button type="button" class="copy" data-copy="#bench-cmd">Copy</button></div><pre id="bench-cmd" tabindex="0">python3 bench/compare.py --both-inputs --rows 1 100 500 --samples 21 --resource-csv samples.csv</pre></div>
           <a href="https://github.com/tonysantana1492/pressjet/blob/main/bench/competitors/README.md" style="color: var(--peach); font-weight: 600">Full method, adapters and raw data<span class="ext" aria-hidden="true"></span></a>
         </div>
       </section>

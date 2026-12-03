@@ -36,4 +36,4 @@ Each guide maps your current requests and CSS to PressJet, then shows how to com
 
 ## Where to run it
 
-Use the [CLI](beta.md#print-your-first-pdf) for scripts and local files. Use an [HTTP server](self-hosting.md#run-it) when multiple applications need the same rendering service. Use the [WebAssembly SDK](guides/browser.md) when your application needs to render in a browser or edge worker. The [deployment comparison](run-modes.md) explains the trade-offs. To try it without installing anything, open the [playground](https://pressjet.dev/#playground).
+Use the [CLI](beta.md#print-your-first-pdf) for scripts and local files. Use an [HTTP server](self-hosting.md#run-it) when multiple applications need the same rendering service. Use the [WebAssembly SDK](guides/browser.md) when your application needs to render in a browser or edge worker. The [deployment comparison](run-modes.md) explains the trade-offs. To try it without installing anything, open the [Playground](https://pressjet.dev/playground/).

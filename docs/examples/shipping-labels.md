@@ -1,16 +1,21 @@
 # Shipping and dispatch labels
 
-This example creates a separate dispatch label for each record. Use it when a batch should produce one page per destination.
+Generate one 105 × 148 mm label per package. This example uses two records with different destinations and route codes.
 
-![Preview of a PressJet dispatch label](../agents/examples/previews/dispatch.png)
+[Download the sample PDF](files/shipping-labels.pdf){ .pj-action .pj-action--primary download="shipping-labels.pdf" }
+
+![Preview of the Box 41 dispatch label for Studio Four](files/shipping-label.png){ .pj-label-example }
 
 ## Render the labels
 
-Save [dispatch-slips.json](../../sdks/typescript/templates/dispatch-slips.json) and [dispatch.data.json](../agents/examples/dispatch.data.json) together. In GitHub, use the raw download button to save the template JSON.
+Save both files to the same folder, then run the commands from that folder.
 
-```bash
-pressjet template check dispatch-slips.json dispatch.data.json
-pressjet template render dispatch-slips.json dispatch.data.json labels.pdf
-```
+[Download the template](files/shipping-labels.template.json){ .pj-action download="shipping-labels.template.json" }
+[Download the sample data](files/shipping-labels.data.json){ .pj-action download="shipping-labels.data.json" }
 
-Open `labels.pdf` and verify that the two sample records appear on distinct pages. When adapting the example for an actual label printer, change the page dimensions to match its stock and confirm that scaling is disabled in your print settings. For machine-readable data, use the [barcode node](../verification.md#barcodes) and test with your scanner.
+~~~bash
+pressjet template check shipping-labels.template.json shipping-labels.data.json
+pressjet template render shipping-labels.template.json shipping-labels.data.json labels.pdf
+~~~
+
+Open labels.pdf and check that Box 41 and Box 42 are on separate pages. Match the template dimensions to your label stock and select **Actual size** when printing. For machine-readable tracking, add a [barcode node](../verification.md#barcodes) and test the printed label with your scanner.

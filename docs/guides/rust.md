@@ -1,6 +1,6 @@
 # Render and edit PDFs in Rust
 
-Add the in-process SDK from [crates.io](https://crates.io/crates/pressjet/0.1.0-beta.8).
+The in-process SDK is distributed separately from the HTTP server. Start with the published [Beta 8 Rust crate](https://docs.rs/pressjet/0.1.0-beta.8/pressjet/). The Beta 9 RC examples below require the current source checkout.
 
 ```toml
 [dependencies]
@@ -42,7 +42,7 @@ subprocess you limit yourself.
 documents, operation failures, and budget limits. See the runnable [in-memory example](../../crates/pressjet/examples/in-memory.rs)
 and the [redaction guide](redaction.md).
 
-## Collect sequential approvals
+## Collect sequential approvals (Beta 9 RC) { #collect-sequential-approvals }
 
 Declare a separate empty signature field for each approval on the original PDF. Start with
 `Renderer::start_approvals`, call `approve` with each field name and signing identity, then
@@ -52,7 +52,7 @@ This API covers approvals of supported unlocked fields on a single unsigned sour
 Certification and resumed external revisions require their own workflow. The in-memory
 example can write a PDF approved by two separate PKCS#12 identities.
 
-## Signing with your own database
+## Signing with your own database (Beta 9 RC) { #signing-with-your-own-database }
 
 The `pressjet::signing` module runs a multi-signer agreement in-process, over a sealed
 JSON envelope that you keep in your own database. PressJet stores nothing.
@@ -117,7 +117,7 @@ an output directory. The script writes the source commit and SHA-256 checksums w
 the archives.
 
 ```sh
-scripts/package-rust-sdk.sh 0.1.0-beta.8 ./dist/rust-sdk
+scripts/package-rust-sdk.sh 0.1.0-beta.9 ./dist/rust-sdk
 ```
 
 Append `--publish` for a registry release after authenticating Cargo with the
@@ -126,7 +126,7 @@ three library crates carry the requested version together.
 
 The SDK and each dependency have version and licensing metadata in their Cargo manifests.
 The engine and HTML packages must be available in the selected registry before publishing the
-SDK there. The Git installation works directly from the release branch.
+SDK there. For candidate builds, use a path dependency pointing at `crates/pressjet` in a checkout of the candidate revision.
 
 GitHub Actions verifies the three packages in CI and attaches them to tagged GitHub releases.
 See the [release workflow in the repository](https://github.com/tonysantana1492/pressjet/blob/release/beta-8/CONTRIBUTING.md#creating-a-release)
