@@ -234,6 +234,10 @@ All notable changes are listed here. The format follows
 
 ### Fixed
 
+- The minimum write rate (`PRESSJET_MIN_WRITE_BYTES_PER_SECOND`) and the write deadline
+  (`PRESSJET_RESPONSE_WRITE_SECONDS`) apply to the whole answer, however many parts it is written
+  in. Time the server spends with nothing to send, such as between answers on a kept-alive
+  connection, is not counted against the client.
 - Preserve the accessibility tags and reading order of tagged PDFs when merging pages.
 
 - Preserve links on images and emit tagged link annotations in PDF/UA output.

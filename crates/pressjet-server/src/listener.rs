@@ -6,18 +6,25 @@
 mod write_timeout;
 
 use std::collections::HashMap;
+use std::convert::Infallible;
+use std::future::Future;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
+use std::pin::Pin;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
+use std::task::{Context, Poll};
 use std::time::Duration;
 
 use axum::Router;
+use hyper::body::{Body as HttpBody, Frame, Incoming, SizeHint};
 use hyper::server::conn::http1;
+use hyper::{Request, Response};
 use hyper_util::rt::{TokioIo, TokioTimer};
 use hyper_util::server::graceful::GracefulShutdown;
 use hyper_util::service::TowerToHyperService;
 use tokio::net::TcpListener;
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
+use write_timeout::AnswerEnd;
 
 /// How long in-flight requests may take to finish once the server is told to stop.
 const DRAIN: Duration = Duration::from_secs(30);
@@ -269,6 +276,61 @@ impl Drop for PeerSlot {
     }
 }
 
+/// An answer's body, which marks its connection when it ends: the connection lets go of a body
+/// once it has buffered the last of it.
+struct Answer {
+    body: axum::body::Body,
+    end: Arc<AnswerEnd>,
+}
+
+impl HttpBody for Answer {
+    type Data = axum::body::Bytes;
+    type Error = axum::Error;
+
+    fn poll_frame(
+        mut self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+    ) -> Poll<Option<Result<Frame<Self::Data>, Self::Error>>> {
+        Pin::new(&mut self.body).poll_frame(cx)
+    }
+
+    fn is_end_stream(&self) -> bool {
+        self.body.is_end_stream()
+    }
+
+    fn size_hint(&self) -> SizeHint {
+        self.body.size_hint()
+    }
+}
+
+impl Drop for Answer {
+    fn drop(&mut self) {
+        self.end.mark();
+    }
+}
+
+/// A connection's router, whose answers mark the connection when they end, so the write bounds
+/// apply to each answer as a whole.
+struct Answers {
+    router: TowerToHyperService<Router>,
+    end: Arc<AnswerEnd>,
+}
+
+type Answered = Pin<Box<dyn Future<Output = Result<Response<Answer>, Infallible>> + Send>>;
+
+impl hyper::service::Service<Request<Incoming>> for Answers {
+    type Response = Response<Answer>;
+    type Error = Infallible;
+    type Future = Answered;
+
+    fn call(&self, request: Request<Incoming>) -> Answered {
+        let answer = self.router.call(request);
+        let end = self.end.clone();
+
+        Box::pin(async move { Ok(answer.await?.map(|body| Answer { body, end })) })
+    }
+}
+
 /// The places a connection holds while it is open.
 struct Admission {
     _overall: OwnedSemaphorePermit,
@@ -331,7 +393,8 @@ pub async fn serve(
 
         let _ = stream.set_nodelay(true);
 
-        let service = TowerToHyperService::new(router(peer));
+        let end = Arc::new(AnswerEnd::default());
+        let service = Answers { router: TowerToHyperService::new(router(peer)), end: end.clone() };
         let builder = builder.clone();
         let watcher = graceful.watcher();
         let pacing = pacing.clone();
@@ -344,7 +407,7 @@ pub async fn serve(
                 _ => return,
             }
 
-            let stream = write_timeout::WriteTimeout::new(stream, pacing);
+            let stream = write_timeout::WriteTimeout::new(stream, pacing, end);
             let connection = builder.serve_connection(TokioIo::new(stream), service);
             let _ = watcher.watch(connection).await;
 

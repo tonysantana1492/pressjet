@@ -1997,29 +1997,44 @@ fn small_window(server: &Server) -> std::net::TcpStream {
 
 #[test]
 fn a_compliant_slow_reader_gets_the_whole_answer() {
+    const MINIMUM_RATE: usize = 256 * 1024;
+
     let server = Server::start(&[
         ("PRESSJET_MAX_REQUEST_BYTES", "33554432"),
-        ("PRESSJET_MIN_WRITE_BYTES_PER_SECOND", "65536"),
+        ("PRESSJET_MIN_WRITE_BYTES_PER_SECOND", &MINIMUM_RATE.to_string()),
     ]);
+
+    // Sixteen MiB: more than the client reads below plus the server's send buffer, which the
+    // system lets grow to 4 MiB, and the client's 128 KiB receive buffer, so the server is still
+    // writing when the reading stops.
     let mut slow =
-        Raw::send_on(small_window(&server), KEY, "/v1/merge", &large_merge("compliant", 1));
+        Raw::send_on(small_window(&server), KEY, "/v1/merge", &large_merge("compliant", 8));
 
     assert_eq!(slow.status, 200);
 
-    // About 100 KiB a second, half again the 64 KiB a second this server asks for, for longer
-    // than two of its ten-second windows.
+    // About 400 KiB a second, half again the rate this server asks for, for 25 seconds: past
+    // the rate checks at the end of the second ten-second window.
     let started = Instant::now();
     let mut received = 0;
 
-    while received < slow.length() {
-        let read = slow.read((8 * 1024).min(slow.length() - received)).len();
+    while started.elapsed() < Duration::from_secs(25) {
+        let read = slow.read(32 * 1024).len();
 
         assert!(read > 0, "the answer stopped at {received} of {}", slow.length());
         received += read;
         thread::sleep(Duration::from_millis(80));
     }
 
-    assert!(started.elapsed() >= Duration::from_secs(20), "{:?}", started.elapsed());
+    let rate = received as f64 / started.elapsed().as_secs_f64();
+
+    assert!(rate >= 1.25 * MINIMUM_RATE as f64, "the client read {rate:.0} bytes a second");
+
+    // The request stays admitted until its last bytes are handed to the connection, so the
+    // server was still writing across both checks.
+    assert_eq!(server.metric("pressjet_requests_admitted"), 1.0, "the answer is still being sent");
+
+    // The rest arrives in full, and no answer was cut.
+    assert_eq!(slow.finish(received), slow.length());
     assert_eq!(server.metric(RATE_CUTS), 0.0);
 }
 
@@ -2033,12 +2048,21 @@ fn a_reader_below_the_minimum_rate_is_disconnected() {
 
     assert_eq!(slow.status, 200);
 
-    // Sixteen KiB a second is far below the one MiB a second this server asks for.
+    // A quarter of the one MiB a second this server asks for. The client keeps taking bytes, so
+    // every part of the answer is handed over well within a window; only the rate over the
+    // whole answer ends it, at the check after 20 or 30 seconds. Sixteen MiB is more than
+    // 35 seconds of reading plus the server's send buffer (at most 4 MiB).
     let started = Instant::now();
     let mut received = 0;
 
-    while started.elapsed() < Duration::from_secs(25) {
-        received += slow.read(1024).len();
+    while started.elapsed() < Duration::from_secs(35) {
+        let read = slow.read(16 * 1024).len();
+
+        if read == 0 {
+            break;
+        }
+
+        received += read;
         thread::sleep(Duration::from_millis(62));
     }
 
