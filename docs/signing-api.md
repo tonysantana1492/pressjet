@@ -71,9 +71,10 @@ Each client address, and each credential sent in `Authorization`, may make
 counted. A request over either allowance gets `429` with `rate_limited` and `Retry-After`. The
 client address is the one described above: with `PRESSJET_SIGNING_TRUSTED_PROXY_IP` set, the
 `X-Real-IP` the proxy sends with its secret. Requests with no authenticated client address share
-one allowance ten times the size of an address's: those from any loopback peer when no trusted
-proxy is set, forwarded requests without the proxy's secret, and requests whose client address is
-the machine's own (`127.0.0.1`, `::1` or `127.0.1.1`). Without
+one allowance ten times the size of an address's: those from any loopback peer other than the
+trusted proxy (all loopback peers when none is set), forwarded requests without the proxy's
+secret, and requests whose client address is the machine's own (`127.0.0.1`, `::1` or
+`127.0.1.1`). Without
 `PRESSJET_SIGNING_TRUSTED_PROXY_IP` every request through a reverse proxy arrives from loopback
 and shares that allowance, so the service warns at start when it is not set. A request refused
 for its address does not spend its credential's allowance. CORS preflight requests are not

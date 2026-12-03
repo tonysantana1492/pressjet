@@ -40,3 +40,6 @@ updates:
   - package-ecosystem: docker
     directory: /deploy/vercel-signing-demo
     schedule: { interval: weekly }
+    ignore:
+      # The demo pins the PressJet release it deploys; it moves with releases.
+      - dependency-name: ghcr.io/tonysantana1492/pressjet

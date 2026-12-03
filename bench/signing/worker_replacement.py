@@ -2,9 +2,10 @@
 
     python3 bench/signing/worker_replacement.py <pressjet binary> [--runs 3] [--json out.jsonl]
 
-Starts the binary on loopback with two workers, the result cache off, the envelope key ring in
-spec/fixtures/envelope/keys.json and the test certificate spec/fixtures/test-signer.p12 (the same
-setup as scripts/test-server.sh). It prepares and opens one envelope, then measures:
+Starts the binary on loopback with two workers and the result cache off. This script gives it the
+envelope key ring in spec/fixtures/envelope/keys.json and the test certificate
+spec/fixtures/test-signer.p12 itself; scripts/test-server.sh sets the same certificate but no key
+ring. It prepares and opens one envelope, then measures:
 
   a. p50/p95 of sequential /v1/signing/view calls,
   b. p50/p95 of the same calls from concurrent clients,
