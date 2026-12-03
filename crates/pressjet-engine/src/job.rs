@@ -15,7 +15,7 @@ use crate::overlay::overlay_pdf;
 use crate::raster::rasterize;
 use crate::sign::{Signer, sign_pdf};
 
-const REQUEST_KEYS: [&str; 15] = [
+const REQUEST_KEYS: [&str; 13] = [
     "version",
     "layout",
     "fonts",
@@ -29,8 +29,6 @@ const REQUEST_KEYS: [&str; 15] = [
     "signature",
     "code",
     "publicKey",
-    "images",
-    "watermark",
 ];
 
 const PROTOCOL_VERSION: f64 = 1.0;
@@ -58,9 +56,6 @@ pub fn run(
 
     let request: Value = serde_json::from_slice(body)
         .map_err(|_| Error::request("The request body is not valid JSON"))?;
-    if operation == Operation::Stamp {
-        return crate::stamp::run_job(request_fields(&request)?, limits);
-    }
     render(operation, request_fields(&request)?, limits, signer).map_err(Error::from_reason)
 }
 
@@ -111,8 +106,7 @@ fn render(
         Operation::TemplateRender
         | Operation::PrepareSigning
         | Operation::SealSigning
-        | Operation::Signing
-        | Operation::Stamp => {
+        | Operation::Signing => {
             unreachable!("handled before reading the native request")
         }
         Operation::Draw => draw_flow(fields.get("flow"), fields.get("appendPdfs"), limits),

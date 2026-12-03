@@ -69,8 +69,8 @@ The SDKs raise these as typed errors with the same fields, and retry the ones ma
 | <a id="layout-invalid"></a>`layout_invalid` | 422 | The template has layout errors. `diagnostics` lists them. | Fix the template. |
 | <a id="prepared-pdf-too-large"></a>`prepared_pdf_too_large` | 422 | The prepared PDF is over `maxBytes`. | Shorten the document. |
 | <a id="invalid-template-sha256"></a>`invalid_template_sha256` | 400 | `templateSha256` is not 64 lowercase hexadecimal characters. | Send the digest as `PressJet-Template-Digest` gave it. |
-| <a id="pdf-already-signed"></a>`pdf_already_signed` | 422 | The PDF carries a signature, a timestamp or a permissions dictionary; drawing on it would invalidate it. | Stamp before signing. |
-| <a id="pdf-has-form-fields"></a>`pdf_has_form_fields` | 422 | The PDF has interactive form fields. | Flatten the form, then stamp. |
+| <a id="pdf-already-signed"></a>`pdf_already_signed` | 422 | The PDF carries a signature, a timestamp or a permissions dictionary; editing it would invalidate it. | Prepare the envelope from an unsigned PDF. |
+| <a id="pdf-has-form-fields"></a>`pdf_has_form_fields` | 422 | The signing flow requires a PDF without interactive form fields. | Flatten the form before preparing the envelope. |
 | <a id="invalid-request"></a>`invalid_request` | 400 | The body is not JSON, lacks `"version": 1` (`/v1/signing/*` takes no `version`), or has an unknown field or a member of the wrong type. `detail` never repeats a value you sent. | Read `detail`. |
 | <a id="invalid-document"></a>`invalid_document` | 422 | The document, flow, PDF or options cannot be rendered: an unknown style, a misplaced node, a corrupt image or PDF. | Read `detail`; validate against [the schema](../spec/document.schema.json). |
 | <a id="limit-exceeded"></a>`limit_exceeded` | 422 | The request is valid but exceeds a server limit: pages, nodes, pixels or output size. | Split the document or raise the limit on your server. |

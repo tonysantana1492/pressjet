@@ -71,7 +71,6 @@ Methods (each takes per-call options to override the timeout and add headers, wh
 | `merge(pdfs)` | `POST /v1/merge` `{version, pdfs}` | PDF bytes |
 | `overlay(pdf, marks, fonts?)` | `POST /v1/overlay` `{version, pdf, marks, fonts?}` | PDF bytes |
 | `rasterize(bytes, options?)` | `POST /v1/rasterize` `{version, bytes, options}` | `{ totalPages, pages }` as in preview |
-| `stamp(pdf, { images?, marks?, watermark? })` | `POST /v1/stamp` `{version, pdf, images?, marks?, watermark?}` | PDF bytes |
 | `sign(pdf, { name, reason, signingTime })` | `POST /v1/sign` | PDF bytes |
 | `signing` group | `POST /v1/signing/*` (no `version` member) | see [Signing](#signing) |
 | `info()` | `GET /v1/info` | the server's capabilities |

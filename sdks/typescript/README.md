@@ -204,7 +204,6 @@ or `oblique`) say which face the file is.
 | `overlay(pdf, marks, { fonts }?)`               | The PDF with each mark painted over its pages, upright as a reader shows them                                                             |
 | `rasterize(bytes, rasterOptions?)`              | `{ totalPages, pages }` as in `preview`                                                                                                   |
 | `sign(pdf, { name, reason, signingTime })`      | The signed PDF (PAdES B-B). `signingTime` is a `Date` or an RFC 3339 string                                                               |
-| `stamp(pdf, { images?, marks?, watermark? })`   | The PDF with image or text marks and a diagonal watermark drawn on it. Refused with `pdf_already_signed` or `pdf_has_form_fields`         |
 | `info()`                                        | The server's operations, fonts, page sizes, limits and `verificationKey`                                                                  |
 | `health()`                                      | `{ status, version }`                                                                                                                     |
 

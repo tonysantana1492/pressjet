@@ -25,7 +25,6 @@ from pressjet import (
     PressjetError,
     PressjetTimeoutError,
     ResponseTooLargeError,
-    StampMark,
     document,
     page,
     text,
@@ -244,43 +243,27 @@ def test_sign_sends_rfc3339_in_utc(server: FakeServer) -> None:
     }
 
 
-def test_stamp_sends_marks_images_and_watermark(server: FakeServer) -> None:
-    server.reply(Reply(200, PDF), Reply(200, PDF), Reply(200, PDF))
-    client = client_for(server)
-    marks: list[StampMark] = [{"page": 1, "x": 40, "y": 30, "width": 60, "height": 20, "image": 0}]
-    assert client.stamp(b"pdf", marks=marks, images=[b"\x09"], watermark="VOIDED") == PDF
-    client.stamp(b"pdf", watermark="VOIDED")
-    client.stamp(b"pdf", marks=[{"page": 1, "x": 1, "y": 2, "width": 3, "height": 4, "text": "A"}])
-    full, bare, text_only = server.received
-    assert full.path == "/v1/stamp"
-    assert full.json() == {
-        "version": 1,
-        "pdf": "cGRm",
-        "images": ["CQ=="],
-        "marks": marks,
-        "watermark": {"label": "VOIDED"},
-    }
-    assert bare.json() == {"version": 1, "pdf": "cGRm", "watermark": {"label": "VOIDED"}}
-    assert "watermark" not in text_only.json()
-    assert "images" not in text_only.json()
-
-
-def test_async_stamp(server: FakeServer) -> None:
+def test_async_overlay(server: FakeServer) -> None:
     server.reply(Reply(200, PDF))
+    marks: list[OverlayMark] = [
+        {
+            "pages": "all",
+            "width": 300,
+            "height": 80,
+            "content": {"type": "text", "properties": {}, "children": ["VOIDED"]},
+        }
+    ]
 
     async def run() -> bytes:
         async with AsyncClient(api_key="k", base_url=server.url) as client:
-            return await client.stamp(b"pdf", watermark="VOIDED")
+            return await client.overlay(b"pdf", marks)
 
     assert asyncio.run(run()) == PDF
-    assert server.received[0].json() == {
-        "version": 1,
-        "pdf": "cGRm",
-        "watermark": {"label": "VOIDED"},
-    }
+    assert server.received[0].path == "/v1/overlay"
+    assert server.received[0].json() == {"version": 1, "pdf": "cGRm", "marks": marks}
 
 
-def test_stamp_error_codes() -> None:
+def test_signing_document_error_codes() -> None:
     assert ErrorCode.PDF_ALREADY_SIGNED.value == "pdf_already_signed"
     assert ErrorCode.PDF_HAS_FORM_FIELDS.value == "pdf_has_form_fields"
 

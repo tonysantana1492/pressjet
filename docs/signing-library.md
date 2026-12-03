@@ -498,8 +498,8 @@ The PDF is at most 16 MiB and within the server's page limit. It is refused when
 - has interactive form fields (`pdf_has_form_fields`); flatten the form first;
 - is encrypted, even with an empty password, damaged or needs repair (`invalid_document`).
 
-Each box is `{role, mark, page, x, y, width, height}`, with coordinates as in
-[Placing the boxes](#the-signers-page) and in [`/v1/stamp`](api/operations.md#stamp-marks-on-a-pdf).
+Each box is `{role, mark, page, x, y, width, height}`. Measure it from the top-left of the
+page as `/v1/rasterize` draws it. See [Placing the boxes](#the-signers-page).
 A box that breaks a rule answers `signing_field_invalid`, and `detail` names it.
 
 - **Roles.** `cliente` is signer 1, `empresa` signer 2, and `signer-N` signer N, up to 32. Signers

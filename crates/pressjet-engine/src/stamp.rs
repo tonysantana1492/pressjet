@@ -9,32 +9,26 @@ pub(crate) mod tests;
 
 use std::fmt;
 
-use serde::Deserialize;
-use serde_json::Value;
-
-use crate::error::{Error, ErrorKind};
-use crate::images::decode_base64;
-
 use crate::envelope::valid_signing_name;
 use crate::limits::Limits;
 
-pub const MAX_STAMP_PDF_BYTES: usize = 16 * 1024 * 1024;
-pub const MAX_STAMP_IMAGES: usize = 32;
-pub const MAX_STAMP_IMAGE_BYTES: usize = 128 * 1024;
-pub const MAX_STAMP_IMAGE_PIXELS: u64 = 1_000_000;
-pub const MAX_STAMP_MARKS: usize = 256;
-pub const MAX_WATERMARK_CHARS: usize = 24;
+pub(crate) const MAX_STAMP_PDF_BYTES: usize = 16 * 1024 * 1024;
+pub(crate) const MAX_STAMP_IMAGES: usize = 32;
+const MAX_STAMP_IMAGE_BYTES: usize = 128 * 1024;
+pub(crate) const MAX_STAMP_IMAGE_PIXELS: u64 = 1_000_000;
+const MAX_STAMP_MARKS: usize = 256;
+const MAX_WATERMARK_CHARS: usize = 24;
 
 /// What a mark paints: the image at this index of the request, or this text.
 #[derive(Clone, Debug, PartialEq)]
-pub enum StampContent {
+pub(crate) enum StampContent {
     Image(usize),
     Text(String),
 }
 
 /// One-based page; a box in points from the top-left of the page as `rasterize` draws it.
 #[derive(Clone, Debug, PartialEq)]
-pub struct StampMark {
+pub(crate) struct StampMark {
     pub page: usize,
     pub x: f32,
     pub y: f32,
@@ -44,7 +38,7 @@ pub struct StampMark {
 }
 
 #[derive(Clone, Copy, Debug, Default)]
-pub struct StampRequest<'a> {
+pub(crate) struct StampRequest<'a> {
     pub images: &'a [&'a [u8]],
     pub marks: &'a [StampMark],
     pub watermark: Option<&'a str>,
@@ -89,18 +83,7 @@ impl fmt::Display for StampError {
 
 impl std::error::Error for StampError {}
 
-/// Puts the marks and the watermark of `request` on `pdf`, which must be unsigned and have no
-/// form fields.
-pub fn stamp(
-    pdf: &[u8],
-    request: &StampRequest<'_>,
-    limits: &Limits,
-) -> Result<Vec<u8>, StampError> {
-    stamp_with(pdf, request, limits, MAX_STAMP_IMAGES, limits.maximum_pixels)
-}
-
-/// [`stamp`] with its own cap on the number of images and on the pixels they may hold together,
-/// for callers that paint more than 32.
+/// Paints signing marks or a void watermark on an unsigned PDF within the supplied image limits.
 pub(crate) fn stamp_with(
     pdf: &[u8],
     request: &StampRequest<'_>,
@@ -224,99 +207,4 @@ fn check_marks(request: &StampRequest<'_>, source: &source::Source) -> Result<()
         }
     }
     Ok(())
-}
-
-impl From<StampError> for Error {
-    fn from(error: StampError) -> Error {
-        let (kind, code) = match error {
-            StampError::SignedPdf => (ErrorKind::Document, Some("pdf_already_signed")),
-            StampError::FormFields => (ErrorKind::Document, Some("pdf_has_form_fields")),
-            StampError::InvalidRequest => (ErrorKind::Request, None),
-            StampError::LimitExceeded => (ErrorKind::Limit, None),
-            StampError::InvalidPdf
-            | StampError::UnsupportedPage
-            | StampError::InvalidMark
-            | StampError::InvalidWatermark
-            | StampError::InvalidImage
-            | StampError::WriteFailed => (ErrorKind::Document, None),
-        };
-
-        Error { kind, message: error.to_string(), code }
-    }
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct MarkBody {
-    page: usize,
-    x: f32,
-    y: f32,
-    width: f32,
-    height: f32,
-    image: Option<usize>,
-    text: Option<String>,
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct WatermarkBody {
-    label: String,
-}
-
-/// Runs a `/v1/stamp` request: `pdf`, and optionally `images`, `marks` and `watermark`.
-pub(crate) fn run_job(
-    fields: &serde_json::Map<String, Value>,
-    limits: &Limits,
-) -> Result<Vec<u8>, Error> {
-    let malformed = |what: &str| Error::request(format!("Invalid {what} in the stamp request"));
-    let pdf = decode_base64(fields.get("pdf")).map_err(Error::request)?;
-
-    let encoded: Vec<Value> = match fields.get("images") {
-        None => Vec::new(),
-        Some(value) => Vec::<Value>::deserialize(value).map_err(|_| malformed("images"))?,
-    };
-    if encoded.len() > MAX_STAMP_IMAGES {
-        return Err(StampError::LimitExceeded.into());
-    }
-    let images = encoded
-        .iter()
-        .map(|value| decode_base64(Some(value)).map_err(Error::request))
-        .collect::<Result<Vec<_>, _>>()?;
-    let image_refs: Vec<&[u8]> = images.iter().map(Vec::as_slice).collect();
-
-    let bodies: Vec<MarkBody> = match fields.get("marks") {
-        None => Vec::new(),
-        Some(value) => Vec::<MarkBody>::deserialize(value).map_err(|_| malformed("marks"))?,
-    };
-    let marks = bodies
-        .into_iter()
-        .map(|body| {
-            let content = match (body.image, body.text) {
-                (Some(index), None) => StampContent::Image(index),
-                (None, Some(text)) => StampContent::Text(text),
-                _ => return Err(Error::request("A mark needs exactly one of image and text")),
-            };
-
-            Ok(StampMark {
-                page: body.page,
-                x: body.x,
-                y: body.y,
-                width: body.width,
-                height: body.height,
-                content,
-            })
-        })
-        .collect::<Result<Vec<_>, Error>>()?;
-
-    let watermark = match fields.get("watermark") {
-        None => None,
-        Some(value) => {
-            Some(WatermarkBody::deserialize(value).map_err(|_| malformed("watermark"))?.label)
-        }
-    };
-
-    let request =
-        StampRequest { images: &image_refs, marks: &marks, watermark: watermark.as_deref() };
-
-    Ok(stamp(&pdf, &request, limits)?)
 }

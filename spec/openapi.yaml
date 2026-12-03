@@ -388,64 +388,6 @@ paths:
             application/pdf:
               schema: { type: string, format: binary }
         default: { $ref: "#/components/responses/Problem" }
-  /v1/stamp:
-    post:
-      operationId: stamp
-      summary: Put images, text or a watermark on an unsigned PDF
-      description: |
-        Marks are placed in points from the top-left of the page as `/v1/rasterize` draws it:
-        a mark at `x, y` appears at pixel `x × scale, y × scale`. Each mark has exactly one of
-        `image` (an index into `images`) or `text`. At least one mark or a watermark is
-        required. The result is not signed. Refused with 422 `pdf_already_signed` when the PDF
-        carries a signature, a timestamp or a permissions dictionary, and with 422
-        `pdf_has_form_fields` when it has form fields.
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              additionalProperties: false
-              required: [version, pdf]
-              properties:
-                version: { $ref: "#/components/schemas/Version" }
-                pdf: { $ref: "#/components/schemas/Base64" }
-                images:
-                  type: array
-                  maxItems: 32
-                  description: PNG images, each at most 128 KiB and 1,000,000 pixels.
-                  items: { $ref: "#/components/schemas/Base64" }
-                marks:
-                  type: array
-                  maxItems: 256
-                  items:
-                    type: object
-                    required: [page, x, y, width, height]
-                    properties:
-                      page: { type: integer, minimum: 1 }
-                      x: { type: number, minimum: 0 }
-                      y: { type: number, minimum: 0 }
-                      width: { type: number, exclusiveMinimum: 0 }
-                      height: { type: number, exclusiveMinimum: 0 }
-                      image: { type: integer, minimum: 0, description: Index into images. }
-                      text: { type: string, minLength: 1, maxLength: 64, description: Latin-1 text, trimmed. }
-                    oneOf:
-                      - required: [image]
-                      - required: [text]
-                    additionalProperties: false
-                watermark:
-                  type: object
-                  additionalProperties: false
-                  required: [label]
-                  properties:
-                    label: { type: string, minLength: 1, maxLength: 24, description: Latin-1 text. }
-      responses:
-        "200":
-          description: The stamped PDF, not signed.
-          content:
-            application/pdf:
-              schema: { type: string, format: binary }
-        default: { $ref: "#/components/responses/Problem" }
   /v1/verify:
     post:
       operationId: verify
@@ -490,7 +432,7 @@ paths:
         server's registry and returns the revision with the PDF it rendered; `pdf` takes the
         integrator's own PDF and the signature positions in `fields`. Both or neither is 400
         `invalid_request`. Own PDFs must be unsigned and without form fields. Boxes are at least 100 by 20 points (initials 44 by 20), inside the page and not overlapping; positions are points from
-        the top-left of the page, as `/v1/stamp` places marks. Store the revision; it carries no PDF.
+        the top-left of the page, as `/v1/rasterize` draws it. Store the revision; it carries no PDF.
         The server generates the revision id. With an unknown template, or with no template registry
         configured, the answer is 404 `not_found`.
       requestBody:
@@ -1089,7 +1031,7 @@ components:
         protocolVersion: { type: integer }
         operations:
           type: array
-          items: { type: string, enum: [generate, draw, merge, overlay, preview, rasterize, sign, stamp, signing, html, check, verify, template-render] }
+          items: { type: string, enum: [generate, draw, merge, overlay, preview, rasterize, sign, signing, html, check, verify, template-render] }
         fonts: { type: array, items: { type: string } }
         verificationKey:
           type: [string, "null"]
@@ -1143,7 +1085,7 @@ components:
       type: object
       additionalProperties: false
       required: [anchorId, role, page, x, y, width, height]
-      description: Where a signer's mark goes, in points from the top-left of the page, as `/v1/stamp` places marks.
+      description: Where a signer's mark goes, in points from the top-left of the page, as `/v1/rasterize` draws it.
       properties:
         anchorId: { type: string }
         role: { type: string, description: "`cliente`, `empresa` or `signer-N`; roles sign in the order of `fields`, which follows the signing slots." }

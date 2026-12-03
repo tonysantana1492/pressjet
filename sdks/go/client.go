@@ -663,52 +663,6 @@ func (c *Client) Merge(ctx context.Context, pdfs ...[]byte) ([]byte, error) {
 	})
 }
 
-// StampMark is a box in points from the top-left of the page as [Client.Rasterize] draws it. Set
-// Text, or Image as an index into [StampRequest].Images.
-type StampMark struct {
-	// Page counts from 1.
-	Page                int
-	X, Y, Width, Height float64
-	Image               *int
-	Text                string
-}
-
-// StampRequest says what [Client.Stamp] puts on the pages.
-type StampRequest struct {
-	Images    [][]byte
-	Marks     []StampMark
-	Watermark string // the label; empty for none
-}
-
-// Stamp draws marks and a watermark over the pages of a PDF. A PDF that is already signed, or has
-// form fields, is refused with [CodePDFAlreadySigned] or [CodePDFHasFormFields].
-func (c *Client) Stamp(ctx context.Context, pdf []byte, request StampRequest) ([]byte, error) {
-	type wireMark struct {
-		Page   int     `json:"page"`
-		X      float64 `json:"x"`
-		Y      float64 `json:"y"`
-		Width  float64 `json:"width"`
-		Height float64 `json:"height"`
-		Image  *int    `json:"image,omitempty"`
-		Text   string  `json:"text,omitempty"`
-	}
-	body := map[string]any{"version": protocolVersion, "pdf": encodeSource(pdf)}
-	if len(request.Images) > 0 {
-		body["images"] = encodeAll(request.Images)
-	}
-	if len(request.Marks) > 0 {
-		marks := make([]wireMark, len(request.Marks))
-		for i, m := range request.Marks {
-			marks[i] = wireMark{m.Page, m.X, m.Y, m.Width, m.Height, m.Image, m.Text}
-		}
-		body["marks"] = marks
-	}
-	if request.Watermark != "" {
-		body["watermark"] = map[string]string{"label": request.Watermark}
-	}
-	return c.send(ctx, http.MethodPost, "/v1/stamp", body)
-}
-
 // OverlayMark is content in a box, painted over pages of a PDF by [Client.Overlay].
 type OverlayMark struct {
 	// Pages are page numbers from 1. Set AllPages instead to paint every page.

@@ -668,32 +668,6 @@ final class ClientTest extends TestCase
         ], $transport->body());
     }
 
-    public function testStampSendsMarksImagesAndWatermark(): void
-    {
-        $transport = new FakeTransport(self::pdf());
-        $marks = [['page' => 1, 'x' => 40, 'y' => 30, 'width' => 60, 'height' => 20, 'image' => 0]];
-
-        $pdf = self::client($transport)->stamp(self::PDF, $marks, ["\x09"], 'VOIDED');
-
-        self::assertSame(self::pdf()->body, $pdf);
-        self::assertSame('/v1/stamp', parse_url($transport->requests[0]->url, PHP_URL_PATH));
-        self::assertSame([
-            'version' => 1,
-            'pdf' => base64_encode(self::PDF),
-            'images' => [base64_encode("\x09")],
-            'marks' => $marks,
-            'watermark' => ['label' => 'VOIDED'],
-        ], $transport->body());
-
-        $bare = new FakeTransport(self::pdf());
-        self::client($bare)->stamp(self::PDF, watermark: 'VOIDED');
-
-        self::assertSame(
-            ['version' => 1, 'pdf' => base64_encode(self::PDF), 'watermark' => ['label' => 'VOIDED']],
-            $bare->body(),
-        );
-    }
-
     public function testEnvironmentFallbacks(): void
     {
         putenv('PRESSJET_API_KEY=pj_sk_env');

@@ -19,13 +19,11 @@ pub enum ErrorKind {
 pub struct Error {
     pub kind: ErrorKind,
     pub message: String,
-    /// A stable machine-readable reason for refusals a caller can act on, when there is one.
-    pub code: Option<&'static str>,
 }
 
 impl Error {
     pub(crate) fn request(message: impl Into<String>) -> Error {
-        Error { kind: ErrorKind::Request, message: message.into(), code: None }
+        Error { kind: ErrorKind::Request, message: message.into() }
     }
 
     /// Classifies a reason produced while rendering: every budget refusal says so.
@@ -36,7 +34,7 @@ impl Error {
             ErrorKind::Document
         };
 
-        Error { kind, message, code: None }
+        Error { kind, message }
     }
 }
 

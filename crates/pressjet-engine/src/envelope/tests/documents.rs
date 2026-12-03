@@ -376,7 +376,7 @@ fn thirty_two_signers(width: u32, height: u32) {
 }
 
 #[test]
-fn the_public_stamp_still_stops_at_thirty_two_images() {
+fn the_signing_painter_respects_the_supplied_image_limit() {
     let image = png(4, 4, RED);
     let images: Vec<&[u8]> = vec![&image; 33];
     let marks = [crate::stamp::StampMark {
@@ -389,8 +389,12 @@ fn the_public_stamp_still_stops_at_thirty_two_images() {
     }];
     let request = crate::stamp::StampRequest { images: &images, marks: &marks, watermark: None };
     let pdf = support::letter();
-    assert_eq!(crate::stamp::stamp(&pdf, &request, &limits()), Err(StampError::LimitExceeded));
-    assert!(crate::stamp::stamp_with(&pdf, &request, &limits(), 64, 64_000_000).is_ok());
+    let limits = limits();
+    assert_eq!(
+        crate::stamp::stamp_with(&pdf, &request, &limits, 32, limits.maximum_pixels),
+        Err(StampError::LimitExceeded)
+    );
+    assert!(crate::stamp::stamp_with(&pdf, &request, &limits, 64, 64_000_000).is_ok());
 }
 
 /// A letter page with a signature and an initials box for the client and a signature for the

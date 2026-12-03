@@ -4,7 +4,6 @@
 
 use std::collections::{BTreeMap, HashSet};
 
-use lopdf::content::Operation;
 use lopdf::{Dictionary, Document, Object, ObjectId, Stream, dictionary};
 use serde_json::{Value, json};
 
@@ -120,13 +119,7 @@ pub fn overlay_pdf(
                 .entry(number)
                 .or_insert_with(|| (shown(&document, pages[&number]), Vec::new()));
             let matrix = placement(geometry, mark);
-            let artifact = Operation::new("BMC", vec![Object::Name(b"Artifact".to_vec())]);
-
-            list.push(Placement {
-                appearance: Object::Reference(form),
-                matrix,
-                marked: Some(artifact),
-            });
+            list.push(Placement::artifact(form, matrix));
         }
     }
 

@@ -364,45 +364,6 @@ class Client
     }
 
     /**
-     * Draws marks and a watermark over the pages of a PDF. Refuses a PDF that is already signed
-     * (`pdf_already_signed`) or has form fields (`pdf_has_form_fields`).
-     *
-     * @param string|Base64 $pdf Raw bytes, or a {@see Base64} value.
-     * @param list<array{page:int,x:float|int,y:float|int,width:float|int,height:float|int,image?:int,text?:string}> $marks
-     *        Boxes in points from the top-left of the page as `rasterize` draws it; page counts
-     *        from 1. Set `text`, or `image` as an index into `$images`.
-     * @param list<string|Base64> $images Raw bytes, or {@see Base64} values.
-     * @param string|null $watermark The watermark label; null for none.
-     *
-     * @return string The stamped PDF file contents.
-     *
-     * @throws PressjetException
-     */
-    public function stamp(
-        string|Base64 $pdf,
-        array $marks = [],
-        array $images = [],
-        ?string $watermark = null,
-        ?RequestOptions $options = null,
-    ): string {
-        $payload = ['pdf' => Base64::of($pdf)];
-
-        if ($images !== []) {
-            $payload['images'] = array_map([Base64::class, 'of'], $images);
-        }
-
-        if ($marks !== []) {
-            $payload['marks'] = $marks;
-        }
-
-        if ($watermark !== null) {
-            $payload['watermark'] = ['label' => $watermark];
-        }
-
-        return $this->post('/v1/stamp', $payload, $options)->body;
-    }
-
-    /**
      * Paints marks over the pages of an unsigned PDF, in order. Each mark's `content` is
      * rendered into its box and drawn upright on the page as a reader shows it. `pages` lists
      * page numbers from 1, or is `'all'`. `x` and `y` are points from the left and top edges of

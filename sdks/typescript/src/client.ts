@@ -33,7 +33,6 @@ import type {
   RasterResult,
   ServerInfo,
   SignatureOptions,
-  StampRequest,
   VerificationResult,
 } from "./types.js";
 import { VERSION } from "./version.js";
@@ -299,18 +298,6 @@ export class Pressjet {
   /** Joins PDFs into one, in order (`POST /v1/merge`). */
   merge(pdfs: readonly BinaryInput[], options?: RequestOptions): Promise<Uint8Array> {
     return this.#bytes("/v1/merge", { version: PROTOCOL_VERSION, pdfs: pdfs.map(toBase64Input) }, options);
-  }
-
-  /**
-   * Draws image and text marks and a diagonal watermark on a PDF (`POST /v1/stamp`). A PDF that is
-   * already signed, or has form fields, is refused with `pdf_already_signed` or `pdf_has_form_fields`.
-   */
-  stamp(pdf: BinaryInput, request: StampRequest, options?: RequestOptions): Promise<Uint8Array> {
-    const body: Record<string, unknown> = { version: PROTOCOL_VERSION, pdf: toBase64Input(pdf) };
-    if (request.images !== undefined) body.images = request.images.map(toBase64Input);
-    if (request.marks !== undefined) body.marks = request.marks;
-    if (request.watermark !== undefined) body.watermark = request.watermark;
-    return this.#bytes("/v1/stamp", body, options);
   }
 
   /**

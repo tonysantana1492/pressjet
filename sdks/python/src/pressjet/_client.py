@@ -34,7 +34,6 @@ from ._types import (
     FontStyle,
     OverlayMark,
     RasterOptions,
-    StampMark,
     VerificationSettings,
 )
 
@@ -421,22 +420,6 @@ class _Operations:
         return Call("POST", "/v1/merge", body, _bytes)
 
     @staticmethod
-    def stamp(
-        pdf: Binary,
-        marks: Sequence[StampMark],
-        images: Sequence[Binary],
-        watermark: str | None,
-    ) -> Call[bytes]:
-        body: dict[str, Any] = {"version": API_VERSION, "pdf": encode_binary(pdf)}
-        if images:
-            body["images"] = [encode_binary(image) for image in images]
-        if marks:
-            body["marks"] = [dict(mark) for mark in marks]
-        if watermark is not None:
-            body["watermark"] = {"label": watermark}
-        return Call("POST", "/v1/stamp", body, _bytes)
-
-    @staticmethod
     def overlay(
         pdf: Binary, marks: Sequence[OverlayMark], fonts: Sequence[FontFace] | None
     ) -> Call[bytes]:
@@ -662,21 +645,6 @@ class Client:
     ) -> bytes:
         """Joins PDFs into one, in order."""
         return self._run(_Operations.merge(pdfs), timeout, headers)
-
-    def stamp(
-        self,
-        pdf: Binary,
-        *,
-        marks: Sequence[StampMark] = (),
-        images: Sequence[Binary] = (),
-        watermark: str | None = None,
-        timeout: float | None = None,
-        headers: Mapping[str, str] | None = None,
-    ) -> bytes:
-        """Draws image and text marks and a diagonal watermark on a PDF. Marks reference
-        ``images`` by index; positions are in points from the top-left of the 1-based page. A
-        signed PDF or one with form fields is refused."""
-        return self._run(_Operations.stamp(pdf, marks, images, watermark), timeout, headers)
 
     def overlay(
         self,
@@ -927,21 +895,6 @@ class AsyncClient:
     ) -> bytes:
         """Joins PDFs into one, in order."""
         return await self._run(_Operations.merge(pdfs), timeout, headers)
-
-    async def stamp(
-        self,
-        pdf: Binary,
-        *,
-        marks: Sequence[StampMark] = (),
-        images: Sequence[Binary] = (),
-        watermark: str | None = None,
-        timeout: float | None = None,
-        headers: Mapping[str, str] | None = None,
-    ) -> bytes:
-        """Draws image and text marks and a diagonal watermark on a PDF. Marks reference
-        ``images`` by index; positions are in points from the top-left of the 1-based page. A
-        signed PDF or one with form fields is refused."""
-        return await self._run(_Operations.stamp(pdf, marks, images, watermark), timeout, headers)
 
     async def overlay(
         self,

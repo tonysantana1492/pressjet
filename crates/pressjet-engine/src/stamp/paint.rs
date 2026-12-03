@@ -1,14 +1,13 @@
 //! Painting marks: each one a Form XObject drawn after the page's own content, isolated from
 //! whatever graphics state that content leaves behind.
 
-use std::collections::HashSet;
 use std::fmt::Write;
 
-use lopdf::{Dictionary, Document, Object, ObjectId, Stream, dictionary};
+use lopdf::{Dictionary, Document, ObjectId, Stream, dictionary};
 
 use super::StampError;
 use super::source::Page;
-use crate::page_paint::open_saves;
+use crate::page_paint::{PaintError, Placement, open_saves, paint_page};
 
 /// A Form XObject with BBox [0 0 width height] and its own Resources, in a y-up space.
 pub(super) fn form(
@@ -101,57 +100,14 @@ pub(super) fn append(
     page: ObjectId,
     forms: &[(ObjectId, [f32; 6])],
 ) -> Result<(), StampError> {
-    let (direct, inherited) =
-        document.get_page_resources(page).map_err(|_| StampError::InvalidPdf)?;
-    let mut resources = match (direct, inherited.first()) {
-        (Some(direct), _) => direct.clone(),
-        (_, Some(&id)) => document.get_dictionary(id).map_err(|_| StampError::InvalidPdf)?.clone(),
-        _ => Dictionary::new(),
-    };
-    let mut xobjects = match resources.get(b"XObject") {
-        Ok(value) => document
-            .dereference(value)
-            .and_then(|(_, value)| value.as_dict())
-            .map_err(|_| StampError::InvalidPdf)?
-            .clone(),
-        Err(_) => Dictionary::new(),
-    };
-    let mut names: HashSet<Vec<u8>> = xobjects.iter().map(|(name, _)| name.clone()).collect();
-    let mut next_name = 0;
-    // Close the saves the content leaves open, then the one opened before it.
-    let mut suffix = String::from("\n");
-    suffix.push_str(
-        &"Q\n".repeat(open_saves(document, page).map_err(|_| StampError::UnsupportedPage)? + 1),
-    );
-    suffix.push_str("/Artifact BMC\n");
-    for &(form, matrix) in forms {
-        let name = loop {
-            next_name += 1;
-            let name = format!("PressjetStamp{next_name}");
-            if names.insert(name.clone().into_bytes()) {
-                break name;
-            }
-        };
-        xobjects.set(name.as_bytes(), form);
-        suffix.push_str("q ");
-        for value in matrix {
-            push_number(&mut suffix, value);
-        }
-        let _ = writeln!(suffix, "cm /{name} Do Q");
-    }
-    suffix.push_str("EMC\n");
-    resources.set("XObject", xobjects);
-    let prefix = document.add_object(Stream::new(Dictionary::new(), b"q\n".to_vec()));
-    let suffix = document.add_object(Stream::new(Dictionary::new(), suffix.into_bytes()));
-    let streams = std::iter::once(prefix)
-        .chain(document.get_page_contents(page))
-        .chain([suffix])
-        .map(Object::Reference)
-        .collect::<Vec<_>>();
-    let page = document.get_dictionary_mut(page).map_err(|_| StampError::InvalidPdf)?;
-    page.set("Resources", resources);
-    page.set("Contents", streams);
-    Ok(())
+    let saves = open_saves(document, page).map_err(|_| StampError::UnsupportedPage)?;
+    let placements =
+        forms.iter().map(|&(form, matrix)| Placement::artifact(form, matrix)).collect();
+    paint_page(document, page, "PressjetStamp", saves, placements).map_err(|error| match error {
+        PaintError::Page | PaintError::Reference => StampError::InvalidPdf,
+        PaintError::Content => StampError::UnsupportedPage,
+        PaintError::Write => StampError::WriteFailed,
+    })
 }
 
 /// local (u, v) y-up inside a box at reader (x, y) of height h → page user space.
