@@ -43,12 +43,18 @@ as `FIDELITY_COMMIT`.
 ## Gate A: same bytes or same look (`golden.py`)
 
 `golden.json` records, per fixture, the commit whose output is the reference (`baseline`,
-`c05ade5` for every fixture) and the sha256 of the PDF it renders (`pdf`), plus the poppler
+`7ed026a` for every fixture) and the sha256 of the PDF it renders (`pdf`), plus the poppler
 version it was recorded with. `html` fixtures also carry `tree`: the sha256 of the native JSON
 tree `pressjet compile <file.html>` prints on stdout.
 
-    bench/fidelity/golden.py baseline c05ade5                     # on the host: git + Docker
-    bench/fidelity/run.sh bench/fidelity/golden.py record target/fidelity/bin/c05ade5/pressjet
+The goldens were first recorded from `c05ade5` and re-recorded from `7ed026a`, the
+`release/beta-8` tip merged into this branch. That tip renders every fixture visually identical to
+`c05ade5` (0 differing pixels, words moved 0 pt, same trees); its PDFs differ in bytes only
+in the `Producer`, which names version `0.1.0-beta.9` instead of `0.1.0-beta.7`, and in the
+instance id derived from the file.
+
+    bench/fidelity/golden.py baseline 7ed026a                     # on the host: git + Docker
+    bench/fidelity/run.sh bench/fidelity/golden.py record target/fidelity/bin/7ed026a/pressjet
     bench/fidelity/run.sh bench/fidelity/golden.py check <pressjet-bin> --require bytes
     bench/fidelity/run.sh bench/fidelity/golden.py check <pressjet-bin> --require visual
     bench/fidelity/run.sh bench/fidelity/golden.py check <pressjet-bin> --require tree

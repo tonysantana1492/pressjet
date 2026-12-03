@@ -26,7 +26,7 @@ HERE = pathlib.Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 BIN_CACHE = ROOT / "target/fidelity/bin"
 GOLDEN = HERE / "golden.json"
-BASELINE = "c05ade5"
+BASELINE = "7ed026a"
 
 # The visual-equivalence rule (README.md, "Gate A", calibrated there): a pixel differs when, in
 # some channel, it lies more than CHANNEL outside the range of the other render's pixels within

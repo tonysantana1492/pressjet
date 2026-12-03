@@ -183,7 +183,9 @@ class GateTest(unittest.TestCase):
         recorded = json.loads(self.golden.read_text())
         self.assertEqual(recorded["poppler"], "25.03.0-fake")
         expected = hashlib.sha256((self.out / "golden/record-1/fx.pdf").read_bytes()).hexdigest()
-        self.assertEqual(recorded["fixtures"], {"fx": {"baseline": "c05ade5", "pdf": expected}})
+        self.assertEqual(
+            recorded["fixtures"], {"fx": {"baseline": golden.BASELINE, "pdf": expected}}
+        )
 
     def test_check_passes_on_identical_output(self):
         self.record()
@@ -272,7 +274,8 @@ class GateTest(unittest.TestCase):
         self.assertEqual(code, 0, output)
         code, output, _ = self.check("bytes", "bytes")
         self.assertEqual(code, 0, output)
-        self.assertEqual(json.loads(self.golden.read_text())["fixtures"]["fx"]["baseline"], "c05ade5")
+        recorded = json.loads(self.golden.read_text())
+        self.assertEqual(recorded["fixtures"]["fx"]["baseline"], golden.BASELINE)
 
     def test_accept_visual_moves_the_fixture_to_the_current_commit(self):
         self.record()
