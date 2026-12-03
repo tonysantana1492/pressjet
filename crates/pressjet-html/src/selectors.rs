@@ -2,6 +2,9 @@
 //! become attributes the DOM is given, and `::before` and `::after` rules are set apart so their
 //! `content` can be generated.
 
+use std::collections::HashMap;
+
+use crate::css::{PROPERTY_COST, StyleBudget};
 use crate::diagnostics::Diagnostics;
 use crate::dom::Element;
 
@@ -55,8 +58,18 @@ fn parse_nth(text: &str) -> Option<(i32, i32)> {
     }
 }
 
-/// Rewrites one selector; `None` when it uses something that cannot be matched.
-fn selector(text: &str, nths: &mut Vec<Nth>, excluded_classes: &mut Vec<String>) -> Option<String> {
+/// The most distinct `:nth-*(an+b)` pseudo-classes, and the most distinct `:not(.class)` ones, the
+/// style sheets of a document may use: each becomes an attribute on every element it marks.
+pub const MAXIMUM_MARKERS: usize = 64;
+
+/// Rewrites one selector; `None` when it uses something that cannot be matched, with `capped`
+/// set when that is a structural pseudo-class past [`MAXIMUM_MARKERS`].
+fn selector(
+    text: &str,
+    nths: &mut Vec<Nth>,
+    excluded_classes: &mut Vec<String>,
+    capped: &mut bool,
+) -> Option<String> {
     let mut out = String::with_capacity(text.len());
     let mut rest = text.trim();
 
@@ -84,10 +97,17 @@ fn selector(text: &str, nths: &mut Vec<Nth>, excluded_classes: &mut Vec<String>)
         let mut nth = |count: Count| -> Option<String> {
             let (a, b) = parse_nth(argument.as_deref()?)?;
             let wanted = Nth { count, a, b };
-            let index = nths.iter().position(|nth| *nth == wanted).unwrap_or_else(|| {
-                nths.push(wanted);
-                nths.len() - 1
-            });
+            let index = match nths.iter().position(|nth| *nth == wanted) {
+                Some(index) => index,
+                None if nths.len() < MAXIMUM_MARKERS => {
+                    nths.push(wanted);
+                    nths.len() - 1
+                }
+                None => {
+                    *capped = true;
+                    return None;
+                }
+            };
 
             Some(format!("[data-pj-n{index}]"))
         };
@@ -111,11 +131,17 @@ fn selector(text: &str, nths: &mut Vec<Nth>, excluded_classes: &mut Vec<String>)
                 {
                     return None;
                 }
-                let index =
-                    excluded_classes.iter().position(|known| known == class).unwrap_or_else(|| {
+                let index = match excluded_classes.iter().position(|known| known == class) {
+                    Some(index) => index,
+                    None if excluded_classes.len() < MAXIMUM_MARKERS => {
                         excluded_classes.push(class.to_owned());
                         excluded_classes.len() - 1
-                    });
+                    }
+                    None => {
+                        *capped = true;
+                        return None;
+                    }
+                };
                 format!("[data-pj-not-class-{index}]")
             }
             "link" | "visited" => String::new(),
@@ -189,8 +215,17 @@ pub fn rewrite(
                 base.to_owned()
             };
 
-            match selector(&base, nths, excluded_classes) {
+            let mut capped = false;
+
+            match selector(&base, nths, excluded_classes, &mut capped) {
                 Some(selector) => groups[bucket].push(selector),
+                None if capped => diagnostics.warn(
+                    "ignored_css",
+                    format!(
+                        "the style sheets use more than {MAXIMUM_MARKERS} different :nth-* or :not() pseudo-classes; the rules past them are ignored"
+                    ),
+                    "Use fewer different :nth-child(), :nth-of-type() and :not(.class) selectors, or classes instead.",
+                ),
                 None => diagnostics.warn(
                     "ignored_css",
                     format!("the selector {} is not supported; its rule is ignored", part.chars().take(60).collect::<String>()),
@@ -224,8 +259,125 @@ fn matches(a: i32, b: i32, index: i32) -> bool {
     steps % a == 0 && steps / a >= 0
 }
 
-/// Gives every element the attributes its structural pseudo-classes stand for.
-pub fn mark(elements: &mut [Element], nths: &[Nth], excluded_classes: &[String]) {
+/// Gives every element the attributes its structural pseudo-classes stand for, in one pass over
+/// the children of each element.
+/// Each attribute added is charged to the budget; once it is spent marking stops, and the caller
+/// refuses the document.
+pub fn mark(
+    elements: &mut [Element],
+    nths: &[Nth],
+    excluded_classes: &[String],
+    budget: &mut StyleBudget,
+) {
+    for (index, class) in excluded_classes.iter().enumerate() {
+        for element in elements.iter_mut().filter(|element| !element.name.is_empty()) {
+            if budget.spent() {
+                return;
+            }
+            let has_class = element
+                .attribute("class")
+                .is_some_and(|classes| classes.split(' ').any(|known| known == class));
+            if !has_class {
+                let name = format!("data-pj-not-class-{index}");
+
+                budget.charge(PROPERTY_COST + name.len());
+                element.attributes.push((name, String::new()));
+            }
+        }
+    }
+
+    // Reused for every parent: its element children, and for each child the number of its
+    // type among them, its place among those, and how many there are.
+    let mut children: Vec<usize> = Vec::new();
+    let mut types: Vec<usize> = Vec::new();
+    let mut totals: Vec<i32> = Vec::new();
+    let mut seen: Vec<i32> = Vec::new();
+
+    for parent in 0..elements.len() {
+        children.clear();
+        children.extend(elements[parent].children.iter().filter_map(|child| match child {
+            crate::dom::Child::Element(index) => Some(*index),
+            crate::dom::Child::Text(_) => None,
+        }));
+        if children.is_empty() {
+            continue;
+        }
+
+        // One pass numbers the types in order of appearance and counts each.
+        types.clear();
+        totals.clear();
+        {
+            let mut numbers: HashMap<&str, usize> = HashMap::new();
+
+            for &child in &children {
+                crate::work::add(1);
+                let next = totals.len();
+                let number = *numbers.entry(elements[child].name.as_str()).or_insert(next);
+
+                if number == next {
+                    totals.push(0);
+                }
+                totals[number] += 1;
+                types.push(number);
+            }
+        }
+        seen.clear();
+        seen.resize(totals.len(), 0);
+
+        let count = children.len() as i32;
+
+        for (position, (&child, &number)) in children.iter().zip(&types).enumerate() {
+            let position = position as i32 + 1;
+
+            crate::work::add(1);
+            seen[number] += 1;
+
+            let type_position = seen[number];
+            let type_count = totals[number];
+            let mut added = Vec::new();
+
+            if position == count {
+                added.push("data-pj-last".to_owned());
+            }
+
+            if count == 1 {
+                added.push("data-pj-only".to_owned());
+            }
+
+            if type_position == 1 {
+                added.push("data-pj-first-of-type".to_owned());
+            }
+
+            if type_position == type_count {
+                added.push("data-pj-last-of-type".to_owned());
+            }
+
+            for (index, nth) in nths.iter().enumerate() {
+                let place = match nth.count {
+                    Count::Child => position,
+                    Count::LastChild => count - position + 1,
+                    Count::OfType => type_position,
+                    Count::LastOfType => type_count - type_position + 1,
+                };
+
+                if matches(nth.a, nth.b, place) {
+                    added.push(format!("data-pj-n{index}"));
+                }
+            }
+
+            budget.charge(added.iter().map(|name| PROPERTY_COST + name.len()).sum());
+            if budget.spent() {
+                return;
+            }
+            elements[child].attributes.extend(added.into_iter().map(|name| (name, String::new())));
+        }
+    }
+}
+
+/// The first implementation of [`mark`], which counts the siblings of the same type anew for
+/// every child; kept to check that the one-pass version marks the same.
+#[cfg(test)]
+fn mark_quadratic(elements: &mut [Element], nths: &[Nth], excluded_classes: &[String]) {
     for (index, class) in excluded_classes.iter().enumerate() {
         for element in elements.iter_mut().filter(|element| !element.name.is_empty()) {
             let has_class = element
@@ -288,6 +440,46 @@ pub fn mark(elements: &mut [Element], nths: &[Nth], excluded_classes: &[String])
             }
 
             elements[*child].attributes.extend(added.into_iter().map(|name| (name, String::new())));
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Count, Nth, mark, mark_quadratic};
+    use crate::dom::{MAXIMUM_ELEMENTS, parse};
+
+    #[test]
+    fn marking_matches_the_quadratic_implementation() {
+        let tags = ["p", "span", "b", "div", "p", "li", "span", "p"];
+        let siblings: String = (0..2_000)
+            .map(|number| {
+                let tag = tags[number * 7 % tags.len()];
+                let class = ["x", "y", "x z", ""][number % 4];
+                let text = if number % 3 == 0 { " text " } else { "" };
+
+                format!("<{tag} class='{class}'><i>a</i><i>b</i></{tag}>{text}")
+            })
+            .collect();
+        let (elements, _) =
+            parse(&format!("<body><section>{siblings}</section>"), MAXIMUM_ELEMENTS)
+                .expect("parses");
+        let mut nths = Vec::new();
+
+        for count in [Count::Child, Count::LastChild, Count::OfType, Count::LastOfType] {
+            for (a, b) in [(0, 1), (0, 3), (2, 1), (2, 0), (-1, 3), (3, -1), (1, 5)] {
+                nths.push(Nth { count, a, b });
+            }
+        }
+        let classes = ["x".to_owned(), "z".to_owned()];
+        let (mut linear, mut quadratic) = (elements.clone(), elements);
+
+        mark(&mut linear, &nths, &classes, &mut crate::css::StyleBudget::new(usize::MAX));
+        mark_quadratic(&mut quadratic, &nths, &classes);
+
+        assert!(linear.len() > 6_000);
+        for (linear, quadratic) in linear.iter().zip(&quadratic) {
+            assert_eq!(linear.attributes, quadratic.attributes, "<{}>", linear.name);
         }
     }
 }

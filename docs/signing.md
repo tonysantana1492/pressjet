@@ -18,7 +18,7 @@ Use synthetic contracts and a test certificate. The HTTP listener binds to loopb
 
 ## Start the pilot
 
-Build the current workspace with `cargo build --locked -p pressjet-server`. Use a local PostgreSQL database dedicated to the pilot. The application initializes its tables on startup. Use one local signing identity and keep it stable while processing the pilot's pending agreements.
+Build the current workspace with `cargo build --locked -p pressjet-server`. Use a local PostgreSQL database dedicated to the pilot. The application initializes its tables on startup. Use one local signing identity and keep it stable while processing the pilot's pending agreements. Each seal runs in its own worker process, which receives the signing key for that job only and is ended afterwards; the next job starts on a fresh one.
 
 For a disposable database with Docker, start PostgreSQL on an unused local port.
 

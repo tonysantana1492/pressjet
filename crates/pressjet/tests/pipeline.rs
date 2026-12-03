@@ -85,6 +85,57 @@ fn the_input_budget_is_shared_across_parts() {
 }
 
 #[test]
+fn html_with_more_elements_than_the_node_limit_allows_is_refused_in_process() {
+    let limits = pressjet::Limits { maximum_nodes: 1_000, ..pressjet::Limits::default() };
+    let renderer = Renderer::new(limits);
+    let html = "<p>x".repeat(12_000);
+    let Err(Error::Html(diagnostics)) =
+        renderer.render_html(Html { html: &html, ..Html::default() })
+    else {
+        panic!("HTML past the node limit must be refused");
+    };
+
+    assert_eq!(diagnostics[0].code, "html_too_large");
+    assert!(renderer.render_html(Html { html: "<p>Still working</p>", ..Html::default() }).is_ok());
+}
+
+#[test]
+fn html_nested_beyond_the_limit_is_refused_in_process() {
+    let renderer = Renderer::default();
+    let html = format!("<!doctype html>{}x", "<div>".repeat(100_000));
+    let Err(Error::Html(diagnostics)) =
+        renderer.render_html(Html { html: &html, ..Html::default() })
+    else {
+        panic!("deeply nested HTML must be refused");
+    };
+
+    assert_eq!(diagnostics[0].code, "html_too_deep");
+    assert!(renderer.render_html(Html { html: "<p>Still working</p>", ..Html::default() }).is_ok());
+}
+
+#[test]
+fn html_nested_512_levels_renders_on_a_small_thread_stack() {
+    // The HTML compiler grows its own stack, so a caller's small thread is enough for the
+    // deepest document it accepts. Plain wrappers leave a shallow layout for the renderer.
+    let renderer = Renderer::default();
+    let html = format!("<!doctype html>{}x{}", "<div>".repeat(510), "</div>".repeat(510));
+    let rendered = std::thread::scope(|threads| {
+        std::thread::Builder::new()
+            .stack_size(256 * 1024)
+            .spawn_scoped(threads, || {
+                renderer
+                    .render_html(Html { html: &html, ..Html::default() })
+                    .map(|output| output.pdf)
+            })
+            .expect("a thread")
+            .join()
+            .expect("the renderer survives nested markup")
+    });
+
+    assert!(rendered.expect("renders").starts_with(b"%PDF"));
+}
+
+#[test]
 fn an_overlaid_pdf_can_be_signed_and_then_refuses_more_overlays() {
     let renderer = Renderer::default();
     let html = r#"<!doctype html><html lang="en"><title>Memo</title><h1>Memo</h1></html>"#;

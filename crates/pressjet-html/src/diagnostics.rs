@@ -22,12 +22,20 @@ pub struct Diagnostics {
     pub list: Vec<Diagnostic>,
 }
 
-/// At most this many entries, so a long document with one repeated problem stays readable.
+/// At most this many entries of each severity, so a long document with one repeated problem stays
+/// readable; warnings never crowd out an error.
 const MAXIMUM: usize = 100;
+
+/// Errors kept past [`MAXIMUM`]: they decide how a refusal is answered (a limit rather than an
+/// invalid document).
+const ALWAYS_KEPT: [&str; 1] = ["html_too_large"];
 
 impl Diagnostics {
     fn add(&mut self, code: &'static str, severity: Severity, message: String, fix: &str) {
-        if self.list.len() >= MAXIMUM
+        let full = self.list.iter().filter(|entry| entry.severity == severity).count() >= MAXIMUM;
+        let kept = severity == Severity::Error && ALWAYS_KEPT.contains(&code);
+
+        if (full && !kept)
             || self.list.iter().any(|entry| entry.code == code && entry.message == message)
         {
             return;
@@ -62,5 +70,26 @@ impl Diagnostics {
                 })
             })
             .collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Diagnostics, MAXIMUM};
+
+    #[test]
+    fn a_size_refusal_is_kept_past_any_number_of_other_entries() {
+        let mut diagnostics = Diagnostics::default();
+
+        for number in 0..2 * MAXIMUM {
+            diagnostics.warn("ignored_css", format!("warning {number}"), "");
+            diagnostics.error("missing_resource", format!("error {number}"), "");
+        }
+        diagnostics.error("html_too_large", "too large".into(), "");
+
+        let count = |code: &str| diagnostics.list.iter().filter(|entry| entry.code == code).count();
+
+        assert_eq!((count("ignored_css"), count("missing_resource")), (MAXIMUM, MAXIMUM));
+        assert_eq!(count("html_too_large"), 1);
     }
 }

@@ -40,6 +40,8 @@ after the claim expires if the rendering process stops. Only the current claim c
 result. A render interrupted before commit can run again. Completion and webhook enqueue use one
 database update, and metering counts the submitted job once. The local worker wakes immediately
 after enqueue. A short poll recovers ready work from other replicas and expired leases.
+Projects take turns: the next job comes from a project that has not been served yet, or else
+from the one served longest ago, so one project's backlog does not hold up the others' jobs.
 
 ## Completion webhooks
 
@@ -52,6 +54,10 @@ Verify `PressJet-Webhook-Signature` against the base64url HMAC-SHA256 of
 `<PressJet-Webhook-Timestamp>.<raw body>`. Compare in constant time, apply a short timestamp
 window and deduplicate on the job ID and event type. A non-2xx response is retried with bounded
 exponential backoff and jitter. A receiver can see the same event again after a lost acknowledgement.
+Each instance sends up to eight notifications at once, one at a time to each receiver (the same
+scheme, host and port), so a slow receiver delays only its own projects. After five failures in a
+row a receiver gets no notifications for 60 seconds; they wait in the outbox meanwhile and their
+retry count is not spent.
 
 The integration check runs against a disposable database using the URL in
 `PRESSJET_JOBS_DATABASE_URL`.

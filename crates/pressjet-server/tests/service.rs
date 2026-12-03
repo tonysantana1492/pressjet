@@ -79,8 +79,13 @@ impl Server {
             command.env("PRESSJET_API_KEY", KEY);
         }
 
+        // An empty value removes a variable the harness sets, so the server's default applies.
         for (name, value) in variables {
-            command.env(name, value);
+            if value.is_empty() {
+                command.env_remove(name);
+            } else {
+                command.env(name, value);
+            }
         }
 
         let server = Server {
@@ -185,7 +190,7 @@ impl Server {
 
 #[test]
 fn html_binary_images_preserve_jpeg_bytes_and_cache_by_content() {
-    let server = Server::start(&[]);
+    let server = Server::start(&[("PRESSJET_SERVER_TIMING", "1")]);
     let first = include_bytes!("../../../web/assets/samples/invoice-batch-first.jpg");
     let last = include_bytes!("../../../web/assets/samples/invoice-batch-last.jpg");
     let name = "photos/report.jpg";
@@ -218,6 +223,22 @@ fn html_binary_images_preserve_jpeg_bytes_and_cache_by_content() {
 }
 
 #[test]
+fn server_timing_is_sent_only_when_enabled() {
+    let body = json!({"version": 1, "html": "<p>timing</p>"});
+
+    let off = Server::start(&[]);
+    let reply = off.post("/v1/html", &body);
+    assert_eq!(reply.status, 200);
+    assert_eq!(reply.header("x-pressjet-served"), "rendered");
+    assert_eq!(reply.header("server-timing"), "");
+
+    let on = Server::start(&[("PRESSJET_SERVER_TIMING", "1")]);
+    let reply = on.post("/v1/html", &body);
+    assert_eq!(reply.status, 200);
+    assert!(reply.header("server-timing").starts_with("queue;dur="));
+}
+
+#[test]
 fn html_renders_deeply_nested_plain_wrappers() {
     // 31 plain divs fit the renderer's 32-level nesting limit once they are left out, around
     // the bare text and around a paragraph that keeps its own style.
@@ -230,6 +251,123 @@ fn html_renders_deeply_nested_plain_wrappers() {
         assert_eq!(reply.status, 200, "{}", String::from_utf8_lossy(&reply.body));
         assert!(reply.body.starts_with(b"%PDF"));
     }
+}
+
+#[test]
+fn html_with_more_elements_than_the_node_limit_allows_is_refused_as_a_limit() {
+    // The harness allows 1 000 nodes, so 6 000 elements.
+    let server = Server::start(&[]);
+    let many = "<p>x".repeat(12_000);
+    let reply = server.post("/v1/html", &json!({"version": 1, "html": many}));
+
+    assert_eq!(reply.status, 422, "{}", String::from_utf8_lossy(&reply.body));
+    assert_eq!(reply.json()["code"], "limit_exceeded");
+    assert!(reply.json()["detail"].as_str().expect("a detail").contains("html_too_large"));
+
+    let report = server.post("/v1/check", &json!({"version": 1, "html": many})).json();
+
+    assert_eq!(report["ok"], false);
+    assert_eq!(report["diagnostics"][0]["code"], "html_too_large");
+
+    // Few elements, but styles that hold more than a document of 1 000 nodes may.
+    let properties = "color: #333; font-family: Helvetica; font-size: 10pt; line-height: 1.4; \
+        margin: 1px; padding: 1px; border: 1px solid #ccc; background-color: #fff; \
+        text-align: left; font-weight: 400; font-style: normal; letter-spacing: 0; \
+        white-space: normal; text-transform: none; vertical-align: baseline; width: auto; \
+        height: auto; display: block; opacity: 1; text-decoration: none";
+    let styled = format!("<style>* {{ {properties} }}</style>{}", "<p>x".repeat(1_500));
+    // Structural pseudo-classes that mark every paragraph, and a long variable resolved for each.
+    let nth: String = (0..1_000).map(|k| format!("p:nth-child(n+{k}) {{ color: red }}")).collect();
+    let not: String = (0..1_000).map(|k| format!("p:not(.c{k}) {{ color: red }}")).collect();
+    let marked = |rules: &str| format!("<style>{rules}</style>{}", "<p>x".repeat(1_500));
+    let variable = format!(
+        "<style>:root {{ --x: {} }} * {{ font-family: var(--x), serif }}</style>{}",
+        "a".repeat(20_000),
+        "<p>x".repeat(1_500)
+    );
+
+    let both: String = (0..32)
+        .map(|k| format!("p:nth-child(n+{k}), p:nth-last-child(n+{k}) {{ color: red }}"))
+        .collect();
+    let siblings = format!("<style>{both}</style><div>{}</div>", "<p>x".repeat(3_000));
+
+    for html in [styled, marked(&nth), marked(&not), variable, siblings] {
+        let reply = server.post("/v1/html", &json!({"version": 1, "html": html}));
+
+        assert_eq!(reply.status, 422, "{}", String::from_utf8_lossy(&reply.body));
+        assert_eq!(reply.json()["code"], "limit_exceeded");
+        assert!(reply.json()["detail"].as_str().expect("a detail").contains("html_too_large"));
+    }
+
+    // Under the default node limit a long statement still renders.
+    let server = Server::start(&[("PRESSJET_MAX_NODES", ""), ("PRESSJET_MAX_PAGES", "")]);
+    let rows: String = (0..1_500)
+        .map(|row| format!("<tr><td>{row}</td><td>Rent</td><td>2026-01-01</td><td>9.00</td></tr>"))
+        .collect();
+    let statement = format!("<h1>Statement</h1><table>{rows}</table>");
+    let reply = server.post("/v1/html", &json!({"version": 1, "html": statement}));
+
+    assert_eq!(reply.status, 200, "{}", String::from_utf8_lossy(&reply.body));
+}
+
+#[test]
+fn html_nested_beyond_the_limit_is_refused_with_a_diagnostic() {
+    let server = Server::start(&[]);
+    let too_deep = format!("<!doctype html>{}x", "<div>".repeat(100_000));
+    let reply = server.post("/v1/html", &json!({"version": 1, "html": too_deep}));
+
+    assert_eq!(reply.status, 422, "{}", String::from_utf8_lossy(&reply.body));
+    assert!(reply.json()["detail"].as_str().expect("a detail").contains("html_too_deep"));
+
+    let report = server.post("/v1/check", &json!({"version": 1, "html": too_deep})).json();
+
+    assert_eq!(report["ok"], false);
+    assert_eq!(report["diagnostics"][0]["code"], "html_too_deep");
+
+    // Markup that makes the parser create far more elements than its size explains is refused
+    // (at the highest node limit, so the element limit is not what stops it).
+    let setup: String = (0..500).map(|number| format!("<b x={number}>")).collect();
+    let dense = format!("<p>{setup}{}", "<p>x".repeat(20_000));
+    let roomy = Server::start(&[("PRESSJET_MAX_NODES", "500000")]);
+    let reply = roomy.post("/v1/html", &json!({"version": 1, "html": dense}));
+
+    assert_eq!(reply.status, 422, "{}", String::from_utf8_lossy(&reply.body));
+    assert!(reply.json()["detail"].as_str().expect("a detail").contains("html_too_many_elements"));
+
+    // A level inside the limit is rendered, and nesting that the renderer cannot lay out is
+    // refused as a document, never by stopping the worker.
+    let plain = format!("<!doctype html>{}x{}", "<div>".repeat(509), "</div>".repeat(509));
+    let boxed = format!(
+        "<!doctype html>{}x{}",
+        "<div style='border: 1px solid #000'>".repeat(509),
+        "</div>".repeat(509)
+    );
+
+    assert_eq!(server.post("/v1/html", &json!({"version": 1, "html": plain})).status, 200);
+    assert_eq!(server.post("/v1/html", &json!({"version": 1, "html": boxed})).status, 422);
+    // The check reports the layout limit instead of failing on how deep the document is.
+    let report = server.post("/v1/check", &json!({"version": 1, "html": boxed})).json();
+
+    assert_eq!(report["ok"], false, "{report}");
+    assert!(report["diagnostics"].to_string().contains("nesting is too deep"), "{report}");
+    assert_eq!(
+        server.post("/v1/html", &json!({"version": 1, "html": "<p>Still working</p>"})).status,
+        200
+    );
+}
+
+#[test]
+fn native_json_nested_100_000_deep_is_refused_as_invalid_json() {
+    // serde_json stops reading at 128 levels, long before the layout limit applies.
+    let server = Server::start(&[]);
+    let nested =
+        format!("{{\"version\":1,\"layout\":{}0{}}}", "[".repeat(100_000), "]".repeat(100_000));
+    let headers =
+        [("authorization", &*format!("Bearer {KEY}")), ("content-type", "application/json")];
+    let reply = server.request("POST", "/v1/generate", Some(nested.as_bytes()), &headers);
+
+    assert_eq!(reply.status, 400, "{}", String::from_utf8_lossy(&reply.body));
+    assert_eq!(reply.json()["code"], "invalid_request");
 }
 
 #[test]
@@ -480,10 +618,8 @@ fn merge_keeps_the_tagged_reading_order_through_certification() {
         "/v1/sign",
         &json!({
             "version": 1, "pdf": STANDARD.encode(reply.body),
-            "signature": {
-                "name": "PressJet QA", "reason": "Certificate",
-                "signingTime": "2026-12-02T10:00:00Z", "certify": true
-            }
+            // The server records its own clock as the signing time.
+            "signature": { "name": "PressJet QA", "reason": "Certificate", "certify": true }
         }),
     );
     assert_eq!(signed.status, 200, "{}", String::from_utf8_lossy(&signed.body));
@@ -507,8 +643,8 @@ fn merge_draw_and_sign_refuse_an_encrypted_pdf() {
         "defaults": { "size": 12, "gap": 18 },
         "commands": [{ "type": "text", "text": "Cover page" }]
     });
-    let signature =
-        json!({ "name": "Ada", "reason": "Approval", "signingTime": "2026-12-02T11:00:00Z" });
+    // Without a signingTime, so the refusal is the PDF's and not the clock's.
+    let signature = json!({ "name": "Ada", "reason": "Approval" });
     let merge = server.post("/v1/merge", &json!({ "version": 1, "pdfs": [unsigned, encrypted] }));
     let append =
         server.post("/v1/draw", &json!({ "version": 1, "flow": flow, "appendPdfs": [encrypted] }));
@@ -1399,12 +1535,13 @@ fn signs_verification_codes_and_reads_them_back() {
 
     assert_eq!((unsigned.status, unsigned.header("content-type")), (200, "application/json"));
     assert_eq!(
-        (answer["valid"].clone(), answer["page"].clone(), answer["totalPages"].clone()),
-        (json!(true), json!(2), json!(3))
+        (answer["page"].clone(), answer["totalPages"].clone(), answer["documentMatches"].clone()),
+        (json!(2), json!(3), json!(true))
     );
+    // The server holds a key, so a code without a signature does not hold.
     assert_eq!(
-        (answer["signature"].clone(), answer["documentMatches"].clone()),
-        (json!("absent"), json!(true))
+        (answer["valid"].clone(), answer["signature"].clone(), answer["reason"].clone()),
+        (json!(false), json!("absent"), json!("unsigned"))
     );
     assert_eq!(verify(&code, &layout("Changed")).json()["documentMatches"], false);
 
@@ -1417,6 +1554,1728 @@ fn signs_verification_codes_and_reads_them_back() {
     );
     assert_eq!(verify("hello", &stamped).json()["valid"], false);
     assert_eq!(server.post("/v1/verify", &json!({ "version": 1 })).status, 422);
+    assert_eq!(
+        server
+            .post("/v1/verify", &json!({ "version": 1, "code": code, "keyScope": "0123" }))
+            .status,
+        422
+    );
+}
+
+/// The verification seed of 32 bytes of 7, in base64, so codes signed with it can be pinned.
+const FIXED_VERIFICATION_SEED: &str = "BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc=";
+
+/// A one-page document with a verification code, whose digest the tests below pin.
+fn verified_lease() -> Value {
+    json!({ "type": "document",
+            "properties": { "title": "Lease", "verification": { "id": "OH-2026-0417" } },
+            "children": [{ "type": "page", "properties": {}, "children": [] }] })
+}
+
+fn verify_on(server: &Server, code: &str, layout: &Value) -> Value {
+    server.post("/v1/verify", &json!({ "version": 1, "code": code, "layout": layout })).json()
+}
+
+#[test]
+fn an_unsigned_code_is_invalid_when_a_key_is_installed() {
+    let server = Server::start(&[("PRESSJET_VERIFICATION_KEY", FIXED_VERIFICATION_SEED)]);
+    let lease = verified_lease();
+    let digest = pressjet_engine::digest(&lease);
+
+    for code in [
+        format!("PJV1:OH-2026-0417:{digest}:1/1"),
+        format!("https://verify.example.com/check?id=OH-2026-0417&v=1&d={digest}&p=1/1"),
+    ] {
+        let answer = verify_on(&server, &code, &lease);
+
+        assert_eq!(
+            (answer["valid"].clone(), answer["signature"].clone(), answer["reason"].clone()),
+            (json!(false), json!("absent"), json!("unsigned")),
+            "{code}: {answer}"
+        );
+        assert_eq!(answer["documentMatches"], true);
+    }
+}
+
+#[test]
+fn an_unsigned_code_keeps_its_result_without_a_key() {
+    let server = Server::start(&[]);
+    let lease = verified_lease();
+    let digest = pressjet_engine::digest(&lease);
+    let code = format!("PJV1:OH-2026-0417:{digest}:1/1");
+
+    assert_eq!(server.request("GET", "/v1/info", None, &[]).json()["verificationKey"], Value::Null);
+    assert_eq!(server.post("/v1/generate", &json!({ "version": 1, "layout": lease })).status, 200);
+
+    let answer = verify_on(&server, &code, &lease);
+
+    assert_eq!(
+        (answer["valid"].clone(), answer["signature"].clone(), answer["documentMatches"].clone()),
+        (json!(true), json!("absent"), json!(true))
+    );
+    assert_eq!(answer.get("reason"), None);
+
+    let changed = verify_on(&server, &code, &layout("Changed"));
+
+    assert_eq!(
+        (changed["valid"].clone(), changed["documentMatches"].clone()),
+        (json!(false), json!(false))
+    );
+}
+
+#[test]
+fn a_publishable_key_cannot_obtain_a_signed_code() {
+    let directory =
+        std::env::temp_dir().join(format!("pressjet-verification-{}", std::process::id()));
+
+    std::fs::create_dir_all(&directory).expect("a directory");
+
+    let file = directory.join("keys.json");
+    let (backend, backend_entry) = new_key(&["--id", "backend"]);
+    let (browser, mut browser_entry) = new_key(&["--id", "browser", "--publishable"]);
+
+    browser_entry["allowedOrigins"] = json!(["https://app.example.com"]);
+    std::fs::write(&file, json!({ "keys": [backend_entry, browser_entry] }).to_string())
+        .expect("the key file");
+
+    let signing = Server::start(&[
+        ("PRESSJET_API_KEYS_FILE", file.to_str().expect("a path")),
+        ("PRESSJET_VERIFICATION_KEY", FIXED_VERIFICATION_SEED),
+    ]);
+    // A deployment without a key stamps the same code without a signature.
+    let unsigned = Server::start(&[]);
+    let body = json!({ "version": 1, "layout": verified_lease() });
+    let origin = [("origin", "https://app.example.com")];
+    let from_browser = signing.post_as(&browser, "/v1/generate", &body, &origin);
+    let from_backend = signing.post_as(&backend, "/v1/generate", &body, &[]);
+    let without_key = unsigned.post("/v1/generate", &body);
+
+    assert_eq!((from_browser.status, from_backend.status, without_key.status), (200, 200, 200));
+    assert!(from_browser.body == without_key.body, "a publishable key got a signed code");
+    assert!(from_backend.body != without_key.body, "a secret key's code is signed");
+
+    let preview = signing.post_as(&browser, "/v1/preview", &body, &origin).json();
+    let unsigned_preview = unsigned.post("/v1/preview", &body).json();
+
+    assert_eq!(preview["pdf"], unsigned_preview["pdf"]);
+    std::fs::remove_dir_all(directory).expect("the directory is removed");
+}
+
+#[test]
+fn each_key_gets_codes_signed_for_its_own_scope() {
+    let (server, first, second) =
+        two_keys("verification-scope", &[("PRESSJET_VERIFICATION_KEY", FIXED_VERIFICATION_SEED)]);
+    let body = json!({ "version": 1, "layout": verified_lease() });
+    let first_pdf = server.post_as(&first, "/v1/generate", &body, &[]);
+    let second_pdf = server.post_as(&second, "/v1/generate", &body, &[]);
+
+    assert_eq!((first_pdf.status, second_pdf.status), (200, 200));
+    assert!(first_pdf.body != second_pdf.body, "two keys got the same signed code");
+    assert_eq!(server.post_as(&first, "/v1/generate", &body, &[]).body, first_pdf.body);
+}
+
+#[test]
+fn a_scoped_code_verifies_only_for_its_key_scope() {
+    let server = Server::start(&[("PRESSJET_VERIFICATION_KEY", FIXED_VERIFICATION_SEED)]);
+    let lease = verified_lease();
+    // Issued to the harness key: its scope is the first 16 hex digits of the SHA-256 of `KEY`,
+    // and the signature covers `PJV1|scope|id|digest|pages`.
+    let scope = "34c26e154bab5ff5";
+    let signature =
+        "znW1n6GsDPVcBSEQsHplYEXjDhPScVDR5Icne-tQfu40HIKB8uR3zx665kw9RKYmO08SguzNjPp29KnI29VFDg";
+    let code = format!("PJV1:OH-2026-0417:v47Egz5RnazMXQBn35afvA:1/1:{scope}:{signature}");
+    let ask = |key_scope: &str| {
+        server
+            .post("/v1/verify", &json!({ "version": 1, "code": code, "keyScope": key_scope }))
+            .json()
+    };
+    let answer = verify_on(&server, &code, &lease);
+
+    assert_eq!(
+        (answer["valid"].clone(), answer["signature"].clone(), answer["keyScope"].clone()),
+        (json!(true), json!("valid"), json!(scope))
+    );
+    assert_eq!(ask(scope)["valid"], true);
+    assert_eq!(
+        (ask("0000000000000000")["valid"].clone(), ask("0000000000000000")["reason"].clone()),
+        (json!(false), json!("scope"))
+    );
+
+    // The scope is part of what is signed.
+    let moved = verify_on(&server, &code.replace(scope, "0000000000000000"), &lease);
+
+    assert_eq!(
+        (moved["valid"].clone(), moved["signature"].clone()),
+        (json!(false), json!("invalid"))
+    );
+
+    // The same signature cannot be presented as a code without a scope field.
+    let digest = "v47Egz5RnazMXQBn35afvA";
+
+    for shape in [
+        format!("PJV1:{scope}|OH-2026-0417:{digest}:1/1:{signature}"),
+        format!("PJV1:{scope}:OH-2026-0417|{digest}:1/1:{signature}"),
+        format!("https://v.example/c?id={scope}|OH-2026-0417&v=1&d={digest}&p=1/1&s={signature}"),
+        format!("https://v.example/c?id={scope}&v=1&d=OH-2026-0417|{digest}&p=1/1&s={signature}"),
+    ] {
+        let answer = server.post("/v1/verify", &json!({ "version": 1, "code": shape })).json();
+
+        assert_eq!(
+            (answer["valid"].clone(), answer.get("legacy")),
+            (json!(false), None),
+            "{shape}"
+        );
+    }
+}
+
+#[test]
+fn existing_signed_codes_still_verify() {
+    let server = Server::start(&[("PRESSJET_VERIFICATION_KEY", FIXED_VERIFICATION_SEED)]);
+    let lease = verified_lease();
+    // Printed before codes named a key scope: the signature covers `PJV1|id|digest|pages`.
+    let digest = "v47Egz5RnazMXQBn35afvA";
+    let signature =
+        "dnOKCdUI8cRuSNxG7UPWS7YCmX3-bjJdWhmbpiCPcJo4iO7FhclvGWuVwcmDzQpVFAIef3Qrtf-jMtAe3vndBg";
+
+    assert_eq!(pressjet_engine::digest(&lease), digest);
+
+    for code in [
+        format!("PJV1:OH-2026-0417:{digest}:1/1:{signature}"),
+        format!(
+            "https://verify.example.com/check?id=OH-2026-0417&v=1&d={digest}&p=1/1&s={signature}"
+        ),
+    ] {
+        let answer = verify_on(&server, &code, &lease);
+
+        assert_eq!(
+            (answer["valid"].clone(), answer["signature"].clone(), answer["legacy"].clone()),
+            (json!(true), json!("valid"), json!(true)),
+            "{code}: {answer}"
+        );
+        assert_eq!(answer["documentMatches"], true);
+    }
+
+    // The same signature does not hold for another page count.
+    let forged = format!("PJV1:OH-2026-0417:{digest}:1/2:{signature}");
+
+    assert_eq!(verify_on(&server, &forged, &lease)["signature"], "invalid");
+}
+
+const MIB: usize = 1024 * 1024;
+
+/// A merge request whose answer is about `copies` × 2 MiB: merging copies page content streams
+/// as they are, so the answer is as large as the documents sent.
+fn large_merge(label: &str, copies: usize) -> Vec<u8> {
+    let pdf = STANDARD.encode(large_pdf(label, 2 * MIB, 200));
+
+    json!({ "version": 1, "pdfs": vec![pdf; copies] }).to_string().into_bytes()
+}
+
+/// A one-page PDF `width` points wide whose content stream is `size` bytes, mostly blank.
+fn large_pdf(label: &str, size: usize, width: i64) -> Vec<u8> {
+    use lopdf::{Document, Object, Stream, dictionary};
+
+    let mut document = Document::with_version("1.7");
+    let pages_id = document.new_object_id();
+    let mut content = format!("% {label}\n").into_bytes();
+
+    content.resize(size, b' ');
+
+    let content_id = document.add_object(Stream::new(dictionary! {}, content));
+    let page_id = document.add_object(dictionary! {
+        "Type" => "Page",
+        "Parent" => pages_id,
+        "MediaBox" => vec![0.into(), 0.into(), width.into(), 300.into()],
+        "Resources" => dictionary! {},
+        "Contents" => content_id,
+    });
+
+    document.objects.insert(
+        pages_id,
+        Object::Dictionary(dictionary! {
+            "Type" => "Pages",
+            "Kids" => vec![page_id.into()],
+            "Count" => 1,
+        }),
+    );
+
+    let catalog_id = document.add_object(dictionary! { "Type" => "Catalog", "Pages" => pages_id });
+
+    document.trailer.set("Root", catalog_id);
+
+    let mut bytes = Vec::new();
+
+    document.save_to(&mut bytes).expect("a PDF");
+    bytes
+}
+
+/// A request on a connection of its own, for tests that choose how fast the answer is read.
+struct Raw {
+    stream: std::net::TcpStream,
+    status: u16,
+    headers: Vec<(String, String)>,
+}
+
+impl Raw {
+    /// Sends the request and reads only the status line and headers of the answer.
+    fn send(server: &Server, path: &str, body: &[u8]) -> Raw {
+        Raw::send_as(server, KEY, path, body)
+    }
+
+    fn send_as(server: &Server, key: &str, path: &str, body: &[u8]) -> Raw {
+        use std::io::Write;
+
+        let address = server.origin.trim_start_matches("http://");
+        let mut stream = std::net::TcpStream::connect(address).expect("a connection");
+
+        write!(
+            stream,
+            "POST {path} HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer {key}\r\n\
+             Content-Type: application/json\r\nContent-Length: {}\r\n\r\n",
+            body.len()
+        )
+        .expect("a request head");
+        stream.write_all(body).expect("a request body");
+        stream.set_read_timeout(Some(Duration::from_secs(60))).expect("a timeout");
+
+        // One byte at a time, so nothing of the body is taken off the connection.
+        let mut head = Vec::new();
+        let mut byte = [0u8];
+
+        while !head.ends_with(b"\r\n\r\n") {
+            stream.read_exact(&mut byte).expect("a response head");
+            head.push(byte[0]);
+        }
+
+        let head = String::from_utf8(head).expect("a text head");
+        let mut lines = head.split("\r\n");
+        let status = lines
+            .next()
+            .and_then(|line| line.split(' ').nth(1))
+            .and_then(|code| code.parse().ok())
+            .expect("a status");
+        let headers = lines
+            .filter_map(|line| line.split_once(':'))
+            .map(|(name, value)| (name.trim().to_ascii_lowercase(), value.trim().to_owned()))
+            .collect();
+
+        Raw { stream, status, headers }
+    }
+
+    fn header(&self, name: &str) -> &str {
+        self.headers.iter().find(|(key, _)| key == name).map_or("", |(_, value)| value.as_str())
+    }
+
+    fn length(&self) -> usize {
+        self.header("content-length").parse().expect("a content length")
+    }
+
+    /// Reads at most `limit` bytes of the body, stopping early if the server closes.
+    fn read(&mut self, limit: usize) -> Vec<u8> {
+        let mut body = vec![0; limit];
+        let mut filled = 0;
+
+        while filled < limit {
+            match self.stream.read(&mut body[filled..]) {
+                Ok(0) | Err(_) => break,
+                Ok(read) => filled += read,
+            }
+        }
+
+        body.truncate(filled);
+        body
+    }
+
+    /// Reads the rest of the body as fast as it arrives.
+    fn finish(&mut self, already: usize) -> usize {
+        already + self.read(self.length() - already).len()
+    }
+}
+
+#[test]
+fn admission_is_held_until_the_body_is_read() {
+    let server = Server::start(&[
+        ("PRESSJET_MAX_CONCURRENT_PER_KEY", "1"),
+        ("PRESSJET_MAX_REQUEST_BYTES", "33554432"),
+    ]);
+
+    // Sixteen MiB is far more than the connection's buffers hold for a client reading nothing.
+    let mut held = Raw::send(&server, "/v1/merge", &large_merge("held", 8));
+
+    assert_eq!(held.status, 200);
+    assert_eq!(held.length() / MIB, 16);
+    thread::sleep(Duration::from_millis(500));
+
+    // The key's one request is still being written, so it is still in progress.
+    assert_eq!(server.metric("pressjet_requests_admitted"), 1.0);
+
+    let second = server.post("/v1/generate", &generate_body("while held"));
+
+    assert_eq!((second.status, second.json()["code"].as_str()), (429, Some("rate_limited")));
+
+    // Once the client has the whole answer the key is free again.
+    assert_eq!(held.finish(0), held.length());
+
+    let deadline = Instant::now() + Duration::from_secs(10);
+
+    while server.metric("pressjet_requests_admitted") != 0.0 {
+        assert!(Instant::now() < deadline, "the admission was released");
+        thread::sleep(Duration::from_millis(20));
+    }
+
+    assert_eq!(server.post("/v1/generate", &generate_body("after")).status, 200);
+}
+
+#[test]
+fn inflight_response_bytes_are_bounded() {
+    let budget = (20 * MIB).to_string();
+    let (server, one, other) = two_keys(
+        "budget",
+        &[
+            ("PRESSJET_MAX_REQUEST_BYTES", "33554432"),
+            ("PRESSJET_MAX_RESPONSE_BYTES", &budget),
+            ("PRESSJET_MAX_INFLIGHT_RESPONSE_BYTES", &budget),
+            ("PRESSJET_TIMEOUT_MS", "5000"),
+        ],
+    );
+
+    // The first answer takes most of the budget while its client reads nothing.
+    let mut first = Raw::send_as(&server, &one, "/v1/merge", &large_merge("first", 8));
+
+    assert_eq!(first.status, 200);
+
+    // Another key's answer waits for room until its deadline, then is told to come back.
+    let started = Instant::now();
+    let mut second = Raw::send_as(&server, &other, "/v1/merge", &large_merge("second", 8));
+    let waited = started.elapsed();
+    let answer = second.read(second.length());
+
+    assert_eq!(second.status, 503, "the second answer was refused");
+    assert_eq!(serde_json::from_slice::<Value>(&answer).expect("a problem")["code"], "server_busy");
+    assert_eq!(second.header("retry-after"), "1");
+    assert!(waited >= Duration::from_secs(2), "the second answer waited: {waited:?}");
+
+    // When the first client has its answer, the budget is free for the next one.
+    assert_eq!(first.finish(0), first.length());
+
+    let mut third = Raw::send_as(&server, &other, "/v1/merge", &large_merge("third", 8));
+
+    assert_eq!(third.status, 200);
+    assert_eq!(third.finish(0), third.length());
+}
+
+#[test]
+fn a_reader_below_the_minimum_rate_is_disconnected() {
+    let server = Server::start(&[
+        ("PRESSJET_MAX_REQUEST_BYTES", "33554432"),
+        ("PRESSJET_MIN_WRITE_BYTES_PER_SECOND", "1048576"),
+    ]);
+    let mut slow = Raw::send(&server, "/v1/merge", &large_merge("slow", 8));
+
+    assert_eq!(slow.status, 200);
+
+    // Sixteen KiB a second is far below the one MiB a second this server asks for.
+    let started = Instant::now();
+    let mut received = 0;
+
+    while started.elapsed() < Duration::from_secs(25) {
+        received += slow.read(1024).len();
+        thread::sleep(Duration::from_millis(62));
+    }
+
+    // The server has closed the connection: what is left arrives, then the answer stops short
+    // of its declared length, so the client cannot mistake it for a complete document.
+    let total = slow.finish(received);
+
+    assert!(total < slow.length(), "the slow answer was cut: {total} of {}", slow.length());
+
+    // The server lets go of the request and keeps serving.
+    let deadline = Instant::now() + Duration::from_secs(10);
+
+    while server.metric("pressjet_requests_admitted") != 0.0 {
+        assert!(Instant::now() < deadline, "the admission was released");
+        thread::sleep(Duration::from_millis(20));
+    }
+
+    assert_eq!(server.post("/v1/generate", &generate_body("after")).status, 200);
+}
+
+#[test]
+fn a_fast_client_is_unaffected() {
+    let server = Server::start(&[
+        ("PRESSJET_MAX_REQUEST_BYTES", "33554432"),
+        ("PRESSJET_MIN_WRITE_BYTES_PER_SECOND", "1048576"),
+        ("PRESSJET_RESPONSE_WRITE_SECONDS", "1"),
+    ]);
+
+    // A client that reads as fast as the answer arrives gets every byte.
+    for label in ["fast", "again"] {
+        let mut fast = Raw::send(&server, "/v1/merge", &large_merge(label, 8));
+        let started = Instant::now();
+
+        assert_eq!(fast.status, 200);
+        assert_eq!(fast.finish(0), fast.length());
+        assert!(started.elapsed() < Duration::from_secs(5));
+    }
+
+    let pdf = server.post("/v1/merge", &serde_json::from_slice(&large_merge("whole", 2)).unwrap());
+
+    assert_eq!(pdf.status, 200);
+    assert_eq!(pdf.header("content-length"), pdf.body.len().to_string());
+    assert!(pdf.body.starts_with(b"%PDF-"));
+}
+
+/// A server with two secret keys from a key file, and the two secrets.
+fn two_keys(name: &str, variables: &[(&str, &str)]) -> (Server, String, String) {
+    let directory = std::env::temp_dir().join(format!("pressjet-{name}-{}", std::process::id()));
+
+    std::fs::create_dir_all(&directory).expect("a directory");
+
+    let file = directory.join("keys.json");
+    let (first, first_entry) = new_key(&["--id", "first"]);
+    let (second, second_entry) = new_key(&["--id", "second"]);
+
+    std::fs::write(&file, json!({ "keys": [first_entry, second_entry] }).to_string())
+        .expect("the key file");
+
+    let mut variables = variables.to_vec();
+
+    variables.push(("PRESSJET_API_KEYS_FILE", file.to_str().expect("a path")));
+
+    (Server::start(&variables), first, second)
+}
+
+#[test]
+fn one_key_at_its_byte_cap_does_not_delay_another_keys_answer() {
+    let (server, first, second) = two_keys(
+        "byte-cap",
+        &[
+            ("PRESSJET_MAX_QUEUE", "8"),
+            ("PRESSJET_MAX_REQUEST_BYTES", "33554432"),
+            ("PRESSJET_MAX_RESPONSE_BYTES", "20971520"),
+            ("PRESSJET_MAX_INFLIGHT_RESPONSE_BYTES", "41943040"),
+            ("PRESSJET_TIMEOUT_MS", "5000"),
+        ],
+    );
+
+    // The first key holds one 16 MiB answer unread; its share is a quarter of 40 MiB or the
+    // largest answer, whichever is more, so a second one is over its share.
+    let held = Raw::send_as(&server, &first, "/v1/merge", &large_merge("held", 8));
+
+    assert_eq!(held.status, 200);
+
+    let mut over = Raw::send_as(&server, &first, "/v1/merge", &large_merge("over", 8));
+    let over_status = over.status;
+    let over_retry = over.header("retry-after").to_owned();
+    let more = thread::scope(|scope| {
+        let more = scope
+            .spawn(|| Raw::send_as(&server, &first, "/v1/merge", &large_merge("more", 8)).status);
+
+        thread::sleep(Duration::from_millis(1500));
+
+        // Another key's small answer is not held up by the first key's answers.
+        let started = Instant::now();
+        let other = server.post_as(&second, "/v1/generate", &generate_body("other"), &[]);
+        let waited = started.elapsed();
+
+        assert_eq!(other.status, 200);
+        assert!(waited < Duration::from_secs(2), "the other key waited {waited:?}");
+
+        more.join().expect("a reply")
+    });
+
+    assert_eq!((over_status, over_retry.as_str()), (429, "1"));
+    assert_eq!(
+        serde_json::from_slice::<Value>(&over.read(over.length())).expect("a problem")["code"],
+        "rate_limited"
+    );
+    assert_eq!(more, 429);
+}
+
+#[test]
+fn a_small_answer_is_not_held_behind_a_large_one_waiting_for_room() {
+    let (server, first, second) = two_keys(
+        "byte-queue",
+        &[
+            ("PRESSJET_MAX_QUEUE", "8"),
+            ("PRESSJET_MAX_REQUEST_BYTES", "33554432"),
+            ("PRESSJET_MAX_RESPONSE_BYTES", "20971520"),
+            ("PRESSJET_MAX_INFLIGHT_RESPONSE_BYTES", "20971520"),
+            ("PRESSJET_TIMEOUT_MS", "8000"),
+        ],
+    );
+    let mut held = Raw::send_as(&server, &first, "/v1/merge", &large_merge("held", 8));
+
+    assert_eq!(held.status, 200);
+
+    thread::scope(|scope| {
+        // A second large answer does not fit until the first is read, and waits for room.
+        let large = scope.spawn(|| {
+            let mut large = Raw::send_as(&server, &second, "/v1/merge", &large_merge("large", 8));
+            let status = large.status;
+
+            (status, large.finish(0) == large.length())
+        });
+
+        thread::sleep(Duration::from_millis(1500));
+
+        // A small answer fits in the room that is left and does not queue behind it.
+        let started = Instant::now();
+        let small = server.post_as(&second, "/v1/generate", &generate_body("small"), &[]);
+        let waited = started.elapsed();
+
+        assert_eq!(small.status, 200);
+        assert!(waited < Duration::from_secs(2), "the small answer waited {waited:?}");
+
+        // Once the first client has its answer, the large one gets its room.
+        assert_eq!(held.finish(0), held.length());
+        assert_eq!(large.join().expect("a reply"), (200, true));
+    });
+}
+
+#[test]
+fn one_configured_key_may_use_the_whole_budget() {
+    let variables = [
+        ("PRESSJET_MAX_QUEUE", "8"),
+        ("PRESSJET_MAX_REQUEST_BYTES", "33554432"),
+        ("PRESSJET_MAX_RESPONSE_BYTES", "20971520"),
+        ("PRESSJET_MAX_INFLIGHT_RESPONSE_BYTES", "41943040"),
+        ("PRESSJET_TIMEOUT_MS", "5000"),
+    ];
+
+    // A quarter of 40 MiB is less than two 16 MiB answers, but with a single key there is no
+    // other tenant to share with.
+    let server = Server::start(&variables);
+    let mut first = Raw::send(&server, "/v1/merge", &large_merge("first", 8));
+    let mut second = Raw::send(&server, "/v1/merge", &large_merge("second", 8));
+
+    assert_eq!((first.status, second.status), (200, 200));
+    assert_eq!(first.finish(0), first.length());
+    assert_eq!(second.finish(0), second.length());
+
+    // A share the operator sets applies even to a single key.
+    let mut explicit = variables.to_vec();
+
+    explicit.push(("PRESSJET_MAX_INFLIGHT_RESPONSE_BYTES_PER_KEY", "20971520"));
+
+    let server = Server::start(&explicit);
+    let mut first = Raw::send(&server, "/v1/merge", &large_merge("first", 8));
+    let second = Raw::send(&server, "/v1/merge", &large_merge("second", 8));
+
+    assert_eq!((first.status, second.status), (200, 429));
+    assert_eq!(first.finish(0), first.length());
+}
+
+/// A connection from a chosen loopback address, so one machine can stand in for several clients.
+fn connect_from(server: &Server, local: &str) -> std::net::TcpStream {
+    let target: std::net::SocketAddr =
+        server.origin.trim_start_matches("http://").parse().expect("an address");
+    let runtime =
+        tokio::runtime::Builder::new_current_thread().enable_io().build().expect("a runtime");
+
+    runtime.block_on(async {
+        let socket = tokio::net::TcpSocket::new_v4().expect("a socket");
+
+        socket.bind(format!("{local}:0").parse().expect("a local address")).expect("a bind");
+
+        let stream = socket.connect(target).await.expect("a connection").into_std().expect("std");
+
+        stream.set_nonblocking(false).expect("a blocking stream");
+        stream
+    })
+}
+
+/// Whether the server closes the connection within `wait`, without the client sending anything.
+fn closed_within(stream: &mut std::net::TcpStream, wait: Duration) -> bool {
+    stream.set_read_timeout(Some(wait)).expect("a timeout");
+
+    match stream.read(&mut [0u8; 1]) {
+        Ok(0) => true,
+        Ok(_) => false,
+        Err(error) => {
+            !matches!(error.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut)
+        }
+    }
+}
+
+/// Sends `GET /health` on an open connection and returns the status line.
+fn health_on(stream: &mut std::net::TcpStream) -> String {
+    use std::io::Write;
+
+    stream
+        .write_all(b"GET /health HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n")
+        .expect("a request");
+    stream.set_read_timeout(Some(Duration::from_secs(5))).expect("a timeout");
+
+    let mut answer = String::new();
+    let _ = stream.read_to_string(&mut answer);
+
+    answer.lines().next().unwrap_or_default().to_owned()
+}
+
+#[test]
+fn idle_connections_from_one_address_cannot_take_every_slot() {
+    let server = Server::start(&[
+        ("PRESSJET_MAX_CONNECTIONS", "66"),
+        ("PRESSJET_FIRST_BYTE_SECONDS", "60"),
+        ("PRESSJET_HEADER_TIMEOUT_MS", "60000"),
+    ]);
+
+    // One address holds 64 connections that send nothing.
+    let mut idle: Vec<_> = (0..64).map(|_| connect_from(&server, "127.0.0.2")).collect();
+
+    // Its 65th is closed at once.
+    let mut extra = connect_from(&server, "127.0.0.2");
+
+    assert!(closed_within(&mut extra, Duration::from_secs(2)), "the 65th connection was closed");
+
+    // Other addresses still get the remaining slots.
+    let mut second = connect_from(&server, "127.0.0.3");
+    let mut third = connect_from(&server, "127.0.0.4");
+
+    assert!(!closed_within(&mut second, Duration::from_millis(300)), "a second address connects");
+    assert!(!closed_within(&mut third, Duration::from_millis(300)), "a third address connects");
+
+    // With every slot taken, a new address is turned away, and the machine's own health check
+    // still gets through.
+    let mut fourth = connect_from(&server, "127.0.0.5");
+
+    assert!(closed_within(&mut fourth, Duration::from_secs(2)), "a connection over the cap");
+    assert_eq!(server.request("GET", "/health", None, &[]).status, 200);
+
+    // The idle connections were kept, and each can still make its request.
+    assert_eq!(health_on(&mut idle[0]), "HTTP/1.1 200 OK");
+    assert_eq!(health_on(&mut second), "HTTP/1.1 200 OK");
+    assert_eq!(health_on(&mut third), "HTTP/1.1 200 OK");
+}
+
+#[test]
+fn a_connection_that_sends_nothing_is_closed_after_the_first_byte_timeout() {
+    use std::io::Write;
+
+    let server = Server::start(&[]);
+    let address = server.origin.trim_start_matches("http://").to_owned();
+
+    // The default first-byte timeout is two seconds, well before the ten-second header deadline.
+    let mut silent = std::net::TcpStream::connect(&address).expect("a connection");
+    let started = Instant::now();
+
+    assert!(closed_within(&mut silent, Duration::from_secs(8)), "the silent connection was closed");
+    assert!(started.elapsed() >= Duration::from_millis(1500), "{:?}", started.elapsed());
+    assert!(started.elapsed() < Duration::from_secs(4), "{:?}", started.elapsed());
+
+    // A caller that has begun its request keeps the full header deadline.
+    let mut slow = std::net::TcpStream::connect(&address).expect("a connection");
+
+    slow.write_all(b"GET /health HTTP/1.1\r\n").expect("a request line");
+    thread::sleep(Duration::from_secs(3));
+    slow.write_all(b"Host: x\r\nConnection: close\r\n\r\n").expect("the headers");
+    slow.set_read_timeout(Some(Duration::from_secs(5))).expect("a timeout");
+
+    let mut answer = String::new();
+    let _ = slow.read_to_string(&mut answer);
+
+    assert!(answer.starts_with("HTTP/1.1 200"), "{answer}");
+}
+
+#[test]
+fn connections_from_a_configured_proxy_are_not_counted_per_address() {
+    let server = Server::start(&[
+        ("PRESSJET_MAX_CONNECTIONS_PER_ADDRESS", "2"),
+        ("PRESSJET_PROXY_ADDRESSES", "192.0.2.10, 127.0.0.2/32"),
+        ("PRESSJET_FIRST_BYTE_SECONDS", "60"),
+    ]);
+
+    // The proxy holds more connections than one address may.
+    let mut proxy: Vec<_> = (0..3).map(|_| connect_from(&server, "127.0.0.2")).collect();
+
+    assert!(!closed_within(&mut proxy[2], Duration::from_millis(300)), "the proxy's third");
+
+    // Any other address keeps the cap.
+    let _held: Vec<_> = (0..2).map(|_| connect_from(&server, "127.0.0.3")).collect();
+    let mut over = connect_from(&server, "127.0.0.3");
+
+    assert!(closed_within(&mut over, Duration::from_secs(2)), "another address's third");
+    assert_eq!(health_on(&mut proxy[2]), "HTTP/1.1 200 OK");
+}
+
+#[test]
+fn a_keep_alive_connection_survives_an_idle_gap_longer_than_the_first_byte_timeout() {
+    use std::io::Write;
+
+    let server = Server::start(&[("PRESSJET_FIRST_BYTE_SECONDS", "1")]);
+    let address = server.origin.trim_start_matches("http://").to_owned();
+    let mut stream = std::net::TcpStream::connect(&address).expect("a connection");
+
+    stream.set_read_timeout(Some(Duration::from_secs(5))).expect("a timeout");
+    stream.write_all(b"GET /health HTTP/1.1\r\nHost: x\r\n\r\n").expect("a first request");
+
+    // Reads the first answer to its end, as declared by its length.
+    let mut head = Vec::new();
+    let mut byte = [0u8];
+
+    while !head.ends_with(b"\r\n\r\n") {
+        stream.read_exact(&mut byte).expect("an answer head");
+        head.push(byte[0]);
+    }
+
+    let head = String::from_utf8(head).expect("a text head");
+    let length: usize = head
+        .lines()
+        .find_map(|line| {
+            line.to_ascii_lowercase().strip_prefix("content-length:")?.trim().parse().ok()
+        })
+        .expect("a length");
+
+    assert!(head.starts_with("HTTP/1.1 200"), "{head}");
+    stream.read_exact(&mut vec![0; length]).expect("an answer body");
+
+    // Idle for three times the first-byte timeout, well inside the header deadline.
+    thread::sleep(Duration::from_secs(3));
+
+    assert_eq!(health_on(&mut stream), "HTTP/1.1 200 OK");
+}
+
+/// The `name` duration of a `Server-Timing` header, in milliseconds.
+fn timing(reply: &Reply, name: &str) -> f64 {
+    reply
+        .header("server-timing")
+        .split(',')
+        .find_map(|part| part.trim().strip_prefix(name)?.strip_prefix(";dur=")?.parse().ok())
+        .expect("a server timing")
+}
+
+#[test]
+fn one_key_cannot_hold_every_worker() {
+    // Two workers and two keys. The first key may have six requests in progress, so without a
+    // running share its backlog would fill the queue for workers ahead of the other key.
+    let (server, first, second) = two_keys(
+        "running-share",
+        &[
+            ("PRESSJET_SERVER_TIMING", "1"),
+            ("PRESSJET_WORKERS", "2"),
+            ("PRESSJET_MAX_QUEUE", "8"),
+            ("PRESSJET_MAX_CONCURRENT_PER_KEY", "6"),
+            ("PRESSJET_MAX_PAGES", "16"),
+            ("PRESSJET_MAX_PIXELS", "24000000"),
+            ("PRESSJET_TIMEOUT_MS", "60000"),
+        ],
+    );
+
+    let (busy, other) = thread::scope(|scope| {
+        let busy: Vec<_> = (0..6)
+            .map(|index| {
+                let (server, first) = (&server, &first);
+
+                scope.spawn(move || {
+                    let body = slow(&format!("busy {index}"), 16);
+
+                    server.post_as(first, "/v1/preview", &body, &[])
+                })
+            })
+            .collect();
+
+        // The first key has both workers, which were idle, and four requests waiting.
+        thread::sleep(Duration::from_millis(300));
+
+        let other = server.post_as(&second, "/v1/preview", &slow("other", 16), &[]);
+
+        (busy.into_iter().map(|handle| handle.join().expect("a reply")).collect::<Vec<_>>(), other)
+    });
+
+    assert!(busy.iter().all(|reply| reply.status == 200));
+    assert_eq!(other.status, 200);
+
+    // The other key's document takes the first worker that comes free, ahead of the first key's
+    // waiting requests: it waits less than the job that was running when it arrived.
+    let job = busy.iter().map(|reply| timing(reply, "render")).fold(0.0, f64::max);
+    let queue = timing(&other, "queue");
+
+    assert!(queue < job, "the other key waited {queue} ms for a worker; a job takes {job} ms");
+}
+
+#[test]
+fn one_busy_key_may_use_every_idle_worker() {
+    // Two workers and two keys, but only the first key has work: nobody else is waiting, so it
+    // may use both workers.
+    let (server, first, _) = two_keys(
+        "idle-workers",
+        &[
+            ("PRESSJET_SERVER_TIMING", "1"),
+            ("PRESSJET_WORKERS", "2"),
+            ("PRESSJET_MAX_QUEUE", "8"),
+            ("PRESSJET_MAX_CONCURRENT_PER_KEY", ""),
+            ("PRESSJET_MAX_PAGES", "16"),
+            ("PRESSJET_MAX_PIXELS", "24000000"),
+            ("PRESSJET_TIMEOUT_MS", "60000"),
+        ],
+    );
+    let alone = server.post_as(&first, "/v1/preview", &slow("alone", 16), &[]);
+
+    assert_eq!(alone.status, 200);
+
+    let job = timing(&alone, "render");
+
+    assert!(job > 400.0, "the document renders in {job} ms, too fast to measure a wait");
+
+    let replies: Vec<Reply> = thread::scope(|scope| {
+        let handles: Vec<_> = (0..2)
+            .map(|index| {
+                let (server, first) = (&server, &first);
+
+                scope.spawn(move || {
+                    thread::sleep(Duration::from_millis(index * 50));
+                    server.post_as(first, "/v1/preview", &slow(&format!("idle {index}"), 16), &[])
+                })
+            })
+            .collect();
+
+        handles.into_iter().map(|handle| handle.join().expect("a reply")).collect()
+    });
+
+    for reply in &replies {
+        assert_eq!(reply.status, 200);
+
+        let queue = timing(reply, "queue");
+
+        assert!(
+            queue < job / 2.0,
+            "a request waited {queue} ms with a worker idle; a job takes {job} ms"
+        );
+    }
+}
+
+const SIGNER: &[u8] = include_bytes!("../../../spec/fixtures/test-signer.p12");
+const SIGNER_PASSPHRASE: &str = "pressjet-test";
+
+/// Seconds since the Unix epoch as a UTC calendar date and time.
+fn utc(seconds: u64) -> (i64, u32, u32, u64, u64, u64) {
+    // Howard Hinnant's days-to-civil algorithm.
+    let days = (seconds / 86_400) as i64 + 719_468;
+    let era = days.div_euclid(146_097);
+    let day_of_era = days.rem_euclid(146_097);
+    let year_of_era =
+        (day_of_era - day_of_era / 1_460 + day_of_era / 36_524 - day_of_era / 146_096) / 365;
+    let day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
+    let shifted_month = (5 * day_of_year + 2) / 153;
+    let day = (day_of_year - (153 * shifted_month + 2) / 5 + 1) as u32;
+    let month = if shifted_month < 10 { shifted_month + 3 } else { shifted_month - 9 } as u32;
+    let year = year_of_era + era * 400 + i64::from(month <= 2);
+    let time = seconds % 86_400;
+
+    (year, month, day, time / 3_600, time / 60 % 60, time % 60)
+}
+
+fn epoch_seconds() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .expect("a clock after 1970")
+        .as_secs()
+}
+
+fn rfc3339(seconds: u64) -> String {
+    let (year, month, day, hour, minute, second) = utc(seconds);
+
+    format!("{year:04}-{month:02}-{day:02}T{hour:02}:{minute:02}:{second:02}Z")
+}
+
+fn pdf_date(seconds: u64) -> String {
+    let (year, month, day, hour, minute, second) = utc(seconds);
+
+    format!("D:{year:04}{month:02}{day:02}{hour:02}{minute:02}{second:02}Z")
+}
+
+/// The start of an answer, for assertion messages.
+fn said(reply: &Reply) -> String {
+    String::from_utf8_lossy(&reply.body[..reply.body.len().min(300)]).into_owned()
+}
+
+fn sign_body(pdf: &[u8], signing_time: Option<&str>) -> Value {
+    let mut signature = json!({ "name": "Ada Lovelace", "reason": "Approved" });
+
+    if let Some(moment) = signing_time {
+        signature["signingTime"] = json!(moment);
+    }
+
+    json!({ "version": 1, "pdf": STANDARD.encode(pdf), "signature": signature })
+}
+
+/// The `/M` entry of the signature dictionary in a signed PDF.
+fn signature_time(pdf: &[u8]) -> String {
+    let document = lopdf::Document::load_mem(pdf).expect("a signed PDF");
+
+    document
+        .objects
+        .values()
+        .filter_map(|object| object.as_dict().ok())
+        .find(|dictionary| {
+            dictionary.get(b"Type").and_then(|kind| kind.as_name()).ok() == Some(b"Sig")
+        })
+        .and_then(|dictionary| dictionary.get(b"M").ok())
+        .and_then(|moment| moment.as_str().ok())
+        .map(|moment| String::from_utf8_lossy(moment).into_owned())
+        .expect("a signature dictionary with a signing time")
+}
+
+impl Server {
+    /// A server with the throwaway test certificate in spec/fixtures.
+    fn signing(variables: &[(&str, &str)]) -> Server {
+        let certificate = STANDARD.encode(SIGNER);
+        let mut variables = variables.to_vec();
+
+        variables.push(("PRESSJET_SIGNING_P12_BASE64", &certificate));
+        variables.push(("PRESSJET_SIGNING_P12_PASSPHRASE", SIGNER_PASSPHRASE));
+
+        Server::start(&variables)
+    }
+
+    /// The live worker processes this server has started.
+    #[cfg(target_os = "linux")]
+    fn workers(&self) -> Vec<u32> {
+        let parent = self.child.id();
+        let mut workers: Vec<u32> = std::fs::read_dir("/proc")
+            .expect("the process list")
+            .filter_map(|entry| entry.ok()?.file_name().to_str()?.parse::<u32>().ok())
+            .filter(|pid| {
+                let Ok(stat) = std::fs::read_to_string(format!("/proc/{pid}/stat")) else {
+                    return false;
+                };
+                // The fields after the command name, which is in parentheses: state, then parent.
+                let mut fields =
+                    stat.rsplit_once(')').map_or("", |(_, rest)| rest).split_whitespace();
+                let state = fields.next();
+
+                state != Some("Z") && fields.next() == Some(parent.to_string().as_str())
+            })
+            .collect();
+
+        workers.sort_unstable();
+        workers
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_worker_is_replaced_after_signing() {
+    let server = Server::signing(&[("PRESSJET_MAX_QUEUE", "8")]);
+    let pdf = server.post("/v1/generate", &generate_body("Lease"));
+
+    assert_eq!(pdf.status, 200);
+
+    let before = server.workers();
+
+    assert_eq!(before.len(), 1, "one worker: {before:?}");
+
+    let signed = server.post("/v1/sign", &sign_body(&pdf.body, Some(&rfc3339(epoch_seconds()))));
+
+    assert_eq!(signed.status, 200, "{}", said(&signed));
+
+    // The process that held the key is gone, and a fresh one waits for the next job.
+    let deadline = Instant::now() + Duration::from_secs(10);
+
+    loop {
+        let after = server.workers();
+
+        if after.len() == 1 && after != before {
+            break;
+        }
+
+        assert!(Instant::now() < deadline, "the signing worker was kept: {before:?} {after:?}");
+        thread::sleep(Duration::from_millis(20));
+    }
+
+    // Jobs queued behind a sign job run on the worker that replaces it. The sign request differs
+    // from the first one and goes first, so it is a job of its own, not an earlier answer.
+    let (queued_sign, replies) = thread::scope(|scope| {
+        let server = &server;
+        let pdf = &pdf.body;
+        let mut body = sign_body(pdf, Some(&rfc3339(epoch_seconds())));
+
+        body["signature"]["reason"] = json!("Queued approval");
+
+        let sign = scope.spawn(move || server.post("/v1/sign", &body));
+
+        thread::sleep(Duration::from_millis(20));
+
+        let handles: Vec<_> = (0..4)
+            .map(|index| {
+                scope.spawn(move || {
+                    server.post("/v1/generate", &generate_body(&format!("Queued {index}")))
+                })
+            })
+            .collect();
+        let replies: Vec<Reply> =
+            handles.into_iter().map(|handle| handle.join().expect("a reply")).collect();
+
+        (sign.join().expect("a reply"), replies)
+    });
+
+    assert_eq!(queued_sign.status, 200, "{}", said(&queued_sign));
+    assert_eq!(queued_sign.header("x-pressjet-served"), "rendered");
+
+    for reply in &replies {
+        assert_eq!(reply.status, 200, "{}", said(reply));
+    }
+}
+
+#[test]
+fn a_signed_answer_is_never_served_from_the_cache() {
+    let server = Server::signing(&[]);
+    let pdf = server.post("/v1/generate", &generate_body("Lease"));
+    let body = sign_body(&pdf.body, None);
+    let first = server.post("/v1/sign", &body);
+    let second = server.post("/v1/sign", &body);
+
+    assert_eq!((first.status, second.status), (200, 200), "{}", said(&second));
+    assert_eq!(first.header("x-pressjet-served"), "rendered");
+    assert_eq!(second.header("x-pressjet-served"), "rendered");
+
+    // Other answers are still cached.
+    assert_eq!(
+        server.post("/v1/generate", &generate_body("Lease")).header("x-pressjet-served"),
+        "cache"
+    );
+}
+
+#[test]
+fn a_backdated_signing_time_is_refused() {
+    let server = Server::signing(&[]);
+    let pdf = server.post("/v1/generate", &generate_body("Lease"));
+
+    assert_eq!(pdf.status, 200);
+
+    let backdated = server.post("/v1/sign", &sign_body(&pdf.body, Some("2020-01-01T00:00:00Z")));
+
+    assert_eq!(backdated.status, 400, "{}", said(&backdated));
+    assert_eq!(backdated.json()["code"], "invalid_request");
+    assert!(backdated.json()["detail"].as_str().unwrap_or_default().contains("signingTime"));
+
+    let ahead = rfc3339(epoch_seconds() + 3_600);
+
+    assert_eq!(server.post("/v1/sign", &sign_body(&pdf.body, Some(&ahead))).status, 400);
+
+    // A time within five minutes is accepted, and the signature records the server's clock.
+    let started = epoch_seconds();
+    let near = started - 120;
+    let signed = server.post("/v1/sign", &sign_body(&pdf.body, Some(&rfc3339(near))));
+
+    assert_eq!(signed.status, 200, "{}", said(&signed));
+
+    let moment = signature_time(&signed.body);
+
+    // PDF dates of this fixed form (`D:YYYYMMDDHHmmSSZ`, UTC) sort as text in time order.
+    assert!(
+        moment >= pdf_date(started - 1) && moment <= pdf_date(epoch_seconds() + 1),
+        "the signature says {moment}, the caller asked for {}",
+        pdf_date(near)
+    );
+
+    // Without a time, the server's clock is used.
+    let stamped = server.post("/v1/sign", &sign_body(&pdf.body, None));
+
+    assert_eq!(stamped.status, 200, "{}", said(&stamped));
+    assert!(signature_time(&stamped.body) >= pdf_date(started - 1));
+}
+
+#[test]
+fn a_default_secret_key_cannot_sign() {
+    let directory =
+        std::env::temp_dir().join(format!("pressjet-default-signing-{}", std::process::id()));
+
+    std::fs::create_dir_all(&directory).expect("a directory");
+
+    let file = directory.join("keys.json");
+    let (plain, plain_entry) = new_key(&["--id", "plain"]);
+    let (signer, mut signer_entry) = new_key(&["--id", "signer"]);
+
+    signer_entry["operations"] = json!(["generate", "sign"]);
+    std::fs::write(&file, json!({ "keys": [plain_entry, signer_entry] }).to_string())
+        .expect("the key file");
+
+    let server = Server::signing(&[("PRESSJET_API_KEYS_FILE", file.to_str().expect("a path"))]);
+    let pdf = server.post_as(&plain, "/v1/generate", &generate_body("Lease"), &[]);
+
+    assert_eq!(pdf.status, 200);
+
+    // A secret key signs only when its entry lists `sign`.
+    let refused = server.post_as(
+        &plain,
+        "/v1/sign",
+        &sign_body(&pdf.body, Some(&rfc3339(epoch_seconds()))),
+        &[],
+    );
+
+    assert_eq!(refused.status, 403, "{}", said(&refused));
+    assert_eq!(refused.json()["code"], "forbidden");
+    assert_eq!(
+        server
+            .post_as(
+                &signer,
+                "/v1/sign",
+                &sign_body(&pdf.body, Some(&rfc3339(epoch_seconds()))),
+                &[]
+            )
+            .status,
+        200
+    );
+
+    // The single server secret keeps every operation.
+    drop(server);
+
+    let single = Server::signing(&[]);
+    let pdf = single.post("/v1/generate", &generate_body("Lease"));
+
+    assert_eq!(
+        single.post("/v1/sign", &sign_body(&pdf.body, Some(&rfc3339(epoch_seconds())))).status,
+        200
+    );
+
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn disabled_auth_with_a_signer_refuses_to_start() {
+    let certificate = STANDARD.encode(SIGNER);
+    let start = |allow: Option<&str>| {
+        let mut command = Command::new(BINARY);
+
+        command
+            .env_clear()
+            .env("PRESSJET_HOST", "127.0.0.1")
+            .env("PRESSJET_PORT", "0")
+            .env("PRESSJET_WORKERS", "1")
+            .env("PRESSJET_AUTH", "disabled")
+            .env("PRESSJET_SIGNING_P12_BASE64", &certificate)
+            .env("PRESSJET_SIGNING_P12_PASSPHRASE", SIGNER_PASSPHRASE)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped());
+
+        if let Some(value) = allow {
+            command.env("PRESSJET_ALLOW_UNAUTHENTICATED_SIGNING", value);
+        }
+
+        let mut child = command.spawn().expect("the server starts");
+        let deadline = Instant::now() + Duration::from_secs(10);
+
+        while child.try_wait().expect("a status").is_none() && Instant::now() < deadline {
+            thread::sleep(Duration::from_millis(20));
+        }
+
+        let status = child.try_wait().expect("a status");
+
+        if status.is_none() {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+
+        let mut stderr = String::new();
+        let _ = child.stderr.take().expect("standard error").read_to_string(&mut stderr);
+
+        (status, stderr)
+    };
+
+    for allow in [None, Some("0"), Some("false")] {
+        let (status, stderr) = start(allow);
+
+        assert!(status.is_some_and(|status| !status.success()), "it kept running: {stderr}");
+        assert!(stderr.contains("PRESSJET_ALLOW_UNAUTHENTICATED_SIGNING"), "{stderr}");
+    }
+
+    let (status, stderr) = start(Some("maybe"));
+
+    assert!(status.is_some_and(|status| !status.success()), "{stderr}");
+    assert!(stderr.contains("PRESSJET_ALLOW_UNAUTHENTICATED_SIGNING"), "{stderr}");
+
+    // The operator may still allow it explicitly.
+    let server = Server::signing(&[
+        ("PRESSJET_AUTH", "disabled"),
+        ("PRESSJET_ALLOW_UNAUTHENTICATED_SIGNING", "1"),
+    ]);
+    let info = server.request("GET", "/v1/info", None, &[]).json();
+
+    assert!(
+        info["operations"].as_array().is_some_and(|operations| operations.contains(&json!("sign")))
+    );
+}
+
+impl Server {
+    /// One MCP request over HTTP (the 2025-11-25 revision) as `key`.
+    fn mcp(&self, key: &str, method: &str, params: Value) -> Reply {
+        let authorization = format!("Bearer {key}");
+        let body = json!({ "jsonrpc": "2.0", "id": 7, "method": method, "params": params });
+
+        self.request(
+            "POST",
+            "/mcp",
+            Some(body.to_string().as_bytes()),
+            &[
+                ("authorization", &authorization),
+                ("content-type", "application/json"),
+                ("accept", "application/json, text/event-stream"),
+                ("mcp-protocol-version", "2025-11-25"),
+            ],
+        )
+    }
+
+    fn mcp_tools(&self, key: &str) -> Vec<Value> {
+        let reply = self.mcp(key, "tools/list", json!({}));
+
+        assert_eq!(reply.status, 200, "{}", said(&reply));
+        reply.json()["result"]["tools"].as_array().expect("a tool list").clone()
+    }
+}
+
+/// Renders `document` with the HTTP MCP `render_document` tool as `key` and downloads the PDF.
+fn mcp_render(server: &Server, key: &str, origin: Option<&str>, document: &Value) -> Vec<u8> {
+    let authorization = format!("Bearer {key}");
+    let mut headers = vec![
+        ("authorization", authorization.as_str()),
+        ("content-type", "application/json"),
+        ("accept", "application/json, text/event-stream"),
+        ("mcp-protocol-version", "2025-11-25"),
+    ];
+
+    if let Some(origin) = origin {
+        headers.push(("origin", origin));
+    }
+
+    let body = json!({ "jsonrpc": "2.0", "id": 7, "method": "tools/call",
+                       "params": { "name": "render_document", "arguments": { "document": document } } });
+    let reply = server.request("POST", "/mcp", Some(body.to_string().as_bytes()), &headers);
+
+    assert_eq!(reply.status, 200, "{}", said(&reply));
+
+    let result = &reply.json()["result"];
+
+    assert_ne!(result["isError"], true, "{result}");
+
+    let path = result["structuredContent"]["downloadPath"].as_str().expect("a download path");
+
+    headers.truncate(1);
+    headers.extend(origin.map(|origin| ("origin", origin)));
+
+    let download = server.request("GET", path, None, &headers);
+
+    assert_eq!(download.status, 200, "{}", said(&download));
+    assert!(download.body.starts_with(b"%PDF-"));
+    download.body
+}
+
+#[test]
+fn a_publishable_key_gets_unsigned_codes_through_mcp() {
+    let directory =
+        std::env::temp_dir().join(format!("pressjet-mcp-verification-{}", std::process::id()));
+
+    std::fs::create_dir_all(&directory).expect("a directory");
+
+    let file = directory.join("keys.json");
+    let (backend, backend_entry) = new_key(&["--id", "backend"]);
+    let (browser, mut browser_entry) = new_key(&["--id", "browser", "--publishable"]);
+
+    browser_entry["allowedOrigins"] = json!(["https://app.example.com"]);
+    std::fs::write(&file, json!({ "keys": [backend_entry, browser_entry] }).to_string())
+        .expect("the key file");
+
+    let signing = Server::start(&[
+        ("PRESSJET_API_KEYS_FILE", file.to_str().expect("a path")),
+        ("PRESSJET_VERIFICATION_KEY", FIXED_VERIFICATION_SEED),
+    ]);
+    let unsigned = Server::start(&[]);
+    let lease = verified_lease();
+    let from_browser = mcp_render(&signing, &browser, Some("https://app.example.com"), &lease);
+    let from_backend = mcp_render(&signing, &backend, None, &lease);
+    let without_key = mcp_render(&unsigned, KEY, None, &lease);
+
+    assert!(from_browser == without_key, "a publishable key got a signed code through MCP");
+    assert!(from_backend != without_key, "a secret key's code is signed through MCP");
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn mcp_signing_needs_the_sign_operation_and_takes_the_server_clock() {
+    let directory =
+        std::env::temp_dir().join(format!("pressjet-mcp-signing-{}", std::process::id()));
+
+    std::fs::create_dir_all(&directory).expect("a directory");
+
+    let file = directory.join("keys.json");
+    let (plain, plain_entry) = new_key(&["--id", "plain"]);
+    let (signer, mut signer_entry) = new_key(&["--id", "signer"]);
+
+    signer_entry["operations"] = json!(["generate", "sign"]);
+    std::fs::write(&file, json!({ "keys": [plain_entry, signer_entry] }).to_string())
+        .expect("the key file");
+
+    let server = Server::signing(&[("PRESSJET_API_KEYS_FILE", file.to_str().expect("a path"))]);
+    let names = |tools: &[Value]| -> Vec<String> {
+        tools.iter().filter_map(|tool| tool["name"].as_str().map(str::to_owned)).collect()
+    };
+
+    // A key without `sign` neither sees nor calls the signing tool.
+    let plain_tools = names(&server.mcp_tools(&plain));
+
+    assert!(plain_tools.contains(&"render_document".into()), "{plain_tools:?}");
+    assert!(!plain_tools.contains(&"sign_pdf".into()), "{plain_tools:?}");
+
+    let refused = server.mcp(
+        &plain,
+        "tools/call",
+        json!({ "name": "sign_pdf", "arguments": { "pdf": "pressjet://artifacts/0", "signature": { "name": "A", "reason": "B" } } }),
+    );
+
+    assert_eq!(refused.status, 403, "{}", said(&refused));
+
+    // A key that lists `sign` sees the tool; the signing time is optional there.
+    let tools = server.mcp_tools(&signer);
+    let sign = tools.iter().find(|tool| tool["name"] == "sign_pdf").expect("sign_pdf is listed");
+
+    assert_eq!(
+        sign["inputSchema"]["properties"]["signature"]["required"],
+        json!(["name", "reason"])
+    );
+
+    let call = |arguments: Value| {
+        let reply = server.mcp(
+            &signer,
+            "tools/call",
+            json!({ "name": "sign_pdf", "arguments": arguments }),
+        );
+
+        assert_eq!(reply.status, 200, "{}", said(&reply));
+        reply.json()["result"].clone()
+    };
+    let rendered = server.mcp(
+        &signer,
+        "tools/call",
+        json!({ "name": "render_document", "arguments": { "document": layout("Lease") } }),
+    );
+
+    assert_eq!(rendered.status, 200, "{}", said(&rendered));
+
+    let uri = rendered.json()["result"]["structuredContent"]["uri"]
+        .as_str()
+        .expect("a PDF resource")
+        .to_owned();
+    let started = epoch_seconds();
+    let signed = call(json!({ "pdf": uri, "signature": { "name": "Ada", "reason": "Approved" } }));
+
+    assert_ne!(signed["isError"], true, "{signed}");
+
+    let path = signed["structuredContent"]["downloadPath"].as_str().expect("a download path");
+    let authorization = format!("Bearer {signer}");
+    let download = server.request("GET", path, None, &[("authorization", &authorization)]);
+
+    assert_eq!(download.status, 200);
+    // PDF dates of this fixed form sort as text in time order.
+    assert!(signature_time(&download.body) >= pdf_date(started - 1));
+
+    let backdated = call(json!({
+        "pdf": uri, "signature": { "name": "Ada", "reason": "Approved", "signingTime": "2020-01-01T00:00:00Z" }
+    }));
+
+    assert_eq!(backdated["isError"], true, "{backdated}");
+
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn batch_manifest_paths_cannot_leave_the_directory() {
+    use std::os::unix::fs::symlink;
+
+    let root = std::path::Path::new(env!("CARGO_TARGET_TMPDIR"))
+        .join(format!("pressjet-batch-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let folder = root.join("jobs");
+    std::fs::create_dir_all(&folder).expect("a directory");
+    let path = |name: &str| folder.join(name).to_str().expect("a path").to_owned();
+    let run = |args: &[&str]| Command::new(BINARY).env_clear().args(args).output().expect("runs");
+
+    std::fs::write(folder.join("source.json"), layout("Batch source").to_string()).expect("input");
+    assert!(
+        run(&["render", &path("source.json"), "-o", &path("source.pdf"), "--quiet"])
+            .status
+            .success()
+    );
+    std::fs::write(folder.join("plan.key"), [42u8; 32]).expect("a key");
+    std::fs::write(folder.join("other.key"), [43u8; 32]).expect("a key");
+    std::fs::write(
+        folder.join("selectors.json"),
+        json!({"version": 1, "selectors": [{"type": "page", "page": 1}]}).to_string(),
+    )
+    .expect("selectors");
+    let keyed = ["--plan-key-file", &path("plan.key")];
+    let planned = run(&[
+        &["redact", "plan", &path("source.pdf"), &path("selectors.json"), &path("plan.json")],
+        keyed.as_slice(),
+    ]
+    .concat());
+    assert!(planned.status.success(), "{}", String::from_utf8_lossy(&planned.stderr));
+
+    // The same bytes outside the folder, and links that lead there.
+    std::fs::copy(folder.join("source.pdf"), root.join("outside.pdf")).expect("a copy");
+    symlink(root.join("outside.pdf"), folder.join("link.pdf")).expect("a link");
+    symlink(&root, folder.join("up")).expect("a link");
+    let jobs = [
+        ("source.pdf", "inside.pdf"),
+        ("../outside.pdf", "a.pdf"),
+        (path("source.pdf").as_str(), "b.pdf"),
+        ("link.pdf", "c.pdf"),
+        ("source.pdf", "../d.pdf"),
+        ("source.pdf", "up/e.pdf"),
+        ("up/outside.pdf", "f.pdf"),
+        ("./source.pdf", "./g.pdf"),
+    ]
+    .map(|(input, output)| json!({"input": input, "plan": "plan.json", "output": output}));
+    std::fs::write(folder.join("batch.json"), json!({"version": 1, "jobs": jobs}).to_string())
+        .expect("a manifest");
+
+    let batch = run(&[&["redact", "batch", &path("batch.json")], keyed.as_slice()].concat());
+    assert_eq!(batch.status.code(), Some(1), "{}", String::from_utf8_lossy(&batch.stderr));
+    let summary: Value = serde_json::from_slice(&batch.stdout).expect("a JSON summary");
+    let errors: Vec<_> = summary["jobs"]
+        .as_array()
+        .expect("jobs")
+        .iter()
+        .map(|job| job["error"].as_str().unwrap_or("ok"))
+        .collect();
+    assert_eq!(
+        errors,
+        [
+            "ok",
+            "invalid_path",
+            "invalid_path",
+            "invalid_path",
+            "invalid_path",
+            "invalid_path",
+            "invalid_path",
+            "ok"
+        ]
+    );
+    assert!(folder.join("inside.pdf").exists() && folder.join("g.pdf").exists());
+    for name in ["a.pdf", "b.pdf", "c.pdf", "f.pdf"] {
+        assert!(!folder.join(name).exists(), "{name}");
+    }
+    assert!(!root.join("d.pdf").exists() && !root.join("e.pdf").exists());
+
+    // Plans are checked with the key that issued them, which every plan command names.
+    let output = path("unkeyed.pdf");
+    let unkeyed = run(&["redact", "apply", &path("source.pdf"), &path("plan.json"), &output]);
+    assert!(!unkeyed.status.success());
+    assert!(String::from_utf8_lossy(&unkeyed.stderr).contains("--plan-key-file"));
+    let other = run(&[
+        "redact",
+        "apply",
+        &path("source.pdf"),
+        &path("plan.json"),
+        &output,
+        "--plan-key-file",
+        &path("other.key"),
+    ]);
+    assert!(!other.status.success());
+    assert!(String::from_utf8_lossy(&other.stderr).contains("another plan key"));
+    assert!(!folder.join("unkeyed.pdf").exists());
+
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn the_command_line_keeps_a_private_plan_key_per_user() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let root = std::path::Path::new(env!("CARGO_TARGET_TMPDIR"))
+        .join(format!("pressjet-user-key-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let home = root.join("home");
+    std::fs::create_dir_all(&home).expect("a home");
+    let path = |name: &str| root.join(name).to_str().expect("a path").to_owned();
+    let run = |args: &[&str], variables: &[(&str, &std::path::Path)]| {
+        let mut command = Command::new(BINARY);
+        command.env_clear().args(args);
+        for (name, value) in variables {
+            command.env(name, value);
+        }
+        command.output().expect("runs")
+    };
+    std::fs::write(root.join("source.json"), layout("Per-user key").to_string()).expect("input");
+    assert!(
+        run(&["render", &path("source.json"), "-o", &path("source.pdf"), "--quiet"], &[])
+            .status
+            .success()
+    );
+    std::fs::write(
+        root.join("selectors.json"),
+        json!({"version": 1, "selectors": [{"type": "page", "page": 1}]}).to_string(),
+    )
+    .expect("selectors");
+
+    // Without --plan-key-file, plan and apply share a key made on first use under HOME.
+    let with_home = [("HOME", home.as_path())];
+    let planned = run(
+        &["redact", "plan", &path("source.pdf"), &path("selectors.json"), &path("plan.json")],
+        &with_home,
+    );
+    assert!(planned.status.success(), "{}", String::from_utf8_lossy(&planned.stderr));
+    let key = home.join(".config/pressjet/redaction-plan.key");
+    let metadata = std::fs::metadata(&key).expect("the user's key");
+    assert_eq!((metadata.len(), metadata.permissions().mode() & 0o777), (32, 0o600));
+    let applied = run(
+        &["redact", "apply", &path("source.pdf"), &path("plan.json"), &path("a.pdf")],
+        &with_home,
+    );
+    assert!(applied.status.success(), "{}", String::from_utf8_lossy(&applied.stderr));
+
+    // XDG_CONFIG_HOME takes precedence, with a key of its own.
+    let config = root.join("config");
+    let other = run(
+        &["redact", "apply", &path("source.pdf"), &path("plan.json"), &path("b.pdf")],
+        &[("HOME", home.as_path()), ("XDG_CONFIG_HOME", config.as_path())],
+    );
+    assert!(String::from_utf8_lossy(&other.stderr).contains("another plan key"));
+    assert!(config.join("pressjet/redaction-plan.key").exists());
+
+    // A key that other users can read is refused; an explicit one only draws a warning.
+    std::fs::set_permissions(&key, std::fs::Permissions::from_mode(0o644)).expect("chmod");
+    let open = run(
+        &["redact", "apply", &path("source.pdf"), &path("plan.json"), &path("c.pdf")],
+        &with_home,
+    );
+    assert!(!open.status.success());
+    assert!(String::from_utf8_lossy(&open.stderr).contains("chmod 600"));
+    let explicit = run(
+        &[
+            "redact",
+            "apply",
+            &path("source.pdf"),
+            &path("plan.json"),
+            &path("d.pdf"),
+            "--plan-key-file",
+            key.to_str().expect("a path"),
+        ],
+        &[],
+    );
+    assert!(explicit.status.success(), "{}", String::from_utf8_lossy(&explicit.stderr));
+    assert!(String::from_utf8_lossy(&explicit.stderr).contains("warning"));
+
+    // The key's folder must not be changeable by others, and the key must not be a link.
+    let folder = key.parent().expect("a folder").to_path_buf();
+    let apply = |output: &str| {
+        run(
+            &["redact", "apply", &path("source.pdf"), &path("plan.json"), &path(output)],
+            &with_home,
+        )
+    };
+    std::fs::set_permissions(&key, std::fs::Permissions::from_mode(0o600)).expect("chmod");
+    std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o770)).expect("chmod");
+    let shared = apply("f.pdf");
+    assert!(!shared.status.success());
+    assert!(String::from_utf8_lossy(&shared.stderr).contains("chmod 700"));
+    std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o700)).expect("chmod");
+    let real = folder.join("real.key");
+    std::fs::rename(&key, &real).expect("rename");
+    std::os::unix::fs::symlink(&real, &key).expect("symlink");
+    let linked = apply("g.pdf");
+    assert!(!linked.status.success() && !root.join("g.pdf").exists());
+    std::fs::remove_file(&key).expect("unlink");
+    std::fs::rename(&real, &key).expect("rename");
+
+    // A probe left by an interrupted run is removed; a key in a folder this user cannot
+    // write is still used.
+    let stale = folder.join(".owner-999999999");
+    let probe = std::fs::File::create(&stale).expect("probe");
+    probe
+        .set_modified(std::time::SystemTime::now() - std::time::Duration::from_secs(3600))
+        .expect("mtime");
+    drop(probe);
+    std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o500)).expect("chmod");
+    let read_only = apply("h.pdf");
+    std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o700)).expect("chmod");
+    assert!(read_only.status.success(), "{}", String::from_utf8_lossy(&read_only.stderr));
+    assert!(stale.exists(), "nothing can be removed from a read-only folder");
+    assert!(apply("i.pdf").status.success());
+    assert!(!stale.exists());
+
+    // Without HOME the flag is required.
+    let homeless =
+        run(&["redact", "apply", &path("source.pdf"), &path("plan.json"), &path("e.pdf")], &[]);
+    assert!(String::from_utf8_lossy(&homeless.stderr).contains("--plan-key-file"));
+    assert!(!root.join("e.pdf").exists());
+
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn redaction_runs_in_a_child_process_that_stops_at_its_limits() {
+    let root = std::path::Path::new(env!("CARGO_TARGET_TMPDIR"))
+        .join(format!("pressjet-redaction-limits-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&root).expect("a folder");
+    let path = |name: &str| root.join(name).to_str().expect("a path").to_owned();
+    let run = |args: &[&str], variables: &[(&str, &str)]| {
+        let mut command = Command::new(BINARY);
+        command.env_clear().args(args);
+        for (name, value) in variables {
+            command.env(name, value);
+        }
+        command.output().expect("runs")
+    };
+    // A 2 000 pt square page, whose rendering at two pixels per point takes 64 MB.
+    let objects = [
+        "<< /Type /Catalog /Pages 2 0 R >>".to_owned(),
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_owned(),
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 2000 2000] /Contents 4 0 R >>".to_owned(),
+        "<< /Length 23 >>\nstream\n0 0 1 rg 0 0 50 50 re f\nendstream".to_owned(),
+    ];
+    let mut pdf = b"%PDF-1.7\n".to_vec();
+    let mut offsets = Vec::new();
+    for (index, object) in objects.iter().enumerate() {
+        offsets.push(pdf.len());
+        pdf.extend_from_slice(format!("{} 0 obj\n{object}\nendobj\n", index + 1).as_bytes());
+    }
+    let table = pdf.len();
+    pdf.extend_from_slice(
+        format!("xref\n0 {}\n0000000000 65535 f \n", objects.len() + 1).as_bytes(),
+    );
+    for offset in offsets {
+        pdf.extend_from_slice(format!("{offset:010} 00000 n \n").as_bytes());
+    }
+    pdf.extend_from_slice(
+        format!(
+            "trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{table}\n%%EOF\n",
+            objects.len() + 1
+        )
+        .as_bytes(),
+    );
+    std::fs::write(root.join("source.pdf"), pdf).expect("input");
+    std::fs::write(
+        root.join("regions.json"),
+        json!([{"page": 1, "x": 10, "y": 10, "width": 50, "height": 20}]).to_string(),
+    )
+    .expect("regions");
+    let redact = |output: &str, variables: &[(&str, &str)]| {
+        run(&["redact", &path("source.pdf"), &path("regions.json"), &path(output)], variables)
+    };
+
+    // With the default limits the child renders the page and the parent publishes it.
+    let done = redact("done.pdf", &[]);
+    assert!(done.status.success(), "{}", String::from_utf8_lossy(&done.stderr));
+    assert!(root.join("done.pdf").exists());
+
+    // Sixteen megabytes cannot hold the rendered page: the child ends, the command refuses
+    // with its own code, and nothing is written.
+    let starved = redact("starved.pdf", &[("PRESSJET_REDACTION_HEAP_MB", "16")]);
+    assert!(!starved.status.success());
+    let message = String::from_utf8_lossy(&starved.stderr);
+    assert!(message.contains("redaction_resources_exceeded"), "{message}");
+    assert!(!root.join("starved.pdf").exists());
+    let leftovers = std::fs::read_dir(&root)
+        .expect("a listing")
+        .filter_map(Result::ok)
+        .filter(|entry| entry.file_name().to_string_lossy().ends_with(".tmp"))
+        .count();
+    assert_eq!(leftovers, 0);
+
+    let _ = std::fs::remove_dir_all(&root);
 }
 
 const SIGNING_KEYS: &str = include_str!("../../../spec/fixtures/envelope/keys.json");
@@ -1544,6 +3403,66 @@ fn opened(server: &Server) -> Value {
         "recipients": ["a@example.test", "b@example.test"],
     });
     signing_ok(server, "open", &input)
+}
+
+/// A signing answer is held like a rendered one: its request stays admitted, and its bytes count
+/// against the key's share of the in-flight response budget, until the client has taken it.
+#[test]
+fn a_signing_answer_holds_its_admission_and_byte_budget_until_it_is_read() {
+    let share = (20 * MIB).to_string();
+    let server = signing_server(&[
+        ("PRESSJET_MAX_QUEUE", "8"),
+        ("PRESSJET_MAX_REQUEST_BYTES", "33554432"),
+        ("PRESSJET_MAX_RESPONSE_BYTES", &share),
+        ("PRESSJET_MAX_INFLIGHT_RESPONSE_BYTES_PER_KEY", &share),
+    ]);
+
+    // A revoked envelope over a 12 MiB PDF, whose voided copy is a 16 MiB base64 answer.
+    let pdf = large_pdf("void", 12 * MIB, 612);
+    let fields = two_signature_fields();
+    let revision =
+        signing_ok(&server, "prepare", &json!({"pdf": STANDARD.encode(&pdf), "fields": fields}));
+    let input = json!({
+        "revision": revision["revision"],
+        "recipients": ["a@example.test", "b@example.test"],
+    });
+    let opened = signing_ok(&server, "open", &input);
+    let revoked = signing_ok(&server, "revoke", &json!({"envelope": opened["envelope"]}));
+    let copy = json!({"envelope": revoked["envelope"], "pdf": STANDARD.encode(&pdf)});
+    let mut held = Raw::send(&server, "/v1/signing/void-copy", copy.to_string().as_bytes());
+
+    assert_eq!(held.status, 200);
+    assert!(held.length() > 16 * MIB, "{}", held.length());
+    thread::sleep(Duration::from_millis(500));
+
+    // The answer is still being written: its request is in progress and its bytes are held.
+    assert_eq!(server.metric("pressjet_requests_admitted"), 1.0);
+
+    // Another answer from the same key does not fit beside it in the key's share.
+    let mut second = Raw::send(&server, "/v1/merge", &large_merge("while held", 4));
+    let answer = second.read(second.length());
+    let problem: Value = serde_json::from_slice(&answer).expect("a problem");
+
+    assert_eq!((second.status, problem["code"].as_str()), (429, Some("rate_limited")));
+    assert!(
+        problem["detail"].as_str().expect("a detail").contains("bytes of answers"),
+        "{problem}"
+    );
+
+    // Once the client has the whole answer, the admission and the bytes are free again.
+    assert_eq!(held.finish(0), held.length());
+
+    let deadline = Instant::now() + Duration::from_secs(10);
+
+    while server.metric("pressjet_requests_admitted") != 0.0 {
+        assert!(Instant::now() < deadline, "the admission was released");
+        thread::sleep(Duration::from_millis(20));
+    }
+
+    let mut third = Raw::send(&server, "/v1/merge", &large_merge("after", 4));
+
+    assert_eq!(third.status, 200);
+    assert_eq!(third.finish(0), third.length());
 }
 
 #[test]

@@ -10,8 +10,10 @@ use std::time::Duration;
 
 use base64::Engine;
 use pressjet_engine::{Identity, Limits, Signer};
+use zeroize::Zeroizing;
 
 use crate::keys::RateLimit;
+use crate::listener::Network;
 
 /// How callers prove who they are.
 pub enum Authentication {
@@ -30,13 +32,34 @@ pub struct Config {
     pub workers: usize,
     pub short_wait: Duration,
     pub maximum_queue: usize,
-    /// Requests one key may have admitted at once, unless its key-file entry says otherwise.
-    pub maximum_per_key: usize,
+    /// Requests one key may have admitted at once when the operator sets it, unless its key-file
+    /// entry says otherwise; see [`Config::admission_share`].
+    pub maximum_per_key: Option<usize>,
+    /// Jobs one key may have on workers at once when the operator sets it; see
+    /// [`Config::running_share`].
+    pub maximum_running_per_key: Option<usize>,
     /// Open connections at once.
     pub maximum_connections: usize,
+    /// Open connections at once from one address (an IPv6 /64 counts as one); zero for no cap.
+    pub maximum_connections_per_address: usize,
+    /// How long a new connection may stay silent before its first byte.
+    pub first_byte_timeout: Duration,
+    /// Proxies whose connections are not counted per address.
+    pub proxy_addresses: Vec<Network>,
     /// How long request headers may take to arrive.
     pub header_timeout: Duration,
+    /// How long a pending response write may wait for the client without progress.
     pub write_timeout: Duration,
+    /// How long an answer may take to reach its client when no minimum rate is set.
+    pub response_write: Duration,
+    /// Bytes per second a client must take, on average, after the first ten seconds of an
+    /// answer; zero turns the check off.
+    pub minimum_write_rate: u64,
+    /// Bytes of rendered answers held for their clients at once, across all requests.
+    pub maximum_inflight_response_bytes: usize,
+    /// The part of those bytes one key may hold, when the operator sets it; see
+    /// [`Config::response_byte_share`].
+    pub maximum_inflight_response_bytes_per_key: Option<usize>,
     /// How long a request body may take to arrive once admitted.
     pub body_timeout: Duration,
     pub timeout: Duration,
@@ -49,6 +72,8 @@ pub struct Config {
     pub log_failures: bool,
     /// When true, one JSON line per request goes to standard output.
     pub access_log: bool,
+    /// When true, fresh renders carry a `Server-Timing` header with queue and render durations.
+    pub server_timing: bool,
     /// The bearer token that opens `/metrics`; without one the endpoint does not exist.
     pub metrics_token: Option<String>,
     /// `None` when no certificate is configured: the sign operation then answers 501.
@@ -67,7 +92,12 @@ fn invalid(name: &str) -> String {
     format!("Invalid Pressjet configuration: {name}")
 }
 
-fn integer(name: &str, fallback: usize, minimum: usize, maximum: usize) -> Result<usize, String> {
+pub(crate) fn integer(
+    name: &str,
+    fallback: usize,
+    minimum: usize,
+    maximum: usize,
+) -> Result<usize, String> {
     let value = match env::var(name) {
         Ok(text) => text.trim().parse::<usize>().ok(),
         Err(_) => Some(fallback),
@@ -77,6 +107,24 @@ fn integer(name: &str, fallback: usize, minimum: usize, maximum: usize) -> Resul
         Some(value) if value >= minimum && value <= maximum => Ok(value),
         _ => Err(format!("{} (expected {minimum} to {maximum})", invalid(name))),
     }
+}
+
+/// A number the operator may leave unset, so the server chooses one from the other settings.
+fn optional(name: &str, minimum: usize, maximum: usize) -> Result<Option<usize>, String> {
+    env::var_os(name).map(|_| integer(name, 0, minimum, maximum)).transpose()
+}
+
+/// Addresses and ranges separated by commas, such as `10.0.0.0/8, 192.0.2.10`.
+fn networks(name: &str) -> Result<Vec<Network>, String> {
+    let text = env::var(name).unwrap_or_default();
+
+    text.split(',')
+        .filter(|part| !part.trim().is_empty())
+        .map(|part| part.parse())
+        .collect::<Result<_, ()>>()
+        .map_err(|_| {
+            format!("{} (expected addresses or ranges separated by commas)", invalid(name))
+        })
 }
 
 fn maximum_pixels() -> Result<u64, String> {
@@ -156,23 +204,27 @@ fn authentication() -> Result<Authentication, String> {
     }
 }
 
-/// The certificate is read once at start, so a wrong file or passphrase fails the boot.
+/// The certificate is read once at start, so a wrong file or passphrase fails the boot. The
+/// copies made while reading it are wiped once the identity is built.
 pub(crate) fn signer() -> Result<Option<Arc<Signer>>, String> {
-    let encoded: String = env::var("PRESSJET_SIGNING_P12_BASE64")
-        .unwrap_or_default()
-        .chars()
-        .filter(|character| !character.is_whitespace())
-        .collect();
+    let raw = Zeroizing::new(env::var("PRESSJET_SIGNING_P12_BASE64").unwrap_or_default());
+    // Sized up front, so no partial copy is left behind by a reallocation.
+    let mut encoded = Zeroizing::new(String::with_capacity(raw.len()));
+
+    encoded.extend(raw.chars().filter(|character| !character.is_whitespace()));
 
     if encoded.is_empty() {
         return Ok(None);
     }
 
-    let archive = base64::engine::general_purpose::STANDARD_NO_PAD
-        .decode(encoded.trim_end_matches('='))
-        .map_err(|_| invalid("PRESSJET_SIGNING_P12_BASE64"))?;
+    let archive = Zeroizing::new(
+        base64::engine::general_purpose::STANDARD_NO_PAD
+            .decode(encoded.trim_end_matches('='))
+            .map_err(|_| invalid("PRESSJET_SIGNING_P12_BASE64"))?,
+    );
 
-    let passphrase = env::var("PRESSJET_SIGNING_P12_PASSPHRASE").unwrap_or_default();
+    let passphrase =
+        Zeroizing::new(env::var("PRESSJET_SIGNING_P12_PASSPHRASE").unwrap_or_default());
     let identity = Identity::from_pkcs12(&archive, &passphrase)
         .map_err(|_| invalid("PRESSJET_SIGNING_P12_BASE64 or PRESSJET_SIGNING_P12_PASSPHRASE"))?;
 
@@ -181,6 +233,52 @@ pub(crate) fn signer() -> Result<Option<Arc<Signer>>, String> {
         location: env::var("PRESSJET_SIGNING_LOCATION").unwrap_or_default(),
         contact: env::var("PRESSJET_SIGNING_CONTACT").unwrap_or_default(),
     })))
+}
+
+impl Config {
+    /// Whether every caller may sign: authentication is off and a certificate is configured.
+    pub fn unauthenticated_signing(&self) -> bool {
+        matches!(self.authentication, Authentication::Disabled { .. }) && self.signer.is_some()
+    }
+
+    /// The jobs one key may have on workers at once, while another key's job is waiting for one,
+    /// when `keys` keys are configured. With one key, or none, that key may use every worker; with
+    /// more, each may use all but one, so another key's job finds a worker within one job's time.
+    /// A key may go beyond it onto an idle worker when no other key is waiting. A value set by the
+    /// operator always applies.
+    pub fn running_share(&self, keys: usize) -> usize {
+        self.maximum_running_per_key.unwrap_or(if keys > 1 {
+            self.workers.saturating_sub(1).max(1)
+        } else {
+            self.workers
+        })
+    }
+
+    /// The requests one key may have admitted at once while `keys` keys are configured, from
+    /// arrival until its client has the answer. With more than one key, that is its running
+    /// share plus a quarter of the queue, and at least one more; with one key, or none, half of
+    /// the workers and queue. A value set by the operator always applies.
+    pub fn admission_share(&self, keys: usize) -> usize {
+        self.maximum_per_key.unwrap_or(if keys > 1 {
+            self.running_share(keys) + (self.maximum_queue / 4).max(1)
+        } else {
+            ((self.workers + self.maximum_queue) / 2).max(1)
+        })
+    }
+
+    /// The bytes of answers one key may hold while `keys` keys are configured. With one key, or
+    /// none, there is no other tenant to share with, so that key may use the whole budget; with
+    /// more, each gets a quarter of it, or one largest answer if that is more. A share set by the
+    /// operator always applies.
+    pub fn response_byte_share(&self, keys: usize) -> usize {
+        let budget = self.maximum_inflight_response_bytes;
+
+        self.maximum_inflight_response_bytes_per_key.unwrap_or(if keys > 1 {
+            (budget / 4).max(self.limits.maximum_response_bytes)
+        } else {
+            budget
+        })
+    }
 }
 
 /// The envelope key ring from `PRESSJET_SIGNING_KEYS` or the file `PRESSJET_SIGNING_KEYS_FILE`,
@@ -227,9 +325,21 @@ pub(crate) fn signing_keys() -> Result<Option<Arc<Vec<u8>>>, String> {
     Ok(Some(Arc::new(bytes)))
 }
 
+/// The HTTP server's configuration. Without keys, a signing certificate is refused unless the
+/// operator allows signing for every caller.
 pub fn read() -> Result<Config, String> {
     let mut config = read_modes(true, true)?;
     config.signing_keys = signing_keys()?;
+    let allowed = flag("PRESSJET_ALLOW_UNAUTHENTICATED_SIGNING", false)?;
+
+    if config.unauthenticated_signing() && !allowed {
+        return Err("PRESSJET_AUTH=disabled with a signing certificate would let anyone who \
+                    reaches the server sign with it; configure API keys, remove \
+                    PRESSJET_SIGNING_P12_BASE64, or set PRESSJET_ALLOW_UNAUTHENTICATED_SIGNING=1 \
+                    on a private network"
+            .into());
+    }
+
     Ok(config)
 }
 
@@ -253,6 +363,15 @@ fn read_modes(authenticated: bool, signs: bool) -> Result<Config, String> {
         return Err("PRESSJET_SHORT_JOB_WAIT_MS needs at least two PRESSJET_WORKERS".into());
     }
     let maximum_queue = integer("PRESSJET_MAX_QUEUE", 32, 1, 4096)?;
+    let maximum_response_bytes = integer("PRESSJET_MAX_RESPONSE_BYTES", 64 * MIB, 1024, 512 * MIB)?;
+    // The floors let the largest answer fit, in the whole budget and in one key's share.
+    let inflight_ceiling = u32::MAX as usize;
+    let inflight = integer(
+        "PRESSJET_MAX_INFLIGHT_RESPONSE_BYTES",
+        (4 * maximum_response_bytes).min(inflight_ceiling),
+        maximum_response_bytes,
+        inflight_ceiling,
+    )?;
 
     Ok(Config {
         host: env::var("PRESSJET_HOST").unwrap_or_else(|_| "0.0.0.0".into()),
@@ -265,13 +384,19 @@ fn read_modes(authenticated: bool, signs: bool) -> Result<Config, String> {
         workers,
         short_wait: Duration::from_millis(short_wait as u64),
         maximum_queue,
-        maximum_per_key: integer(
-            "PRESSJET_MAX_CONCURRENT_PER_KEY",
-            ((workers + maximum_queue) / 2).max(1),
-            1,
-            8192,
-        )?,
+        maximum_per_key: optional("PRESSJET_MAX_CONCURRENT_PER_KEY", 1, 8192)?,
+        maximum_running_per_key: optional("PRESSJET_MAX_RUNNING_PER_KEY", 1, 64)?,
         maximum_connections: integer("PRESSJET_MAX_CONNECTIONS", 1024, 1, 65_536)?,
+        maximum_connections_per_address: integer(
+            "PRESSJET_MAX_CONNECTIONS_PER_ADDRESS",
+            64,
+            0,
+            65_536,
+        )?,
+        first_byte_timeout: Duration::from_secs(
+            integer("PRESSJET_FIRST_BYTE_SECONDS", 2, 1, 120)? as u64
+        ),
+        proxy_addresses: networks("PRESSJET_PROXY_ADDRESSES")?,
         header_timeout: Duration::from_millis(integer(
             "PRESSJET_HEADER_TIMEOUT_MS",
             10_000,
@@ -284,6 +409,27 @@ fn read_modes(authenticated: bool, signs: bool) -> Result<Config, String> {
             100,
             300_000,
         )? as u64),
+        response_write: Duration::from_secs(integer(
+            "PRESSJET_RESPONSE_WRITE_SECONDS",
+            120,
+            1,
+            86_400,
+        )? as u64),
+        minimum_write_rate: integer("PRESSJET_MIN_WRITE_BYTES_PER_SECOND", 16_384, 0, 1 << 30)?
+            as u64,
+        maximum_inflight_response_bytes: inflight,
+        maximum_inflight_response_bytes_per_key: env::var_os(
+            "PRESSJET_MAX_INFLIGHT_RESPONSE_BYTES_PER_KEY",
+        )
+        .map(|_| {
+            integer(
+                "PRESSJET_MAX_INFLIGHT_RESPONSE_BYTES_PER_KEY",
+                0,
+                maximum_response_bytes,
+                inflight,
+            )
+        })
+        .transpose()?,
         body_timeout: Duration::from_millis(integer(
             "PRESSJET_BODY_TIMEOUT_MS",
             10_000,
@@ -296,12 +442,7 @@ fn read_modes(authenticated: bool, signs: bool) -> Result<Config, String> {
             maximum_pages: integer("PRESSJET_MAX_PAGES", 200, 1, 2_000)?,
             maximum_pixels: maximum_pixels()?,
             maximum_nodes: integer("PRESSJET_MAX_NODES", 20_000, 1, 500_000)?,
-            maximum_response_bytes: integer(
-                "PRESSJET_MAX_RESPONSE_BYTES",
-                64 * MIB,
-                1024,
-                512 * MIB,
-            )?,
+            maximum_response_bytes,
         },
         worker_heap_mb: integer("PRESSJET_WORKER_HEAP_MB", 512, 64, 16_384)?,
         cache_bytes: integer("PRESSJET_CACHE_BYTES", 64 * MIB, 0, 4096 * MIB)?,
@@ -310,6 +451,7 @@ fn read_modes(authenticated: bool, signs: bool) -> Result<Config, String> {
         ),
         log_failures: flag("PRESSJET_LOG_FAILURES", false)?,
         access_log: flag("PRESSJET_ACCESS_LOG", true)?,
+        server_timing: flag("PRESSJET_SERVER_TIMING", false)?,
         metrics_token,
         signer: if signs { signer()? } else { None },
         signing_keys: None,

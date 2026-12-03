@@ -2,11 +2,14 @@
 //! inline content become text with nested spans, and lists, tables, grids and page margin boxes
 //! become the views that lay them out the way a browser prints them.
 
+use std::cell::{Cell, OnceCell};
 use std::collections::{HashMap, HashSet};
 
 use serde_json::{Map, Value, json};
 
-use crate::css::{self, Declared, Length, Variables, list_marker, tokens};
+use crate::css::{
+    self, Declared, Length, PROPERTY_COST, StyleBudget, Variables, list_marker, tokens,
+};
 use crate::diagnostics::Diagnostics;
 use crate::dom::{Child, Element};
 
@@ -161,25 +164,30 @@ impl Computed {
     }
 }
 
-/// Resolves inheritance and font sizes, parents first (elements are in document order).
+/// Resolves inheritance and font sizes, parents first (elements are in document order). Each
+/// computed property is charged to the budget; once it is spent the styles are left incomplete,
+/// and the caller refuses the document.
 pub fn compute(
     elements: &[Element],
     declared: &[HashMap<String, Declared>],
     default_font_family: &str,
     diagnostics: &mut Diagnostics,
+    budget: &mut StyleBudget,
 ) -> Vec<Computed> {
     let mut computed: Vec<Computed> = Vec::with_capacity(elements.len());
     let mut ignored: Vec<String> = Vec::new();
     let mut environments: Vec<Variables<'_>> = Vec::with_capacity(elements.len());
+    let mut resolutions = css::Resolutions::default();
+    // Each computed property is charged as it is set.
+    let cost = |name: &str, value: &str| PROPERTY_COST + name.len() + value.len();
 
     for (index, element) in elements.iter().enumerate() {
-        let parent = element.parent.map(|parent| computed[parent].clone());
-        let parent_size = parent.as_ref().map_or(12.0, |parent| parent.font_size);
+        // Read in place: the parent's style is not copied for each child.
+        let parent = element.parent.map(|parent| &computed[parent]);
+        let parent_size = parent.map_or(12.0, |parent| parent.font_size);
         let root_size = computed.get(1).map_or(12.0, |root| root.font_size);
-        let mut line_height_source =
-            parent.as_ref().map_or(index, |style| style.line_height_source);
-        let mut letter_spacing_source =
-            parent.as_ref().map_or(index, |style| style.letter_spacing_source);
+        let mut line_height_source = parent.map_or(index, |style| style.line_height_source);
+        let mut letter_spacing_source = parent.map_or(index, |style| style.letter_spacing_source);
         let mut values: HashMap<String, String> = HashMap::new();
         let environment = element
             .parent
@@ -187,19 +195,23 @@ pub fn compute(
             .unwrap_or_default()
             .with(&declared[index]);
 
-        if let Some(parent) = &parent {
+        if let Some(parent) = parent {
             for name in INHERITED {
                 if let Some(value) = parent.values.get(name) {
+                    budget.charge(cost(name, value));
                     values.insert(name.to_owned(), value.clone());
                 }
             }
         }
 
         for (name, declaration) in &declared[index] {
+            if budget.spent() {
+                break;
+            }
             if name.starts_with("--") {
                 continue;
             }
-            let value = declaration.resolved(name, &environment);
+            let value = declaration.resolved(name, &environment, &mut resolutions, budget);
             let value = value.as_deref().unwrap_or("unset").trim();
             let keyword = match css::css_wide_keyword(value) {
                 Some("unset") if INHERITED.contains(&name.as_str()) => Some("inherit"),
@@ -208,8 +220,9 @@ pub fn compute(
             };
 
             if keyword == Some("inherit")
-                && let Some(value) = parent.as_ref().and_then(|parent| parent.values.get(name))
+                && let Some(value) = parent.and_then(|parent| parent.values.get(name))
             {
+                budget.charge(cost(name, value));
                 values.insert(name.clone(), value.clone());
                 continue;
             }
@@ -241,6 +254,7 @@ pub fn compute(
                 "letter-spacing" => letter_spacing_source = index,
                 _ => {}
             }
+            budget.charge(cost(name, value));
             values.insert(name.clone(), value.to_owned());
         }
 
@@ -257,9 +271,15 @@ pub fn compute(
             None => parent_size,
         };
 
-        values.insert("font-size".to_owned(), format!("{font_size}pt"));
+        let font_size_value = format!("{font_size}pt");
+
+        budget.charge(cost("font-size", &font_size_value));
+        values.insert("font-size".to_owned(), font_size_value);
         computed.push(Computed { values, font_size, line_height_source, letter_spacing_source });
         environments.push(environment);
+        if budget.spent() {
+            break;
+        }
     }
 
     for name in ignored {
@@ -298,6 +318,30 @@ impl Native<'_> {
     fn set(&mut self, native: &str, value: Value) {
         self.style.insert(native.to_owned(), value);
     }
+}
+
+/// Runs one level of the recursive build on a stack that grows on demand. Nested markup is built
+/// level by level, and a caller's thread (an embedding application's, or a 2 MiB default one)
+/// may not have room for the deepest document the compiler accepts. The red zone is large
+/// because each level also copies and walks the finished subtree below it, recursively, after
+/// the deeper levels return: unoptimised builds of a 510-level grid need about 2 MiB for that.
+/// The memory is only reserved; it is touched as the document needs it.
+#[cfg(not(target_family = "wasm"))]
+fn grow_stack<R>(level: impl FnOnce() -> R) -> R {
+    const RED_ZONE: usize = 4 * 1024 * 1024;
+    const GROWTH: usize = 16 * 1024 * 1024;
+
+    stacker::maybe_grow(RED_ZONE, GROWTH, level)
+}
+
+/// WebAssembly runs on the fixed stack the module was linked with, which the growth library
+/// cannot measure: it would take a fresh 16 MiB segment from the heap for every document, and
+/// linear memory never shrinks, so a reused instance would keep growing. Overflowing that stack
+/// traps instead of corrupting memory; the reactor in pressjet-wasm links a stack that holds a
+/// document at the depth limit.
+#[cfg(target_family = "wasm")]
+fn grow_stack<R>(level: impl FnOnce() -> R) -> R {
+    level()
 }
 
 fn round(value: f32) -> f32 {
@@ -536,8 +580,63 @@ fn family_list(value: &str) -> String {
         .join(", ")
 }
 
-fn node(kind: &str, properties: Map<String, Value>, children: Vec<Value>) -> Value {
-    json!({ "type": kind, "properties": properties, "children": children })
+thread_local! {
+    /// The native nodes the document being compiled on this thread may still build, or `None`
+    /// once it has asked for more.
+    static NODES_LEFT: Cell<Option<usize>> = const { Cell::new(Some(usize::MAX)) };
+}
+
+/// How many native nodes the compiler may build per node the caller allows: some it builds are
+/// left out again (plain wrappers whose child takes their place). Documents measured build at
+/// most as many as they keep; the renderer refuses a document with more than the limit anyway.
+pub const BUILT_NODES_PER_NODE: usize = 2;
+
+/// The native nodes the compiler may build for a document limited to `maximum_nodes`.
+pub fn built_node_limit(maximum_nodes: usize) -> usize {
+    maximum_nodes.saturating_mul(BUILT_NODES_PER_NODE)
+}
+
+/// Bounds the native nodes built while it is held: past `limit`, [`node`] returns empty nodes
+/// and drops what it was given, so the tree stops growing, and [`NodeBudget::spent`] is true.
+pub(crate) struct NodeBudget;
+
+impl NodeBudget {
+    pub(crate) fn start(limit: usize) -> Self {
+        NODES_LEFT.with(|left| left.set(Some(limit)));
+        Self
+    }
+
+    pub(crate) fn spent(&self) -> bool {
+        nodes_spent()
+    }
+}
+
+/// Whether the document being built has asked for more native nodes than it may have.
+fn nodes_spent() -> bool {
+    NODES_LEFT.with(|left| left.get().is_none())
+}
+
+impl Drop for NodeBudget {
+    fn drop(&mut self) {
+        NODES_LEFT.with(|left| left.set(Some(usize::MAX)));
+    }
+}
+
+pub(crate) fn node(kind: &str, properties: Map<String, Value>, children: Vec<Value>) -> Value {
+    // Past the budget the node keeps its shape but not its content; the document is refused.
+    let built = NODES_LEFT.with(|left| {
+        left.set(left.get().and_then(|remaining| remaining.checked_sub(1)));
+        left.get().is_some()
+    });
+    let (properties, children) =
+        if built { (properties, children) } else { (Map::new(), Vec::new()) };
+    // Built by moving the parts: `json!` would copy every descendant at every level.
+    let mut value = Map::new();
+
+    value.insert("type".to_owned(), Value::String(kind.to_owned()));
+    value.insert("properties".to_owned(), Value::Object(properties));
+    value.insert("children".to_owned(), Value::Array(children));
+    Value::Object(value)
 }
 
 fn with_style(style: Map<String, Value>) -> Map<String, Value> {
@@ -574,6 +673,47 @@ pub struct Context<'a> {
     pub anchor_ids: HashMap<&'a str, usize>,
     pub placed_floats: HashSet<usize>,
     pub svg_pixels_remaining: u32,
+    /// For each element, how many of its earlier siblings are list items; counted when the
+    /// first list item is numbered.
+    pub list_items_before: OnceCell<Vec<usize>>,
+}
+
+/// For each element, how many of its earlier siblings have `display: list-item`, in one pass over
+/// the children of each element.
+fn list_items_before(elements: &[Element], computed: &[Computed]) -> Vec<usize> {
+    let mut before = vec![0; elements.len()];
+
+    for element in elements {
+        let mut items = 0;
+
+        for child in &element.children {
+            crate::work::add(1);
+            if let Child::Element(child) = child {
+                before[*child] = items;
+                if computed[*child].display() == "list-item" {
+                    items += 1;
+                }
+            }
+        }
+    }
+
+    before
+}
+
+/// The first way of counting a list item's earlier siblings, which reads all of them for each
+/// item; kept to check that [`list_items_before`] counts the same.
+#[cfg(test)]
+fn list_items_before_quadratic(elements: &[Element], computed: &[Computed], index: usize) -> usize {
+    let Some(parent) = elements[index].parent else { return 0 };
+
+    elements[parent]
+        .children
+        .iter()
+        .filter(|child| {
+            matches!(child, Child::Element(child)
+                if *child < index && computed[*child].display() == "list-item")
+        })
+        .count()
 }
 
 /// Gets element text without markup or script/style content.
@@ -1098,6 +1238,10 @@ impl Context<'_> {
             self.clears_floats[index] || self.style_of(index).display() == "flow-root";
         let mut children = children.into_iter().peekable();
         while let Some(child) = children.next() {
+            // Past the node budget the document is refused; what follows is not built.
+            if nodes_spent() {
+                break;
+            }
             match child {
                 Child::Text(text) => run.push(Inline::Text(text)),
                 Child::Element(child) => {
@@ -1361,6 +1505,10 @@ impl Context<'_> {
     }
 
     fn inline(&mut self, index: usize) -> Inline {
+        grow_stack(|| self.inline_in(index))
+    }
+
+    fn inline_in(&mut self, index: usize) -> Inline {
         let computed = &self.computed[index];
         let parent = self.elements[index].parent.map(|parent| &self.computed[parent]);
         let mut native = Native { style: Map::new(), computed, root_size: self.root_size };
@@ -1507,6 +1655,16 @@ impl Context<'_> {
     }
 
     fn inline_value(
+        &mut self,
+        item: Inline,
+        preserve: bool,
+        last_space: &mut bool,
+        parent: usize,
+    ) -> Option<Value> {
+        grow_stack(|| self.inline_value_in(item, preserve, last_space, parent))
+    }
+
+    fn inline_value_in(
         &mut self,
         item: Inline,
         preserve: bool,
@@ -1766,6 +1924,10 @@ impl Context<'_> {
     }
 
     pub fn block(&mut self, index: usize) -> Option<(Value, bool)> {
+        grow_stack(|| self.block_in(index))
+    }
+
+    fn block_in(&mut self, index: usize) -> Option<(Value, bool)> {
         let name = self.elements[index].name.clone();
         let display = self.style_of(index).display().to_owned();
         let style = self.style_of(index);
@@ -2178,18 +2340,9 @@ impl Context<'_> {
             .attribute("start")
             .and_then(|value| value.parse().ok())
             .unwrap_or(1);
-        let before = self.elements[parent]
-            .children
-            .iter()
-            .filter_map(|child| match child {
-                Child::Element(child)
-                    if *child < index && self.style_of(*child).display() == "list-item" =>
-                {
-                    Some(())
-                }
-                _ => None,
-            })
-            .count();
+        let before = self
+            .list_items_before
+            .get_or_init(|| list_items_before(self.elements, self.computed))[index];
 
         start + before
     }
@@ -2399,6 +2552,9 @@ impl Context<'_> {
         let mut grid_rows = Vec::new();
         let mut grid_end = 0;
         for (row_index, ((row, header), row_cells)) in rows.iter().zip(&cells).enumerate() {
+            if nodes_spent() {
+                break;
+            }
             let row_computed = self.computed[*row].clone();
             let mut row_style = box_style(&row_computed, self.root_size, Some(&computed));
 
@@ -3053,5 +3209,45 @@ fn has_visible_text(value: &Value) -> bool {
             .and_then(Value::as_array)
             .is_some_and(|children| children.iter().any(has_visible_text)),
         _ => false,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Computed, list_items_before, list_items_before_quadratic};
+    use crate::dom::{MAXIMUM_ELEMENTS, parse};
+
+    #[test]
+    fn list_item_counts_match_the_quadratic_count() {
+        let items: String = (0..2_000)
+            .map(|number| match number % 5 {
+                0 => "<li>a</li>".to_owned(),
+                1 => "<li class=block>b</li>".to_owned(),
+                2 => "<p class=item>c</p> text ".to_owned(),
+                3 => format!("<li value={number}><ol><li>d<li>e</ol></li>"),
+                _ => "<div>f</div>".to_owned(),
+            })
+            .collect();
+        let (elements, _) =
+            parse(&format!("<ol start=4>{items}</ol>"), MAXIMUM_ELEMENTS).expect("parses");
+        let computed: Vec<Computed> = elements
+            .iter()
+            .map(|element| {
+                let item = (element.name == "li" && element.attribute("class") != Some("block"))
+                    || element.attribute("class") == Some("item");
+                let mut style = Computed::default();
+
+                style
+                    .values
+                    .insert("display".into(), if item { "list-item" } else { "block" }.to_owned());
+                style
+            })
+            .collect();
+        let before = list_items_before(&elements, &computed);
+
+        assert!(elements.len() > 2_500);
+        for (index, count) in before.iter().enumerate() {
+            assert_eq!(*count, list_items_before_quadratic(&elements, &computed, index), "{index}");
+        }
     }
 }

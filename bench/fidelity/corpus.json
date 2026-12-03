@@ -1,0 +1,228 @@
+{
+  "fixtures": [
+    {
+      "id": "spec-invoice",
+      "kind": "json",
+      "path": "spec/fixtures/invoice.document.json",
+      "data": null,
+      "chromium": false
+    },
+    {
+      "id": "spec-lease",
+      "kind": "json",
+      "path": "spec/fixtures/lease.document.json",
+      "data": null,
+      "chromium": false
+    },
+    {
+      "id": "spec-verified",
+      "kind": "json",
+      "path": "spec/fixtures/verified.document.json",
+      "data": null,
+      "chromium": false
+    },
+    {
+      "id": "spec-defects",
+      "kind": "json",
+      "path": "spec/fixtures/defects.document.json",
+      "data": null,
+      "chromium": false
+    },
+    {
+      "id": "invoice-1",
+      "kind": "json",
+      "path": "@build/invoice-1.json",
+      "data": null,
+      "chromium": false
+    },
+    {
+      "id": "invoice-100",
+      "kind": "json",
+      "path": "@build/invoice-100.json",
+      "data": null,
+      "chromium": false
+    },
+    {
+      "id": "invoice-500",
+      "kind": "json",
+      "path": "@build/invoice-500.json",
+      "data": null,
+      "chromium": false
+    },
+    {
+      "id": "invoice-6600",
+      "kind": "json",
+      "path": "@build/invoice-6600.json",
+      "data": null,
+      "chromium": false
+    },
+    {
+      "id": "report-240",
+      "kind": "json",
+      "path": "@build/report-240.json",
+      "data": null,
+      "chromium": false
+    },
+    {
+      "id": "invoice-template",
+      "kind": "template",
+      "path": "docs/agents/examples/invoice.template.json",
+      "data": "docs/agents/examples/invoice.data.json",
+      "chromium": false
+    },
+    {
+      "id": "notice",
+      "kind": "html",
+      "path": "@build/notice.html",
+      "data": null,
+      "chromium": true
+    },
+    {
+      "id": "addendum",
+      "kind": "html",
+      "path": "@build/addendum.html",
+      "data": null,
+      "chromium": true
+    },
+    {
+      "id": "lease10",
+      "kind": "html",
+      "path": "@build/lease10.html",
+      "data": null,
+      "chromium": true
+    },
+    {
+      "id": "lease20",
+      "kind": "html",
+      "path": "@build/lease20.html",
+      "data": null,
+      "chromium": true
+    },
+    {
+      "id": "lease50",
+      "kind": "html",
+      "path": "@build/lease50.html",
+      "data": null,
+      "chromium": true
+    },
+    {
+      "id": "table-80-rows",
+      "kind": "html",
+      "path": "@build/table-80-rows.html",
+      "data": null,
+      "chromium": true
+    },
+    {
+      "id": "site-html",
+      "kind": "html",
+      "path": "tools/site/features/html.html",
+      "data": null,
+      "chromium": true
+    },
+    {
+      "id": "statement",
+      "kind": "html",
+      "path": "docs/examples/files/statement.html",
+      "data": null,
+      "chromium": true
+    },
+    {
+      "id": "intake",
+      "kind": "html",
+      "path": "examples/forms/intake.html",
+      "data": null,
+      "chromium": true
+    },
+    {
+      "id": "simple-invoice",
+      "kind": "html",
+      "path": "experiments/html-invoices/simple.html",
+      "data": null,
+      "chromium": true
+    },
+    {
+      "id": "table-auto-widths",
+      "kind": "html",
+      "path": "bench/fidelity/fixtures/html/table-auto-widths.html",
+      "data": null,
+      "chromium": true
+    },
+    {
+      "id": "table-rowspan",
+      "kind": "html",
+      "path": "bench/fidelity/fixtures/html/table-rowspan.html",
+      "data": null,
+      "chromium": true
+    },
+    {
+      "id": "table-page-break",
+      "kind": "html",
+      "path": "bench/fidelity/fixtures/html/table-page-break.html",
+      "data": null,
+      "chromium": true
+    },
+    {
+      "id": "mixed-font-baseline",
+      "kind": "html",
+      "path": "bench/fidelity/fixtures/html/mixed-font-baseline.html",
+      "data": null,
+      "chromium": true
+    },
+    {
+      "id": "inline-image",
+      "kind": "html",
+      "path": "bench/fidelity/fixtures/html/inline-image.html",
+      "data": null,
+      "chromium": true
+    },
+    {
+      "id": "inline-svg",
+      "kind": "html",
+      "path": "bench/fidelity/fixtures/html/inline-svg.html",
+      "data": null,
+      "chromium": true
+    },
+    {
+      "id": "floats",
+      "kind": "html",
+      "path": "bench/fidelity/fixtures/html/floats.html",
+      "data": null,
+      "chromium": true
+    },
+    {
+      "id": "margin-boxes",
+      "kind": "html",
+      "path": "bench/fidelity/fixtures/html/margin-boxes.html",
+      "data": null,
+      "chromium": true
+    },
+    {
+      "id": "lists-nested",
+      "kind": "html",
+      "path": "bench/fidelity/fixtures/html/lists-nested.html",
+      "data": null,
+      "chromium": true
+    },
+    {
+      "id": "justify-hyphenate",
+      "kind": "html",
+      "path": "bench/fidelity/fixtures/html/justify-hyphenate.html",
+      "data": null,
+      "chromium": true
+    },
+    {
+      "id": "rtl-arabic-hebrew",
+      "kind": "html",
+      "path": "bench/fidelity/fixtures/html/rtl-arabic-hebrew.html",
+      "data": null,
+      "chromium": true
+    },
+    {
+      "id": "borders-radius-backgrounds",
+      "kind": "html",
+      "path": "bench/fidelity/fixtures/html/borders-radius-backgrounds.html",
+      "data": null,
+      "chromium": true
+    }
+  ]
+}

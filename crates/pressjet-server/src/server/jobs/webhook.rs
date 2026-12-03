@@ -1,17 +1,25 @@
 use std::collections::HashMap;
-use std::sync::Arc;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::future::Future;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use deadpool_postgres::Pool;
 use hmac::{Hmac, KeyInit, Mac};
 use serde::Deserialize;
 use sha2::Sha256;
-use tokio::sync::Notify;
+use tokio::sync::{Notify, OwnedSemaphorePermit, Semaphore};
+use tokio::task::JoinHandle;
 use url::Url;
 
 const MAX_ATTEMPTS: i32 = 5;
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(5);
+/// Notices in flight at once, across every receiver. Each receiver takes one at a time.
+const CONCURRENT_DELIVERIES: usize = 8;
+/// Failures in a row after which a receiver is left to rest.
+const FAILURES_BEFORE_REST: u32 = 5;
+/// How long a resting receiver gets no notices; its notices wait in the outbox meanwhile.
+const REST: Duration = Duration::from_secs(60);
 
 #[derive(Clone, Default)]
 pub(super) struct Targets(Arc<HashMap<String, Target>>);
@@ -19,6 +27,16 @@ pub(super) struct Targets(Arc<HashMap<String, Target>>);
 struct Target {
     url: Url,
     key: Vec<u8>,
+    /// The receiver's scheme, host and port: notices to it go one at a time.
+    receiver: String,
+}
+
+impl Target {
+    fn new(url: Url, key: Vec<u8>) -> Target {
+        let receiver = url.origin().ascii_serialization();
+
+        Target { url, key, receiver }
+    }
 }
 
 #[derive(Deserialize)]
@@ -52,7 +70,7 @@ impl Targets {
             if key.len() != 32 || !super::valid_token(&project, 64) {
                 return Err(invalid());
             }
-            targets.insert(project, Target { url, key });
+            targets.insert(project, Target::new(url, key));
         }
         Ok(Self(Arc::new(targets)))
     }
@@ -86,19 +104,200 @@ fn send(agent: &ureq::Agent, target: &Target, id: &str, state: &str) -> bool {
         .is_ok_and(|response| response.status().is_success())
 }
 
+/// Sends completion notices: up to [`CONCURRENT_DELIVERIES`] at once, one at a time to each
+/// receiver, and none for [`REST`] to a receiver that failed [`FAILURES_BEFORE_REST`] times in a
+/// row, so a slow or failing receiver delays only its own projects.
+pub(super) struct Dispatcher {
+    targets: Targets,
+    agent: ureq::Agent,
+    slots: Arc<Semaphore>,
+    receivers: Mutex<HashMap<String, Receiver>>,
+    /// Woken when a delivery ends, so notices waiting for that receiver can go.
+    settled: Notify,
+}
+
+#[derive(Default)]
+struct Receiver {
+    sending: bool,
+    failures: u32,
+    resting_until: Option<Instant>,
+}
+
+impl Receiver {
+    fn ready(&self, now: Instant) -> bool {
+        !self.sending && self.resting_until.is_none_or(|until| until <= now)
+    }
+}
+
+/// A delivery's slot and its receiver's turn, given back when the delivery ends.
+struct Sending {
+    dispatcher: Arc<Dispatcher>,
+    receiver: String,
+    _slot: OwnedSemaphorePermit,
+}
+
+impl Drop for Sending {
+    fn drop(&mut self) {
+        let mut receivers = self.dispatcher.receivers.lock().expect("webhook receivers");
+
+        if let Some(receiver) = receivers.get_mut(&self.receiver) {
+            receiver.sending = false;
+        }
+
+        drop(receivers);
+        self.dispatcher.settled.notify_one();
+    }
+}
+
+impl Dispatcher {
+    pub(super) fn new(targets: Targets) -> Arc<Dispatcher> {
+        let agent = ureq::Agent::config_builder()
+            .timeout_global(Some(REQUEST_TIMEOUT))
+            .max_redirects(0)
+            .proxy(None)
+            .build()
+            .into();
+
+        Arc::new(Dispatcher {
+            targets,
+            agent,
+            slots: Arc::new(Semaphore::new(CONCURRENT_DELIVERIES)),
+            receivers: Mutex::default(),
+            settled: Notify::new(),
+        })
+    }
+
+    /// Waits for room for one more delivery.
+    async fn slot(&self) -> OwnedSemaphorePermit {
+        self.slots.clone().acquire_owned().await.expect("the delivery slots stay open")
+    }
+
+    /// Projects whose notices must wait: their receiver has one in flight or is resting.
+    fn waiting(&self, now: Instant) -> Vec<String> {
+        let receivers = self.receivers.lock().expect("webhook receivers");
+
+        self.targets
+            .0
+            .iter()
+            .filter(|(_, target)| {
+                receivers.get(&target.receiver).is_some_and(|receiver| !receiver.ready(now))
+            })
+            .map(|(project, _)| project.clone())
+            .collect()
+    }
+
+    /// Starts sending a notice of job `id` to `project`'s receiver. The receiver is taken at
+    /// once, before this returns, so nothing else is sent to it until the notice is settled.
+    fn start(
+        self: &Arc<Self>,
+        slot: OwnedSemaphorePermit,
+        project: &str,
+        id: String,
+        state: String,
+    ) -> Started {
+        let Some(target) = self.targets.0.get(project) else { return Started::NotSent };
+        let receiver = target.receiver.clone();
+
+        {
+            let mut receivers = self.receivers.lock().expect("webhook receivers");
+            let entry = receivers.entry(receiver.clone()).or_default();
+
+            if !entry.ready(Instant::now()) {
+                return Started::Busy;
+            }
+
+            entry.sending = true;
+        }
+
+        let sending = Sending { dispatcher: self.clone(), receiver, _slot: slot };
+        let project = project.to_owned();
+
+        Started::Sending(tokio::spawn(async move {
+            let dispatcher = sending.dispatcher.clone();
+            let delivered = tokio::task::spawn_blocking(move || {
+                send(&dispatcher.agent, &dispatcher.targets.0[&project], &id, &state)
+            })
+            .await
+            .unwrap_or(false);
+
+            sending.dispatcher.settle(&sending.receiver, delivered, Instant::now());
+            drop(sending);
+            delivered
+        }))
+    }
+
+    /// Records a delivery's result: a success clears the receiver's failures, and enough
+    /// failures in a row rest it.
+    fn settle(&self, receiver: &str, delivered: bool, now: Instant) {
+        let mut receivers = self.receivers.lock().expect("webhook receivers");
+        let Some(receiver) = receivers.get_mut(receiver) else { return };
+
+        if delivered {
+            receiver.failures = 0;
+            receiver.resting_until = None;
+        } else {
+            receiver.failures += 1;
+
+            if receiver.failures >= FAILURES_BEFORE_REST {
+                receiver.resting_until = Some(now + REST);
+            }
+        }
+    }
+}
+
+/// A notice claimed from the outbox.
+struct Claimed {
+    id: String,
+    project: String,
+    state: String,
+    attempts: i32,
+}
+
+/// What became of a claimed notice when it was taken.
+enum Started {
+    /// On its way; the handle says whether the receiver accepted it.
+    Sending(JoinHandle<bool>),
+    /// Its receiver already had a notice in flight or was resting: it goes back to the outbox
+    /// without spending an attempt.
+    Busy,
+    /// Not sent: the project has no receiver, or the notice has used all its attempts.
+    NotSent,
+}
+
+/// Takes a delivery slot, claims the next notice whose receiver can take one, and starts it
+/// before returning, so the receiver is marked as sending before the next claim is made and a
+/// second notice for it is never claimed meanwhile.
+async fn take<E, F, Fut>(
+    dispatcher: &Arc<Dispatcher>,
+    claim: F,
+) -> Result<Option<(Claimed, Started)>, E>
+where
+    F: FnOnce(Vec<String>) -> Fut,
+    Fut: Future<Output = Result<Option<Claimed>, E>>,
+{
+    let slot = dispatcher.slot().await;
+    let Some(claimed) = claim(dispatcher.waiting(Instant::now())).await? else { return Ok(None) };
+    let started = if claimed.attempts <= MAX_ATTEMPTS {
+        dispatcher.start(slot, &claimed.project, claimed.id.clone(), claimed.state.clone())
+    } else {
+        Started::NotSent
+    };
+
+    Ok(Some((claimed, started)))
+}
+
 pub(super) async fn deliver(database: Pool, targets: Targets, outbox: Arc<Notify>) {
-    let agent: ureq::Agent = ureq::Agent::config_builder()
-        .timeout_global(Some(REQUEST_TIMEOUT))
-        .max_redirects(0)
-        .proxy(None)
-        .build()
-        .into();
+    let dispatcher = Dispatcher::new(targets);
+
     loop {
-        match deliver_one(&database, &targets, &agent).await {
-            Ok(true) => {}
-            Ok(false) => {
+        match take(&dispatcher, |waiting| claim(&database, waiting)).await {
+            Ok(Some((claimed, started))) => {
+                tokio::spawn(settle(database.clone(), dispatcher.clone(), claimed, started));
+            }
+            Ok(None) => {
                 tokio::select! {
                     _ = outbox.notified() => {}
+                    _ = dispatcher.settled.notified() => {}
                     _ = tokio::time::sleep(Duration::from_millis(350)) => {}
                 }
             }
@@ -110,57 +309,281 @@ pub(super) async fn deliver(database: Pool, targets: Targets, outbox: Arc<Notify
     }
 }
 
-async fn deliver_one(
+/// Claims the next notice whose project is not in `waiting`.
+async fn claim(
     database: &Pool,
-    targets: &Targets,
-    agent: &ureq::Agent,
-) -> Result<bool, Box<dyn std::error::Error + Send + Sync>> {
+    waiting: Vec<String>,
+) -> Result<Option<Claimed>, Box<dyn std::error::Error + Send + Sync>> {
     let client = database.get().await?;
     let lease = REQUEST_TIMEOUT.as_secs_f64() + 5.0;
-    let Some(row) = client.query_opt(
+    let row = client.query_opt(
         "WITH next AS (
              SELECT id FROM pressjet_jobs WHERE webhook_state IN ('queued','sending')
-               AND webhook_ready_at <= clock_timestamp()
+               AND webhook_ready_at <= clock_timestamp() AND project <> ALL($2::text[])
              ORDER BY webhook_ready_at, id LIMIT 1 FOR UPDATE SKIP LOCKED
          ) UPDATE pressjet_jobs j SET webhook_state = 'sending', webhook_attempts = webhook_attempts + 1,
              webhook_ready_at = clock_timestamp() + make_interval(secs => $1)
          FROM next WHERE j.id = next.id
          RETURNING j.id, j.project, j.state, j.webhook_attempts",
-        &[&lease],
-    ).await? else { return Ok(false) };
-    let id: String = row.get("id");
-    let project: &str = row.get("project");
-    let state: String = row.get("state");
-    let attempts: i32 = row.get("webhook_attempts");
-    drop(client);
+        &[&lease, &waiting],
+    ).await?;
 
-    let delivered = if attempts <= MAX_ATTEMPTS && targets.contains(project) {
-        let target_project = project.to_owned();
-        let targets = targets.clone();
-        let agent = agent.clone();
-        let id = id.clone();
-        tokio::task::spawn_blocking(move || send(&agent, &targets.0[&target_project], &id, &state))
-            .await?
-    } else {
-        false
+    Ok(row.map(|row| Claimed {
+        id: row.get("id"),
+        project: row.get("project"),
+        state: row.get("state"),
+        attempts: row.get("webhook_attempts"),
+    }))
+}
+
+/// Waits for a taken notice and records the outcome on its row.
+async fn settle(database: Pool, dispatcher: Arc<Dispatcher>, claimed: Claimed, started: Started) {
+    let Claimed { id, project, attempts, .. } = claimed;
+    let delivered = match started {
+        Started::Sending(handle) => handle.await.unwrap_or(false),
+        Started::NotSent => false,
+        Started::Busy => {
+            // Back to the outbox, ready now, with the attempt the claim counted given back.
+            let result = async {
+                database
+                    .get()
+                    .await?
+                    .execute(
+                        "UPDATE pressjet_jobs SET webhook_state = 'queued',
+                         webhook_attempts = webhook_attempts - 1, webhook_ready_at = clock_timestamp()
+                     WHERE id = $1 AND webhook_attempts = $2 AND webhook_state = 'sending'",
+                        &[&id, &attempts],
+                    )
+                    .await?;
+                Ok::<_, Box<dyn std::error::Error + Send + Sync>>(())
+            }
+            .await;
+
+            if let Err(error) = result {
+                eprintln!("PressJet webhook delivery: {error}");
+            }
+
+            return;
+        }
     };
     let (state, delay) = if delivered {
         ("delivered", 0.0)
-    } else if attempts >= MAX_ATTEMPTS || !targets.contains(project) {
+    } else if attempts >= MAX_ATTEMPTS || !dispatcher.targets.contains(&project) {
         ("failed", 0.0)
     } else {
         let jitter = f64::from(id.as_bytes()[0] % 13) / 10.0;
         ("queued", 2_f64.powi(attempts) + jitter)
     };
-    database
-        .get()
-        .await?
-        .execute(
-            "UPDATE pressjet_jobs SET webhook_state = $3,
-             webhook_ready_at = clock_timestamp() + make_interval(secs => $4)
-         WHERE id = $1 AND webhook_attempts = $2 AND webhook_state = 'sending'",
-            &[&id, &attempts, &state, &delay],
-        )
-        .await?;
-    Ok(true)
+    let result = async {
+        database
+            .get()
+            .await?
+            .execute(
+                "UPDATE pressjet_jobs SET webhook_state = $3,
+                 webhook_ready_at = clock_timestamp() + make_interval(secs => $4)
+             WHERE id = $1 AND webhook_attempts = $2 AND webhook_state = 'sending'",
+                &[&id, &attempts, &state, &delay],
+            )
+            .await?;
+        Ok::<_, Box<dyn std::error::Error + Send + Sync>>(())
+    }
+    .await;
+
+    if let Err(error) = result {
+        eprintln!("PressJet webhook delivery: {error}");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+
+    /// A receiver on a local port that answers every notice with `status`, or never answers
+    /// when `status` is `None`. The count says how many notices reached it.
+    fn receiver(status: Option<u16>) -> (Url, Arc<std::sync::atomic::AtomicUsize>) {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = Url::parse(&format!("http://{}/hook", listener.local_addr().unwrap())).unwrap();
+        let count = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let seen = count.clone();
+
+        std::thread::spawn(move || {
+            let mut held = Vec::new();
+
+            for stream in listener.incoming() {
+                let Ok(mut stream) = stream else { continue };
+                let mut request = Vec::new();
+                let mut byte = [0];
+
+                while !request.ends_with(b"\r\n\r\n") && stream.read(&mut byte).unwrap_or(0) == 1 {
+                    request.push(byte[0]);
+                }
+
+                // Read the body too: closing with unread bytes resets the connection, and the
+                // sender could see the reset before the answer.
+                let length = String::from_utf8_lossy(&request)
+                    .lines()
+                    .find_map(|line| {
+                        let (name, value) = line.split_once(':')?;
+                        name.eq_ignore_ascii_case("content-length")
+                            .then(|| value.trim().parse::<u64>().ok())?
+                    })
+                    .unwrap_or(0);
+                let _ = std::io::copy(&mut (&mut stream).take(length), &mut std::io::sink());
+
+                seen.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+
+                match status {
+                    Some(status) => {
+                        let _ = write!(
+                            stream,
+                            "HTTP/1.1 {status} X\r\ncontent-length: 0\r\nconnection: close\r\n\r\n"
+                        );
+                    }
+                    None => held.push(stream),
+                }
+            }
+        });
+
+        (url, count)
+    }
+
+    fn sending(started: Started) -> JoinHandle<bool> {
+        match started {
+            Started::Sending(handle) => handle,
+            _ => panic!("the notice was not sent"),
+        }
+    }
+
+    fn dispatcher(receivers: &[(&str, &Url)]) -> Arc<Dispatcher> {
+        let targets = receivers
+            .iter()
+            .map(|(project, url)| (project.to_string(), Target::new((*url).clone(), vec![7; 32])))
+            .collect();
+
+        Dispatcher::new(Targets(Arc::new(targets)))
+    }
+
+    #[tokio::test]
+    async fn a_stalled_webhook_target_does_not_delay_another_project() {
+        let (stalled, _) = receiver(None);
+        let (prompt, _) = receiver(Some(204));
+        let dispatcher = dispatcher(&[("stalled", &stalled), ("prompt", &prompt)]);
+        let wait = Duration::from_secs(2);
+
+        let slot = dispatcher.slot().await;
+        let held = sending(dispatcher.start(slot, "stalled", "first".into(), "succeeded".into()));
+
+        // The other project's notice goes out at once and is accepted.
+        let slot = tokio::time::timeout(wait, dispatcher.slot()).await.expect("a free slot");
+        let other = sending(dispatcher.start(slot, "prompt", "second".into(), "succeeded".into()));
+
+        assert!(tokio::time::timeout(wait, other).await.expect("an answer").unwrap());
+        assert!(!held.is_finished());
+
+        // The stalled receiver takes no second notice while its first is in flight.
+        assert_eq!(dispatcher.waiting(Instant::now()), ["stalled"]);
+
+        let slot = dispatcher.slot().await;
+
+        let third = dispatcher.start(slot, "stalled", "third".into(), "succeeded".into());
+
+        assert!(matches!(third, Started::Busy));
+    }
+
+    #[tokio::test]
+    async fn a_receiver_that_keeps_failing_rests_while_others_are_served() {
+        let (failing, reached) = receiver(Some(500));
+        let (prompt, _) = receiver(Some(200));
+        let dispatcher = dispatcher(&[("failing", &failing), ("prompt", &prompt)]);
+
+        for attempt in 0..FAILURES_BEFORE_REST {
+            let slot = dispatcher.slot().await;
+            let sent = dispatcher.start(slot, "failing", format!("job-{attempt}"), "failed".into());
+
+            assert!(!sending(sent).await.unwrap());
+        }
+
+        // The receiver rests: its notices wait, and nothing more is sent to it until the rest
+        // is over.
+        let now = Instant::now();
+
+        assert_eq!(dispatcher.waiting(now), ["failing"]);
+        let rested = dispatcher.start(dispatcher.slot().await, "failing", "6".into(), "x".into());
+
+        assert!(matches!(rested, Started::Busy));
+        assert_eq!(reached.load(std::sync::atomic::Ordering::SeqCst), 5);
+        assert!(dispatcher.waiting(now + REST + Duration::from_secs(1)).is_empty());
+
+        // Another receiver is served meanwhile.
+        let slot = dispatcher.slot().await;
+
+        let other = dispatcher.start(slot, "prompt", "7".into(), "succeeded".into());
+
+        assert!(sending(other).await.unwrap());
+
+        // A success after the rest clears the count.
+        dispatcher.settle(&failing.origin().ascii_serialization(), true, now);
+        assert!(dispatcher.waiting(now).is_empty());
+    }
+
+    #[tokio::test]
+    async fn at_most_eight_notices_are_in_flight() {
+        let urls: Vec<(String, Url)> =
+            (0..9).map(|index| (format!("p{index}"), receiver(None).0)).collect();
+        let targets: Vec<(&str, &Url)> =
+            urls.iter().map(|(project, url)| (project.as_str(), url)).collect();
+        let dispatcher = dispatcher(&targets);
+        let mut held = Vec::new();
+
+        for (project, _) in &urls[..8] {
+            let slot = dispatcher.slot().await;
+
+            held.push(sending(dispatcher.start(slot, project, "job".into(), "succeeded".into())));
+        }
+
+        assert!(
+            tokio::time::timeout(Duration::from_millis(200), dispatcher.slot()).await.is_err(),
+            "a ninth notice waits for a slot"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_receiver_is_taken_before_the_next_notice_is_claimed() {
+        let (stalled, reached) = receiver(None);
+        let dispatcher = dispatcher(&[("burst", &stalled)]);
+        let notice = |id: &str| Claimed {
+            id: id.into(),
+            project: "burst".into(),
+            state: "succeeded".into(),
+            attempts: 1,
+        };
+        // Two notices for one receiver ready at once, claimed as the query does: none whose
+        // project is waiting for its receiver.
+        let outbox = Mutex::new(vec![notice("first"), notice("second")]);
+        let claim = |waiting: Vec<String>| {
+            let mut outbox = outbox.lock().unwrap();
+            let next = outbox.iter().position(|notice| !waiting.contains(&notice.project));
+
+            std::future::ready(Ok::<_, ()>(next.map(|index| outbox.remove(index))))
+        };
+
+        let (first, started) = take(&dispatcher, claim).await.unwrap().expect("a notice");
+
+        assert_eq!(first.id, "first");
+        assert!(matches!(started, Started::Sending(_)));
+
+        // Without anything else running in between, the second notice stays in the outbox
+        // rather than being claimed for a receiver that is busy.
+        assert!(take(&dispatcher, claim).await.unwrap().is_none());
+        assert_eq!(outbox.lock().unwrap().len(), 1);
+
+        let deadline = Instant::now() + Duration::from_secs(2);
+
+        while reached.load(std::sync::atomic::Ordering::SeqCst) == 0 && Instant::now() < deadline {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        assert_eq!(reached.load(std::sync::atomic::Ordering::SeqCst), 1);
+    }
 }

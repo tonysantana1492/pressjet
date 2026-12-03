@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Mixed fonts on one line</title>
+<style>
+@page { size: A4; margin: 20mm 18mm; }
+body { font-family: "Liberation Serif", serif; font-size: 12pt; line-height: 1.4; }
+.sans { font-family: Archivo, sans-serif; }
+.mono { font-family: "Liberation Mono", monospace; font-size: 10pt; }
+.dj { font-family: "DejaVu Sans", sans-serif; font-size: 9pt; }
+.big { font-size: 24pt; }
+.small { font-size: 7pt; }
+sup, sub { font-size: 8pt; }
+p { margin: 0 0 10pt; }
+.box { border: 0.5pt solid #999; padding: 4pt; margin-bottom: 10pt; }
+</style></head><body>
+<p>Serif text with <span class="sans">Archivo words</span>, a <span class="mono">monospace run</span> and <span class="dj">DejaVu Sans glyphs</span> sharing one baseline.</p>
+<p>Sizes change: <span class="small">tiny</span> normal <span class="big">Large</span> normal <span class="small">tiny</span> again, and <b>bold</b>, <i>italic</i>, <b><i>bold italic</i></b>.</p>
+<p>Scripts: H<sub>2</sub>O and E = mc<sup>2</sup> inside <span class="sans">Archivo x<sup>10</sup></span>.</p>
+<div class="box"><span class="big sans">Heading</span> <span class="small">beside small</span> <span class="mono">code()</span><br>second line <span class="dj">with a taller font here</span> and more text so the line height is set by the tallest box.</div>
+<p style="line-height: 2">Double-spaced line with <span class="big">a large run</span> and <span class="mono">mono</span> to check how the strut combines.</p>
+<p style="vertical-align: baseline">Inline <span style="vertical-align: super; font-size: 8pt">super</span> <span style="vertical-align: sub; font-size: 8pt">sub</span> <span style="vertical-align: middle">middle</span> <span style="vertical-align: top; font-size: 8pt">top</span> end.</p>
+</body></html>

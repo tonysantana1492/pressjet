@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Auto-width table</title>
+<style>
+@page { size: A4; margin: 20mm 18mm; }
+body { font-family: Archivo, sans-serif; font-size: 10pt; color: #111; }
+h1 { font-size: 16pt; margin: 0 0 8pt; }
+table { border-collapse: collapse; margin-bottom: 14pt; }
+th, td { border: 0.5pt solid #777; padding: 4pt 6pt; text-align: left; }
+th { background: #e8e8e8; }
+.full { width: 100%; }
+.num { text-align: right; }
+</style></head><body>
+<h1>Tables sized by their content</h1>
+<table>
+<tr><th>Code</th><th>Description</th><th class="num">Amount</th></tr>
+<tr><td>A1</td><td>Short</td><td class="num">1.00</td></tr>
+<tr><td>BX-20044</td><td>A considerably longer description that decides the width of its column</td><td class="num">1,204.50</td></tr>
+<tr><td>C</td><td>Medium length text</td><td class="num">88.10</td></tr>
+</table>
+<table class="full">
+<tr><th>Region</th><th>Carrier</th><th>Notes</th><th class="num">Total</th></tr>
+<tr><td>North</td><td>Union Freight</td><td>Palletised, delivered to the loading dock before nine in the morning</td><td class="num">4,310.00</td></tr>
+<tr><td>South-East</td><td>Rapid</td><td>None</td><td class="num">12.75</td></tr>
+<tr><td>West</td><td>Pacific Lines and Partners</td><td>Two attempts</td><td class="num">930.40</td></tr>
+</table>
+<table style="width: 60%">
+<tr><td style="width: 30%">Fixed share</td><td>Takes the remaining space of the table</td><td style="width: 50pt">50pt</td></tr>
+</table>
+</body></html>

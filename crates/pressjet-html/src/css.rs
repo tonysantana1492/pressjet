@@ -76,14 +76,22 @@ impl Declared {
         Self { value, pending: None, user_agent: None, rank }
     }
 
-    pub fn resolved(&self, name: &str, variables: &Variables<'_>) -> Option<Cow<'_, str>> {
+    /// The value with its `var()` references replaced, each resolution made once per scope and
+    /// text (see [`Resolutions`]).
+    pub fn resolved(
+        &self,
+        name: &str,
+        variables: &Variables<'_>,
+        resolutions: &mut Resolutions,
+        budget: &mut StyleBudget,
+    ) -> Option<Cow<'_, str>> {
         let value = if let Some(pending) = &self.pending {
-            let value = variables.resolve(&pending.value)?;
+            let value = variables.resolve_once(&pending.value, resolutions, budget)?;
             expand(&pending.name, &value)
                 .into_iter()
                 .find_map(|(key, value)| (key == name).then_some(Cow::Owned(value)))?
         } else if self.value.contains("var(") {
-            Cow::Owned(variables.resolve(&self.value)?)
+            Cow::Owned(variables.resolve_once(&self.value, resolutions, budget)?)
         } else {
             Cow::Borrowed(self.value.as_str())
         };
@@ -97,6 +105,12 @@ impl Declared {
         }
     }
 }
+
+/// `var()` resolutions already made, by scope and text. A scope is keyed by its address, which is
+/// sound because every scope whose address keys the map lives as long as the map: both are made
+/// and dropped together by one style computation, which keeps every scope it creates.
+#[derive(Default)]
+pub struct Resolutions(HashMap<(usize, String), Option<String>>);
 
 /// Custom properties inherit the value they have where defined. Scopes without a local
 /// declaration share their parent's scope without copying the page's style tokens.
@@ -123,6 +137,36 @@ impl<'a> Variables<'a> {
         }
         let mut budget = 128;
         Self::substitute(self.0.as_deref(), value, &mut Vec::new(), &mut budget, &mut None)
+    }
+
+    /// [`Variables::resolve`], made once per scope and text: elements that share a scope (all
+    /// that declare no custom property of their own) share the resolution, failed ones included.
+    /// A resolution kept is charged to the budget. The scope is keyed by its address, so this
+    /// scope must outlive `resolutions` (see [`Resolutions`]).
+    pub fn resolve_once(
+        &self,
+        value: &str,
+        resolutions: &mut Resolutions,
+        budget: &mut StyleBudget,
+    ) -> Option<String> {
+        let scope = self.0.as_ref().map_or(0, |scope| Rc::as_ptr(scope) as usize);
+        let key = (scope, value.to_owned());
+
+        if let Some(resolved) = resolutions.0.get(&key) {
+            return resolved.clone();
+        }
+
+        crate::work::add(1);
+        let mut resolved = self.resolve(value);
+
+        if let Some(resolved) = &mut resolved {
+            resolved.shrink_to_fit();
+        }
+        budget.charge(
+            PROPERTY_COST + value.len() + resolved.as_ref().map_or(0, |resolved| resolved.len()),
+        );
+        resolutions.0.insert(key, resolved.clone());
+        resolved
     }
 
     fn substitute<'b>(
@@ -244,10 +288,74 @@ fn variable_arguments(value: &str) -> Option<(&str, Option<&str>, usize)> {
     None
 }
 
-fn declare(declared: &mut HashMap<String, Declared>, name: &str, value: &str, rank: Rank) {
+/// What the styles of a document may hold: every property declared on or computed for an element,
+/// every marker attribute a structural pseudo-class adds and every `var()` resolution kept costs
+/// [`PROPERTY_COST`] bytes plus the bytes of its name and value. The cost stands for the memory a
+/// property takes through the compiler (the declared and computed maps and the native style it
+/// becomes).
+pub struct StyleBudget {
+    remaining: usize,
+    spent: bool,
+}
+
+/// The cost of one property beyond the bytes of its name and value: measured at 200 to 250 bytes
+/// for a declared or computed property (map entry, strings and the native style it becomes).
+pub const PROPERTY_COST: usize = 256;
+
+/// The style bytes a document may hold per native node the caller allows: 320 MB at the server's
+/// default of 20 000 nodes. With it, the compiler peaked at 390 MiB or less on the shapes
+/// measured (repeated elements with large rule sets, inline styles, generated content, custom
+/// properties, structural pseudo-classes); documents measured use 3.7 to 11.3 KB per native node.
+pub const STYLE_BYTES_PER_NODE: usize = 16_000;
+
+/// The style bytes of a document at the highest node limit any renderer configuration accepts,
+/// or as many as `usize` holds where it is narrower (32-bit targets).
+pub const MAXIMUM_STYLE_BYTES: usize = {
+    let bytes = crate::dom::MAXIMUM_ELEMENTS as u64 * STYLE_BYTES_PER_NODE as u64;
+
+    if bytes > usize::MAX as u64 { usize::MAX } else { bytes as usize }
+};
+
+/// The style budget of a document limited to `maximum_nodes` native nodes.
+pub fn style_budget(maximum_nodes: usize) -> usize {
+    maximum_nodes.saturating_mul(STYLE_BYTES_PER_NODE).min(MAXIMUM_STYLE_BYTES)
+}
+
+impl StyleBudget {
+    pub fn new(bytes: usize) -> Self {
+        Self { remaining: bytes, spent: false }
+    }
+
+    /// Takes `bytes` from the budget; once it runs out, [`StyleBudget::spent`] is true.
+    pub fn charge(&mut self, bytes: usize) {
+        match self.remaining.checked_sub(bytes) {
+            Some(remaining) => self.remaining = remaining,
+            None => {
+                self.remaining = 0;
+                self.spent = true;
+            }
+        }
+    }
+
+    pub fn spent(&self) -> bool {
+        self.spent
+    }
+}
+
+fn declare(
+    declared: &mut HashMap<String, Declared>,
+    name: &str,
+    value: &str,
+    rank: Rank,
+    budget: &mut StyleBudget,
+) {
     let name = if name.starts_with("--") { name.to_owned() } else { name.to_ascii_lowercase() };
     let pending = (!name.starts_with("--") && value.contains("var("))
         .then(|| Rc::new(Pending { name: name.clone(), value: value.to_owned() }));
+
+    if pending.is_some() {
+        budget.charge(name.len() + value.len());
+    }
     // These shorthands need a representative value to enumerate every affected longhand.
     let expansion = match (&pending, name.as_str()) {
         (Some(_), "font") => "italic bold 1pt/1 serif",
@@ -259,6 +367,8 @@ fn declare(declared: &mut HashMap<String, Declared>, name: &str, value: &str, ra
         next.pending = pending.clone();
         if let Some(existing) = declared.get_mut(&name) {
             if existing.rank <= rank {
+                // The value it replaces may stay as the user-agent value, so it is not given back.
+                budget.charge(next.value.len());
                 if rank.1 != 0 {
                     next.user_agent = if existing.rank.1 == 0 {
                         Some(std::mem::take(&mut existing.value))
@@ -269,6 +379,7 @@ fn declare(declared: &mut HashMap<String, Declared>, name: &str, value: &str, ra
                 *existing = next;
             }
         } else {
+            budget.charge(PROPERTY_COST + name.len() + next.value.len());
             declared.insert(name, next);
         }
     }
@@ -1116,13 +1227,15 @@ impl Element for CandidateProbe<'_, '_> {
     }
 }
 
-/// Applies a style sheet: `declared[index]` gets each longhand set on that element.
+/// Applies a style sheet: `declared[index]` gets each longhand set on that element. Stops once
+/// the budget is spent.
 pub fn cascade(
     sheet: &StyleSheet<'_>,
     origin: u8,
     index: &ElementIndex<'_>,
     declared: &mut [HashMap<String, Declared>],
     order: &mut usize,
+    budget: &mut StyleBudget,
 ) {
     for rule in &sheet.rules {
         let specificity = rule.selector.specificity();
@@ -1136,27 +1249,81 @@ pub fn cascade(
                 *order += 1;
 
                 let rank = (declaration.important, origin, specificity, *order);
-                declare(&mut declared[i], declaration.name, declaration.value.trim(), rank);
+                declare(&mut declared[i], declaration.name, declaration.value.trim(), rank, budget);
+            }
+
+            if budget.spent() {
+                return;
             }
         }
     }
 }
 
 /// Applies an element's `style` attribute, which outranks every rule but an important one.
-pub fn inline(text: &str, declared: &mut HashMap<String, Declared>, order: &mut usize) {
+pub fn inline(
+    text: &str,
+    declared: &mut HashMap<String, Declared>,
+    order: &mut usize,
+    budget: &mut StyleBudget,
+) {
     for (name, value) in declarations(text) {
         let (value, important) = importance(&value);
 
         *order += 1;
 
         let rank = (important, 2, [255, 255, 255], *order);
-        declare(declared, &name, value, rank);
+        declare(declared, &name, value, rank, budget);
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{ElementIndex, Matched, expand};
+    use std::collections::HashMap;
+
+    use super::{Declared, ElementIndex, Matched, Resolutions, StyleBudget, Variables, expand};
+
+    #[test]
+    fn the_style_budget_fits_the_pointer_width() {
+        #[cfg(target_pointer_width = "64")]
+        assert_eq!(super::MAXIMUM_STYLE_BYTES, 8_000_000_000);
+        #[cfg(target_pointer_width = "32")]
+        assert_eq!(super::MAXIMUM_STYLE_BYTES, usize::MAX);
+
+        assert_eq!(super::style_budget(20_000), 320_000_000);
+        assert_eq!(super::style_budget(usize::MAX), super::MAXIMUM_STYLE_BYTES);
+    }
+
+    #[test]
+    fn each_variable_reference_is_resolved_once_per_scope() {
+        let declare = |value: &str| {
+            HashMap::from([(
+                "--x".to_owned(),
+                Declared::new(value.to_owned(), (false, 1, [0; 3], 0)),
+            )])
+        };
+        let (root, other, none) = (declare("red"), declare("blue"), HashMap::new());
+        let root = Variables::default().with(&root);
+        let other = root.with(&other);
+        let inherited = root.with(&none);
+        let mut resolutions = Resolutions::default();
+        let mut budget = StyleBudget::new(usize::MAX);
+        let mut resolve = |scope: &Variables<'_>, text: &str| {
+            scope.resolve_once(text, &mut resolutions, &mut budget)
+        };
+
+        crate::work::take();
+        // Elements without custom properties of their own share their parent's scope.
+        for _ in 0..1_000 {
+            assert_eq!(resolve(&root, "var(--x)").as_deref(), Some("red"));
+            assert_eq!(resolve(&inherited, "var(--x)").as_deref(), Some("red"));
+            assert_eq!(resolve(&other, "var(--x)").as_deref(), Some("blue"));
+            assert_eq!(resolve(&root, "var(--x) solid").as_deref(), Some("red solid"));
+            assert_eq!(resolve(&root, "var(--missing)"), None);
+        }
+
+        // Four distinct (scope, text) pairs, one of them failing, each resolved once.
+        assert_eq!(crate::work::take(), 4);
+    }
 
     #[test]
     fn font_shorthand_only_expands_valid_declarations() {
@@ -1184,7 +1351,9 @@ mod tests {
         let (elements, _) = crate::dom::parse(
             "<main id='doc'><p class='note note active'>A</p><p id='same' class='note' lang='en'>B</p>
              <section id='same'><p data-pj-n0='' class='summary'>C</p></section></main>",
-        );
+            crate::dom::MAXIMUM_ELEMENTS,
+        )
+        .expect("shallow markup");
         let index = ElementIndex::new(&elements);
 
         for source in [

@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Margin boxes</title>
+<style>
+@page {
+  size: A4; margin: 25mm 18mm 22mm;
+  @top-left { content: "Pressjet fidelity"; font-family: Archivo, sans-serif; font-size: 8pt; color: #555; }
+  @top-center { content: string(chapter); font-family: Archivo, sans-serif; font-size: 8pt; }
+  @top-right { content: element(running); }
+  @bottom-center { content: "Page " counter(page) " of " counter(pages); font-family: "Liberation Sans", sans-serif; font-size: 8pt; }
+  @bottom-right { content: "Confidential"; font-size: 8pt; color: #a00; }
+}
+@page :first { @top-left { content: "First page"; } }
+body { font-family: "Liberation Serif", serif; font-size: 11pt; line-height: 1.4; }
+.run { position: running(running); font-family: Archivo, sans-serif; font-size: 8pt; font-weight: 700; }
+h1 { string-set: chapter content(); font-size: 15pt; }
+p { margin: 0 0 8pt; text-align: justify; }
+.brk { break-before: page; }
+</style></head><body>
+<div class="run">Header element</div>
+<h1>Chapter one</h1>
+<p>Text on the first page. Margin boxes carry static text, counters and a running element, and they repeat on every page of the document.</p>
+<p>More filler text so that the body has some weight: the quick brown fox jumps over the lazy dog, and a dozen liquor jugs are boxed with five quacking zephyrs.</p>
+<h1 class="brk">Chapter two</h1>
+<p>The second page shows the string set by the heading in the top-centre box.</p>
+<h1 class="brk">Chapter three</h1>
+<p>The third page.</p>
+</body></html>

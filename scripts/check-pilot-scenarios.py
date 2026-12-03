@@ -206,10 +206,12 @@ def two_signers_accept(pilot, binary):
     for signer, name, receipt in ((0, "Ana Núñez", one), (1, "Luis García", two)):
         raw = receipt["raw"]
         assert re.search(r"\.\d{6}Z$", raw["acceptedAt"]), raw
-        assert raw["ipAddressSource"] == "connection" and raw["consent"] == CONSENT, raw
+        # A loopback connection without a trusted proxy has no address of its own to record.
+        assert raw["ipAddress"] is None and raw["ipAddressSource"] == "unavailable", raw
+        assert raw["consent"] == CONSENT, raw
         assert raw["name"] == name and stored[signer]["decision"] == raw, (raw, stored[signer])
     pilot.steps.append({"step": "receipt shape", "receiptKeys": sorted(one["raw"]),
-                        "acceptedAtMicroseconds": True, "ipAddressSource": "connection",
+                        "acceptedAtMicroseconds": True, "ipAddressSource": "unavailable",
                         "consentIsTheText": True, "receiptsStoredAsReturned": True})
     worker_env = pilot.env | {"PRESSJET_SIGNING_P12_BASE64": pilot.certificate,
                               "PRESSJET_SIGNING_P12_PASSPHRASE": "local-fixture"}
@@ -633,6 +635,9 @@ def run(binary, database, container, directory):
     contents = {name.removesuffix(".template.json"): (templates / name).read_bytes()
                 for name in os.listdir(templates)}
     env, first, second = native.environment(directory, database)
+    # The scenarios send hundreds of requests from one address in a few seconds; the pilot's
+    # per-address and per-credential rate limit is raised so it does not answer them instead.
+    env |= {"PRESSJET_SIGNING_RATE_LIMIT_PER_MINUTE": "1000000"}
     certificate = native.identity(directory)
     baseline = {}
     with native.process(binary, "serve", env, directory) as url:

@@ -125,6 +125,67 @@ jobs:
             --verapdf verapdf/cli@sha256:3252b49319482369382ab44bcc661d5f7ac6f14d0d5d84a62df2d89b936c28c0 \
             >> "$GITHUB_STEP_SUMMARY"
 
+  fidelity:
+    name: Visual equivalence and Chromium ratchet
+    runs-on: ubuntu-24.04
+    needs: binary
+    env:
+      FIDELITY_OUT: ${{ github.workspace }}/target/fidelity
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: pressjet-binary
+      - name: List the baseline commits named in golden.json
+        id: baselines
+        run: |
+          commits=$(python3 -c 'import json; print(" ".join(sorted({f["baseline"] for f in json.load(open("bench/fidelity/golden.json"))["fixtures"].values()})))')
+          echo "commits=$commits" >> "$GITHUB_OUTPUT"
+          echo "key=$(echo "$commits" | tr ' ' '-')" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: target/fidelity/bin
+          key: fidelity-baselines-${{ steps.baselines.outputs.key }}
+      - name: Build the baseline binaries that are not cached
+        env:
+          COMMITS: ${{ steps.baselines.outputs.commits }}
+        run: |
+          for commit in $COMMITS; do
+            python3 bench/fidelity/golden.py baseline "$commit"
+          done
+      - name: Gate A, same bytes or same look as the baseline
+        run: |
+          chmod +x pressjet
+          status=0
+          bench/fidelity/run.sh bench/fidelity/golden.py check ./pressjet --require visual \
+            > "$RUNNER_TEMP/gate-a.txt" 2>&1 || status=$?
+          { echo '### Gate A: visual equivalence'; echo '```'; cat "$RUNNER_TEMP/gate-a.txt"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          cat "$RUNNER_TEMP/gate-a.txt"
+          exit "$status"
+      - name: Gate B, no further from Chromium
+        if: ${{ !cancelled() }}
+        run: |
+          chmod +x pressjet
+          status=0
+          bench/fidelity/run.sh bench/fidelity/chromium.py check ./pressjet \
+            > "$RUNNER_TEMP/gate-b.txt" 2>&1 || status=$?
+          { echo '### Gate B: Chromium ratchet'; echo '```'; cat "$RUNNER_TEMP/gate-b.txt"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          cat "$RUNNER_TEMP/gate-b.txt"
+          exit "$status"
+      - name: Upload the review images
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: fidelity-diffs
+          path: |
+            ${{ env.FIDELITY_OUT }}/*-diff.png
+            ${{ env.FIDELITY_OUT }}/*-chromium.png
+          if-no-files-found: ignore
+          retention-days: 7
+
   barcodes:
     name: Barcodes and verification stamps read back by zxing-cpp
     runs-on: ubuntu-24.04

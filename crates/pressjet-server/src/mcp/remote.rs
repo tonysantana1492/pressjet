@@ -47,11 +47,18 @@ pub(crate) fn run(
         Operation::Merge => {
             pressjet_engine::merge_documents(&files.into_values().collect::<Vec<_>>(), limits)
         }
-        Operation::Sign => pressjet_engine::sign_pdf(
-            files.get("00").ok_or("Missing PDF")?,
-            args.get("signature"),
-            signer.ok_or("No signing certificate")?,
-        ),
+        Operation::Sign => {
+            if let Some(signature) =
+                args.get_mut("signature").filter(|signature| signature.is_object())
+            {
+                crate::worker::stamp_signature(signature)?;
+            }
+            pressjet_engine::sign_pdf(
+                files.get("00").ok_or("Missing PDF")?,
+                args.get("signature"),
+                signer.ok_or("No signing certificate")?,
+            )
+        }
         Operation::Preview => {
             let (first, count, scale) = tools::preview_options(&args)?;
             let preview = pressjet_engine::preview_pdf_pages(

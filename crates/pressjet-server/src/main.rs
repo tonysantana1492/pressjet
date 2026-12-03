@@ -80,10 +80,12 @@ Usage:
   pressjet template check <template> <data>          Check a v1 template against JSON data
   pressjet template render <template> <data> <pdf>   Write a PDF from a v1 template
   pressjet dev <source> --data <data>               Preview a local template while editing
-  pressjet redact plan <input.pdf> <selectors.json> <plan.json>
-  pressjet redact preview <input.pdf> <plan.json> <preview.pdf>
-  pressjet redact apply <input.pdf> <plan.json> <output.pdf>
-  pressjet redact batch <manifest.json>
+  pressjet redact plan <input.pdf> <selectors.json> <plan.json> [--plan-key-file <key>]
+  pressjet redact preview <input.pdf> <plan.json> <preview.pdf> [--plan-key-file <key>]
+  pressjet redact apply <input.pdf> <plan.json> <output.pdf> [--plan-key-file <key>]
+  pressjet redact batch <manifest.json> [--plan-key-file <key>]
+      --plan-key-file <file>        32 to 1024 secret bytes that issue and check plans
+                                    (default: ~/.config/pressjet/redaction-plan.key)
   pressjet redact <input.pdf> <rectangles.json> <output.pdf>
   pressjet form flatten <input.pdf> <output.pdf>  Paint an unsigned form into static page content
   pressjet compile <file.html>      Print the native document an HTML file compiles to
@@ -94,6 +96,7 @@ Usage:
   pressjet verify <code> [options]  Read a scanned verification code; exit 1 when it does not hold
       --document <file>             The source document, to check it is the one the code names
       --key <public key>            The public key to check the signature with
+      --key-scope <16 hex digits>   Accept only codes issued for this API key scope
       --id <name>                   The key's name in logs and limits (default: key)
       --publishable                 A browser key limited to allowed origins
   pressjet healthcheck              Exit 0 when the local server answers its health check
@@ -105,7 +108,8 @@ must print the document as JSON. A render file is either a document (a node of t
 or JPEG file, relative to the document. `check` exits 1 when the report has errors.
 
 Local render, check, template, dev and redact commands read PRESSJET_MAX_PIXELS
-(default 24000000, range 1 to 200000000).
+(default 24000000, range 1 to 200000000). Redact commands stop after
+PRESSJET_REDACTION_TIMEOUT_MS (default 30000, range 100 to 600000).
 
 Documentation: https://github.com/tonysantana1492/pressjet";
 
@@ -149,6 +153,7 @@ fn main() {
         ["signing", mode @ ("serve" | "worker" | "mail")] => report(signing::command(mode)),
         ["template", args @ ..] => template::command(args),
         ["dev", args @ ..] => report(dev::command(args)),
+        [redaction::CHILD] => redaction::child(local_limits()),
         ["redact", arguments @ ..] => {
             report(local_limits().and_then(|limits| redaction::run(arguments, &limits)))
         }
@@ -774,9 +779,9 @@ fn new_verification_key() -> Result<(), String> {
 
 /// Reads a scanned verification code, with the source document to compare when given.
 fn verify(arguments: &[&str]) -> Result<bool, String> {
-    known_flags(arguments, &["--document", "--key"], &[])?;
+    known_flags(arguments, &["--document", "--key", "--key-scope"], &[])?;
 
-    let inputs = positional(arguments, &["--document", "--key"]);
+    let inputs = positional(arguments, &["--document", "--key", "--key-scope"]);
     let [code] = inputs.as_slice() else {
         return Err("verify needs the code's text; see pressjet --help".into());
     };
@@ -784,7 +789,19 @@ fn verify(arguments: &[&str]) -> Result<bool, String> {
         .map(|path| read_request(path, false))
         .transpose()?
         .and_then(|body| body.get("layout").cloned());
-    let answer = pressjet_engine::verify(code, option(arguments, &["--key"])?, document.as_ref());
+    let scope = option(arguments, &["--key-scope"])?;
+
+    if scope.is_some_and(|scope| scope.len() != 16 || !scope.bytes().all(|b| b.is_ascii_hexdigit()))
+    {
+        return Err("--key-scope is the 16 hexadecimal digits of a key scope".into());
+    }
+
+    let answer = pressjet_engine::verify_with_key_scope(
+        code,
+        option(arguments, &["--key"])?,
+        document.as_ref(),
+        scope,
+    );
 
     println!("{answer}");
 
@@ -934,8 +951,24 @@ async fn serve(config: Arc<Config>, keys: KeyRing) -> std::io::Result<()> {
         tokio::spawn(watch_keys(app.clone(), path.clone()));
     }
 
-    if matches!(config.authentication, Authentication::Disabled { .. }) {
+    let unauthenticated = matches!(config.authentication, Authentication::Disabled { .. });
+
+    if config.unauthenticated_signing() {
+        eprintln!(
+            "pressjet: authentication is disabled and PRESSJET_ALLOW_UNAUTHENTICATED_SIGNING lets \
+             every caller sign with the configured certificate; keep this server off public networks"
+        );
+    } else if unauthenticated {
         eprintln!("pressjet: authentication is disabled; keep this server off public networks");
+    }
+
+    // The key ring alone does not refuse the start, but it opens /v1/signing/* to every caller.
+    if unauthenticated && config.signing_keys.is_some() {
+        eprintln!(
+            "pressjet: authentication is disabled, so every caller may run the envelope signing \
+             operations under /v1/signing/* with the configured key ring; keep this server off \
+             public networks"
+        );
     }
 
     // With port 0 the system picks a free port; this line is how a test harness learns it.
@@ -947,8 +980,13 @@ async fn serve(config: Arc<Config>, keys: KeyRing) -> std::io::Result<()> {
 
     let limits = listener::Limits {
         maximum_connections: config.maximum_connections,
+        maximum_per_address: config.maximum_connections_per_address,
+        exempt: config.proxy_addresses.clone(),
+        first_byte_timeout: config.first_byte_timeout,
         header_timeout: config.header_timeout,
         write_timeout: config.write_timeout,
+        response_deadline: config.response_write,
+        minimum_write_rate: config.minimum_write_rate,
     };
 
     let router = server::router(app);

@@ -1,10 +1,14 @@
 //! The document as html5ever parses it, flattened into a list of elements.
 
+use std::borrow::Cow;
+use std::cell::{Cell, RefCell};
+use std::rc::Rc;
+
 use html5ever::serialize::{SerializeOpts, TraversalScope, serialize};
-use html5ever::tendril::TendrilSink;
-use html5ever::tree_builder::Quirks;
-use html5ever::{ParseOpts, parse_document};
-use markup5ever_rcdom::{Handle, NodeData, RcDom, SerializableHandle};
+use html5ever::tendril::{StrTendril, TendrilSink};
+use html5ever::tree_builder::{ElementFlags, NodeOrText, Quirks, QuirksMode, TreeSink};
+use html5ever::{Attribute, ExpandedName, ParseOpts, QualName, parse_document};
+use markup5ever_rcdom::{Handle, Node, NodeData, RcDom, SerializableHandle};
 
 /// A child of an element: another element, by index, or text.
 #[derive(Clone, Debug)]
@@ -38,75 +42,454 @@ impl Element {
     }
 }
 
-/// Parses HTML the way a browser does and lists its elements; element 0 is the document.
-pub fn parse(html: &str) -> (Vec<Element>, bool) {
-    let dom = parse_document(RcDom::default(), ParseOpts::default())
-        .from_utf8()
-        .read_from(&mut html.as_bytes());
-    let mut elements = vec![Element::default()];
-    let mut quirks = false;
+/// The deepest element nesting the compiler accepts, counting `<html>` as the first level.
+///
+/// The document is walked, styled and turned into a native layout level by level, so a bound on
+/// nesting keeps the work and the stack it uses proportional to the size of a reasonable page.
+pub const MAXIMUM_DEPTH: usize = 512;
 
-    if let Ok(dom) = dom {
-        quirks = dom.quirks_mode.get() == Quirks;
-        let children: Vec<Handle> = dom.document.children.borrow().clone();
+/// The most elements and comments the parser builds for one document, whatever the caller's node
+/// limit: the highest node budget any renderer configuration accepts.
+pub const MAXIMUM_ELEMENTS: usize = 500_000;
 
-        for child in children {
-            visit(&child, 0, &mut elements);
-        }
-    }
+/// How many elements and comments the parser may build per native node the caller allows. They
+/// are not native nodes: comments, plain wrappers, `<head>`, hidden elements, inline SVG content
+/// and spans merged into a run of text produce none. Measured as parser nodes per native node over
+/// the fidelity corpus and every HTML document in this repository: at most 2.86 (inline SVG
+/// fixture), then 2.09 (dev page) and 1.89 (signing page); printed documents 0.38 to 1.38. This is
+/// twice the most, rounded up. An SVG sprite fragment in the docs theme (5.3) is left out: it is a partial
+/// included in other pages, not a document anyone renders.
+pub const ELEMENTS_PER_NODE: usize = 6;
 
-    (elements, quirks)
+/// The elements and comments the parser may build for a document limited to `maximum_nodes`
+/// native nodes.
+pub fn element_limit(maximum_nodes: usize) -> usize {
+    maximum_nodes.saturating_mul(ELEMENTS_PER_NODE).min(MAXIMUM_ELEMENTS)
 }
 
-fn visit(handle: &Handle, parent: usize, elements: &mut Vec<Element>) {
-    match &handle.data {
-        NodeData::Text { contents } => {
-            let text = contents.borrow().to_string();
+/// Why the markup was refused before it became a list of elements.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Refusal {
+    /// The HTML nests elements beyond [`MAXIMUM_DEPTH`].
+    TooDeep,
+    /// The parser would create far more nodes than the size of the markup explains.
+    TooManyElements,
+    /// The HTML has more elements and comments than the document may have (see
+    /// [`element_limit`]).
+    PastElementLimit,
+}
 
-            elements[parent].children.push(Child::Text(text));
+/// The parser stops once its tree is this deep. The guard is only a little looser than
+/// [`MAXIMUM_DEPTH`] and stops work on markup that is past the real limit; the exact limit is
+/// checked while the elements are listed.
+///
+/// Note for a parser sink of our own: depth here is the depth of nodes already attached, and
+/// `<template>` contents start again at zero. What makes the tree builder slow is the number of
+/// open elements, so such a sink must count the parser's open-element stack itself.
+const PARSER_DEPTH_GUARD: usize = MAXIMUM_DEPTH + 64;
+
+/// How much markup the parser reads between checks of the guards. Small, so that the work one
+/// chunk can cause stays small.
+const PARSE_CHUNK: usize = 512;
+
+/// A node count a document of `bytes` bytes may reach: one node per three bytes, the densest
+/// markup that is not just repeated tags (`<p>`), plus a fixed allowance for the implied ones.
+fn node_budget(bytes: usize) -> usize {
+    bytes / 3 + 10_000
+}
+
+/// What made the parser stop, shared with the sink that notices it.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Stop {
+    No,
+    Deep,
+    Many,
+    Large,
+}
+
+/// Builds the tree with `RcDom`, measures how deep each node it attaches sits, and counts the
+/// nodes created, and reports when either guard trips so the caller can stop feeding the parser.
+/// Bounded this way: the depth of the tree the parser has built (to [`PARSER_DEPTH_GUARD`]) and
+/// the number of nodes it creates, whatever creates them (to [`node_budget`], and to
+/// the caller's [`element_limit`] whatever the size of the markup). Both are checked between
+/// chunks of [`PARSE_CHUNK`] bytes. Depth is read from the parent pointers of the tree itself, so
+/// it stays true when the tree builder moves nodes around.
+struct GuardedDom {
+    dom: RcDom,
+    stop: Rc<Cell<Stop>>,
+    created: Cell<usize>,
+    budget: usize,
+    limit: usize,
+}
+
+impl GuardedDom {
+    /// Notes whether a node that was just attached sits deeper than the guard: walks up its
+    /// parents, at most [`PARSER_DEPTH_GUARD`] steps.
+    fn check(&self, node: &Handle) {
+        let mut current = node.clone();
+
+        for _ in 0..=PARSER_DEPTH_GUARD {
+            let parent = current.parent.take();
+            current.parent.set(parent.clone());
+            let Some(parent) = parent.and_then(|parent| parent.upgrade()) else { return };
+
+            current = parent;
         }
-        NodeData::Element { name, attrs, .. } => {
-            let index = elements.len();
-            let previous = elements[parent].children.iter().rev().find_map(|child| match child {
-                Child::Element(index) => Some(*index),
-                Child::Text(_) => None,
-            });
-            let mut attributes: Vec<(String, String)> = attrs
-                .borrow()
-                .iter()
-                .map(|attribute| (attribute.name.local.to_string(), attribute.value.to_string()))
-                .collect();
+        self.stop.set(Stop::Deep);
+    }
 
-            let svg = (&*name.local == "svg" && &*name.ns == "http://www.w3.org/2000/svg")
-                .then(|| inline_svg(handle, &attributes));
-            let skip_children = svg.is_some();
-            if skip_children
-                && !attributes.iter().any(|(name, _)| name == "title")
-                && let Some(title) = svg_title(handle)
-            {
-                attributes.push(("title".to_owned(), title));
+    fn attached(child: &NodeOrText<Handle>) -> Option<Handle> {
+        match child {
+            NodeOrText::AppendNode(node) => Some(node.clone()),
+            NodeOrText::AppendText(_) => None,
+        }
+    }
+
+    fn created(&self) {
+        let count = self.created.get() + 1;
+
+        self.created.set(count);
+        if self.stop.get() == Stop::No {
+            if count > self.limit {
+                self.stop.set(Stop::Large);
+            } else if count > self.budget {
+                self.stop.set(Stop::Many);
             }
-            elements.push(Element {
-                name: name.local.to_string().to_ascii_lowercase(),
-                attributes,
-                svg,
-                parent: Some(parent),
-                previous,
-                children: Vec::new(),
-            });
-            elements[parent].children.push(Child::Element(index));
+        }
+    }
+}
 
-            if skip_children {
+impl TreeSink for GuardedDom {
+    type Handle = Handle;
+    type Output = RcDom;
+    type ElemName<'a> = ExpandedName<'a>;
+
+    fn finish(self) -> RcDom {
+        self.dom
+    }
+
+    fn parse_error(&self, message: Cow<'static, str>) {
+        self.dom.parse_error(message);
+    }
+
+    fn get_document(&self) -> Handle {
+        self.dom.get_document()
+    }
+
+    fn elem_name<'a>(&'a self, target: &'a Handle) -> ExpandedName<'a> {
+        self.dom.elem_name(target)
+    }
+
+    fn create_element(&self, name: QualName, attrs: Vec<Attribute>, flags: ElementFlags) -> Handle {
+        self.created();
+        self.dom.create_element(name, attrs, flags)
+    }
+
+    fn create_comment(&self, text: StrTendril) -> Handle {
+        self.created();
+        self.dom.create_comment(text)
+    }
+
+    fn create_pi(&self, target: StrTendril, data: StrTendril) -> Handle {
+        self.created();
+        self.dom.create_pi(target, data)
+    }
+
+    fn append(&self, parent: &Handle, child: NodeOrText<Handle>) {
+        let node = Self::attached(&child);
+
+        self.dom.append(parent, child);
+        if let Some(node) = node {
+            self.check(&node);
+        }
+    }
+
+    fn append_based_on_parent_node(
+        &self,
+        element: &Handle,
+        previous: &Handle,
+        child: NodeOrText<Handle>,
+    ) {
+        let node = Self::attached(&child);
+
+        // As `RcDom` does, but through this sink's own `append_before_sibling`.
+        let parent = element.parent.take();
+        let has_parent = parent.is_some();
+        element.parent.set(parent);
+        if has_parent {
+            insert_before_sibling(element, child);
+        } else {
+            self.dom.append(previous, child);
+        }
+        if let Some(node) = node {
+            self.check(&node);
+        }
+    }
+
+    fn append_doctype_to_document(
+        &self,
+        name: StrTendril,
+        public_id: StrTendril,
+        system_id: StrTendril,
+    ) {
+        self.dom.append_doctype_to_document(name, public_id, system_id);
+    }
+
+    fn mark_script_already_started(&self, node: &Handle) {
+        self.dom.mark_script_already_started(node);
+    }
+
+    fn pop(&self, node: &Handle) {
+        self.dom.pop(node);
+    }
+
+    fn get_template_contents(&self, target: &Handle) -> Handle {
+        self.dom.get_template_contents(target)
+    }
+
+    fn same_node(&self, x: &Handle, y: &Handle) -> bool {
+        self.dom.same_node(x, y)
+    }
+
+    fn set_quirks_mode(&self, mode: QuirksMode) {
+        self.dom.set_quirks_mode(mode);
+    }
+
+    fn append_before_sibling(&self, sibling: &Handle, child: NodeOrText<Handle>) {
+        let node = Self::attached(&child);
+
+        insert_before_sibling(sibling, child);
+        if let Some(node) = node {
+            self.check(&node);
+        }
+    }
+
+    fn add_attrs_if_missing(&self, target: &Handle, attrs: Vec<Attribute>) {
+        self.dom.add_attrs_if_missing(target, attrs);
+    }
+
+    fn associate_with_form(
+        &self,
+        target: &Handle,
+        form: &Handle,
+        nodes: (&Handle, Option<&Handle>),
+    ) {
+        self.dom.associate_with_form(target, form, nodes);
+    }
+
+    fn remove_from_parent(&self, target: &Handle) {
+        remove_from_parent(target);
+    }
+
+    fn reparent_children(&self, node: &Handle, new_parent: &Handle) {
+        self.dom.reparent_children(node, new_parent);
+    }
+
+    fn is_mathml_annotation_xml_integration_point(&self, handle: &Handle) -> bool {
+        self.dom.is_mathml_annotation_xml_integration_point(handle)
+    }
+
+    fn set_current_line(&self, line_number: u64) {
+        self.dom.set_current_line(line_number);
+    }
+
+    fn allow_declarative_shadow_roots(&self, intended_parent: &Handle) -> bool {
+        self.dom.allow_declarative_shadow_roots(intended_parent)
+    }
+
+    fn attach_declarative_shadow(
+        &self,
+        location: &Handle,
+        template: &Handle,
+        attrs: &[Attribute],
+    ) -> bool {
+        self.dom.attach_declarative_shadow(location, template, attrs)
+    }
+
+    fn maybe_clone_an_option_into_selectedcontent(&self, option: &Handle) {
+        self.dom.maybe_clone_an_option_into_selectedcontent(option);
+    }
+}
+
+/// The parent of a node and the node's place among the parent's children.
+///
+/// `RcDom` finds the place by searching from the first child, though the tree builder mostly
+/// inserts and removes next to the newest children (content moved in front of the table being
+/// built, an element the adoption agency moves). This search works in from both ends at once:
+/// at most twice `RcDom`'s comparisons, few when the node is near either end. A node sits once
+/// among its parent's children, so both find the same place.
+fn parent_and_index(target: &Handle) -> Option<(Handle, usize)> {
+    let weak = target.parent.take()?;
+    let parent = weak.upgrade().expect("a parent outlives its children");
+
+    target.parent.set(Some(weak));
+    let index = {
+        let children = parent.children.borrow();
+        let last = children.len().saturating_sub(1);
+        let mut steps = 0;
+        let found = (0..children.len().div_ceil(2)).find_map(|step| {
+            steps += 1;
+            [last - step, step].into_iter().find(|&index| Rc::ptr_eq(&children[index], target))
+        });
+
+        crate::work::add(steps);
+        found.expect("a node is among its parent's children")
+    };
+
+    Some((parent, index))
+}
+
+fn remove_from_parent(target: &Handle) {
+    if let Some((parent, index)) = parent_and_index(target) {
+        parent.children.borrow_mut().remove(index);
+        target.parent.set(None);
+    }
+}
+
+/// `RcDom::append_before_sibling`, with the place found by [`parent_and_index`].
+fn insert_before_sibling(sibling: &Handle, child: NodeOrText<Handle>) {
+    let (parent, index) =
+        parent_and_index(sibling).expect("the tree builder inserts next to an attached node");
+    let child = match child {
+        NodeOrText::AppendText(text) => {
+            // Text right after a text node joins it.
+            if index > 0
+                && let NodeData::Text { contents } = &parent.children.borrow()[index - 1].data
+            {
+                contents.borrow_mut().push_slice(&text);
                 return;
             }
-            let children: Vec<Handle> = handle.children.borrow().clone();
-
-            for child in children {
-                visit(&child, index, elements);
-            }
+            Node::new(NodeData::Text { contents: RefCell::new(text) })
         }
-        _ => {}
+        NodeOrText::AppendNode(node) => node,
+    };
+
+    // As in `RcDom`, the place is found before the child leaves its old parent.
+    remove_from_parent(&child);
+    child.parent.set(Some(Rc::downgrade(&parent)));
+    parent.children.borrow_mut().insert(index, child);
+}
+
+/// Reads the markup in chunks and stops as soon as a guard trips, building at most `limit` nodes.
+/// Also returns how many bytes of the markup were fed to the parser.
+fn build_tree(html: &str, limit: usize) -> (Result<RcDom, Refusal>, usize) {
+    let stop = Rc::new(Cell::new(Stop::No));
+    let mut parser = parse_document(
+        GuardedDom {
+            dom: RcDom::default(),
+            stop: stop.clone(),
+            created: Cell::new(0),
+            budget: node_budget(html.len()),
+            limit,
+        },
+        ParseOpts::default(),
+    )
+    .from_utf8();
+    let mut fed = 0;
+
+    let refusal = |stop: Stop| match stop {
+        Stop::No => None,
+        Stop::Deep => Some(Refusal::TooDeep),
+        Stop::Many => Some(Refusal::TooManyElements),
+        Stop::Large => Some(Refusal::PastElementLimit),
+    };
+
+    for chunk in html.as_bytes().chunks(PARSE_CHUNK) {
+        parser.process(chunk.into());
+        fed += chunk.len();
+        if let Some(refusal) = refusal(stop.get()) {
+            return (Err(refusal), fed);
+        }
     }
+
+    let dom = parser.finish();
+
+    match refusal(stop.get()) {
+        Some(refusal) => (Err(refusal), fed),
+        None => (Ok(dom), fed),
+    }
+}
+
+/// Parses HTML the way a browser does and lists its elements; element 0 is the document. The
+/// parser builds at most `limit` nodes (see [`element_limit`]).
+pub fn parse(html: &str, limit: usize) -> Result<(Vec<Element>, bool), Refusal> {
+    let dom = build_tree(html, limit).0?;
+    let mut elements = vec![Element::default()];
+    let quirks = dom.quirks_mode.get() == Quirks;
+    let children: Vec<Handle> = dom.document.children.borrow().clone();
+
+    visit_all(children, &mut elements)?;
+
+    Ok((elements, quirks))
+}
+
+/// Flattens the nodes in document order with an explicit stack, so the depth of the markup never
+/// reaches the call stack. Elements nested beyond [`MAXIMUM_DEPTH`] stop the walk.
+fn visit_all(roots: Vec<Handle>, elements: &mut Vec<Element>) -> Result<(), Refusal> {
+    // Each entry is a node, the element that holds it and the level of that element's children.
+    let mut pending: Vec<(Handle, usize, usize)> =
+        roots.into_iter().rev().map(|handle| (handle, 0, 1)).collect();
+
+    while let Some((handle, parent, depth)) = pending.pop() {
+        match &handle.data {
+            NodeData::Text { contents } => {
+                let text = contents.borrow().to_string();
+
+                elements[parent].children.push(Child::Text(text));
+            }
+            NodeData::Element { name, attrs, .. } => {
+                if depth > MAXIMUM_DEPTH {
+                    return Err(Refusal::TooDeep);
+                }
+                let index = elements.len();
+                let previous = elements[parent].children.iter().rev().find_map(|child| {
+                    crate::work::add(1);
+                    match child {
+                        Child::Element(index) => Some(*index),
+                        Child::Text(_) => None,
+                    }
+                });
+                let mut attributes: Vec<(String, String)> = attrs
+                    .borrow()
+                    .iter()
+                    .map(|attribute| {
+                        (attribute.name.local.to_string(), attribute.value.to_string())
+                    })
+                    .collect();
+
+                let svg = (&*name.local == "svg" && &*name.ns == "http://www.w3.org/2000/svg")
+                    .then(|| inline_svg(&handle, &attributes));
+                let skip_children = svg.is_some();
+                if skip_children
+                    && !attributes.iter().any(|(name, _)| name == "title")
+                    && let Some(title) = svg_title(&handle)
+                {
+                    attributes.push(("title".to_owned(), title));
+                }
+                elements.push(Element {
+                    name: name.local.to_string().to_ascii_lowercase(),
+                    attributes,
+                    svg,
+                    parent: Some(parent),
+                    previous,
+                    children: Vec::new(),
+                });
+                elements[parent].children.push(Child::Element(index));
+
+                if skip_children {
+                    continue;
+                }
+                // Pushed in reverse so the first child is visited next.
+                let children = handle.children.borrow();
+
+                pending
+                    .extend(children.iter().rev().map(|child| (child.clone(), index, depth + 1)));
+            }
+            _ => {}
+        }
+    }
+
+    Ok(())
 }
 
 fn inline_svg(handle: &Handle, attributes: &[(String, String)]) -> Result<String, &'static str> {
@@ -163,4 +546,112 @@ fn svg_title(handle: &Handle) -> Option<String> {
         })
         .collect();
     (!title.trim().is_empty()).then_some(title)
+}
+
+#[cfg(test)]
+mod tests {
+    use html5ever::serialize::{SerializeOpts, serialize};
+    use html5ever::tendril::TendrilSink;
+    use html5ever::{ParseOpts, parse_document};
+    use markup5ever_rcdom::{RcDom, SerializableHandle};
+
+    use super::{MAXIMUM_ELEMENTS, Refusal, build_tree, element_limit, node_budget};
+
+    fn serialized(dom: &RcDom) -> String {
+        let mut bytes = Vec::new();
+        let document = SerializableHandle::from(dom.document.clone());
+
+        serialize(&mut bytes, &document, SerializeOpts::default()).expect("serializes");
+        String::from_utf8(bytes).expect("utf-8")
+    }
+
+    #[test]
+    fn moved_content_lands_where_rcdom_puts_it() {
+        // Content moved in front of a table, joined to the text before it, and elements the
+        // adoption agency moves between parents.
+        let samples = [
+            "<table>x<td>a</td>y<b>z</b>w</table>tail",
+            "<table><br>x<table><br>y<tr>z</table>",
+            "<p>a<table>b<i>c</i>d<tr><td>e</td>f</tr>g</table>h",
+            "<b><i><div><span></b>x</i>y</div>",
+            "<a><p>1<a>2</a>3</p></a><table><a>4<td>5</a></table>",
+            "<div><b>a<p>b</b>c</p><table>d<b>e<tr><td>f</b>g</table></div>",
+        ];
+
+        for sample in samples {
+            let html = sample.repeat(20);
+            let reference =
+                parse_document(RcDom::default(), ParseOpts::default()).one(html.as_str());
+            let guarded = build_tree(&html, MAXIMUM_ELEMENTS).0.expect("parses");
+
+            assert_eq!(serialized(&guarded), serialized(&reference), "{sample}");
+        }
+    }
+
+    #[test]
+    fn deep_markup_stops_the_parser_long_before_the_end() {
+        let html = "<div>".repeat(100_000);
+        let (result, fed) = build_tree(&html, MAXIMUM_ELEMENTS);
+
+        assert_eq!(result.err(), Some(Refusal::TooDeep));
+        assert!(fed < html.len() / 100, "fed {fed} of {} bytes", html.len());
+    }
+
+    #[test]
+    fn markup_that_creates_too_many_nodes_stops_the_parser() {
+        let setup: String = (0..500).map(|number| format!("<b x={number}>")).collect();
+        let html = format!("<p>{setup}{}", "<p>x".repeat(20_000));
+        let (result, fed) = build_tree(&html, MAXIMUM_ELEMENTS);
+
+        assert_eq!(result.err(), Some(Refusal::TooManyElements));
+        assert!(fed < html.len() / 2, "fed {fed} of {} bytes", html.len());
+        assert!(node_budget(html.len()) < 100_000);
+    }
+
+    #[test]
+    fn markup_that_the_adoption_agency_rearranges_is_measured_by_its_real_depth() {
+        // Every `</b>` moves the open block into a copy of the formatting elements, so the
+        // tree grows deeper with each repeat.
+        let unit = "<b><i><div><span></b>";
+        let html = unit.repeat(100_000);
+        let (result, fed) = build_tree(&html, MAXIMUM_ELEMENTS);
+
+        assert_eq!(result.err(), Some(Refusal::TooDeep), "{unit}");
+        assert!(fed < html.len() / 100, "{unit}: fed {fed} of {} bytes", html.len());
+    }
+
+    #[test]
+    fn foster_parenting_markup_is_refused_by_its_node_count() {
+        // Content that cannot sit in a table is moved in front of it; the tree stays shallow but
+        // fills with copies, so the node budget ends it.
+        let html = "<table><b><i><div><span></b>".repeat(20_000);
+
+        assert_eq!(build_tree(&html, MAXIMUM_ELEMENTS).0.err(), Some(Refusal::TooManyElements));
+    }
+
+    #[test]
+    fn markup_past_the_element_cap_stops_the_parser_early() {
+        // Plain siblings, dense enough for the size of the markup, but twelve times the elements
+        // any document may hold.
+        let html = "<p>".repeat(12 * MAXIMUM_ELEMENTS);
+        let (result, fed) = build_tree(&html, MAXIMUM_ELEMENTS);
+
+        assert_eq!(result.err(), Some(Refusal::PastElementLimit));
+        assert!(fed < html.len() / 10, "fed {fed} of {} bytes", html.len());
+    }
+
+    #[test]
+    fn the_element_limit_follows_the_node_limit_up_to_the_cap() {
+        assert_eq!(element_limit(20_000), 120_000);
+        assert_eq!(element_limit(500_000), MAXIMUM_ELEMENTS);
+        assert_eq!(element_limit(usize::MAX), MAXIMUM_ELEMENTS);
+
+        let html = "<p>x".repeat(30_000);
+
+        assert_eq!(
+            build_tree(&html, element_limit(2_000)).0.err(),
+            Some(Refusal::PastElementLimit)
+        );
+        assert!(build_tree(&html, element_limit(20_000)).0.is_ok());
+    }
 }

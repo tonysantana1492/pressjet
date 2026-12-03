@@ -1,5 +1,6 @@
 """Launch the built HTTP server, exercise MCP, and inspect downloaded files with Poppler."""
 import base64
+from datetime import datetime, timezone
 import hashlib
 import json
 import os
@@ -114,7 +115,8 @@ def verify(url, folder, modern):
     assert len(raw) > 48 * 1024
     encoded = rpc("resources/read", {"uri":large["uri"]})["result"]["contents"][0]["blob"]
     assert base64.b64decode(encoded, validate=True) == raw
-    signed = call("sign_pdf", {"pdf":pdf["uri"], "signature":{"name":"Test","reason":"CI","signingTime":"2026-11-29T12:00:00Z"}})
+    signed = call("sign_pdf", {"pdf":pdf["uri"], "signature":{"name":"Test","reason":"CI",
+        "signingTime":datetime.now(timezone.utc).isoformat(timespec="seconds")}})
     output.write_bytes(request(url + signed["structuredContent"]["downloadPath"], "GET"))
     assert "Signature is Valid" in subprocess.check_output(["pdfsig",output], text=True)
 
@@ -136,7 +138,9 @@ def verify(url, folder, modern):
 with tempfile.TemporaryDirectory() as temp:
     folder = Path(temp)
     keyfile = folder / "keys.json"
-    keyfile.write_text(json.dumps({"keys":[key("writer",KEY),key("other",OTHER),
+    # A key-file key signs only when its operations list `sign`.
+    every = ["generate","draw","merge","preview","rasterize","sign","html","check","verify","template-render"]
+    keyfile.write_text(json.dumps({"keys":[key("writer",KEY,operations=every),key("other",OTHER),
         key("browser", BROWSER, operations=["check"], allowedOrigins=[ORIGIN])]}))
     env = {k:v for k,v in os.environ.items() if not k.startswith("PRESSJET_")}
     env.update(PRESSJET_HOST="127.0.0.1",PRESSJET_PORT="0",PRESSJET_API_KEYS_FILE=str(keyfile),

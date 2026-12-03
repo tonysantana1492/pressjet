@@ -1,4 +1,4 @@
-FROM rust:1.100-slim-trixie AS native
+FROM rust:1.100-slim-trixie@sha256:391b75c3f92c9be38199a8c5b93a4e05394f1b33e288aac99f327706f918a578 AS native
 WORKDIR /native
 ENV PYO3_NO_PYTHON=1
 COPY services/html/native/Cargo.toml services/html/native/Cargo.lock ./

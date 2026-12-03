@@ -35,5 +35,5 @@ export default document(
 export const signer = {
   name: "Northwind Properties",
   reason: "Lease approval",
-  signingTime: new Date("2026-11-29T15:00:00Z"),
+  signingTime: new Date(),
 };

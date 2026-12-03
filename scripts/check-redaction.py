@@ -2,6 +2,7 @@
 """Independently verify local redaction with structural inspection and OCR."""
 import argparse
 import json
+import os
 from pathlib import Path
 import subprocess
 import tempfile
@@ -103,7 +104,8 @@ def seed_hidden_layer(writer):
     page[NameObject("/Contents")] = ArrayObject([contents, writer._add_object(hidden)])
 
 
-def plan_workflow(binary, qpdf, tesseract, source, directory, rotation, signed):
+def plan_workflow(binary, qpdf, tesseract, source, directory, rotation, signed, key):
+    keyed = ("--plan-key-file", key)
     selected = directory / f"selectors-{rotation}.json"
     plan = directory / f"plan-{rotation}.json"
     preview = directory / f"preview-{rotation}.pdf"
@@ -112,13 +114,27 @@ def plan_workflow(binary, qpdf, tesseract, source, directory, rotation, signed):
         "type": "regex", "pattern": r"SECRET-[0-9]{4}",
     }
     selected.write_text(json.dumps({"version": 1, "selectors": [selector]}))
-    run(binary, "redact", "plan", source, selected, plan)
+    run(binary, "redact", "plan", source, selected, plan, *keyed)
     details = json.loads(plan.read_bytes())["details"]
     assert len(details["regions"]) == 1 and not details["unmatchedSelectors"]
     assert all(marker.encode() not in plan.read_bytes() for marker in MARKERS)
-    run(binary, "redact", "preview", source, plan, preview)
+
+    # A plan is accepted only with the key that issued it: not with another file, nor with the
+    # per-user key used without --plan-key-file (kept here in a scratch HOME).
+    other = directory / f"other-{rotation}.key"
+    other.write_bytes(os.urandom(32))
+    refused = directory / f"refused-{rotation}.pdf"
+    scratch = {**os.environ, "HOME": str(directory / "home")}
+    scratch.pop("XDG_CONFIG_HOME", None)
+    for extra in ((), ("--plan-key-file", other)):
+        failed = subprocess.run([binary, "redact", "apply", source, plan, refused, *extra],
+                                capture_output=True, env=scratch)
+        assert failed.returncode and b"another plan key" in failed.stderr, failed.stderr
+        assert not refused.exists()
+
+    run(binary, "redact", "preview", source, plan, preview, *keyed)
     assert run("pdftotext", preview, "-").strip() == b"REDACTION PREVIEW"
-    run(binary, "redact", "apply", source, plan, target)
+    run(binary, "redact", "apply", source, plan, target, *keyed)
     verify_output(qpdf, tesseract, target, rotation)
     for file in (plan, preview, target):
         assert file.stat().st_mode & 0o077 == 0
@@ -127,11 +143,12 @@ def plan_workflow(binary, qpdf, tesseract, source, directory, rotation, signed):
     changed.write_bytes(source.read_bytes() + b"\n")
     unmatched = directory / f"unmatched-plan-{rotation}.json"
     selected.write_text(json.dumps({"version": 1, "selectors": [{"type": "text", "text": "ABSENT-MARKER"}]}))
-    run(binary, "redact", "plan", source, selected, unmatched)
+    run(binary, "redact", "plan", source, selected, unmatched, *keyed)
     assert json.loads(unmatched.read_bytes())["details"]["unmatchedSelectors"] == [1]
 
     blocked = directory / f"blocked-{rotation}.json"
-    failed = subprocess.run([binary, "redact", "plan", signed, selected, blocked], capture_output=True)
+    failed = subprocess.run([binary, "redact", "plan", signed, selected, blocked, *keyed],
+                            capture_output=True)
     assert failed.returncode and b"requires an unsigned PDF" in failed.stderr and not blocked.exists()
 
     batch = directory / f"batch-{rotation}.json"
@@ -141,15 +158,22 @@ def plan_workflow(binary, qpdf, tesseract, source, directory, rotation, signed):
         {"input": changed.name, "plan": plan.name, "output": f"unapproved-{rotation}.pdf"},
         {"input": source.name, "plan": plan.name, "output": copied.name},
         {"input": source.name, "plan": unmatched.name, "output": f"missing-{rotation}.pdf"},
+        {"input": f"../{directory.name}/{source.name}", "plan": plan.name,
+         "output": f"outside-{rotation}.pdf"},
+        {"input": str(source), "plan": plan.name, "output": f"absolute-{rotation}.pdf"},
+        {"input": source.name, "plan": plan.name, "output": f"../escaped-{rotation}.pdf"},
     ]}))
-    completed = subprocess.run([binary, "redact", "batch", batch], capture_output=True)
+    completed = subprocess.run([binary, "redact", "batch", batch, *keyed], capture_output=True)
     assert completed.returncode == 1
     assert json.loads(completed.stdout)["jobs"] == [
         {"job": 1}, {"job": 2, "error": "redaction_refused"},
         {"job": 3, "error": "output_error"}, {"job": 4, "error": "redaction_refused"},
+        {"job": 5, "error": "invalid_path"}, {"job": 6, "error": "invalid_path"},
+        {"job": 7, "error": "invalid_path"},
     ]
-    assert not (directory / f"unapproved-{rotation}.pdf").exists()
-    assert not (directory / f"missing-{rotation}.pdf").exists()
+    for name in ("unapproved", "missing", "outside", "absolute"):
+        assert not (directory / f"{name}-{rotation}.pdf").exists()
+    assert not (directory.parent / f"escaped-{rotation}.pdf").exists()
     assert copied.read_bytes() == target.read_bytes()
     assert not list(directory.glob(".pressjet-redaction-*.tmp"))
 
@@ -180,6 +204,9 @@ def main():
 
     with tempfile.TemporaryDirectory(prefix="pressjet-redaction-") as folder:
         directory = Path(folder)
+        key = directory / "plan.key"
+        key.write_bytes(os.urandom(32))
+        key.chmod(0o600)
         layout = directory / "source.json"
         plain = directory / "plain.pdf"
         layout.write_text(json.dumps({
@@ -215,7 +242,7 @@ def main():
             assert HIDDEN in ocr(shown, args.tesseract, rotation)
             verify(binary, args.qpdf, args.tesseract, source, directory / f"redacted-{rotation}.pdf",
                    directory / "region.json", rotation)
-            plan_workflow(binary, args.qpdf, args.tesseract, source, directory, rotation, signed)
+            plan_workflow(binary, args.qpdf, args.tesseract, source, directory, rotation, signed, key)
             print(f"OCR, PDF structure and CLI workflows passed for the {rotation}° source with an incremental update")
 
 

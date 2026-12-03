@@ -64,6 +64,19 @@ pub(crate) fn catalog(signing: bool, remote: bool) -> Vec<Value> {
         false,
     );
     if signing {
+        // The HTTP server records its own clock and refuses a time far from it; the local
+        // process signs with the time it is given.
+        let (signing_time, signature_required): (Value, &[&str]) = if remote {
+            (
+                json!({"type":"string","description":"Optional; the server records its own clock. An ISO 8601 time more than 300 seconds from it is refused."}),
+                &["name", "reason"],
+            )
+        } else {
+            (
+                json!({"type":"string","description":"ISO 8601 signing time with time zone"}),
+                &["name", "reason", "signingTime"],
+            )
+        };
         add(
             "sign_pdf",
             "Sign PDF",
@@ -71,7 +84,7 @@ pub(crate) fn catalog(signing: bool, remote: bool) -> Vec<Value> {
             schema(
                 json!({
                     "pdf":path,"signature":schema(json!({"name":{"type":"string"},"reason":{"type":"string"},
-                    "signingTime":{"type":"string","description":"ISO 8601 signing time with time zone"}}), &["name","reason","signingTime"])
+                    "signingTime":signing_time}), signature_required)
                 }),
                 &["pdf", "signature"],
             ),

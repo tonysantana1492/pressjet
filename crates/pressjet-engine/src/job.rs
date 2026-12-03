@@ -15,7 +15,7 @@ use crate::overlay::overlay_pdf;
 use crate::raster::rasterize;
 use crate::sign::{Signer, sign_pdf};
 
-const REQUEST_KEYS: [&str; 13] = [
+const REQUEST_KEYS: [&str; 14] = [
     "version",
     "layout",
     "fonts",
@@ -29,6 +29,7 @@ const REQUEST_KEYS: [&str; 13] = [
     "signature",
     "code",
     "publicKey",
+    "keyScope",
 ];
 
 const PROTOCOL_VERSION: f64 = 1.0;
@@ -136,8 +137,19 @@ fn render(
                 .and_then(Value::as_str)
                 .ok_or("Send the scanned code as \"code\"")?;
             let key = fields.get("publicKey").and_then(Value::as_str);
+            let scope = match fields.get("keyScope") {
+                None => None,
+                Some(scope) => Some(
+                    scope
+                        .as_str()
+                        .filter(|scope| {
+                            scope.len() == 16 && scope.bytes().all(|byte| byte.is_ascii_hexdigit())
+                        })
+                        .ok_or("keyScope is the 16 hexadecimal digits of a key scope")?,
+                ),
+            };
 
-            Ok(crate::verification::verify(code, key, fields.get("layout"))
+            Ok(crate::verification::verify_with_key_scope(code, key, fields.get("layout"), scope)
                 .to_string()
                 .into_bytes())
         }

@@ -4,6 +4,7 @@
 //! human `title`, and for refused documents a `detail` that names the failing place. Details come
 //! from the engine and never quote document content.
 
+mod admitted;
 mod artifacts;
 mod jobs;
 mod mcp_http;
@@ -34,6 +35,7 @@ use crate::keys::{Key, KeyRing, Kind, RateLimit, operation_name};
 use crate::limiter::{Decision, Limiter};
 use crate::metrics::Metrics;
 use crate::pool::{Failure, Payload, Pool};
+use admitted::{Admitted, ByteBudget, Slices};
 
 const JSON: &str = "application/json";
 const PROBLEM: &str = "application/problem+json";
@@ -56,6 +58,8 @@ pub struct App {
     templates: Option<crate::template_registry::Registry>,
     jobs: Option<jobs::Jobs>,
     admitted: Arc<AtomicUsize>,
+    /// Bytes of rendered answers waiting for their clients.
+    response_bytes: ByteBudget,
     multipart_slots: Arc<tokio::sync::Semaphore>,
     /// Requests admitted per key id, so one key cannot take every slot.
     admitted_per_key: Arc<Mutex<HashMap<String, usize>>>,
@@ -273,7 +277,7 @@ fn problem(failure: &Failure, request_id: &str) -> Response {
 
 /// A signing refusal as a problem document. A text `details` becomes `detail`, an object's
 /// members become extension members, and a list of layout diagnostics becomes `diagnostics`.
-fn signing_problem(refusal: SigningRefusal, request_id: &str) -> Response {
+fn signing_problem(refusal: SigningRefusal, request_id: &str) -> (StatusCode, Value) {
     let status = StatusCode::from_u16(refusal.status)
         .ok()
         .filter(|status| status.is_client_error() || status.is_server_error())
@@ -294,20 +298,32 @@ fn signing_problem(refusal: SigningRefusal, request_id: &str) -> Response {
         Some(other) => body["detail"] = other.to_string().into(),
     }
 
-    with_body(status, PROBLEM, body.to_string())
+    (status, body)
 }
 
-/// The answer to a signing request from its worker's JSON: the result with 200, or a problem.
-fn signing_response(bytes: &[u8], request_id: &str) -> Response {
+/// The answer to a signing request from its worker's JSON: the result with 200, or a problem,
+/// as its status, content type and body.
+fn signing_answer(bytes: &[u8], request_id: &str) -> (StatusCode, &'static str, axum::body::Bytes) {
     match serde_json::from_slice::<SigningOutcome<'_>>(bytes) {
         Ok(SigningOutcome { ok: Some(result), error: None }) => {
-            with_body(StatusCode::OK, JSON, result.get().to_owned())
+            (StatusCode::OK, JSON, result.get().to_owned().into())
         }
         Ok(SigningOutcome { ok: None, error: Some(refusal) }) => {
-            signing_problem(refusal, request_id)
+            let (status, body) = signing_problem(refusal, request_id);
+            (status, PROBLEM, body.to_string().into())
         }
-        _ => problem(&Failure::new(500, "internal_error"), request_id),
+        _ => {
+            let body = problem_body(500, "internal_error", request_id);
+            (StatusCode::INTERNAL_SERVER_ERROR, PROBLEM, body.to_string().into())
+        }
     }
+}
+
+/// The answer to a signing request as a response, outside the admitted path.
+#[cfg(test)]
+fn signing_response(bytes: &[u8], request_id: &str) -> Response {
+    let (status, content_type, body) = signing_answer(bytes, request_id);
+    with_body(status, content_type, body)
 }
 
 fn header_number(value: u64) -> HeaderValue {
@@ -321,6 +337,9 @@ impl App {
         keys: KeyRing,
         templates: Option<crate::template_registry::Registry>,
     ) -> App {
+        // Without keys every caller is this one key. It may sign only when a certificate is
+        // configured, which `config::read` refuses unless the operator allowed it explicitly.
+        // Its verification codes are signed for the anonymous key scope (all zeros).
         let anonymous = match &config.authentication {
             Authentication::Disabled { rate_limit } => Some(Arc::new(Key {
                 id: "anonymous".into(),
@@ -330,12 +349,14 @@ impl App {
                 allowed_origins: Vec::new(),
                 rate_limit: *rate_limit,
                 maximum_concurrent: None,
+                sign_verification_codes: true,
             })),
             _ => None,
         };
 
         App {
             multipart_slots: Arc::new(tokio::sync::Semaphore::new(config.workers)),
+            response_bytes: ByteBudget::new(config.maximum_inflight_response_bytes),
             config,
             artifacts: Mutex::default(),
             templates,
@@ -546,7 +567,8 @@ impl App {
         }
 
         let config = &self.config;
-        let admission = self.admit(&key)?;
+        // Shared by the job and the answer: whichever is dropped last releases it.
+        let admission = Arc::new(self.admit(&key)?);
 
         // A binary upload can be larger than a JSON HTML request. Reserve a worker-sized
         // admission slot through upload and rendering, independently of the regular queue.
@@ -612,18 +634,31 @@ impl App {
         } else {
             "native"
         });
+        let queued = tokio::time::Instant::now();
+        let tenant = crate::pool::Tenant::new(&key.id, self.running_share());
         let (bytes, served) = self
             .pool
-            .submit_served(operation, &key.cache_scope, payload, (admission, multipart_slot))
+            .submit_served(
+                operation,
+                &key.cache_scope,
+                key.verification_scope(),
+                tenant,
+                payload,
+                (admission.clone(), multipart_slot),
+            )
             .await?;
 
         exchange.bytes_out = Some(bytes.len());
 
-        let mut response = if signing.is_some() {
-            signing_response(&bytes, &exchange.request_id)
+        // A signing answer is the worker's JSON unwrapped, or a problem document; either way it
+        // counts against the byte budget and keeps the request admitted until it is written.
+        let (status, content_type, bytes) = if signing.is_some() {
+            signing_answer(&bytes, &exchange.request_id)
         } else {
-            with_body(StatusCode::OK, operation.content_type(), bytes)
+            (StatusCode::OK, operation.content_type(), bytes)
         };
+        let body = self.admitted_answer(&key, admission, bytes, queued + config.timeout).await?;
+        let mut response = with_body(status, content_type, body);
         if let Some(template) = template {
             response.headers_mut().insert("pressjet-template-digest", template.digest.clone());
         }
@@ -632,7 +667,8 @@ impl App {
         // flight, or cached: benchmarks must send distinct documents to measure rendering.
         response.headers_mut().insert("x-pressjet-served", HeaderValue::from_static(served.name()));
 
-        if let crate::pool::Served::Rendered(timing) = served {
+        // Queue wait reflects the whole server's load, so the header is opt-in.
+        if let (true, crate::pool::Served::Rendered(timing)) = (config.server_timing, served) {
             let header = format!(
                 "queue;dur={:.3}, render;dur={:.3}",
                 timing.queue.as_secs_f64() * 1000.0,
@@ -650,6 +686,22 @@ impl App {
         }
 
         Ok(response)
+    }
+
+    /// An answer that counts against the in-flight byte budget and the key's share of it,
+    /// waiting for room until `deadline`, and keeps the request admitted until the client has
+    /// taken it.
+    async fn admitted_answer(
+        &self,
+        key: &Key,
+        admission: Arc<admitted::Slots>,
+        bytes: axum::body::Bytes,
+        deadline: tokio::time::Instant,
+    ) -> Result<Body, Failure> {
+        let share = self.config.response_byte_share(self.key_ring().len());
+        let reserved = self.response_bytes.reserve(&key.id, share, bytes.len(), deadline).await?;
+
+        Ok(Body::new(Admitted::new(Slices::new(bytes), admission, reserved)))
     }
 
     /// Wraps a client's signing request as a worker job: the operation, the server's clock and,
@@ -702,7 +754,7 @@ impl App {
         serde_json::to_vec(&job).map(Into::into).map_err(|_| internal())
     }
 
-    fn admit(&self, key: &Key) -> Result<(Admission, KeyAdmission), Failure> {
+    fn admit(&self, key: &Key) -> Result<admitted::Slots, Failure> {
         let per_key = self.admit_for_key(key)?;
         let previous = self.admitted.fetch_add(1, Ordering::Relaxed);
         let admission = Admission(self.admitted.clone());
@@ -712,9 +764,15 @@ impl App {
         Ok((admission, per_key))
     }
 
+    /// Jobs one key may have on workers at once.
+    fn running_share(&self) -> usize {
+        self.config.running_share(self.key_ring().len())
+    }
+
     /// Takes one of the key's admission slots, or refuses when it has all its share in use.
     fn admit_for_key(&self, key: &Key) -> Result<KeyAdmission, Failure> {
-        let limit = key.maximum_concurrent.unwrap_or(self.config.maximum_per_key);
+        let limit =
+            key.maximum_concurrent.unwrap_or(self.config.admission_share(self.key_ring().len()));
         let mut counts = self.admitted_per_key.lock().expect("admissions per key");
         let count = counts.entry(key.id.clone()).or_default();
 
@@ -796,7 +854,7 @@ impl App {
 }
 
 /// Compares in time that depends only on the length of the expected value.
-fn same_bytes(actual: &[u8], expected: &[u8]) -> bool {
+pub(crate) fn same_bytes(actual: &[u8], expected: &[u8]) -> bool {
     actual.len() == expected.len()
         && actual
             .iter()

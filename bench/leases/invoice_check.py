@@ -5,17 +5,26 @@ import subprocess
 import xml.etree.ElementTree as ET
 
 
-def check_invoice(binary, out):
-    rows = [(f"SKU-{i:03}", f"€{i * 3}.25") for i in range(1, 81)]
-    source = out / "table.html"
-    pdf = out / "table.pdf"
-    source.write_text("""<meta charset="utf-8"><style>
+ROWS = [(f"SKU-{i:03}", f"€{i * 3}.25") for i in range(1, 81)]
+
+
+def table_html():
+    """The 80-row table document, shared with the fidelity corpus."""
+    rows = ROWS
+    return ("""<meta charset="utf-8"><style>
       @page {size: Letter; margin: 36pt}
       body {font-family: Archivo; font-size: 10pt} table {width:100%; border-collapse:collapse}
       td,th {padding:6pt; text-align:left} tr {break-inside:avoid}
       </style><table><thead><tr><th>Artículo</th><th>Importe</th></tr></thead><tbody>"""
       + "".join(f"<tr><td>{sku}</td><td>{value}</td></tr>" for sku, value in rows)
       + "</tbody></table><p>Autorización final</p>")
+
+
+def check_invoice(binary, out):
+    rows = ROWS
+    source = out / "table.html"
+    pdf = out / "table.pdf"
+    source.write_text(table_html())
     subprocess.run([binary, "render", str(source), "-o", str(pdf), "--quiet"], check=True)
     xml = ET.fromstring(subprocess.check_output(["pdftotext", "-bbox", pdf, "-"]))
     pages = xml.findall(".//{*}page")

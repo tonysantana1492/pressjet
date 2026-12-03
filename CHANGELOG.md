@@ -14,6 +14,18 @@ All notable changes are listed here. The format follows
 - Render supported react-pdf components directly with `@pressjet/wasm/react-pdf`.
 - Record the signer IP address and reported browser in acceptance receipts and signed evidence.
 - Support up to 32 ordered signers, with multiple visible signature and initials boxes per signer.
+- `/v1/verify` takes `keyScope` (and `pressjet verify` takes `--key-scope`) to accept only the
+  verification codes issued for one API key, and answers `keyScope`, `legacy` and, whenever
+  `valid` is false, a `reason`.
+- Key file entries take `signVerificationCodes` (default `true` for secret keys).
+- `pressjet_engine` adds `RedactionOptions` with a `plan_key` (`RedactionPlanKey`) and a time
+  budget (`maximum_millis`, default 30 000; `u64::MAX` sets none), the `plan_redaction_with`,
+  `preview_redaction_with`, `apply_redaction_with` and `redact_flattened_with` functions that take
+  it, and the errors `TimeLimitExceeded`, `InvalidPlanKey` and `PlanKeyUnavailable` (the system's
+  random number generator could not make the per-process key) and `UnsupportedContent` (a Type 3
+  glyph that looks up resources neither it nor its font defines). `Limits` is unchanged. The
+  `pressjet` SDK takes the options through `Renderer::with_redaction_options` and re-exports
+  `RedactionOptions`, `RedactionPlanKey`, `RedactionPageReview` and `RedactionReviewReason`.
 - Add stateless signing operations under `/v1/signing/*` that keep every record in the integrator's own database.
 - Add `pressjet_engine::envelope`: the multi-signer signing flow as a pure library over a sealed JSON envelope the
   integrator stores in their own database; own PDFs, drawn signatures and voided copies.
@@ -31,10 +43,187 @@ All notable changes are listed here. The format follows
 
 ### Changed
 
+- **Breaking:** HTML that nests elements more than 512 levels deep (`<html>` counts as the first
+  level) is refused with the `html_too_deep` diagnostic (HTTP 422), instead of being walked to any
+  depth. `/v1/check` reports a compiled document that is too deep for the renderer as a layout
+  diagnostic rather than as invalid JSON.
+- **Breaking:** HTML that makes the parser create far more elements than its size explains is
+  refused with the `html_too_many_elements` diagnostic (HTTP 422). The HTML compiler grows its
+  stack on demand, so deeply nested documents compile on threads with small stacks.
+- **Breaking:** HTML with more elements and comments than a document within the node limit can
+  hold (6 per native node of `PRESSJET_MAX_NODES`, of the SDK renderer's `maximum_nodes` or of
+  the WebAssembly SDK's 25 000 nodes, and at most 500 000) is refused with the `html_too_large` diagnostic, answered as
+  `limit_exceeded` (HTTP 422), while the markup is read instead of after it is compiled. So is
+  HTML whose styles hold more than 16 000 bytes per allowed node (declared and computed
+  properties, structural pseudo-class markers, resolved variables), or that builds more than
+  twice the allowed layout nodes. `pressjet_html` adds `compile_with_node_limit`. Raising
+  `PRESSJET_MAX_NODES` needs a proportionally larger `PRESSJET_WORKER_HEAP_MB`.
+- The cache of fonts sent with requests is bounded by memory as well as by count: it keeps at
+  most 48 MiB, charging each face its file size plus the most shaping data its layout tables can
+  make the shaper build, and a face that would take more than a quarter of that is used for its
+  request without being cached. Output is unchanged.
+- **Breaking:** A font is refused, with a message naming what to fix, when its layout tables
+  would make the shaper build more than 16 MiB of data ("the font's layout tables are too large"),
+  when it has more than 256 `kern`, `kerx` or `morx` subtables, when its features list more than
+  16 384 lookup indices together, or when GSUB or GPOS has more than 4 096 feature variation
+  records. Real fonts, including the Noto families, use under a fifth of each limit, and reading a
+  font's tables is bounded by them. The request-font cache charges each face its file size plus
+  the same bound.
+- A document with 100 or more warnings and an error lost the error from its diagnostics and was
+  rendered; it is now refused with that error.
+- Style sheets may use at most 64 different `:nth-*()` and 64 different `:not(.class)`
+  pseudo-classes; rules past them are ignored with an `ignored_css` warning.
+- The HTML compiler's work on an element's children grows linearly with their number (structural
+  pseudo-classes, list numbering, content the parser moves in front of a table).
+- **Breaking:** Signed verification codes name the key scope they were issued for (the first 16
+  hex digits of the SHA-256 of the API key that asked for the document), and the signature covers
+  it: the text form is `PJV1:<id>:<digest>:<page>/<total>:<key scope>:<signature>` and the url
+  form adds a `k` parameter. Codes signed before keep verifying and are answered with
+  `"legacy": true`. Earlier versions of `/v1/verify` and `pressjet verify` report the new codes'
+  signatures as invalid, so upgrade verifiers with the server. With `PRESSJET_AUTH=disabled`, and
+  for `pressjet render` and other renders in your own process, the scope is `0000000000000000`.
+- **Breaking:** When a public key is known (`PRESSJET_VERIFICATION_KEY` is set, or the request
+  sends `publicKey`), `/v1/verify` answers an unsigned code with `"valid": false` and
+  `"reason": "unsigned"`. Without a key, unsigned codes are answered as before.
+- **Breaking:** Documents rendered with a publishable key carry unsigned verification codes; render
+  the documents you issue with a secret key. A key file entry with `"signVerificationCodes": false`
+  stamps unsigned codes too.
+- Durable jobs record the key scope of the key that queued them. Jobs still queued from before
+  this version render with unsigned verification codes.
+- **Breaking:** `Server-Timing` is sent only when `PRESSJET_SERVER_TIMING=1`.
+- **Breaking:** `deploy/docker-compose.yml` publishes the port on `127.0.0.1` only. To publish on
+  all interfaces, change the mapping to `"8080:8080"` (only behind a TLS proxy).
+- `docs/self-hosting.md` describes the TLS reverse proxy required for internet exposure. Base
+  images in the Dockerfiles are pinned by digest.
+- **Breaking:** The signing service records a signer's address in a receipt only when its source
+  is authenticated. A connection from loopback with no trusted proxy now records
+  `"ipAddress": null` and `"ipAddressSource": "unavailable"` instead of the loopback address.
+  `PRESSJET_SIGNING_TRUSTED_PROXY_IP` now also requires `PRESSJET_SIGNING_PROXY_SECRET` (at least
+  32 characters) and the proxy must send it as `X-Pressjet-Proxy-Secret`; the service refuses to
+  start with one and not the other, and ignores `X-Real-IP` on requests without the secret.
+- **Breaking:** A secret key in `PRESSJET_API_KEYS_FILE` without an `operations` list may no
+  longer sign: `/v1/sign` and the MCP `sign_pdf` tool answer `403 forbidden`. To restore signing
+  for a key, list its operations with `sign` among them; for every operation, add
+  `"operations": ["generate", "draw", "merge", "overlay", "preview", "rasterize", "sign", "html",
+  "check", "verify", "template-render", "signing"]` to its entry. The single `PRESSJET_API_KEY`
+  keeps every operation, signing included. The envelope operations under `/v1/signing/*`
+  (`signing`) are opt-in the same way: a secret key runs them only when its list names
+  `signing`.
+- **Breaking:** A server with `PRESSJET_AUTH=disabled` and a signing certificate
+  (`PRESSJET_SIGNING_P12_BASE64`) refuses to start. Set
+  `PRESSJET_ALLOW_UNAUTHENTICATED_SIGNING=1` to keep letting every caller sign.
+- **Breaking:** `/v1/sign` and the HTTP server's MCP `sign_pdf` tool record the server's clock as
+  the signing time. A `signingTime` more than 300 seconds from it is refused with
+  `400 invalid_request`; one within that window is replaced by the server's time, and the field
+  may now be left out (the HTTP MCP `sign_pdf` schema no longer requires it). Signed answers are
+  not kept in the result cache, so each request gets a new signature. A worker process that
+  receives the signing certificate, for `/v1/sign`, MCP signing or a signing pilot seal, or the
+  envelope key ring for `/v1/signing/*`, is ended after that job and a fresh one takes its place;
+  jobs waiting for it run on the fresh worker. The key and the key ring are wiped from the
+  buffers that carry them to the worker.
+- MCP artifacts have a per-key quota of 32 files and 16 MiB (instance totals stay 256 files and
+  64 MiB). Going over it removes that key's own oldest files first, and one artifact or group over
+  the quota is refused with 422 `limit_exceeded`.
 - Signing and overlay share the code that paints marks over existing pages.
-- The signing pilot applies the same rules as the envelope library; its answers and evidence are unchanged.
+- The signing pilot applies the same rules as the envelope library; that change alone leaves its
+  answers and evidence unchanged.
 - GitHub releases queue verified npm publication of the WebAssembly SDK through a trusted publisher.
+- One client address may hold at most 64 open connections
+  (`PRESSJET_MAX_CONNECTIONS_PER_ADDRESS`; an IPv6 `/64` counts as one address, `0` turns it
+  off). The machine's own loopback address is not counted, and proxies listed in the new
+  `PRESSJET_PROXY_ADDRESSES` are not either. A new connection must send its first byte within
+  `PRESSJET_FIRST_BYTE_SECONDS` (default 2).
+- A connection over `PRESSJET_MAX_CONNECTIONS` or over the per-address cap is now closed as soon
+  as it is accepted instead of waiting in the kernel's queue. Sixteen further connections are
+  kept for loopback, so a health check run inside the container still answers; the Kubernetes
+  example now probes with `pressjet healthcheck`.
+- The signing service limits requests per client address and per credential
+  (`PRESSJET_SIGNING_RATE_LIMIT_PER_MINUTE`, `PRESSJET_SIGNING_RATE_LIMIT_BURST`), answering
+  `429 rate_limited`, and answers `503 database_unavailable` with `Retry-After` after waiting two
+  seconds for a database connection.
+- With more than one API key, a busy key may still use every idle worker, but while another
+  key has a job waiting it may have at most one job fewer than the workers running
+  (`PRESSJET_MAX_RUNNING_PER_KEY`), so the other key's job takes the next free worker, within one
+  job's time.
+- **Breaking:** With more than one API key, by default a key may have its running share plus a
+  quarter of `PRESSJET_MAX_QUEUE` (at least one) requests in progress
+  (`PRESSJET_MAX_CONCURRENT_PER_KEY`, previously half of workers plus queue) and gets
+  `429 rate_limited` beyond it. A single key keeps the previous defaults.
+- Durable jobs are taken from projects in turn, and completion webhooks are sent up to eight at a
+  time, one at a time per receiver; a receiver that fails five times in a row gets no
+  notifications for 60 seconds.
+- **Breaking:** A rendered answer keeps its request admitted, globally and per key, until the
+  client has taken its last byte, and its bytes count against
+  `PRESSJET_MAX_INFLIGHT_RESPONSE_BYTES` (default four times `PRESSJET_MAX_RESPONSE_BYTES`, at most
+  just under 4 GiB); an answer that finds no room waits until its job's deadline, then gets
+  `503 server_busy`. With several keys, one key may hold a share of it
+  (`PRESSJET_MAX_INFLIGHT_RESPONSE_BYTES_PER_KEY`, default a quarter and at least one largest
+  answer; a share set there applies to a single key too) and gets `429 rate_limited` beyond it.
+  A client whose average since the answer started falls below
+  `PRESSJET_MIN_WRITE_BYTES_PER_SECOND` (default 16384, checked every 10 seconds after the first
+  10, which are not counted) is disconnected before the declared `Content-Length`; with that check
+  off (`0`), `PRESSJET_RESPONSE_WRITE_SECONDS` (default 120) bounds the transfer.
+- Downloading a durable job's PDF counts toward the key's requests in progress and the in-flight
+  response byte budget until the client has the file, the same way as a rendered answer.
 - Shape document and flow text with HarfRust.
+- **Breaking:** A redaction plan's ID is an HMAC-SHA256 of the plan under a plan key, compared
+  in constant time, so an edited plan (for example one with `reviewedPages` added) is refused even
+  when its ID is recomputed. Without a key, the engine and the SDK use a random key made once per
+  process: a plan is accepted only by the process that issued it. Pass a `RedactionPlanKey` to use
+  plans across processes. Plans made by earlier versions must be built again.
+- **Breaking:** `pressjet redact plan`, `preview`, `apply` and `batch` issue and check plans
+  under `--plan-key-file <file>` (32 to 1024 secret bytes, for example from
+  `head -c 32 /dev/urandom > plan.key`), or else under a per-user key made on first use at
+  `$XDG_CONFIG_HOME/pressjet/redaction-plan.key` (or `~/.config/pressjet/redaction-plan.key`) with
+  mode 600. A per-user key that is a symbolic link, that another user owns or can access, or
+  whose folder another user owns or can change, is refused; a key in a folder that cannot be
+  written is still used. An explicit key file that others can access draws a warning. Without `HOME`, the flag is required. Plans now move
+  between users or machines only with a shared `--plan-key-file`; a plan issued under another key
+  is refused with "a plan issued under another plan key; build a new plan".
+- **Breaking:** `pressjet redact batch` accepts only manifest paths relative to the manifest's
+  folder, without `..` and without symbolic links that lead outside it; such a job fails with
+  `invalid_path` and writes nothing.
+- **Breaking:** `pressjet redact` interprets and renders every PDF (plan, preview, apply, the
+  rectangle command and each batch job) in a child process that limits its own memory
+  (`PRESSJET_REDACTION_HEAP_MB`, default 1 024) and processor time (`PRESSJET_REDACTION_CPU_MS`,
+  default the time budget) and is killed once the time budget has passed. A redaction stopped by
+  a limit fails with `redaction_resources_exceeded`, and one whose redacted PDF passes the
+  response limit with `redaction_output_too_large`; neither writes anything. Batch jobs run one
+  after another, each with the full time budget.
+- The engine and SDK redaction functions run in the caller's process, where their static bounds
+  are best effort and do not model every rendering cost. Redact untrusted PDFs with
+  `pressjet redact` or in a subprocess you limit.
+- **Breaking:** `RedactionReviewReason` is `#[non_exhaustive]` and gains `VectorTextPossible`:
+  a `match` on it needs a wildcard arm.
+- **Breaking:** Redaction plans flag a page with the review reason `vectorTextPossible` when it
+  shows more than 40 glyph-shaped vector paths (filled, stroked or used as a clipping path) in
+  text rows with no searchable text under them (text converted to outlines), and, for a text or
+  regex selector without a `page`, every page where it found nothing but which holds a
+  glyph-sized vector shape without text under it. Such pages must be listed in `reviewedPages`
+  before the plan applies. Glyphs drawn only with axis-aligned edges, and rotated or vertical
+  outlined text, are not detected.
+- **Breaking:** Planning, previewing and applying a redaction stop after
+  `RedactionOptions::maximum_millis` (the CLI reads `PRESSJET_REDACTION_TIMEOUT_MS`, default
+  30 000). The clock is read between pages, every 256 drawing operations while a page is read or
+  measured, and around each page's rasterization; one page's rasterization cannot be interrupted
+  and can overrun the deadline, so it is bounded by work instead. Before any page is interpreted,
+  a document whose content operators, with forms, soft masks and annotation appearances expanded
+  and every tiling pattern and Type 3 font (selected by `Tf` or a graphics state's `/Font`)
+  charged for the paints and shown bytes after it is selected (in forms drawn later too), would
+  exceed 2 million, whose forms draw themselves, that draws an image decoding to more than 64 Mi
+  pixels anywhere, whose image drawings together decode more than 256 Mi pixels, whose Type 3
+  glyphs, counting the glyphs of the text they show, make more than 4 096 paints or show text in
+  their own font, whose functions take more than 1 024 calculator operators or 4 096 steps per
+  evaluation, or whose shadings, colour-space tint transforms and transfer functions in pattern
+  cells, soft masks and Type 3 glyphs would run more than about a billion function operations, is
+  refused;
+  before any page is rasterized, a document whose drawing work (elements, plus the page area
+  each path, clip, image and group covers, for shadings that area times the work of one
+  evaluation of their functions, for dashed strokes one unit per dash along the whole path, and
+  for mesh shadings the pixels of each triangle's box) exceeds a fixed budget is refused. Mesh
+  shadings are limited to 262 144 triangles, content streams are read operator by operator up to
+  the operator cap, and the walk visits at most 2^24 drawing events. Documents
+  accepted before may now be refused as "Redaction budget exceeded". None returns partial output.
 
 ### Fixed
 

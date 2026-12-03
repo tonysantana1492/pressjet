@@ -10,7 +10,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use super::super::{App, digest, new_id, unbundle, worker_job};
-use super::{Failure, Result, attachment, project, read_body};
+use super::{Failure, Result, attachment, project, read_body, sender};
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -43,7 +43,7 @@ pub async fn prepare(
     State(app): State<Arc<App>>,
     request: Request,
 ) -> Result<(StatusCode, Json<Value>)> {
-    let sender = project(&app, request.headers()).await?;
+    let (sender, verification_codes) = sender(&app, request.headers()).await?;
     let intent = request
         .headers()
         .get("idempotency-key")
@@ -79,6 +79,7 @@ pub async fn prepare(
         &app.renderer,
         Operation::PrepareSigning,
         &sender.project,
+        verification_codes,
         entry.job(job.as_bytes()),
     )
     .await

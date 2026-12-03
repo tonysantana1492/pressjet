@@ -6,6 +6,8 @@
 //! signing-certificate-v2 attributes. The signing time lives in the PDF's `/M` entry, as PAdES
 //! asks.
 
+use std::time::{Duration, SystemTime};
+
 use lopdf::{Dictionary, IncrementalDocument, Object, ObjectId, StringFormat};
 use p12_keystore::{KeyStore, KeyStoreEntry, Pkcs12ImportPolicy};
 use rsa::pkcs8::{DecodePrivateKey, DecodePublicKey};
@@ -13,6 +15,7 @@ use rsa::{Pkcs1v15Sign, PrivateKey, PublicKey};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use time::OffsetDateTime;
+use time::format_description::well_known::Rfc3339;
 
 use crate::dates;
 use crate::der;
@@ -168,6 +171,35 @@ pub fn read_signature_details(value: Option<&Value>) -> Result<SignatureDetails,
             .and_then(dates::parse)
             .ok_or_else(invalid)?,
     })
+}
+
+/// Writes `now` as the `signingTime` of a v1 signature object, so the signature records the
+/// signer's own clock. A time already in the object must be within `tolerance` of `now`.
+pub fn stamp_signing_time(
+    signature: &mut Value,
+    now: SystemTime,
+    tolerance: Duration,
+) -> Result<(), String> {
+    let fields = signature.as_object_mut().ok_or("Invalid signature details")?;
+    let now = OffsetDateTime::from(now);
+
+    if let Some(given) = fields.get("signingTime") {
+        let given = given.as_str().and_then(dates::parse).ok_or("Invalid signature details")?;
+
+        if (given - now).unsigned_abs() > tolerance {
+            return Err(format!(
+                "signingTime must be within {} seconds of the server's clock; omit it to sign \
+                 with the server's time",
+                tolerance.as_secs()
+            ));
+        }
+    }
+
+    let stamp = now.format(&Rfc3339).map_err(|_| "The signing time could not be written")?;
+
+    fields.insert("signingTime".into(), Value::String(stamp));
+
+    Ok(())
 }
 
 /// Signs a PDF using the same signature details as a v1 sign request.
@@ -890,5 +922,43 @@ mod tests {
         ));
         assert!(!read(json!({ "name": "A", "reason": "B", "signingTime": "yesterday" })));
         assert!(!read(json!({ "name": "A", "reason": "B" })));
+    }
+
+    #[test]
+    fn a_stamped_signature_carries_the_given_clock() {
+        use std::time::{Duration, SystemTime};
+
+        // 2026-12-01T12:00:00Z
+        let now = SystemTime::UNIX_EPOCH + Duration::from_secs(1_796_126_400);
+        let tolerance = Duration::from_secs(300);
+        let stamp = |mut signature: serde_json::Value| {
+            super::stamp_signing_time(&mut signature, now, tolerance).map(|()| signature)
+        };
+        let moment = |signature: &serde_json::Value| {
+            read_signature_details(Some(signature)).expect("details").signing_time
+        };
+
+        // Absent or near: the given clock is written.
+        for signature in [
+            json!({ "name": "A", "reason": "B" }),
+            json!({ "name": "A", "reason": "B", "signingTime": "2026-12-01T11:55:00Z" }),
+            json!({ "name": "A", "reason": "B", "signingTime": "2026-12-01T13:05:00+01:00" }),
+        ] {
+            let stamped = stamp(signature).expect("stamped");
+
+            assert_eq!(moment(&stamped), time::OffsetDateTime::from(now));
+        }
+
+        // Farther than the tolerance, or not a time at all: refused.
+        for signature in [
+            json!({ "name": "A", "reason": "B", "signingTime": "2026-12-01T11:54:59Z" }),
+            json!({ "name": "A", "reason": "B", "signingTime": "2026-12-01T12:05:01Z" }),
+            json!({ "name": "A", "reason": "B", "signingTime": "2020-01-01" }),
+            json!({ "name": "A", "reason": "B", "signingTime": "yesterday" }),
+            json!({ "name": "A", "reason": "B", "signingTime": 1 }),
+            json!("not an object"),
+        ] {
+            assert!(stamp(signature).is_err());
+        }
     }
 }

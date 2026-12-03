@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Justification and hyphenation</title>
+<style>
+@page { size: A4; margin: 20mm 18mm; }
+body { font-family: "Liberation Serif", serif; font-size: 11pt; line-height: 1.35; }
+.col { width: 170pt; float: left; margin-right: 20pt; border-right: 0.5pt solid #bbb; padding-right: 10pt; }
+.j { text-align: justify; }
+.h { text-align: justify; hyphens: auto; }
+.c { text-align: center; }
+.r { text-align: right; }
+.last { text-align: justify; text-align-last: center; }
+p { margin: 0 0 8pt; }
+</style></head><body>
+<div class="col"><p class="j">Internationalisation and incomprehensibilities characterise extraordinarily straightforward administration, notwithstanding uncharacteristically conscientious representatives.</p></div>
+<div class="col"><p class="h" lang="en">Internationalisation and incomprehensibilities characterise extraordinarily straightforward administration, notwithstanding uncharacteristically conscientious representatives.</p></div>
+<div style="clear: both"></div>
+<p class="j">A wide justified paragraph with ordinary words fills the measure of the page so that every line but the last is stretched to both edges, and the spaces between words are widened by an equal amount on each line. It continues for several lines so the distribution can be compared.</p>
+<p class="c">Centred line of text that wraps over two lines because it is somewhat too long for a single one.</p>
+<p class="r">Right aligned text.</p>
+<p class="last">Last line centred after justification of the remaining lines in this paragraph, which needs more than one line to show it.</p>
+<p style="word-spacing: 3pt; letter-spacing: 0.4pt">Word and letter spacing are applied to this line of text.</p>
+<p style="text-indent: 24pt; text-align: justify">Indented first line followed by wrapped text that goes on until at least a second line is present in the paragraph for comparison.</p>
+</body></html>

@@ -14,6 +14,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use super::super::{App, database, digest, invitation, mail, new_id};
+use super::super::{PROXY_SECRET_HEADER, TrustedProxy};
 use super::{Failure, InvitationOrigin, Result, attachment, project, read_body, shared, token_sha};
 
 #[derive(Deserialize)]
@@ -233,13 +234,22 @@ pub async fn view(
     })))
 }
 
-fn client_ip(
+/// The address recorded as the signer's, and where it came from. A forwarded address counts only
+/// when the request also carries the proxy's shared secret; a loopback peer has no address of its
+/// own, so without that proof nothing is recorded.
+pub(super) fn client_ip(
     peer: IpAddr,
-    trusted_proxy: Option<IpAddr>,
+    trusted_proxy: Option<&TrustedProxy>,
     headers: &HeaderMap,
 ) -> Option<(IpAddr, &'static str)> {
-    if trusted_proxy != Some(peer) {
-        return Some((peer, "connection"));
+    if trusted_proxy.is_none_or(|proxy| proxy.ip != peer) {
+        return (!peer.to_canonical().is_loopback()).then_some((peer, "connection"));
+    }
+    let proxy = trusted_proxy?;
+    let mut secrets = headers.get_all(PROXY_SECRET_HEADER).iter();
+    let secret = secrets.next()?;
+    if secrets.next().is_some() || !crate::server::same_bytes(secret.as_bytes(), &proxy.secret) {
+        return None;
     }
     // The trusted proxy replaces X-Real-IP with one address. Never accept a client-supplied chain.
     let mut values = headers.get_all("x-real-ip").iter();
@@ -266,7 +276,7 @@ pub async fn decide(
     request: Request,
 ) -> Result<Json<Value>> {
     let hash = token_sha(request.headers())?;
-    let address = client_ip(peer.ip(), app.trusted_proxy_ip, request.headers());
+    let address = client_ip(peer.ip(), app.trusted_proxy.as_ref(), request.headers());
     let user_agent = reported_user_agent(request.headers()).map(str::to_owned);
     let (body, input): (_, DecisionInput) = read_body(&app, request).await?;
     let body_sha = digest(&body);
@@ -354,7 +364,7 @@ pub async fn decide(
             receipt["initials"] = json!(initials);
         }
         receipt["ipAddress"] = json!(address.map(|(ip, _)| ip));
-        receipt["ipAddressSource"] = json!(address.map(|(_, source)| source));
+        receipt["ipAddressSource"] = json!(address.map_or("unavailable", |(_, source)| source));
         receipt["userAgent"] = json!(user_agent);
     }
     tx.execute(
@@ -467,24 +477,72 @@ mod tests {
     use super::*;
     use axum::http::HeaderValue;
 
+    const SECRET: &str = "0123456789abcdef0123456789abcdef";
+
+    fn proxy(ip: &str) -> TrustedProxy {
+        TrustedProxy { ip: ip.parse().unwrap(), secret: SECRET.as_bytes().to_vec() }
+    }
+
+    fn forwarded(address: &'static str) -> HeaderMap {
+        let mut headers = HeaderMap::new();
+        headers.insert("x-pressjet-proxy-secret", HeaderValue::from_static(SECRET));
+        headers.insert("x-real-ip", HeaderValue::from_static(address));
+        headers
+    }
+
     #[test]
     fn client_ip_accepts_only_a_single_address_from_the_configured_proxy() {
         let direct = "127.0.0.1".parse().unwrap();
-        let proxy = "127.0.0.2".parse().unwrap();
+        let trusted = proxy("127.0.0.2");
+        let peer = trusted.ip;
         let mut headers = HeaderMap::new();
         headers.insert("x-forwarded-for", HeaderValue::from_static("198.51.100.1"));
-        assert_eq!(client_ip(proxy, Some(proxy), &headers), None);
-        headers.insert("x-real-ip", HeaderValue::from_static("2001:db8::42"));
-        assert_eq!(client_ip(direct, Some(proxy), &headers), Some((direct, "connection")));
-        assert_eq!(client_ip(proxy, None, &headers), Some((proxy, "connection")));
+        headers.insert("x-pressjet-proxy-secret", HeaderValue::from_static(SECRET));
+        assert_eq!(client_ip(peer, Some(&trusted), &headers), None);
+        let mut headers = forwarded("2001:db8::42");
+        assert_eq!(client_ip(direct, Some(&trusted), &headers), None);
         assert_eq!(
-            client_ip(proxy, Some(proxy), &headers),
+            client_ip(peer, Some(&trusted), &headers),
             Some(("2001:db8::42".parse().unwrap(), "trusted-proxy"))
         );
         headers.append("x-real-ip", HeaderValue::from_static("198.51.100.2"));
-        assert_eq!(client_ip(proxy, Some(proxy), &headers), None);
+        assert_eq!(client_ip(peer, Some(&trusted), &headers), None);
         headers.insert("x-real-ip", HeaderValue::from_static("198.51.100.1, 198.51.100.2"));
-        assert_eq!(client_ip(proxy, Some(proxy), &headers), None);
+        assert_eq!(client_ip(peer, Some(&trusted), &headers), None);
+    }
+
+    #[test]
+    fn loopback_without_a_proxy_records_no_address() {
+        let headers = forwarded("2001:db8::42");
+        for peer in ["127.0.0.1", "127.0.0.2", "::1"] {
+            assert_eq!(client_ip(peer.parse().unwrap(), None, &headers), None, "{peer}");
+        }
+        // A peer with an address of its own is still recorded as the connection.
+        let remote: IpAddr = "198.51.100.7".parse().unwrap();
+        assert_eq!(client_ip(remote, None, &headers), Some((remote, "connection")));
+        assert_eq!(
+            client_ip(remote, Some(&proxy("127.0.0.2")), &headers),
+            Some((remote, "connection"))
+        );
+    }
+
+    #[test]
+    fn a_forwarded_address_without_the_proxy_secret_is_ignored() {
+        let trusted = proxy("127.0.0.2");
+        let mut headers = forwarded("2001:db8::42");
+        assert!(client_ip(trusted.ip, Some(&trusted), &headers).is_some());
+
+        headers.remove("x-pressjet-proxy-secret");
+        assert_eq!(client_ip(trusted.ip, Some(&trusted), &headers), None);
+        headers.insert("x-pressjet-proxy-secret", HeaderValue::from_static("wrong"));
+        assert_eq!(client_ip(trusted.ip, Some(&trusted), &headers), None);
+        headers.insert(
+            "x-pressjet-proxy-secret",
+            HeaderValue::from_static("0123456789abcdef0123456789abcdeX"),
+        );
+        assert_eq!(client_ip(trusted.ip, Some(&trusted), &headers), None);
+        headers.append("x-pressjet-proxy-secret", HeaderValue::from_static(SECRET));
+        assert_eq!(client_ip(trusted.ip, Some(&trusted), &headers), None);
     }
 
     #[test]

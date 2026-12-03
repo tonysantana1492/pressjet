@@ -80,6 +80,32 @@ know. Two things stop a document: an image that is not attached (`missing_resour
 family that is not available with no generic family after it (`font_substituted`). A family that
 is not available but has a fallback is reported and the fallback is used.
 
+Markup may nest elements at most 512 levels deep, counting `<html>` as the first level (so `<body>`
+is the second and 510 nested elements fit inside it). Deeper markup stops the document with
+`html_too_deep`. The parser also stops when it would create far more elements than the size of the
+markup explains (more than a third of the number of bytes plus 10 000); that stops the document with
+`html_too_many_elements`. It also stops past the number of elements and comments a document
+within the node limit can hold: 6 per native node of `PRESSJET_MAX_NODES` (the SDK uses its
+renderer's `maximum_nodes`), and never more than 500 000. Elements and comments are not native
+nodes (comments, plain wrappers, `<head>`, hidden elements, inline SVG content and spans merged
+into a run of text produce none); 6 is twice the most measured in real documents. These limits
+are checked as the markup is read, so refused markup is not parsed in full.
+
+The styles a document holds are bounded by the node limit too: every property declared on or
+computed for an element, every attribute a structural pseudo-class (`:nth-child()`, `:not(.c)` and
+the like) marks an element with, and every `var()` resolution kept counts 256 bytes plus its name
+and value; generated `content` counts twice its length. A document may hold 16 000 such bytes per
+native node of the limit (320 MB at the default 20 000 nodes; the documents measured use 3.7 to 11.3
+KB per node). Style sheets may use at most 64 different `:nth-*()` pseudo-classes and 64 different
+`:not(.class)` ones; rules past them are ignored with an `ignored_css` warning. The compiler also
+stops building once it has made twice as many layout nodes as the limit allows, since the renderer
+would refuse the result. Each of these stops the document with `html_too_large`. All of them scale
+with the node limit, and so does the memory a document within them may need: raising
+`PRESSJET_MAX_NODES` needs a proportionally larger `PRESSJET_WORKER_HEAP_MB`. The server answers
+`html_too_large` as `limit_exceeded` (422). The renderer's own nesting limit for the layout (32
+levels, after plain wrappers are left out) applies on top of these and is reported on its own, so
+`/v1/check` shows it as a layout diagnostic.
+
 An absolute box with a fixed-length first-page top inset can resolve against the initial
 containing block through ordinary static block ancestors. Its placement on the page and
 its original position in the pagination flow are tracked separately. Positioned ancestors,

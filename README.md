@@ -235,7 +235,7 @@ See the [Vercel setup and API check](docs/self-hosting.md#deploy-to-vercel).
 One image, configured with environment variables:
 
 ```bash
-docker run -d -p 8080:8080 \
+docker run -d -p 127.0.0.1:8080:8080 \
   -e PRESSJET_API_KEYS_FILE=/keys/keys.json -v $PWD/keys:/keys:ro \
   ghcr.io/tonysantana1492/pressjet:0.1.0-beta.7
 ```

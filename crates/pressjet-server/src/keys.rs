@@ -4,9 +4,17 @@
 //! only the SHA-256 of each key, so a leaked key file or memory dump does not reveal a usable key.
 //!
 //! Two kinds exist, told apart by their prefix:
-//! - `pj_sk_` secret keys, for servers. They may call every operation the file allows.
+//! - `pj_sk_` secret keys, for servers. They may call every operation the file allows; without
+//!   an `operations` list, every operation except `sign` and `signing`, which a key gets only by
+//!   listing them.
 //! - `pj_pk_` publishable keys, for browsers. They work only from the origins they list, and by
-//!   default only for `generate` and `preview`, so one copied from a web page is of little use.
+//!   default only for `generate`, `preview`, `check` and `verify`, so one copied from a web page is
+//!   of little use. They can never `sign`, run `signing` or `template-render`, or sign
+//!   verification codes.
+//!
+//! Verification codes are signed only for keys with the `verification:sign` capability
+//! (`signVerificationCodes` in the file): secret keys have it unless their entry sets it to
+//! `false`; publishable keys never do, so their documents carry unsigned codes.
 //!
 //! The key file is JSON:
 //!
@@ -57,6 +65,9 @@ pub struct Key {
     pub rate_limit: Option<RateLimit>,
     /// Requests this key may have admitted at once; `None` uses the server's default.
     pub maximum_concurrent: Option<usize>,
+    /// The `verification:sign` capability: whether the verification codes of this key's
+    /// documents are signed, for its own key scope.
+    pub sign_verification_codes: bool,
 }
 
 impl Key {
@@ -67,6 +78,21 @@ impl Key {
     pub fn allows_origin(&self, origin: &str) -> bool {
         self.allowed_origins.iter().any(|allowed| allowed == origin)
     }
+
+    /// The scope this key's verification codes are signed for: the first 8 bytes of the SHA-256
+    /// of the key (16 hex digits, the start of its `hash` in the key file), or `None` when the
+    /// key may not obtain signed codes.
+    pub fn verification_scope(&self) -> Option<[u8; 8]> {
+        self.sign_verification_codes.then(|| verification_scope(&self.cache_scope))
+    }
+}
+
+/// The verification key scope of a credential digest: its first 8 bytes.
+pub fn verification_scope(digest: &Digest32) -> [u8; 8] {
+    let mut scope = [0; 8];
+
+    scope.copy_from_slice(&digest[..8]);
+    scope
 }
 
 pub type Digest32 = [u8; 32];
@@ -113,9 +139,16 @@ fn operation_from_name(name: &str) -> Option<Operation> {
     Operation::ALL.into_iter().find(|operation| operation_name(*operation) == name)
 }
 
+/// Operations a key file entry may name but a key gets only when its entry lists them: both use
+/// the server's signing certificate (`signing` certifies sealed envelopes and voided copies).
+const OPT_IN_OPERATIONS: [Operation; 2] = [Operation::Sign, Operation::Signing];
+
 fn default_operations(kind: Kind) -> Vec<Operation> {
     match kind {
-        Kind::Secret => Operation::ALL.to_vec(),
+        Kind::Secret => Operation::ALL
+            .into_iter()
+            .filter(|operation| !OPT_IN_OPERATIONS.contains(operation))
+            .collect(),
         Kind::Publishable => {
             vec![Operation::Generate, Operation::Preview, Operation::Check, Operation::Verify]
         }
@@ -175,7 +208,7 @@ fn valid_origin(origin: &str) -> bool {
 
 fn read_key(entry: &Map<String, Value>, index: usize) -> Result<(Digest32, Key), String> {
     let at = format!("keys[{index}]");
-    const FIELDS: [&str; 8] = [
+    const FIELDS: [&str; 9] = [
         "id",
         "hash",
         "kind",
@@ -183,6 +216,7 @@ fn read_key(entry: &Map<String, Value>, index: usize) -> Result<(Digest32, Key),
         "allowedOrigins",
         "rateLimit",
         "maxConcurrent",
+        "signVerificationCodes",
         "disabled",
     ];
 
@@ -238,6 +272,17 @@ fn read_key(entry: &Map<String, Value>, index: usize) -> Result<(Digest32, Key),
         return Err(format!("{at}: a publishable key cannot sign envelopes"));
     }
 
+    let sign_verification_codes = match entry.get("signVerificationCodes") {
+        None => kind == Kind::Secret,
+        Some(value) => value
+            .as_bool()
+            .ok_or_else(|| format!("{at}: signVerificationCodes must be true or false"))?,
+    };
+
+    if kind == Kind::Publishable && sign_verification_codes {
+        return Err(format!("{at}: a publishable key cannot sign verification codes"));
+    }
+
     let allowed_origins =
         strings(entry.get("allowedOrigins"), &at, "allowedOrigins")?.unwrap_or_default();
 
@@ -271,6 +316,7 @@ fn read_key(entry: &Map<String, Value>, index: usize) -> Result<(Digest32, Key),
             allowed_origins,
             rate_limit,
             maximum_concurrent,
+            sign_verification_codes,
         },
     ))
 }
@@ -280,7 +326,9 @@ impl KeyRing {
         self.keys.values().any(|key| key.allows_origin(origin))
     }
 
-    /// One secret key allowed every operation, as `PRESSJET_API_KEY` configures it.
+    /// One secret key allowed every operation, as `PRESSJET_API_KEY` configures it. The operator
+    /// who sets it is the one who configures signing on the same server, so it may sign, and its
+    /// verification codes are signed for its own key scope.
     pub fn single(secret: &str, rate_limit: Option<RateLimit>) -> KeyRing {
         let key = Key {
             cache_scope: digest(secret),
@@ -290,6 +338,7 @@ impl KeyRing {
             allowed_origins: Vec::new(),
             rate_limit,
             maximum_concurrent: None,
+            sign_verification_codes: true,
         };
 
         KeyRing { keys: HashMap::from([(digest(secret), Arc::new(key))]), require_prefix: false }
@@ -411,9 +460,34 @@ mod tests {
 
         assert!(secret.starts_with(SECRET_PREFIX) && secret.len() > 40);
         assert_eq!(key.id, "backend");
-        assert!(key.allows(Operation::Sign));
+        assert!(key.allows(Operation::Generate));
         assert!(ring.find(&format!("{secret}x")).is_none());
         assert!(!entry.contains(&secret));
+    }
+
+    #[test]
+    fn a_default_secret_key_cannot_sign() {
+        let (secret, entry) = generate(Kind::Secret, "backend").expect("a key");
+        let key = file(&entry).expect("a ring").find(&secret).expect("the key");
+
+        assert!(!key.allows(Operation::Sign) && !key.allows(Operation::Signing));
+        assert!(
+            Operation::ALL
+                .into_iter()
+                .filter(|operation| !matches!(operation, Operation::Sign | Operation::Signing))
+                .all(|operation| key.allows(operation))
+        );
+
+        // Listing `sign` lets the key sign.
+        let signer = entry.replace('}', ",\"operations\":[\"generate\",\"sign\"]}");
+        let key = file(&signer).expect("a ring").find(&secret).expect("the key");
+
+        assert!(key.allows(Operation::Sign) && !key.allows(Operation::Merge));
+
+        // The single server secret keeps every operation.
+        let single = KeyRing::single(&secret, None).find(&secret).expect("the key");
+
+        assert!(Operation::ALL.into_iter().all(|operation| single.allows(operation)));
     }
 
     #[test]
@@ -426,6 +500,33 @@ mod tests {
         assert!(key.allows(Operation::Generate) && !key.allows(Operation::Merge));
         assert!(key.allows_origin("https://app.example.com"));
         assert!(!key.allows_origin("https://evil.example.com"));
+    }
+
+    #[test]
+    fn a_publishable_key_never_signs_verification_codes() {
+        let (secret, entry) = generate(Kind::Secret, "backend").expect("a key");
+        let (browser, browser_entry) = generate(Kind::Publishable, "web").expect("a key");
+        let ring = file(&format!("{entry},{browser_entry}")).expect("a ring");
+        let backend = ring.find(&secret).expect("the key");
+
+        // A secret key signs for the start of its own digest; a publishable key gets no scope.
+        assert_eq!(backend.verification_scope(), Some(verification_scope(&digest(&secret))));
+        assert_eq!(ring.find(&browser).expect("the key").verification_scope(), None);
+        assert_eq!(
+            KeyRing::single(&secret, None).find(&secret).expect("the key").verification_scope(),
+            backend.verification_scope()
+        );
+
+        // A secret key may opt out; a publishable key may not opt in.
+        let unsigned = entry.replace('}', ",\"signVerificationCodes\":false}");
+
+        assert_eq!(
+            file(&unsigned).expect("a ring").find(&secret).expect("the key").verification_scope(),
+            None
+        );
+        assert!(file(&browser_entry.replace('}', ",\"signVerificationCodes\":true}")).is_err());
+        assert!(file(&entry.replace('}', ",\"signVerificationCodes\":\"yes\"}")).is_err());
+        assert!(file(&browser_entry.replace('}', ",\"signVerificationCodes\":false}")).is_ok());
     }
 
     #[test]
@@ -452,8 +553,11 @@ mod tests {
             "{{\"id\":\"a\",\"hash\":\"{hash}\",\"kind\":\"publishable\",\"allowedOrigins\":[\"https://a.com\"],\"operations\":[\"signing\"]}}"
         );
         assert!(file(&entry).err().expect("refused").contains("cannot"));
+        // A secret key signs envelopes only when its entry lists `signing`.
         let (secret, entry) = generate(Kind::Secret, "backend").unwrap();
-        assert!(file(&entry).unwrap().find(&secret).unwrap().allows(Operation::Signing));
+        assert!(!file(&entry).unwrap().find(&secret).unwrap().allows(Operation::Signing));
+        let listed = entry.replace('}', ",\"operations\":[\"signing\"]}");
+        assert!(file(&listed).unwrap().find(&secret).unwrap().allows(Operation::Signing));
         let (secret, entry) = generate(Kind::Publishable, "web").unwrap();
         assert!(!file(&entry).unwrap().find(&secret).unwrap().allows(Operation::Signing));
     }

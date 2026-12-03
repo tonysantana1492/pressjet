@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Floats</title>
+<style>
+@page { size: A4; margin: 20mm 18mm; }
+body { font-family: "Liberation Serif", serif; font-size: 11pt; line-height: 1.35; }
+.l { float: left; width: 110pt; height: 70pt; margin: 0 10pt 6pt 0; background: #cde; border: 1pt solid #468; }
+.r { float: right; width: 90pt; height: 90pt; margin: 0 0 6pt 10pt; background: #edc; border: 1pt solid #864; }
+.clear { clear: both; }
+p { margin: 0 0 8pt; text-align: justify; }
+.card { border: 0.5pt solid #666; padding: 6pt; overflow: hidden; margin-bottom: 8pt; }
+.card .l { width: 50pt; height: 50pt; }
+</style></head><body>
+<div class="l">left</div>
+<div class="r">right</div>
+<p>The text wraps around floated boxes on both sides. It keeps flowing past the bottom of the shorter float and continues in the full width once both have ended. Additional words are added to make sure several lines are affected by the narrowed line boxes next to each float, so that any change in the wrapping shows up at once.</p>
+<p>A second paragraph continues the same flow, still beside the taller block for a line or two, and then returns to the full measure of the page with the remaining sentences of the paragraph in place.</p>
+<div class="clear"></div>
+<div class="card"><div class="l">a</div>A containing block that clears its floats with overflow hidden, holding a float and a short paragraph of text that wraps beside it to confirm the container grows to enclose the float inside.</div>
+<p>After the card.</p>
+</body></html>
