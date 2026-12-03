@@ -53,8 +53,8 @@ export PRESSJET_TEST_URL=http://127.0.0.1:18080 PRESSJET_TEST_API_KEY=pj_sk_test
 ## License of contributions
 
 Before your first pull request can be merged, you sign the
-[Contributor License Agreement](CLA.md) once. A bot comments on the pull request with the sentence
-to post; the check stays red until you do. You keep the copyright in your work and give the
+[Contributor License Agreement](CLA.md) once. Until you do, the `CLA signed` check stays red and
+its run summary shows the sentence to post as a comment on the pull request. You keep the copyright in your work and give the
 maintainer a broad license to it, including the right to relicense it, so the project can change
 or add licenses later without tracking down every contributor.
 
