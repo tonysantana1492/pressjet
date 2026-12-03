@@ -324,6 +324,16 @@ describe("requests", () => {
     });
   });
 
+  it("leaves signingTime out of the body when it is not given", async () => {
+    const fake = await serve(ok(PDF_BYTES));
+    await client(fake.url).sign(new Uint8Array([1, 2, 3]), { name: "Ada", reason: "Approval" });
+    expect(parseBody(fake.requests[0]?.body ?? "{}")).toEqual({
+      version: 1,
+      pdf: "AQID",
+      signature: { name: "Ada", reason: "Approval" },
+    });
+  });
+
   it("encodes binary inputs and sends signing time as UTC RFC 3339", async () => {
     const fake = await serve(ok(PDF_BYTES));
     const pressjet = client(fake.url);

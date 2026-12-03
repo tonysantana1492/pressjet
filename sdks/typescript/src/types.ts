@@ -936,8 +936,11 @@ export interface SignatureOptions {
   name: string;
   /** Why the document is signed, 1 to 300 characters. */
   reason: string;
-  /** When it was signed. A `Date` is sent as RFC 3339 in UTC; a string is sent unchanged. */
-  signingTime: Date | string;
+  /**
+   * When it was signed. A `Date` is sent as RFC 3339 in UTC; a string is sent unchanged. Leave it
+   * out to let the server record its own clock; a time more than 300 seconds from it is refused.
+   */
+  signingTime?: Date | string | undefined;
   /** Mark the document final. A reviewer can check the no-edits policy. */
   certify?: boolean | undefined;
 }

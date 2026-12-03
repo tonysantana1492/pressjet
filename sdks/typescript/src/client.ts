@@ -330,8 +330,8 @@ export class Pressjet {
    * certificate refuses with `signing_not_configured`.
    */
   sign(pdf: BinaryInput, signature: SignatureOptions, options?: RequestOptions): Promise<Uint8Array> {
-    const signingTime =
-      signature.signingTime instanceof Date ? signature.signingTime.toISOString() : signature.signingTime;
+    const given = signature.signingTime;
+    const signingTime = given instanceof Date ? given.toISOString() : given;
     const body = {
       version: PROTOCOL_VERSION,
       pdf: toBase64Input(pdf),

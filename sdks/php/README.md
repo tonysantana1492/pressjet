@@ -217,7 +217,7 @@ $pressjet->health();  // ['status' => 'ok', 'version' => ...]
 ```
 
 Raster options are `scale`, `maximumPages`, `maximumInputPixels`, `mimeType` and
-`maximumImageDimension` (see [`spec/openapi.yaml`](../../spec/openapi.yaml)). `signingTime` is sent
+`maximumImageDimension` (see [`spec/openapi.yaml`](../../spec/openapi.yaml)). `signingTime` is optional; the server records its own clock and refuses a time more than 300 s from it. When given, it is sent
 as RFC 3339 in UTC. Servers without a signing certificate refuse `sign()` with
 `signing_not_configured`.
 

@@ -45,6 +45,9 @@ All notable changes are listed here. The format follows
 
 ### Changed
 
+- TypeScript, PHP and Python SDKs make `signingTime` optional and the Go SDK omits a zero
+  `SigningTime`, so the server's clock is used. PHP subclasses that override `sign` must make
+  `$signingTime` optional (`?\DateTimeInterface $signingTime = null`) too.
 - The engine's envelope key ring wipes its secrets when dropped.
 - The signing certificate is sent only to the envelope operations that certify a PDF (`seal`,
   `void-copy`); the other envelope operations receive only the key ring.
