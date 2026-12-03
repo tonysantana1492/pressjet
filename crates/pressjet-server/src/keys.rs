@@ -234,6 +234,10 @@ fn read_key(entry: &Map<String, Value>, index: usize) -> Result<(Digest32, Key),
         return Err(format!("{at}: a publishable key cannot render stored templates"));
     }
 
+    if kind == Kind::Publishable && operations.contains(&Operation::Signing) {
+        return Err(format!("{at}: a publishable key cannot sign envelopes"));
+    }
+
     let allowed_origins =
         strings(entry.get("allowedOrigins"), &at, "allowedOrigins")?.unwrap_or_default();
 
@@ -439,6 +443,19 @@ mod tests {
         let entry = format!("{{\"id\":\"a\",\"hash\":\"sha256:{}\"}}", hex(&digest(&secret)));
 
         assert!(file(&entry).expect("a ring").find(&secret).is_none());
+    }
+
+    #[test]
+    fn publishable_keys_cannot_sign_envelopes() {
+        let hash = format!("sha256:{}", "ab".repeat(32));
+        let entry = format!(
+            "{{\"id\":\"a\",\"hash\":\"{hash}\",\"kind\":\"publishable\",\"allowedOrigins\":[\"https://a.com\"],\"operations\":[\"signing\"]}}"
+        );
+        assert!(file(&entry).err().expect("refused").contains("cannot"));
+        let (secret, entry) = generate(Kind::Secret, "backend").unwrap();
+        assert!(file(&entry).unwrap().find(&secret).unwrap().allows(Operation::Signing));
+        let (secret, entry) = generate(Kind::Publishable, "web").unwrap();
+        assert!(!file(&entry).unwrap().find(&secret).unwrap().allows(Operation::Signing));
     }
 
     #[test]

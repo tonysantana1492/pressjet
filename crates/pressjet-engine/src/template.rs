@@ -1,10 +1,13 @@
 //! Authoring template v1. Compile the whole description before binding rows, including the
 //! bodies of empty repetitions. Source and output have independent work and size budgets.
-use std::borrow::Cow;
+use std::{borrow::Cow, collections::HashSet};
 
 use serde_json::{Map, Number, Value};
 
-use crate::layout::tree::{STYLE_KEYS, properties_of};
+use crate::layout::{
+    table_column_units, table_header_name,
+    tree::{STYLE_KEYS, properties_of},
+};
 
 type Object = Map<String, Value>;
 const MAX_TEXT: usize = 100_000;
@@ -173,6 +176,43 @@ fn property_units(key: &str, value: &Value, path: &str) -> Result<usize, String>
         "fixed" | "hideOnFirstPage" | "wrap" | "break" | "keepTogether" | "keepWithNext"
         | "inlineBaseline" => value.is_boolean().then_some(0).ok_or_else(invalid),
         "level" => integer_in(value, 1.0, 6.0).then_some(1).ok_or_else(invalid),
+        "columnSpan" | "rowSpan" => integer_in(value, 1.0, 64.0).then_some(2).ok_or_else(invalid),
+        "tableColumns" => table_column_units(value).ok_or_else(invalid),
+        "tableHeaderId" => table_header_name(value).map(str::len).ok_or_else(invalid),
+        "headers" => {
+            let entries = value
+                .as_array()
+                .filter(|entries| (1..=64).contains(&entries.len()))
+                .ok_or_else(invalid)?;
+            let mut names = HashSet::new();
+            entries
+                .iter()
+                .map(|entry| {
+                    table_header_name(entry)
+                        .filter(|name| names.insert(*name))
+                        .map(str::len)
+                        .ok_or_else(invalid)
+                })
+                .sum()
+        }
+        "floatExclusion" => {
+            let fields =
+                value.as_object().filter(|fields| fields.len() == 3).ok_or_else(invalid)?;
+            let dimension_units = |key| {
+                fields
+                    .get(key)
+                    .and_then(Value::as_number)
+                    .filter(|number| number.as_f64().is_some_and(|n| n > 0.0 && n <= 2000.0))
+                    .map(|number| number_text(number).len())
+                    .ok_or_else(invalid)
+            };
+            let side = fields
+                .get("side")
+                .and_then(Value::as_str)
+                .filter(|side| matches!(*side, "left" | "right"))
+                .ok_or_else(invalid)?;
+            Ok(side.len() + dimension_units("width")? + dimension_units("height")?)
+        }
         "columns" => integer_in(value, 1.0, 30.0).then_some(2).ok_or_else(invalid),
         "errorCorrection" if value.is_number() => {
             integer_in(value, 0.0, 8.0).then_some(1).ok_or_else(invalid)
@@ -193,6 +233,7 @@ fn property_units(key: &str, value: &Value, path: &str) -> Result<usize, String>
             let text = value.as_str().filter(|s| bounded(s, MAX_UNITS)).ok_or_else(invalid)?;
             match key {
                 "size" if !bounded(text, 64) || !page_size_shape(text) => Err(invalid()),
+                "headerScope" if !matches!(text, "row" | "column" | "both") => Err(invalid()),
                 "src" if !embedded_image(text) => {
                     Err(at(path, "image src must be embedded PNG or JPEG base64"))
                 }
@@ -509,6 +550,25 @@ mod tests {
         assert_eq!(children[0]["children"], json!(["A", "B", "0"]));
         assert_eq!(children[1]["properties"]["value"], "42");
         assert_eq!(children[2]["properties"]["src"], "/9j/");
+    }
+
+    #[test]
+    fn preserves_bounded_tagged_table_properties_in_templates() {
+        let header = json!({"role":"headerCell","columnSpan":2.0,"rowSpan":1,
+            "headerScope":"column","tableHeaderId":"subtotal","lang":"es"});
+        let cell = json!({"role":"cell","headers":["subtotal"]});
+        let template = page(json!(["view", {"role":"table"}, ["view", {"role":"row"},
+            ["text",header,"Subtotal"],["text",cell,"42"]]]));
+        let layout = expand_template(&template, &json!({})).unwrap();
+        let row = &layout["children"][0]["children"][0]["children"][0]["children"];
+        assert_eq!(row[0]["properties"]["columnSpan"], 2);
+        assert_eq!(row[0]["properties"]["tableHeaderId"], "subtotal");
+        assert_eq!(row[0]["properties"]["lang"], "es");
+        assert_eq!(row[1]["properties"], cell);
+
+        for properties in [json!({"headers":["duplicate","duplicate"]}), json!({"rowSpan":65})] {
+            assert!(validate_template(&page(json!(["text", properties, "Value"]))).is_err());
+        }
     }
 
     #[test]

@@ -39,13 +39,30 @@ CREATE TABLE IF NOT EXISTS signing_envelopes (
 CREATE TABLE IF NOT EXISTS signing_participants (
     id text PRIMARY KEY,
     envelope_id text NOT NULL REFERENCES signing_envelopes(id),
-    position integer NOT NULL CHECK (position IN (0, 1)),
+    position integer NOT NULL CONSTRAINT signing_participants_position_nonnegative CHECK (position >= 0),
+    signing_role text NOT NULL,
     email text NOT NULL,
     token_sha text NOT NULL UNIQUE,
     decision jsonb,
     request_sha text,
     UNIQUE (envelope_id, position)
 );
+
+DO $signing_participant_migration$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_attribute
+        WHERE attrelid = 'signing_participants'::regclass AND attname = 'signing_role' AND NOT attisdropped)
+    THEN
+        ALTER TABLE signing_participants ADD COLUMN signing_role text;
+        UPDATE signing_participants
+        SET signing_role = CASE position WHEN 0 THEN 'cliente' WHEN 1 THEN 'empresa' END;
+        ALTER TABLE signing_participants ALTER COLUMN signing_role SET NOT NULL;
+        ALTER TABLE signing_participants DROP CONSTRAINT IF EXISTS signing_participants_position_check;
+        ALTER TABLE signing_participants ADD CONSTRAINT signing_participants_position_nonnegative
+            CHECK (position >= 0);
+    END IF;
+END
+$signing_participant_migration$;
 
 CREATE TABLE IF NOT EXISTS signing_close_jobs (
     envelope_id text PRIMARY KEY REFERENCES signing_envelopes(id),

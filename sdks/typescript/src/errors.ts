@@ -28,9 +28,14 @@ export const ErrorCode = {
   ServerBusy: "server_busy",
   /** The server is stopping. */
   ShuttingDown: "shutting_down",
-  /** The server has no signing certificate. */
+  /** The server has no HTML compiler. */
   HtmlNotConfigured: "html_not_configured",
+  /** The server has no signing certificate. */
   SigningNotConfigured: "signing_not_configured",
+  /** The PDF is already signed, and stamping it would break the signature. */
+  PdfAlreadySigned: "pdf_already_signed",
+  /** The PDF has form fields, which stamping would not keep intact. */
+  PdfHasFormFields: "pdf_has_form_fields",
   /** The request body is wrong; `detail` says where. */
   InvalidRequest: "invalid_request",
   /** The document is wrong; `detail` names a JSON Pointer. */
@@ -41,6 +46,64 @@ export const ErrorCode = {
   RenderTimeout: "render_timeout",
   /** Rendering failed. */
   RenderFailed: "render_failed",
+  /** Signing: `clock_behind`; `detail` says more. */
+  ClockBehind: "clock_behind",
+  /** Signing: `consent_required`; `detail` says more. */
+  ConsentRequired: "consent_required",
+  /** Signing: `decision_already_recorded`; `detail` says more. */
+  DecisionAlreadyRecorded: "decision_already_recorded",
+  /** Signing: `decline_has_signature_values`; `detail` says more. */
+  DeclineHasSignatureValues: "decline_has_signature_values",
+  /** Signing: `distinct_recipients_required`; `detail` says more. */
+  DistinctRecipientsRequired: "distinct_recipients_required",
+  /** Signing: `envelope_closed`; `detail` says more. */
+  EnvelopeClosed: "envelope_closed",
+  /** Signing: `envelope_expired`; `detail` says more. */
+  EnvelopeExpired: "envelope_expired",
+  /** Signing: `envelope_seal_invalid`; `detail` says more. */
+  EnvelopeSealInvalid: "envelope_seal_invalid",
+  /** Signing: `envelope_version_unsupported`; `detail` says more. */
+  EnvelopeVersionUnsupported: "envelope_version_unsupported",
+  /** Signing: `event_chain_broken`; `detail` says more. */
+  EventChainBroken: "event_chain_broken",
+  /** Signing: `expiry_invalid`; `detail` says more. */
+  ExpiryInvalid: "expiry_invalid",
+  /** Signing: `incompatible_template`; `detail` says more. */
+  IncompatibleTemplate: "incompatible_template",
+  /** Signing: `invitation_invalid`; `detail` says more. */
+  InvitationInvalid: "invitation_invalid",
+  /** Signing: `layout_invalid`; `detail` says more. */
+  LayoutInvalid: "layout_invalid",
+  /** Signing: `prepared_pdf_too_large`; `detail` says more. */
+  PreparedPdfTooLarge: "prepared_pdf_too_large",
+  /** Signing: `prior_acceptance_changed`; `detail` says more. */
+  PriorAcceptanceChanged: "prior_acceptance_changed",
+  /** Signing: `recipient_count_mismatch`; `detail` says more. */
+  RecipientCountMismatch: "recipient_count_mismatch",
+  /** Signing: `revision_hash_mismatch`; `detail` says more. */
+  RevisionHashMismatch: "revision_hash_mismatch",
+  /** Signing: `signature_image_invalid`; `detail` says more. */
+  SignatureImageInvalid: "signature_image_invalid",
+  /** Signing: `signature_image_missing`; `detail` says more. */
+  SignatureImageMissing: "signature_image_missing",
+  /** Signing: `signature_initials_invalid`; `detail` says more. */
+  SignatureInitialsInvalid: "signature_initials_invalid",
+  /** Signing: `signature_name_invalid`; `detail` says more. */
+  SignatureNameInvalid: "signature_name_invalid",
+  /** Signing: `signer_count_invalid`; `detail` says more. */
+  SignerCountInvalid: "signer_count_invalid",
+  /** Signing: `signing_failed`; `detail` says more. */
+  SigningFailed: "signing_failed",
+  /** Signing: `signing_field_invalid`; `detail` says more. */
+  SigningFieldInvalid: "signing_field_invalid",
+  /** Signing: `signing_keys_not_configured`; `detail` says more. */
+  SigningKeysNotConfigured: "signing_keys_not_configured",
+  /** Signing: `template_changed`; `detail` says more. */
+  TemplateChanged: "template_changed",
+  /** Signing: `void_reason_invalid`; `detail` says more. */
+  VoidReasonInvalid: "void_reason_invalid",
+  /** Signing: `waiting_for_previous_signer`; `detail` says more. */
+  WaitingForPreviousSigner: "waiting_for_previous_signer",
   /** An unexpected server failure. */
   InternalError: "internal_error",
 } as const;
@@ -71,6 +134,8 @@ export interface PressjetErrorFields {
   requestId: string;
   /** Seconds the server asked to wait, from `Retry-After`. */
   retryAfter?: number | undefined;
+  /** The problem document's members beyond the standard ones, such as `max`, `expected`, `maxBytes`, `seq` or `diagnostics`. */
+  extensions?: Readonly<Record<string, unknown>> | undefined;
 }
 
 /** A refusal from the server: every non-2xx answer. */
@@ -87,6 +152,12 @@ export class PressjetError extends Error {
   readonly requestId: string;
   /** Seconds the server asked to wait, from `Retry-After`. */
   readonly retryAfter: number | undefined;
+  /**
+   * The problem document's members other than `type`, `title`, `status`, `code`, `detail` and
+   * `requestId`, as the server sent them: `max`, `expected`, `maxBytes`, `seq`, `diagnostics`.
+   * Empty when there are none.
+   */
+  readonly extensions: Readonly<Record<string, unknown>>;
 
   /** Creates the error; the message reads `"<title>: <detail> (<code>, request <requestId>)"`. */
   constructor(fields: PressjetErrorFields) {
@@ -99,6 +170,7 @@ export class PressjetError extends Error {
     this.detail = fields.detail;
     this.requestId = fields.requestId;
     this.retryAfter = fields.retryAfter;
+    this.extensions = fields.extensions ?? {};
   }
 }
 

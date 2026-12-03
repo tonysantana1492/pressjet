@@ -32,6 +32,7 @@ async function request(suffix = "", body) {
     const code = (await response.json().catch(() => ({}))).error?.code;
     throw new Error(code === "consent_required" ? "Confirm that you agree to sign."
       : code === "signature_name_invalid" ? "Check the name to use on your signature."
+      : code === "signature_initials_invalid" ? "Check the initials to use on the marked pages."
       : "This agreement or action is no longer available.");
   }
   return response;
@@ -56,7 +57,13 @@ async function update() {
   const canSign = agreement.status === "open" && !agreement.decision;
   byId("review").hidden = !canSign;
   byId("receipt").hidden = canSign;
-  byId("role").textContent = `${roleLabels[agreement.role]} signature`;
+  const fields = agreement.fields.filter((field) => field.role === agreement.role);
+  const pages = [...new Set(fields.map((field) => field.page))];
+  const role = roleLabels[agreement.role] ?? `Signer ${agreement.role.replace(/^signer-/, "")}`;
+  byId("role").textContent = `${role} · Marks on pages ${pages.join(", ")}`;
+  const needsInitials = fields.some((field) => field.mark === "initials");
+  byId("initials-label").hidden = !needsInitials;
+  byId("initials").required = needsInitials;
   byId("previous").textContent = agreement.priorAcceptance
     ? `${agreement.priorAcceptance.name} has already signed this version.` : "";
   byId("disclosure").textContent = agreement.consent;
@@ -109,6 +116,7 @@ bind(byId("decision"), "submit", async (event) => {
     pdfSha256: agreement.pdfSha256,
     priorAcceptanceId: agreement.priorAcceptance?.receiptId ?? null,
     name: accept ? byId("name").value.trim() : null,
+    initials: accept && byId("initials").required ? byId("initials").value.trim() : null,
     consent: accept && byId("consent").checked,
     consentVersion: accept ? agreement.consentVersion : null,
   })).json();

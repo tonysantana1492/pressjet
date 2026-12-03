@@ -81,6 +81,8 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+const STANDARD_PROBLEM_MEMBERS = new Set(["type", "title", "status", "code", "detail", "requestId"]);
+
 /** Turns a non-2xx answer into a {@link PressjetError}, whether or not it is a problem document. */
 export function problemFromAnswer(
   status: number,
@@ -105,6 +107,9 @@ export function problemFromAnswer(
       detail: typeof parsed.detail === "string" ? parsed.detail : undefined,
       requestId: typeof parsed.requestId === "string" ? parsed.requestId : headerRequestId,
       retryAfter,
+      extensions: Object.fromEntries(
+        Object.entries(parsed).filter(([key]) => !STANDARD_PROBLEM_MEMBERS.has(key)),
+      ),
     });
   }
   return new PressjetError({

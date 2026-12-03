@@ -4,3 +4,4 @@ target/
 /site/
 /web/docs/
 __pycache__/
+/web/assets/service-benchmark-summary.csv

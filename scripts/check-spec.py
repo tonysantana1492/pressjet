@@ -27,6 +27,64 @@ FIXTURES = {
 }
 
 
+def expand(value, root):
+    """Expands the fixture-local shorthand: an object whose only member is "$ref" is replaced by the
+    top-level value of that name. Replaced values are not expanded again."""
+    if isinstance(value, dict):
+        if list(value) == ["$ref"]:
+            return root[value["$ref"]]
+        return {key: expand(item, root) for key, item in value.items()}
+    if isinstance(value, list):
+        return [expand(item, root) for item in value]
+    return value
+
+
+def without_future_field(value):
+    if isinstance(value, dict):
+        return {k: without_future_field(v) for k, v in value.items() if k != "futureField"}
+    if isinstance(value, list):
+        return [without_future_field(v) for v in value]
+    return value
+
+
+def check_signing_wire(specification) -> None:
+    """Every case of the shared signing fixture follows the OpenAPI schemas: the request against the
+    operation's request body, the response against its answer for that status (or the problem)."""
+    root = json.loads((SPEC / "fixtures/signing/wire.json").read_text())
+    components = specification["components"]
+
+    def resolve(node):
+        while isinstance(node, dict) and "$ref" in node and node["$ref"].startswith("#/components/"):
+            target = components
+            for part in node["$ref"].split("/")[2:]:
+                target = target[part]
+            node = target
+        return node
+
+    def validate(instance, schema, where):
+        full = {**schema, "components": components}
+        jsonschema.Draft202012Validator(full).validate(without_future_field(instance))
+        print(f"signing wire: {where} follows the schema")
+
+    for case in root["cases"]:
+        operation = specification["paths"][case["path"]]["post"]
+        status = case.get("status", 200)
+        where = f"{case['name']} ({case['path']})"
+        body = resolve(operation["requestBody"])["content"]["application/json"]["schema"]
+        validate(expand(case["request"], root), body, f"{where} request")
+        response = expand(case["response"], root)
+        if status == 200:
+            schema = resolve(operation["responses"]["200"])["content"]["application/json"]["schema"]
+        else:
+            assert str(status) in operation["responses"], f"{where}: {status} is not documented"
+            schema = components["schemas"]["Problem"]
+            assert response["status"] == status, f"{where}: problem status differs"
+            suffix = "#" + response["code"].replace("_", "-")
+            assert response["type"].endswith(suffix), f"{where}: type must end with {suffix}"
+            assert response["title"], f"{where}: title is empty"
+        validate(response, schema, f"{where} response")
+
+
 def main() -> int:
     for fixture, schema_name in FIXTURES.items():
         schema = json.loads((SPEC / schema_name).read_text())
@@ -47,6 +105,8 @@ def main() -> int:
     specification, base_uri = read_from_filename(str(SPEC / "openapi.yaml"))
     validate(specification, base_uri=base_uri)
     print("openapi.yaml is valid OpenAPI")
+
+    check_signing_wire(specification)
 
     return 0
 

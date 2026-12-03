@@ -6,11 +6,12 @@ mod mail;
 
 use std::collections::{HashMap, HashSet};
 use std::env;
-use std::net::Ipv4Addr;
+use std::net::{IpAddr, Ipv4Addr};
 use std::path::Path;
 use std::sync::Arc;
 
 use axum::body::Bytes;
+use axum::extract::ConnectInfo;
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use deadpool_postgres::{Manager, Pool as Database, Runtime};
 use hmac::{Hmac, KeyInit, Mac};
@@ -24,11 +25,6 @@ use crate::config::{self, Authentication, Config};
 use crate::keys::KeyRing;
 use crate::pool::{Format, Payload, Pool};
 use crate::template_registry::{self, Registry};
-
-const ROLES: [&str; 2] = ["cliente", "empresa"];
-const CONSENT: &str =
-    "I have reviewed this version of the agreement and agree to sign it electronically.";
-const CONSENT_VERSION: &str = "pressjet-en-v1";
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -86,6 +82,7 @@ struct App {
     renderer: Pool,
     link_secret: Vec<u8>,
     body_timeout: std::time::Duration,
+    trusted_proxy_ip: Option<IpAddr>,
     notify_by_email: bool,
 }
 
@@ -104,14 +101,6 @@ fn invitation(secret: &[u8], id: &str) -> String {
     mac.update(b"pressjet-signing-invitation-v1\0");
     mac.update(id.as_bytes());
     URL_SAFE_NO_PAD.encode(mac.finalize().into_bytes())
-}
-
-fn position(value: i32) -> usize {
-    match value {
-        0 => 0,
-        1 => 1,
-        _ => unreachable!("the database restricts participants to positions zero and one"),
-    }
 }
 
 async fn worker_job(
@@ -252,6 +241,16 @@ pub fn command(mode: &str) -> Result<(), String> {
             Ok("local") => true,
             Ok(_) => return Err("PRESSJET_SIGNING_EMAIL must be off or local".into()),
         };
+        let trusted_proxy_ip =
+            match env::var("PRESSJET_SIGNING_TRUSTED_PROXY_IP") {
+                Ok(value) => Some(IpAddr::V4(
+                    value.parse::<Ipv4Addr>().ok().filter(Ipv4Addr::is_loopback).ok_or(
+                        "PRESSJET_SIGNING_TRUSTED_PROXY_IP must be one loopback IPv4 address",
+                    )?,
+                )),
+                Err(env::VarError::NotPresent) => None,
+                Err(_) => return Err("Invalid PRESSJET_SIGNING_TRUSTED_PROXY_IP".into()),
+            };
         let config = Arc::new(config);
         let renderer = Pool::new(config.clone()).map_err(|error| error.to_string())?;
         renderer.warm();
@@ -271,6 +270,7 @@ pub fn command(mode: &str) -> Result<(), String> {
             renderer: renderer.clone(),
             link_secret,
             body_timeout: config.body_timeout,
+            trusted_proxy_ip,
             notify_by_email,
         });
         eprintln!("PressJet signing listening on {bound}");
@@ -279,10 +279,43 @@ pub fn command(mode: &str) -> Result<(), String> {
             header_timeout: config.header_timeout,
             write_timeout: config.write_timeout,
         };
-        crate::listener::serve(listener, http::router(app), limits, crate::stop_signal())
-            .await
-            .map_err(|error| error.to_string())?;
+        let router = http::router(app);
+        crate::listener::serve(
+            listener,
+            |peer| router.clone().layer(axum::Extension(ConnectInfo(peer))),
+            limits,
+            crate::stop_signal(),
+        )
+        .await
+        .map_err(|error| error.to_string())?;
         renderer.close();
         Ok(())
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use pressjet_engine::envelope;
+
+    /// The pilot shows and records the module's consent: these are the strings it always used.
+    #[test]
+    fn the_consent_is_the_one_the_pilot_always_used() {
+        assert_eq!(
+            envelope::CONSENT,
+            "I have reviewed this version of the agreement and agree to sign it electronically."
+        );
+        assert_eq!(envelope::CONSENT_VERSION, "pressjet-en-v1");
+    }
+
+    /// The pilot's envelopes default to the module's lifetime, through `schema.sql`'s column
+    /// default rather than the module's `open`: the two must stay equal.
+    #[test]
+    fn the_default_lifetime_is_the_one_the_schema_applies() {
+        assert_eq!(envelope::DEFAULT_LIFETIME_DAYS, 7);
+        let default = format!(
+            "expires_at timestamptz NOT NULL DEFAULT (clock_timestamp() + interval '{} days')",
+            envelope::DEFAULT_LIFETIME_DAYS
+        );
+        assert!(include_str!("signing/schema.sql").contains(&default));
+    }
 }

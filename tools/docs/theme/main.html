@@ -1,0 +1,166 @@
+{%- import "partials/icons.html" as icons -%}
+{%- set groups = config.extra.groups or {} -%}
+{%- set ns = namespace(section=none) -%}
+{%- if page and page.file -%}
+  {%- for link in config.extra.sections -%}
+    {%- if link.match and page.file.src_uri in link.match -%}{%- set ns.section = link.title -%}{%- endif -%}
+  {%- endfor -%}
+{%- endif -%}
+{%- if not ns.section -%}{%- set ns.section = config.extra.sections[0].title -%}{%- endif -%}
+<!doctype html>
+<html lang="{{ config.theme.locale.language }}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  {%- block htmltitle %}
+  <title>{% if page and page.title and not page.is_homepage %}{{ page.title|striptags }} · {% endif %}{{ config.site_name }}</title>
+  {%- endblock %}
+  <meta name="description" content="{{ (page.meta.description if page and page.meta and page.meta.description else config.site_description)|e }}">
+  {%- if page and page.canonical_url %}
+  <link rel="canonical" href="{{ page.canonical_url }}">
+  {%- endif %}
+  <link rel="icon" href="{{ 'assets/pressjet.svg'|url }}" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700;800&family=Geist+Mono:wght@400;500;600&display=swap">
+  <link rel="stylesheet" href="{{ 'assets/theme.css'|url }}">
+  {%- for path in config.extra_css %}
+  <link rel="stylesheet" href="{{ path|url }}">
+  {%- endfor %}
+</head>
+<body data-base="{{ base_url }}" data-languages="{{ config.extra.code_languages|join('|') }}">
+  <a class="pj-skip" href="#content">Skip to content</a>
+
+  <header class="pj-header">
+    <button type="button" class="pj-icon-button pj-menu" aria-label="Open navigation" aria-controls="pj-sidebar" aria-expanded="false">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+    </button>
+    <a class="pj-brand" href="{{ nav.homepage.url|url if nav.homepage else base_url }}">
+      <img src="{{ 'assets/pressjet.svg'|url }}" alt="" width="28" height="28">
+      <b>PressJet</b><span>Docs</span>
+    </a>
+    <nav class="pj-sections" aria-label="Documentation sections">
+      {%- for link in config.extra.sections %}
+        {%- for p in pages if p.src_uri == link.page %}
+      <a href="{{ p.url|url }}"{% if link.title == ns.section %} aria-current="page"{% endif %}>{{ link.title }}</a>
+        {%- endfor %}
+      {%- endfor %}
+    </nav>
+    <span class="pj-spacer"></span>
+    <button type="button" class="pj-search-open" aria-label="Search the docs" aria-haspopup="dialog" aria-controls="pj-search">
+      <svg class="pj-search-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg>
+      <span class="pj-search-open__label">Search docs, API, errors…</span>
+      <kbd class="pj-search-open__key">Ctrl K</kbd>
+    </button>
+    {%- if config.extra.version %}
+    <span class="pj-version" title="Documentation for this release">v{{ config.extra.version }}</span>
+    {%- endif %}
+    <a class="pj-github" href="{{ config.repo_url }}">GitHub<span class="pj-ext" aria-hidden="true"></span></a>
+  </header>
+
+  <div class="pj-shell">
+    <aside class="pj-sidebar" id="pj-sidebar" aria-label="Documentation">
+      {%- if config.extra.code_languages and page and page.content and 'tabbed-set' in page.content %}
+      <div class="pj-lang">
+        <label for="pj-lang-select">Show code for</label>
+        <select id="pj-lang-select">
+          {%- for language in config.extra.code_languages %}
+          <option value="{{ language }}">{{ language }}</option>
+          {%- endfor %}
+        </select>
+      </div>
+      {%- endif %}
+      <nav class="pj-nav" aria-label="Pages">
+        {%- for item in nav %}
+          {%- if item.is_section %}
+            {%- set group = groups[item.title] or {} %}
+        <div class="pj-group" data-group="{{ item.title }}">
+          <button type="button" class="pj-group__toggle" aria-expanded="true" aria-controls="pj-group-{{ loop.index }}"{% if item.active %} data-active{% endif %}>
+            {%- if group.icon %}{{ icons.icon(group.icon, group.tone, group.tint) }}{% endif %}
+            <span class="pj-group__name">{{ item.title }}</span>
+            <span class="pj-group__chevron" aria-hidden="true">›</span>
+          </button>
+          <ul class="pj-group__items" id="pj-group-{{ loop.index }}">
+            {%- for child in item.children if child.is_page %}
+            <li><a href="{{ child.url|url }}"{% if child.active %} aria-current="page"{% endif %}><span>{{ child.title }}</span>
+              {%- if child.meta and child.meta.badge %}<span class="pj-badge">{{ child.meta.badge }}</span>{% endif %}</a></li>
+            {%- endfor %}
+          </ul>
+        </div>
+          {%- elif item.is_page %}
+        <a class="pj-nav__page" href="{{ item.url|url }}"{% if item.active %} aria-current="page"{% endif %}>{{ item.title }}</a>
+          {%- endif %}
+        {%- endfor %}
+      </nav>
+    </aside>
+    <div class="pj-scrim" hidden></div>
+
+    <main class="pj-main" id="content">
+      <article class="pj-article">
+        {%- if page %}
+        <div class="pj-meta">
+          <nav class="pj-crumbs" aria-label="Breadcrumb">
+            <a href="{{ nav.homepage.url|url if nav.homepage else base_url }}">Docs</a>
+            {%- if page.parent %}<span aria-hidden="true">/</span><span>{{ page.parent.title }}</span>{% endif %}
+            {%- if not page.is_homepage %}<span aria-hidden="true">/</span><b aria-current="page">{{ page.title }}</b>{% endif %}
+          </nav>
+          {%- if page.edit_url %}
+          <a class="pj-edit" href="{{ page.edit_url }}">Edit this page<span class="pj-ext" aria-hidden="true"></span></a>
+          {%- endif %}
+        </div>
+        {%- endif %}
+        <div class="pj-content">
+          {% block content %}{{ page.content }}{% endblock %}
+        </div>
+        {%- if page and (page.previous_page or page.next_page) %}
+        <nav class="pj-pager" aria-label="Previous and next pages">
+          {%- if page.previous_page %}
+          <a class="pj-pager__prev" href="{{ page.previous_page.url|url }}" rel="prev"><span>← Previous</span><b>{{ page.previous_page.title }}</b></a>
+          {%- else %}<span></span>{%- endif %}
+          {%- if page.next_page %}
+          <a class="pj-pager__next" href="{{ page.next_page.url|url }}" rel="next"><span>Next →</span><b>{{ page.next_page.title }}</b></a>
+          {%- endif %}
+        </nav>
+        {%- endif %}
+      </article>
+    </main>
+
+    {%- if page %}
+    <aside class="pj-toc" aria-label="On this page">
+      {%- set headings = [] %}
+      {%- for top in page.toc %}{% for child in top.children %}{% set _ = headings.append(child) %}{% endfor %}{% endfor %}
+      {%- if headings %}
+      <b class="pj-toc__title">On this page</b>
+      <ul>
+        {%- for heading in headings %}
+        <li><a href="{{ heading.url }}">{{ heading.title }}</a></li>
+        {%- endfor %}
+      </ul>
+      {%- endif %}
+      <div class="pj-toc__links">
+        <a href="{{ config.repo_url }}/issues">Ask a question<span class="pj-ext" aria-hidden="true"></span></a>
+        {%- if page.edit_url %}
+        <a href="{{ page.edit_url }}">Edit on GitHub<span class="pj-ext" aria-hidden="true"></span></a>
+        {%- endif %}
+      </div>
+    </aside>
+    {%- endif %}
+  </div>
+
+  <dialog class="pj-search" id="pj-search" aria-label="Search the docs">
+    <div class="pj-search__bar">
+      <svg class="pj-search-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg>
+      <input type="search" id="pj-search-input" placeholder="Search docs, API, errors…" autocomplete="off" spellcheck="false" aria-label="Search the docs" aria-controls="pj-search-results">
+      <button type="button" class="pj-pill pj-search__close">Close</button>
+    </div>
+    <ul class="pj-search__results" id="pj-search-results" role="listbox" aria-label="Results"></ul>
+    <p class="pj-search__status" role="status"></p>
+  </dialog>
+
+  <script src="{{ 'assets/select.js'|url }}" defer></script>
+  <script src="{{ 'assets/docs.js'|url }}" defer></script>
+  {%- for script in config.extra_javascript %}
+  {{ script|script_tag }}
+  {%- endfor %}
+</body>
+</html>

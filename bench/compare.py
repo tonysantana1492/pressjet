@@ -1,6 +1,7 @@
 """Compare local PDF renderers on equal invoice row counts (Linux Docker and Poppler)."""
 
 import argparse
+import base64
 import csv
 import http.client
 import json
@@ -60,7 +61,25 @@ tr {{ page-break-inside: avoid; }}
 </body></html>"""
 
 
-def render(engine, host, port, rows, resource_sample=None, html_source=None):
+def matched_invoice(rows):
+    """One registered face, explicit breaks every 20 items, and the same content on each page."""
+    lines = []
+    page_count = (rows + 19) // 20
+    for index in range(rows):
+        _, amount = charge(index)
+        style = ' style="break-before:page"' if index and index % 20 == 0 else ""
+        lines.append(f"<p{style}>Item {index + 1:04d}: Envío – inspección € {amount}</p>")
+        if index + 1 == rows:
+            total = sum(100 + i * 1.25 for i in range(rows))
+            lines.append(f"<p>Total ${total:,.2f}</p>")
+        if (index + 1) % 20 == 0 or index + 1 == rows:
+            lines.append(f"<p>Page {index // 20 + 1} of {page_count}</p>")
+    return f"""<html><head><meta charset="utf-8"><title>{unique_title()}</title><style>
+@page {{ size: Letter; margin: 32pt }} body,p {{ margin: 0; font-family: Archivo; font-size: 10pt }}
+</style></head><body>{''.join(lines)}</body></html>"""
+
+
+def render(engine, host, port, rows, resource_sample=None, html_source=None, font=None):
     if engine == "dompdf":
         path, body, headers = "/render", dompdf_html(rows).encode(), {"Content-Type": "text/html; charset=utf-8"}
     elif engine == "jspdf":
@@ -68,11 +87,14 @@ def render(engine, host, port, rows, resource_sample=None, html_source=None):
         total = sum(100 + index * 1.25 for index in range(rows))
         data = {"title": unique_title(), "rows": [[label, "1", amount] for label, amount in charges], "total": f"${total:,.2f}"}
         path, body, headers = "/render", json.dumps(data).encode(), {"Content-Type": "application/json"}
-    elif engine in ("weasyprint", "gotenberg", "browserless", "pressjet-html", "pressjet-html-reference"):
+    elif engine in ("pressjet-wasm", "forme", "weasyprint", "gotenberg", "browserless", "pressjet-html", "pressjet-html-reference", "pressjet-baseline-html"):
         html = html_source or gotenberg_html(rows).replace("</head>", CSS_FOOTER + "</head>")
-        if engine in ("pressjet-html", "pressjet-html-reference"):
+        if engine in ("pressjet-html", "pressjet-html-reference", "pressjet-baseline-html"):
             path = "/v1/html"
-            body = json.dumps({"version": 1, "html": html}).encode()
+            payload = {"version": 1, "html": html}
+            if font:
+                payload["fonts"] = [{"family": "Archivo", "src": font}]
+            body = json.dumps(payload).encode()
             headers = {"Content-Type": "application/json", "Authorization": f"Bearer {os.environ['PRESSJET_API_KEY']}"}
         elif engine == "gotenberg":
             path = "/forms/chromium/convert/html"
@@ -88,6 +110,9 @@ def render(engine, host, port, rows, resource_sample=None, html_source=None):
             path = "/render"
             body = html.encode()
             headers = {"Content-Type": "text/html; charset=utf-8"}
+            if font:
+                body = json.dumps({"html": html, "font": font}).encode()
+                headers = {"Content-Type": "application/json"}
     else:
         path, body, headers = request_for(engine, rows, os.environ["PRESSJET_API_KEY"])
         if engine == "react-pdf":
@@ -102,17 +127,30 @@ def render(engine, host, port, rows, resource_sample=None, html_source=None):
             ms = (time.perf_counter_ns() - start) / 1e6
         if response.status != 200 or not pdf.startswith(b"%PDF-"):
             raise ValueError(f"{engine} returned HTTP {response.status} without a usable PDF")
+        if (engine.startswith("pressjet") and engine != "pressjet-wasm"
+                and response.getheader("x-pressjet-served") != "rendered"):
+            raise ValueError(f"{engine} did not render the invoice afresh")
         return pdf, round(ms, 2)
     finally:
         conn.close()
 
 
-def validate(pdf, rows):
+def validate(pdf, rows, matched=False):
     text = subprocess.check_output(["pdftotext", "-layout", "-", "-"], input=pdf).decode()
     pages = text.rstrip("\f").split("\f")
     items = re.findall(r"Item (\d+):", text)
     if items != [f"{i:04d}" for i in range(1, rows + 1)]:
         raise ValueError("missing, duplicated or unordered invoice items")
+    if matched:
+        if len(pages) != (rows + 19) // 20:
+            raise ValueError("mismatched page counts on the controlled invoice")
+        for index, page in enumerate(pages):
+            expected = list(range(index * 20 + 1, min(rows, (index + 1) * 20) + 1))
+            if list(map(int, re.findall(r"Item (\d+):", page))) != expected or page.count("Envío – inspección €") != len(expected):
+                raise ValueError("incorrect page break or damaged print text")
+        fonts = subprocess.check_output(["pdffonts", "-"], input=pdf).decode().splitlines()[2:]
+        if not fonts or not all("Archivo" in line.split()[0] and line.split()[-5] == "yes" for line in fonts):
+            raise ValueError(f"expected only embedded Archivo: {fonts}")
     amounts = re.findall(r"\$[\d,]+\.\d{2}", text)
     values = [100 + i * 1.25 for i in range(rows)]
     if amounts != [f"${v:,.2f}" for v in [*values, sum(values)]]:
@@ -123,26 +161,43 @@ def validate(pdf, rows):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--rows", nargs="+", type=int, default=[1, 100, 500])
+    parser.add_argument("--warmups", type=int, default=1, help="Warm-up requests per engine and size")
     parser.add_argument("--samples", type=int, default=7)
     parser.add_argument("--save-examples", type=Path)
     parser.add_argument("--resource-csv", type=Path, help="Record per-request Linux cgroup v2 metrics")
     parser.add_argument("--both-inputs", action="store_true", help="Also measure the public HTML endpoint, /v1/html")
     parser.add_argument("--engines", nargs="+", help="measure only these services (default: all)")
+    parser.add_argument("--pressjet-baseline", metavar="CONTAINER", help="Also measure this Pressjet container on pj-invoice-bench")
     parser.add_argument("--html-reference", action="store_true", help="Include a second HTML deployment with native row layout disabled")
+    parser.add_argument("--matched-pages", action="store_true", help="Use embedded Archivo and 20 items per page")
     args = parser.parse_args()
+    font = None
+    if args.matched_pages:
+        if not args.engines or set(args.engines) - {"forme", "pressjet-wasm", "pressjet-html"}:
+            parser.error("--matched-pages requires explicit Forme or Pressjet HTML engines")
+        path = Path(__file__).resolve().parents[1] / "crates/pressjet-engine/fonts/Archivo_400Regular.ttf"
+        font = base64.b64encode(path.read_bytes()).decode()
     if args.html_reference and not args.both_inputs:
         parser.error("--html-reference requires --both-inputs")
-    if args.samples < 1 or min(args.rows) < 1:
-        parser.error("samples and row counts must be positive")
+    if args.warmups < 1 or args.samples < 1 or min(args.rows) < 1:
+        parser.error("warmups, samples and row counts must be positive")
     if args.save_examples:
         args.save_examples.mkdir(parents=True, exist_ok=True)
     hosts = {}
     groups = {}
     records = []
     services = dict(SERVICES)
+    if args.engines and "forme" in args.engines:
+        services["forme"] = ("pj-bench-forme", 8080)
+    if args.engines and "pressjet-wasm" in args.engines:
+        services["pressjet-wasm"] = ("pj-bench-wasm", 8080)
     if args.both_inputs:
         # /v1/html compiles HTML in the API itself; the isolated worker serves only engine: "reference".
         services["pressjet-html"] = ("pj-bench-native", 8080)
+    if args.pressjet_baseline:
+        services["pressjet-baseline-json"] = (args.pressjet_baseline, 8080)
+        if args.both_inputs:
+            services["pressjet-baseline-html"] = (args.pressjet_baseline, 8080)
     if args.html_reference:
         services["pressjet-html-reference"] = ("pj-bench-html-reference-api", 8080)
     if args.engines:
@@ -173,31 +228,35 @@ def main():
         samples = {name: [] for name in hosts}
         sizes = {name: [] for name in hosts}
         quality = {}
-        for iteration in range(args.samples + 1):
+        for iteration in range(args.samples + args.warmups):
             html_source = None
             reference_pair = {}
-            if args.html_reference:
+            if args.matched_pages:
+                html_source = matched_invoice(rows)
+            elif args.html_reference or "forme" in hosts or "pressjet-baseline-html" in hosts:
                 html_source = gotenberg_html(rows).replace("</head>", CSS_FOOTER + "</head>")
             names = list(hosts)
             offset = iteration % len(names)
             for name in names[offset:] + names[:offset]:
-                sample = Sample(*groups[name]) if args.resource_csv and iteration else None
-                pdf, ms = render(name, *hosts[name], rows, sample, html_source)
+                sample = Sample(*groups[name]) if args.resource_csv and iteration >= args.warmups else None
+                pdf, ms = render(name, *hosts[name], rows, sample, html_source, font)
                 if args.html_reference and name in ("pressjet-html", "pressjet-html-reference"):
                     reference_pair[name] = pdf
-                pages, footer = validate(pdf, rows)
+                pages, footer = validate(pdf, rows, args.matched_pages)
+                if (args.matched_pages or args.pressjet_baseline) and not footer:
+                    raise ValueError("missing page footer")
                 if iteration == 0:
                     quality[name] = (pages, footer)
                     if args.save_examples:
                         (args.save_examples / f"{name}-{rows}.pdf").write_bytes(pdf)
-                else:
+                elif iteration >= args.warmups:
                     if (pages, footer) != quality[name]:
                         raise ValueError(f"inconsistent pagination for {name}")
                     samples[name].append(ms)
                     sizes[name].append(len(pdf))
                     if sample is not None:
                         records.append({
-                            "engine": name, "rows": rows, "round": iteration, "pages": pages,
+                            "engine": name, "rows": rows, "round": iteration - args.warmups + 1, "pages": pages,
                             "page_footers": footer, "pdf_bytes": len(pdf), "latency_ms": ms,
                             **sample.metrics(),
                         })

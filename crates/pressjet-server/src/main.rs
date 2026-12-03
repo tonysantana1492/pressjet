@@ -11,6 +11,11 @@
 //! - `pressjet healthcheck` asks the running server for its health, so an image without a shell
 //!   can still be probed.
 
+// Reuse heap segments in the static Linux worker during glyph layout and stream compression.
+#[cfg(target_env = "musl")]
+#[global_allocator]
+static ALLOCATOR: dlmalloc::GlobalDlmalloc = dlmalloc::GlobalDlmalloc;
+
 mod config;
 mod dev;
 mod fonts;
@@ -22,6 +27,7 @@ mod mcp;
 mod metrics;
 mod pool;
 mod protocol;
+mod redaction;
 mod report;
 mod server;
 mod signing;
@@ -62,7 +68,8 @@ Usage:
   pressjet [serve]                  Run the HTTP server (configured by PRESSJET_* variables)
   pressjet render <file> [options]  Render a document on this machine and report layout problems
       -o, --output <file>           Where to write the result (default: standard output)
-      --operation <name>            generate (default), preview, draw, merge, rasterize or check
+      --operation <name>            generate (default), preview, draw, merge, overlay, rasterize
+                                    or check
       --png <prefix>                Also write the pages as <prefix>-<page>.png, to look at them
       --scale <number>              Size of those images; 1 is 72 pixels per inch (default 1)
       --pages <list>                The pages to write as images, such as 1,3-5 (default: all)
@@ -73,7 +80,12 @@ Usage:
   pressjet template check <template> <data>          Check a v1 template against JSON data
   pressjet template render <template> <data> <pdf>   Write a PDF from a v1 template
   pressjet dev <source> --data <data>               Preview a local template while editing
+  pressjet redact plan <input.pdf> <selectors.json> <plan.json>
+  pressjet redact preview <input.pdf> <plan.json> <preview.pdf>
+  pressjet redact apply <input.pdf> <plan.json> <output.pdf>
+  pressjet redact batch <manifest.json>
   pressjet redact <input.pdf> <rectangles.json> <output.pdf>
+  pressjet form flatten <input.pdf> <output.pdf>  Paint an unsigned form into static page content
   pressjet compile <file.html>      Print the native document an HTML file compiles to
   pressjet mcp [--workspace <dir>]  Run the local MCP server over standard input and output
   pressjet guide [topic]            Print the document format guide, or one section of it
@@ -137,7 +149,15 @@ fn main() {
         ["signing", mode @ ("serve" | "worker" | "mail")] => report(signing::command(mode)),
         ["template", args @ ..] => template::command(args),
         ["dev", args @ ..] => report(dev::command(args)),
-        ["redact", input, rectangles, output] => report(redact(input, rectangles, output)),
+        ["redact", arguments @ ..] => {
+            report(local_limits().and_then(|limits| redaction::run(arguments, &limits)))
+        }
+        ["form", "flatten", input, output] => report(local_limits().and_then(|limits| {
+            let pdf = redaction::read_pdf(Path::new(input))?;
+            let bytes =
+                pressjet_engine::flatten_form(&pdf, &limits).map_err(|error| error.to_string())?;
+            redaction::publish(Path::new(output), &bytes)
+        })),
         ["compile", input] => report(read_request(input, false).map(|body| println!("{body}"))),
         ["guide"] => {
             println!("{}", GUIDE.trim_end());
@@ -627,7 +647,10 @@ fn render(arguments: &[&str]) -> Result<(), String> {
             keys::operation_name(*operation) == name
                 && !matches!(
                     operation,
-                    Operation::Sign | Operation::Html | Operation::TemplateRender
+                    Operation::Sign
+                        | Operation::Html
+                        | Operation::TemplateRender
+                        | Operation::Signing
                 )
         })
         .ok_or_else(|| format!("unknown operation \"{name}\""))?;
@@ -928,46 +951,11 @@ async fn serve(config: Arc<Config>, keys: KeyRing) -> std::io::Result<()> {
         write_timeout: config.write_timeout,
     };
 
-    listener::serve(listener, server::router(app), limits, stop_signal()).await?;
+    let router = server::router(app);
+    listener::serve(listener, |_| router.clone(), limits, stop_signal()).await?;
     pool.close();
 
     Ok(())
-}
-
-fn redact(input: &str, rectangles: &str, output: &str) -> Result<(), String> {
-    let limits = local_limits()?;
-    let read = |path: &str, limit: u64| -> Result<Vec<u8>, String> {
-        let mut bytes = Vec::new();
-        std::fs::File::open(path)
-            .and_then(|file| file.take(limit + 1).read_to_end(&mut bytes))
-            .map_err(|error| format!("{path}: {error}"))?;
-        if bytes.len() as u64 > limit {
-            return Err(format!("{path} exceeds its byte limit"));
-        }
-        Ok(bytes)
-    };
-    let source = read(input, 32 * 1024 * 1024)?;
-    let regions = serde_json::from_slice(&read(rectangles, 128 * 1024)?)
-        .map_err(|error| format!("invalid rectangles JSON: {error}"))?;
-    let pdf = pressjet_engine::redact_flattened(&source, &regions, &limits)?;
-    use std::os::unix::fs::OpenOptionsExt;
-    let target = Path::new(output);
-    let folder = target.parent().ok_or("Redaction needs an output file")?;
-    let mut nonce = [0; 16];
-    getrandom::fill(&mut nonce).map_err(|error| error.to_string())?;
-    let suffix = nonce.iter().map(|byte| format!("{byte:02x}")).collect::<String>();
-    let temporary = folder.join(format!(".pressjet-redaction-{suffix}.tmp"));
-    let mut file = std::fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .mode(0o600)
-        .open(&temporary)
-        .map_err(|error| format!("{output}: {error}"))?;
-    let result = file.write_all(&pdf).and_then(|()| file.sync_all());
-    drop(file);
-    let published = result.and_then(|()| std::fs::hard_link(&temporary, target));
-    let _ = std::fs::remove_file(&temporary);
-    published.map_err(|error| format!("{output}: {error}"))
 }
 
 #[cfg(test)]

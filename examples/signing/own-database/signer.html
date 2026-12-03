@@ -1,0 +1,249 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Sign the agreement</title>
+<style>
+  :root { color-scheme: light; --ink:#1b1f24; --muted:#59636e; --line:#d8dde3; --accent:#1f5fbf; --bg:#f6f7f9; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:16px/1.5 system-ui, sans-serif; color:var(--ink); background:var(--bg); }
+  main { max-width:48rem; margin:0 auto; padding:1.5rem 1rem 3rem; }
+  h1 { font-size:1.5rem; margin:0 0 .25rem; }
+  .muted { color:var(--muted); }
+  #status { padding:.6rem .8rem; border-radius:8px; background:#fff; border:1px solid var(--line); margin:1rem 0; }
+  #status.error { border-color:#c0392b; color:#8e2417; background:#fdf1ef; }
+  .page { position:relative; background:#fff; border:1px solid var(--line); margin:0 0 1rem; box-shadow:0 1px 3px rgba(0,0,0,.08); }
+  .page img { display:block; width:100%; height:auto; }
+  .box { position:absolute; border:2px dashed #9aa4af; border-radius:4px; font-size:.75rem; color:var(--muted); padding:2px 4px; }
+  .box.mine { border:2px solid var(--accent); background:rgba(31,95,191,.08); color:var(--accent); font-weight:600; }
+  section.card { background:#fff; border:1px solid var(--line); border-radius:8px; padding:1rem; margin:1rem 0; }
+  fieldset { border:0; padding:0; margin:0 0 1rem; }
+  legend { font-weight:600; padding:0; margin-bottom:.4rem; }
+  .modes label { margin-right:1.25rem; }
+  label.field { display:grid; gap:.25rem; font-weight:600; font-size:.9rem; margin-bottom:1rem; }
+  input[type=text] { font:inherit; padding:.5rem; border:1px solid #b9c0c8; border-radius:6px; font-weight:400; }
+  #canvas { display:block; width:100%; max-width:600px; aspect-ratio:3/1; background:#fff; border:1px solid #b9c0c8;
+            border-radius:6px; touch-action:none; cursor:crosshair; }
+  #typed { font:italic 2.2rem/1.2 "Snell Roundhand","Segoe Script","Brush Script MT",cursive; min-height:3.2rem;
+           padding:.4rem .6rem; border-bottom:2px solid var(--ink); max-width:600px; overflow:hidden; }
+  button { font:inherit; font-weight:600; padding:.55rem 1rem; border-radius:6px; border:1px solid var(--accent);
+           background:var(--accent); color:#fff; cursor:pointer; }
+  button.secondary { background:#fff; color:var(--accent); }
+  button:disabled { opacity:.5; cursor:default; }
+  .row { display:flex; gap:.75rem; flex-wrap:wrap; align-items:center; margin-top:.5rem; }
+  .consent { display:flex; gap:.5rem; align-items:flex-start; margin:1rem 0; }
+  [hidden] { display:none !important; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Sign the agreement</h1>
+  <p class="muted" id="who"></p>
+  <div id="status" role="status">Loading the agreement...</div>
+
+  <div id="pages"></div>
+
+  <section class="card" id="form" hidden>
+    <p id="previous" class="muted" hidden></p>
+    <fieldset>
+      <legend>How do you want to sign?</legend>
+      <div class="modes">
+        <label><input type="radio" name="mode" value="draw" checked> Draw</label>
+        <label><input type="radio" name="mode" value="type"> Type my name</label>
+      </div>
+    </fieldset>
+    <label class="field">Your full name
+      <input type="text" id="name" autocomplete="name" maxlength="64">
+    </label>
+    <div id="draw-area">
+      <canvas id="canvas" width="600" height="200" aria-label="Draw your signature here"></canvas>
+      <div class="row"><button type="button" class="secondary" id="clear">Clear</button>
+        <span class="muted">Use your finger, a pen or the mouse.</span></div>
+    </div>
+    <div id="type-area" hidden>
+      <div id="typed" aria-label="Your typed signature"></div>
+    </div>
+    <label class="consent"><input type="checkbox" id="consent"> <span id="consent-text"></span></label>
+    <div class="row">
+      <button type="button" id="accept">Sign</button>
+      <button type="button" class="secondary" id="decline">Decline</button>
+    </div>
+  </section>
+
+  <section class="card" id="receipt" hidden>
+    <p id="receipt-text"></p>
+    <p id="downloads" hidden>
+      <a id="download-pdf" href="#">Download the sealed PDF</a> &middot;
+      <a id="download-evidence" href="#">Download the evidence</a>
+    </p>
+  </section>
+</main>
+
+<script>
+"use strict";
+// The invitation token lives in the URL fragment: browsers never send it to the server, so it stays
+// out of access logs and Referer headers. This page sends it only in POST bodies, to this app.
+const token = decodeURIComponent(location.hash.slice(1));
+const envelopeId = location.pathname.split("/").filter(Boolean).pop();
+const $ = (id) => document.getElementById(id);
+let view = null, dirty = false;
+
+const messages = {
+  open: "Review the agreement, then sign or decline.",
+  finalizing: "Everyone has signed. The signed copy is being prepared; reload in a moment.",
+  available: "The agreement is signed and sealed.",
+  declined: "This agreement was declined.",
+  revoked: "The sender canceled this request.",
+  expired: "This request has expired.",
+  voided: "The sender voided this agreement."
+};
+
+function say(text, isError) {
+  const status = $("status");
+  status.textContent = text;
+  status.className = isError ? "error" : "";
+}
+
+async function api(route, body) {
+  const response = await fetch(`/api/${route}/${envelopeId}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ token, ...body }),
+    cache: "no-store",
+    credentials: "omit"
+  });
+  if (!response.ok) {
+    const problem = await response.json().catch(() => ({}));
+    throw new Error(problem.message || "This agreement is no longer available.");
+  }
+  return response;
+}
+
+async function load() {
+  if (!token) { say("This link is incomplete: the signing code is missing.", true); return; }
+  try {
+    view = await (await api("view", {})).json();
+  } catch (error) { say(error.message, true); return; }
+  const mine = view.fields.filter((f) => f.role === view.role);
+  $("who").textContent = `You sign as ${view.role.replace("signer-", "signer ")}.`;
+  const canSign = view.status === "open" && !view.decision;
+  say(view.decision ? "Your decision is recorded." : (messages[view.status] || view.status));
+  $("form").hidden = !canSign;
+  $("consent-text").textContent = view.consent || "";
+  if (view.priorAcceptance) {
+    $("previous").hidden = false;
+    $("previous").textContent = `${view.priorAcceptance.name} has already signed this version.`;
+  }
+  if (view.decision) showReceipt(view.decision);
+  await showPages(mine);
+}
+
+async function showPages(mine) {
+  const holder = $("pages");
+  holder.textContent = "";
+  for (let n = 1; n <= view.pages.length; n++) {
+    const size = view.pages[n - 1];
+    const wrap = document.createElement("div");
+    wrap.className = "page";
+    wrap.style.aspectRatio = `${size.width} / ${size.height}`;
+    const img = document.createElement("img");
+    img.alt = `Page ${n}`;
+    wrap.appendChild(img);
+    for (const field of view.fields.filter((f) => f.page === n)) {
+      const box = document.createElement("div");
+      box.className = "box" + (field.role === view.role ? " mine" : "");
+      box.textContent = field.role === view.role ? "Your signature" : field.role.replace("signer-", "Signer ");
+      Object.assign(box.style, {
+        left: `${field.x / size.width * 100}%`, top: `${field.y / size.height * 100}%`,
+        width: `${field.width / size.width * 100}%`, height: `${field.height / size.height * 100}%`
+      });
+      wrap.appendChild(box);
+    }
+    holder.appendChild(wrap);
+    try {
+      const blob = await (await api("page", { page: n })).blob();
+      img.src = URL.createObjectURL(blob);
+    } catch (error) { say(error.message, true); return; }
+  }
+}
+
+function showReceipt(decision) {
+  $("receipt").hidden = false;
+  $("form").hidden = true;
+  $("receipt-text").textContent = decision.action === "accept"
+    ? `You signed as ${decision.name}. Receipt ${decision.receiptId}.`
+    : `You declined. Receipt ${decision.receiptId}.`;
+  if (view.status === "available") {
+    $("downloads").hidden = false;
+    $("download-pdf").href = `/download/${envelopeId}/sealed.pdf`;
+    $("download-evidence").href = `/download/${envelopeId}/evidence.p7m`;
+  }
+}
+
+// --- the signature canvas: 600x200, exported as PNG ---------------------------------------------
+const canvas = $("canvas"), pen = canvas.getContext("2d");
+pen.lineWidth = 3; pen.lineCap = "round"; pen.lineJoin = "round"; pen.strokeStyle = "#141e6e";
+let drawing = false;
+function point(event) {
+  const rect = canvas.getBoundingClientRect();
+  return [(event.clientX - rect.left) * canvas.width / rect.width,
+          (event.clientY - rect.top) * canvas.height / rect.height];
+}
+canvas.addEventListener("pointerdown", (event) => {
+  drawing = true; canvas.setPointerCapture(event.pointerId);
+  const [x, y] = point(event);
+  pen.beginPath(); pen.moveTo(x, y); pen.lineTo(x + .01, y); pen.stroke();
+  dirty = true;
+});
+canvas.addEventListener("pointermove", (event) => {
+  if (!drawing) return;
+  const [x, y] = point(event);
+  pen.lineTo(x, y); pen.stroke(); pen.beginPath(); pen.moveTo(x, y);
+});
+for (const end of ["pointerup", "pointercancel"]) canvas.addEventListener(end, () => { drawing = false; });
+$("clear").addEventListener("click", () => { pen.clearRect(0, 0, canvas.width, canvas.height); dirty = false; });
+
+const mode = () => document.querySelector("input[name=mode]:checked").value;
+function syncMode() {
+  $("draw-area").hidden = mode() !== "draw";
+  $("type-area").hidden = mode() !== "type";
+}
+for (const radio of document.querySelectorAll("input[name=mode]")) radio.addEventListener("change", syncMode);
+$("name").addEventListener("input", () => { $("typed").textContent = $("name").value; });
+
+async function send(action) {
+  // Echo what this page showed, so the decision is bound to it: the server refuses a mismatch.
+  const body = { action, revisionId: view.revisionId, pdfSha256: view.pdfSha256,
+                 priorAcceptanceId: view.priorAcceptance ? view.priorAcceptance.receiptId : null };
+  if (action === "accept") {
+    body.name = $("name").value.trim();
+    body.consentVersion = view.consentVersion;
+    body.consent = $("consent").checked;
+    if (!body.name) { say("Enter your full name.", true); return; }
+    if (!body.consent) { say("Confirm that you agree to sign.", true); return; }
+    if (mode() === "draw") {
+      if (!dirty) { say("Draw your signature, or choose to type your name.", true); return; }
+      body.signatureImage = canvas.toDataURL("image/png").split(",")[1];
+    }
+  }
+  for (const id of ["accept", "decline"]) $(id).disabled = true;
+  try {
+    await api("decide", body);
+    await load();
+  } catch (error) {
+    say(error.message, true);
+    for (const id of ["accept", "decline"]) $(id).disabled = false;
+  }
+}
+$("accept").addEventListener("click", () => send("accept"));
+$("decline").addEventListener("click", () => { if (confirm("Decline to sign this agreement?")) send("decline"); });
+
+// Another signer's link opened in this tab changes only the fragment: start over with that token.
+window.addEventListener("hashchange", () => location.reload());
+
+load();
+</script>
+</body>
+</html>

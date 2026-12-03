@@ -5,6 +5,7 @@ use axum::extract::{Path, Request, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::Response;
 use pressjet_engine::Operation;
+use pressjet_engine::envelope::MAX_PREPARED_PDF_BYTES;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -96,10 +97,10 @@ pub async fn prepare(
     if !pdf.starts_with(b"%PDF-") {
         return Err(Failure::invalid("layout_invalid", metadata["diagnostics"].clone()));
     }
-    if pdf.len() > 16 * 1024 * 1024 {
+    if pdf.len() > MAX_PREPARED_PDF_BYTES {
         return Err(Failure::invalid(
             "prepared_pdf_too_large",
-            json!({"maxBytes": 16 * 1024 * 1024}),
+            json!({"maxBytes": MAX_PREPARED_PDF_BYTES}),
         ));
     }
     let revision = new_id()?;

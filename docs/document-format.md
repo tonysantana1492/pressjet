@@ -29,10 +29,11 @@ names it and its place (`invalid_document`, see [errors](errors.md)). Nothing is
 | Node | Properties | Children |
 | --- | --- | --- |
 | `document` | `title`, `author`, `lang`, `created`, `conformance`, `verification` | one or more `page` |
-| `page` | `size`, `style` | `view`, `text`, `image`, `barcode`, `table` |
-| `view` | `style`, `fixed`, `hideOnFirstPage`, `wrap`, `break`, `keepTogether`, `keepWithNext`, `role`, `level`, `alt`, `id` | `view`, `text`, `image`, `barcode`, `table` |
+| `page` | `size`, `style` | `view`, `text`, `image`, `svg`, `barcode`, `table` |
+| `view` | `style`, `fixed`, `hideOnFirstPage`, `wrap`, `break`, `keepTogether`, `keepWithNext`, `role`, `level`, `alt`, `id` | `view`, `text`, `image`, `svg`, `barcode`, `table` |
 | `text` | `style`, `fixed`, `hideOnFirstPage`, `wrap`, `break`, `keepTogether`, `keepWithNext`, `pageNumberText`, `role`, `level`, `alt`, `id` | strings, `text`, `image` |
-| `image` | `src` (required), `style`, `fixed`, `hideOnFirstPage`, `wrap`, `break`, `keepWithNext`, `role`, `alt`, `id` | none |
+| `image` | `src` (required), `style`, `fixed`, `hideOnFirstPage`, `wrap`, `break`, `keepWithNext`, `role`, `alt`, `id`, `href` | none |
+| `svg` | `src` (required), `style`, `fixed`, `hideOnFirstPage`, `break`, `keepWithNext`, `role`, `alt`, `id`, `href` | none |
 | `barcode` | `format` and `value` (required), `errorCorrection`, `columns`, `style`, `fixed`, `hideOnFirstPage`, `wrap`, `break`, `keepWithNext`, `role`, `alt`, `id` | none |
 | `table` | `columns` (required), `rows`, `style`, `headerStyle`, `rowStyle`, `repeatHeader`, `keepWithNext`, `break`, `id` | none |
 
@@ -43,8 +44,15 @@ names it and its place (`invalid_document`, see [errors](errors.md)). Nothing is
   (bold words in a sentence). Text inherits `color`, `fontFamily`, `fontSize`, `fontWeight`,
   `letterSpacing`, `lineHeight`, `textAlign` and `opacity` from its ancestors. An `image` inside a
   `text` node is accepted and checked, but not drawn yet; put images in a `view`.
+  An optional `floatExclusion` names a rectangular exclusion with `side`, `width` and `height`.
+  The dimensions are in points. Position the float separately from the text node.
 - **`image`** `src` is PNG or JPEG bytes as base64, or a `data:` URL. Images are never fetched from
   the network. JPEG camera orientation is honored.
+  Use `href` to link the visible image to an HTTP(S) URL or a named destination. Linked
+  images in PDF/UA use their alternative text to label the annotation.
+- **`svg`** takes SVG markup in `src`. Basic shapes and outlined paths with solid fills and strokes
+  remain vector graphics in the PDF. Use the SVG namespace and supply a viewBox or dimensions.
+  Text, raster images, gradients, masks and filters are outside this native SVG profile.
 - **`barcode`** draws a QR, PDF417, Data Matrix or Code 128 symbol as vectors; `value` may hold
   `{pageNumber}` and `{totalPages}`. The document property **`verification`** stamps every page
   with a code that names the document, its source and the page. See
@@ -181,6 +189,16 @@ technical symbols, check marks and box drawing. Characters no face has are repor
   transparent. A `listItem`'s content outside its `label` and `listBody` is tagged as its body, a
   run of other content in a `list` becomes one item, and a `listItem`, `label` or `listBody`
   outside a `list` is placed in one. Headings also become the PDF's bookmarks, tagged or not.
+  Set `lang` on a view, text block or inline text node to override the document language for that content.
+  A `headerCell` can specify `headerScope` as `row`, `column`, or `both` (default `column`).
+  Set `columnSpan` when the cell's layout spans multiple columns. This property describes the
+  logical table and leaves cell sizing to the layout. Native row-spanning cells can similarly
+  declare `rowSpan`. A `headerCell` can supply a `tableHeaderId`. Specify associations with
+  `headers`, an array of IDs that must resolve inside the same logical table.
+- **`tableColumns`** on a view with `wrap: false` lays out its `row` children on shared tracks.
+  Each row contains `cell` or `headerCell` children. Use positive weights, point lengths such
+  as `"96pt"`, or percentages such as `"30%"` for the tracks. Cell spans determine their
+  positions. The view stays together across page breaks.
 - **`conformance`** on the document asks for `pdf-a-2b` (archiving: embedded output intent, XMP
   and identification), `pdf-ua-1` (accessibility: a tag tree in reading order, with repeated
   headers, footers and watermarks as artifacts) or both. PDF/UA needs `title` and `lang`, PDF/A
@@ -190,8 +208,9 @@ technical symbols, check marks and box drawing. Characters no face has are repor
 - **`pdf-ua-2`** opts into the PDF 2.0 accessibility profile. It requires a title, language and
   alternative text for figures. Bookmarks and internal links target tagged headings. Use
   `id` on a heading to name the destination. Combine it with `pdf-a-4` for archival output,
-  or `pdf-a-4f` when attaching associated files. These profiles refuse interactive fields. Verify machine-checkable rules and review reading order with
-  assistive technology before delivering a document.
+  or `pdf-a-4f` when attaching associated files. Archival output currently refuses interactive
+  fields. Verify machine-checkable rules and review reading order with assistive technology before
+  delivering a document.
 - **`id`** names a node: the layout report's `anchors` say on which page and where it was placed,
   and the PDF carries it as a named destination. Name a signature line `sig:tenant` to place a
   signature box there without hidden text markers.
@@ -227,17 +246,32 @@ one to one. Differences:
 - Rows stay whole across page breaks when they fit on the next page; react-pdf splits them.
 - Standard fonts are embedded (with the same metrics), so PDFs are slightly larger and look the
   same everywhere.
-- `Link`, `Svg`, `Canvas`, `Note` and form fields are not supported yet.
+- The layout format uses its own node types for links and fillable fields. It does not accept react-pdf `Svg`, `Canvas` or `Note` nodes.
 - Rendering is deterministic: the same document gives the same bytes (no creation date is written
   unless the document states `created`).
 
 ## Fillable fields
 
-Place a `field` directly under a page. Use a unique name, a label, fixed width and height in
-points, and a `text` or `checkbox` kind. Text values are single-line printable ASCII in the
-current implementation. Checkboxes take a boolean. Text that exceeds the field width is clipped
-in its initial appearance. `readOnly` and `required` set the reader's editing flags.
+Place a `field` inside a page or an untransformed, non-repeating view. Give it a name,
+a label, a kind and numeric width and height in points. Names use letters, digits, hyphens
+or underscores. Field labels support Unicode. Text values and option labels use WinAnsi
+for editable appearances, including accents such as `é` and `ñ`. Text that does not fit
+the widget is clipped in its initial appearance.
 
+| Kind | Value |
+|---|---|
+| `text`, `multiline` | String of up to 200 characters. Multiline accepts line breaks. |
+| `checkbox` | Boolean. |
+| `radio` | Boolean per widget. Use the same name, group `label` and flags. Give each widget a distinct `option` identifier and use `optionLabel` to name it for assistive technology. At most one widget can be selected and at most one can be the default. |
+| `dropdown`, `listbox` | An option's export string. A listbox with `multiple: true` takes an array of distinct export strings. Supply 1 to 100 `options` as strings or objects with `value` and `label` keys. |
+| `signature` | Omit the value. A compatible PDF reader can sign the field. |
+
+Set `readOnly` and `required` to apply reader flags. `defaultValue` sets the reset
+value independently from `value`. Supplying just one uses it for both.
+`appearance` accepts `fontSize`, `borderWidth`, `backgroundColor`, `borderColor`
+and `textColor`. Colors are three RGB components between 0 and 1.
+On each page, positive `tabIndex` values sort widgets before unordered widgets. Pages
+with explicit tab order use PDF 2.0 annotation-array order.
 ```json
 {
   "type": "field",
@@ -252,8 +286,35 @@ in its initial appearance. `readOnly` and `required` set the reader's editing fl
 }
 ```
 
-Use default PDF output with fields. Tagged or archival output and transformed field pages are
-rejected. Viewers render and save widget edits. Verify the supported viewer in your intake workflow.
+Fields are available in default PDF output and the `pdf-ua-1` and `pdf-ua-2` profiles.
+With PDF/UA, fields take their place in the structure tree and tab in the document's
+logical order. Explicit `tabIndex` values must agree with that order. Give every field
+a meaningful label. Readers vary in editing, keyboard navigation and signing support.
+
+In Rust, `export_form_values` reads field values from PDF bytes. `import_form_values`
+takes a partial `{"version":1,"values":{...}}` map and returns a new PDF after all
+requested changes pass validation. Use qualified names such as `applicant.address`
+for hierarchical forms. A checkbox is a boolean, a radio value is an option identifier
+or `null`, and a multiple-selection list returns an array of export strings.
+The import uses each button's existing on/off appearances. Text and choice editing
+supports Pressjet's WinAnsi default appearances and compatible external forms. Pressjet
+embeds a WinAnsi font and includes its Unicode mapping for PDF/UA appearances. Unsupported appearances, XFA and changes to read-only values return typed errors.
+
+`flatten_form` paints saved widget appearances into an unsigned PDF and removes the
+form while retaining other annotations. In a tagged PDF the static fields keep their
+place in the reading order and carry `PrintField` attributes. Missing appearances,
+widget relationships the engine cannot preserve, and signed or protected inputs cause
+an error. Run the [native example](../crates/pressjet-engine/examples/acroform.rs) to
+render, fill and flatten a form. From the CLI, `pressjet form flatten input.pdf output.pdf`
+writes to a new file.
+
+Reading, filling and flattening refuse an encrypted PDF with `FormError::InvalidPdf`, even
+when its user password is empty. Decrypt it first, for example with
+`qpdf --decrypt in.pdf out.pdf`.
+
+```sh
+cargo run -p pressjet-engine --example acroform -- ./target/form-example pdf-ua-2
+```
 
 ## Associated files
 

@@ -24,6 +24,8 @@ use Pressjet\Tests\Support\Fixtures;
 use Pressjet\Tests\Support\RecordingClient;
 use Pressjet\Verification;
 
+use function Pressjet\text;
+
 final class ClientTest extends TestCase
 {
     private const PDF = "%PDF-1.7\n\x00\xff binary";
@@ -624,6 +626,22 @@ final class ClientTest extends TestCase
         self::assertSame([base64_encode(self::PDF), 'data:application/pdf;base64,AAAA'], $transport->body(0)['pdfs']);
         self::assertSame([base64_encode(self::PDF)], $transport->body(1)['appendPdfs']);
         self::assertSame(base64_encode(self::PDF), $transport->body(2)['bytes']);
+    }
+
+    public function testOverlaySendsThePdfAndItsMarks(): void
+    {
+        $transport = new FakeTransport(self::pdf());
+        $mark = ['pages' => 'all', 'width' => 300, 'height' => 80, 'content' => text([], 'VOIDED')];
+
+        self::client($transport)->overlay(self::PDF, [$mark]);
+
+        self::assertSame('http://pressjet.test/v1/overlay', $transport->requests[0]->url);
+        self::assertSame(base64_encode(self::PDF), $transport->body()['pdf']);
+        self::assertSame(
+            [['pages' => 'all', 'width' => 300, 'height' => 80, 'content' => ['type' => 'text', 'properties' => [], 'children' => ['VOIDED']]]],
+            $transport->body()['marks'],
+        );
+        self::assertArrayNotHasKey('fonts', $transport->body());
     }
 
     public function testDrawWithoutAppendedPdfsOmitsTheField(): void

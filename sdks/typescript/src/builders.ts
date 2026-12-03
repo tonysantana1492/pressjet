@@ -63,6 +63,8 @@ export type TextOptions = Options<Omit<TextProperties, "pageNumberText">>;
 
 /** Options of {@link image}. */
 export interface ImageOptions extends BoxOptions {
+  /** HTTP(S) URL or a named destination starting with `#`. */
+  href?: string | undefined;
   /** Reserve the parent font's descent after this inline image. */
   inlineBaseline?: boolean | undefined;
   /** Bytes, base64 or a `data:` URL. Bytes are sent as standard padded base64. */
@@ -166,16 +168,28 @@ export function page(
   return { type: "page", properties, children: flattenChildren(children) };
 }
 
-/** Builds a native text or checkbox widget for a page. */
+/** Builds a native text, checkbox or radio widget for a page. */
 export function field(properties: FieldNode["properties"]): FieldNode {
   return { type: "field", properties, children: [] };
 }
 
-/** Builds a flexbox container. */
-export function view(options: ViewOptions = {}, ...children: readonly Children<BlockNode>[]): ViewNode {
+function taggedBlockProperties(options: ViewOptions): ViewProperties {
   const properties: ViewProperties = boxProperties(options);
   if (options.keepTogether !== undefined) properties.keepTogether = options.keepTogether;
   if (options.level !== undefined) properties.level = options.level;
+  if (options.lang !== undefined) properties.lang = options.lang;
+  if (options.headerScope !== undefined) properties.headerScope = options.headerScope;
+  if (options.columnSpan !== undefined) properties.columnSpan = options.columnSpan;
+  if (options.rowSpan !== undefined) properties.rowSpan = options.rowSpan;
+  if (options.tableHeaderId !== undefined) properties.tableHeaderId = options.tableHeaderId;
+  if (options.headers !== undefined) properties.headers = options.headers;
+  return properties;
+}
+
+/** Builds a flexbox container. */
+export function view(options: ViewOptions = {}, ...children: readonly Children<BlockNode>[]): ViewNode {
+  const properties = taggedBlockProperties(options);
+  if (options.tableColumns !== undefined) properties.tableColumns = options.tableColumns;
   return { type: "view", properties, children: flattenChildren(children) };
 }
 
@@ -184,10 +198,9 @@ export function text(options: TextOptions = {}, ...children: readonly Children<T
   const inline: InlineNode[] = flattenChildren(children).map((child) =>
     typeof child === "number" ? String(child) : child,
   );
-  const properties: TextProperties = boxProperties(options);
-  if (options.keepTogether !== undefined) properties.keepTogether = options.keepTogether;
-  if (options.level !== undefined) properties.level = options.level;
+  const properties: TextProperties = taggedBlockProperties(options);
   if (options.href !== undefined) properties.href = options.href;
+  if (options.floatExclusion !== undefined) properties.floatExclusion = options.floatExclusion;
   return { type: "text", properties, children: inline };
 }
 
@@ -195,6 +208,7 @@ export function text(options: TextOptions = {}, ...children: readonly Children<T
 export function image(options: ImageOptions): ImageNode {
   const properties: ImageProperties = { src: toBase64Input(options.src), ...boxProperties(options) };
   if (options.inlineBaseline !== undefined) properties.inlineBaseline = options.inlineBaseline;
+  if (options.href !== undefined) properties.href = options.href;
   return {
     type: "image",
     properties,

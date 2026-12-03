@@ -5,19 +5,28 @@ mod check;
 mod engine;
 mod factur_x;
 mod fields;
+pub(crate) mod form_appearance;
 mod paginate;
 mod paint;
 pub mod style;
 mod table;
+mod table_grid;
+pub(crate) use table_grid::column_units as table_column_units;
+mod table_tags;
+pub(crate) use table_tags::header_name as table_header_name;
 pub mod text;
 pub(crate) mod tree;
 mod ua2;
+mod vector;
 
 use std::collections::HashSet;
 use std::rc::Rc;
 
 use serde_json::Value;
 
+use crate::envelope::{
+    MAX_SIGNING_MARKS, MAX_SIGNING_PARTICIPANTS, SigningField, SigningMark, positive_zero,
+};
 use crate::images::ImageAssets;
 use crate::layout::paginate::LaidPage;
 use crate::layout::tree::{Node, PageSource};
@@ -85,15 +94,48 @@ pub(crate) fn anchors(pages: &[LaidPage]) -> Vec<Anchor> {
     found
 }
 
+fn signing_anchor(anchor: &str) -> Option<(usize, String, SigningMark)> {
+    let mut parts = anchor.strip_prefix("sig:")?.split(':');
+    let slot = parts.next()?;
+    let (number, role) = match slot {
+        "cliente" => (1, slot.to_owned()),
+        "empresa" => (2, slot.to_owned()),
+        slot => {
+            let number: usize = slot.parse().ok()?;
+            if !(1..=MAX_SIGNING_PARTICIPANTS).contains(&number) || number.to_string() != slot {
+                return None;
+            }
+            (number, format!("signer-{number}"))
+        }
+    };
+    let mark = if let Some(mark) = parts.next() {
+        let id = parts.next()?;
+        if parts.next().is_some()
+            || id.is_empty()
+            || id.len() > 32
+            || !id.bytes().all(|byte| byte.is_ascii_alphanumeric() || b"-_".contains(&byte))
+        {
+            return None;
+        }
+        match mark {
+            "signature" => SigningMark::Signature,
+            "initials" => SigningMark::Initials,
+            _ => return None,
+        }
+    } else {
+        SigningMark::Signature
+    };
+    Some((number, role, mark))
+}
+
 /// Signing boxes must occur once and stay whole, visible and untransformed.
-fn signing_boxes(pages: &[LaidPage]) -> Result<Value, String> {
+fn signing_boxes(pages: &[LaidPage]) -> Result<Vec<SigningField>, String> {
     fn visit(
         node: &Node,
         (x, y): (f32, f32),
-        page: &LaidPage,
         number: usize,
         restricted: bool,
-        fields: &mut [Option<Value>; 2],
+        fields: &mut Vec<(usize, SigningField)>,
     ) -> Result<(), String> {
         let x = x + node.frame.left;
         let y = y + node.frame.top;
@@ -102,55 +144,113 @@ fn signing_boxes(pages: &[LaidPage]) -> Result<Value, String> {
             || !node.style.transform.is_empty()
             || node.style.opacity.is_some_and(|opacity| opacity < 1.0);
         if let Some(anchor) = &node.anchor
-            && let Some(role) = anchor.strip_prefix("sig:")
+            && anchor.starts_with("sig:")
         {
-            let index = match role {
-                "cliente" => 0,
-                "empresa" => 1,
-                _ => return Err(format!("Unknown signing role for {anchor}")),
-            };
+            let (slot, role, mark) =
+                signing_anchor(anchor).ok_or_else(|| format!("Invalid signing anchor {anchor}"))?;
             let width = node.frame.width;
             let height = node.frame.height;
-            if restricted
-                || fields[index].is_some()
-                || !(width >= 100.0
-                    && height >= 20.0
-                    && x >= 0.0
-                    && y >= 0.0
-                    && x + width <= page.width
-                    && y + height <= page.height)
-            {
+            if fields.len() >= MAX_SIGNING_MARKS || restricted {
                 return Err(format!("Incompatible signing box {anchor}"));
             }
-            fields[index] = Some(serde_json::json!({
-                "anchorId": anchor.as_ref(), "role": role, "page": number,
-                "x": x, "y": y, "width": width, "height": height,
-            }));
+            fields.push((
+                slot,
+                SigningField {
+                    anchor_id: anchor.to_string(),
+                    role,
+                    mark,
+                    page: number,
+                    x,
+                    y,
+                    width,
+                    height,
+                },
+            ));
         }
         for child in &node.children {
-            visit(child, (x, y), page, number, restricted, fields)?;
+            visit(child, (x, y), number, restricted, fields)?;
         }
         Ok(())
     }
 
-    let mut fields = [None, None];
+    let mut fields = Vec::new();
     for (index, page) in pages.iter().enumerate() {
-        visit(&page.node, (0.0, 0.0), page, index + 1, false, &mut fields)?;
+        visit(&page.node, (0.0, 0.0), index + 1, false, &mut fields)?;
     }
-    let [client, company] = fields;
-    let client = client.ok_or("Missing signing box sig:cliente")?;
-    let company = company.ok_or("Missing signing box sig:empresa")?;
-    if client["page"] == company["page"] {
-        let n = |field: &Value, key: &str| field[key].as_f64().expect("a laid-out coordinate");
-        if n(&client, "x") < n(&company, "x") + n(&company, "width")
-            && n(&company, "x") < n(&client, "x") + n(&client, "width")
-            && n(&client, "y") < n(&company, "y") + n(&company, "height")
-            && n(&company, "y") < n(&client, "y") + n(&client, "height")
+    let sizes: Vec<(f32, f32)> = pages.iter().map(|page| (page.width, page.height)).collect();
+    validate_signing_fields(fields, &sizes)
+}
+
+/// The rules every set of signing boxes meets, whether a template placed them or an integrator
+/// sent them with its own PDF. `pages` holds the width and height of each page, and a field's
+/// `page` is one-based. Each field comes with the number of its signer.
+pub(crate) fn validate_signing_fields(
+    mut fields: Vec<(usize, SigningField)>,
+    pages: &[(f32, f32)],
+) -> Result<Vec<SigningField>, String> {
+    if fields.len() > MAX_SIGNING_MARKS {
+        return Err("Too many signing boxes".into());
+    }
+    for (_, field) in &mut fields {
+        // Stores read `-0` back as `0`; keep the sealed value the one they return.
+        for value in [&mut field.x, &mut field.y, &mut field.width, &mut field.height] {
+            *value = positive_zero(*value);
+        }
+        let SigningField { x, y, width, height, .. } = *field;
+        let Some(&(page_width, page_height)) = field.page.checked_sub(1).and_then(|i| pages.get(i))
+        else {
+            return Err(format!("Incompatible signing box {}", field.anchor_id));
+        };
+        if ![x, y, width, height].iter().all(|value| value.is_finite())
+            || !(width >= field.mark.minimum_width()
+                && height >= 20.0
+                && x >= 0.0
+                && y >= 0.0
+                && x + width <= page_width
+                && y + height <= page_height)
         {
-            return Err("Signing boxes sig:cliente and sig:empresa overlap".into());
+            return Err(format!("Incompatible signing box {}", field.anchor_id));
         }
     }
-    Ok(Value::Array(vec![client, company]))
+    if fields.is_empty() {
+        return Err("The template has no signing boxes".into());
+    }
+    let mut seen = HashSet::new();
+    for (index, (_, field)) in fields.iter().enumerate() {
+        if !seen.insert(&field.anchor_id) {
+            return Err(format!("Duplicate signing box {}", field.anchor_id));
+        }
+        for (_, other) in &fields[..index] {
+            if field.page == other.page
+                && field.x < other.x + other.width
+                && other.x < field.x + field.width
+                && field.y < other.y + other.height
+                && other.y < field.y + field.height
+            {
+                return Err(format!(
+                    "Signing boxes {} and {} overlap",
+                    other.anchor_id, field.anchor_id
+                ));
+            }
+        }
+    }
+    fields.sort_by_key(|(slot, _)| *slot);
+    if fields[0].1.role == "cliente" && fields.last().is_some_and(|(slot, _)| *slot == 1) {
+        return Err("Missing signing box sig:empresa".into());
+    }
+    for (index, group) in fields.chunk_by(|(a, _), (b, _)| a == b).enumerate() {
+        let (slot, first) = &group[0];
+        if *slot != index + 1 {
+            return Err(format!("Missing signing boxes for signer {}", index + 1));
+        }
+        if group.iter().any(|(_, field)| field.role != first.role) {
+            return Err(format!("Conflicting signing roles for signer {slot}"));
+        }
+        if !group.iter().any(|(_, field)| field.mark == SigningMark::Signature) {
+            return Err(format!("Missing full signature box for signer {slot}"));
+        }
+    }
+    Ok(fields.into_iter().map(|(_, field)| field).collect())
 }
 
 /// Lays out and paginates every page node, then fills in the page numbers.
@@ -206,6 +306,19 @@ pub fn generate_with_images(
     crate::fonts::with_request_fonts(fonts, || generate_with_fonts(layout, limits, assets))
 }
 
+/// Renders with caller-owned compressed images and font data alongside inline request fonts.
+pub fn generate_with_resources(
+    layout: &Value,
+    fonts: &crate::FontCatalog,
+    inline_fonts: Option<&Value>,
+    limits: &Limits,
+    assets: &ImageAssets,
+) -> Result<Vec<u8>, String> {
+    crate::fonts::with_font_catalog(Some(fonts), inline_fonts, || {
+        generate_with_fonts(Some(layout), limits, Some(assets))
+    })
+}
+
 fn generate_with_fonts(
     layout: Option<&Value>,
     limits: &Limits,
@@ -235,9 +348,17 @@ fn paint_document(
         factur_x,
         ..
     } = document;
-    let info = paint::Info { title, author, lang, created, conformance, attachments, factur_x };
+    let info = paint::Info {
+        title,
+        author,
+        lang,
+        created,
+        conformance,
+        attachments,
+        factur_x,
+        has_fields,
+    };
     let pdf = paint::write(info, &structure, &laid.pages)?;
-    let pdf = if has_fields { fields::add_widgets(&pdf, &laid.pages)? } else { pdf };
 
     if pdf.len() > limits.maximum_response_bytes {
         return Err("PDF byte budget exceeded".into());
@@ -248,6 +369,23 @@ fn paint_document(
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn signing_anchors_keep_legacy_roles_and_bound_numbered_marks() {
+        assert_eq!(
+            super::signing_anchor("sig:cliente"),
+            Some((1, "cliente".into(), super::SigningMark::Signature))
+        );
+        assert_eq!(
+            super::signing_anchor("sig:32:initials:page-4"),
+            Some((32, "signer-32".into(), super::SigningMark::Initials))
+        );
+        for anchor in
+            ["sig:0", "sig:01", "sig:33", "sig:1:initials", "sig:1:signature:", "sig:1:other:p1"]
+        {
+            assert!(super::signing_anchor(anchor).is_none(), "{anchor}");
+        }
+    }
     use serde_json::{Value, json};
 
     use super::generate;
@@ -272,6 +410,105 @@ mod tests {
         );
 
         node("document", json!({ "title": "Fixture" }), vec![page])
+    }
+
+    #[test]
+    fn accessible_forms_keep_their_tags_and_values_after_editing() {
+        use lopdf::Object;
+
+        let control = |name: &str, order: u8| {
+            node(
+                "field",
+                json!({
+                    "name": name, "label": name, "kind": "text", "value": "José",
+                    "tabIndex": order, "style": {"width": 120, "height": 24}
+                }),
+                vec![],
+            )
+        };
+        for profile in ["pdf-ua-1", "pdf-ua-2"] {
+            let heading =
+                node("text", json!({"role": "heading", "level": 1}), vec![json!("Intake")]);
+            let mut layout = document(vec![heading, control("Applicant", 1), control("City", 2)]);
+            layout["properties"]["lang"] = json!("es");
+            layout["properties"]["conformance"] = json!(profile);
+            let pdf = generate(Some(&layout), None, &LIMITS).unwrap();
+            let edited = crate::import_form_values(
+                &pdf,
+                &json!({
+                    "version": 1, "values": {"Applicant": "Ana García"}
+                }),
+                &LIMITS,
+            )
+            .unwrap();
+            assert_eq!(
+                crate::export_form_values(&edited, &LIMITS).unwrap()["values"]["Applicant"],
+                "Ana García"
+            );
+
+            let output = lopdf::Document::load_mem(&edited).unwrap();
+            assert_eq!(output.version, if profile == "pdf-ua-1" { "1.7" } else { "2.0" });
+            let page_id = output.get_pages()[&1];
+            let page = output.get_dictionary(page_id).unwrap();
+            assert_eq!(page.get(b"Tabs").unwrap().as_name().unwrap(), b"S");
+            let structure = output
+                .catalog()
+                .unwrap()
+                .get_deref(b"StructTreeRoot", &output)
+                .unwrap()
+                .as_dict()
+                .unwrap();
+            let number_tree = structure.get(b"ParentTree").unwrap().as_dict().unwrap();
+            let entries = number_tree.get(b"Nums").unwrap().as_array().unwrap();
+            let annotations = page.get(b"Annots").unwrap().as_array().unwrap();
+            for reference in annotations {
+                let widget = output.get_dictionary(reference.as_reference().unwrap()).unwrap();
+                let key = widget.get(b"StructParent").unwrap().as_i64().unwrap();
+                let tag = entries
+                    .as_chunks::<2>()
+                    .0
+                    .iter()
+                    .find(|pair| pair[0] == Object::Integer(key))
+                    .unwrap();
+                let tag = output.get_dictionary(tag[1].as_reference().unwrap()).unwrap();
+                assert_eq!(tag.get(b"S").unwrap().as_name().unwrap(), b"Form");
+                let object = tag.get(b"K").unwrap().as_dict().unwrap();
+                assert_eq!(object.get(b"Obj").unwrap(), reference);
+                assert_eq!(object.get(b"Pg").unwrap(), &Object::Reference(page_id));
+            }
+            let flat = crate::flatten_form(&edited, &LIMITS).unwrap();
+            let flat = lopdf::Document::load_mem(&flat).unwrap();
+            assert!(!flat.catalog().unwrap().has(b"AcroForm"));
+            let flat_page = flat.get_dictionary(page_id).unwrap();
+            assert!(!flat_page.has(b"Annots"));
+            let page_key = flat_page.get(b"StructParents").unwrap();
+            let structure = flat
+                .catalog()
+                .unwrap()
+                .get_deref(b"StructTreeRoot", &flat)
+                .unwrap()
+                .as_dict()
+                .unwrap();
+            let tree = structure.get_deref(b"ParentTree", &flat).unwrap().as_dict().unwrap();
+            let entries = tree.get(b"Nums").unwrap().as_array().unwrap();
+            assert_eq!(entries.len(), 2);
+            assert_eq!(&entries[0], page_key);
+            let parents = entries[1].as_array().unwrap();
+            for (mcid, reference) in parents.iter().enumerate().rev().take(2) {
+                let tag = flat.get_dictionary(reference.as_reference().unwrap()).unwrap();
+                assert_eq!(tag.get(b"S").unwrap(), &Object::from("Form"));
+                let reference = tag.get(b"K").unwrap().as_dict().unwrap();
+                assert_eq!(reference.get(b"Type").unwrap(), &Object::from("MCR"));
+                assert_eq!(reference.get(b"MCID").unwrap(), &Object::Integer(mcid as i64));
+            }
+
+            layout["children"][0]["children"][1]["properties"]["tabIndex"] = json!(3);
+            assert!(
+                generate(Some(&layout), None, &LIMITS)
+                    .unwrap_err()
+                    .contains("document reading order")
+            );
+        }
     }
 
     fn page_count(pdf: &[u8]) -> usize {
@@ -468,6 +705,84 @@ mod tests {
             generate(Some(&document(vec![link("javascript:alert(1)", "Unsafe")])), None, &LIMITS,)
                 .is_err()
         );
+    }
+
+    #[test]
+    fn svg_nodes_paint_vectors_and_refuse_embedded_images() {
+        let graphic = |source: &str| node("svg", json!({ "src": source }), vec![]);
+        let svg = "<svg xmlns='http://www.w3.org/2000/svg' width='96' height='40'>
+            <g transform='translate(4 3)'><path fill='red' d='M 0 0 C 10 0 20 10 20 20 Z'/></g>
+            </svg>";
+        let pdf = generate(Some(&document(vec![graphic(svg)])), None, &LIMITS).unwrap();
+        let pdf = lopdf::Document::load_mem(&pdf).unwrap();
+        let content = pdf.get_page_content(pdf.get_pages()[&1]);
+        let parsed = lopdf::content::Content::decode(&content).unwrap();
+        assert!(parsed.operations.iter().any(|op| op.operator == "c"));
+        assert!(parsed.operations.iter().any(|op| op.operator == "f"));
+        assert!(!pdf.objects.values().any(|object| {
+            object.as_stream().ok().is_some_and(|stream| {
+                stream.dict.get(b"Subtype").ok().and_then(|value| value.as_name().ok())
+                    == Some(b"Image")
+            })
+        }));
+
+        let external = "<svg xmlns='http://www.w3.org/2000/svg'><image href='https://example.org/img.png'/></svg>";
+        assert!(generate(Some(&document(vec![graphic(external)])), None, &LIMITS).is_err());
+    }
+
+    #[test]
+    fn image_links_include_annotation_labels_in_accessible_pdfs() {
+        use base64::{Engine, engine::general_purpose::STANDARD};
+
+        let mut bytes = std::io::Cursor::new(Vec::new());
+        image::RgbImage::from_pixel(10, 10, image::Rgb([0, 0, 0]))
+            .write_to(&mut bytes, image::ImageFormat::Png)
+            .unwrap();
+        let logo = node(
+            "image",
+            json!({
+                "src": STANDARD.encode(bytes.into_inner()),
+                "alt": "PressJet documentation",
+                "href": "https://pressjet.dev/",
+                "style": { "width": 32, "height": 32 }
+            }),
+            vec![],
+        );
+        for profile in ["standard", "pdf-ua-1", "pdf-ua-2"] {
+            let mut layout = document(vec![
+                node(
+                    "text",
+                    json!({ "role": "heading", "level": 1 }),
+                    vec![json!("Linked artwork")],
+                ),
+                logo.clone(),
+                node(
+                    "text",
+                    json!({ "href": "https://pressjet.dev/" }),
+                    vec![json!("Open the guide")],
+                ),
+            ]);
+            layout["properties"] = json!({ "title": "Fixture", "lang": "en" });
+            if profile != "standard" {
+                layout["properties"]["conformance"] = json!(profile);
+            }
+            let pdf = generate(Some(&layout), None, &LIMITS)
+                .unwrap_or_else(|error| panic!("{profile}: {error}"));
+            let pdf = lopdf::Document::load_mem(&pdf).unwrap();
+            let links = pdf.get_page_annotations(pdf.get_pages()[&1]).unwrap();
+            assert_eq!(links.len(), 2, "{profile}");
+            for link in &links {
+                let action = link.get(b"A").unwrap().as_dict().unwrap();
+                assert_eq!(action.get(b"URI").unwrap().as_str().unwrap(), b"https://pressjet.dev/");
+                assert_eq!(link.has(b"StructParent"), profile != "standard");
+            }
+            if profile != "standard" {
+                assert_eq!(
+                    links[0].get(b"Contents").unwrap().as_str().unwrap(),
+                    b"PressJet documentation"
+                );
+            }
+        }
     }
 
     #[test]

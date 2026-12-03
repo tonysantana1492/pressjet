@@ -7,7 +7,7 @@ Choose the `pressjet-wasm-*.tgz` asset from [GitHub Releases](https://github.com
 From the repository root, build the engine, prepare its runtime and create a local tarball:
 
 ```sh
-cargo build --locked --release --target wasm32-wasip1 -p pressjet-engine --example browser-sdk
+cargo build --locked --release --target wasm32-wasip1 -p pressjet-wasm --lib
 npm ci --prefix sdks/wasm
 (cd sdks/wasm && npm pack)
 ```
@@ -60,10 +60,31 @@ The package contains the FSL-licensed engine and includes its third-party notice
 
 [Runnable examples](examples/README.md) · [Release spec](../../docs/product-delivery/02-browser-sdk.md)
 
+### Render existing react-pdf components
+
+Install `@react-pdf/renderer` 4.9.2 or newer in the 4.x series and import `renderPdf` from
+`@pressjet/wasm/react-pdf`. Pass it the existing `<Document>` element and the initialized
+PressJet renderer. React reconciles your components, and PressJet lays out and writes the PDF.
+
+```js
+import { renderPdf } from "@pressjet/wasm/react-pdf";
+
+const { pdf, diagnostics } = await renderPdf(renderer, <ExistingInvoice data={invoice} />);
+```
+
+The adapter supports `Document`, `Page`, `View`, `Text`, `Link` and PNG or JPEG data-URL
+`Image` elements. Use A4, A5, Letter, Legal or custom dimensions in points and styles
+supported by the native document format. Dynamic `render` callbacks and other primitives require react-pdf's
+own renderer. Check typography and page breaks with your fixtures before migrating.
+
 ## Publish a tagged package
 
-The release workflow builds, tests and attaches the SDK tarball to GitHub Releases. To publish
-it to npm, configure a [trusted publisher](https://docs.npmjs.com/trusted-publishers/) for
-`@pressjet/wasm` with repository `tonysantana1492/pressjet`, workflow `release.yml`, and environment
-`npm`. Run the Release workflow on `main` with the release tag and `publish_wasm` enabled. The job
-checks the release checksum, uses the `beta` dist-tag for prereleases and tests a clean npm install.
+The release workflow builds, tests and attaches the SDK tarball to GitHub Releases, then queues npm
+publication on `main`. The [trusted publisher](https://docs.npmjs.com/trusted-publishers/) for
+`@pressjet/wasm` uses repository `tonysantana1492/pressjet`, workflow `release.yml` and environment
+`npm` with direct publishing enabled. The job checks the release checksum, uses the `beta` dist-tag
+for prereleases and renders a PDF after installing the published package.
+
+To retry for an existing GitHub release, run the Release workflow on `main` with the release tag and
+`publish_wasm` enabled. A rerun checks the registry checksum and OIDC connection if the version
+is already available.

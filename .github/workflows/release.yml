@@ -350,6 +350,21 @@ jobs:
           gh release create "$GITHUB_REF_NAME" --verify-tag "${flags[@]}" \
             --title "Pressjet $GITHUB_REF_NAME" --notes-file docs/release-notes.md assets/*
 
+  queue-npm-wasm:
+    name: Queue WASM publication from main
+    needs: github-release
+    if: github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      # The npm environment accepts deployments from main. Dispatch after the release exists.
+      - run: |
+          gh workflow run release.yml --repo "$GITHUB_REPOSITORY" --ref main \
+            -f tag="$RELEASE_TAG" -f publish_wasm=true
+
   npm:
     needs: version
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.publish_npm
@@ -407,6 +422,8 @@ jobs:
     permissions:
       contents: read
       id-token: write
+    env:
+      WASM_PACKAGE: '@pressjet/wasm'
     steps:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
         with:
@@ -414,6 +431,7 @@ jobs:
           registry-url: https://registry.npmjs.org
           package-manager-cache: false
       - name: Verify the GitHub release tarball and publish with OIDC
+        id: publish
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -421,7 +439,6 @@ jobs:
           status=$(gh api "repos/$GITHUB_REPOSITORY/compare/$RELEASE_TAG...$GITHUB_SHA" --jq .status)
           [[ "$status" == identical || "$status" == ahead ]]
           version=${RELEASE_TAG#v}
-          package=@pressjet/wasm
           file=pressjet-wasm-$version.tgz
           gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --dir assets \
             --pattern "$file" --pattern "$file.sha256" --pattern SHA256SUMS
@@ -433,21 +450,74 @@ jobs:
           fi
           awk -v name="$file" '$2 == name { print; n++ } END { if (n != 1) exit 1 }' "$manifest" |
             sha256sum --check
-          [[ "$(tar -xOzf "$file" package/package.json | jq -r .name)" == "$package" ]]
-          [[ "$(tar -xOzf "$file" package/package.json | jq -r .version)" == "$version" ]]
+          tar -xOzf "$file" package/package.json |
+            jq -e --arg name "$WASM_PACKAGE" --arg version "$version" \
+              '.name == $name and .version == $version' > /dev/null
           expected="sha512-$(openssl dgst -sha512 -binary "$file" | openssl base64 -A)"
-          integrity=$(npm view "$package@$version" dist.integrity --prefer-online || true)
-          if [[ -z "$integrity" ]]; then
+          echo "integrity=$expected" >> "$GITHUB_OUTPUT"
+          if metadata=$(npm view "$WASM_PACKAGE@$version" dist.integrity --json --prefer-online); then
+            integrity=$(jq -er 'strings' <<< "$metadata")
+            if [[ "$integrity" != "$expected" ]]; then
+              echo "Registry version for $WASM_PACKAGE@$version differs from $file" >&2
+              exit 1
+            fi
+            echo "existing=true" >> "$GITHUB_OUTPUT"
+          else
+            jq -e '.error.code == "E404"' <<< "$metadata" > /dev/null
             dist_tag=latest
             if [[ "$version" == *-* ]]; then dist_tag=beta; fi
             npm publish "./$file" --tag "$dist_tag" --ignore-scripts --access public
-          else
-            [[ "$integrity" == "$expected" ]]
           fi
-      - name: Verify a clean public installation
+      - name: Verify npm trusts this workflow on repeat runs
+        if: steps.publish.outputs.existing == 'true'
+        shell: bash
         run: |
-          cd "$RUNNER_TEMP"
-          npm install --no-audit --no-fund --ignore-scripts "@pressjet/wasm@${RELEASE_TAG#v}"
+          node --input-type=module <<'JS'
+          const request = new URL(process.env.ACTIONS_ID_TOKEN_REQUEST_URL);
+          request.searchParams.set('audience', 'npm:registry.npmjs.org');
+          const identity = await fetch(request, {
+            headers: { Authorization: `Bearer ${process.env.ACTIONS_ID_TOKEN_REQUEST_TOKEN}` },
+          });
+          if (!identity.ok) throw new Error(`GitHub OIDC request failed (${identity.status})`);
+          const { value } = await identity.json();
+          const registry = 'https://registry.npmjs.org/-/npm/v1/oidc/token/exchange/package/';
+          const exchange = await fetch(registry + encodeURIComponent(process.env.WASM_PACKAGE), {
+            method: 'POST',
+            headers: { Authorization: `Bearer ${value}` },
+          });
+          if (!exchange.ok) throw new Error(`npm OIDC exchange failed (${exchange.status})`);
+          await exchange.body?.cancel();
+          console.log('npm accepted the GitHub Actions OIDC identity.');
+          JS
+      - name: Verify a clean public installation
+        timeout-minutes: 20
+        shell: bash
+        env:
+          EXPECTED_INTEGRITY: ${{ steps.publish.outputs.integrity }}
+        run: |
+          cd "$(mktemp -d "$RUNNER_TEMP/wasm-install.XXXXXX")"
+          package="$WASM_PACKAGE@${RELEASE_TAG#v}"
+          # npm scans newly published packages before making them installable.
+          for attempt in {1..60}; do
+            if integrity=$(npm view "$package" dist.integrity --prefer-online \
+              --fetch-retries=0 --fetch-timeout=10000 2> registry.log) && [[ -n "$integrity" ]]; then
+              if [[ "$integrity" != "$EXPECTED_INTEGRITY" ]]; then
+                echo "Registry version for $package differs from the GitHub release" >&2
+                exit 1
+              fi
+              if npm install --no-audit --no-fund --ignore-scripts --prefer-online \
+                --fetch-retries=0 --fetch-timeout=10000 "$package" > install.log 2>&1; then
+                break
+              fi
+            fi
+            if (( attempt == 60 )); then
+              echo "$package did not become installable from npm" >&2
+              cat registry.log >&2
+              if [[ -f install.log ]]; then cat install.log >&2; fi
+              exit 1
+            fi
+            sleep 15
+          done
           node --input-type=module <<'JS'
           import assert from 'node:assert/strict';
           import { readFile } from 'node:fs/promises';

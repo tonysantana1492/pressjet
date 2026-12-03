@@ -82,6 +82,12 @@ production URL in one sitting and download the files you want to keep.
 
 ## Use your own database for signing
 
+The [stateless signing API](signing-library.md) lets your application store the envelope in its
+own database and send the invitations. PressJet validates invitation tokens, enforces the signing
+order, and seals the PDF with signed evidence.
+
+### Use the built-in signing panel
+
 Keep your application database and sign-in system. Your backend checks the sender’s project
 permissions, then calls the signing API with a project secret key. To open the built-in panel
 from your application, call `POST /v1/signing/panel-links` and send the browser to the returned
@@ -138,7 +144,7 @@ Each command prints the key once and the entry to add to the file:
 | `id` | Name in logs, metrics and rate limits: letters, digits, `-`, `_`, `.`; at most 64. |
 | `hash` | `sha256:` and the hex SHA-256 of the key, as `keys new` prints it. |
 | `kind` | `secret` (default) or `publishable`. |
-| `operations` | Allowed operations; default all for secret keys, `generate`, `preview` and `check` for publishable ones. A publishable key can never `sign`. |
+| `operations` | Allowed operations; default all for secret keys, `generate`, `preview` and `check` for publishable ones. A publishable key can never `sign` or `signing`. A secret key without an `operations` list gets `signing` too, so a server with a key ring lets every such key run the signing operations. Give keys that should not an explicit list. |
 | `allowedOrigins` | Exact browser origins. Required for publishable keys; on a secret key it enables CORS answers for those origins. |
 | `rateLimit` | `perMinute` and optional `burst` (default a sixth of `perMinute`). Omit for no limit. |
 | `maxConcurrent` | Requests this key may have in progress at once (1–8192); default `PRESSJET_MAX_CONCURRENT_PER_KEY`. |
@@ -171,6 +177,7 @@ nothing untrusted can reach; the server warns at start.
 | `PRESSJET_RATE_LIMIT_PER_MINUTE` | `0` (none) | Rate limit for `PRESSJET_API_KEY` or a server without keys. |
 | `PRESSJET_RATE_LIMIT_BURST` | a sixth of the above | Burst for that limit. |
 | `PRESSJET_WORKERS` | CPU count | Worker processes, one job each at a time. |
+| `PRESSJET_SHORT_JOB_WAIT_MS` | `0` | With at least two workers, a positive value reserves one worker for small jobs whose queue wait reaches this age in milliseconds. Zero enables the regular FIFO pool for all workers. |
 | `PRESSJET_MAX_QUEUE` | `32` | Requests that may wait for a worker before new ones get `503 server_busy`. |
 | `PRESSJET_MAX_CONCURRENT_PER_KEY` | half of workers + queue | Requests one key may have in progress at once, so one caller cannot take every slot. |
 | `PRESSJET_MAX_CONNECTIONS` | `1024` | Open connections at once; more wait in the kernel's queue. |
@@ -195,14 +202,22 @@ nothing untrusted can reach; the server warns at start.
 | `PRESSJET_SIGNING_LOCATION` | | Location shown by PDF readers. |
 | `PRESSJET_SIGNING_CONTACT` | | Contact shown by PDF readers. |
 | `PRESSJET_VERIFICATION_KEY` | | Seed of the Ed25519 key that signs [verification codes](verification.md), base64 (`pressjet keys verification` makes one). The server, its workers and the CLI sign with it; `/v1/info` lists the public half. |
+| `PRESSJET_SIGNING_KEYS` | | The key ring for `/v1/signing/*`, as JSON text. Set this or the file variable, not both. See [Envelope signing keys](#envelope-signing-keys). |
+| `PRESSJET_SIGNING_KEYS_FILE` | | Path of a file holding the key ring. |
 
 A value out of range stops the start with a message naming the variable.
 
 Every successful response says how it was produced in `x-pressjet-served`: `rendered`, `shared`
 (an identical request was rendering at the same moment and its result answered both) or `cache`.
-Benchmarks should send distinct documents, or read this header, to measure rendering.
+Benchmarks should send distinct requests and verify this header to measure rendering.
+Fresh renders also include `Server-Timing`. The `queue` duration covers admission to the job pool
+through acquiring a worker slot. The `render` duration covers wall time holding that slot,
+including worker communication and any reference service call. Both are in milliseconds.
+HTTP upload, authorization, job hashing and response transfer fall outside these two intervals.
 
 ## Sizing and scaling
+
+When a mixed workload needs a latency target, `PRESSJET_SHORT_JOB_WAIT_MS` lets small native HTML and generate requests keep their place in the regular queue while waiting to use the reserved worker. Eligibility uses a JSON body of at most 16 KiB. Body size is a scheduling estimate. Multipart requests, reference renders and other operations use the regular workers. The pool enforces the configured worker count, queue limit, per-key admission and job deadline across both paths.
 
 - A worker renders one job at a time, so `PRESSJET_WORKERS` equal to the CPUs is right for most
   loads. A worker may grow up to `PRESSJET_WORKER_HEAP_MB`; a 500-page invoice needed
@@ -226,7 +241,8 @@ Benchmarks should send distinct documents, or read this header, to measure rende
 ## Observability
 
 - **Access log.** Each request writes one JSON line: time, request id, key id, operation, status,
-  duration and sizes. Document content is never logged.
+  duration and sizes. A signing request also names its `signingOperation` (`view`, `seal`, ...); that
+  field is in the log only, not a metrics label. Document content is never logged.
 - **Request ids.** A safe `X-Request-Id` from the caller is kept, otherwise one is made; it is in the
   response header, the access log and every error body.
 - **Metrics.** With `PRESSJET_METRICS_TOKEN` set, `GET /metrics` serves Prometheus text: requests by
@@ -261,6 +277,70 @@ export PRESSJET_SIGNING_P12_BASE64="$(base64 < signer.p12 | tr -d '\n')"
 
 A certificate that cannot be read stops the start. Without one, `/v1/sign` answers
 `501 signing_not_configured` and `/v1/info` leaves `sign` out of its operations.
+
+## Envelope signing keys
+
+The stateless `/v1/signing/*` routes keep nothing: the integrator stores each envelope in their own
+database, and PressJet seals it with a secret so that a changed copy is refused. Those secrets are the
+key ring. Without one, all ten routes answer `501 signing_keys_not_configured` and `/v1/info` leaves
+`signing` out of its operations. `seal` and `void-copy` also need the certificate of
+[Signing](#signing) and otherwise answer `501 signing_not_configured`.
+
+This is an example: generate your own; never use this one. It is public, so anyone can forge envelopes
+sealed with it.
+
+```json
+{
+  "current": "2026-12",
+  "keys": {
+    "2026-12": "tHmXq1m3q8W5kYJ0lq6Xg0wY8pQeVb2c4nZr7sUa9dE"
+  }
+}
+```
+
+Each secret is 32 random bytes, base64url without padding. Make one, and put the JSON in
+`PRESSJET_SIGNING_KEYS` or in a file named by `PRESSJET_SIGNING_KEYS_FILE`:
+
+```bash
+openssl rand -base64 32 | tr '+/' '-_' | tr -d '='
+```
+
+`current` names the key that seals and issues invitations; it must be one of `keys`. A key id has 1 to 32
+letters, digits, `.`, `_` or `-`, and the ring holds at most 32 keys and 64 KiB. A start fails, naming the
+variable and the reason (never key material), when both variables are set, when the value is blank or not
+Unicode, when the file cannot be read or when the ring is invalid: a repeated or malformed key id, a secret
+that is not 32 bytes, a `current` that is not in `keys`, more than 32 keys, or text that is not the JSON
+above. The ring is read at start, so a change
+needs a restart. Keep it with the server's other secrets and away from the database that stores the
+envelopes: the guarantee that a stored envelope was not edited depends on it.
+
+**Rotation.** Add a new key id to `keys` and set `current` to it. New envelopes and every change to an
+existing one are sealed with the new key, while envelopes sealed with the old key still verify. Keep the old
+key id until no stored envelope names it in `seal.kid` or `tokenKid`, and until its pending invitations have
+been used or have expired, then remove it. An envelope whose key was removed is refused with
+`envelope_seal_invalid`. Removing a key id that an envelope's `tokenKid` still names makes `effects` for
+that envelope fail with `501 signing_keys_not_configured`, because its invitations can no longer be
+checked.
+
+**Who may call.** Secret keys with the `signing` permission; see [API keys](#api-keys). A server's keys
+share one trust domain: any key with `signing` can operate on any envelope. It also lets that key prepare any template in the
+registry, even one whose explicit list lacks `template-render`. A request is limited by
+`PRESSJET_MAX_REQUEST_BYTES` like any other, and the signing routes set no limit of their own. PDFs may be
+16 MiB and drawn images 128 KiB. A 16 MiB PDF is 21.3 MiB as base64, so the default 20 MiB fits PDFs up to
+about 14 MiB. The largest `seal`, with 64 images, is about 32 MiB, so set `PRESSJET_MAX_REQUEST_BYTES` to
+34 MiB (`35651584`) to use the full caps.
+
+Template preparation needs a template registry (`PRESSJET_TEMPLATE_DIR`); without one, or for an unknown
+template, `prepare` answers 404. Every signing answer is `Cache-Control: private, no-store`.
+
+**Clock.** The server stamps every change with its own `SystemTime::now()`, and an envelope never accepts
+an instant earlier than one it already records. A clock that steps back, or skew between replicas, answers
+`409 clock_behind` on the next change. Run NTP on every replica. The refusal is transient: repeat the
+request once the skew has passed.
+
+**Load.** Every signing call, including each signer-page `view`, takes a worker slot and counts toward
+`PRESSJET_MAX_QUEUE`, `503 server_busy` and the per-key `maxConcurrent`. To keep signer traffic from
+crowding out rendering (or the reverse), give signing its own key with its own `maxConcurrent`.
 
 ## Verification codes
 
@@ -409,3 +489,18 @@ no-edits certification policy.
 ## Durable rendering jobs
 
 Enable the [durable jobs pilot](durable-jobs.md) for HTML and stored templates with PostgreSQL.
+
+## Local API and website
+
+From the repository root:
+
+```sh
+export PRESSJET_API_KEY="$(openssl rand -hex 32)"
+docker compose -f deploy/local.compose.yml up --build -d
+curl -fsS http://127.0.0.1:8787/health
+curl -fsS http://127.0.0.1:8787/v1/html \
+  -H "Authorization: Bearer $PRESSJET_API_KEY" -H 'Content-Type: application/json' \
+  -d '{"version":1,"html":"<p>Local invoice</p>"}' -o invoice.pdf
+```
+
+Open the benchmark at http://127.0.0.1:4173/#forme. The website serves files from the local web directory. Build the playground assets with the [WASM package instructions](../sdks/wasm/README.md). Both ports bind to loopback. The local API uses a 1 GiB limit, one logical CPU, two workers and a 115 ms small-job wait. `PRESSJET_LOCAL_CPUSET` chooses a logical CPU available to Docker (default `0`). `PRESSJET_LOCAL_CPUS` controls the CPU quota. When changing the worker count, set `PRESSJET_LOCAL_WORKERS` and `PRESSJET_LOCAL_SHORT_WAIT_MS` together. For a single FIFO worker, set them to `1` and `0` respectively. Set `PRESSJET_LOCAL_MEMORY` to change the memory limit. Use the same environment with `docker compose -f deploy/local.compose.yml down` to stop the demo.

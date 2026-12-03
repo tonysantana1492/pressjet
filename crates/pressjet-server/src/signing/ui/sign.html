@@ -2,40 +2,121 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#f6f3ec">
 <title>Review and sign · PressJet</title>
 <link rel="icon" href="/pressjet-icon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/signing.css">
 <script src="/signing.js" defer></script>
 </head>
 <body>
-<main id="recipient">
-<header>
-<div class="brand"><img src="/pressjet-icon.svg" alt="" width="36" height="36"><span>PressJet</span></div>
-<h1>Review and sign</h1>
+<main id="recipient" class="signer-app">
+<header class="signer-top">
+<div class="brand"><img src="/pressjet-icon.svg" alt="" width="36" height="36"><span>PressJet Sign</span></div>
+<span class="meta"><svg class="pj-icon" viewBox="0 0 48 48" aria-hidden="true"><path class="bs" d="M15 22v-6a9 9 0 0 1 18 0v6" stroke-width="6"/><rect class="f" x="8" y="20" width="32" height="24" rx="9"/><circle class="w" cx="24" cy="30" r="3.5"/><rect class="w" x="22.5" y="31" width="3" height="7" rx="1.5"/></svg>Private link</span>
 </header>
-<p role="status" id="notice">Opening your agreement…</p>
-<section id="review" hidden>
-<h2>Your agreement</h2>
-<p id="role"></p>
-<p id="prior"></p>
-<iframe title="Agreement to review" id="pdf"></iframe>
-<button type="button" id="original">Download PDF</button>
-<form id="decision" hidden>
-<label>Name to use for your signature <input id="name" autocomplete="name" maxlength="64"></label>
-<label class="check"><input id="consent" type="checkbox"><span id="consent-text"></span></label>
-<div class="actions">
-<button type="submit">Sign agreement</button>
-<button class="secondary" type="button" id="decline">Decline</button>
+
+<p role="status" id="notice" class="toast"></p>
+
+<section id="loading" class="view">
+<div class="grow outcome"><span class="spinner" aria-hidden="true"></span><p class="lede">Opening your agreement…</p></div>
+</section>
+
+<section id="intro" class="view" hidden aria-labelledby="intro-title">
+<div class="grow">
+<div class="stack-art rise" aria-hidden="true"><span class="sheet back1"></span><span class="sheet back2"></span><span class="sheet front"><i></i><i></i><i></i><i></i><i></i><span class="sign-line"></span></span></div>
+<div class="rise d1">
+<h1 class="display" id="intro-title">Your agreement<em>is ready to sign.</em></h1>
+<p class="lede" id="intro-lede"></p>
 </div>
-</form>
-<p id="receipt"></p>
-<button class="secondary" type="button" id="refresh" hidden>Try again</button>
-<div id="downloads" hidden>
-<button type="button" data-download="pdf">Download signed agreement</button>
-<button type="button" data-download="evidence">Download signing evidence</button>
+<div class="stats rise d2">
+<div class="stat"><b id="stat-pages">–</b><span>pages</span></div>
+<div class="stat"><b id="stat-places">–</b><span id="stat-places-label">places to sign</span></div>
+<div class="stat"><b>~1 min</b><span>to finish</span></div>
+</div>
+</div>
+<div class="bottom">
+<button type="button" id="begin">Review and sign<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button>
+<p class="fineprint">Secured by PressJet Sign. Only you can use this link.</p>
 </div>
 </section>
+
+<section id="review" class="view" hidden aria-labelledby="review-title">
+<div class="doc-head">
+<span class="ring" id="ring"><span id="ring-label">0/0</span></span>
+<div class="title"><b id="review-title">Your agreement</b><span id="role"></span></div>
+<button type="button" class="round" id="open-menu" aria-label="More options" aria-haspopup="dialog"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg></button>
+</div>
+<p class="prior" id="prior" hidden></p>
+<div class="doc-frame"><iframe title="Agreement to review" id="pdf"></iframe></div>
+<div>
+<p class="kicker">Where your name goes</p>
+<ol class="places" id="places"></ol>
+</div>
+<div class="dock-space"></div>
+<div class="dock" id="dock">
+<div class="txt"><span id="dock-kicker">Read it, then sign</span><b id="dock-title">Create your signature</b></div>
+<button type="button" id="open-sheet" aria-haspopup="dialog">Sign</button>
+</div>
+</section>
+
+<dialog class="sheet" id="sheet" aria-labelledby="sheet-title">
+<span class="grip" aria-hidden="true"></span>
+<div class="sheet-head">
+<div><h2 id="sheet-title">Your signature</h2><p>Your typed name is placed on every marked page.</p></div>
+<button type="button" class="round" id="close-sheet" aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+</div>
+<form id="decision">
+<div class="sig-preview" aria-hidden="true"><span class="x">×</span><div class="typed"><span class="name" id="preview-name">Your name</span><span class="ini" id="preview-initials" hidden></span></div><span class="note">Preview of the text added to the PDF</span></div>
+<label>Full name<input id="name" autocomplete="name" maxlength="64" required></label>
+<label id="initials-field" hidden>Initials<small>Placed on the pages marked for initials</small><input id="initials" maxlength="12" autocapitalize="characters"></label>
+<label class="check"><input id="consent" type="checkbox"><span id="consent-text"></span></label>
+<button type="submit" class="primary wide" id="adopt">Sign agreement</button>
+</form>
+</dialog>
+
+<dialog class="sheet" id="menu" aria-label="More options">
+<span class="grip" aria-hidden="true"></span>
+<div class="menu-list" id="menu-list">
+<button type="button" id="original"><svg class="pj-icon" width="26" height="26" viewBox="0 0 48 48" aria-hidden="true"><circle class="b" cx="24" cy="22" r="20"/><path class="f" d="M20 6h8v15h7.5L24 34 12.5 21H20z"/><rect class="f" x="8" y="38" width="32" height="6" rx="3"/></svg>Download PDF</button>
+<hr>
+<button type="button" class="bad" id="decline-open"><svg class="pj-icon red" width="26" height="26" viewBox="0 0 48 48" aria-hidden="true"><circle class="b" cx="28" cy="28" r="17"/><circle class="f" cx="21" cy="21" r="17"/><rect class="w" x="12" y="19" width="18" height="4" rx="2"/></svg>Decline to sign</button>
+</div>
+<div class="confirm" id="decline-confirm" hidden>
+<b>Decline this agreement?</b>
+<p class="lede">The sender is told, and this link stops working. You can't undo this.</p>
+<div class="row"><button type="button" class="secondary" id="decline-cancel">Keep it</button><button type="button" class="danger" id="decline">Decline</button></div>
+</div>
+</dialog>
+
+<section id="sealing" class="view" hidden>
+<div class="grow outcome" role="status"><span class="spinner" aria-hidden="true"></span><h2>Sealing your signature</h2><p class="lede">Adding a timestamp and proof to the agreement.</p></div>
+</section>
+
+<section id="outcome" class="view" hidden aria-labelledby="outcome-title">
+<div class="grow outcome">
+<div class="rise" id="hero"></div>
+<div class="rise d1"><h1 class="display" id="outcome-title"></h1></div>
+<p class="lede rise d1" id="outcome-body"></p>
+<div class="card rise d2" id="outcome-card" hidden></div>
+<p class="receipt" id="receipt"></p>
+</div>
+<div class="bottom">
+<div id="downloads" class="bottom" hidden>
+<button type="button" data-download="pdf">Download signed agreement</button>
+<button type="button" class="secondary" data-download="evidence">Download proof of signing (.p7m)</button>
+<p class="fineprint">The proof file lets anyone check the signatures later.</p>
+</div>
+<button type="button" class="secondary" id="refresh" hidden>Try again</button>
+</div>
+</section>
+
+<template id="art-signed"><svg class="hero" viewBox="0 0 176 176" role="img" aria-label="Signed"><circle cx="88" cy="88" r="74" fill="#dcefe4"/><circle cx="34" cy="44" r="5" fill="#a9dcc2"/><circle cx="150" cy="56" r="6" fill="#a9dcc2"/><circle cx="88" cy="88" r="44" fill="#17473a"/><path class="check-draw" d="M70 89l13 13 24-26" fill="none" stroke="#fffaf3" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/></svg></template>
+<template id="art-sealed"><svg class="hero" viewBox="0 0 184 176" role="img" aria-label="Signed and sealed document"><circle cx="92" cy="90" r="76" fill="#dcefe4"/><circle cx="26" cy="54" r="5" fill="#a9dcc2"/><circle cx="160" cy="40" r="7" fill="#a9dcc2"/><g transform="rotate(-6 80 86)"><rect x="34" y="22" width="92" height="120" rx="14" fill="#fffaf3"/><rect x="48" y="38" width="44" height="7" rx="3.5" fill="#152722"/><rect x="48" y="54" width="64" height="5" rx="2.5" fill="#e3ded2"/><rect x="48" y="66" width="56" height="5" rx="2.5" fill="#e3ded2"/><rect x="48" y="78" width="62" height="5" rx="2.5" fill="#e3ded2"/><path d="M50 116c5-10 10-12 12-5s5 9 10-1 7-6 9 1" fill="none" stroke="#17473a" stroke-width="3.5" stroke-linecap="round"/></g><path d="M116 78 L124 87 L136 84 L135 96 L146 102 L138 111 L143 122 L131 124 L127 136 L116 130 L105 136 L101 124 L89 122 L94 111 L86 102 L97 96 L96 84 L108 87 Z" fill="#a9dcc2"/><circle cx="116" cy="107" r="22" fill="#17473a"/><path d="M106 107.5l7 7 13-14" fill="none" stroke="#fffaf3" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round"/></svg></template>
+<template id="art-expired"><svg class="hero" viewBox="0 0 176 176" role="img" aria-label="Expired date"><circle cx="88" cy="92" r="76" fill="#ffe3d9"/><circle cx="40" cy="40" r="6" fill="#ffc2ad"/><circle cx="146" cy="52" r="4" fill="#ffc2ad"/><rect x="38" y="42" width="96" height="100" rx="24" fill="#fffaf3"/><path d="M62 42h48a24 24 0 0 1 24 24v6H38v-6a24 24 0 0 1 24-24z" fill="#ff5a30"/><rect x="58" y="30" width="10" height="24" rx="5" fill="#152722"/><rect x="104" y="30" width="10" height="24" rx="5" fill="#152722"/><rect x="58" y="90" width="56" height="10" rx="5" fill="#e3ded2"/><rect x="58" y="110" width="36" height="10" rx="5" fill="#e3ded2"/><circle cx="134" cy="132" r="23" fill="#ffffff" stroke="#152722" stroke-width="2"/><path d="M134 120v12l7 5" fill="none" stroke="#152722" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/></svg></template>
+<template id="art-stopped"><svg class="hero" viewBox="0 0 176 176" role="img" aria-label="Stopped"><circle cx="88" cy="88" r="74" fill="#fde4df"/><circle cx="36" cy="48" r="5" fill="#f8c4bb"/><circle cx="146" cy="128" r="6" fill="#f8c4bb"/><rect x="46" y="34" width="76" height="100" rx="14" fill="#fffaf3"/><rect x="60" y="52" width="40" height="7" rx="3.5" fill="#152722"/><rect x="60" y="68" width="48" height="5" rx="2.5" fill="#e3ded2"/><rect x="60" y="80" width="40" height="5" rx="2.5" fill="#e3ded2"/><circle cx="118" cy="122" r="24" fill="#d6402c"/><rect x="106" y="119" width="24" height="6" rx="3" fill="#fffaf3"/></svg></template>
+<template id="art-waiting"><svg class="hero" viewBox="0 0 176 176" role="img" aria-label="Waiting for another signer"><circle cx="88" cy="88" r="74" fill="#fbf0d4"/><circle cx="40" cy="46" r="5" fill="#f6dc9a"/><circle cx="144" cy="124" r="6" fill="#f6dc9a"/><rect x="36" y="64" width="104" height="48" rx="24" fill="#ffffff"/><circle cx="64" cy="88" r="8" fill="#e09a00"/><circle cx="88" cy="88" r="8" fill="#e09a00"/><circle cx="112" cy="88" r="8" fill="#f6dc9a"/></svg></template>
+<template id="art-missing"><svg class="hero" viewBox="0 0 176 176" role="img" aria-label="Not available"><circle cx="88" cy="88" r="74" fill="#ebe7dd"/><rect x="50" y="36" width="76" height="100" rx="14" fill="#fffaf3"/><rect x="64" y="54" width="40" height="7" rx="3.5" fill="#c9c2b2"/><rect x="64" y="70" width="48" height="5" rx="2.5" fill="#e3ded2"/><rect x="64" y="82" width="40" height="5" rx="2.5" fill="#e3ded2"/><circle cx="114" cy="120" r="22" fill="#152722"/><path d="M106 112l16 16M122 112l-16 16" stroke="#fffaf3" stroke-width="5" stroke-linecap="round"/></svg></template>
 </main>
 </body>
 </html>

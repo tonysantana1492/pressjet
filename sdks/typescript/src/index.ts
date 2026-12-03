@@ -74,6 +74,19 @@ export {
   type PressjetErrorCode,
   type PressjetErrorFields,
 } from "./errors.js";
+export {
+  Signing,
+  type DecideRequest,
+  type EnvelopeRequest,
+  type OpenRequest,
+  type PreparePdfRequest,
+  type PrepareTemplateRequest,
+  type SealRequest,
+  type VerifyEnvelopeRequest,
+  type ViewRequest,
+  type VoidCopyRequest,
+  type VoidRequest,
+} from "./signing.js";
 export type { FetchLike, RequestOptions } from "./http.js";
 export type * from "./types.js";
 export { DiagnosticCode } from "./types.js";

@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, release/beta-8]
   pull_request:
 
 permissions:
@@ -29,6 +29,8 @@ jobs:
         with:
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: Check release versions against the Cargo workspace
+        run: python3 scripts/check-release.py
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - run: cargo test --workspace --locked
@@ -217,7 +219,7 @@ jobs:
       - run: |
           chmod +x pressjet
           python3 -m venv "$RUNNER_TEMP/ua2-readers"
-          "$RUNNER_TEMP/ua2-readers/bin/pip" install pymupdf==2.2 pypdfium2==5.15.2
+          "$RUNNER_TEMP/ua2-readers/bin/pip" install pymupdf==2.2 pypdfium2==5.15.2 pypdf==7.2.0
           "$RUNNER_TEMP/ua2-readers/bin/python" bench/pdf-profiles/check-native.py ./pressjet --check-readers
 
   durable-jobs:
@@ -248,6 +250,14 @@ jobs:
         run: |
           chmod +x pressjet
           python3 scripts/check-durable-jobs.py ./pressjet
+      - name: Verify legacy and multi-signer envelopes
+        env:
+          PRESSJET_SIGNING_DATABASE_URL: host=127.0.0.1 port=${{ job.services.postgres.ports['5432'] }} user=pressjet dbname=pressjet_jobs
+        run: |
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends openssl poppler-utils postgresql-client
+          python3 scripts/check-native-signing.py --binary ./pressjet
+          python3 scripts/check-native-signing.py --binary ./pressjet --signers 4 --email --custom-ui --trusted-proxy
+          python3 scripts/check-pilot-scenarios.py --binary ./pressjet --check
 
   factur-x:
     name: Factur-X PDF and XML validation
@@ -284,7 +294,7 @@ jobs:
         with:
           name: pressjet-binary
       - run: |
-          sudo apt-get update && sudo apt-get install -y poppler-utils tesseract-ocr
+          sudo apt-get update && sudo apt-get install -y poppler-utils tesseract-ocr qpdf
           python3 -m venv "$RUNNER_TEMP/redaction"
           "$RUNNER_TEMP/redaction/bin/pip" install pypdf==7.2.0
           chmod +x pressjet

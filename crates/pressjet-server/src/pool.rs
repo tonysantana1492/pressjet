@@ -3,11 +3,13 @@
 //!
 //! Each job runs in a separate process started from this same binary in `worker` mode. A job that
 //! passes its deadline has its process killed and replaced, so a document that loops or exhausts
-//! memory cannot take the HTTP process down. Workers start without the service's environment;
-//! only a sign job receives the signing identity.
+//! memory cannot take the HTTP process down. Workers start without the service's environment:
+//! only the jobs that sign (`/v1/sign`, the pilot's seal and envelope signing) receive the signing
+//! identity, and only envelope signing jobs receive the key ring.
 //!
 //! Cached results are kept per API key: one caller can never learn, from a fast answer, that
-//! another caller rendered the same document.
+//! another caller rendered the same document. Envelope signing results are never cached nor
+//! shared: they carry invitation tokens and the clock of their own request.
 
 use std::collections::{BTreeMap, HashMap};
 use std::io::{self, IoSlice};
@@ -15,13 +17,13 @@ use std::path::PathBuf;
 use std::process::Stdio;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use axum::body::Bytes;
 use sha2::{Digest, Sha256};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::process::{Child, ChildStdin, ChildStdout, Command};
-use tokio::sync::{Semaphore, watch};
+use tokio::sync::{AcquireError, Semaphore, SemaphorePermit, watch};
 use tokio::time::timeout_at;
 
 use pressjet_engine::Operation;
@@ -65,7 +67,7 @@ const LOST: Failure = Failure::new(500, "internal_error");
 /// that was rendering at the same time, or taken from the result cache.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Served {
-    Rendered,
+    Rendered(JobTiming),
     Shared,
     Cache,
 }
@@ -73,7 +75,7 @@ pub enum Served {
 impl Served {
     pub fn name(self) -> &'static str {
         match self {
-            Served::Rendered => "rendered",
+            Served::Rendered(_) => "rendered",
             Served::Shared => "shared",
             Served::Cache => "cache",
         }
@@ -89,6 +91,14 @@ pub enum Format {
     Multipart,
     Mcp,
 }
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct JobTiming {
+    pub queue: Duration,
+    pub render: Duration,
+}
+
+type TimedOutcome = Result<(Bytes, JobTiming), Failure>;
 
 pub struct Payload {
     pub body: Bytes,
@@ -178,7 +188,7 @@ impl Cache {
 #[derive(Default)]
 struct State {
     cache: Cache,
-    pending: HashMap<Key, watch::Receiver<Option<Outcome>>>,
+    pending: HashMap<Key, watch::Receiver<Option<TimedOutcome>>>,
     closed: bool,
 }
 
@@ -312,12 +322,15 @@ struct Shared {
     config: Arc<Config>,
     executable: PathBuf,
     slots: Semaphore,
+    short_slot: Option<Semaphore>,
     idle: Mutex<Vec<Worker>>,
     state: Mutex<State>,
     queued: AtomicUsize,
     active: AtomicUsize,
     completed: AtomicU64,
     cache_hits: AtomicU64,
+    /// Makes the in-flight key of every uncached job unique.
+    uncached: AtomicU64,
 }
 
 #[derive(Clone)]
@@ -325,13 +338,39 @@ pub struct Pool {
     shared: Arc<Shared>,
 }
 
+impl Shared {
+    async fn acquire_slot(
+        &self,
+        small: bool,
+        queued_at: Instant,
+    ) -> Result<SemaphorePermit<'_>, AcquireError> {
+        if small && let Some(spare) = &self.short_slot {
+            // Stay in the regular FIFO while waiting for the extra slot to become eligible.
+            tokio::select! {
+                biased;
+                permit = self.slots.acquire() => permit,
+                permit = async {
+                    tokio::time::sleep_until((queued_at + self.config.short_wait).into()).await;
+                    spare.acquire().await
+                } => permit,
+            }
+        } else {
+            self.slots.acquire().await
+        }
+    }
+}
+
 impl Pool {
     pub fn new(config: Arc<Config>) -> std::io::Result<Pool> {
-        let executable = std::env::current_exe()?;
+        Ok(Pool::with_executable(config, std::env::current_exe()?))
+    }
 
-        Ok(Pool {
+    /// A pool whose workers run `executable worker <heap>`: this binary, or a stand-in in tests.
+    fn with_executable(config: Arc<Config>, executable: PathBuf) -> Pool {
+        Pool {
             shared: Arc::new(Shared {
-                slots: Semaphore::new(config.workers),
+                slots: Semaphore::new(config.workers - usize::from(!config.short_wait.is_zero())),
+                short_slot: (!config.short_wait.is_zero()).then(|| Semaphore::new(1)),
                 config,
                 executable,
                 idle: Mutex::new(Vec::new()),
@@ -340,8 +379,9 @@ impl Pool {
                 active: AtomicUsize::new(0),
                 completed: AtomicU64::new(0),
                 cache_hits: AtomicU64::new(0),
+                uncached: AtomicU64::new(0),
             }),
-        })
+        }
     }
 
     pub fn status(&self) -> Status {
@@ -413,9 +453,14 @@ impl Pool {
             digest.update((bytes.len() as u64).to_le_bytes());
             digest.update(bytes);
         }
+        // Signing answers are never read from or stored in the cache, nor shared in flight.
+        let cached = operation != Operation::Signing;
+        if !cached {
+            digest.update(shared.uncached.fetch_add(1, Ordering::Relaxed).to_le_bytes());
+        }
         let key: Key = digest.finalize().into();
 
-        let mut served = Served::Rendered;
+        let mut shared_job = false;
         let mut receiver = {
             let mut state = shared.state.lock().expect("pool state");
 
@@ -423,15 +468,15 @@ impl Pool {
                 return Err(SHUTTING_DOWN);
             }
 
-            if let Some(bytes) = state.cache.get(&key, Instant::now()) {
+            if cached && let Some(bytes) = state.cache.get(&key, Instant::now()) {
                 shared.cache_hits.fetch_add(1, Ordering::Relaxed);
 
                 return Ok((bytes, Served::Cache));
             }
 
             // An identical job already in flight answers this request too.
-            if let Some(receiver) = state.pending.get(&key) {
-                served = Served::Shared;
+            if let Some(receiver) = state.pending.get(&key).filter(|_| cached) {
+                shared_job = true;
                 receiver.clone()
             } else {
                 if state.pending.len() >= shared.config.maximum_queue + shared.config.workers {
@@ -446,14 +491,15 @@ impl Pool {
                 // The job runs detached: a caller that disconnects cannot leave a worker half read.
                 let pool = self.clone();
 
+                let queued_at = Instant::now();
                 tokio::spawn(async move {
                     let _admission = admission;
-                    let outcome = pool.run(operation, payload).await;
+                    let outcome = pool.run(operation, payload, queued_at).await;
                     let mut state = pool.shared.state.lock().expect("pool state");
 
                     state.pending.remove(&key);
 
-                    if let (Ok(bytes), false) = (&outcome, state.closed) {
+                    if let (Ok((bytes, _)), false, true) = (&outcome, state.closed, cached) {
                         state.cache.store(key, bytes.clone(), Instant::now(), &pool.shared.config);
                     }
 
@@ -471,20 +517,33 @@ impl Pool {
             Err(_) => None,
         };
 
-        outcome.unwrap_or(Err(LOST)).map(|bytes| (bytes, served))
+        let (bytes, timing) = outcome.unwrap_or(Err(LOST))?;
+        Ok((bytes, if shared_job { Served::Shared } else { Served::Rendered(timing) }))
     }
 
     /// Waits for a worker and runs the job; the deadline covers the wait in the queue too.
-    async fn run(&self, operation: Operation, payload: Payload) -> Outcome {
+    async fn run(
+        &self,
+        operation: Operation,
+        payload: Payload,
+        queued_at: Instant,
+    ) -> TimedOutcome {
         let shared = &self.shared;
         let config = &shared.config;
-        let deadline = tokio::time::Instant::now() + config.timeout;
-        let slot = timeout_at(deadline, shared.slots.acquire()).await;
+        let deadline = tokio::time::Instant::from_std(queued_at) + config.timeout;
+        let small = shared.short_slot.is_some()
+            && matches!(operation, Operation::Html | Operation::Generate)
+            && payload.format == Format::Json
+            && payload.images.is_empty()
+            && payload.body.len() <= 16 * 1024
+            && (operation != Operation::Html || !reference_engine(&payload.body));
+        let slot = timeout_at(deadline, shared.acquire_slot(small, queued_at)).await;
 
         shared.queued.fetch_sub(1, Ordering::Relaxed);
 
         let Ok(Ok(_slot)) = slot else { return Err(TIMEOUT) };
 
+        let started = Instant::now();
         shared.active.fetch_add(1, Ordering::Relaxed);
 
         let outcome = if operation == Operation::Html
@@ -522,7 +581,9 @@ impl Pool {
             shared.completed.fetch_add(1, Ordering::Relaxed);
         }
 
-        outcome
+        outcome.map(|bytes| {
+            (bytes, JobTiming { queue: started - queued_at, render: started.elapsed() })
+        })
     }
 
     async fn run_on_worker(
@@ -544,12 +605,18 @@ impl Pool {
         };
 
         let signer = match operation {
-            Operation::Sign | Operation::SealSigning => config.signer.as_deref(),
+            Operation::Sign | Operation::SealSigning | Operation::Signing => {
+                config.signer.as_deref()
+            }
+            _ => None,
+        };
+        let keys = match operation {
+            Operation::Signing => config.signing_keys.as_deref().map(Vec::as_slice),
             _ => None,
         };
 
         let header = encode_job_header(operation, &config.limits, body.len(), mcp);
-        let trailer = encode_job_trailer(signer);
+        let trailer = encode_job_trailer(signer, keys);
 
         // An expired or broken worker is dropped, which kills its process; the next job starts one.
         let result = match timeout_at(
@@ -576,10 +643,10 @@ impl Pool {
                     eprintln!("pressjet: {} refused: {reason:?}", operation.path());
                 }
 
-                let (status, code) = match status {
-                    STATUS_REQUEST => (400, "invalid_request"),
-                    STATUS_LIMIT => (422, "limit_exceeded"),
-                    _ => (422, "invalid_document"),
+                let (status, code, reason) = match status {
+                    STATUS_REQUEST => (400, "invalid_request", reason),
+                    STATUS_LIMIT => (422, "limit_exceeded", reason),
+                    _ => (422, "invalid_document", reason),
                 };
 
                 Err(Failure { status, code, detail: Some(reason) })
@@ -592,14 +659,18 @@ impl Pool {
 mod frame_tests {
     use super::*;
 
-    #[tokio::test]
-    async fn detached_work_keeps_its_reservation_and_counts_toward_capacity() {
-        let timeout = std::time::Duration::from_secs(5);
-        let pool = Pool::new(Arc::new(Config {
+    fn test_pool(workers: usize, short_wait: Duration) -> Pool {
+        Pool::new(Arc::new(test_config(workers, short_wait))).unwrap()
+    }
+
+    fn test_config(workers: usize, short_wait: Duration) -> Config {
+        let timeout = Duration::from_secs(5);
+        Config {
             host: "127.0.0.1".into(),
             port: 0,
             authentication: crate::config::Authentication::Disabled { rate_limit: None },
-            workers: 1,
+            workers,
+            short_wait,
             maximum_queue: 1,
             maximum_per_key: 1,
             maximum_connections: 1,
@@ -616,9 +687,103 @@ mod frame_tests {
             access_log: false,
             metrics_token: None,
             signer: None,
+            signing_keys: None,
             html_socket: None,
-        }))
+        }
+    }
+
+    /// A pool with a result cache whose worker is a shell script answering every job with `{}`,
+    /// so the cache and the in-flight sharing can be observed without the real engine.
+    fn answering_pool(name: &str) -> (Pool, PathBuf) {
+        use std::os::unix::fs::PermissionsExt;
+
+        let directory =
+            std::env::temp_dir().join(format!("pressjet-pool-{name}-{}", std::process::id()));
+        std::fs::create_dir_all(&directory).unwrap();
+        let script = directory.join("worker");
+        // Result frames ahead of the jobs: status 0, length 2, `{}`. The pipe paces them.
+        std::fs::write(
+            &script,
+            "#!/bin/sh\nwhile printf '\\000\\002\\000\\000\\000{}'; do :; done\n",
+        )
         .unwrap();
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let mut config = test_config(1, Duration::ZERO);
+        config.cache_bytes = 1024 * 1024;
+        (Pool::with_executable(Arc::new(config), script), directory)
+    }
+
+    async fn served(pool: &Pool, operation: Operation) -> Served {
+        let payload = Payload {
+            body: Bytes::from_static(b"{\"same\":true}"),
+            images: BTreeMap::new(),
+            format: Format::Json,
+        };
+        let (bytes, served) = pool.submit_served(operation, &[7; 32], payload, ()).await.unwrap();
+        assert_eq!(&bytes[..], b"{}");
+        served
+    }
+
+    #[tokio::test]
+    async fn signing_results_skip_the_cache_and_in_flight_sharing() {
+        let (pool, directory) = answering_pool("signing");
+        let rendered = |served: Served| matches!(served, Served::Rendered(_));
+
+        // The stand-in worker does let other operations be cached and shared.
+        assert!(rendered(served(&pool, Operation::Generate).await));
+        assert_eq!(served(&pool, Operation::Generate).await, Served::Cache);
+        let cached = pool.status().cache_bytes;
+        assert!(cached > 0);
+
+        // Identical signing jobs, one after the other, both render and are never stored.
+        assert!(rendered(served(&pool, Operation::Signing).await));
+        assert!(rendered(served(&pool, Operation::Signing).await));
+        assert_eq!(pool.status().cache_bytes, cached);
+
+        // Identical signing jobs at the same time both render too.
+        let (first, second) =
+            tokio::join!(served(&pool, Operation::Signing), served(&pool, Operation::Signing));
+        assert!(rendered(first) && rendered(second), "{first:?} {second:?}");
+        assert_eq!(pool.status().cache_bytes, cached);
+
+        pool.close();
+        let _ = std::fs::remove_dir_all(directory);
+    }
+
+    #[tokio::test]
+    async fn spare_slot_preserves_the_regular_queue_and_worker_limit() {
+        let delay = Duration::from_secs(5);
+        let pool = test_pool(2, delay);
+        let shared = &pool.shared;
+        let now = Instant::now();
+        let primary = shared.acquire_slot(false, now).await.unwrap();
+        let mut new_short = Box::pin(shared.acquire_slot(true, now));
+        let mut old_large = Box::pin(shared.acquire_slot(false, now - delay));
+        tokio::select! {
+            biased;
+            _ = &mut new_short => panic!("a fresh request must wait"),
+            _ = &mut old_large => panic!("a large request must wait in the regular queue"),
+            _ = std::future::ready(()) => {}
+        }
+        let spare = shared.acquire_slot(true, now - delay).await.unwrap();
+        let mut late = Box::pin(shared.acquire_slot(true, now - delay));
+        tokio::select! {
+            biased;
+            _ = &mut late => panic!("both slots are occupied"),
+            _ = std::future::ready(()) => {}
+        }
+        drop(primary);
+        let regular = new_short.await.unwrap();
+        drop(regular);
+        let _large = old_large.await.unwrap();
+        drop(spare);
+        let _late = late.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn detached_work_keeps_its_reservation_and_counts_toward_capacity() {
+        let timeout = Duration::from_secs(5);
+        let pool = test_pool(1, Duration::ZERO);
         let _held = pool.shared.slots.acquire().await.unwrap();
         let reservation = Arc::new(());
         let observed = Arc::downgrade(&reservation);

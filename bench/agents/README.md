@@ -134,4 +134,19 @@ A transcript is edited in three ways only: the paths of the machine are replaced
 and the output of a command that printed a skill installed on the machine (not part of this
 repository) is omitted.
 
+New studies keep their run files outside Git. The harness records the source commit, Python
+version and invocation arguments in `invocations.jsonl`. Keep the reviewed summary, model and
+tool versions, checksum and artifact link alongside the study. To package a completed study:
+
+```sh
+study=bench/agents/results/my-run
+python3 bench/agents/report.py my-run --csv > "$study/summary.csv"
+tar -C "$study" -czf "$study/evidence.tar.gz" runs invocations.jsonl
+(cd "$study" && sha256sum evidence.tar.gz > SHA256SUMS)
+```
+
+Review the evidence for private content before attaching it to the benchmark release. Retain
+the asset for as long as its measurements are cited. The original checked-in studies remain
+available for offline reproduction.
+
 The current tables are in the [README](../../README.md#agents).

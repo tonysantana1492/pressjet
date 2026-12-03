@@ -1,2 +1,4 @@
 .pylibs/
 results/*/work/
+results/*/runs/
+results/*/*.tar.gz

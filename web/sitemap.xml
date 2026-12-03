@@ -2,6 +2,12 @@
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
   <url><loc>https://pressjet.dev/</loc></url>
   <url><loc>https://pressjet.dev/beta.html</loc></url>
+  <url><loc>https://pressjet.dev/benchmarks/</loc></url>
+  <url><loc>https://pressjet.dev/features/</loc></url>
+  <url><loc>https://pressjet.dev/use-cases/</loc></url>
+  <url><loc>https://pressjet.dev/signing/</loc></url>
+  <url><loc>https://pressjet.dev/playground/</loc></url>
+  <url><loc>https://pressjet.dev/get-started/</loc></url>
   <url><loc>https://pressjet.dev/blog/</loc></url>
   <url><loc>https://pressjet.dev/blog/accessible-invoice.html</loc></url>
   <url><loc>https://pressjet.dev/blog/export-pdf-in-node.html</loc></url>
@@ -11,4 +17,5 @@
   <url><loc>https://pressjet.dev/blog/sign-the-final-packet.html</loc></url>
   <url><loc>https://pressjet.dev/html-to-pdf/</loc></url>
   <url><loc>https://pressjet.dev/digital-signatures/</loc></url>
+  <url><loc>https://pressjet.dev/template-builder/</loc></url>
 </urlset>

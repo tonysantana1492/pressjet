@@ -504,7 +504,21 @@ fn page_rule(text: &str) -> PageRule {
         let name = after[..open].trim().to_ascii_lowercase();
         let (inside, end) = block(after, open);
 
-        rule.boxes.push((name, declarations(inside)));
+        let mut properties = Vec::new();
+        for (key, value) in declarations(inside) {
+            if key == "font" {
+                let font = expand(&key, &value);
+                if font.iter().any(|(key, _)| key == "font-family") {
+                    // A font shorthand resets a preceding weight or italic declaration.
+                    properties.push(("font-weight".into(), "normal".into()));
+                    properties.push(("font-style".into(), "normal".into()));
+                    properties.extend(font);
+                }
+            } else {
+                properties.push((key, value));
+            }
+        }
+        rule.boxes.push((name, properties));
         rest = &after[end.min(after.len())..];
     }
 

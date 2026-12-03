@@ -9,12 +9,12 @@ FROM python:3.15-slim@sha256:08a4c22c92b79ec821a7ad49768480039ee5b7accac3955228e
 RUN apt-get update && apt-get install -y --no-install-recommends libpango-1.0-0 libpangoft2-1.0-0 libharfbuzz-subset0 fonts-liberation && rm -rf /var/lib/apt/lists/*
 COPY services/html/requirements.txt /opt/html/requirements.txt
 RUN pip install --only-binary=:all: --require-hashes --no-cache-dir -r /opt/html/requirements.txt && install -d -o 65532 -g 65532 -m 700 /run/pressjet-html
-COPY experiments/html-invoices/import_invoice.py experiments/html-invoices/invoice_css.py experiments/html-invoices/print_input.py experiments/html-invoices/print_html.py services/html/worker.py services/html/accessible.py /opt/html/
+COPY services/html/import_invoice.py services/html/invoice_css.py services/html/print_input.py services/html/print_html.py services/html/worker.py services/html/accessible.py /opt/html/
 COPY --from=native /native/target/release/libpressjet_html_layout.so /opt/html/pressjet_html_layout.so
 COPY services/html/native_rows.py /opt/html/
 # Pressjet's licenses and those of the crates in the native module; the Python packages and
 # Debian libraries carry theirs in site-packages/*.dist-info and /usr/share/doc.
-COPY LICENSE.md NOTICE services/html/THIRD-PARTY-LICENSES.txt /usr/share/licenses/pressjet-html/
+COPY LICENSES/Apache-2.0.txt LICENSE.md NOTICE services/html/THIRD-PARTY-LICENSES.txt /usr/share/licenses/pressjet-html/
 ENV XDG_CACHE_HOME=/tmp/cache
 USER 65532:65532
 ENTRYPOINT ["python","-B","/opt/html/worker.py"]

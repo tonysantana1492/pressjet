@@ -320,6 +320,7 @@ pub fn compile_with_images(
         initial_page_margins: page.margins,
         initial_page_content_height: page.height - page.margins[0] - page.margins[2],
         initial_positioned: Vec::new(),
+        labels: build::field_labels(&elements),
         anchor_ids,
         placed_floats: Default::default(),
         svg_pixels_remaining: 8_000_000,
@@ -711,7 +712,18 @@ fn margin_boxes(
                     "font-weight" => {
                         style.insert(
                             "fontWeight".into(),
-                            json!(if value == "bold" { "bold".to_owned() } else { value.clone() }),
+                            json!(match value.as_str() {
+                                "bolder" => "bold",
+                                "lighter" => "normal",
+                                weight => weight,
+                            }),
+                        );
+                    }
+                    "font-style" => {
+                        let italic = matches!(value.as_str(), "italic" | "oblique");
+                        style.insert(
+                            "fontStyle".into(),
+                            json!(if italic { "italic" } else { "normal" }),
                         );
                     }
                     "text-align" => {
@@ -877,6 +889,20 @@ mod tests {
             content_text("\"Page \" counter(page) \" of \" counter(pages)"),
             ("Page {pageNumber} of {totalPages}".to_owned(), true)
         );
+    }
+
+    #[test]
+    fn margin_box_font_shorthand_respects_declaration_order() {
+        let (body, _) = compiled(
+            "<style>@page { @bottom-left { content: counter(page); font-weight: bold;
+             font: italic 8pt Helvetica, sans-serif; font-size: 7pt } }</style><p>Invoice</p>",
+        );
+        let footer = all(&body, &|node| node["properties"]["pageNumberText"] == "{pageNumber}");
+        let style = &footer[0]["properties"]["style"];
+        assert_eq!(style["fontFamily"], "Helvetica, sans-serif");
+        assert_eq!(style["fontSize"], 7.0);
+        assert_eq!(style["fontWeight"], "normal");
+        assert_eq!(style["fontStyle"], "italic");
     }
 
     #[test]
@@ -1074,6 +1100,45 @@ mod tests {
             assert_eq!(row["children"][1]["properties"]["style"]["width"], "40%");
             assert!(row["children"][2]["properties"]["style"].get("width").is_none());
         }
+    }
+
+    #[test]
+    fn table_spans_stop_at_the_row_group_and_share_column_tracks() {
+        let (body, _) = compiled(
+            "<table><thead><tr><th width='80'>Group</th><th>First</th><th>Second</th></tr></thead>
+             <tbody><tr><th rowspan='0'>North</th><td colspan='2'>Both</td></tr>
+             <tr><td>A</td><td>B</td></tr></tbody>
+             <tbody><tr><th rowspan='8'>South</th><td>C</td><td>D</td></tr></tbody></table>",
+        );
+        let groups = all(&body, &|node| node["properties"].get("tableColumns").is_some());
+        assert_eq!(groups.len(), 3);
+        assert_eq!(groups[0]["properties"]["fixed"], true);
+        assert_eq!(groups[0]["properties"]["tableColumns"][0], "60pt");
+        assert_eq!(
+            groups[0]["properties"]["tableColumns"],
+            groups[2]["properties"]["tableColumns"]
+        );
+        assert_eq!(groups[1]["children"].as_array().unwrap().len(), 2);
+        assert_eq!(groups[1]["children"][0]["children"][0]["properties"]["rowSpan"], 2);
+        assert_eq!(groups[1]["children"][0]["children"][1]["properties"]["columnSpan"], 2);
+        assert!(groups[2]["children"][0]["children"][0]["properties"].get("rowSpan").is_none());
+    }
+
+    #[test]
+    fn radios_preserve_the_group_name_and_individual_option_names() {
+        let (body, _) = compiled(
+            "<fieldset><legend>Contacto preferido</legend>
+              <label for='mail'>Correo</label>
+              <input type='radio' name='contact' id='mail' value='mail' checked>
+              <input type='radio' name='contact' value='phone' aria-label='Teléfono'>
+             </fieldset>",
+        );
+        let fields = all(&body, &|node| node["type"] == "field");
+        assert_eq!(fields.len(), 2);
+        assert_eq!(fields[0]["properties"]["label"], "Contacto preferido");
+        assert_eq!(fields[1]["properties"]["label"], "Contacto preferido");
+        assert_eq!(fields[0]["properties"]["optionLabel"], "Correo");
+        assert_eq!(fields[1]["properties"]["optionLabel"], "Teléfono");
     }
 
     #[test]
@@ -1378,6 +1443,37 @@ mod tests {
             headings[0]["properties"]["style"]["color"],
             headings[1]["properties"]["style"]["color"]
         );
+    }
+
+    #[test]
+    fn a_sized_left_or_right_float_wraps_the_next_paragraph() {
+        for side in ["left", "right"] {
+            let (body, diagnostics) = compiled(&format!(
+                "<div><div style='float:{side}; width:48pt; height:31pt; background:red'></div>
+                 <p style='margin:0'>The first lines share space with the float.</p></div>"
+            ));
+            let text = all(&body, &|node| node["properties"].get("floatExclusion").is_some());
+            assert_eq!(text.len(), 1, "{diagnostics:?}");
+            assert_eq!(
+                text[0]["properties"]["floatExclusion"],
+                json!({
+                    "side": side, "width": 48.0, "height": 31.0
+                })
+            );
+            assert!(!diagnostics.iter().any(|value| value.contains("float")));
+        }
+    }
+
+    #[test]
+    fn image_link_uses_the_ancestor_anchor() {
+        let (body, _) = compiled(
+            "<p><a href='https://example.org'><span><img src='data:image/png;base64,AAAA' alt='Logo'></span></a>
+             <a href='javascript:alert(1)'><img src='data:image/png;base64,AAAA' alt='Unsafe'></a></p>",
+        );
+        let images = all(&body, &|node| node["type"] == "image");
+        assert_eq!(images.len(), 2);
+        assert_eq!(images[0]["properties"]["href"], "https://example.org");
+        assert!(images[1]["properties"].get("href").is_none());
     }
 
     #[test]

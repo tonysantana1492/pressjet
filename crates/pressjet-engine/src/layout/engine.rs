@@ -4,7 +4,7 @@
 use taffy::prelude::{
     AlignContent, AlignItems, AvailableSpace, Dimension, Display, FlexDirection, FlexWrap,
     JustifyContent, LengthPercentage, LengthPercentageAuto, NodeId, Position, Rect, Size,
-    TaffyTree, auto, length, percent,
+    TaffyTree, auto, length, line, percent, span,
 };
 use taffy::{BoxSizing, Style as TaffyStyle, compute_leaf_layout};
 
@@ -282,6 +282,7 @@ fn window_end(node: &Node, room: f32) -> usize {
 /// Decides, top down, which children the next pass lays out. `room` is `None` where everything
 /// must be laid out.
 fn plan_windows(node: &mut Node, room: Option<f32>, width_settled: bool) {
+    let room = room.filter(|_| node.table_grid.is_none());
     let room = room.filter(|_| width_settled && can_leave_out_tail(node));
 
     node.window_end = match room {
@@ -314,7 +315,7 @@ fn laid_out(node: &Node, windowed: bool) -> usize {
 }
 
 impl<'a> Pass<'a> {
-    fn add(&mut self, node: &'a Node, style: TaffyStyle) -> Result<NodeId, String> {
+    fn add(&mut self, node: &'a Node, mut style: TaffyStyle) -> Result<NodeId, String> {
         let slot = self.order.len();
 
         self.order.push(NodeId::new(0));
@@ -322,6 +323,12 @@ impl<'a> Pass<'a> {
         let id = if matches!(node.kind, Kind::Text | Kind::Image | Kind::Barcode) {
             self.leaves.push(node);
             self.tree.new_leaf_with_context(style, self.leaves.len() - 1)
+        } else if let Some(grid) = &node.table_grid {
+            style.display = Display::Grid;
+            style.grid_template_columns = grid.columns();
+            style.grid_template_rows = vec![auto(); grid.rows.len()];
+            let children = self.grid_children(node, grid)?;
+            self.tree.new_with_children(style, &children)
         } else {
             let end = laid_out(node, self.windowed);
             let mut children = Vec::with_capacity(end);
@@ -337,6 +344,35 @@ impl<'a> Pass<'a> {
         self.order[slot] = id;
 
         Ok(id)
+    }
+
+    fn grid_children(
+        &mut self,
+        node: &'a Node,
+        grid: &super::table_grid::Grid,
+    ) -> Result<Vec<NodeId>, String> {
+        let mut children = Vec::new();
+        for (index, (row, positions)) in node.children.iter().zip(&grid.rows).enumerate() {
+            let grid_row = (index + 1) as i16;
+            let mut style = taffy_style(&row.style);
+            style.grid_row = line(grid_row);
+            style.grid_column =
+                taffy::geometry::Line { start: line(1), end: span(grid.column_count()) };
+            let id = self.tree.new_leaf(style).map_err(|_| "Table layout failed")?;
+            children.push(id);
+            self.order.push(id);
+            for (cell, position) in row.children.iter().zip(positions) {
+                let mut style = taffy_style(&cell.style);
+                style.grid_row =
+                    taffy::geometry::Line { start: line(grid_row), end: span(position.height) };
+                style.grid_column = taffy::geometry::Line {
+                    start: line(position.column),
+                    end: span(position.width),
+                };
+                children.push(self.add(cell, style)?);
+            }
+        }
+        Ok(children)
     }
 }
 
@@ -362,7 +398,7 @@ fn measure_text(
     let (natural_width, natural_height) = if node.lines_kept {
         let widest = node.lines.iter().map(|line| line.width).fold(0.0, f32::max);
 
-        (widest, node.lines.iter().map(|line| line.height).sum())
+        (widest, node.lines.last().map_or(0.0, |line| line.y + line.height))
     } else {
         node.text.as_ref().map_or((0.0, 0.0), |text| text.natural_size(width, node.text_align()))
     };
@@ -382,9 +418,10 @@ fn measure_image(
     page_padding: f32,
 ) -> Size<f32> {
     // A barcode's natural size is one point per module, quiet zone included.
-    let (natural_width, natural_height) = match (&node.picture, &node.barcode) {
-        (Some(picture), _) => (picture.width, picture.height),
-        (None, Some(barcode)) => {
+    let (natural_width, natural_height) = match (&node.picture, &node.vector, &node.barcode) {
+        (Some(picture), _, _) => (picture.width, picture.height),
+        (_, Some(vector), _) => vector.size(),
+        (_, _, Some(barcode)) => {
             let symbol = &barcode.symbol;
             let width = (symbol.columns + 2 * symbol.quiet) as f32;
 
@@ -494,6 +531,14 @@ fn assign(
 
     for child in node.children.iter_mut().take(end) {
         assign(child, tree, order, cursor, windowed, top, reached);
+        if node.table_grid.is_some() {
+            // Taffy lays out all grid cells relative to the grid. Painting and reading
+            // order still traverse the logical rows, so keep frames relative to each row.
+            for cell in &mut child.children {
+                cell.frame.left -= child.frame.left;
+                cell.frame.top -= child.frame.top;
+            }
+        }
     }
 
     if end < node.children.len() {

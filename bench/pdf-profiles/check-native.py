@@ -3,6 +3,7 @@
 import argparse
 import base64
 import json
+from functools import partial
 from pathlib import Path
 import re
 import shutil
@@ -57,6 +58,212 @@ def html():
 </body></html>"""}
 
 
+def widget_fixture(profile):
+    example = Path(__file__).resolve().parents[2] / "examples/forms/intake.html"
+    source = example.read_text() + """
+<p lang="en">A supplementary note with <span lang="fr">du texte</span> and <a href="https://example.org/help">form help</a>.</p>
+<table>
+  <thead>
+    <tr><th scope="col" colspan="2">Coverage</th></tr>
+    <tr><th scope="col">Option</th><th scope="col" id="status">Status</th></tr>
+  </thead>
+  <tbody><tr><th scope="row" id="medical">Medical</th><td headers="medical status">Active</td></tr></tbody>
+</table>
+<h2 style="break-before: page">Seguimiento</h2>
+<label for="reference">Referencia</label>
+<input id="reference" name="reference" value="2026-A">
+"""
+    return {"version": 1, "profile": profile, "html": source}
+
+
+def spans_fixture(profile):
+    return {"version": 1, "profile": profile, "html": """<!doctype html>
+<html lang=en><head><title>Table spans</title><style>
+table { width: 100%; border-collapse: collapse }
+th, td { text-align: left; padding: 4pt; border: 1pt solid #888 }
+</style></head><body><h1>Table spans</h1>
+<table><thead>
+ <tr><th scope="col" rowspan="2">Group</th><th scope="col" colspan="2">Scores</th></tr>
+ <tr><th scope="col">First</th><th scope="col">Second</th></tr>
+</thead><tbody>
+ <tr><th scope="row" rowspan="0" style="background: #dd2211">North</th><td>Alpha</td><td>Beta</td></tr>
+ <tr><td>Gamma</td><td>Delta</td></tr>
+</tbody><tbody>
+ <tr><th scope="row">South</th><td>Epsilon</td><td>Zeta</td></tr>
+</tbody></table></body></html>"""}
+
+
+def check_spans(path):
+    import pymupdf
+    from pypdf import PdfReader
+
+    pdf = PdfReader(path, strict=True)
+    roles = []
+    spans = []
+    pending = [pdf.root_object["/StructTreeRoot"].raw_get("/K")]
+    while pending:
+        item = pending.pop().get_object()
+        if isinstance(item, list):
+            pending.extend(reversed(item))
+        elif isinstance(item, dict):
+            roles.append(item.get("/S"))
+            if item.get("/S") == "/TH" and "/A" in item:
+                entries = item["/A"]
+                attrs = entries if isinstance(entries, list) else [entries]
+                for ref in attrs:
+                    attr = ref.get_object()
+                    if attr.get("/O") == "/Table":
+                        spans.append((attr.get("/RowSpan", 1), attr.get("/ColSpan", 1)))
+            if "/K" in item:
+                pending.append(item.raw_get("/K"))
+    assert roles.count("/TR") == 5
+    assert spans.count((2, 1)) == 2 and spans.count((1, 2)) == 1, spans
+    with pymupdf.open(path) as rendered:
+        page = rendered[0]
+        words = {word[4]: word[:4] for word in page.get_text("words")}
+        assert abs(words["Alpha"][0] - words["Gamma"][0]) < 0.1
+        assert abs(words["Beta"][0] - words["Delta"][0]) < 0.1
+        assert abs(words["Group"][0] - words["South"][0]) < 0.1
+        assert words["Gamma"][1] > words["Alpha"][1]
+        red, = [path["rect"] for path in page.get_drawings()
+                if path.get("fill") and path["fill"][0] > 0.8 and path["fill"][1] < 0.2]
+        assert red.y0 < words["Alpha"][1] < words["Gamma"][3] < red.y1
+
+
+def check_paginated_spans(binary, directory):
+    import pymupdf
+
+    request = spans_fixture("pdf-ua-2")
+    groups = "".join(f"<tbody><tr><th scope='row' rowspan='2'>Region{index}</th>"
+                     f"<td>A{index}</td><td>B{index}</td></tr>"
+                     f"<tr><td>C{index}</td><td>D{index}</td></tr></tbody>" for index in range(12))
+    request["html"] = request["html"].replace("</table>", groups + "</table>")
+    request["stylesheets"] = ["@page { size: 340pt 160pt; margin: 14pt }"]
+    path = render(binary, directory, "paged-rowspans", request)
+    with pymupdf.open(path) as pdf:
+        pages = [page.get_text().split() for page in pdf]
+        assert len(pages) > 1 and all("Group" in words for words in pages)
+        for index in range(12):
+            region, = [words for words in pages if f"Region{index}" in words]
+            assert {f"A{index}", f"B{index}", f"C{index}", f"D{index}"} <= set(region)
+
+
+def check_flattened(path):
+    import pymupdf
+    from pypdf import PdfReader
+
+    pdf = PdfReader(path, strict=True)
+    assert "/AcroForm" not in pdf.root_object
+    root = pdf.root_object["/StructTreeRoot"]
+    parents = root["/ParentTree"]["/Nums"]
+    entries = dict(zip(parents[::2], parents[1::2]))
+    forms = []
+    for page in pdf.pages:
+        for ref in page.get("/Annots", []):
+            annotation = ref.get_object()
+            assert annotation["/Subtype"] == "/Link"
+            assert entries[annotation["/StructParent"]].get_object()["/S"] == "/Link"
+        for index, ref in enumerate(entries[page["/StructParents"]].get_object()):
+            element = ref.get_object()
+            if not isinstance(element, dict) or element.get("/S") != "/Form":
+                continue
+            assert element["/K"]["/Type"] == "/MCR"
+            assert element["/K"]["/MCID"] == index
+            assert element["/K"].raw_get("/Pg") == page.indirect_reference
+            assert element["/A"]["/O"] == "/PrintField" and element["/A"]["/Desc"].strip()
+            if element["/A"]["/Role"] in ("/cb", "/rb"):
+                checked = "/Checked" if pdf.pdf_header == "%PDF-2.0" else "/checked"
+                assert element["/A"][checked] in ("/on", "/off")
+            forms.append(element["/A"]["/Role"])
+    assert len(forms) == 9 and {"/tv", "/cb", "/rb"} <= set(forms)
+    with pymupdf.open(path) as rendered:
+        assert "José García" in rendered[0].get_text()
+        assert "2026-A" in rendered[1].get_text()
+
+
+def check_widgets(path):
+    from pypdf import PdfReader
+
+    pdf = PdfReader(path, strict=True)
+    root = pdf.root_object["/StructTreeRoot"]
+    numbers = root["/ParentTree"]["/Nums"]
+    parent = dict(zip(numbers[::2], numbers[1::2]))
+    forms = set()
+    option_labels = set()
+    widget_order = []
+    assert len(pdf.pages) == 2
+    linked = False
+    for page in pdf.pages:
+        annotations = page.get("/Annots", [])
+        widgets = [ref for ref in annotations if ref.get_object()["/Subtype"] == "/Widget"]
+        for ref in annotations:
+            annotation = ref.get_object()
+            if annotation["/Subtype"] == "/Link":
+                element = parent[annotation["/StructParent"]].get_object()
+                assert element["/S"] == "/Link"
+                linked = True
+        if widgets:
+            assert page["/Tabs"] == "/S"
+        for ref in widgets:
+            widget_order.append(ref.idnum)
+            widget = ref.get_object()
+            field = widget.get("/Parent", widget)
+            label = field.get_object()["/TU"]
+            assert label.strip() and widget["/Contents"].strip()
+            if field.get_object()["/T"] == "contact":
+                assert label == "Contacto preferido"
+                option_labels.add(widget["/Contents"])
+            else:
+                assert widget["/Contents"] == label
+            element = parent[widget["/StructParent"]]
+            form = element.get_object()
+            forms.add(element.idnum)
+            assert form["/S"] == "/Form"
+            assert form["/Alt"] == widget["/Contents"]
+            assert form["/K"]["/Type"] == "/OBJR"
+            assert form["/K"].raw_get("/Obj") == ref
+            assert form["/K"].raw_get("/Pg") == page.indirect_reference
+    assert linked and len(forms) == 9
+    assert option_labels == {"Correo", "Teléfono"}
+
+    headers = []
+    languages = []
+    logical_order = []
+    header_ids = set()
+    cell_headers = []
+    pending = [root.raw_get("/K")]
+    while pending:
+        item = pending.pop().get_object()
+        if isinstance(item, list):
+            pending.extend(reversed(item))
+            continue
+        if not isinstance(item, dict):
+            continue
+        if "/Lang" in item:
+            languages.append(item["/Lang"])
+        if item.get("/S") == "/Form":
+            logical_order.append(item["/K"].raw_get("/Obj").idnum)
+        if item.get("/S") == "/TH" and "/ID" in item:
+            header_ids.add(item["/ID"])
+        if item.get("/S") in ("/TH", "/TD") and "/A" in item:
+            attributes = item["/A"]
+            if not isinstance(attributes, list):
+                attributes = [attributes]
+            tables = [attribute.get_object() for attribute in attributes
+                      if attribute.get_object().get("/O") == "/Table"]
+            if item["/S"] == "/TH":
+                headers.extend(tables)
+            for table in tables:
+                cell_headers.extend(table.get("/Headers", []))
+        if "/K" in item:
+            pending.append(item.raw_get("/K"))
+    assert logical_order == widget_order
+    assert {"en", "fr"} <= set(languages)
+    assert len(cell_headers) == 2 and set(cell_headers) == header_ids
+    assert any(header["/Scope"] == "/Row" for header in headers)
+    assert any(header["/Scope"] == "/Column" and header.get("/ColSpan") == 2 for header in headers)
+
+
 def render(binary, directory, name, request):
     source = directory / f"{name}.json"
     source.write_text(json.dumps(request))
@@ -105,12 +312,14 @@ def check_readers(native_pdf, html_pdf):
     print("MuPDF and PDFium resolved headings to both pages. MuPDF checked links and figure geometry.")
 
 
-def validate(directory, image, profile, outputs):
-    result = subprocess.run(
-        ["docker", "run", "--rm", "--tmpfs", "/tmp:rw,size=128m", "-v", f"{directory}:/fixtures:ro", image,
-         "--flavour", profile, "--format", "json", *[f"/fixtures/{p.name}" for p in outputs]],
-        capture_output=True, text=True,
-    )
+def validate(directory, image, profile, outputs, executable=None):
+    arguments = ["--flavour", profile, "--format", "json"]
+    if executable:
+        command = [executable, *arguments, *outputs]
+    else:
+        command = ["docker", "run", "--rm", "--tmpfs", "/tmp:rw,size=128m", "-v", f"{directory}:/fixtures:ro",
+                   image, *arguments, *[f"/fixtures/{p.name}" for p in outputs]]
+    result = subprocess.run(command, capture_output=True, text=True, check=False)
     assert result.stdout.startswith("{"), result.stderr
     jobs = json.loads(result.stdout)["report"]["jobs"]
     assert len(jobs) == len(outputs), jobs
@@ -127,6 +336,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("binary", type=Path)
     parser.add_argument("--verapdf", default=VERAPDF, help="Docker image for veraPDF")
+    parser.add_argument("--verapdf-executable", type=Path, help="Use an installed veraPDF CLI")
     parser.add_argument("--check-readers", action="store_true", help="Verify navigation in MuPDF and PDFium")
     parser.add_argument("--artifacts", type=Path, help="Save the verified PDFs in this folder")
     args = parser.parse_args()
@@ -166,12 +376,34 @@ def main():
         with_file = render(binary, directory, "native-archive-file", combined_native)
         for output in [*outputs, *combined, with_file]:
             assert output.read_bytes().startswith(b"%PDF-2.0"), output.name
-        validate(directory, args.verapdf, "ua2", [*outputs, *combined, with_file])
-        validate(directory, args.verapdf, "4", combined)
-        validate(directory, args.verapdf, "4f", [with_file])
+        check_profile = partial(validate, directory, args.verapdf, executable=args.verapdf_executable)
+        check_profile("ua2", [*outputs, *combined, with_file])
+        check_profile("4", combined)
+        check_profile("4f", [with_file])
+        unresolved = widget_fixture("pdf-ua-2")
+        unresolved["html"] = unresolved["html"].replace('headers="medical status"', 'headers="missing"')
+        refused(binary, directory, "unresolved-table", unresolved, "header reference must resolve")
+        cycle = widget_fixture("pdf-ua-2")
+        cycle["html"] = cycle["html"].replace('id="status"', 'id="status" headers="status"')
+        refused(binary, directory, "table-cycle", cycle, "references contain a cycle")
+        widgets = []
+        for version in [1, 2]:
+            output = render(binary, directory, f"ua{version}-widgets", widget_fixture(f"pdf-ua-{version}"))
+            spans = render(binary, directory, f"ua{version}-rowspans", spans_fixture(f"pdf-ua-{version}"))
+            flattened = directory / f"ua{version}-flattened.pdf"
+            subprocess.run([binary, "form", "flatten", output, flattened], check=True)
+            # veraPDF runs under a separate container UID. Only the synthetic fixture is shared.
+            flattened.chmod(0o644)
+            check_profile(f"ua{version}", [output, spans, flattened])
+            if args.check_readers:
+                check_widgets(output)
+                check_spans(spans)
+                check_flattened(flattened)
+            widgets.extend([output, spans, flattened])
         if args.check_readers:
             check_readers(*outputs)
             check_readers(*combined)
+            check_paginated_spans(binary, directory)
             import pymupdf
             with pymupdf.open(with_file) as pdf:
                 assert pdf.embfile_get("source.txt") == file_contents
@@ -179,6 +411,8 @@ def main():
             args.artifacts.mkdir(parents=True, exist_ok=True)
             for output in [*outputs, *combined, with_file]:
                 shutil.copyfile(output, args.artifacts / f"ua2-{output.name}")
+            for output in widgets:
+                shutil.copyfile(output, args.artifacts / output.name)
 
 
 if __name__ == "__main__":

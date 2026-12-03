@@ -20,6 +20,7 @@ from pressjet import (
     Diagnostic,
     DiagnosticCode,
     ErrorCode,
+    OverlayMark,
     PressjetConnectionError,
     PressjetError,
     PressjetTimeoutError,
@@ -207,6 +208,24 @@ def test_binary_inputs_are_base64_and_strings_pass_through(server: FakeServer) -
     assert raster.total_pages == 1
 
 
+def test_overlay_sends_the_pdf_marks_and_fonts(server: FakeServer) -> None:
+    server.reply(Reply(200, PDF))
+    mark: OverlayMark = {
+        "pages": "all",
+        "width": 300,
+        "height": 80,
+        "content": {"type": "text", "properties": {}, "children": ["VOIDED"]},
+    }
+    client_for(server).overlay(b"pdf", [mark], fonts=[{"family": "Brand", "src": b"\x04"}])
+    assert server.received[0].path == "/v1/overlay"
+    assert server.received[0].json() == {
+        "version": 1,
+        "pdf": "cGRm",
+        "marks": [mark],
+        "fonts": [{"family": "Brand", "src": "BA=="}],
+    }
+
+
 def test_draw_omits_append_pdfs_when_unset(server: FakeServer) -> None:
     server.reply(Reply(200, PDF))
     client_for(server).draw({"commands": []})
@@ -222,6 +241,31 @@ def test_sign_sends_rfc3339_in_utc(server: FakeServer) -> None:
         "pdf": "cGRm",
         "signature": {"name": "Ana", "reason": "Approval", "signingTime": "2026-01-02T03:04:05Z"},
     }
+
+
+def test_async_overlay(server: FakeServer) -> None:
+    server.reply(Reply(200, PDF))
+    marks: list[OverlayMark] = [
+        {
+            "pages": "all",
+            "width": 300,
+            "height": 80,
+            "content": {"type": "text", "properties": {}, "children": ["VOIDED"]},
+        }
+    ]
+
+    async def run() -> bytes:
+        async with AsyncClient(api_key="k", base_url=server.url) as client:
+            return await client.overlay(b"pdf", marks)
+
+    assert asyncio.run(run()) == PDF
+    assert server.received[0].path == "/v1/overlay"
+    assert server.received[0].json() == {"version": 1, "pdf": "cGRm", "marks": marks}
+
+
+def test_signing_document_error_codes() -> None:
+    assert ErrorCode.PDF_ALREADY_SIGNED.value == "pdf_already_signed"
+    assert ErrorCode.PDF_HAS_FORM_FIELDS.value == "pdf_has_form_fields"
 
 
 def test_sign_refuses_naive_datetimes(server: FakeServer) -> None:

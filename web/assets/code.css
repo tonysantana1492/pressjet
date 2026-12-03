@@ -1,54 +1,50 @@
 .code-frame {
   min-width: 0;
-  margin-block: 16px 22px;
-  border: 1px solid #384749;
-  border-radius: 6px;
-  background: #182124;
+  margin-block: 16px 24px;
+  border-radius: 16px;
+  background: #152722;
   color: #e0e8e8;
-  font:
-    14px/1.55 ui-monospace,
-    "Courier New",
-    monospace;
+  overflow: hidden;
+  font: 13.5px/1.65 "Geist Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
 }
 .code-toolbar {
   display: flex;
   align-items: center;
   gap: 10px;
   flex-wrap: wrap;
-  padding: 6px 12px;
-  border-bottom: 1px solid #384749;
-  color: #c2cecf;
-  font:
-    13px/1.4 Arial,
-    sans-serif;
+  padding: 8px 8px 8px 16px;
+  background: rgba(255, 255, 255, 0.04);
+  color: #9fb0a9;
+  font: 500 12px/1.4 "Geist Mono", ui-monospace, monospace;
 }
 .code-toolbar button {
   margin-left: auto;
-  padding: 6px 9px;
-  border: 1px solid #58686a;
-  border-radius: 4px;
-  background: transparent;
+  min-height: 30px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
   color: #e0e8e8;
-  font: inherit;
+  font: 500 12px/1 "Geist", system-ui, sans-serif;
   cursor: pointer;
 }
 .code-toolbar button:hover {
-  background: #344346;
+  background: rgba(255, 255, 255, 0.16);
 }
 .code-frame pre {
   margin: 0;
   max-width: 100%;
   max-height: 30rem;
   height: auto;
-  padding: 15px;
+  padding: 16px 18px;
   overflow: auto;
   border: 0;
-  border-radius: 0 0 6px 6px;
+  border-radius: 0;
   background: transparent;
   color: inherit;
   font: inherit;
   tab-size: 2;
-  scrollbar-color: #768685 #182124;
+  scrollbar-color: #4b6158 #152722;
 }
 .code-frame code {
   font: inherit;
@@ -74,59 +70,13 @@
 
 .example-language {
   display: flex;
-  gap: 10px;
+  gap: 12px;
   align-items: center;
   flex-wrap: wrap;
-  font:
-    600 14px Arial,
-    sans-serif;
+  font: 600 14px "Geist", system-ui, sans-serif;
 }
 .example-language[hidden] {
   display: none;
-}
-.example-language select {
-  max-width: 100%;
-  padding: 6px 10px;
-  border: 1px solid #99a79b;
-  border-radius: 4px;
-  background: #fffdf7;
-  color: #152722;
-  font: inherit;
-}
-.site-footer {
-  border-top: 1px solid #c8cdc0;
-  padding-block: 20px;
-}
-.site-footer .footer-layout {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  align-items: center;
-  min-height: 0;
-  gap: 14px 30px;
-}
-.site-footer .brand img {
-  width: 30px;
-  height: 30px;
-}
-.site-footer .brand {
-  font-size: 24px;
-}
-.footer-links {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px 18px;
-  font:
-    600 14px/1.6 Arial,
-    sans-serif;
-}
-.footer-copyright {
-  flex-basis: 100%;
-  margin: 0;
-  color: #4a5c55;
-  font:
-    13px/1.5 Arial,
-    sans-serif;
 }
 .table-scroll {
   max-width: 100%;

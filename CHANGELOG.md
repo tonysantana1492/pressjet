@@ -6,6 +6,43 @@ All notable changes are listed here. The format follows
 
 ## Unreleased
 
+### Added
+
+- Deploy the PDF API or the PDF API with a temporary signing demo to Vercel.
+- Add native SVG artwork using basic vector shapes, paths and solid paints.
+- Wrap the next ordinary HTML paragraph around one explicitly sized left or right float.
+- Render supported react-pdf components directly with `@pressjet/wasm/react-pdf`.
+- Record the signer IP address and reported browser in acceptance receipts and signed evidence.
+- Support up to 32 ordered signers, with multiple visible signature and initials boxes per signer.
+- Add stateless signing operations under `/v1/signing/*` that keep every record in the integrator's own database.
+- Add `pressjet_engine::envelope`: the multi-signer signing flow as a pure library over a sealed JSON envelope the
+  integrator stores in their own database; own PDFs, drawn signatures and voided copies.
+- Add `pressjet::signing` and `Renderer::{prepare_signing_template, prepare_signing_pdf, seal_envelope, void_copy}`; `Error` gains `Signing`.
+- Add a signing group to the TypeScript, Go, PHP and Python SDKs, and a guide to signing with your own database
+  (`docs/signing-library.md`) with storage recipes for PostgreSQL, MySQL and MongoDB.
+- The TypeScript, Go, PHP and Python SDK errors expose the problem document's other members (such as `max`,
+  `expected`, `maxBytes`, `seq` and `diagnostics`) as `extensions` (`Extensions` in Go, `extensions()` in PHP).
+- Add a runnable example that signs an uploaded PDF with your own SQLite database
+  (`examples/signing/own-database/`).
+- Add `scripts/check-signing-recipes.py`, which runs the guide's storage recipes against PostgreSQL, MySQL and
+  MongoDB.
+- Paint marks, such as signature images, stamps and watermarks, over the pages of an unsigned PDF
+  with `POST /v1/overlay`, the SDKs' `overlay` and `Renderer::overlay`.
+
+### Changed
+
+- Signing and overlay share the code that paints marks over existing pages.
+- The signing pilot applies the same rules as the envelope library; its answers and evidence are unchanged.
+- GitHub releases queue verified npm publication of the WebAssembly SDK through a trusted publisher.
+- Shape document and flow text with HarfRust.
+
+### Fixed
+
+- Preserve the accessibility tags and reading order of tagged PDFs when merging pages.
+
+- Preserve links on images and emit tagged link annotations in PDF/UA output.
+- Merge, draw `appendPdfs`, overlay, signing, form and redaction operations now refuse every encrypted PDF, including one with an empty user password. Merge, draw, overlay and sign answer `Encrypted PDFs are not supported; decrypt the file first`; decrypt such a file first, for example with `qpdf --decrypt`.
+
 ## 0.1.0-beta.7
 
 ### Added

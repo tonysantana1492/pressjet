@@ -15,9 +15,12 @@ content type `application/problem+json`:
 ```
 
 Switch on `code`; it never changes meaning. `title` is for people, `detail` (present for
-`invalid_request`, `invalid_document` and `limit_exceeded`) says what is wrong and, for documents,
+`invalid_request`, `invalid_document`, `limit_exceeded` and a few signing codes) says what is wrong and, for documents,
 where, as a [JSON Pointer](https://www.rfc-editor.org/rfc/rfc6901) into the `layout`. Details describe
 structure only; they repeat no document content beyond key names the caller wrote, shortened.
+
+The `/v1/signing` routes put their details in members of the problem document itself: `max`, `expected`,
+`maxBytes`, `seq` and, for `layout_invalid`, a `diagnostics` array. Their answers are never cached.
 
 The SDKs raise these as typed errors with the same fields, and retry the ones marked *retried*.
 
@@ -36,7 +39,39 @@ The SDKs raise these as typed errors with the same fields, and retry the ones ma
 | <a id="shutting-down"></a>`shutting_down` | 503 | The server is stopping. | Retried. |
 | <a id="html-not-configured"></a>`html_not_configured` | 501 | The HTML service is disabled. | Enable the HTML Compose overlay. |
 | <a id="signing-not-configured"></a>`signing_not_configured` | 501 | The server has no signing certificate. | Configure `PRESSJET_SIGNING_P12_BASE64`. |
-| <a id="invalid-request"></a>`invalid_request` | 400 | The body is not JSON, lacks `"version": 1`, or has an unknown field. | Read `detail`. |
+| <a id="signing-keys-not-configured"></a>`signing_keys_not_configured` | 501 | The server has no envelope key ring, the one it has no longer reads, or it lacks a key an envelope still names (for example a removed `tokenKid`). | Configure `PRESSJET_SIGNING_KEYS` or `PRESSJET_SIGNING_KEYS_FILE`; see [Self-hosting](self-hosting.md#envelope-signing-keys). |
+| <a id="envelope-seal-invalid"></a>`envelope_seal_invalid` | 422 | The envelope or the revision was changed outside PressJet, was sealed with a key this server does not hold, or is not an envelope. | Pass the stored envelope back with every value unchanged; key order and whitespace may differ. Never edit it. If you rotated keys, keep the old key id in the ring. See [what you may do with the stored envelope](signing-library.md#what-you-may-do-with-the-stored-envelope). |
+| <a id="envelope-version-unsupported"></a>`envelope_version_unsupported` | 422 | The envelope's `schemaVersion` is not one this server reads. | Upgrade the server. |
+| <a id="invitation-invalid"></a>`invitation_invalid` | 404 | The invitation token does not belong to this envelope, or is not a token at all. | Send the token from the `invite` effect of this envelope, unchanged. |
+| <a id="signing-field-invalid"></a>`signing_field_invalid` | 422 | A signature position fails the checks: unknown role, page out of range, outside the page, too small (at least 100 by 20 points, initials 44 by 20), duplicated or overlapping. `detail` says which. | Fix the field named in `detail`. |
+| <a id="signature-image-invalid"></a>`signature_image_invalid` | 422 | A drawn signature or initials image is not a PNG within the limits (128 KiB, 1,000,000 pixels). | Send a smaller PNG. |
+| <a id="signature-image-missing"></a>`signature_image_missing` | 422 | `seal` did not get a drawn image whose hash a receipt records. | Send every drawn PNG the signers sent to `decide` in `images`. |
+| <a id="expiry-invalid"></a>`expiry_invalid` | 422 | `expiresAt` is not in the future, or is more than 365 days away. | Choose an instant within the next year. |
+| <a id="void-reason-invalid"></a>`void_reason_invalid` | 422 | The void reason is empty, has leading or trailing space, is over 256 characters or has control characters. | Send a plain-text reason. |
+| <a id="event-chain-broken"></a>`event_chain_broken` | 422 | The stored events do not match the envelope. `seq` is the first event that does not verify. | Restore the events from the transaction log; do not edit them. |
+| <a id="clock-behind"></a>`clock_behind` | 409 | The server's clock, or the replica that answered, is earlier than an instant the envelope already records. | Fix the server's clock (run NTP on every replica; skew between replicas causes this too), then repeat the request. It is transient. |
+| <a id="signing-failed"></a>`signing_failed` | 500 | Certifying the PDF or signing the evidence failed. | Retry; report it with the `requestId` if it persists. |
+| <a id="signer-count-invalid"></a>`signer_count_invalid` | 422 | An envelope needs 1 to 32 signers. `max` is the limit. | Open it with fewer recipients. |
+| <a id="distinct-recipients-required"></a>`distinct_recipients_required` | 400 | A recipient is not a valid email address, or two signers share one. | Give each signer their own address. |
+| <a id="recipient-count-mismatch"></a>`recipient_count_mismatch` | 422 | The recipients do not match the signing roles. `expected` is how many roles there are. | Send one recipient per role. |
+| <a id="revision-hash-mismatch"></a>`revision_hash_mismatch` | 409 | The PDF, or the decision's `pdfSha256`, is not the one of this envelope. | Send the PDF the revision was made from. |
+| <a id="envelope-closed"></a>`envelope_closed` | 409 | The envelope's status does not allow this operation. | Check the status in the envelope or its view. |
+| <a id="envelope-expired"></a>`envelope_expired` | 409 | The envelope is open but past its expiry. | Prepare and open a new one. |
+| <a id="decision-already-recorded"></a>`decision_already_recorded` | 409 | This signer already decided, and this is a different decision. | Nothing; the first decision stands. |
+| <a id="waiting-for-previous-signer"></a>`waiting_for_previous_signer` | 409 | An earlier signer has not decided yet. | Wait for the `invite` effect. |
+| <a id="prior-acceptance-changed"></a>`prior_acceptance_changed` | 409 | The earlier acceptance the signer saw is no longer the current one. | Show the signer a fresh `view`. |
+| <a id="signature-name-invalid"></a>`signature_name_invalid` | 422 | The typed name is empty, over 64 characters or has control characters. | Ask for the name again. |
+| <a id="signature-initials-invalid"></a>`signature_initials_invalid` | 422 | The initials are not valid, or are over 12 characters. | Ask for the initials again. |
+| <a id="consent-required"></a>`consent_required` | 422 | The decision lacks `consent: true` or the current `consentVersion`. | Show the consent text of the `view` and send its version. |
+| <a id="decline-has-signature-values"></a>`decline_has_signature_values` | 400 | A declined decision carries a name, initials or an image. | Send the decline without them. |
+| <a id="template-changed"></a>`template_changed` | 409 | The template no longer has the `templateSha256` the request named. | Read the template again and confirm. |
+| <a id="incompatible-template"></a>`incompatible_template` | 422 | The template cannot be used for signing. `detail` says why. | Fix the template. |
+| <a id="layout-invalid"></a>`layout_invalid` | 422 | The template has layout errors. `diagnostics` lists them. | Fix the template. |
+| <a id="prepared-pdf-too-large"></a>`prepared_pdf_too_large` | 422 | The prepared PDF is over `maxBytes`. | Shorten the document. |
+| <a id="invalid-template-sha256"></a>`invalid_template_sha256` | 400 | `templateSha256` is not 64 lowercase hexadecimal characters. | Send the digest as `PressJet-Template-Digest` gave it. |
+| <a id="pdf-already-signed"></a>`pdf_already_signed` | 422 | The PDF carries a signature, a timestamp or a permissions dictionary; editing it would invalidate it. | Prepare the envelope from an unsigned PDF. |
+| <a id="pdf-has-form-fields"></a>`pdf_has_form_fields` | 422 | The signing flow requires a PDF without interactive form fields. | Flatten the form before preparing the envelope. |
+| <a id="invalid-request"></a>`invalid_request` | 400 | The body is not JSON, lacks `"version": 1` (`/v1/signing/*` takes no `version`), or has an unknown field or a member of the wrong type. `detail` never repeats a value you sent. | Read `detail`. |
 | <a id="invalid-document"></a>`invalid_document` | 422 | The document, flow, PDF or options cannot be rendered: an unknown style, a misplaced node, a corrupt image or PDF. | Read `detail`; validate against [the schema](../spec/document.schema.json). |
 | <a id="limit-exceeded"></a>`limit_exceeded` | 422 | The request is valid but exceeds a server limit: pages, nodes, pixels or output size. | Split the document or raise the limit on your server. |
 | <a id="render-timeout"></a>`render_timeout` | 504 | Rendering (with its wait in the queue) passed `PRESSJET_TIMEOUT_MS`. The worker was replaced. | Retried. Simplify the document or raise the deadline. |

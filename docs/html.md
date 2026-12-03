@@ -87,11 +87,13 @@ transforms and unresolved insets keep the existing local positioning behavior.
 
 A fixed block with an explicit width can place one `float: right` block alongside a
 preceding inline image. This covers repeating print headers with a logo and a title.
-Floats elsewhere are reported as `ignored_css`.
+A left or right float with fixed dimensions can also narrow the first lines of the next ordinary
+paragraph in a block container. Later lines return to the full width. Unsupported float arrangements
+report `ignored_css`.
 
-Text in inline `<a>` elements can link to an HTTP(S) URL or a named destination in the PDF.
+Text and images inside `<a>` can link to an HTTP(S) URL or a named destination in the PDF.
 For repeated HTML IDs, the first occurrence is the destination and CSS still sees all IDs.
-PDF/UA output keeps the link text and appearance without interactive annotations.
+PDF/UA output uses tagged link annotations. PDF/UA-2 internal links target headings.
 
 ## How close it is to Chrome
 
@@ -104,7 +106,7 @@ lease took 53.22 ms from the same HTML against 284.11 ms in Gotenberg, and the 4
 
 For automatic table columns, Pressjet estimates a shared width from text and declared
 inline image widths or width limits. Chromium measures intrinsic content, so column widths
-and table page breaks can differ. Text wrapping around floats remains unsupported.
+and table page breaks can differ.
 
 Inline images with baseline alignment reserve space below the line according to the
 containing font and line height. This covers the line spacing of thumbnails next to
@@ -141,3 +143,25 @@ const pdf = await client.html(await readFile("invoice.html", "utf8"), {
   facturX: await readFile("invoice.xml", "utf8"),
 });
 ```
+
+## Fillable controls
+
+Use named `input`, `textarea` and `select` controls in the native HTML renderer.
+Text inputs, checkboxes, radio groups, textareas, dropdowns and list boxes become
+AcroForm widgets. Use `<pressjet-signature name="approval" aria-label="Approval"></pressjet-signature>`
+for a blank signature field. Write a `label` with a matching `for` and `id`, or use
+`aria-label` to name a control. Radio widgets use their shared `name` as the group label
+unless they share an explicit `aria-label`. Set `required`, `readonly`, `checked`,
+`selected`, `multiple` and positive `tabindex` as needed. CSS can set widget dimensions
+in points. The PDF carries form values and appearances. Form actions and JavaScript are
+ignored by the renderer. For `pdf-ua-1` and `pdf-ua-2`, keyboard traversal follows the
+logical order of the form in the document. If you supply `tabindex`, use values that
+follow that order.
+
+Render the [intake example](../examples/forms/intake.html) with the native CLI.
+
+```sh
+pressjet render examples/forms/intake.html -o intake.pdf
+```
+
+See [fillable fields](document-format.md#fillable-fields) for the supported geometry and encoding.

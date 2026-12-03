@@ -245,7 +245,7 @@ type Properties struct {
 	KeepTogether *bool `json:"keepTogether,omitempty"`
 	// PageNumberText replaces a text node's children; {pageNumber} and {totalPages} are filled in.
 	PageNumberText string `json:"pageNumberText,omitempty"`
-	// Href links text to an HTTP(S) URL or a named destination starting with #.
+	// Href links text or an image to an HTTP(S) URL or a named destination starting with #.
 	Href string `json:"href,omitempty"`
 	// Src is an image's PNG or JPEG bytes as base64, or a data: URL.
 	Src string `json:"src,omitempty"`
@@ -436,6 +436,7 @@ type ImageProps struct {
 	Alt            string
 	ID             string
 	InlineBaseline *bool
+	Href           string
 }
 
 // BarcodeProps are the properties of [Barcode]. Format and Value are required.
@@ -562,7 +563,7 @@ func Image(props ImageProps) *Node {
 			Style: props.Style, Fixed: props.Fixed, HideOnFirstPage: props.HideOnFirstPage,
 			Wrap: props.Wrap, Break: props.Break,
 			KeepWithNext: props.KeepWithNext, Role: props.Role, Alt: props.Alt, ID: props.ID,
-			InlineBaseline: props.InlineBaseline,
+			InlineBaseline: props.InlineBaseline, Href: props.Href,
 		},
 		Children: []any{},
 	}

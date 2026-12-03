@@ -1,6 +1,6 @@
 //! Pressjet's rendering engine: documents described as a tree of pages, views, text and images,
 //! laid out with flexbox, paginated and written as PDF. It also draws flowing text, rasterizes,
-//! merges and signs PDFs.
+//! merges, overlays and signs PDFs.
 //!
 //! The engine is pure computation: it reads no files, opens no connections and starts no
 //! threads. Fonts are compiled in. Every input is validated against closed sets and bounded by
@@ -18,36 +18,55 @@
 //! assert!(pdf.starts_with(b"%PDF-"));
 //! ```
 
+mod acroform;
 mod barcode;
 mod dates;
 mod der;
+#[cfg(test)]
+mod encrypted_input;
+pub mod envelope;
 mod error;
 mod flow;
 mod fonts;
+mod form_flatten;
 mod images;
 mod job;
 mod layout;
 mod limits;
 mod merge;
 mod operation;
+mod overlay;
+mod page_paint;
+mod pdf_signature;
 mod raster;
 mod redact;
 mod sign;
 mod signing_flow;
+mod stamp;
 mod template;
 mod verification;
 
+pub use acroform::{FormError, export_form_values, import_form_values};
+pub use envelope::job::run_job as run_signing;
+pub use envelope::valid_signing_name;
+#[doc(hidden)]
+pub use envelope::{MAX_SIGNING_PARTICIPANTS, SigningField, SigningMark};
 pub use error::{Error, ErrorKind};
+pub use form_flatten::flatten_form;
 pub use images::ImageAssets;
-pub use job::{check_and_generate, run};
-pub use layout::{check_layout, generate, generate_with_images};
+pub use job::{check_and_generate, generate_request, run};
+pub use layout::{check_layout, generate, generate_with_images, generate_with_resources};
 pub use limits::Limits;
-pub use merge::merge_documents;
+pub use merge::{merge_documents, merge_pdf_slices};
 pub use operation::Operation;
+pub use overlay::overlay_pdf;
 pub use raster::{PageImage, Preview, preview_pdf_pages};
-pub use redact::redact_flattened;
-pub use sign::{Identity, Signer, sign_pdf};
-pub use signing_flow::valid_signing_name;
+pub use redact::{
+    RedactionError, RedactionPageReview, RedactionPlan, RedactionRegion, RedactionReviewReason,
+    apply_redaction, plan_redaction, preview_redaction, redact_flattened,
+};
+pub use sign::{ApprovalChain, Identity, Signer, sign_pdf};
+pub use stamp::StampError;
 pub use template::{expand_template, template_text_fields, validate_template};
 
 /// The version of the request body format this engine reads (the `version` field).
@@ -55,7 +74,7 @@ pub const PROTOCOL_VERSION: u32 = 1;
 
 /// The font families every document may name in `fontFamily`: the embedded ones, then those
 /// installed with [`install_fonts`]. A request may add its own with `fonts`.
-pub use fonts::{font_families, install_fonts};
+pub use fonts::{FontCatalog, font_families, install_fonts};
 /// Verification codes: the installed key and reading a scanned code.
 pub use verification::{digest, install_verification_key, verification_public_key, verify};
 

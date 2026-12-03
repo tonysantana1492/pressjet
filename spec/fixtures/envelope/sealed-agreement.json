@@ -1,0 +1,113 @@
+{
+  "schemaVersion": 1,
+  "envelopeId": "K4zPi7Km2xN2NEkNuzIXvEggAy3MCNTM",
+  "version": 4,
+  "status": "available",
+  "createdAt": "2026-12-02T10:00:00.123Z",
+  "expiresAt": "2026-12-09T10:00:00.123Z",
+  "tokenKid": "a",
+  "revision": {
+    "id": "BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcH",
+    "source": "template",
+    "templateId": "servicio",
+    "templateSha256": "d552113f67d42257e598ef5df82afeb196809ffa96695d418802d327d61a6b8a",
+    "pdfSha256": "38aaeda6876856c0784d3e1c25173d81594a61d18dc76b4390abf4dc986afe0a",
+    "pages": [
+      {
+        "width": 595.28,
+        "height": 841.89
+      }
+    ],
+    "fields": [
+      {
+        "anchorId": "sig:cliente",
+        "role": "cliente",
+        "mark": "signature",
+        "page": 1,
+        "x": 45.0,
+        "y": 134.59999,
+        "width": 330.0,
+        "height": 30.0
+      },
+      {
+        "anchorId": "sig:empresa",
+        "role": "empresa",
+        "mark": "signature",
+        "page": 1,
+        "x": 45.0,
+        "y": 191.79999,
+        "width": 330.0,
+        "height": 30.0
+      }
+    ],
+    "seal": {
+      "kid": "a",
+      "mac": "uzYesMRfx5YJRo9uGgkE5rKyUkBvbMnUHS8hxCGga1M"
+    }
+  },
+  "participants": [
+    {
+      "id": "RLxjQc75hgmzqdCZHv2nc8muBDzcMYjf",
+      "position": 0,
+      "role": "cliente",
+      "email": "s0@example.test",
+      "tokenSha256": "2567e5c54dd79ad2e1669467b9bab9e1a61227a714e861ee3456e049d425fcbc",
+      "requestSha256": "6cd1426870f008c946557f408dfe2233cbb9390cc0f74e24223ded5539db50b6",
+      "decision": {
+        "receiptId": "9W9G-ywUnXWe_3oEO4xnP7s0jYzPZged",
+        "role": "cliente",
+        "action": "accept",
+        "envelopeId": "K4zPi7Km2xN2NEkNuzIXvEggAy3MCNTM",
+        "revisionId": "BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcH",
+        "pdfSha256": "38aaeda6876856c0784d3e1c25173d81594a61d18dc76b4390abf4dc986afe0a",
+        "name": "Ana Ruiz",
+        "email": "s0@example.test",
+        "participantId": "RLxjQc75hgmzqdCZHv2nc8muBDzcMYjf",
+        "accessMethod": "invitation-link",
+        "consentVersion": "pressjet-en-v1",
+        "consent": "I have reviewed this version of the agreement and agree to sign it electronically.",
+        "acceptedAt": "2026-12-02T10:01:00.123Z",
+        "ipAddress": "203.0.113.9",
+        "ipAddressSource": "integrator",
+        "userAgent": "Mozilla/5.0"
+      }
+    },
+    {
+      "id": "9XjQoc1l1ZU0RP615ktQu_0wSjHLB5Ka",
+      "position": 1,
+      "role": "empresa",
+      "email": "s1@example.test",
+      "tokenSha256": "80e9dae339f3b5e8bc0a1fd4bf0b4a4ea305c3c9ea564d1b84193c93101a8e08",
+      "requestSha256": "ce09e9302ac3103237c296478beddc6c4ba4ca7f18c4036273ec37fdcf97eeec",
+      "decision": {
+        "receiptId": "CVvIOkDroqFpCdxYmWYW5FKmSHzZXWsc",
+        "role": "empresa",
+        "action": "accept",
+        "envelopeId": "K4zPi7Km2xN2NEkNuzIXvEggAy3MCNTM",
+        "revisionId": "BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcH",
+        "pdfSha256": "38aaeda6876856c0784d3e1c25173d81594a61d18dc76b4390abf4dc986afe0a",
+        "name": "Luis Prado",
+        "email": "s1@example.test",
+        "participantId": "9XjQoc1l1ZU0RP615ktQu_0wSjHLB5Ka",
+        "accessMethod": "invitation-link",
+        "consentVersion": "pressjet-en-v1",
+        "consent": "I have reviewed this version of the agreement and agree to sign it electronically.",
+        "priorAcceptanceId": "9W9G-ywUnXWe_3oEO4xnP7s0jYzPZged",
+        "acceptedAt": "2026-12-02T10:02:00.123Z",
+        "ipAddress": "203.0.113.9",
+        "ipAddressSource": "integrator",
+        "userAgent": "Mozilla/5.0"
+      }
+    }
+  ],
+  "final": {
+    "pdfSha256": "c7ba0e843bbf2fd3223b376c00c20be4c59a2b7460a79fd6b648b0f7a0900ff4",
+    "evidenceSha256": "3cb9f3ad89c24314dec91d4d4e4300c29c2b1fa8ab7184498ed26f71856d5cd7",
+    "sealedAt": "2026-12-02T11:00:00.750Z"
+  },
+  "headHash": "4d48d069d3711830e7c39ab4c8aee3e3330178cdf23bc46e72c6803e3ed64330",
+  "seal": {
+    "kid": "a",
+    "mac": "XgczVVsK9me0AvEuu9J2MBG0ZN-SYCkpShOz-qSMimQ"
+  }
+}

@@ -18,8 +18,8 @@ pilot="$PWD/experiments/html-invoices"
 binary="$PWD/target/static/release/pressjet"
 timeout 30s docker run --rm -i --read-only --network none --tmpfs /tmp:size=32m \
   --cap-drop ALL --security-opt=no-new-privileges --memory 256m --pids-limit 64 \
-  -v "$pilot:/pilot:ro" -v "$binary:/pressjet:ro" -w /pilot \
-  --entrypoint python pressjet-invoice-pilot -B print_html.py --pdf --pressjet /pressjet \
+  -e PYTHONPATH=/service -v "$PWD/services/html:/service:ro" -v "$pilot:/pilot:ro" -v "$binary:/pressjet:ro" -w /pilot \
+  --entrypoint python pressjet-invoice-pilot -B -m print_html --pdf --pressjet /pressjet \
   --image https://sparksuite.github.io/simple-html-invoice-template/images/logo.png references/sparksuite/logo.png \
   < "$pilot/references/sparksuite/invoice.html" > invoice.pdf
 ```
