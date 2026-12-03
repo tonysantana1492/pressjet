@@ -53,6 +53,8 @@ pkcs11 = ["dep:cryptoki"]
 testkit = []
 
 [dev-dependencies]
+# Integration tests and examples use the in-memory test PKI; tests/pkcs11.rs also needs `pkcs11`.
+pressjet-pades = { path = ".", features = ["testkit"] }
 base64.workspace = true
 lopdf.workspace = true
 getrandom = { version = "0.4", features = ["sys_rng"] }
@@ -60,30 +62,3 @@ getrandom = { version = "0.4", features = ["sys_rng"] }
 [lints]
 workspace = true
 
-[[test]]
-name = "signatures"
-required-features = ["testkit"]
-
-[[example]]
-name = "interop"
-required-features = ["testkit"]
-
-[[test]]
-name = "robustness"
-required-features = ["testkit"]
-
-[[example]]
-name = "bench"
-required-features = ["testkit"]
-
-[[test]]
-name = "pkcs11"
-required-features = ["testkit", "pkcs11"]
-
-[[test]]
-name = "kms"
-required-features = ["testkit"]
-
-[[test]]
-name = "evidence"
-required-features = ["testkit"]

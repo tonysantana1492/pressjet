@@ -228,12 +228,19 @@ timeout.
 from datetime import UTC, datetime
 
 signed = client.sign(
-    pdf, name="Ada Lovelace", reason="Approved", signing_time=datetime.now(UTC),
-    level="B-LTA", certify=2, visible={"page": 1, "rect": (72, 72, 272, 132)},
+    pdf,
+    name="Ada Lovelace",
+    reason="Approved",
+    signing_time=datetime.now(UTC),
+    level="B-LTA",
+    certify=2,
+    visible={"page": 1, "rect": (72, 72, 272, 132)},
 )
 report = client.validate_signatures(signed, trust_anchors=open("root.pem").read())
 assert report["valid"], report["signatures"]
-protected = client.encrypt(pdf, owner_password="owner", user_password="reader", permissions=["print"])
+protected = client.encrypt(
+    pdf, owner_password="owner", user_password="reader", permissions=["print"]
+)
 ```
 
 Each signature is an incremental revision, so a signed PDF can be signed again. Levels above

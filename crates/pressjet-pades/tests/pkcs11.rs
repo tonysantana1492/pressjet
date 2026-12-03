@@ -1,6 +1,7 @@
 //! Signing with a key generated inside a PKCS#11 token. Runs when `PRESSJET_PKCS11_MODULE`
 //! names a module with an initialized token, as `scripts/check-pkcs11.sh` sets up with SoftHSM2:
 //! `PRESSJET_PKCS11_TOKEN` (label) and `PRESSJET_PKCS11_PIN` (user PIN).
+#![cfg(feature = "pkcs11")]
 
 use cryptoki::context::{CInitializeArgs, CInitializeFlags, Pkcs11};
 use cryptoki::mechanism::Mechanism;
