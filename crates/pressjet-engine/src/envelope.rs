@@ -55,8 +55,8 @@ pub use model::{
 pub use prepare::{FieldInput, Prepared, TemplateInput, prepare_pdf, prepare_template};
 pub use rules::{
     CONSENT, CONSENT_VERSION, ClientFacts, DEFAULT_LIFETIME_DAYS, Decided, DecisionContext,
-    DecisionImages, DecisionInput, MAX_VOID_REASON_CHARS, PriorAcceptance, View, check_decision,
-    check_recipients, decide, open, revoke, view, void,
+    DecisionImages, DecisionInput, MAX_USER_AGENT_BYTES, MAX_VOID_REASON_CHARS, PriorAcceptance,
+    View, check_decision, check_recipients, decide, open, reported_user_agent, revoke, view, void,
 };
 
 #[cfg(test)]

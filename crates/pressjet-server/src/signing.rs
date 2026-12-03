@@ -306,4 +306,16 @@ mod tests {
         );
         assert_eq!(envelope::CONSENT_VERSION, "pressjet-en-v1");
     }
+
+    /// The pilot's envelopes default to the module's lifetime, through `schema.sql`'s column
+    /// default rather than the module's `open`: the two must stay equal.
+    #[test]
+    fn the_default_lifetime_is_the_one_the_schema_applies() {
+        assert_eq!(envelope::DEFAULT_LIFETIME_DAYS, 7);
+        let default = format!(
+            "expires_at timestamptz NOT NULL DEFAULT (clock_timestamp() + interval '{} days')",
+            envelope::DEFAULT_LIFETIME_DAYS
+        );
+        assert!(include_str!("signing/schema.sql").contains(&default));
+    }
 }

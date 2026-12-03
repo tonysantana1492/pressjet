@@ -7,14 +7,14 @@ use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::Response;
 use pressjet_engine::SigningField;
 use pressjet_engine::envelope::{
-    Action, CONSENT, CONSENT_VERSION, DecisionContext, DecisionImages, DecisionInput,
+    self, Action, CONSENT, CONSENT_VERSION, DecisionContext, DecisionImages, DecisionInput,
     check_decision, check_recipients,
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
 
 use super::super::{App, database, digest, invitation, mail, new_id};
-use super::{Failure, InvitationOrigin, Result, attachment, project, read_body, token_sha};
+use super::{Failure, InvitationOrigin, Result, attachment, project, read_body, shared, token_sha};
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -36,7 +36,7 @@ pub async fn open(
     let (_, input): (_, Open) = read_body(&app, request).await?;
     // The count and email rules come before the revision lookup, and the role count after the
     // hash check, as the pilot always answered: one signer per recipient cannot mismatch here.
-    check_recipients(&input.recipients, input.recipients.len())?;
+    check_recipients(&input.recipients, input.recipients.len()).map_err(shared)?;
     let mut connection = app.db.get().await?;
     let tx = connection.transaction().await?;
     let revision = tx
@@ -53,7 +53,7 @@ pub async fn open(
     let fields = stored_fields(revision.get(1))?;
     let roles: Vec<_> =
         fields.chunk_by(|a, b| a.role == b.role).map(|group| &group[0].role).collect();
-    check_recipients(&input.recipients, roles.len())?;
+    check_recipients(&input.recipients, roles.len()).map_err(shared)?;
     let envelope = if let Some(row) = tx
         .query_opt(
             "SELECT id FROM signing_envelopes WHERE project = $1 AND revision_id = $2",
@@ -250,12 +250,13 @@ fn client_ip(
     value.parse().ok().map(|ip| (ip, "trusted-proxy"))
 }
 
+/// The `User-Agent` header a receipt records: none when the header is missing or not visible
+/// ASCII, otherwise the module's rule.
 fn reported_user_agent(headers: &HeaderMap) -> Option<&str> {
     headers
         .get(header::USER_AGENT)
         .and_then(|value| value.to_str().ok())
-        .map(str::trim)
-        .filter(|value| !value.is_empty() && value.len() <= 512)
+        .and_then(envelope::reported_user_agent)
 }
 
 pub async fn decide(
@@ -330,7 +331,7 @@ pub async fn decide(
         prior_acceptance_id: prior,
     };
     let images = DecisionImages::default();
-    check_decision(&context, &input, &images)?;
+    check_decision(&context, &input, &images).map_err(shared)?;
     let existing: &str = participant.get(0);
     let now = tx.query_one(
         "SELECT to_char(moment AT TIME ZONE 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"'), moment < expires_at
@@ -493,6 +494,12 @@ mod tests {
         headers.insert(header::USER_AGENT, HeaderValue::from_static(" "));
         assert_eq!(reported_user_agent(&headers), None);
         headers.insert(header::USER_AGENT, HeaderValue::from_str(&"a".repeat(513)).unwrap());
+        assert_eq!(reported_user_agent(&headers), None);
+        let longest = "a".repeat(envelope::MAX_USER_AGENT_BYTES);
+        headers
+            .insert(header::USER_AGENT, HeaderValue::from_str(&format!("\t{longest} ")).unwrap());
+        assert_eq!(reported_user_agent(&headers), Some(longest.as_str()));
+        headers.insert(header::USER_AGENT, HeaderValue::from_bytes(b"caf\xc3\xa9").unwrap());
         assert_eq!(reported_user_agent(&headers), None);
         headers.insert(header::USER_AGENT, HeaderValue::from_static("Mozilla/5.0 TestBrowser/1"));
         assert_eq!(reported_user_agent(&headers), Some("Mozilla/5.0 TestBrowser/1"));

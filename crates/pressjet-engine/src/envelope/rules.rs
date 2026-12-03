@@ -87,9 +87,6 @@ pub fn open(
     keys: &KeyRing,
 ) -> Result<Transition, EnvelopeError> {
     check_revision(revision, keys)?;
-    if !(1..=MAX_SIGNING_PARTICIPANTS).contains(&recipients.len()) {
-        return Err(EnvelopeError::SignerCountInvalid);
-    }
     let roles = roles_of(&revision.fields);
     check_recipients(recipients, roles.len())?;
     let default = now.plus_days(DEFAULT_LIFETIME_DAYS).ok_or(EnvelopeError::ExpiryInvalid)?;
@@ -270,7 +267,8 @@ pub fn void(
 }
 
 const DECISION_DOMAIN: &[u8] = b"pressjet-signing-decision-v1\0";
-const MAX_USER_AGENT_BYTES: usize = 512;
+/// The longest user agent a receipt records, in bytes after trimming.
+pub const MAX_USER_AGENT_BYTES: usize = 512;
 const MAX_INITIALS_CHARS: usize = 12;
 
 /// What the signer sent. Optional members that are absent are left out of the request hash.
@@ -324,9 +322,10 @@ pub(crate) fn request_sha256(input: &DecisionInput, images: &DecisionImages<'_>)
     sha256_hex(&bytes)
 }
 
-/// The user agent the pilot would record: trimmed, 1 to 512 bytes, and only the visible ASCII
-/// and tabs an HTTP header value carries (`HeaderValue::to_str`). Anything else is left out.
-fn reported_user_agent(agent: &str) -> Option<&str> {
+/// The user agent a receipt records: trimmed, 1 to [`MAX_USER_AGENT_BYTES`] bytes, and only the
+/// visible ASCII and tabs an HTTP header value carries (`HeaderValue::to_str`). Anything else is
+/// left out. The pilot applies it to its `User-Agent` header.
+pub fn reported_user_agent(agent: &str) -> Option<&str> {
     let agent = agent.trim();
     let visible = agent.bytes().all(|byte| matches!(byte, b'\t' | 0x20..=0x7e));
     (visible && !agent.is_empty() && agent.len() <= MAX_USER_AGENT_BYTES).then_some(agent)
@@ -371,9 +370,9 @@ fn drawn_name_valid(name: &str) -> bool {
     name == name.trim() && !name.is_empty() && name.chars().count() <= 64 && plain_text(name)
 }
 
-/// Checks what an acceptance carries against the signer's boxes. The boxes are checked in
-/// document order, so when the name and the initials are both refused, the signer's first
-/// refused box names the error, as the pilot always answered.
+/// Checks what an acceptance carries against the signer's boxes. The boxes are checked in the
+/// order of the signer's boxes in the revision, so when the name and the initials are both
+/// refused, the signer's first refused box names the error, as the pilot always answered.
 fn check_acceptance(
     fields: &[&SigningField],
     input: &DecisionInput,
@@ -403,8 +402,8 @@ fn check_acceptance(
         }
     }
     // The no-signature-box branch is unreachable for prepared revisions and is kept only for
-    // equivalence. A signer without a signature box still gives a name; one without initials boxes sends no
-    // initials, as text or as an image.
+    // equivalence. A signer without a signature box still gives a name; one without initials
+    // boxes sends no initials, as text or as an image.
     let has = |mark: SigningMark| fields.iter().any(|field| field.mark == mark);
     if !has(SigningMark::Signature) {
         let named = match images.signature {
@@ -432,8 +431,11 @@ fn check_acceptance(
 pub struct DecisionContext<'a> {
     /// Every field of the revision; the signer's own are those with `role == role`.
     pub fields: &'a [SigningField],
+    /// The signer's role, which picks the signer's own fields out of `fields`.
     pub role: &'a str,
+    /// The id of the revision the envelope was opened on; the decision must name it.
     pub revision_id: &'a str,
+    /// The SHA-256 (lowercase hex) of that revision's PDF; the decision must name it.
     pub pdf_sha256: &'a str,
     /// The signer's position, counting from 0.
     pub position: usize,
@@ -444,8 +446,8 @@ pub struct DecisionContext<'a> {
 /// The decision rules of `decide`, in this order: `revision_hash_mismatch`,
 /// `waiting_for_previous_signer`, `prior_acceptance_changed`, then for an acceptance
 /// `signature_name_invalid` or `signature_initials_invalid` (from the signer's first refused box,
-/// in document order), `signature_image_invalid` and `consent_required`, or for a decline
-/// `decline_has_signature_values`.
+/// in the order of the signer's boxes in the revision), `signature_image_invalid` and
+/// `consent_required`, or for a decline `decline_has_signature_values`.
 ///
 /// It does not look up the token, answer an identical repeat or check the status, the expiry
 /// and the clock: those depend on the caller's storage. A signer with no fields of their own is

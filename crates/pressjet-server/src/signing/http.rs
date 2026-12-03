@@ -54,13 +54,12 @@ impl IntoResponse for Failure {
     }
 }
 
-/// The refusals of `check_recipients` / `check_decision`, answered with the module's code, status and details.
-impl From<EnvelopeError> for Failure {
-    fn from(error: EnvelopeError) -> Self {
-        let status =
-            StatusCode::from_u16(error.http_status()).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
-        Self(status, error.code(), error.details().unwrap_or(Value::Null))
-    }
+/// A refusal of the shared checks (`check_recipients`, `check_decision`), answered with the
+/// module's code, status and details.
+fn shared(error: EnvelopeError) -> Failure {
+    let status =
+        StatusCode::from_u16(error.http_status()).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
+    Failure(status, error.code(), error.details().unwrap_or(Value::Null))
 }
 
 impl From<tokio_postgres::Error> for Failure {
