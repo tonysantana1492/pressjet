@@ -87,7 +87,8 @@ def html_invoice(rows, logo=None):
 
 
 def frame(name):
-    """One job frame: operation, limits, no verification scope, body, no attachments, no trailer."""
+    """One job frame: operation, limits, no verification scope, the anonymous cache scope, body,
+    no attachments, no trailer."""
     kind, _, size = name.rpartition("-")
     if kind == "invoice":
         operation, body = GENERATE, invoice(int(size))
@@ -100,7 +101,7 @@ def frame(name):
     else:
         raise SystemExit(f"no job frames for {name}")
     data = json.dumps(body, separators=(",", ":")).encode()
-    return (struct.pack("<BQQQQB8sI", operation, *LIMITS, 0, bytes(8), len(data)) + data
+    return (struct.pack("<BQQQQB8s8sI", operation, *LIMITS, 0, bytes(8), bytes(8), len(data)) + data
             + struct.pack("<I", 0) + b"\0")
 
 

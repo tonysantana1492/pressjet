@@ -1,8 +1,8 @@
 //! Embedded images: PNG and JPEG only, measured before they are decoded, within a pixel budget.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::io::Cursor;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use base64::Engine;
 use base64::alphabet::STANDARD;
@@ -13,6 +13,7 @@ use image::{ImageDecoder, ImageFormat, ImageReader};
 use krilla::geom::{Size, Transform};
 use krilla::image::Image;
 use serde_json::Value;
+use sha2::{Digest, Sha256};
 
 /// Immutable compressed images supplied separately from a native layout.
 pub type ImageAssets = HashMap<String, Arc<Vec<u8>>>;
@@ -114,7 +115,10 @@ impl PixelBudget {
     }
 
     /// Reads the format and size from the header, charges the budget, and prepares the image for
-    /// embedding. The pixels themselves are decoded only when the PDF is written.
+    /// embedding. Preparing decodes the pixels here, while the tree is built (`tree::build`), and
+    /// recompresses them for the PDF; a picture prepared before from the same bytes, in the same
+    /// cache scope and with the same interpolation, is reused instead (see [`IMAGES`]). The header
+    /// checks and the budget charge run on every call, reused or not.
     pub fn admit(&mut self, bytes: Vec<u8>) -> Result<Arc<Picture>, String> {
         self.admit_shared(Arc::new(bytes))
     }
@@ -138,12 +142,29 @@ impl PixelBudget {
             _ => Orientation::NoTransforms,
         };
 
+        let pixels = u64::from(stored_width) * u64::from(stored_height);
+        let cost = retained_bound(format, &mut decoder, bytes.len(), pixels)
+            .filter(|cost| *cost <= LARGEST_CACHED_IMAGE);
+
         drop(decoder);
 
-        let pixels = u64::from(stored_width) * u64::from(stored_height);
         self.charge(pixels)?;
 
+        let key = cost.map(|_| {
+            let digest: [u8; 32] = Sha256::digest(bytes.as_slice()).into();
+            (crate::cache_scope::current(), digest, self.interpolate)
+        });
+
+        if let Some(key) = &key
+            && let Some(picture) = IMAGES.lock().ok().and_then(|mut cache| cache.get(key))
+        {
+            return Ok(picture);
+        }
+
         let data: Arc<dyn AsRef<[u8]> + Send + Sync> = bytes;
+
+        #[cfg(test)]
+        tests::DECODES.with(|decodes| decodes.set(decodes.get() + 1));
 
         let image = match format {
             ImageFormat::Png => Image::from_png(data.into(), self.interpolate),
@@ -164,13 +185,21 @@ impl PixelBudget {
         let (width, height) =
             if turned { (stored_height, stored_width) } else { (stored_width, stored_height) };
 
-        Ok(Arc::new(Picture {
+        let picture = Arc::new(Picture {
             image,
             width: width as f32,
             height: height as f32,
             orientation,
             pixels,
-        }))
+        });
+
+        if let (Some(key), Some(cost)) = (key, cost)
+            && let Ok(mut cache) = IMAGES.lock()
+        {
+            cache.insert(key, cost, picture.clone());
+        }
+
+        Ok(picture)
     }
 
     pub(crate) fn count_again(&mut self, picture: &Picture) -> Result<(), String> {
@@ -187,12 +216,275 @@ impl PixelBudget {
     }
 }
 
+/// The most entries [`IMAGES`] keeps.
+const CACHED_IMAGES: usize = 64;
+/// The most memory [`IMAGES`] keeps, in charged bytes (see [`retained_bound`]).
+const CACHED_IMAGE_BYTES: usize = 32 << 20;
+/// Pictures charged more than this are prepared for each document and never cached.
+const LARGEST_CACHED_IMAGE: usize = 4 << 20;
+/// Charged per entry for the picture's own structures, beyond its pixel data and profile.
+const ENTRY_BYTES: usize = 1024;
+
+/// What a prepared picture keeps for as long as it stays cached, from its header alone: an upper
+/// bound, since krilla does not report it. A PNG keeps its pixels deflated, colour and alpha apart
+/// and without PNG's row filters, so it can keep more than the file but never more than the raw
+/// pixels plus deflate's stored-block overhead; the file itself is not kept. A JPEG keeps its file.
+/// Either keeps a copy of its colour profile. `None` when the profile cannot be read.
+fn retained_bound(
+    format: ImageFormat,
+    decoder: &mut impl ImageDecoder,
+    file_bytes: usize,
+    pixels: u64,
+) -> Option<usize> {
+    let profile = decoder.icc_profile().ok()?.map_or(0, |profile| profile.len());
+    let data = match format {
+        ImageFormat::Png => {
+            let raw = pixels.checked_mul(u64::from(decoder.color_type().bytes_per_pixel()))?;
+            // Two zlib streams (colour, alpha) of at most `raw` bytes in all, each with its header
+            // and checksum, and a 5-byte header for every stored block of at most 65 535 bytes.
+            usize::try_from(raw.checked_add(raw / 1024 + 64)?).ok()?
+        }
+        _ => file_bytes,
+    };
+
+    data.checked_add(profile)?.checked_add(ENTRY_BYTES)
+}
+
+/// A prepared picture by the cache scope of the render that prepared it (see
+/// [`crate::with_cache_scope`]), the digest of its file, and whether it interpolates.
+type ImageKey = ([u8; 8], [u8; 32], bool);
+
+/// Recently used pictures, least recently used first, evicted by count and by the bytes they are
+/// charged.
+struct ImageCache {
+    entries: VecDeque<(ImageKey, usize, Arc<Picture>)>,
+    bytes: usize,
+}
+
+impl ImageCache {
+    const fn new() -> ImageCache {
+        ImageCache { entries: VecDeque::new(), bytes: 0 }
+    }
+
+    fn get(&mut self, key: &ImageKey) -> Option<Arc<Picture>> {
+        let index = self.entries.iter().position(|(found, ..)| found == key)?;
+        let entry = self.entries.remove(index)?;
+        let picture = entry.2.clone();
+
+        self.entries.push_back(entry);
+        Some(picture)
+    }
+
+    /// Keeps `picture` unless it alone is charged more than [`LARGEST_CACHED_IMAGE`]. Dropping an
+    /// entry only releases the cache's reference: a document still using the picture keeps it.
+    fn insert(&mut self, key: ImageKey, cost: usize, picture: Arc<Picture>) {
+        if cost > LARGEST_CACHED_IMAGE || self.entries.iter().any(|(found, ..)| *found == key) {
+            return;
+        }
+
+        while self.entries.len() >= CACHED_IMAGES || self.bytes + cost > CACHED_IMAGE_BYTES {
+            let Some((_, evicted, _)) = self.entries.pop_front() else { break };
+            self.bytes -= evicted;
+        }
+
+        self.bytes += cost;
+        self.entries.push_back((key, cost, picture));
+    }
+}
+
+/// Pictures prepared in this process, so an image sent with every request (a logo) is decoded
+/// and recompressed once. Entries are kept apart per cache scope: a caller never finds a picture
+/// another caller prepared.
+static IMAGES: Mutex<ImageCache> = Mutex::new(ImageCache::new());
+
 #[cfg(test)]
 mod tests {
+    use std::cell::Cell;
+    use std::sync::{Arc, Mutex};
+
     use serde_json::json;
 
-    use super::decode_base64;
+    use super::{CACHED_IMAGE_BYTES, CACHED_IMAGES, IMAGES, LARGEST_CACHED_IMAGE, PixelBudget};
+    use super::{ImageFormat, decode_base64};
+    use crate::with_cache_scope;
     use base64::Engine;
+
+    thread_local! {
+        /// How many pictures this thread prepared from their pixels, cached ones included.
+        pub(super) static DECODES: Cell<usize> = const { Cell::new(0) };
+    }
+
+    /// Serialises the tests that fill or measure the process-wide image cache.
+    static CACHE_TESTS: Mutex<()> = Mutex::new(());
+
+    fn decodes() -> usize {
+        DECODES.with(Cell::get)
+    }
+
+    /// An RGB PNG of `width` by `height` made distinct by `seed`, solid apart from its first pixel.
+    fn png(width: u32, height: u32, seed: u32) -> Vec<u8> {
+        let mut image = image::RgbImage::from_pixel(width, height, image::Rgb([40, 90, 160]));
+        image.put_pixel(0, 0, image::Rgb([seed as u8, (seed >> 8) as u8, (seed >> 16) as u8]));
+        let mut bytes = std::io::Cursor::new(Vec::new());
+        image.write_to(&mut bytes, ImageFormat::Png).expect("a PNG");
+        bytes.into_inner()
+    }
+
+    /// The logo of the `invoice-logo-png` benchmark case: a 200x80 RGBA gradient.
+    fn logo() -> Vec<u8> {
+        let image = image::RgbaImage::from_fn(200, 80, |x, y| {
+            image::Rgba([(x * 255 / 199) as u8, (y * 255 / 79) as u8, ((x + y) % 256) as u8, 255])
+        });
+        let mut bytes = std::io::Cursor::new(Vec::new());
+        image.write_to(&mut bytes, ImageFormat::Png).expect("a PNG");
+        bytes.into_inner()
+    }
+
+    fn charged(bytes: &[u8]) -> usize {
+        let reader =
+            image::ImageReader::new(std::io::Cursor::new(bytes)).with_guessed_format().unwrap();
+        let format = reader.format().unwrap();
+        let mut decoder = reader.into_decoder().unwrap();
+        let (width, height) = image::ImageDecoder::dimensions(&decoder);
+        let pixels = u64::from(width) * u64::from(height);
+        super::retained_bound(format, &mut decoder, bytes.len(), pixels).unwrap()
+    }
+
+    #[test]
+    fn the_same_png_is_decoded_once_across_documents() {
+        let _serial = CACHE_TESTS.lock().unwrap_or_else(|e| e.into_inner());
+        let bytes = logo();
+        with_cache_scope(*b"decode-1", || {
+            let before = decodes();
+            let first = PixelBudget::new(1 << 20).admit(bytes.clone()).unwrap();
+            let second = PixelBudget::new(1 << 20).admit(bytes.clone()).unwrap();
+            assert_eq!(decodes() - before, 1, "the second document reuses the picture");
+            assert!(Arc::ptr_eq(&first, &second));
+        });
+    }
+
+    #[test]
+    fn a_cached_picture_still_counts_toward_each_documents_pixel_budget() {
+        let _serial = CACHE_TESTS.lock().unwrap_or_else(|e| e.into_inner());
+        let bytes = logo();
+        with_cache_scope(*b"budget-1", || {
+            PixelBudget::new(1 << 20).admit(bytes.clone()).unwrap();
+            let before = decodes();
+            let mut budget = PixelBudget::new(200 * 80 + 100);
+            budget.admit(bytes.clone()).unwrap();
+            assert_eq!(
+                budget.admit(bytes.clone()).err().as_deref(),
+                Some("Image pixel budget exceeded")
+            );
+            assert_eq!(
+                PixelBudget::new(200 * 80 - 1).admit(bytes.clone()).err().as_deref(),
+                Some("Image pixel budget exceeded")
+            );
+            assert_eq!(decodes(), before, "every refusal was a cache hit");
+        });
+    }
+
+    #[test]
+    fn interpolation_is_part_of_the_key() {
+        let _serial = CACHE_TESTS.lock().unwrap_or_else(|e| e.into_inner());
+        let bytes = png(16, 16, 7);
+        with_cache_scope(*b"interp-1", || {
+            let before = decodes();
+            let smooth = PixelBudget::new(1 << 20).admit(bytes.clone()).unwrap();
+            let mut exact = PixelBudget::new(1 << 20);
+            exact.disable_interpolation();
+            let crisp = exact.admit(bytes.clone()).unwrap();
+            assert_eq!(decodes() - before, 2);
+            assert!(!Arc::ptr_eq(&smooth, &crisp));
+            let again = PixelBudget::new(1 << 20).admit(bytes.clone()).unwrap();
+            assert!(Arc::ptr_eq(&smooth, &again));
+        });
+    }
+
+    #[test]
+    fn a_picture_cached_in_one_scope_is_prepared_again_in_another() {
+        let _serial = CACHE_TESTS.lock().unwrap_or_else(|e| e.into_inner());
+        let bytes = png(16, 16, 8);
+        let before = decodes();
+        let first =
+            with_cache_scope(*b"tenant-a", || PixelBudget::new(1 << 20).admit(bytes.clone()));
+        let other =
+            with_cache_scope(*b"tenant-b", || PixelBudget::new(1 << 20).admit(bytes.clone()));
+        let again =
+            with_cache_scope(*b"tenant-a", || PixelBudget::new(1 << 20).admit(bytes.clone()));
+        assert_eq!(decodes() - before, 2, "one preparation per scope");
+        assert!(!Arc::ptr_eq(first.as_ref().unwrap(), other.as_ref().unwrap()));
+        assert!(Arc::ptr_eq(first.as_ref().unwrap(), again.as_ref().unwrap()));
+    }
+
+    #[test]
+    fn the_cache_never_exceeds_its_byte_cap() {
+        let _serial = CACHE_TESTS.lock().unwrap_or_else(|e| e.into_inner());
+        // About 2.9 MiB charged each: 14 of them are more than the cap.
+        assert!(charged(&png(1000, 1000, 0)) * 14 > CACHED_IMAGE_BYTES);
+        with_cache_scope(*b"bytecap1", || {
+            let mut held = Vec::new();
+            for seed in 0..14 {
+                held.push(PixelBudget::new(u64::MAX).admit(png(1000, 1000, seed)).unwrap());
+                let cache = IMAGES.lock().unwrap();
+                assert!(cache.bytes <= CACHED_IMAGE_BYTES, "after image {seed}");
+                assert!(cache.entries.len() <= CACHED_IMAGES);
+            }
+
+            // The newest picture is kept, the oldest was evicted while still in use.
+            let before = decodes();
+            PixelBudget::new(u64::MAX).admit(png(1000, 1000, 13)).unwrap();
+            assert_eq!(decodes(), before);
+            PixelBudget::new(u64::MAX).admit(png(1000, 1000, 0)).unwrap();
+            assert_eq!(decodes(), before + 1);
+            assert_eq!(held[0].image.size(), (1000, 1000));
+        });
+    }
+
+    #[test]
+    fn a_picture_charged_over_the_entry_limit_is_used_but_not_cached() {
+        let _serial = CACHE_TESTS.lock().unwrap_or_else(|e| e.into_inner());
+        // 1200x1200 RGB: 4.1 MiB of raw pixels, from a file of a few KiB.
+        let bytes = png(1200, 1200, 1);
+        assert!(bytes.len() < 64 * 1024);
+        assert!(charged(&bytes) > LARGEST_CACHED_IMAGE);
+        with_cache_scope(*b"largest1", || {
+            let before = decodes();
+            PixelBudget::new(u64::MAX).admit(bytes.clone()).unwrap();
+            PixelBudget::new(u64::MAX).admit(bytes.clone()).unwrap();
+            assert_eq!(decodes() - before, 2);
+        });
+    }
+
+    /// The charge must cover what a cached picture keeps. krilla embeds the recompressed pixels
+    /// unchanged, so the image and soft-mask streams of a PDF are what the picture holds.
+    #[test]
+    fn the_charge_covers_what_a_prepared_png_keeps() {
+        for bytes in [logo(), png(300, 200, 3)] {
+            let src = base64::engine::general_purpose::STANDARD.encode(&bytes);
+            let root = json!({"type":"document","properties":{},"children":[
+                {"type":"page","properties":{},"children":[
+                    {"type":"image","properties":{"src":src},"children":[]}
+                ]}
+            ]});
+            let pdf = crate::layout::generate(Some(&root), None, &crate::Limits::default())
+                .expect("a PDF");
+            let document = lopdf::Document::load_mem(&pdf).expect("a readable PDF");
+            let kept: usize = document
+                .objects
+                .values()
+                .filter_map(|object| object.as_stream().ok())
+                .filter(|stream| {
+                    stream.dict.get(b"Subtype").and_then(|kind| kind.as_name()).ok()
+                        == Some(b"Image".as_slice())
+                })
+                .map(|stream| stream.content.len())
+                .sum();
+            assert!(kept > 0);
+            assert!(kept <= charged(&bytes), "{kept} kept, {} charged", charged(&bytes));
+            eprintln!("file {} bytes, kept {kept} bytes, charged {}", bytes.len(), charged(&bytes));
+        }
+    }
 
     #[test]
     fn unsupported_image_types_are_refused_before_decoder_setup() {

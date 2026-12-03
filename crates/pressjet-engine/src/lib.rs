@@ -20,6 +20,7 @@
 
 mod acroform;
 mod barcode;
+mod cache_scope;
 mod dates;
 mod der;
 #[cfg(test)]
@@ -74,6 +75,8 @@ pub use template::{expand_template, template_text_fields, validate_template};
 /// The version of the request body format this engine reads (the `version` field).
 pub const PROTOCOL_VERSION: u32 = 1;
 
+/// Keeps the process-wide caches of one caller apart from those of another.
+pub use cache_scope::with_cache_scope;
 /// The font families every document may name in `fontFamily`: the embedded ones, then those
 /// installed with [`install_fonts`]. A request may add its own with `fonts`.
 pub use fonts::{FontCatalog, font_families, install_fonts};

@@ -1,7 +1,8 @@
 //! The frames exchanged between the HTTP process and a worker process over its standard streams.
 //!
 //! A job frame carries the operation, the limits, the key scope its verification codes are signed
-//! for (if any), the request body, the signing identity for the jobs that sign (`/v1/sign`, the
+//! for (if any), the cache scope that keeps the worker's cached fonts and images of one API key
+//! apart from those of another, the request body, the signing identity for the jobs that sign (`/v1/sign`, the
 //! pilot's seal and envelope signing), and the raw key-ring JSON for envelope signing jobs only.
 //! A result frame carries a status byte and the output or the failure reason; the status says
 //! which kind of failure it was.
@@ -33,6 +34,9 @@ pub struct Job {
     pub limits: Limits,
     /// The key scope the job's verification codes are signed for; `None` leaves them unsigned.
     pub verification: Option<[u8; 8]>,
+    /// The scope of the worker's caches for this job: the first 8 bytes of the digest of the
+    /// key's credential, sent for every key whether or not it may sign verification codes.
+    pub cache_scope: [u8; 8],
     pub body: Vec<u8>,
     pub images: BTreeMap<String, Vec<u8>>,
     pub signer: Option<FrameSigner>,
@@ -68,6 +72,7 @@ pub fn encode_job_header(
     operation: Operation,
     limits: &Limits,
     verification: Option<[u8; 8]>,
+    cache_scope: [u8; 8],
     body_length: usize,
     mcp: bool,
 ) -> Vec<u8> {
@@ -80,6 +85,7 @@ pub fn encode_job_header(
     frame.extend_from_slice(&(limits.maximum_response_bytes as u64).to_le_bytes());
     frame.push(u8::from(verification.is_some()));
     frame.extend_from_slice(&verification.unwrap_or_default());
+    frame.extend_from_slice(&cache_scope);
     frame.extend_from_slice(&(body_length as u32).to_le_bytes());
 
     frame
@@ -192,6 +198,9 @@ pub fn read_job(source: &mut impl Read) -> io::Result<Option<Job>> {
     source.read_exact(&mut scope)?;
 
     let verification = signed.then_some(scope);
+    let mut cache_scope = [0u8; 8];
+
+    source.read_exact(&mut cache_scope)?;
 
     let body = read_bytes(source)?;
     let count = read_u32(source)? as usize;
@@ -253,7 +262,7 @@ pub fn read_job(source: &mut impl Read) -> io::Result<Option<Job>> {
         None
     };
 
-    Ok(Some(Job { mcp, operation, limits, verification, body, images, signer, keys }))
+    Ok(Some(Job { mcp, operation, limits, verification, cache_scope, body, images, signer, keys }))
 }
 
 pub fn write_result(target: &mut impl Write, result: &Result<Vec<u8>, Error>) -> io::Result<()> {
@@ -279,9 +288,10 @@ pub fn write_result(target: &mut impl Write, result: &Result<Vec<u8>, Error>) ->
 mod tests {
     use super::*;
 
-    fn round_trip(verification: Option<[u8; 8]>) -> Job {
+    fn round_trip(verification: Option<[u8; 8]>, cache_scope: [u8; 8]) -> Job {
         let limits = Limits::default();
-        let mut frame = encode_job_header(Operation::Generate, &limits, verification, 2, false);
+        let mut frame =
+            encode_job_header(Operation::Generate, &limits, verification, cache_scope, 2, false);
 
         frame.extend_from_slice(b"{}");
         frame.extend_from_slice(&0u32.to_le_bytes());
@@ -292,13 +302,23 @@ mod tests {
 
     #[test]
     fn a_job_frame_carries_its_verification_scope() {
-        assert_eq!(round_trip(Some(*b"tenant-a")).verification, Some(*b"tenant-a"));
-        assert_eq!(round_trip(None).verification, None);
-        assert_eq!(round_trip(None).body, b"{}");
+        assert_eq!(round_trip(Some(*b"tenant-a"), *b"tenant-a").verification, Some(*b"tenant-a"));
+        assert_eq!(round_trip(None, *b"tenant-a").verification, None);
+        assert_eq!(round_trip(None, *b"tenant-a").body, b"{}");
+    }
+
+    #[test]
+    fn a_job_frame_carries_its_cache_scope_apart_from_the_verification_scope() {
+        let signing = round_trip(Some(*b"verifier"), *b"cache-aa");
+        assert_eq!((signing.verification, signing.cache_scope), (Some(*b"verifier"), *b"cache-aa"));
+
+        let unsigned = round_trip(None, *b"cache-bb");
+        assert_eq!((unsigned.verification, unsigned.cache_scope), (None, *b"cache-bb"));
+        assert_eq!(unsigned.body, b"{}");
     }
 
     fn frame(operation: Operation, keys: Option<&[u8]>) -> Vec<u8> {
-        let mut frame = encode_job_header(operation, &Limits::default(), None, 2, false);
+        let mut frame = encode_job_header(operation, &Limits::default(), None, [0; 8], 2, false);
         frame.extend_from_slice(b"{}");
         frame.extend_from_slice(&0u32.to_le_bytes());
         frame.extend_from_slice(&encode_job_trailer(None, keys));

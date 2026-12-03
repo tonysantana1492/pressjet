@@ -45,6 +45,9 @@ All notable changes are listed here. The format follows
 
 ### Changed
 
+- Decoded images are reused across documents rendered by the same API key; request fonts and
+  images cached in a worker are kept apart per API key. `pressjet_engine` adds
+  `with_cache_scope`, which keeps the process-wide caches of one caller apart from another's.
 - Base images of the local console, the benchmark containers and the Vercel demo are pinned by digest.
 - The TypeScript and Python SDKs make `signingTime` optional and the Go SDK omits a zero
   `SigningTime`, so the server's clock is used.

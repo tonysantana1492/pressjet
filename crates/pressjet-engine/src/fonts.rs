@@ -609,8 +609,9 @@ const CACHED_FACES: usize = 64;
 /// The most memory the request-font cache keeps, in charged bytes (see [`face_cost`]).
 const CACHED_FACE_BYTES: usize = 48 << 20;
 
-/// A face by the digest of its bytes and the family, weight and style it is registered under.
-type FaceKey = ([u8; 32], u16, u32, bool);
+/// A face by the cache scope of the render that loaded it (see [`crate::with_cache_scope`]), the
+/// digest of its bytes, and the family, weight and style it is registered under.
+type FaceKey = ([u8; 8], [u8; 32], u16, u32, bool);
 
 /// What a cached face holds for as long as it stays cached: the font file once (the parsed face
 /// and the PDF font borrow it rather than copy it) plus the most shaping data the shaper can
@@ -883,6 +884,7 @@ impl FaceCache {
 static CACHE: Mutex<FaceCache> = Mutex::new(FaceCache::new());
 
 /// Parsed faces by the digest of their bytes, so a font sent with every request is read once.
+/// Entries are kept apart per cache scope: a caller never finds a face another caller loaded.
 fn cached_face(
     data: &Arc<[u8]>,
     layout_bytes: usize,
@@ -891,7 +893,7 @@ fn cached_face(
     italic: bool,
 ) -> Result<Arc<Face>, String> {
     let digest: [u8; 32] = Sha256::digest(data.as_ref()).into();
-    let key = (digest, family.0, weight.to_bits(), italic);
+    let key = (crate::cache_scope::current(), digest, family.0, weight.to_bits(), italic);
     let mut cache = CACHE.lock().map_err(|_| "font cache unavailable")?;
 
     if let Some(found) = cache.get(&key) {
@@ -1103,7 +1105,9 @@ mod tests {
     }
 
     fn is_cached(data: &[u8], family: Family) -> bool {
-        let key: FaceKey = (sha2::Sha256::digest(data).into(), family.0, 400.0f32.to_bits(), false);
+        let scope = crate::cache_scope::current();
+        let digest = sha2::Sha256::digest(data).into();
+        let key: FaceKey = (scope, digest, family.0, 400.0f32.to_bits(), false);
         CACHE.lock().unwrap().get(&key).is_some()
     }
 
@@ -1155,6 +1159,21 @@ mod tests {
         };
         let fresh = super::Face::load(data.clone(), Family(7), 400.0, false, None).unwrap();
         assert_eq!(glyphs(&second), glyphs(&fresh));
+    }
+
+    #[test]
+    fn a_face_cached_in_one_scope_is_loaded_again_in_another() {
+        let _serial = CACHE_TESTS.lock().unwrap_or_else(|e| e.into_inner());
+        let data = padded_font(3000, 1 << 20);
+        let load = || cached_face(&data, charged(&data), Family(7), 400.0, false).unwrap();
+        let first = crate::with_cache_scope(*b"tenant-a", load);
+        let again = crate::with_cache_scope(*b"tenant-a", load);
+        assert!(Arc::ptr_eq(&first, &again), "the same scope finds its face");
+
+        assert!(!crate::with_cache_scope(*b"tenant-b", || is_cached(&data, Family(7))));
+        let other = crate::with_cache_scope(*b"tenant-b", load);
+        assert!(!Arc::ptr_eq(&first, &other), "another scope loads its own face");
+        assert!(crate::with_cache_scope(*b"tenant-b", || is_cached(&data, Family(7))));
     }
 
     fn with_gpos(font: &[u8], gpos: &[u8]) -> Vec<u8> {

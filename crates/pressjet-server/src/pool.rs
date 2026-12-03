@@ -323,6 +323,19 @@ fn job_secrets(
 
 type Key = [u8; 32];
 
+/// The scopes a job runs under: the worker's cache scope, sent for every caller, and the
+/// verification scope, sent only for callers that may sign verification codes.
+type Scopes = ([u8; 8], Option<[u8; 8]>);
+
+/// The worker cache scope of a caller: the first 8 bytes of its credential digest. Without
+/// authentication every caller is the anonymous key, whose digest is fixed.
+fn cache_scope(scope: &[u8; 32]) -> [u8; 8] {
+    let mut prefix = [0; 8];
+
+    prefix.copy_from_slice(&scope[..8]);
+    prefix
+}
+
 struct CacheEntry {
     bytes: Bytes,
     expires_at: Instant,
@@ -769,7 +782,8 @@ impl Pool {
 
     /// Runs a job as [`Pool::submit`] does, for `tenant`, and says how its answer was produced.
     /// Verification codes the job stamps are signed for `verification` (a key scope), or left
-    /// unsigned when it is `None`.
+    /// unsigned when it is `None`. The worker caches the job's fonts and images under the first
+    /// 8 bytes of `scope`, so no other caller's job finds them.
     pub async fn submit_served(
         &self,
         operation: Operation,
@@ -837,12 +851,12 @@ impl Pool {
                 let pool = self.clone();
 
                 let queued_at = Instant::now();
+                let scopes = (cache_scope(scope), verification);
                 tokio::spawn(async move {
                     // Held until the job ends even if the caller leaves. A caller that shares its
                     // admission with the answer keeps it until the client has the answer.
                     let _admission = admission;
-                    let outcome =
-                        pool.run(operation, verification, tenant, payload, queued_at).await;
+                    let outcome = pool.run(operation, scopes, tenant, payload, queued_at).await;
                     let mut state = pool.shared.state.lock().expect("pool state");
 
                     state.pending.remove(&key);
@@ -873,7 +887,7 @@ impl Pool {
     async fn run(
         &self,
         operation: Operation,
-        verification: Option<[u8; 8]>,
+        scopes: Scopes,
         tenant: Tenant,
         payload: Payload,
         queued_at: Instant,
@@ -917,7 +931,7 @@ impl Pool {
                 Ok(crate::html::Output::Layout(layout)) => {
                     self.run_on_worker(
                         Operation::Generate,
-                        verification,
+                        scopes,
                         &layout,
                         &BTreeMap::new(),
                         false,
@@ -932,7 +946,7 @@ impl Pool {
         } else {
             self.run_on_worker(
                 operation,
-                verification,
+                scopes,
                 &payload.body,
                 &payload.images,
                 payload.format == Format::Mcp,
@@ -961,7 +975,7 @@ impl Pool {
     async fn run_on_worker(
         &self,
         operation: Operation,
-        verification: Option<[u8; 8]>,
+        (cache_scope, verification): Scopes,
         body: &Bytes,
         images: &BTreeMap<String, Bytes>,
         mcp: bool,
@@ -981,7 +995,14 @@ impl Pool {
         let mut worker =
             shared.take_worker(after == AfterJob::KeepForKeyRing).map_err(|_| WORKER_FAILED)?;
 
-        let header = encode_job_header(operation, &config.limits, verification, body.len(), mcp);
+        let header = encode_job_header(
+            operation,
+            &config.limits,
+            verification,
+            cache_scope,
+            body.len(),
+            mcp,
+        );
         let trailer = encode_job_trailer(signer, keys);
 
         // An expired or broken worker is dropped, which kills its process; the next job starts one.
@@ -1136,6 +1157,77 @@ mod frame_tests {
             .unwrap();
         assert_eq!(&bytes[..], b"{}");
         served
+    }
+
+    /// Runs one job for `key` on a stand-in worker that keeps the job frame it reads, and returns
+    /// the job as the worker reads it.
+    async fn frame_sent_for(name: &str, key: &crate::keys::Key) -> crate::protocol::Job {
+        use std::os::unix::fs::PermissionsExt;
+
+        let directory =
+            std::env::temp_dir().join(format!("pressjet-pool-{name}-{}", std::process::id()));
+        std::fs::create_dir_all(&directory).unwrap();
+        let script = directory.join("worker");
+        let frame = directory.join("frame");
+        // A header of 54 bytes, the 2-byte body, no attachments (4 bytes) and the trailer byte.
+        std::fs::write(
+            &script,
+            format!(
+                "#!/bin/sh\nhead -c 61 > '{}'\nprintf '\\000\\002\\000\\000\\000{{}}'\nexec cat > /dev/null\n",
+                frame.display()
+            ),
+        )
+        .unwrap();
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let pool = Pool::with_executable(Arc::new(test_config(1, 1)), script);
+        let payload = Payload {
+            body: Bytes::from_static(b"{}"),
+            images: BTreeMap::new(),
+            format: Format::Json,
+            certify: false,
+        };
+        let tenant = Tenant::counted("test");
+        let scope = &key.cache_scope;
+        let (bytes, _) = pool
+            .submit_served(
+                Operation::Generate,
+                scope,
+                key.verification_scope(),
+                tenant,
+                payload,
+                (),
+            )
+            .await
+            .unwrap();
+        assert_eq!(&bytes[..], b"{}");
+        pool.close();
+
+        let job = crate::protocol::read_job(&mut std::fs::read(&frame).unwrap().as_slice());
+        std::fs::remove_dir_all(&directory).unwrap();
+        job.unwrap().expect("a job frame")
+    }
+
+    #[tokio::test]
+    async fn every_key_sends_its_cache_scope_and_only_signing_keys_a_verification_scope() {
+        let mut key = crate::keys::Key {
+            cache_scope: *b"cache-scope-of-one-api-key-here!",
+            id: "unsigned".into(),
+            kind: crate::keys::Kind::Secret,
+            operations: Operation::ALL.to_vec(),
+            allowed_origins: Vec::new(),
+            rate_limit: None,
+            maximum_concurrent: None,
+            sign_verification_codes: false,
+        };
+
+        let unsigned = frame_sent_for("scope-unsigned", &key).await;
+        assert_eq!(unsigned.cache_scope, *b"cache-sc");
+        assert_eq!(unsigned.verification, None);
+
+        key.sign_verification_codes = true;
+        let signed = frame_sent_for("scope-signed", &key).await;
+        assert_eq!(signed.cache_scope, *b"cache-sc");
+        assert_eq!(signed.verification, Some(*b"cache-sc"));
     }
 
     #[tokio::test]

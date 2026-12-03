@@ -223,8 +223,10 @@ pub fn run(heap_mb: Option<usize>) -> io::Result<()> {
     while let Some(job) = read_job(&mut input)? {
         let limit = job.limits.maximum_response_bytes;
 
-        // Verification codes are signed only for the key scope the server sent with the job.
-        let result = pressjet_engine::with_verification_scope(job.verification, || {
+        // Verification codes are signed only for the key scope the server sent with the job, and
+        // the fonts and images it caches are found again only by jobs of the same key.
+        let (cache_scope, verification) = (job.cache_scope, job.verification);
+        let render = || {
             if job.mcp {
                 crate::mcp::remote::run(
                     job.operation,
@@ -244,6 +246,9 @@ pub fn run(heap_mb: Option<usize>) -> io::Result<()> {
             } else {
                 run_job(job.operation, &job.body, &job.limits, job.signer.as_deref(), job.images)
             }
+        };
+        let result = pressjet_engine::with_cache_scope(cache_scope, || {
+            pressjet_engine::with_verification_scope(verification, render)
         })
         .and_then(|bytes| {
             if bytes.len() > limit {
