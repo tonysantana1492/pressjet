@@ -52,7 +52,9 @@ pub use model::{
     Action, Envelope, Final, PageSize, Participant, Receipt, Revision, RevisionSource,
     SCHEMA_VERSION, Seal, Status, Voided,
 };
-pub use prepare::{FieldInput, Prepared, TemplateInput, prepare_pdf, prepare_template};
+pub use prepare::{
+    FieldInput, MAX_PREPARED_PDF_BYTES, Prepared, TemplateInput, prepare_pdf, prepare_template,
+};
 pub use rules::{
     CONSENT, CONSENT_VERSION, ClientFacts, DEFAULT_LIFETIME_DAYS, Decided, DecisionContext,
     DecisionImages, DecisionInput, MAX_USER_AGENT_BYTES, MAX_VOID_REASON_CHARS, PriorAcceptance,

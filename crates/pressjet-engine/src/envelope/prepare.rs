@@ -14,6 +14,9 @@ use super::{
 use crate::layout::validate_signing_fields;
 use crate::limits::Limits;
 use crate::stamp::MAX_STAMP_PDF_BYTES;
+
+/// The largest prepared PDF, in bytes; a larger one is refused with `prepared_pdf_too_large`.
+pub const MAX_PREPARED_PDF_BYTES: usize = MAX_STAMP_PDF_BYTES;
 use crate::stamp::source::page_sizes;
 
 pub struct TemplateInput<'a> {
@@ -75,7 +78,7 @@ pub fn prepare_template(
         };
         return Err(EnvelopeError::LayoutInvalid(diagnostics));
     };
-    if pdf.len() > MAX_STAMP_PDF_BYTES {
+    if pdf.len() > MAX_PREPARED_PDF_BYTES {
         return Err(EnvelopeError::PreparedPdfTooLarge);
     }
     let fields: Vec<SigningField> =
