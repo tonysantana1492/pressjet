@@ -241,7 +241,7 @@ fn compile_within(
         images.insert(name, String::new());
     }
 
-    let (mut elements, quirks) = match dom::parse(html, element_limit) {
+    let (mut elements, quirks) = match dom::parse(html, element_limit, recording.is_some()) {
         Ok(parsed) => parsed,
         Err(dom::Refusal::TooDeep) => {
             diagnostics.error(
@@ -1074,7 +1074,18 @@ mod tests {
         let request = json!({ "version": 1, "html": html });
         let families: Vec<String> =
             ["Helvetica", "Times-Roman", "Courier", "Archivo"].map(str::to_owned).to_vec();
-        let result = compile(request.as_object().expect("an object"), &families).expect("compiles");
+        let request = request.as_object().expect("an object");
+        let result = compile(request, &families).expect("compiles");
+        // Recording sources leaves the body as it is, byte for byte.
+        let (mapped, _) = super::compile_with_sources(
+            request,
+            &families,
+            &HashMap::new(),
+            crate::dom::MAXIMUM_ELEMENTS,
+        )
+        .expect("compiles with sources");
+
+        assert_eq!(mapped.body.to_string(), result.body.to_string());
         let codes = result
             .diagnostics
             .list

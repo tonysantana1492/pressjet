@@ -2460,23 +2460,17 @@ impl Context<'_> {
         let mut style = box_style(&computed, self.root_size, parent.as_ref());
         let collapse = computed.get("border-collapse") == Some("collapse");
         let mut rows: Vec<(usize, bool)> = Vec::new();
-        // The row group each row sits in, or the table for a row outside any group.
-        let mut groups: Vec<usize> = Vec::new();
         let mut caption = None;
 
         for child in self.element_children(index) {
             match self.style_of(child).display() {
-                "table-row" => {
-                    rows.push((child, false));
-                    groups.push(index);
-                }
+                "table-row" => rows.push((child, false)),
                 "table-header-group" | "table-row-group" | "table-footer-group" => {
                     let header = self.style_of(child).display() == "table-header-group";
 
                     for row in self.element_children(child) {
                         if self.style_of(row).display() == "table-row" {
                             rows.push((row, header));
-                            groups.push(child);
                         }
                     }
                 }
@@ -2700,10 +2694,11 @@ impl Context<'_> {
                     if *header {
                         properties.insert("fixed".into(), json!(true));
                     }
-                    // The rows a span joins are one row the compiler makes, for their group.
+                    // The rows a span joins are one row the compiler makes, for their row group
+                    // (or the table, for rows directly under it).
                     let mut joined = node("view", properties, std::mem::take(&mut grid_rows));
 
-                    self.mark(groups[row_index], &mut joined);
+                    self.mark(self.elements[*row].parent.unwrap_or(index), &mut joined);
                     native_rows.push(joined);
                 }
             } else {
@@ -3296,7 +3291,7 @@ mod tests {
             })
             .collect();
         let (elements, _) =
-            parse(&format!("<ol start=4>{items}</ol>"), MAXIMUM_ELEMENTS).expect("parses");
+            parse(&format!("<ol start=4>{items}</ol>"), MAXIMUM_ELEMENTS, false).expect("parses");
         let computed: Vec<Computed> = elements
             .iter()
             .map(|element| {
