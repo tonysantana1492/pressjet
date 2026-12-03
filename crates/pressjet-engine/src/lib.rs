@@ -1,6 +1,6 @@
 //! Pressjet's rendering engine: documents described as a tree of pages, views, text and images,
 //! laid out with flexbox, paginated and written as PDF. It also draws flowing text, rasterizes,
-//! merges and signs PDFs.
+//! merges, overlays and signs PDFs.
 //!
 //! The engine is pure computation: it reads no files, opens no connections and starts no
 //! threads. Fonts are compiled in. Every input is validated against closed sets and bounded by
@@ -22,6 +22,9 @@ mod acroform;
 mod barcode;
 mod dates;
 mod der;
+#[cfg(test)]
+mod encrypted_input;
+pub mod envelope;
 mod error;
 mod flow;
 mod fonts;
@@ -32,15 +35,22 @@ mod layout;
 mod limits;
 mod merge;
 mod operation;
+mod overlay;
+mod page_paint;
 mod pdf_signature;
 mod raster;
 mod redact;
 mod sign;
 mod signing_flow;
+mod stamp;
 mod template;
 mod verification;
 
 pub use acroform::{FormError, export_form_values, import_form_values};
+pub use envelope::job::run_job as run_signing;
+pub use envelope::valid_signing_name;
+#[doc(hidden)]
+pub use envelope::{MAX_SIGNING_PARTICIPANTS, SigningField, SigningMark};
 pub use error::{Error, ErrorKind};
 pub use form_flatten::flatten_form;
 pub use images::ImageAssets;
@@ -49,6 +59,7 @@ pub use layout::{check_layout, generate, generate_with_images, generate_with_res
 pub use limits::Limits;
 pub use merge::{merge_documents, merge_pdf_slices};
 pub use operation::Operation;
+pub use overlay::overlay_pdf;
 pub use raster::{PageImage, Preview, preview_pdf_pages};
 pub use redact::{
     RedactionError, RedactionOptions, RedactionPageReview, RedactionPlan, RedactionPlanKey,
@@ -57,9 +68,7 @@ pub use redact::{
     redact_flattened_with,
 };
 pub use sign::{ApprovalChain, Identity, Signer, sign_pdf, stamp_signing_time};
-pub use signing_flow::valid_signing_name;
-#[doc(hidden)]
-pub use signing_flow::{MAX_SIGNING_PARTICIPANTS, SigningField, SigningMark};
+pub use stamp::StampError;
 pub use template::{expand_template, template_text_fields, validate_template};
 
 /// The version of the request body format this engine reads (the `version` field).

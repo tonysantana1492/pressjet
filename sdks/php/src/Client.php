@@ -44,6 +44,14 @@ use Pressjet\Internal\Time;
  *     style?: 'normal'|'italic'|'oblique',
  *     src: string|Base64,
  * }
+ * @phpstan-type OverlayMark array{
+ *     pages: 'all'|list<int>,
+ *     x?: int|float,
+ *     y?: int|float,
+ *     width: int|float,
+ *     height: int|float,
+ *     content: Node,
+ * }
  * @phpstan-type HtmlSettings array{
  *     stylesheets?: list<string>,
  *     images?: array<string, string|Base64>,
@@ -75,7 +83,7 @@ use Pressjet\Internal\Time;
  */
 class Client
 {
-    public const VERSION = '0.1.0-beta.7';
+    public const VERSION = '0.1.0-beta.9';
     public const DEFAULT_BASE_URL = 'http://localhost:8080';
     public const DEFAULT_TIMEOUT = 60.0;
     public const DEFAULT_MAX_RETRIES = 2;
@@ -356,6 +364,28 @@ class Client
     }
 
     /**
+     * Paints marks over the pages of an unsigned PDF, in order. Each mark's `content` is
+     * rendered into its box and drawn upright on the page as a reader shows it. `pages` lists
+     * page numbers from 1, or is `'all'`. `x` and `y` are points from the left and top edges of
+     * the page as shown and come together; without them the box is centered on each page.
+     * Fields, links, anchors, page numbers, page breaks and fixed content are refused.
+     *
+     * @param string|Base64 $pdf Raw bytes, or a {@see Base64} value.
+     * @param list<OverlayMark> $marks
+     * @param list<Font> $fonts As for {@see generate()}.
+     *
+     * @return string The PDF file contents.
+     *
+     * @throws PressjetException
+     */
+    public function overlay(string|Base64 $pdf, array $marks, ?RequestOptions $options = null, array $fonts = []): string
+    {
+        $payload = ['pdf' => Base64::of($pdf), 'marks' => $marks] + self::fonts($fonts);
+
+        return $this->post('/v1/overlay', $payload, $options)->body;
+    }
+
+    /**
      * Turns a PDF's pages, or an image, into PNG images. Set `mimeType` for an image input.
      *
      * @param string|Base64 $bytes Raw bytes, or a {@see Base64} value.
@@ -404,6 +434,17 @@ class Client
                 'signingTime' => Time::rfc3339($signingTime),
             ] + ($certify ? ['certify' => true] : []),
         ], $options)->body;
+    }
+
+    /**
+     * The stateless signing calls (`/v1/signing/*`): you keep the envelope in your own storage.
+     * Needs a secret key.
+     */
+    public function signing(): Signing
+    {
+        return new Signing(
+            fn(string $path, string $body, ?RequestOptions $options): string => $this->send('POST', $path, $body, $options)->body,
+        );
     }
 
     /**

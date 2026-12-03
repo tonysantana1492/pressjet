@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Prepare the files served by the static PDF playground. Run from the repository root.
 set -euo pipefail
-wasm=${1:-target/wasm32-wasip1/release/examples/browser_sdk.wasm}
+wasm=${1:-target/wasm32-wasip1/release/pressjet_wasm.wasm}
+cp bench/results/competitors-2026-11-30-summary.csv web/assets/service-benchmark-summary.csv
 runtime=web/assets/runtime
 mkdir -p "$runtime/wasi" "$runtime/licenses"
 npm ci --prefix tools/site --include=dev --ignore-scripts --no-audit --no-fund

@@ -69,8 +69,10 @@ Methods (each takes per-call options to override the timeout and add headers, wh
 | `checkHtml(html, settings?)` | `POST /v1/check` with an HTML body as for `html` (without `engine`) | the same report, the compiler's findings first |
 | `draw(flow, appendPdfs?)` | `POST /v1/draw` `{version, flow, appendPdfs?}` | PDF bytes |
 | `merge(pdfs)` | `POST /v1/merge` `{version, pdfs}` | PDF bytes |
+| `overlay(pdf, marks, fonts?)` | `POST /v1/overlay` `{version, pdf, marks, fonts?}` | PDF bytes |
 | `rasterize(bytes, options?)` | `POST /v1/rasterize` `{version, bytes, options}` | `{ totalPages, pages }` as in preview |
 | `sign(pdf, { name, reason, signingTime })` | `POST /v1/sign` | PDF bytes |
+| `signing` group | `POST /v1/signing/*` (no `version` member) | see [Signing](#signing) |
 | `info()` | `GET /v1/info` | the server's capabilities |
 | `health()` | `GET /health` | `{ status, version }` |
 
@@ -84,6 +86,33 @@ Each SDK also offers a multipart HTML call for raw JPEG and PNG attachments. Use
 in Python. Pass the HTML, a mapping from image `src` to bytes, and optional print
 settings. The request uses the native engine and the same retry policy as JSON.
 See [binary HTML images](html.md#binary-images) for the naming and size limits.
+
+## Signing
+
+The signing group wraps the stateless `/v1/signing/*` routes: `pressjet.signing` in TypeScript,
+`client.Signing()` in Go, `$client->signing()` in PHP and `client.signing` in Python. It has eleven
+methods over ten routes, because `prepare` is split by input:
+
+| Method | Route | Returns |
+| --- | --- | --- |
+| `prepareTemplate` | `/v1/signing/prepare` with `templateId` | `{revision, pdf: bytes}` |
+| `preparePdf` | `/v1/signing/prepare` with `pdf` and `fields` | the revision |
+| `open`, `revoke`, `void` | `/open`, `/revoke`, `/void` | a transition `{envelope, events, effects}` |
+| `decide` | `/decide` | `{receipt, transition}`; `transition` is null for a decision already recorded |
+| `seal` | `/seal` | `{transition, pdf: bytes, evidence: bytes}` |
+| `view` | `/view` | the signer's view |
+| `voidCopy` | `/void-copy` | PDF bytes |
+| `effects` | `/effects` | the effects due now |
+| `verify` | `/verify` | nothing; a refusal raises |
+
+`verify` sends the events it is given, an empty list as `[]`: the server then checks the chain and
+refuses `event_chain_broken` for any envelope that has events. Leaving the events out checks only
+the seal. Go's `Verify` always sends its events (nil as `[]`) and adds `VerifySeal` for the seal
+alone.
+
+Envelopes, revisions and events are opaque. A method that takes one sends back the same JSON value it
+received; typed access is a view over that value, never a rebuild. The usual retries apply, because
+the routes keep no state. See [Signing with your own database](signing-library.md).
 
 ## Errors
 

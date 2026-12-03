@@ -78,6 +78,9 @@ pub struct Config {
     pub metrics_token: Option<String>,
     /// `None` when no certificate is configured: the sign operation then answers 501.
     pub signer: Option<Arc<Signer>>,
+    /// The envelope key ring as raw JSON, checked at start; `None` makes `/v1/signing/*` answer
+    /// 501. It travels to the worker with each signing job only.
+    pub signing_keys: Option<Arc<Vec<u8>>>,
     pub html_socket: Option<PathBuf>,
 }
 
@@ -278,10 +281,55 @@ impl Config {
     }
 }
 
+/// The envelope key ring from `PRESSJET_SIGNING_KEYS` or the file `PRESSJET_SIGNING_KEYS_FILE`,
+/// read and checked once at start so a wrong ring fails the boot.
+pub(crate) fn signing_keys() -> Result<Option<Arc<Vec<u8>>>, String> {
+    // Unset or empty means no ring; text that is blank or not Unicode is a mistake.
+    let read = |name: &str| match env::var_os(name) {
+        None => Ok(None),
+        Some(value) if value.is_empty() => Ok(None),
+        Some(value) => match value.into_string() {
+            Ok(text) if !text.trim().is_empty() => Ok(Some(text)),
+            _ => Err(format!("{} (expected non-blank Unicode text)", invalid(name))),
+        },
+    };
+    let inline = read("PRESSJET_SIGNING_KEYS")?;
+    let file = read("PRESSJET_SIGNING_KEYS_FILE")?;
+
+    let (name, bytes) = match (inline, file) {
+        (Some(_), Some(_)) => {
+            return Err(
+                "Set either PRESSJET_SIGNING_KEYS or PRESSJET_SIGNING_KEYS_FILE, not both".into()
+            );
+        }
+        (None, None) => return Ok(None),
+        (Some(text), None) => ("PRESSJET_SIGNING_KEYS", text.into_bytes()),
+        (None, Some(path)) => (
+            "PRESSJET_SIGNING_KEYS_FILE",
+            std::fs::read(&path)
+                .map_err(|error| format!("{} ({error})", invalid("PRESSJET_SIGNING_KEYS_FILE")))?,
+        ),
+    };
+
+    if bytes.len() > crate::protocol::MAX_KEY_RING_BYTES {
+        return Err(format!(
+            "{} (larger than {} bytes)",
+            invalid(name),
+            crate::protocol::MAX_KEY_RING_BYTES
+        ));
+    }
+
+    pressjet_engine::envelope::KeyRing::defect(&bytes)
+        .map_err(|reason| format!("{} ({reason})", invalid(name)))?;
+
+    Ok(Some(Arc::new(bytes)))
+}
+
 /// The HTTP server's configuration. Without keys, a signing certificate is refused unless the
 /// operator allows signing for every caller.
 pub fn read() -> Result<Config, String> {
-    let config = read_modes(true, true)?;
+    let mut config = read_modes(true, true)?;
+    config.signing_keys = signing_keys()?;
     let allowed = flag("PRESSJET_ALLOW_UNAUTHENTICATED_SIGNING", false)?;
 
     if config.unauthenticated_signing() && !allowed {
@@ -406,6 +454,7 @@ fn read_modes(authenticated: bool, signs: bool) -> Result<Config, String> {
         server_timing: flag("PRESSJET_SERVER_TIMING", false)?,
         metrics_token,
         signer: if signs { signer()? } else { None },
+        signing_keys: None,
         html_socket: env::var_os("PRESSJET_HTML_SOCKET").map(PathBuf::from),
     })
 }

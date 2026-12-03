@@ -1,0 +1,100 @@
+{
+  "schemaVersion": 1,
+  "envelopeId": "8RfGwQ1pBHVFWeBSyPD4teiHxQdvktTE",
+  "version": 4,
+  "status": "available",
+  "createdAt": "2026-12-02T10:00:00.123Z",
+  "expiresAt": "2026-12-09T10:00:00.123Z",
+  "tokenKid": "a",
+  "revision": {
+    "id": "Jm3cJm3cJm3cJm3cJm3cJm3cJm3cJm3c",
+    "source": "template",
+    "templateId": "servicio",
+    "templateSha256": "1111111111111111111111111111111111111111111111111111111111111111",
+    "pdfSha256": "2222222222222222222222222222222222222222222222222222222222222222",
+    "pages": [
+      {
+        "width": 595.28,
+        "height": 841.89
+      }
+    ],
+    "fields": [
+      {
+        "anchorId": "sig:cliente",
+        "role": "cliente",
+        "mark": "signature",
+        "page": 1,
+        "x": 72.1,
+        "y": 0.3,
+        "width": 180.0,
+        "height": 40.0
+      },
+      {
+        "anchorId": "sig:empresa",
+        "role": "empresa",
+        "mark": "signature",
+        "page": 1,
+        "x": 72.1,
+        "y": 640.7,
+        "width": 180.0,
+        "height": 40.0
+      }
+    ],
+    "seal": {
+      "kid": "a",
+      "mac": "vAur-O3mNsNFIng8AWTiPwh-KAZxymB9Iun_actrMcU"
+    }
+  },
+  "participants": [
+    {
+      "id": "SeNuNVALJJ015ISIHMNscvoZPZDSMUMJ",
+      "position": 0,
+      "role": "cliente",
+      "email": "ana@example.test",
+      "tokenSha256": "1907fcef00f0d6f1df9754f62ae1af6305848e70a53a231e8662ca5fc489e946",
+      "decision": {
+        "receiptId": "ZYl13xS86ESzsU65H44Pn_jQWK3xs5kO",
+        "role": "cliente",
+        "action": "accept",
+        "envelopeId": "8RfGwQ1pBHVFWeBSyPD4teiHxQdvktTE",
+        "revisionId": "Jm3cJm3cJm3cJm3cJm3cJm3cJm3cJm3c",
+        "pdfSha256": "2222222222222222222222222222222222222222222222222222222222222222",
+        "name": "Ana Ruiz",
+        "email": "ana@example.test",
+        "participantId": "SeNuNVALJJ015ISIHMNscvoZPZDSMUMJ",
+        "accessMethod": "invitation-link",
+        "acceptedAt": "2026-12-02T10:05:00.250Z"
+      }
+    },
+    {
+      "id": "m4zxwDWDWv5iZVJbtUt79RS8zn-cKIK_",
+      "position": 1,
+      "role": "empresa",
+      "email": "luis@example.test",
+      "tokenSha256": "9437d354478bee6f6f71a56a5ee9df42cb39f091828617b595815fb4a65e5266",
+      "decision": {
+        "receiptId": "MbkM0u7WOqexkB0FQKRsvYBOquQrRcZB",
+        "role": "empresa",
+        "action": "accept",
+        "envelopeId": "8RfGwQ1pBHVFWeBSyPD4teiHxQdvktTE",
+        "revisionId": "Jm3cJm3cJm3cJm3cJm3cJm3cJm3cJm3c",
+        "pdfSha256": "2222222222222222222222222222222222222222222222222222222222222222",
+        "name": "Ana Ruiz",
+        "email": "luis@example.test",
+        "participantId": "m4zxwDWDWv5iZVJbtUt79RS8zn-cKIK_",
+        "accessMethod": "invitation-link",
+        "acceptedAt": "2026-12-02T10:07:00.500Z"
+      }
+    }
+  ],
+  "final": {
+    "pdfSha256": "9999999999999999999999999999999999999999999999999999999999999999",
+    "evidenceSha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+    "sealedAt": "2026-12-02T10:09:00.500Z"
+  },
+  "headHash": "b40b116995ba273ce7ddd5e6b386ff45016777826cb1ade482959297a5171821",
+  "seal": {
+    "kid": "a",
+    "mac": "zlnnYs5EEqN7LmJE7xgmxl4OA2ikKGHpTN4LzOSDang"
+  }
+}

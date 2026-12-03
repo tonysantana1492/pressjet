@@ -1,0 +1,732 @@
+{
+  "_readme": "Shared wire fixture for the signing methods of the SDKs. 'pdf', 'png' and 'evidence' hold standard base64 for a tiny pdf, a 1x1 png and an evidence file. 'envelope' is a real sealed envelope (spec/fixtures/envelope/agreement-v2) plus the unknown member 'futureField', which must survive a round trip with the same value (its number 1.50 keeps its value everywhere; its text 1.50 survives only in SDKs that keep the raw bytes, such as Go); 'revision' is envelope.revision; 'events' are the four events of that envelope. Each case has 'name', 'method' (the TypeScript method name), 'path', 'request' (the exact JSON body the SDK must send, with no 'version' member), 'response' (the canned body) and 'status' (200 when absent; otherwise the response is a problem document). Two cases share a method where the optional input changes the wire (open with and without 'expiresAt', decide with a transition and an identical repeat whose 'transition' is null). Shorthand '$ref': an object whose only member is \"$ref\": \"<name>\" is replaced by the top-level value of that name; replaced values are not expanded again. Expand it in 'request' and 'response' before use. scripts/check-spec.py validates every case against spec/openapi.yaml after expansion, with 'futureField' removed.",
+  "pdf": "JVBERi0xLjQKMSAwIG9iajw8L1R5cGUvQ2F0YWxvZy9QYWdlcyAyIDAgUj4+ZW5kb2JqCjIgMCBvYmo8PC9UeXBlL1BhZ2VzL0tpZHNbMyAwIFJdL0NvdW50IDE+PmVuZG9iagozIDAgb2JqPDwvVHlwZS9QYWdlL1BhcmVudCAyIDAgUi9NZWRpYUJveFswIDAgMjAwIDIwMF0+PmVuZG9iagp0cmFpbGVyPDwvUm9vdCAxIDAgUj4+CiUlRU9GCg==",
+  "png": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAC0lEQVR4nGNgAAIAAAUAAXpeqz8AAAAASUVORK5CYII=",
+  "evidence": "MIIOFgYJKoZIhvcNAQcCoIIOBzCCDgMCAQExDzANBglghkgBZQMEAgEFADCCCNcGCSqGSIb3DQEHAaCCCMgEggjEeyJmb3JtYXQiOiJwcmVzc2pldC1zaWduaW5nLWV2aWRlbmNlLXYyIiwiY3VzdG9keSI6ImludGVncmF0b3IiLCJlbnZlbG9wZUlkIjoiMDNjTXp4dTUxLWdvTTNVdVpLU05rSlpUeElseG5vazkiLCJyZXZpc2lvbklkIjoiLTZrdGxybFNwWm5PNXloN0o2Q0wxUkd6d0FkQ0VHZHYiLCJzb3VyY2UiOiJwZGYiLCJ0ZW1wbGF0ZUlkIjpudWxsLCJ0ZW1wbGF0ZVNoYTI1NiI6bnVsbCwib3JpZ2luYWxQZGZTaGEyNTYiOiJmNjQ2MDA3YmM0MmYxNGYzMmY0NDEzY2Y3ZTllOWNlMzMyZTIzZTIzNjdiNDFjZjE1OTVmM2NhNzc2ZDY1NTAwIiwic2VhbGVkQXQiOiIyMDI2LTEyLTAyVDE3OjU3OjAyLjkxNVoiLCJjaGFpbkhlYWQiOiJhMjg3OWQ4MzgzNDQxMTBjZmIxMmEzMjQ5OWVkYWY0YjcxMGFjMWViOTZhMTBiZjdiMTAwZTA5ZWJlM2M1MGYwIiwiZmllbGRzIjpbeyJhbmNob3JJZCI6InNpZzpjbGllbnRlOnNpZ25hdHVyZTpmMSIsInJvbGUiOiJjbGllbnRlIiwibWFyayI6InNpZ25hdHVyZSIsInBhZ2UiOjEsIngiOjUwLjAsInkiOjIwLjAsIndpZHRoIjoyMDAuMCwiaGVpZ2h0IjoyMC4wfSx7ImFuY2hvcklkIjoic2lnOmVtcHJlc2E6c2lnbmF0dXJlOmYyIiwicm9sZSI6ImVtcHJlc2EiLCJtYXJrIjoic2lnbmF0dXJlIiwicGFnZSI6MSwieCI6NTAuMCwieSI6NDQuMCwid2lkdGgiOjIwMC4wLCJoZWlnaHQiOjIwLjB9XSwiYWNjZXB0YW5jZXMiOlt7InJlY2VpcHRJZCI6IlBmWVFjNk9hNzk3dUE2c2VmaHpsdXpsVkpMWjM0M0pOIiwicm9sZSI6ImNsaWVudGUiLCJhY3Rpb24iOiJhY2NlcHQiLCJlbnZlbG9wZUlkIjoiMDNjTXp4dTUxLWdvTTNVdVpLU05rSlpUeElseG5vazkiLCJyZXZpc2lvbklkIjoiLTZrdGxybFNwWm5PNXloN0o2Q0wxUkd6d0FkQ0VHZHYiLCJwZGZTaGEyNTYiOiJmNjQ2MDA3YmM0MmYxNGYzMmY0NDEzY2Y3ZTllOWNlMzMyZTIzZTIzNjdiNDFjZjE1OTVmM2NhNzc2ZDY1NTAwIiwibmFtZSI6IkFuYSBSdWl6IiwiZW1haWwiOiJhbmFAZXhhbXBsZS50ZXN0IiwicGFydGljaXBhbnRJZCI6IlRnZXlHRENmeTRJdm12TExvN1hYZ09Bcjlsa1ROVmVGIiwiYWNjZXNzTWV0aG9kIjoiaW52aXRhdGlvbi1saW5rIiwiY29uc2VudFZlcnNpb24iOiJwcmVzc2pldC1lbi12MSIsImNvbnNlbnQiOiJJIGhhdmUgcmV2aWV3ZWQgdGhpcyB2ZXJzaW9uIG9mIHRoZSBhZ3JlZW1lbnQgYW5kIGFncmVlIHRvIHNpZ24gaXQgZWxlY3Ryb25pY2FsbHkuIiwiYWNjZXB0ZWRBdCI6IjIwMjYtMTItMDJUMTc6NTc6MDIuODY0WiIsImlwQWRkcmVzcyI6IjIwMy4wLjExMy45IiwiaXBBZGRyZXNzU291cmNlIjoiaW50ZWdyYXRvciIsInVzZXJBZ2VudCI6ImNoZWNrLXNpZ25pbmctbGlicmFyeS8xIiwic2lnbmF0dXJlSW1hZ2VTaGEyNTYiOiJlMmFiMDVjZmViYWI0NGVhOWMzN2I2MGYyNTU5YmE1OTA0MDc2NGQ5NjVjNzgwYzY0NWMzOTEzY2Y2N2U3YTcxIn0seyJyZWNlaXB0SWQiOiIwUGhYdzNzWXpMV0VMNkpMVl9sSWl2VHdBakxnbmVuTyIsInJvbGUiOiJlbXByZXNhIiwiYWN0aW9uIjoiYWNjZXB0IiwiZW52ZWxvcGVJZCI6IjAzY016eHU1MS1nb00zVXVaS1NOa0paVHhJbHhub2s5IiwicmV2aXNpb25JZCI6Ii02a3RscmxTcFpuTzV5aDdKNkNMMVJHendBZENFR2R2IiwicGRmU2hhMjU2IjoiZjY0NjAwN2JjNDJmMTRmMzJmNDQxM2NmN2U5ZTljZTMzMmUyM2UyMzY3YjQxY2YxNTk1ZjNjYTc3NmQ2NTUwMCIsIm5hbWUiOiJMdWlzIFByYWRvIiwiZW1haWwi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",
+  "envelope": {
+    "createdAt": "2026-12-02T17:57:02.785Z",
+    "envelopeId": "03cMzxu51-goM3UuZKSNkJZTxIlxnok9",
+    "expiresAt": "2026-12-09T17:57:02.785Z",
+    "final": {
+      "evidenceSha256": "11bc0b0a5b4d7463f0dd1425c20ead12f19f94a0f0e50b391568d9d54b72755b",
+      "pdfSha256": "992cd975d42edda8a443e13d8f921a70ba0bb4bf92b0ed1f5e9486f3e5c2e540",
+      "sealedAt": "2026-12-02T17:57:02.915Z"
+    },
+    "headHash": "4d7e4c1835f40640593fea59856c439b8f223511d99e1db204fec3b23be6c468",
+    "participants": [
+      {
+        "decision": {
+          "acceptedAt": "2026-12-02T17:57:02.864Z",
+          "accessMethod": "invitation-link",
+          "action": "accept",
+          "consent": "I have reviewed this version of the agreement and agree to sign it electronically.",
+          "consentVersion": "pressjet-en-v1",
+          "email": "ana@example.test",
+          "envelopeId": "03cMzxu51-goM3UuZKSNkJZTxIlxnok9",
+          "ipAddress": "203.0.113.9",
+          "ipAddressSource": "integrator",
+          "name": "Ana Ruiz",
+          "participantId": "TgeyGDCfy4IvmvLLo7XXgOAr9lkTNVeF",
+          "pdfSha256": "f646007bc42f14f32f4413cf7e9e9ce332e23e2367b41cf1595f3ca776d65500",
+          "receiptId": "PfYQc6Oa797uA6sefhzluzlVJLZ343JN",
+          "revisionId": "-6ktlrlSpZnO5yh7J6CL1RGzwAdCEGdv",
+          "role": "cliente",
+          "signatureImageSha256": "e2ab05cfebab44ea9c37b60f2559ba59040764d965c780c645c3913cf67e7a71",
+          "userAgent": "check-signing-library/1"
+        },
+        "email": "ana@example.test",
+        "id": "TgeyGDCfy4IvmvLLo7XXgOAr9lkTNVeF",
+        "position": 0,
+        "requestSha256": "47fd6e9b1eaa4b1b22645cfd719134819b5d068ea454159a270ecfd8fc30ee42",
+        "role": "cliente",
+        "tokenSha256": "1e53bf7a4f4d04bc937ee3c426a6f6047664b13a86b72529720bb6a2e9a9fb53"
+      },
+      {
+        "decision": {
+          "acceptedAt": "2026-12-02T17:57:02.895Z",
+          "accessMethod": "invitation-link",
+          "action": "accept",
+          "consent": "I have reviewed this version of the agreement and agree to sign it electronically.",
+          "consentVersion": "pressjet-en-v1",
+          "email": "luis@example.test",
+          "envelopeId": "03cMzxu51-goM3UuZKSNkJZTxIlxnok9",
+          "ipAddress": "203.0.113.9",
+          "ipAddressSource": "integrator",
+          "name": "Luis Prado",
+          "participantId": "ZDd6j7IUtw0Pd3vvrnun3bM5cy9QnDH8",
+          "pdfSha256": "f646007bc42f14f32f4413cf7e9e9ce332e23e2367b41cf1595f3ca776d65500",
+          "priorAcceptanceId": "PfYQc6Oa797uA6sefhzluzlVJLZ343JN",
+          "receiptId": "0PhXw3sYzLWEL6JLV_lIivTwAjLgnenO",
+          "revisionId": "-6ktlrlSpZnO5yh7J6CL1RGzwAdCEGdv",
+          "role": "empresa",
+          "userAgent": "check-signing-library/1"
+        },
+        "email": "luis@example.test",
+        "id": "ZDd6j7IUtw0Pd3vvrnun3bM5cy9QnDH8",
+        "position": 1,
+        "requestSha256": "1d0331eb20a96ec8e77e51ec361d8037cd909250b1ed795b82cd13457ad42175",
+        "role": "empresa",
+        "tokenSha256": "1ecfeaa828d28304fe494f5a6d5b74559f67019c27d608e3492b33a0ac0a546e"
+      }
+    ],
+    "revision": {
+      "fields": [
+        {
+          "anchorId": "sig:cliente:signature:f1",
+          "height": 20.0,
+          "mark": "signature",
+          "page": 1,
+          "role": "cliente",
+          "width": 200.0,
+          "x": 50.0,
+          "y": 20.0
+        },
+        {
+          "anchorId": "sig:empresa:signature:f2",
+          "height": 20.0,
+          "mark": "signature",
+          "page": 1,
+          "role": "empresa",
+          "width": 200.0,
+          "x": 50.0,
+          "y": 44.0
+        }
+      ],
+      "id": "-6ktlrlSpZnO5yh7J6CL1RGzwAdCEGdv",
+      "pages": [
+        {
+          "height": 792.0,
+          "width": 612.0
+        },
+        {
+          "height": 792.0,
+          "width": 612.0
+        },
+        {
+          "height": 792.0,
+          "width": 612.0
+        }
+      ],
+      "pdfSha256": "f646007bc42f14f32f4413cf7e9e9ce332e23e2367b41cf1595f3ca776d65500",
+      "seal": {
+        "kid": "a",
+        "mac": "bXHuP9PlZAQn8kj-1ClhQeQ7RpKQufHrzMdIJpxKSo4"
+      },
+      "source": "pdf"
+    },
+    "schemaVersion": 1,
+    "seal": {
+      "kid": "a",
+      "mac": "2LPS38hWmaioLz5PjU1I0n1xsZTlpORwivtV1ukRysE"
+    },
+    "status": "available",
+    "tokenKid": "a",
+    "version": 4,
+    "futureField": {
+      "a": 1.50
+    }
+  },
+  "revision": {
+    "fields": [
+      {
+        "anchorId": "sig:cliente:signature:f1",
+        "height": 20.0,
+        "mark": "signature",
+        "page": 1,
+        "role": "cliente",
+        "width": 200.0,
+        "x": 50.0,
+        "y": 20.0
+      },
+      {
+        "anchorId": "sig:empresa:signature:f2",
+        "height": 20.0,
+        "mark": "signature",
+        "page": 1,
+        "role": "empresa",
+        "width": 200.0,
+        "x": 50.0,
+        "y": 44.0
+      }
+    ],
+    "id": "-6ktlrlSpZnO5yh7J6CL1RGzwAdCEGdv",
+    "pages": [
+      {
+        "height": 792.0,
+        "width": 612.0
+      },
+      {
+        "height": 792.0,
+        "width": 612.0
+      },
+      {
+        "height": 792.0,
+        "width": 612.0
+      }
+    ],
+    "pdfSha256": "f646007bc42f14f32f4413cf7e9e9ce332e23e2367b41cf1595f3ca776d65500",
+    "seal": {
+      "kid": "a",
+      "mac": "bXHuP9PlZAQn8kj-1ClhQeQ7RpKQufHrzMdIJpxKSo4"
+    },
+    "source": "pdf"
+  },
+  "events": [
+    {
+      "at": "2026-12-02T17:57:02.785Z",
+      "data": {
+        "participantIds": [
+          "TgeyGDCfy4IvmvLLo7XXgOAr9lkTNVeF",
+          "ZDd6j7IUtw0Pd3vvrnun3bM5cy9QnDH8"
+        ],
+        "revisionId": "-6ktlrlSpZnO5yh7J6CL1RGzwAdCEGdv"
+      },
+      "envelopeId": "03cMzxu51-goM3UuZKSNkJZTxIlxnok9",
+      "hash": "3796d4a61ce5833eb53874a6b58d4e48f0142ddd3db24c71a27e7b0b097d7211",
+      "prevHash": "0000000000000000000000000000000000000000000000000000000000000000",
+      "seq": 1,
+      "type": "opened"
+    },
+    {
+      "at": "2026-12-02T17:57:02.864Z",
+      "data": {
+        "participantId": "TgeyGDCfy4IvmvLLo7XXgOAr9lkTNVeF",
+        "receiptId": "PfYQc6Oa797uA6sefhzluzlVJLZ343JN"
+      },
+      "envelopeId": "03cMzxu51-goM3UuZKSNkJZTxIlxnok9",
+      "hash": "cb967c504fa93d9323bacb8f6fa2f607b16f2d9ac71ef5202275b2d6013707a0",
+      "prevHash": "3796d4a61ce5833eb53874a6b58d4e48f0142ddd3db24c71a27e7b0b097d7211",
+      "seq": 2,
+      "type": "accepted"
+    },
+    {
+      "at": "2026-12-02T17:57:02.895Z",
+      "data": {
+        "participantId": "ZDd6j7IUtw0Pd3vvrnun3bM5cy9QnDH8",
+        "receiptId": "0PhXw3sYzLWEL6JLV_lIivTwAjLgnenO"
+      },
+      "envelopeId": "03cMzxu51-goM3UuZKSNkJZTxIlxnok9",
+      "hash": "a2879d838344110cfb12a32499edaf4b710ac1eb96a10bf7b100e09ebe3c50f0",
+      "prevHash": "cb967c504fa93d9323bacb8f6fa2f607b16f2d9ac71ef5202275b2d6013707a0",
+      "seq": 3,
+      "type": "accepted"
+    },
+    {
+      "at": "2026-12-02T17:57:02.915Z",
+      "data": {
+        "evidenceSha256": "11bc0b0a5b4d7463f0dd1425c20ead12f19f94a0f0e50b391568d9d54b72755b",
+        "pdfSha256": "992cd975d42edda8a443e13d8f921a70ba0bb4bf92b0ed1f5e9486f3e5c2e540"
+      },
+      "envelopeId": "03cMzxu51-goM3UuZKSNkJZTxIlxnok9",
+      "hash": "4d7e4c1835f40640593fea59856c439b8f223511d99e1db204fec3b23be6c468",
+      "prevHash": "a2879d838344110cfb12a32499edaf4b710ac1eb96a10bf7b100e09ebe3c50f0",
+      "seq": 4,
+      "type": "sealed"
+    }
+  ],
+  "cases": [
+    {
+      "name": "prepareTemplate",
+      "method": "prepareTemplate",
+      "path": "/v1/signing/prepare",
+      "request": {
+        "templateId": "agreement",
+        "data": {
+          "customer": "Ana Ruiz",
+          "amount": 1200.5
+        },
+        "templateSha256": "46a81739c6ee7c1d5ed084e7de843a7ed79435cd445513e4dd5c4e5ac395fb4b"
+      },
+      "response": {
+        "revision": {
+          "$ref": "revision"
+        },
+        "pdf": {
+          "$ref": "pdf"
+        }
+      }
+    },
+    {
+      "name": "preparePdf",
+      "method": "preparePdf",
+      "path": "/v1/signing/prepare",
+      "request": {
+        "pdf": {
+          "$ref": "pdf"
+        },
+        "fields": [
+          {
+            "role": "cliente",
+            "mark": "signature",
+            "page": 1,
+            "x": 72,
+            "y": 600,
+            "width": 180,
+            "height": 48
+          },
+          {
+            "role": "cliente",
+            "mark": "initials",
+            "page": 1,
+            "x": 300,
+            "y": 600,
+            "width": 60,
+            "height": 30.5
+          },
+          {
+            "role": "empresa",
+            "mark": "signature",
+            "page": 1,
+            "x": 72,
+            "y": 700,
+            "width": 180,
+            "height": 48
+          }
+        ]
+      },
+      "response": {
+        "revision": {
+          "$ref": "revision"
+        }
+      }
+    },
+    {
+      "name": "open",
+      "method": "open",
+      "path": "/v1/signing/open",
+      "request": {
+        "revision": {
+          "$ref": "revision"
+        },
+        "recipients": [
+          "ana@example.test",
+          "luis@example.test"
+        ]
+      },
+      "response": {
+        "envelope": {
+          "$ref": "envelope"
+        },
+        "events": {
+          "$ref": "events"
+        },
+        "effects": [
+          {
+            "effectId": "invite-TgeyGDCfy4IvmvLLo7XXgOAr9lkTNVeF",
+            "kind": "invite",
+            "participantId": "TgeyGDCfy4IvmvLLo7XXgOAr9lkTNVeF",
+            "role": "cliente",
+            "email": "ana@example.test",
+            "token": "03cMzxu51-goM3UuZKSNkJZTxIlxnok9.dGVzdA"
+          }
+        ]
+      }
+    },
+    {
+      "name": "openWithExpiry",
+      "method": "open",
+      "path": "/v1/signing/open",
+      "request": {
+        "revision": {
+          "$ref": "revision"
+        },
+        "recipients": [
+          "ana@example.test",
+          "luis@example.test"
+        ],
+        "expiresAt": "2026-12-09T17:57:02.785Z"
+      },
+      "response": {
+        "envelope": {
+          "$ref": "envelope"
+        },
+        "events": {
+          "$ref": "events"
+        },
+        "effects": [
+          {
+            "effectId": "invite-TgeyGDCfy4IvmvLLo7XXgOAr9lkTNVeF",
+            "kind": "invite",
+            "participantId": "TgeyGDCfy4IvmvLLo7XXgOAr9lkTNVeF",
+            "role": "cliente",
+            "email": "ana@example.test",
+            "token": "03cMzxu51-goM3UuZKSNkJZTxIlxnok9.dGVzdA"
+          }
+        ]
+      }
+    },
+    {
+      "name": "view",
+      "method": "view",
+      "path": "/v1/signing/view",
+      "request": {
+        "envelope": {
+          "$ref": "envelope"
+        },
+        "token": "03cMzxu51-goM3UuZKSNkJZTxIlxnok9.dGVzdA"
+      },
+      "response": {
+        "status": "open",
+        "revisionId": "-6ktlrlSpZnO5yh7J6CL1RGzwAdCEGdv",
+        "pdfSha256": "f646007bc42f14f32f4413cf7e9e9ce332e23e2367b41cf1595f3ca776d65500",
+        "fields": [
+          {
+            "anchorId": "sig:cliente:signature:f1",
+            "height": 20.0,
+            "mark": "signature",
+            "page": 1,
+            "role": "cliente",
+            "width": 200.0,
+            "x": 50.0,
+            "y": 20.0
+          },
+          {
+            "anchorId": "sig:empresa:signature:f2",
+            "height": 20.0,
+            "mark": "signature",
+            "page": 1,
+            "role": "empresa",
+            "width": 200.0,
+            "x": 50.0,
+            "y": 44.0
+          }
+        ],
+        "pages": [
+          {
+            "height": 792.0,
+            "width": 612.0
+          },
+          {
+            "height": 792.0,
+            "width": 612.0
+          },
+          {
+            "height": 792.0,
+            "width": 612.0
+          }
+        ],
+        "role": "cliente",
+        "decision": null,
+        "priorAcceptance": null,
+        "consentVersion": "pressjet-en-v1",
+        "consent": "I have reviewed this version of the agreement and agree to sign it electronically."
+      }
+    },
+    {
+      "name": "decide",
+      "method": "decide",
+      "path": "/v1/signing/decide",
+      "request": {
+        "envelope": {
+          "$ref": "envelope"
+        },
+        "token": "03cMzxu51-goM3UuZKSNkJZTxIlxnok9.dGVzdA",
+        "decision": {
+          "action": "accept",
+          "name": "Ana Ruiz",
+          "initials": "AR",
+          "revisionId": "-6ktlrlSpZnO5yh7J6CL1RGzwAdCEGdv",
+          "pdfSha256": "f646007bc42f14f32f4413cf7e9e9ce332e23e2367b41cf1595f3ca776d65500",
+          "priorAcceptanceId": null,
+          "consentVersion": "pressjet-en-v1",
+          "consent": true
+        },
+        "client": {
+          "ipAddress": "203.0.113.9",
+          "userAgent": "check-signing-library/1"
+        },
+        "signatureImage": {
+          "$ref": "png"
+        },
+        "initialsImage": {
+          "$ref": "png"
+        }
+      },
+      "response": {
+        "receipt": {
+          "acceptedAt": "2026-12-02T17:57:02.864Z",
+          "accessMethod": "invitation-link",
+          "action": "accept",
+          "consent": "I have reviewed this version of the agreement and agree to sign it electronically.",
+          "consentVersion": "pressjet-en-v1",
+          "email": "ana@example.test",
+          "envelopeId": "03cMzxu51-goM3UuZKSNkJZTxIlxnok9",
+          "ipAddress": "203.0.113.9",
+          "ipAddressSource": "integrator",
+          "name": "Ana Ruiz",
+          "participantId": "TgeyGDCfy4IvmvLLo7XXgOAr9lkTNVeF",
+          "pdfSha256": "f646007bc42f14f32f4413cf7e9e9ce332e23e2367b41cf1595f3ca776d65500",
+          "receiptId": "PfYQc6Oa797uA6sefhzluzlVJLZ343JN",
+          "revisionId": "-6ktlrlSpZnO5yh7J6CL1RGzwAdCEGdv",
+          "role": "cliente",
+          "signatureImageSha256": "e2ab05cfebab44ea9c37b60f2559ba59040764d965c780c645c3913cf67e7a71",
+          "userAgent": "check-signing-library/1"
+        },
+        "transition": {
+          "envelope": {
+            "$ref": "envelope"
+          },
+          "events": {
+            "$ref": "events"
+          },
+          "effects": [
+            {
+              "effectId": "invite-TgeyGDCfy4IvmvLLo7XXgOAr9lkTNVeF",
+              "kind": "invite",
+              "participantId": "TgeyGDCfy4IvmvLLo7XXgOAr9lkTNVeF",
+              "role": "cliente",
+              "email": "ana@example.test",
+              "token": "03cMzxu51-goM3UuZKSNkJZTxIlxnok9.dGVzdA"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "decideRepeat",
+      "method": "decide",
+      "path": "/v1/signing/decide",
+      "request": {
+        "envelope": {
+          "$ref": "envelope"
+        },
+        "token": "03cMzxu51-goM3UuZKSNkJZTxIlxnok9.dGVzdA",
+        "decision": {
+          "action": "accept",
+          "name": "Ana Ruiz",
+          "initials": "AR",
+          "revisionId": "-6ktlrlSpZnO5yh7J6CL1RGzwAdCEGdv",
+          "pdfSha256": "f646007bc42f14f32f4413cf7e9e9ce332e23e2367b41cf1595f3ca776d65500",
+          "priorAcceptanceId": null,
+          "consentVersion": "pressjet-en-v1",
+          "consent": true
+        }
+      },
+      "response": {
+        "receipt": {
+          "acceptedAt": "2026-12-02T17:57:02.864Z",
+          "accessMethod": "invitation-link",
+          "action": "accept",
+          "consent": "I have reviewed this version of the agreement and agree to sign it electronically.",
+          "consentVersion": "pressjet-en-v1",
+          "email": "ana@example.test",
+          "envelopeId": "03cMzxu51-goM3UuZKSNkJZTxIlxnok9",
+          "ipAddress": "203.0.113.9",
+          "ipAddressSource": "integrator",
+          "name": "Ana Ruiz",
+          "participantId": "TgeyGDCfy4IvmvLLo7XXgOAr9lkTNVeF",
+          "pdfSha256": "f646007bc42f14f32f4413cf7e9e9ce332e23e2367b41cf1595f3ca776d65500",
+          "receiptId": "PfYQc6Oa797uA6sefhzluzlVJLZ343JN",
+          "revisionId": "-6ktlrlSpZnO5yh7J6CL1RGzwAdCEGdv",
+          "role": "cliente",
+          "signatureImageSha256": "e2ab05cfebab44ea9c37b60f2559ba59040764d965c780c645c3913cf67e7a71",
+          "userAgent": "check-signing-library/1"
+        },
+        "transition": null
+      }
+    },
+    {
+      "name": "revoke",
+      "method": "revoke",
+      "path": "/v1/signing/revoke",
+      "request": {
+        "envelope": {
+          "$ref": "envelope"
+        }
+      },
+      "response": {
+        "envelope": {
+          "$ref": "envelope"
+        },
+        "events": {
+          "$ref": "events"
+        },
+        "effects": [
+          {
+            "effectId": "invite-TgeyGDCfy4IvmvLLo7XXgOAr9lkTNVeF",
+            "kind": "invite",
+            "participantId": "TgeyGDCfy4IvmvLLo7XXgOAr9lkTNVeF",
+            "role": "cliente",
+            "email": "ana@example.test",
+            "token": "03cMzxu51-goM3UuZKSNkJZTxIlxnok9.dGVzdA"
+          }
+        ]
+      }
+    },
+    {
+      "name": "seal",
+      "method": "seal",
+      "path": "/v1/signing/seal",
+      "request": {
+        "envelope": {
+          "$ref": "envelope"
+        },
+        "pdf": {
+          "$ref": "pdf"
+        },
+        "images": [
+          {
+            "$ref": "png"
+          },
+          {
+            "$ref": "png"
+          }
+        ]
+      },
+      "response": {
+        "transition": {
+          "envelope": {
+            "$ref": "envelope"
+          },
+          "events": {
+            "$ref": "events"
+          },
+          "effects": [
+            {
+              "effectId": "invite-TgeyGDCfy4IvmvLLo7XXgOAr9lkTNVeF",
+              "kind": "invite",
+              "participantId": "TgeyGDCfy4IvmvLLo7XXgOAr9lkTNVeF",
+              "role": "cliente",
+              "email": "ana@example.test",
+              "token": "03cMzxu51-goM3UuZKSNkJZTxIlxnok9.dGVzdA"
+            }
+          ]
+        },
+        "pdf": {
+          "$ref": "pdf"
+        },
+        "evidence": {
+          "$ref": "evidence"
+        }
+      }
+    },
+    {
+      "name": "void",
+      "method": "void",
+      "path": "/v1/signing/void",
+      "request": {
+        "envelope": {
+          "$ref": "envelope"
+        },
+        "reason": "Signed by mistake"
+      },
+      "response": {
+        "envelope": {
+          "$ref": "envelope"
+        },
+        "events": {
+          "$ref": "events"
+        },
+        "effects": [
+          {
+            "effectId": "invite-TgeyGDCfy4IvmvLLo7XXgOAr9lkTNVeF",
+            "kind": "invite",
+            "participantId": "TgeyGDCfy4IvmvLLo7XXgOAr9lkTNVeF",
+            "role": "cliente",
+            "email": "ana@example.test",
+            "token": "03cMzxu51-goM3UuZKSNkJZTxIlxnok9.dGVzdA"
+          }
+        ]
+      }
+    },
+    {
+      "name": "voidCopy",
+      "method": "voidCopy",
+      "path": "/v1/signing/void-copy",
+      "request": {
+        "envelope": {
+          "$ref": "envelope"
+        },
+        "pdf": {
+          "$ref": "pdf"
+        },
+        "label": "CANCELLED"
+      },
+      "response": {
+        "pdf": {
+          "$ref": "pdf"
+        }
+      }
+    },
+    {
+      "name": "effects",
+      "method": "effects",
+      "path": "/v1/signing/effects",
+      "request": {
+        "envelope": {
+          "$ref": "envelope"
+        }
+      },
+      "response": {
+        "effects": [
+          {
+            "effectId": "invite-TgeyGDCfy4IvmvLLo7XXgOAr9lkTNVeF",
+            "kind": "invite",
+            "participantId": "TgeyGDCfy4IvmvLLo7XXgOAr9lkTNVeF",
+            "role": "cliente",
+            "email": "ana@example.test",
+            "token": "03cMzxu51-goM3UuZKSNkJZTxIlxnok9.dGVzdA"
+          }
+        ]
+      }
+    },
+    {
+      "name": "verify",
+      "method": "verify",
+      "path": "/v1/signing/verify",
+      "request": {
+        "envelope": {
+          "$ref": "envelope"
+        },
+        "events": {
+          "$ref": "events"
+        }
+      },
+      "response": {
+        "valid": true
+      }
+    },
+    {
+      "name": "signerCountInvalid",
+      "method": "open",
+      "path": "/v1/signing/open",
+      "status": 422,
+      "request": {
+        "revision": {
+          "$ref": "revision"
+        },
+        "recipients": [
+          "ana@example.test",
+          "luis@example.test"
+        ]
+      },
+      "response": {
+        "type": "https://github.com/tonysantana1492/pressjet/blob/main/docs/errors.md#signer-count-invalid",
+        "title": "An envelope needs 1 to 32 signers",
+        "status": 422,
+        "code": "signer_count_invalid",
+        "requestId": "req_signer_count_invalid",
+        "max": 32
+      }
+    },
+    {
+      "name": "envelopeSealInvalid",
+      "method": "view",
+      "path": "/v1/signing/view",
+      "status": 422,
+      "request": {
+        "envelope": {
+          "$ref": "envelope"
+        },
+        "token": "03cMzxu51-goM3UuZKSNkJZTxIlxnok9.dGVzdA"
+      },
+      "response": {
+        "type": "https://github.com/tonysantana1492/pressjet/blob/main/docs/errors.md#envelope-seal-invalid",
+        "title": "The envelope was changed outside PressJet",
+        "status": 422,
+        "code": "envelope_seal_invalid",
+        "requestId": "req_envelope_seal_invalid"
+      }
+    }
+  ]
+}

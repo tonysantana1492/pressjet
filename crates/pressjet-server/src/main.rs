@@ -68,7 +68,8 @@ Usage:
   pressjet [serve]                  Run the HTTP server (configured by PRESSJET_* variables)
   pressjet render <file> [options]  Render a document on this machine and report layout problems
       -o, --output <file>           Where to write the result (default: standard output)
-      --operation <name>            generate (default), preview, draw, merge, rasterize or check
+      --operation <name>            generate (default), preview, draw, merge, overlay, rasterize
+                                    or check
       --png <prefix>                Also write the pages as <prefix>-<page>.png, to look at them
       --scale <number>              Size of those images; 1 is 72 pixels per inch (default 1)
       --pages <list>                The pages to write as images, such as 1,3-5 (default: all)
@@ -651,7 +652,10 @@ fn render(arguments: &[&str]) -> Result<(), String> {
             keys::operation_name(*operation) == name
                 && !matches!(
                     operation,
-                    Operation::Sign | Operation::Html | Operation::TemplateRender
+                    Operation::Sign
+                        | Operation::Html
+                        | Operation::TemplateRender
+                        | Operation::Signing
                 )
         })
         .ok_or_else(|| format!("unknown operation \"{name}\""))?;

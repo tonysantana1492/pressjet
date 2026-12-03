@@ -4,7 +4,7 @@ Every node is a plain ``dict`` of the shape ``{"type", "properties", "children"}
 ``json.dumps`` serializes to the schema without further work. Keys keep the schema's camelCase.
 """
 
-from typing import Literal, Required, TypeAlias, TypedDict
+from typing import Any, Literal, NotRequired, Required, TypeAlias, TypedDict
 
 Length: TypeAlias = float | str
 """Points as a number, or a string such as ``"12pt"``, ``"1in"``, ``"50%"`` or ``"auto"``."""
@@ -388,6 +388,27 @@ class TableNode(TypedDict):
 BlockNode: TypeAlias = ViewNode | TextNode | ImageNode | BarcodeNode | TableNode
 """What a page or a view holds."""
 
+
+class _OverlayBox(TypedDict):
+    pages: Literal["all"] | list[int]
+    width: float
+    height: float
+    content: BlockNode
+
+
+class OverlayMark(_OverlayBox, total=False):
+    """Content in a box, painted over pages of a PDF: ``pages`` are numbers from 1 or ``"all"``.
+
+    ``x`` and ``y`` are points from the left and top edges of the page as shown, and come
+    together; without them the box is centered on each page. The content is centered in the
+    box and clipped to it. Fields, links, anchors, page numbers, page breaks and fixed content
+    are refused.
+    """
+
+    x: float
+    y: float
+
+
 TableCell: TypeAlias = str | int | float | BlockNode | None
 """A table cell: a string, a number, ``None`` for an empty cell, or a node."""
 
@@ -432,3 +453,138 @@ class RasterOptions(TypedDict, total=False):
     """What the rasterized bytes hold. The server default is ``application/pdf``."""
     maximumImageDimension: float
     """For an image input, the longest side of the output. The server default is 1600."""
+
+
+# --- Signing (``/v1/signing/*``) -----------------------------------------------------------
+#
+# ``Envelope``, ``Revision`` and ``SigningEvent`` are views over the plain ``dict`` the server
+# answered. They are opaque: a method that takes one sends back the same value it was given, so
+# members this SDK does not know (and ``{}`` where the server wrote an empty object) survive.
+# Store them as JSON and load them with ``json.loads``; never rebuild them from their members.
+
+
+class SigningFieldInput(TypedDict):
+    """A box a signer fills, as ``prepare_pdf`` sends it: in points from the top-left of the
+    1-based ``page``. ``mark`` is required; the server assigns each field's ``anchorId``."""
+
+    role: str
+    mark: Literal["signature", "initials"]
+    page: int
+    x: float
+    y: float
+    width: float
+    height: float
+
+
+class SigningField(TypedDict):
+    """A box a signer fills, in points from the top-left of the 1-based ``page``, as revisions
+    and views return it."""
+
+    role: str
+    page: int
+    x: float
+    y: float
+    width: float
+    height: float
+    mark: NotRequired[Literal["signature", "initials"]]
+    anchorId: NotRequired[str]
+
+
+class Revision(TypedDict, total=False):
+    """What ``prepare_template`` and ``prepare_pdf`` fix: the PDF's digest and the fields.
+    Opaque; pass it back unchanged."""
+
+    id: str
+    pdfSha256: str
+    fields: list[dict[str, Any]]
+    pages: list[dict[str, Any]]
+    seal: dict[str, Any]
+
+
+class Envelope(TypedDict, total=False):
+    """An envelope, the document you keep in your own storage. Opaque; pass it back unchanged."""
+
+    envelopeId: str
+    status: str
+    version: int
+    schemaVersion: int
+    createdAt: str
+    expiresAt: str
+    headHash: str
+    tokenKid: str
+    revision: Revision
+    participants: list[dict[str, Any]]
+    final: dict[str, Any]
+    seal: dict[str, Any]
+
+
+class SigningEvent(TypedDict, total=False):
+    """One event of an envelope's hash chain. Opaque; pass it back unchanged."""
+
+    seq: int
+    type: str
+    at: str
+    data: dict[str, Any]
+    envelopeId: str
+    hash: str
+    prevHash: str
+
+
+class Effect(TypedDict, total=False):
+    """Something your application still has to do, such as sending an invitation."""
+
+    effectId: Required[str]
+    kind: Required[str]
+    """``invite``, ``seal`` and so on."""
+    participantId: str
+    role: str
+    email: str
+    token: str
+    """The invitation token, a secret for its recipient."""
+
+
+class Decision(TypedDict):
+    """What a signer decided. Take ``revisionId``, ``pdfSha256`` and ``consentVersion`` from
+    the ``view``."""
+
+    action: Literal["accept", "decline"]
+    revisionId: str
+    pdfSha256: str
+    priorAcceptanceId: str | None
+    consent: bool
+    name: NotRequired[str]
+    initials: NotRequired[str]
+    consentVersion: NotRequired[str]
+
+
+class ClientFacts(TypedDict, total=False):
+    """What you know of the signer's connection, recorded in the receipt."""
+
+    ipAddress: str
+    userAgent: str
+
+
+class SignerView(TypedDict, total=False):
+    """What the holder of an invitation token sees (``view``)."""
+
+    status: str
+    revisionId: str
+    pdfSha256: str
+    fields: list[dict[str, Any]]
+    pages: list[dict[str, Any]]
+    role: str
+    decision: dict[str, Any] | None
+    priorAcceptance: dict[str, Any] | None
+    consentVersion: str
+    consent: str
+
+
+class Receipt(TypedDict, total=False):
+    """The signer's acceptance or decline, as the server recorded it."""
+
+    receiptId: str
+    action: str
+    role: str
+    name: str
+    email: str
+    acceptedAt: str

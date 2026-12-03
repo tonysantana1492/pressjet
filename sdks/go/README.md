@@ -52,6 +52,7 @@ Every method takes a `context.Context` first.
 | `Verify(ctx, code, *VerifyOptions{PublicKey, Layout})` | `*VerifyResult{Valid, Reason, ID, Digest, Page, TotalPages, Signature, DocumentMatches}` for the decoded text of a scanned verification code |
 | `Draw(ctx, flow, appendPDFs...)` | PDF bytes |
 | `Merge(ctx, pdfs...)` | PDF bytes |
+| `Overlay(ctx, pdf, marks, ...CallOption)` | PDF bytes with each `OverlayMark` painted over its pages |
 | `Rasterize(ctx, data, *RasterOptions)` | `*RasterResult{TotalPages, Pages}` |
 | `Sign(ctx, pdf, SignatureDetails{Name, Reason, SigningTime})` | signed PDF bytes |
 | `Info(ctx)` | `*ServerInfo` (operations, fonts, verification key, page sizes, limits) |
@@ -167,10 +168,65 @@ flow := pressjet.Flow{
 pdf, err := client.Draw(ctx, flow)
 ```
 
+## Signing with your own database
+
+`client.Signing()` wraps the stateless `/v1/signing/*` routes. You store the envelope and its events
+(the source of truth); PressJet keeps nothing. Every call takes the envelope you stored and returns
+a `*pressjet.Transition` with `Envelope`, `Events` and `Effects`: save the new envelope and events in
+one transaction, then perform the effects. `Envelope`, `Revision` and `Event` are opaque named types
+over `json.RawMessage`: they keep the JSON exactly as received, so pass them back as they came
+(`envelope.JSON()` is the exact bytes to store). Accessors such as `ID()`, `Version()` and
+`Status()` read them without rebuilding them. Save the new envelope only if the stored version is
+still the one you loaded, and on `Open` insert it only if no envelope with that ID exists; see
+[the storage contract](../../docs/signing-library.md#the-storage-contract).
+
+```go
+signing := client.Signing()
+prepared, err := signing.PrepareTemplate(ctx, pressjet.PrepareTemplateRequest{
+	TemplateID: "agreement", Data: data,
+})
+opened, err := signing.Open(ctx, pressjet.OpenRequest{
+	Revision: prepared.Revision, Recipients: []string{"ana@example.com"},
+})
+insert(opened.Envelope, opened.Events, prepared.PDF) // your database: insert only if absent
+for _, effect := range opened.Effects {
+	if effect.Kind == "invite" {
+		mail(effect.Email, effect.Token)
+	}
+}
+
+// The signer follows the link: show them the view, then record what they decide.
+view, err := signing.View(ctx, envelope, token)
+decided, err := signing.Decide(ctx, pressjet.DecideRequest{
+	Envelope: envelope, Token: token,
+	Decision: pressjet.Decision{
+		Action: "accept", Name: "Ana Ruiz", RevisionID: view.RevisionID,
+		PDFSHA256: view.PDFSHA256, ConsentVersion: view.ConsentVersion, Consent: true,
+	},
+	Client: &pressjet.ClientFacts{IPAddress: ip, UserAgent: agent},
+})
+if decided.Transition != nil { // nil: the same decision was already recorded
+	// Save only if the stored version is still envelope.Version(), the one you loaded.
+	save(decided.Transition.Envelope, decided.Transition.Events, envelope.Version())
+}
+
+// An effect of kind "seal" asks for the final PDF and the evidence file.
+sealed, err := signing.Seal(ctx, envelope, prepared.PDF)
+save(sealed.Transition.Envelope, sealed.Transition.Events, envelope.Version(), sealed.PDF, sealed.Evidence)
+```
+
+Also: `PreparePDF` (your own PDF and `[]pressjet.FieldInput`, each with a required `Mark`),
+`Revoke`, `Void`, `VoidCopy`, `Effects`, `Verify(ctx, envelope, events)` and `VerifySeal(ctx,
+envelope)`, which return only an error. `Verify` always sends the events, nil as `[]`, and checks
+their chain: an empty list is refused with `event_chain_broken` for an envelope that has events.
+`VerifySeal` checks the seal alone. `OpenRequest.ExpiresAt` is sent in UTC to the millisecond. Refusals are `*pressjet.Error`; the problem's other members, such as `max`,
+`expected`, `maxBytes`, `seq` and `diagnostics`, are in `problem.Extensions` as raw JSON. See
+[docs/signing-library.md](../../docs/signing-library.md).
+
 ## Errors
 
 Every refusal is a `*pressjet.Error` with `Status`, `Code`, `Title`, `Detail`, `Type`,
-`RequestID` and `RetryAfter`. Its message reads `"<title>: <detail> (<code>, request <id>)"`.
+`RequestID`, `RetryAfter` and `Extensions` (the problem document's other members, as `json.RawMessage`). Its message reads `"<title>: <detail> (<code>, request <id>)"`.
 
 ```go
 pdf, err := client.Generate(ctx, doc)

@@ -27,9 +27,6 @@ use crate::limiter::Limiter;
 use crate::pool::{Format, Payload, Pool};
 use crate::template_registry::{self, Registry};
 
-const CONSENT: &str =
-    "I have reviewed this version of the agreement and agree to sign it electronically.";
-const CONSENT_VERSION: &str = "pressjet-en-v1";
 /// How long a request may wait for a free database connection.
 const DATABASE_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
 
@@ -387,6 +384,8 @@ mod tests {
     use std::io::{Read, Write};
     use std::net::SocketAddr;
 
+    use pressjet_engine::envelope;
+
     use super::*;
 
     const TEST_SECRET: &str = "0123456789abcdef0123456789abcdef";
@@ -562,5 +561,27 @@ mod tests {
         assert!(trusted_proxy(Some("127.0.0.2"), Some("short")).is_err());
         assert!(trusted_proxy(None, Some(secret)).is_err());
         assert!(trusted_proxy(Some("198.51.100.1"), Some(secret)).is_err());
+    }
+
+    /// The pilot shows and records the module's consent: these are the strings it always used.
+    #[test]
+    fn the_consent_is_the_one_the_pilot_always_used() {
+        assert_eq!(
+            envelope::CONSENT,
+            "I have reviewed this version of the agreement and agree to sign it electronically."
+        );
+        assert_eq!(envelope::CONSENT_VERSION, "pressjet-en-v1");
+    }
+
+    /// The pilot's envelopes default to the module's lifetime, through `schema.sql`'s column
+    /// default rather than the module's `open`: the two must stay equal.
+    #[test]
+    fn the_default_lifetime_is_the_one_the_schema_applies() {
+        assert_eq!(envelope::DEFAULT_LIFETIME_DAYS, 7);
+        let default = format!(
+            "expires_at timestamptz NOT NULL DEFAULT (clock_timestamp() + interval '{} days')",
+            envelope::DEFAULT_LIFETIME_DAYS
+        );
+        assert!(include_str!("signing/schema.sql").contains(&default));
     }
 }

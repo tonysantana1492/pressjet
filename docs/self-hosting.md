@@ -57,7 +57,7 @@ Each command prints the key once and the entry to add to the file:
 | `id` | Name in logs, metrics and rate limits: letters, digits, `-`, `_`, `.`; at most 64. |
 | `hash` | `sha256:` and the hex SHA-256 of the key, as `keys new` prints it. |
 | `kind` | `secret` (default) or `publishable`. |
-| `operations` | Allowed operations; default all but `sign` for secret keys, `generate`, `preview`, `check` and `verify` for publishable ones. A secret key signs only when its list names `sign` (see [Signing](#signing)). A publishable key can never `sign`. |
+| `operations` | Allowed operations; default all but `sign` and `signing` for secret keys, `generate`, `preview`, `check` and `verify` for publishable ones. A secret key signs PDFs only when its list names `sign`, and runs the envelope signing operations only when it names `signing` (see [Signing](#signing) and [Envelope signing keys](#envelope-signing-keys)). A publishable key can never `sign` or `signing`. |
 | `allowedOrigins` | Exact browser origins. Required for publishable keys; on a secret key it enables CORS answers for those origins. |
 | `rateLimit` | `perMinute` and optional `burst` (default a sixth of `perMinute`). Omit for no limit. |
 | `maxConcurrent` | Requests this key may have in progress at once (1–8192); default `PRESSJET_MAX_CONCURRENT_PER_KEY` or, when that is unset, the server's share described there. |
@@ -128,6 +128,8 @@ refuses to start, because every caller could sign with it, unless you also set
 | `PRESSJET_SIGNING_LOCATION` | | Location shown by PDF readers. |
 | `PRESSJET_SIGNING_CONTACT` | | Contact shown by PDF readers. |
 | `PRESSJET_VERIFICATION_KEY` | | Seed of the Ed25519 key that signs [verification codes](verification.md), base64 (`pressjet keys verification` makes one). The server, its workers and the CLI sign with it; `/v1/info` lists the public half. |
+| `PRESSJET_SIGNING_KEYS` | | The key ring for `/v1/signing/*`, as JSON text. Set this or the file variable, not both. See [Envelope signing keys](#envelope-signing-keys). |
+| `PRESSJET_SIGNING_KEYS_FILE` | | Path of a file holding the key ring. |
 
 A value out of range stops the start with a message naming the variable.
 
@@ -193,7 +195,8 @@ When a mixed workload needs a latency target, `PRESSJET_SHORT_JOB_WAIT_MS` lets 
 ## Observability
 
 - **Access log.** Each request writes one JSON line: time, request id, key id, operation, status,
-  duration and sizes. Document content is never logged.
+  duration and sizes. A signing request also names its `signingOperation` (`view`, `seal`, ...); that
+  field is in the log only, not a metrics label. Document content is never logged.
 - **Request ids.** A safe `X-Request-Id` from the caller is kept, otherwise one is made; it is in the
   response header, the access log and every error body.
 - **Metrics.** With `PRESSJET_METRICS_TOKEN` set, `GET /metrics` serves Prometheus text: requests by
@@ -232,17 +235,83 @@ A certificate that cannot be read stops the start. Without one, `/v1/sign` answe
 
 Who may sign: the single `PRESSJET_API_KEY` may. A key in `PRESSJET_API_KEYS_FILE` may only when
 its entry lists `sign` in `operations`; otherwise `/v1/sign` and the MCP `sign_pdf` tool answer
-`403 forbidden`. To give a key every operation, signing included:
+`403 forbidden`. To give a key every operation, both kinds of signing included:
 
 ```json
 { "id": "billing-service", "hash": "sha256:…",
-  "operations": ["generate", "draw", "merge", "preview", "rasterize", "sign", "html", "check",
-                 "verify", "template-render"] }
+  "operations": ["generate", "draw", "merge", "overlay", "preview", "rasterize", "sign", "html",
+                 "check", "verify", "template-render", "signing"] }
 ```
 
 The signature records the server's clock. `signingTime` may be left out; a value more than 300
 seconds from the server's clock is refused with `400 invalid_request`, and a value within that
 window is replaced by the server's time.
+
+## Envelope signing keys
+
+The stateless `/v1/signing/*` routes keep nothing: the integrator stores each envelope in their own
+database, and PressJet seals it with a secret so that a changed copy is refused. Those secrets are the
+key ring. Without one, all ten routes answer `501 signing_keys_not_configured` and `/v1/info` leaves
+`signing` out of its operations. `seal` and `void-copy` also need the certificate of
+[Signing](#signing) and otherwise answer `501 signing_not_configured`.
+
+This is an example: generate your own; never use this one. It is public, so anyone can forge envelopes
+sealed with it.
+
+```json
+{
+  "current": "2026-12",
+  "keys": {
+    "2026-12": "tHmXq1m3q8W5kYJ0lq6Xg0wY8pQeVb2c4nZr7sUa9dE"
+  }
+}
+```
+
+Each secret is 32 random bytes, base64url without padding. Make one, and put the JSON in
+`PRESSJET_SIGNING_KEYS` or in a file named by `PRESSJET_SIGNING_KEYS_FILE`:
+
+```bash
+openssl rand -base64 32 | tr '+/' '-_' | tr -d '='
+```
+
+`current` names the key that seals and issues invitations; it must be one of `keys`. A key id has 1 to 32
+letters, digits, `.`, `_` or `-`, and the ring holds at most 32 keys and 64 KiB. A start fails, naming the
+variable and the reason (never key material), when both variables are set, when the value is blank or not
+Unicode, when the file cannot be read or when the ring is invalid: a repeated or malformed key id, a secret
+that is not 32 bytes, a `current` that is not in `keys`, more than 32 keys, or text that is not the JSON
+above. The ring is read at start, so a change
+needs a restart. Keep it with the server's other secrets and away from the database that stores the
+envelopes: the guarantee that a stored envelope was not edited depends on it.
+
+**Rotation.** Add a new key id to `keys` and set `current` to it. New envelopes and every change to an
+existing one are sealed with the new key, while envelopes sealed with the old key still verify. Keep the old
+key id until no stored envelope names it in `seal.kid` or `tokenKid`, and until its pending invitations have
+been used or have expired, then remove it. An envelope whose key was removed is refused with
+`envelope_seal_invalid`. Removing a key id that an envelope's `tokenKid` still names makes `effects` for
+that envelope fail with `501 signing_keys_not_configured`, because its invitations can no longer be
+checked.
+
+**Who may call.** The single `PRESSJET_API_KEY`, and secret keys whose `operations` list names
+`signing`; a key without an `operations` list does not get it. See [API keys](#api-keys). A server's keys
+share one trust domain: any key with `signing` can operate on any envelope. It also lets that key prepare any template in the
+registry, even one whose explicit list lacks `template-render`. A request is limited by
+`PRESSJET_MAX_REQUEST_BYTES` like any other, and the signing routes set no limit of their own. PDFs may be
+16 MiB and drawn images 128 KiB. A 16 MiB PDF is 21.3 MiB as base64, so the default 20 MiB fits PDFs up to
+about 14 MiB. The largest `seal`, with 64 images, is about 32 MiB, so set `PRESSJET_MAX_REQUEST_BYTES` to
+34 MiB (`35651584`) to use the full caps.
+
+Template preparation needs a template registry (`PRESSJET_TEMPLATE_DIR`); without one, or for an unknown
+template, `prepare` answers 404. Every signing answer is `Cache-Control: private, no-store`.
+
+**Clock.** The server stamps every change with its own `SystemTime::now()`, and an envelope never accepts
+an instant earlier than one it already records. A clock that steps back, or skew between replicas, answers
+`409 clock_behind` on the next change. Run NTP on every replica. The refusal is transient: repeat the
+request once the skew has passed.
+
+**Load.** Every signing call, including each signer-page `view`, takes a worker slot and counts toward
+`PRESSJET_MAX_QUEUE`, `503 server_busy` and the per-key `maxConcurrent`. A worker that ran a signing
+call received the key ring, so it is replaced by a fresh one afterwards. To keep signer traffic from
+crowding out rendering (or the reverse), give signing its own key with its own `maxConcurrent`.
 
 ## Verification codes
 

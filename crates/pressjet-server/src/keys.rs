@@ -5,7 +5,8 @@
 //!
 //! Two kinds exist, told apart by their prefix:
 //! - `pj_sk_` secret keys, for servers. They may call every operation the file allows; without
-//!   an `operations` list, every operation except `sign`, which a key gets only by listing it.
+//!   an `operations` list, every operation except `sign` and `signing`, which a key gets only by
+//!   listing them.
 //! - `pj_pk_` publishable keys, for browsers. They work only from the origins they list, and by
 //!   default only for `generate` and `preview`, so one copied from a web page is of little use.
 //!
@@ -136,8 +137,9 @@ fn operation_from_name(name: &str) -> Option<Operation> {
     Operation::ALL.into_iter().find(|operation| operation_name(*operation) == name)
 }
 
-/// Operations a key file entry may name but a key gets only when its entry lists them.
-const OPT_IN_OPERATIONS: [Operation; 1] = [Operation::Sign];
+/// Operations a key file entry may name but a key gets only when its entry lists them: both use
+/// the server's signing certificate (`signing` certifies sealed envelopes and voided copies).
+const OPT_IN_OPERATIONS: [Operation; 2] = [Operation::Sign, Operation::Signing];
 
 fn default_operations(kind: Kind) -> Vec<Operation> {
     match kind {
@@ -262,6 +264,10 @@ fn read_key(entry: &Map<String, Value>, index: usize) -> Result<(Digest32, Key),
     }
     if kind == Kind::Publishable && operations.contains(&Operation::TemplateRender) {
         return Err(format!("{at}: a publishable key cannot render stored templates"));
+    }
+
+    if kind == Kind::Publishable && operations.contains(&Operation::Signing) {
+        return Err(format!("{at}: a publishable key cannot sign envelopes"));
     }
 
     let sign_verification_codes = match entry.get("signVerificationCodes") {
@@ -462,11 +468,11 @@ mod tests {
         let (secret, entry) = generate(Kind::Secret, "backend").expect("a key");
         let key = file(&entry).expect("a ring").find(&secret).expect("the key");
 
-        assert!(!key.allows(Operation::Sign));
+        assert!(!key.allows(Operation::Sign) && !key.allows(Operation::Signing));
         assert!(
             Operation::ALL
                 .into_iter()
-                .filter(|operation| *operation != Operation::Sign)
+                .filter(|operation| !matches!(operation, Operation::Sign | Operation::Signing))
                 .all(|operation| key.allows(operation))
         );
 
@@ -536,6 +542,22 @@ mod tests {
         let entry = format!("{{\"id\":\"a\",\"hash\":\"sha256:{}\"}}", hex(&digest(&secret)));
 
         assert!(file(&entry).expect("a ring").find(&secret).is_none());
+    }
+
+    #[test]
+    fn publishable_keys_cannot_sign_envelopes() {
+        let hash = format!("sha256:{}", "ab".repeat(32));
+        let entry = format!(
+            "{{\"id\":\"a\",\"hash\":\"{hash}\",\"kind\":\"publishable\",\"allowedOrigins\":[\"https://a.com\"],\"operations\":[\"signing\"]}}"
+        );
+        assert!(file(&entry).err().expect("refused").contains("cannot"));
+        // A secret key signs envelopes only when its entry lists `signing`.
+        let (secret, entry) = generate(Kind::Secret, "backend").unwrap();
+        assert!(!file(&entry).unwrap().find(&secret).unwrap().allows(Operation::Signing));
+        let listed = entry.replace('}', ",\"operations\":[\"signing\"]}");
+        assert!(file(&listed).unwrap().find(&secret).unwrap().allows(Operation::Signing));
+        let (secret, entry) = generate(Kind::Publishable, "web").unwrap();
+        assert!(!file(&entry).unwrap().find(&secret).unwrap().allows(Operation::Signing));
     }
 
     #[test]

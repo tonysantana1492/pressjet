@@ -58,8 +58,3 @@ getrandom = { version = "0.4", features = ["sys_rng"] }
 
 [lints]
 workspace = true
-
-[[example]]
-name = "browser-sdk"
-path = "examples/browser-sdk.rs"
-crate-type = ["cdylib"]

@@ -6,20 +6,22 @@ import binascii
 import os
 import re
 import uuid
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from enum import StrEnum
 from types import TracebackType
-from typing import Any, Generic, Literal, TypeAlias, TypedDict, TypeVar
+from typing import Any, Literal, TypeAlias, TypedDict, TypeVar
 
 from ._builders import BinaryData, encode_binary
 from ._errors import PressjetError
+from ._signing import AsyncSigning, Signing
 from ._transport import (
     DEFAULT_BASE_URL,
     DEFAULT_MAX_RESPONSE_BYTES,
     DEFAULT_MAX_RETRIES,
     DEFAULT_TIMEOUT,
+    Call,
     Response,
     Settings,
     Transport,
@@ -30,6 +32,7 @@ from ._types import (
     Conformance,
     DocumentNode,
     FontStyle,
+    OverlayMark,
     RasterOptions,
     VerificationSettings,
 )
@@ -299,15 +302,6 @@ class Verification:
     """Whether the code was printed from the ``layout`` sent; ``None`` when none was sent."""
 
 
-@dataclass(frozen=True)
-class _Call(Generic[T]):
-    method: str
-    path: str
-    body: Mapping[str, Any] | bytes | None
-    parse: Callable[[Response], T]
-    content_type: str | None = None
-
-
 class _Operations:
     """Builds each operation's request and parses its answer; shared by both clients."""
 
@@ -339,25 +333,25 @@ class _Operations:
         )
 
     @staticmethod
-    def generate(document: Document, fonts: Sequence[FontFace] | None) -> _Call[bytes]:
+    def generate(document: Document, fonts: Sequence[FontFace] | None) -> Call[bytes]:
         body = _layout_body(document, fonts)
-        return _Call("POST", "/v1/generate", body, _bytes)
+        return Call("POST", "/v1/generate", body, _bytes)
 
     @staticmethod
-    def render_template(id: str, data: Mapping[str, Any]) -> _Call[bytes]:
+    def render_template(id: str, data: Mapping[str, Any]) -> Call[bytes]:
         if re.fullmatch(r"[a-z0-9][a-z0-9-]{0,63}", id) is None:
             raise ValueError("Invalid template ID")
         body = {"version": API_VERSION, "data": dict(data)}
-        return _Call("POST", f"/v1/templates/{id}/render", body, _bytes)
+        return Call("POST", f"/v1/templates/{id}/render", body, _bytes)
 
     @staticmethod
-    def html(html: str, settings: HtmlOptions | None) -> _Call[bytes]:
-        return _Call("POST", "/v1/html", _html_body(html, settings), _bytes)
+    def html(html: str, settings: HtmlOptions | None) -> Call[bytes]:
+        return Call("POST", "/v1/html", _html_body(html, settings), _bytes)
 
     @staticmethod
     def html_multipart(
         html: str, images: Mapping[str, BinaryData], settings: HtmlOptions | None
-    ) -> _Call[bytes]:
+    ) -> Call[bytes]:
         boundary = uuid.uuid4().hex
         form = [
             f'--{boundary}\r\nContent-Disposition: form-data; name="request"\r\n\r\n'.encode(),
@@ -386,58 +380,71 @@ class _Operations:
             )
         form.append(f"--{boundary}--\r\n".encode())
         content_type = f"multipart/form-data; boundary={boundary}"
-        return _Call("POST", "/v1/html", b"".join(form), _bytes, content_type)
+        return Call("POST", "/v1/html", b"".join(form), _bytes, content_type)
 
     @staticmethod
     def preview(
         document: Document, options: Options | None, fonts: Sequence[FontFace] | None
-    ) -> _Call[Preview]:
+    ) -> Call[Preview]:
         body = _layout_body(document, fonts)
         body["options"] = dict(options or {})
-        return _Call("POST", "/v1/preview", body, _preview)
+        return Call("POST", "/v1/preview", body, _preview)
 
     @staticmethod
-    def check(document: Any, fonts: Sequence[FontFace] | None) -> _Call[Check]:
-        return _Call("POST", "/v1/check", _layout_body(document, fonts), _check)
+    def check(document: Any, fonts: Sequence[FontFace] | None) -> Call[Check]:
+        return Call("POST", "/v1/check", _layout_body(document, fonts), _check)
 
     @staticmethod
-    def check_html(html: str, settings: HtmlCheckOptions | None) -> _Call[Check]:
-        return _Call("POST", "/v1/check", _html_body(html, settings), _check)
+    def check_html(html: str, settings: HtmlCheckOptions | None) -> Call[Check]:
+        return Call("POST", "/v1/check", _html_body(html, settings), _check)
 
     @staticmethod
-    def verify(code: str, public_key: str | None, layout: Any) -> _Call[Verification]:
+    def verify(code: str, public_key: str | None, layout: Any) -> Call[Verification]:
         body: dict[str, Any] = {"version": API_VERSION, "code": code}
         if public_key is not None:
             body["publicKey"] = public_key
         if layout is not None:
             body["layout"] = layout
-        return _Call("POST", "/v1/verify", body, _verification)
+        return Call("POST", "/v1/verify", body, _verification)
 
     @staticmethod
-    def draw(flow: Flow, append_pdfs: Sequence[Binary] | None) -> _Call[bytes]:
+    def draw(flow: Flow, append_pdfs: Sequence[Binary] | None) -> Call[bytes]:
         body: dict[str, Any] = {"version": API_VERSION, "flow": flow}
         if append_pdfs is not None:
             body["appendPdfs"] = [encode_binary(pdf) for pdf in append_pdfs]
-        return _Call("POST", "/v1/draw", body, _bytes)
+        return Call("POST", "/v1/draw", body, _bytes)
 
     @staticmethod
-    def merge(pdfs: Sequence[Binary]) -> _Call[bytes]:
+    def merge(pdfs: Sequence[Binary]) -> Call[bytes]:
         body = {"version": API_VERSION, "pdfs": [encode_binary(pdf) for pdf in pdfs]}
-        return _Call("POST", "/v1/merge", body, _bytes)
+        return Call("POST", "/v1/merge", body, _bytes)
 
     @staticmethod
-    def rasterize(data: Binary, options: Options | None) -> _Call[Raster]:
+    def overlay(
+        pdf: Binary, marks: Sequence[OverlayMark], fonts: Sequence[FontFace] | None
+    ) -> Call[bytes]:
+        body: dict[str, Any] = {
+            "version": API_VERSION,
+            "pdf": encode_binary(pdf),
+            "marks": list(marks),
+        }
+        if fonts is not None:
+            body["fonts"] = _encode_fonts(fonts)
+        return Call("POST", "/v1/overlay", body, _bytes)
+
+    @staticmethod
+    def rasterize(data: Binary, options: Options | None) -> Call[Raster]:
         body = {
             "version": API_VERSION,
             "bytes": encode_binary(data),
             "options": dict(options or {}),
         }
-        return _Call("POST", "/v1/rasterize", body, _raster)
+        return Call("POST", "/v1/rasterize", body, _raster)
 
     @staticmethod
     def sign(
         pdf: Binary, name: str, reason: str, signing_time: datetime, certify: bool
-    ) -> _Call[bytes]:
+    ) -> Call[bytes]:
         signature: dict[str, str | bool] = {
             "name": name,
             "reason": reason,
@@ -450,15 +457,15 @@ class _Operations:
             "pdf": encode_binary(pdf),
             "signature": signature,
         }
-        return _Call("POST", "/v1/sign", body, _bytes)
+        return Call("POST", "/v1/sign", body, _bytes)
 
     @staticmethod
-    def info() -> _Call[dict[str, Any]]:
-        return _Call("GET", "/v1/info", None, _object)
+    def info() -> Call[dict[str, Any]]:
+        return Call("GET", "/v1/info", None, _object)
 
     @staticmethod
-    def health() -> _Call[dict[str, Any]]:
-        return _Call("GET", "/health", None, _object)
+    def health() -> Call[dict[str, Any]]:
+        return Call("GET", "/health", None, _object)
 
 
 class Client:
@@ -490,7 +497,12 @@ class Client:
     def base_url(self) -> str:
         return self._operations.transport.settings.base_url
 
-    def _run(self, call: _Call[T], timeout: float | None, headers: Mapping[str, str] | None) -> T:
+    @property
+    def signing(self) -> Signing:
+        """The stateless signing calls (``/v1/signing/*``); see ``Signing``."""
+        return Signing(self._run)
+
+    def _run(self, call: Call[T], timeout: float | None, headers: Mapping[str, str] | None) -> T:
         response = self._operations.transport.send(
             call.method,
             call.path,
@@ -634,6 +646,22 @@ class Client:
         """Joins PDFs into one, in order."""
         return self._run(_Operations.merge(pdfs), timeout, headers)
 
+    def overlay(
+        self,
+        pdf: Binary,
+        marks: Sequence[OverlayMark],
+        *,
+        fonts: Sequence[FontFace] | None = None,
+        timeout: float | None = None,
+        headers: Mapping[str, str] | None = None,
+    ) -> bytes:
+        """Paints marks over the pages of an unsigned PDF, in order.
+
+        Each mark's ``content`` is rendered into its box and drawn upright on the page as a
+        reader shows it. ``fonts`` are faces the marks may name in ``fontFamily``.
+        """
+        return self._run(_Operations.overlay(pdf, marks, fonts), timeout, headers)
+
     def rasterize(
         self,
         data: Binary,
@@ -729,8 +757,13 @@ class AsyncClient:
     def base_url(self) -> str:
         return self._operations.transport.settings.base_url
 
+    @property
+    def signing(self) -> AsyncSigning:
+        """The stateless signing calls (``/v1/signing/*``); see ``AsyncSigning``."""
+        return AsyncSigning(self._run)
+
     async def _run(
-        self, call: _Call[T], timeout: float | None, headers: Mapping[str, str] | None
+        self, call: Call[T], timeout: float | None, headers: Mapping[str, str] | None
     ) -> T:
         response = await asyncio.to_thread(
             self._operations.transport.send,
@@ -862,6 +895,22 @@ class AsyncClient:
     ) -> bytes:
         """Joins PDFs into one, in order."""
         return await self._run(_Operations.merge(pdfs), timeout, headers)
+
+    async def overlay(
+        self,
+        pdf: Binary,
+        marks: Sequence[OverlayMark],
+        *,
+        fonts: Sequence[FontFace] | None = None,
+        timeout: float | None = None,
+        headers: Mapping[str, str] | None = None,
+    ) -> bytes:
+        """Paints marks over the pages of an unsigned PDF, in order.
+
+        Each mark's ``content`` is rendered into its box and drawn upright on the page as a
+        reader shows it. ``fonts`` are faces the marks may name in ``fontFamily``.
+        """
+        return await self._run(_Operations.overlay(pdf, marks, fonts), timeout, headers)
 
     async def rasterize(
         self,

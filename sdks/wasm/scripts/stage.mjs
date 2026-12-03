@@ -7,7 +7,7 @@ const sdk = fileURLToPath(new URL("../", import.meta.url));
 const root = resolve(sdk, "../..");
 const dist = resolve(sdk, "dist");
 const wasm = process.env.PRESSJET_WASM_BINARY
-  ?? resolve(root, "target/wasm32-wasip1/release/examples/browser_sdk.wasm");
+  ?? resolve(root, "target/wasm32-wasip1/release/pressjet_wasm.wasm");
 
 rmSync(dist, { recursive: true, force: true });
 mkdirSync(resolve(dist, "licenses"), { recursive: true });

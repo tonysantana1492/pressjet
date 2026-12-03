@@ -367,8 +367,8 @@ type Font struct {
 	Src []byte `json:"src"`
 }
 
-// CallOption adds an optional field to the request of [Client.Generate], [Client.Preview] or
-// [Client.Check].
+// CallOption adds an optional field to the request of [Client.Generate], [Client.Preview],
+// [Client.Check] or [Client.Overlay].
 type CallOption func(*callOptions)
 
 type callOptions struct {
@@ -383,7 +383,11 @@ func WithFonts(fonts ...Font) CallOption {
 
 // documentBody is the body of a request that sends a document as its layout.
 func documentBody(doc any, opts []CallOption) map[string]any {
-	body := map[string]any{"version": protocolVersion, "layout": doc}
+	return withCallOptions(map[string]any{"version": protocolVersion, "layout": doc}, opts)
+}
+
+// withCallOptions adds the fonts of opts to a request body.
+func withCallOptions(body map[string]any, opts []CallOption) map[string]any {
 	var call callOptions
 	for _, opt := range opts {
 		if opt != nil {
@@ -659,6 +663,49 @@ func (c *Client) Merge(ctx context.Context, pdfs ...[]byte) ([]byte, error) {
 	})
 }
 
+// OverlayMark is content in a box, painted over pages of a PDF by [Client.Overlay].
+type OverlayMark struct {
+	// Pages are page numbers from 1. Set AllPages instead to paint every page.
+	Pages []int
+	// AllPages paints every page; Pages must then be empty.
+	AllPages bool
+	// X and Y place the box's top left corner, in points from the top left corner of the page
+	// as shown. Leave both nil to center the box on each page.
+	X, Y *float64
+	// Width and Height are the box, in points.
+	Width, Height float64
+	// Content is centered in the box and clipped to it. Fields, links, anchors, page numbers,
+	// page breaks and fixed content are refused.
+	Content *Node
+}
+
+// MarshalJSON writes the mark as the API reads it, with "all" for AllPages.
+func (m OverlayMark) MarshalJSON() ([]byte, error) {
+	if m.AllPages && len(m.Pages) > 0 {
+		return nil, errors.New("pressjet: set Pages or AllPages, not both")
+	}
+	var pages any = m.Pages
+	if m.AllPages {
+		pages = "all"
+	}
+	return json.Marshal(struct {
+		Pages   any      `json:"pages"`
+		X       *float64 `json:"x,omitempty"`
+		Y       *float64 `json:"y,omitempty"`
+		Width   float64  `json:"width"`
+		Height  float64  `json:"height"`
+		Content *Node    `json:"content"`
+	}{pages, m.X, m.Y, m.Width, m.Height, m.Content})
+}
+
+// Overlay paints marks over the pages of an unsigned PDF, in order. Each mark's content is
+// rendered into its box and drawn upright on the page as a reader shows it. [WithFonts] adds
+// faces the marks may name in fontFamily.
+func (c *Client) Overlay(ctx context.Context, pdf []byte, marks []OverlayMark, opts ...CallOption) ([]byte, error) {
+	body := map[string]any{"version": protocolVersion, "pdf": encodeSource(pdf), "marks": marks}
+	return c.send(ctx, http.MethodPost, "/v1/overlay", withCallOptions(body, opts))
+}
+
 // Rasterize turns a PDF's pages, or an image, into PNG images. Set opts.MimeType for an image
 // input; opts may be nil.
 func (c *Client) Rasterize(ctx context.Context, data []byte, opts *RasterOptions) (*RasterResult, error) {
@@ -708,6 +755,10 @@ func (c *Client) RenderTemplate(ctx context.Context, id string, data map[string]
 	return c.send(ctx, http.MethodPost, "/v1/templates/"+id+"/render",
 		map[string]any{"version": protocolVersion, "data": data})
 }
+
+// Signing returns the group of stateless signing calls (/v1/signing/*). It needs a secret key
+// with the signing permission, and a server with signing keys.
+func (c *Client) Signing() *Signing { return &Signing{client: c} }
 
 // Info returns what the server offers and its limits.
 func (c *Client) Info(ctx context.Context) (*ServerInfo, error) {
@@ -950,6 +1001,7 @@ func parseProblem(response *http.Response, data []byte, sentRequestID string) *E
 		problem.Code = ErrorCode(document.Code)
 		problem.Detail = document.Detail
 		problem.RequestID = document.RequestID
+		problem.Extensions = problemExtensions(data)
 	} else {
 		problem.Code = HTTPCode(response.StatusCode)
 	}
@@ -967,6 +1019,21 @@ func parseProblem(response *http.Response, data []byte, sentRequestID string) *E
 	}
 	problem.RetryAfter = parseRetryAfter(response.Header.Get("Retry-After"))
 	return problem
+}
+
+// problemExtensions returns the members of a problem document the Error fields do not hold.
+func problemExtensions(data []byte) map[string]json.RawMessage {
+	var members map[string]json.RawMessage
+	if json.Unmarshal(data, &members) != nil {
+		return nil
+	}
+	for _, known := range []string{"type", "title", "status", "code", "detail", "requestId", "instance"} {
+		delete(members, known)
+	}
+	if len(members) == 0 {
+		return nil
+	}
+	return members
 }
 
 // parseRetryAfter reads delay-seconds or an HTTP date.

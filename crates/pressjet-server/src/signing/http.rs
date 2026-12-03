@@ -14,6 +14,7 @@ use axum::{
     Json, Router,
     middleware::{self, Next},
 };
+use pressjet_engine::envelope::EnvelopeError;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 
@@ -59,6 +60,14 @@ impl IntoResponse for Failure {
 
         response
     }
+}
+
+/// A refusal of the shared checks (`check_recipients`, `check_decision`), answered with the
+/// module's code, status and details.
+fn shared(error: EnvelopeError) -> Failure {
+    let status =
+        StatusCode::from_u16(error.http_status()).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
+    Failure(status, error.code(), error.details().unwrap_or(Value::Null))
 }
 
 impl From<tokio_postgres::Error> for Failure {

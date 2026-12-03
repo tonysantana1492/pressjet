@@ -223,6 +223,15 @@ final class ServerTest extends TestCase
         self::assertStringStartsWith('%PDF-', self::client()->draw($flow));
     }
 
+    public function testOverlay(): void
+    {
+        $client = self::client();
+        $invoice = $client->generate(Fixtures::invoice());
+        $mark = ['pages' => 'all', 'width' => 300, 'height' => 80, 'content' => text([], 'VOIDED')];
+
+        self::assertStringStartsWith('%PDF-', $client->overlay($invoice, [$mark]));
+    }
+
     public function testMerge(): void
     {
         $client = self::client();
@@ -279,6 +288,35 @@ final class ServerTest extends TestCase
             self::assertStringContainsString('/children/', (string) $error->detail);
             self::assertNotNull($error->requestId);
         }
+    }
+
+    public function testSigning(): void
+    {
+        $client = self::client();
+        $operations = $client->info()['operations'] ?? [];
+
+        if (!is_array($operations) || !in_array('signing', $operations, true)) {
+            self::markTestSkipped('The server does not list signing');
+        }
+
+        $signing = $client->signing();
+        $revision = $signing->preparePdf($client->generate(Fixtures::invoice()), [
+            ['role' => 'cliente', 'mark' => 'signature', 'page' => 1, 'x' => 72, 'y' => 600, 'width' => 180, 'height' => 48],
+        ]);
+        $opened = $signing->open($revision, ['ana@example.test']);
+        $token = null;
+
+        foreach ($opened['effects'] as $effect) {
+            if ($effect['kind'] === 'invite') {
+                $token = $effect['token'] ?? null;
+            }
+        }
+
+        self::assertIsString($token, 'the invitation effect carries a token');
+        $view = $signing->view($opened['envelope'], $token);
+
+        self::assertSame('open', $view['status']);
+        self::assertSame('cliente', $view['role']);
     }
 
     public function testUnauthorized(): void

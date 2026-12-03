@@ -201,6 +201,7 @@ or `oblique`) say which face the file is.
 | `verify(code, { publicKey, layout }?)`          | What a scanned verification code says: `{ valid, reason?, id?, digest?, page?, totalPages?, signature?, documentMatches? }`               |
 | `draw(flow, appendPdfs?)`                       | PDF bytes of a [flow](https://github.com/tonysantana1492/pressjet/blob/main/spec/flow.schema.json), followed by the pages of `appendPdfs` |
 | `merge(pdfs)`                                   | One PDF with the pages of every input, in order                                                                                           |
+| `overlay(pdf, marks, { fonts }?)`               | The PDF with each mark painted over its pages, upright as a reader shows them                                                             |
 | `rasterize(bytes, rasterOptions?)`              | `{ totalPages, pages }` as in `preview`                                                                                                   |
 | `sign(pdf, { name, reason, signingTime })`      | The signed PDF (PAdES B-B). `signingTime` is a `Date` or an RFC 3339 string                                                               |
 | `info()`                                        | The server's operations, fonts, page sizes, limits and `verificationKey`                                                                  |
@@ -357,6 +358,55 @@ if (result.valid && result.signature === "valid" && result.documentMatches) {
 or the signature or the document contradicts it. A `signature` of `absent` or `unchecked` (signed,
 but no key to check it with) proves only what `documentMatches` says.
 
+## Signing with your own database
+
+`pressjet.signing` wraps the stateless `/v1/signing/*` routes. You store the envelope and its events
+(the source of truth); PressJet keeps nothing. Every call takes the envelope you stored and returns
+a transition `{ envelope, events, effects }`: save the new envelope and events in one transaction,
+then perform the effects. Envelopes, revisions and events are opaque; pass them back as received.
+Save the new envelope only if the stored `version` is still the one you loaded, and on `open`
+insert it only if no envelope with that `envelopeId` exists; see
+[the storage contract](../../docs/signing-library.md#the-storage-contract).
+
+```ts
+const { revision, pdf } = await pressjet.signing.prepareTemplate({ templateId: "agreement", data });
+const opened = await pressjet.signing.open({ revision, recipients: ["ana@example.com"] });
+await insert(opened.envelope, opened.events, pdf); // your database: insert only if absent
+for (const effect of opened.effects) if (effect.kind === "invite") await mail(effect.email, effect.token);
+
+// The signer follows the link: show them the view, then record what they decide.
+const view = await pressjet.signing.view({ envelope, token });
+const decided = await pressjet.signing.decide({
+  envelope,
+  token,
+  decision: {
+    action: "accept",
+    name: "Ana Ruiz",
+    revisionId: view.revisionId,
+    pdfSha256: view.pdfSha256,
+    consentVersion: view.consentVersion,
+    consent: true,
+  },
+  client: { ipAddress, userAgent },
+});
+// Save only if the stored version is still envelope.version, the one you loaded.
+if (decided.transition) await save(decided.transition.envelope, decided.transition.events, envelope.version);
+
+// An effect of kind "seal" asks for the final PDF and the evidence file.
+const sealed = await pressjet.signing.seal({ envelope, pdf });
+await save(
+  sealed.transition.envelope,
+  sealed.transition.events,
+  envelope.version,
+  sealed.pdf,
+  sealed.evidence,
+);
+```
+
+Also: `preparePdf` (your own PDF and `SigningFieldInput` fields, each with a required `mark`),
+`revoke`, `void`, `voidCopy`, `effects` and `verify` (returns nothing; a refusal is thrown). `verify`
+sends `events: []` as given, which checks the chain; leave `events` out to check only the seal. See [docs/signing-library.md](../../docs/signing-library.md).
+
 ## Errors
 
 ```ts
@@ -366,7 +416,8 @@ try {
   await pressjet.generate(invoice);
 } catch (error) {
   if (error instanceof PressjetError) {
-    // A refusal: error.status, error.code, error.title, error.detail, error.requestId, error.retryAfter
+    // A refusal: error.status, error.code, error.title, error.detail, error.requestId, error.retryAfter,
+    // error.extensions: the problem's other members, such as max, expected, maxBytes, seq, diagnostics
     if (error.code === ErrorCode.InvalidDocument) {
       console.error(error.detail); // what is wrong and where, as a JSON Pointer such as /children/0/…
     }

@@ -1,4 +1,3 @@
-use std::collections::HashSet;
 use std::net::{IpAddr, SocketAddr};
 use std::sync::Arc;
 
@@ -6,13 +5,17 @@ use axum::Json;
 use axum::extract::{ConnectInfo, Extension, Path, Request, State};
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::Response;
-use pressjet_engine::{MAX_SIGNING_PARTICIPANTS, SigningField, SigningMark};
+use pressjet_engine::SigningField;
+use pressjet_engine::envelope::{
+    self, Action, CONSENT, CONSENT_VERSION, DecisionContext, DecisionImages, DecisionInput,
+    check_decision, check_recipients,
+};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use super::super::{App, CONSENT, CONSENT_VERSION, database, digest, invitation, mail, new_id};
+use super::super::{App, database, digest, invitation, mail, new_id};
 use super::super::{PROXY_SECRET_HEADER, TrustedProxy};
-use super::{Failure, InvitationOrigin, Result, attachment, project, read_body, token_sha};
+use super::{Failure, InvitationOrigin, Result, attachment, project, read_body, shared, token_sha};
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -20,15 +23,6 @@ struct Open {
     revision_id: String,
     pdf_sha256: String,
     recipients: Vec<String>,
-}
-
-fn email_valid(email: &str) -> bool {
-    let Some((local, domain)) = email.split_once('@') else { return false };
-    email.len() <= 254
-        && !local.is_empty()
-        && !domain.is_empty()
-        && !domain.contains('@')
-        && email.bytes().all(|byte| byte.is_ascii_graphic())
 }
 
 fn stored_fields(value: Value) -> Result<Vec<SigningField>> {
@@ -41,20 +35,9 @@ pub async fn open(
 ) -> Result<(StatusCode, Json<Value>)> {
     let sender = project(&app, request.headers()).await?;
     let (_, input): (_, Open) = read_body(&app, request).await?;
-    if !(1..=MAX_SIGNING_PARTICIPANTS).contains(&input.recipients.len()) {
-        return Err(Failure::invalid(
-            "signer_count_invalid",
-            json!({"max": MAX_SIGNING_PARTICIPANTS}),
-        ));
-    }
-    let mut emails = HashSet::new();
-    if !input
-        .recipients
-        .iter()
-        .all(|email| email_valid(email) && emails.insert(email.to_ascii_lowercase()))
-    {
-        return Err(Failure::bad("distinct_recipients_required"));
-    }
+    // The count and email rules come before the revision lookup, and the role count after the
+    // hash check, as the pilot always answered: one signer per recipient cannot mismatch here.
+    check_recipients(&input.recipients, input.recipients.len()).map_err(shared)?;
     let mut connection = app.db.get().await?;
     let tx = connection.transaction().await?;
     let revision = tx
@@ -71,9 +54,7 @@ pub async fn open(
     let fields = stored_fields(revision.get(1))?;
     let roles: Vec<_> =
         fields.chunk_by(|a, b| a.role == b.role).map(|group| &group[0].role).collect();
-    if roles.len() != input.recipients.len() {
-        return Err(Failure::invalid("recipient_count_mismatch", json!({"expected": roles.len()})));
-    }
+    check_recipients(&input.recipients, roles.len()).map_err(shared)?;
     let envelope = if let Some(row) = tx
         .query_opt(
             "SELECT id FROM signing_envelopes WHERE project = $1 AND revision_id = $2",
@@ -253,26 +234,6 @@ pub async fn view(
     })))
 }
 
-#[derive(Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "lowercase")]
-enum Action {
-    Accept,
-    Decline,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct Decision {
-    revision_id: String,
-    pdf_sha256: String,
-    action: Action,
-    name: Option<String>,
-    initials: Option<String>,
-    prior_acceptance_id: Option<String>,
-    consent_version: Option<String>,
-    consent: bool,
-}
-
 /// The address recorded as the signer's, and where it came from. A forwarded address counts only
 /// when the request also carries the proxy's shared secret; a loopback peer has no address of its
 /// own, so without that proof nothing is recorded.
@@ -299,12 +260,13 @@ pub(super) fn client_ip(
     value.parse().ok().map(|ip| (ip, "trusted-proxy"))
 }
 
+/// The `User-Agent` header a receipt records: none when the header is missing or not visible
+/// ASCII, otherwise the module's rule.
 fn reported_user_agent(headers: &HeaderMap) -> Option<&str> {
     headers
         .get(header::USER_AGENT)
         .and_then(|value| value.to_str().ok())
-        .map(str::trim)
-        .filter(|value| !value.is_empty() && value.len() <= 512)
+        .and_then(envelope::reported_user_agent)
 }
 
 pub async fn decide(
@@ -316,7 +278,7 @@ pub async fn decide(
     let hash = token_sha(request.headers())?;
     let address = client_ip(peer.ip(), app.trusted_proxy.as_ref(), request.headers());
     let user_agent = reported_user_agent(request.headers()).map(str::to_owned);
-    let (body, input): (_, Decision) = read_body(&app, request).await?;
+    let (body, input): (_, DecisionInput) = read_body(&app, request).await?;
     let body_sha = digest(&body);
     let mut connection = app.db.get().await?;
     let tx = connection.transaction().await?;
@@ -353,59 +315,33 @@ pub async fn decide(
     if envelope.get::<_, &str>(1) != "open" {
         return Err(Failure::conflict("envelope_closed"));
     }
-    if input.revision_id != envelope.get::<_, &str>(2)
-        || input.pdf_sha256 != envelope.get::<_, &str>(3)
-    {
-        return Err(Failure::conflict("revision_hash_mismatch"));
-    }
     let index: i32 = participant.get(1);
     let previous: Option<Value> = participant.get(6);
     let prior = previous
         .as_ref()
         .filter(|decision| decision["action"] == "accept")
         .and_then(|decision| decision["receiptId"].as_str());
-    if index != 0 && prior.is_none() {
-        return Err(Failure::conflict("waiting_for_previous_signer"));
-    }
-    if input.prior_acceptance_id.as_deref() != prior {
-        return Err(Failure::conflict("prior_acceptance_changed"));
-    }
     let role: &str = participant.get(5);
     let name = input.name.as_deref();
     let initials = input.initials.as_deref();
     let accept = input.action == Action::Accept;
-    if accept {
-        let fields = stored_fields(envelope.get(4))?;
-        let mut marks = fields.iter().filter(|field| field.role == role).peekable();
-        if marks.peek().is_none() {
-            return Err(Failure::internal());
-        }
-        let mut uses_initials = false;
-        for field in marks {
-            let (value, error) = match field.mark {
-                SigningMark::Signature => (name, "signature_name_invalid"),
-                SigningMark::Initials => {
-                    uses_initials = true;
-                    (initials, "signature_initials_invalid")
-                }
-            };
-            if !value.is_some_and(|value| field.fits_text(value)) {
-                return Err(Failure::invalid(error, Value::Null));
-            }
-        }
-        if !uses_initials && initials.is_some() {
-            return Err(Failure::invalid("signature_initials_invalid", Value::Null));
-        }
-        if !input.consent || input.consent_version.as_deref() != Some(CONSENT_VERSION) {
-            return Err(Failure::invalid("consent_required", Value::Null));
-        }
-    } else if input.consent
-        || input.consent_version.is_some()
-        || name.is_some()
-        || initials.is_some()
-    {
-        return Err(Failure::bad("decline_has_signature_values"));
+    // Only an acceptance reads the fields. The stored-fields parse and the no-own-fields guard run
+    // first on purpose: only data the pilot wrote can reach them, and a signer with none of
+    // their own is the pilot's internal error, which the shared rules leave to the caller.
+    let fields = if accept { stored_fields(envelope.get(4))? } else { Vec::new() };
+    if accept && !fields.iter().any(|field| field.role == role) {
+        return Err(Failure::internal());
     }
+    let context = DecisionContext {
+        fields: &fields,
+        role,
+        revision_id: envelope.get(2),
+        pdf_sha256: envelope.get(3),
+        position: usize::try_from(index).map_err(|_| Failure::internal())?,
+        prior_acceptance_id: prior,
+    };
+    let images = DecisionImages::default();
+    check_decision(&context, &input, &images).map_err(shared)?;
     let existing: &str = participant.get(0);
     let now = tx.query_one(
         "SELECT to_char(moment AT TIME ZONE 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"'), moment < expires_at
@@ -616,6 +552,12 @@ mod tests {
         headers.insert(header::USER_AGENT, HeaderValue::from_static(" "));
         assert_eq!(reported_user_agent(&headers), None);
         headers.insert(header::USER_AGENT, HeaderValue::from_str(&"a".repeat(513)).unwrap());
+        assert_eq!(reported_user_agent(&headers), None);
+        let longest = "a".repeat(envelope::MAX_USER_AGENT_BYTES);
+        headers
+            .insert(header::USER_AGENT, HeaderValue::from_str(&format!("\t{longest} ")).unwrap());
+        assert_eq!(reported_user_agent(&headers), Some(longest.as_str()));
+        headers.insert(header::USER_AGENT, HeaderValue::from_bytes(b"caf\xc3\xa9").unwrap());
         assert_eq!(reported_user_agent(&headers), None);
         headers.insert(header::USER_AGENT, HeaderValue::from_static("Mozilla/5.0 TestBrowser/1"));
         assert_eq!(reported_user_agent(&headers), Some("Mozilla/5.0 TestBrowser/1"));

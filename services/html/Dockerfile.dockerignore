@@ -2,9 +2,10 @@
 !services/
 !services/html/
 !services/html/worker.py
-!experiments/
-!experiments/html-invoices/
-!experiments/html-invoices/*.py
+!services/html/import_invoice.py
+!services/html/invoice_css.py
+!services/html/print_input.py
+!services/html/print_html.py
 !services/html/requirements.txt
 !services/html/accessible.py
 !services/html/native_rows.py
@@ -13,6 +14,8 @@
 !services/html/native/Cargo.lock
 !services/html/native/src/
 !services/html/native/src/*.rs
+!LICENSES/
+!LICENSES/Apache-2.0.txt
 !LICENSE.md
 !NOTICE
 !services/html/THIRD-PARTY-LICENSES.txt

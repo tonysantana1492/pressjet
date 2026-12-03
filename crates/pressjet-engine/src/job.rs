@@ -11,10 +11,11 @@ use crate::layout::{check, generate};
 use crate::limits::Limits;
 use crate::merge::{merge_documents, read_pdf_list};
 use crate::operation::Operation;
+use crate::overlay::overlay_pdf;
 use crate::raster::rasterize;
 use crate::sign::{Signer, sign_pdf};
 
-const REQUEST_KEYS: [&str; 13] = [
+const REQUEST_KEYS: [&str; 14] = [
     "version",
     "layout",
     "fonts",
@@ -24,6 +25,7 @@ const REQUEST_KEYS: [&str; 13] = [
     "appendPdfs",
     "pdfs",
     "pdf",
+    "marks",
     "signature",
     "code",
     "publicKey",
@@ -47,8 +49,9 @@ pub fn run(
         Operation::PrepareSigning => return crate::signing_flow::prepare(body, limits),
         Operation::SealSigning => {
             let signer = signer.ok_or_else(|| Error::request("No signing certificate"))?;
-            return crate::signing_flow::seal(body, signer).map_err(Error::from_reason);
+            return crate::signing_flow::seal(body, signer, limits).map_err(Error::from_reason);
         }
+        Operation::Signing => return Err(Error::request("Signing jobs need a key ring")),
         _ => {}
     }
 
@@ -101,11 +104,20 @@ fn render(
     signer: Option<&Signer>,
 ) -> Result<Vec<u8>, String> {
     match operation {
-        Operation::TemplateRender | Operation::PrepareSigning | Operation::SealSigning => {
+        Operation::TemplateRender
+        | Operation::PrepareSigning
+        | Operation::SealSigning
+        | Operation::Signing => {
             unreachable!("handled before reading the native request")
         }
         Operation::Draw => draw_flow(fields.get("flow"), fields.get("appendPdfs"), limits),
         Operation::Merge => merge_documents(&read_pdf_list(fields.get("pdfs"), limits)?, limits),
+        Operation::Overlay => {
+            let pdf = decode_base64(fields.get("pdf"))?;
+            overlay_pdf(&pdf, fields.get("marks"), limits, |layout| {
+                generate(Some(layout), fields.get("fonts"), limits)
+            })
+        }
         Operation::Sign => {
             let signing = signer.ok_or("No signing certificate")?;
             let pdf = decode_base64(fields.get("pdf"))?;

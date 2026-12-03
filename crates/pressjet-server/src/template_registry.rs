@@ -27,6 +27,11 @@ impl Entry {
         bytes.push(b']');
         bytes.into()
     }
+
+    /// The template file exactly as it was read, which `load` checked is UTF-8 text.
+    pub fn text(&self) -> &str {
+        std::str::from_utf8(&self.bytes).expect("templates are checked as UTF-8 when loaded")
+    }
 }
 
 pub type Registry = BTreeMap<String, Entry>;
@@ -74,6 +79,7 @@ pub fn load(directory: &Path) -> io::Result<Registry> {
         if bytes.len() > limit {
             return Err(invalid("template registry byte limit exceeded"));
         }
+        std::str::from_utf8(&bytes).map_err(|_| invalid("the file is not UTF-8 text"))?;
         let template =
             serde_json::from_slice(&bytes).map_err(|error| invalid(&error.to_string()))?;
         let text_fields =

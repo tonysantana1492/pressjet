@@ -2050,9 +2050,9 @@ checksum = "5be167a7af36ee22fe3115051bc51f6e6c7054c9348e28deb4f49bd6f705a315"
 
 [[package]]
 name = "pin-project-lite"
-version = "0.2.18"
+version = "0.2.19"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c938015719552d665fd0553b90d96cd7ff58e83e4c061ca99e6bb78865a72752"
+checksum = "f120c8d5021b34abd2f2ffd7ee96687cbcd6c54a3e68d86b6169f4a5cd480ffe"
 
 [[package]]
 name = "pkcs1"
@@ -2192,7 +2192,7 @@ checksum = "925383efa346730478fb4838dbe9137d2a47675ad789c546d150a6e1dd4ab31c"
 
 [[package]]
 name = "pressjet"
-version = "0.1.0-beta.7"
+version = "0.1.0-beta.9"
 dependencies = [
  "pressjet-engine",
  "pressjet-html",
@@ -2201,7 +2201,7 @@ dependencies = [
 
 [[package]]
 name = "pressjet-engine"
-version = "0.1.0-beta.7"
+version = "0.1.0-beta.9"
 dependencies = [
  "barcoders",
  "base64 0.23.1",
@@ -2239,7 +2239,7 @@ dependencies = [
 
 [[package]]
 name = "pressjet-html"
-version = "0.1.0-beta.7"
+version = "0.1.0-beta.9"
 dependencies = [
  "base64 0.23.1",
  "html5ever",
@@ -2252,7 +2252,7 @@ dependencies = [
 
 [[package]]
 name = "pressjet-server"
-version = "0.1.0-beta.7"
+version = "0.1.0-beta.9"
 dependencies = [
  "axum",
  "base64 0.23.1",
@@ -2277,6 +2277,15 @@ dependencies = [
  "ureq",
  "url",
  "zeroize",
+]
+
+[[package]]
+name = "pressjet-wasm"
+version = "0.1.0-beta.9"
+dependencies = [
+ "pressjet-engine",
+ "pressjet-html",
+ "serde_json",
 ]
 
 [[package]]

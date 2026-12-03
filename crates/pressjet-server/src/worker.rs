@@ -7,6 +7,7 @@ use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
+use pressjet_engine::envelope::{EnvelopeError, KeyRing};
 use pressjet_engine::{
     Error, ErrorKind, ImageAssets, Limits, Operation, Signer, generate_with_images, run as render,
 };
@@ -186,6 +187,27 @@ pub fn run_job(
     }
 }
 
+/// Runs one envelope signing job. The answer is always JSON, refusals included; a job without a
+/// usable key ring, which the server never sends, answers `signing_keys_not_configured`.
+fn run_signing_job(
+    body: &[u8],
+    limits: &Limits,
+    signer: Option<&Signer>,
+    keys: Option<&[u8]>,
+) -> Vec<u8> {
+    match keys.map(KeyRing::from_json) {
+        Some(Ok(keys)) => pressjet_engine::run_signing(body, limits, signer, &keys),
+        Some(Err(error)) => signing_refusal(&error),
+        None => signing_refusal(&EnvelopeError::SigningKeysNotConfigured),
+    }
+}
+
+fn signing_refusal(error: &EnvelopeError) -> Vec<u8> {
+    serde_json::json!({"error": {"code": error.code(), "status": error.http_status()}})
+        .to_string()
+        .into_bytes()
+}
+
 fn refusal(kind: ErrorKind, message: &str) -> Error {
     Error { kind, message: message.to_owned() }
 }
@@ -212,6 +234,13 @@ pub fn run(heap_mb: Option<usize>) -> io::Result<()> {
                     job.images,
                 )
                 .map_err(Error::from_reason)
+            } else if job.operation == Operation::Signing {
+                Ok(run_signing_job(
+                    &job.body,
+                    &job.limits,
+                    job.signer.as_deref(),
+                    job.keys.as_deref().map(Vec::as_slice),
+                ))
             } else {
                 run_job(job.operation, &job.body, &job.limits, job.signer.as_deref(), job.images)
             }

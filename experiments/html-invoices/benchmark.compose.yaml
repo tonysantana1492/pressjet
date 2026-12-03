@@ -12,7 +12,10 @@ services:
     tmpfs: [/tmp:size=64m]
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
+    environment:
+      PYTHONPATH: /service
     volumes:
+      - ../../services/html:/service:ro
       - ../../experiments/html-invoices:/pilot:ro
       - ${PRESSJET_BINARY:-../../target/static/release/pressjet}:/pressjet:ro
     networks: [invoice]

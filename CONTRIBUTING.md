@@ -53,14 +53,13 @@ export PRESSJET_TEST_URL=http://127.0.0.1:18080 PRESSJET_TEST_API_KEY=pj_sk_test
 ## License of contributions
 
 Before your first pull request can be merged, you sign the
-[Contributor License Agreement](CLA.md) once. A bot comments on the pull request with the sentence
-to post; the check stays red until you do. You keep the copyright in your work and give the
+[Contributor License Agreement](CLA.md) once. Until you do, the `CLA signed` check stays red and
+its run summary shows the sentence to post as a comment on the pull request. You keep the copyright in your work and give the
 maintainer a broad license to it, including the right to relicense it, so the project can change
 or add licenses later without tracking down every contributor.
 
 Your contribution is published under the license of the part of the repository it touches, as the
-table in [docs/licensing.md](docs/licensing.md) assigns it: FSL-1.1-ALv2 for `crates/` and
-`services/`, Apache-2.0 for the other folders.
+table in [docs/licensing.md](docs/licensing.md) assigns it: FSL-1.1-ALv2 for the engine and services, with Apache-2.0 components identified in that table.
 
 ## Website and benchmark explorer
 
@@ -70,7 +69,7 @@ To prepare the site locally with Rust 1.100, Node 22+ and pnpm:
 
 ```sh
 rustup target add wasm32-wasip1
-cargo build --release --locked --target wasm32-wasip1 -p pressjet-engine --example browser-sdk
+cargo build --release --locked --target wasm32-wasip1 -p pressjet-wasm --lib
 (cd sdks/typescript && pnpm install --frozen-lockfile && pnpm build)
 scripts/build-site-runtime.sh
 python3 scripts/check-site.py
@@ -78,7 +77,7 @@ node tools/site/check-render.mjs
 python3 -m http.server 8000 --bind 127.0.0.1 --directory web
 ```
 
-When the benchmark changes, update `web/assets/native-html-rows-summary.csv` from the audited benchmark summary, then review the four homepage figures and accompanying copy. The Pages workflow checks local links, data parity and 1/200-page renders before deploying main.
+The site build copies the published benchmark CSV from `bench/results/`. When selecting a new dataset in `scripts/build-site-runtime.sh`, review the homepage figures and accompanying copy. The Pages workflow checks local links, data parity and 1/200-page renders before deploying main.
 
 ## Documentation site
 
@@ -91,14 +90,15 @@ python -m mkdocs serve
 python -m mkdocs build --strict
 ```
 
-The Website workflow builds the same Markdown for the product site's `/docs/` path. The
-custom domain uses a separate Pages deployment because GitHub Pages assigns one domain per site.
+The Website workflow publishes [the documentation](https://pressjet.dev/docs/) from `main`.
+PRs and release branches build a downloadable `docs-preview` artifact. Serve the extracted
+artifact with `python3 -m http.server` to review the candidate guides.
 
 ## Creating a release
 
 Use the draft release PR checklist to track the changes planned for the next version. Record
 landed changes under `Unreleased` in `CHANGELOG.md`. Before merging the release PR, set the
-workspace and SDK versions together, move the changelog entries into the new version section,
+workspace and SDK versions together (CI checks them against the workspace version on every PR), move the changelog entries into the new version section,
 and update the installation links and release notes. For a beta, use a SemVer version such as
 `0.1.0-beta.1` and the corresponding Python version `0.1.0b1`. Run
 `python3 scripts/check-release.py v0.1.0-beta.1` with the intended tag, then merge the tested

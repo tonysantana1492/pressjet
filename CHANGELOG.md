@@ -25,6 +25,20 @@ All notable changes are listed here. The format follows
   glyph that looks up resources neither it nor its font defines). `Limits` is unchanged. The
   `pressjet` SDK takes the options through `Renderer::with_redaction_options` and re-exports
   `RedactionOptions`, `RedactionPlanKey`, `RedactionPageReview` and `RedactionReviewReason`.
+- Add stateless signing operations under `/v1/signing/*` that keep every record in the integrator's own database.
+- Add `pressjet_engine::envelope`: the multi-signer signing flow as a pure library over a sealed JSON envelope the
+  integrator stores in their own database; own PDFs, drawn signatures and voided copies.
+- Add `pressjet::signing` and `Renderer::{prepare_signing_template, prepare_signing_pdf, seal_envelope, void_copy}`; `Error` gains `Signing`.
+- Add a signing group to the TypeScript, Go, PHP and Python SDKs, and a guide to signing with your own database
+  (`docs/signing-library.md`) with storage recipes for PostgreSQL, MySQL and MongoDB.
+- The TypeScript, Go, PHP and Python SDK errors expose the problem document's other members (such as `max`,
+  `expected`, `maxBytes`, `seq` and `diagnostics`) as `extensions` (`Extensions` in Go, `extensions()` in PHP).
+- Add a runnable example that signs an uploaded PDF with your own SQLite database
+  (`examples/signing/own-database/`).
+- Add `scripts/check-signing-recipes.py`, which runs the guide's storage recipes against PostgreSQL, MySQL and
+  MongoDB.
+- Paint marks, such as signature images, stamps and watermarks, over the pages of an unsigned PDF
+  with `POST /v1/overlay`, the SDKs' `overlay` and `Renderer::overlay`.
 
 ### Changed
 
@@ -92,9 +106,11 @@ All notable changes are listed here. The format follows
 - **Breaking:** A secret key in `PRESSJET_API_KEYS_FILE` without an `operations` list may no
   longer sign: `/v1/sign` and the MCP `sign_pdf` tool answer `403 forbidden`. To restore signing
   for a key, list its operations with `sign` among them; for every operation, add
-  `"operations": ["generate", "draw", "merge", "preview", "rasterize", "sign", "html", "check",
-  "verify", "template-render"]` to its entry. The single `PRESSJET_API_KEY` keeps every
-  operation, signing included.
+  `"operations": ["generate", "draw", "merge", "overlay", "preview", "rasterize", "sign", "html",
+  "check", "verify", "template-render", "signing"]` to its entry. The single `PRESSJET_API_KEY`
+  keeps every operation, signing included. The envelope operations under `/v1/signing/*`
+  (`signing`) are opt-in the same way: a secret key runs them only when its list names
+  `signing`.
 - **Breaking:** A server with `PRESSJET_AUTH=disabled` and a signing certificate
   (`PRESSJET_SIGNING_P12_BASE64`) refuses to start. Set
   `PRESSJET_ALLOW_UNAUTHENTICATED_SIGNING=1` to keep letting every caller sign.
@@ -102,10 +118,13 @@ All notable changes are listed here. The format follows
   the signing time. A `signingTime` more than 300 seconds from it is refused with
   `400 invalid_request`; one within that window is replaced by the server's time, and the field
   may now be left out (the HTTP MCP `sign_pdf` schema no longer requires it). Signed answers are
-  not kept in the result cache, so each request gets a new signature.
+  not kept in the result cache, so each request gets a new signature. A worker that received the
+  signing certificate or the envelope key ring is replaced by a fresh one after that job.
 - MCP artifacts have a per-key quota of 32 files and 16 MiB (instance totals stay 256 files and
   64 MiB). Going over it removes that key's own oldest files first, and one artifact or group over
   the quota is refused with 422 `limit_exceeded`.
+- Signing and overlay share the code that paints marks over existing pages.
+- The signing pilot applies the same rules as the envelope library; its answers and evidence are unchanged.
 - GitHub releases queue verified npm publication of the WebAssembly SDK through a trusted publisher.
 - One client address may hold at most 64 open connections
   (`PRESSJET_MAX_CONNECTIONS_PER_ADDRESS`; an IPv6 `/64` counts as one address, `0` turns it
@@ -198,7 +217,10 @@ All notable changes are listed here. The format follows
 
 ### Fixed
 
+- Preserve the accessibility tags and reading order of tagged PDFs when merging pages.
+
 - Preserve links on images and emit tagged link annotations in PDF/UA output.
+- Merge, draw `appendPdfs`, overlay, signing, form and redaction operations now refuse every encrypted PDF, including one with an empty user password. Merge, draw, overlay and sign answer `Encrypted PDFs are not supported; decrypt the file first`; decrypt such a file first, for example with `qpdf --decrypt`.
 
 ## 0.1.0-beta.7
 
