@@ -22,7 +22,7 @@ jobs:
           node-version: 24
       - run: |
           rustup toolchain install 1.100 --profile minimal --target wasm32-wasip1
-          cargo +1.100 build --release --locked --target wasm32-wasip1 -p pressjet-engine --example browser-sdk
+          cargo +1.100 build --release --locked --target wasm32-wasip1 -p pressjet-wasm --lib
           sudo apt-get install -y --no-install-recommends poppler-utils
           npm ci --prefix sdks/wasm
       - name: Pack and verify the installed package

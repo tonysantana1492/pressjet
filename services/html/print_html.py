@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Compile populated print HTML into positioned Pressjet text, images and page boxes."""
 
 import argparse

@@ -7,7 +7,7 @@ Choose the `pressjet-wasm-*.tgz` asset from [GitHub Releases](https://github.com
 From the repository root, build the engine, prepare its runtime and create a local tarball:
 
 ```sh
-cargo build --locked --release --target wasm32-wasip1 -p pressjet-engine --example browser-sdk
+cargo build --locked --release --target wasm32-wasip1 -p pressjet-wasm --lib
 npm ci --prefix sdks/wasm
 (cd sdks/wasm && npm pack)
 ```

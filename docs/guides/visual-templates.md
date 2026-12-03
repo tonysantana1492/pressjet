@@ -21,5 +21,5 @@ especially after expanding a table or repeat.
 
 For a local checkout, build the static site's WASM runtime with
 `scripts/build-site-runtime.sh` after building the TypeScript SDK and the
-`browser-sdk` example. Serve `web/` and open `template-builder/`. The host should serve
+`pressjet-wasm` crate. Serve `web/` and open `template-builder/`. The host should serve
 `.wasm` as `application/wasm`.

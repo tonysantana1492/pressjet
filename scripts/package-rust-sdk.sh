@@ -35,7 +35,7 @@ export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$stage/target}"
 (
   unset CARGO_REGISTRY_TOKEN CARGO_REGISTRIES_CRATES_IO_TOKEN
   cargo update --workspace
-  cargo package --workspace --exclude pressjet-server --locked
+  cargo package --workspace --exclude pressjet-server --exclude pressjet-wasm --locked
 )
 for package in "${crates[@]}"; do
   archive="$package-$version.crate"

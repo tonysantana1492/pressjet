@@ -1,3 +1,8 @@
+## Release candidate · 0.1.0-beta.9
+
+The candidate adds the overlay API, storage-neutral signing and the browser react-pdf adapter.
+See the [changelog](../CHANGELOG.md) for the full list of changes.
+
 ## Pressjet Beta 7
 
 - Generate an accessible PDF/UA-2 archive with PDF/A-4 or PDF/A-4f from native JSON or HTML.
