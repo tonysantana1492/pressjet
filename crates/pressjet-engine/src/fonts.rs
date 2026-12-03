@@ -115,7 +115,8 @@ impl Face {
         self.charmap().map(' ').map_or(0, |id| id.to_u32())
     }
 
-    pub fn flow_glyphs(&self, text: &str) -> Vec<KrillaGlyph> {
+    /// Replaces the contents of `glyphs` with the shaped `text`.
+    pub fn flow_glyphs(&self, text: &str, glyphs: &mut Vec<KrillaGlyph>) {
         let mut buffer = UnicodeBuffer::new();
         buffer.push_str(text);
         buffer.guess_segment_properties();
@@ -123,7 +124,8 @@ impl Face {
         let shaped = self.shaper().shape(buffer, ShapeOptions::new());
         let positions = shaped.glyph_positions();
         let mut groups = shaped.glyph_infos().chunk_by(|a, b| a.cluster == b.cluster).peekable();
-        let mut glyphs = Vec::with_capacity(positions.len());
+        glyphs.clear();
+        glyphs.reserve(positions.len());
         let mut previous = text.len();
         while let Some(group) = groups.next() {
             let start = group[0].cluster as usize;
@@ -146,7 +148,6 @@ impl Face {
                 )
             }));
         }
-        glyphs
     }
 
     /// The part of a CSS line box below its baseline, in points. Use the face's
@@ -1148,10 +1149,9 @@ mod tests {
         assert!(Arc::ptr_eq(&first, &second));
 
         let glyphs = |face: &super::Face| {
-            face.flow_glyphs("Office naïve 1.234")
-                .iter()
-                .map(|glyph| format!("{glyph:?}"))
-                .collect::<Vec<_>>()
+            let mut shaped = Vec::new();
+            face.flow_glyphs("Office naïve 1.234", &mut shaped);
+            shaped.iter().map(|glyph| format!("{glyph:?}")).collect::<Vec<_>>()
         };
         let fresh = super::Face::load(data.clone(), Family(7), 400.0, false, None).unwrap();
         assert_eq!(glyphs(&second), glyphs(&fresh));
@@ -1505,7 +1505,10 @@ mod tests {
     fn retained_after_shaping(data: &Arc<[u8]>) -> usize {
         let before = LIVE.get();
         let face = super::Face::load(data.clone(), Family(7), 400.0, false, None).unwrap();
-        assert!(!face.flow_glyphs("Hello").is_empty());
+        let mut glyphs = Vec::new();
+        face.flow_glyphs("Hello", &mut glyphs);
+        assert!(!glyphs.is_empty());
+        drop(glyphs);
         let held = (LIVE.get() - before) as usize;
         drop(face);
 

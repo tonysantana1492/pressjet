@@ -469,6 +469,8 @@ fn paint_text(surface: &mut Surface, node: &Node, bounds: Bounds, tags: &mut Tag
     let tagged_runs_needed =
         marking && shaped.spans.iter().any(|span| span.href.is_some() || span.lang.is_some());
     let mut first_run = 0;
+    // One buffer for every run of the document: cleared, never shrunk.
+    let mut drawn = std::mem::take(&mut tags.glyphs);
     for line in &node.lines {
         let baseline = origin_y + line.y + line.ascent;
         let mut pen = origin_x + line.x;
@@ -511,7 +513,7 @@ fn paint_text(surface: &mut Surface, node: &Node, bounds: Bounds, tags: &mut Tag
             let face = fonts.face(run.face);
             let run_start = pen;
             let slice = &glyphs[start..end];
-            let mut glyphs = Vec::with_capacity(end - start);
+            drawn.clear();
 
             let mut add = |glyph: &super::text::Glyph| {
                 if glyph.discretionary && Some(glyph.start) != selected_hyphen {
@@ -519,24 +521,18 @@ fn paint_text(surface: &mut Surface, node: &Node, bounds: Bounds, tags: &mut Tag
                 }
                 let stretch = if glyph.whitespace { line.space_stretch } else { 0.0 };
                 let advance = glyph.advance + stretch;
-                let range = glyph.start as usize..glyph.end as usize;
-                let control = shaped.text[range.clone()]
-                    .chars()
-                    .next()
-                    .is_none_or(super::text::invisible_control);
-
                 pen += advance;
 
                 // A line break has no shape of its own; drawing it would show the missing-glyph box.
-                let id = if control { face.space_glyph() } else { u32::from(glyph.id) };
+                let id = if glyph.control { face.space_glyph() } else { u32::from(glyph.id) };
 
-                glyphs.push(KrillaGlyph::new(
+                drawn.push(KrillaGlyph::new(
                     GlyphId::new(id),
                     advance / span.size,
                     glyph.x_offset / span.size,
                     glyph.y_offset / span.size,
                     0.0,
-                    range,
+                    glyph.start as usize..glyph.end as usize,
                     None,
                 ));
             };
@@ -548,7 +544,7 @@ fn paint_text(surface: &mut Surface, node: &Node, bounds: Bounds, tags: &mut Tag
                 slice.iter().for_each(add);
             }
 
-            if glyphs.is_empty() {
+            if drawn.is_empty() {
                 continue;
             }
             let tagged_run = tagged_runs_needed.then(|| {
@@ -590,7 +586,7 @@ fn paint_text(surface: &mut Surface, node: &Node, bounds: Bounds, tags: &mut Tag
 
             surface.draw_glyphs(
                 Point::from_xy(run_start, baseline),
-                &glyphs,
+                &drawn,
                 face.font.clone(),
                 &shaped.text,
                 span.size,
@@ -670,6 +666,7 @@ fn paint_text(surface: &mut Surface, node: &Node, bounds: Bounds, tags: &mut Tag
             tags.add(node.id, identifier);
         }
     }
+    tags.glyphs = drawn;
 }
 
 /// Sizes and positions an image inside its content box.
@@ -881,7 +878,8 @@ fn transform_matrix(style: &Style, bounds: Bounds) -> Option<Transform> {
 }
 
 /// The marked content of a tagged document, by node id, and what the painting has met so far.
-/// Headings are collected for the bookmarks whether or not the document is tagged.
+/// Headings are collected for the bookmarks whether or not the document is tagged. It also
+/// carries the painting's reusable glyph buffer.
 pub struct Tags {
     content: HashMap<u32, Vec<TagNode>>,
     /// Repeated nodes already painted once: their later copies are pagination artifacts.
@@ -895,6 +893,8 @@ pub struct Tags {
     links_enabled: bool,
     ua2: bool,
     links: Vec<Link>,
+    /// The glyphs of the text run being painted, kept to reuse its allocation.
+    glyphs: Vec<KrillaGlyph>,
 }
 
 struct Link {
@@ -1340,6 +1340,7 @@ pub fn write(
         links_enabled: !tagged,
         ua2: info.conformance.ua2,
         links: Vec::new(),
+        glyphs: Vec::new(),
     };
     let destinations = anchors(pages);
     let by_name: HashMap<_, _> =

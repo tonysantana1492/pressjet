@@ -54,8 +54,13 @@ pub struct Glyph {
     pub end: u32,
     pub whitespace: bool,
     pub discretionary: bool,
+    /// Stands for a control or bidi formatting character: painted as a space, with no advance.
+    pub control: bool,
     unsafe_to_break: bool,
 }
+
+// Paragraphs keep every glyph: the flags must fit in the padding of the numeric fields.
+const _: () = assert!(std::mem::size_of::<Glyph>() == 28);
 
 /// Consecutive glyphs of one span set in one face.
 #[derive(Clone, Debug)]
@@ -579,6 +584,7 @@ fn shape_segment(
             end: 0,
             whitespace: character.is_whitespace(),
             discretionary: false,
+            control,
             unsafe_to_break: info.unsafe_to_break(),
         });
     }
@@ -820,5 +826,137 @@ mod tests {
         assert!(right.iter().all(|line| (line.x + line.width - 90.0).abs() < 0.01));
         assert!(justified[0].space_stretch > 0.0);
         assert_eq!(justified.last().map(|line| line.space_stretch), Some(0.0));
+    }
+
+    /// The text of an HTML fixture: everything outside tags, style and script blocks.
+    fn html_text(html: &str) -> String {
+        let mut text = String::new();
+        let mut rest = html;
+        while let Some(open) = rest.find('<') {
+            text.push_str(&rest[..open]);
+            rest = &rest[open..];
+            let close = if rest.starts_with("<style") {
+                "</style>"
+            } else if rest.starts_with("<script") {
+                "</script>"
+            } else {
+                ">"
+            };
+            rest = rest.find(close).map_or("", |end| &rest[end + close.len()..]);
+            text.push(' ');
+        }
+        text.push_str(rest);
+        text
+    }
+
+    fn json_strings(value: &serde_json::Value, strings: &mut Vec<String>) {
+        match value {
+            serde_json::Value::String(text) => strings.push(text.clone()),
+            serde_json::Value::Array(items) => {
+                items.iter().for_each(|item| json_strings(item, strings));
+            }
+            serde_json::Value::Object(fields) => {
+                fields.values().for_each(|field| json_strings(field, strings));
+            }
+            _ => {}
+        }
+    }
+
+    #[test]
+    fn glyph_control_flag_matches_recomputation() {
+        let documents = [
+            include_str!("../../../../spec/fixtures/invoice.document.json"),
+            include_str!("../../../../spec/fixtures/lease.document.json"),
+            include_str!("../../../../spec/fixtures/verified.document.json"),
+            include_str!("../../../../spec/fixtures/defects.document.json"),
+        ];
+        let pages = [
+            include_str!(
+                "../../../../bench/fidelity/fixtures/html/borders-radius-backgrounds.html"
+            ),
+            include_str!("../../../../bench/fidelity/fixtures/html/floats.html"),
+            include_str!("../../../../bench/fidelity/fixtures/html/inline-image.html"),
+            include_str!("../../../../bench/fidelity/fixtures/html/inline-svg.html"),
+            include_str!("../../../../bench/fidelity/fixtures/html/justify-hyphenate.html"),
+            include_str!("../../../../bench/fidelity/fixtures/html/lists-nested.html"),
+            include_str!("../../../../bench/fidelity/fixtures/html/margin-boxes.html"),
+            include_str!("../../../../bench/fidelity/fixtures/html/mixed-font-baseline.html"),
+            include_str!("../../../../bench/fidelity/fixtures/html/rtl-arabic-hebrew.html"),
+            include_str!("../../../../bench/fidelity/fixtures/html/table-auto-widths.html"),
+            include_str!("../../../../bench/fidelity/fixtures/html/table-page-break.html"),
+            include_str!("../../../../bench/fidelity/fixtures/html/table-rowspan.html"),
+        ];
+        let mut corpus: Vec<String> = [
+            // The text of the perf cases (crates/pressjet-engine/examples/speed.rs).
+            "The carrier shall deliver the goods in the condition received, and any claim for \
+             loss or damage must be made in writing within nine months of delivery, with the bill \
+             of lading and the invoice attached. Charges not paid within thirty days carry \
+             interest at the rate stated.",
+            "Freight charge 42, pallet and handling",
+            // Control characters, tabs, line breaks and bidi controls.
+            "tab\there\r\nand a bell \u{7} and nul \u{0} and delete \u{7f}\u{85}end",
+            "line one\nline two\n\n\nline five\u{2028}separated",
+            "\u{200e}marked\u{200f} \u{061c}x\u{202a}embedded\u{202c}\u{202b}נא\u{202c}\u{202d}o\u{202e}r",
+            "\u{2066}isolate\u{2069}\u{2067}עברית\u{2069}\u{2068}first strong\u{2069}",
+            // Combining marks and multi-codepoint clusters.
+            "e\u{301}cole nai\u{308}ve Z\u{335}\u{30f}a\u{334}\u{351}l\u{336}\u{306}g\u{337}o",
+            "\u{1f468}\u{200d}\u{1f469}\u{200d}\u{1f467} \u{1f1ea}\u{1f1f8} 1\u{fe0f}\u{20e3}",
+            // Soft hyphens, also next to controls and at the edges.
+            "\u{ad}re\u{ad}make con\u{ad}\u{ad}trol\u{ad}\nsoft\u{ad}\thyphen\u{ad}",
+            "hyphen\u{ad}ation super\u{ad}cali\u{ad}fragi\u{ad}listic\u{ad}expi\u{ad}ali\u{ad}docious",
+            // Right-to-left and mixed-direction text.
+            "Invoice (42) مرحبا بالعالم، هذه فقرة\tقصيرة 123 שלום עולם",
+            "بببببببببببب\u{ad}ببببببب \u{0651}\u{064e}ـــ لا إله",
+            "שָׁלוֹם\u{5b0}\u{5b8} RTL\u{200f}\u{0}\u{9}mixed",
+            // Other scripts, set in fallback faces.
+            "日本語のテキスト 中文 한국어 ไทย हिन्दी Ελληνικά Русский",
+        ]
+        .into_iter()
+        .map(str::to_owned)
+        .collect();
+        for document in documents {
+            let value = serde_json::from_str(document).expect("a corpus document is JSON");
+            json_strings(&value, &mut corpus);
+        }
+        corpus.extend(pages.into_iter().map(html_text));
+
+        // What painting computed for every glyph before the flag existed.
+        let recomputed = |shaped: &Shaped, glyph: &super::Glyph| {
+            shaped.text[glyph.start as usize..glyph.end as usize]
+                .chars()
+                .next()
+                .is_none_or(super::invisible_control)
+        };
+        let mut checked = 0usize;
+        let mut controls = 0usize;
+        for text in &corpus {
+            let shaped = shaped(text);
+            for glyph in &shaped.glyphs {
+                assert_eq!(
+                    glyph.control,
+                    recomputed(&shaped, glyph),
+                    "{text:?} at {}",
+                    glyph.start
+                );
+                checked += 1;
+                controls += usize::from(glyph.control);
+            }
+            for width in [f32::INFINITY, 200.0, 60.0, 15.0] {
+                for line in shaped.lines(width, TextAlign::Justify) {
+                    let (glyphs, _, range) = line.content(&shaped);
+                    for glyph in &glyphs[range] {
+                        assert_eq!(
+                            glyph.control,
+                            recomputed(&shaped, glyph),
+                            "{text:?} at {} on a line {width} wide",
+                            glyph.start
+                        );
+                        checked += 1;
+                    }
+                }
+            }
+        }
+        assert!(checked > 10_000, "the corpus shapes to {checked} glyphs");
+        assert!(controls > 20, "the corpus has {controls} control glyphs");
     }
 }
