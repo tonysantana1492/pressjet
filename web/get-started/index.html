@@ -64,7 +64,7 @@ docker run --rm --detach --name pressjet-quickstart \
               <div class="codebox" data-for="run" data-value="binary" hidden>
                 <div class="bar"><span>bash · needs the GitHub CLI</span><button type="button" class="copy" data-copy="#run-binary">Copy</button></div>
 <pre id="run-binary">tag=v0.1.0-beta.7
-name="pressjet-$tag-$(uname -m)-unknown-linux-gnu"   # Alpine or glibc before 2.28: -unknown-linux-musl
+name="pressjet-$tag-$(uname -m)-unknown-linux-musl"
 gh release download "$tag" -R tonysantana1492/pressjet \
   -p "$name.tar.gz" -p "$name.tar.gz.sha256"
 sha256sum -c "$name.tar.gz.sha256"
@@ -121,14 +121,14 @@ JSON</pre>
               <div class="codebox" data-for="sdk" data-value="node">
                 <div class="bar"><span>Node.js 22+ · Linux x64 or ARM64</span><button type="button" class="copy" data-copy="#sdk-node">Copy</button></div>
 <pre id="sdk-node">release=https://github.com/tonysantana1492/pressjet/releases/download/v0.1.0-beta.7
-arch=$(node -p 'process.arch')   # on Alpine: arch="$(node -p 'process.arch')-musl"
+arch=$(node -p 'process.arch')
 npm install "$release/pressjet-0.1.0-beta.7.tgz" "$release/pressjet-linux-$arch-0.1.0-beta.7.tgz"</pre>
               </div>
               <div class="codebox" data-for="sdk" data-value="python" hidden>
                 <div class="bar"><span>Python 3.11+ · in a virtual environment</span><button type="button" class="copy" data-copy="#sdk-python">Copy</button></div>
 <pre id="sdk-python">release=https://github.com/tonysantana1492/pressjet/releases/download/v0.1.0-beta.7
 arch=$(uname -m)
-python -m pip install "$release/pressjet-0.1.0b7-py3-none-manylinux_2_28_$arch.whl"   # Alpine: musllinux_1_2_$arch</pre>
+python -m pip install "$release/pressjet-0.1.0b7-py3-none-manylinux_2_17_$arch.musllinux_1_2_$arch.whl"</pre>
               </div>
               <div class="codebox" data-for="sdk" data-value="go" hidden>
                 <div class="bar"><span>Go 1.26+</span><button type="button" class="copy" data-copy="#sdk-go">Copy</button></div>

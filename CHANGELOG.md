@@ -54,6 +54,11 @@ All notable changes are listed here. The format follows
   library. The Python CLI wheels are tagged `manylinux_2_28` (glibc build) and `musllinux_1_2`
   (static build) instead of one wheel with both tags. The glibc build renders about 1.4 times as
   many one-page documents per second on one core (bench/perf/ALLOCATOR.md).
+  On a glibc older than 2.28 (Amazon Linux 2, CentOS 7, Ubuntu 18.04) the default binary does not
+  run: use the `…-unknown-linux-musl` tarball. npm installs the glibc package there too (its `libc`
+  field has no version); the SDK then looks only for the static package, which needs
+  `npm install --force pressjet-linux-<arch>-musl`, or `PRESSJET_BINARY`. pip there finds no CLI
+  wheel and installs the universal HTTP-only wheel.
 - Decoded images are reused across documents rendered by the same API key; request fonts and
   images cached in a worker are kept apart per API key. `pressjet_engine` adds
   `with_cache_scope`, which keeps the process-wide caches of one caller apart from another's.

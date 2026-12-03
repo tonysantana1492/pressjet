@@ -149,6 +149,19 @@ jobs:
           name=pressjet-${GITHUB_REF_NAME}-${{ matrix.target }}
           mkdir "$name"
           cp "$BINARY" LICENSE.md NOTICE THIRD-PARTY-LICENSES.txt README.md "$name"/
+          # The archive's name promises a machine and a C library; check the binary keeps both.
+          case "${{ matrix.target }}" in
+            x86_64-*) machine='Advanced Micro Devices X86-64' ;;
+            aarch64-*) machine='AArch64' ;;
+          esac
+          header=$(readelf -h "$name/pressjet")
+          dynamic=$(readelf -d "$name/pressjet")
+          grep -Eq "Machine: +$machine\$" <<< "$header"
+          if [[ "${{ matrix.target }}" == *-musl ]]; then
+            if grep -q NEEDED <<< "$dynamic"; then echo 'the static build links shared libraries' >&2; exit 1; fi
+          else
+            grep -q 'NEEDED.*libc\.so\.6' <<< "$dynamic"
+          fi
           cp -r crates/pressjet-engine/fonts "$name/fonts"
           find "$name/fonts" -type f ! -name '*.txt' -delete
           test "$("$name/pressjet" --version)" = "pressjet ${GITHUB_REF_NAME#v}"
@@ -227,6 +240,24 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y poppler-utils
       - run: scripts/check-sdk-install.sh npm "$RELEASE_TAG" "$PWD/assets"
       - run: scripts/check-sdk-install.sh pip "$RELEASE_TAG" "$PWD/assets"
+
+  sdk-install-musl:
+    name: Install static release packages on Alpine (${{ matrix.runner }})
+    needs: sdk-assets
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: sdk-assets
+          path: assets
+      # pressjet-linux-<arch>-musl with the SDK, and the musllinux wheel, in pinned Alpine images.
+      - run: scripts/check-sdk-install-musl.sh "$RELEASE_TAG" "$PWD/assets"
 
   image:
     if: github.event_name == 'push'
@@ -316,7 +347,7 @@ jobs:
     uses: ./.github/workflows/wasm-preview.yml
 
   github-release:
-    needs: [sdk-assets, sdk-install, image-index, go, wasm-asset, rust-sdk]
+    needs: [sdk-assets, sdk-install, sdk-install-musl, image-index, go, wasm-asset, rust-sdk]
     runs-on: ubuntu-24.04
     permissions:
       contents: write

@@ -2,7 +2,7 @@
 
 [Download v0.1.0-beta.7](https://github.com/tonysantana1492/pressjet/releases/tag/v0.1.0-beta.7) · [Benchmark explorer](https://pressjet.dev/#benchmarks) · [Six practical guides](https://pressjet.dev/blog/)
 
-The GitHub prerelease distributes Linux binaries for glibc 2.28+, and a static musl build for Alpine and older systems, each for x86-64 and ARM64, the matching Node renderer packages, the TypeScript/JavaScript SDK, Linux CLI wheels, a universal Python SDK wheel and a source archive, Go and PHP SDK archives, and the WebAssembly SDK. The HTTP document format stays at version 1. Keep the binary, SDK and optional HTML worker on matching beta versions.
+The GitHub prerelease distributes the Linux x86-64 and ARM64 executables, both Node renderer packages, the TypeScript/JavaScript SDK, Linux CLI wheels, a universal Python SDK wheel and a source archive, Go and PHP SDK archives, and the WebAssembly SDK. The HTTP document format stays at version 1. Keep the binary, SDK and optional HTML worker on matching beta versions.
 
 ## Print your first PDF
 
@@ -10,7 +10,7 @@ From a Linux shell with GitHub CLI, run:
 
 ```sh
 tag=v0.1.0-beta.7
-name="pressjet-$tag-$(uname -m)-unknown-linux-gnu"   # Alpine or glibc before 2.28: -unknown-linux-musl
+name="pressjet-$tag-$(uname -m)-unknown-linux-musl"
 gh release download "$tag" -R tonysantana1492/pressjet \
   -p "$name.tar.gz" -p "$name.tar.gz.sha256"
 sha256sum -c "$name.tar.gz.sha256"
@@ -52,8 +52,7 @@ Beta 7 includes MCP over stdio and Streamable HTTP. [Connect an MCP client](agen
 ## Choose an SDK
 
 **Node.js 22+ / TypeScript.** Install the SDK and the native package for your Linux architecture
-from GitHub Releases. `pressjet-linux-$arch` needs glibc 2.28 or later; on Alpine or an older
-glibc, install `pressjet-linux-$arch-musl` instead.
+from GitHub Releases.
 
 ```sh
 release=https://github.com/tonysantana1492/pressjet/releases/download/v0.1.0-beta.7
@@ -66,13 +65,12 @@ printf '%s\n' '{"pages":[{"label":"First dispatch"}]}' > data.json
 
 **Python 3.11+.** Install the wheel in your virtual environment. On Linux x86-64 and ARM64,
 the platform wheel installs the SDK and
-the `pressjet` command: `manylinux_2_28` for glibc 2.28 and later, `musllinux_1_2` for Alpine.
-The universal wheel contains the HTTP SDK. All are on GitHub Releases.
+the `pressjet` command. The universal wheel contains the HTTP SDK. Both are on GitHub Releases.
 
 ```sh
 release=https://github.com/tonysantana1492/pressjet/releases/download/v0.1.0-beta.7
 arch=$(uname -m)
-python -m pip install "$release/pressjet-0.1.0b7-py3-none-manylinux_2_28_$arch.whl"
+python -m pip install "$release/pressjet-0.1.0b7-py3-none-manylinux_2_17_$arch.musllinux_1_2_$arch.whl"
 pressjet --version
 ```
 

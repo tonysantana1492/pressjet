@@ -16,7 +16,12 @@ set -eu
 
 root=$(cd "$(dirname "$0")/.." && pwd)
 
-if [ "${1:-}" != --gnu ]; then
+case "$#:${1:-}" in
+  0: | 1:--gnu) ;;
+  *) echo "usage: scripts/build-binary.sh [--gnu]" >&2; exit 2 ;;
+esac
+
+if [ $# -eq 0 ]; then
   docker run --rm \
     -v "$root":/app -w /app \
     -v pressjet-cargo-registry:/usr/local/cargo/registry \
