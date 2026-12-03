@@ -420,6 +420,18 @@ mod tests {
                     request.push(byte[0]);
                 }
 
+                // Read the body too: closing with unread bytes resets the connection, and the
+                // sender could see the reset before the answer.
+                let length = String::from_utf8_lossy(&request)
+                    .lines()
+                    .find_map(|line| {
+                        let (name, value) = line.split_once(':')?;
+                        name.eq_ignore_ascii_case("content-length")
+                            .then(|| value.trim().parse::<u64>().ok())?
+                    })
+                    .unwrap_or(0);
+                let _ = std::io::copy(&mut (&mut stream).take(length), &mut std::io::sink());
+
                 seen.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
 
                 match status {
