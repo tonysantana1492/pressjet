@@ -70,8 +70,8 @@ pub struct DecisionContext<'a> {
 
 /// The decision rules of `decide`, in this order:
 /// revision_hash_mismatch → waiting_for_previous_signer → prior_acceptance_changed →
-/// (accept) signature_name_invalid / signature_initials_invalid / signature_image_invalid /
-/// consent_required, or (decline) decline_has_signature_values.
+/// (accept) each of the signer's boxes in document order (name for a signature box, initials for
+/// an initials box), then images, then consent, or (decline) decline_has_signature_values.
 pub fn check_decision(context: &DecisionContext<'_>, input: &DecisionInput, images: &DecisionImages<'_>)
     -> Result<(), EnvelopeError>;
 ```

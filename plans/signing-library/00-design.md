@@ -1,7 +1,7 @@
 # Signing with the integrator's own database and documents: design
 
 Status: approved by Tony 2026-12-02, including the extension with own PDFs, drawn signatures and
-voiding after tester feedback · Phases 1–2 implemented on this branch (`stamp`, `envelope`) · Plans: `01-stamp.md` (phase 1); later phases get theirs · Branch `feat/signing-library` · Base and PR target
+voiding after tester feedback · All five phases implemented on this branch · Plans: `01-stamp.md` to `05-pilot.md` · Branch `feat/signing-library` · Base and PR target
 `release/beta-8` (`c05ade5`) · Research: `reports/Firmas con base de datos propia.md` and
 `research_notes/Firmas con base de datos propia/`.
 
@@ -481,6 +481,11 @@ they have. Tables, routes, tokens and evidence v1 do not change. This is the las
 own plan, and it may add entry points to the module; the envelope JSON format is frozen from phase
 3. Until phase 5 lands the rules exist twice. Phase 5 starts by running the §8 scenario table
 against the pilot, before touching its handlers.
+
+Implemented: the pilot shares the rules through the storage-neutral checks
+`envelope::{check_recipients, check_decision}` rather than an `Envelope` constructor, because its
+receipts hold microsecond instants and random ids. Its answers and evidence are unchanged, pinned
+by `scripts/check-pilot-scenarios.py`.
 
 ## 8. Testing
 

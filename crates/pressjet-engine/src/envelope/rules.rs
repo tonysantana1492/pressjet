@@ -402,7 +402,8 @@ fn check_acceptance(
             _ => {}
         }
     }
-    // A signer without a signature box still gives a name; one without initials boxes sends no
+    // The no-signature-box branch is unreachable for prepared revisions and is kept only for
+    // equivalence. A signer without a signature box still gives a name; one without initials boxes sends no
     // initials, as text or as an image.
     let has = |mark: SigningMark| fields.iter().any(|field| field.mark == mark);
     if !has(SigningMark::Signature) {

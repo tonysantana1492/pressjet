@@ -314,8 +314,9 @@ pub async fn decide(
     let name = input.name.as_deref();
     let initials = input.initials.as_deref();
     let accept = input.action == Action::Accept;
-    // Only an acceptance reads the fields. A signer with none of their own is the pilot's
-    // internal error, which the shared rules leave to the caller.
+    // Only an acceptance reads the fields. The stored-fields parse and the no-own-fields guard run
+    // first on purpose: only data the pilot wrote can reach them, and a signer with none of
+    // their own is the pilot's internal error, which the shared rules leave to the caller.
     let fields = if accept { stored_fields(envelope.get(4))? } else { Vec::new() };
     if accept && !fields.iter().any(|field| field.role == role) {
         return Err(Failure::internal());

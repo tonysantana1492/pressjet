@@ -1088,7 +1088,7 @@ fn the_first_refused_box_names_the_error() {
         refused(check_decision(&swapped, &input, &none)),
         EnvelopeError::SignatureInitialsInvalid
     );
-    // Either order: a good name with bad initials, or bad name with good initials, names the one.
+    // Bad name with good initials names the name.
     input.initials = Some("AR".into());
     assert_eq!(
         refused(check_decision(&swapped, &input, &none)),
@@ -1096,4 +1096,10 @@ fn the_first_refused_box_names_the_error() {
     );
     input.name = Some("Ana Ruiz".into());
     assert_eq!(refused(check_decision(&swapped, &input, &none)), EnvelopeError::ConsentRequired);
+    // In signature-first order, a good name with bad initials names the initials.
+    input.initials = Some("".into());
+    assert_eq!(
+        refused(check_decision(&context(&envelope, 0, None), &input, &none)),
+        EnvelopeError::SignatureInitialsInvalid
+    );
 }

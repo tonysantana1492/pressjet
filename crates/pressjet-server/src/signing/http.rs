@@ -54,7 +54,7 @@ impl IntoResponse for Failure {
     }
 }
 
-/// A refusal of the shared envelope rules, answered with the module's code, status and details.
+/// The refusals of `check_recipients` / `check_decision`, answered with the module's code, status and details.
 impl From<EnvelopeError> for Failure {
     fn from(error: EnvelopeError) -> Self {
         let status =

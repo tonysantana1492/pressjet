@@ -31,6 +31,7 @@ All notable changes are listed here. The format follows
 ### Changed
 
 - Signing and overlay share the code that paints marks over existing pages.
+- The signing pilot applies the same rules as the envelope library; its answers and evidence are unchanged.
 - GitHub releases queue verified npm publication of the WebAssembly SDK through a trusted publisher.
 - Shape document and flow text with HarfRust.
 
