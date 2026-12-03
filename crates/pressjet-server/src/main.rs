@@ -20,6 +20,7 @@ mod config;
 mod dev;
 mod fonts;
 mod html;
+mod inspect;
 mod keys;
 mod limiter;
 mod listener;
@@ -77,6 +78,13 @@ Usage:
       --text                        Also print every page's text on standard output (needs -o)
       --embedded-images-only        Read image data from the document only
   pressjet check <file> [--json]    Report layout problems without writing a PDF
+  pressjet inspect <file> [options] Explain how a document was laid out: pages, page breaks, timings
+      --html [--css <file>]         Read the file as HTML (the default for .html and .htm files)
+      --json                        Read the file as JSON; --data <file> reads a template instead
+      --root <dir>                  The directory the files must be in (with --html, --json, --data)
+      --pages <from>-<to>           List the boxes of these pages only
+      --json-report                 Print the inspection as JSON
+      -o, --output <file>           Also write the PDF
   pressjet template check <template> <data>          Check a v1 template against JSON data
   pressjet template render <template> <data> <pdf>   Write a PDF from a v1 template
   pressjet dev <source> --data <data>               Preview a local template while editing
@@ -105,7 +113,7 @@ Usage:
 A <file> of '-' reads standard input. A .py, .js or .mjs file is run with python3 or node and
 must print the document as JSON. A render file is either a document (a node of type
 \"document\") or a full request body with \"version\": 1. An image \"src\" may be the path of a PNG
-or JPEG file, relative to the document. `check` exits 1 when the report has errors.
+or JPEG file, relative to the document. `check` and `inspect` exit 1 when the report has errors.
 
 Local render, check, template, dev and redact commands read PRESSJET_MAX_PIXELS
 (default 24000000, range 1 to 200000000). Redact commands stop after
@@ -144,6 +152,13 @@ fn main() {
         ["healthcheck"] => i32::from(!healthy()),
         ["render", rest @ ..] => report(render(rest)),
         ["check", rest @ ..] => match check(rest) {
+            Ok(sound) => i32::from(!sound),
+            Err(reason) => {
+                eprintln!("pressjet: {reason}");
+                2
+            }
+        },
+        ["inspect", rest @ ..] => match inspect::command(rest) {
             Ok(sound) => i32::from(!sound),
             Err(reason) => {
                 eprintln!("pressjet: {reason}");
@@ -358,19 +373,40 @@ thread_local! {
     static COMPILED: std::cell::RefCell<Vec<Value>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
-/// Compiles an HTML request into a native one; its diagnostics join the layout report.
-fn compile_html(request: Value) -> Result<Value, String> {
+/// Compiles an HTML request into a native one; its diagnostics join the layout report. With
+/// `sources` it also returns the lines of the HTML each node of the body came from and the time
+/// compiling took, for an inspection.
+fn compile_html_recording(
+    request: Value,
+    sources: bool,
+) -> Result<(Value, Option<pressjet_engine::HtmlSources>), String> {
     let fields = request.as_object().ok_or("the request must be an object")?;
     let families = pressjet_engine::font_families();
+    let compiled = if sources {
+        pressjet_html::compile_with_sources(
+            fields,
+            &families,
+            &std::collections::HashMap::new(),
+            config::local_limits()?.maximum_nodes,
+        )
+        .map(|(compiled, map)| {
+            (
+                compiled,
+                Some(pressjet_engine::HtmlSources { sources: map.sources, phases: map.phases }),
+            )
+        })
+    } else {
+        pressjet_html::compile(fields, &families).map(|compiled| (compiled, None))
+    };
 
-    match pressjet_html::compile(fields, &families) {
-        Ok(compiled) => {
+    match compiled {
+        Ok((compiled, recorded)) => {
             let mut body = compiled.body;
 
             COMPILED.with(|found| *found.borrow_mut() = compiled.diagnostics.to_json());
             date_archival_layout(body.get_mut("layout"));
 
-            Ok(body)
+            Ok((body, recorded))
         }
         Err(diagnostics) => {
             let report = serde_json::json!({ "ok": false, "pageCount": 0, "pages": [], "diagnostics": diagnostics.to_json() });
@@ -435,6 +471,15 @@ fn attach_fonts(body: &mut Value, base: &Path) -> Result<(), String> {
 
 /// Reads a document or request file into a request body, with image and font files attached.
 fn read_request(input: &str, embedded_images_only: bool) -> Result<Value, String> {
+    read_request_recording(input, embedded_images_only, false).map(|(body, _)| body)
+}
+
+/// Reads a request as [`read_request`] does; with `sources`, an HTML file also yields its source map.
+fn read_request_recording(
+    input: &str,
+    embedded_images_only: bool,
+    sources: bool,
+) -> Result<(Value, Option<pressjet_engine::HtmlSources>), String> {
     let mut text = Vec::new();
 
     if input == "-" {
@@ -457,7 +502,7 @@ fn read_request(input: &str, embedded_images_only: bool) -> Result<Value, String
     };
 
     if value.get("html").is_some() {
-        return compile_html(value);
+        return compile_html_recording(value, sources);
     }
 
     // A bare document becomes the layout of a request body.
@@ -477,7 +522,7 @@ fn read_request(input: &str, embedded_images_only: bool) -> Result<Value, String
 
     date_archival_layout(body.get_mut("layout"));
 
-    Ok(body)
+    Ok((body, None))
 }
 
 /// The topic that names each section of the guide in `pressjet guide <topic>`, by its heading.

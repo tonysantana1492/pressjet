@@ -1,7 +1,8 @@
 //! The server through its real HTTP and process boundary.
 
-use std::io::Read;
+use std::io::{BufRead, Read};
 use std::net::TcpListener;
+use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -3841,4 +3842,206 @@ fn a_wrong_typed_input_does_not_echo_the_client_value() {
     assert_eq!(reply.status, 400);
     let problem = reply.json();
     assert!(!problem.to_string().contains("ana@example.test"), "{problem}");
+}
+
+/// Runs `pressjet inspect` on a file written to a fresh directory.
+fn inspect_run(name: &str, text: &str, arguments: &[&str]) -> (std::process::Output, PathBuf) {
+    let directory = std::env::temp_dir().join(format!(
+        "pressjet-inspect-{}-{}",
+        std::process::id(),
+        name.replace('.', "-")
+            + &arguments.iter().map(|argument| argument.len().to_string()).collect::<String>()
+    ));
+
+    std::fs::create_dir_all(&directory).expect("a directory");
+
+    let input = directory.join(name);
+
+    std::fs::write(&input, text).expect("the input");
+
+    let output = Command::new(BINARY)
+        .arg("inspect")
+        .arg(&input)
+        .args(arguments)
+        .current_dir(&directory)
+        .output()
+        .expect("inspect runs");
+
+    (output, directory)
+}
+
+fn three_page_layout() -> String {
+    slow("Invoice", 3)["layout"].to_string()
+}
+
+#[test]
+fn inspect_prints_sections() {
+    let (output, directory) = inspect_run("invoice.json", &three_page_layout(), &[]);
+    let text = String::from_utf8_lossy(&output.stdout);
+
+    assert_eq!(output.status.code(), Some(0), "{}", String::from_utf8_lossy(&output.stderr));
+    for section in ["Pages", "Breaks", "Timings", "Fonts"] {
+        assert!(text.lines().any(|line| line == section), "{section}: {text}");
+    }
+    assert!(text.contains("612"), "{text}");
+    let _ = std::fs::remove_dir_all(directory);
+}
+
+#[test]
+fn inspect_json_report_is_versioned() {
+    let (output, directory) = inspect_run("invoice.json", &three_page_layout(), &["--json-report"]);
+    let report: Value = serde_json::from_slice(&output.stdout).expect("a JSON report");
+
+    assert_eq!(output.status.code(), Some(0));
+    assert_eq!(report["version"], 1);
+    assert_eq!(report["pages"].as_array().map(Vec::len), Some(3));
+    let _ = std::fs::remove_dir_all(directory);
+}
+
+#[test]
+fn inspect_html_has_sources() {
+    let (output, directory) = inspect_run(
+        "two.html",
+        "<!DOCTYPE html>\n<body>\n<p>One</p>\n<p>Two</p>\n</body>\n",
+        &["--json-report"],
+    );
+    let report: Value = serde_json::from_slice(&output.stdout).expect("a JSON report");
+    let sources = report["sources"].as_object().expect("sources");
+
+    assert_eq!(output.status.code(), Some(0), "{}", String::from_utf8_lossy(&output.stderr));
+    assert!(sources.values().any(|source| source["line"] == 3), "{sources:?}");
+    assert!(sources.values().any(|source| source["line"] == 4), "{sources:?}");
+    let _ = std::fs::remove_dir_all(directory);
+}
+
+#[test]
+fn inspect_pages_range() {
+    let (output, directory) =
+        inspect_run("invoice.json", &three_page_layout(), &["--json-report", "--pages", "2-2"]);
+    let report: Value = serde_json::from_slice(&output.stdout).expect("a JSON report");
+    let pages = report["pages"].as_array().expect("pages");
+
+    assert_eq!(pages.len(), 1);
+    assert_eq!(pages[0]["number"], 2);
+
+    let (refused, other) = inspect_run("invoice.json", &three_page_layout(), &["--pages", "3-2"]);
+
+    assert_eq!(refused.status.code(), Some(2));
+    let _ = std::fs::remove_dir_all(directory);
+    let _ = std::fs::remove_dir_all(other);
+}
+
+#[test]
+fn inspect_errors_exit_1() {
+    let wide = node(
+        "page",
+        json!({ "size": "LETTER" }),
+        vec![node("view", json!({ "style": { "width": 2000, "height": 10 } }), vec![])],
+    );
+    let layout = node("document", json!({}), vec![wide]).to_string();
+    let (output, directory) = inspect_run("wide.json", &layout, &["-o", "wide.pdf"]);
+    let text = String::from_utf8_lossy(&output.stdout);
+
+    assert_eq!(output.status.code(), Some(1), "{}", String::from_utf8_lossy(&output.stderr));
+    assert!(text.contains("outside_page"), "{text}");
+    assert!(std::fs::read(directory.join("wide.pdf")).expect("the PDF").starts_with(b"%PDF-"));
+
+    let (missing, other) = inspect_run("wide.json", &layout, &["--html", "--json"]);
+
+    assert_eq!(missing.status.code(), Some(2));
+    let _ = std::fs::remove_dir_all(directory);
+    let _ = std::fs::remove_dir_all(other);
+}
+
+struct DevServer(std::process::Child);
+
+impl Drop for DevServer {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+fn dev_get(authority: &str, host: &str, path: &str) -> (u16, String) {
+    use std::io::Write;
+    use std::net::TcpStream;
+
+    let mut stream = TcpStream::connect(authority).expect("the dev server");
+
+    write!(stream, "GET {path} HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n")
+        .expect("a request");
+
+    let mut reply = String::new();
+
+    stream.read_to_string(&mut reply).expect("a reply");
+
+    let status = reply.split(' ').nth(1).and_then(|code| code.parse().ok()).expect("a status");
+    let body = reply.split_once("\r\n\r\n").map_or("", |(_, body)| body).to_owned();
+
+    (status, body)
+}
+
+#[test]
+fn dev_inspection_route() {
+    let directory =
+        std::env::temp_dir().join(format!("pressjet-dev-inspect-{}", std::process::id()));
+
+    std::fs::create_dir_all(&directory).expect("a directory");
+    std::fs::write(directory.join("doc.json"), three_page_layout()).expect("the input");
+
+    let mut child = Command::new(BINARY)
+        .args(["dev", "doc.json", "--json"])
+        .current_dir(&directory)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("dev runs");
+    let mut line = String::new();
+
+    std::io::BufReader::new(child.stdout.take().expect("stdout"))
+        .read_line(&mut line)
+        .expect("the address");
+
+    let _guard = DevServer(child);
+    let address = line.trim().trim_start_matches("http://").trim_end_matches('/');
+    let (authority, token) = address.split_once('/').expect("an authority and a token");
+    let status = || {
+        let (code, body) = dev_get(authority, authority, &format!("/{token}/status"));
+
+        assert_eq!(code, 200);
+        serde_json::from_str::<Value>(&body).expect("a status")
+    };
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let revision = loop {
+        let status = status();
+
+        if let Some(revision) = status["pdfRevision"].as_u64() {
+            break revision;
+        }
+        assert!(Instant::now() < deadline, "no revision: {status}");
+        thread::sleep(Duration::from_millis(50));
+    };
+
+    let (code, body) = dev_get(authority, authority, &format!("/{token}/inspection/{revision}"));
+    let report: Value = serde_json::from_str(&body).expect("the inspection");
+
+    assert_eq!(code, 200, "{body}");
+    assert_eq!(report["version"], 1);
+    assert_eq!(report["pages"].as_array().map(Vec::len), Some(3));
+
+    let again = dev_get(authority, authority, &format!("/{token}/inspection/{revision}")).1;
+
+    assert_eq!(
+        serde_json::from_str::<Value>(&again).expect("cached")["timings"],
+        report["timings"]
+    );
+    assert_eq!(dev_get(authority, authority, &format!("/{token}/inspection/999")).0, 404);
+    assert_eq!(dev_get(authority, authority, &format!("/wrong/inspection/{revision}")).0, 404);
+    assert_eq!(dev_get(authority, authority, &format!("/inspection/{revision}")).0, 404);
+    assert_eq!(
+        dev_get(authority, "evil.example", &format!("/{token}/inspection/{revision}")).0,
+        403
+    );
+
+    let _ = std::fs::remove_dir_all(directory);
 }

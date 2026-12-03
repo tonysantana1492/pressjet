@@ -15,19 +15,19 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
 use crate::config::local_limits;
-use crate::{append_html_diagnostics, compile_html, date_archival_layout};
+use crate::{append_html_diagnostics, date_archival_layout};
 
 const PAGE: &str = include_str!("dev.html");
 const INPUT_LIMIT: u64 = 4 * 1024 * 1024;
 
 #[derive(Clone, Copy)]
-enum Mode {
+pub(crate) enum Mode {
     Template,
     Html,
     Json,
 }
 
-struct Input {
+pub(crate) struct Input {
     root: PathBuf,
     source: PathBuf,
     data: Option<PathBuf>,
@@ -42,13 +42,18 @@ struct Snapshot {
     error: Option<String>,
     source: Option<Value>,
     pdf: Option<(u64, Bytes)>,
+    /// The files the revision was read from, to inspect it when asked.
+    files: Option<(u64, Arc<Vec<Vec<u8>>>)>,
 }
 
 struct Session {
     authority: String,
     token: String,
     limits: Limits,
+    input: Arc<Input>,
     snapshot: RwLock<Snapshot>,
+    /// The inspection of one revision as JSON text, made the first time it is asked for.
+    inspection: tokio::sync::Mutex<Option<(u64, Arc<String>)>>,
     raster_slot: Arc<tokio::sync::Semaphore>,
 }
 
@@ -68,7 +73,7 @@ fn read(path: &Path, root: &Path) -> Result<Vec<u8>, String> {
 }
 
 impl Input {
-    fn files(&self) -> Result<Vec<Vec<u8>>, String> {
+    pub(crate) fn files(&self) -> Result<Vec<Vec<u8>>, String> {
         std::iter::once(&self.source)
             .chain(self.data.iter())
             .chain(self.styles.iter())
@@ -76,15 +81,18 @@ impl Input {
             .collect()
     }
 
-    fn render(
+    /// The native request body the files make, with the HTML source map when `sources` asks for
+    /// it and, for JSON, where the layout sits in the file.
+    pub(crate) fn body(
         &self,
         files: &[Vec<u8>],
-        limits: &Limits,
-    ) -> Result<(Value, Bytes, Option<Value>), String> {
+        sources: bool,
+    ) -> Result<(Value, Option<pressjet_engine::HtmlSources>, Option<Value>), String> {
         crate::COMPILED.with(|found| found.borrow_mut().clear());
         let parse =
             |bytes: &[u8]| serde_json::from_slice::<Value>(bytes).map_err(|e| e.to_string());
         let mut source = None;
+        let mut recorded = None;
         let mut body = match self.mode {
             Mode::Template => {
                 let layout =
@@ -100,7 +108,12 @@ impl Input {
                     .map_err(|e| e.to_string())?
                     .into_iter()
                     .collect::<Vec<_>>();
-                compile_html(json!({"version": 1, "html": html, "stylesheets": styles}))?
+                let (body, html) = crate::compile_html_recording(
+                    json!({"version": 1, "html": html, "stylesheets": styles}),
+                    sources,
+                )?;
+                recorded = html;
+                body
             }
             Mode::Json => {
                 let value = parse(&files[0])?;
@@ -115,6 +128,15 @@ impl Input {
             }
         };
         date_archival_layout(body.get_mut("layout"));
+        Ok((body, recorded, source))
+    }
+
+    fn render(
+        &self,
+        files: &[Vec<u8>],
+        limits: &Limits,
+    ) -> Result<(Value, Bytes, Option<Value>), String> {
+        let (body, _, mut source) = self.body(files, false)?;
         let (mut report, pdf) =
             pressjet_engine::check_and_generate(&body, limits, source.is_some())
                 .map_err(|error| error.message)?;
@@ -127,22 +149,52 @@ impl Input {
         }
         Ok((report, pdf.unwrap_or_default().into(), source))
     }
+
+    /// The inspection report of the files, compiled and laid out again.
+    fn inspect(&self, files: &[Vec<u8>], limits: &Limits) -> Result<String, String> {
+        let (body, html, _) = self.body(files, true)?;
+        let inspected = crate::inspect::inspect_body(&body, html, None, limits)?;
+
+        Ok(inspected.inspection.to_string())
+    }
+
+    /// Reads the options of `pressjet dev` that choose what the files are: exactly one of
+    /// `--data`, `--html` and `--json`, with `--css` for HTML and `--root` to hold them.
+    pub(crate) fn from_arguments(args: &[&str], source: PathBuf) -> Result<Input, String> {
+        let data = crate::option(args, &["--data"])?.map(PathBuf::from);
+        let styles = crate::option(args, &["--css"])?.map(PathBuf::from);
+        let mode = match (data.is_some(), args.contains(&"--html"), args.contains(&"--json")) {
+            (true, false, false) => Mode::Template,
+            (false, true, false) => Mode::Html,
+            (false, false, true) => Mode::Json,
+            _ => return Err("Select exactly one of --data, --html and --json".into()),
+        };
+        if styles.is_some() && !matches!(mode, Mode::Html) {
+            return Err("--css requires --html".into());
+        }
+        let root = Path::new(crate::option(args, &["--root"])?.unwrap_or("."))
+            .canonicalize()
+            .map_err(|error| format!("preview root: {error}"))?;
+        Ok(Input { root, source, data, styles, mode })
+    }
 }
 
-fn watch(input: Input, session: Arc<Session>, stopped: std::sync::mpsc::Receiver<()>) {
+fn watch(input: Arc<Input>, session: Arc<Session>, stopped: std::sync::mpsc::Receiver<()>) {
     let mut previous = None;
     let mut revision = 0;
     loop {
-        let files = input.files();
+        let files = input.files().map(Arc::new);
         let fingerprint = files
             .as_ref()
             .map(|files| files.iter().map(Sha256::digest).collect::<Vec<_>>())
             .map_err(Clone::clone);
         if previous.as_ref() != Some(&fingerprint) {
+            let held = files.as_ref().ok().cloned();
             let result = files.and_then(|files| input.render(&files, &session.limits));
             let mut snapshot = session.snapshot.write().expect("preview snapshot");
             revision += 1;
             snapshot.revision = revision;
+            snapshot.files = held.map(|files| (revision, files));
             match result {
                 Ok((report, pdf, source)) => {
                     snapshot.error = (!pdf.starts_with(b"%PDF-"))
@@ -185,6 +237,8 @@ async fn serve(State(session): State<Arc<Session>>, headers: HeaderMap, uri: Uri
     };
     let response = if let Some(path) = route.strip_prefix("/page/") {
         raster(&session, path).await
+    } else if let Some(revision) = route.strip_prefix("/inspection/") {
+        inspection(&session, revision).await
     } else {
         document_response(&session, route, uri.query() == Some("source=1"))
     };
@@ -198,6 +252,52 @@ async fn serve(State(session): State<Arc<Session>>, headers: HeaderMap, uri: Uri
         parts.headers.insert(name, axum::http::HeaderValue::from_static(value));
     }
     Response::from_parts(parts, body)
+}
+
+/// The inspection report of a revision, computed on the first request and kept with it.
+async fn inspection(session: &Arc<Session>, revision: &str) -> Response {
+    let Ok(revision) = revision.parse::<u64>() else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    let Some(files) = session
+        .snapshot
+        .read()
+        .expect("preview snapshot")
+        .files
+        .as_ref()
+        .filter(|(current, _)| *current == revision)
+        .map(|(_, files)| files.clone())
+    else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    let mut cached = session.inspection.lock().await;
+
+    if let Some((made, text)) = cached.as_ref()
+        && *made == revision
+    {
+        return json_text(StatusCode::OK, text.to_string());
+    }
+
+    let worker = session.clone();
+    let made = tokio::task::spawn_blocking(move || worker.input.inspect(&files, &worker.limits))
+        .await
+        .unwrap_or_else(|_| Err("the inspection stopped unexpectedly".into()));
+
+    match made {
+        Ok(text) => {
+            let text = Arc::new(text);
+
+            *cached = Some((revision, text.clone()));
+            json_text(StatusCode::OK, text.to_string())
+        }
+        Err(error) => {
+            json_text(StatusCode::UNPROCESSABLE_ENTITY, json!({"error": error}).to_string())
+        }
+    }
+}
+
+fn json_text(status: StatusCode, text: String) -> Response {
+    (status, [(header::CONTENT_TYPE, "application/json")], text).into_response()
 }
 
 async fn raster(session: &Session, path: &str) -> Response {
@@ -267,22 +367,7 @@ pub fn command(args: &[&str]) -> Result<(), String> {
                 .into(),
         );
     };
-    let data = crate::option(args, &["--data"])?.map(PathBuf::from);
-    let styles = crate::option(args, &["--css"])?.map(PathBuf::from);
-    let mode = match (data.is_some(), args.contains(&"--html"), args.contains(&"--json")) {
-        (true, false, false) => Mode::Template,
-        (false, true, false) => Mode::Html,
-        (false, false, true) => Mode::Json,
-        _ => return Err("Select exactly one of --data, --html and --json".into()),
-    };
-    if styles.is_some() && !matches!(mode, Mode::Html) {
-        return Err("--css requires --html".into());
-    }
-    let root = Path::new(crate::option(args, &["--root"])?.unwrap_or("."))
-        .canonicalize()
-        .map_err(|error| format!("preview root: {error}"))?;
-    let source = PathBuf::from(source);
-    let input = Input { root, source, data, styles, mode };
+    let input = Input::from_arguments(args, PathBuf::from(source))?;
     let limits = local_limits()?;
     let mut secret = [0; 24];
     getrandom::fill(&mut secret).map_err(|e| e.to_string())?;
@@ -291,17 +376,19 @@ pub fn command(args: &[&str]) -> Result<(), String> {
         .enable_all()
         .build()
         .map_err(|e| e.to_string())?;
-    runtime.block_on(start(input, token, limits)).map_err(|error| error.to_string())
+    runtime.block_on(start(Arc::new(input), token, limits)).map_err(|error| error.to_string())
 }
 
-async fn start(input: Input, token: String, limits: Limits) -> io::Result<()> {
+async fn start(input: Arc<Input>, token: String, limits: Limits) -> io::Result<()> {
     let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await?;
     let authority = listener.local_addr()?.to_string();
     let session = Arc::new(Session {
         authority,
         token,
         limits,
+        input: input.clone(),
         snapshot: RwLock::default(),
+        inspection: tokio::sync::Mutex::new(None),
         raster_slot: Arc::new(tokio::sync::Semaphore::new(1)),
     });
     println!("http://{}/{}/", session.authority, session.token);
