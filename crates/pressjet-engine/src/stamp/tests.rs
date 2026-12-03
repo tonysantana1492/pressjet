@@ -859,7 +859,7 @@ fn the_stamp_drawing_is_marked_as_an_artifact() {
     let image = png(8, 8, MAGENTA);
     let out = stamp_images(&fixture(0, 1.0), &[&image], &[image_mark(40.0, 30.0, 60.0, 60.0, 0)]);
     let document = Document::load_mem(&out).unwrap();
-    let bytes = document.get_page_content(page_id(&document)).unwrap();
+    let bytes = document.get_page_content(page_id(&document));
     let content = lopdf::content::Content::decode(&bytes).unwrap();
     let artifact = content
         .operations

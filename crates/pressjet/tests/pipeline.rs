@@ -91,7 +91,7 @@ fn an_overlaid_pdf_can_be_signed_and_then_refuses_more_overlays() {
     let pdf = renderer.render_html(Html { html, ..Html::default() }).unwrap().pdf;
     let marks = json!([{
         "pages": "all", "width": 300, "height": 80,
-        "content": { "type": "text", "children": ["VOIDED"] }
+        "content": { "type": "text", "properties": {}, "children": ["VOIDED"] }
     }]);
     let overlaid = renderer.overlay(&pdf, &marks).unwrap();
     let archive =
