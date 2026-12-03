@@ -779,6 +779,27 @@ mod breaks {
     }
 
     #[test]
+    fn absolute_child_does_not_hide_the_cut() {
+        // A side bar out of the flow, written first and as tall as its column, crosses the cut;
+        // the decision to report is the paragraph's, 92 points above the cut.
+        let bar = node(
+            "view",
+            json!({ "style": { "position": "absolute", "top": 0, "bottom": 0, "left": 0, "width": 4 } }),
+            vec![],
+        );
+        let column = node("view", json!({}), vec![bar, filler(700.0), paragraph(60)]);
+        let inspection = inspected(vec![column]);
+        let inside = |index: usize| format!("{}/children/{index}", at(0));
+
+        entry(&inspection, "text_lines", "split", &inside(2), 92.0);
+        assert!(
+            !breaks(&inspection).iter().any(|entry| entry["pointer"] == inside(0)),
+            "{:#}",
+            inspection["breaks"]
+        );
+    }
+
+    #[test]
     fn breaks_follow_the_page_range() {
         let tall = tall_lines(json!({}));
         let options = InspectOptions { pages: Some((2, 2)), ..InspectOptions::default() };

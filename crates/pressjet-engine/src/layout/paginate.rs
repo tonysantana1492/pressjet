@@ -375,7 +375,8 @@ fn plan_fits(
     // tall for any page keeps only those written before it, as in the written order.
     let is_overlay = |node: &Node| node.is_fixed() && node.style.absolute;
     let mut page_has_flow = false;
-    // Whether a child was already cut: the children below it move on because of that cut.
+    // Whether a child that flows was already cut: the children below it move on because of that
+    // cut.
     let mut cut_above = false;
 
     for (index, child) in nodes.iter().enumerate().take(end) {
@@ -390,7 +391,7 @@ fn plan_fits(
         }
 
         if height <= top {
-            if !cut_above {
+            if !cut_above && flows(child) {
                 plan.note(index, Reason::NothingLeftHere, remaining, node_height);
             }
             plan.fates.push(Fate::MovesOn { rearmed: false });
@@ -481,7 +482,7 @@ fn plan_fits(
             }
             plan.fates.push(Fate::Cut(cut));
             page_has_flow = true;
-            cut_above = true;
+            cut_above |= flows(child);
 
             continue;
         }
@@ -565,14 +566,22 @@ fn cut_view(mut node: Node, available: f32, plan: Plan) -> (Node, Node) {
     (staying, node)
 }
 
-/// Reports the decisions of a plan on one level: the first child that does not stay whole, and
-/// every relaxed rule and overflowing child. The children below the cut move on only because
-/// the cut is above them, and the `fixed` ones repeat; neither is a decision.
+/// Reports the decisions of a plan on one level: the first child that flows and does not stay
+/// whole, and every relaxed rule and overflowing child. The children below the cut move on only
+/// because the cut is above them, and the `fixed` ones repeat; neither is a decision. A child out
+/// of the flow, such as an absolute side bar, is reported only when no child that flows was
+/// decided.
 fn explain(plan: &Plan, nodes: &VecDeque<Node>) {
-    let first =
-        plan.fates.iter().zip(nodes).position(|(fate, node)| {
-            !matches!(fate, Fate::Stays | Fate::Repeats) && !node.is_fixed()
-        });
+    let decided = |accepts: fn(&Node) -> bool| {
+        plan.fates
+            .iter()
+            .zip(nodes)
+            .position(|(fate, node)| !matches!(fate, Fate::Stays | Fate::Repeats) && accepts(node))
+            .filter(|index| {
+                plan.notes.iter().any(|(noted, note)| noted == index && !is_exception(note.reason))
+            })
+    };
+    let first = decided(flows).or_else(|| decided(|node| !node.is_fixed()));
     let rule = |rule: Option<u16>, default: usize| rule.map_or(default, usize::from);
 
     for (index, note) in &plan.notes {
