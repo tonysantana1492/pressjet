@@ -103,6 +103,9 @@ All notable changes are listed here. The format follows
   `PRESSJET_SIGNING_TRUSTED_PROXY_IP` now also requires `PRESSJET_SIGNING_PROXY_SECRET` (at least
   32 characters) and the proxy must send it as `X-Pressjet-Proxy-Secret`; the service refuses to
   start with one and not the other, and ignores `X-Real-IP` on requests without the secret.
+- **Breaking:** `PRESSJET_SIGNING_PROXY_SECRET` must be at least 32 visible ASCII characters (no
+  spaces, control characters or non-ASCII); the signing service refuses to start with any other
+  secret.
 - **Breaking:** A secret key in `PRESSJET_API_KEYS_FILE` without an `operations` list may no
   longer sign: `/v1/sign` and the MCP `sign_pdf` tool answer `403 forbidden`. To restore signing
   for a key, list its operations with `sign` among them; for every operation, add
@@ -143,6 +146,11 @@ All notable changes are listed here. The format follows
   (`PRESSJET_SIGNING_RATE_LIMIT_PER_MINUTE`, `PRESSJET_SIGNING_RATE_LIMIT_BURST`), answering
   `429 rate_limited`, and answers `503 database_unavailable` with `Retry-After` after waiting two
   seconds for a database connection.
+- Every signing request without an authenticated client address, including one from a loopback
+  address other than the trusted proxy's (such as `127.0.0.2`), shares the allowance for requests
+  without an address instead of getting one of its own.
+- The metrics token and the signing proxy secret are compared in the same time whatever the
+  length of the presented value.
 - With more than one API key, a busy key may still use every idle worker, but while another
   key has a job waiting it may have at most one job fewer than the workers running
   (`PRESSJET_MAX_RUNNING_PER_KEY`), so the other key's job takes the next free worker, within one

@@ -49,8 +49,9 @@ own, so without more it records `ipAddress: null` and `ipAddressSource: "unavail
 
 When a reverse proxy runs in front of the signing service, set
 `PRESSJET_SIGNING_TRUSTED_PROXY_IP` to the exact loopback IPv4 address it uses to connect, and
-`PRESSJET_SIGNING_PROXY_SECRET` to a secret of at least 32 characters (the service refuses to
-start with one and not the other). Configure that proxy to add `X-Pressjet-Proxy-Secret` with the
+`PRESSJET_SIGNING_PROXY_SECRET` to a secret of at least 32 visible ASCII characters, with no
+spaces (the service refuses to start with a shorter or other secret, and with one variable and not
+the other). Configure that proxy to add `X-Pressjet-Proxy-Secret` with the
 secret, and to overwrite `X-Real-IP` with one client IPv4 or IPv6 address. Use a proxy source
 address controlled by the operator. The server accepts the forwarded address only from that
 configured peer and only with a matching secret (compared in constant time), and records the
@@ -69,11 +70,14 @@ Each client address, and each credential sent in `Authorization`, may make
 `PRESSJET_SIGNING_RATE_LIMIT_BURST` (default a sixth of that). Static pages and assets are not
 counted. A request over either allowance gets `429` with `rate_limited` and `Retry-After`. The
 client address is the one described above: with `PRESSJET_SIGNING_TRUSTED_PROXY_IP` set, the
-`X-Real-IP` the proxy sends with its secret. Requests whose client address is the machine's own (`127.0.0.1`,
-`::1` or `127.0.1.1`) share one allowance ten times the size of an address's. Without
+`X-Real-IP` the proxy sends with its secret. Requests with no authenticated client address share
+one allowance ten times the size of an address's: those from any loopback peer when no trusted
+proxy is set, forwarded requests without the proxy's secret, and requests whose client address is
+the machine's own (`127.0.0.1`, `::1` or `127.0.1.1`). Without
 `PRESSJET_SIGNING_TRUSTED_PROXY_IP` every request through a reverse proxy arrives from loopback
-and shares that allowance, so the service warns at start when it is not set. CORS preflight
-requests are not counted.
+and shares that allowance, so the service warns at start when it is not set. A request refused
+for its address does not spend its credential's allowance. CORS preflight requests are not
+counted.
 
 A request that cannot get a database connection within two seconds gets `503` with
 `database_unavailable` and `Retry-After: 1`. The signing service applies the same connection settings as the main

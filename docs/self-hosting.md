@@ -222,6 +222,8 @@ refuses to start, because every caller could sign with it, unless you also set
 | `PRESSJET_VERIFICATION_KEY` | | Seed of the Ed25519 key that signs [verification codes](verification.md), base64 (`pressjet keys verification` makes one). The server, its workers and the CLI sign with it; `/v1/info` lists the public half. |
 | `PRESSJET_SIGNING_KEYS` | | The key ring for `/v1/signing/*`, as JSON text. Set this or the file variable, not both. See [Envelope signing keys](#envelope-signing-keys). |
 | `PRESSJET_SIGNING_KEYS_FILE` | | Path of a file holding the key ring. |
+| `PRESSJET_SIGNING_TRUSTED_PROXY_IP` | | Signing service only. The loopback IPv4 address the reverse proxy connects from; its `X-Real-IP` then counts as the client address for rate limits and receipts. Needs `PRESSJET_SIGNING_PROXY_SECRET`. See [signing API](signing-api.md#acceptance-receipts-and-signed-evidence). |
+| `PRESSJET_SIGNING_PROXY_SECRET` | | Signing service only. The secret that proxy sends as `X-Pressjet-Proxy-Secret`: at least 32 visible ASCII characters. See [signing API](signing-api.md#acceptance-receipts-and-signed-evidence). |
 
 A value out of range stops the start with a message naming the variable.
 
@@ -243,6 +245,8 @@ timeouts: the server's limits protect one process, not a public edge.
 
 - List the proxy's address in `PRESSJET_PROXY_ADDRESSES`. A proxy in another container or on
   another host otherwise counts as a single client against `PRESSJET_MAX_CONNECTIONS_PER_ADDRESS`.
+- For the signing service, set `PRESSJET_SIGNING_TRUSTED_PROXY_IP` and
+  `PRESSJET_SIGNING_PROXY_SECRET` as described in [signing API](signing-api.md#limits).
 - Keep the first-byte, header, write-rate and response settings in the table above as a second
   layer behind the proxy's own.
 - Probe `/health` from inside the container (`pressjet healthcheck`), not through the public edge.

@@ -858,14 +858,16 @@ impl App {
     }
 }
 
-/// Compares in time that depends only on the length of the expected value.
+/// Compares the SHA-256 digests of both values, so the comparison takes the same time whatever
+/// the presented value's length or content.
 pub(crate) fn same_bytes(actual: &[u8], expected: &[u8]) -> bool {
-    actual.len() == expected.len()
-        && actual
-            .iter()
-            .zip(expected)
-            .fold(0u8, |difference, (left, right)| difference | (left ^ right))
-            == 0
+    use sha2::{Digest, Sha256};
+
+    Sha256::digest(actual)
+        .iter()
+        .zip(Sha256::digest(expected).iter())
+        .fold(0u8, |difference, (left, right)| difference | (left ^ right))
+        == 0
 }
 
 async fn handle(State(app): State<Arc<App>>, request: Request) -> Response {
@@ -941,6 +943,16 @@ pub fn router(app: Arc<App>) -> Router {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn same_bytes_matches_only_the_whole_value() {
+        let expected = b"Bearer 0123456789abcdef0123456789abcdef";
+        assert!(same_bytes(expected, expected));
+        assert!(!same_bytes(&expected[..expected.len() - 1], expected));
+        assert!(!same_bytes(b"Bearer 0123456789abcdef0123456789abcdefX", expected));
+        assert!(!same_bytes(b"Bearer 0123456789abcdef0123456789abcdeF", expected));
+        assert!(!same_bytes(b"", expected));
+    }
 
     async fn answer(worker: &[u8]) -> (u16, Value) {
         let response = signing_response(worker, "request-1");
