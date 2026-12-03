@@ -43,6 +43,8 @@ All notable changes are listed here. The format follows
 
 ### Fixed
 
+- Preserve the accessibility tags and reading order of tagged PDFs when merging pages.
+
 - Preserve links on images and emit tagged link annotations in PDF/UA output.
 
 ## 0.1.0-beta.7
