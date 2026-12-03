@@ -497,10 +497,13 @@ impl Fonts {
     /// Records that shaping set text in `id`, when an inspected render is running. Callers check
     /// [`crate::inspect::is_on`] first, so an ordinary render does no work here.
     pub(crate) fn note_use(&self, id: FaceId) {
-        if !crate::inspect::is_on() {
-            return;
+        if crate::inspect::is_on() {
+            crate::inspect::note_face(id);
         }
+    }
 
+    /// How the inspection report names a face: its family, weight, style and where it came from.
+    pub(crate) fn face_use(&self, id: FaceId) -> crate::inspect::FontUse {
         let face = &self.faces[id];
         let installed = INSTALLED.get().map_or(0, Vec::len);
         let source = if id < SOURCES.len() {
@@ -511,7 +514,12 @@ impl Fonts {
             crate::inspect::FontSource::Request
         };
 
-        crate::inspect::note_font(self.family_name(face.family), face.weight, face.italic, source);
+        crate::inspect::FontUse {
+            family: self.family_name(face.family).to_owned(),
+            weight: face.weight,
+            italic: face.italic,
+            source,
+        }
     }
 
     /// The face that draws `character` for text set in `face`: that face when it has the glyph,

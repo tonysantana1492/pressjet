@@ -90,7 +90,7 @@ assert.deepEqual(withHelpers.diagnostics, withInline.diagnostics);
 assert.deepEqual(withHelpers.pdf, withInline.pdf);
 console.log("Print helpers matched the equivalent inline CSS byte for byte");
 
-// The workflow copies these two fixtures next to this file.
+// The workflow copies these fixtures next to this file.
 const invoice = JSON.parse(readFileSync(new URL("invoice.document.json", import.meta.url), "utf8"));
 const golden = JSON.parse(readFileSync(new URL("invoice.inspection.json", import.meta.url), "utf8"));
 const plainInvoice = await renderer.renderDocument(invoice);
@@ -110,18 +110,37 @@ const nullPagesInspected = await renderer.renderDocument(invoice, { inspect: tru
 assert.equal(nullPagesInspected.inspection.pages.length, inspectedInvoice.inspection.pages.length);
 assert.equal("inspection" in (await renderer.renderHtml("<p>x</p>", { pages: null })), false);
 assert.ok("inspection" in (await renderer.renderHtml("<p>x</p>", { inspect: true, pages: null })));
-await assert.rejects(renderer.renderDocument(invoice, { inspect: true, pages: { from: 2, to: 1 } }), /inspectPages/);
+for (const pages of [{ from: 2, to: 1 }, { from: 0, to: 1 }, { from: 1 }, { from: 1.5, to: 2 }, [1, 2], 3]) {
+  await assert.rejects(renderer.renderDocument(invoice, { inspect: true, pages }),
+    (error) => error instanceof RangeError && /pages/.test(error.message) && !/inspectPages/.test(error.message));
+}
 console.log("The inspection of a document matched the native golden report");
 
 const sectioned = "<section>\n  <h1>Invoice 42</h1>\n  <p>Due on receipt</p>\n</section>";
 const plainHtml = await renderer.renderHtml(sectioned, { lang: "en" });
 const inspectedHtml = await renderer.renderHtml(sectioned, { lang: "en", inspect: true });
 assert.equal("inspection" in plainHtml, false);
-assert.ok(Object.values(inspectedHtml.inspection.sources).some(({ tag, line }) => tag === "h1" && line === 2));
+assert.ok(Object.values(inspectedHtml.inspection.nodes).some(({ tag, line }) => tag === "h1" && line === 2));
+assert.equal("sources" in inspectedHtml.inspection, false);
 assert.equal(inspectedHtml.inspection.timings.phases[0].name, "htmlParse");
 assert.deepEqual(inspectedHtml.pdf, plainHtml.pdf);
 assert.deepEqual(inspectedHtml.diagnostics, plainHtml.diagnostics);
 console.log("The inspection of HTML carried its source lines and the same PDF");
+
+// `pressjet inspect statement.html --json-report` wrote this golden report: the same HTML inspected
+// here gives the same report, the compiler's diagnostics first in `inspection.diagnostics`.
+const statement = readFileSync(new URL("statement.html", import.meta.url), "utf8");
+const statementGolden = JSON.parse(readFileSync(new URL("statement.inspection.json", import.meta.url), "utf8"));
+const inspectedStatement = await renderer.renderHtml(statement, { inspect: true });
+const { timings: statementTimings, ...untimedStatement } = inspectedStatement.inspection;
+assert.ok(statementTimings.phases.some(({ name }) => name === "check"));
+assert.deepEqual(untimedStatement, statementGolden);
+assert.ok(inspectedStatement.diagnostics.length > 0);
+assert.deepEqual(
+  inspectedStatement.inspection.diagnostics.slice(0, inspectedStatement.diagnostics.length),
+  inspectedStatement.diagnostics,
+);
+console.log("The inspection of HTML matched the command line's golden report");
 
 const nullHtml = await renderer.renderHtml("<p>Invoice 42</p>", null);
 assert.equal("inspection" in nullHtml, false);

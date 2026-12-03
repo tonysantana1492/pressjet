@@ -53,7 +53,7 @@ struct Session {
     input: Arc<Input>,
     snapshot: RwLock<Snapshot>,
     /// The inspection of one revision as JSON text, made the first time it is asked for.
-    inspection: tokio::sync::Mutex<Option<(u64, Arc<String>)>>,
+    inspection: tokio::sync::Mutex<Option<(u64, Bytes)>>,
     raster_slot: Arc<tokio::sync::Semaphore>,
 }
 
@@ -153,9 +153,8 @@ impl Input {
     /// The inspection report of the files, compiled and laid out again.
     fn inspect(&self, files: &[Vec<u8>], limits: &Limits) -> Result<String, String> {
         let (body, html, _) = self.body(files, true)?;
-        let inspected = crate::inspect::inspect_body(&body, html, None, limits)?;
 
-        Ok(inspected.inspection.to_string())
+        Ok(crate::inspect::inspect_body(&body, html, None, limits)?.inspection)
     }
 
     /// Reads the options of `pressjet dev` that choose what the files are: exactly one of
@@ -275,7 +274,7 @@ async fn inspection(session: &Arc<Session>, revision: &str) -> Response {
     if let Some((made, text)) = cached.as_ref()
         && *made == revision
     {
-        return json_text(StatusCode::OK, text.to_string());
+        return json_text(StatusCode::OK, text.clone());
     }
 
     let worker = session.clone();
@@ -285,18 +284,19 @@ async fn inspection(session: &Arc<Session>, revision: &str) -> Response {
 
     match made {
         Ok(text) => {
-            let text = Arc::new(text);
+            let text = Bytes::from(text);
 
             *cached = Some((revision, text.clone()));
-            json_text(StatusCode::OK, text.to_string())
+            json_text(StatusCode::OK, text)
         }
         Err(error) => {
-            json_text(StatusCode::UNPROCESSABLE_ENTITY, json!({"error": error}).to_string())
+            json_text(StatusCode::UNPROCESSABLE_ENTITY, json!({"error": error}).to_string().into())
         }
     }
 }
 
-fn json_text(status: StatusCode, text: String) -> Response {
+/// A JSON response. The bytes are shared, not copied, with the cached inspection.
+fn json_text(status: StatusCode, text: Bytes) -> Response {
     (status, [(header::CONTENT_TYPE, "application/json")], text).into_response()
 }
 

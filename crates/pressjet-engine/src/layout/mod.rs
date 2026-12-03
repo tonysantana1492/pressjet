@@ -345,7 +345,8 @@ pub(crate) fn generate_inspected(
         let (mut document, pointers) =
             crate::inspect::span(Phase::Build, || tree::build_with_pointers(layout, limits))?;
         let laid = lay_out(std::mem::take(&mut document.pages), limits)?;
-        let (diagnostics, omitted_diagnostics) = check::diagnostics(layout, &laid, &pointers);
+        let (diagnostics, omitted_diagnostics) =
+            crate::inspect::span(Phase::Check, || check::diagnostics(layout, &laid, &pointers));
         let pdf = paint_document(document, &laid, limits)?;
 
         Ok(Rendered {

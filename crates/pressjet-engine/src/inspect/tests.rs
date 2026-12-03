@@ -20,7 +20,7 @@ fn inspect(
     Ok(inspected)
 }
 
-fn keep(report: &serde_json::Value) {
+fn keep(report: &str) {
     static KEPT: AtomicUsize = AtomicUsize::new(0);
 
     let Some(directory) = std::env::var_os(KEEP_REPORTS) else {
@@ -31,15 +31,67 @@ fn keep(report: &serde_json::Value) {
     let index = KEPT.fetch_add(1, Ordering::Relaxed);
 
     std::fs::create_dir_all(&directory).expect("the report directory");
-    std::fs::write(
-        directory.join(format!("{test}-{index}.json")),
-        serde_json::to_vec(report).expect("JSON"),
-    )
-    .expect("a kept report");
+    std::fs::write(directory.join(format!("{test}-{index}.json")), report).expect("a kept report");
 }
 
 fn sleep(ms: u64) {
     std::thread::sleep(Duration::from_millis(ms));
+}
+
+/// The report as JSON, as the engine wrote it.
+fn raw(inspected: &Inspected) -> serde_json::Value {
+    serde_json::from_str(&inspected.inspection).expect("a JSON report")
+}
+
+/// The report with its tables looked up where they are used, as a reader resolves them: boxes and
+/// breaks carry their node's `pointer`, boxes their `style` object and the sides, style and
+/// children the report leaves out when empty, and `repeated` lists pointers.
+fn resolved(inspected: &Inspected) -> serde_json::Value {
+    use serde_json::{Value, json};
+
+    fn resolve_box(node: &mut Value, nodes: &Value, styles: &Value) {
+        let id = node["id"].as_u64().expect("an id").to_string();
+        let style = match node.get("style") {
+            Some(index) => styles[index.as_u64().expect("a style index") as usize].clone(),
+            None => json!({}),
+        };
+
+        assert!(style.is_object(), "a style in the table: {node}");
+        node["pointer"] = nodes[&id]["pointer"].clone();
+        assert!(node["pointer"].is_string(), "node {id} is listed");
+        node["style"] = style;
+        for key in ["margin", "border", "padding"] {
+            if node.get(key).is_none() {
+                node[key] = json!([0, 0, 0, 0]);
+            }
+        }
+        if node.get("children").is_none() {
+            node["children"] = json!([]);
+        }
+        for child in node["children"].as_array_mut().expect("children") {
+            resolve_box(child, nodes, styles);
+        }
+    }
+
+    let mut report = raw(inspected);
+    let nodes = report["nodes"].clone();
+    let styles = report["styles"].clone();
+    let pointer = |id: &Value| nodes[id.as_u64().expect("an id").to_string()]["pointer"].clone();
+
+    for page in report["pages"].as_array_mut().expect("pages") {
+        let repeated: Vec<Value> =
+            page["repeated"].as_array().expect("repeated").iter().map(pointer).collect();
+
+        page["repeated"] = Value::Array(repeated);
+        for root in page["boxes"].as_array_mut().expect("boxes") {
+            resolve_box(root, &nodes, &styles);
+        }
+    }
+    for entry in report["breaks"].as_array_mut().expect("breaks") {
+        entry["pointer"] = pointer(&entry["id"]);
+    }
+
+    report
 }
 
 fn time_of(recording: &Recording, phase: Phase) -> f64 {
@@ -107,7 +159,7 @@ mod report {
     use base64::Engine;
     use serde_json::{Value, json};
 
-    use super::inspect;
+    use super::{inspect, raw, resolved};
     use crate::inspect::InspectOptions;
     use crate::limits::Limits;
     use crate::{check_and_generate, generate_request};
@@ -123,9 +175,10 @@ mod report {
     }
 
     fn inspected(request: &Value) -> Value {
-        inspect(request, &Limits::default(), &InspectOptions::default())
-            .expect("an inspection")
-            .inspection
+        resolved(
+            &inspect(request, &Limits::default(), &InspectOptions::default())
+                .expect("an inspection"),
+        )
     }
 
     /// Every box of every page, depth first.
@@ -159,7 +212,7 @@ mod report {
         value.as_array().expect("an array").iter().map(|n| n.as_f64().expect("a number")).collect()
     }
 
-    fn fixtures() -> Vec<(String, Value)> {
+    pub(super) fn fixtures() -> Vec<(String, Value)> {
         let directory = concat!(env!("CARGO_MANIFEST_DIR"), "/../../spec/fixtures");
         let mut found: Vec<(String, Value)> = std::fs::read_dir(directory)
             .expect("fixtures")
@@ -336,9 +389,9 @@ mod report {
             .map(|_| node("view", json!({ "style": { "height": 1 } }), vec![]))
             .collect();
         let limits = Limits { maximum_nodes: 40_000, maximum_pages: 1_000, ..Limits::default() };
-        let inspection = inspect(&request(many), &limits, &InspectOptions::default())
-            .expect("an inspection")
-            .inspection;
+        let inspection = resolved(
+            &inspect(&request(many), &limits, &InspectOptions::default()).expect("an inspection"),
+        );
 
         assert_eq!(inspection["version"], 1);
         assert_eq!(boxes(&inspection).len(), 20_000);
@@ -350,7 +403,7 @@ mod report {
         ]) });
         let options = InspectOptions { pages: Some((2, 2)), ..InspectOptions::default() };
         let inspection =
-            inspect(&pages, &Limits::default(), &options).expect("an inspection").inspection;
+            resolved(&inspect(&pages, &Limits::default(), &options).expect("an inspection"));
         let numbers: Vec<&Value> =
             inspection["pages"].as_array().unwrap().iter().map(|page| &page["number"]).collect();
         let families: Vec<&Value> =
@@ -376,18 +429,38 @@ mod report {
     #[test]
     fn html_sources_come_first() {
         let mut sources = serde_json::Map::new();
-        sources.insert("/children/0".into(), json!({ "line": 1, "tag": "body" }));
+        sources.insert("/children/0/children/0".into(), json!({ "line": 3, "tag": "p" }));
+        let compiled = json!({
+            "code": "ignored_css", "severity": "warning", "pointer": "",
+            "message": "The property is ignored.", "fix": "Remove it."
+        });
         let options = InspectOptions {
             pages: None,
-            html: Some(crate::inspect::HtmlSources { sources, phases: vec![("htmlParse", 1.5)] }),
+            html: Some(crate::inspect::HtmlSources {
+                sources,
+                phases: vec![("htmlParse", 1.5)],
+                diagnostics: vec![compiled.clone()],
+            }),
         };
-        let request = request(vec![node("text", json!({}), vec![json!("x")])]);
+        let wide = node("view", json!({ "style": { "width": 2000, "height": 10 } }), vec![]);
+        let request = request(vec![node("text", json!({}), vec![json!("x")]), wide]);
         let inspection =
-            inspect(&request, &Limits::default(), &options).expect("an inspection").inspection;
+            raw(&inspect(&request, &Limits::default(), &options).expect("an inspection"));
+        let text = inspection["pages"][0]["boxes"][0]["id"].as_u64().expect("an id").to_string();
+        let diagnostics = inspection["diagnostics"].as_array().expect("diagnostics");
+        let plain = inspected(&request);
 
-        assert_eq!(inspection["sources"]["/children/0"]["tag"], "body");
+        assert_eq!(
+            inspection["nodes"][&text],
+            json!({ "pointer": "/children/0/children/0", "line": 3, "tag": "p" })
+        );
+        assert!(inspection.get("sources").is_none());
         assert_eq!(inspection["timings"]["phases"][0], json!({ "name": "htmlParse", "ms": 1.5 }));
-        assert!(inspected(&request).get("sources").is_none());
+        // The compiler's diagnostics come first, then the checker's.
+        assert_eq!(diagnostics[0], compiled);
+        assert_eq!(&diagnostics[1..], plain["diagnostics"].as_array().expect("diagnostics"));
+        assert!(diagnostics[1..].iter().any(|finding| finding["code"] == "outside_page"));
+        assert_eq!(plain["nodes"][&text], json!({ "pointer": "/children/0/children/0" }));
     }
 
     #[test]
@@ -421,7 +494,8 @@ mod report {
         let request = request(vec![wide]);
         let inspected = inspect(&request, &Limits::default(), &InspectOptions::default())
             .expect("an inspection");
-        let codes: Vec<&Value> = inspected.inspection["diagnostics"]
+        let inspection = raw(&inspected);
+        let codes: Vec<&Value> = inspection["diagnostics"]
             .as_array()
             .unwrap()
             .iter()
@@ -432,7 +506,10 @@ mod report {
         assert!(codes.contains(&&json!("outside_page")), "{codes:?}");
         let (report, pdf) = check_and_generate(&request, &Limits::default(), false).unwrap();
         assert!(pdf.is_none());
-        assert_eq!(report["diagnostics"], inspected.inspection["diagnostics"]);
+        assert_eq!(
+            super::numbers_as_f64(&report["diagnostics"]),
+            super::numbers_as_f64(&inspection["diagnostics"])
+        );
     }
 
     #[test]
@@ -448,6 +525,23 @@ mod report {
         assert!(report["dropped"].as_u64().unwrap() >= 10, "{}", report["dropped"]);
         assert_eq!(inspection["omittedDiagnostics"], report["dropped"]);
         assert_eq!(inspected(&self::request(vec![]))["omittedDiagnostics"], 0);
+
+        // The cap covers the checker only: the compiler's diagnostics come on top of the 50.
+        let compiled: Vec<Value> = (0..3)
+            .map(|index| {
+                json!({
+                    "code": "ignored_css", "severity": "warning", "pointer": "",
+                    "message": format!("ignored {index}"), "fix": ""
+                })
+            })
+            .collect();
+        let html = crate::inspect::HtmlSources { diagnostics: compiled, ..Default::default() };
+        let options = InspectOptions { pages: None, html: Some(html) };
+        let inspection =
+            raw(&inspect(&request, &Limits::default(), &options).expect("an inspection"));
+
+        assert_eq!(inspection["diagnostics"].as_array().unwrap().len(), 53);
+        assert_eq!(inspection["omittedDiagnostics"], report["dropped"]);
     }
 
     #[test]
@@ -486,9 +580,11 @@ mod report {
             env!("CARGO_MANIFEST_DIR"),
             "/../../spec/fixtures/inspection/invoice.inspection.json"
         );
-        let mut inspection = inspected(&invoice());
+        let mut inspection =
+            raw(&inspect(&invoice(), &Limits::default(), &InspectOptions::default())
+                .expect("an inspection"));
 
-        inspection.as_object_mut().expect("a report").remove("timings");
+        inspection.as_object_mut().expect("a report").shift_remove("timings");
         if std::env::var_os("PRESSJET_UPDATE_GOLDEN").is_some() {
             let text = serde_json::to_string_pretty(&inspection).expect("JSON") + "\n";
             std::fs::write(path, text).expect("the golden report");
@@ -535,17 +631,22 @@ mod report {
         let html = crate::inspect::HtmlSources {
             sources,
             phases: vec![("htmlParse", 0.5), ("css", 0.25), ("htmlBuild", 0.125)],
+            diagnostics: vec![json!({
+                "code": "ignored_css", "severity": "warning", "pointer": "",
+                "message": "The property is ignored.", "fix": "Remove it."
+            })],
         };
-        let styled = inspect(
-            &request(vec![every_style]),
-            &Limits::default(),
-            &InspectOptions { pages: None, html: Some(html) },
-        )
-        .expect("an inspection")
-        .inspection;
+        let styled = resolved(
+            &inspect(
+                &request(vec![every_style]),
+                &Limits::default(),
+                &InspectOptions { pages: None, html: Some(html) },
+            )
+            .expect("an inspection"),
+        );
         let range = InspectOptions { pages: Some((1, 1)), ..InspectOptions::default() };
 
-        assert!(styled["sources"].is_object());
+        assert_eq!(styled["diagnostics"][0]["code"], "ignored_css");
         assert!(styled["pages"][0]["boxes"][0]["style"].as_object().unwrap().len() > 30);
         // Some fixtures hold defects the render refuses; the others are kept whole and in part.
         for (_, request) in fixtures() {
@@ -560,12 +661,376 @@ mod report {
     }
 }
 
+/// The settled shape of the report: empty values left out, a table of styles, a table of nodes
+/// and whole numbers written as integers.
+mod shape {
+    use serde_json::{Value, json};
+
+    use super::{inspect, raw};
+    use crate::inspect::InspectOptions;
+    use crate::limits::Limits;
+
+    fn node(kind: &str, properties: Value, children: Vec<Value>) -> Value {
+        json!({ "type": kind, "properties": properties, "children": children })
+    }
+
+    fn report(children: Vec<Value>) -> Value {
+        let page = node("page", json!({ "size": "LETTER" }), children);
+        let request = json!({ "version": 1, "layout": node("document", json!({}), vec![page]) });
+
+        raw(&inspect(&request, &Limits::default(), &InspectOptions::default())
+            .expect("an inspection"))
+    }
+
+    /// Every box of every page, depth first, as written.
+    fn boxes(report: &Value) -> Vec<Value> {
+        fn walk(node: &Value, out: &mut Vec<Value>) {
+            out.push(node.clone());
+            for child in node.get("children").and_then(Value::as_array).into_iter().flatten() {
+                walk(child, out);
+            }
+        }
+
+        let mut out = Vec::new();
+        for page in report["pages"].as_array().expect("pages") {
+            for root in page["boxes"].as_array().expect("boxes") {
+                walk(root, &mut out);
+            }
+        }
+        out
+    }
+
+    fn whole_numbers_are_integers(value: &Value, at: &str) {
+        match value {
+            Value::Number(number) => {
+                if let Some(float) = number.as_f64().filter(|_| number.is_f64()) {
+                    assert!(float.fract() != 0.0, "{at} is written as {number}");
+                }
+            }
+            Value::Array(items) => {
+                for (index, item) in items.iter().enumerate() {
+                    whole_numbers_are_integers(item, &format!("{at}/{index}"));
+                }
+            }
+            Value::Object(fields) => {
+                for (key, item) in fields {
+                    whole_numbers_are_integers(item, &format!("{at}/{key}"));
+                }
+            }
+            _ => {}
+        }
+    }
+
+    #[test]
+    fn empty_values_are_left_out() {
+        let plain = node("view", json!({ "style": { "height": 10 } }), vec![]);
+        let inspection = report(vec![plain]);
+        let found = &boxes(&inspection)[0];
+
+        for key in ["margin", "border", "padding", "children", "pointer"] {
+            assert!(found.get(key).is_none(), "{key} in {found}");
+        }
+        // `height` differs from its default, so the box has a style.
+        assert_eq!(
+            inspection["styles"][found["style"].as_u64().unwrap() as usize],
+            json!({ "height": 10 })
+        );
+
+        let unstyled = report(vec![node("view", json!({}), vec![])]);
+        assert!(boxes(&unstyled)[0].get("style").is_none(), "{}", boxes(&unstyled)[0]);
+        assert_eq!(unstyled["styles"], json!([]));
+    }
+
+    #[test]
+    fn styles_are_listed_once() {
+        let line = |text: &str| {
+            node(
+                "text",
+                json!({ "style": { "fontSize": 9, "color": "#336699" } }),
+                vec![json!(text)],
+            )
+        };
+        let report = report(vec![line("one"), line("two"), line("three")]);
+        let found = boxes(&report);
+
+        assert_eq!(found.len(), 3);
+        assert_eq!(report["styles"].as_array().unwrap().len(), 1, "{}", report["styles"]);
+        assert!(found.iter().all(|found| found["style"] == 0), "{found:?}");
+        assert_eq!(report["styles"][0], json!({ "color": "#336699", "fontSize": 9 }));
+    }
+
+    #[test]
+    fn nodes_hold_the_pointers() {
+        let header = node("view", json!({ "fixed": true, "style": { "height": 20 } }), vec![]);
+        let tall = node(
+            "text",
+            json!({ "style": { "fontSize": 100, "lineHeight": 2, "width": 150 } }),
+            vec![json!("aa bb cc dd ee ff gg")],
+        );
+        let report = report(vec![header, tall]);
+        let nodes = report["nodes"].as_object().expect("nodes keyed by id");
+
+        assert!(report.get("sources").is_none());
+        for found in boxes(&report) {
+            let id = found["id"].as_u64().unwrap().to_string();
+
+            assert!(
+                nodes[&id]["pointer"]
+                    .as_str()
+                    .is_some_and(|pointer| pointer.starts_with("/children/0/children/")),
+                "{id}"
+            );
+        }
+        for page in report["pages"].as_array().unwrap() {
+            let repeated = page["repeated"].as_array().expect("repeated");
+
+            assert_eq!(repeated.len(), 1);
+            assert_eq!(
+                nodes[&repeated[0].as_u64().expect("an id").to_string()]["pointer"],
+                "/children/0/children/0"
+            );
+        }
+        let breaks = report["breaks"].as_array().expect("breaks");
+
+        assert!(!breaks.is_empty());
+        for entry in breaks {
+            assert!(entry.get("pointer").is_none(), "{entry}");
+            assert_eq!(
+                nodes[&entry["id"].as_u64().unwrap().to_string()]["pointer"],
+                "/children/0/children/1"
+            );
+        }
+        // Only the nodes the report names are listed: not the document or the page.
+        assert!(
+            nodes.values().all(|entry| entry["pointer"] != "" && entry["pointer"] != "/children/0")
+        );
+        assert!(nodes.keys().all(|key| key.parse::<u32>().is_ok()), "{nodes:?}");
+    }
+
+    #[test]
+    fn whole_numbers_are_written_as_integers() {
+        let layout: Value =
+            serde_json::from_str(include_str!("../../../../spec/fixtures/invoice.document.json"))
+                .expect("fixture");
+        let wide =
+            node("view", json!({ "style": { "width": 2000, "height": 10, "margin": 4 } }), vec![]);
+        let page = node("page", json!({}), vec![wide]);
+        let request = json!({ "version": 1, "layout": node("document", json!({}), vec![page]) });
+
+        for request in [json!({ "version": 1, "layout": layout }), request] {
+            let inspected = inspect(&request, &Limits::default(), &InspectOptions::default())
+                .expect("an inspection");
+
+            whole_numbers_are_integers(&raw(&inspected), "");
+            assert!(!inspected.inspection.contains(".0,"), "{}", inspected.inspection);
+            assert!(!inspected.inspection.contains(".0]"), "{}", inspected.inspection);
+            assert!(!inspected.inspection.contains(".0}"), "{}", inspected.inspection);
+        }
+    }
+
+    #[test]
+    fn style_sides_the_geometry_shows_are_left_out() {
+        let shown = node(
+            "view",
+            json!({ "style": { "margin": 4, "padding": 6, "borderWidth": 1, "height": 10 } }),
+            vec![],
+        );
+        let declared = node(
+            "view",
+            json!({ "style": { "marginLeft": "auto", "paddingTop": "10%", "width": 100, "height": 10 } }),
+            vec![],
+        );
+        let report = report(vec![shown, declared]);
+        let found = boxes(&report);
+        let style =
+            |index: usize| &report["styles"][found[index]["style"].as_u64().unwrap() as usize];
+
+        assert_eq!(found[0]["margin"], json!([4, 4, 4, 4]));
+        assert_eq!(found[0]["padding"], json!([6, 6, 6, 6]));
+        assert_eq!(found[0]["border"], json!([1, 1, 1, 1]));
+        for key in ["margin", "padding", "borderWidth"] {
+            assert!(style(0).get(key).is_none(), "{key} in {}", style(0));
+        }
+        assert_eq!(style(1)["margin"], json!([0, 0, 0, "auto"]));
+        assert_eq!(style(1)["padding"], json!(["10%", 0, 0, 0]));
+    }
+
+    #[test]
+    fn opacity_as_painted() {
+        let over = node("view", json!({ "style": { "opacity": 2, "height": 5 } }), vec![]);
+        let under = node("view", json!({ "style": { "opacity": -0.5, "height": 6 } }), vec![]);
+        let report = report(vec![over, under]);
+        let found = boxes(&report);
+        let opacity = |index: usize| {
+            report["styles"][found[index]["style"].as_u64().unwrap() as usize]["opacity"].clone()
+        };
+
+        assert_eq!(opacity(0), json!(1));
+        assert_eq!(opacity(1), json!(0));
+    }
+
+    #[test]
+    fn check_is_a_phase() {
+        let report = report(vec![node("text", json!({}), vec![json!("Checked")])]);
+        let phases: Vec<&str> = report["timings"]["phases"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|phase| phase["name"].as_str().unwrap())
+            .collect();
+        let at = |name: &str| {
+            phases
+                .iter()
+                .position(|phase| *phase == name)
+                .unwrap_or_else(|| panic!("{name} in {phases:?}"))
+        };
+
+        assert!(at("pagination") < at("check") && at("check") < at("paint"), "{phases:?}");
+    }
+
+    /// Every node listed on more than one page carries `part`, unless it repeats as a fixed node,
+    /// and no other node does: the parts come from the `split` break entries alone.
+    #[test]
+    fn parts_follow_the_split_entries() {
+        fn walk(node: &Value, fixed: bool, repeated: &[Value], seen: &mut Vec<(u64, bool, bool)>) {
+            let fixed = fixed || repeated.contains(&node["id"]);
+
+            seen.push((node["id"].as_u64().unwrap(), fixed, node.get("part").is_some()));
+            for child in node.get("children").and_then(Value::as_array).into_iter().flatten() {
+                walk(child, fixed, repeated, seen);
+            }
+        }
+
+        let tall = node(
+            "text",
+            json!({ "style": { "fontSize": 100, "lineHeight": 2, "width": 150 } }),
+            vec![json!("aa bb cc dd ee ff gg")],
+        );
+        let filler = |height: f32| node("view", json!({ "style": { "height": height } }), vec![]);
+        let column = node(
+            "view",
+            json!({}),
+            vec![filler(700.0), node("view", json!({}), vec![filler(50.0), filler(50.0)])],
+        );
+        let attachment = node("view", json!({ "break": true, "style": { "height": 50 } }), vec![]);
+        let inside = node("view", json!({}), vec![filler(100.0), attachment]);
+        let header = node(
+            "view",
+            json!({ "fixed": true, "style": { "height": 20 } }),
+            vec![node("text", json!({}), vec![json!("Head")])],
+        );
+        let rows: Vec<Value> = (0..120)
+            .map(|index| {
+                node(
+                    "view",
+                    json!({ "style": { "flexDirection": "row", "paddingVertical": 4 } }),
+                    vec![node(
+                        "text",
+                        json!({ "style": { "flex": 1 } }),
+                        vec![json!(format!("Row {index}"))],
+                    )],
+                )
+            })
+            .collect();
+        let table = node("view", json!({}), rows);
+        let mut requests: Vec<Value> =
+            [vec![tall], vec![column], vec![inside], vec![header, table]]
+                .into_iter()
+                .map(|children| {
+                    let page = node("page", json!({ "size": "LETTER" }), children);
+                    json!({ "version": 1, "layout": node("document", json!({}), vec![page]) })
+                })
+                .collect();
+
+        requests.extend(super::report::fixtures().into_iter().map(|(_, request)| request));
+        let _ = crate::verification::install_verification_key(&[7; 32]);
+        for request in requests {
+            let Ok(inspected) = inspect(&request, &Limits::default(), &InspectOptions::default())
+            else {
+                continue;
+            };
+            let report = raw(&inspected);
+            let mut seen = Vec::new();
+
+            for page in report["pages"].as_array().unwrap() {
+                let repeated = page["repeated"].as_array().unwrap();
+                for root in page["boxes"].as_array().unwrap() {
+                    walk(root, false, repeated, &mut seen);
+                }
+            }
+            for (id, fixed, part) in &seen {
+                let times = seen.iter().filter(|(other, _, _)| other == id).count();
+
+                assert_eq!(*part, !fixed && times > 1, "node {id}: {times} boxes, fixed {fixed}");
+            }
+        }
+    }
+}
+
+/// The 5,000-break cap, on a recording with more entries than a test document makes quickly.
+mod break_cap {
+    use serde_json::Value;
+
+    use crate::inspect::{BreakEntry, InspectOptions, Reason, Recording, assemble};
+    use crate::layout::Rendered;
+
+    fn entry(page: usize) -> BreakEntry {
+        BreakEntry {
+            page,
+            id: 1,
+            decision: Reason::ForcedBreak.decision(),
+            reason: Reason::ForcedBreak,
+            remaining: 10.0,
+            needed: 20.0,
+            kept_lines: None,
+            moved_lines: None,
+            orphans: None,
+            widows: None,
+        }
+    }
+
+    fn breaks(entries: Vec<BreakEntry>, pages: Option<(usize, usize)>) -> (usize, u64) {
+        let rendered = Rendered {
+            pdf: Vec::new(),
+            pages: Vec::new(),
+            pointers: vec![String::new(), "/children/0".into()],
+            diagnostics: Vec::new(),
+            omitted_diagnostics: 0,
+            fonts: crate::fonts::fonts(),
+        };
+        let recording = Recording { breaks: entries, ..Recording::default() };
+        let options = InspectOptions { pages, ..InspectOptions::default() };
+        let report: Value =
+            serde_json::from_str(&assemble(rendered, recording, &options).inspection)
+                .expect("JSON");
+
+        (
+            report["breaks"].as_array().expect("breaks").len(),
+            report["omittedBreaks"].as_u64().expect("a count"),
+        )
+    }
+
+    #[test]
+    fn at_most_5000_breaks() {
+        assert_eq!(breaks((0..5_002).map(|_| entry(1)).collect(), None), (5_000, 2));
+    }
+
+    #[test]
+    fn the_page_range_applies_before_the_cap() {
+        let entries = || (0..5_000).map(|_| entry(1)).chain((0..7).map(|_| entry(2))).collect();
+
+        assert_eq!(breaks(entries(), Some((1, 1))), (5_000, 0));
+        assert_eq!(breaks(entries(), Some((2, 2))), (7, 0));
+        assert_eq!(breaks(entries(), None), (5_000, 7));
+    }
+}
+
 /// One fixture per pagination reason. Pages are LETTER without padding: 612 by 792 points, with
 /// the whole page as the content area, so `remaining` is 792 less the top of the node.
 mod breaks {
     use serde_json::{Value, json};
 
-    use super::inspect;
+    use super::{inspect, resolved};
     use crate::inspect::InspectOptions;
     use crate::limits::Limits;
 
@@ -584,9 +1049,14 @@ mod breaks {
     }
 
     fn inspected_in(page_style: Value, children: Vec<Value>) -> Value {
-        inspect(&request(page_style, children), &Limits::default(), &InspectOptions::default())
-            .expect("an inspection")
-            .inspection
+        resolved(
+            &inspect(
+                &request(page_style, children),
+                &Limits::default(),
+                &InspectOptions::default(),
+            )
+            .expect("an inspection"),
+        )
     }
 
     fn filler(height: f32) -> Value {
@@ -966,9 +1436,10 @@ mod breaks {
     fn breaks_follow_the_page_range() {
         let tall = tall_lines(json!({}));
         let options = InspectOptions { pages: Some((2, 2)), ..InspectOptions::default() };
-        let inspection = inspect(&request(json!({}), vec![tall]), &Limits::default(), &options)
-            .expect("an inspection")
-            .inspection;
+        let inspection = resolved(
+            &inspect(&request(json!({}), vec![tall]), &Limits::default(), &options)
+                .expect("an inspection"),
+        );
 
         assert_eq!(breaks(&inspection).len(), 1, "{:#}", inspection["breaks"]);
         assert_eq!(breaks(&inspection)[0]["page"], 2);
@@ -992,4 +1463,18 @@ fn report_boxes(inspection: &serde_json::Value) -> Vec<(usize, serde_json::Value
         }
     }
     out
+}
+
+/// `value` with every number as an `f64`, to compare reports that write `40` and `40.0`.
+fn numbers_as_f64(value: &serde_json::Value) -> serde_json::Value {
+    use serde_json::Value;
+
+    match value {
+        Value::Number(number) => serde_json::json!(number.as_f64().expect("a number")),
+        Value::Array(items) => Value::Array(items.iter().map(numbers_as_f64).collect()),
+        Value::Object(fields) => Value::Object(
+            fields.iter().map(|(key, item)| (key.clone(), numbers_as_f64(item))).collect(),
+        ),
+        other => other.clone(),
+    }
 }

@@ -82,7 +82,7 @@ Usage:
       --html [--css <file>]         Read the file as HTML (the default for .html and .htm files)
       --json                        Read the file as JSON (the default for any other file)
       --data <file>                 Read the file as a template and expand it with this data
-      --pages <from>-<to>           Limit the boxes (JSON) and breaks to these pages
+      --pages <from>-<to>           List only these pages, their boxes (JSON) and breaks
       --json-report                 Print the inspection as JSON
       -o, --output <file>           Also write the PDF
   pressjet template check <template> <data>          Check a v1 template against JSON data
@@ -374,8 +374,8 @@ thread_local! {
 }
 
 /// Compiles an HTML request into a native one; its diagnostics join the layout report. With
-/// `sources` it also returns the lines of the HTML each node of the body came from and the time
-/// compiling took, for an inspection.
+/// `sources` it also returns, for an inspection, the lines of the HTML each node of the body came
+/// from, the time compiling took and the diagnostics.
 fn compile_html_recording(
     request: Value,
     sources: bool,
@@ -390,10 +390,13 @@ fn compile_html_recording(
             None,
         )
         .map(|(compiled, map)| {
-            (
-                compiled,
-                Some(pressjet_engine::HtmlSources { sources: map.sources, phases: map.phases }),
-            )
+            let sources = pressjet_engine::HtmlSources {
+                sources: map.sources,
+                phases: map.phases,
+                diagnostics: compiled.diagnostics.to_json(),
+            };
+
+            (compiled, Some(sources))
         })
     } else {
         pressjet_html::compile(fields, &families).map(|compiled| (compiled, None))

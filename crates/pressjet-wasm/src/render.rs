@@ -2,7 +2,7 @@ use std::collections::HashMap;
 use std::io::{self, Read, Write};
 
 use pressjet_engine::{HtmlSources, InspectOptions, Limits, generate_request};
-use serde_json::{Value, json};
+use serde_json::Value;
 
 /// The request field naming the pages to inspect; removed before the render.
 const INSPECT_PAGES: &str = "inspectPages";
@@ -34,7 +34,12 @@ pub fn render(html: bool, inspect: bool) -> Result<(), Box<dyn std::error::Error
                 Some(limits.maximum_nodes),
             )
             .map_err(refused)?;
-            (compiled, Some(HtmlSources { sources: map.sources, phases: map.phases }))
+            let sources = HtmlSources {
+                sources: map.sources,
+                phases: map.phases,
+                diagnostics: compiled.diagnostics.to_json(),
+            };
+            (compiled, Some(sources))
         } else {
             let compiled = pressjet_html::compile_with_node_limit(
                 fields,
@@ -52,7 +57,7 @@ pub fn render(html: bool, inspect: bool) -> Result<(), Box<dyn std::error::Error
     let pdf = if inspect {
         let options = InspectOptions { pages, html: sources };
         let inspected = pressjet_engine::inspect(&body, &limits, &options)?;
-        report(&json!({ "diagnostics": diagnostics, "inspection": inspected.inspection }))?;
+        write_error(&inspection_report(&diagnostics, &inspected.inspection)?)?;
         inspected.pdf
     } else {
         if !diagnostics.is_empty() {
@@ -64,6 +69,20 @@ pub fn render(html: bool, inspect: bool) -> Result<(), Box<dyn std::error::Error
     output.write_all(&pdf)?;
     output.flush()?;
     Ok(())
+}
+
+/// `{"diagnostics": [...], "inspection": {...}}` and a newline, the inspection's JSON text spliced
+/// in as the engine wrote it.
+fn inspection_report(diagnostics: &[Value], inspection: &str) -> serde_json::Result<Vec<u8>> {
+    let mut bytes = Vec::with_capacity(inspection.len() + 64);
+
+    bytes.extend_from_slice(b"{\"diagnostics\":");
+    serde_json::to_writer(&mut bytes, diagnostics)?;
+    bytes.extend_from_slice(b",\"inspection\":");
+    bytes.extend_from_slice(inspection.as_bytes());
+    bytes.extend_from_slice(b"}\n");
+
+    Ok(bytes)
 }
 
 /// Writes `value` and a newline to stderr in one write. `eprintln!` would write each token on its
@@ -105,7 +124,7 @@ fn inspect_pages(request: &mut Value) -> Result<Option<(usize, usize)>, String> 
 mod tests {
     use serde_json::json;
 
-    use super::inspect_pages;
+    use super::{inspect_pages, inspection_report};
 
     #[test]
     fn inspect_pages_is_removed_and_read() {
@@ -123,6 +142,20 @@ mod tests {
 
         bytes.push(b'\n');
         assert_eq!(bytes, format!("{value}\n").into_bytes());
+    }
+
+    #[test]
+    fn the_inspection_is_spliced_whole() {
+        let diagnostics = [json!({ "code": "ignored_css", "message": "a \"quoted\" é" })];
+        let inspection = r#"{"version":1,"pages":[],"styles":[{"width":40}]}"#;
+        let bytes = inspection_report(&diagnostics, inspection).unwrap();
+        let text = String::from_utf8(bytes).unwrap();
+        let parsed: serde_json::Value = serde_json::from_str(&text).unwrap();
+
+        assert!(text.ends_with("}\n"));
+        assert!(text.contains(inspection));
+        assert_eq!(parsed["diagnostics"], json!(diagnostics));
+        assert_eq!(parsed["inspection"]["styles"][0]["width"], 40);
     }
 
     #[test]

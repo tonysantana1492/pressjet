@@ -93,17 +93,18 @@ def check_signing_wire(specification) -> None:
 
 
 def check_inspection_reports() -> None:
-    """The golden inspection follows inspection.schema.json once the timings it leaves out are put
+    """The golden inspections follow inspection.schema.json once the timings they leave out are put
     back, and so does every report the engine tests kept in PRESSJET_INSPECTION_REPORTS."""
     check = json.loads((SPEC / "check.schema.json").read_text())
     schema = json.loads((SPEC / "inspection.schema.json").read_text())
     jsonschema.Draft202012Validator.check_schema(schema)
     registry = Registry().with_resource(check["$id"], Resource.from_contents(check))
     validator = jsonschema.Draft202012Validator(schema, registry=registry)
-    golden = json.loads((SPEC / "fixtures/inspection/invoice.inspection.json").read_text())
-    assert "timings" not in golden, "the golden inspection leaves its timings out"
-    validator.validate({**golden, "timings": {"totalMs": 0, "phases": []}})
-    print("invoice.inspection.json follows inspection.schema.json")
+    for path in sorted((SPEC / "fixtures/inspection").glob("*.inspection.json")):
+        golden = json.loads(path.read_text())
+        assert "timings" not in golden, f"{path.name} leaves its timings out"
+        validator.validate({**golden, "timings": {"totalMs": 0, "phases": []}})
+        print(f"{path.name} follows inspection.schema.json")
 
     directory = os.environ.get("PRESSJET_INSPECTION_REPORTS")
     if not directory:

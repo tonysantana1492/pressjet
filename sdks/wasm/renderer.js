@@ -76,7 +76,12 @@ export function createRenderer(module, { maxInputBytes = maxBytes } = {}) {
     // `null` means no range, as `undefined` does.
     if (pages === null) pages = undefined;
     if (pages !== undefined && !inspect) throw new TypeError("pages needs inspect: true");
-    return { inspect: Boolean(inspect), fields: pages === undefined ? {} : { inspectPages: pages } };
+    if (pages === undefined) return { inspect: Boolean(inspect), fields: {} };
+    const { from, to } = typeof pages === "object" ? pages : {};
+    if (!Number.isSafeInteger(from) || !Number.isSafeInteger(to) || from < 1 || from > to) {
+      throw new RangeError("pages must be { from, to } with whole numbers 1 <= from <= to");
+    }
+    return { inspect: Boolean(inspect), fields: { inspectPages: { from, to } } };
   }
   return {
     async renderDocument(layout, options) {

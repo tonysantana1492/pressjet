@@ -3906,12 +3906,52 @@ fn inspect_html_has_sources() {
         &["--json-report"],
     );
     let report: Value = serde_json::from_slice(&output.stdout).expect("a JSON report");
-    let sources = report["sources"].as_object().expect("sources");
+    let nodes = report["nodes"].as_object().expect("nodes");
 
     assert_eq!(output.status.code(), Some(0), "{}", String::from_utf8_lossy(&output.stderr));
-    assert!(sources.values().any(|source| source["line"] == 3), "{sources:?}");
-    assert!(sources.values().any(|source| source["line"] == 4), "{sources:?}");
+    assert!(report.get("sources").is_none());
+    assert!(nodes.values().any(|node| node["line"] == 3 && node["tag"] == "p"), "{nodes:?}");
+    assert!(nodes.values().any(|node| node["line"] == 4 && node["tag"] == "p"), "{nodes:?}");
     let _ = std::fs::remove_dir_all(directory);
+}
+
+/// The command line and the WebAssembly renderer inspect the HTML fixture to the same report:
+/// both compare theirs, timings left out, with the committed golden one, which the WebAssembly
+/// consumer test reads. `PRESSJET_UPDATE_GOLDEN=1` writes it again.
+#[test]
+fn inspect_html_matches_the_golden_report() {
+    let fixtures = concat!(env!("CARGO_MANIFEST_DIR"), "/../../spec/fixtures/inspection");
+    let golden_path = format!("{fixtures}/statement.inspection.json");
+    let output = Command::new(BINARY)
+        .args(["inspect", &format!("{fixtures}/statement.html"), "--json-report"])
+        .output()
+        .expect("inspect runs");
+    let mut report: Value = serde_json::from_slice(&output.stdout).expect("a JSON report");
+
+    // The bar wider than the page is an `outside_page` error, so the command exits 1.
+    assert_eq!(output.status.code(), Some(1), "{}", String::from_utf8_lossy(&output.stderr));
+    report.as_object_mut().expect("a report").shift_remove("timings");
+    if std::env::var_os("PRESSJET_UPDATE_GOLDEN").is_some() {
+        let text = serde_json::to_string_pretty(&report).expect("JSON") + "\n";
+
+        std::fs::write(&golden_path, text).expect("the golden report");
+    }
+
+    let golden: Value =
+        serde_json::from_str(&std::fs::read_to_string(&golden_path).expect("the golden report"))
+            .expect("JSON");
+    let codes: Vec<&str> = report["diagnostics"]
+        .as_array()
+        .expect("diagnostics")
+        .iter()
+        .filter_map(|finding| finding["code"].as_str())
+        .collect();
+
+    // The compiler's diagnostics come first, then the checker's.
+    assert_eq!(codes.first(), Some(&"ignored_css"), "{codes:?}");
+    assert!(codes.contains(&"outside_page"), "{codes:?}");
+    assert!(report["pages"].as_array().is_some_and(|pages| pages.len() > 1));
+    assert!(report == golden, "the inspection of statement.html differs from {golden_path}");
 }
 
 #[test]
@@ -4090,7 +4130,9 @@ fn inspect_reads_html_as_render_does() {
             "{}",
             String::from_utf8_lossy(&inspected.stderr)
         );
-        assert!(!report["sources"].as_object().expect("sources").is_empty());
+        let nodes = report["nodes"].as_object().expect("nodes");
+
+        assert!(nodes.values().any(|node| node["tag"] == "p"), "{nodes:?}");
         assert_eq!(std::fs::read(directory.join("inspected.pdf")).expect("the PDF"), expected);
     }
 

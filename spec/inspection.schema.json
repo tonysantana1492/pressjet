@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/tonysantana1492/pressjet/blob/main/spec/inspection.schema.json",
   "title": "Inspection report",
-  "description": "How one render was made: the boxes of its laid-out pages, why each page broke where it did, the fonts it used, the layout checker's findings and the time each phase took. Coordinates are points from the top left corner of the page and sides are ordered [top, right, bottom, left]. The WebAssembly renderer returns it as `inspection`, beside the HTML compiler's own `diagnostics`.",
+  "description": "How one render was made: the boxes of its laid-out pages, why each page broke where it did, the fonts it used, the diagnostics and the time each phase took. Coordinates are points from the top left corner of the page and sides are ordered [top, right, bottom, left]. Boxes name their style by its index in `styles` and boxes, breaks and repeated nodes name their node by its id in `nodes`; a box leaves out what is empty (see each property's default). Whole numbers are written as integers. The WebAssembly renderer returns it as `inspection`, beside the HTML compiler's own `diagnostics`.",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -12,6 +12,8 @@
     "fonts",
     "diagnostics",
     "timings",
+    "styles",
+    "nodes",
     "omittedBoxes",
     "omittedBreaks",
     "omittedDiagnostics"
@@ -48,17 +50,28 @@
       "items": {
         "$ref": "check.schema.json#/$defs/diagnostic"
       },
-      "description": "The layout checker's findings, the same objects /v1/check returns. They never withhold the PDF here. Cover the whole render."
+      "description": "For HTML input, the HTML compiler's diagnostics first; then the layout checker's findings, the same objects /v1/check returns, at most 50 (the rest are counted in omittedDiagnostics). They never withhold the PDF here. They cover the whole render, whatever the page range."
     },
     "timings": {
       "$ref": "#/$defs/timings"
     },
-    "sources": {
+    "styles": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/style",
+        "minProperties": 1
+      },
+      "description": "Each distinct style a box has, once. A box's `style` is an index into this list; a box without one has the default style, `{}`."
+    },
+    "nodes": {
       "type": "object",
-      "description": "For HTML input only: for each JSON Pointer of a node of the compiled layout, the element it was built for. Nodes the compiler synthesizes take the element that caused them; the document, the page and margin boxes made from CSS alone are not listed.",
+      "propertyNames": {
+        "pattern": "^(0|[1-9][0-9]*)$"
+      },
       "additionalProperties": {
-        "$ref": "#/$defs/source"
-      }
+        "$ref": "#/$defs/node"
+      },
+      "description": "The nodes the report names, keyed by node id written as a decimal string: every box, break and repeated node has its id here. An object rather than an array, so a page range or the box cap does not leave a null for every id it skips; in JavaScript `nodes[id]` reads it either way."
     },
     "omittedBoxes": {
       "type": "integer",
@@ -73,7 +86,7 @@
     "omittedDiagnostics": {
       "type": "integer",
       "minimum": 0,
-      "description": "Checker findings beyond the 50 listed; /v1/check calls this dropped."
+      "description": "Checker findings beyond the 50 listed; /v1/check calls this dropped. The HTML compiler's diagnostics are not capped here and not counted."
     }
   },
   "$defs": {
@@ -150,9 +163,10 @@
         "repeated": {
           "type": "array",
           "items": {
-            "type": "string"
+            "type": "integer",
+            "minimum": 0
           },
-          "description": "The pointers of the fixed nodes repeated on this page, such as headers and footers, in layout order. Their descendants repeat with them and are not listed."
+          "description": "The ids of the fixed nodes repeated on this page, such as headers and footers, in layout order. Their descendants repeat with them and are not listed."
         },
         "boxes": {
           "type": "array",
@@ -168,27 +182,17 @@
       "additionalProperties": false,
       "required": [
         "id",
-        "pointer",
         "kind",
         "x",
         "y",
         "width",
-        "height",
-        "margin",
-        "border",
-        "padding",
-        "style",
-        "children"
+        "height"
       ],
       "properties": {
         "id": {
           "type": "integer",
           "minimum": 0,
-          "description": "The node's number in the render. The parts of a node a break divided share it."
-        },
-        "pointer": {
-          "type": "string",
-          "description": "RFC 6901 JSON Pointer to the node in the layout."
+          "description": "The node's id: its key in `nodes`. The parts of a node a break divided share it."
         },
         "kind": {
           "enum": [
@@ -235,16 +239,21 @@
           "description": "The border box, in points."
         },
         "margin": {
-          "$ref": "#/$defs/sides"
+          "$ref": "#/$defs/sides",
+          "description": "Absent when all four are 0."
         },
         "border": {
-          "$ref": "#/$defs/sides"
+          "$ref": "#/$defs/sides",
+          "description": "Border widths. Absent when all four are 0."
         },
         "padding": {
-          "$ref": "#/$defs/sides"
+          "$ref": "#/$defs/sides",
+          "description": "Absent when all four are 0."
         },
         "style": {
-          "$ref": "#/$defs/style"
+          "type": "integer",
+          "minimum": 0,
+          "description": "The index of the box's style in `styles`. Absent when no property differs from its default, as if it were {}."
         },
         "lines": {
           "type": "integer",
@@ -255,14 +264,16 @@
           "type": "array",
           "items": {
             "$ref": "#/$defs/box"
-          }
+          },
+          "minItems": 1,
+          "description": "Absent when the box has none listed."
         }
       }
     },
     "style": {
       "type": "object",
       "additionalProperties": false,
-      "description": "The properties that differ from their defaults, in the request's camelCase names, after inheritance. Lengths are points as numbers; percentages and line heights in points stay strings as declared (\"50%\", \"14pt\").",
+      "description": "The properties that differ from their defaults, in the request's camelCase names, after inheritance. Lengths are points as numbers; percentages and line heights in points stay strings as declared (\"50%\", \"14pt\"). margin, padding and borderWidth are left out when the box's own margin, padding and border already show them, and kept when a side is declared as a percentage or auto.",
       "properties": {
         "display": {
           "enum": [
@@ -523,7 +534,6 @@
       "required": [
         "page",
         "id",
-        "pointer",
         "decision",
         "reason",
         "remaining",
@@ -597,10 +607,8 @@
         },
         "id": {
           "type": "integer",
-          "minimum": 0
-        },
-        "pointer": {
-          "type": "string"
+          "minimum": 0,
+          "description": "The node's id: its key in `nodes`."
         },
         "decision": {
           "enum": [
@@ -697,7 +705,7 @@
         "totalMs",
         "phases"
       ],
-      "description": "Wall-clock time, which varies between runs. Phases are exclusive and listed in render order; those that never ran are absent.",
+      "description": "Wall-clock time, which varies between runs. Phases are exclusive and listed in render order: htmlParse, css, htmlBuild (HTML input only), fonts, images, build, layout, pagination, check (the layout checker) and paint. Those that never ran are absent. They account for totalMs, less what falls between them.",
       "properties": {
         "totalMs": {
           "type": "number",
@@ -724,6 +732,7 @@
                   "build",
                   "layout",
                   "pagination",
+                  "check",
                   "paint"
                 ]
               },
@@ -736,22 +745,25 @@
         }
       }
     },
-    "source": {
+    "node": {
       "type": "object",
       "additionalProperties": false,
       "required": [
-        "line",
-        "tag"
+        "pointer"
       ],
       "properties": {
+        "pointer": {
+          "type": "string",
+          "description": "RFC 6901 JSON Pointer to the node in the layout; empty for the document."
+        },
         "line": {
           "type": "integer",
           "minimum": 1,
-          "description": "The line of the element's start tag in the submitted HTML, from 1."
+          "description": "HTML input only: the line of the start tag of the element the node was built for, from 1. Nodes the compiler synthesizes take the element that caused them; the document, the page and margin boxes made from CSS alone have none."
         },
         "tag": {
           "type": "string",
-          "description": "The element name."
+          "description": "HTML input only: the element name."
         }
       }
     }

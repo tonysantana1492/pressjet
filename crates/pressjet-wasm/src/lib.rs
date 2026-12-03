@@ -11,8 +11,9 @@
 //!
 //! Without bit 1, stderr carries the HTML compiler's diagnostics as a JSON array, or nothing.
 //! With it, stderr carries one JSON object, `{"diagnostics": [...], "inspection": {...}}`, the
-//! diagnostics being the HTML compiler's. On failure the call returns 1 and stderr carries the
-//! error. Earlier hosts pass 0 or 1, which keep their meaning.
+//! diagnostics being the HTML compiler's; `inspection.diagnostics` lists them too, before the
+//! layout checker's findings. On failure the call returns 1 and stderr carries the error. Earlier
+//! hosts pass 0 or 1, which keep their meaning.
 //!
 //! `pressjet_abi_version()` returns 2 for this ABI. Modules built before the inspect flag lack the
 //! export and read any non-zero flags as HTML, so a host asks for an inspection only when it is

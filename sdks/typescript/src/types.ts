@@ -876,7 +876,9 @@ export type InspectionAlign =
 /**
  * The styles of an inspected box that differ from their defaults, in the request's camelCase
  * names, after inheritance. Lengths are points; percentages and line heights in points stay
- * strings as declared (`"50%"`, `"14pt"`). Sides are `[top, right, bottom, left]`.
+ * strings as declared (`"50%"`, `"14pt"`). Sides are `[top, right, bottom, left]`. `margin`,
+ * `padding` and `borderWidth` are left out when the box's own `margin`, `padding` and `border`
+ * already show them, and kept when a side is declared as a percentage or `"auto"`.
  */
 export interface InspectionStyle {
   display?: "block" | "flex";
@@ -906,7 +908,7 @@ export interface InspectionStyle {
   /** Points. */
   borderWidth?: [number, number, number, number];
   borderColor?: [InspectionColor, InspectionColor, InspectionColor, InspectionColor];
-  borderStyle?: Array<"solid" | "dashed" | "dotted">;
+  borderStyle?: [InspectionBorderStyle, InspectionBorderStyle, InspectionBorderStyle, InspectionBorderStyle];
   /** Top left, top right, bottom right, bottom left. */
   borderRadius?: [InspectionLength, InspectionLength, InspectionLength, InspectionLength];
   backgroundColor?: InspectionColor;
@@ -935,12 +937,17 @@ export interface InspectionStyle {
   widows?: number;
 }
 
-/** One laid-out box. Coordinates are points from the page's top left corner. */
+/** The line style of one side of a border. */
+export type InspectionBorderStyle = "solid" | "dashed" | "dotted";
+
+/**
+ * One laid-out box. Coordinates are points from the page's top left corner. What is empty is left
+ * out: `margin`, `border` and `padding` default to `[0, 0, 0, 0]`, `style` to `{}` and `children`
+ * to `[]`.
+ */
 export interface InspectionBox {
-  /** The node's number in the render; the parts of a node a page break divided share it. */
+  /** The node's id, its key in `Inspection.nodes`; the parts of a node a page break divided share it. */
   id: number;
-  /** JSON Pointer to the node in the layout. */
-  pointer: string;
   kind: "page" | "view" | "text" | "image" | "barcode";
   /** Only on nodes a page break divided: which part this is, from 0, of how many. */
   part?: { index: number; count: number };
@@ -950,13 +957,16 @@ export interface InspectionBox {
   width: number;
   height: number;
   /** Points, `[top, right, bottom, left]`. */
-  margin: [number, number, number, number];
-  border: [number, number, number, number];
-  padding: [number, number, number, number];
-  style: InspectionStyle;
+  margin?: [number, number, number, number];
+  /** Border widths in points, `[top, right, bottom, left]`. */
+  border?: [number, number, number, number];
+  /** Points, `[top, right, bottom, left]`. */
+  padding?: [number, number, number, number];
+  /** The index of the box's style in `Inspection.styles`. */
+  style?: number;
   /** Text boxes only: the lines of this part of the text. */
   lines?: number;
-  children: InspectionBox[];
+  children?: InspectionBox[];
 }
 
 /** One page of an inspected render. */
@@ -969,8 +979,8 @@ export interface InspectionPage {
   height: number;
   /** Points left in the content area below the last content that flows on the page. */
   remaining: number;
-  /** The pointers of the fixed nodes repeated on this page, such as headers and footers. */
-  repeated: string[];
+  /** The ids of the fixed nodes repeated on this page, such as headers and footers. */
+  repeated: number[];
   /** The top-level boxes of the page. */
   boxes: InspectionBox[];
 }
@@ -998,8 +1008,8 @@ export type InspectionReason =
 export interface InspectionBreak {
   /** The page the break ends. */
   page: number;
+  /** The node's id, its key in `Inspection.nodes`. */
   id: number;
-  pointer: string;
   decision: InspectionDecision;
   reason: InspectionReason;
   /** The room left at the node's own nesting level, measured from its top, in points. */
@@ -1026,9 +1036,18 @@ export interface InspectionFont {
   source: "builtIn" | "installed" | "request";
 }
 
-/** A stage of a render: the HTML compiler's three, then the engine's. */
+/** A stage of a render: the HTML compiler's three, then the engine's, `check` being the layout checker. */
 export type InspectionPhase =
-  "htmlParse" | "css" | "htmlBuild" | "fonts" | "images" | "build" | "layout" | "pagination" | "paint";
+  | "htmlParse"
+  | "css"
+  | "htmlBuild"
+  | "fonts"
+  | "images"
+  | "build"
+  | "layout"
+  | "pagination"
+  | "check"
+  | "paint";
 
 /** Wall-clock time per phase, exclusive and in render order. It varies between runs. */
 export interface InspectionTiming {
@@ -1040,12 +1059,14 @@ export interface InspectionTiming {
   }>;
 }
 
-/** The element a node of the compiled layout was built for. */
-export interface InspectionSource {
-  /** The line of the element's start tag in the submitted HTML, from 1. */
-  line: number;
-  /** The element name. */
-  tag: string;
+/** A node the report names, and for HTML input the element it was built for. */
+export interface InspectionNode {
+  /** JSON Pointer to the node in the layout; empty for the document. */
+  pointer: string;
+  /** HTML input only: the line of the element's start tag in the submitted HTML, from 1. */
+  line?: number;
+  /** HTML input only: the element name. */
+  tag?: string;
 }
 
 /** How one render was made (`spec/inspection.schema.json`). */
@@ -1057,16 +1078,21 @@ export interface Inspection {
   breaks: InspectionBreak[];
   /** Each face used, once, for the whole render. */
   fonts: InspectionFont[];
-  /** The layout checker's findings for the whole render, at most 50. They never withhold the PDF. */
+  /**
+   * For HTML, the compiler's diagnostics first; then the layout checker's findings, at most 50.
+   * They cover the whole render and never withhold the PDF.
+   */
   diagnostics: Diagnostic[];
   timings: InspectionTiming;
-  /** HTML input only: for each JSON Pointer of the compiled layout, the element it came from. */
-  sources?: Record<string, InspectionSource>;
+  /** Each distinct style a box has, once; a box's `style` is an index into it. */
+  styles: InspectionStyle[];
+  /** The nodes the report names, keyed by id: `nodes[box.id].pointer`. */
+  nodes: Record<string, InspectionNode>;
   /** Boxes beyond the 20,000 listed. */
   omittedBoxes: number;
   /** Page break decisions beyond the 5,000 listed. */
   omittedBreaks: number;
-  /** Checker findings beyond the 50 listed; `/v1/check` calls this `dropped`. */
+  /** Checker findings beyond the 50 listed; `/v1/check` calls this `dropped`. The compiler's are not counted. */
   omittedDiagnostics: number;
 }
 

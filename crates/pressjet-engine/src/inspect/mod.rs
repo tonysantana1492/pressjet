@@ -6,6 +6,8 @@
 use std::cell::{Cell, RefCell};
 use std::time::Instant;
 
+use crate::fonts::FaceId;
+
 mod report;
 #[cfg(test)]
 mod tests;
@@ -28,6 +30,8 @@ pub(crate) enum Phase {
     Build,
     Layout,
     Pagination,
+    /// The layout checker: its lint of the request and its pass over the laid-out pages.
+    Check,
     Paint,
 }
 
@@ -43,6 +47,7 @@ impl Phase {
             Phase::Build => "build",
             Phase::Layout => "layout",
             Phase::Pagination => "pagination",
+            Phase::Check => "check",
             Phase::Paint => "paint",
         }
     }
@@ -185,8 +190,8 @@ pub(crate) struct Recording {
     pub phases: Vec<(Phase, f64)>,
     /// Wall-clock milliseconds of the whole recorded call.
     pub total_ms: f64,
-    /// Each face shaping chose, once, in the order first used.
-    pub fonts: Vec<FontUse>,
+    /// Each face shaping chose, once, in the order first used; `assemble` names them.
+    pub fonts: Vec<FaceId>,
     /// Each page break decision, in the order pagination made them.
     pub breaks: Vec<BreakEntry>,
 }
@@ -202,7 +207,7 @@ struct Frame {
 struct State {
     stack: Vec<Frame>,
     totals: Vec<(Phase, f64)>,
-    fonts: Vec<FontUse>,
+    fonts: Vec<FaceId>,
     breaks: Vec<BreakEntry>,
     /// The page pagination is deciding the end of.
     page: usize,
@@ -249,17 +254,10 @@ pub(crate) fn span<T>(phase: Phase, work: impl FnOnce() -> T) -> T {
 }
 
 /// Records that text was set in a face, once per face. Callers check [`is_on`] first.
-pub(crate) fn note_font(family: &str, weight: f32, italic: bool, source: FontSource) {
+pub(crate) fn note_face(face: FaceId) {
     STATE.with_borrow_mut(|state| {
-        let known = state.fonts.iter().any(|font| {
-            font.family == family
-                && font.weight == weight
-                && font.italic == italic
-                && font.source == source
-        });
-
-        if !known {
-            state.fonts.push(FontUse { family: family.to_owned(), weight, italic, source });
+        if !state.fonts.contains(&face) {
+            state.fonts.push(face);
         }
     });
 }

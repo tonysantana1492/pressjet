@@ -4,8 +4,8 @@ use std::path::Path;
 use pressjet_engine::{HtmlSources, InspectOptions, Inspected, Limits};
 use serde_json::Value;
 
-/// Renders a request body into its PDF and inspection. The diagnostics the HTML compiler
-/// reported join the checker's, as they do in the layout report.
+/// Renders a request body into its PDF and inspection. For HTML, `html` carries the compiler's
+/// diagnostics, which the engine lists before the checker's.
 pub(crate) fn inspect_body(
     body: &Value,
     html: Option<HtmlSources>,
@@ -13,15 +13,8 @@ pub(crate) fn inspect_body(
     limits: &Limits,
 ) -> Result<Inspected, String> {
     let options = InspectOptions { pages, html };
-    let mut inspected =
-        pressjet_engine::inspect(body, limits, &options).map_err(|error| error.message)?;
-    let compiled = crate::COMPILED.with(|found| found.borrow().clone());
 
-    if let Some(diagnostics) = inspected.inspection["diagnostics"].as_array_mut() {
-        diagnostics.splice(0..0, compiled);
-    }
-
-    Ok(inspected)
+    pressjet_engine::inspect(body, limits, &options).map_err(|error| error.message)
 }
 
 /// Reads `3` or `2-4` into the first and last page to list.
@@ -79,7 +72,8 @@ pub(crate) fn command(arguments: &[&str]) -> Result<bool, String> {
         None => crate::read_request_recording(input, false, true, format, styles)?,
     };
     let inspected = inspect_body(&body, html, pages, &limits)?;
-    let inspection = &inspected.inspection;
+    let inspection: Value = serde_json::from_str(&inspected.inspection)
+        .map_err(|error| format!("the inspection report is not JSON: {error}"))?;
 
     if let Some(path) = output {
         std::fs::write(Path::new(path), &inspected.pdf)
@@ -87,12 +81,12 @@ pub(crate) fn command(arguments: &[&str]) -> Result<bool, String> {
     }
 
     if arguments.contains(&"--json-report") {
-        println!("{inspection}");
+        println!("{}", inspected.inspection);
     } else {
-        println!("{}", text(inspection));
+        println!("{}", text(&inspection));
     }
 
-    Ok(!has_errors(inspection))
+    Ok(!has_errors(&inspection))
 }
 
 /// Whether the checker found an error, the findings that stop a layout from being sound.
@@ -141,13 +135,13 @@ pub(crate) fn text(inspection: &Value) -> String {
 
     let breaks = list("breaks").iter().map(|entry| {
         let text = |key: &str| entry[key].as_str().unwrap_or_default();
-        let pointer = match text("pointer") {
+        // The node table holds the pointer of each node, and for HTML the line of its element.
+        let node = &inspection["nodes"][entry["id"].as_u64().unwrap_or(0).to_string()];
+        let pointer = match node["pointer"].as_str().unwrap_or_default() {
             "" => "the document",
             pointer => pointer,
         };
-        let line = inspection["sources"][text("pointer")]["line"]
-            .as_u64()
-            .map_or(String::new(), |line| format!(" (line {line})"));
+        let line = node["line"].as_u64().map_or(String::new(), |line| format!(" (line {line})"));
         let lines = match (entry["keptLines"].as_u64(), entry["movedLines"].as_u64()) {
             (Some(kept), Some(moved)) => format!(", kept {kept} and moved {moved} lines"),
             _ => String::new(),
