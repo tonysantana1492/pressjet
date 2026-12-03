@@ -11,7 +11,9 @@
 //! - `pressjet healthcheck` asks the running server for its health, so an image without a shell
 //!   can still be probed.
 
-// Reuse heap segments in the static Linux worker during glyph layout and stream compression.
+// The static Linux binary uses dlmalloc, and glibc builds keep the system allocator. This was
+// chosen by measurement in bench/perf/ALLOCATOR.md: musl's malloc took 30-89 % more CPU, and
+// mimalloc used up to 45 % more peak memory and, by default, does not fit the worker's heap limit.
 #[cfg(target_env = "musl")]
 #[global_allocator]
 static ALLOCATOR: dlmalloc::GlobalDlmalloc = dlmalloc::GlobalDlmalloc;
