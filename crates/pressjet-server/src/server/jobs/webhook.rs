@@ -336,6 +336,18 @@ async fn claim(
     }))
 }
 
+/// Returns a notice whose receiver was busy to the outbox with `update`, then wakes the delivery
+/// loop: the notice is ready again, and its receiver may have come free while it was out, after
+/// the loop last looked.
+async fn put_back<E>(
+    dispatcher: &Dispatcher,
+    update: impl Future<Output = Result<(), E>>,
+) -> Result<(), E> {
+    update.await?;
+    dispatcher.settled.notify_one();
+    Ok(())
+}
+
 /// Waits for a taken notice and records the outcome on its row.
 async fn settle(database: Pool, dispatcher: Arc<Dispatcher>, claimed: Claimed, started: Started) {
     let Claimed { id, project, attempts, .. } = claimed;
@@ -344,7 +356,7 @@ async fn settle(database: Pool, dispatcher: Arc<Dispatcher>, claimed: Claimed, s
         Started::NotSent => false,
         Started::Busy => {
             // Back to the outbox, ready now, with the attempt the claim counted given back.
-            let result = async {
+            let result = put_back(&dispatcher, async {
                 database
                     .get()
                     .await?
@@ -356,7 +368,7 @@ async fn settle(database: Pool, dispatcher: Arc<Dispatcher>, claimed: Claimed, s
                     )
                     .await?;
                 Ok::<_, Box<dyn std::error::Error + Send + Sync>>(())
-            }
+            })
             .await;
 
             if let Err(error) = result {
@@ -584,6 +596,60 @@ mod tests {
         while reached.load(std::sync::atomic::Ordering::SeqCst) == 0 && Instant::now() < deadline {
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
+        assert_eq!(reached.load(std::sync::atomic::Ordering::SeqCst), 1);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_notice_put_back_for_a_busy_receiver_goes_once_the_receiver_is_free() {
+        let (url, reached) = receiver(Some(204));
+        let dispatcher = dispatcher(&[("busy", &url)]);
+        let receiver = dispatcher.targets.0["busy"].receiver.clone();
+        let outbox = Mutex::new(Vec::new());
+        let claim = |waiting: Vec<String>| {
+            let mut outbox = outbox.lock().unwrap();
+            let next =
+                outbox.iter().position(|notice: &Claimed| !waiting.contains(&notice.project));
+
+            std::future::ready(Ok::<_, ()>(next.map(|index| outbox.remove(index))))
+        };
+        let set_sending = |sending: bool| {
+            dispatcher.receivers.lock().unwrap().entry(receiver.clone()).or_default().sending =
+                sending;
+        };
+
+        // A notice is claimed while its receiver is busy with another one.
+        set_sending(true);
+        let slot = dispatcher.slot().await;
+        let started = dispatcher.start(slot, "busy", "first".into(), "succeeded".into());
+
+        assert!(matches!(started, Started::Busy));
+
+        // The receiver comes free while the notice is out of the outbox, so the delivery loop
+        // finds nothing to take and waits.
+        set_sending(false);
+        assert!(take(&dispatcher, claim).await.unwrap().is_none());
+        let woken = dispatcher.settled.notified();
+
+        put_back(&dispatcher, async {
+            outbox.lock().unwrap().push(Claimed {
+                id: "first".into(),
+                project: "busy".into(),
+                state: "succeeded".into(),
+                attempts: 1,
+            });
+            Ok::<_, ()>(())
+        })
+        .await
+        .unwrap();
+
+        // The loop wakes at once rather than at its next timed look, and the notice goes.
+        tokio::time::timeout(Duration::from_millis(100), woken)
+            .await
+            .expect("the delivery loop is woken for the notice put back");
+        let (taken, started) = take(&dispatcher, claim).await.unwrap().expect("the notice");
+
+        assert_eq!(taken.id, "first");
+        assert!(sending(started).await.unwrap());
         assert_eq!(reached.load(std::sync::atomic::Ordering::SeqCst), 1);
     }
 }

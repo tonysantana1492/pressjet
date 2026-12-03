@@ -238,6 +238,8 @@ All notable changes are listed here. The format follows
   (`PRESSJET_RESPONSE_WRITE_SECONDS`) apply to the whole answer, however many parts it is written
   in. Time the server spends with nothing to send, such as between answers on a kept-alive
   connection, is not counted against the client.
+- With `PRESSJET_MAX_RUNNING_PER_KEY` set, a key may again use idle workers while other keys' jobs
+  wait only because they reached their own share.
 - Preserve the accessibility tags and reading order of tagged PDFs when merging pages.
 
 - Preserve links on images and emit tagged link annotations in PDF/UA output.

@@ -127,7 +127,8 @@ impl Tenant {
 
 /// Jobs on workers, and jobs waiting for one, per key. A key at its share waits here, outside the
 /// queue for workers, so other keys' jobs reach a free worker first. The share applies only while
-/// another key has a job waiting: with nobody else waiting, a key may take any idle worker.
+/// another key has a job waiting that is not itself held at its share: otherwise, a key may take
+/// any idle worker.
 #[derive(Default)]
 struct Lanes {
     state: Mutex<LaneState>,
@@ -140,6 +141,9 @@ struct LaneState {
     running: HashMap<Arc<str>, usize>,
     waiting: HashMap<Arc<str>, usize>,
     waiting_in_all: usize,
+    /// Waiting jobs held in [`Lanes::enter`] because their key is at its running share.
+    held: HashMap<Arc<str>, usize>,
+    held_in_all: usize,
 }
 
 fn give_back(counts: &mut HashMap<Arc<str>, usize>, key: &Arc<str>) {
@@ -164,6 +168,12 @@ struct Waiting<'a> {
     key: Arc<str>,
 }
 
+/// A waiting job held at its key's share, counted until it wakes or gives up.
+struct Held<'a> {
+    lanes: &'a Lanes,
+    key: Arc<str>,
+}
+
 impl Lanes {
     /// Counts a job of `tenant`'s key as waiting for a worker.
     fn wait(&self, tenant: &Tenant) -> Waiting<'_> {
@@ -176,7 +186,8 @@ impl Lanes {
     }
 
     /// Waits for the key's turn: below its running share, or, when no other key has a job
-    /// waiting, as soon as `idle_worker` hands over a free worker, which is then returned too.
+    /// waiting other than ones held at their own share, as soon as `idle_worker` hands over a
+    /// free worker, which is then returned too.
     async fn enter<W>(
         &self,
         tenant: &Tenant,
@@ -189,10 +200,14 @@ impl Lanes {
             // Registered before looking, so a job that ends between the look and the wait is seen.
             freed.as_mut().enable();
 
-            {
+            let _held = {
                 let mut state = self.state.lock().expect("jobs per key");
-                let own = state.waiting.get(&tenant.key).copied().unwrap_or(0);
-                let others_waiting = state.waiting_in_all > own;
+                let own_waiting = state.waiting.get(&tenant.key).copied().unwrap_or(0);
+                let own_held = state.held.get(&tenant.key).copied().unwrap_or(0);
+                // Jobs held at their own share cannot take a worker this one would leave idle.
+                let others_waiting = (state.waiting_in_all - own_waiting)
+                    .saturating_sub(state.held_in_all - own_held)
+                    > 0;
                 let count = state.running.entry(tenant.key.clone()).or_default();
 
                 let worker = if *count < tenant.running {
@@ -209,10 +224,14 @@ impl Lanes {
                     return (Lane { lanes: self, key: tenant.key.clone() }, worker);
                 }
 
-                if *count == 0 {
-                    state.running.remove(&tenant.key);
-                }
-            }
+                // The key is at its share. Counted as held under the same lock as the look, so of
+                // two keys that each wait only for the other, the second to look sees the first
+                // held and takes the idle worker.
+                *state.held.entry(tenant.key.clone()).or_default() += 1;
+                state.held_in_all += 1;
+
+                Held { lanes: self, key: tenant.key.clone() }
+            };
 
             freed.await;
         }
@@ -223,6 +242,15 @@ impl Drop for Lane<'_> {
     fn drop(&mut self) {
         give_back(&mut self.lanes.state.lock().expect("jobs per key").running, &self.key);
         self.lanes.freed.notify_waiters();
+    }
+}
+
+impl Drop for Held<'_> {
+    fn drop(&mut self) {
+        let mut state = self.lanes.state.lock().expect("jobs per key");
+
+        give_back(&mut state.held, &self.key);
+        state.held_in_all -= 1;
     }
 }
 
@@ -1150,6 +1178,36 @@ mod frame_tests {
         // When the other key stops waiting, the held job goes.
         drop(other);
         let _next = tokio::time::timeout(Duration::from_secs(5), held).await.unwrap();
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn keys_held_at_their_share_do_not_keep_each_other_from_an_idle_worker() {
+        let lanes = Lanes::default();
+        let first = Tenant::new("first", 1);
+        let second = Tenant::new("second", 1);
+        let _first_running = lanes.enter(&first, || None::<()>).await;
+        let _second_running = lanes.enter(&second, || None::<()>).await;
+
+        // Each key queues a second job, as `run` does, and one worker is idle.
+        let idle = std::sync::atomic::AtomicBool::new(true);
+        let idle_worker = || idle.swap(false, Ordering::SeqCst).then_some(());
+        let _first_waiting = lanes.wait(&first);
+        let _second_waiting = lanes.wait(&second);
+        let first_next = lanes.enter(&first, &idle_worker);
+        let second_next = lanes.enter(&second, &idle_worker);
+
+        // Each waits only for the other, which is itself held at its share: one takes the worker.
+        let (_lane, worker) = tokio::time::timeout(Duration::from_millis(100), async {
+            tokio::select! {
+                entered = first_next => entered,
+                entered = second_next => entered,
+            }
+        })
+        .await
+        .expect("a held job takes the idle worker");
+
+        assert_eq!(worker, Some(()));
+        assert!(!idle.load(Ordering::SeqCst));
     }
 
     #[test]
