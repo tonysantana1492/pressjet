@@ -991,30 +991,6 @@ a.card:hover {
 .metric-tabs button[aria-checked="true"] small {
   color: var(--muted);
 }
-.legend {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 16px;
-  font-size: 13px;
-  color: var(--mist);
-}
-.legend span {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-.legend i {
-  width: 10px;
-  height: 10px;
-  border-radius: 3px;
-  background: var(--slate);
-}
-.legend i.pj {
-  background: var(--accent);
-}
-.legend i.pjh {
-  background: var(--peach);
-}
 .bars {
   margin: 0;
   padding: 0;
