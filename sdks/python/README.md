@@ -222,6 +222,30 @@ never block the event loop and the package keeps zero dependencies. Cancelling a
 waiting at once; the worker thread finishes the HTTP exchange in the background, bounded by the
 timeout.
 
+## PAdES signatures, validation and encryption
+
+```python
+from datetime import UTC, datetime
+
+signed = client.sign(
+    pdf,
+    name="Ada Lovelace",
+    reason="Approved",
+    signing_time=datetime.now(UTC),
+    level="B-LTA",
+    certify=2,
+    visible={"page": 1, "rect": (72, 72, 272, 132)},
+)
+report = client.validate_signatures(signed, trust_anchors=open("root.pem").read())
+assert report["valid"], report["signatures"]
+protected = client.encrypt(
+    pdf, owner_password="owner", user_password="reader", permissions=["print"]
+)
+```
+
+Each signature is an incremental revision, so a signed PDF can be signed again. Levels above
+`B-B` need a time-stamp authority on the server. See [PDF signatures](../../docs/pdf-signatures.md).
+
 ## Signing with your own database
 
 `client.signing` (and `async_client.signing`, whose methods are coroutines) wraps the stateless

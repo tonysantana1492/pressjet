@@ -24,8 +24,9 @@ cd "$stage"
 previous=$(sed -n 's/^version = "\([0-9A-Za-z.-]*\)"$/\1/p' Cargo.toml)
 test -n "$previous"
 sed -i -e "s/^version = \"$previous\"$/version = \"$version\"/" \
-  -e "/^pressjet-\(engine\|html\) = /s/version = \"$previous\"/version = \"$version\"/" Cargo.toml
-crates=(pressjet-engine pressjet-html pressjet)
+  -e "/^pressjet-\(engine\|html\|pades\) = /s/version = \"$previous\"/version = \"$version\"/" Cargo.toml
+# In dependency order: the engine depends on pressjet-pades.
+crates=(pressjet-pades pressjet-engine pressjet-html pressjet)
 package_args=()
 for package in "${crates[@]}"; do
   package_args+=(-p "$package")
@@ -53,7 +54,7 @@ printf '%s\n' "$commit" > "$output/SOURCE_COMMIT"
 if [[ ${3-} == --publish ]]; then
   registry_checksum() {
     local crate=$1 status
-    # All three crate names use the same path prefix in the sparse index.
+    # Every crate name here uses the same path prefix in the sparse index.
     status=$(curl --silent --show-error --location --retry 2 --max-time 15 --header 'Cache-Control: no-cache' \
       --output "$stage/crate-index" --write-out '%{http_code}' "https://index.crates.io/pr/es/$crate")
     case "$status" in

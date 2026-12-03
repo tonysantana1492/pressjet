@@ -54,7 +54,9 @@ Every method takes a `context.Context` first.
 | `Merge(ctx, pdfs...)` | PDF bytes |
 | `Overlay(ctx, pdf, marks, ...CallOption)` | PDF bytes with each `OverlayMark` painted over its pages |
 | `Rasterize(ctx, data, *RasterOptions)` | `*RasterResult{TotalPages, Pages}` |
-| `Sign(ctx, pdf, SignatureDetails{Name, Reason, SigningTime})` | signed PDF bytes |
+| `Sign(ctx, pdf, SignatureDetails{Name, Reason, SigningTime, Level, ...})` | signed PDF bytes |
+| `ValidateSignatures(ctx, pdf, *ValidationOptions)` | `*SignatureValidationReport` |
+| `Encrypt(ctx, pdf, EncryptOptions)` | encrypted PDF bytes |
 | `Info(ctx)` | `*ServerInfo` (operations, fonts, verification key, page sizes, limits) |
 | `Health(ctx)` | `*HealthStatus{Status, Version}` |
 
@@ -167,6 +169,20 @@ flow := pressjet.Flow{
 }
 pdf, err := client.Draw(ctx, flow)
 ```
+
+## PAdES signatures, validation and encryption
+
+```go
+signed, err := client.Sign(ctx, pdf, pressjet.SignatureDetails{
+	Name: "Ada Lovelace", Reason: "Approved", Level: pressjet.LevelBLTA, CertifyLevel: 2,
+	Visible: &pressjet.VisibleSignature{Page: 1, Rect: [4]float64{72, 72, 272, 132}},
+})
+report, err := client.ValidateSignatures(ctx, signed, &pressjet.ValidationOptions{TrustAnchors: []string{rootPEM}})
+protected, err := client.Encrypt(ctx, pdf, pressjet.EncryptOptions{OwnerPassword: "owner", UserPassword: "reader", Permissions: []string{"print"}})
+```
+
+Each signature is an incremental revision, so a signed PDF can be signed again. Levels above
+`B-B` need a time-stamp authority on the server. See [PDF signatures](../../docs/pdf-signatures.md).
 
 ## Signing with your own database
 

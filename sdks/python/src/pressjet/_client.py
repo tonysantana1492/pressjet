@@ -11,7 +11,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from enum import StrEnum
 from types import TracebackType
-from typing import Any, Literal, TypeAlias, TypedDict, TypeVar
+from typing import Any, Literal, TypeAlias, TypedDict, TypeVar, cast
 
 from ._builders import BinaryData, encode_binary
 from ._errors import PressjetError
@@ -31,10 +31,18 @@ from ._types import (
     AssociatedFile,
     Conformance,
     DocumentNode,
+    EncryptionPermission,
+    FieldLock,
     FontStyle,
     OverlayMark,
     RasterOptions,
+    RevocationMode,
+    RsaPadding,
+    SignatureDigest,
+    SignatureLevel,
+    SignatureValidationReport,
     VerificationSettings,
+    VisibleSignature,
 )
 
 API_VERSION = 1
@@ -443,21 +451,69 @@ class _Operations:
 
     @staticmethod
     def sign(
-        pdf: Binary, name: str, reason: str, signing_time: datetime, certify: bool
+        pdf: Binary,
+        name: str,
+        reason: str,
+        signing_time: datetime,
+        certify: bool | int,
+        options: Mapping[str, Any],
     ) -> Call[bytes]:
-        signature: dict[str, str | bool] = {
+        signature: dict[str, Any] = {
             "name": name,
             "reason": reason,
             "signingTime": rfc3339(signing_time),
         }
-        if certify:
-            signature["certify"] = True
+        if certify is True or (not isinstance(certify, bool) and certify in (1, 2, 3)):
+            signature["certify"] = certify
+        elif certify is not False:
+            raise ValueError("certify is True, False, 1, 2 or 3")
+        signature.update({key: value for key, value in options.items() if value is not None})
+        if "visible" in signature:
+            visible = dict(signature["visible"])
+            visible["rect"] = list(visible["rect"])
+            signature["visible"] = visible
         body = {
             "version": API_VERSION,
             "pdf": encode_binary(pdf),
             "signature": signature,
         }
         return Call("POST", "/v1/sign", body, _bytes)
+
+    @staticmethod
+    def validate_signatures(
+        pdf: Binary,
+        trust_anchors: str | Sequence[str] | None,
+        validation_time: datetime | None,
+        revocation: RevocationMode | None,
+    ) -> Call[SignatureValidationReport]:
+        body: dict[str, Any] = {"version": API_VERSION, "pdf": encode_binary(pdf)}
+        if trust_anchors is not None:
+            body["trustAnchors"] = (
+                trust_anchors if isinstance(trust_anchors, str) else list(trust_anchors)
+            )
+        if validation_time is not None:
+            body["validationTime"] = rfc3339(validation_time)
+        if revocation is not None:
+            body["revocation"] = revocation
+        return Call("POST", "/v1/validate-signatures", body, _validation_report)
+
+    @staticmethod
+    def encrypt(
+        pdf: Binary,
+        owner_password: str,
+        user_password: str | None,
+        permissions: Sequence[EncryptionPermission] | None,
+        encrypt_metadata: bool | None,
+    ) -> Call[bytes]:
+        encryption: dict[str, Any] = {"ownerPassword": owner_password}
+        if user_password is not None:
+            encryption["userPassword"] = user_password
+        if permissions is not None:
+            encryption["permissions"] = list(permissions)
+        if encrypt_metadata is not None:
+            encryption["encryptMetadata"] = encrypt_metadata
+        body = {"version": API_VERSION, "pdf": encode_binary(pdf), "encryption": encryption}
+        return Call("POST", "/v1/encrypt", body, _bytes)
 
     @staticmethod
     def info() -> Call[dict[str, Any]]:
@@ -680,18 +736,75 @@ class Client:
         name: str,
         reason: str,
         signing_time: datetime,
-        certify: bool = False,
+        certify: bool | int = False,
+        level: SignatureLevel | None = None,
+        field: str | None = None,
+        visible: VisibleSignature | None = None,
+        lock: FieldLock | None = None,
+        digest: SignatureDigest | None = None,
+        rsa_padding: RsaPadding | None = None,
+        location: str | None = None,
         timeout: float | None = None,
         headers: Mapping[str, str] | None = None,
     ) -> bytes:
-        """Signs a PDF with the server's certificate (PAdES B-B).
+        """Signs a PDF with the server's certificate, as a PAdES signature in an incremental
+        revision: a signed PDF can be signed again and earlier signatures stay valid.
 
         ``signing_time`` must be timezone-aware; it is sent as RFC 3339 in UTC. A naive
-        ``datetime`` raises ``ValueError`` because its moment is ambiguous.
+        ``datetime`` raises ``ValueError`` because its moment is ambiguous. ``level`` above
+        ``B-B`` needs a time-stamp authority on the server. ``certify`` is ``True`` or ``1``
+        (no changes allowed afterwards), ``2`` (form filling and signing) or ``3`` (also
+        annotations), and only on the first signature. ``visible`` shows the signature on a
+        page; ``lock`` locks form fields; ``field`` signs or names a signature field.
         """
+        options = {
+            "level": level,
+            "field": field,
+            "visible": visible,
+            "lock": lock,
+            "digest": digest,
+            "rsaPadding": rsa_padding,
+            "location": location,
+        }
         return self._run(
-            _Operations.sign(pdf, name, reason, signing_time, certify), timeout, headers
+            _Operations.sign(pdf, name, reason, signing_time, certify, options), timeout, headers
         )
+
+    def validate_signatures(
+        self,
+        pdf: Binary,
+        *,
+        trust_anchors: str | Sequence[str] | None = None,
+        validation_time: datetime | None = None,
+        revocation: RevocationMode | None = None,
+        timeout: float | None = None,
+        headers: Mapping[str, str] | None = None,
+    ) -> SignatureValidationReport:
+        """Validates every signature and document time-stamp of a PDF, offline, against
+        ``trust_anchors`` (PEM text) or the server's configured anchors.
+
+        ``valid`` is true when every entry ``PASSED``. Revocation data comes from the PDF itself,
+        so sign at ``B-LT`` or ``B-LTA`` to validate without the network."""
+        call = _Operations.validate_signatures(pdf, trust_anchors, validation_time, revocation)
+        return self._run(call, timeout, headers)
+
+    def encrypt(
+        self,
+        pdf: Binary,
+        *,
+        owner_password: str,
+        user_password: str | None = None,
+        permissions: Sequence[EncryptionPermission] | None = None,
+        encrypt_metadata: bool | None = None,
+        timeout: float | None = None,
+        headers: Mapping[str, str] | None = None,
+    ) -> bytes:
+        """Protects an unsigned PDF with AES-256 passwords. ``permissions`` lists what the user
+        password allows; none when absent. Signed PDFs are refused."""
+        call = _Operations.encrypt(
+            pdf, owner_password, user_password, permissions, encrypt_metadata
+        )
+        return self._run(call, timeout, headers)
 
     def info(
         self,
@@ -930,14 +1043,61 @@ class AsyncClient:
         name: str,
         reason: str,
         signing_time: datetime,
-        certify: bool = False,
+        certify: bool | int = False,
+        level: SignatureLevel | None = None,
+        field: str | None = None,
+        visible: VisibleSignature | None = None,
+        lock: FieldLock | None = None,
+        digest: SignatureDigest | None = None,
+        rsa_padding: RsaPadding | None = None,
+        location: str | None = None,
         timeout: float | None = None,
         headers: Mapping[str, str] | None = None,
     ) -> bytes:
-        """Signs a PDF with the server's certificate; ``signing_time`` must be timezone-aware."""
+        """Signs a PDF with the server's certificate; see ``Client.sign``."""
+        options = {
+            "level": level,
+            "field": field,
+            "visible": visible,
+            "lock": lock,
+            "digest": digest,
+            "rsaPadding": rsa_padding,
+            "location": location,
+        }
         return await self._run(
-            _Operations.sign(pdf, name, reason, signing_time, certify), timeout, headers
+            _Operations.sign(pdf, name, reason, signing_time, certify, options), timeout, headers
         )
+
+    async def validate_signatures(
+        self,
+        pdf: Binary,
+        *,
+        trust_anchors: str | Sequence[str] | None = None,
+        validation_time: datetime | None = None,
+        revocation: RevocationMode | None = None,
+        timeout: float | None = None,
+        headers: Mapping[str, str] | None = None,
+    ) -> SignatureValidationReport:
+        """Validates every signature of a PDF; see ``Client.validate_signatures``."""
+        call = _Operations.validate_signatures(pdf, trust_anchors, validation_time, revocation)
+        return await self._run(call, timeout, headers)
+
+    async def encrypt(
+        self,
+        pdf: Binary,
+        *,
+        owner_password: str,
+        user_password: str | None = None,
+        permissions: Sequence[EncryptionPermission] | None = None,
+        encrypt_metadata: bool | None = None,
+        timeout: float | None = None,
+        headers: Mapping[str, str] | None = None,
+    ) -> bytes:
+        """Protects an unsigned PDF with AES-256 passwords; see ``Client.encrypt``."""
+        call = _Operations.encrypt(
+            pdf, owner_password, user_password, permissions, encrypt_metadata
+        )
+        return await self._run(call, timeout, headers)
 
     async def info(
         self,
@@ -1014,6 +1174,13 @@ def _encode_fonts(fonts: Sequence[FontFace]) -> list[dict[str, Any]]:
 
 def _bytes(response: Response) -> bytes:
     return response.body
+
+
+def _validation_report(response: Response) -> SignatureValidationReport:
+    value = _object(response)
+    if not isinstance(value.get("valid"), bool) or not isinstance(value.get("signatures"), list):
+        raise PressjetError("the server answered with an invalid validation report")
+    return cast(SignatureValidationReport, value)
 
 
 def _object(response: Response) -> dict[str, Any]:

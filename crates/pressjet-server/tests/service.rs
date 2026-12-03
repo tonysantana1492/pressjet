@@ -3842,3 +3842,132 @@ fn a_wrong_typed_input_does_not_echo_the_client_value() {
     let problem = reply.json();
     assert!(!problem.to_string().contains("ana@example.test"), "{problem}");
 }
+
+#[test]
+fn signs_again_validates_offline_and_encrypts() {
+    let server = signing_server(&[]);
+    let pdf = server.post("/v1/generate", &generate_body("Countersigned agreement"));
+    assert_eq!(pdf.status, 200);
+    let sign = |pdf: &[u8], name: &str| {
+        server.post(
+            "/v1/sign",
+            &json!({ "version": 1, "pdf": STANDARD.encode(pdf), "signature": { "name": name, "reason": "Agreement" } }),
+        )
+    };
+    let first = sign(&pdf.body, "First");
+    assert_eq!(first.status, 200, "{}", String::from_utf8_lossy(&first.body));
+    let second = sign(&first.body, "Second");
+    assert_eq!(second.status, 200, "{}", String::from_utf8_lossy(&second.body));
+    assert!(
+        second.body.starts_with(&first.body),
+        "the second signature is an incremental revision"
+    );
+
+    // The fixture certificate is self-signed, so it is its own trust anchor.
+    let identity = pressjet_engine::Identity::from_pkcs12(SIGNER_P12, "pressjet-test").unwrap();
+    let body = STANDARD.encode(&identity.certificates[identity.signer]);
+    let pem = format!("-----BEGIN CERTIFICATE-----\n{body}\n-----END CERTIFICATE-----\n");
+    let validate = |anchors: Value| {
+        let reply = server.post(
+            "/v1/validate-signatures",
+            &json!({ "version": 1, "pdf": STANDARD.encode(&second.body), "trustAnchors": anchors }),
+        );
+        assert_eq!(reply.status, 200, "{}", String::from_utf8_lossy(&reply.body));
+        reply.json()
+    };
+    let trusted = validate(json!(pem));
+    assert_eq!(trusted["valid"], true, "{trusted:#}");
+    assert_eq!(trusted["signatures"].as_array().unwrap().len(), 2);
+    assert_eq!(trusted["signatures"][0]["modifications"]["level"], "signatures");
+    let untrusted = validate(json!([]));
+    assert_eq!(untrusted["valid"], false);
+    assert_eq!(untrusted["signatures"][0]["indication"], "INDETERMINATE");
+
+    // Levels above B-B need a time-stamp authority, known before the key is used.
+    let stamped = server.post(
+        "/v1/sign",
+        &json!({ "version": 1, "pdf": STANDARD.encode(&pdf.body), "signature": { "name": "A", "reason": "B", "level": "B-T" } }),
+    );
+    assert_eq!(stamped.status, 501);
+    assert_eq!(stamped.json()["code"], "timestamp_authority_not_configured");
+
+    let encrypt = |pdf: &[u8]| {
+        server.post(
+            "/v1/encrypt",
+            &json!({ "version": 1, "pdf": STANDARD.encode(pdf), "encryption": { "ownerPassword": "owner-secret", "userPassword": "reader" } }),
+        )
+    };
+    let encrypted = encrypt(&pdf.body);
+    assert_eq!(encrypted.status, 200, "{}", String::from_utf8_lossy(&encrypted.body));
+    let mut document = lopdf::Document::load_mem(&encrypted.body).unwrap();
+    assert!(document.trailer.has(b"Encrypt"));
+    assert!(document.decrypt("reader").is_ok());
+    assert_eq!(encrypt(&second.body).status, 422, "a signed PDF is refused");
+}
+
+/// A one-thread RFC 3161 authority over HTTP, answering from the test PKI.
+fn time_stamp_authority(pki: std::sync::Arc<pressjet_pades::testkit::TestPki>) -> String {
+    use pressjet_pades::tsp::TimestampAuthority;
+    use std::io::{Read, Write};
+
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = listener.local_addr().unwrap();
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let Ok(mut stream) = stream else { continue };
+            let mut request = Vec::new();
+            let mut buffer = [0u8; 4096];
+            let body = loop {
+                let read = stream.read(&mut buffer).unwrap_or(0);
+                if read == 0 {
+                    break None;
+                }
+                request.extend_from_slice(&buffer[..read]);
+                let Some(end) = request.windows(4).position(|window| window == b"\r\n\r\n") else {
+                    continue;
+                };
+                let head = String::from_utf8_lossy(&request[..end]).to_ascii_lowercase();
+                let length: usize = head
+                    .lines()
+                    .find_map(|line| line.strip_prefix("content-length:"))
+                    .and_then(|value| value.trim().parse().ok())
+                    .unwrap_or(0);
+                if request.len() >= end + 4 + length {
+                    break Some(request[end + 4..end + 4 + length].to_vec());
+                }
+            };
+            let Some(body) = body else { continue };
+            let answer = pki.respond(&body).unwrap();
+            let head = format!(
+                "HTTP/1.1 200 OK\r\ncontent-type: application/timestamp-reply\r\ncontent-length: {}\r\nconnection: close\r\n\r\n",
+                answer.len()
+            );
+            let _ = stream.write_all(head.as_bytes());
+            let _ = stream.write_all(&answer);
+        }
+    });
+    format!("http://{address}/tsa")
+}
+
+#[test]
+fn signs_at_b_t_through_the_configured_time_stamp_authority() {
+    let pki = std::sync::Arc::new(pressjet_pades::testkit::TestPki::new());
+    let url = time_stamp_authority(pki.clone());
+    let server = signing_server(&[("PRESSJET_TSA_URL", url.as_str())]);
+    let pdf = server.post("/v1/generate", &generate_body("Time-stamped"));
+    let signed = server.post(
+        "/v1/sign",
+        &json!({ "version": 1, "pdf": STANDARD.encode(&pdf.body), "signature": { "name": "Ada", "reason": "Approved", "level": "B-T" } }),
+    );
+    assert_eq!(signed.status, 200, "{}", String::from_utf8_lossy(&signed.body));
+
+    let identity = pressjet_engine::Identity::from_pkcs12(SIGNER_P12, "pressjet-test").unwrap();
+    let mut anchors =
+        pressjet_pades::provider::read_certificates(&identity.certificates[identity.signer])
+            .unwrap();
+    anchors.push(pki.root.certificate.clone());
+    let policy = pressjet_pades::ValidationPolicy::new(pressjet_pades::TrustStore::new(anchors));
+    let report = pressjet_pades::validate(&signed.body, &policy, Some(pki.as_ref())).unwrap();
+    assert!(report.valid, "{report:#?}");
+    assert_eq!(report.signatures[0].level, Some(pressjet_pades::Level::BT));
+}

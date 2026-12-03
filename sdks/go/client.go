@@ -320,8 +320,26 @@ type SignatureDetails struct {
 	Name        string
 	Reason      string
 	SigningTime time.Time
-	// Certify marks the document final with a certification signature.
+	// Certify marks the document final with a certification signature that allows no changes.
 	Certify bool
+	// CertifyLevel, when set, certifies with that permission instead: 1 no changes, 2 form
+	// filling and signing, 3 also annotations. Only the first signature may certify.
+	CertifyLevel int
+	// Level is the PAdES level; B-B when empty. Above B-B the server needs a time-stamp
+	// authority (PRESSJET_TSA_URL).
+	Level SignatureLevel
+	// Field signs this empty signature field, or names the new one.
+	Field string
+	// Visible shows the signature on a page; it is invisible when nil.
+	Visible *VisibleSignature
+	// Lock locks form fields once signed (FieldMDP).
+	Lock *FieldLock
+	// Digest is "SHA-256", "SHA-384" or "SHA-512"; the key's natural digest when empty.
+	Digest string
+	// RSAPadding is "pkcs1" (default) or "pss", for RSA keys.
+	RSAPadding string
+	// Location overrides the server's configured location.
+	Location string
 }
 
 // ServerInfo is what a server offers and its limits.
@@ -723,22 +741,44 @@ func (c *Client) Rasterize(ctx context.Context, data []byte, opts *RasterOptions
 	return &RasterResult{TotalPages: answer.TotalPages, Pages: pages}, nil
 }
 
-// Sign signs a PDF with the server's certificate (PAdES B-B). A server without a certificate
-// refuses with [CodeSigningNotConfigured].
+// Sign signs a PDF with the server's certificate, as a PAdES signature in an incremental
+// revision: a signed PDF can be signed again and earlier signatures stay valid. A server without
+// a certificate refuses with [CodeSigningNotConfigured].
 func (c *Client) Sign(ctx context.Context, pdf []byte, signature SignatureDetails) ([]byte, error) {
 	signingTime := signature.SigningTime
 	if signingTime.IsZero() {
 		signingTime = time.Now()
 	}
+	var certify any
+	switch {
+	case signature.CertifyLevel != 0:
+		if signature.CertifyLevel < 1 || signature.CertifyLevel > 3 {
+			return nil, errors.New("pressjet: CertifyLevel is 1, 2 or 3")
+		}
+		certify = signature.CertifyLevel
+	case signature.Certify:
+		certify = true
+	}
 	return c.send(ctx, http.MethodPost, "/v1/sign", map[string]any{
 		"version": protocolVersion,
 		"pdf":     encodeSource(pdf),
 		"signature": struct {
-			Name        string `json:"name"`
-			Reason      string `json:"reason"`
-			SigningTime string `json:"signingTime"`
-			Certify     bool   `json:"certify,omitempty"`
-		}{signature.Name, signature.Reason, signingTime.UTC().Format(time.RFC3339), signature.Certify},
+			Name        string            `json:"name"`
+			Reason      string            `json:"reason"`
+			SigningTime string            `json:"signingTime"`
+			Certify     any               `json:"certify,omitempty"`
+			Level       SignatureLevel    `json:"level,omitempty"`
+			Field       string            `json:"field,omitempty"`
+			Visible     *VisibleSignature `json:"visible,omitempty"`
+			Lock        *FieldLock        `json:"lock,omitempty"`
+			Digest      string            `json:"digest,omitempty"`
+			RSAPadding  string            `json:"rsaPadding,omitempty"`
+			Location    string            `json:"location,omitempty"`
+		}{
+			signature.Name, signature.Reason, signingTime.UTC().Format(time.RFC3339), certify,
+			signature.Level, signature.Field, signature.Visible, signature.Lock, signature.Digest,
+			signature.RSAPadding, signature.Location,
+		},
 	})
 }
 

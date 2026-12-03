@@ -19,6 +19,7 @@ path = "src/main.rs"
 [dependencies]
 pressjet-engine.workspace = true
 pressjet-html.workspace = true
+pressjet-pades = { workspace = true, features = ["network"] }
 axum = "0.8"
 multer = "3"
 deadpool-postgres = "0.14"
@@ -37,6 +38,7 @@ serde = { version = "1", features = ["derive"] }
 # Template numeric bindings must round decimal input like JSON.parse.
 serde_json = { workspace = true, features = ["float_roundtrip", "raw_value"] }
 sha2.workspace = true
+time = { version = "0.3", features = ["parsing"] }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "sync", "signal", "process", "io-util", "time"] }
 zeroize = "1"
 
@@ -44,6 +46,7 @@ zeroize = "1"
 dlmalloc = { version = "0.2", features = ["global"] }
 
 [dev-dependencies]
+pressjet-pades = { workspace = true, features = ["testkit"] }
 lopdf.workspace = true
 tokio = { version = "1", features = ["test-util"] }
 

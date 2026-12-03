@@ -30,6 +30,7 @@ mod protocol;
 mod redaction;
 mod report;
 mod server;
+mod signatures;
 mod signing;
 mod template;
 mod template_registry;
@@ -68,8 +69,8 @@ Usage:
   pressjet [serve]                  Run the HTTP server (configured by PRESSJET_* variables)
   pressjet render <file> [options]  Render a document on this machine and report layout problems
       -o, --output <file>           Where to write the result (default: standard output)
-      --operation <name>            generate (default), preview, draw, merge, overlay, rasterize
-                                    or check
+      --operation <name>            generate (default), preview, draw, merge, overlay, rasterize,
+                                    check, encrypt or validate-signatures
       --png <prefix>                Also write the pages as <prefix>-<page>.png, to look at them
       --scale <number>              Size of those images; 1 is 72 pixels per inch (default 1)
       --pages <list>                The pages to write as images, such as 1,3-5 (default: all)
@@ -99,6 +100,11 @@ Usage:
       --key-scope <16 hex digits>   Accept only codes issued for this API key scope
       --id <name>                   The key's name in logs and limits (default: key)
       --publishable                 A browser key limited to allowed origins
+  pressjet signatures validate <file.pdf> [options]  Validate PAdES signatures; exit 1 when one fails
+      --trust <anchors.pem>         Trust anchors (repeatable)
+      --online <host,...>           Also fetch revocation data from these hosts only
+  pressjet signatures extend <file.pdf> --level <B-T|B-LT|B-LTA> --tsa <url> -o <out.pdf>
+                                    Time-stamp and archive signatures without a key
   pressjet healthcheck              Exit 0 when the local server answers its health check
   pressjet --version                Print the version
 
@@ -150,6 +156,7 @@ fn main() {
                 2
             }
         },
+        ["signatures", rest @ ..] => signatures::command(rest),
         ["signing", mode @ ("serve" | "worker" | "mail")] => report(signing::command(mode)),
         ["template", args @ ..] => template::command(args),
         ["dev", args @ ..] => report(dev::command(args)),
