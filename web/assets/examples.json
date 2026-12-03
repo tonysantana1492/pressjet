@@ -1088,6 +1088,7 @@
   },
   {
     "name": "Dispatch slip",
+    "label": "Dispatch",
     "prompt": "Create a dispatch slip for a shipment of three print supplies.",
     "template": {
       "v": 1,
@@ -1265,6 +1266,7 @@
   },
   {
     "name": "Project brief",
+    "label": "Brief",
     "prompt": "Create a project brief for a warehouse pilot with milestones, owners, risks and decisions.",
     "image": "assets/brief.png",
     "images": [
@@ -2057,6 +2059,7 @@
   },
   {
     "name": "Meeting agenda",
+    "label": "Agenda",
     "prompt": "Make a meeting agenda for a 30-minute production review.",
     "template": {
       "v": 1,

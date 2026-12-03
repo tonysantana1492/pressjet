@@ -32,7 +32,7 @@ export default document(
       labelled(
         barcode({
           format: "qr",
-          value: "https://pressjet.dev/t/1042",
+          value: "https://pressjet.dev/features/#barcodes",
           style: { width: 78 },
         }),
         "QR",

@@ -1,0 +1,120 @@
+{
+  "v": 1,
+  "root": [
+    "document",
+    {
+      "title": "Dispatch labels",
+      "lang": "en"
+    },
+    [
+      "each",
+      "labels",
+      [
+        "page",
+        {
+          "size": "105mm 148mm",
+          "style": {
+            "padding": 24,
+            "fontFamily": "Helvetica"
+          }
+        },
+        [
+          "text",
+          {
+            "style": {
+              "fontSize": 10,
+              "fontWeight": 700,
+              "marginBottom": 10
+            }
+          },
+          "DISPATCH LABEL"
+        ],
+        [
+          "text",
+          {
+            "style": {
+              "fontSize": 30,
+              "fontWeight": 700,
+              "marginBottom": 16
+            }
+          },
+          [
+            "field",
+            "package"
+          ]
+        ],
+        [
+          "view",
+          {
+            "style": {
+              "borderWidth": 1,
+              "borderColor": "#152722",
+              "padding": 12,
+              "gap": 4
+            }
+          },
+          [
+            "text",
+            {
+              "style": {
+                "fontSize": 9,
+                "fontWeight": 700
+              }
+            },
+            "DELIVER TO"
+          ],
+          [
+            "text",
+            {
+              "style": {
+                "fontSize": 17,
+                "fontWeight": 700
+              }
+            },
+            [
+              "field",
+              "destination"
+            ]
+          ],
+          [
+            "text",
+            {
+              "style": {
+                "fontSize": 13
+              }
+            },
+            [
+              "field",
+              "address"
+            ]
+          ],
+          [
+            "text",
+            {
+              "style": {
+                "fontSize": 13
+              }
+            },
+            [
+              "field",
+              "city"
+            ]
+          ]
+        ],
+        [
+          "text",
+          {
+            "style": {
+              "fontSize": 10,
+              "marginTop": 20
+            }
+          },
+          [
+            "field",
+            "route"
+          ]
+        ]
+      ]
+    ]
+  ]
+}

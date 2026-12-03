@@ -87,7 +87,8 @@ the navigation. Keep Markdown links relative so the docs also work on GitHub.
 ```sh
 python -m pip install -r tools/docs/requirements.txt
 python -m mkdocs serve
-python -m mkdocs build --strict
+python -m mkdocs build --strict --site-dir web/docs
+python3 scripts/check-site.py
 ```
 
 The Website workflow publishes [the documentation](https://pressjet.dev/docs/) from `main`.
@@ -99,7 +100,7 @@ artifact with `python3 -m http.server` to review the candidate guides.
 Use the draft release PR checklist to track the changes planned for the next version. Record
 landed changes under `Unreleased` in `CHANGELOG.md`. Before merging the release PR, set the
 workspace and SDK versions together (CI checks them against the workspace version on every PR), move the changelog entries into the new version section,
-and update the installation links and release notes. For a beta, use a SemVer version such as
+and update the installation links, the release notes and the published version in mkdocs.yml when the installation artifacts are available. For a beta, use a SemVer version such as
 `0.1.0-beta.1` and the corresponding Python version `0.1.0b1`. Run
 `python3 scripts/check-release.py v0.1.0-beta.1` with the intended tag, then merge the tested
 release commit.

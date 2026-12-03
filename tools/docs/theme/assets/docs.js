@@ -9,9 +9,12 @@
     set(key, value) { try { localStorage.setItem(key, value); } catch { /* storage unavailable */ } },
   };
 
-  /* Sidebar groups: remember which groups the reader closed. The current group stays open. */
-  let closed = {};
-  try { closed = JSON.parse(store.get("pj-nav-closed") || "{}") || {}; } catch { closed = {}; }
+  const narrow = matchMedia("(max-width: 899px)");
+  // Keep the current page visible and remember the groups the reader chose.
+  const navKey = () => narrow.matches ? "pj-nav-mobile" : "pj-nav-desktop";
+  const preferences = () => {
+    try { return JSON.parse(store.get(navKey()) || "{}") || {}; } catch { return {}; }
+  };
   for (const group of document.querySelectorAll(".pj-group")) {
     const toggle = group.querySelector(".pj-group__toggle");
     const items = group.querySelector(".pj-group__items");
@@ -20,33 +23,52 @@
       toggle.setAttribute("aria-expanded", String(open));
       items.hidden = !open;
     };
-    setOpen(toggle.hasAttribute("data-active") || !closed[name]);
+    const init = () => setOpen(toggle.hasAttribute("data-active") || (preferences()[name] ?? !narrow.matches));
+    init();
+    narrow.addEventListener("change", init);
     toggle.addEventListener("click", () => {
       const open = toggle.getAttribute("aria-expanded") !== "true";
       setOpen(open);
-      if (open) delete closed[name]; else closed[name] = true;
-      store.set("pj-nav-closed", JSON.stringify(closed));
+      store.set(navKey(), JSON.stringify({ ...preferences(), [name]: open }));
     });
   }
   const sidebar = document.querySelector(".pj-sidebar");
   const currentLink = sidebar?.querySelector(".pj-nav [aria-current]");
-  if (currentLink) {
-    const top = currentLink.getBoundingClientRect().top - sidebar.getBoundingClientRect().top + sidebar.scrollTop;
+  if (currentLink && !narrow.matches) {
+    const top = currentLink.getBoundingClientRect().top - sidebar.getBoundingClientRect().top;
     if (top > sidebar.clientHeight * 0.6) sidebar.scrollTop = top - sidebar.clientHeight / 2;
   }
 
   /* Mobile drawer */
   const menu = document.querySelector(".pj-menu");
   const scrim = document.querySelector(".pj-scrim");
-  const setDrawer = (open) => {
-    body.toggleAttribute("data-nav-open", open);
-    menu?.setAttribute("aria-expanded", String(open));
-    menu?.setAttribute("aria-label", open ? "Close navigation" : "Open navigation");
+  const main = document.querySelector(".pj-main");
+  const setDrawer = (open, returnFocus = false) => {
+    const active = narrow.matches && open;
+    body.toggleAttribute("data-nav-open", active);
+    menu.setAttribute("aria-expanded", String(active));
+    menu.setAttribute("aria-label", active ? "Close navigation" : "Open navigation");
+    sidebar.inert = narrow.matches && !active;
+    main.inert = active;
+    if (active) (currentLink ?? sidebar.querySelector("button, a"))?.focus();
+    else if (returnFocus && narrow.matches) menu.focus();
   };
-  menu?.addEventListener("click", () => setDrawer(!body.hasAttribute("data-nav-open")));
-  scrim?.addEventListener("click", () => setDrawer(false));
+  setDrawer(false);
+  narrow.addEventListener("change", () => setDrawer(false));
+  menu.addEventListener("click", () => setDrawer(!body.hasAttribute("data-nav-open"), true));
+  scrim?.addEventListener("click", () => setDrawer(false, true));
   document.addEventListener("keydown", (event) => {
-    if (event.key === "Escape" && body.hasAttribute("data-nav-open")) { setDrawer(false); menu?.focus(); }
+    if (!body.hasAttribute("data-nav-open")) return;
+    if (event.key === "Escape") setDrawer(false, true);
+    if (event.key === "Tab") {
+      const stops = [menu, ...[...sidebar.querySelectorAll("a[href], button:not([disabled])")]
+        .filter((element) => element.getClientRects().length)];
+      const index = stops.indexOf(document.activeElement);
+      if (index < 0 || (!event.shiftKey && index === stops.length - 1) || (event.shiftKey && index === 0)) {
+        event.preventDefault();
+        stops[event.shiftKey ? stops.length - 1 : 0].focus();
+      }
+    }
   });
 
   /* Tables scroll inside their own rounded container. */
@@ -55,6 +77,34 @@
     wrap.className = "pj-table";
     table.replaceWith(wrap);
     wrap.append(table);
+    const headers = [...(table.tHead?.rows[0]?.cells ?? [])];
+    const rows = [...table.tBodies].flatMap((section) => [...section.rows]);
+    if (["Code", "Message or code", "Variable"].includes(headers[0]?.textContent.trim()) &&
+        rows.every((row) => row.cells.length === headers.length)) {
+      table.classList.add("pj-records");
+      // Preserve table semantics when the narrow layout displays each row as a card.
+      table.setAttribute("role", "table");
+      for (const section of [table.tHead, ...table.tBodies]) section.setAttribute("role", "rowgroup");
+      table.tHead.rows[0].setAttribute("role", "row");
+      for (const head of headers) head.setAttribute("role", "columnheader");
+      for (const row of rows) {
+        row.setAttribute("role", "row");
+        [...row.cells].forEach((cell, index) => {
+          cell.setAttribute("role", "cell");
+          cell.dataset.label = headers[index].textContent.trim();
+        });
+      }
+    } else {
+      const media = matchMedia("(max-width: 620px)");
+      const keyboardScroll = () => {
+        wrap.tabIndex = media.matches ? 0 : -1;
+        wrap.setAttribute("role", "region");
+        const previous = wrap.previousElementSibling;
+        wrap.setAttribute("aria-label", previous?.matches("h2, h3") ? previous.textContent.replace(/¶$/, "") : "Data table");
+      };
+      keyboardScroll();
+      media.addEventListener("change", keyboardScroll);
+    }
   }
 
   /* Code blocks: language label and copy button. */
@@ -63,21 +113,23 @@
     button.type = "button";
     button.className = "pj-copy";
     button.textContent = "Copy";
+    let timer;
     button.addEventListener("click", async () => {
+      clearTimeout(timer);
       const code = source()?.querySelector("pre code, pre");
       if (!code) return;
       try {
-        await navigator.clipboard.writeText(code.innerText.replace(/\n$/, ""));
+        await navigator.clipboard.writeText(code.textContent.replace(/\n$/, ""));
         button.textContent = "Copied";
         button.setAttribute("data-copied", "");
       } catch {
-        button.textContent = "Press Ctrl+C";
+        button.textContent = "Code selected";
         const range = document.createRange();
         range.selectNodeContents(code);
         getSelection().removeAllRanges();
         getSelection().addRange(range);
       }
-      setTimeout(() => { button.textContent = "Copy"; button.removeAttribute("data-copied"); }, 1600);
+      timer = setTimeout(() => { button.textContent = "Copy"; button.removeAttribute("data-copied"); }, 1600);
     });
     return button;
   };
@@ -137,6 +189,16 @@
     });
   }
 
+  document.querySelector(".pj-toc-inline")?.addEventListener("click", (event) => {
+    const link = event.target.closest("a[href^='#']");
+    if (!link) return;
+    const target = document.getElementById(decodeURIComponent(link.hash.slice(1)));
+    if (!target) return;
+    link.closest("details").open = false;
+    target.tabIndex = -1;
+    target.focus({ preventScroll: true });
+  });
+
   /* On this page: highlight the section being read. */
   const tocLinks = [...document.querySelectorAll(".pj-toc ul a")];
   const targets = tocLinks
@@ -152,7 +214,7 @@
         if (target.getBoundingClientRect().top - offset <= 0) current = link;
       }
       if (innerHeight + scrollY >= document.documentElement.scrollHeight - 4) current = targets[targets.length - 1][0];
-      for (const link of tocLinks) link.toggleAttribute("aria-current", link === current);
+      for (const link of tocLinks) link === current ? link.setAttribute("aria-current", "location") : link.removeAttribute("aria-current");
     };
     addEventListener("scroll", () => { if (!ticking) { ticking = true; requestAnimationFrame(update); } }, { passive: true });
     update();
@@ -187,12 +249,11 @@
   };
   const escapeHtml = (value) => value.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
   const highlight = (value, terms) => {
-    let html = escapeHtml(value);
-    for (const term of terms) {
-      const pattern = new RegExp(`(${term.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")})`, "gi");
-      html = html.replace(pattern, "<mark>$1</mark>");
-    }
-    return html;
+    const escaped = terms.map((term) => term.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+    const pattern = new RegExp("(" + escaped.join("|") + ")", "gi");
+    return value.split(pattern).map((part, index) =>
+      index % 2 ? "<mark>" + escapeHtml(part) + "</mark>" : escapeHtml(part),
+    ).join("");
   };
   const snippet = (text, term) => {
     const at = text.toLowerCase().indexOf(term);
@@ -205,17 +266,20 @@
     if (!items.length) return;
     selected = (next + items.length) % items.length;
     items.forEach((item, i) => item.setAttribute("aria-selected", String(i === selected)));
+    input.setAttribute("aria-activedescendant", items[selected].id);
     items[selected].scrollIntoView({ block: "nearest" });
   };
   const search = async () => {
     const query = input.value.trim().toLowerCase();
     results.replaceChildren();
     selected = -1;
+    input.setAttribute("aria-expanded", "false");
+    input.removeAttribute("aria-activedescendant");
     if (query.length < 2) { status.textContent = ""; return; }
     let docs;
     try { docs = await loadIndex(); } catch { status.textContent = "Search is unavailable. Check your connection and try again."; return; }
-    if (input.value.trim().toLowerCase() !== query) return;
-    const terms = query.split(/\s+/).filter(Boolean);
+    if (!dialog.open || input.value.trim().toLowerCase() !== query) return;
+    const terms = [...new Set(query.split(/\s+/))];
     const scored = [];
     for (const doc of docs) {
       if (!terms.every((term) => doc.lowerTitle.includes(term) || doc.lowerText.includes(term))) continue;
@@ -229,11 +293,13 @@
       scored.push([score, doc]);
     }
     scored.sort((a, b) => b[0] - a[0]);
-    for (const [, doc] of scored.slice(0, 12)) {
+    for (const [position, [, doc]] of scored.slice(0, 12).entries()) {
       const item = document.createElement("li");
+      item.id = "pj-search-option-" + position;
       item.setAttribute("role", "option");
       const link = document.createElement("a");
       link.href = new URL(doc.location, base).href;
+      link.tabIndex = -1;
       const parent = doc.location.includes("#") && doc.page ? `<small>${escapeHtml(doc.page)}</small>` : "";
       link.innerHTML = `${parent}<b>${highlight(doc.title, terms)}</b><span>${highlight(snippet(doc.text, terms[0]), terms)}</span>`;
       link.addEventListener("click", () => dialog.close());
@@ -241,7 +307,10 @@
       results.append(item);
     }
     status.textContent = scored.length ? (scored.length > 12 ? `Showing 12 of ${scored.length} results` : "") : `No results for “${input.value.trim()}”.`;
-    if (scored.length) select_(0);
+    if (scored.length) {
+      input.setAttribute("aria-expanded", "true");
+      select_(0);
+    }
   };
 
   const openSearch = () => {
@@ -249,9 +318,14 @@
     setDrawer(false);
     dialog.showModal();
     input.select();
+    search();
     loadIndex().catch(() => {});
   };
   opener?.addEventListener("click", openSearch);
+  dialog?.addEventListener("close", () => {
+    input.setAttribute("aria-expanded", "false");
+    input.removeAttribute("aria-activedescendant");
+  });
   dialog?.querySelector(".pj-search__close")?.addEventListener("click", () => dialog.close());
   dialog?.addEventListener("click", (event) => { if (event.target === dialog) dialog.close(); });
   input?.addEventListener("input", search);

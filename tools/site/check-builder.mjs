@@ -33,6 +33,17 @@ assert.deepEqual(expandVisualTemplate(legacy, { credit: 24 }).children[0].childr
 assert.throws(() => expandVisualTemplate(legacy, {}), /Missing JSON/);
 assert.throws(() => expandVisualTemplate({ version: 1, root: ["document", ["page", ["when", "ok", ["unknown"]]]] }, { ok: false }), /Invalid/);
 
+// Public examples use the compact v1 envelope. The editor still saves its own format.
+const readExample = async (name) => JSON.parse(await readFile(new URL("../../docs/examples/files/" + name, import.meta.url)));
+const publicTemplate = await readExample("shipping-labels.template.json");
+const publicData = await readExample("shipping-labels.data.json");
+const labels = expandVisualTemplate(publicTemplate, publicData);
+assert.equal(labels.children.length, 2);
+assert.equal(labels.children[0].properties.size, "105mm 148mm");
+assert.equal(labels.children[0].children[1].children[0], "BOX 41");
+assert.equal(labels.children[1].children[1].children[0], "BOX 42");
+assert.throws(() => readTemplate({ ...publicTemplate, version: 2 }), /version 1/);
+
 const runtime = new URL("../../web/assets/runtime/", import.meta.url);
 const { createRenderer } = await import(new URL("renderer.js", runtime));
 const wasm = await readFile(new URL("pressjet.wasm", runtime));

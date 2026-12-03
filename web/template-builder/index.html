@@ -14,19 +14,29 @@
   <link rel="stylesheet" href="builder.css">
 </head>
 <body>
+  <a class="skip" href="#builder-workspace">Skip to editor</a>
   <header class="top">
     <a class="brand" href="../"><img src="../pressjet-icon.svg" alt="">PressJet</a>
     <h1>Template builder</h1>
     <div class="actions">
-      <label class="button" for="import">Import template</label>
-      <input type="file" id="import" accept=".json,application/json" class="visually-hidden">
+      <label class="button import" for="import">Import
+        <input type="file" id="import" aria-label="Import template" accept=".json,application/json" class="visually-hidden">
+      </label>
       <button id="save" type="button">Save template</button>
       <a class="primary button" id="download" download="document.pdf" hidden>Download PDF</a>
     </div>
   </header>
-  <main>
+  <main id="builder-workspace">
+    <div class="builder-controls">
+      <div class="panel-choices" role="group" aria-label="Editor panel">
+        <button type="button" aria-pressed="true" aria-controls="outline" data-panel="outline">Edit</button>
+        <button type="button" aria-pressed="false" aria-controls="properties" data-panel="properties">Properties</button>
+        <button type="button" aria-pressed="false" aria-controls="preview-panel" data-panel="preview">Preview</button>
+      </div>
+      <output id="status" role="status">Loading renderer…</output>
+    </div>
     <div class="workspace">
-      <aside class="outline" aria-label="Document structure">
+      <aside class="outline" id="outline" aria-label="Document structure">
         <div class="section-title"><h2>Pages</h2><button id="add-page" aria-label="Add page" type="button">+</button></div>
         <nav id="pages" aria-label="Page selection"></nav>
         <div class="section-title"><h2>Blocks</h2></div>
@@ -39,15 +49,15 @@
           <button data-insert="signature">Signature field</button>
         </fieldset>
       </aside>
-      <section class="preview-region" aria-labelledby="preview-title">
+      <section class="preview-region" id="preview-panel" aria-labelledby="preview-title">
         <div class="section-title preview-title">
           <h2 id="preview-title">PDF preview</h2>
-          <output id="status" role="status" aria-live="polite">Loading renderer…</output>
+          <a class="button" id="open-preview" target="_blank" rel="noopener" hidden>Open PDF in a new tab</a>
         </div>
         <iframe id="preview" title="Current PDF preview"></iframe>
       </section>
-      <aside class="properties" aria-label="Editing properties">
-        <div class="section-title"><h2 id="inspector-title">Document</h2></div>
+      <aside class="properties" id="properties" aria-label="Editing properties">
+        <div class="section-title"><h2 id="inspector-title" tabindex="-1">Document</h2></div>
         <div id="inspector"></div>
         <details class="variables">
           <summary>JSON variables</summary>
