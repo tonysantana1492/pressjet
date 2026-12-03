@@ -2,6 +2,7 @@
 //! is zero and the default shrink factor is one. Layout coordinates stay unrounded.
 
 use std::collections::VecDeque;
+use std::rc::Rc;
 
 use taffy::prelude::{
     AlignContent, AlignItems, AvailableSpace, Dimension, Display, FlexDirection, FlexWrap,
@@ -14,7 +15,7 @@ use crate::layout::style::{
     Align, BOTTOM, Direction, Display as Flow, LEFT, Length, RIGHT, Style, TOP, Wrap,
 };
 use crate::layout::text::Line;
-use crate::layout::tree::{Frame, Kind, Node};
+use crate::layout::tree::{Frame, Kind, Node, no_lines};
 
 /// Space reserved below an image when measuring it against the page height.
 const IMAGE_SAFETY_HEIGHT: f32 = 10.0;
@@ -551,12 +552,12 @@ impl<'a> Pass<'a> {
     }
 }
 
-fn text_lines(node: &Node, width: f32) -> Vec<Line> {
+fn text_lines(node: &Node, width: f32) -> Rc<[Line]> {
     if node.lines_kept {
         return node.lines.clone();
     }
 
-    node.text.as_ref().map_or_else(Vec::new, |text| text.lines(width, node.text_align()))
+    node.text.as_ref().map_or_else(no_lines, |text| text.lines(width, node.text_align()))
 }
 
 fn measure_text(

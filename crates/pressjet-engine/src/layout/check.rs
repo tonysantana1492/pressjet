@@ -651,7 +651,7 @@ fn ink(node: &Node, x: f32, y: f32) -> Rect {
         let origin_x = x + frame.padding[LEFT] + frame.border[LEFT];
         let origin_y = y + frame.padding[TOP] + frame.border[TOP];
 
-        for line in &node.lines {
+        for line in node.lines.iter() {
             rect.right = rect.right.max(origin_x + line.x + line.width);
             rect.bottom = rect.bottom.max(origin_y + line.y + line.height);
         }
@@ -791,7 +791,7 @@ impl Inspector<'_> {
         let mut missing: Vec<char> = Vec::new();
         let mut missing_count = 0usize;
 
-        for span in &text.spans {
+        for span in text.spans().iter() {
             for character in span.text.chars().filter(|character| !invisible(*character)) {
                 if fonts.face_for(span.face, character).is_none() {
                     missing_count += 1;
@@ -820,7 +820,7 @@ impl Inspector<'_> {
             );
         }
 
-        let substituted = text.spans.iter().find_map(|span| {
+        let substituted = text.spans().iter().find_map(|span| {
             let face = fonts.face(span.face);
             let weight = (face.weight - span.requested_weight).abs() >= 100.0;
 
@@ -853,7 +853,7 @@ impl Inspector<'_> {
     fn cramped_lines(&mut self, node: &Node) {
         let Some(text) = node.text.as_ref() else { return };
         let cramped = text
-            .spans
+            .spans()
             .iter()
             .filter_map(|span| span.line_height.map(|height| (height, span.size)))
             .find(|(height, size)| *height < size * CRAMPED_LINES);
@@ -1134,7 +1134,8 @@ fn opening_text(node: &Node) -> Option<&Node> {
 
 /// The size and weight a text node starts with.
 fn appearance(node: &Node) -> Option<(f32, f32)> {
-    let span = node.text.as_ref()?.spans.first()?;
+    let spans = node.text.as_ref()?.spans();
+    let span = spans.first()?;
 
     Some((span.size, fonts().weight(span.face)))
 }
@@ -1414,7 +1415,7 @@ fn collect_lines(node: &Node, origin: (f32, f32), pieces: &mut Vec<Piece>) {
         let inner_x = x + node.frame.padding[LEFT] + node.frame.border[LEFT];
         let inner_y = y + node.frame.padding[TOP] + node.frame.border[TOP];
 
-        for line in &node.lines {
+        for line in node.lines.iter() {
             let glyphs = &shaped.glyphs[line.glyphs.clone()];
             let (Some(first), Some(last)) = (glyphs.first(), glyphs.last()) else { continue };
             let words: String = shaped.text[first.start as usize..last.end as usize]

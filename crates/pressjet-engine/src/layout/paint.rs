@@ -471,7 +471,7 @@ fn paint_text(surface: &mut Surface, node: &Node, bounds: Bounds, tags: &mut Tag
     let mut first_run = 0;
     // One buffer for every run of the document: cleared, never shrunk.
     let mut drawn = std::mem::take(&mut tags.glyphs);
-    for line in &node.lines {
+    for line in node.lines.iter() {
         let baseline = origin_y + line.y + line.ascent;
         let mut pen = origin_x + line.x;
         let (glyphs, runs, range) = line.content(shaped);
@@ -918,7 +918,7 @@ impl Tags {
         }
 
         let text: String = node.text.as_ref().map_or_else(String::new, |text| {
-            text.spans.iter().map(|span| span.text.as_str()).collect::<String>()
+            text.spans().iter().map(|span| span.text.as_str()).collect::<String>()
         });
         let words: Vec<&str> = text.split_whitespace().collect();
         let text: String = words.join(" ").chars().take(200).collect();

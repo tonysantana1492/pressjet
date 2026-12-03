@@ -426,22 +426,28 @@ fn cut_text(mut node: Node, kept: usize) -> (Node, Node) {
     let kept_height = line_top(&node, kept);
     let mut staying = node.clone();
 
+    // The lines may be shared with the text block and other nodes: each part gets its own, and
+    // the shared ones stay as they are.
     open_bottom(&mut staying);
     staying.frame.height = kept_height;
-    staying.lines.truncate(kept);
+    staying.lines = node.lines[..kept].into();
     staying.lines_kept = true;
 
     open_top(&mut node);
     node.frame.height -= kept_height;
-    node.lines.drain(..kept);
-    node.lines_kept = true;
 
     // The moved lines start again at the top of their box.
-    let offset = node.lines.first().map_or(0.0, |line| line.y);
+    let offset = node.lines.get(kept).map_or(0.0, |line| line.y);
 
-    for line in &mut node.lines {
-        line.y -= offset;
-    }
+    node.lines = node.lines[kept..]
+        .iter()
+        .map(|line| {
+            let mut line = line.clone();
+            line.y -= offset;
+            line
+        })
+        .collect();
+    node.lines_kept = true;
 
     (staying, node)
 }
@@ -704,10 +710,13 @@ mod tests {
     use serde_json::{Value, json};
 
     use std::collections::HashSet;
+    use std::rc::Rc;
 
     use super::{LaidPage, number_pages, number_pages_reference, paginate, paginate_with};
     use crate::layout::drop_first_copies;
-    use crate::layout::engine::{CHILDREN_SCANNED, PASSES, Reach, WINDOW_PLANS_CHECKED};
+    use crate::layout::engine::{
+        CHILDREN_SCANNED, PASSES, Reach, WINDOW_PLANS_CHECKED, text_width,
+    };
     use crate::layout::style::{Length, TOP};
     use crate::layout::tree::{Kind, Node, build};
     use crate::limits::Limits;
@@ -780,7 +789,9 @@ mod tests {
                 .expect("section")
                 .children
                 .iter()
-                .map(|signer| signer.children[0].text.as_ref().expect("name").spans[0].text.clone())
+                .map(|signer| {
+                    signer.children[0].text.as_ref().expect("name").spans()[0].text.clone()
+                })
                 .collect::<Vec<_>>()
         };
         assert_eq!(names(&spread[0]), (0..6).map(|i| format!("Signer {i}")).collect::<Vec<_>>());
@@ -803,7 +814,7 @@ mod tests {
                 frame.border
             ));
 
-            for line in &node.lines {
+            for line in node.lines.iter() {
                 out.push(format!(
                     "  line {} {} {} {} {:?} {} {} {} {}",
                     line.x,
@@ -821,7 +832,7 @@ mod tests {
             if let Some(text) = &node.text {
                 out.push(format!(
                     "  text {:?}",
-                    text.spans.iter().map(|span| span.text.as_str()).collect::<Vec<_>>()
+                    text.spans().iter().map(|span| span.text.as_str()).collect::<Vec<_>>()
                 ));
             }
 
@@ -1151,7 +1162,7 @@ mod tests {
             let footer = &page.node.children[0];
 
             assert_eq!(
-                footer.text.as_ref().map(|text| text.spans[0].text.clone()),
+                footer.text.as_ref().map(|text| text.spans()[0].text.clone()),
                 Some(format!("{}/2", index + 1))
             );
             assert_eq!(footer.lines.len(), 1);
@@ -1181,7 +1192,7 @@ mod tests {
             .iter()
             .filter(|child| !child.lines.is_empty())
             .filter_map(|child| child.text.as_ref())
-            .map(|text| text.spans.iter().map(|span| span.text.as_str()).collect())
+            .map(|text| text.spans().iter().map(|span| span.text.as_str()).collect())
             .collect()
     }
 
@@ -1305,6 +1316,55 @@ mod tests {
     }
 
     #[test]
+    fn lines_are_shared_not_copied() {
+        let paragraph = || {
+            node(
+                "text",
+                json!({ "style": { "fontSize": 10, "width": 60 } }),
+                vec![json!(
+                    "Words repeated in a narrow column, long enough to wrap onto many lines."
+                )],
+            )
+        };
+
+        // Two copies of one paragraph at one width show the lines the text block broke once.
+        let laid = pages(vec![paragraph(), paragraph()]);
+        let (first, second) = (&laid[0].node.children[0], &laid[0].node.children[1]);
+        let block = first.text.as_ref().expect("a text block");
+        let shared = block.lines(text_width(first), first.text_align());
+
+        assert!(shared.len() > 4);
+        assert!(Rc::ptr_eq(&first.lines, &shared));
+        assert!(Rc::ptr_eq(&second.lines, &shared));
+
+        // A cut gives each part lines of its own and leaves the shared lines whole and in place.
+        let laid = pages(vec![filler(690.0), paragraph(), paragraph()]);
+        let (staying, moved) = (&laid[0].node.children[1], &laid[1].node.children[0]);
+        let copy = &laid[1].node.children[1];
+        let block = staying.text.as_ref().expect("a text block");
+        let shared = block.lines(text_width(copy), copy.text_align());
+        let kept = staying.lines.len();
+
+        assert!(kept >= 2 && moved.lines.len() >= 2);
+        assert_eq!(kept + moved.lines.len(), shared.len());
+        assert!(!Rc::ptr_eq(&staying.lines, &shared) && !Rc::ptr_eq(&moved.lines, &shared));
+        assert!(Rc::ptr_eq(&copy.lines, &shared));
+        assert_eq!(moved.lines[0].y, 0.0);
+        assert!(shared[kept].y > 0.0);
+
+        for (index, line) in shared.iter().enumerate() {
+            let part =
+                if index < kept { &staying.lines[index] } else { &moved.lines[index - kept] };
+            let offset = if index < kept { 0.0 } else { shared[kept].y };
+
+            assert_eq!(
+                (part.y + offset, part.width, part.glyphs.clone()),
+                (line.y, line.width, line.glyphs.clone())
+            );
+        }
+    }
+
+    #[test]
     fn a_row_that_would_be_torn_moves_whole() {
         let cell = |padding_top: f32, content: &str| {
             node(
@@ -1420,7 +1480,7 @@ mod tests {
 
         let footer = &pages[0].node.children[0];
 
-        assert_eq!(footer.text.as_ref().expect("text").spans[0].text, "Page 1 of 1");
+        assert_eq!(footer.text.as_ref().expect("text").spans()[0].text, "Page 1 of 1");
         assert_eq!(footer.lines.len(), 1);
     }
 
@@ -1448,7 +1508,7 @@ mod tests {
             let footer = page.node.children.back().expect("footer");
             let expected = format!("Page {} of 10", index + 1);
 
-            assert_eq!(footer.text.as_ref().expect("text").spans[0].text, expected);
+            assert_eq!(footer.text.as_ref().expect("text").spans()[0].text, expected);
 
             if index < 9 {
                 assert!(footer.frame.width > before[index], "page {index} footer did not widen");
@@ -1483,7 +1543,7 @@ mod tests {
             let earlier = &before[index].lines[0];
 
             assert_eq!(
-                footer.text.as_ref().expect("text").spans[0].text,
+                footer.text.as_ref().expect("text").spans()[0].text,
                 format!("Page {} of 12", index + 1)
             );
             assert_eq!(footer.lines.len(), 1);
