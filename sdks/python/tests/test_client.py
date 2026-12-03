@@ -245,12 +245,14 @@ def test_sign_sends_rfc3339_in_utc(server: FakeServer) -> None:
 
 def test_async_overlay(server: FakeServer) -> None:
     server.reply(Reply(200, PDF))
-    marks: list[OverlayMark] = [{
-        "pages": "all",
-        "width": 300,
-        "height": 80,
-        "content": {"type": "text", "properties": {}, "children": ["VOIDED"]},
-    }]
+    marks: list[OverlayMark] = [
+        {
+            "pages": "all",
+            "width": 300,
+            "height": 80,
+            "content": {"type": "text", "properties": {}, "children": ["VOIDED"]},
+        }
+    ]
 
     async def run() -> bytes:
         async with AsyncClient(api_key="k", base_url=server.url) as client:
