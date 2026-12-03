@@ -160,7 +160,8 @@ fn compile_within(
         .get("stylesheets")
         .and_then(Value::as_array)
         .map_or_else(Vec::new, |list| list.iter().filter_map(Value::as_str).collect());
-    let mut images: HashMap<String, String> = request
+    // Borrowed from the request: an image's data is copied once, into the tree that uses it.
+    let mut images: HashMap<&str, &str> = request
         .get("images")
         .and_then(Value::as_object)
         .map(|images| {
@@ -170,19 +171,16 @@ fn compile_within(
                     let data = value.as_str()?;
                     let data = data.split_once(";base64,").map_or(data, |(_, data)| data);
 
-                    Some((name.clone(), data.to_owned()))
+                    Some((name.as_str(), data))
                 })
                 .collect()
         })
         .unwrap_or_default();
-    let omitted: Vec<String> =
-        request.get("omitImages").and_then(Value::as_array).map_or_else(Vec::new, |list| {
-            list.iter().filter_map(Value::as_str).map(str::to_owned).collect()
-        });
+    let omitted = request.get("omitImages").and_then(Value::as_array).into_iter().flatten();
 
-    for name in omitted {
+    for name in omitted.filter_map(Value::as_str) {
         // An image the caller chose to leave out is not drawn.
-        images.insert(name, String::new());
+        images.insert(name, "");
     }
 
     let (mut elements, quirks) = match dom::parse(html, element_limit) {
@@ -513,7 +511,7 @@ fn compile_within(
     });
 
     if let Some(title) = title.filter(|title| !title.is_empty()) {
-        document.insert("title".into(), json!(title));
+        document.insert("title".into(), Value::String(title));
     }
 
     let lang = request.get("lang").and_then(Value::as_str).map(str::to_owned).or_else(|| {
@@ -521,7 +519,7 @@ fn compile_within(
     });
 
     if let Some(lang) = lang.filter(|lang| !lang.is_empty()) {
-        document.insert("lang".into(), json!(lang));
+        document.insert("lang".into(), Value::String(lang));
     }
 
     let mut conformance = Vec::new();
@@ -539,7 +537,7 @@ fn compile_within(
 
     if let Some(listed) = request.get("conformance") {
         match listed {
-            Value::String(name) => conformance.push(json!(name)),
+            Value::String(_) => conformance.push(listed.clone()),
             Value::Array(names) => conformance.extend(names.iter().cloned()),
             _ => {}
         }
@@ -608,7 +606,7 @@ fn inherit_root(root: &Computed, style: &mut Map<String, Value>) {
         let list: Vec<&str> =
             family.split(',').map(|name| name.trim().trim_matches(['"', '\''])).collect();
 
-        style.insert("fontFamily".into(), json!(list.join(", ")));
+        style.insert("fontFamily".into(), Value::String(list.join(", ")));
     }
 
     if let Some(color) = root.get("color") {
@@ -841,7 +839,7 @@ fn margin_boxes(
                             .map(|name| name.trim().trim_matches(['"', '\'']))
                             .collect();
 
-                        style.insert("fontFamily".into(), json!(list.join(", ")));
+                        style.insert("fontFamily".into(), Value::String(list.join(", ")));
                     }
                     "font-size" => {
                         if let Some(Length::Points(points)) =
@@ -851,7 +849,7 @@ fn margin_boxes(
                         }
                     }
                     "color" => {
-                        style.insert("color".into(), json!(value));
+                        style.insert("color".into(), Value::String(value.clone()));
                     }
                     "font-weight" => {
                         style.insert(
@@ -871,7 +869,7 @@ fn margin_boxes(
                         );
                     }
                     "text-align" => {
-                        style.insert("textAlign".into(), json!(value));
+                        style.insert("textAlign".into(), Value::String(value.clone()));
                     }
                     _ => {}
                 }
@@ -881,11 +879,12 @@ fn margin_boxes(
 
             properties.insert("style".into(), Value::Object(style));
 
-            if counted {
-                properties.insert("pageNumberText".into(), json!(text));
-            }
-
-            let children = if counted { Vec::new() } else { vec![json!(text)] };
+            let children = if counted {
+                properties.insert("pageNumberText".into(), Value::String(text));
+                Vec::new()
+            } else {
+                vec![Value::String(text)]
+            };
             let label = match running {
                 Some(mut block) => {
                     if let Some(object) =
@@ -898,14 +897,13 @@ fn margin_boxes(
 
                     block
                 }
-                None => json!({ "type": "text", "properties": properties, "children": children }),
+                None => build::native_node("text", properties, children),
             };
+            let mut placed = Map::new();
 
-            boxes.push(json!({
-                "type": "view",
-                "properties": { "fixed": true, "style": place },
-                "children": [label],
-            }));
+            placed.insert("fixed".into(), Value::Bool(true));
+            placed.insert("style".into(), Value::Object(place));
+            boxes.push(build::native_node("view", placed, vec![label]));
         }
     }
 
@@ -915,7 +913,7 @@ fn margin_boxes(
 /// A `@font-face` rule as a request font, when its source is embedded or attached.
 fn font_face(
     face: &css::FontFace,
-    images: &HashMap<String, String>,
+    images: &HashMap<&str, &str>,
     diagnostics: &mut Diagnostics,
 ) -> Option<Value> {
     let get = |name: &str| {
@@ -927,7 +925,7 @@ fn font_face(
     let data = if let Some((_, data)) = url.split_once(";base64,") {
         data.to_owned()
     } else if let Some(data) = images.get(url) {
-        data.clone()
+        (*data).to_owned()
     } else {
         diagnostics.warn(
             "missing_resource",
@@ -937,7 +935,12 @@ fn font_face(
 
         return None;
     };
-    let mut font = json!({ "family": family, "src": data });
+    let mut font = Map::new();
+
+    font.insert("family".into(), Value::String(family));
+    font.insert("src".into(), Value::String(data));
+
+    let mut font = Value::Object(font);
 
     if let Some(weight) = get("font-weight") {
         let weight = match weight.trim() {

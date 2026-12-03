@@ -1,7 +1,7 @@
 //! What the compiler noticed: CSS it ignored, resources it could not find, fonts it replaced.
 //! The entries have the shape of the layout report's diagnostics, without a JSON Pointer.
 
-use serde_json::{Value, json};
+use serde_json::{Map, Value};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Severity {
@@ -61,13 +61,15 @@ impl Diagnostics {
         self.list
             .iter()
             .map(|entry| {
-                json!({
-                    "code": entry.code,
-                    "severity": if entry.severity == Severity::Error { "error" } else { "warning" },
-                    "pointer": "",
-                    "message": entry.message,
-                    "fix": entry.fix,
-                })
+                let severity = if entry.severity == Severity::Error { "error" } else { "warning" };
+                let mut value = Map::new();
+
+                value.insert("code".into(), Value::from(entry.code));
+                value.insert("severity".into(), Value::from(severity));
+                value.insert("pointer".into(), Value::from(""));
+                value.insert("message".into(), Value::String(entry.message.clone()));
+                value.insert("fix".into(), Value::String(entry.fix.clone()));
+                Value::Object(value)
             })
             .collect()
     }
