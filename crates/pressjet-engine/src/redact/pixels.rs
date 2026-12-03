@@ -139,57 +139,88 @@ fn image_pixels(image: &Image<'_, '_>) -> Option<u64> {
     Some(total)
 }
 
-/// The pixels an image stream decodes to: its declared size, or more where the decoder takes the
-/// size from the data. JPEG data is decoded at the declared size; CCITT data is decoded `Columns`
+/// How the last filters of an image stream code its pixels.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Coding {
+    Jpx,
+    Jbig2,
+    Ccitt,
+    Other,
+}
+
+/// The pixels image data decodes to: its declared size, or more where the decoder takes the size
+/// from the data. JPEG data is decoded at the declared size; CCITT data is decoded `Columns`
 /// wide; JPEG 2000 and JBIG2 data at the size in their own headers, which is read here without
 /// decoding. Those two are measured only as the stream's single filter; behind another filter
-/// their size is unknown and the image is refused.
-fn stream_pixels(stream: &SyntaxStream<'_>, width: u64, height: u64) -> Option<u64> {
+/// their size is unknown, and `None` is returned. `codings` excludes a `Crypt` filter.
+pub(super) fn decoded_pixels(
+    width: u64,
+    height: u64,
+    codings: &[Coding],
+    columns: Option<u32>,
+    data: &[u8],
+) -> Option<u64> {
     let declared = width.saturating_mul(height);
-    let filters: Vec<Filter> =
-        stream.filters().into_iter().filter(|filter| *filter != Filter::Crypt).collect();
-    let header = |pixels: Option<(u32, u32)>| {
-        let (width, height) = pixels.unwrap_or_default();
+    let header = |size: Option<(u32, u32)>| {
+        let (width, height) = size.unwrap_or_default();
         declared.max(u64::from(width) * u64::from(height))
     };
-    match filters.last() {
-        Some(Filter::JpxDecode | Filter::Jbig2Decode) if filters.len() > 1 => None,
-        Some(Filter::JpxDecode) => {
+    match codings.last() {
+        Some(Coding::Jpx | Coding::Jbig2) if codings.len() > 1 => None,
+        Some(Coding::Jpx) => {
             let settings = hayro_jpeg2000::DecodeSettings {
                 resolve_palette_indices: false,
                 strict: false,
                 target_resolution: None,
             };
-            let data = stream.raw_data();
-            let image = hayro_jpeg2000::Image::new(&data, &settings).ok();
+            let image = hayro_jpeg2000::Image::new(data, &settings).ok();
             Some(header(image.map(|image| (image.width(), image.height()))))
         }
-        Some(Filter::Jbig2Decode) => {
+        Some(Coding::Jbig2) => {
             let settings = hayro_jbig2::DecodeSettings { strict: false };
-            let data = stream.raw_data();
-            let page = hayro_jbig2::Page::new_embedded(&data, None, &settings).ok();
+            let page = hayro_jbig2::Page::new_embedded(data, None, &settings).ok();
             Some(header(page.map(|page| (page.width(), page.height()))))
         }
-        Some(Filter::CcittFaxDecode) => {
-            let dict = stream.dict();
-            let parameters = [DECODE_PARMS, DP].into_iter().flat_map(|key| {
-                let single = dict.get::<Dict<'_>>(key);
-                let listed = dict.get::<Array<'_>>(key).into_iter().flat_map(|items| {
-                    items.iter::<SyntaxObject<'_>>().filter_map(|item| match item {
-                        SyntaxObject::Dict(parameters) => Some(parameters),
-                        _ => None,
-                    })
-                });
-                single.into_iter().chain(listed).collect::<Vec<_>>()
-            });
-            let columns = parameters
-                .filter_map(|parameters| parameters.get::<u32>(COLUMNS))
-                .max()
-                .unwrap_or(1728);
-            Some(declared.max(u64::from(columns).saturating_mul(height)))
+        Some(Coding::Ccitt) => {
+            Some(declared.max(u64::from(columns.unwrap_or(1728)).saturating_mul(height)))
         }
         _ => Some(declared),
     }
+}
+
+/// The pixels a hayro image stream decodes to.
+fn stream_pixels(stream: &SyntaxStream<'_>, width: u64, height: u64) -> Option<u64> {
+    let codings: Vec<Coding> = stream
+        .filters()
+        .into_iter()
+        .filter(|filter| *filter != Filter::Crypt)
+        .map(|filter| match filter {
+            Filter::JpxDecode => Coding::Jpx,
+            Filter::Jbig2Decode => Coding::Jbig2,
+            Filter::CcittFaxDecode => Coding::Ccitt,
+            _ => Coding::Other,
+        })
+        .collect();
+    let dict = stream.dict();
+    let columns = [DECODE_PARMS, DP]
+        .into_iter()
+        .flat_map(|key| {
+            let single = dict.get::<Dict<'_>>(key);
+            let listed = dict.get::<Array<'_>>(key).into_iter().flat_map(|items| {
+                items.iter::<SyntaxObject<'_>>().filter_map(|item| match item {
+                    SyntaxObject::Dict(parameters) => Some(parameters),
+                    _ => None,
+                })
+            });
+            single.into_iter().chain(listed).collect::<Vec<_>>()
+        })
+        .filter_map(|parameters| parameters.get::<u32>(COLUMNS))
+        .max();
+    let data = match codings.last() {
+        Some(Coding::Jpx | Coding::Jbig2) => stream.raw_data(),
+        _ => std::borrow::Cow::Borrowed(&[][..]),
+    };
+    decoded_pixels(width, height, &codings, columns, &data)
 }
 
 /// The work of rasterizing every page, refusing a document over the work budget.

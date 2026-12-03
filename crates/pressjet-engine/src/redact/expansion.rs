@@ -1,14 +1,17 @@
-//! Bound the content operators interpreting a document can run, from its content stream graph,
-//! before any page is interpreted.
+//! Bound the content operators and image pixels interpreting a document can run into, from its
+//! content stream graph, before any page is interpreted.
 //!
 //! A content stream costs its own operators plus, for each form it draws, the form's cost each
 //! time it draws it; soft-mask groups and annotation appearances count the same way. Graphics
 //! state flows from a stream into the forms it draws, so a tiling pattern or Type 3 font selected
-//! in a stream is charged where it is selected: the pattern cell's cost for every paint, and the
-//! largest glyph procedure's cost for every shown byte, that follow in the stream and in the forms
-//! it draws afterwards. Costs are memoised per stream and resource dictionary, so the walk visits
-//! each pair once, and a cycle is refused, since the interpreter would expand it to its nesting
-//! limit.
+//! in a stream (by `scn`, `Tf` or a graphics state's `/Font`) is charged where it is selected:
+//! the pattern cell's cost for every paint, and the largest glyph procedure's cost for every
+//! shown byte, that follow in the stream and in the forms it draws afterwards. A shown byte counts
+//! as one paint plus the most paints any Type 3 glyph of the document makes, wherever its font is
+//! selected. Every image drawn in any of these contexts is measured, and refused past the
+//! per-image limit, and the pixels of all drawings together are bounded. Costs are memoised per
+//! stream and resource dictionary, so the walk visits each pair once, and a cycle is refused,
+//! since the interpreter would expand it to its nesting limit.
 
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
@@ -16,20 +19,25 @@ use std::rc::Rc;
 use lopdf::content::Content;
 use lopdf::{Dictionary, Document, Object, ObjectId};
 
+use super::pixels::{Coding, MAX_IMAGE_PIXELS, decoded_pixels};
 use super::{Deadline, RedactionError, Result};
 
 /// Content operators one redaction may interpret per pass, with forms, patterns, glyph
 /// procedures and soft masks expanded. The repository's PDF corpus needs at most about 124 000
 /// for 17 pages.
 pub(super) const MAX_OPERATORS: u64 = 2_000_000;
+/// Decoded image pixels one redaction may draw per pass, counting each drawing.
+pub(super) const MAX_DOCUMENT_PIXELS: u64 = 256 * 1024 * 1024;
 /// Stream and resource-scope pairs one walk may cost.
 const MAX_SCOPES: usize = 65_536;
 /// Bytes one content stream may decode to.
 const MAX_STREAM_BYTES: usize = 64 * 1024 * 1024;
 /// Tile copies counted per axis at most, so the product stays finite.
 const MAX_COPIES: f64 = 1_000_000.0;
+/// Nesting followed while looking for Type 3 fonts inside one object.
+const MAX_OBJECT_DEPTH: u8 = 32;
 
-const PAINTS: &[&str] = &["f", "F", "f*", "B", "B*", "b", "b*", "S", "s", "sh", "BI"];
+const PAINTS: &[&str] = &["f", "F", "f*", "B", "B*", "b", "b*", "S", "s", "sh"];
 
 /// What a content stream does, in order, as far as the bound needs.
 enum Event {
@@ -41,21 +49,34 @@ enum Event {
     Pattern(Vec<u8>),
     Font(Vec<u8>),
     State(Vec<u8>),
+    /// An inline image and the pixels it decodes to, if they can be told.
+    Inline(Option<u64>),
 }
 
 #[derive(Default)]
 struct Summary {
     operators: u64,
+    /// Whether the stream looks anything up in its resources.
+    names_resources: bool,
     events: Vec<Event>,
 }
 
-/// The expanded cost of a stream: the operators it interprets, and the paints and shown bytes
-/// in it and in its forms, which a pattern or Type 3 font selected before them applies to.
+/// The expanded cost of a stream: the operators it interprets and the image pixels it draws, and
+/// the paints and shown bytes in it and in its forms, which a pattern or Type 3 font selected
+/// before them applies to.
 #[derive(Clone, Copy, Default)]
 struct Cost {
     operators: u64,
     paints: u64,
     text: u64,
+    pixels: u64,
+}
+
+/// What interpreting every page once would cost.
+#[derive(Clone, Copy, Debug, Default)]
+pub(super) struct Totals {
+    pub(super) operators: u64,
+    pub(super) pixels: u64,
 }
 
 /// A resource dictionary, identified by its place in the parsed document.
@@ -69,39 +90,54 @@ struct Walker<'d> {
     document: &'d Document,
     deadline: &'d Deadline,
     empty: &'d Dictionary,
+    /// The most paints one Type 3 glyph of the document makes.
+    glyph_paints: u64,
     summaries: HashMap<ObjectId, Rc<Summary>>,
     costs: HashMap<(ObjectId, usize), Cost>,
     glyphs: HashMap<(usize, usize), Cost>,
+    images: HashMap<ObjectId, u64>,
     active: HashSet<(ObjectId, usize)>,
 }
 
-/// Refuses a document whose pages would interpret more than [`MAX_OPERATORS`] operators.
+/// Refuses a document whose pages would interpret more than [`MAX_OPERATORS`] operators or draw
+/// more than [`MAX_DOCUMENT_PIXELS`] image pixels, or that draws an image past the per-image
+/// limit anywhere.
 pub(super) fn check(document: &Document, deadline: &Deadline) -> Result<()> {
-    operators(document, deadline).and_then(|total| {
-        if total > MAX_OPERATORS { Err(RedactionError::LimitExceeded) } else { Ok(()) }
-    })
+    let totals = totals(document, deadline)?;
+    if totals.operators > MAX_OPERATORS || totals.pixels > MAX_DOCUMENT_PIXELS {
+        return Err(RedactionError::LimitExceeded);
+    }
+    Ok(())
 }
 
-/// The expanded operator count of every page together.
-pub(super) fn operators(document: &Document, deadline: &Deadline) -> Result<u64> {
+/// The expanded cost of every page together.
+pub(super) fn totals(document: &Document, deadline: &Deadline) -> Result<Totals> {
     let empty = Dictionary::new();
     let mut walker = Walker {
         document,
         deadline,
         empty: &empty,
+        glyph_paints: 0,
         summaries: HashMap::new(),
         costs: HashMap::new(),
         glyphs: HashMap::new(),
+        images: HashMap::new(),
         active: HashSet::new(),
     };
-    let mut total = 0u64;
+    walker.glyph_paints = walker.type3_fonts()?;
+    // Costs found before the glyph paints were known count text with none.
+    walker.costs.clear();
+    walker.glyphs.clear();
+    let mut totals = Totals::default();
     for page in document.get_pages().into_values() {
-        total = total.saturating_add(walker.page(page)?);
-        if total > MAX_OPERATORS {
+        let cost = walker.page(page)?;
+        add(&mut totals.operators, cost.operators);
+        add(&mut totals.pixels, cost.pixels);
+        if totals.operators > MAX_OPERATORS || totals.pixels > MAX_DOCUMENT_PIXELS {
             break;
         }
     }
-    Ok(total)
+    Ok(totals)
 }
 
 fn name(object: &Object) -> Option<&[u8]> {
@@ -110,6 +146,90 @@ fn name(object: &Object) -> Option<&[u8]> {
 
 fn add(total: &mut u64, value: u64) {
     *total = total.saturating_add(value);
+}
+
+impl Cost {
+    /// Adds `other` drawn `times` times, without its paints and shown bytes.
+    fn charge(&mut self, other: Cost, times: u64) {
+        add(&mut self.operators, other.operators.saturating_mul(times));
+        add(&mut self.pixels, other.pixels.saturating_mul(times));
+    }
+}
+
+/// Collects the Type 3 font dictionaries in an object, without following references.
+fn collect_type3<'d>(object: &'d Object, depth: u8, fonts: &mut Vec<&'d Dictionary>) {
+    if depth > MAX_OBJECT_DEPTH {
+        return;
+    }
+    let dictionary = match object {
+        Object::Dictionary(dictionary) => dictionary,
+        Object::Stream(stream) => &stream.dict,
+        Object::Array(items) => {
+            for item in items {
+                collect_type3(item, depth + 1, fonts);
+            }
+            return;
+        }
+        _ => return,
+    };
+    if dictionary.get(b"Subtype").ok().and_then(name) == Some(b"Type3") {
+        fonts.push(dictionary);
+    }
+    for (_, value) in dictionary.iter() {
+        collect_type3(value, depth + 1, fonts);
+    }
+}
+
+/// The pixels a stored image decodes to, by the same rule as the measuring pass; `None` when
+/// they cannot be told.
+fn stored_pixels(document: &Document, stream: &lopdf::Stream) -> Option<u64> {
+    fn resolved<'a>(document: &'a Document, object: &'a Object) -> Option<&'a Object> {
+        document.dereference(object).ok().map(|(_, value)| value)
+    }
+    let dict = &stream.dict;
+    let value = |long: &[u8], short: &[u8]| {
+        let found = dict.get(long).or_else(|_| dict.get(short)).ok()?;
+        resolved(document, found)
+    };
+    let number = |long: &[u8], short: &[u8]| {
+        value(long, short).and_then(|value| value.as_i64().ok()).map_or(0, |n| n.max(0) as u64)
+    };
+    let codings: Vec<Coding> = match value(b"Filter", b"F") {
+        Some(Object::Name(filter)) => vec![filter.as_slice()],
+        Some(Object::Array(items)) => {
+            items.iter().filter_map(|item| resolved(document, item)).filter_map(name).collect()
+        }
+        _ => Vec::new(),
+    }
+    .into_iter()
+    .filter(|filter| *filter != b"Crypt")
+    .map(|filter| match filter {
+        b"JPXDecode" => Coding::Jpx,
+        b"JBIG2Decode" => Coding::Jbig2,
+        b"CCITTFaxDecode" | b"CCF" => Coding::Ccitt,
+        _ => Coding::Other,
+    })
+    .collect();
+    let parameters: Vec<&Object> = match value(b"DecodeParms", b"DP") {
+        Some(Object::Array(items)) => {
+            items.iter().filter_map(|item| resolved(document, item)).collect()
+        }
+        Some(single) => vec![single],
+        None => Vec::new(),
+    };
+    let columns = parameters
+        .into_iter()
+        .filter_map(|parameters| parameters.as_dict().ok())
+        .filter_map(|parameters| parameters.get(b"Columns").and_then(Object::as_i64).ok())
+        .filter_map(|columns| u32::try_from(columns).ok())
+        .max();
+    decoded_pixels(
+        number(b"Width", b"W"),
+        number(b"Height", b"H"),
+        &codings,
+        columns,
+        &stream.content,
+    )
 }
 
 impl<'d> Walker<'d> {
@@ -155,12 +275,30 @@ impl<'d> Walker<'d> {
         self.dictionary(resources.get(kind).ok()?)?.get(key).ok()
     }
 
-    /// The resources a form, pattern or glyph is interpreted with: its own, or else `parent`.
-    fn scope(&self, child: &'d Dictionary, parent: Scope<'d>) -> Scope<'d> {
-        child.get(b"Resources").ok().and_then(|own| self.dictionary(own)).unwrap_or(parent)
+    /// A dictionary's own resources.
+    fn own(&self, child: &'d Dictionary) -> Option<Scope<'d>> {
+        child.get(b"Resources").ok().and_then(|own| self.dictionary(own))
     }
 
-    fn page(&mut self, page: ObjectId) -> Result<u64> {
+    /// The resources a form or pattern is interpreted with: its own, or else `parent`.
+    fn scope(&self, child: &'d Dictionary, parent: Scope<'d>) -> Scope<'d> {
+        self.own(child).unwrap_or(parent)
+    }
+
+    /// Checks every Type 3 font of the document and returns the most paints one glyph makes.
+    fn type3_fonts(&mut self) -> Result<u64> {
+        let mut fonts = Vec::new();
+        for object in self.document.objects.values() {
+            collect_type3(object, 0, &mut fonts);
+        }
+        let mut largest = 0;
+        for font in fonts {
+            largest = largest.max(self.glyph_of(font, self.empty)?.paints);
+        }
+        Ok(largest)
+    }
+
+    fn page(&mut self, page: ObjectId) -> Result<Cost> {
         let resources = self.page_resources(page).unwrap_or(self.empty);
         let dictionary =
             self.document.get_dictionary(page).map_err(|_| RedactionError::InvalidPdf)?;
@@ -170,20 +308,21 @@ impl<'d> Walker<'d> {
             Some(Object::Array(items)) => items.iter().filter_map(|i| self.stream_id(i)).collect(),
             _ => contents.and_then(|c| self.stream_id(c)).into_iter().collect(),
         };
-        let mut total = self.sequence(&contents, resources)?.operators;
+        let mut total = self.sequence(&contents, resources)?;
         // Annotation appearances are drawn after the page, as forms in a fresh graphics state,
         // with their own resources or else the page's.
         let annotations = dictionary.get(b"Annots").ok().and_then(|a| self.resolve(a));
         if let Some(Object::Array(annotations)) = annotations {
             for annotation in annotations {
-                if total > MAX_OPERATORS {
+                if total.operators > MAX_OPERATORS {
                     break;
                 }
                 let Some(annotation) = self.dictionary(annotation) else { continue };
                 let Some(appearance) = self.appearance(annotation) else { continue };
                 let Some(form) = self.stream_dictionary(appearance) else { continue };
                 let scope = self.scope(form, resources);
-                add(&mut total, self.stream(appearance, scope)?.operators);
+                let cost = self.stream(appearance, scope)?;
+                total.charge(cost, 1);
             }
         }
         Ok(total)
@@ -218,18 +357,26 @@ impl<'d> Walker<'d> {
                 for operation in &content.operations {
                     summary.operators += 1;
                     let operator = operation.operator.as_str();
-                    let last = operation.operands.last();
+                    let operands = &operation.operands;
+                    let last = operands.last();
                     let named = || last.and_then(name).map(<[u8]>::to_vec);
+                    summary.names_resources |= match operator {
+                        "Do" | "gs" | "Tf" | "sh" => true,
+                        "scn" | "SCN" | "BDC" => last.and_then(name).is_some(),
+                        _ => false,
+                    };
                     let event = match operator {
                         "Do" => named().map(Event::Form),
                         "scn" | "SCN" => named().map(Event::Pattern),
                         "gs" => named().map(Event::State),
-                        "Tf" => operation
-                            .operands
-                            .first()
-                            .and_then(name)
-                            .map(|font| Event::Font(font.to_vec())),
+                        "Tf" => {
+                            operands.first().and_then(name).map(|font| Event::Font(font.to_vec()))
+                        }
                         "Tj" | "'" | "\"" | "TJ" => Some(Event::Text(shown(last))),
+                        "BI" => Some(Event::Inline(match operands.as_slice() {
+                            [Object::Stream(image)] => stored_pixels(self.document, image),
+                            _ => None,
+                        })),
                         _ if PAINTS.contains(&operator) => Some(Event::Paint),
                         _ => None,
                     };
@@ -259,10 +406,35 @@ impl<'d> Walker<'d> {
         Ok(cost)
     }
 
+    /// The pixels an image XObject and its masks decode to, refused past the per-image limit.
+    fn image(&mut self, id: ObjectId) -> Result<u64> {
+        if let Some(pixels) = self.images.get(&id) {
+            return Ok(*pixels);
+        }
+        let Ok(stream) = self.document.get_object(id).and_then(Object::as_stream) else {
+            return Ok(0);
+        };
+        let mut pixels = stored_pixels(self.document, stream);
+        for key in [b"SMask".as_slice(), b"Mask"] {
+            let mask = stream.dict.get(key).ok().and_then(|mask| self.stream_id(mask));
+            let mask = mask.and_then(|mask| self.document.get_object(mask).ok());
+            if let Some(Object::Stream(mask)) = mask {
+                let more = stored_pixels(self.document, mask);
+                pixels = pixels.zip(more).map(|(a, b)| a.saturating_add(b));
+            }
+        }
+        let pixels = pixels
+            .filter(|pixels| *pixels <= MAX_IMAGE_PIXELS)
+            .ok_or(RedactionError::LimitExceeded)?;
+        self.images.insert(id, pixels);
+        Ok(pixels)
+    }
+
     /// The cost of streams interpreted one after another with `scope`. Events are read
     /// backwards, so the paints and shown bytes that follow a selection are known when it is met.
     fn sequence(&mut self, ids: &[ObjectId], scope: Scope<'d>) -> Result<Cost> {
         let mut cost = Cost::default();
+        let per_byte = self.glyph_paints.saturating_add(1);
         for id in ids.iter().rev() {
             let summary = self.summary(*id)?;
             add(&mut cost.operators, summary.operators);
@@ -271,6 +443,13 @@ impl<'d> Walker<'d> {
                     Event::Paint => add(&mut cost.paints, 1),
                     Event::Text(bytes) => {
                         add(&mut cost.text, *bytes);
+                        add(&mut cost.paints, (*bytes).max(1).saturating_mul(per_byte));
+                    }
+                    Event::Inline(pixels) => {
+                        let pixels = pixels
+                            .filter(|pixels| *pixels <= MAX_IMAGE_PIXELS)
+                            .ok_or(RedactionError::LimitExceeded)?;
+                        add(&mut cost.pixels, pixels);
                         add(&mut cost.paints, 1);
                     }
                     Event::Form(key) => {
@@ -278,28 +457,51 @@ impl<'d> Walker<'d> {
                         let Some(child) = self.entry(scope, b"XObject", key) else { continue };
                         let Some(child) = self.stream_id(child) else { continue };
                         let Some(form) = self.stream_dictionary(child) else { continue };
-                        if form.get(b"Subtype").ok().and_then(name) != Some(b"Form") {
-                            continue;
+                        match form.get(b"Subtype").ok().and_then(name) {
+                            Some(b"Form") => {
+                                let inner = self.stream(child, self.scope(form, scope))?;
+                                cost.charge(inner, 1);
+                                add(&mut cost.paints, inner.paints);
+                                add(&mut cost.text, inner.text);
+                            }
+                            Some(b"Image") => {
+                                let pixels = self.image(child)?;
+                                add(&mut cost.pixels, pixels);
+                            }
+                            _ => {}
                         }
-                        let inner = self.stream(child, self.scope(form, scope))?;
-                        add(&mut cost.operators, inner.operators);
-                        add(&mut cost.paints, inner.paints);
-                        add(&mut cost.text, inner.text);
                     }
                     Event::State(key) => {
-                        let Some(group) = self
+                        let Some(state) = self
                             .entry(scope, b"ExtGState", key)
                             .and_then(|state| self.dictionary(state))
-                            .and_then(|state| state.get(b"SMask").ok())
-                            .and_then(|mask| self.dictionary(mask))
-                            .and_then(|mask| mask.get(b"G").ok())
-                            .and_then(|group| self.stream_id(group))
                         else {
                             continue;
                         };
-                        let Some(form) = self.stream_dictionary(group) else { continue };
-                        let mask = self.stream(group, self.scope(form, scope))?;
-                        add(&mut cost.operators, mask.operators);
+                        let group = state
+                            .get(b"SMask")
+                            .ok()
+                            .and_then(|mask| self.dictionary(mask))
+                            .and_then(|mask| mask.get(b"G").ok())
+                            .and_then(|group| self.stream_id(group));
+                        if let Some(group) = group
+                            && let Some(form) = self.stream_dictionary(group)
+                        {
+                            let mask = self.stream(group, self.scope(form, scope))?;
+                            cost.charge(mask, 1);
+                        }
+                        // A graphics state's /Font [font size] selects the font as Tf does.
+                        let font = state
+                            .get(b"Font")
+                            .ok()
+                            .and_then(|font| self.resolve(font))
+                            .and_then(|font| font.as_array().ok())
+                            .and_then(|items| items.first())
+                            .and_then(|font| self.dictionary(font));
+                        if let Some(font) = font {
+                            let glyph = self.glyph_of(font, scope)?;
+                            cost.charge(glyph, cost.text);
+                        }
                     }
                     Event::Pattern(key) => {
                         let Some(pattern) = self.entry(scope, b"Pattern", key) else { continue };
@@ -308,14 +510,20 @@ impl<'d> Walker<'d> {
                         let copies = tile_copies(dictionary);
                         // A pattern cell is interpreted with its own resources only.
                         let own = self.scope(dictionary, self.empty);
-                        let cell = self.stream(pattern, own)?.operators;
-                        let repeated = (cell as f64 * copies).min(u64::MAX as f64) as u64;
-                        add(&mut cost.operators, repeated.saturating_mul(cost.paints));
+                        let mut cell = self.stream(pattern, own)?;
+                        let repeat =
+                            |value: u64| (value as f64 * copies).min(u64::MAX as f64) as u64;
+                        cell.operators = repeat(cell.operators);
+                        cell.pixels = repeat(cell.pixels);
+                        cost.charge(cell, cost.paints);
                     }
                     Event::Font(key) => {
-                        let glyph = self.glyph(scope, key)?;
-                        add(&mut cost.operators, glyph.operators.saturating_mul(cost.text));
-                        add(&mut cost.paints, glyph.paints.saturating_mul(cost.text));
+                        let font = self.entry(scope, b"Font", key);
+                        let Some(font) = font.and_then(|font| self.dictionary(font)) else {
+                            continue;
+                        };
+                        let glyph = self.glyph_of(font, scope)?;
+                        cost.charge(glyph, cost.text);
                     }
                 }
             }
@@ -324,12 +532,10 @@ impl<'d> Walker<'d> {
     }
 
     /// The largest cost of one glyph of a Type 3 font, and nothing for other fonts. A glyph
-    /// procedure is interpreted with its own resources, else the font's, else `scope`.
-    fn glyph(&mut self, scope: Scope<'d>, key: &[u8]) -> Result<Cost> {
-        let Some(font) = self.entry(scope, b"Font", key).and_then(|font| self.dictionary(font))
-        else {
-            return Ok(Cost::default());
-        };
+    /// procedure is interpreted with its own resources, else the font's, else those of the stream
+    /// that shows the text. That last stream is not known here, so a font where neither it nor a
+    /// glyph procedure has resources, and that procedure looks anything up in them, is refused.
+    fn glyph_of(&mut self, font: &'d Dictionary, scope: Scope<'d>) -> Result<Cost> {
         if font.get(b"Subtype").ok().and_then(name) != Some(b"Type3") {
             return Ok(Cost::default());
         }
@@ -337,7 +543,7 @@ impl<'d> Walker<'d> {
         if let Some(cost) = self.glyphs.get(&memo) {
             return Ok(*cost);
         }
-        let font_scope = self.scope(font, scope);
+        let font_own = self.own(font);
         let procedures: Vec<ObjectId> = font
             .get(b"CharProcs")
             .ok()
@@ -347,9 +553,14 @@ impl<'d> Walker<'d> {
         let mut largest = Cost::default();
         for procedure in procedures {
             let Some(program) = self.stream_dictionary(procedure) else { continue };
-            let cost = self.stream(procedure, self.scope(program, font_scope))?;
+            let own = self.own(program).or(font_own);
+            if own.is_none() && self.summary(procedure)?.names_resources {
+                return Err(RedactionError::UnsupportedContent);
+            }
+            let cost = self.stream(procedure, own.unwrap_or(scope))?;
             largest.operators = largest.operators.max(cost.operators);
             largest.paints = largest.paints.max(cost.paints);
+            largest.pixels = largest.pixels.max(cost.pixels);
         }
         self.glyphs.insert(memo, largest);
         Ok(largest)

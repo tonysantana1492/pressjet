@@ -21,7 +21,8 @@ All notable changes are listed here. The format follows
   budget (`maximum_millis`, default 30 000; `u64::MAX` sets none), the `plan_redaction_with`,
   `preview_redaction_with`, `apply_redaction_with` and `redact_flattened_with` functions that take
   it, and the errors `TimeLimitExceeded`, `InvalidPlanKey` and `PlanKeyUnavailable` (the system's
-  random number generator could not make the per-process key). `Limits` is unchanged. The
+  random number generator could not make the per-process key) and `UnsupportedContent` (a Type 3
+  glyph that looks up resources neither it nor its font defines). `Limits` is unchanged. The
   `pressjet` SDK takes the options through `Renderer::with_redaction_options` and re-exports
   `RedactionOptions`, `RedactionPlanKey`, `RedactionPageReview` and `RedactionReviewReason`.
 
@@ -166,11 +167,12 @@ All notable changes are listed here. The format follows
   measured, and around each page's rasterization; one page's rasterization cannot be interrupted
   and can overrun the deadline, so it is bounded by work instead. Before any page is interpreted,
   a document whose content operators, with forms, soft masks and annotation appearances expanded
-  and every tiling pattern and Type 3 font charged for the paints and shown bytes after it is
-  selected (in forms drawn later too), would exceed 2 million, or whose forms draw themselves, is
-  refused; before any page is rasterized, a document whose drawing work (elements, plus the page
-  area each path, clip, image and group covers) exceeds a fixed budget, or with an image that
-  would decode to more than 64 Mi pixels, is refused. Documents
+  and every tiling pattern and Type 3 font (selected by `Tf` or a graphics state's `/Font`)
+  charged for the paints and shown bytes after it is selected (in forms drawn later too), would
+  exceed 2 million, whose forms draw themselves, that draws an image decoding to more than 64 Mi
+  pixels anywhere, or whose image drawings together decode more than 256 Mi pixels, is refused;
+  before any page is rasterized, a document whose drawing work (elements, plus the page area
+  each path, clip, image and group covers) exceeds a fixed budget is refused. Documents
   accepted before may now be refused as "Redaction budget exceeded". None returns partial output.
 
 ### Fixed

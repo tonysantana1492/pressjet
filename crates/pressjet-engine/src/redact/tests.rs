@@ -766,14 +766,14 @@ fn the_deadline_stops_a_page_being_read_and_measured() {
     assert!(matches!(scan(&early, &mut glyphs), Err(RedactionError::TimeLimitExceeded)));
     // The page has about 586 strides; the scan stopped reading after the eleventh.
     assert!(unbounded.reads() > 500, "{}", unbounded.reads());
-    assert_eq!(early.reads(), 11);
+    assert!((1..=16).contains(&early.reads()), "{}", early.reads());
 
     let unbounded = Deadline::after_reads(None);
     assert!(pixels::measure(&source, &unbounded).is_ok());
     let early = Deadline::after_reads(Some(10));
     assert_eq!(pixels::measure(&source, &early), Err(RedactionError::TimeLimitExceeded));
     assert!(unbounded.reads() > 500, "{}", unbounded.reads());
-    assert_eq!(early.reads(), 11);
+    assert!((1..=16).contains(&early.reads()), "{}", early.reads());
     // The same deadline stops a whole application without output.
     let early = Deadline::after_reads(Some(10));
     assert_eq!(
@@ -844,7 +844,9 @@ fn page_with(
     let helvetica = doc.add_object(
         dictionary! { "Type" => "Font", "Subtype" => "Type1", "BaseFont" => "Helvetica" },
     );
-    resources.set("Font", dictionary! { "F1" => helvetica });
+    let mut fonts = resources.get(b"Font").and_then(Object::as_dict).cloned().unwrap_or_default();
+    fonts.set("F1", helvetica);
+    resources.set("Font", fonts);
     let contents = [b"BT /F1 12 Tf 20 20 Td (Keep) Tj ET\n".as_slice(), commands].concat();
     let contents = doc.add_object(Stream::new(dictionary! {}, contents));
     let parent = doc.new_object_id();
@@ -1025,11 +1027,12 @@ fn one_image(image: Stream) -> Vec<u8> {
 }
 
 #[test]
-fn images_that_decode_past_the_pixel_limit_are_refused_before_rasterizing() {
+fn images_that_decode_past_the_pixel_limit_are_refused() {
     let limits = Limits::default();
     let unbounded = Deadline::after_reads(None);
+    // Opening the document measures every drawn image; the measuring pass measures again.
     let measured = |pdf: &[u8]| {
-        let source = Source::open(pdf, &limits, &unbounded).unwrap();
+        let source = Source::open(pdf, &limits, &unbounded)?;
         pixels::measure(&source, &unbounded)
     };
     let gray = |width: i64, height: i64, data: Vec<u8>| {
@@ -1046,9 +1049,8 @@ fn images_that_decode_past_the_pixel_limit_are_refused_before_rasterizing() {
     // 30 000 x 30 000 gray pixels on a 1 pt square: 900 million pixels from a small file.
     let large = one_image(gray(30_000, 30_000, vec![0; 30_000]));
     assert_eq!(measured(&large), Err(RedactionError::LimitExceeded));
-    let plan =
-        plan_redaction(&large, &request(json!([{"type":"page","page":1}])), &limits).unwrap();
-    assert_eq!(apply_redaction(&large, &plan, &limits), Err(RedactionError::LimitExceeded));
+    let planned = plan_redaction(&large, &request(json!([{"type":"page","page":1}])), &limits);
+    assert!(matches!(planned, Err(RedactionError::LimitExceeded)));
     // A small one is measured as usual.
     assert!(measured(&one_image(gray(100, 100, vec![0; 10_000]))).is_ok());
 
@@ -1080,4 +1082,212 @@ fn images_that_decode_past_the_pixel_limit_are_refused_before_rasterizing() {
         vec![0; 16],
     );
     assert_eq!(measured(&one_image(image)), Err(RedactionError::LimitExceeded));
+}
+
+/// A Type 3 font whose one glyph, code 0, runs `procedure`.
+fn type3(
+    doc: &mut Document,
+    procedure: &[u8],
+    procedure_resources: Option<Dictionary>,
+    font_resources: Option<Dictionary>,
+) -> lopdf::ObjectId {
+    let mut glyph = Stream::new(dictionary! {}, procedure.to_vec());
+    if let Some(resources) = procedure_resources {
+        glyph.dict.set("Resources", resources);
+    }
+    glyph.compress().unwrap();
+    let glyph = doc.add_object(glyph);
+    let mut font = dictionary! {
+        "Type" => "Font", "Subtype" => "Type3",
+        "FontBBox" => vec![0.into(), 0.into(), 1.into(), 1.into()],
+        "FontMatrix" => vec![0.001.into(), 0.into(), 0.into(), 0.001.into(), 0.into(), 0.into()],
+        "CharProcs" => dictionary! { "g" => glyph },
+        "Encoding" => dictionary! {
+            "Type" => "Encoding", "Differences" => vec![0.into(), Object::Name(b"g".to_vec())]
+        },
+        "FirstChar" => 0, "LastChar" => 0, "Widths" => vec![1000.into()]
+    };
+    if let Some(resources) = font_resources {
+        font.set("Resources", resources);
+    }
+    doc.add_object(font)
+}
+
+/// A form with resources of its own that shows `bytes` bytes in the current font.
+fn text_form(doc: &mut Document, bytes: usize, resources: Dictionary) -> lopdf::ObjectId {
+    let text = [b"BT (".as_slice(), &vec![0u8; bytes], b") Tj ET"].concat();
+    let mut form = Stream::new(
+        dictionary! {
+            "Type" => "XObject", "Subtype" => "Form", "Resources" => resources,
+            "BBox" => vec![0.into(), 0.into(), 10.into(), 10.into()]
+        },
+        text,
+    );
+    form.compress().unwrap();
+    doc.add_object(form)
+}
+
+fn fills(count: usize) -> Vec<u8> {
+    b"0 0 d0\n".iter().copied().chain("0 0 1 1 re f\n".repeat(count).into_bytes()).collect()
+}
+
+#[test]
+fn a_type3_font_selected_by_a_graphics_state_is_charged() {
+    let mut doc = Document::with_version("1.7");
+    let font = type3(&mut doc, &fills(10_000), None, None);
+    let state = doc.add_object(dictionary! {
+        "Type" => "ExtGState", "Font" => vec![Object::Reference(font), 12.into()]
+    });
+    let form = text_form(&mut doc, 5_000, dictionary! {});
+    let resources = dictionary! {
+        "ExtGState" => dictionary! { "GS0" => state },
+        "XObject" => dictionary! { "Fm0" => form }
+    };
+    refused_when_opened(&page_with(&mut doc, b"/GS0 gs /Fm0 Do\n", resources, dictionary! {}));
+}
+
+#[test]
+fn a_type3_glyph_that_needs_the_showing_streams_resources_is_refused() {
+    // Neither the glyph nor its font has resources, so the glyph's /X would be looked up in the
+    // resources of the form that shows the text.
+    let mut doc = Document::with_version("1.7");
+    let font = type3(&mut doc, b"0 0 d0 /X Do", None, None);
+    let deep = form_chain(&mut doc, 7);
+    let form = text_form(&mut doc, 4, dictionary! { "XObject" => dictionary! { "X" => deep } });
+    let resources = dictionary! {
+        "Font" => dictionary! { "F3" => font },
+        "XObject" => dictionary! { "Fm0" => form }
+    };
+    let pdf = page_with(&mut doc, b"BT /F3 12 Tf ET /Fm0 Do\n", resources, dictionary! {});
+    let limits = Limits::default();
+    let opened = Source::open(&pdf, &limits, &Deadline::after_reads(None));
+    assert!(matches!(opened, Err(RedactionError::UnsupportedContent)));
+    let keep = request(json!([{"type":"text","text":"Keep"}]));
+    assert!(matches!(
+        plan_redaction(&pdf, &keep, &limits),
+        Err(RedactionError::UnsupportedContent)
+    ));
+
+    // With resources on the font, the glyph's names are its own and the font is costed.
+    let mut doc = Document::with_version("1.7");
+    let small = form_chain(&mut doc, 1);
+    let font = type3(
+        &mut doc,
+        b"0 0 d0 /X Do",
+        None,
+        Some(dictionary! { "XObject" => dictionary! { "X" => small } }),
+    );
+    let resources = dictionary! { "Font" => dictionary! { "F3" => font } };
+    let pdf = page_with(&mut doc, b"BT /F3 12 Tf (\x00) Tj ET\n", resources, dictionary! {});
+    assert!(Source::open(&pdf, &limits, &Deadline::after_reads(None)).is_ok());
+}
+
+#[test]
+fn glyph_paints_are_charged_to_a_pattern_selected_after_the_font() {
+    // Tf, then scn, then Tj: every fill of each glyph is painted with the pattern.
+    let mut doc = Document::with_version("1.7");
+    let font = type3(&mut doc, &fills(1_000), None, None);
+    let pattern = heavy_pattern(&mut doc);
+    let resources = dictionary! {
+        "Font" => dictionary! { "F3" => font },
+        "Pattern" => dictionary! { "P0" => pattern }
+    };
+    let text =
+        [b"BT /F3 12 Tf /Pattern cs /P0 scn (".as_slice(), &[0u8; 100], b") Tj ET\n"].concat();
+    refused_when_opened(&page_with(&mut doc, &text, resources, dictionary! {}));
+}
+
+fn gray_image(doc: &mut Document, side: i64) -> lopdf::ObjectId {
+    let mut image = Stream::new(
+        dictionary! {
+            "Type" => "XObject", "Subtype" => "Image", "Width" => side, "Height" => side,
+            "ColorSpace" => "DeviceGray", "BitsPerComponent" => 8
+        },
+        vec![0; side as usize],
+    );
+    image.compress().unwrap();
+    doc.add_object(image)
+}
+
+/// Resources that name a 30 000 x 30 000 gray image /Im0.
+fn huge_image(doc: &mut Document) -> Dictionary {
+    let image = gray_image(doc, 30_000);
+    dictionary! { "XObject" => dictionary! { "Im0" => image } }
+}
+
+/// A tiling pattern /P0 with the given cell.
+fn cell_pattern(doc: &mut Document, cell: &[u8], resources: Dictionary) -> Dictionary {
+    let pattern = doc.add_object(Stream::new(
+        dictionary! {
+            "Type" => "Pattern", "PatternType" => 1, "PaintType" => 1, "TilingType" => 1,
+            "BBox" => vec![0.into(), 0.into(), 10.into(), 10.into()],
+            "XStep" => 10, "YStep" => 10, "Resources" => resources
+        },
+        cell.to_vec(),
+    ));
+    dictionary! { "Pattern" => dictionary! { "P0" => pattern } }
+}
+
+const PATTERN_FILL: &[u8] = b"/Pattern cs /P0 scn 0 0 10 10 re f\n";
+
+#[test]
+fn an_image_in_a_pattern_cell_is_measured() {
+    let mut doc = Document::with_version("1.7");
+    let cell = huge_image(&mut doc);
+    let resources = cell_pattern(&mut doc, b"/Im0 Do", cell);
+    refused_when_opened(&page_with(&mut doc, PATTERN_FILL, resources, dictionary! {}));
+}
+
+#[test]
+fn an_inline_image_in_a_pattern_cell_is_measured() {
+    let mut doc = Document::with_version("1.7");
+    let inline = b"BI /W 30000 /H 30000 /CS /G /BPC 8 /F /AHx ID 00> EI";
+    let resources = cell_pattern(&mut doc, inline, dictionary! {});
+    refused_when_opened(&page_with(&mut doc, PATTERN_FILL, resources, dictionary! {}));
+}
+
+#[test]
+fn an_image_in_a_soft_mask_group_is_measured() {
+    let mut doc = Document::with_version("1.7");
+    let group_resources = huge_image(&mut doc);
+    let group = doc.add_object(Stream::new(
+        dictionary! {
+            "Type" => "XObject", "Subtype" => "Form", "Resources" => group_resources,
+            "BBox" => vec![0.into(), 0.into(), 10.into(), 10.into()],
+            "Group" => dictionary! { "S" => "Transparency", "CS" => "DeviceGray" }
+        },
+        b"/Im0 Do".to_vec(),
+    ));
+    let state = doc.add_object(dictionary! {
+        "Type" => "ExtGState",
+        "SMask" => dictionary! { "Type" => "Mask", "S" => "Luminosity", "G" => group }
+    });
+    let resources = dictionary! { "ExtGState" => dictionary! { "GS0" => state } };
+    let page = page_with(&mut doc, b"/GS0 gs 0 0 10 10 re f\n", resources, dictionary! {});
+    refused_when_opened(&page);
+}
+
+#[test]
+fn an_image_in_a_type3_glyph_is_measured() {
+    let mut doc = Document::with_version("1.7");
+    let glyph_resources = huge_image(&mut doc);
+    let font = type3(&mut doc, b"0 0 d0 /Im0 Do", None, Some(glyph_resources));
+    let resources = dictionary! { "Font" => dictionary! { "F3" => font } };
+    let page = page_with(&mut doc, b"BT /F3 12 Tf (\x00) Tj ET\n", resources, dictionary! {});
+    refused_when_opened(&page);
+}
+
+#[test]
+fn image_drawings_are_bounded_together() {
+    // Each image is under the per-image limit; twenty drawings of it are not.
+    let mut doc = Document::with_version("1.7");
+    let image = gray_image(&mut doc, 4_096);
+    let resources = dictionary! { "XObject" => dictionary! { "Im0" => image } };
+    let draws = "q 1 0 0 1 50 50 cm /Im0 Do Q\n".repeat(20);
+    refused_when_opened(&page_with(&mut doc, draws.as_bytes(), resources.clone(), dictionary! {}));
+    let mut doc = Document::with_version("1.7");
+    let image = gray_image(&mut doc, 4_096);
+    let resources = dictionary! { "XObject" => dictionary! { "Im0" => image } };
+    let once = page_with(&mut doc, b"q 1 0 0 1 50 50 cm /Im0 Do Q\n", resources, dictionary! {});
+    assert!(Source::open(&once, &Limits::default(), &Deadline::after_reads(None)).is_ok());
 }

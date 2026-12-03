@@ -52,6 +52,8 @@ pub enum RedactionError {
     InvalidPlanKey,
     /// The operating system's random number generator could not make this process's plan key.
     PlanKeyUnavailable,
+    /// The PDF draws content whose cost cannot be bounded before it is interpreted.
+    UnsupportedContent,
 }
 
 impl fmt::Display for RedactionError {
@@ -80,6 +82,10 @@ impl fmt::Display for RedactionError {
             Self::InvalidPlanKey => "A redaction plan key needs 32 to 1024 bytes",
             Self::PlanKeyUnavailable => {
                 "The system random number generator could not make a redaction plan key"
+            }
+            Self::UnsupportedContent => {
+                "The PDF has content redaction cannot bound before rendering, such as a Type 3 \
+                 glyph that uses resources its font does not define"
             }
         })
     }
