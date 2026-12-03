@@ -12,21 +12,25 @@
 //!   up a minimum rate may take longer, so that a large answer still reaches a slow link.
 //!
 //! A transfer that breaks a bound fails with `TimedOut` and the connection closes before the
-//! answer is complete, which a client sees as fewer bytes than the declared length.
+//! answer is complete, which a client sees as fewer bytes than the declared length. Each such
+//! transfer is counted once in `Cuts`, under the bound it broke first.
 
 use std::future::Future;
 use std::io::{self, IoSlice};
 use std::pin::Pin;
+use std::sync::Arc;
 use std::task::{Context, Poll};
 use std::time::Duration;
 
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use tokio::time::{Instant, Sleep, sleep_until};
 
+use super::{Cut, Cuts};
+
 /// How often a transfer's rate is checked, and the grace before the first check.
 pub(super) const WINDOW: Duration = Duration::from_secs(10);
 
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 pub(super) struct Pacing {
     /// How long one write may wait for the peer without progress.
     pub stall: Duration,
@@ -35,11 +39,21 @@ pub(super) struct Pacing {
     /// Bytes per second a transfer must average after its first window; zero turns this off.
     pub minimum_rate: u64,
     pub window: Duration,
+    /// Where transfers that break a bound are counted.
+    pub cuts: Arc<Cuts>,
 }
 
 struct Transfer {
     started: Instant,
     written: u64,
+    /// Whether this transfer has been counted as cut.
+    counted: bool,
+}
+
+impl Transfer {
+    fn new(started: Instant) -> Transfer {
+        Transfer { started, written: 0, counted: false }
+    }
 }
 
 impl Pacing {
@@ -72,12 +86,28 @@ impl<T> WriteTimeout<T> {
         Self { stream, pacing, transfer: None, stalled_since: None, timer: None }
     }
 
-    /// When the current transfer breaks a bound unless the peer takes more.
-    fn wake(&mut self, now: Instant) -> Option<Instant> {
-        let transfer = self.transfer.get_or_insert(Transfer { started: now, written: 0 });
-        let stall = self.stalled_since.map(|since| since + self.pacing.stall);
+    /// When the current transfer breaks a bound unless the peer takes more, and which bound that
+    /// is; the stall bound when both fall at the same moment.
+    fn wake(&mut self, now: Instant) -> Option<(Instant, Cut)> {
+        let transfer = self.transfer.get_or_insert_with(|| Transfer::new(now));
+        let stall = self.stalled_since.map(|since| (since + self.pacing.stall, Cut::Stall));
+        let paced = if self.pacing.minimum_rate == 0 { Cut::Deadline } else { Cut::Rate };
+        let pace = self.pacing.cut(transfer).map(|wake| (wake, paced));
 
-        [self.pacing.cut(transfer), stall].into_iter().flatten().min()
+        // `min_by_key` keeps the first of equal elements, so a tie goes to the stall bound.
+        [stall, pace].into_iter().flatten().min_by_key(|(wake, _)| *wake)
+    }
+
+    /// Ends the transfer for breaking `cut`, counting it the first time.
+    fn cut(&mut self, cut: Cut) -> Poll<io::Result<usize>> {
+        if let Some(transfer) = &mut self.transfer
+            && !transfer.counted
+        {
+            transfer.counted = true;
+            self.pacing.cuts.record(cut);
+        }
+
+        Poll::Ready(Err(io::ErrorKind::TimedOut.into()))
     }
 
     /// Writes through `write` unless the transfer is already past a bound, in which case
@@ -92,8 +122,10 @@ impl<T> WriteTimeout<T> {
     {
         let now = Instant::now();
 
-        if self.wake(now).is_some_and(|wake| wake <= now) {
-            return Poll::Ready(Err(io::ErrorKind::TimedOut.into()));
+        if let Some((wake, cut)) = self.wake(now)
+            && wake <= now
+        {
+            return self.cut(cut);
         }
 
         let result = write(Pin::new(&mut self.stream), cx);
@@ -111,7 +143,7 @@ impl<T> WriteTimeout<T> {
         match result {
             // A write that went through is reported as such; a bound it crossed stops the next.
             Poll::Ready(Ok(written)) => {
-                let transfer = self.transfer.get_or_insert(Transfer { started: now, written: 0 });
+                let transfer = self.transfer.get_or_insert_with(|| Transfer::new(now));
 
                 transfer.written = transfer.written.saturating_add(written as u64);
                 self.stalled_since = None;
@@ -124,22 +156,20 @@ impl<T> WriteTimeout<T> {
             }
         }
 
-        let wake = self.wake(now);
+        let Some((wake, cut)) = self.wake(now) else { return Poll::Pending };
 
-        if wake.is_some_and(|wake| wake <= now) {
-            return Poll::Ready(Err(io::ErrorKind::TimedOut.into()));
+        if wake <= now {
+            return self.cut(cut);
         }
 
-        if let Some(wake) = wake {
-            let timer = self.timer.get_or_insert_with(|| Box::pin(sleep_until(wake)));
+        let timer = self.timer.get_or_insert_with(|| Box::pin(sleep_until(wake)));
 
-            if timer.deadline() != wake {
-                timer.as_mut().reset(wake);
-            }
+        if timer.deadline() != wake {
+            timer.as_mut().reset(wake);
+        }
 
-            if timer.as_mut().poll(cx).is_ready() {
-                return Poll::Ready(Err(io::ErrorKind::TimedOut.into()));
-            }
+        if timer.as_mut().poll(cx).is_ready() {
+            return self.cut(cut);
         }
 
         Poll::Pending
@@ -204,7 +234,18 @@ mod tests {
     const HOUR: Duration = Duration::from_secs(3600);
 
     fn pacing(minimum_rate: u64, deadline: Duration) -> Pacing {
-        Pacing { stall: Duration::from_secs(30), deadline, minimum_rate, window: WINDOW }
+        Pacing {
+            stall: Duration::from_secs(30),
+            deadline,
+            minimum_rate,
+            window: WINDOW,
+            cuts: Arc::default(),
+        }
+    }
+
+    /// The transfers counted as cut, as `[rate, deadline, stall]`.
+    fn counted(pacing: &Pacing) -> [u64; 3] {
+        pacing.cuts.by_reason().map(|(_, count)| count)
     }
 
     type Outcome = Result<(), (io::ErrorKind, Duration)>;
@@ -269,32 +310,58 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn a_reader_below_the_minimum_rate_is_cut_after_the_first_window() {
         let (stream, peer) = duplex(64 * 1024);
-        let writer = answer(stream, pacing(16 * 1024, Duration::from_secs(120)), 4 << 20);
+        let pacing = pacing(16 * 1024, Duration::from_secs(120));
+        let writer = answer(stream, pacing.clone(), 4 << 20);
         let received = read_at(peer, 1024).await;
 
         // Every read lets the writer progress, so only the rate can end this transfer.
         assert_eq!(writer.await.unwrap(), Err((io::ErrorKind::TimedOut, 2 * WINDOW)));
         assert!(received < 4 << 20);
+        assert_eq!(counted(&pacing), [1, 0, 0]);
     }
 
     #[tokio::test(start_paused = true)]
     async fn a_reader_at_the_minimum_rate_may_take_longer_than_the_deadline() {
         // Six MiB at 20 KiB a second take five minutes, more than twice the deadline.
         let (stream, peer) = duplex(256 * 1024);
-        let writer = answer(stream, pacing(16 * 1024, Duration::from_secs(120)), 6 << 20);
+        let pacing = pacing(16 * 1024, Duration::from_secs(120));
+        let writer = answer(stream, pacing.clone(), 6 << 20);
         let received = read_at(peer, 20 * 1024).await;
 
         assert_eq!(writer.await.unwrap(), Ok(()));
         assert_eq!(received, 6 << 20);
+        assert_eq!(counted(&pacing), [0, 0, 0], "a completed transfer is not counted");
     }
 
     #[tokio::test(start_paused = true)]
     async fn without_a_minimum_rate_the_deadline_ends_a_transfer() {
         let (stream, peer) = duplex(64 * 1024);
-        let writer = answer(stream, pacing(0, Duration::from_secs(120)), 4 << 20);
+        let pacing = pacing(0, Duration::from_secs(120));
+        let writer = answer(stream, pacing.clone(), 4 << 20);
         let _ = read_at(peer, 16 * 1024).await;
 
         assert_eq!(writer.await.unwrap(), Err((io::ErrorKind::TimedOut, Duration::from_secs(120))));
+        assert_eq!(counted(&pacing), [0, 1, 0]);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_stalled_transfer_is_counted_once_however_often_it_is_written_to() {
+        let (stream, _peer) = duplex(1);
+        let pacing = Pacing { stall: Duration::from_secs(5), ..pacing(16 * 1024, HOUR) };
+        let mut stream = WriteTimeout::new(stream, pacing.clone());
+
+        stream.write_all(b"a").await.unwrap();
+
+        // The peer takes nothing, so the stall bound comes long before the first rate check.
+        let started = Instant::now();
+        let error = stream.write_all(b"b").await.unwrap_err();
+
+        assert_eq!((error.kind(), started.elapsed()), (io::ErrorKind::TimedOut, pacing.stall));
+
+        let again = stream.write_all(b"c").await.unwrap_err();
+
+        assert_eq!(again.kind(), io::ErrorKind::TimedOut);
+        assert_eq!(counted(&pacing), [0, 0, 1]);
     }
 
     #[tokio::test(start_paused = true)]

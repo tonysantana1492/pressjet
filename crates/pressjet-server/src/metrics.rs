@@ -9,6 +9,7 @@ use std::time::Duration;
 use pressjet_engine::Operation;
 
 use crate::keys::operation_name;
+use crate::listener::Cuts;
 use crate::pool::Status;
 
 #[derive(Default)]
@@ -39,7 +40,7 @@ impl Metrics {
         }
     }
 
-    pub fn render(&self, pool: &Status, admitted: usize) -> String {
+    pub fn render(&self, pool: &Status, admitted: usize, cuts: &Cuts) -> String {
         let totals = self.totals.lock().expect("metrics");
         let mut text = String::new();
 
@@ -87,6 +88,16 @@ impl Metrics {
 
         for (name, help, value) in counters {
             let _ = writeln!(text, "# HELP {name} {help}\n# TYPE {name} counter\n{name} {value}");
+        }
+
+        let _ = writeln!(
+            text,
+            "# HELP pressjet_responses_cut_total Answers closed because the client took them too \
+             slowly.\n# TYPE pressjet_responses_cut_total counter"
+        );
+
+        for (reason, count) in cuts.by_reason() {
+            let _ = writeln!(text, "pressjet_responses_cut_total{{reason=\"{reason}\"}} {count}");
         }
 
         text

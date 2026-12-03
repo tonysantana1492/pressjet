@@ -40,6 +40,8 @@ All notable changes are listed here. The format follows
   MongoDB.
 - Paint marks, such as signature images, stamps and watermarks, over the pages of an unsigned PDF
   with `POST /v1/overlay`, the SDKs' `overlay` and `Renderer::overlay`.
+- `/metrics` reports `pressjet_responses_cut_total`, the answers closed because the client took
+  them too slowly, by `reason` (`rate`, `deadline` or `stall`).
 
 ### Changed
 
@@ -165,6 +167,11 @@ All notable changes are listed here. The format follows
   off (`0`), `PRESSJET_RESPONSE_WRITE_SECONDS` (default 120) bounds the transfer.
 - Downloading a durable job's PDF counts toward the key's requests in progress and the in-flight
   response byte budget until the client has the file, the same way as a rendered answer.
+- A connection from the address the server is bound to, such as `pressjet healthcheck` with
+  `PRESSJET_HOST` set to the machine's own address, is treated like one from loopback: it is not
+  counted per address and may use the sixteen reserved connections.
+- The server warns at start when `PRESSJET_PROXY_ADDRESSES` holds a range wider than an IPv4 `/8`
+  or an IPv6 `/32`, whose connections are all exempt from the per-address cap.
 - Shape document and flow text with HarfRust.
 - **Breaking:** A redaction plan's ID is an HMAC-SHA256 of the plan under a plan key, compared
   in constant time, so an edited plan (for example one with `reviewedPages` added) is refused even

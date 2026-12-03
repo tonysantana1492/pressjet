@@ -49,6 +49,10 @@ impl Reply {
 impl Server {
     /// Starts the binary on a free port with small limits and the given variables.
     fn start(variables: &[(&str, &str)]) -> Server {
+        let host = variables
+            .iter()
+            .find(|(name, _)| *name == "PRESSJET_HOST")
+            .map_or("127.0.0.1", |(_, host)| *host);
         let port = TcpListener::bind("127.0.0.1:0")
             .expect("a free port")
             .local_addr()
@@ -90,7 +94,7 @@ impl Server {
 
         let server = Server {
             child: command.spawn().expect("the server starts"),
-            origin: format!("http://127.0.0.1:{port}"),
+            origin: format!("http://{host}:{port}"),
         };
         let deadline = Instant::now() + Duration::from_secs(10);
 
@@ -1823,10 +1827,14 @@ impl Raw {
     }
 
     fn send_as(server: &Server, key: &str, path: &str, body: &[u8]) -> Raw {
-        use std::io::Write;
-
         let address = server.origin.trim_start_matches("http://");
-        let mut stream = std::net::TcpStream::connect(address).expect("a connection");
+
+        Raw::send_on(std::net::TcpStream::connect(address).expect("a connection"), key, path, body)
+    }
+
+    /// Sends the request on a connection the caller opened.
+    fn send_on(mut stream: std::net::TcpStream, key: &str, path: &str, body: &[u8]) -> Raw {
+        use std::io::Write;
 
         write!(
             stream,
@@ -1964,13 +1972,64 @@ fn inflight_response_bytes_are_bounded() {
     assert_eq!(third.finish(0), third.length());
 }
 
+/// Answers closed because their client fell below the minimum rate.
+const RATE_CUTS: &str = "pressjet_responses_cut_total{reason=\"rate\"}";
+
+/// A connection whose receive buffer is held at 64 KiB, so how fast the server can write depends
+/// on how fast the client reads rather than on a buffer the system grows on its own.
+fn small_window(server: &Server) -> std::net::TcpStream {
+    let target: std::net::SocketAddr =
+        server.origin.trim_start_matches("http://").parse().expect("an address");
+    let runtime =
+        tokio::runtime::Builder::new_current_thread().enable_io().build().expect("a runtime");
+
+    runtime.block_on(async {
+        let socket = tokio::net::TcpSocket::new_v4().expect("a socket");
+
+        socket.set_recv_buffer_size(64 * 1024).expect("a receive buffer size");
+
+        let stream = socket.connect(target).await.expect("a connection").into_std().expect("std");
+
+        stream.set_nonblocking(false).expect("a blocking stream");
+        stream
+    })
+}
+
+#[test]
+fn a_compliant_slow_reader_gets_the_whole_answer() {
+    let server = Server::start(&[
+        ("PRESSJET_MAX_REQUEST_BYTES", "33554432"),
+        ("PRESSJET_MIN_WRITE_BYTES_PER_SECOND", "65536"),
+    ]);
+    let mut slow =
+        Raw::send_on(small_window(&server), KEY, "/v1/merge", &large_merge("compliant", 1));
+
+    assert_eq!(slow.status, 200);
+
+    // About 100 KiB a second, half again the 64 KiB a second this server asks for, for longer
+    // than two of its ten-second windows.
+    let started = Instant::now();
+    let mut received = 0;
+
+    while received < slow.length() {
+        let read = slow.read((8 * 1024).min(slow.length() - received)).len();
+
+        assert!(read > 0, "the answer stopped at {received} of {}", slow.length());
+        received += read;
+        thread::sleep(Duration::from_millis(80));
+    }
+
+    assert!(started.elapsed() >= Duration::from_secs(20), "{:?}", started.elapsed());
+    assert_eq!(server.metric(RATE_CUTS), 0.0);
+}
+
 #[test]
 fn a_reader_below_the_minimum_rate_is_disconnected() {
     let server = Server::start(&[
         ("PRESSJET_MAX_REQUEST_BYTES", "33554432"),
         ("PRESSJET_MIN_WRITE_BYTES_PER_SECOND", "1048576"),
     ]);
-    let mut slow = Raw::send(&server, "/v1/merge", &large_merge("slow", 8));
+    let mut slow = Raw::send_on(small_window(&server), KEY, "/v1/merge", &large_merge("slow", 8));
 
     assert_eq!(slow.status, 200);
 
@@ -1988,6 +2047,7 @@ fn a_reader_below_the_minimum_rate_is_disconnected() {
     let total = slow.finish(received);
 
     assert!(total < slow.length(), "the slow answer was cut: {total} of {}", slow.length());
+    assert!(server.metric(RATE_CUTS) >= 1.0, "the cut was counted");
 
     // The server lets go of the request and keeps serving.
     let deadline = Instant::now() + Duration::from_secs(10);
@@ -2167,6 +2227,7 @@ fn one_configured_key_may_use_the_whole_budget() {
 }
 
 /// A connection from a chosen loopback address, so one machine can stand in for several clients.
+#[cfg(target_os = "linux")]
 fn connect_from(server: &Server, local: &str) -> std::net::TcpStream {
     let target: std::net::SocketAddr =
         server.origin.trim_start_matches("http://").parse().expect("an address");
@@ -2213,6 +2274,7 @@ fn health_on(stream: &mut std::net::TcpStream) -> String {
     answer.lines().next().unwrap_or_default().to_owned()
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn idle_connections_from_one_address_cannot_take_every_slot() {
     let server = Server::start(&[
@@ -2249,6 +2311,90 @@ fn idle_connections_from_one_address_cannot_take_every_slot() {
     assert_eq!(health_on(&mut third), "HTTP/1.1 200 OK");
 }
 
+#[cfg(target_os = "linux")]
+#[test]
+fn a_health_check_from_the_servers_own_address_uses_the_reserve() {
+    let server = Server::start(&[
+        ("PRESSJET_HOST", "127.0.0.2"),
+        ("PRESSJET_MAX_CONNECTIONS", "1"),
+        ("PRESSJET_FIRST_BYTE_SECONDS", "60"),
+        ("PRESSJET_HEADER_TIMEOUT_MS", "60000"),
+    ]);
+
+    // Another address takes the one slot, once the start's own checks have let it go.
+    let mut held = (0..50)
+        .map(|_| connect_from(&server, "127.0.0.3"))
+        .find_map(|mut stream| {
+            (!closed_within(&mut stream, Duration::from_millis(200))).then_some(stream)
+        })
+        .expect("a connection holds the slot");
+    let mut over = connect_from(&server, "127.0.0.4");
+
+    assert!(closed_within(&mut over, Duration::from_secs(2)), "every slot is taken");
+
+    // A check from the address the server is bound to is this machine's own, so it is answered.
+    assert_eq!(health_on(&mut connect_from(&server, "127.0.0.2")), "HTTP/1.1 200 OK");
+    assert_eq!(health_on(&mut held), "HTTP/1.1 200 OK");
+}
+
+/// What the server writes to standard error before it says it is listening.
+fn startup_notices(variables: &[(&str, &str)]) -> String {
+    use std::io::BufRead;
+
+    let mut command = Command::new(BINARY);
+
+    command
+        .env_clear()
+        .env("PRESSJET_HOST", "127.0.0.1")
+        .env("PRESSJET_PORT", "0")
+        .env("PRESSJET_WORKERS", "1")
+        .env("PRESSJET_API_KEY", KEY)
+        .envs(variables.iter().copied())
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped());
+
+    let mut child = command.spawn().expect("the binary runs");
+    let stderr = std::io::BufReader::new(child.stderr.take().expect("standard error"));
+    let mut notices = String::new();
+    let mut listening = false;
+
+    for line in stderr.lines() {
+        let line = line.expect("a line");
+
+        if line.contains(" listening on ") {
+            listening = true;
+            break;
+        }
+
+        notices.push_str(&line);
+        notices.push('\n');
+    }
+
+    let _ = child.kill();
+    let _ = child.wait();
+
+    assert!(listening, "the server did not start: {notices}");
+    notices
+}
+
+#[test]
+fn a_very_broad_proxy_range_is_warned_about_at_start() {
+    let broad = startup_notices(&[("PRESSJET_PROXY_ADDRESSES", "0.0.0.0/0")]);
+
+    assert!(
+        broad.contains(
+            "pressjet: PRESSJET_PROXY_ADDRESSES includes 0.0.0.0/0, so connections from every \
+             address in it are not counted against PRESSJET_MAX_CONNECTIONS_PER_ADDRESS"
+        ),
+        "{broad}"
+    );
+
+    let narrow = startup_notices(&[("PRESSJET_PROXY_ADDRESSES", "10.0.0.0/8")]);
+
+    assert!(!narrow.contains("PRESSJET_PROXY_ADDRESSES"), "{narrow}");
+}
+
 #[test]
 fn a_connection_that_sends_nothing_is_closed_after_the_first_byte_timeout() {
     use std::io::Write;
@@ -2278,6 +2424,7 @@ fn a_connection_that_sends_nothing_is_closed_after_the_first_byte_timeout() {
     assert!(answer.starts_with("HTTP/1.1 200"), "{answer}");
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn connections_from_a_configured_proxy_are_not_counted_per_address() {
     let server = Server::start(&[

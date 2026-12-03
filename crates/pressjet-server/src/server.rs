@@ -54,6 +54,8 @@ pub struct App {
     pub keys: RwLock<Arc<KeyRing>>,
     pub limiter: Limiter,
     pub metrics: Metrics,
+    /// Answers the listener closed because their clients took them too slowly.
+    cuts: Arc<crate::listener::Cuts>,
     artifacts: Mutex<artifacts::Store>,
     templates: Option<crate::template_registry::Registry>,
     jobs: Option<jobs::Jobs>,
@@ -336,6 +338,7 @@ impl App {
         pool: Pool,
         keys: KeyRing,
         templates: Option<crate::template_registry::Registry>,
+        cuts: Arc<crate::listener::Cuts>,
     ) -> App {
         // Without keys every caller is this one key. It may sign only when a certificate is
         // configured, which `config::read` refuses unless the operator allowed it explicitly.
@@ -365,6 +368,7 @@ impl App {
             keys: RwLock::new(Arc::new(keys)),
             limiter: Limiter::default(),
             metrics: Metrics::default(),
+            cuts,
             admitted: Arc::default(),
             admitted_per_key: Arc::default(),
             anonymous,
@@ -426,7 +430,8 @@ impl App {
             return plain(StatusCode::UNAUTHORIZED);
         }
 
-        let text = self.metrics.render(&self.pool.status(), self.admitted.load(Ordering::Relaxed));
+        let admitted = self.admitted.load(Ordering::Relaxed);
+        let text = self.metrics.render(&self.pool.status(), admitted, &self.cuts);
 
         with_body(StatusCode::OK, "text/plain; version=0.0.4", text)
     }

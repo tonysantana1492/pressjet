@@ -347,6 +347,7 @@ pub fn command(mode: &str) -> Result<(), String> {
                  record no signer address"
             );
         }
+        crate::listener::warn_about_broad_proxy_ranges(&config.proxy_addresses);
         let limits = crate::listener::Limits {
             maximum_connections: config.maximum_connections,
             maximum_per_address: config.maximum_connections_per_address,
@@ -364,6 +365,8 @@ pub fn command(mode: &str) -> Result<(), String> {
             write_timeout: config.write_timeout,
             response_deadline: config.response_write,
             minimum_write_rate: config.minimum_write_rate,
+            // This listener's cuts are not reported anywhere.
+            cuts: Arc::default(),
         };
         let router = http::router(app);
         crate::listener::serve(
@@ -444,6 +447,7 @@ mod tests {
                 write_timeout: std::time::Duration::from_secs(5),
                 response_deadline: std::time::Duration::from_secs(5),
                 minimum_write_rate: 0,
+                cuts: Arc::default(),
             };
 
             tokio::spawn(crate::listener::serve(
