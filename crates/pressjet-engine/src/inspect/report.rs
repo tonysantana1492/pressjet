@@ -6,19 +6,21 @@ use std::collections::HashMap;
 
 use serde_json::{Map, Value, json};
 
-use super::{FontSource, Recording};
+use super::{BreakEntry, FontSource, Recording};
 use crate::fonts::Fonts;
-use crate::layout::Rendered;
 use crate::layout::style::{
-    Align, BorderStyle, Color, Direction, Display, Length, LineHeight, ObjectFit, Style, TextAlign,
-    TransformStep, Wrap,
+    Align, BOTTOM, BorderStyle, Color, Direction, Display, Length, LineHeight, ObjectFit, Style,
+    TOP, TextAlign, TransformStep, Wrap,
 };
 use crate::layout::tree::{Kind, Node};
+use crate::layout::{LaidPage, Rendered};
 
 /// The version of the report's shape.
 const VERSION: u32 = 1;
 /// The most boxes one report lists; the rest are counted in `omittedBoxes`.
 const MAXIMUM_BOXES: usize = 20_000;
+/// The most page breaks one report lists; the rest are counted in `omittedBreaks`.
+const MAXIMUM_BREAKS: usize = 5_000;
 
 /// What to inspect and what to add to the report.
 #[derive(Clone, Debug, Default)]
@@ -64,10 +66,12 @@ pub(crate) fn assemble(
         omitted: 0,
     };
     let mut listed = Vec::new();
+    let shown =
+        |number: usize| options.pages.is_none_or(|(from, to)| (from..=to).contains(&number));
 
     for (index, page) in pages.iter().enumerate() {
         let number = index + 1;
-        let shown = options.pages.is_none_or(|(from, to)| (from..=to).contains(&number));
+        let shown = shown(number);
         let roots = boxes.children(&page.node, (page.node.frame.left, page.node.frame.top), shown);
 
         if shown {
@@ -76,16 +80,26 @@ pub(crate) fn assemble(
             entry.insert("number".into(), json!(number));
             entry.insert("width".into(), number_value(page.width));
             entry.insert("height".into(), number_value(page.height));
+            entry.insert("remaining".into(), number_value(remaining(page)));
+            entry.insert("repeated".into(), repeated(&page.node, &pointers));
             entry.insert("boxes".into(), Value::Array(roots));
             listed.push(Value::Object(entry));
         }
     }
 
+    let in_range: Vec<&BreakEntry> =
+        recording.breaks.iter().filter(|entry| shown(entry.page)).collect();
+    let omitted_breaks = in_range.len().saturating_sub(MAXIMUM_BREAKS);
+    let breaks: Vec<Value> = in_range
+        .into_iter()
+        .take(MAXIMUM_BREAKS)
+        .map(|entry| break_entry(entry, &pointers))
+        .collect();
     let mut report = Map::new();
 
     report.insert("version".into(), json!(VERSION));
     report.insert("pages".into(), Value::Array(listed));
-    report.insert("breaks".into(), Value::Array(Vec::new()));
+    report.insert("breaks".into(), Value::Array(breaks));
     report.insert("fonts".into(), fonts_used(&recording));
     report.insert("diagnostics".into(), Value::Array(diagnostics));
     report.insert("timings".into(), timings(&recording, options.html.as_ref()));
@@ -93,8 +107,70 @@ pub(crate) fn assemble(
         report.insert("sources".into(), Value::Object(html.sources.clone()));
     }
     report.insert("omittedBoxes".into(), json!(boxes.omitted));
+    report.insert("omittedBreaks".into(), json!(omitted_breaks));
 
     Inspected { pdf, inspection: Value::Object(report) }
+}
+
+/// The points left in the page's content area below the last node that flows on it.
+fn remaining(page: &LaidPage) -> f32 {
+    let frame = &page.node.frame;
+    let bottom = page
+        .node
+        .children
+        .iter()
+        .filter(|child| !child.is_fixed() && !child.style.absolute)
+        .fold(frame.padding[TOP], |bottom, child| bottom.max(child.frame.top + child.frame.height));
+
+    (page.height - frame.padding[BOTTOM] - bottom).max(0.0)
+}
+
+/// The pointers of the `fixed` nodes on a page, in layout order. Their descendants repeat with
+/// them and are not listed.
+fn repeated(page: &Node, pointers: &[String]) -> Value {
+    fn walk(node: &Node, pointers: &[String], out: &mut Vec<Value>) {
+        for child in &node.children {
+            if child.is_fixed() {
+                out.push(json!(pointer(child.id, pointers)));
+            } else {
+                walk(child, pointers, out);
+            }
+        }
+    }
+
+    let mut out = Vec::new();
+
+    walk(page, pointers, &mut out);
+
+    Value::Array(out)
+}
+
+fn pointer(id: u32, pointers: &[String]) -> &str {
+    pointers.get(id as usize).map_or("", String::as_str)
+}
+
+fn break_entry(entry: &BreakEntry, pointers: &[String]) -> Value {
+    let mut out = Map::new();
+
+    out.insert("page".into(), json!(entry.page));
+    out.insert("id".into(), json!(entry.id));
+    out.insert("pointer".into(), json!(pointer(entry.id, pointers)));
+    out.insert("decision".into(), json!(entry.decision.name()));
+    out.insert("reason".into(), json!(entry.reason.name()));
+    out.insert("remaining".into(), number_value(entry.remaining));
+    out.insert("needed".into(), number_value(entry.needed));
+    for (key, value) in [
+        ("keptLines", entry.kept_lines),
+        ("movedLines", entry.moved_lines),
+        ("orphans", entry.orphans),
+        ("widows", entry.widows),
+    ] {
+        if let Some(value) = value {
+            out.insert(key.into(), json!(value));
+        }
+    }
+
+    Value::Object(out)
 }
 
 /// How many parts a page break divided each node into, for the nodes it divided. The copies of
@@ -175,7 +251,7 @@ impl Boxes<'_> {
         }
 
         let mut entry = Map::new();
-        let pointer = self.pointers.get(node.id as usize).map_or("", String::as_str);
+        let pointer = pointer(node.id, self.pointers);
 
         entry.insert("id".into(), json!(node.id));
         entry.insert("pointer".into(), json!(pointer));

@@ -396,3 +396,416 @@ mod report {
         assert_eq!(report["diagnostics"], inspected.inspection["diagnostics"]);
     }
 }
+
+/// One fixture per pagination reason. Pages are LETTER without padding: 612 by 792 points, with
+/// the whole page as the content area, so `remaining` is 792 less the top of the node.
+mod breaks {
+    use serde_json::{Value, json};
+
+    use crate::inspect;
+    use crate::inspect::InspectOptions;
+    use crate::limits::Limits;
+
+    fn node(kind: &str, properties: Value, children: Vec<Value>) -> Value {
+        json!({ "type": kind, "properties": properties, "children": children })
+    }
+
+    fn request(page_style: Value, children: Vec<Value>) -> Value {
+        let page = node("page", json!({ "size": "LETTER", "style": page_style }), children);
+
+        json!({ "version": 1, "layout": node("document", json!({}), vec![page]) })
+    }
+
+    fn inspected(children: Vec<Value>) -> Value {
+        inspected_in(json!({}), children)
+    }
+
+    fn inspected_in(page_style: Value, children: Vec<Value>) -> Value {
+        inspect(&request(page_style, children), &Limits::default(), &InspectOptions::default())
+            .expect("an inspection")
+            .inspection
+    }
+
+    fn filler(height: f32) -> Value {
+        node("view", json!({ "style": { "height": height } }), vec![])
+    }
+
+    fn with(mut value: Value, properties: Value) -> Value {
+        for (key, property) in properties.as_object().expect("an object") {
+            value["properties"][key] = property.clone();
+        }
+        value
+    }
+
+    fn paragraph(words: usize) -> Value {
+        let words: Vec<String> = (0..words).map(|index| format!("w{index}")).collect();
+
+        node(
+            "text",
+            json!({ "style": { "fontSize": 10, "width": 60 } }),
+            vec![json!(words.join(" "))],
+        )
+    }
+
+    fn heading(keep: bool) -> Value {
+        node(
+            "text",
+            json!({ "keepWithNext": keep, "style": { "fontSize": 10 } }),
+            vec![json!("Heading")],
+        )
+    }
+
+    /// A paragraph of seven 200-point lines: three fit on a page.
+    fn tall_lines(style: Value) -> Value {
+        let mut properties = json!({ "style": { "fontSize": 100, "lineHeight": 2, "width": 150 } });
+        for (key, value) in style.as_object().expect("an object") {
+            properties["style"][key] = value.clone();
+        }
+        node("text", properties, vec![json!("aa bb cc dd ee ff gg")])
+    }
+
+    fn breaks(inspection: &Value) -> &Vec<Value> {
+        inspection["breaks"].as_array().expect("breaks")
+    }
+
+    /// The entry with this reason at this pointer, with its decision and `remaining` checked.
+    fn entry<'a>(
+        inspection: &'a Value,
+        reason: &str,
+        decision: &str,
+        pointer: &str,
+        remaining: f64,
+    ) -> &'a Value {
+        let found = breaks(inspection)
+            .iter()
+            .find(|entry| entry["reason"] == reason && entry["pointer"] == pointer)
+            .unwrap_or_else(|| panic!("no {reason} at {pointer} in {:#}", inspection["breaks"]));
+
+        assert_eq!(found["decision"], decision, "{found}");
+        let left = found["remaining"].as_f64().expect("remaining");
+        assert!((left - remaining).abs() <= 0.5, "remaining {left}, expected {remaining}: {found}");
+        assert!(found["needed"].as_f64().is_some(), "{found}");
+        assert!(found["page"].as_u64().is_some_and(|page| page >= 1), "{found}");
+        assert!(found["id"].as_u64().is_some(), "{found}");
+        found
+    }
+
+    fn pages(inspection: &Value) -> &Vec<Value> {
+        inspection["pages"].as_array().expect("pages")
+    }
+
+    const AT: &str = "/children/0/children/";
+
+    fn at(index: usize) -> String {
+        format!("{AT}{index}")
+    }
+
+    #[test]
+    fn forced_break() {
+        let broken = with(filler(50.0), json!({ "break": true }));
+        let inspection = inspected(vec![filler(100.0), broken]);
+        let found = entry(&inspection, "forced_break", "moved", &at(1), 692.0);
+
+        assert_eq!(found["page"], 1);
+        assert_eq!(found["needed"].as_f64(), Some(50.0));
+    }
+
+    #[test]
+    fn unsplittable() {
+        let whole = with(filler(100.0), json!({ "wrap": false }));
+        let inspection = inspected(vec![filler(700.0), whole]);
+
+        entry(&inspection, "unsplittable", "moved", &at(1), 92.0);
+    }
+
+    #[test]
+    fn keep_together() {
+        let group = node("view", json!({ "keepTogether": true }), vec![filler(50.0), filler(50.0)]);
+        let inspection = inspected(vec![filler(700.0), group]);
+        let found = entry(&inspection, "keep_together", "moved", &at(1), 92.0);
+
+        assert_eq!(found["needed"].as_f64(), Some(100.0));
+    }
+
+    #[test]
+    fn keep_with_next() {
+        // The heading fits at the bottom, 16 points above the end of the page; no line of the
+        // paragraph does, so the heading moves on with it.
+        let inspection = inspected(vec![filler(776.0), heading(true), paragraph(12)]);
+
+        entry(&inspection, "keep_with_next", "moved", &at(1), 16.0);
+        assert!(
+            !breaks(&inspection).iter().any(|entry| entry["pointer"] == at(2)),
+            "{:#}",
+            inspection["breaks"]
+        );
+    }
+
+    #[test]
+    fn row_kept_whole() {
+        let cell = |padding_top: f32, content: &str| {
+            node(
+                "view",
+                json!({ "style": { "flex": 1, "paddingTop": padding_top } }),
+                vec![node("text", json!({ "style": { "fontSize": 10 } }), vec![json!(content)])],
+            )
+        };
+        let row = node(
+            "view",
+            json!({ "style": { "flexDirection": "row" } }),
+            vec![cell(0.0, "LINE-0112"), cell(20.0, "$238.75")],
+        );
+        let inspection = inspected(vec![filler(767.0), row]);
+
+        entry(&inspection, "row_kept_whole", "moved", &at(1), 25.0);
+    }
+
+    #[test]
+    fn nothing_left_here() {
+        // Seven points are left: no line of the paragraph fits.
+        let inspection = inspected(vec![filler(785.0), paragraph(12)]);
+
+        entry(&inspection, "nothing_left_here", "moved", &at(1), 7.0);
+    }
+
+    #[test]
+    fn text_lines() {
+        let inspection = inspected(vec![filler(730.0), paragraph(60)]);
+        let found = entry(&inspection, "text_lines", "split", &at(1), 62.0);
+        let lines: Vec<u64> = super::report_boxes(&inspection)
+            .into_iter()
+            .filter(|(_, node)| node["pointer"] == at(1))
+            .map(|(_, node)| node["lines"].as_u64().expect("lines"))
+            .collect();
+
+        assert_eq!(lines.len(), 2, "{lines:?}");
+        assert_eq!(found["keptLines"].as_u64(), Some(lines[0]), "{found}");
+        assert_eq!(found["movedLines"].as_u64(), Some(lines[1]), "{found}");
+        assert_eq!(found["orphans"], 2);
+        assert_eq!(found["widows"], 2);
+        assert_eq!(found["page"], 1);
+    }
+
+    #[test]
+    fn view_children() {
+        let column = node("view", json!({}), vec![filler(50.0), filler(50.0)]);
+        let inspection = inspected(vec![filler(700.0), column]);
+        let found = entry(&inspection, "view_children", "split", &at(1), 92.0);
+
+        assert_eq!(found["needed"].as_f64(), Some(100.0));
+        // The cut passes through the column into its second child, 42 points below that
+        // child's top.
+        entry(&inspection, "view_children", "split", &format!("{}/children/1", at(1)), 42.0);
+    }
+
+    #[test]
+    fn break_inside() {
+        let attachment = with(filler(50.0), json!({ "break": true }));
+        let inspection = inspected(vec![node("view", json!({}), vec![filler(100.0), attachment])]);
+
+        entry(&inspection, "break_inside", "split", &at(0), 792.0);
+        entry(&inspection, "forced_break", "moved", &format!("{}/children/1", at(0)), 692.0);
+    }
+
+    #[test]
+    fn taller_than_page() {
+        let tall = with(filler(900.0), json!({ "wrap": false }));
+        let inspection = inspected(vec![tall, paragraph(3)]);
+        let found = entry(&inspection, "taller_than_page", "overflowed", &at(0), 792.0);
+
+        assert_eq!(found["needed"].as_f64(), Some(900.0));
+    }
+
+    #[test]
+    fn no_room_to_move() {
+        // The block's only child may not split and does not fit under the block's padding;
+        // nothing else flows on the page, so the block stays and overflows.
+        let block = node(
+            "view",
+            json!({ "style": { "paddingTop": 40 } }),
+            vec![with(filler(760.0), json!({ "wrap": false }))],
+        );
+        let inspection = inspected(vec![block]);
+
+        assert_eq!(pages(&inspection).len(), 1);
+        entry(&inspection, "no_room_to_move", "overflowed", &at(0), 792.0);
+    }
+
+    #[test]
+    fn keep_with_next_chain_too_tall() {
+        let chain: Vec<Value> = (0..80).map(|_| heading(true)).chain([paragraph(4)]).collect();
+        let inspection = inspected(chain);
+
+        entry(&inspection, "keep_with_next_chain_too_tall", "relaxed", &at(0), 792.0);
+    }
+
+    #[test]
+    fn orphans_widows() {
+        // Three lines fit; four must stay before a cut. Nothing else is on the page, so the rule
+        // is relaxed and the three lines stay.
+        let inspection = inspected(vec![tall_lines(json!({ "orphans": 4 }))]);
+        let relaxed = entry(&inspection, "orphans_widows", "relaxed", &at(0), 792.0);
+        let split = entry(&inspection, "text_lines", "split", &at(0), 792.0);
+
+        assert_eq!(relaxed["page"], 1);
+        assert_eq!(split["keptLines"], 3);
+        assert_eq!(split["orphans"], 4);
+    }
+
+    #[test]
+    fn no_below_cut_noise() {
+        let row = |index: usize| {
+            node(
+                "view",
+                json!({ "style": { "flexDirection": "row", "paddingVertical": 4 } }),
+                vec![
+                    node(
+                        "text",
+                        json!({ "style": { "flex": 3, "fontSize": 9 } }),
+                        vec![json!(format!("Item {index}"))],
+                    ),
+                    node(
+                        "text",
+                        json!({ "style": { "flex": 1, "fontSize": 9 } }),
+                        vec![json!(format!("${index}.00"))],
+                    ),
+                ],
+            )
+        };
+        let table = node("view", json!({}), (0..200).map(row).collect());
+        let inspection = inspected_in(json!({ "padding": 32 }), vec![table]);
+        let count = pages(&inspection).len();
+
+        assert!(count > 2, "{count} pages");
+        for page in 1..=count {
+            let on_page = breaks(&inspection).iter().filter(|entry| entry["page"] == page).count();
+
+            assert!(on_page < 5, "page {page}: {on_page} entries in {:#}", inspection["breaks"]);
+        }
+        assert!(!breaks(&inspection).is_empty());
+        assert_eq!(inspection["omittedBreaks"], 0);
+    }
+
+    #[test]
+    fn repeated_headers() {
+        let header = node("view", json!({ "fixed": true, "style": { "height": 20 } }), vec![]);
+        let footer = node(
+            "text",
+            json!({ "fixed": true, "style": { "position": "absolute", "bottom": 10, "left": 30, "fontSize": 8 } }),
+            vec![json!("Footer")],
+        );
+        let body: Vec<Value> = (0..5).map(|_| filler(300.0)).collect();
+        let children: Vec<Value> = [header].into_iter().chain(body).chain([footer]).collect();
+        let inspection = inspected(children);
+        let fixed = [at(0), at(6)];
+
+        assert!(pages(&inspection).len() >= 2);
+        for page in pages(&inspection) {
+            let repeated = page["repeated"].as_array().expect("repeated");
+
+            for pointer in &fixed {
+                assert!(repeated.contains(&json!(pointer)), "{pointer} not in {page:#}");
+            }
+            assert_eq!(repeated.len(), 2, "{repeated:?}");
+        }
+        for entry in breaks(&inspection) {
+            assert!(!fixed.contains(&entry["pointer"].as_str().unwrap().to_owned()), "{entry}");
+        }
+    }
+
+    #[test]
+    fn forced_break_first_child() {
+        // Pagination as it stands moves a first child with `break: true` on and leaves the first
+        // page empty; the report explains that page with the break instead of hiding it.
+        let first = with(paragraph(3), json!({ "break": true }));
+        let second = with(paragraph(3), json!({ "break": true }));
+        let inspection = inspected(vec![first, second]);
+        let forced: Vec<&Value> =
+            breaks(&inspection).iter().filter(|entry| entry["reason"] == "forced_break").collect();
+        let mut seen: Vec<(Value, Value, Value)> = breaks(&inspection)
+            .iter()
+            .map(|entry| (entry["page"].clone(), entry["pointer"].clone(), entry["reason"].clone()))
+            .collect();
+
+        seen.sort_by_key(|key| format!("{key:?}"));
+        seen.dedup();
+        assert_eq!(seen.len(), breaks(&inspection).len(), "{:#}", inspection["breaks"]);
+        // Each page but the last ends at a forced break, once.
+        assert_eq!(forced.len(), pages(&inspection).len() - 1, "{forced:?}");
+        assert_eq!(forced.iter().filter(|entry| entry["pointer"] == at(1)).count(), 1);
+        assert_eq!(forced.last().expect("a forced break")["pointer"], at(1));
+
+        // A page with only fixed nodes ends and lists them.
+        let header = node("view", json!({ "fixed": true, "style": { "height": 20 } }), vec![]);
+        let inspection = inspected(vec![header]);
+
+        assert_eq!(pages(&inspection).len(), 1);
+        assert_eq!(pages(&inspection)[0]["repeated"], json!([at(0)]));
+        assert_eq!(inspection["breaks"], json!([]));
+    }
+
+    #[test]
+    fn page_remaining() {
+        // A 400-point content area: 792 less 196 points of padding above and below.
+        let padded = json!({ "paddingTop": 196, "paddingBottom": 196 });
+        let inspection = inspected_in(padded.clone(), vec![filler(100.0)]);
+        let left = pages(&inspection)[0]["remaining"].as_f64().expect("remaining");
+
+        assert!((left - 300.0).abs() <= 0.5, "{left}");
+
+        let group = node("view", json!({ "keepTogether": true }), vec![filler(50.0), filler(50.0)]);
+        let inspection = inspected_in(padded, vec![filler(350.0), group]);
+        let moved = entry(&inspection, "keep_together", "moved", &at(1), 50.0);
+        let left = pages(&inspection)[0]["remaining"].as_f64().expect("remaining");
+
+        assert!((left - moved["remaining"].as_f64().unwrap()).abs() <= 0.5, "{left} vs {moved}");
+    }
+
+    #[test]
+    fn split_three_pages_entries() {
+        let inspection = inspected(vec![tall_lines(json!({}))]);
+
+        assert_eq!(pages(&inspection).len(), 3);
+        for page in 1..=2 {
+            let on_page: Vec<&Value> =
+                breaks(&inspection).iter().filter(|entry| entry["page"] == page).collect();
+
+            assert_eq!(on_page.len(), 1, "page {page}: {on_page:?}");
+            assert_eq!(on_page[0]["decision"], "split");
+            assert_eq!(on_page[0]["reason"], "text_lines");
+            assert_eq!(on_page[0]["pointer"], at(0));
+        }
+        assert!(!breaks(&inspection).iter().any(|entry| entry["page"] == 3));
+    }
+
+    #[test]
+    fn breaks_follow_the_page_range() {
+        let tall = tall_lines(json!({}));
+        let options = InspectOptions { pages: Some((2, 2)), ..InspectOptions::default() };
+        let inspection = inspect(&request(json!({}), vec![tall]), &Limits::default(), &options)
+            .expect("an inspection")
+            .inspection;
+
+        assert_eq!(breaks(&inspection).len(), 1, "{:#}", inspection["breaks"]);
+        assert_eq!(breaks(&inspection)[0]["page"], 2);
+    }
+}
+
+/// Every box of every page of a report, depth first, with its page number.
+fn report_boxes(inspection: &serde_json::Value) -> Vec<(usize, serde_json::Value)> {
+    fn walk(page: usize, node: &serde_json::Value, out: &mut Vec<(usize, serde_json::Value)>) {
+        out.push((page, node.clone()));
+        for child in node["children"].as_array().expect("children") {
+            walk(page, child, out);
+        }
+    }
+
+    let mut out = Vec::new();
+    for page in inspection["pages"].as_array().expect("pages") {
+        let number = page["number"].as_u64().expect("number") as usize;
+        for root in page["boxes"].as_array().expect("boxes") {
+            walk(number, root, &mut out);
+        }
+    }
+    out
+}

@@ -20,9 +20,14 @@
 //!   nodes ([`apply_plan`]): what stays moves onto the page, what follows keeps its place, and
 //!   nothing is copied except the nodes that repeat.
 //! - A paragraph is shaped once and broken once per width, whichever page it lands on.
+//!
+//! During an inspected render each plan also keeps a [`Note`] of why it decided what it did, and
+//! carrying the plan out reports the decision at the cut on each level, plus every rule relaxed
+//! and every node left to overflow. An ordinary render keeps no notes.
 
 use std::collections::VecDeque;
 
+use crate::inspect::{BreakEntry, Decision, Reason};
 use crate::layout::engine::{Reach, layout_page, layout_remaining};
 use crate::layout::style::{BOTTOM, BOTTOM_LEFT, BOTTOM_RIGHT, Length, TOP, TOP_LEFT, TOP_RIGHT};
 use crate::layout::tree::{Kind, Node, PageSource};
@@ -51,6 +56,17 @@ enum Cut {
     View { available: f32, plan: Plan },
 }
 
+/// Why a plan decided the fate of one child, kept only during an inspected render.
+#[derive(Clone, Copy)]
+struct Note {
+    reason: Reason,
+    /// Points from the top of the child to the cut.
+    remaining: f32,
+    needed: f32,
+    /// For text: the lines that stay and the lines that move on.
+    lines: Option<(usize, usize)>,
+}
+
 /// The cut of one list of children: a fate for each child up to where the cut was decided.
 /// Every later child moves on as it is.
 #[derive(Default)]
@@ -58,9 +74,35 @@ struct Plan {
     fates: Vec<Fate>,
     /// Indices of later `fixed` children whose copies also stay on this page.
     repeated_after: Vec<usize>,
+    /// Whether to keep notes: only while an inspected render runs.
+    explains: bool,
+    /// The reasons behind the fates, by child index. Empty unless `explains`.
+    notes: Vec<(usize, Note)>,
 }
 
 impl Plan {
+    fn new() -> Self {
+        Plan { explains: crate::inspect::is_on(), ..Plan::default() }
+    }
+
+    /// Notes why the child at `index` met its fate, `remaining` points above the cut.
+    fn note(&mut self, index: usize, reason: Reason, remaining: f32, needed: f32) {
+        self.note_lines(index, reason, remaining, needed, None);
+    }
+
+    fn note_lines(
+        &mut self,
+        index: usize,
+        reason: Reason,
+        remaining: f32,
+        needed: f32,
+        lines: Option<(usize, usize)>,
+    ) {
+        if self.explains {
+            self.notes.push((index, Note { reason, remaining: remaining.max(0.0), needed, lines }));
+        }
+    }
+
     /// Whether nothing of the list stays on this page.
     fn keeps_nothing(&self) -> bool {
         self.repeated_after.is_empty()
@@ -77,10 +119,11 @@ fn line_top(node: &Node, index: usize) -> f32 {
     }
 }
 
-/// The number of lines that stay on the current page. `can_move` says whether anything else
-/// flows on this page before the text: when nothing does, a paragraph whose rules leave no cut
-/// point is cut where the page ends instead of moving on to an identical page.
-fn line_break(node: &Node, height: f32, can_move: bool) -> usize {
+/// The number of lines that stay on the current page, and whether `orphans` and `widows` were
+/// relaxed to find them. `can_move` says whether anything else flows on this page before the
+/// text: when nothing does, a paragraph whose rules leave no cut point is cut where the page ends
+/// instead of moving on to an identical page.
+fn line_break(node: &Node, height: f32, can_move: bool) -> (usize, bool) {
     let count = node.lines.len();
     let available = height - node.frame.top;
     let orphans = node.style.orphans.map_or(DEFAULT_ORPHANS, usize::from);
@@ -91,11 +134,11 @@ fn line_break(node: &Node, height: f32, can_move: bool) -> usize {
         .unwrap_or(count);
 
     if sliced == 0 || sliced == count {
-        sliced
+        (sliced, false)
     } else if sliced < orphans || count < orphans + widows {
-        if can_move { 0 } else { sliced }
+        if can_move { (0, false) } else { (sliced, true) }
     } else {
-        sliced.min(count - widows)
+        (sliced.min(count - widows), false)
     }
 }
 
@@ -189,9 +232,14 @@ fn should_break(child: &Node, height: f32) -> bool {
     child.page_break || (height < bottom && !child.wrap)
 }
 
-fn plan_split(child: &Node, height: f32, content_area: f32, preceding_flow: bool) -> Cut {
+/// The cut inside a child, and whether text relaxed `orphans` and `widows` to find it.
+fn plan_split(child: &Node, height: f32, content_area: f32, preceding_flow: bool) -> (Cut, bool) {
     match child.kind {
-        Kind::Text => Cut::Text { kept: line_break(child, height, preceding_flow) },
+        Kind::Text => {
+            let (kept, relaxed) = line_break(child, height, preceding_flow);
+
+            (Cut::Text { kept }, relaxed)
+        }
         _ => {
             let available = height - child.frame.top;
             let plan = plan_cut(
@@ -202,7 +250,7 @@ fn plan_split(child: &Node, height: f32, content_area: f32, preceding_flow: bool
                 preceding_flow,
             );
 
-            Cut::View { available, plan }
+            (Cut::View { available, plan }, false)
         }
     }
 }
@@ -219,7 +267,7 @@ fn plan_cut(
 ) -> Plan {
     let mut plan = plan_fits(height, content_area, nodes, window_end, preceding_flow);
 
-    keep_with_next(&mut plan, nodes, content_area, preceding_flow);
+    keep_with_next(&mut plan, nodes, height, content_area, preceding_flow);
 
     plan
 }
@@ -244,6 +292,7 @@ fn keeps_with_next(node: &Node) -> bool {
 fn keep_with_next(
     plan: &mut Plan,
     nodes: &VecDeque<Node>,
+    height: f32,
     content_area: f32,
     preceding_flow: bool,
 ) {
@@ -283,8 +332,11 @@ fn keep_with_next(
     }
 
     let chain_height: f32 = (first..cut).map(|index| nodes[index].frame.height).sum();
+    let remaining = height - nodes[first].frame.top;
 
     if (earlier.is_none() && !preceding_flow) || chain_height > content_area {
+        plan.note(first, Reason::KeepWithNextChainTooTall, remaining, chain_height);
+
         return;
     }
 
@@ -293,6 +345,15 @@ fn keep_with_next(
             plan.fates[index] = Fate::MovesOn { rearmed: false };
         }
     }
+
+    // The chain's move replaces the decisions it overrides.
+    plan.notes.retain(|(index, note)| *index < first || is_exception(note.reason));
+    plan.note(first, Reason::KeepWithNext, remaining, chain_height);
+}
+
+/// Whether a reason is reported wherever it occurs, not only at the cut.
+fn is_exception(reason: Reason) -> bool {
+    matches!(reason.decision(), Decision::Relaxed | Decision::Overflowed)
 }
 
 /// The cut of a column by the size of its children and their own rules, before `keepWithNext`.
@@ -304,7 +365,7 @@ fn plan_fits(
     preceding_flow: bool,
 ) -> Plan {
     let end = window_end.min(nodes.len());
-    let mut plan = Plan::default();
+    let mut plan = Plan::new();
 
     let repeated_from = |start: usize| -> Vec<usize> {
         (start..end).filter(|index| nodes[*index].is_fixed()).collect()
@@ -314,10 +375,13 @@ fn plan_fits(
     // tall for any page keeps only those written before it, as in the written order.
     let is_overlay = |node: &Node| node.is_fixed() && node.style.absolute;
     let mut page_has_flow = false;
+    // Whether a child was already cut: the children below it move on because of that cut.
+    let mut cut_above = false;
 
     for (index, child) in nodes.iter().enumerate().take(end) {
         let top = child.frame.top;
         let node_height = child.frame.height;
+        let remaining = height - top;
 
         if child.is_fixed() {
             plan.fates.push(Fate::Repeats);
@@ -326,6 +390,9 @@ fn plan_fits(
         }
 
         if height <= top {
+            if !cut_above {
+                plan.note(index, Reason::NothingLeftHere, remaining, node_height);
+            }
             plan.fates.push(Fate::MovesOn { rearmed: false });
 
             continue;
@@ -334,6 +401,7 @@ fn plan_fits(
         if node_height > content_area && !child.wrap {
             // It can neither be cut nor fit on any page: it stays and overflows. Only the
             // repeated nodes written before it are on this page.
+            plan.note(index, Reason::TallerThanPage, remaining, node_height);
             plan.fates.push(Fate::Stays);
 
             for (fate, overlay) in plan.fates.iter_mut().zip(nodes) {
@@ -346,6 +414,9 @@ fn plan_fits(
         }
 
         if should_break(child, height) {
+            let reason = if child.page_break { Reason::ForcedBreak } else { Reason::Unsplittable };
+
+            plan.note(index, reason, remaining, node_height);
             plan.fates.push(Fate::MovesOn { rearmed: true });
             plan.repeated_after = repeated_from(index + 1);
 
@@ -355,11 +426,12 @@ fn plan_fits(
         if height + SAFETY_THRESHOLD < top + node_height {
             let can_move = preceding_flow || page_has_flow;
             if child.keep_together && node_height <= content_area + SAFETY_THRESHOLD && can_move {
+                plan.note(index, Reason::KeepTogether, remaining, node_height);
                 plan.fates.push(Fate::MovesOn { rearmed: false });
                 plan.repeated_after = repeated_from(index + 1);
                 return plan;
             }
-            let cut = plan_split(child, height, content_area, can_move);
+            let (cut, relaxed) = plan_split(child, height, content_area, can_move);
 
             // A cut that keeps nothing here moves the node whole: a text cut above its first
             // line, or a view whose children all move on. Cutting it would leave an empty
@@ -375,24 +447,48 @@ fn plan_fits(
                 // A node that would leave nothing of itself here stays and overflows when nothing
                 // else flows on this page: moving it on would give the same page again, because
                 // the repeated nodes come along.
-                let fate =
-                    if !can_move && !torn { Fate::Stays } else { Fate::MovesOn { rearmed: false } };
+                let (fate, reason) = if !can_move && !torn {
+                    (Fate::Stays, Reason::NoRoomToMove)
+                } else if torn {
+                    (Fate::MovesOn { rearmed: false }, Reason::RowKeptWhole)
+                } else {
+                    (Fate::MovesOn { rearmed: false }, Reason::NothingLeftHere)
+                };
 
+                plan.note(index, reason, remaining, node_height);
                 plan.fates.push(fate);
                 plan.repeated_after = repeated_from(index + 1);
 
                 return plan;
             }
 
+            match &cut {
+                Cut::Text { kept } => {
+                    let lines = Some((*kept, child.lines.len() - kept));
+
+                    plan.note_lines(index, Reason::TextLines, remaining, node_height, lines);
+                    if relaxed {
+                        plan.note_lines(
+                            index,
+                            Reason::OrphansWidows,
+                            remaining,
+                            node_height,
+                            lines,
+                        );
+                    }
+                }
+                Cut::View { .. } => plan.note(index, Reason::ViewChildren, remaining, node_height),
+            }
             plan.fates.push(Fate::Cut(cut));
             page_has_flow = true;
+            cut_above = true;
 
             continue;
         }
 
         // A node that fits may still hold a forced break: its own plan finds the cut there.
         if child.breaks_inside && child.kind == Kind::View {
-            let cut = plan_split(child, height, content_area, preceding_flow || page_has_flow);
+            let (cut, _) = plan_split(child, height, content_area, preceding_flow || page_has_flow);
             let cut_inside = matches!(&cut, Cut::View { plan, .. }
                 if plan.fates.len() < child.children.len().min(child.window_end)
                     || !plan.repeated_after.is_empty()
@@ -400,12 +496,14 @@ fn plan_fits(
 
             if cut_inside {
                 let emptied = matches!(&cut, Cut::View { plan, .. } if plan.keeps_nothing());
-
-                plan.fates.push(if emptied && (preceding_flow || page_has_flow) {
-                    Fate::MovesOn { rearmed: false }
+                let (fate, reason) = if emptied && (preceding_flow || page_has_flow) {
+                    (Fate::MovesOn { rearmed: false }, Reason::NothingLeftHere)
                 } else {
-                    Fate::Cut(cut)
-                });
+                    (Fate::Cut(cut), Reason::BreakInside)
+                };
+
+                plan.note(index, reason, remaining, node_height);
+                plan.fates.push(fate);
                 plan.repeated_after = repeated_from(index + 1);
 
                 return plan;
@@ -467,8 +565,44 @@ fn cut_view(mut node: Node, available: f32, plan: Plan) -> (Node, Node) {
     (staying, node)
 }
 
+/// Reports the decisions of a plan on one level: the first child that does not stay whole, and
+/// every relaxed rule and overflowing child. The children below the cut move on only because
+/// the cut is above them, and the `fixed` ones repeat; neither is a decision.
+fn explain(plan: &Plan, nodes: &VecDeque<Node>) {
+    let first =
+        plan.fates.iter().zip(nodes).position(|(fate, node)| {
+            !matches!(fate, Fate::Stays | Fate::Repeats) && !node.is_fixed()
+        });
+    let rule = |rule: Option<u16>, default: usize| rule.map_or(default, usize::from);
+
+    for (index, note) in &plan.notes {
+        if Some(*index) != first && !is_exception(note.reason) {
+            continue;
+        }
+
+        let Some(node) = nodes.get(*index) else { continue };
+
+        crate::inspect::note_break(BreakEntry {
+            page: 0,
+            id: node.id,
+            decision: note.reason.decision(),
+            reason: note.reason,
+            remaining: note.remaining,
+            needed: note.needed,
+            kept_lines: note.lines.map(|(kept, _)| kept),
+            moved_lines: note.lines.map(|(_, moved)| moved),
+            orphans: note.lines.map(|_| rule(node.style.orphans, DEFAULT_ORPHANS)),
+            widows: note.lines.map(|_| rule(node.style.widows, DEFAULT_WIDOWS)),
+        });
+    }
+}
+
 /// Divides a list of children as planned: what stays, and what the next page starts with.
 fn apply_plan(mut rest: VecDeque<Node>, plan: Plan) -> (VecDeque<Node>, VecDeque<Node>) {
+    if !plan.notes.is_empty() {
+        explain(&plan, &rest);
+    }
+
     let decided = plan.fates.len();
     let mut staying = VecDeque::new();
     let mut moving = Vec::new();
@@ -588,6 +722,10 @@ fn paginate_untimed(
         }
 
         let page_number = first_page_number + pages.len();
+
+        if crate::inspect::is_on() {
+            crate::inspect::set_page(page_number);
+        }
 
         if !page.wrap {
             page.resolve_page_numbers(page_number, page_number, false);

@@ -1,5 +1,5 @@
-//! Records what an inspected render did: how long each phase took, which fonts it used, and
-//! later its page breaks; `report` turns that and the laid-out pages into the report. The
+//! Records what an inspected render did: how long each phase took, which fonts it used, and why
+//! each page broke where it did; `report` turns that and the laid-out pages into the report. The
 //! recorder is thread-local and off unless [`record`] is running, so an ordinary render pays one
 //! flag check per span and its output does not change.
 
@@ -68,10 +68,115 @@ pub struct FontUse {
     pub source: FontSource,
 }
 
-/// One page break and the reason for it. Task 3 adds its fields.
-#[allow(dead_code)]
-#[derive(Clone, Debug, Default, PartialEq)]
-pub(crate) struct BreakEntry {}
+/// What pagination did with a node at a page break.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Decision {
+    /// The node moved on to the next page whole.
+    Moved,
+    /// Part of the node stays and the rest moves on.
+    Split,
+    /// The node stays although it does not fit.
+    Overflowed,
+    /// A rule left no cut point, so pagination set it aside for this page.
+    Relaxed,
+}
+
+impl Decision {
+    /// The name the report gives the decision.
+    pub(crate) fn name(self) -> &'static str {
+        match self {
+            Decision::Moved => "moved",
+            Decision::Split => "split",
+            Decision::Overflowed => "overflowed",
+            Decision::Relaxed => "relaxed",
+        }
+    }
+}
+
+/// Why pagination decided what it did at a page break. Each reason belongs to one decision.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Reason {
+    /// The node has `break: true`.
+    ForcedBreak,
+    /// The node has `wrap: false` and does not fit.
+    Unsplittable,
+    /// The node has `keepTogether` and fits an empty page.
+    KeepTogether,
+    /// A `keepWithNext` chain moved on with the node it keeps with.
+    KeepWithNext,
+    /// Cutting the row would leave a cell's content on each page.
+    RowKeptWhole,
+    /// The cut keeps nothing of the node on this page.
+    NothingLeftHere,
+    /// Some lines of the text stay.
+    TextLines,
+    /// Some children of the view stay.
+    ViewChildren,
+    /// A child of the node starts a new page with `break: true`.
+    BreakInside,
+    /// The node has `wrap: false` and is taller than the content area.
+    TallerThanPage,
+    /// Nothing of the node fits, and nothing else flows on the page to make room.
+    NoRoomToMove,
+    /// A `keepWithNext` chain is taller than the content area or starts the page.
+    KeepWithNextChainTooTall,
+    /// `orphans` or `widows` left no cut point on an otherwise empty page.
+    OrphansWidows,
+}
+
+impl Reason {
+    /// The name the report gives the reason.
+    pub(crate) fn name(self) -> &'static str {
+        match self {
+            Reason::ForcedBreak => "forced_break",
+            Reason::Unsplittable => "unsplittable",
+            Reason::KeepTogether => "keep_together",
+            Reason::KeepWithNext => "keep_with_next",
+            Reason::RowKeptWhole => "row_kept_whole",
+            Reason::NothingLeftHere => "nothing_left_here",
+            Reason::TextLines => "text_lines",
+            Reason::ViewChildren => "view_children",
+            Reason::BreakInside => "break_inside",
+            Reason::TallerThanPage => "taller_than_page",
+            Reason::NoRoomToMove => "no_room_to_move",
+            Reason::KeepWithNextChainTooTall => "keep_with_next_chain_too_tall",
+            Reason::OrphansWidows => "orphans_widows",
+        }
+    }
+
+    pub(crate) fn decision(self) -> Decision {
+        match self {
+            Reason::ForcedBreak
+            | Reason::Unsplittable
+            | Reason::KeepTogether
+            | Reason::KeepWithNext
+            | Reason::RowKeptWhole
+            | Reason::NothingLeftHere => Decision::Moved,
+            Reason::TextLines | Reason::ViewChildren | Reason::BreakInside => Decision::Split,
+            Reason::TallerThanPage | Reason::NoRoomToMove => Decision::Overflowed,
+            Reason::KeepWithNextChainTooTall | Reason::OrphansWidows => Decision::Relaxed,
+        }
+    }
+}
+
+/// One decision pagination made at a page break.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct BreakEntry {
+    /// The page the break ends, numbered from 1.
+    pub page: usize,
+    pub id: u32,
+    pub decision: Decision,
+    pub reason: Reason,
+    /// Points from the top of the node to the cut.
+    pub remaining: f32,
+    /// The height of the node, or of the `keepWithNext` chain.
+    pub needed: f32,
+    /// For text: the lines that stay, the lines that move on, and the rules in effect.
+    pub kept_lines: Option<usize>,
+    pub moved_lines: Option<usize>,
+    pub orphans: Option<usize>,
+    pub widows: Option<usize>,
+}
 
 /// Everything an inspected render recorded.
 #[derive(Clone, Debug, Default)]
@@ -82,11 +187,8 @@ pub(crate) struct Recording {
     pub total_ms: f64,
     /// Each face shaping chose, once, in the order first used.
     pub fonts: Vec<FontUse>,
-    #[allow(dead_code)]
+    /// Each page break decision, in the order pagination made them.
     pub breaks: Vec<BreakEntry>,
-    /// Repeated nodes as (page, node id).
-    #[allow(dead_code)]
-    pub repeated: Vec<(usize, u32)>,
 }
 
 struct Frame {
@@ -102,7 +204,8 @@ struct State {
     totals: Vec<(Phase, f64)>,
     fonts: Vec<FontUse>,
     breaks: Vec<BreakEntry>,
-    repeated: Vec<(usize, u32)>,
+    /// The page pagination is deciding the end of.
+    page: usize,
 }
 
 thread_local! {
@@ -161,6 +264,19 @@ pub(crate) fn note_font(family: &str, weight: f32, italic: bool, source: FontSou
     });
 }
 
+/// Sets the page whose end the next break decisions belong to. Callers check [`is_on`] first.
+pub(crate) fn set_page(page: usize) {
+    STATE.with_borrow_mut(|state| state.page = page);
+}
+
+/// Records a break decision on the current page. Callers check [`is_on`] first.
+pub(crate) fn note_break(mut entry: BreakEntry) {
+    STATE.with_borrow_mut(|state| {
+        entry.page = state.page;
+        state.breaks.push(entry);
+    });
+}
+
 /// Switches the recorder on for `work` and off again when it returns or unwinds. A nested call is
 /// a programming error: in release builds it runs `work` and returns an empty `Recording`, while
 /// the outer call keeps recording. A panic caught inside `work` leaves the span accounting
@@ -190,13 +306,7 @@ pub(crate) fn record<T>(work: impl FnOnce() -> T) -> (T, Recording) {
     let mut phases = state.totals;
     phases.sort_by_key(|(phase, _)| *phase);
 
-    let recording = Recording {
-        phases,
-        total_ms,
-        fonts: state.fonts,
-        breaks: state.breaks,
-        repeated: state.repeated,
-    };
+    let recording = Recording { phases, total_ms, fonts: state.fonts, breaks: state.breaks };
 
     (result, recording)
 }
