@@ -130,6 +130,67 @@ dev preview and the VS Code extension keep working unchanged. The schema is
   inspect the pages on screen of a 200-page batch without truncation. Timings, fonts and
   diagnostics always cover the whole render.
 
+#### Settled shape (version 1)
+
+The shape above was the first draft. Before anything shipped it was settled as follows, still as
+`version: 1`, and the schema, the TS types and the goldens follow it:
+
+- **Empty values are left out.** A box has no `margin`, `border` or `padding` when all four sides
+  are 0, no `style` when no property differs from its default, and no `children` when it has none.
+  The defaults are `[0, 0, 0, 0]`, `{}` and `[]`.
+- **Style table.** The top-level `styles` lists each distinct non-default style once. A box's
+  `style` is an index into it.
+- **Node table.** The top-level `nodes` maps each node the report names to
+  `{"pointer": "...", "line"?: n, "tag"?: "..."}`, `line` and `tag` for HTML input only. Boxes and
+  breaks keep `id` and drop `pointer`, `repeated` lists ids, and the `sources` map is gone. `nodes`
+  is an object keyed by the id written as a decimal string, not an array indexed by id: with a page
+  range or the box cap the ids a report names are sparse, and an array would carry a `null` for
+  every id it skips (in JavaScript `nodes[id]` reads both alike).
+- **Whole numbers are integers** everywhere in the report: `40`, not `40.0`.
+- **Style sides the geometry shows are left out.** `style.margin`, `style.padding` and
+  `style.borderWidth` are omitted when they equal the box's resolved `margin`, `padding` and
+  `border`, and kept when a side is declared as a percentage or `auto`.
+- **Diagnostics** are the HTML compiler's first (HTML input only), then the checker's, in every
+  entry point. The 50 cap and `omittedDiagnostics` cover the checker's findings only.
+- **Timings** gain a `check` phase, the layout checker's pass, between `pagination` and `paint`.
+
+```json
+{
+  "inspection": {
+    "version": 1,
+    "pages": [{
+      "number": 1, "width": 595.28, "height": 841.89, "remaining": 112.4,
+      "repeated": [2],
+      "boxes": [{
+        "id": 7, "kind": "view", "part": {"index": 0, "count": 2},
+        "x": 40, "y": 120.5, "width": 515.28, "height": 600,
+        "margin": [0, 0, 12, 0], "border": [1, 1, 1, 1], "padding": [8, 8, 8, 8],
+        "style": 0,
+        "children": [{"id": 8, "kind": "text", "x": 49, "y": 129.5, "width": 497.28,
+                      "height": 12, "style": 1, "lines": 1}]
+      }]
+    }],
+    "breaks": [{
+      "page": 1, "id": 7, "decision": "split", "reason": "view_children",
+      "remaining": 112.4, "needed": 140
+    }],
+    "fonts": [{"family": "Inter", "weight": 400, "style": "normal", "source": "request"}],
+    "diagnostics": [],
+    "timings": {"totalMs": 41.2, "phases": [{"name": "layout", "ms": 12.1}, {"name": "check", "ms": 1.3}]},
+    "styles": [
+      {"display": "flex", "flexDirection": "column", "fontFamily": "Inter", "fontSize": 10},
+      {"fontFamily": "Inter", "fontSize": 10}
+    ],
+    "nodes": {
+      "2": {"pointer": "/children/0/children/0", "line": 12, "tag": "header"},
+      "7": {"pointer": "/children/0/children/3", "line": 42, "tag": "section"},
+      "8": {"pointer": "/children/0/children/3/children/0", "line": 43, "tag": "p"}
+    },
+    "omittedBoxes": 0, "omittedBreaks": 0, "omittedDiagnostics": 0
+  }
+}
+```
+
 ### Pagination reasons
 
 Each pagination reason is a fixed code at a decision point that `layout/paginate.rs` already has.

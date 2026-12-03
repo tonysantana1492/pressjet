@@ -102,7 +102,7 @@ used. The JSON report (`--json-report`) also lists every box on its page. It ren
 
 ```sh
 pressjet inspect invoice.html                    # sections of short lines
-pressjet inspect invoice.html --pages 2-3        # only the breaks of pages 2 and 3
+pressjet inspect invoice.html --pages 2-3        # only pages 2 and 3 and their breaks
 pressjet inspect invoice.html --json-report      # the whole report as JSON
 pressjet inspect invoice.html -o invoice.pdf     # also write the PDF
 pressjet inspect template.json --data data.json  # a template expanded with data
@@ -113,7 +113,7 @@ pressjet inspect template.json --data data.json  # a template expanded with data
 | `--html [--css <file>]` | Read the file as HTML (the default for `.html` and `.htm`), with an optional stylesheet. |
 | `--json` | Read the file as a JSON document (the default for any other extension). |
 | `--data <file>` | Read the file as a template and expand it with this JSON data. It takes no `--html`, `--json` or `--css`. |
-| `--pages <from>-<to>` | Limit the report to these pages, such as `2-4` or `3`: the boxes in the JSON report, and the breaks in the text. Timings, fonts and diagnostics always cover the whole render. |
+| `--pages <from>-<to>` | Limit the report to these pages, such as `2-4` or `3`: the pages, their boxes and their breaks, both in the text (the Pages and Breaks sections) and in the JSON report (`pages` and `breaks`). Timings, fonts and diagnostics always cover the whole render. |
 | `--json-report` | Print the report as JSON, in the format of [spec/inspection.schema.json](../spec/inspection.schema.json), instead of text. |
 | `-o`, `--output <file>` | Also write the PDF. |
 
@@ -124,7 +124,9 @@ The readable output has five sections:
   the room it had. For HTML the line of the element is added.
 - **Timings:** the phases of the render in milliseconds, then the total.
 - **Fonts:** each face used, once, and where it came from.
-- **Diagnostics:** the findings of `pressjet check`, with the compiler's first for HTML.
+- **Diagnostics:** for HTML the compiler's diagnostics first, then the findings of
+  `pressjet check`. The checker's findings stop at 50, as in `check`; the compiler's are not
+  counted against that cap.
 
 The command exits `0`, or `1` when the diagnostics contain an error, or `2` when the file cannot be
 read or rendered. The report is printed with exit `0` or `1`.
@@ -134,10 +136,16 @@ Notes on reading the numbers:
 - Timings are wall clock and vary between runs. Compare several runs, not one.
 - The `images` phase covers reading and admitting images. Pixel decoding done while the PDF is
   written counts under `paint`.
-- The checker pass counts only in `totalMs`; it has no phase of its own.
+- The layout checker's pass is the `check` phase, between `pagination` and `paint`.
 - A break entry's `remaining` is the room at the node's own nesting level, not on the page.
-- For HTML, `sources` lines are the line where the parser finished reading the start tag, so a tag
-  split over several lines maps to its last line.
+- For HTML, the `line` of a node is the line where the parser finished reading the start tag, so a
+  tag split over several lines maps to its last line.
+
+In the JSON report, a box names its node by `id` and its style by an index: `nodes[id]` holds the
+node's JSON Pointer (and for HTML the `line` and `tag` of its element), and `styles[style]` its
+style. Breaks and each page's `repeated` name nodes by id too. A box leaves out what is empty:
+`margin`, `border` and `padding` when all four sides are 0, `style` when nothing differs from the
+defaults and `children` when it has none. Whole numbers are written without a fraction.
 
 `pressjet dev` serves the same report as JSON at `/<token>/inspection/<revision>` for the revision
 it is previewing. In the browser SDK, `renderHtml` and `renderDocument` return it as `inspection`
