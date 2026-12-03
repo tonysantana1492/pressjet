@@ -131,3 +131,17 @@ fn redaction_refuses_an_encrypted_input() {
         Some(RedactionError::InvalidPdf)
     );
 }
+
+#[test]
+fn overlay_refuses_an_encrypted_input() {
+    let limits = Limits::default();
+    let text = json!({ "type": "text", "properties": {}, "children": ["VOIDED"] });
+    let marks = json!([{ "pages": "all", "width": 200, "height": 60, "content": text }]);
+    let overlay = |pdf: &[u8]| {
+        crate::overlay_pdf(pdf, Some(&marks), &limits, |layout| {
+            crate::generate(Some(layout), None, &limits)
+        })
+    };
+    assert!(overlay(PLAIN).is_ok());
+    assert_eq!(overlay(ENCRYPTED), encrypted());
+}

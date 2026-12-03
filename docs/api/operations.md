@@ -35,8 +35,8 @@ This example is for small files. Use an SDK for production uploads and check the
 `POST /v1/overlay` draws marks over the pages of an existing unsigned PDF, such as a signature
 image in its box, a stamp, or a "VOIDED" or "DRAFT" watermark. The pages keep their own content;
 each mark is drawn over it as an artifact, so a tagged PDF keeps its structure. Like `/v1/merge`,
-it returns HTTP 422 with code `invalid_document` for a signed PDF or one with a permissions
-dictionary. Overlay first, then sign. Scoped API keys need the `overlay` permission.
+it returns HTTP 422 with code `invalid_document` for a signed PDF, an encrypted one, or one with
+a permissions dictionary. Overlay first, then sign. Scoped API keys need the `overlay` permission.
 
 Each mark has:
 
