@@ -194,7 +194,7 @@
             These are 21 measured requests per build and input for the 500-item
             invoice. The download includes 1- and 100-item invoices as well.
           </p>
-          <div style="overflow-x:auto"><table>
+          <div class="table-scroll" tabindex="0" role="region" aria-label="Previous and current build invoice results"><table>
             <thead><tr><th>Items</th><th>Build and input</th><th>Pages</th><th>Median HTTP (ms)</th><th>p95 HTTP (ms)</th><th>Median CPU (ms)</th><th>Sampled peak RAM (MiB)</th><th>PDF (KiB)</th></tr></thead>
             <tbody id="pressjet-build-rerun">
               <tr><td>500</td><td>Previous JSON</td><td>17</td><td>51.56</td><td>67.32</td><td>50.84</td><td>22.1</td><td>63.3</td></tr>
@@ -211,7 +211,7 @@
             reserved for small jobs after 115 ms in the queue. Every round rendered
             84 invoices and twelve 47-page leases. Both builds produced the same PDFs.
           </p>
-          <div style="overflow-x:auto"><table>
+          <div class="table-scroll" tabindex="0" role="region" aria-label="Concurrent invoice and lease results"><table>
             <thead><tr><th scope="col">Metric</th><th scope="col">Previous build</th><th scope="col">Current build</th></tr></thead>
             <tbody>
               <tr><th scope="row">PDFs/s</th><td>64.7</td><td>80.5</td></tr>
@@ -227,7 +227,7 @@
         <article class="panel migration" id="forme">
           <h3>PressJet and Forme on the same HTML invoice</h3>
           <p class="small">All three deployments received identical HTML in rotating order. All three printed every item, amount, total and page footer. Their font defaults and pagination produced different page counts and file sizes.</p>
-          <div style="overflow-x:auto"><table>
+          <div class="table-scroll" tabindex="0" role="region" aria-label="PressJet and Forme invoice results"><table>
             <thead><tr><th>Items</th><th>Renderer</th><th>Pages</th><th>Median HTTP (ms)</th><th>p95 HTTP (ms)</th><th>Median CPU (ms)</th><th>Median peak RAM (MiB)</th><th>PDF (KiB)</th></tr></thead>
             <tbody id="forme-measurements">
               <tr><td>1</td><td>Pressjet native</td><td>1</td><td>4.93</td><td>9.92</td><td>3.05</td><td>25.7</td><td>26.5</td></tr>
@@ -246,7 +246,7 @@
           <details>
             <summary>Compare the same typeface and page breaks</summary>
             <p class="small">A second invoice specifies 20 items per page and sends the same Archivo TrueType file to each renderer. Every PDF was checked for embedded Archivo, the items on each page, accents, currency symbols, amounts and page labels.</p>
-            <div style="overflow-x:auto"><table>
+            <div class="table-scroll" tabindex="0" role="region" aria-label="Matched typeface and pagination results"><table>
               <thead><tr><th>Items</th><th>Renderer</th><th>Pages</th><th>Median HTTP (ms)</th><th>p95 HTTP (ms)</th><th>Median CPU (ms)</th><th>Median peak RAM (MiB)</th><th>PDF (KiB)</th></tr></thead>
               <tbody id="forme-matched">
               <tr><td>1</td><td>Pressjet native</td><td>1</td><td>2.01</td><td>2.17</td><td>1.60</td><td>25.9</td><td>6.0</td></tr>
@@ -278,7 +278,7 @@
           <details>
             <summary>November 29 worker and queue experiments</summary>
             <p class="small">Eight concurrent clients shared one pinned CPU and 1 GiB. Each round rendered 84 invoices and 12 leases of 47 pages. Each request had a distinct job key and every PDF matched its validated reference. Values are medians across six rounds per configuration for worker count and reservation, and twelve for paragraph reuse. Compare rows within each experiment.</p>
-            <div style="overflow-x:auto"><table>
+            <div class="table-scroll" tabindex="0" role="region" aria-label="Worker and queue experiment results"><table>
               <thead><tr><th>Experiment</th><th>Configuration</th><th>PDFs/s</th><th>Invoice p95 (ms)</th><th>Invoice queue p95 (ms)</th><th>Lease p95 (ms)</th><th>CPU per PDF (ms)</th><th>Peak RAM (MiB)</th></tr></thead>
               <tbody id="pressjet-mixed">
               <tr><td>Worker count</td><td>1 shared</td><td>44.4</td><td>230.2</td><td>224.2</td><td>334.9</td><td>22.7</td><td>22.3</td></tr>
@@ -294,7 +294,7 @@
             <a href="../assets/pressjet-mixed.jsonl" download>Download load measurements ↓</a>
             <h4>Can invoices stay below 150 ms in every round?</h4>
             <p class="small">Each trial alternated the previous one-worker server with the candidate. Both rendered the same PDFs under a 1 GiB limit. The CPU column gives each container's CPU quota. Worker wait is the age at which small documents become eligible for the extra worker. A value of zero uses the regular queue.</p>
-            <div style="overflow-x:auto"><table>
+            <div class="table-scroll" tabindex="0" role="region" aria-label="Invoice latency by round"><table>
               <thead><tr><th>Trial</th><th>Version</th><th>CPUs</th><th>Workers</th><th>Worker wait (ms)</th><th>Rounds below 150 ms</th><th>Invoice p95, median (ms)</th><th>Invoice p95, worst (ms)</th><th>Lease p95, median (ms)</th><th>PDFs/s</th><th>Peak RAM (MiB)</th></tr></thead>
               <tbody id="pressjet-tail">
               <tr><td>100 ms wait</td><td>baseline</td><td>1</td><td>1</td><td>0</td><td>5/12</td><td>162.9</td><td>306.3</td><td>206.6</td><td>58.2</td><td>17.4</td></tr>
@@ -320,7 +320,7 @@
             medians of seven warm requests on one logical CPU with 1 GiB per
             service.
           </p>
-          <div class="table-scroll">
+          <div class="table-scroll" tabindex="0" role="region" aria-label="Gotenberg migration results">
             <table>
               <thead>
                 <tr>

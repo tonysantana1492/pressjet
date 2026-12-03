@@ -286,9 +286,13 @@ h1:hover .headerlink, h2:hover .headerlink, h3:hover .headerlink, h4:hover .head
 }
 .pj-content a code { color: inherit; }
 
+/* Tables, tab rows and code can scroll sideways without a visible track. */
+.pj-table, .tabbed-labels, .pj-content pre { overflow-x: auto; scrollbar-width: none; }
+.pj-table::-webkit-scrollbar, .tabbed-labels::-webkit-scrollbar, .pj-content pre::-webkit-scrollbar { display: none; }
+
 /* Tables */
 .pj-table {
-  margin: 0 0 20px; overflow-x: auto; border-radius: 12px; background: var(--wash);
+  margin: 0 0 20px; border-radius: 12px; background: var(--wash);
 }
 .pj-content table { width: 100%; border-collapse: collapse; font-size: 14px; line-height: 1.5; }
 .pj-content th {
@@ -308,9 +312,8 @@ h1:hover .headerlink, h2:hover .headerlink, h3:hover .headerlink, h4:hover .head
   padding: 6px 8px 0 14px; font: 500 12px var(--mono); color: var(--code-dim);
 }
 .pj-content pre {
-  margin: 0; padding: 14px 16px; overflow-x: auto;
+  margin: 0; padding: 14px 16px;
   font: 13px/1.7 var(--mono); color: var(--code-fg); background: transparent; tab-size: 2;
-  scrollbar-color: rgba(216, 224, 220, .35) transparent; scrollbar-width: thin;
 }
 .pj-content pre code { font: inherit; background: none; padding: 0; color: inherit; }
 .pj-copy {
@@ -335,7 +338,7 @@ h1:hover .headerlink, h2:hover .headerlink, h3:hover .headerlink, h4:hover .head
 /* Tabs (pymdownx.tabbed, alternate style) */
 .tabbed-set { position: relative; display: flex; flex-wrap: wrap; margin: 0 0 20px; border-radius: 12px; background: var(--wash); overflow: hidden; }
 .tabbed-set > input { position: absolute; opacity: 0; pointer-events: none; }
-.tabbed-labels { display: flex; flex: 1 1 100%; gap: 2px; padding: 6px 8px 0; overflow-x: auto; }
+.tabbed-labels { display: flex; flex: 1 1 100%; gap: 2px; padding: 6px 8px 0; }
 .tabbed-labels > label {
   min-height: 34px; padding: 0 12px; display: flex; align-items: center; white-space: nowrap;
   font: 500 13px var(--sans); color: var(--muted); cursor: pointer; border-radius: 999px 999px 0 0;

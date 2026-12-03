@@ -422,8 +422,22 @@ button {
   flex-wrap: nowrap;
   min-width: 0;
   max-width: 100%;
+}
+/* Keep horizontal scrolling native without a visible track. */
+:is(.seg, .pills)[role],
+.table-card,
+.table-scroll,
+.codebox pre,
+.code-frame pre {
   overflow-x: auto;
-  scrollbar-width: thin;
+  scrollbar-width: none;
+}
+:is(.seg, .pills)[role]::-webkit-scrollbar,
+.table-card::-webkit-scrollbar,
+.table-scroll::-webkit-scrollbar,
+.codebox pre::-webkit-scrollbar,
+.code-frame pre::-webkit-scrollbar {
+  display: none;
 }
 :is(.seg, .pills)[role] > button {
   flex: 0 0 auto;
@@ -1828,7 +1842,6 @@ a.card:hover {
 
 /* Comparison */
 .table-card {
-  overflow-x: auto;
   border-radius: 20px;
   background: var(--surface);
   box-shadow: var(--rest);
@@ -2502,8 +2515,6 @@ a.card:hover {
   color: #d8e0dc;
   font: 400 13.5px/1.7 var(--mono);
   white-space: pre;
-  overflow-x: auto;
-  scrollbar-color: #4b6158 var(--ink);
 }
 .codebox .bar > button {
   flex-shrink: 0;
@@ -2889,11 +2900,6 @@ a.card:hover {
 .more tbody tr:nth-child(odd) {
   background: rgba(21, 39, 34, 0.035);
 }
-.more .table-scroll,
-.more [style*="overflow-x"] {
-  overflow-x: auto;
-}
-
 .glyph {
   width: 16px;
   height: 16px;
