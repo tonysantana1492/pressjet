@@ -494,6 +494,46 @@ impl Shaped {
         Some(BidiInfo::reorder_visual(&levels).into_iter().map(|run| start + run).collect())
     }
 
+    /// Whether `other` breaks into lines of the same extent as this text at every width, so a
+    /// box sized for one fits the other exactly. The glyphs may differ, but not their advances,
+    /// clusters, spacing, break opportunities or line metrics; and neither text may have a line
+    /// that is shaped again at a break, since that shaping depends on the characters.
+    pub(super) fn breaks_like(&self, other: &Shaped) -> bool {
+        let settled = |shaped: &Shaped| {
+            shaped.paragraphs.is_empty() && shaped.glyphs.iter().all(|glyph| !glyph.unsafe_to_break)
+        };
+        let newline =
+            |shaped: &Shaped, glyph: &Glyph| shaped.text.as_bytes()[glyph.start as usize] == b'\n';
+        let glyphs = self.glyphs.len() == other.glyphs.len()
+            && self.glyphs.iter().zip(&other.glyphs).enumerate().all(|(index, (left, right))| {
+                let cluster_starts =
+                    |glyphs: &[Glyph]| index == 0 || glyphs[index - 1].start != glyphs[index].start;
+
+                left.advance.to_bits() == right.advance.to_bits()
+                    && left.whitespace == right.whitespace
+                    && left.discretionary == right.discretionary
+                    && left.control == right.control
+                    && newline(self, left) == newline(other, right)
+                    && cluster_starts(&self.glyphs) == cluster_starts(&other.glyphs)
+            });
+        let breaks = self.breaks.len() == other.breaks.len()
+            && self.breaks.iter().zip(&other.breaks).all(|(left, right)| {
+                (left.glyph, left.mandatory, left.hyphen)
+                    == (right.glyph, right.mandatory, right.hyphen)
+            });
+        let runs = self.runs.len() == other.runs.len()
+            && self.runs.iter().zip(&other.runs).all(|(left, right)| {
+                (left.span, left.face, &left.glyphs, left.level)
+                    == (right.span, right.face, &right.glyphs, right.level)
+            });
+        let metrics = self.spans.len() == other.spans.len()
+            && self.spans.iter().zip(&other.spans).all(|(left, right)| {
+                left.size.to_bits() == right.size.to_bits() && left.line_height == right.line_height
+            });
+
+        settled(self) && settled(other) && glyphs && breaks && runs && metrics
+    }
+
     fn ends_with_newline(&self, glyphs: &Range<usize>) -> bool {
         glyphs.end > glyphs.start
             && self.text.as_bytes()[self.glyphs[glyphs.end - 1].start as usize] == b'\n'

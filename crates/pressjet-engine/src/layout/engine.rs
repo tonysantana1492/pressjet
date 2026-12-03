@@ -485,6 +485,34 @@ struct Reached {
     proven: bool,
 }
 
+/// The width a node's frame leaves for its text.
+pub(super) fn text_width(node: &Node) -> f32 {
+    let frame = &node.frame;
+    let width = frame.width
+        - frame.padding[LEFT]
+        - frame.padding[RIGHT]
+        - frame.border[LEFT]
+        - frame.border[RIGHT];
+
+    width.max(0.0)
+}
+
+/// Breaks a text node into lines at the width its frame leaves for them.
+pub(super) fn break_lines(node: &mut Node) {
+    node.lines = text_lines(node, text_width(node));
+}
+
+/// Whether a node is out of flow with a width its style alone sets: a `width`, or both
+/// horizontal insets, which stretch it across its containing block. Its content then decides
+/// only its height, and its size moves no other node.
+pub(super) fn out_of_flow_with_set_width(node: &Node) -> bool {
+    let style = &node.style;
+    let inset =
+        |side: usize| matches!(style.inset[side], Some(Length::Points(_) | Length::Fraction(_)));
+
+    style.absolute && (is_set(style.width) || (inset(LEFT) && inset(RIGHT)))
+}
+
 fn assign(
     node: &mut Node,
     tree: &TaffyTree<usize>,
@@ -516,14 +544,7 @@ fn assign(
     node.measured = true;
 
     if node.kind == Kind::Text && !node.lines_kept {
-        let frame = &node.frame;
-        let width = frame.width
-            - frame.padding[LEFT]
-            - frame.padding[RIGHT]
-            - frame.border[LEFT]
-            - frame.border[RIGHT];
-
-        node.lines = text_lines(node, width.max(0.0));
+        break_lines(node);
     }
 
     let top = page_top + node.frame.top;
@@ -564,6 +585,12 @@ fn page_padding(page: &Node, page_height: f32) -> (f32, f32) {
     (side(TOP), side(BOTTOM))
 }
 
+#[cfg(test)]
+thread_local! {
+    /// How many layout passes this thread has run, for tests that count them.
+    pub(crate) static PASSES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 /// One Taffy pass over the page. Returns false when it left children out and could not show
 /// that they start below the threshold.
 fn run_pass(
@@ -574,6 +601,9 @@ fn run_pass(
     windowed: bool,
     threshold: f32,
 ) -> Result<bool, String> {
+    #[cfg(test)]
+    PASSES.with(|passes| passes.set(passes.get() + 1));
+
     let (padding_top, padding_bottom) = page_padding(page, page_height);
 
     let (tree, order) = {

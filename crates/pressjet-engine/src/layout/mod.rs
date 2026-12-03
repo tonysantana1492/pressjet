@@ -278,14 +278,25 @@ fn lay_out(sources: Vec<PageSource>, limits: &Limits) -> Result<Laid, String> {
 }
 
 /// Removes each `hideOnFirstPage` node from the first page it repeats on. The copies of a fixed
-/// node share its id, so the first copy met in page order is the one to leave out.
-fn drop_first_copies(node: &mut Node, seen: &mut HashSet<u32>) {
+/// node share its id, so the first copy met in page order is the one to leave out. A node that
+/// lost a descendant is no longer measured, and the result says whether anything was removed.
+fn drop_first_copies(node: &mut Node, seen: &mut HashSet<u32>) -> bool {
+    let count = node.children.len();
+
     node.children
         .retain(|child| !(child.hide_on_first_page && child.is_fixed() && seen.insert(child.id)));
 
+    let mut dropped = node.children.len() != count;
+
     for child in &mut node.children {
-        drop_first_copies(child, seen);
+        dropped |= drop_first_copies(child, seen);
     }
+
+    if dropped {
+        node.measured = false;
+    }
+
+    dropped
 }
 
 /// Renders the layout tree of a request into a PDF.
@@ -546,6 +557,109 @@ mod tests {
 
         assert!(pdf.starts_with(b"%PDF-"));
         assert_eq!(page_count(&pdf), 1);
+    }
+
+    #[test]
+    fn numbering_in_place_writes_the_pdf_that_laying_out_again_writes() {
+        use crate::layout::paginate::NUMBER_WITH_REFERENCE;
+
+        let limits = Limits { maximum_pages: 40, maximum_nodes: 5_000, ..LIMITS };
+        let render = |body: &[u8], reference: bool| {
+            NUMBER_WITH_REFERENCE.set(reference);
+            let pdf = crate::run(crate::Operation::Generate, body, &limits, None);
+            NUMBER_WITH_REFERENCE.set(false);
+            pdf.map_err(|error| error.message).expect("a PDF")
+        };
+        let same = |body: &[u8], pages: usize| {
+            let pdf = render(body, false);
+
+            assert_eq!(page_count(&pdf), pages);
+            assert!(pdf == render(body, true), "numbering in place changed the PDF");
+        };
+
+        // A tagged document whose footers count pages, in both directions of text.
+        let paragraph = |index: usize| {
+            node(
+                "text",
+                json!({ "style": { "marginBottom": 8, "textAlign": "justify" } }),
+                vec![json!(format!("Clause {index}. The Tenant shall pay the Rent on the first day of each month. ").repeat(4))],
+            )
+        };
+        let footer = |template: &str, style: Value, lang: &str| {
+            node(
+                "text",
+                json!({ "fixed": true, "lang": lang, "pageNumberText": template, "style": style }),
+                vec![],
+            )
+        };
+
+        for clauses in [3, 40, 48, 60] {
+            let mut children = vec![
+                footer(
+                    "Page {pageNumber} of {totalPages}",
+                    json!({ "position": "absolute", "bottom": 10, "left": 32, "fontSize": 8 }),
+                    "en",
+                ),
+                footer(
+                    "\u{5e2}\u{5de}\u{5d5}\u{5d3} {pageNumber} \u{5de}\u{5ea}\u{5d5}\u{5da} {totalPages}",
+                    json!({ "position": "absolute", "bottom": 10, "right": 32, "fontSize": 8 }),
+                    "he",
+                ),
+                footer(
+                    "\u{5e2}\u{5de}\u{5d5}\u{5d3} {pageNumber} \u{5de}\u{5ea}\u{5d5}\u{5da} {totalPages}",
+                    json!({ "position": "absolute", "top": 10, "left": 32, "right": 32, "textAlign": "center", "fontSize": 8 }),
+                    "he",
+                ),
+                footer(
+                    "Page {pageNumber} of {totalPages} of the lease between the parties",
+                    json!({ "position": "absolute", "top": 24, "left": 32, "width": 70, "textAlign": "justify", "fontSize": 8 }),
+                    "en",
+                ),
+                footer(
+                    "{pageNumber}/{totalPages}",
+                    json!({ "alignSelf": "flex-end", "fontSize": 8 }),
+                    "en",
+                ),
+                node("text", json!({ "role": "heading", "level": 1 }), vec![json!("Lease")]),
+            ];
+
+            children.extend((0..clauses).map(paragraph));
+
+            let mut layout = document(children);
+
+            layout["properties"] = json!({ "title": "Lease", "lang": "en", "created": "2026-11-01", "conformance": ["pdf-ua-1"] });
+
+            let body = json!({ "version": 1, "layout": layout }).to_string();
+            let pages = page_count(&render(body.as_bytes(), false));
+
+            assert!(pages >= 1);
+            same(body.as_bytes(), pages);
+        }
+
+        // HTML: a margin box and a running footer that count pages.
+        let html = format!(
+            "<style>
+               @page {{ size: A4; margin: 20mm;
+                 @bottom-right {{ content: 'Page ' counter(page) ' of ' counter(pages) }}
+                 @top-left {{ content: element(head) }} }}
+               .head {{ position: running(head) }}
+               .pages::after {{ content: 'Page ' counter(page) ' of ' counter(pages) }}
+             </style>
+             <div class='head'>Report <span class='pages'></span></div>
+             {}",
+            (0..400).map(|index| format!("<p>Paragraph {index} of the report, long enough to fill a line or two of the page.</p>")).collect::<String>()
+        );
+        let request = json!({ "version": 1, "html": html });
+        let compiled = pressjet_html::compile(
+            request.as_object().expect("an object"),
+            &crate::font_families(),
+        )
+        .expect("compiled");
+        let body = compiled.body.to_string();
+        let pages = page_count(&render(body.as_bytes(), false));
+
+        assert!(pages >= 10, "{pages} pages");
+        same(body.as_bytes(), pages);
     }
 
     #[test]

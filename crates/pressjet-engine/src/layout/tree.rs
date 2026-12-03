@@ -184,6 +184,27 @@ impl Barcode {
     }
 }
 
+/// What a barcode's measured size depends on.
+fn symbol_extent(symbol: &Symbol) -> (u32, u32, u32, u32, bool) {
+    (symbol.columns, symbol.rows, symbol.row_height, symbol.quiet, symbol.linear)
+}
+
+/// A page-number template with the page and the total filled in.
+fn fill_page_numbers(template: &str, page_number: usize, total_pages: usize) -> String {
+    template
+        .replace("{pageNumber}", &page_number.to_string())
+        .replace("{totalPages}", &total_pages.to_string())
+}
+
+/// What filling in the final page numbers did to a page.
+#[derive(Default)]
+pub(super) struct Renumbered {
+    /// A page-number text or numbered code was filled in.
+    pub filled: bool,
+    /// A numbered node may now take a different size, so the page has to be laid out again.
+    pub resized: bool,
+}
+
 /// Where layout placed a node, relative to its parent's border box.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Frame {
@@ -270,6 +291,12 @@ impl TextBlock {
     /// The widest line and the total height at this width.
     pub fn natural_size(&self, width: f32, align: TextAlign) -> (f32, f32) {
         self.with_broken(width, align, |broken| (broken.natural_width, broken.natural_height))
+    }
+
+    /// Whether `other` takes exactly the room this text takes at every width (see
+    /// [`Shaped::breaks_like`]).
+    fn lays_out_like(&self, other: &TextBlock) -> bool {
+        self.float.is_none() && other.float.is_none() && self.shaped().breaks_like(other.shaped())
     }
 }
 
@@ -570,6 +597,115 @@ impl Node {
         if let Some(barcode) = self.barcode.as_mut() {
             changed |= barcode.resolve(page_number, total_pages);
         } else if let Some(template) = self.page_number_text.clone() {
+            changed |=
+                self.set_page_number_text(&fill_page_numbers(&template, page_number, total_pages));
+        }
+
+        let end =
+            if windowed { self.window_end.min(self.children.len()) } else { self.children.len() };
+
+        for child in self.children.iter_mut().take(end) {
+            changed |= child.resolve_page_numbers(page_number, total_pages, windowed);
+        }
+
+        if changed {
+            self.measured = false;
+        }
+
+        changed
+    }
+
+    /// Shows `text` as the node's page-number text. Returns false, keeping the text with its
+    /// shaping and lines, when the node already shows exactly this text.
+    pub fn set_page_number_text(&mut self, text: &str) -> bool {
+        let new = span(&self.style, text.to_owned(), None, None, None);
+        let shown =
+            self.text.as_ref().is_some_and(|block| block.spans.len() == 1 && block.spans[0] == new);
+
+        // The part of a split text holds only some of its lines: it is always filled in anew.
+        if shown && !self.lines_kept {
+            return false;
+        }
+
+        self.text = Some(TextBlock::new(vec![new]));
+        self.lines.clear();
+        self.lines_kept = false;
+
+        true
+    }
+
+    /// Fills in the final page numbers of this node and its descendants on a page already laid
+    /// out. A text that keeps its frame (it takes exactly the room its old text took, or it is
+    /// out of flow with a set width and keeps its height) is only broken into lines again; any
+    /// other change is reported as `resized`.
+    pub(super) fn renumber(
+        &mut self,
+        page_number: usize,
+        total_pages: usize,
+        renumbered: &mut Renumbered,
+    ) {
+        if !self.numbered {
+            return;
+        }
+
+        if let Some(barcode) = self.barcode.as_mut() {
+            let extent = symbol_extent(&barcode.symbol);
+
+            if barcode.resolve(page_number, total_pages) {
+                renumbered.filled = true;
+                renumbered.resized |= symbol_extent(&barcode.symbol) != extent;
+            }
+        } else if let Some(template) = self.page_number_text.clone() {
+            let previous = (!self.lines_kept).then(|| self.text.clone()).flatten();
+
+            renumbered.filled = true;
+
+            if self.set_page_number_text(&fill_page_numbers(&template, page_number, total_pages)) {
+                let current = self.text.as_ref().expect("a page-number text was just set");
+
+                // The frame stays when the new text takes the room the old one took at every
+                // width, or, for a box whose width is set, the same height at that width.
+                let keeps_frame = previous.is_some_and(|previous| {
+                    let width = super::engine::text_width(self);
+                    let height =
+                        |text: &TextBlock| text.natural_size(width, self.text_align()).1.to_bits();
+
+                    previous.lays_out_like(current)
+                        || (super::engine::out_of_flow_with_set_width(self)
+                            && height(&previous) == height(current))
+                });
+
+                if self.kind == Kind::Text && keeps_frame {
+                    super::engine::break_lines(self);
+                } else {
+                    renumbered.resized = true;
+                }
+            }
+        }
+
+        for child in &mut self.children {
+            child.renumber(page_number, total_pages, renumbered);
+        }
+    }
+}
+
+#[cfg(test)]
+impl Node {
+    /// The filling-in that replaced every page-number text, changed or not.
+    pub(super) fn resolve_page_numbers_reference(
+        &mut self,
+        page_number: usize,
+        total_pages: usize,
+    ) -> bool {
+        if !self.numbered {
+            return false;
+        }
+
+        let mut changed = false;
+
+        if let Some(barcode) = self.barcode.as_mut() {
+            changed |= barcode.resolve(page_number, total_pages);
+        } else if let Some(template) = self.page_number_text.clone() {
             let text = template
                 .replace("{pageNumber}", &page_number.to_string())
                 .replace("{totalPages}", &total_pages.to_string());
@@ -580,11 +716,8 @@ impl Node {
             changed = true;
         }
 
-        let end =
-            if windowed { self.window_end.min(self.children.len()) } else { self.children.len() };
-
-        for child in self.children.iter_mut().take(end) {
-            changed |= child.resolve_page_numbers(page_number, total_pages, windowed);
+        for child in &mut self.children {
+            changed |= child.resolve_page_numbers_reference(page_number, total_pages);
         }
 
         if changed {
