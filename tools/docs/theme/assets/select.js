@@ -14,6 +14,7 @@ function enhanceSelect(select) {
   wrap.className = "pj-select";
   const button = document.createElement("button");
   button.type = "button";
+  button.id = id + "-button";
   button.className = "pj-select-button";
   button.setAttribute("aria-haspopup", "listbox");
   button.setAttribute("aria-expanded", "false");
@@ -21,14 +22,15 @@ function enhanceSelect(select) {
   const label = select.labels?.[0];
   if (label) {
     label.id ||= id + "-label";
+    label.htmlFor = button.id;
     button.setAttribute("aria-labelledby", label.id + " " + id + "-value");
-    label.addEventListener("click", (event) => { event.preventDefault(); button.focus(); });
   }
   button.innerHTML = `<span class="pj-select-value" id="${id}-value"></span><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
   const list = document.createElement("ul");
   list.className = "pj-select-list";
   list.id = id;
   list.setAttribute("role", "listbox");
+  if (label) list.setAttribute("aria-labelledby", label.id);
   list.tabIndex = -1;
   list.hidden = true;
   const options = [...select.options].map((option, index) => {
@@ -43,9 +45,7 @@ function enhanceSelect(select) {
   list.append(...options);
   select.after(wrap);
   wrap.append(select, button, list);
-  select.classList.add("pj-select-native");
-  select.tabIndex = -1;
-  select.setAttribute("aria-hidden", "true");
+  select.hidden = true;
 
   let active = select.selectedIndex;
   const sync = () => {
@@ -56,7 +56,12 @@ function enhanceSelect(select) {
     active = (index + options.length) % options.length;
     options.forEach((item, i) => item.classList.toggle("active", i === active));
     list.setAttribute("aria-activedescendant", options[active].id);
-    options[active].scrollIntoView({ block: "nearest" });
+    const option = options[active];
+    if (option.offsetTop < list.scrollTop) {
+      list.scrollTop = option.offsetTop;
+    } else if (option.offsetTop + option.offsetHeight > list.scrollTop + list.clientHeight) {
+      list.scrollTop = option.offsetTop + option.offsetHeight - list.clientHeight;
+    }
   };
   const open = () => {
     if (!list.hidden) return;
@@ -64,13 +69,13 @@ function enhanceSelect(select) {
     button.setAttribute("aria-expanded", "true");
     wrap.classList.toggle("up", wrap.getBoundingClientRect().bottom + list.offsetHeight + 12 > innerHeight);
     highlight(select.selectedIndex);
-    list.focus();
+    list.focus({ preventScroll: true });
   };
   const close = (focus = true) => {
     if (list.hidden) return;
     list.hidden = true;
     button.setAttribute("aria-expanded", "false");
-    if (focus) button.focus();
+    if (focus) button.focus({ preventScroll: true });
   };
   const choose = (index) => {
     if (index !== select.selectedIndex) {
@@ -97,7 +102,7 @@ function enhanceSelect(select) {
       Enter: () => choose(active),
       " ": () => choose(active),
       Escape: () => close(),
-      Tab: () => close(false),
+      Tab: () => close(),
     };
     if (keys[event.key]) {
       if (event.key !== "Tab") event.preventDefault();
@@ -112,6 +117,7 @@ function enhanceSelect(select) {
     }
   });
   list.addEventListener("pointermove", (event) => {
+    if (event.pointerType !== "mouse") return;
     const item = event.target.closest("[role=option]");
     if (item) highlight(options.indexOf(item));
   });

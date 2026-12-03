@@ -57,6 +57,7 @@
 }
 html {
   -webkit-text-size-adjust: 100%;
+  -webkit-tap-highlight-color: transparent;
   scroll-padding-top: 80px;
 }
 body {
@@ -88,8 +89,9 @@ button {
   color: inherit;
 }
 :focus-visible {
-  outline: 3px solid #2f6fd1;
-  outline-offset: 2px;
+  outline: 2px solid var(--surface);
+  outline-offset: 1px;
+  box-shadow: 0 0 0 4px var(--ink);
 }
 .sr-only {
   position: absolute;
@@ -2934,17 +2936,11 @@ a:hover > .ext {
   transform: translate(1px, -1px);
 }
 
-/* Styled select: assets/select.js keeps the native element underneath. */
+/* Styled select: assets/select.js hides the native control after enhancement. */
 .pj-select {
   position: relative;
   display: inline-block;
   font: 600 14px/1 "Geist", system-ui, -apple-system, "Segoe UI", sans-serif;
-}
-.pj-select-native {
-  position: absolute;
-  inset: 0;
-  opacity: 0;
-  pointer-events: none;
 }
 .pj-select-button {
   display: inline-flex;
@@ -2966,9 +2962,7 @@ a:hover > .ext {
 .pj-select-button:hover {
   border-color: #b9b2a2;
 }
-.pj-select-button[aria-expanded="true"],
-.pj-select-button:focus-visible {
-  outline: none;
+.pj-select-button[aria-expanded="true"] {
   border-color: #152722;
   box-shadow: 0 0 0 3px rgba(21, 39, 34, 0.1);
 }

@@ -81,7 +81,7 @@ if (example) {
       template.content.querySelector("code").textContent,
     ]),
   ]);
-  selector.closest("label").hidden = false;
+  selector.closest(".example-language").hidden = false;
   selector.onchange = () =>
     updateCode(pre, choices.get(selector.value), selector.value);
 }
