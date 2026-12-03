@@ -48,6 +48,11 @@ All notable changes are listed here. The format follows
 - The engine's envelope key ring wipes its secrets when dropped.
 - The signing certificate is sent only to the envelope operations that certify a PDF (`seal`,
   `void-copy`); the other envelope operations receive only the key ring.
+- A worker that received the envelope key ring never serves another kind of job. At most one
+  worker that received only the key ring is kept apart for the next envelope operation that does
+  not certify a PDF; any other job that finds only that worker idle ends it and runs on a fresh
+  process, and a worker that received the signing certificate is still replaced after its job.
+  The kept worker counts toward `PRESSJET_WORKERS`.
 - **Breaking:** HTML that nests elements more than 512 levels deep (`<html>` counts as the first
   level) is refused with the `html_too_deep` diagnostic (HTTP 422), instead of being walked to any
   depth. `/v1/check` reports a compiled document that is too deep for the renderer as a layout

@@ -355,9 +355,11 @@ key ring. Without one, all ten routes answer `501 signing_keys_not_configured` a
 `signing` out of its operations. `seal` and `void-copy` also need the certificate of
 [Signing](#signing) and otherwise answer `501 signing_not_configured`.
 
-Only `seal` and `void-copy`, the two calls that certify a PDF, receive the certificate. Every
-envelope call receives the key ring and runs on a worker that is replaced afterwards, so neither
-secret stays in a worker that serves other jobs.
+Only `seal` and `void-copy`, the two calls that certify a PDF, receive the certificate, and the
+worker that ran one is replaced afterwards. Every envelope call receives the key ring. At most one
+worker that received only the key ring is kept apart, for the next envelope call that does not
+certify a PDF; any other job ends it and runs on a fresh worker. So neither secret stays in a
+worker that serves other jobs.
 
 This is an example: generate your own; never use this one. It is public, so anyone can forge envelopes
 sealed with it.
@@ -415,8 +417,10 @@ an instant earlier than one it already records. A clock that steps back, or skew
 request once the skew has passed.
 
 **Load.** Every signing call, including each signer-page `view`, takes a worker slot and counts toward
-`PRESSJET_MAX_QUEUE`, `503 server_busy` and the per-key `maxConcurrent`. A worker that ran a signing
-call received the key ring, so it is replaced by a fresh one afterwards. To keep signer traffic from
+`PRESSJET_MAX_QUEUE`, `503 server_busy` and the per-key `maxConcurrent`. The worker kept apart for
+envelope calls counts toward `PRESSJET_WORKERS`. Envelope calls that do not certify a PDF reuse it, so
+they add well under a millisecond; a job of another kind that finds only that worker idle ends it and
+waits for a fresh process, which adds about 5 ms to a small render. To keep signer traffic from
 crowding out rendering (or the reverse), give signing its own key with its own `maxConcurrent`.
 
 ## Verification codes
