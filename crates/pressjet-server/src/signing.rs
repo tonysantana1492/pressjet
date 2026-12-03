@@ -171,7 +171,8 @@ async fn worker_job(
     verification_codes: bool,
     body: Bytes,
 ) -> Result<Bytes, crate::pool::Failure> {
-    let payload = Payload { body, images: Default::default(), format: Format::Json };
+    let payload =
+        Payload { body, images: Default::default(), format: Format::Json, certify: false };
     let tenant = crate::pool::Tenant::counted(project);
     let scope = crate::keys::digest(project);
     let verification = verification_codes.then(|| crate::keys::verification_scope(&scope));

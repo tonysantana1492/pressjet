@@ -2766,7 +2766,15 @@ fn a_worker_is_replaced_after_signing() {
 
         let sign = scope.spawn(move || server.post("/v1/sign", &body));
 
-        thread::sleep(Duration::from_millis(20));
+        // The sign job is running, not queued, before the others arrive.
+        let started = Instant::now() + Duration::from_secs(10);
+
+        while server.metric("pressjet_jobs_active") != 1.0
+            || server.metric("pressjet_jobs_queued") != 0.0
+        {
+            assert!(Instant::now() < started, "the sign job never started");
+            thread::sleep(Duration::from_millis(5));
+        }
 
         let handles: Vec<_> = (0..4)
             .map(|index| {
@@ -3070,6 +3078,17 @@ fn mcp_signing_needs_the_sign_operation_and_takes_the_server_clock() {
 
     std::fs::create_dir_all(&directory).expect("a directory");
 
+    // Removes the folder however the test ends.
+    struct Folder(std::path::PathBuf);
+
+    impl Drop for Folder {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    let _folder = Folder(directory.clone());
+
     let file = directory.join("keys.json");
     let (plain, plain_entry) = new_key(&["--id", "plain"]);
     let (signer, mut signer_entry) = new_key(&["--id", "signer"]);
@@ -3146,8 +3165,6 @@ fn mcp_signing_needs_the_sign_operation_and_takes_the_server_clock() {
     }));
 
     assert_eq!(backdated["isError"], true, "{backdated}");
-
-    let _ = std::fs::remove_dir_all(&directory);
 }
 
 #[test]

@@ -355,6 +355,10 @@ key ring. Without one, all ten routes answer `501 signing_keys_not_configured` a
 `signing` out of its operations. `seal` and `void-copy` also need the certificate of
 [Signing](#signing) and otherwise answer `501 signing_not_configured`.
 
+Only `seal` and `void-copy`, the two calls that certify a PDF, receive the certificate. Every
+envelope call receives the key ring and runs on a worker that is replaced afterwards, so neither
+secret stays in a worker that serves other jobs.
+
 This is an example: generate your own; never use this one. It is public, so anyone can forge envelopes
 sealed with it.
 

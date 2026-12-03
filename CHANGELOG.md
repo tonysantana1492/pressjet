@@ -45,6 +45,8 @@ All notable changes are listed here. The format follows
 
 ### Changed
 
+- The signing certificate is sent only to the envelope operations that certify a PDF (`seal`,
+  `void-copy`); the other envelope operations receive only the key ring.
 - **Breaking:** HTML that nests elements more than 512 levels deep (`<html>` counts as the first
   level) is refused with the `html_too_deep` diagnostic (HTTP 422), instead of being walked to any
   depth. `/v1/check` reports a compiled document that is too deep for the renderer as a layout

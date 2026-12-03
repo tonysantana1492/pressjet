@@ -600,7 +600,12 @@ impl App {
                 let body = to_bytes(body, body_limit)
                     .await
                     .map_err(|_| Failure::new(413, "payload_too_large"))?;
-                Ok(Payload { body, images: Default::default(), format: crate::pool::Format::Json })
+                Ok(Payload {
+                    body,
+                    images: Default::default(),
+                    format: crate::pool::Format::Json,
+                    certify: certifies,
+                })
             }
         })
         .await

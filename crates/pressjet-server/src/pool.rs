@@ -27,7 +27,7 @@ use tokio::process::{Child, ChildStdin, ChildStdout, Command};
 use tokio::sync::{AcquireError, Semaphore, SemaphorePermit, watch};
 use tokio::time::timeout_at;
 
-use pressjet_engine::Operation;
+use pressjet_engine::{Operation, Signer};
 
 use crate::config::Config;
 use crate::protocol::{
@@ -299,6 +299,25 @@ pub struct Payload {
     pub body: Bytes,
     pub images: BTreeMap<String, Bytes>,
     pub format: Format,
+    /// Whether an envelope job certifies a PDF and so needs the signing certificate.
+    pub certify: bool,
+}
+
+/// The signing certificate and key ring a job receives. Only the whole-document signing
+/// operations get the certificate; envelope jobs get it only when they certify a PDF.
+fn job_secrets(
+    operation: Operation,
+    certify: bool,
+    config: &Config,
+) -> (Option<&Signer>, Option<&[u8]>) {
+    let signer = config.signer.as_deref();
+    match operation {
+        Operation::Sign | Operation::SealSigning => (signer, None),
+        Operation::Signing => {
+            (if certify { signer } else { None }, config.signing_keys.as_deref().map(Vec::as_slice))
+        }
+        _ => (None, None),
+    }
 }
 
 type Key = [u8; 32];
@@ -665,7 +684,8 @@ impl Pool {
         body: Bytes,
         admission: impl Send + 'static,
     ) -> Outcome {
-        let payload = Payload { body, images: BTreeMap::new(), format: Format::Json };
+        let payload =
+            Payload { body, images: BTreeMap::new(), format: Format::Json, certify: false };
         let tenant = Tenant::counted("test");
         self.submit_served(operation, scope, None, tenant, payload, admission)
             .await
@@ -826,6 +846,7 @@ impl Pool {
                         &layout,
                         &BTreeMap::new(),
                         false,
+                        false,
                         deadline,
                     )
                     .await
@@ -840,6 +861,7 @@ impl Pool {
                 &payload.body,
                 &payload.images,
                 payload.format == Format::Mcp,
+                payload.certify,
                 deadline,
             )
             .await
@@ -860,6 +882,7 @@ impl Pool {
         })
     }
 
+    #[allow(clippy::too_many_arguments)]
     async fn run_on_worker(
         &self,
         operation: Operation,
@@ -867,6 +890,7 @@ impl Pool {
         body: &Bytes,
         images: &BTreeMap<String, Bytes>,
         mcp: bool,
+        certify: bool,
         deadline: tokio::time::Instant,
     ) -> Outcome {
         let shared = &self.shared;
@@ -879,16 +903,7 @@ impl Pool {
                 .map_err(|_| WORKER_FAILED)?,
         };
 
-        let signer = match operation {
-            Operation::Sign | Operation::SealSigning | Operation::Signing => {
-                config.signer.as_deref()
-            }
-            _ => None,
-        };
-        let keys = match operation {
-            Operation::Signing => config.signing_keys.as_deref().map(Vec::as_slice),
-            _ => None,
-        };
+        let (signer, keys) = job_secrets(operation, certify, config);
         // A worker that received the signing key or the key ring serves no other job.
         let after =
             if signer.is_some() || keys.is_some() { AfterJob::Replace } else { AfterJob::Keep };
@@ -1030,6 +1045,7 @@ mod frame_tests {
             body: Bytes::from_static(body),
             images: BTreeMap::new(),
             format: Format::Json,
+            certify: false,
         };
         let (bytes, served) = pool
             .submit_served(operation, &[7; 32], None, Tenant::counted("test"), payload, ())
@@ -1064,6 +1080,29 @@ mod frame_tests {
 
         pool.close();
         let _ = std::fs::remove_dir_all(directory);
+    }
+
+    #[test]
+    fn job_secrets_follow_the_operation() {
+        let mut config = test_config(1, 1);
+        config.signer = Some(Arc::new(Signer {
+            identity: pressjet_engine::Identity {
+                key: Vec::new(),
+                certificates: Vec::new(),
+                signer: 0,
+            },
+            location: String::new(),
+            contact: String::new(),
+        }));
+        config.signing_keys = Some(Arc::new(b"{\"keys\":[]}".to_vec()));
+        let held =
+            |secrets: (Option<&Signer>, Option<&[u8]>)| (secrets.0.is_some(), secrets.1.is_some());
+
+        assert_eq!(held(job_secrets(Operation::Sign, false, &config)), (true, false));
+        assert_eq!(held(job_secrets(Operation::SealSigning, false, &config)), (true, false));
+        assert_eq!(held(job_secrets(Operation::Signing, true, &config)), (true, true));
+        assert_eq!(held(job_secrets(Operation::Signing, false, &config)), (false, true));
+        assert_eq!(held(job_secrets(Operation::Generate, true, &config)), (false, false));
     }
 
     /// The process ids of the idle workers.
