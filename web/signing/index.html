@@ -45,7 +45,7 @@
             <div class="quick-actions">
               <a class="btn accent lg" href="../docs/signing/">Set up signing</a>
               <a class="btn cream lg" href="../beta.html#vercel-signing-demo">Deploy signing demo</a>
-              <a class="btn ghost" href="../digital-signatures/">Sign a finished PDF</a>
+              <a class="btn lg sign-pdf" href="../digital-signatures/">Sign a finished PDF</a>
             </div>
             <p class="small">The demo uses temporary storage. Use sample data and download the files you want to keep.</p>
           </div>
@@ -58,8 +58,7 @@
                 <span><b>10. Governing law.</b> This agreement is governed by the laws stated in Schedule B.</span>
                 <div class="sig-area">
                   <svg width="352" height="128" viewBox="0 0 250 90">
-                    <path class="ink" d="M10 60c20-40 30-48 34-30s-10 40 6 30 18-44 30-30 2 30 14 24 16-30 26-20 0 24 14 18 20-26 34-18 10 16 24 10 22-16 40-14" fill="none" stroke="#14213d" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round" />
-                    <circle r="3.6" fill="#14213d"><animateMotion dur="7s" repeatCount="indefinite" keyPoints="0;0;1;1" keyTimes="0;0.06;0.46;1" calcMode="linear" path="M10 60c20-40 30-48 34-30s-10 40 6 30 18-44 30-30 2 30 14 24 16-30 26-20 0 24 14 18 20-26 34-18 10 16 24 10 22-16 40-14" /></circle>
+                    <path class="ink" pathLength="1" d="M10 60c20-40 30-48 34-30s-10 40 6 30 18-44 30-30 2 30 14 24 16-30 26-20 0 24 14 18 20-26 34-18 10 16 24 10 22-16 40-14" fill="none" stroke="#14213d" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round" />
                   </svg>
                   <span class="who">Laura Gómez · Client</span>
                   <div class="seal">
@@ -68,7 +67,7 @@
                       <defs><path id="seal-ring" d="M62 62 m-44 0 a44 44 0 1 1 88 0 a44 44 0 1 1 -88 0" /></defs>
                       <circle cx="62" cy="62" r="58" fill="#ff6038" />
                       <circle cx="62" cy="62" r="52" fill="none" stroke="#a83214" stroke-width="1.2" stroke-dasharray="2 3" />
-                      <g class="ring"><text font-family="Geist Mono, monospace" font-size="8.6" font-weight="600" letter-spacing="1.5" fill="#152722"><textPath href="#seal-ring">SEALED · SHA-256 · PRESSJET · PADES ·</textPath></text></g>
+                      <text font-family="Geist Mono, monospace" font-size="8.6" font-weight="600" letter-spacing="1.5" fill="#152722"><textPath href="#seal-ring">SEALED · SHA-256 · PRESSJET · PADES ·</textPath></text>
                       <circle cx="62" cy="62" r="28" fill="#152722" />
                       <image href="../pressjet-icon.svg" x="44" y="44" width="36" height="36" />
                     </svg>
@@ -76,7 +75,13 @@
                 </div>
               </div>
             </div>
-            <div class="typed" aria-hidden="true"><span style="color: var(--slate)">$</span><span class="t">sealed sha256:9b1c…e04d · 2026-12-01T14:02:11Z</span><span class="caret"></span></div>
+            <div class="sign-terminal" aria-hidden="true">
+              <span class="prompt">$</span>
+              <span class="output">
+                <span class="result">sealed sha256:9b1c…e04d</span>
+                <time datetime="2026-12-01T14:02:11Z">2026-12-01T14:02:11Z</time>
+              </span>
+            </div>
           </figure>
         </div>
       </section>
