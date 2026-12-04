@@ -2,6 +2,7 @@
 
 pub mod algorithm;
 pub mod chain;
+mod clock;
 pub mod cms;
 pub mod error;
 pub mod evidence;

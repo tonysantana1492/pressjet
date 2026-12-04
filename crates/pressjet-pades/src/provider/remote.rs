@@ -19,6 +19,7 @@ use zeroize::Zeroizing;
 
 use super::SigningProvider;
 use crate::algorithm::{Curve, DigestAlgorithm, SignatureAlgorithm, SignatureScheme};
+use crate::clock;
 use crate::error::{Error, Result};
 use crate::key::{PublicKey, ecdsa_raw_to_der};
 use crate::transport::Transport;
@@ -315,7 +316,7 @@ impl<T: Transport> KmsProvider<T> {
             region,
             "kms",
             credentials,
-            SystemTime::now(),
+            clock::now(),
         );
         let headers: Vec<(&str, &str)> = headers
             .iter()
