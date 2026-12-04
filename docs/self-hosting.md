@@ -208,6 +208,7 @@ refuses to start, because every caller could sign with it, unless you also set
 | `PRESSJET_MAX_NODES` | `20000` | Nodes per document. HTML may have 6 elements and comments and 16 000 bytes of styles per node. Raising it needs a proportionally larger `PRESSJET_WORKER_HEAP_MB`. |
 | `PRESSJET_MAX_PIXELS` | 24,000,000 | Image pixels per request, counted from image dimensions. |
 | `PRESSJET_WORKER_HEAP_MB` | `512` | Memory cap of each worker process. Sized for the default `PRESSJET_MAX_NODES`; raise it in proportion when raising that. |
+| `PRESSJET_WORKER_RECYCLE_RSS_MIB` | `96` | Resident memory (MiB) above which a worker is replaced by a fresh process after its job; `0` keeps every worker. The memory a large document used stays with its worker until then. The fresh process starts before the next job takes the worker's place, so queued jobs are not refused. Linux only (read from `/proc`); on other systems workers are kept. |
 | `PRESSJET_CACHE_BYTES` | 64 MiB | Result cache size; `0` disables it. Signed answers are never cached. |
 | `PRESSJET_CACHE_TTL_MS` | `60000` | How long a cached result is kept. |
 | `PRESSJET_FONTS_DIR` | | A folder of `.ttf` and `.otf` files (64 at most) installed for every document at startup, in the server, its workers and the CLI. `/v1/info` lists their families. Fonts whose license forbids embedding stop the start. |
@@ -263,6 +264,10 @@ When a mixed workload needs a latency target, `PRESSJET_SHORT_JOB_WAIT_MS` lets 
   `PRESSJET_WORKER_HEAP_MB=900` and fails at the default 512. A fresh one-worker container used
   2.8 MiB, and the warm service measured about 15–28 MiB on the
   [invoice benchmark](../bench/competitors/README.md), including charged file cache.
+- A worker keeps some of the memory a large document used after the job ends. Measured on x86-64,
+  a worker held 11–13 MiB resident after its start-up render, and 13–24 MiB after a mix of
+  one-page to 330-row invoices and reports; a 6,600-row invoice left up to 152 MiB behind. The
+  default `PRESSJET_WORKER_RECYCLE_RSS_MIB=96` replaces only workers like the last one.
 - On the [page-count benchmark](../README.md#page-count-and-concurrent-clients) a page cost
   1.3–2.6 ms of CPU, and one pinned CPU served 593 one-page documents per second to one client
   (p95 2.2 ms) and 791 to eight clients (p95 13.7 ms). Heavy images and very dense pages cost

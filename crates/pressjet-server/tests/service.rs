@@ -2726,6 +2726,25 @@ impl Server {
         workers.sort_unstable();
         workers
     }
+
+    /// Waits until the server runs exactly one worker, other than `not`, and returns its id.
+    #[cfg(target_os = "linux")]
+    fn sole_worker(&self, not: Option<u32>) -> u32 {
+        let deadline = Instant::now() + Duration::from_secs(10);
+
+        loop {
+            let workers = self.workers();
+
+            if let [worker] = workers[..]
+                && Some(worker) != not
+            {
+                return worker;
+            }
+
+            assert!(Instant::now() < deadline, "workers {workers:?}, not {not:?}");
+            thread::sleep(Duration::from_millis(20));
+        }
+    }
 }
 
 #[cfg(target_os = "linux")]
@@ -2808,6 +2827,112 @@ fn a_worker_is_replaced_after_signing() {
 
     for reply in &replies {
         assert_eq!(reply.status, 200, "{}", said(reply));
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_worker_above_the_threshold_is_replaced() {
+    // Every worker's resident memory is above 1 MiB after a job.
+    let server = Server::start(&[("PRESSJET_WORKER_RECYCLE_RSS_MIB", "1")]);
+    let first = server.sole_worker(None);
+    let reply = server.post("/v1/generate", &generate_body("Grown"));
+
+    assert_eq!(reply.status, 200, "{}", said(&reply));
+    server.sole_worker(Some(first));
+
+    // Below the threshold, or with recycling off, the worker serves the next job too.
+    for threshold in ["4096", "0"] {
+        let server = Server::start(&[("PRESSJET_WORKER_RECYCLE_RSS_MIB", threshold)]);
+        let first = server.sole_worker(None);
+
+        for index in 0..3 {
+            let reply = server.post("/v1/generate", &generate_body(&format!("Kept {index}")));
+
+            assert_eq!(reply.status, 200, "{}", said(&reply));
+        }
+
+        thread::sleep(Duration::from_millis(100));
+        assert_eq!(server.workers(), [first], "threshold {threshold}");
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn recycling_does_not_fail_queued_jobs() {
+    let server = Server::start(&[
+        ("PRESSJET_WORKER_RECYCLE_RSS_MIB", "1"),
+        ("PRESSJET_MAX_QUEUE", "8"),
+        ("PRESSJET_MAX_PAGES", "16"),
+        ("PRESSJET_MAX_PIXELS", "24000000"),
+        ("PRESSJET_TIMEOUT_MS", "60000"),
+    ]);
+    let first = server.sole_worker(None);
+
+    // A slow preview holds the only worker while eight jobs queue behind it. Each job's worker is
+    // replaced when it ends, while the others still wait.
+    let (blocker, replies) = thread::scope(|scope| {
+        let server = &server;
+        let blocker = scope.spawn(move || server.post("/v1/preview", &slow("blocker", 16)));
+        let deadline = Instant::now() + Duration::from_secs(10);
+
+        while server.metric("pressjet_jobs_active") != 1.0 {
+            assert!(Instant::now() < deadline, "the blocking job never started");
+            thread::sleep(Duration::from_millis(5));
+        }
+
+        let handles: Vec<_> = (0..8)
+            .map(|index| {
+                scope.spawn(move || {
+                    server.post("/v1/generate", &generate_body(&format!("Queued {index}")))
+                })
+            })
+            .collect();
+
+        while server.metric("pressjet_jobs_queued") < 8.0 && !blocker.is_finished() {
+            assert!(Instant::now() < deadline, "the jobs never queued");
+            thread::sleep(Duration::from_millis(5));
+        }
+
+        let replies: Vec<Reply> =
+            handles.into_iter().map(|handle| handle.join().expect("a reply")).collect();
+
+        (blocker.join().expect("a reply"), replies)
+    });
+
+    assert_eq!(blocker.status, 200, "{}", said(&blocker));
+
+    for reply in &replies {
+        assert_eq!(reply.status, 200, "{}", said(reply));
+        assert!(reply.body.starts_with(b"%PDF-"));
+    }
+
+    // One worker is left, and it is not the one that ran the first job.
+    server.sole_worker(Some(first));
+}
+
+/// Answers of a server whose workers render a built-in document at start and serve one job after
+/// another, against a server where every job runs on a fresh worker.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_warmed_worker_renders_what_a_fresh_one_does() {
+    let kept = Server::start(&[("PRESSJET_WORKER_RECYCLE_RSS_MIB", "0")]);
+    let fresh = Server::start(&[("PRESSJET_WORKER_RECYCLE_RSS_MIB", "1")]);
+    let html = json!({
+        "version": 1,
+        "html": "<style>body { font-family: Archivo } h1 { font-family: serif }</style>\
+                 <h1>Lease</h1><p>Rent is due on the <b>first</b> of each month.</p>",
+    });
+
+    for (operation, body) in [
+        ("/v1/generate", generate_body("Same answer")),
+        ("/v1/html", html),
+        ("/v1/generate", generate_body("Second answer")),
+    ] {
+        let (first, second) = (kept.post(operation, &body), fresh.post(operation, &body));
+
+        assert_eq!((first.status, second.status), (200, 200), "{}", said(&first));
+        assert!(first.body == second.body, "{operation} answers differ");
     }
 }
 

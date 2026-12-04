@@ -7,7 +7,9 @@
 //! only the jobs that certify a PDF (`/v1/sign`, the pilot's seal and the envelope's seal and void
 //! copy) receive the signing identity, and their worker is replaced after the job. Every envelope
 //! job receives the key ring; a worker that received the key ring and nothing more serves only
-//! later envelope jobs that also receive the key ring and nothing more.
+//! later envelope jobs that also receive the key ring and nothing more. On Linux, a worker whose
+//! resident memory grew past `PRESSJET_WORKER_RECYCLE_RSS_MIB` is replaced after its job too, so
+//! the memory its allocator keeps after a large document goes back to the system.
 //!
 //! Cached results are kept per API key: one caller can never learn, from a fast answer, that
 //! another caller rendered the same document. Envelope signing results are never cached nor
@@ -323,6 +325,9 @@ fn job_secrets(
 
 type Key = [u8; 32];
 
+/// The document each worker renders when the pool warms up: one line of text in the default face.
+const WARM_UP: &[u8] = br#"{"version":1,"layout":{"type":"document","properties":{},"children":[{"type":"page","properties":{},"children":[{"type":"text","properties":{},"children":["Pressjet"]}]}]}}"#;
+
 /// The scopes a job runs under: the worker's cache scope, sent for every caller, and the
 /// verification scope, sent only for callers that may sign verification codes.
 type Scopes = ([u8; 8], Option<[u8; 8]>);
@@ -423,12 +428,18 @@ struct State {
 
 struct Worker {
     // Dropping the child kills it: `kill_on_drop` is set when it starts.
-    _child: Child,
+    child: Child,
     input: ChildStdin,
     output: ChildStdout,
     #[cfg(test)]
     executable: PathBuf,
 }
+
+/// Held for reading while a worker starts and for writing while a test writes a stand-in worker,
+/// so no process forked to start a worker still holds a script open for writing when another
+/// test starts that script ("text file busy").
+#[cfg(test)]
+static SCRIPTS: std::sync::RwLock<()> = std::sync::RwLock::new(());
 
 /// The live and the largest number of workers by executable, so a test can count its own pool's.
 #[cfg(test)]
@@ -458,6 +469,42 @@ fn check_result_frame(status: u8, length: usize, maximum: usize) -> std::io::Res
     Ok(())
 }
 
+/// The resident memory of process `pid` in bytes, from `/proc/<pid>/statm`, or `None` when it
+/// cannot be read.
+#[cfg(target_os = "linux")]
+fn resident_bytes(pid: u32) -> Option<u64> {
+    let statm = std::fs::read_to_string(format!("/proc/{pid}/statm")).ok()?;
+    let pages: u64 = statm.split_whitespace().nth(1)?.parse().ok()?;
+
+    Some(pages.saturating_mul(page_size()))
+}
+
+/// Other systems have no `/proc/<pid>/statm`: no worker is ever found to have grown.
+#[cfg(not(target_os = "linux"))]
+fn resident_bytes(_pid: u32) -> Option<u64> {
+    None
+}
+
+/// The size of a memory page, from the auxiliary vector the kernel gave this process
+/// (`AT_PAGESZ`). Workers run this same binary on the same system.
+#[cfg(target_os = "linux")]
+fn page_size() -> u64 {
+    const AT_PAGESZ: usize = 6;
+    const WORD: usize = size_of::<usize>();
+    static PAGE_SIZE: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
+
+    *PAGE_SIZE.get_or_init(|| {
+        let word = |bytes: &[u8]| bytes.try_into().map_or(0, usize::from_ne_bytes);
+        let auxv = std::fs::read("/proc/self/auxv").unwrap_or_default();
+        let (entries, _) = auxv.as_chunks::<{ 2 * WORD }>();
+
+        entries
+            .iter()
+            .find(|entry| word(&entry[..WORD]) == AT_PAGESZ)
+            .map_or(4096, |entry| word(&entry[WORD..]) as u64)
+    })
+}
+
 impl Worker {
     fn start(executable: &PathBuf, heap_mb: usize) -> std::io::Result<Worker> {
         let mut command = Command::new(executable);
@@ -470,6 +517,8 @@ impl Worker {
             }
         }
 
+        #[cfg(test)]
+        let _starting = SCRIPTS.read().unwrap_or_else(std::sync::PoisonError::into_inner);
         let mut child = command
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -490,12 +539,18 @@ impl Worker {
         }
 
         Ok(Worker {
-            _child: child,
+            child,
             input,
             output,
             #[cfg(test)]
             executable: executable.clone(),
         })
+    }
+
+    /// Whether the process holds more than `limit` bytes of resident memory. Never when `limit`
+    /// is zero or the memory cannot be read.
+    fn grew(&self, limit: u64) -> bool {
+        limit > 0 && self.child.id().and_then(resident_bytes).is_some_and(|bytes| bytes > limit)
     }
 
     /// Sends one job and reads its result: `Ok(Ok(bytes))` done, `Ok(Err((status, reason)))`
@@ -593,6 +648,8 @@ struct Shared {
     cache_hits: AtomicU64,
     /// Makes the in-flight key of every uncached job unique.
     uncached: AtomicU64,
+    /// Resident bytes above which a worker is replaced after its job; zero keeps every worker.
+    recycle_rss_bytes: u64,
 }
 
 #[derive(Clone)]
@@ -620,19 +677,26 @@ enum AfterJob {
     /// receives the key ring and nothing more, or is replaced when another such worker waits.
     KeepForKeyRing,
     /// Its process is ended and a fresh one takes its place, for a worker that should not serve
-    /// another job, such as one that held the signing key.
+    /// another job, such as one that held the signing key. A worker whose memory grew past the
+    /// recycling threshold is replaced too, whatever its job.
     Replace,
 }
 
 impl Shared {
-    /// Hands a worker back after its job. A worker that held only the key ring waits apart when
-    /// no other such worker does. A worker to be replaced is ended first; its fresh
-    /// successor waits among the idle workers, so queued jobs do not wait for a process start.
-    /// If the successor cannot start, the next job starts one as it would after a crash. The
-    /// caller still holds the job's slot, so the number of workers never exceeds the configured
-    /// count.
+    /// Hands a worker back after its job. A worker whose resident memory grew past the threshold
+    /// is replaced, whatever its job. A worker that held only the key ring waits apart when no
+    /// other such worker does. A worker to be replaced is ended first; its fresh successor, which
+    /// never held a secret, waits among the idle workers, so queued jobs do not wait for a process
+    /// start. If the successor cannot start, the next job starts one as it would after a crash.
+    /// The caller still holds the job's slot, so the number of workers never exceeds the
+    /// configured count.
     fn release(&self, worker: Worker, after: AfterJob) {
         let closed = || self.state.lock().expect("pool state").closed;
+        let after = if after != AfterJob::Replace && worker.grew(self.recycle_rss_bytes) {
+            AfterJob::Replace
+        } else {
+            after
+        };
         let worker = match after {
             AfterJob::Keep => worker,
             AfterJob::KeepForKeyRing | AfterJob::Replace => {
@@ -683,6 +747,23 @@ impl Shared {
         Worker::start(&self.executable, self.config.worker_heap_mb)
     }
 
+    /// Renders [`WARM_UP`] on a fresh worker and hands the worker back as after any job. The job
+    /// carries no caller's fonts, images or secrets, so it leaves nothing a later job could find.
+    async fn warm_up(&self, mut worker: Worker) {
+        let limits = &self.config.limits;
+        let header =
+            encode_job_header(Operation::Generate, limits, None, [0; 8], WARM_UP.len(), false);
+        let trailer = encode_job_trailer(None, None);
+        let deadline = tokio::time::Instant::now() + self.config.timeout;
+        let images = BTreeMap::new();
+        let exchange =
+            worker.exchange(&header, WARM_UP, &images, &trailer, limits.maximum_response_bytes);
+
+        if let Ok(Ok(_)) = timeout_at(deadline, exchange).await {
+            self.release(worker, AfterJob::Keep);
+        }
+    }
+
     async fn acquire_slot(
         &self,
         small: bool,
@@ -713,6 +794,7 @@ impl Pool {
     fn with_executable(config: Arc<Config>, executable: PathBuf) -> Pool {
         Pool {
             shared: Arc::new(Shared {
+                recycle_rss_bytes: config.worker_recycle_rss_mib as u64 * 1024 * 1024,
                 slots: Semaphore::new(config.workers - usize::from(!config.short_wait.is_zero())),
                 short_slot: (!config.short_wait.is_zero()).then(|| Semaphore::new(1)),
                 config,
@@ -742,17 +824,28 @@ impl Pool {
         }
     }
 
-    /// Starts the workers ahead of the first request, so no caller pays for a process start.
-    pub fn warm(&self) {
+    /// Starts the workers ahead of the first request and has each render a built-in document, so
+    /// no caller pays for a process start or for the first use of the renderer's code and fonts.
+    /// Called before the pool takes jobs. A worker that cannot render the document is dropped;
+    /// the next job starts one.
+    pub async fn warm(&self) {
         let shared = &self.shared;
-        let mut idle = shared.idle.lock().expect("idle workers");
+        let missing = shared
+            .config
+            .workers
+            .saturating_sub(shared.idle.lock().expect("idle workers").workers.len());
+        let mut warming = tokio::task::JoinSet::new();
 
-        while idle.workers.len() < shared.config.workers {
-            match Worker::start(&shared.executable, shared.config.worker_heap_mb) {
-                Ok(worker) => idle.workers.push(worker),
-                Err(_) => break,
-            }
+        for _ in 0..missing {
+            let Ok(worker) = Worker::start(&shared.executable, shared.config.worker_heap_mb) else {
+                break;
+            };
+            let shared = shared.clone();
+
+            warming.spawn(async move { shared.warm_up(worker).await });
         }
+
+        while warming.join_next().await.is_some() {}
     }
 
     /// Refuses new work and stops every worker.
@@ -1080,6 +1173,7 @@ mod frame_tests {
             maximum_request_bytes: 1024,
             limits: Default::default(),
             worker_heap_mb: 64,
+            worker_recycle_rss_mib: 0,
             cache_bytes: 0,
             cache_ttl: timeout,
             log_failures: false,
@@ -1104,6 +1198,15 @@ mod frame_tests {
         assert_eq!(test_config(8, 32).admission_share(0), 20);
     }
 
+    /// Writes an executable stand-in worker while no worker is starting.
+    fn write_script(path: &std::path::Path, text: impl AsRef<[u8]>) {
+        use std::os::unix::fs::PermissionsExt;
+
+        let _writing = SCRIPTS.write().unwrap_or_else(std::sync::PoisonError::into_inner);
+        std::fs::write(path, text).unwrap();
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+
     /// A pool with a result cache whose worker is a shell script answering every job with `{}`,
     /// so the cache and the in-flight sharing can be observed without the real engine.
     fn answering_pool(name: &str) -> (Pool, PathBuf) {
@@ -1112,19 +1215,15 @@ mod frame_tests {
 
     /// [`answering_pool`] with its configuration changed by `configure`.
     fn answering_pool_with(name: &str, configure: impl FnOnce(&mut Config)) -> (Pool, PathBuf) {
-        use std::os::unix::fs::PermissionsExt;
-
         let directory =
             std::env::temp_dir().join(format!("pressjet-pool-{name}-{}", std::process::id()));
         std::fs::create_dir_all(&directory).unwrap();
         let script = directory.join("worker");
         // Result frames ahead of the jobs: status 0, length 2, `{}`. The pipe paces them.
-        std::fs::write(
+        write_script(
             &script,
             "#!/bin/sh\nwhile printf '\\000\\002\\000\\000\\000{}'; do :; done\n",
-        )
-        .unwrap();
-        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+        );
         let mut config = test_config(1, 1);
         config.cache_bytes = 1024 * 1024;
         configure(&mut config);
@@ -1163,23 +1262,19 @@ mod frame_tests {
     /// Runs one job for `key` on a stand-in worker that keeps the job frame it reads, and returns
     /// the job as the worker reads it.
     async fn frame_sent_for(name: &str, key: &crate::keys::Key) -> crate::protocol::Job {
-        use std::os::unix::fs::PermissionsExt;
-
         let directory =
             std::env::temp_dir().join(format!("pressjet-pool-{name}-{}", std::process::id()));
         std::fs::create_dir_all(&directory).unwrap();
         let script = directory.join("worker");
         let frame = directory.join("frame");
         // A header of 54 bytes, the 2-byte body, no attachments (4 bytes) and the trailer byte.
-        std::fs::write(
+        write_script(
             &script,
             format!(
                 "#!/bin/sh\nhead -c 61 > '{}'\nprintf '\\000\\002\\000\\000\\000{{}}'\nexec cat > /dev/null\n",
                 frame.display()
             ),
-        )
-        .unwrap();
-        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+        );
         let pool = Pool::with_executable(Arc::new(test_config(1, 1)), script);
         let payload = Payload {
             body: Bytes::from_static(b"{}"),
@@ -1289,9 +1384,9 @@ mod frame_tests {
     /// The process ids of the idle workers, and of the one kept for envelope jobs.
     fn idle_workers(pool: &Pool) -> (Vec<Option<u32>>, Option<Option<u32>>) {
         let idle = pool.shared.idle.lock().expect("idle workers");
-        let workers = idle.workers.iter().map(|worker| worker._child.id()).collect();
+        let workers = idle.workers.iter().map(|worker| worker.child.id()).collect();
 
-        (workers, idle.key_ring.as_ref().map(|worker| worker._child.id()))
+        (workers, idle.key_ring.as_ref().map(|worker| worker.child.id()))
     }
 
     /// The live and the largest number of workers the pool has run so far.
@@ -1340,7 +1435,7 @@ mod frame_tests {
             config.cache_bytes = 0;
             config.signing_keys = Some(Arc::new(b"{\"keys\":[]}".to_vec()));
         });
-        pool.warm();
+        pool.warm().await;
 
         for _ in 0..4 {
             served(&pool, Operation::Signing).await;
@@ -1397,6 +1492,100 @@ mod frame_tests {
     }
 
     #[tokio::test]
+    async fn a_worker_that_grew_is_replaced_and_never_kept_for_the_key_ring() {
+        let (mut pool, directory) = answering_pool_with("grew", |config| {
+            config.signing_keys = Some(Arc::new(b"{\"keys\":[]}".to_vec()));
+        });
+        // Every process holds more than one resident byte.
+        Arc::get_mut(&mut pool.shared).expect("one handle").recycle_rss_bytes = 1;
+
+        // The worker that rendered the warm-up document is replaced too.
+        pool.warm().await;
+        let (mut seen, kept) = idle_workers(&pool);
+        assert_eq!((seen.len(), kept), (1, None));
+
+        for (operation, body) in [
+            (Operation::Generate, &b"{\"first\":true}"[..]),
+            (Operation::Signing, b"{}"),
+            (Operation::Signing, b"{}"),
+            (Operation::Generate, b"{\"second\":true}"),
+        ] {
+            served_body(&pool, operation, body).await;
+            let (fresh, kept) = idle_workers(&pool);
+            assert_eq!((fresh.len(), kept), (1, None), "{operation:?} kept its worker apart");
+            assert!(!seen.contains(&fresh[0]), "{operation:?} kept its worker");
+            seen.push(fresh[0]);
+        }
+        assert!(worker_counts(&pool).1 <= 1);
+
+        pool.close();
+        let _ = std::fs::remove_dir_all(directory);
+    }
+
+    #[tokio::test]
+    async fn warming_renders_the_built_in_document_without_a_callers_scope_or_secrets() {
+        let directory =
+            std::env::temp_dir().join(format!("pressjet-pool-warm-{}", std::process::id()));
+        std::fs::create_dir_all(&directory).unwrap();
+        let script = directory.join("worker");
+        let frame = directory.join("frame");
+        // The 54-byte header, the body, no attachments (4 bytes) and the trailer byte.
+        write_script(
+            &script,
+            format!(
+                "#!/bin/sh\nhead -c {} > '{}'\nprintf '\\000\\002\\000\\000\\000{{}}'\nexec cat > /dev/null\n",
+                54 + WARM_UP.len() + 5,
+                frame.display()
+            ),
+        );
+        let mut config = test_config(1, 1);
+        config.signer = Some(test_signer());
+        config.signing_keys = Some(Arc::new(b"{\"keys\":[]}".to_vec()));
+        let pool = Pool::with_executable(Arc::new(config), script);
+
+        pool.warm().await;
+        assert_eq!(idle_workers(&pool).0.len(), 1, "the warmed worker waits for a job");
+        pool.close();
+
+        let job = crate::protocol::read_job(&mut std::fs::read(&frame).unwrap().as_slice());
+        std::fs::remove_dir_all(&directory).unwrap();
+        let job = job.unwrap().expect("a job frame");
+        assert_eq!(job.operation, Operation::Generate);
+        assert_eq!(job.body, WARM_UP);
+        assert_eq!((job.cache_scope, job.verification), ([0; 8], None));
+        assert!(job.signer.is_none() && job.keys.is_none() && job.images.is_empty());
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn resident_memory_is_read_in_bytes() {
+        let page = page_size();
+        let resident = resident_bytes(std::process::id()).expect("this process's memory");
+        let status = std::fs::read_to_string("/proc/self/status").unwrap();
+        let reported = status
+            .lines()
+            .find_map(|line| line.strip_prefix("VmRSS:"))
+            .and_then(|kib| kib.trim().trim_end_matches("kB").trim().parse::<u64>().ok())
+            .expect("VmRSS")
+            * 1024;
+
+        assert!(page.is_power_of_two() && page >= 4096, "page size {page}");
+        // Both are read a moment apart, while other tests allocate.
+        assert!(resident.abs_diff(reported) < 64 * 1024 * 1024, "{resident} against {reported}");
+        assert_eq!(resident_bytes(u32::MAX), None);
+    }
+
+    #[test]
+    fn the_warm_up_document_renders() {
+        let limits = test_config(1, 1).limits;
+        let pdf =
+            crate::worker::run_job(Operation::Generate, WARM_UP, &limits, None, BTreeMap::new())
+                .expect("the warm-up document renders");
+
+        assert!(pdf.starts_with(b"%PDF-"));
+    }
+
+    #[tokio::test]
     async fn mixed_jobs_never_run_more_workers_than_configured() {
         let (pool, directory) = answering_pool_with("worker-count", |config| {
             config.workers = 3;
@@ -1405,7 +1594,7 @@ mod frame_tests {
             config.signer = Some(test_signer());
             config.signing_keys = Some(Arc::new(b"{\"keys\":[]}".to_vec()));
         });
-        pool.warm();
+        pool.warm().await;
 
         for _ in 0..8 {
             let mut jobs = tokio::task::JoinSet::new();

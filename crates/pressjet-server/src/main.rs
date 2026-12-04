@@ -943,7 +943,7 @@ async fn serve(config: Arc<Config>, keys: KeyRing) -> std::io::Result<()> {
     };
     let pool = pool::Pool::new(config.clone())?;
 
-    pool.warm();
+    pool.warm().await;
 
     let listener = tokio::net::TcpListener::bind((config.host.as_str(), config.port)).await?;
     let key_count = keys.len();

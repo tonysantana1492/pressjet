@@ -42,6 +42,10 @@ All notable changes are listed here. The format follows
   with `POST /v1/overlay`, the SDKs' `overlay` and `Renderer::overlay`.
 - `/metrics` reports `pressjet_responses_cut_total`, the answers closed because the client took
   them too slowly, by `reason` (`rate`, `deadline` or `stall`).
+- `PRESSJET_WORKER_RECYCLE_RSS_MIB` (default `96`, `0` turns it off): on Linux, a worker whose
+  resident memory is above this many MiB after a job is replaced by a fresh process before the
+  next job takes its place, so the memory kept after a large document goes back to the system.
+  At start, each worker also renders a small built-in document before the server takes requests.
 
 ### Changed
 
