@@ -534,7 +534,14 @@ fn plan_fits(
             if cut_inside {
                 let emptied = matches!(&cut, Cut::View { plan, .. } if plan.keeps_nothing());
                 let (fate, reason) = if emptied && (preceding_flow || page_has_flow) {
-                    (Fate::MovesOn { rearmed: false }, Reason::NothingLeftHere)
+                    // The view moves whole; when its own leading break is why, say so.
+                    let reason = if starts_with_forced_break(child) {
+                        Reason::ForcedBreak
+                    } else {
+                        Reason::NothingLeftHere
+                    };
+
+                    (Fate::MovesOn { rearmed: false }, reason)
                 } else {
                     (Fate::Cut(cut), Reason::BreakInside)
                 };

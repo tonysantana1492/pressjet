@@ -215,8 +215,8 @@ Each pagination reason is a fixed code at a decision point that `layout/paginate
 
 | decision | reason | where it is decided today |
 |---|---|---|
-| `moved` | `forced_break` | `should_break`: `page_break` |
-| `moved` | `unsplittable` | `should_break`: `wrap: false` and it does not fit |
+| `moved` | `forced_break` | `should_break`: `page_break` with content that flows before it on the page (a break before a page's first content is ignored), or a view that starts with such a break and moves on whole |
+| `moved` | `unsplittable` | `should_break`: `wrap: false` and it does not fit; also a `wrap: false` node, moved because it does not fit, whose leading break was ignored |
 | `moved` | `keep_together` | `plan_fits`: `keep_together` and it fits an empty page |
 | `moved` | `keep_with_next` | `keep_with_next`: chain moved on |
 | `moved` | `row_kept_whole` | `plan_fits`: `tears_row` |

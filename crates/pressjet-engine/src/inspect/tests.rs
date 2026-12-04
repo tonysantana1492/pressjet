@@ -1173,6 +1173,19 @@ mod breaks {
     }
 
     #[test]
+    fn forced_break_moves_a_view_whole() {
+        // The view fits, but its first child carries a forced break that follows the text before
+        // it: the view's re-plan keeps nothing and it moves whole. The page ended because of the
+        // break, so the one entry is `forced_break`, and it names the view.
+        let broken = with(filler(50.0), json!({ "break": true }));
+        let inspection = inspected(vec![filler(100.0), node("view", json!({}), vec![broken])]);
+        let found = entry(&inspection, "forced_break", "moved", &at(1), 692.0);
+
+        assert_eq!(breaks(&inspection).len(), 1, "{:#}", inspection["breaks"]);
+        assert_eq!(found["page"], 1);
+    }
+
+    #[test]
     fn unsplittable() {
         let whole = with(filler(100.0), json!({ "wrap": false }));
         let inspection = inspected(vec![filler(700.0), whole]);
