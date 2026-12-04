@@ -462,7 +462,7 @@ mod tests {
             })
             .collect();
         let (elements, _) =
-            parse(&format!("<body><section>{siblings}</section>"), MAXIMUM_ELEMENTS)
+            parse(&format!("<body><section>{siblings}</section>"), MAXIMUM_ELEMENTS, false)
                 .expect("parses");
         let mut nths = Vec::new();
 

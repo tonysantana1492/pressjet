@@ -120,6 +120,10 @@ impl PixelBudget {
     }
 
     pub fn admit_shared(&mut self, bytes: Arc<Vec<u8>>) -> Result<Arc<Picture>, String> {
+        crate::inspect::span(crate::inspect::Phase::Images, || self.admit_untimed(bytes))
+    }
+
+    fn admit_untimed(&mut self, bytes: Arc<Vec<u8>>) -> Result<Arc<Picture>, String> {
         let unreadable = || "Unreadable image".to_string();
         let reader = ImageReader::new(Cursor::new(bytes.as_slice()))
             .with_guessed_format()

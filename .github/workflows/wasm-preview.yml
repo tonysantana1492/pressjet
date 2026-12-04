@@ -5,6 +5,8 @@ on:
       - 'Cargo.*'
       - 'crates/**'
       - 'sdks/wasm/**'
+      - 'spec/fixtures/invoice.document.json'
+      - 'spec/fixtures/inspection/**'
       - '.github/workflows/wasm-preview.yml'
   workflow_dispatch:
   workflow_call:
@@ -32,6 +34,8 @@ jobs:
           npm pack ./sdks/wasm --pack-destination target/wasm-package
           artifact=("$PWD"/target/wasm-package/*.tgz)
           cp sdks/wasm/tests/{consumer,browser}.mjs "$RUNNER_TEMP/"
+          cp spec/fixtures/invoice.document.json spec/fixtures/inspection/invoice.inspection.json \
+            spec/fixtures/inspection/statement.html spec/fixtures/inspection/statement.inspection.json "$RUNNER_TEMP/"
           cd "$RUNNER_TEMP"
           npm install --no-audit --no-fund "${artifact[0]}" \
             react@19.3.1 react-dom@19.3.1 @react-pdf/renderer@4.9.2 preact@10.29.8 preact-render-to-string@6.8.3 \

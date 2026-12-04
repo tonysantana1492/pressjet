@@ -88,6 +88,7 @@ export {
   type VoidRequest,
 } from "./signing.js";
 export type { FetchLike, RequestOptions } from "./http.js";
+export { inspectionPointer } from "./inspection.js";
 export type * from "./types.js";
 export { DiagnosticCode } from "./types.js";
 export { VERSION } from "./version.js";

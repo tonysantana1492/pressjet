@@ -71,7 +71,7 @@ impl Family {
             fonts
                 .families
                 .iter()
-                .position(|family| *family == key)
+                .position(|family| family.eq_ignore_ascii_case(key))
                 .filter(|index| *index != usize::from(Family::SYMBOLS.0))
                 .map(|index| Family(index as u16))
         })
@@ -257,8 +257,9 @@ struct Source {
     standard_metrics: Option<(f32, f32)>,
 }
 
-/// The embedded family names, in the order of [`Family`] indices.
-const BUILT_IN_FAMILIES: [&str; 5] = ["helvetica", "times-roman", "courier", "archivo", "symbols"];
+/// The embedded family names, in the order of [`Family`] indices. Names match without regard
+/// to case.
+const BUILT_IN_FAMILIES: [&str; 5] = ["Helvetica", "Times-Roman", "Courier", "Archivo", "Symbols"];
 const TIMES: Family = Family(1);
 const COURIER: Family = Family(2);
 const ARCHIVO: Family = Family(3);
@@ -314,6 +315,7 @@ const SYMBOLS_FACE: FaceId = 8;
 /// The faces one document renders with.
 pub struct Fonts {
     faces: Vec<Arc<Face>>,
+    /// Family names as first written: the embedded names, then installed and request ones.
     families: Vec<String>,
 }
 
@@ -433,24 +435,26 @@ pub(crate) fn with_font_catalog<T>(
     extra: Option<&Value>,
     render: impl FnOnce() -> Result<T, String>,
 ) -> Result<T, String> {
-    let mut added = read_request_fonts(extra)?;
-    if let Some(catalog) = catalog {
-        if added.len() + catalog.faces.len() > MAXIMUM_REQUEST_FACES {
-            return Err(format!("at most {MAXIMUM_REQUEST_FACES} fonts per request"));
+    let catalog = crate::inspect::span(crate::inspect::Phase::Fonts, || {
+        let mut added = read_request_fonts(extra)?;
+        if let Some(catalog) = catalog {
+            if added.len() + catalog.faces.len() > MAXIMUM_REQUEST_FACES {
+                return Err(format!("at most {MAXIMUM_REQUEST_FACES} fonts per request"));
+            }
+            if catalog.bytes + added.iter().map(|face| face.data.len()).sum::<usize>()
+                > MAXIMUM_REQUEST_FONT_BYTES
+            {
+                return Err("fonts exceed 24 MiB".into());
+            }
+            if catalog.layout_bytes + added.iter().map(|face| face.layout_bytes).sum::<usize>()
+                > MAXIMUM_REQUEST_LAYOUT_BYTES
+            {
+                return Err("fonts need more than 64 MiB of shaping data".into());
+            }
+            added.extend(catalog.faces.iter().cloned());
         }
-        if catalog.bytes + added.iter().map(|face| face.data.len()).sum::<usize>()
-            > MAXIMUM_REQUEST_FONT_BYTES
-        {
-            return Err("fonts exceed 24 MiB".into());
-        }
-        if catalog.layout_bytes + added.iter().map(|face| face.layout_bytes).sum::<usize>()
-            > MAXIMUM_REQUEST_LAYOUT_BYTES
-        {
-            return Err("fonts need more than 64 MiB of shaping data".into());
-        }
-        added.extend(catalog.faces.iter().cloned());
-    }
-    let catalog = Rc::new(Fonts::new(&added)?);
+        Fonts::new(&added).map(Rc::new)
+    })?;
 
     // Restore the caller's catalog on errors, nested calls, and unwinding in an embedding app.
     struct Restore(Option<Rc<Fonts>>);
@@ -471,11 +475,13 @@ impl Fonts {
         let installed = INSTALLED.get().map_or(&[][..], Vec::as_slice);
 
         for added in installed.iter().chain(request) {
-            let key = added.family.to_ascii_lowercase();
-            let index = families.iter().position(|family| *family == key).unwrap_or_else(|| {
-                families.push(key);
-                families.len() - 1
-            });
+            let index = families
+                .iter()
+                .position(|family| family.eq_ignore_ascii_case(&added.family))
+                .unwrap_or_else(|| {
+                    families.push(added.family.clone());
+                    families.len() - 1
+                });
             let family = Family(u16::try_from(index).map_err(|_| "too many font families")?);
 
             faces.push(cached_face(
@@ -492,6 +498,40 @@ impl Fonts {
 
     pub fn face(&self, id: FaceId) -> Arc<Face> {
         self.faces[id].clone()
+    }
+
+    /// The name of a family as first written: the embedded name, or that of the first installed
+    /// or request face of the family.
+    pub fn family_name(&self, family: Family) -> &str {
+        self.families.get(usize::from(family.0)).map_or("", String::as_str)
+    }
+
+    /// Records that shaping set text in `id`, when an inspected render is running. Callers check
+    /// [`crate::inspect::is_on`] first, so an ordinary render does no work here.
+    pub(crate) fn note_use(&self, id: FaceId) {
+        if crate::inspect::is_on() {
+            crate::inspect::note_face(id);
+        }
+    }
+
+    /// How the inspection report names a face: its family, weight, style and where it came from.
+    pub(crate) fn face_use(&self, id: FaceId) -> crate::inspect::FontUse {
+        let face = &self.faces[id];
+        let installed = INSTALLED.get().map_or(0, Vec::len);
+        let source = if id < SOURCES.len() {
+            crate::inspect::FontSource::BuiltIn
+        } else if id < SOURCES.len() + installed {
+            crate::inspect::FontSource::Installed
+        } else {
+            crate::inspect::FontSource::Request
+        };
+
+        crate::inspect::FontUse {
+            family: self.family_name(face.family).to_owned(),
+            weight: face.weight,
+            italic: face.italic,
+            source,
+        }
     }
 
     /// The face that draws `character` for text set in `face`: that face when it has the glyph,

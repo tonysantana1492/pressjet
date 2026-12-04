@@ -8,6 +8,9 @@ All notable changes are listed here. The format follows
 
 ### Added
 
+- `pressjet inspect`, `pressjet dev`'s inspection route and the WASM `inspect` option report the
+  box tree, page-break reasons, phase timings and fonts of a render. `inspectionPointer`, in
+  `@pressjet/wasm` and `pressjet`, spells the JSON Pointer of a node the report names.
 - Deploy the PDF API or the PDF API with a temporary signing demo to Vercel.
 - Add native SVG artwork using basic vector shapes, paths and solid paints.
 - Wrap the next ordinary HTML paragraph around one explicitly sized left or right float.
@@ -267,6 +270,7 @@ All notable changes are listed here. The format follows
 - Preserve the accessibility tags and reading order of tagged PDFs when merging pages.
 - Preserve links on images and emit tagged link annotations in PDF/UA output.
 - Merge, draw `appendPdfs`, overlay, signing, form and redaction operations now refuse every encrypted PDF, including one with an empty user password. Merge, draw, overlay and sign answer `Encrypted PDFs are not supported; decrypt the file first`; decrypt such a file first, for example with `qpdf --decrypt`.
+- A page break before a page's first content (`break: true`, or `break-before: page` and `page-break-before: always` in HTML) no longer leaves that page blank, as in Chromium. Repeated and absolute nodes do not count as content before the break.
 
 ## 0.1.0-beta.7
 
