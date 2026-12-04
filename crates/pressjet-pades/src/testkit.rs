@@ -34,6 +34,7 @@ use x509_ocsp::{
 use x509_tsp::{GeneralizedTimeNanos, TimeStampReq, TimeStampResp, TspVersion, TstInfo};
 
 use crate::algorithm::{DigestAlgorithm, SignatureAlgorithm, SignatureScheme, oid};
+use crate::clock;
 use crate::cms::PendingCms;
 use crate::error::{Error, Result};
 use crate::provider::SoftwareKey;
@@ -398,7 +399,7 @@ pub struct TestPki {
 
 impl TestPki {
     pub fn new() -> Self {
-        Self::at(SystemTime::now())
+        Self::at(clock::now())
     }
 
     /// A PKI whose certificates are valid around `now`.
@@ -573,7 +574,7 @@ impl TimestampAuthority for TestPki {
     fn respond(&self, request: &[u8]) -> Result<Vec<u8>> {
         let request = TimeStampReq::from_der(request)
             .map_err(|_| Error::Timestamp("a malformed request".into()))?;
-        let now = self.clock.lock().expect("the clock").unwrap_or_else(SystemTime::now);
+        let now = self.clock.lock().expect("the clock").unwrap_or_else(clock::now);
         let since_epoch = now.duration_since(SystemTime::UNIX_EPOCH).expect("a time after 1970");
         let serial = SERIAL.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let info = TstInfo {
@@ -626,12 +627,12 @@ impl RevocationSource for TestPki {
         if crate::revocation::ocsp_urls(certificate).is_empty() {
             return Err(Error::Revocation("no OCSP responder".into()));
         }
-        let now = self.clock.lock().expect("the clock").unwrap_or_else(SystemTime::now);
+        let now = self.clock.lock().expect("the clock").unwrap_or_else(clock::now);
         Ok(self.ocsp_response(certificate, now))
     }
 
     fn crl(&self, certificate: &Certificate) -> Result<Vec<u8>> {
-        let now = self.clock.lock().expect("the clock").unwrap_or_else(SystemTime::now);
+        let now = self.clock.lock().expect("the clock").unwrap_or_else(clock::now);
         Ok(self.crl(certificate, now - Duration::from_secs(60)))
     }
 }

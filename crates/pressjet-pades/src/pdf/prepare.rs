@@ -17,6 +17,7 @@ use super::{
     text_string, unique_offset,
 };
 use crate::algorithm::DigestAlgorithm;
+use crate::clock;
 use crate::error::{Error, Result};
 
 /// What a certification signature allows afterwards (ISO 32000-2, 12.8.2.2).
@@ -345,7 +346,7 @@ pub(crate) fn prepare(pdf: &[u8], placeholder: Placeholder, reserve: usize) -> R
             }
             signature.set("Type", name("Sig"));
             signature.set("SubFilter", name("ETSI.CAdES.detached"));
-            signature.set("M", pdf_date(options.signing_time.unwrap_or_else(SystemTime::now)));
+            signature.set("M", pdf_date(options.signing_time.unwrap_or_else(clock::now)));
             for (key, value) in [
                 ("Name", &options.name),
                 ("Reason", &options.reason),

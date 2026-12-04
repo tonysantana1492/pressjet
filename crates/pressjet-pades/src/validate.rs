@@ -15,6 +15,7 @@ use x509_tsp::TstInfo;
 
 use crate::algorithm::{AlgorithmPolicy, DigestAlgorithm, oid};
 use crate::chain::{Purpose, TrustStore, build_path, subject, verify_path};
+use crate::clock;
 use crate::cms::{CertificateBinding, ParsedCms};
 use crate::error::{Error, Result};
 use crate::pdf::diff::{ModificationLevel, Modifications, analyse};
@@ -410,7 +411,7 @@ pub fn validate(
     policy: &ValidationPolicy,
     online: Option<&dyn RevocationSource>,
 ) -> Result<ValidationReport> {
-    let now = policy.time.unwrap_or_else(SystemTime::now);
+    let now = policy.time.unwrap_or_else(clock::now);
     let entries = signatures(bytes)?;
     let document = lopdf::Document::load_mem(bytes)
         .map_err(|_| Error::Pdf("the PDF could not be parsed".into()))?;

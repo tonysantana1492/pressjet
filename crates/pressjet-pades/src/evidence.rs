@@ -15,6 +15,7 @@ use x509_cert::Certificate;
 
 use crate::algorithm::{AlgorithmPolicy, DigestAlgorithm, oid};
 use crate::chain::{Purpose, TrustStore, build_path, subject, verify_path};
+use crate::clock;
 use crate::cms::{CertificateBinding, ParsedCms, sign_attached};
 use crate::error::{Error, Result};
 use crate::key::PublicKey;
@@ -266,7 +267,7 @@ impl CompletionCertificate {
         let path = build_path(&verified.certificate, &parsed.certificates, trust, policy)?;
         verify_path(
             &path,
-            time_stamped_at.unwrap_or_else(SystemTime::now),
+            time_stamped_at.unwrap_or_else(clock::now),
             Purpose::DocumentSigning,
             policy,
         )?;

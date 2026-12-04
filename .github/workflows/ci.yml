@@ -525,3 +525,20 @@ jobs:
           rustup target add wasm32-wasip1 wasm32-unknown-unknown
           cargo build --locked -p pressjet-pades --target wasm32-wasip1
           cargo build --locked -p pressjet-pades --target wasm32-unknown-unknown
+      - name: Sign and validate a PDF in headless Chrome
+        env:
+          CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUNNER: wasm-bindgen-test-runner
+          CHROMEDRIVER: /usr/bin/chromedriver
+        run: |
+          version=$(python3 -c 'import tomllib; print(next(p["version"] for p in tomllib.load(open("Cargo.lock", "rb"))["package"] if p["name"] == "wasm-bindgen"))')
+          archive="wasm-bindgen-${version}-x86_64-unknown-linux-musl"
+          url="https://github.com/wasm-bindgen/wasm-bindgen/releases/download/${version}/${archive}.tar.gz"
+          (
+            cd "$RUNNER_TEMP"
+            curl -fsSL --retry 3 -o "$archive.tar.gz" "$url"
+            checksum=$(curl -fsSL --retry 3 "$url.sha256sum" | cut -d ' ' -f 1)
+            printf '%s  %s\n' "$checksum" "$archive.tar.gz" | sha256sum -c -
+            tar -xzf "$archive.tar.gz"
+          )
+          export PATH="$RUNNER_TEMP/$archive:$PATH"
+          cargo test --locked -p pressjet-pades --target wasm32-unknown-unknown --test browser_clock
