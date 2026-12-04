@@ -1189,8 +1189,86 @@ export interface SignatureOptions {
    * out to let the server record its own clock; a time more than 300 seconds from it is refused.
    */
   signingTime?: Date | string | undefined;
-  /** Mark the document final. A reviewer can check the no-edits policy. */
-  certify?: boolean | undefined;
+  /**
+   * Make this a certification signature, only on the first signature: `true` or `1` allows no
+   * changes afterwards, `2` form filling and signing, `3` also annotations.
+   */
+  certify?: boolean | 1 | 2 | 3 | undefined;
+  /** The PAdES level. Above `B-B` the server needs a time-stamp authority (`PRESSJET_TSA_URL`). */
+  level?: SignatureLevel | undefined;
+  /** Sign this empty signature field, or name the new one. */
+  field?: string | undefined;
+  /** Show the signature on a page; it is invisible when absent. */
+  visible?: VisibleSignature | undefined;
+  /** Lock form fields once signed (FieldMDP). */
+  lock?: FieldLock | undefined;
+  /** The digest; the key's natural one (SHA-256 for RSA and P-256) when absent. */
+  digest?: "SHA-256" | "SHA-384" | "SHA-512" | undefined;
+  /** RSA keys only: `pkcs1` (default) or `pss`. */
+  rsaPadding?: "pkcs1" | "pss" | undefined;
+  /** Overrides the server's configured location. */
+  location?: string | undefined;
+}
+
+/** A PAdES baseline level (ETSI EN 319 142-1). */
+export type SignatureLevel = "B-B" | "B-T" | "B-LT" | "B-LTA";
+
+/** Where a signature is shown. `lines` default to the signer's name and the time. */
+export interface VisibleSignature {
+  /** The page, counted from 1. */
+  page: number;
+  /** `[left, bottom, right, top]` in points, in the page's default user space. */
+  rect: readonly [number, number, number, number];
+  lines?: readonly string[] | undefined;
+}
+
+/** Form fields a signature locks once applied. */
+export interface FieldLock {
+  action: "all" | "include" | "exclude";
+  fields?: readonly string[] | undefined;
+}
+
+/** Options of `validateSignatures`. */
+export interface SignatureValidationOptions {
+  /** PEM certificates trusted as roots; the server's configured anchors when absent. */
+  trustAnchors?: string | readonly string[] | undefined;
+  /** Validate as of this time instead of now. */
+  validationTime?: Date | string | undefined;
+  /** How missing revocation data is treated; `require` by default. */
+  revocation?: "require" | "bestEffort" | "off" | undefined;
+}
+
+/** One signature or document time-stamp in a validation report. */
+export interface SignatureValidationEntry {
+  field: string;
+  kind: "signature" | "documentTimestamp";
+  indication: "PASSED" | "FAILED" | "INDETERMINATE";
+  level: SignatureLevel | null;
+  errors: string[];
+  warnings: string[];
+  /** Every other key `spec/openapi.yaml` lists: signer, algorithm, timestamp, modifications... */
+  [key: string]: unknown;
+}
+
+/** The answer of `validateSignatures`. `valid` is true when every entry `PASSED`. */
+export interface SignatureValidationReport {
+  valid: boolean;
+  validationTime: string;
+  signatures: SignatureValidationEntry[];
+}
+
+/** What a user password allows on an encrypted PDF. */
+export type EncryptionPermission =
+  "print" | "printHighQuality" | "modify" | "copy" | "annotate" | "fillForms" | "accessibility" | "assemble";
+
+/** Options of `encrypt`. */
+export interface EncryptionOptions {
+  /** Opens the PDF with full rights; must differ from `userPassword`. */
+  ownerPassword: string;
+  /** Opens the PDF with `permissions`; none or empty opens it without a password. */
+  userPassword?: string | undefined;
+  permissions?: readonly EncryptionPermission[] | undefined;
+  encryptMetadata?: boolean | undefined;
 }
 
 /** A TrueType or OpenType font a request may name in `fontFamily`, besides the built-in and installed ones. */

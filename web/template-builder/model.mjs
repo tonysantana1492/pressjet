@@ -60,8 +60,9 @@ function describe(source, parent, depth, step) {
 }
 
 export function readTemplate(input) {
-  if (!object(input) || input.version !== 1 || (input.format && input.format !== FORMAT)) {
-    throw new Error("Expected a version 1 Pressjet template.");
+  const version = object(input) && (has(input, "version") ? input.version : input.v);
+  if (version !== 1 || (has(input, "v") && input.v !== 1) || (input.format && input.format !== FORMAT)) {
+    throw new Error("Expected a version 1 PressJet template.");
   }
   if (encoder.encode(JSON.stringify(input)).length > MAX_BYTES) throw new Error("Template exceeds 4 MiB.");
   describe(input.root, "", 0, budget(MAX_WORK));

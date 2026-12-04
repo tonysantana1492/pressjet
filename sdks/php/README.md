@@ -317,6 +317,18 @@ stack, such as a PSR-18 client, implement the interface and pass it as
 only moves bytes and throws `ConnectionException`, `TimeoutException` or
 `ResponseTooLargeException`.
 
+## PAdES signatures, validation and encryption
+
+```php
+$signed = $pressjet->sign($pdf, name: 'Ada Lovelace', reason: 'Approved', signingTime: new DateTimeImmutable(),
+    level: 'B-LTA', certify: 2, visible: ['page' => 1, 'rect' => [72, 72, 272, 132]]);
+$report = $pressjet->validateSignatures($signed, trustAnchors: file_get_contents('root.pem'));
+$protected = $pressjet->encrypt($pdf, ownerPassword: 'owner', userPassword: 'reader', permissions: ['print']);
+```
+
+Each signature is an incremental revision, so a signed PDF can be signed again. Levels above
+`B-B` need a time-stamp authority on the server. See [PDF signatures](../../docs/pdf-signatures.md).
+
 ## Signing with your own database
 
 `$client->signing()` wraps the stateless `/v1/signing/*` routes. You store the envelope and its

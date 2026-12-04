@@ -632,6 +632,22 @@ impl App {
             payload.body = self.signing_job(name, &payload.body)?;
         }
 
+        // Levels above B-B are finished here, after the worker signed: the worker never reaches
+        // the network, and the time-stamp authority must be known before the key is used.
+        let level = if operation == Operation::Sign {
+            sign_level(&payload.body)
+        } else {
+            pressjet_pades::Level::BB
+        };
+        if level > pressjet_pades::Level::BB && config.signatures.timestamp_url.is_none() {
+            return Err(Failure::new(501, "timestamp_authority_not_configured"));
+        }
+        if operation == Operation::ValidateSignatures
+            && let Some(anchors) = &config.signatures.trust_anchors
+        {
+            payload.body = with_trust_anchors(&payload.body, anchors)?;
+        }
+
         let reference = operation == Operation::Html
             && !multipart
             && crate::pool::reference_engine(&payload.body);
@@ -657,6 +673,12 @@ impl App {
                 (admission.clone(), multipart_slot),
             )
             .await?;
+
+        let bytes = if level > pressjet_pades::Level::BB {
+            finish_signature(bytes, level, config.signatures.clone()).await?
+        } else {
+            bytes
+        };
 
         exchange.bytes_out = Some(bytes.len());
 
@@ -943,6 +965,80 @@ async fn handle(State(app): State<Arc<App>>, request: Request) -> Response {
 
 pub fn router(app: Arc<App>) -> Router {
     Router::new().fallback(handle).with_state(app)
+}
+
+/// The PAdES level a `/v1/sign` body asks for; B-B when it names none or cannot be read (the
+/// worker then refuses the body itself).
+fn sign_level(body: &[u8]) -> pressjet_pades::Level {
+    serde_json::from_slice::<Value>(body).ok().map_or(pressjet_pades::Level::BB, |request| {
+        pressjet_engine::requested_level(request.get("signature"))
+    })
+}
+
+/// Adds the configured trust anchors to a validation request that brings none.
+fn with_trust_anchors(body: &[u8], anchors: &str) -> Result<axum::body::Bytes, Failure> {
+    let mut request: Value =
+        serde_json::from_slice(body).map_err(|_| Failure::new(400, "invalid_json"))?;
+    if let Some(fields) = request.as_object_mut()
+        && !fields.contains_key("trustAnchors")
+    {
+        fields.insert("trustAnchors".into(), Value::String(anchors.to_owned()));
+    }
+    Ok(serde_json::to_vec(&request).map_err(|_| Failure::new(500, "internal_error"))?.into())
+}
+
+/// Time-stamps the newest signature and, for B-LT and B-LTA, embeds validation data and an
+/// archival time-stamp. The transports reach only the configured authority and, for
+/// revocation, the configured hosts.
+async fn finish_signature(
+    bytes: axum::body::Bytes,
+    level: pressjet_pades::Level,
+    services: crate::config::SignatureServices,
+) -> Result<axum::body::Bytes, Failure> {
+    use pressjet_pades::revocation::OnlineSource;
+    use pressjet_pades::transport::{Destinations, HttpTransport, url_host};
+    use pressjet_pades::tsp::HttpTimestampAuthority;
+
+    let finished = tokio::task::spawn_blocking(move || {
+        let url = services
+            .timestamp_url
+            .clone()
+            .ok_or(pressjet_pades::Error::Timestamp("not configured".into()))?;
+        let (_, host) =
+            url_host(&url).ok_or(pressjet_pades::Error::Timestamp("invalid URL".into()))?;
+        let timeout = std::time::Duration::from_secs(30);
+        let destinations = Destinations { allowed_hosts: Some(vec![host]), https_only: false };
+        let mut authority =
+            HttpTimestampAuthority::new(url, HttpTransport::new(destinations, timeout));
+        if let Some(authorization) = &services.timestamp_authorization {
+            authority = authority.with_header("authorization", authorization.as_str());
+        }
+        let revocation = OnlineSource {
+            transport: HttpTransport::new(
+                Destinations {
+                    allowed_hosts: services.revocation_hosts.clone(),
+                    https_only: false,
+                },
+                timeout,
+            ),
+        };
+        let services = pressjet_pades::Services {
+            timestamps: Some(&authority),
+            revocation: Some(&revocation),
+            trust: None,
+        };
+        pressjet_pades::finish(&bytes, level, services, &pressjet_pades::AlgorithmPolicy::default())
+    })
+    .await
+    .map_err(|_| Failure::new(500, "internal_error"))?;
+    match finished {
+        Ok(pdf) => Ok(pdf.into()),
+        Err(pressjet_pades::Error::Timestamp(_) | pressjet_pades::Error::Network(_)) => {
+            Err(Failure::new(502, "timestamp_failed"))
+        }
+        Err(pressjet_pades::Error::Revocation(_)) => Err(Failure::new(502, "revocation_failed")),
+        Err(_) => Err(Failure::new(502, "signature_completion_failed")),
+    }
 }
 
 #[cfg(test)]

@@ -32,6 +32,8 @@ This example is for small files. Use an SDK for production uploads and check the
 
 ## Paint marks over PDF pages
 
+**Requires the Beta 9 release candidate or a newer server.** The published Beta 7 image does not include this endpoint.
+
 `POST /v1/overlay` draws marks over the pages of an existing unsigned PDF, such as a signature
 image in its box, a stamp, or a "VOIDED" or "DRAFT" watermark. The pages keep their own content;
 each mark is drawn over it as an artifact, so a tagged PDF keeps its structure. Like `/v1/merge`,

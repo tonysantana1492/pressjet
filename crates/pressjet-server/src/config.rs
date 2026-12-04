@@ -82,6 +82,63 @@ pub struct Config {
     /// 501. It travels to the worker with each signing job only.
     pub signing_keys: Option<Arc<Vec<u8>>>,
     pub html_socket: Option<PathBuf>,
+    pub signatures: SignatureServices,
+}
+
+/// What signatures above PAdES B-B and signature validation need from the deployment.
+#[derive(Clone, Default)]
+pub struct SignatureServices {
+    /// The RFC 3161 time-stamp authority for B-T, B-LT and B-LTA (`PRESSJET_TSA_URL`).
+    pub timestamp_url: Option<String>,
+    /// An `Authorization` header value for a commercial authority (`PRESSJET_TSA_AUTHORIZATION`).
+    pub timestamp_authorization: Option<Arc<Zeroizing<String>>>,
+    /// Hosts the server may contact for OCSP and CRLs while it embeds validation data
+    /// (`PRESSJET_REVOCATION_HOSTS`, comma-separated); `None` allows the hosts the signer's and
+    /// the authority's own certificates name.
+    pub revocation_hosts: Option<Vec<String>>,
+    /// PEM certificates added to `/v1/validate-signatures` requests that bring none
+    /// (`PRESSJET_TRUST_ANCHORS`, a file path).
+    pub trust_anchors: Option<Arc<String>>,
+}
+
+fn signature_services() -> Result<SignatureServices, String> {
+    let text = |name: &str| {
+        env::var(name).ok().map(|value| value.trim().to_owned()).filter(|value| !value.is_empty())
+    };
+    let timestamp_url = text("PRESSJET_TSA_URL");
+    if let Some(url) = &timestamp_url
+        && pressjet_pades::transport::url_host(url).is_none()
+    {
+        return Err(invalid("PRESSJET_TSA_URL (expected an http or https URL)"));
+    }
+    let trust_anchors = match text("PRESSJET_TRUST_ANCHORS") {
+        Some(path) => {
+            let pem = std::fs::read_to_string(&path)
+                .map_err(|_| invalid("PRESSJET_TRUST_ANCHORS (unreadable file)"))?;
+            let anchors = pressjet_pades::provider::read_certificates(pem.as_bytes())
+                .map_err(|_| invalid("PRESSJET_TRUST_ANCHORS (expected PEM certificates)"))?;
+            if anchors.is_empty() {
+                return Err(invalid("PRESSJET_TRUST_ANCHORS (no certificate in the file)"));
+            }
+            Some(Arc::new(pem))
+        }
+        None => None,
+    };
+    Ok(SignatureServices {
+        timestamp_url,
+        timestamp_authorization: env::var("PRESSJET_TSA_AUTHORIZATION")
+            .ok()
+            .filter(|value| !value.is_empty())
+            .map(|value| Arc::new(Zeroizing::new(value))),
+        revocation_hosts: text("PRESSJET_REVOCATION_HOSTS").map(|hosts| {
+            hosts
+                .split(',')
+                .map(|host| host.trim().to_ascii_lowercase())
+                .filter(|host| !host.is_empty())
+                .collect()
+        }),
+        trust_anchors,
+    })
 }
 
 const MIB: usize = 1024 * 1024;
@@ -456,5 +513,6 @@ fn read_modes(authenticated: bool, signs: bool) -> Result<Config, String> {
         signer: if signs { signer()? } else { None },
         signing_keys: None,
         html_socket: env::var_os("PRESSJET_HTML_SOCKET").map(PathBuf::from),
+        signatures: signature_services()?,
     })
 }

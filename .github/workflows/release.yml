@@ -582,7 +582,7 @@ jobs:
           gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --dir rust-expected \
             --pattern "pressjet*-${RELEASE_TAG#v}.crate" --pattern SHA256SUMS
           cd rust-expected
-          for name in pressjet-engine pressjet-html pressjet; do
+          for name in pressjet-pades pressjet-engine pressjet-html pressjet; do
             file="$name-${RELEASE_TAG#v}.crate"
             awk -v name="$file" '$2 == name { print; n++ } END { if (n != 1) exit 1 }' SHA256SUMS |
               sha256sum --check
@@ -601,6 +601,8 @@ jobs:
         if: ${{ !inputs.verify_crates_oidc }}
         env:
           CARGO_REGISTRY_TOKEN: ${{ steps.crates-auth.outputs.token }}
+          # Only for a crate's first version on crates.io, before its trusted publisher exists.
+          CRATES_IO_BOOTSTRAP_TOKEN: ${{ secrets.CRATES_IO_BOOTSTRAP_TOKEN }}
         run: |
           export PRESSJET_EXPECTED_CRATES="$PWD/rust-expected"
           scripts/package-rust-sdk.sh "${RELEASE_TAG#v}" rust-final --publish

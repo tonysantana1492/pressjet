@@ -53,7 +53,7 @@
       <kbd class="pj-search-open__key">Ctrl K</kbd>
     </button>
     {%- if config.extra.version %}
-    <span class="pj-version" title="Documentation for this release">v{{ config.extra.version }}</span>
+    <span class="pj-version" title="Version of the source documented here">Docs v{{ config.extra.version }}</span>
     {%- endif %}
     <a class="pj-github" href="{{ config.repo_url }}">GitHub<span class="pj-ext" aria-hidden="true"></span></a>
   </header>
@@ -109,6 +109,28 @@
           {%- endif %}
         </div>
         {%- endif %}
+        {%- if page and config.extra.version != config.extra.published_version %}
+        <div class="pj-release" aria-label="Documentation and released versions">
+          <span>Source docs <b>v{{ config.extra.version }}</b></span>
+          <a href="{{ 'beta/'|url }}">Install <span>v{{ config.extra.published_version }}</span></a>
+        </div>
+        {%- endif %}
+        {%- if page %}
+          {%- set headings = [] %}
+          {%- for top in page.toc %}{% for child in top.children %}{% set _ = headings.append(child) %}{% endfor %}{% endfor %}
+          {%- if headings %}
+        <details class="pj-toc-inline">
+          <summary>On this page</summary>
+          <nav aria-label="On this page">
+            <ul>
+              {%- for heading in headings %}
+              <li><a href="{{ heading.url }}">{{ heading.title }}</a></li>
+              {%- endfor %}
+            </ul>
+          </nav>
+        </details>
+          {%- endif %}
+        {%- endif %}
         <div class="pj-content">
           {% block content %}{{ page.content }}{% endblock %}
         </div>
@@ -150,7 +172,7 @@
   <dialog class="pj-search" id="pj-search" aria-label="Search the docs">
     <div class="pj-search__bar">
       <svg class="pj-search-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg>
-      <input type="search" id="pj-search-input" placeholder="Search docs, API, errors…" autocomplete="off" spellcheck="false" aria-label="Search the docs" aria-controls="pj-search-results">
+      <input type="search" id="pj-search-input" placeholder="Search docs, API, errors…" autocomplete="off" spellcheck="false" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-label="Search the docs" aria-controls="pj-search-results">
       <button type="button" class="pj-pill pj-search__close">Close</button>
     </div>
     <ul class="pj-search__results" id="pj-search-results" role="listbox" aria-label="Results"></ul>

@@ -21,7 +21,7 @@
 mod acroform;
 mod barcode;
 mod dates;
-mod der;
+mod encrypt;
 #[cfg(test)]
 mod encrypted_input;
 pub mod envelope;
@@ -48,6 +48,7 @@ mod template;
 mod verification;
 
 pub use acroform::{FormError, export_form_values, import_form_values};
+pub use encrypt::encrypt_pdf;
 pub use envelope::job::run_job as run_signing;
 pub use envelope::valid_signing_name;
 #[doc(hidden)]
@@ -69,7 +70,7 @@ pub use redact::{
     plan_redaction_with, preview_redaction, preview_redaction_with, redact_flattened,
     redact_flattened_with,
 };
-pub use sign::{ApprovalChain, Identity, Signer, sign_pdf, stamp_signing_time};
+pub use sign::{ApprovalChain, Identity, Signer, requested_level, sign_pdf, stamp_signing_time};
 pub use stamp::StampError;
 pub use template::{expand_template, template_text_fields, validate_template};
 

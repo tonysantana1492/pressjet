@@ -2,7 +2,7 @@
   <img src="web/pressjet-icon.svg" width="96" height="96" alt="Pressjet folded P">
 </p>
 
-[Documentation](https://pressjet.dev/docs/) · <h1 align="center">Pressjet</h1>
+<h1 align="center">Pressjet</h1>
 
 <p align="center">
   <strong>Generate PDFs from JSON or HTML with a Rust engine.</strong><br>
@@ -18,6 +18,7 @@
 
 <p align="center">
   <a href="#quick-start">Quick start</a> ·
+  <a href="https://pressjet.dev/docs/">Documentation</a> ·
   <a href="docs/document-format.md">Document format</a> ·
   <a href="#sdks">SDKs</a> ·
   <a href="https://pressjet.dev/#benchmarks">Interactive benchmarks</a> ·
@@ -425,6 +426,7 @@ Earlier runs, kept for reference: [27 November five-renderer run](bench/competit
 ```text
 crates/pressjet-engine   the engine: layout, pagination, PDF writing, raster, merge, sign
 crates/pressjet-html     HTML and CSS compiler for the native engine
+crates/pressjet-pades    PAdES signing, validation and signing providers
 crates/pressjet-server   HTTP, CLI, MCP and isolated workers
 crates/pressjet          in-process Rust SDK
 crates/pressjet-wasm     WASI runtime shared by the browser SDK and playground

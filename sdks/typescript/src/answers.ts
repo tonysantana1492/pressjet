@@ -17,6 +17,8 @@ import type {
   RasterResult,
   ServerInfo,
   ServerLimits,
+  SignatureValidationEntry,
+  SignatureValidationReport,
   VerificationResult,
 } from "./types.js";
 
@@ -274,5 +276,50 @@ export function readHealth(value: unknown, requestId: string): HealthResult {
   return {
     status: stringField(value, "status", requestId),
     version: optionalString(value.version) ?? "",
+  };
+}
+
+const INDICATIONS = ["PASSED", "FAILED", "INDETERMINATE"] as const;
+const KINDS = ["signature", "documentTimestamp"] as const;
+const LEVELS = ["B-B", "B-T", "B-LT", "B-LTA"] as const;
+
+function oneOf<T extends string>(value: unknown, allowed: readonly T[]): value is T {
+  return typeof value === "string" && (allowed as readonly string[]).includes(value);
+}
+
+function stringList(record: Record<string, unknown>, key: string, requestId: string): string[] {
+  const value = record[key];
+  if (!Array.isArray(value) || !value.every((item) => typeof item === "string")) {
+    throw unexpected(`"${key}" is not a list of strings`, requestId);
+  }
+  return value;
+}
+
+function readSignatureEntry(entry: unknown, requestId: string): SignatureValidationEntry {
+  if (!isRecord(entry)) throw unexpected("a signature entry is not an object", requestId);
+  const { kind, indication, level } = entry;
+  if (!oneOf(kind, KINDS) || !oneOf(indication, INDICATIONS) || !(level === null || oneOf(level, LEVELS))) {
+    throw unexpected("a signature entry has an unknown kind, indication or level", requestId);
+  }
+  return {
+    ...entry,
+    field: stringField(entry, "field", requestId),
+    kind,
+    indication,
+    level,
+    errors: stringList(entry, "errors", requestId),
+    warnings: stringList(entry, "warnings", requestId),
+  };
+}
+
+/** A validation report: checks the shape the SDK promises and keeps every other key. */
+export function readSignatureValidation(value: unknown, requestId: string): SignatureValidationReport {
+  if (!isRecord(value) || typeof value["valid"] !== "boolean" || !Array.isArray(value["signatures"])) {
+    throw unexpected("not a signature validation report", requestId);
+  }
+  return {
+    valid: value["valid"],
+    validationTime: stringField(value, "validationTime", requestId),
+    signatures: value["signatures"].map((entry: unknown) => readSignatureEntry(entry, requestId)),
   };
 }

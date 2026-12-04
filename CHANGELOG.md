@@ -11,6 +11,31 @@ All notable changes are listed here. The format follows
 - `pressjet inspect`, `pressjet dev`'s inspection route and the WASM `inspect` option report the
   box tree, page-break reasons, phase timings and fonts of a render. `inspectionPointer`, in
   `@pressjet/wasm` and `pressjet`, spells the JSON Pointer of a node the report names.
+- `pressjet-pades`, the PDF signature core: PAdES B-B, B-T, B-LT and B-LTA (ETSI EN 319 142-1),
+  CMS built with the RustCrypto ASN.1 crates, RSA PKCS#1 v1.5 and RSA-PSS (2048 to 8192 bits),
+  ECDSA on P-256, P-384 and P-521, SHA-256/384/512, an `AlgorithmPolicy` that refuses SHA-1, MD5
+  and small keys, RFC 3161 time-stamps, OCSP and CRL checks, certificate path validation, the
+  Document Security Store, document time-stamps and their renewal, DocMDP (P=1, 2, 3), FieldMDP
+  locks, visible signatures, external signing (`prepare_signature`, `cms::PendingCms`), signing
+  providers for PKCS#12, PKCS#11 HSMs (feature `pkcs11`), AWS KMS, Azure Key Vault and Google
+  Cloud KMS, a validator that reports PASSED, FAILED or INDETERMINATE per signature and detects
+  signature wrapping, incremental saving and shadow attacks, and evidence primitives (hash-chained
+  audit trail, sealed completion certificate, signed QR payload). See `docs/pdf-signatures.md`.
+- `/v1/sign` takes `level`, `certify` 1-3, `field`, `visible`, `lock`, `digest`, `rsaPadding` and
+  `location`. Levels above B-B use `PRESSJET_TSA_URL` (and `PRESSJET_TSA_AUTHORIZATION`,
+  `PRESSJET_REVOCATION_HOSTS`); without a TSA they answer 501 `timestamp_authority_not_configured`.
+- `/v1/validate-signatures` validates every signature of a PDF offline, against request trust
+  anchors or `PRESSJET_TRUST_ANCHORS`.
+- `/v1/encrypt` protects an unsigned PDF with AES-256 (V5, R6) passwords and permissions.
+- The Python, TypeScript, Go and PHP SDKs send the new `/v1/sign` options (`level`, `certify`
+  1-3, `field`, `visible`, `lock`, `digest`, `rsaPadding`, `location`) and add
+  `validate_signatures` / `validateSignatures` / `ValidateSignatures` and `encrypt` / `Encrypt`.
+- `pressjet-pades` builds for `wasm32-unknown-unknown`, using the Web Crypto API for randomness.
+- `pressjet signatures validate` and `pressjet signatures extend` (time-stamp, add validation data
+  and renew archival time-stamps without a key).
+- CI job "PAdES interoperability, HSM and robustness": pyHanko (including offline AdES LTA
+  validation) and pdfsig over every level, SoftHSM2, and mutation tests; cargo-fuzz targets in
+  `crates/pressjet-pades/fuzz`.
 - Deploy the PDF API or the PDF API with a temporary signing demo to Vercel.
 - Add native SVG artwork using basic vector shapes, paths and solid paints.
 - Wrap the next ordinary HTML paragraph around one explicitly sized left or right float.
@@ -61,6 +86,14 @@ All notable changes are listed here. The format follows
   not certify a PDF; any other job that finds only that worker idle ends it and runs on a fresh
   process, and a worker that received the signing certificate is still replaced after its job.
   The kept worker counts toward `PRESSJET_WORKERS`.
+- `/v1/sign` and `sign_pdf` add each signature as an incremental revision, so a signed PDF can be
+  signed again (unless it is certified with no changes allowed). The output starts with the input's
+  bytes; a damaged unsigned input is rewritten once before signing.
+- `Identity::from_pkcs12` accepts EC keys and refuses keys the default algorithm policy rejects,
+  such as RSA below 2048 bits (previously any RSA size was accepted).
+- Every CMS Pressjet writes (signatures, envelope certification, agreement evidence) now carries
+  CMSAlgorithmProtection and names the digest in its signature algorithm, and is verified against
+  the certificate before it is embedded. The hand-written DER module is gone.
 - **Breaking:** HTML that nests elements more than 512 levels deep (`<html>` counts as the first
   level) is refused with the `html_too_deep` diagnostic (HTTP 422), instead of being walked to any
   depth. `/v1/check` reports a compiled document that is too deep for the renderer as a layout

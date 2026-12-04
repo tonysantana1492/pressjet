@@ -405,15 +405,27 @@ class Client
     }
 
     /**
-     * Signs a PDF with the server's certificate (PAdES B-B). Servers without a certificate
-     * refuse with `signing_not_configured`.
+     * Signs a PDF with the server's certificate, as a PAdES signature in an incremental
+     * revision: a signed PDF can be signed again and earlier signatures stay valid. Servers
+     * without a certificate refuse with `signing_not_configured`; `level` above `B-B` without a
+     * time-stamp authority with `timestamp_authority_not_configured`.
      *
      * @param string|Base64 $pdf Raw bytes, or a {@see Base64} value.
      * @param string $name Who signs.
      * @param string $reason Why.
      * @param \DateTimeInterface|null $signingTime Sent as RFC 3339 in UTC; null leaves it out and the
      *     server records its own clock. A time more than 300 seconds from it is refused.
-     * @param bool $certify Mark the document final with a certification signature.
+     * @param bool|int $certify `true` or `1`: no changes allowed afterwards; `2`: form filling
+     *                          and signing; `3`: also annotations. First signature only.
+     * @param 'B-B'|'B-T'|'B-LT'|'B-LTA'|null $level The PAdES level; `B-B` when null.
+     * @param string|null $field Sign this empty signature field, or name the new one.
+     * @param array{page: int, rect: array{float|int, float|int, float|int, float|int}, lines?: list<string>}|null $visible
+     *        Shows the signature on a page: `rect` is `[left, bottom, right, top]` in points.
+     * @param array{action: 'all'|'include'|'exclude', fields?: list<string>}|null $lock Fields
+     *        locked once signed.
+     * @param 'SHA-256'|'SHA-384'|'SHA-512'|null $digest
+     * @param 'pkcs1'|'pss'|null $rsaPadding RSA keys only.
+     * @param string|null $location Overrides the server's configured location.
      *
      * @return string The signed PDF file contents.
      *
@@ -425,16 +437,144 @@ class Client
         string $reason,
         ?\DateTimeInterface $signingTime = null,
         ?RequestOptions $options = null,
-        bool $certify = false,
+        bool|int $certify = false,
+        ?string $level = null,
+        ?string $field = null,
+        ?array $visible = null,
+        ?array $lock = null,
+        ?string $digest = null,
+        ?string $rsaPadding = null,
+        ?string $location = null,
     ): string {
-        return $this->post('/v1/sign', [
-            'pdf' => Base64::of($pdf),
-            'signature' => [
-                'name' => $name,
-                'reason' => $reason,
-            ] + ($signingTime === null ? [] : ['signingTime' => Time::rfc3339($signingTime)])
-              + ($certify ? ['certify' => true] : []),
-        ], $options)->body;
+        if (is_int($certify) && ($certify < 1 || $certify > 3)) {
+            throw new \InvalidArgumentException('certify is true, false, 1, 2 or 3');
+        }
+
+        $signature = [
+            'name' => $name,
+            'reason' => $reason,
+        ];
+        $optional = [
+            'signingTime' => $signingTime === null ? null : Time::rfc3339($signingTime),
+            'certify' => $certify === false ? null : $certify,
+            'level' => $level,
+            'field' => $field,
+            'visible' => $visible,
+            'lock' => $lock,
+            'digest' => $digest,
+            'rsaPadding' => $rsaPadding,
+            'location' => $location,
+        ];
+
+        foreach ($optional as $key => $value) {
+            if ($value !== null) {
+                $signature[$key] = $value;
+            }
+        }
+
+        return $this->post('/v1/sign', ['pdf' => Base64::of($pdf), 'signature' => $signature], $options)->body;
+    }
+
+    /**
+     * Validates every signature and document time-stamp of a PDF, offline: revocation data
+     * comes from the PDF itself, so sign at `B-LT` or `B-LTA` to validate without the network.
+     *
+     * @param string|Base64 $pdf Raw bytes, or a {@see Base64} value.
+     * @param string|list<string>|null $trustAnchors PEM certificates; the server's configured
+     *                                               anchors when null.
+     * @param 'require'|'bestEffort'|'off'|null $revocation
+     *
+     * @return array{valid: bool, validationTime: string, signatures: list<array<string, mixed>>}
+     *         The report as the server writes it: each signature has `field`, `kind`,
+     *         `indication` (PASSED, FAILED or INDETERMINATE), `level`, `errors` and `warnings`.
+     *
+     * @throws PressjetException
+     */
+    public function validateSignatures(
+        string|Base64 $pdf,
+        string|array|null $trustAnchors = null,
+        ?\DateTimeInterface $validationTime = null,
+        ?string $revocation = null,
+        ?RequestOptions $options = null,
+    ): array {
+        $payload = ['pdf' => Base64::of($pdf)];
+
+        if ($trustAnchors !== null) {
+            $payload['trustAnchors'] = $trustAnchors;
+        }
+
+        if ($validationTime !== null) {
+            $payload['validationTime'] = Time::rfc3339($validationTime);
+        }
+
+        if ($revocation !== null) {
+            $payload['revocation'] = $revocation;
+        }
+
+        $answer = $this->json($this->post('/v1/validate-signatures', $payload, $options));
+        $valid = $answer['valid'] ?? null;
+        $time = $answer['validationTime'] ?? null;
+        $entries = $answer['signatures'] ?? null;
+
+        if (!is_bool($valid) || !is_string($time) || !is_array($entries) || !array_is_list($entries)) {
+            throw new UnexpectedResponseException('The answer is not a signature validation report');
+        }
+
+        $signatures = [];
+
+        foreach ($entries as $entry) {
+            if (!is_array($entry) || !is_string($entry['indication'] ?? null) || !is_array($entry['errors'] ?? null)) {
+                throw new UnexpectedResponseException('A signature in the validation report is malformed');
+            }
+
+            $signature = [];
+
+            foreach ($entry as $key => $value) {
+                $signature[(string) $key] = $value;
+            }
+
+            $signatures[] = $signature;
+        }
+
+        return ['valid' => $valid, 'validationTime' => $time, 'signatures' => $signatures];
+    }
+
+    /**
+     * Protects an unsigned PDF with AES-256 passwords. Signed PDFs are refused.
+     *
+     * @param string|Base64 $pdf Raw bytes, or a {@see Base64} value.
+     * @param string $ownerPassword Opens the PDF with full rights; must differ from the user one.
+     * @param string|null $userPassword Opens it with `$permissions`; empty or null opens it
+     *                                  without a password.
+     * @param list<'print'|'printHighQuality'|'modify'|'copy'|'annotate'|'fillForms'|'accessibility'|'assemble'>|null $permissions
+     *
+     * @return string The encrypted PDF file contents.
+     *
+     * @throws PressjetException
+     */
+    public function encrypt(
+        string|Base64 $pdf,
+        string $ownerPassword,
+        ?string $userPassword = null,
+        ?array $permissions = null,
+        ?bool $encryptMetadata = null,
+        ?RequestOptions $options = null,
+    ): string {
+        $encryption = ['ownerPassword' => $ownerPassword];
+
+        if ($userPassword !== null) {
+            $encryption['userPassword'] = $userPassword;
+        }
+
+        if ($permissions !== null) {
+            $encryption['permissions'] = $permissions;
+        }
+
+        if ($encryptMetadata !== null) {
+            $encryption['encryptMetadata'] = $encryptMetadata;
+        }
+
+        return $this->post('/v1/encrypt', ['pdf' => Base64::of($pdf), 'encryption' => $encryption], $options)->body;
     }
 
     /**

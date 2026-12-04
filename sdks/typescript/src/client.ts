@@ -11,6 +11,7 @@ import {
   parseJson,
   readPreview,
   readRaster,
+  readSignatureValidation,
   readVerification,
 } from "./answers.js";
 import { toBase64Input } from "./base64.js";
@@ -32,7 +33,10 @@ import type {
   RasterOptions,
   RasterResult,
   ServerInfo,
+  EncryptionOptions,
   SignatureOptions,
+  SignatureValidationOptions,
+  SignatureValidationReport,
   VerificationResult,
 } from "./types.js";
 import { VERSION } from "./version.js";
@@ -326,18 +330,60 @@ export class Pressjet {
   }
 
   /**
-   * Signs a PDF with the server's certificate (PAdES B-B, `POST /v1/sign`). A server without a
-   * certificate refuses with `signing_not_configured`.
+   * Signs a PDF with the server's certificate (`POST /v1/sign`): a PAdES signature in an
+   * incremental revision, so a signed PDF can be signed again and earlier signatures stay valid.
+   * A server without a certificate refuses with `signing_not_configured`; `level` above `B-B`
+   * without a time-stamp authority with `timestamp_authority_not_configured`.
    */
   sign(pdf: BinaryInput, signature: SignatureOptions, options?: RequestOptions): Promise<Uint8Array> {
-    const given = signature.signingTime;
-    const signingTime = given instanceof Date ? given.toISOString() : given;
-    const body = {
+    const { signingTime, visible, lock, ...rest } = signature;
+    const fields: Record<string, unknown> = {
+      ...rest,
+      signingTime: signingTime instanceof Date ? signingTime.toISOString() : signingTime,
+    };
+    if (visible !== undefined) fields["visible"] = { ...visible, rect: [...visible.rect] };
+    if (lock !== undefined) fields["lock"] = lock;
+    const body = { version: PROTOCOL_VERSION, pdf: toBase64Input(pdf), signature: dropUndefined(fields) };
+    return this.#bytes("/v1/sign", body, options);
+  }
+
+  /**
+   * Validates every signature and document time-stamp of a PDF (`POST /v1/validate-signatures`),
+   * offline: revocation data comes from the PDF itself, so sign at `B-LT` or `B-LTA` to validate
+   * without the network.
+   */
+  async validateSignatures(
+    pdf: BinaryInput,
+    validation: SignatureValidationOptions = {},
+    options?: RequestOptions,
+  ): Promise<SignatureValidationReport> {
+    const { validationTime, trustAnchors, revocation } = validation;
+    const body = dropUndefined({
       version: PROTOCOL_VERSION,
       pdf: toBase64Input(pdf),
-      signature: { name: signature.name, reason: signature.reason, signingTime, certify: signature.certify },
-    };
-    return this.#bytes("/v1/sign", body, options);
+      trustAnchors:
+        typeof trustAnchors === "string" || trustAnchors === undefined ? trustAnchors : [...trustAnchors],
+      validationTime: validationTime instanceof Date ? validationTime.toISOString() : validationTime,
+      revocation,
+    });
+    const { value, requestId } = await this.#json(
+      { method: "POST", path: "/v1/validate-signatures", accept: JSON_TYPE, body },
+      options,
+    );
+    return readSignatureValidation(value, requestId);
+  }
+
+  /** Protects an unsigned PDF with AES-256 passwords (`POST /v1/encrypt`). Signed PDFs are refused. */
+  encrypt(pdf: BinaryInput, encryption: EncryptionOptions, options?: RequestOptions): Promise<Uint8Array> {
+    const fields = dropUndefined({
+      ...encryption,
+      permissions: encryption.permissions === undefined ? undefined : [...encryption.permissions],
+    });
+    return this.#bytes(
+      "/v1/encrypt",
+      { version: PROTOCOL_VERSION, pdf: toBase64Input(pdf), encryption: fields },
+      options,
+    );
   }
 
   /** Renders application data against an operator-supplied template ID. */
@@ -363,4 +409,8 @@ export class Pressjet {
     );
     return readHealth(value, requestId);
   }
+}
+
+function dropUndefined(fields: Record<string, unknown>): Record<string, unknown> {
+  return Object.fromEntries(Object.entries(fields).filter(([, value]) => value !== undefined));
 }

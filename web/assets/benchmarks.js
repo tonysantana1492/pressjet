@@ -1,4 +1,5 @@
 // Benchmarks page: pick an invoice size and a metric; tiles, bars and the table follow.
+import { singleSelection } from "./common.js";
 import { asset, barRows, engines, fmt, parseCsv, readAsset } from "./bench.js";
 
 const $ = (selector) => document.querySelector(selector);
@@ -43,17 +44,15 @@ function render() {
     .join("");
 }
 
-function wire(list, attribute, apply) {
-  const buttons = [...list.querySelectorAll("button")];
-  const state = list.getAttribute("role") === "radiogroup" ? "aria-checked" : "aria-selected";
-  list.hidden = false;
-  for (const button of buttons)
-    button.addEventListener("click", () => {
-      for (const other of buttons) other.setAttribute(state, String(other === button));
-      apply(button.dataset[attribute]);
-      render();
-    });
-}
-wire($("#sizes"), "size", (value) => (size = Number(value)));
-wire($("#metrics"), "metric", (value) => (metric = value));
+const sizes = $("#sizes");
+const metricChoices = $("#metrics");
+sizes.hidden = metricChoices.hidden = false;
+singleSelection(sizes, (button) => {
+  size = Number(button.dataset.size);
+  render();
+}, { initialize: false });
+singleSelection(metricChoices, (button) => {
+  metric = button.dataset.metric;
+  render();
+}, { initialize: false });
 render();

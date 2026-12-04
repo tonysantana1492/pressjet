@@ -1,0 +1,68 @@
+[package]
+name = "pressjet-pades"
+description = "Pressjet's PDF signature engine: PAdES B-B to B-LTA, CMS, RFC 3161, OCSP/CRL, validation and pluggable signing providers."
+readme = "README.md"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license-file.workspace = true
+publish.workspace = true
+repository.workspace = true
+authors.workspace = true
+keywords = ["pdf", "pades", "signature", "cms", "x509"]
+categories = ["cryptography", "text-processing"]
+include = ["src/**/*.rs", "README.md", "../../LICENSE.md"]
+
+[dependencies]
+cms = { version = "=0.3.0-rc.2", default-features = false, features = ["std"] }
+const-oid = { version = "0.10", features = ["db"] }
+der = { version = "0.8", features = ["alloc", "derive", "flagset", "oid", "std"] }
+ecdsa = { version = "0.17", features = ["algorithm", "der", "digest", "pkcs8", "spki"] }
+lopdf.workspace = true
+p12-keystore = "0.4"
+p256 = { version = "0.14", features = ["ecdsa", "pkcs8", "sha256"] }
+p384 = { version = "0.14", features = ["ecdsa", "pkcs8", "sha384"] }
+p521 = { version = "0.14", features = ["ecdsa", "pkcs8", "sha512"] }
+rsa = { version = "0.10", features = ["encoding", "pkcs1v15"] }
+sha1 = { version = "0.11", default-features = false, features = ["oid"] }
+sha2 = { workspace = true, features = ["oid"] }
+signature = "3"
+spki = { version = "0.8", features = ["alloc"] }
+x509-cert = { version = "0.3", default-features = false, features = ["std"] }
+x509-ocsp = { version = "=0.3.0-rc.1", default-features = false }
+x509-tsp = { version = "=0.2.0-rc.0" }
+zeroize = { version = "1", features = ["zeroize_derive"] }
+getrandom = "0.4"
+cryptoki = { version = "0.12", optional = true }
+ureq = { version = "3", default-features = false, features = ["rustls"], optional = true }
+base64 = { workspace = true }
+serde = { version = "1", features = ["derive"] }
+serde_json.workspace = true
+hmac = "0.13"
+
+# In browsers the system random number generator is the Web Crypto API.
+[target.'cfg(all(target_family = "wasm", target_os = "unknown"))'.dependencies]
+getrandom = { version = "0.4", features = ["wasm_js"] }
+js-sys = { version = "0.3", default-features = false }
+
+[target.'cfg(all(target_family = "wasm", target_os = "unknown"))'.dev-dependencies]
+wasm-bindgen-test = "0.3.80"
+
+[features]
+# A blocking HTTP transport for time-stamp authorities, OCSP responders, CRLs and cloud KMS.
+network = ["dep:ureq"]
+# Keys held in a PKCS#11 token or HSM.
+pkcs11 = ["dep:cryptoki"]
+# An in-memory test PKI, time-stamp authority and OCSP responder. Never for production use.
+testkit = []
+
+[dev-dependencies]
+# Integration tests and examples use the in-memory test PKI; tests/pkcs11.rs also needs `pkcs11`.
+pressjet-pades = { path = ".", features = ["testkit"] }
+base64.workspace = true
+lopdf.workspace = true
+getrandom = { version = "0.4", features = ["sys_rng"] }
+
+[lints]
+workspace = true
+

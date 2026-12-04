@@ -1,6 +1,6 @@
 // Home page: benchmark chart, agent study, and the in-browser render playground.
 // Every figure comes from the published data files in this folder.
-import { tabGroup } from "./common.js";
+import { singleSelection, tabGroup } from "./common.js";
 import { renderOnDevice, batchHtml, pagesPerSecondFraction } from "./render.js";
 import { createEditor } from "./editor.js";
 import { barRows, fmt, parseCsv, readAsset } from "./bench.js";
@@ -39,22 +39,14 @@ async function benchmarks() {
     $("#scale-insight").innerHTML = `With ${items}, PressJet JSON takes <b>${ms(of("pressjet"))}</b>. ${size === 1 ? `Gotenberg already takes ${ms(of("gotenberg"))} for a one-line invoice.` : `Gotenberg takes ${ms(of("gotenberg"))}, about the same as for a single item.`}`;
   };
   tabs.hidden = false;
-  const buttons = [...tabs.querySelectorAll("button")];
-  for (const button of buttons) {
-    button.addEventListener("click", () => {
-      for (const other of buttons) other.setAttribute("aria-selected", String(other === button));
-      metric = button.dataset.metric;
-      show();
-    });
-  }
-  const sizeButtons = [...document.querySelectorAll("#scale-sizes button")];
-  for (const button of sizeButtons) {
-    button.addEventListener("click", () => {
-      for (const other of sizeButtons) other.setAttribute("aria-checked", String(other === button));
-      size = Number(button.dataset.size);
-      show();
-    });
-  }
+  singleSelection(tabs, (button) => {
+    metric = button.dataset.metric;
+    show();
+  }, { initialize: false });
+  singleSelection($("#scale-sizes"), (button) => {
+    size = Number(button.dataset.size);
+    show();
+  }, { initialize: false });
 }
 
 // ---------------------------------------------------------------- Gauge
@@ -121,15 +113,96 @@ const agentStudy = {
   },
 };
 
+function playAgentRace(race) {
+  if (!window.IntersectionObserver || !Element.prototype.animate) return;
+
+  const controls = $("#race-controls");
+  const pause = $("#race-pause");
+  const motion = matchMedia("(prefers-reduced-motion: reduce)");
+  const sessions = new Map([...race.querySelectorAll(".term")].map((terminal) => [terminal, {
+    visible: false,
+    animations: [],
+  }]));
+  const lineDelay = 240;
+  const lineInterval = 840;
+  const lastLine = (count) => lineDelay + (count - 1) * lineInterval;
+  const longest = Math.max(...[...sessions.keys()].map((terminal) => terminal.querySelectorAll("li").length));
+  const duration = lastLine(longest) + 4000;
+  let paused = false;
+
+  const syncPlayback = () => {
+    for (const { visible, animations } of sessions.values()) {
+      const playing = visible && !paused && !document.hidden;
+      for (const animation of animations) {
+        if (playing && animation.playState !== "running") animation.play();
+        if (!playing && animation.playState === "running") animation.pause();
+      }
+    }
+    pause.textContent = paused ? "Resume animation" : "Pause animation";
+  };
+  const restart = () => {
+    if (paused) return;
+    for (const { animations } of sessions.values()) {
+      for (const animation of animations) animation.currentTime = 0;
+    }
+    syncPlayback();
+  };
+  const syncMotion = () => {
+    for (const [terminal, session] of sessions) {
+      for (const animation of session.animations) animation.cancel();
+      session.animations = [];
+      if (motion.matches) continue;
+      const animate = (node, frames) => {
+        const animation = node.animate(frames, { duration, iterations: Infinity });
+        animation.pause();
+        animation.currentTime = 0;
+        session.animations.push(animation);
+      };
+      const lines = [...terminal.querySelectorAll("li")];
+      lines.forEach((line, index) => animate(line, [
+        { opacity: 0, easing: "steps(1, end)" },
+        { opacity: 1, offset: (lineDelay + index * lineInterval) / duration },
+        { opacity: 1 },
+      ]));
+      for (const meter of terminal.querySelectorAll(".rail i")) {
+        animate(meter, [
+          { transform: "scaleX(0)" },
+          { transform: "scaleX(1)", offset: lastLine(lines.length) / duration },
+          { transform: "scaleX(1)" },
+        ]);
+      }
+    }
+    controls.hidden = motion.matches;
+    syncPlayback();
+  };
+  const threshold = 0.3;
+  const observer = new IntersectionObserver((entries) => {
+    for (const { target, intersectionRatio } of entries) {
+      sessions.get(target).visible = intersectionRatio >= threshold;
+    }
+    syncPlayback();
+  }, { threshold });
+  for (const terminal of sessions.keys()) observer.observe(terminal);
+  pause.addEventListener("click", () => {
+    paused = !paused;
+    syncPlayback();
+  });
+  $("#replay").addEventListener("click", () => {
+    paused = false;
+    restart();
+  });
+  motion.addEventListener("change", syncMotion);
+  document.addEventListener("visibilitychange", syncPlayback);
+  syncMotion();
+  return restart;
+}
+
 function agents() {
   const tabs = $("#agent-tabs");
   if (!tabs) return;
   let agent = "claude";
   let measure = "out";
-  const restart = () => {
-    const race = $("#race");
-    race.replaceWith(race.cloneNode(true));
-  };
+  const restart = playAgentRace($("#race"));
   const renderTasks = () => {
     const column = { in: 1, out: 2, time: 3 }[measure];
     $("#task-bars").innerHTML = agentStudy[agent].tasks
@@ -149,25 +222,16 @@ function agents() {
       .map(([label, big, detail]) => `<div class="stat"><span class="label">${label}</span><span class="big">${big}</span><span class="detail">${detail}</span></div>`)
       .join("");
     renderTasks();
-    restart();
+    restart?.();
   };
-  const wire = (list, attribute, apply) => {
-    const buttons = [...list.querySelectorAll("button")];
-    for (const button of buttons)
-      button.addEventListener("click", () => {
-        for (const other of buttons) other.setAttribute("aria-selected", String(other === button));
-        apply(button.dataset[attribute]);
-      });
-  };
-  wire(tabs, "agent", (value) => {
-    agent = value;
+  singleSelection(tabs, (button) => {
+    agent = button.dataset.agent;
     renderAgent();
-  });
-  wire($("#task-tabs"), "task", (value) => {
-    measure = value;
+  }, { initialize: false });
+  singleSelection($("#task-tabs"), (button) => {
+    measure = button.dataset.task;
     renderTasks();
-  });
-  $("#replay").addEventListener("click", restart);
+  }, { initialize: false });
 }
 
 // ---------------------------------------------------------------- Playground
@@ -230,12 +294,9 @@ async function playground() {
   });
 
   let pages = 20;
-  const radios = [...document.querySelectorAll("#batch button")];
-  for (const radio of radios)
-    radio.addEventListener("click", () => {
-      for (const other of radios) other.setAttribute("aria-checked", String(other === radio));
-      pages = Number(radio.dataset.pages);
-    });
+  singleSelection($("#batch"), (button) => {
+    pages = Number(button.dataset.pages);
+  });
 
   const ticks = $("#ticks");
   const needle = $("#needle");
@@ -248,6 +309,7 @@ async function playground() {
   let lastUrl;
   renderButton.addEventListener("click", async () => {
     const label = renderButton.querySelector("span");
+    const renderPages = pages;
     renderButton.disabled = true;
     label.textContent = "Rendering…";
     $("#clock-state").textContent = "RENDERING";
@@ -256,7 +318,7 @@ async function playground() {
     $("#progress").hidden = false;
     const bar = $("#progress i");
     bar.style.width = "0";
-    $("#caption").textContent = `Rendering ${pages} pages in your browser…`;
+    $("#caption").textContent = `Rendering ${renderPages} pages in your browser…`;
     const started = performance.now();
     let sweep = 0;
     const timer = setInterval(() => {
@@ -270,22 +332,22 @@ async function playground() {
       const mode = source.value;
       if (mode === "json") {
         const input = JSON.parse($("#json-source").value);
-        request = { invoiceBatch: { pages, sample: { ...invoice, input }, logo: await readAsset("invoice-batch-mark.json") } };
+        request = { invoiceBatch: { pages: renderPages, sample: { ...invoice, input }, logo: await readAsset("invoice-batch-mark.json") } };
       } else {
         const html = mode === "upload" ? uploaded?.html ?? invoices.html.body.html : $("#html-source").value;
-        request = { html: batchHtml(html, pages) };
+        request = { html: batchHtml(html, renderPages) };
       }
       const { pdf, elapsed } = await renderOnDevice(request);
       clearInterval(timer);
-      const fraction = pagesPerSecondFraction(pages, elapsed);
+      const fraction = pagesPerSecondFraction(renderPages, elapsed);
       setGauge(fraction);
       bar.style.width = "100%";
       $("#readout").textContent = elapsed.toFixed(1);
       $("#clock-state").textContent = "DONE";
-      const server = http.pages[String(pages)];
+      const server = http.pages[String(renderPages)];
       const ours = server["Pressjet JSON"].median_ms;
       const theirs = server["Gotenberg HTML"].median_ms;
-      $("#caption").textContent = `${pages} pages rendered in your browser in ${fmt(elapsed, 1)} ms of engine time.`;
+      $("#caption").textContent = `${renderPages} pages rendered in your browser in ${fmt(elapsed, 1)} ms of engine time.`;
       const max = Math.max(elapsed, ours, theirs);
       $("#vs-you").style.width = Math.max(3, (elapsed / max) * 100) + "%";
       $("#vs-pj").style.width = Math.max(3, (ours / max) * 100) + "%";
@@ -295,10 +357,9 @@ async function playground() {
       $("#vs").hidden = false;
       if (lastUrl) URL.revokeObjectURL(lastUrl);
       lastUrl = URL.createObjectURL(new Blob([pdf], { type: "application/pdf" }));
-      $("#open-pdf").href = lastUrl;
+      $("#open-pdf").href = $("#download").href = lastUrl;
+      $("#download").download = "pressjet-batch-" + renderPages + ".pdf";
       $("#result-actions").hidden = false;
-      $("#sample-kicker").textContent = `Your PDF · ${pages} pages in ${fmt(elapsed, 1)} ms`;
-      $("#sample-badge").textContent = `${pages} pages · ${fmt(elapsed, 1)} ms`;
       label.textContent = "Render again";
     } catch (error) {
       clearInterval(timer);
@@ -309,7 +370,7 @@ async function playground() {
         error instanceof SyntaxError
           ? "The JSON is not valid: " + error.message
           : /node budget/.test(error.message)
-            ? `This HTML repeated ${pages} times has more elements than the browser build accepts. Try the 20-page batch, or JSON for 200 pages.`
+            ? `This HTML repeated ${renderPages} times has more elements than the browser build accepts. Try the 20-page batch, or JSON for 200 pages.`
             : error.message;
       label.textContent = "Render PDF";
     } finally {
@@ -317,14 +378,7 @@ async function playground() {
       renderButton.disabled = false;
     }
   });
-  $("#download").addEventListener("click", () => {
-    const a = document.createElement("a");
-    a.href = lastUrl;
-    a.download = `pressjet-batch-${pages}.pdf`;
-    document.body.append(a);
-    a.click();
-    a.remove();
-  });
+
 }
 
 if ($("#metric-tabs")) {

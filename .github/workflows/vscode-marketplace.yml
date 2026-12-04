@@ -1,0 +1,71 @@
+name: VS Code Marketplace
+
+on:
+  pull_request:
+    paths:
+      - .github/workflows/vscode-marketplace.yml
+      - tools/vscode/**
+      - LICENSES/Apache-2.0.txt
+      - NOTICE
+  push:
+    tags: ['pressjet-preview-v*']
+
+permissions:
+  contents: read
+
+env:
+  VSCE_VERSION: "4.1.1"
+
+jobs:
+  package:
+    name: Test and package PressJet Preview
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: tools/vscode
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: 24
+      - name: Check that the tag matches the extension version
+        if: github.event_name == 'push'
+        run: |
+          expected_tag="pressjet-preview-v$(node -p "require('./package.json').version")"
+          if [[ "$GITHUB_REF_NAME" != "$expected_tag" ]]; then
+            printf 'Expected the tag %s for this extension version.\n' "$expected_tag" >&2
+            exit 1
+          fi
+      - run: npm ci --ignore-scripts
+      - run: node --test source.test.cjs
+      - name: Build the VSIX
+        run: |
+          cp ../../LICENSES/Apache-2.0.txt LICENSE
+          head -n 2 ../../NOTICE > NOTICE
+          npx --yes "@vscode/vsce@$VSCE_VERSION" package --out "$RUNNER_TEMP/pressjet-preview.vsix"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: pressjet-preview-vsix
+          path: ${{ runner.temp }}/pressjet-preview.vsix
+          if-no-files-found: error
+
+  publish:
+    name: Publish to Visual Studio Marketplace
+    if: github.event_name == 'push' && github.repository == 'tonysantana1492/pressjet'
+    needs: package
+    runs-on: ubuntu-24.04
+    environment: vscode-marketplace
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: pressjet-preview-vsix
+          path: ${{ runner.temp }}
+      - name: Publish the tested VSIX with OIDC
+        run: npx --yes "@vscode/vsce@$VSCE_VERSION" publish --oidc --packagePath "$RUNNER_TEMP/pressjet-preview.vsix"
