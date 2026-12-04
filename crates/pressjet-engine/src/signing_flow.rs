@@ -3,8 +3,11 @@
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
-use crate::envelope::cloud_fields::{CloudField, FieldMark, FieldValue};
-use crate::envelope::{MAX_SIGNING_MARKS, MAX_SIGNING_PARTICIPANTS, SigningField, SigningMark};
+use crate::envelope::cloud_fields::{CloudField, FieldMark, FieldValue, fits_signature};
+use crate::envelope::{
+    MAX_SIGNING_MARKS, MAX_SIGNING_PARTICIPANTS, SigningField, SigningMark, cloud_text,
+    valid_signing_name,
+};
 use crate::error::Error;
 use crate::limits::Limits;
 use crate::sign::{Signer, read_signature_details, sign_document, sign_evidence};
@@ -117,7 +120,7 @@ pub(crate) fn seal(body: &[u8], signer: &Signer, limits: &Limits) -> Result<Vec<
             return Err(invalid());
         }
         for field in group {
-            marks.push(mark(field, actor)?);
+            marks.push(mark(field, actor, false)?);
         }
     }
     let pdf = certify(&pdf, &marks, &evidence["sealedAt"], signer, limits)?;
@@ -130,17 +133,24 @@ fn digest(bytes: &[u8]) -> String {
     Sha256::digest(bytes).iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
-fn mark(field: &SigningField, actor: &Value) -> Result<StampMark, String> {
+fn cloud_content(text: &str) -> StampContent {
+    if valid_signing_name(text) {
+        StampContent::Text(text.to_owned())
+    } else {
+        StampContent::Unicode(text.to_owned())
+    }
+}
+
+fn mark(field: &SigningField, actor: &Value, cloud: bool) -> Result<StampMark, String> {
     let key = match field.mark {
         SigningMark::Signature => "name",
         SigningMark::Initials => "initials",
     };
+    let fits = if cloud { fits_signature } else { SigningField::fits_text };
     let text = actor[key]
         .as_str()
         .filter(|text| {
-            field.fits_text(text)
-                && field.height >= 20.0
-                && field.width >= field.mark.minimum_width()
+            fits(field, text) && field.height >= 20.0 && field.width >= field.mark.minimum_width()
         })
         .ok_or("Invalid signing mark")?;
     Ok(StampMark {
@@ -149,7 +159,7 @@ fn mark(field: &SigningField, actor: &Value) -> Result<StampMark, String> {
         y: field.y,
         width: field.width,
         height: field.height,
-        content: StampContent::Text(text.to_owned()),
+        content: if cloud { cloud_content(text) } else { StampContent::Text(text.to_owned()) },
     })
 }
 
@@ -227,7 +237,7 @@ fn seal_cloud(
                 })
                 .ok_or_else(invalid)?;
             if let Some(signature) = field.mark.signature() {
-                marks.push(mark(&field.geometry(signature), actor)?);
+                marks.push(mark(&field.geometry(signature), actor, true)?);
             } else if let Some(text) = filled_text(field, index + 1, actor, values)? {
                 marks.push(StampMark {
                     page: field.page,
@@ -235,7 +245,7 @@ fn seal_cloud(
                     y: field.y,
                     width: field.width,
                     height: field.height,
-                    content: StampContent::Text(text.to_owned()),
+                    content: cloud_content(text),
                 });
             }
         }
@@ -318,12 +328,13 @@ fn completion_certificate(
             Some("witness") => "Witnessed",
             _ => "Signed",
         };
-        page.push(line(format!(
-            "{}  ·  {}  ·  stage {}",
-            field("name"),
-            action,
-            person["signingStage"]
-        )));
+        let mut entry =
+            line(format!("{}  ·  {}  ·  stage {}", field("name"), action, person["signingStage"]));
+        if !valid_signing_name(field("name")) {
+            entry[1]["style"]["fontFamily"] =
+                json!(cloud_text::font(field("name")).ok_or("Unsupported participant name")?);
+        }
+        page.push(entry);
         page.push(line(format!("{}  ·  receipt {}", field("acceptedAt"), field("receiptId"))));
     }
     let template = json!({"v": 1, "root": ["document", {"title": "Certificate of completion", "lang": "en"}, page]});

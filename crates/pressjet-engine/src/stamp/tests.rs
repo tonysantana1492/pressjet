@@ -719,6 +719,34 @@ fn text_reads_upright_on_a_rotated_page() {
     }
 }
 
+#[test]
+fn unicode_marks_fit_shallow_boxes_on_rotated_and_cropped_pages() {
+    let bounds = (10.0, 20.0, 150.0, 20.0);
+    let mark = StampMark {
+        content: StampContent::Unicode("Μαρία Орлова".into()),
+        ..text_mark(bounds.0, bounds.1, bounds.2, bounds.3, "")
+    };
+    for rotation in [0, 90, 180, 270] {
+        let original = fixture(rotation, 1.0);
+        let request =
+            StampRequest { marks: std::slice::from_ref(&mark), ..StampRequest::default() };
+        let output = stamp(&original, &request, &LIMITS).unwrap();
+        let scale = 4.0;
+        let image = shown(&output, scale);
+        let before = shown(&original, scale);
+        let (left, top, right, bottom) = dark_extent(&image, scale, bounds).expect("text drawn");
+        assert!(right - left > 2.0 * (bottom - top), "rotation {rotation}: text is not upright");
+        for (x, y, pixel) in image.enumerate_pixels() {
+            if pixel != before.get_pixel(x, y) {
+                let x = x as f32 / scale;
+                let y = y as f32 / scale;
+                assert!((bounds.0..bounds.0 + bounds.2).contains(&x), "rotation {rotation}: {x}");
+                assert!((bounds.1..bounds.1 + bounds.3).contains(&y), "rotation {rotation}: {y}");
+            }
+        }
+    }
+}
+
 fn two_pages_with_a_black_square() -> Vec<u8> {
     let mut doc = Document::with_version("1.7");
     let parent = doc.new_object_id();

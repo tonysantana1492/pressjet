@@ -6,6 +6,7 @@ mod paint;
 pub(crate) mod source;
 #[cfg(test)]
 pub(crate) mod tests;
+mod unicode;
 
 use std::fmt;
 
@@ -24,6 +25,7 @@ const MAX_WATERMARK_CHARS: usize = 24;
 pub(crate) enum StampContent {
     Image(usize),
     Text(String),
+    Unicode(String),
 }
 
 /// One-based page; a box in points from the top-left of the page as `rasterize` draws it.
@@ -117,6 +119,7 @@ pub(crate) fn stamp_with(
             None
         });
     }
+    let mut unicode_forms = unicode::forms(&mut document, request.marks, limits)?.into_iter();
     let mut forms = vec![Vec::new(); pages.len()];
     for mark in request.marks {
         let index = mark.page - 1;
@@ -129,6 +132,7 @@ pub(crate) fn stamp_with(
             StampContent::Text(text) => {
                 paint::text_form(&mut document, mark.width, mark.height, text)
             }
+            StampContent::Unicode(_) => unicode_forms.next().ok_or(StampError::InvalidMark)?,
         };
         forms[index].push((form, paint::placement(&pages[index], mark.x, mark.y, mark.height)));
     }
@@ -201,6 +205,7 @@ fn check_marks(request: &StampRequest<'_>, source: &source::Source) -> Result<()
                     && mark.height >= 20.0
                     && paint::text_fits(mark.width, text.chars().count())
             }
+            StampContent::Unicode(_) => mark.width >= 44.0 && mark.height >= 20.0,
         };
         if !inside || !content_fits {
             return Err(StampError::InvalidMark);

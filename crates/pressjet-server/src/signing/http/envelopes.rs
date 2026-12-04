@@ -7,7 +7,9 @@ use axum::extract::{ConnectInfo, Extension, Path, Request, State};
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::Response;
 use pressjet_engine::SigningField;
-use pressjet_engine::envelope::cloud_fields::{CloudField, FieldMark, FieldValue};
+use pressjet_engine::envelope::cloud_fields::{
+    CloudField, FieldMark, FieldValue, check_cloud_decision, valid_cloud_name,
+};
 use pressjet_engine::envelope::{
     self, Action, CONSENT, CONSENT_VERSION, DecisionContext, DecisionImages, DecisionInput,
     check_decision, check_recipients,
@@ -543,18 +545,19 @@ pub async fn decide(
         position: usize::try_from(stage - 1).map_err(|_| Failure::internal())?,
         prior_acceptance_id: prior,
     };
-    let images = DecisionImages::default();
     let (consent_version, consent) = cloud::decision_consent(kind);
-    if accept && consent_version != CONSENT_VERSION {
+    if review.is_none() {
+        check_decision(&context, &input, &DecisionImages::default()).map_err(shared)?;
+    } else if accept && consent_version != CONSENT_VERSION {
         let mut checked = input.clone();
         checked.consent_version = (input.consent_version.as_deref() == Some(consent_version))
             .then(|| CONSENT_VERSION.to_owned());
-        check_decision(&context, &checked, &images).map_err(shared)?;
-        if !name.is_some_and(envelope::valid_signing_name) {
+        check_cloud_decision(&context, &checked).map_err(shared)?;
+        if !stamps && !name.is_some_and(valid_cloud_name) {
             return Err(shared(envelope::EnvelopeError::SignatureNameInvalid));
         }
     } else {
-        check_decision(&context, &input, &images).map_err(shared)?;
+        check_cloud_decision(&context, &input).map_err(shared)?;
     }
     let reason = match reason.as_ref() {
         Some(Value::String(text))

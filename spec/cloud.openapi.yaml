@@ -515,8 +515,8 @@ paths:
                 action: {type: string, enum: [accept, decline]}
                 revisionId: {type: string, description: Copy from the invitation review}
                 pdfSha256: {$ref: "#/components/schemas/Digest"}
-                name: {type: [string, "null"], maxLength: 64}
-                initials: {type: [string, "null"], maxLength: 12}
+                name: {type: [string, "null"], maxLength: 64, description: Single-line Unicode supported by the signing service's fonts.}
+                initials: {type: [string, "null"], maxLength: 12, description: Single-line Unicode that fits the assigned fields.}
                 consent: {type: boolean}
                 consentVersion: {type: [string, "null"]}
                 priorAcceptanceId: {type: [string, "null"]}
@@ -524,7 +524,7 @@ paths:
                 fieldValues:
                   type: array
                   maxItems: 256
-                  description: Values entered by this signer, identified by PDF position and anchor.
+                  description: Values entered by this signer, identified by PDF position and anchor. Text and choice labels can use Unicode supported by the signing service's fonts.
                   items: {$ref: "#/components/schemas/FieldValue"}
       responses:
         "200": {description: Recorded decision receipt}

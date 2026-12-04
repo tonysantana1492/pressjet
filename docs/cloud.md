@@ -57,7 +57,8 @@ the new recipient. The replacement completes the same stage and verifies their o
 In the sender panel, **Add recipients or attachments** enables these options for a native
 agreement. **Edit document fields** shows the PDF as a page image. Add or move fields and
 edit their labels, assignments, widths, required settings and choices before saving a new
-revision. The keyboard controls can also place a field by coordinates.
+revision. The keyboard controls can also place a field by coordinates. The panel uses
+Cloud envelopes for both single-document and multi-document sends.
 
 | Recipient kind | Access and routing |
 | --- | --- |
@@ -78,8 +79,14 @@ these roles, delegation or automatic reminders.
 Cloud documents support signatures, initials, signer names, signing dates, dates, text,
 numbers, email addresses, checkboxes, dropdowns and radio choices. The signer supplies the
 editable fields in the signing dialog. The service fills the signer name and UTC signing
-date from the recorded acceptance. The typed stamp uses Latin-1 text and the value must
-fit within its box. For dropdowns and radio fields, every choice label must fit.
+date from the recorded acceptance. Signatures, initials, names, text and choice labels
+support Unicode. Greek and Cyrillic use the embedded fonts. For CJK or other scripts
+that need an additional font, install an embeddable `.ttf` or `.otf` in
+`PRESSJET_FONTS_DIR`. Use the same fonts on `pressjet signing serve` and
+`pressjet signing worker`, including while previously accepted envelopes are waiting
+to be sealed. The service checks glyph coverage and fit before accepting a value. For
+dropdowns and radio fields, every choice label must fit. The final PDFs embed the fonts
+needed to display and extract the stamped text without the deployment fonts installed.
 
 In the API, submit each editable value as `{document, anchorId, value}` within `fieldValues`
 on the acceptance. `document` is the PDF's one-based position. Use strings for text, choices

@@ -48,7 +48,6 @@ const messages = {
   consent_required: "Confirm that you have reviewed the agreement and agree to sign it.",
   layout_invalid: "The template has layout errors.",
   distinct_recipients_required: "Enter a different email address for each signer.",
-  revision_already_sent: "This agreement was already sent with different recipients or signing stages. Review the details to prepare a new revision.",
   incompatible_template: "Fix the signature fields in this template.",
 };
 const mailStates = {
@@ -962,7 +961,6 @@ function sender() {
   };
   bind(element("edit-fields"), "click", () => editDraftFields(draft.revision, (revision) => {
     draft.revision = revision;
-    draft.customized = true;
   }));
   const attach = async (file) => {
     if (file.size > 16 * 1024 * 1024) throw new Error(messages.envelope_document_limit);
@@ -1018,40 +1016,28 @@ function sender() {
     if (new Set(addresses.map((email) => email.toLowerCase())).size !== addresses.length) {
       throw new Error(messages.distinct_recipients_required);
     }
-    let result;
-    try {
-      const files = [...element("attachments").files];
-      if (extras.length || files.length || draft.customized || auth === "email_otp" || reminders.reminderAfterMinutes) {
-        if (files.length >= 16 || files.reduce((size, file) => size + file.size, 0) > 16 * 1024 * 1024) {
-          throw new Error(messages.envelope_document_limit);
-        }
-        const reference = ({revisionId, pdfSha256}) => ({revisionId, pdfSha256});
-        const documents = [reference(revision)];
-        for (const file of files) {
-          documents.push(reference((await attach(file)).document));
-        }
-        const people = draft.roles.map((role, index) => ({
-          role, email: recipients[index], kind: "signer", stage: signingStages[index] + Number(!!approver), auth, ...delegation,
-        }));
-        people.unshift(...extras.filter(({kind}) => kind === "approver"));
-        people.push(...extras.filter(({kind}) => kind !== "approver"));
-        const body = JSON.stringify({documents, recipients: people, ...reminders});
-        if (body !== draft.sentBody) {
-          draft.sentBody = body;
-          draft.sendIntent = crypto.randomUUID();
-        }
-        result = await json("/cloud/v1/envelopes", {
-          method: "POST", headers: {"Idempotency-Key": draft.sendIntent}, body,
-        });
-      } else {
-        result = await json("/v1/signing/envelopes", {method: "POST", body: JSON.stringify({
-          revisionId: revision.revisionId, pdfSha256: revision.pdfSha256, recipients, signingStages,
-        })});
-      }
-    } catch (error) {
-      if (error.code === "revision_already_sent") previous = undefined;
-      throw error;
+    const files = [...element("attachments").files];
+    if (files.length >= 16 || files.reduce((size, file) => size + file.size, 0) > 16 * 1024 * 1024) {
+      throw new Error(messages.envelope_document_limit);
     }
+    const reference = ({revisionId, pdfSha256}) => ({revisionId, pdfSha256});
+    const documents = [reference(revision)];
+    for (const file of files) {
+      documents.push(reference((await attach(file)).document));
+    }
+    const people = draft.roles.map((role, index) => ({
+      role, email: recipients[index], kind: "signer", stage: signingStages[index] + Number(!!approver), auth, ...delegation,
+    }));
+    people.unshift(...extras.filter(({kind}) => kind === "approver"));
+    people.push(...extras.filter(({kind}) => kind !== "approver"));
+    const body = JSON.stringify({documents, recipients: people, ...reminders});
+    if (body !== draft.sentBody) {
+      draft.sentBody = body;
+      draft.sendIntent = crypto.randomUUID();
+    }
+    const result = await json("/cloud/v1/envelopes", {
+      method: "POST", headers: {"Idempotency-Key": draft.sendIntent}, body,
+    });
     clearPreview();
     await track(result.envelopeId);
   });
@@ -1106,7 +1092,7 @@ function sender() {
 }
 
 function initialsOf(name) {
-  return name.trim().split(/\s+/).filter(Boolean).map((word) => word[0]).join("").slice(0, 3).toUpperCase();
+  return name.trim().split(/\s+/).filter(Boolean).slice(0, 3).map((word) => [...word][0]).join("").toUpperCase();
 }
 function pageList(pages) {
   if (pages.length === 1) return `page ${pages[0]}`;
@@ -1225,7 +1211,7 @@ async function recipient() {
       const input = document.createElement("input");
       input.type = {date: "date", email: "email", checkbox: "checkbox"}[mark] ?? "text";
       input.required = required;
-      input.maxLength = maximum;
+      input.maxLength = mark === "text" ? 128 : maximum;
       if (mark === "date") {
         input.min = "0001-01-01";
         input.max = "9999-12-31";
@@ -1345,6 +1331,8 @@ async function recipient() {
     element("signature-preview").hidden = approver();
     element("decline-reason-field").hidden = !approver();
     const needsInitials = fields.some((field) => field.mark === "initials");
+    element("name").maxLength = view.documents ? 128 : 64;
+    element("initials").maxLength = view.documents ? 24 : 12;
     element("initials-field").hidden = !needsInitials;
     element("initials").required = needsInitials;
     element("preview-initials").hidden = !needsInitials;

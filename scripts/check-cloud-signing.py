@@ -424,7 +424,9 @@ def check_artifacts(url, sender, path, tokens, receipts, sources, out):
         target.write_bytes(signed)
         assert "Signature is Valid" in subprocess.check_output(["pdfsig", target], text=True)
         text = subprocess.check_output(["pdftotext", target, "-"], text=True)
-        assert "Eli Company" in text and "Ana Reviewer" not in text
+        signed_roles = {field["role"] for field in record["fields"] if field.get("mark", "signature") == "signature"}
+        assert all(receipt["name"] in text for receipt in receipts if receipt["role"] in signed_roles)
+        assert all(receipt["name"] not in text for receipt in receipts if receipt["kind"] == "approver")
 
 
 def run(binary, db, out):

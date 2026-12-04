@@ -5,7 +5,27 @@ use std::collections::HashSet;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use super::cloud_text;
 use super::fields::{SigningField, SigningMark, coordinate, valid_signing_name};
+use super::{DecisionContext, DecisionImages, DecisionInput, EnvelopeError};
+
+pub fn valid_cloud_name(text: &str) -> bool {
+    valid_signing_name(text) || cloud_text::font(text).is_some()
+}
+
+pub(crate) fn fits_signature(field: &SigningField, text: &str) -> bool {
+    (field.mark != SigningMark::Initials || text.chars().count() <= 12)
+        && cloud_text::fits(text, field.width, field.height)
+}
+
+/// Apply the same receipt and consent rules as the stateless signer, with Cloud's font catalog
+/// for typed marks. The legacy decision entry point keeps its original single-byte rules.
+pub fn check_cloud_decision(
+    context: &DecisionContext<'_>,
+    input: &DecisionInput,
+) -> Result<(), EnvelopeError> {
+    super::rules::check_decision_with(context, input, &DecisionImages::default(), fits_signature)
+}
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -126,7 +146,7 @@ impl CloudField {
     }
 
     pub fn fits_text(&self, value: &str) -> bool {
-        valid_signing_name(value) && self.width - 12.0 >= 6.0 * 1.1 * value.chars().count() as f32
+        cloud_text::fits(value, self.width, self.height)
     }
 
     /// Validate a recorded value and return its printable representation. An unchecked optional

@@ -10,6 +10,7 @@ from pathlib import Path
 import re
 import subprocess
 import tempfile
+import unicodedata
 
 from pyhanko.keys import load_certs_from_pemder
 from pyhanko.pdf_utils.misc import PdfError
@@ -191,13 +192,16 @@ CLOUD_DATA_FIELDS = {"signerName", "signedDate", "date", "text", "number", "emai
                      "checkbox", "dropdown", "radio"}
 
 
+def valid_cloud_text(value, max_chars=64):
+    return (isinstance(value, str) and 1 <= len(value) <= max_chars and value == value.strip()
+            and not any(unicodedata.category(char) in {"Cc", "Cf", "Cs", "Zl", "Zp"} for char in value))
+
+
 def check_form_value(field, value, receipt):
     kind = field["mark"]
     if kind == "checkbox":
         return type(value) is bool and (value or not field.get("required", True))
-    if (not isinstance(value, str) or not 1 <= len(value) <= 64 or value != value.strip()
-            or any(not (32 <= ord(char) <= 126 or 161 <= ord(char) <= 255)
-                   or char == "\xad" for char in value)):
+    if not valid_cloud_text(value):
         return False
     if kind == "signerName":
         return value == receipt["name"]
@@ -258,10 +262,10 @@ def check_cloud_receipts(signed):
     for stage, receipt in zip(stages, receipts, strict=True):
         if (receipt["action"] != "accept" or receipt["priorAcceptanceId"] != anchors.get(stage - 1)
                 or receipt["envelopeId"] != signed["envelopeId"] or receipt["revisionId"] != signed["envelopeId"]
-                or receipt["pdfSha256"] != signed["reviewSha256"] or not receipt["name"]
+                or receipt["pdfSha256"] != signed["reviewSha256"] or not valid_cloud_text(receipt["name"])
                 or receipt["accessMethod"] not in ("invitation-link", "invitation-link+email-otp")
                 or (receipt["consentVersion"], receipt["consent"]) != consent.get(receipt["kind"])
-                or (receipt["role"] in initials and not receipt.get("initials"))):
+                or (receipt["role"] in initials and not valid_cloud_text(receipt.get("initials"), 12))):
             raise ValueError("A Cloud receipt does not match the recorded review.")
         assigned = {key: field for key, field in placed if field["role"] == receipt["role"]
                     and field["mark"] in CLOUD_DATA_FIELDS}
