@@ -160,8 +160,10 @@ jobs:
           test "$(head -c 5 "$RUNNER_TEMP/test.pdf")" = '%PDF-'
           "$binary" check spec/fixtures/invoice.document.json
       - name: Verify both MCP revisions over stdio
-        timeout-minutes: 3
-        run: python3 scripts/check-mcp-stdio.py target/${{ matrix.target }}/release/pressjet
+        timeout-minutes: 5
+        run: |
+          brew install --quiet poppler
+          python3 scripts/check-mcp-stdio.py target/${{ matrix.target }}/release/pressjet
 
   binary-musl:
     name: Test static musl binary
