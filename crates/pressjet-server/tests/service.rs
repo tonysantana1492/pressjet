@@ -4095,6 +4095,10 @@ fn inspect_prints_sections() {
         assert!(text.lines().any(|line| line == section), "{section}: {text}");
     }
     assert!(text.contains("612"), "{text}");
+    // Breaks name their node by the pointer the node table's parent links spell.
+    let breaks: Vec<&str> = text.lines().filter(|line| line.starts_with("  page ")).collect();
+    assert!(!breaks.is_empty(), "{text}");
+    assert!(breaks.iter().all(|line| line.contains(" at /children/0/children/")), "{text}");
     let _ = std::fs::remove_dir_all(directory);
 }
 

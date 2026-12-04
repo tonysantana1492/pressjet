@@ -141,9 +141,13 @@ Notes on reading the numbers:
 - For HTML, the `line` of a node is the line where the parser finished reading the start tag, so a
   tag split over several lines maps to its last line.
 
-In the JSON report, a box names its node by `id` and its style by an index: `nodes[id]` holds the
-node's JSON Pointer (and for HTML the `line` and `tag` of its element), and `styles[style]` its
-style. Breaks and each page's `repeated` name nodes by id too. A box leaves out what is empty:
+In the JSON report, a box names its node by `id` and its style by an index: `nodes[id]` links the
+node to its parent (`parent`, the parent's id, and `index`, the node's place in the parent's
+`children`; the document has neither), and for HTML holds the `line` and `tag` of its element;
+`styles[style]` holds the style. The node's JSON Pointer is the chain of `/children/{index}` from
+the document down its parents, which is why `nodes` lists every ancestor of a node it names; the
+readable output prints it, and `inspectionPointer(inspection, id)` in the TypeScript packages
+spells it. Breaks and each page's `repeated` name nodes by id too. A box leaves out what is empty:
 `margin`, `border` and `padding` when all four sides are 0, `style` when nothing differs from the
 defaults and `children` when it has none. Whole numbers are written without a fraction.
 

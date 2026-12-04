@@ -13,7 +13,7 @@ mod report;
 mod tests;
 
 pub(crate) use report::assemble;
-pub use report::{HtmlSources, InspectOptions, Inspected};
+pub use report::{HtmlNode, HtmlSources, InspectOptions, Inspected};
 
 /// A stage of a render, in the order a render runs them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]

@@ -43,6 +43,30 @@ fn raw(inspected: &Inspected) -> serde_json::Value {
     serde_json::from_str(&inspected.inspection).expect("a JSON report")
 }
 
+/// The JSON Pointer of node `id`, followed from the report's `nodes` table as a reader does: the
+/// chain of `/children/{index}` from the document, or the node's own `pointer`.
+fn pointer_of(nodes: &serde_json::Value, id: u64) -> String {
+    let mut indices = Vec::new();
+    let mut at = id;
+
+    loop {
+        let node = &nodes[at.to_string()];
+
+        assert!(node.is_object(), "node {at} is listed: {nodes}");
+        if let Some(pointer) = node.get("pointer") {
+            indices.push(pointer.as_str().expect("a pointer").to_owned());
+            break;
+        }
+        let Some(parent) = node.get("parent") else { break };
+
+        indices.push(format!("/children/{}", node["index"].as_u64().expect("an index")));
+        at = parent.as_u64().expect("a parent id");
+        assert!(indices.len() < 100, "the parents of {id} loop");
+    }
+
+    indices.iter().rev().map(String::as_str).collect()
+}
+
 /// The report with its tables looked up where they are used, as a reader resolves them: boxes and
 /// breaks carry their node's `pointer`, boxes their `style` object and the sides, style and
 /// children the report leaves out when empty, and `repeated` lists pointers.
@@ -50,15 +74,14 @@ fn resolved(inspected: &Inspected) -> serde_json::Value {
     use serde_json::{Value, json};
 
     fn resolve_box(node: &mut Value, nodes: &Value, styles: &Value) {
-        let id = node["id"].as_u64().expect("an id").to_string();
+        let id = node["id"].as_u64().expect("an id");
         let style = match node.get("style") {
             Some(index) => styles[index.as_u64().expect("a style index") as usize].clone(),
             None => json!({}),
         };
 
         assert!(style.is_object(), "a style in the table: {node}");
-        node["pointer"] = nodes[&id]["pointer"].clone();
-        assert!(node["pointer"].is_string(), "node {id} is listed");
+        node["pointer"] = json!(pointer_of(nodes, id));
         node["style"] = style;
         for key in ["margin", "border", "padding"] {
             if node.get(key).is_none() {
@@ -76,7 +99,7 @@ fn resolved(inspected: &Inspected) -> serde_json::Value {
     let mut report = raw(inspected);
     let nodes = report["nodes"].clone();
     let styles = report["styles"].clone();
-    let pointer = |id: &Value| nodes[id.as_u64().expect("an id").to_string()]["pointer"].clone();
+    let pointer = |id: &Value| json!(pointer_of(&nodes, id.as_u64().expect("an id")));
 
     for page in report["pages"].as_array_mut().expect("pages") {
         let repeated: Vec<Value> =
@@ -160,7 +183,7 @@ mod report {
     use serde_json::{Value, json};
 
     use super::{inspect, raw, resolved};
-    use crate::inspect::InspectOptions;
+    use crate::inspect::{HtmlNode, InspectOptions};
     use crate::limits::Limits;
     use crate::{check_and_generate, generate_request};
 
@@ -428,8 +451,13 @@ mod report {
 
     #[test]
     fn html_sources_come_first() {
-        let mut sources = serde_json::Map::new();
-        sources.insert("/children/0/children/0".into(), json!({ "line": 3, "tag": "p" }));
+        // The document, the page, the paragraph from line 3 and the view.
+        let nodes = vec![
+            HtmlNode { parent: None, element: None },
+            HtmlNode { parent: Some((0, 0)), element: None },
+            HtmlNode { parent: Some((1, 0)), element: Some((3, "p".into())) },
+            HtmlNode { parent: Some((1, 1)), element: Some((4, "div".into())) },
+        ];
         let compiled = json!({
             "code": "ignored_css", "severity": "warning", "pointer": "",
             "message": "The property is ignored.", "fix": "Remove it."
@@ -437,7 +465,7 @@ mod report {
         let options = InspectOptions {
             pages: None,
             html: Some(crate::inspect::HtmlSources {
-                sources,
+                nodes,
                 phases: vec![("htmlParse", 1.5)],
                 diagnostics: vec![compiled.clone()],
             }),
@@ -452,15 +480,18 @@ mod report {
 
         assert_eq!(
             inspection["nodes"][&text],
-            json!({ "pointer": "/children/0/children/0", "line": 3, "tag": "p" })
+            json!({ "parent": 1, "index": 0, "line": 3, "tag": "p" })
         );
+        // The page and the document come from no element.
+        assert_eq!(inspection["nodes"]["1"], json!({ "parent": 0, "index": 0 }));
+        assert_eq!(inspection["nodes"]["0"], json!({}));
         assert!(inspection.get("sources").is_none());
         assert_eq!(inspection["timings"]["phases"][0], json!({ "name": "htmlParse", "ms": 1.5 }));
         // The compiler's diagnostics come first, then the checker's.
         assert_eq!(diagnostics[0], compiled);
         assert_eq!(&diagnostics[1..], plain["diagnostics"].as_array().expect("diagnostics"));
         assert!(diagnostics[1..].iter().any(|finding| finding["code"] == "outside_page"));
-        assert_eq!(plain["nodes"][&text], json!({ "pointer": "/children/0/children/0" }));
+        assert_eq!(plain["nodes"][&text], json!({ "parent": 1, "index": 0 }));
     }
 
     #[test]
@@ -626,10 +657,13 @@ mod report {
             json!({ "style": style }),
             vec![node("text", json!({}), vec![json!("Styled")])],
         );
-        let mut sources = serde_json::Map::new();
-        sources.insert("/children/0/children/0".into(), json!({ "line": 3, "tag": "div" }));
+        let nodes = vec![
+            crate::inspect::HtmlNode { parent: None, element: None },
+            crate::inspect::HtmlNode { parent: Some((0, 0)), element: None },
+            crate::inspect::HtmlNode { parent: Some((1, 0)), element: Some((3, "div".into())) },
+        ];
         let html = crate::inspect::HtmlSources {
-            sources,
+            nodes,
             phases: vec![("htmlParse", 0.5), ("css", 0.25), ("htmlBuild", 0.125)],
             diagnostics: vec![json!({
                 "code": "ignored_css", "severity": "warning", "pointer": "",
@@ -666,7 +700,7 @@ mod report {
 mod shape {
     use serde_json::{Value, json};
 
-    use super::{inspect, raw};
+    use super::{inspect, pointer_of, raw};
     use crate::inspect::InspectOptions;
     use crate::limits::Limits;
 
@@ -760,7 +794,7 @@ mod shape {
     }
 
     #[test]
-    fn nodes_hold_the_pointers() {
+    fn nodes_link_to_their_parents() {
         let header = node("view", json!({ "fixed": true, "style": { "height": 20 } }), vec![]);
         let tall = node(
             "text",
@@ -769,42 +803,37 @@ mod shape {
         );
         let report = report(vec![header, tall]);
         let nodes = report["nodes"].as_object().expect("nodes keyed by id");
+        let pointer = |id: &Value| pointer_of(&report["nodes"], id.as_u64().expect("an id"));
+        let mut named = std::collections::BTreeSet::new();
 
         assert!(report.get("sources").is_none());
         for found in boxes(&report) {
-            let id = found["id"].as_u64().unwrap().to_string();
-
-            assert!(
-                nodes[&id]["pointer"]
-                    .as_str()
-                    .is_some_and(|pointer| pointer.starts_with("/children/0/children/")),
-                "{id}"
-            );
+            assert!(found.get("pointer").is_none(), "{found}");
+            assert!(pointer(&found["id"]).starts_with("/children/0/children/"), "{found}");
+            named.insert(found["id"].to_string());
         }
         for page in report["pages"].as_array().unwrap() {
             let repeated = page["repeated"].as_array().expect("repeated");
 
             assert_eq!(repeated.len(), 1);
-            assert_eq!(
-                nodes[&repeated[0].as_u64().expect("an id").to_string()]["pointer"],
-                "/children/0/children/0"
-            );
+            assert_eq!(pointer(&repeated[0]), "/children/0/children/0");
+            named.insert(repeated[0].to_string());
         }
         let breaks = report["breaks"].as_array().expect("breaks");
 
         assert!(!breaks.is_empty());
         for entry in breaks {
             assert!(entry.get("pointer").is_none(), "{entry}");
-            assert_eq!(
-                nodes[&entry["id"].as_u64().unwrap().to_string()]["pointer"],
-                "/children/0/children/1"
-            );
+            assert_eq!(pointer(&entry["id"]), "/children/0/children/1");
+            named.insert(entry["id"].to_string());
         }
-        // Only the nodes the report names are listed: not the document or the page.
-        assert!(
-            nodes.values().all(|entry| entry["pointer"] != "" && entry["pointer"] != "/children/0")
-        );
-        assert!(nodes.keys().all(|key| key.parse::<u32>().is_ok()), "{nodes:?}");
+        // The nodes the report names and their ancestors are listed: the document has no parent,
+        // and a pointer is only for a node whose parent is not a node.
+        assert_eq!(nodes["0"], json!({}));
+        assert_eq!(nodes["1"], json!({ "parent": 0, "index": 0 }));
+        named.extend(["0".to_owned(), "1".to_owned()]);
+        assert_eq!(nodes.keys().cloned().collect::<std::collections::BTreeSet<_>>(), named);
+        assert!(nodes.values().all(|entry| entry.get("pointer").is_none()), "{nodes:?}");
     }
 
     #[test]
@@ -993,7 +1022,7 @@ mod break_cap {
         let rendered = Rendered {
             pdf: Vec::new(),
             pages: Vec::new(),
-            pointers: vec![String::new(), "/children/0".into()],
+            paths: crate::layout::tree::NodePaths::reading(&[&[], &[0]]),
             diagnostics: Vec::new(),
             omitted_diagnostics: 0,
             fonts: crate::fonts::fonts(),

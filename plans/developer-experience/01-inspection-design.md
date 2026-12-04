@@ -140,12 +140,19 @@ The shape above was the first draft. Before anything shipped it was settled as f
   The defaults are `[0, 0, 0, 0]`, `{}` and `[]`.
 - **Style table.** The top-level `styles` lists each distinct non-default style once. A box's
   `style` is an index into it.
-- **Node table.** The top-level `nodes` maps each node the report names to
-  `{"pointer": "...", "line"?: n, "tag"?: "..."}`, `line` and `tag` for HTML input only. Boxes and
-  breaks keep `id` and drop `pointer`, `repeated` lists ids, and the `sources` map is gone. `nodes`
-  is an object keyed by the id written as a decimal string, not an array indexed by id: with a page
-  range or the box cap the ids a report names are sparse, and an array would carry a `null` for
-  every id it skips (in JavaScript `nodes[id]` reads both alike).
+- **Node table.** The top-level `nodes` maps each node the report names, and each of its
+  ancestors up to the document, to `{"parent"?: id, "index"?: n, "line"?: n, "tag"?: "..."}`:
+  the parent's id and the node's index in the parent's `children`, and `line` and `tag` for HTML
+  input only. The document has no `parent`. A node's JSON Pointer is the chain of
+  `/children/{index}` from the document down its parents; `inspectionPointer(inspection, id)` in
+  both TypeScript packages spells it, and `pressjet inspect` prints it. A node whose parent is not
+  a node would carry its own `"pointer"` instead of `parent` and `index`; the engine reads every
+  node through `children` (tables are expanded into views first), so no report has one today.
+  Boxes and breaks keep `id` and drop `pointer`, `repeated` lists ids, and the `sources` map is
+  gone. Parent links replaced the pointer strings the first settled shape wrote: those were 37% to
+  46% of a report. `nodes` is an object keyed by the id written as a decimal string, not an array
+  indexed by id: with a page range or the box cap the ids a report names are sparse, and an array
+  would carry a `null` for every id it skips (in JavaScript `nodes[id]` reads both alike).
 - **Whole numbers are integers** everywhere in the report: `40`, not `40.0`.
 - **Style sides the geometry shows are left out.** `style.margin`, `style.padding` and
   `style.borderWidth` are omitted when they equal the box's resolved `margin`, `padding` and
@@ -182,9 +189,10 @@ The shape above was the first draft. Before anything shipped it was settled as f
       {"fontFamily": "Inter", "fontSize": 10}
     ],
     "nodes": {
-      "2": {"pointer": "/children/0/children/0", "line": 12, "tag": "header"},
-      "7": {"pointer": "/children/0/children/3", "line": 42, "tag": "section"},
-      "8": {"pointer": "/children/0/children/3/children/0", "line": 43, "tag": "p"}
+      "0": {}, "1": {"parent": 0, "index": 0},
+      "2": {"parent": 1, "index": 0, "line": 12, "tag": "header"},
+      "7": {"parent": 1, "index": 3, "line": 42, "tag": "section"},
+      "8": {"parent": 7, "index": 0, "line": 43, "tag": "p"}
     },
     "omittedBoxes": 0, "omittedBreaks": 0, "omittedDiagnostics": 0
   }

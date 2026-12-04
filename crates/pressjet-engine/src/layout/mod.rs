@@ -320,12 +320,12 @@ pub fn generate_with_resources(
     })
 }
 
-/// A render with what its inspection report needs: the laid-out pages, the pointer of each node
-/// by id, the checker's findings and the font catalog the render used.
+/// A render with what its inspection report needs: the laid-out pages, where each node sits in the
+/// layout by id, the checker's findings and the font catalog the render used.
 pub(crate) struct Rendered {
     pub pdf: Vec<u8>,
     pub pages: Vec<LaidPage>,
-    pub pointers: Vec<String>,
+    pub paths: tree::NodePaths,
     pub diagnostics: Vec<Value>,
     /// The findings the checker's cap left out of `diagnostics`.
     pub omitted_diagnostics: usize,
@@ -342,17 +342,17 @@ pub(crate) fn generate_inspected(
     crate::fonts::with_request_fonts(fonts, || {
         let stamped = crate::verification::stamp(layout);
         let layout = stamped.as_ref().or(layout);
-        let (mut document, pointers) =
+        let (mut document, paths) =
             crate::inspect::span(Phase::Build, || tree::build_with_pointers(layout, limits))?;
         let laid = lay_out(std::mem::take(&mut document.pages), limits)?;
         let (diagnostics, omitted_diagnostics) =
-            crate::inspect::span(Phase::Check, || check::diagnostics(layout, &laid, &pointers));
+            crate::inspect::span(Phase::Check, || check::diagnostics(layout, &laid, &paths));
         let pdf = paint_document(document, &laid, limits)?;
 
         Ok(Rendered {
             pdf,
             pages: laid.pages,
-            pointers,
+            paths,
             diagnostics,
             omitted_diagnostics,
             fonts: crate::fonts::fonts(),

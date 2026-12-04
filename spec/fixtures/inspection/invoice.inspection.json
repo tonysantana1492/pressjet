@@ -308,35 +308,50 @@
     }
   ],
   "nodes": {
+    "0": {},
+    "1": {
+      "parent": 0,
+      "index": 0
+    },
     "2": {
-      "pointer": "/children/0/children/0"
+      "parent": 1,
+      "index": 0
     },
     "3": {
-      "pointer": "/children/0/children/0/children/0"
+      "parent": 2,
+      "index": 0
     },
     "4": {
-      "pointer": "/children/0/children/0/children/1"
+      "parent": 2,
+      "index": 1
     },
     "5": {
-      "pointer": "/children/0/children/1"
+      "parent": 1,
+      "index": 1
     },
     "7": {
-      "pointer": "/children/0/children/2"
+      "parent": 1,
+      "index": 2
     },
     "8": {
-      "pointer": "/children/0/children/2/children/0"
+      "parent": 7,
+      "index": 0
     },
     "9": {
-      "pointer": "/children/0/children/2/children/0/children/0"
+      "parent": 8,
+      "index": 0
     },
     "10": {
-      "pointer": "/children/0/children/2/children/0/children/1"
+      "parent": 8,
+      "index": 1
     },
     "11": {
-      "pointer": "/children/0/children/3"
+      "parent": 1,
+      "index": 3
     },
     "12": {
-      "pointer": "/children/0/children/4"
+      "parent": 1,
+      "index": 4
     }
   },
   "omittedBoxes": 0,

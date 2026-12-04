@@ -391,7 +391,14 @@ fn compile_html_recording(
         )
         .map(|(compiled, map)| {
             let sources = pressjet_engine::HtmlSources {
-                sources: map.sources,
+                nodes: map
+                    .nodes
+                    .into_iter()
+                    .map(|node| pressjet_engine::HtmlNode {
+                        parent: node.parent,
+                        element: node.element,
+                    })
+                    .collect(),
                 phases: map.phases,
                 diagnostics: compiled.diagnostics.to_json(),
             };

@@ -8,7 +8,7 @@
 
 use std::collections::HashMap;
 
-use serde_json::{Map, Value};
+use serde_json::Value;
 
 use super::{BreakEntry, Decision, FontSource, FontUse, Recording};
 use crate::fonts::Fonts;
@@ -16,7 +16,7 @@ use crate::layout::style::{
     Align, BOTTOM, BorderStyle, Color, Direction, Display, Length, LineHeight, ObjectFit, Style,
     TOP, TextAlign, TransformStep, Wrap,
 };
-use crate::layout::tree::{Frame, Kind, Node};
+use crate::layout::tree::{Frame, Kind, Node, NodePaths};
 use crate::layout::{LaidPage, Rendered};
 
 /// The version of the report's shape.
@@ -36,12 +36,23 @@ pub struct InspectOptions {
     pub html: Option<HtmlSources>,
 }
 
+/// One node of the layout HTML compiled to, as `pressjet_html::SourceNode` lists it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct HtmlNode {
+    /// The position of the node's parent in [`HtmlSources::nodes`] and the node's index in the
+    /// parent's `children`; `None` for the document.
+    pub parent: Option<(u32, u32)>,
+    /// The line of the element the node was built for, from 1, and the element's name.
+    pub element: Option<(u32, String)>,
+}
+
 /// What compiling HTML into the layout recorded.
 #[derive(Clone, Debug, Default)]
 pub struct HtmlSources {
-    /// For each pointer of the compiled layout, the element it was built for, as
-    /// `{"line": n, "tag": "name"}`. The report's `nodes` take their `line` and `tag` from here.
-    pub sources: Map<String, Value>,
+    /// Every node of the compiled layout in document order, each before its children, with the
+    /// element it was built for. The report's `nodes` take their `line` and `tag` from the node
+    /// at the same place in the layout.
+    pub nodes: Vec<HtmlNode>,
     /// The compiler's own phases in milliseconds, listed before the engine's.
     pub phases: Vec<(&'static str, f64)>,
     /// The compiler's diagnostics, listed before the checker's findings.
@@ -63,7 +74,7 @@ pub(crate) fn assemble(
     recording: Recording,
     options: &InspectOptions,
 ) -> Inspected {
-    let Rendered { pdf, pages, pointers, diagnostics, omitted_diagnostics, fonts } = rendered;
+    let Rendered { pdf, pages, paths, diagnostics, omitted_diagnostics, fonts } = rendered;
     let shown =
         |number: usize| options.pages.is_none_or(|(from, to)| (from..=to).contains(&number));
     let mut boxes = Boxes {
@@ -74,7 +85,7 @@ pub(crate) fn assemble(
         omitted: 0,
         styles: HashMap::new(),
         scratch: Vec::new(),
-        mentioned: vec![false; pointers.len()],
+        mentioned: vec![false; paths.count()],
     };
     let mut out = Vec::with_capacity(4096);
 
@@ -149,7 +160,7 @@ pub(crate) fn assemble(
     }
 
     out.extend_from_slice(b"],\"nodes\":{");
-    nodes(&mut out, &boxes.mentioned, &pointers, options.html.as_ref());
+    nodes(&mut out, &mut boxes.mentioned, &paths, options.html.as_ref());
 
     out.extend_from_slice(b"},\"omittedBoxes\":");
     integer(&mut out, boxes.omitted as u64);
@@ -165,29 +176,85 @@ pub(crate) fn assemble(
     Inspected { pdf, inspection }
 }
 
-/// The nodes the report mentions, keyed by id: each one's pointer, and for HTML input the line
-/// and tag of the element it was built for.
-fn nodes(out: &mut Vec<u8>, mentioned: &[bool], pointers: &[String], html: Option<&HtmlSources>) {
+/// No position: a node of the layout the HTML compiled to that has no counterpart.
+const UNMATCHED: u32 = u32::MAX;
+
+/// The nodes the report mentions and their ancestors, keyed by id: each one's parent and index in
+/// the parent's `children` (none for the document), so its JSON Pointer is the chain of
+/// `/children/{index}` from the document, and for HTML input the line and tag of the element it
+/// was built for. A node whose parent is not a node has its `pointer` instead.
+fn nodes(out: &mut Vec<u8>, mentioned: &mut [bool], paths: &NodePaths, html: Option<&HtmlSources>) {
+    // A parent's id is lower than its children's, so one pass from the end lists every ancestor.
+    for id in (0..mentioned.len()).rev() {
+        if mentioned[id]
+            && let Some((parent, _)) = paths.parent(id as u32)
+            && let Some(parent) = mentioned.get_mut(parent as usize)
+        {
+            *parent = true;
+        }
+    }
+
+    // For HTML, each listed node's position among the compiled nodes, found by its parent's.
+    let children: HashMap<(u32, u32), u32> = html.map_or_else(HashMap::new, |html| {
+        let nodes = html.nodes.iter().enumerate();
+
+        nodes.filter_map(|(position, node)| Some((node.parent?, position as u32))).collect()
+    });
+    let mut positions = vec![UNMATCHED; if html.is_some() { mentioned.len() } else { 0 }];
     let ids = mentioned.iter().enumerate().filter(|(_, mentioned)| **mentioned);
 
     for (count, (id, _)) in ids.enumerate() {
-        let pointer = pointers.get(id).map_or("", String::as_str);
+        let link = paths.parent(id as u32);
+        let detached = paths.detached(id as u32);
 
         if count > 0 {
             out.push(b',');
         }
         out.push(b'"');
         integer(out, id as u64);
-        out.extend_from_slice(b"\":{\"pointer\":");
-        text(out, pointer);
-        if let Some(source) = html.and_then(|html| html.sources.get(pointer)) {
-            if let Some(line) = source.get("line").and_then(Value::as_u64) {
-                out.extend_from_slice(b",\"line\":");
-                integer(out, line);
+        out.extend_from_slice(b"\":{");
+
+        let mut written = false;
+        let mut key = |out: &mut Vec<u8>, name: &str| {
+            if written {
+                out.push(b',');
             }
-            if let Some(tag) = source.get("tag").and_then(Value::as_str) {
-                out.extend_from_slice(b",\"tag\":");
-                text(out, tag);
+            written = true;
+            out.push(b'"');
+            out.extend_from_slice(name.as_bytes());
+            out.extend_from_slice(b"\":");
+        };
+
+        if let Some((parent, index)) = link {
+            key(out, "parent");
+            integer(out, parent.into());
+            key(out, "index");
+            integer(out, index.into());
+        } else if let Some(pointer) = detached {
+            key(out, "pointer");
+            text(out, pointer);
+        }
+        if let Some(html) = html {
+            let position = match link {
+                Some((parent, index)) => positions
+                    .get(parent as usize)
+                    .filter(|position| **position != UNMATCHED)
+                    .and_then(|position| children.get(&(*position, index)).copied()),
+                // The document is the first node listed.
+                None if detached.is_none() => {
+                    html.nodes.first().filter(|node| node.parent.is_none()).map(|_| 0)
+                }
+                None => None,
+            };
+
+            if let Some(position) = position {
+                positions[id] = position;
+                if let Some((line, tag)) = &html.nodes[position as usize].element {
+                    key(out, "line");
+                    integer(out, (*line).into());
+                    key(out, "tag");
+                    text(out, tag);
+                }
             }
         }
         out.push(b'}');

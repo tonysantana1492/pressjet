@@ -96,6 +96,38 @@ pub(crate) fn has_errors(inspection: &Value) -> bool {
         .is_some_and(|found| found.iter().any(|entry| entry["severity"] == "error"))
 }
 
+/// The JSON Pointer of node `id`, as `inspectionPointer` in the TypeScript SDKs reads it: the
+/// chain of `/children/{index}` up the node's parents to the document, or a node's own `pointer`.
+/// `None` when the report does not list the node or one of its parents.
+pub(crate) fn pointer(inspection: &Value, id: u64) -> Option<String> {
+    let nodes = &inspection["nodes"];
+    let mut indices = Vec::new();
+    let mut at = id;
+
+    // A report's nesting is far shallower; the bound stops a report whose parents loop.
+    for _ in 0..1_000 {
+        let node = nodes.get(at.to_string())?;
+        let prefix = match (node.get("pointer"), node.get("parent")) {
+            (Some(pointer), _) => pointer.as_str()?,
+            (None, Some(parent)) => {
+                indices.push(node.get("index")?.as_u64()?);
+                at = parent.as_u64()?;
+                continue;
+            }
+            (None, None) => "",
+        };
+        let mut pointer = prefix.to_owned();
+
+        for index in indices.iter().rev() {
+            pointer.push_str(&format!("/children/{index}"));
+        }
+
+        return Some(pointer);
+    }
+
+    None
+}
+
 /// A number of points or milliseconds, without a fraction when it has none.
 fn number(value: &Value) -> String {
     match value.as_f64() {
@@ -135,11 +167,13 @@ pub(crate) fn text(inspection: &Value) -> String {
 
     let breaks = list("breaks").iter().map(|entry| {
         let text = |key: &str| entry[key].as_str().unwrap_or_default();
-        // The node table holds the pointer of each node, and for HTML the line of its element.
-        let node = &inspection["nodes"][entry["id"].as_u64().unwrap_or(0).to_string()];
-        let pointer = match node["pointer"].as_str().unwrap_or_default() {
-            "" => "the document",
-            pointer => pointer,
+        // The node table links each node to its parent, and for HTML has the line of its element.
+        let id = entry["id"].as_u64().unwrap_or(0);
+        let node = &inspection["nodes"][id.to_string()];
+        let pointer = match pointer(inspection, id) {
+            Some(pointer) if pointer.is_empty() => "the document".to_owned(),
+            Some(pointer) => pointer,
+            None => format!("node {id}"),
         };
         let line = node["line"].as_u64().map_or(String::new(), |line| format!(" (line {line})"));
         let lines = match (entry["keptLines"].as_u64(), entry["movedLines"].as_u64()) {
@@ -202,4 +236,28 @@ pub(crate) fn text(inspection: &Value) -> String {
     section(&mut lines, "Diagnostics", diagnostics.collect());
 
     lines.join("\n")
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    #[test]
+    fn pointers_follow_the_parents() {
+        let inspection = json!({ "nodes": {
+            "0": {}, "1": { "parent": 0, "index": 0 }, "4": { "parent": 1, "index": 2 },
+            "7": { "pointer": "/children/0/children/5" }, "8": { "parent": 7, "index": 1 },
+            "9": { "parent": 3, "index": 0 }, "10": { "parent": 11, "index": 0 },
+            "11": { "parent": 10, "index": 0 }
+        }});
+        let pointer = |id| super::pointer(&inspection, id);
+
+        assert_eq!(pointer(0).as_deref(), Some(""));
+        assert_eq!(pointer(4).as_deref(), Some("/children/0/children/2"));
+        assert_eq!(pointer(8).as_deref(), Some("/children/0/children/5/children/1"));
+        // Not listed, a parent not listed, and parents that loop.
+        assert_eq!(pointer(2), None);
+        assert_eq!(pointer(9), None);
+        assert_eq!(pointer(10), None);
+    }
 }

@@ -704,7 +704,7 @@ fn invisible(character: char) -> bool {
 
 struct Inspector<'a> {
     report: &'a mut Report,
-    pointers: &'a [String],
+    pointers: &'a tree::NodePaths,
     source: Option<&'a Value>,
     /// Text nodes already checked for glyphs: a paragraph split across pages is read once.
     read: HashSet<u32>,
@@ -761,8 +761,8 @@ impl Rect {
 }
 
 impl Inspector<'_> {
-    fn pointer(&self, node: &Node) -> &str {
-        self.pointers.get(node.id as usize).map_or("", String::as_str)
+    fn pointer(&self, node: &Node) -> String {
+        self.pointers.pointer(node.id)
     }
 
     fn find(
@@ -774,7 +774,7 @@ impl Inspector<'_> {
         fix: &str,
         details: Vec<(&'static str, Value)>,
     ) {
-        let pointer = self.pointer(node).to_owned();
+        let pointer = self.pointer(node);
 
         self.report.add(Finding {
             code,
@@ -969,11 +969,13 @@ impl Inspector<'_> {
         }
 
         let rect = ink(node, x, y).mapped(self.matrix);
-        if let Some(source) = self.source
-            && let Some(pointer) = self.pointers.get(node.id as usize)
-            && source.pointer(pointer).and_then(|value| value.get("type")).is_some()
-            && node.kind != Kind::Page
-        {
+        let pointer = self.source.filter(|_| node.kind != Kind::Page).and_then(|source| {
+            let pointer = self.pointers.pointer(node.id);
+
+            source.pointer(&pointer)?.get("type").map(|_| pointer)
+        });
+
+        if let Some(pointer) = pointer {
             if self.report.fragments.len() < MAXIMUM_SOURCE_FRAGMENTS {
                 self.report.fragments.push(json!({
                     "pointer": pointer,
@@ -1094,7 +1096,7 @@ impl Inspector<'_> {
 
         for (code, id) in barcodes {
             if marks.iter().any(|(mark, other)| *other != id && mark.overlaps(&code)) {
-                let pointer = self.pointers.get(id as usize).cloned().unwrap_or_default();
+                let pointer = self.pointers.pointer(id);
 
                 self.report.add(Finding {
                     code: "barcode_covered",
@@ -1182,7 +1184,7 @@ fn filled(page: &Node, height: f32) -> f32 {
 /// Measures the laid-out pages and returns the summary of each.
 fn inspect(
     laid: &Laid,
-    pointers: &[String],
+    pointers: &tree::NodePaths,
     source: Option<&Value>,
     report: &mut Report,
 ) -> Vec<Value> {
@@ -1333,7 +1335,7 @@ fn lint(root: &Value, report: &mut Report) {
 pub(crate) fn diagnostics(
     layout: Option<&Value>,
     laid: &Laid,
-    pointers: &[String],
+    pointers: &tree::NodePaths,
 ) -> (Vec<Value>, usize) {
     let mut report = Report::default();
 

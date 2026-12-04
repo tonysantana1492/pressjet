@@ -77,16 +77,42 @@ pub struct Compiled {
     pub diagnostics: Diagnostics,
 }
 
+/// One node of the compiled `layout`, and the element it was built for.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct SourceNode {
+    /// The position of the node's parent in [`SourceMap::nodes`] and the node's index in the
+    /// parent's `children`; `None` for the document.
+    pub parent: Option<(u32, u32)>,
+    /// The line of the element's start tag, counted from 1, and the element's name. The document,
+    /// the page and margin boxes made from CSS alone come from no element and have none.
+    pub element: Option<(u32, String)>,
+}
+
 /// Where the compiled layout came from in the HTML, and how long compiling it took.
 #[derive(Clone, Debug, Default)]
 pub struct SourceMap {
-    /// For each JSON Pointer of a node in the compiled `layout` built for an element, that
-    /// element: `{"line": n, "tag": "name"}`, the line counted from 1. The document, the page
-    /// and margin boxes made from CSS alone come from no element and are not listed.
-    pub sources: Map<String, Value>,
+    /// Every node of the compiled `layout`, in document order: the document first, and each node
+    /// before its children.
+    pub nodes: Vec<SourceNode>,
     /// `htmlParse`, `css` and `htmlBuild`, in that order, in milliseconds; each excludes the
     /// others.
     pub phases: Vec<(&'static str, f64)>,
+}
+
+impl SourceMap {
+    /// The JSON Pointer in the layout of the node at `position` in [`SourceMap::nodes`]: `""` for
+    /// the document, then `/children/{index}` per level.
+    pub fn pointer(&self, position: usize) -> String {
+        let mut indices = Vec::new();
+        let mut at = position;
+
+        while let Some((parent, index)) = self.nodes.get(at).and_then(|node| node.parent) {
+            indices.push(index);
+            at = parent as usize;
+        }
+
+        indices.iter().rev().map(|index| format!("/children/{index}")).collect()
+    }
 }
 
 /// What [`compile_with_sources`] records while it compiles.
@@ -653,7 +679,7 @@ fn compile_within(
     let mut layout = build::node("document", document, vec![page]);
 
     if let Some(recording) = recording.as_deref_mut() {
-        recording.map.sources = take_sources(&mut layout, &elements);
+        recording.map.nodes = take_sources(&mut layout, &elements);
     }
     let mut body = Map::new();
 
@@ -675,35 +701,35 @@ fn compile_within(
     Ok(Compiled { body, diagnostics })
 }
 
-/// Removes the element each node of `layout` was built for and lists it by the node's JSON
-/// Pointer, as the engine names nodes: `""` for the root, then `/children/{index}` per level.
-fn take_sources(layout: &mut Value, elements: &[dom::Element]) -> Map<String, Value> {
-    let mut sources = Map::new();
-    let mut pending = vec![(layout, String::new())];
+/// Removes the element each node of `layout` was built for and lists every node in document
+/// order, with its parent and that element.
+fn take_sources(layout: &mut Value, elements: &[dom::Element]) -> Vec<SourceNode> {
+    let mut nodes = Vec::new();
+    let mut pending = vec![(layout, None)];
 
-    while let Some((value, pointer)) = pending.pop() {
+    while let Some((value, parent)) = pending.pop() {
         let Value::Object(node) = value else { continue };
-
-        if let Some(element) = node
+        let position = nodes.len() as u32;
+        let element = node
             .shift_remove(build::SOURCE)
             .and_then(|index| elements.get(index.as_u64()? as usize))
-        {
-            sources.insert(pointer.clone(), json!({ "line": element.line, "tag": element.name }));
-        }
+            .map(|element| (element.line, element.name.clone()));
+
+        nodes.push(SourceNode { parent, element });
         if let Some(Value::Array(children)) = node.get_mut("children") {
-            // Pushed in reverse so the map lists the nodes in document order.
+            // Pushed in reverse so the nodes are listed in document order.
             pending.extend(
                 children
                     .iter_mut()
                     .enumerate()
                     .rev()
                     .filter(|(_, child)| child.is_object())
-                    .map(|(index, child)| (child, format!("{pointer}/children/{index}"))),
+                    .map(|(index, child)| (child, Some((position, index as u32)))),
             );
         }
     }
 
-    sources
+    nodes
 }
 
 fn diagnostics_error(diagnostics: &mut Diagnostics, message: String) {
@@ -1225,7 +1251,7 @@ mod tests {
             .expect("compiles with sources");
 
         assert_eq!(mapped.body.to_string(), plain.body.to_string());
-        assert!(!map.sources.is_empty());
+        assert!(map.nodes.iter().any(|node| node.element.is_some()));
     }
 
     #[test]
@@ -2271,7 +2297,19 @@ mod tests {
         )
         .unwrap_or_else(|diagnostics| panic!("compiles: {:?}", diagnostics.list));
 
-        (compiled.body, map.sources, map.phases)
+        // Keyed by pointer, as a reader of the map finds the element of a node.
+        let sources = map
+            .nodes
+            .iter()
+            .enumerate()
+            .filter_map(|(position, node)| {
+                let (line, tag) = node.element.as_ref()?;
+
+                Some((map.pointer(position), json!({ "line": line, "tag": tag })))
+            })
+            .collect();
+
+        (compiled.body, sources, map.phases)
     }
 
     /// The JSON Pointer, in the layout, of each node `wanted` accepts.
@@ -2323,6 +2361,27 @@ mod tests {
         }
         assert_eq!(sources.len(), built.len() - 2);
         assert!(!body.to_string().contains("\\u0000"), "{body}");
+    }
+
+    #[test]
+    fn nodes_listed_in_document_order() {
+        let request =
+            json!({ "version": 1, "html": "<h1>A</h1><table><tr><td>1</td></tr></table>" });
+        let families = FAMILIES.map(str::to_owned).to_vec();
+        let (compiled, map) = super::compile_with_sources(
+            request.as_object().expect("an object"),
+            &families,
+            &HashMap::new(),
+            None,
+        )
+        .unwrap_or_else(|diagnostics| panic!("compiles: {:?}", diagnostics.list));
+        let built = pointers(&compiled.body["layout"], &|_| true);
+        let listed: Vec<String> =
+            (0..map.nodes.len()).map(|position| map.pointer(position)).collect();
+
+        assert_eq!(listed, built);
+        assert_eq!(map.nodes[0].parent, None);
+        assert!(map.nodes[1..].iter().all(|node| node.parent.is_some()));
     }
 
     #[test]
@@ -2395,7 +2454,11 @@ mod tests {
                     (Ok(plain), Ok((mapped, map))) => {
                         assert!(plain.body == mapped.body, "{}", path.display());
                         assert_eq!(plain.body.to_string(), mapped.body.to_string());
-                        assert!(!map.sources.is_empty(), "{}", path.display());
+                        assert!(
+                            map.nodes.iter().any(|node| node.element.is_some()),
+                            "{}",
+                            path.display()
+                        );
                     }
                     (plain, mapped) => panic!(
                         "{}: {:?} and {:?}",

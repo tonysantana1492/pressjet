@@ -71,7 +71,7 @@
       "additionalProperties": {
         "$ref": "#/$defs/node"
       },
-      "description": "The nodes the report names, keyed by node id written as a decimal string: every box, break and repeated node has its id here. An object rather than an array, so a page range or the box cap does not leave a null for every id it skips; in JavaScript `nodes[id]` reads it either way."
+      "description": "The nodes the report names and their ancestors, keyed by node id written as a decimal string: every box, break and repeated node has its id here, and so does each parent up to the document. An object rather than an array, so a page range or the box cap does not leave a null for every id it skips; in JavaScript `nodes[id]` reads it either way."
     },
     "omittedBoxes": {
       "type": "integer",
@@ -748,13 +748,35 @@
     "node": {
       "type": "object",
       "additionalProperties": false,
-      "required": [
-        "pointer"
-      ],
+      "description": "A node the report names or an ancestor of one. Its RFC 6901 JSON Pointer in the layout is the chain of `/children/{index}` from the document down its parents: the empty pointer for the document, which has neither `parent` nor `pointer`. `inspectionPointer(inspection, id)` in the TypeScript SDKs spells it.",
+      "dependentRequired": {
+        "parent": [
+          "index"
+        ],
+        "index": [
+          "parent"
+        ]
+      },
+      "not": {
+        "required": [
+          "parent",
+          "pointer"
+        ]
+      },
       "properties": {
+        "parent": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "The id of the parent node, a key in `nodes`. Absent for the document and for a node with its own `pointer`."
+        },
+        "index": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "The node's index in its parent's `children`."
+        },
         "pointer": {
           "type": "string",
-          "description": "RFC 6901 JSON Pointer to the node in the layout; empty for the document."
+          "description": "RFC 6901 JSON Pointer to the node in the layout, written only for a node whose parent is not a node."
         },
         "line": {
           "type": "integer",

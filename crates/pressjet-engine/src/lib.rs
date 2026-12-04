@@ -55,7 +55,7 @@ pub use envelope::{MAX_SIGNING_PARTICIPANTS, SigningField, SigningMark};
 pub use error::{Error, ErrorKind};
 pub use form_flatten::flatten_form;
 pub use images::ImageAssets;
-pub use inspect::{FontSource, FontUse, HtmlSources, InspectOptions, Inspected};
+pub use inspect::{FontSource, FontUse, HtmlNode, HtmlSources, InspectOptions, Inspected};
 pub use job::{check_and_generate, generate_request, inspect, run};
 pub use layout::{check_layout, generate, generate_with_images, generate_with_resources};
 pub use limits::Limits;
