@@ -505,6 +505,10 @@ fn job_secrets(
 
 type Key = [u8; 32];
 
+/// How long a worker may take to render [`WARM_UP`] before it is dropped. The document is one
+/// line of text, so this is fixed rather than the configured job timeout.
+const WARM_UP_DEADLINE: Duration = Duration::from_secs(5);
+
 /// The document each worker renders when the pool warms up: one line of text in the default face.
 const WARM_UP: &[u8] = br#"{"version":1,"layout":{"type":"document","properties":{},"children":[{"type":"page","properties":{},"children":[{"type":"text","properties":{},"children":["Pressjet"]}]}]}}"#;
 
@@ -956,18 +960,22 @@ impl Shared {
 
     /// Renders [`WARM_UP`] on a fresh worker and hands the worker back as after any job. The job
     /// carries no caller's fonts, images or secrets, so it leaves nothing a later job could find.
+    /// A worker that fails or takes longer than [`WARM_UP_DEADLINE`] is dropped, which ends its
+    /// process; the next job starts another.
     async fn warm_up(&self, mut worker: Worker) {
         let limits = &self.config.limits;
         let header =
             encode_job_header(Operation::Generate, limits, None, [0; 8], WARM_UP.len(), false);
         let trailer = encode_job_trailer(None, None);
-        let deadline = tokio::time::Instant::now() + self.config.timeout;
+        let deadline = tokio::time::Instant::now() + WARM_UP_DEADLINE;
         let images = BTreeMap::new();
         let exchange =
             worker.exchange(&header, WARM_UP, &images, &trailer, limits.maximum_response_bytes);
 
         if let Ok(Ok(_)) = timeout_at(deadline, exchange).await {
             self.release(worker, AfterJob::Keep);
+        } else {
+            drop(worker);
         }
     }
 
@@ -1032,9 +1040,10 @@ impl Pool {
     }
 
     /// Starts the workers ahead of the first request and has each render a built-in document, so
-    /// no caller pays for a process start or for the first use of the renderer's code and fonts.
-    /// Called before the pool takes jobs. A worker that cannot render the document is dropped;
-    /// the next job starts one.
+    /// no caller pays for a process start or for the first use of the renderer's code and its
+    /// default face. The warm-up loads that face only; the other built-in faces load when a
+    /// document first uses them. Called before the pool takes jobs. A worker that cannot render
+    /// the document in time is dropped; the next job starts one.
     pub async fn warm(&self) {
         let shared = &self.shared;
         let missing = shared
@@ -1816,8 +1825,9 @@ mod frame_tests {
             * 1024;
 
         assert!(page.is_power_of_two() && page >= 4096, "page size {page}");
-        // Both are read a moment apart, while other tests allocate.
-        assert!(resident.abs_diff(reported) < 64 * 1024 * 1024, "{resident} against {reported}");
+        // Both are read a moment apart, while other tests allocate: within a quarter of each
+        // other, which a unit slip (pages, KiB) would be far outside.
+        assert!(resident.abs_diff(reported) <= reported / 4, "{resident} against {reported}");
         assert_eq!(resident_bytes(u32::MAX), None);
     }
 

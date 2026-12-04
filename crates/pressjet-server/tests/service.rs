@@ -2889,7 +2889,9 @@ fn recycling_does_not_fail_queued_jobs() {
             })
             .collect();
 
-        while server.metric("pressjet_jobs_queued") < 8.0 && !blocker.is_finished() {
+        // All eight must wait behind the blocker, or the test proves nothing about queued jobs.
+        while server.metric("pressjet_jobs_queued") < 8.0 {
+            assert!(!blocker.is_finished(), "the blocking job ended before eight jobs queued");
             assert!(Instant::now() < deadline, "the jobs never queued");
             thread::sleep(Duration::from_millis(5));
         }
@@ -3760,10 +3762,22 @@ fn a_signing_answer_holds_its_admission_and_byte_budget_until_it_is_read() {
 
     assert_eq!(held.status, 200);
     assert!(held.length() > 16 * MIB, "{}", held.length());
-    thread::sleep(Duration::from_millis(500));
 
-    // The answer is still being written: its request is in progress and its bytes are held.
-    assert_eq!(server.metric("pressjet_requests_admitted"), 1.0);
+    // The answer is still being written: its request is in progress and its bytes are held. The
+    // admissions of the answers read before it are released once their connections finish, so
+    // wait for those, never letting the held one go.
+    let deadline = Instant::now() + Duration::from_secs(10);
+
+    loop {
+        let admitted = server.metric("pressjet_requests_admitted");
+
+        assert!(admitted >= 1.0, "the held answer's admission was released before it was read");
+        if admitted == 1.0 {
+            break;
+        }
+        assert!(Instant::now() < deadline, "earlier answers kept {admitted} admissions");
+        thread::sleep(Duration::from_millis(20));
+    }
 
     // Another answer from the same key does not fit beside it in the key's share.
     let mut second = Raw::send(&server, "/v1/merge", &large_merge("while held", 4));
