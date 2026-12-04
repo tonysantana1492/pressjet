@@ -537,7 +537,9 @@ struct Cache {
     clock: u64,
     /// When expired entries were last swept; sweeping at most once a second keeps `store` from
     /// scanning every entry on every insert. `get` still treats an expired entry as a miss, and
-    /// `store` still evicts down to the byte cap, so the sweep only returns memory sooner.
+    /// `store` still evicts down to the byte cap, so the sweep only returns memory sooner. For up
+    /// to a second an expired entry can survive while eviction drops an older live one (a
+    /// hit-rate trade-off; an expired entry is never served).
     swept: Option<Instant>,
 }
 
@@ -1399,23 +1401,33 @@ mod frame_tests {
     #[test]
     fn the_cache_hides_expired_entries_between_sweeps_and_keeps_its_byte_cap() {
         let mut config = test_config(1, 1);
-        config.cache_bytes = 10;
+        config.cache_bytes = 12;
         config.cache_ttl = Duration::from_secs(10);
-        let start = Instant::now();
+        let t0 = Instant::now();
         let mut cache = Cache::default();
+        let (a, b, c, d) = ([1; 32], [2; 32], [3; 32], [4; 32]);
 
-        cache.store([1; 32], Bytes::from_static(b"aaaa"), start, &config);
-        // Within a second of the first sweep nothing is swept, yet the expired entry is a miss.
-        let later = start + Duration::from_secs(10) + Duration::from_millis(1);
-        cache.store([2; 32], Bytes::from_static(b"bbbb"), later, &config);
-        assert!(cache.get(&[1; 32], later).is_none());
-        assert!(cache.get(&[2; 32], later).is_some());
+        cache.store(a, Bytes::from_static(b"aaaa"), t0, &config);
+        // A is still live, so this sweep keeps it.
+        let t1 = t0 + Duration::from_millis(9500);
+        cache.store(b, Bytes::from_static(b"bbbb"), t1, &config);
+        assert_eq!(cache.swept, Some(t1));
 
-        // Inserts inside the sweep interval still evict to stay under the byte cap.
-        let soon = later + Duration::from_millis(10);
-        cache.store([3; 32], Bytes::from_static(b"cccc"), soon, &config);
-        cache.store([4; 32], Bytes::from_static(b"dddd"), soon, &config);
+        // 0.7 s after the last sweep: no sweep, so A (expired at t0 + 10 s) is still stored,
+        // but a lookup treats it as a miss.
+        let t2 = t0 + Duration::from_millis(10200);
+        cache.store(c, Bytes::from_static(b"cccc"), t2, &config);
+        assert_eq!(cache.swept, Some(t1));
+        assert!(cache.entries.contains_key(&a));
+        assert!(cache.get(&a, t2).is_none());
+        assert!(!cache.entries.contains_key(&a));
+
+        // Inside the window the byte cap is still enforced: the oldest live entry makes room.
+        cache.store(d, Bytes::from_static(b"dddddddd"), t2, &config);
+        assert_eq!(cache.swept, Some(t1));
         assert!(cache.size <= config.cache_bytes);
+        assert!(!cache.entries.contains_key(&b));
+        assert!(cache.entries.contains_key(&d));
     }
 
     #[test]

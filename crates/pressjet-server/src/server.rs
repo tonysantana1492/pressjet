@@ -235,7 +235,7 @@ fn request_id(headers: &HeaderMap) -> String {
     let mut random = [0u8; 12];
     let _ = getrandom::fill(&mut random);
 
-    String::from_utf8_lossy(&hex_lower(&random)).into_owned()
+    std::str::from_utf8(&hex_lower(&random)).expect("ASCII hex").to_owned()
 }
 
 /// Twelve bytes as 24 lowercase hex digits, in a fixed buffer.
