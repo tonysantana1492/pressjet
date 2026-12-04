@@ -342,8 +342,20 @@
 .agent-card>span:not([class]){font-size:15px;line-height:1.45;color:var(--muted)}
 .agent-card-more{font:500 14px var(--mono);color:var(--accent-ink);margin-top:4px}
 
+/* ---------- Signing demo key ---------- */
+.sign-key{font-size:17px}
+.sign-note{display:inline-flex;align-items:center;gap:6px;color:#1f4fc9;transform:rotate(-4deg)}
+.sign-note svg{max-width:none;flex:none}
+.pj-dark .sign-note .pj-ink{font-size:23px;white-space:nowrap;color:#1f4fc9}
+.sign-note-up{display:none}
+.sign-guide{flex-basis:100%;font:500 14px var(--mono);color:var(--accent-ink)}
+
 /* ---------- Mobile ---------- */
 @media (max-width:759px){
+  .sign-key{width:100%;white-space:nowrap;font-size:16px;padding:14px 16px}
+  div:has(> .sign-key){padding:22px 18px !important}
+  .sign-note{align-items:flex-end;margin:6px 0 4px 30px;transform:rotate(-3deg)}
+  .sign-note-side{display:none}.sign-note-up{display:block}
   .bench-sheet .metric-tabs{align-self:stretch;display:grid;grid-template-columns:repeat(4,1fr)}
   .ink-tabs>button{padding:12px 10px;font-size:14px}
   .home-wrap{padding:0 20px}
