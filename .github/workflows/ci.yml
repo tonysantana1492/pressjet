@@ -120,6 +120,49 @@ jobs:
           path: target/gnu/release/pressjet
           retention-days: 3
 
+  binary-macos:
+    name: Test macOS binary (${{ matrix.target }})
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: aarch64-apple-darwin
+            runner: macos-15
+          - target: x86_64-apple-darwin
+            runner: macos-15-intel
+    env:
+      MACOSX_DEPLOYMENT_TARGET: "12.0"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@d5e4d57b030548f435d0befec15ff413a2c60eff # 1.100
+        with:
+          targets: ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: ${{ matrix.target }}
+      - run: cargo build --release --locked -p pressjet-server --target ${{ matrix.target }}
+      - name: Run the binary with only system libraries
+        run: |
+          binary=target/${{ matrix.target }}/release/pressjet
+          case "${{ matrix.target }}" in
+            aarch64-*) arch=arm64 ;;
+            x86_64-*) arch=x86_64 ;;
+          esac
+          test "$(lipo -archs "$binary")" = "$arch"
+          if otool -L "$binary" | tail -n +2 | grep -Ev '^\s+(/usr/lib/|/System/Library/)'; then
+            echo "$binary links a library macOS does not ship" >&2; exit 1
+          fi
+          "$binary" --version | grep -q '^pressjet '
+          "$binary" render spec/fixtures/invoice.document.json -o "$RUNNER_TEMP/test.pdf"
+          test "$(head -c 5 "$RUNNER_TEMP/test.pdf")" = '%PDF-'
+          "$binary" check spec/fixtures/invoice.document.json
+      - name: Verify both MCP revisions over stdio
+        timeout-minutes: 3
+        run: python3 scripts/check-mcp-stdio.py target/${{ matrix.target }}/release/pressjet
+
   binary-musl:
     name: Test static musl binary
     runs-on: ubuntu-24.04

@@ -404,16 +404,16 @@ async function playground() {
 // ------------------------------------------------------------- Copy buttons
 function copyButtons() {
   for (const button of document.querySelectorAll("[data-copy]")) {
-    const label = button.querySelector("span") || button;
+    const label = button.querySelector("[data-label]") || button;
     const idle = label.textContent;
     button.addEventListener("click", async () => {
       try {
         await navigator.clipboard.writeText(button.dataset.copy);
-        label.textContent = "Copied";
+        label.textContent = button.dataset.copied || "Copied";
       } catch {
-        label.textContent = "Select and copy";
+        label.textContent = "Copy failed. Select the text";
       }
-      setTimeout(() => (label.textContent = idle), 2000);
+      setTimeout(() => (label.textContent = idle), 2500);
     });
   }
 }
