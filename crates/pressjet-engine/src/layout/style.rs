@@ -123,6 +123,38 @@ pub enum Hyphens {
     Auto,
 }
 
+/// What marks the end of text cut short by `maxLines`, as CSS `text-overflow`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum TextOverflow {
+    /// The lines past the last are left out with no mark.
+    #[default]
+    Clip,
+    /// The last line kept ends with an ellipsis (U+2026).
+    Ellipsis,
+}
+
+/// The most lines `maxLines` may keep.
+pub const MAXIMUM_LINES: u16 = 1000;
+
+/// Why `maxLines` is refused.
+const MAX_LINES: &str = "maxLines is a whole number of lines from 1 to 1000";
+
+/// Reads `maxLines`: a whole number from 1 to [`MAXIMUM_LINES`].
+pub fn max_lines(value: &Value) -> Result<u16, &'static str> {
+    value
+        .as_f64()
+        .filter(|count| count.fract() == 0.0 && (1.0..=f64::from(MAXIMUM_LINES)).contains(count))
+        .map(|count| count as u16)
+        .ok_or(MAX_LINES)
+}
+
+/// How many lines a text shows and what marks the cut, from `maxLines` and `textOverflow`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LineClamp {
+    pub max: u16,
+    pub overflow: TextOverflow,
+}
+
 /// How digits are drawn, as CSS `font-variant-numeric`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum FontVariantNumeric {
@@ -286,6 +318,10 @@ pub struct Style {
     /// How digits are drawn; inherited. See [`Style::features`] for how it combines with
     /// `font_feature_settings`.
     pub font_variant_numeric: Option<FontVariantNumeric>,
+    /// The most lines a text shows; the rest are left out. Not inherited.
+    pub max_lines: Option<u16>,
+    /// What marks text cut short by `max_lines`. Not inherited.
+    pub text_overflow: Option<TextOverflow>,
     pub opacity: Option<f32>,
     /// The fewest lines of a paragraph left at the bottom of a page and carried to the top of
     /// the next; inherited, 2 when no ancestor sets them.
@@ -340,6 +376,8 @@ impl Default for Style {
             hyphens: None,
             font_feature_settings: None,
             font_variant_numeric: None,
+            max_lines: None,
+            text_overflow: None,
             opacity: None,
             orphans: None,
             widows: None,
@@ -616,6 +654,7 @@ impl Style {
                     self.widows = Some(count as u16);
                 }
             }
+            "maxLines" => self.max_lines = Some(max_lines(value)?),
             "marginTop" | "marginRight" | "marginBottom" | "marginLeft" => {
                 if let Some(sides) = box_sides(value, container, true, 1) {
                     self.margin[side_of(key)] = sides[0];
@@ -670,6 +709,13 @@ impl Style {
                 self.hyphens = match text {
                     Some("manual") => Some(Hyphens::Manual),
                     Some("auto") => Some(Hyphens::Auto),
+                    _ => None,
+                }
+            }
+            "textOverflow" => {
+                self.text_overflow = match text {
+                    Some("clip") => Some(TextOverflow::Clip),
+                    Some("ellipsis") => Some(TextOverflow::Ellipsis),
                     _ => None,
                 }
             }
@@ -869,6 +915,13 @@ impl Style {
         self.opacity = self.opacity.or(parent.opacity);
         self.orphans = self.orphans.or(parent.orphans);
         self.widows = self.widows.or(parent.widows);
+    }
+
+    /// The lines a text in this style keeps; `None` when `maxLines` is not set, whatever
+    /// `textOverflow` says.
+    pub fn line_clamp(&self) -> Option<LineClamp> {
+        self.max_lines
+            .map(|max| LineClamp { max, overflow: self.text_overflow.unwrap_or_default() })
     }
 
     /// The OpenType features text in this style is shaped with: `fontVariantNumeric` lowered to
@@ -1105,6 +1158,37 @@ mod tests {
     fn resolves_css_color_space_syntax() {
         let red = Color::parse("#ff0000").unwrap();
         assert_eq!(Color::parse("color(srgb 1 0 0)"), Some(red));
+    }
+
+    #[test]
+    fn max_lines_and_text_overflow_clamp_only_the_text_that_sets_them() {
+        use super::{LineClamp, TextOverflow};
+
+        let clamp = |max, overflow| Some(LineClamp { max, overflow });
+
+        assert_eq!(resolve(json!({ "maxLines": 2 })).line_clamp(), clamp(2, TextOverflow::Clip));
+        assert_eq!(
+            resolve(json!({ "maxLines": 1000.0, "textOverflow": "ellipsis" })).line_clamp(),
+            clamp(1000, TextOverflow::Ellipsis)
+        );
+        assert_eq!(resolve(json!({ "textOverflow": "ellipsis" })).line_clamp(), None);
+        assert_eq!(resolve(json!({ "maxLines": 1, "textOverflow": "fade" })).line_clamp(), {
+            clamp(1, TextOverflow::Clip)
+        });
+
+        let mut child = resolve(json!({}));
+        child.inherit(&resolve(json!({ "maxLines": 1, "textOverflow": "ellipsis" })));
+        assert_eq!(child.line_clamp(), None);
+        assert_eq!(child.text_overflow, None);
+
+        for wrong in [json!(0), json!(1001), json!(1.5), json!("2")] {
+            let refused = Style::resolve(
+                json!({ "maxLines": wrong }).as_object(),
+                Container { width: 600.0, height: 800.0 },
+            );
+
+            assert!(refused.is_err());
+        }
     }
 
     #[test]

@@ -363,6 +363,21 @@
           "default": "normal",
           "description": "How digits are drawn: tabular-nums gives every digit the same width so columns of figures line up (tnum), oldstyle-nums sits them on and below the baseline (onum), slashed-zero strikes the zero (zero), normal resets what an ancestor set. Needs a face that has the feature; Archivo has all three. Inherited."
         },
+        "maxLines": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1000,
+          "description": "The most lines a text node shows; the lines past them are left out, and the box is only as tall as the lines it keeps. Text split across pages keeps the same lines. Not inherited."
+        },
+        "textOverflow": {
+          "type": "string",
+          "enum": [
+            "clip",
+            "ellipsis"
+          ],
+          "default": "clip",
+          "description": "What marks text that maxLines cut short: clip leaves the lines out with no mark, ellipsis ends the last line kept with an ellipsis (U+2026, or three periods in a face without it), dropping whole characters from its end so it fits. Text that fits whole gets no ellipsis. Tagged output keeps the whole text as ActualText, so it is read and extracted whole. Needs maxLines. Not inherited."
+        },
         "textDecoration": {
           "type": "string",
           "maxLength": 160,

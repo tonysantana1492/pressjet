@@ -64,7 +64,7 @@ Lengths are points. "Past" an edge means by more than 0.5 pt.
 | --- | --- | --- | --- |
 | `invalid_document` | error | A node type, node key, property or style key the format does not have, a missing `properties` or `children`, loose text outside a `text` node, what a requested `conformance` needs and is missing (a PDF/UA title, language or image `alt`), or any other refusal of the validator. Unknown keys are all listed in one answer; other refusals stop at the first. | |
 | `limit_exceeded` | error | The document passes a budget: pages, nodes or image pixels. | |
-| `ignored_value` | warning | A keyword style (`flexDirection`, `flexWrap`, `justifyContent`, `alignItems`, `alignSelf`, `textAlign`, `textWrap`, `hyphens`, `fontVariantNumeric`, `position`, `borderStyle`, `objectFit`) or a color whose value the format does not have. Rendering ignores it. | |
+| `ignored_value` | warning | A keyword style (`flexDirection`, `flexWrap`, `justifyContent`, `alignItems`, `alignSelf`, `textAlign`, `textWrap`, `hyphens`, `textOverflow`, `fontVariantNumeric`, `position`, `borderStyle`, `objectFit`) or a color whose value the format does not have. Rendering ignores it. | |
 | `missing_glyph` | error | A text node holds characters that neither its face nor the fallback faces (Liberation Sans, then DejaVu Sans) have a glyph for. | `characters` (up to 8 code points), `count` |
 | `unsupported_script` | error | Reserved for scripts whose layout the engine does not support. | `count` |
 | `outside_page` | error | A node's box, or the lines of a text node, pass an edge of the page. Reported for the outermost node that passes each edge, not for its children. | `overflow` |

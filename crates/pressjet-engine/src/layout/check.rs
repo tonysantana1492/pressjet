@@ -219,7 +219,9 @@ fn style_advice(key: &str) -> String {
         }
         "textTransform" => "Write the text in the case you need.",
         "visibility" => "To hide a node, leave it out.",
-        "overflow" | "textOverflow" => "Nothing is clipped. Size the content so it fits.",
+        "overflow" => {
+            "Nothing is clipped. Size the content so it fits, or cut text short with maxLines."
+        }
         "zIndex" => "Nodes are painted in the order written; write the one on top last.",
         "verticalAlign" | "textAlignVertical" => {
             "Use justifyContent or alignItems on the parent view."
@@ -353,6 +355,7 @@ fn keywords(key: &str) -> Option<&'static [&'static str]> {
         "textAlign" => &["left", "right", "center", "justify"],
         "textWrap" => &["wrap", "pretty", "balance"],
         "hyphens" => &["manual", "auto"],
+        "textOverflow" => &["clip", "ellipsis"],
         "fontVariantNumeric" => &["normal", "tabular-nums", "oldstyle-nums", "slashed-zero"],
         "position" => &["relative", "absolute"],
         "borderStyle" | "borderTopStyle" | "borderRightStyle" | "borderBottomStyle"
@@ -585,7 +588,7 @@ impl Lint<'_> {
 
 /// The fix for a refusal the validator or the layout made.
 fn refusal_fix(reason: &str) -> &'static str {
-    const FIXES: [(&str, &str); 16] = [
+    const FIXES: [(&str, &str); 17] = [
         (
             "unknown font family",
             "Use Helvetica, Times-Roman, Courier or Archivo, a family installed on the server, or one sent in the request's fonts. A list such as \"Brand, Archivo, sans-serif\" takes the first it has.",
@@ -595,6 +598,7 @@ fn refusal_fix(reason: &str) -> &'static str {
             "invalid style value",
             "Style values are numbers (points) or strings of at most 160 characters, within ±100000.",
         ),
+        ("maxLines", "Write the most lines the text shows as a whole number, such as 2."),
         (
             "fontFeatureSettings",
             "Write an object of OpenType tags and integer values, such as { \"tnum\": 1, \"liga\": 0 }.",
@@ -1526,12 +1530,20 @@ fn collect_lines(node: &Node, origin: (f32, f32), pieces: &mut Vec<Piece>) {
 
         for line in node.lines.iter() {
             let glyphs = &shaped.glyphs[line.glyphs.clone()];
-            let (Some(first), Some(last)) = (glyphs.first(), glyphs.last()) else { continue };
-            let words: String = shaped.text[first.start as usize..last.end as usize]
-                .chars()
-                .map(|character| if character.is_control() { ' ' } else { character })
-                .collect();
-            let words = words.split_whitespace().collect::<Vec<_>>().join(" ");
+            let words: String = match (glyphs.first(), glyphs.last()) {
+                (Some(first), Some(last)) => shaped.text[first.start as usize..last.end as usize]
+                    .chars()
+                    .map(|character| if character.is_control() { ' ' } else { character })
+                    .collect(),
+                // A line cut back to its ellipsis alone.
+                _ => String::new(),
+            };
+            let mut words = words.split_whitespace().collect::<Vec<_>>().join(" ");
+
+            // What a reader sees at the end of text cut short.
+            if let Some(ellipsis) = line.ellipsis_text() {
+                words.push_str(ellipsis);
+            }
 
             if !words.is_empty() {
                 pieces.push(Piece { top: inner_y + line.y, left: inner_x + line.x, text: words });
@@ -1838,6 +1850,43 @@ mod tests {
                 "/children/0/children/0/properties/style/textWrap".to_owned()
             )]
         );
+    }
+
+    #[test]
+    fn max_lines_and_text_overflow_are_styles_with_closed_values() {
+        for style in [
+            json!({ "maxLines": 1, "textOverflow": "ellipsis" }),
+            json!({ "maxLines": 1000, "textOverflow": "clip" }),
+            json!({ "maxLines": 3 }),
+            json!({ "textOverflow": "ellipsis" }),
+        ] {
+            let sound = report(&document(vec![text(style.clone(), "A clamped description")]));
+
+            assert_eq!(sound["diagnostics"], json!([]), "{style}");
+        }
+
+        let ignored = report(&document(vec![text(json!({ "textOverflow": "fade" }), "Text")]));
+
+        assert_eq!(
+            findings(&ignored),
+            [(
+                "ignored_value".to_owned(),
+                "/children/0/children/0/properties/style/textOverflow".to_owned()
+            )]
+        );
+
+        for wrong in [json!(0), json!(1001), json!(2.5), json!(-1), json!("2"), json!(true)] {
+            let refused = report(&document(vec![text(json!({ "maxLines": wrong.clone() }), "T")]));
+
+            assert_eq!(
+                findings(&refused),
+                [(
+                    "invalid_document".to_owned(),
+                    "/children/0/children/0/properties/style/maxLines".to_owned()
+                )],
+                "{wrong}"
+            );
+        }
     }
 
     #[test]

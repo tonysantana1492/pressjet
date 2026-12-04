@@ -477,11 +477,19 @@ fn paint_text(surface: &mut Surface, node: &Node, bounds: Bounds, tags: &mut Tag
         let (glyphs, runs, range) = line.content(shaped);
         let glyph_range = &glyphs[range.clone()];
         let order = shaped.reorder_runs(glyphs, runs, &range);
-        let actual_text = order.as_ref().and_then(|_| {
-            Some(
-                &shaped.text[glyph_range.first()?.start as usize..glyph_range.last()?.end as usize],
-            )
-        });
+        // A line that ends with an ellipsis stands for the rest of the text it cut short, so
+        // extraction and assistive technology read the text whole.
+        let ellipsis = line.ellipsis_text();
+        let actual_text = if ellipsis.is_some() {
+            shaped.glyphs.get(line.glyphs.start).map(|first| &shaped.text[first.start as usize..])
+        } else {
+            order.as_ref().and_then(|_| {
+                Some(
+                    &shaped.text
+                        [glyph_range.first()?.start as usize..glyph_range.last()?.end as usize],
+                )
+            })
+        };
         let marked = (marking && !tagged_runs_needed).then(|| {
             surface.start_tagged(ContentTag::Span(SpanTag::empty().with_actual_text(actual_text)))
         });
@@ -513,6 +521,16 @@ fn paint_text(surface: &mut Surface, node: &Node, bounds: Bounds, tags: &mut Tag
             let face = fonts.face(run.face);
             let run_start = pen;
             let slice = &glyphs[start..end];
+            // The ellipsis glyphs index the ellipsis text; it stands for the text left out.
+            let ellipsis = ellipsis.filter(|_| logical_slot + 1 == runs.len());
+            let left_out = ellipsis.map(|_| {
+                let cut = shaped
+                    .glyphs
+                    .get(line.glyphs.end)
+                    .map_or(shaped.text.len(), |glyph| glyph.start as usize);
+
+                &shaped.text[cut..]
+            });
             drawn.clear();
 
             let mut add = |glyph: &super::text::Glyph| {
@@ -548,9 +566,10 @@ fn paint_text(surface: &mut Surface, node: &Node, bounds: Bounds, tags: &mut Tag
                 continue;
             }
             let tagged_run = tagged_runs_needed.then(|| {
-                let text =
-                    &shaped.text[slice[0].start as usize..slice[slice.len() - 1].end as usize];
-                let actual = order.is_some().then_some(text);
+                let text = left_out.unwrap_or_else(|| {
+                    &shaped.text[slice[0].start as usize..slice[slice.len() - 1].end as usize]
+                });
+                let actual = (order.is_some() || left_out.is_some()).then_some(text);
                 let identifier = surface
                     .start_tagged(ContentTag::Span(SpanTag::empty().with_actual_text(actual)));
                 (identifier, text)
@@ -588,7 +607,7 @@ fn paint_text(surface: &mut Surface, node: &Node, bounds: Bounds, tags: &mut Tag
                 Point::from_xy(run_start, baseline),
                 &drawn,
                 face.font.clone(),
-                &shaped.text,
+                ellipsis.unwrap_or(&shaped.text),
                 span.size,
                 false,
             );

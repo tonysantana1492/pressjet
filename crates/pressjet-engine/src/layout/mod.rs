@@ -725,6 +725,98 @@ mod tests {
         assert_eq!(overridden, amounts(json!({})));
     }
 
+    /// The `ActualText` of every marked-content sequence on the first page, in content order.
+    fn actual_texts(pdf: &[u8]) -> Vec<String> {
+        let pdf = lopdf::Document::load_mem(pdf).expect("a readable PDF");
+        let content = pdf.get_page_content(pdf.get_pages()[&1]);
+        let content = lopdf::content::Content::decode(&content).expect("a content stream");
+
+        content
+            .operations
+            .iter()
+            .filter(|operation| operation.operator == "BDC")
+            .filter_map(|operation| {
+                let properties = operation.operands.get(1)?.as_dict().ok()?;
+                let bytes = properties.get(b"ActualText").ok()?.as_str().ok()?;
+
+                Some(match bytes.strip_prefix(&[0xfe, 0xff]) {
+                    Some(utf16) => String::from_utf16(
+                        &utf16
+                            .as_chunks::<2>()
+                            .0
+                            .iter()
+                            .map(|pair| u16::from_be_bytes(*pair))
+                            .collect::<Vec<_>>(),
+                    )
+                    .expect("UTF-16 text"),
+                    None => bytes.iter().map(|byte| char::from(*byte)).collect(),
+                })
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_clamped_paragraph_is_read_whole_in_tagged_output() {
+        let sentence = "A long description that needs several lines at this width, cut short.";
+        let clamped = |children: Vec<Value>| {
+            node(
+                "text",
+                json!({ "style": { "width": 90, "maxLines": 1, "textOverflow": "ellipsis" } }),
+                children,
+            )
+        };
+        let tagged = |paragraph: Value, profile: &str| {
+            let heading =
+                node("text", json!({ "role": "heading", "level": 1 }), vec![json!("Notes")]);
+            let mut layout = document(vec![heading, paragraph]);
+            layout["properties"] =
+                json!({ "title": "Fixture", "lang": "en", "conformance": profile });
+
+            generate(Some(&layout), None, &LIMITS).unwrap_or_else(|error| panic!("{error}"))
+        };
+
+        for profile in ["pdf-ua-1", "pdf-ua-2"] {
+            // The one line kept stands for the whole sentence.
+            let pdf = tagged(clamped(vec![json!(sentence)]), profile);
+            assert!(actual_texts(&pdf).iter().any(|text| text == sentence), "{profile}");
+
+            // Runs tagged one by one (here for their language): the ellipsis stands for the
+            // text left out, which follows the text the line kept.
+            let (head, tail) = sentence.split_at(7);
+            let french = node("text", json!({ "lang": "fr" }), vec![json!(head)]);
+            let paragraph = clamped(vec![french, json!(tail)]);
+            let mut layout = document(vec![paragraph.clone()]);
+            layout["properties"] = json!({ "title": "Fixture", "lang": "en" });
+            let shown = super::page_lines(Some(&layout), None, &LIMITS).expect("the page lines");
+            let kept = shown[0][0].strip_suffix('\u{2026}').expect("an ellipsis ends the line");
+            let left_out = actual_texts(&tagged(paragraph, profile));
+
+            assert!(
+                left_out.iter().any(|text| format!("{kept}{text}") == sentence),
+                "{profile}: {kept:?} and {left_out:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn text_that_fits_its_max_lines_renders_as_without_them() {
+        let render = |style: Value| {
+            let paragraph = node("text", json!({ "style": style }), vec![json!("Short")]);
+
+            generate(Some(&document(vec![paragraph])), None, &LIMITS).expect("a PDF")
+        };
+        let plain = render(json!({ "width": 200 }));
+
+        assert_eq!(
+            render(json!({ "width": 200, "maxLines": 1, "textOverflow": "ellipsis" })),
+            plain
+        );
+        assert_eq!(render(json!({ "width": 200, "textOverflow": "ellipsis" })), plain);
+        assert_ne!(render(json!({ "width": 20, "maxLines": 1, "textOverflow": "ellipsis" })), {
+            render(json!({ "width": 20, "maxLines": 1 }))
+        });
+    }
+
     #[test]
     fn hyphens_change_only_the_documents_that_ask_for_them() {
         let limits = Limits { maximum_pages: 40, maximum_nodes: 5_000, ..LIMITS };

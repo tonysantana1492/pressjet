@@ -22,8 +22,8 @@ use crate::images::{ImageAssets, Picture, PixelBudget, decode_base64};
 use crate::layout::engine::ChildScan;
 use crate::layout::hyphenate::{Exceptions, Hyphenation};
 use crate::layout::style::{
-    BOTTOM, Color, Container, DEFAULT_FONT_SIZE, Hyphens, Length, Style, TextAlign, TextWrap,
-    feature_settings,
+    BOTTOM, Color, Container, DEFAULT_FONT_SIZE, Hyphens, Length, LineClamp, Style, TextAlign,
+    TextWrap, feature_settings, max_lines,
 };
 use crate::layout::text::{Line, Shaped, Span};
 use crate::limits::Limits;
@@ -70,6 +70,8 @@ pub(crate) const STYLE_KEYS: &[&str] = &[
     "hyphens",
     "fontFeatureSettings",
     "fontVariantNumeric",
+    "maxLines",
+    "textOverflow",
     "color",
     "backgroundColor",
     "position",
@@ -253,6 +255,7 @@ struct Broken {
     width: u32,
     align: TextAlign,
     wrap: TextWrap,
+    clamp: Option<LineClamp>,
     lines: Rc<[Line]>,
     natural_width: f32,
     natural_height: f32,
@@ -328,48 +331,76 @@ impl TextBlock {
         width: f32,
         align: TextAlign,
         wrap: TextWrap,
+        clamp: Option<LineClamp>,
         read: impl FnOnce(&Broken) -> T,
     ) -> T {
         let key = width.to_bits();
         let mut broken = self.broken.borrow_mut();
-        let found = broken
-            .iter()
-            .position(|entry| entry.width == key && entry.align == align && entry.wrap == wrap);
+        let found = broken.iter().position(|entry| {
+            entry.width == key && entry.align == align && entry.wrap == wrap && entry.clamp == clamp
+        });
 
         let index = found.unwrap_or_else(|| {
-            let lines: Rc<[Line]> =
-                self.shaped().lines_wrapped(width, align, wrap, self.float).into();
-            let natural_width = lines
-                .iter()
-                .map(|line| {
-                    let inset = self
-                        .float
-                        .filter(|float| width.is_finite() && line.y < float.height)
-                        .map_or(0.0, |float| float.width);
-                    line.width + inset
-                })
-                .fold(0.0, f32::max);
+            let inset = |line: &Line| {
+                self.float
+                    .filter(|float| width.is_finite() && line.y < float.height)
+                    .map_or(0.0, |float| float.width)
+            };
+            let mut lines = self.shaped().lines_wrapped(width, align, wrap, self.float);
+            if let Some(LineClamp { max, overflow }) = clamp {
+                // The ellipsis fits in the room the last line kept had beside a float.
+                let limit = lines
+                    .get(usize::from(max).saturating_sub(1))
+                    .map_or(width, |line| width - inset(line));
+                lines = self.shaped().clamp(lines, max, overflow, limit);
+            }
+            let lines: Rc<[Line]> = lines.into();
+            let natural_width =
+                lines.iter().map(|line| line.width + inset(line)).fold(0.0, f32::max);
             let natural_height = lines.last().map_or(0.0, |line| line.y + line.height);
 
             // A shared paragraph can appear in many columns of different widths.
             if broken.len() == 8 {
                 broken.remove(0);
             }
-            broken.push(Broken { width: key, align, wrap, lines, natural_width, natural_height });
+            broken.push(Broken {
+                width: key,
+                align,
+                wrap,
+                clamp,
+                lines,
+                natural_width,
+                natural_height,
+            });
             broken.len() - 1
         });
 
         read(&broken[index])
     }
 
-    /// The lines at this width, shared with the other nodes that show them.
-    pub fn lines(&self, width: f32, align: TextAlign, wrap: TextWrap) -> Rc<[Line]> {
-        self.with_broken(width, align, wrap, |broken| broken.lines.clone())
+    /// The lines at this width, shared with the other nodes that show them; with a `clamp`, only
+    /// the lines it keeps.
+    pub fn lines(
+        &self,
+        width: f32,
+        align: TextAlign,
+        wrap: TextWrap,
+        clamp: Option<LineClamp>,
+    ) -> Rc<[Line]> {
+        self.with_broken(width, align, wrap, clamp, |broken| broken.lines.clone())
     }
 
-    /// The widest line and the total height at this width.
-    pub fn natural_size(&self, width: f32, align: TextAlign, wrap: TextWrap) -> (f32, f32) {
-        self.with_broken(width, align, wrap, |broken| (broken.natural_width, broken.natural_height))
+    /// The widest line and the total height at this width, of the lines a `clamp` keeps.
+    pub fn natural_size(
+        &self,
+        width: f32,
+        align: TextAlign,
+        wrap: TextWrap,
+        clamp: Option<LineClamp>,
+    ) -> (f32, f32) {
+        self.with_broken(width, align, wrap, clamp, |broken| {
+            (broken.natural_width, broken.natural_height)
+        })
     }
 
     /// Whether `other` takes exactly the room this text takes at every width (see
@@ -676,6 +707,11 @@ impl Node {
         self.style.text_wrap.unwrap_or_default()
     }
 
+    /// The lines the node's text keeps, from `maxLines` and `textOverflow`.
+    pub fn line_clamp(&self) -> Option<LineClamp> {
+        self.style.line_clamp()
+    }
+
     /// Fills in the page numbers of this node and its descendants, and reports whether any
     /// text changed. With `windowed` set, only the children the current pass lays out are
     /// visited; the others are filled in when a later pass reaches them.
@@ -770,7 +806,10 @@ impl Node {
                 let keeps_frame = previous.is_some_and(|previous| {
                     let width = super::engine::text_width(self);
                     let height = |text: &TextBlock| {
-                        text.natural_size(width, self.text_align(), self.text_wrap()).1.to_bits()
+                        let (align, wrap, clamp) =
+                            (self.text_align(), self.text_wrap(), self.line_clamp());
+
+                        text.natural_size(width, align, wrap, clamp).1.to_bits()
                     };
 
                     previous.lays_out_like(current)
@@ -873,6 +912,10 @@ fn style_problem(style: &Map<String, Value>) -> Option<(String, &'static str)> {
 
         if key == "fontFeatureSettings" {
             return feature_settings(value).err().map(|reason| (key.clone(), reason));
+        }
+
+        if key == "maxLines" {
+            return max_lines(value).err().map(|reason| (key.clone(), reason));
         }
 
         let valid = match value {
@@ -2227,12 +2270,12 @@ mod validation_properties {
         assert!(!Rc::ptr_eq(block(0), block(3)));
 
         let (align, wrap) = (TextAlign::Left, TextWrap::Wrap);
-        let narrow = block(0).natural_size(72.0, align, wrap);
-        assert!(narrow.1 > block(1).natural_size(250.0, align, wrap).1);
+        let narrow = block(0).natural_size(72.0, align, wrap, None);
+        assert!(narrow.1 > block(1).natural_size(250.0, align, wrap, None).1);
         for width in 100..120 {
-            block(1).natural_size(width as f32, TextAlign::Right, wrap);
+            block(1).natural_size(width as f32, TextAlign::Right, wrap, None);
         }
-        assert_eq!(narrow, block(0).natural_size(72.0, align, wrap));
+        assert_eq!(narrow, block(0).natural_size(72.0, align, wrap, None));
     }
 
     #[test]

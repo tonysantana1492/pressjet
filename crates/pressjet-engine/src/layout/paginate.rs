@@ -1655,6 +1655,37 @@ mod tests {
     }
 
     #[test]
+    fn a_clamped_text_splits_only_the_lines_it_keeps() {
+        let paragraph = node(
+            "text",
+            json!({ "style": {
+                "fontSize": 10, "width": 60, "maxLines": 5, "textOverflow": "ellipsis"
+            } }),
+            vec![json!("one two three four five six seven eight nine ten eleven twelve")],
+        );
+        let whole = pages(vec![paragraph.clone()]);
+        let alone = &whole[0].node.children[0];
+        let block = alone.text.as_ref().expect("a text block");
+        let all = block.lines(text_width(alone), alone.text_align(), alone.text_wrap(), None);
+        let last = alone.lines.last().expect("the kept lines");
+
+        assert!(all.len() > 5);
+        assert_eq!(alone.lines.len(), 5);
+        assert!(last.ellipsis && alone.lines[..4].iter().all(|line| !line.ellipsis));
+        assert_eq!(alone.frame.height, last.y + last.height);
+
+        // Three of the kept lines fit under the filler: the other two go to the next page.
+        let split = pages(vec![filler(690.0), paragraph]);
+        let (first, second) = (&split[0].node.children[1], &split[1].node.children[0]);
+
+        assert_eq!(split.len(), 2);
+        assert_eq!(first.lines.len() + second.lines.len(), 5);
+        assert!(first.lines.iter().all(|line| !line.ellipsis));
+        assert!(second.lines.last().is_some_and(|line| line.ellipsis));
+        assert_eq!(second.lines.last().map(|line| line.glyphs.clone()), Some(last.glyphs.clone()));
+    }
+
+    #[test]
     fn lines_are_shared_not_copied() {
         let paragraph = || {
             node(
@@ -1670,7 +1701,12 @@ mod tests {
         let laid = pages(vec![paragraph(), paragraph()]);
         let (first, second) = (&laid[0].node.children[0], &laid[0].node.children[1]);
         let block = first.text.as_ref().expect("a text block");
-        let shared = block.lines(text_width(first), first.text_align(), first.text_wrap());
+        let shared = block.lines(
+            text_width(first),
+            first.text_align(),
+            first.text_wrap(),
+            first.line_clamp(),
+        );
 
         assert!(shared.len() > 4);
         assert!(Rc::ptr_eq(&first.lines, &shared));
@@ -1681,7 +1717,8 @@ mod tests {
         let (staying, moved) = (&laid[0].node.children[1], &laid[1].node.children[0]);
         let copy = &laid[1].node.children[1];
         let block = staying.text.as_ref().expect("a text block");
-        let shared = block.lines(text_width(copy), copy.text_align(), copy.text_wrap());
+        let shared =
+            block.lines(text_width(copy), copy.text_align(), copy.text_wrap(), copy.line_clamp());
         let kept = staying.lines.len();
 
         assert!(kept >= 2 && moved.lines.len() >= 2);
