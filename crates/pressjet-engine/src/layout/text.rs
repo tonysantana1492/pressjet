@@ -115,6 +115,9 @@ pub struct Line {
     /// Whether the line ends inside a word because the word alone is wider than the line.
     pub broken_word: bool,
     pub hyphen: bool,
+    /// Whether the line is the last one kept of a text cut short by `maxLines`, so it stands
+    /// for the text left out as well.
+    pub clamped: bool,
     /// Whether the line ends with the ellipsis of a text cut short by `maxLines`.
     pub ellipsis: bool,
     /// The alignment `x` includes, so a line given an ellipsis can be aligned again.
@@ -471,6 +474,7 @@ impl Shaped {
                 space_stretch: 0.0,
                 broken_word,
                 hyphen,
+                clamped: false,
                 ellipsis: false,
                 align,
             });
@@ -524,19 +528,24 @@ impl Shaped {
 
         lines.truncate(usize::from(max));
 
-        if overflow == TextOverflow::Ellipsis
-            && let Some(last) = lines.last_mut()
-        {
-            self.ellipsize(last, limit);
+        if let Some(last) = lines.last_mut() {
+            last.clamped = true;
+
+            if overflow == TextOverflow::Ellipsis {
+                self.ellipsize(last, limit);
+            }
         }
 
         lines
     }
 
-    /// Ends the line with an ellipsis set in the span and face of the last run it keeps.
+    /// Ends the line with an ellipsis set in the span and face of the last run it keeps. As in
+    /// CSS, the ellipsis belongs to the paragraph rather than to that run: it takes the
+    /// paragraph's direction, so it ends the line at the paragraph's end edge.
     fn ellipsize(&self, line: &mut Line, limit: f32) {
         let start = line.glyphs.start;
         let mut end = line.glyphs.end;
+        let level = self.base_level(self.glyphs[start].start as usize);
         let mut ellipsis: Option<(usize, &'static str, Vec<Glyph>)> = None;
 
         let (kept, inked) = loop {
@@ -552,7 +561,7 @@ impl Shaped {
             let run = self.runs.partition_point(|run| run.glyphs.end <= last);
             let run = run.min(self.runs.len() - 1);
             if ellipsis.as_ref().is_none_or(|(shaped_for, _, _)| *shaped_for != run) {
-                let (text, glyphs) = self.ellipsis(&self.runs[run]);
+                let (text, glyphs) = self.ellipsis(&self.runs[run], level);
                 ellipsis = Some((run, text, glyphs));
             }
             let mark: f32 = ellipsis
@@ -592,7 +601,7 @@ impl Shaped {
         let first = shape.glyphs.len();
 
         shape.glyphs.extend(glyphs);
-        shape.runs.push(Run { glyphs: first..shape.glyphs.len(), ..self.runs[run].clone() });
+        shape.runs.push(Run { glyphs: first..shape.glyphs.len(), level, ..self.runs[run].clone() });
         shape.ellipsis = Some(text);
 
         // The free room grows by what the line lost, and the alignment shares it out again.
@@ -613,15 +622,23 @@ impl Shaped {
         line.ellipsis = true;
     }
 
-    /// The ellipsis shaped in the span, face and direction of `run`: U+2026, or three periods
-    /// when the face has no glyph for it.
-    fn ellipsis(&self, run: &Run) -> (&'static str, Vec<Glyph>) {
+    /// The ellipsis shaped in the span and face of `run` at the paragraph's `level`: U+2026, or
+    /// three periods when the face has no glyph for it.
+    fn ellipsis(&self, run: &Run, level: Level) -> (&'static str, Vec<Glyph>) {
         let text = if fonts().face(run.face).covers('\u{2026}') { "\u{2026}" } else { "..." };
         let mut glyphs = Vec::new();
 
-        shape_segment(text, 0, run.face, &self.spans[run.span], run.level, None, &mut glyphs);
+        shape_segment(text, 0, run.face, &self.spans[run.span], level, None, &mut glyphs);
 
         (text, glyphs)
+    }
+
+    /// The base embedding level of the paragraph holding the byte `offset` of the text:
+    /// left to right when the text needs no bidi analysis.
+    fn base_level(&self, offset: usize) -> Level {
+        let index = self.paragraphs.partition_point(|paragraph| paragraph.range.end <= offset);
+
+        self.paragraphs.get(index).map_or_else(Level::ltr, |paragraph| paragraph.level)
     }
 
     fn unsafe_boundary(&self, index: usize) -> bool {
@@ -1226,6 +1243,33 @@ pub(super) mod tests {
     }
 
     #[test]
+    fn the_ellipsis_ends_the_line_at_the_paragraphs_end_edge() {
+        // A left-to-right paragraph cut in Hebrew, and a right-to-left one cut in Latin.
+        let hebrew = "\u{5e9}\u{5dc}\u{5d5}\u{5dd} \u{5e2}\u{5d5}\u{5dc}\u{5dd} \u{5d2}\u{5d3}\u{5d5}\u{5dc}";
+        for (text, rtl) in [
+            (format!("Hello {hebrew} {hebrew} {hebrew}"), false),
+            (format!("{} Hello world again and more words", &hebrew[..8]), true),
+        ] {
+            let paragraph = shaped(&text);
+            let all = paragraph.lines(80.0, TextAlign::Left);
+            let kept = paragraph.clamp(all.clone(), 1, TextOverflow::Ellipsis, 80.0);
+            let (glyphs, runs, range) = kept[0].content(&paragraph);
+            let ellipsis = runs.len() - 1;
+            let order = paragraph.reorder_runs(glyphs, runs, &range).expect("a mixed line");
+            let edge = if rtl { order.first() } else { order.last() };
+
+            assert!(all.len() > 1 && kept[0].ellipsis, "{text}");
+            assert_eq!(
+                runs[ellipsis - 1].level.is_rtl(),
+                !rtl,
+                "{text} is cut in the other direction"
+            );
+            assert_eq!(runs[ellipsis].level.is_rtl(), rtl, "{text}");
+            assert_eq!(edge, Some(&ellipsis), "{text}: {order:?}");
+        }
+    }
+
+    #[test]
     fn clipping_drops_the_lines_past_the_last_without_an_ellipsis() {
         let paragraph = shaped("A long description that needs three lines at this width");
         let all = paragraph.lines(80.0, TextAlign::Left);
@@ -1233,6 +1277,8 @@ pub(super) mod tests {
 
         assert_eq!(kept.len(), 2);
         assert!(kept.iter().all(|line| !line.ellipsis && line.ellipsis_text().is_none()));
+        assert!(kept[1].clamped && !kept[0].clamped);
+        assert!(all.iter().all(|line| !line.clamped));
         assert_eq!(kept[1].glyphs, all[1].glyphs);
         assert_eq!(kept[1].width, all[1].width);
         assert_eq!(

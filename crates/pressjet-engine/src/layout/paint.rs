@@ -477,10 +477,10 @@ fn paint_text(surface: &mut Surface, node: &Node, bounds: Bounds, tags: &mut Tag
         let (glyphs, runs, range) = line.content(shaped);
         let glyph_range = &glyphs[range.clone()];
         let order = shaped.reorder_runs(glyphs, runs, &range);
-        // A line that ends with an ellipsis stands for the rest of the text it cut short, so
+        // The last line kept of a text cut short stands for the rest of the text as well, so
         // extraction and assistive technology read the text whole.
         let ellipsis = line.ellipsis_text();
-        let actual_text = if ellipsis.is_some() {
+        let actual_text = if line.clamped {
             shaped.glyphs.get(line.glyphs.start).map(|first| &shaped.text[first.start as usize..])
         } else {
             order.as_ref().and_then(|_| {
@@ -497,6 +497,8 @@ fn paint_text(surface: &mut Surface, node: &Node, bounds: Bounds, tags: &mut Tag
             line.hyphen.then(|| glyph_range.last().expect("a hyphen ends the line").start);
 
         let visual_runs = order.as_deref();
+        // The logically last run of the line, whose glyphs may be the paragraph's.
+        let last_slot = runs.partition_point(|run| run.glyphs.start < range.end).checked_sub(1);
         // Lines are in logical order. Advance past each completed run once.
         while shaped.runs.get(first_run).is_some_and(|run| run.glyphs.end <= line.glyphs.start) {
             first_run += 1;
@@ -521,16 +523,10 @@ fn paint_text(surface: &mut Surface, node: &Node, bounds: Bounds, tags: &mut Tag
             let face = fonts.face(run.face);
             let run_start = pen;
             let slice = &glyphs[start..end];
-            // The ellipsis glyphs index the ellipsis text; it stands for the text left out.
-            let ellipsis = ellipsis.filter(|_| logical_slot + 1 == runs.len());
-            let left_out = ellipsis.map(|_| {
-                let cut = shaped
-                    .glyphs
-                    .get(line.glyphs.end)
-                    .map_or(shaped.text.len(), |glyph| glyph.start as usize);
-
-                &shaped.text[cut..]
-            });
+            // The last run of the last line kept stands for the text left out as well. When it
+            // is the ellipsis, its glyphs index the ellipsis text and it stands for that alone.
+            let last_kept = line.clamped && Some(logical_slot) == last_slot;
+            let ellipsis = ellipsis.filter(|_| last_kept);
             drawn.clear();
 
             let mut add = |glyph: &super::text::Glyph| {
@@ -566,13 +562,21 @@ fn paint_text(surface: &mut Surface, node: &Node, bounds: Bounds, tags: &mut Tag
                 continue;
             }
             let tagged_run = tagged_runs_needed.then(|| {
-                let text = left_out.unwrap_or_else(|| {
-                    &shaped.text[slice[0].start as usize..slice[slice.len() - 1].end as usize]
-                });
-                let actual = (order.is_some() || left_out.is_some()).then_some(text);
+                let shown = if ellipsis.is_some() {
+                    let cut = shaped
+                        .glyphs
+                        .get(line.glyphs.end)
+                        .map_or(shaped.text.len(), |glyph| glyph.start as usize);
+
+                    cut..shaped.text.len()
+                } else {
+                    slice[0].start as usize..slice[slice.len() - 1].end as usize
+                };
+                let read = if last_kept { shown.start..shaped.text.len() } else { shown.clone() };
+                let actual = (order.is_some() || last_kept).then(|| &shaped.text[read]);
                 let identifier = surface
                     .start_tagged(ContentTag::Span(SpanTag::empty().with_actual_text(actual)));
-                (identifier, text)
+                (identifier, &shaped.text[shown])
             });
             if let Some(background) = span.background
                 && let Some(path) = polygon(&[

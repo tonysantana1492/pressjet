@@ -758,12 +758,13 @@ mod tests {
     #[test]
     fn a_clamped_paragraph_is_read_whole_in_tagged_output() {
         let sentence = "A long description that needs several lines at this width, cut short.";
-        let clamped = |children: Vec<Value>| {
-            node(
-                "text",
-                json!({ "style": { "width": 90, "maxLines": 1, "textOverflow": "ellipsis" } }),
-                children,
-            )
+        let clamped = |max: u16, overflow: &str, children: Vec<Value>| {
+            let mut style = json!({ "width": 90, "maxLines": max });
+            if !overflow.is_empty() {
+                style["textOverflow"] = json!(overflow);
+            }
+
+            node("text", json!({ "style": style }), children)
         };
         let tagged = |paragraph: Value, profile: &str| {
             let heading =
@@ -774,27 +775,48 @@ mod tests {
 
             generate(Some(&layout), None, &LIMITS).unwrap_or_else(|error| panic!("{error}"))
         };
-
-        for profile in ["pdf-ua-1", "pdf-ua-2"] {
-            // The one line kept stands for the whole sentence.
-            let pdf = tagged(clamped(vec![json!(sentence)]), profile);
-            assert!(actual_texts(&pdf).iter().any(|text| text == sentence), "{profile}");
-
-            // Runs tagged one by one (here for their language): the ellipsis stands for the
-            // text left out, which follows the text the line kept.
-            let (head, tail) = sentence.split_at(7);
-            let french = node("text", json!({ "lang": "fr" }), vec![json!(head)]);
-            let paragraph = clamped(vec![french, json!(tail)]);
+        let shown = |paragraph: &Value| {
             let mut layout = document(vec![paragraph.clone()]);
             layout["properties"] = json!({ "title": "Fixture", "lang": "en" });
-            let shown = super::page_lines(Some(&layout), None, &LIMITS).expect("the page lines");
-            let kept = shown[0][0].strip_suffix('\u{2026}').expect("an ellipsis ends the line");
-            let left_out = actual_texts(&tagged(paragraph, profile));
 
-            assert!(
-                left_out.iter().any(|text| format!("{kept}{text}") == sentence),
-                "{profile}: {kept:?} and {left_out:?}"
-            );
+            super::page_lines(Some(&layout), None, &LIMITS).expect("the page lines")[0].clone()
+        };
+        // "A " and "long": the line holds the start of both runs.
+        let (head, tail) = sentence.split_at(2);
+        let french = node("text", json!({ "lang": "fr" }), vec![json!(head)]);
+
+        for profile in ["pdf-ua-1", "pdf-ua-2"] {
+            for overflow in ["ellipsis", "clip", ""] {
+                let case = format!("{profile} {overflow:?}");
+
+                // The one line kept stands for the whole sentence.
+                let pdf = tagged(clamped(1, overflow, vec![json!(sentence)]), profile);
+                assert!(actual_texts(&pdf).iter().any(|text| text == sentence), "{case}");
+
+                // The last of two lines kept stands for the rest of the sentence.
+                let paragraph = clamped(2, overflow, vec![json!(sentence)]);
+                let first = shown(&paragraph)[0].clone();
+                let rest = actual_texts(&tagged(paragraph, profile));
+                assert!(
+                    rest.iter().any(|text| format!("{first} {text}") == sentence),
+                    "{case}: {first:?} and {rest:?}"
+                );
+
+                // Runs tagged one by one (here for their language): the last run kept stands
+                // for its own text and the text left out, the ellipsis for the text left out
+                // alone.
+                let paragraph = clamped(1, overflow, vec![french.clone(), json!(tail)]);
+                let line = shown(&paragraph)[0].clone();
+                let kept = match overflow {
+                    "ellipsis" => line.strip_suffix('\u{2026}').expect("an ellipsis ends the line"),
+                    _ => head,
+                };
+                let read = actual_texts(&tagged(paragraph, profile));
+                assert!(
+                    read.iter().any(|text| format!("{kept}{text}") == sentence),
+                    "{case}: {kept:?} and {read:?}"
+                );
+            }
         }
     }
 

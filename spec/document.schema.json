@@ -367,7 +367,7 @@
           "type": "integer",
           "minimum": 1,
           "maximum": 1000,
-          "description": "The most lines a text node shows; the lines past them are left out, and the box is only as tall as the lines it keeps. Text split across pages keeps the same lines. Not inherited."
+          "description": "The most lines a text node shows; the lines past them are left out, and the box is only as tall as the lines it keeps. Text split across pages keeps the same lines. Tagged output keeps the whole text as ActualText, so it is read and extracted whole. Not inherited."
         },
         "textOverflow": {
           "type": "string",
@@ -376,7 +376,7 @@
             "ellipsis"
           ],
           "default": "clip",
-          "description": "What marks text that maxLines cut short: clip leaves the lines out with no mark, ellipsis ends the last line kept with an ellipsis (U+2026, or three periods in a face without it), dropping whole characters from its end so it fits. Text that fits whole gets no ellipsis. Tagged output keeps the whole text as ActualText, so it is read and extracted whole. Needs maxLines. Not inherited."
+          "description": "What marks text that maxLines cut short: clip leaves the lines out with no mark, ellipsis ends the last line kept with an ellipsis (U+2026, or three periods in a face without it), dropping whole characters from its end so it fits; the ellipsis takes the direction of the paragraph, so it sits at the end of the line even after text in the other direction. Text that fits whole gets no ellipsis. Needs maxLines. Not inherited."
         },
         "textDecoration": {
           "type": "string",
