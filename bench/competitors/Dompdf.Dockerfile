@@ -3,7 +3,7 @@ WORKDIR /opt/bench
 COPY dompdf/composer.json dompdf/composer.lock ./
 RUN composer install --no-dev --no-interaction --no-progress --classmap-authoritative
 
-FROM php:8.4-cli@sha256:150f2510d8d74a01a9dffa2fcaf1ec59050b9b8d6cf5c29ffa32b668f4fa0f01
+FROM php:8.6-cli@sha256:9bc69093cdff73d2dcf12bc34f4c308b8496a27dc3e6a4d0c332877289c6bf13
 COPY --from=dependencies /opt/bench/vendor /opt/bench/vendor
 COPY dompdf_server.php /opt/bench/index.php
 USER nobody
