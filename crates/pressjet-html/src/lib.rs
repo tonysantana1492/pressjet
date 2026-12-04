@@ -574,7 +574,7 @@ fn compile_within(
 
     let mut page_properties = Map::new();
 
-    page_properties.insert("size".into(), json!(page.size));
+    page_properties.insert("size".into(), Value::String(page.size));
     page_properties.insert("style".into(), Value::Object(page_style));
 
     // The tree is moved into place; `json!` would copy it, and a deep tree is copied recursively.

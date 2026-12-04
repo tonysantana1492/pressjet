@@ -2878,9 +2878,9 @@ fn middle(cell: Value, align: &str) -> Value {
         };
         let (outer, inner): (Map<String, Value>, Map<String, Value>) =
             style.into_iter().partition(|(key, _)| is_box_key(key));
-        // The rest of the cell is copied on purpose: the copy is sized to what it holds, while
-        // the cell as built keeps room to grow. Moving it measured 13 % more peak memory on a
-        // 500-row table (`html-invoice-500` in bench/perf).
+        // The rest of the cell is copied on purpose: copying it measured a lower peak than
+        // moving it, which measured 13 % more peak memory on a 500-row table
+        // (`html-invoice-500` in bench/perf).
         let mut text = cell.clone();
 
         drop(cell);

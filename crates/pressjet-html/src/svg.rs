@@ -11,8 +11,9 @@ pub(crate) const PIXELS: u32 = 8_000_000;
 
 /// The bytes of PNG text a document's inline SVG placements may copy into the tree, all
 /// placements together. A raster's base64 PNG is at most 4/3 of 4 bytes per pixel, one per row
-/// and a fixed header, so 8 bytes per pixel of [`PIXELS`] holds the PNG text of the pixel budget
-/// drawn in full: what charging every placement its pixels let a document place.
+/// and a fixed header: about 5.3 bytes per pixel, so charging every placement its pixels against
+/// [`PIXELS`] let a document place about 43 MB of PNG text. 8 bytes per pixel is about 1.5 times
+/// that, so any document that placed its SVGs within that pixel charge still places them.
 pub(crate) const PLACED_BYTES: usize = 8 * PIXELS as usize;
 
 /// A rasterised SVG: its PNG in base64, and its width and height in points.
@@ -26,7 +27,10 @@ type Raster = (String, f32, f32);
 /// copies the PNG text into the tree and charges [`PLACED_BYTES`] for that copy.
 pub(crate) struct Rasters<'a> {
     /// The placements still to come of each markup that occurs more than once, and its raster
-    /// once drawn; the last placement takes the raster instead of copying it.
+    /// once drawn; the last placement takes the raster instead of copying it. Every occurrence
+    /// in the elements is counted, so a raster whose later placements never happen (an
+    /// occurrence the build skips, such as one under `display: none`) is kept until the
+    /// compile ends.
     repeated: HashMap<&'a str, (usize, Option<Raster>)>,
     pixels_remaining: u32,
     placed_bytes_remaining: usize,
