@@ -667,6 +667,17 @@ a.card:hover {
   gap: 14px;
   flex: none;
 }
+/* The header's main action is a key: square-ish, with an orange edge. */
+.site-header .header-actions .btn.ink {
+  border-radius: 12px;
+  border: 1.5px solid #0b0b0b;
+  box-shadow: 0 3px 0 var(--accent);
+  font-weight: 700;
+}
+.site-header .header-actions .btn.ink:hover {
+  transform: translateY(1px);
+  box-shadow: 0 2px 0 var(--accent);
+}
 .header-actions .gh {
   font-size: 14px;
   text-decoration: none;
