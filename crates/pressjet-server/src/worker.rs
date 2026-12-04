@@ -2,14 +2,15 @@
 //! one job at a time, until the parent closes the stream.
 
 use std::collections::{BTreeMap, HashMap};
-use std::io::{self, BufReader, BufWriter};
+use std::io::{self, BufReader};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use pressjet_engine::envelope::{EnvelopeError, KeyRing};
 use pressjet_engine::{
-    Error, ErrorKind, ImageAssets, Limits, Operation, Signer, generate_with_images, run as render,
+    Error, ErrorKind, ImageAssets, Limits, Operation, Signer, generate_with_images_owned,
+    run as render,
 };
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -91,40 +92,43 @@ pub fn run_job(
         return render(operation, body, limits, signer);
     }
 
-    let request: Value = match serde_json::from_slice(body) {
-        Ok(request) => request,
-        Err(_) => return render(operation, body, limits, signer),
-    };
-    if request.get("html").is_none() {
-        return render(operation, body, limits, signer);
-    }
-    let fields = request
-        .as_object()
-        .ok_or_else(|| refusal(ErrorKind::Request, "The request body must be an object"))?;
-
-    if fields.get("version").and_then(Value::as_f64) != Some(1.0) {
-        return Err(refusal(
-            ErrorKind::Request,
-            "Unsupported protocol version: send \"version\": 1",
-        ));
-    }
-
-    let mut references = HashMap::with_capacity(images.len());
     let mut assets = ImageAssets::with_capacity(images.len());
-    for (name, bytes) in images {
-        // The layout needs to commit to the image content, including when it is signed.
-        let reference =
-            format!("pressjet-image:{}", URL_SAFE_NO_PAD.encode(Sha256::digest(&bytes)));
-        references.insert(name, reference.clone());
-        assets.entry(reference).or_insert_with(|| Arc::new(bytes));
-    }
-    // The parser stops at the elements a document within the node budget can hold.
-    let compiled = pressjet_html::compile_with_node_limit(
-        fields,
-        &pressjet_engine::font_families(),
-        &references,
-        limits.maximum_nodes,
-    );
+    // The parsed request is released here, once compiled: rendering starts without it.
+    let compiled = {
+        let request: Value = match serde_json::from_slice(body) {
+            Ok(request) => request,
+            Err(_) => return render(operation, body, limits, signer),
+        };
+        if request.get("html").is_none() {
+            return render(operation, body, limits, signer);
+        }
+        let fields = request
+            .as_object()
+            .ok_or_else(|| refusal(ErrorKind::Request, "The request body must be an object"))?;
+
+        if fields.get("version").and_then(Value::as_f64) != Some(1.0) {
+            return Err(refusal(
+                ErrorKind::Request,
+                "Unsupported protocol version: send \"version\": 1",
+            ));
+        }
+
+        let mut references = HashMap::with_capacity(images.len());
+        for (name, bytes) in images {
+            // The layout needs to commit to the image content, including when it is signed.
+            let reference =
+                format!("pressjet-image:{}", URL_SAFE_NO_PAD.encode(Sha256::digest(&bytes)));
+            references.insert(name, reference.clone());
+            assets.entry(reference).or_insert_with(|| Arc::new(bytes));
+        }
+        // The parser stops at the elements a document within the node budget can hold.
+        pressjet_html::compile_with_node_limit(
+            fields,
+            &pressjet_engine::font_families(),
+            &references,
+            limits.maximum_nodes,
+        )
+    };
 
     match (operation, compiled) {
         (Operation::Check, compiled) => {
@@ -153,13 +157,16 @@ pub fn run_job(
 
             Ok(report.to_string().into_bytes())
         }
-        (_, Ok(compiled)) => generate_with_images(
-            compiled.body.get("layout"),
-            compiled.body.get("fonts"),
-            limits,
-            Some(&assets),
-        )
-        .map_err(Error::from_reason),
+        // The compiled layout is handed over and released once its tree is built.
+        (_, Ok(compiled)) => {
+            let (layout, fonts) = match compiled.body {
+                Value::Object(mut body) => (body.remove("layout"), body.remove("fonts")),
+                _ => (None, None),
+            };
+
+            generate_with_images_owned(layout, fonts, limits, Some(&assets))
+                .map_err(Error::from_reason)
+        }
         (_, Err(diagnostics)) => {
             // The reason names only diagnostic codes: messages can name the caller's resources.
             let mut codes: Vec<&str> = diagnostics.list.iter().map(|entry| entry.code).collect();
@@ -218,13 +225,16 @@ pub fn run(heap_mb: Option<usize>) -> io::Result<()> {
     }
 
     let mut input = BufReader::with_capacity(1 << 16, io::stdin().lock());
-    let mut output = BufWriter::with_capacity(1 << 16, io::stdout().lock());
+    // Unbuffered: a result frame leaves in one vectored write, so a buffer would only copy it.
+    let mut output = io::stdout().lock();
 
     while let Some(job) = read_job(&mut input)? {
         let limit = job.limits.maximum_response_bytes;
 
-        // Verification codes are signed only for the key scope the server sent with the job.
-        let result = pressjet_engine::with_verification_scope(job.verification, || {
+        // Verification codes are signed only for the key scope the server sent with the job, and
+        // the fonts and images it caches are found again only by jobs of the same key.
+        let (cache_scope, verification) = (job.cache_scope, job.verification);
+        let render = || {
             if job.mcp {
                 crate::mcp::remote::run(
                     job.operation,
@@ -244,6 +254,9 @@ pub fn run(heap_mb: Option<usize>) -> io::Result<()> {
             } else {
                 run_job(job.operation, &job.body, &job.limits, job.signer.as_deref(), job.images)
             }
+        };
+        let result = pressjet_engine::with_cache_scope(cache_scope, || {
+            pressjet_engine::with_verification_scope(verification, render)
         })
         .and_then(|bytes| {
             if bytes.len() > limit {

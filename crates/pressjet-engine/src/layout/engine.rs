@@ -1,6 +1,9 @@
 //! One flexbox layout pass over a page. The default direction is column, the minimum size
 //! is zero and the default shrink factor is one. Layout coordinates stay unrounded.
 
+use std::collections::VecDeque;
+use std::rc::Rc;
+
 use taffy::prelude::{
     AlignContent, AlignItems, AvailableSpace, Dimension, Display, FlexDirection, FlexWrap,
     JustifyContent, LengthPercentage, LengthPercentageAuto, NodeId, Position, Rect, Size,
@@ -12,7 +15,7 @@ use crate::layout::style::{
     Align, BOTTOM, Direction, Display as Flow, LEFT, Length, RIGHT, Style, TOP, Wrap,
 };
 use crate::layout::text::Line;
-use crate::layout::tree::{Frame, Kind, Node};
+use crate::layout::tree::{Frame, Kind, Node, no_lines};
 
 /// Space reserved below an image when measuring it against the page height.
 const IMAGE_SAFETY_HEIGHT: f32 = 10.0;
@@ -155,10 +158,10 @@ fn is_set(value: Option<Length>) -> bool {
 
 /// Whether the child's width is fixed before its content is known: set, or stretched across a
 /// column. Only then can its height not depend on children a pass leaves out.
-fn width_is_settled(child: &Node, parent: &Node) -> bool {
-    let block = parent.style.display == Flow::Block && !child.style.absolute;
-    let stretched = parent.style.direction == Direction::Column
-        && child.style.align_self.unwrap_or(parent.style.align_items) == Align::Stretch
+fn width_is_settled(child: &Node, parent: &Style) -> bool {
+    let block = parent.display == Flow::Block && !child.style.absolute;
+    let stretched = parent.direction == Direction::Column
+        && child.style.align_self.unwrap_or(parent.align_items) == Align::Stretch
         && child.style.margin[LEFT] != Length::Auto
         && child.style.margin[RIGHT] != Length::Auto;
 
@@ -175,7 +178,7 @@ fn width_is_settled(child: &Node, parent: &Node) -> bool {
 
 /// Whether an out-of-flow child sits where it does whatever the column's height. A repeated
 /// (`fixed`) child is laid out again on every page, so where a pass puts it does not matter.
-fn placed_from_top(child: &Node, parent: &Node) -> bool {
+fn placed_from_top(child: &Node, parent: &Style) -> bool {
     let style = &child.style;
     let sized_by_parent =
         is_fraction(style.height) || is_fraction(style.min_height) || is_fraction(style.max_height);
@@ -183,17 +186,132 @@ fn placed_from_top(child: &Node, parent: &Node) -> bool {
 
     let anchored = match style.inset[TOP] {
         Some(Length::Points(_)) => bottom_free,
-        None | Some(Length::Auto) => bottom_free && parent.style.justify_content == Align::Start,
+        None | Some(Length::Auto) => bottom_free && parent.justify_content == Align::Start,
         Some(Length::Fraction(_)) => false,
     };
 
     child.is_fixed() || (anchored && !sized_by_parent)
 }
 
+/// Whether a child of a plain stack is laid out the same with or without its later siblings: it
+/// neither grows into nor shares the column's height, its margins never pull back up, and when
+/// out of flow it hangs from the top.
+fn stacks_plainly(child: &Node, parent: &Style) -> bool {
+    if child.style.absolute {
+        return placed_from_top(child, parent);
+    }
+
+    child.style.flex_grow == 0.0
+        && matches!(child.style.flex_basis, None | Some(Length::Auto))
+        && non_negative(child.style.margin[TOP])
+        && non_negative(child.style.margin[BOTTOM])
+}
+
+/// Whether every pass lays the child out: it repeats, or it is out of flow.
+fn pinned(child: &Node) -> bool {
+    child.is_fixed() || child.style.absolute
+}
+
+/// What window planning needs to know about all the children of a column. It is kept with the
+/// node, so that a pass looks only at the children it lays out instead of at every child of a long
+/// column again on every page.
+///
+/// The tree build counts it ([`ChildScan::of`]). After that, only pagination changes children
+/// before a pass plans its windows, and it updates the count where it does:
+/// - a cut takes the first children off a column and puts what moves on back in front of the
+///   rest ([`ChildScan::after_cut`]);
+/// - a cut drops a child's top margin ([`ChildScan::restack`]).
+///
+/// What a child contributes reads only its style, `fixed` and the column's `justifyContent`, so
+/// layout passes, page numbers and the `measured` flag never change it.
+///
+/// One change leaves the count stale: after pagination, `drop_first_copies` removes the first
+/// copy of each `hideOnFirstPage` node without updating it. Nothing reads it after that: page
+/// numbering lays pages out with no window room, and only a pass with a room plans windows from
+/// the count.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ChildScan {
+    /// The children after the last one that is pinned: all of them when none is. Counted from the
+    /// end, it does not change when a cut replaces the children in front.
+    after_pinned: usize,
+    /// The children that do not stack plainly; a column with any lays out its tail.
+    not_stacking: usize,
+}
+
+impl ChildScan {
+    /// Looks at every child.
+    pub(super) fn of(children: &VecDeque<Node>, parent: &Style) -> Self {
+        Self::default().with_front(children, children.len(), parent)
+    }
+
+    /// The scan of a column after a cut took children off its front and put the first `front` of
+    /// `children` in their place. `taken_not_stacking` is how many of the children taken off did
+    /// not stack plainly, as they were before the cut changed them (see [`ChildScan::counts`]).
+    /// The children after the first `front` are the column's own, unchanged.
+    pub(super) fn after_cut(
+        self,
+        taken_not_stacking: usize,
+        children: &VecDeque<Node>,
+        front: usize,
+        parent: &Style,
+    ) -> Self {
+        debug_assert!(front <= children.len(), "the moved front is part of the column");
+        let kept = children.len() - front;
+        debug_assert!(
+            taken_not_stacking <= self.not_stacking,
+            "a cut took more children that do not stack plainly than the column counted"
+        );
+        let rest = Self {
+            after_pinned: self.after_pinned.min(kept),
+            not_stacking: self.not_stacking - taken_not_stacking,
+        };
+
+        rest.with_front(children, front, parent)
+    }
+
+    /// One when the child does not stack plainly in its column, else zero.
+    pub(super) fn counts(child: &Node, parent: &Style) -> usize {
+        #[cfg(test)]
+        CHILDREN_SCANNED.with(|scanned| scanned.set(scanned.get() + 1));
+
+        usize::from(!stacks_plainly(child, parent))
+    }
+
+    /// Takes a child's change into account: `before` and `after` are what [`ChildScan::counts`]
+    /// gave for it before and after the change.
+    pub(super) fn restack(&mut self, before: usize, after: usize) {
+        debug_assert!(before <= self.not_stacking, "a restacked child was not counted");
+        self.not_stacking = self.not_stacking - before + after;
+    }
+
+    /// The scan of `children` from `self`, the scan of all of them but the first `front`.
+    fn with_front(self, children: &VecDeque<Node>, front: usize, parent: &Style) -> Self {
+        let kept = children.len() - front;
+        let mut scan = self;
+        let mut found = scan.after_pinned < kept;
+
+        for child in children.iter().take(front).rev() {
+            scan.not_stacking += Self::counts(child, parent);
+
+            if !found {
+                found = pinned(child);
+                scan.after_pinned += usize::from(!found);
+            }
+        }
+
+        scan
+    }
+
+    /// How many leading children hold every pinned child.
+    fn pinned_end(self, children: usize) -> usize {
+        children - self.after_pinned
+    }
+}
+
 /// Whether a column's children above a point are laid out the same with or without the children
 /// below it. True for a plain stack: a column that sizes itself to its content, whose children
-/// neither grow into nor share its height and are spaced by margins that never pull back up.
-fn can_leave_out_tail(node: &Node) -> bool {
+/// all stack plainly (`children_stack`) and are spaced by gaps that never pull back up.
+fn can_leave_out_tail(node: &Node, children_stack: impl FnOnce() -> bool) -> bool {
     let style = &node.style;
     let root = node.kind == Kind::Page;
 
@@ -213,31 +331,15 @@ fn can_leave_out_tail(node: &Node) -> bool {
         && style.border_width[BOTTOM] >= 0.0
         && non_negative(style.row_gap);
 
-    plain_stack
-        && sized_by_content
-        && node.children.iter().all(|child| {
-            if child.style.absolute {
-                return placed_from_top(child, node);
-            }
-
-            child.style.flex_grow == 0.0
-                && matches!(child.style.flex_basis, None | Some(Length::Auto))
-                && non_negative(child.style.margin[TOP])
-                && non_negative(child.style.margin[BOTTOM])
-        })
+    plain_stack && sized_by_content && children_stack()
 }
 
 /// The number of leading children that reach `room` points down the column, at least. Heights
 /// come from earlier passes and count as zero where they may have changed since, so the sum never
-/// overstates the reach. Repeated and out-of-flow children are always in the window.
-fn window_end(node: &Node, room: f32) -> usize {
+/// overstates the reach. Repeated and out-of-flow children, the first `pinned` ones, are always
+/// in the window.
+fn window_end(node: &Node, room: f32, pinned: usize) -> usize {
     let gap = points_at_least(node.style.row_gap);
-
-    let pinned = node
-        .children
-        .iter()
-        .rposition(|child| child.is_fixed() || child.style.absolute)
-        .map_or(0, |index| index + 1);
 
     let block = node.style.display == Flow::Block;
     let mut reached = 0.0;
@@ -282,22 +384,107 @@ fn window_end(node: &Node, room: f32) -> usize {
 /// Decides, top down, which children the next pass lays out. `room` is `None` where everything
 /// must be laid out.
 fn plan_windows(node: &mut Node, room: Option<f32>, width_settled: bool) {
+    let scan = node.child_scan;
     let room = room.filter(|_| node.table_grid.is_none());
-    let room = room.filter(|_| width_settled && can_leave_out_tail(node));
+    let room =
+        room.filter(|_| width_settled && can_leave_out_tail(node, || scan.not_stacking == 0));
 
     node.window_end = match room {
-        Some(room) => window_end(node, room),
+        Some(room) => window_end(node, room, scan.pinned_end(node.children.len())),
         None => node.children.len(),
     };
 
     let end = node.window_end;
-    let settled: Vec<bool> =
-        node.children.iter().take(end).map(|child| width_is_settled(child, node)).collect();
+    let parent = &node.style;
 
-    for (child, settled) in node.children.iter_mut().zip(settled) {
+    for child in node.children.iter_mut().take(end) {
+        let settled = width_is_settled(child, parent);
         let inner = if child.style.absolute { None } else { room };
 
         plan_windows(child, inner, settled);
+    }
+}
+
+/// The window plan every pass used to make, looking at every child of a column for what
+/// [`ChildScan`] keeps: the `window_end` of each node it visits, in the order it visits them.
+#[cfg(test)]
+fn plan_windows_scanning(
+    node: &Node,
+    room: Option<f32>,
+    width_settled: bool,
+    plans: &mut Vec<usize>,
+) {
+    let room = room.filter(|_| node.table_grid.is_none());
+    let room = room.filter(|_| {
+        width_settled
+            && can_leave_out_tail(node, || {
+                node.children.iter().all(|child| stacks_plainly(child, &node.style))
+            })
+    });
+
+    let pinned = node.children.iter().rposition(pinned).map_or(0, |index| index + 1);
+    let end = match room {
+        Some(room) => window_end(node, room, pinned),
+        None => node.children.len(),
+    };
+
+    plans.push(end);
+
+    for child in node.children.iter().take(end) {
+        let inner = if child.style.absolute { None } else { room };
+
+        plan_windows_scanning(child, inner, width_is_settled(child, &node.style), plans);
+    }
+}
+
+/// The `window_end` of each node a plan visits, in the order [`plan_windows`] visits them.
+#[cfg(test)]
+fn planned_windows(node: &Node, plans: &mut Vec<usize>) {
+    plans.push(node.window_end);
+
+    for child in node.children.iter().take(node.window_end) {
+        planned_windows(child, plans);
+    }
+}
+
+/// Requires every node's [`ChildScan`] to equal a count of its children as they are now.
+#[cfg(test)]
+fn check_child_scans(node: &Node) {
+    let children = &node.children;
+    let expected = ChildScan {
+        after_pinned: children.len()
+            - children.iter().rposition(pinned).map_or(0, |index| index + 1),
+        not_stacking: children.iter().filter(|child| !stacks_plainly(child, &node.style)).count(),
+    };
+
+    assert_eq!(node.child_scan, expected, "the kept scan of node {} is stale", node.id);
+
+    for child in children {
+        check_child_scans(child);
+    }
+}
+
+/// Plans the windows of the next pass as [`plan_windows`] does and, in tests, requires the plan
+/// the scanning implementation makes and a kept scan on every node that matches its children.
+fn plan_next_cut(page: &mut Node, room: f32) {
+    #[cfg(test)]
+    let expected = {
+        let mut plans = Vec::new();
+
+        plan_windows_scanning(page, Some(room), true, &mut plans);
+        plans
+    };
+
+    plan_windows(page, Some(room), true);
+
+    #[cfg(test)]
+    {
+        let mut plans = Vec::new();
+
+        planned_windows(page, &mut plans);
+        assert_eq!(plans, expected, "the window plan differs from the scanning one");
+        check_child_scans(page);
+        WINDOW_PLANS_CHECKED.with(|checked| checked.set(checked.get() + 1));
     }
 }
 
@@ -376,12 +563,12 @@ impl<'a> Pass<'a> {
     }
 }
 
-fn text_lines(node: &Node, width: f32) -> Vec<Line> {
+fn text_lines(node: &Node, width: f32) -> Rc<[Line]> {
     if node.lines_kept {
         return node.lines.clone();
     }
 
-    node.text.as_ref().map_or_else(Vec::new, |text| text.lines(width, node.text_align()))
+    node.text.as_ref().map_or_else(no_lines, |text| text.lines(width, node.text_align()))
 }
 
 fn measure_text(
@@ -485,6 +672,43 @@ struct Reached {
     proven: bool,
 }
 
+/// The width a node's frame leaves for its text.
+pub(super) fn text_width(node: &Node) -> f32 {
+    let frame = &node.frame;
+    let width = frame.width
+        - frame.padding[LEFT]
+        - frame.padding[RIGHT]
+        - frame.border[LEFT]
+        - frame.border[RIGHT];
+
+    width.max(0.0)
+}
+
+/// Breaks a text node into lines at the width its frame leaves for them.
+pub(super) fn break_lines(node: &mut Node) {
+    node.lines = text_lines(node, text_width(node));
+}
+
+/// Whether a node is out of flow with a width its style alone sets: a `width`, or both
+/// horizontal insets, which stretch it across its containing block. Its content then decides
+/// only its height, and its size moves no other node.
+///
+/// Only a node with no `alignSelf`, or `stretch`, qualifies. Taffy 0.16 puts an absolute child
+/// whose insets leave an axis free at its static position in that axis; in the cross axis it
+/// reads that from `alignSelf` (else the parent's `alignItems`), and places `stretch` (and
+/// `baseline`) at the start edge whatever the child's size, while `center` and the end edges
+/// place it by its size. A node naming another `alignSelf` is laid out again instead of relying
+/// on where Taffy would keep it.
+pub(super) fn out_of_flow_with_set_width(node: &Node) -> bool {
+    let style = &node.style;
+    let inset =
+        |side: usize| matches!(style.inset[side], Some(Length::Points(_) | Length::Fraction(_)));
+
+    style.absolute
+        && matches!(style.align_self, None | Some(Align::Stretch))
+        && (is_set(style.width) || (inset(LEFT) && inset(RIGHT)))
+}
+
 fn assign(
     node: &mut Node,
     tree: &TaffyTree<usize>,
@@ -516,14 +740,7 @@ fn assign(
     node.measured = true;
 
     if node.kind == Kind::Text && !node.lines_kept {
-        let frame = &node.frame;
-        let width = frame.width
-            - frame.padding[LEFT]
-            - frame.padding[RIGHT]
-            - frame.border[LEFT]
-            - frame.border[RIGHT];
-
-        node.lines = text_lines(node, width.max(0.0));
+        break_lines(node);
     }
 
     let top = page_top + node.frame.top;
@@ -564,6 +781,19 @@ fn page_padding(page: &Node, page_height: f32) -> (f32, f32) {
     (side(TOP), side(BOTTOM))
 }
 
+#[cfg(test)]
+thread_local! {
+    /// How many layout passes this thread has run, for tests that count them.
+    pub(crate) static PASSES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    /// How many children window planning has looked at to learn what holds for all the children
+    /// of a column: whether they all stack plainly, and which is the last one that repeats or is
+    /// out of flow.
+    pub(crate) static CHILDREN_SCANNED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    /// How many window plans this thread has compared with the scanning implementation.
+    pub(crate) static WINDOW_PLANS_CHECKED: std::cell::Cell<usize> =
+        const { std::cell::Cell::new(0) };
+}
+
 /// One Taffy pass over the page. Returns false when it left children out and could not show
 /// that they start below the threshold.
 fn run_pass(
@@ -574,6 +804,9 @@ fn run_pass(
     windowed: bool,
     threshold: f32,
 ) -> Result<bool, String> {
+    #[cfg(test)]
+    PASSES.with(|passes| passes.set(passes.get() + 1));
+
     let (padding_top, padding_bottom) = page_padding(page, page_height);
 
     let (tree, order) = {
@@ -705,7 +938,7 @@ fn layout_remaining_untimed(
         return run_pass(page, width, page_height, None, false, threshold).map(|_| ());
     }
 
-    plan_windows(page, Some(page_height + content_area), true);
+    plan_next_cut(page, page_height + content_area);
     page.resolve_page_numbers(page_number, page_number, true);
 
     if run_pass(page, width, page_height, None, true, threshold)? {

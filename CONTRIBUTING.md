@@ -30,7 +30,8 @@ Without a local Rust toolchain:
 docker run --rm -v "$PWD":/app -w /app rust:1.100-slim-trixie cargo test --workspace
 ```
 
-`scripts/build-binary.sh` builds a static binary and `scripts/test-server.sh` runs it with a test key
+`scripts/build-binary.sh` builds the static musl binary (`--gnu`: the glibc 2.28 build that
+releases ship by default) and `scripts/test-server.sh` runs it with a test key
 and the test signing certificate, for the SDK integration tests.
 
 ## Working on an SDK

@@ -34,9 +34,11 @@
 use std::collections::VecDeque;
 
 use crate::inspect::{BreakEntry, Decision, Reason};
-use crate::layout::engine::{Reach, layout_page, layout_remaining};
-use crate::layout::style::{BOTTOM, BOTTOM_LEFT, BOTTOM_RIGHT, Length, TOP, TOP_LEFT, TOP_RIGHT};
-use crate::layout::tree::{Kind, Node, PageSource};
+use crate::layout::engine::{ChildScan, Reach, layout_page, layout_remaining};
+use crate::layout::style::{
+    BOTTOM, BOTTOM_LEFT, BOTTOM_RIGHT, Length, Style, TOP, TOP_LEFT, TOP_RIGHT,
+};
+use crate::layout::tree::{Kind, Node, PageSource, Renumbered};
 
 /// Keeps a node from being cut by a rounding error.
 const SAFETY_THRESHOLD: f32 = 0.001;
@@ -567,22 +569,28 @@ fn cut_text(mut node: Node, kept: usize) -> (Node, Node) {
     let kept_height = line_top(&node, kept);
     let mut staying = node.clone();
 
+    // The lines may be shared with the text block and other nodes: each part gets its own, and
+    // the shared ones stay as they are.
     open_bottom(&mut staying);
     staying.frame.height = kept_height;
-    staying.lines.truncate(kept);
+    staying.lines = node.lines[..kept].into();
     staying.lines_kept = true;
 
     open_top(&mut node);
     node.frame.height -= kept_height;
-    node.lines.drain(..kept);
-    node.lines_kept = true;
 
     // The moved lines start again at the top of their box.
-    let offset = node.lines.first().map_or(0.0, |line| line.y);
+    let offset = node.lines.get(kept).map_or(0.0, |line| line.y);
 
-    for line in &mut node.lines {
-        line.y -= offset;
-    }
+    node.lines = node.lines[kept..]
+        .iter()
+        .map(|line| {
+            let mut line = line.clone();
+            line.y -= offset;
+            line
+        })
+        .collect();
+    node.lines_kept = true;
 
     (staying, node)
 }
@@ -602,10 +610,12 @@ fn cut_view(mut node: Node, available: f32, plan: Plan) -> (Node, Node) {
         node.style.height = Some(Length::Points(remaining));
     }
 
-    let (kept, moving) = apply_plan(children, plan);
+    let (kept, moving, scan) = apply_plan(&node.style, children, node.child_scan, plan);
 
+    staying.child_scan = ChildScan::of(&kept, &staying.style);
     staying.children = kept;
     node.children = moving;
+    node.child_scan = scan;
 
     (staying, node)
 }
@@ -650,8 +660,14 @@ fn explain(plan: &Plan, nodes: &VecDeque<Node>) {
     }
 }
 
-/// Divides a list of children as planned: what stays, and what the next page starts with.
-fn apply_plan(mut rest: VecDeque<Node>, plan: Plan) -> (VecDeque<Node>, VecDeque<Node>) {
+/// Divides the children of a column as planned: what stays, and what the next page starts with,
+/// returned with its [`ChildScan`]. `parent` is the column's style and `scan` the scan of `rest`.
+fn apply_plan(
+    parent: &Style,
+    mut rest: VecDeque<Node>,
+    scan: ChildScan,
+    plan: Plan,
+) -> (VecDeque<Node>, VecDeque<Node>, ChildScan) {
     if !plan.notes.is_empty() {
         explain(&plan, &rest);
     }
@@ -659,9 +675,12 @@ fn apply_plan(mut rest: VecDeque<Node>, plan: Plan) -> (VecDeque<Node>, VecDeque
     let decided = plan.fates.len();
     let mut staying = VecDeque::new();
     let mut moving = Vec::new();
+    let mut taken_not_stacking = 0;
 
     for fate in plan.fates {
         let Some(mut child) = rest.pop_front() else { break };
+
+        taken_not_stacking += ChildScan::counts(&child, parent);
 
         match fate {
             Fate::Stays => staying.push_back(child),
@@ -698,11 +717,15 @@ fn apply_plan(mut rest: VecDeque<Node>, plan: Plan) -> (VecDeque<Node>, VecDeque
     }
 
     // What moves on goes before the children nobody looked at, in the order it had.
+    let front = moving.len();
+
     for node in moving.into_iter().rev() {
         rest.push_front(node);
     }
 
-    (staying, rest)
+    let scan = scan.after_cut(taken_not_stacking, &rest, front, parent);
+
+    (staying, rest, scan)
 }
 
 /// Whether a forced break starts the node: its own, or that of its first child that flows, as
@@ -718,17 +741,18 @@ fn starts_with_forced_break(node: &Node) -> bool {
                 .is_some_and(starts_with_forced_break))
 }
 
-/// Drops the top margins that touch the top of a page an unforced cut started: the first node
-/// that flows, and its first descendants while no padding or border separates them from the cut.
-/// A forced break that falls on the cut keeps them, as one that made the cut does.
+/// Drops the top margins that touch the top of a page an unforced cut started: the first child
+/// of `parent` that flows, and its first descendants while no padding or border separates them
+/// from the cut. A forced break that falls on the cut keeps them, as one that made the cut does.
 /// Reports whether a margin changed.
-fn drop_margins_at_cut(children: &mut VecDeque<Node>) -> bool {
-    let Some(first) = children.iter_mut().find(|child| flows(child)) else { return false };
+fn drop_margins_at_cut(parent: &mut Node) -> bool {
+    let Some(first) = parent.children.iter_mut().find(|child| flows(child)) else { return false };
 
     if starts_with_forced_break(first) {
         return false;
     }
 
+    let before = ChildScan::counts(first, &parent.style);
     let mut changed = first.style.margin[TOP] != Length::ZERO;
 
     first.style.margin[TOP] = Length::ZERO;
@@ -737,12 +761,14 @@ fn drop_margins_at_cut(children: &mut VecDeque<Node>) -> bool {
         && first.style.padding[TOP] == Length::ZERO
         && first.style.border_width[TOP] == 0.0
     {
-        changed |= drop_margins_at_cut(&mut first.children);
+        changed |= drop_margins_at_cut(first);
     }
 
     if changed {
         first.measured = false;
     }
+
+    parent.child_scan.restack(before, ChildScan::counts(first, &parent.style));
 
     changed
 }
@@ -811,16 +837,18 @@ fn paginate_untimed(
         let content_area = height - padding_bottom - padding_top;
         let children = std::mem::take(&mut page.children);
         let plan = plan_cut(wrap_area, content_area, &children, page.window_end, false, false);
-        let (staying, moving) = apply_plan(children, plan);
+        let (staying, moving, scan) = apply_plan(&page.style, children, page.child_scan, plan);
         let mut current = page.clone();
 
+        current.child_scan = ChildScan::of(&staying, &current.style);
         current.children = staying;
         layout_page(&mut current, width, height, Some(height))?;
         pages.push(LaidPage { width, height, node: current });
 
         if !moving.is_empty() && !moving.iter().all(Node::is_fixed) {
             page.children = moving;
-            drop_margins_at_cut(&mut page.children);
+            page.child_scan = scan;
+            drop_margins_at_cut(&mut page);
             pending = Some(page);
         }
     }
@@ -828,22 +856,57 @@ fn paginate_untimed(
     Ok(pages)
 }
 
-/// Fills in the final page numbers and lays the affected pages out once more.
+/// Fills in the final page numbers. A page is laid out again only when a numbered node may now
+/// take a different size; otherwise the texts that changed are broken into lines again in the
+/// frames they have. A page that lost a node since it was laid out (a header left off the first
+/// page, which leaves the page unmeasured) is laid out again when it has numbers to fill in.
 pub fn number_pages(pages: &mut [LaidPage]) -> Result<(), String> {
     crate::inspect::span(crate::inspect::Phase::Pagination, || number_pages_untimed(pages))
 }
 
 fn number_pages_untimed(pages: &mut [LaidPage]) -> Result<(), String> {
+    #[cfg(test)]
+    if NUMBER_WITH_REFERENCE.get() {
+        return number_pages_reference(pages);
+    }
+
     let total = pages.len();
 
     for (index, page) in pages.iter_mut().enumerate() {
-        if page.node.resolve_page_numbers(index + 1, total, false) {
+        let stale = !page.node.measured;
+        let mut renumbered = Renumbered::default();
+
+        page.node.renumber(index + 1, total, &mut renumbered);
+
+        if renumbered.resized || (stale && renumbered.filled) {
             layout_page(&mut page.node, page.width, page.height, Some(page.height))?;
         }
         check_table_grid_fits(&page.node, 0.0, page.height - page.node.frame.padding[BOTTOM])?;
     }
 
     Ok(())
+}
+
+/// The numbering every page was laid out again by, kept to check the one above against.
+#[cfg(test)]
+pub(crate) fn number_pages_reference(pages: &mut [LaidPage]) -> Result<(), String> {
+    let total = pages.len();
+
+    for (index, page) in pages.iter_mut().enumerate() {
+        if page.node.resolve_page_numbers_reference(index + 1, total) {
+            layout_page(&mut page.node, page.width, page.height, Some(page.height))?;
+        }
+        check_table_grid_fits(&page.node, 0.0, page.height - page.node.frame.padding[BOTTOM])?;
+    }
+
+    Ok(())
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Makes [`number_pages`] number with [`number_pages_reference`], to compare whole PDFs.
+    pub(crate) static NUMBER_WITH_REFERENCE: std::cell::Cell<bool> =
+        const { std::cell::Cell::new(false) };
 }
 
 fn check_table_grid_fits(node: &Node, parent_top: f32, bottom: f32) -> Result<(), String> {
@@ -866,8 +929,14 @@ fn check_table_grid_fits(node: &Node, parent_top: f32, bottom: f32) -> Result<()
 mod tests {
     use serde_json::{Value, json};
 
-    use super::{LaidPage, number_pages, paginate, paginate_with};
-    use crate::layout::engine::Reach;
+    use std::collections::HashSet;
+    use std::rc::Rc;
+
+    use super::{LaidPage, number_pages, number_pages_reference, paginate, paginate_with};
+    use crate::layout::drop_first_copies;
+    use crate::layout::engine::{
+        CHILDREN_SCANNED, PASSES, Reach, WINDOW_PLANS_CHECKED, text_width,
+    };
     use crate::layout::style::{Length, TOP};
     use crate::layout::tree::{Kind, Node, build};
     use crate::limits::Limits;
@@ -940,7 +1009,9 @@ mod tests {
                 .expect("section")
                 .children
                 .iter()
-                .map(|signer| signer.children[0].text.as_ref().expect("name").spans[0].text.clone())
+                .map(|signer| {
+                    signer.children[0].text.as_ref().expect("name").spans()[0].text.clone()
+                })
                 .collect::<Vec<_>>()
         };
         assert_eq!(names(&spread[0]), (0..6).map(|i| format!("Signer {i}")).collect::<Vec<_>>());
@@ -963,17 +1034,45 @@ mod tests {
                 frame.border
             ));
 
-            for line in &node.lines {
+            for line in node.lines.iter() {
+                // The glyphs the line draws, with their placement, as the PDF writer reads them.
+                let drawn = node.text.as_ref().map(|text| {
+                    let (glyphs, _, range) = line.content(text.shaped());
+
+                    glyphs[range]
+                        .iter()
+                        .map(|glyph| (glyph.id, glyph.advance, glyph.x_offset, glyph.y_offset))
+                        .collect::<Vec<_>>()
+                });
+
                 out.push(format!(
-                    "  line {} {} {} {} {:?}",
-                    line.x, line.y, line.width, line.height, line.glyphs
+                    "  line {} {} {} {} {:?} {} {} {} {} {:?}",
+                    line.x,
+                    line.y,
+                    line.width,
+                    line.height,
+                    line.glyphs,
+                    line.ascent,
+                    line.space_stretch,
+                    line.broken_word,
+                    line.hyphen,
+                    drawn
                 ));
             }
 
             if let Some(text) = &node.text {
                 out.push(format!(
                     "  text {:?}",
-                    text.spans.iter().map(|span| span.text.as_str()).collect::<Vec<_>>()
+                    text.spans().iter().map(|span| span.text.as_str()).collect::<Vec<_>>()
+                ));
+            }
+
+            if let Some(barcode) = &node.barcode {
+                let symbol = &barcode.symbol;
+
+                out.push(format!(
+                    "  barcode {:?} {} {} {} {:?}",
+                    barcode.value, symbol.columns, symbol.rows, symbol.quiet, symbol.dark
                 ));
             }
 
@@ -1402,7 +1501,7 @@ mod tests {
             let footer = &page.node.children[0];
 
             assert_eq!(
-                footer.text.as_ref().map(|text| text.spans[0].text.clone()),
+                footer.text.as_ref().map(|text| text.spans()[0].text.clone()),
                 Some(format!("{}/2", index + 1))
             );
             assert_eq!(footer.lines.len(), 1);
@@ -1432,7 +1531,7 @@ mod tests {
             .iter()
             .filter(|child| !child.lines.is_empty())
             .filter_map(|child| child.text.as_ref())
-            .map(|text| text.spans.iter().map(|span| span.text.as_str()).collect())
+            .map(|text| text.spans().iter().map(|span| span.text.as_str()).collect())
             .collect()
     }
 
@@ -1556,6 +1655,55 @@ mod tests {
     }
 
     #[test]
+    fn lines_are_shared_not_copied() {
+        let paragraph = || {
+            node(
+                "text",
+                json!({ "style": { "fontSize": 10, "width": 60 } }),
+                vec![json!(
+                    "Words repeated in a narrow column, long enough to wrap onto many lines."
+                )],
+            )
+        };
+
+        // Two copies of one paragraph at one width show the lines the text block broke once.
+        let laid = pages(vec![paragraph(), paragraph()]);
+        let (first, second) = (&laid[0].node.children[0], &laid[0].node.children[1]);
+        let block = first.text.as_ref().expect("a text block");
+        let shared = block.lines(text_width(first), first.text_align());
+
+        assert!(shared.len() > 4);
+        assert!(Rc::ptr_eq(&first.lines, &shared));
+        assert!(Rc::ptr_eq(&second.lines, &shared));
+
+        // A cut gives each part lines of its own and leaves the shared lines whole and in place.
+        let laid = pages(vec![filler(690.0), paragraph(), paragraph()]);
+        let (staying, moved) = (&laid[0].node.children[1], &laid[1].node.children[0]);
+        let copy = &laid[1].node.children[1];
+        let block = staying.text.as_ref().expect("a text block");
+        let shared = block.lines(text_width(copy), copy.text_align());
+        let kept = staying.lines.len();
+
+        assert!(kept >= 2 && moved.lines.len() >= 2);
+        assert_eq!(kept + moved.lines.len(), shared.len());
+        assert!(!Rc::ptr_eq(&staying.lines, &shared) && !Rc::ptr_eq(&moved.lines, &shared));
+        assert!(Rc::ptr_eq(&copy.lines, &shared));
+        assert_eq!(moved.lines[0].y, 0.0);
+        assert!(shared[kept].y > 0.0);
+
+        for (index, line) in shared.iter().enumerate() {
+            let part =
+                if index < kept { &staying.lines[index] } else { &moved.lines[index - kept] };
+            let offset = if index < kept { 0.0 } else { shared[kept].y };
+
+            assert_eq!(
+                (part.y + offset, part.width, part.glyphs.clone()),
+                (line.y, line.width, line.glyphs.clone())
+            );
+        }
+    }
+
+    #[test]
     fn a_row_that_would_be_torn_moves_whole() {
         let cell = |padding_top: f32, content: &str| {
             node(
@@ -1589,5 +1737,516 @@ mod tests {
         let source = document.pages.into_iter().next().expect("one page");
 
         assert!(paginate(source, 1, 5).is_err());
+    }
+
+    /// Lays the document out as a render does before numbering: paginated, with the first copy
+    /// of each `hideOnFirstPage` node removed.
+    fn laid(page_style: &Value, children: &[Value]) -> Vec<LaidPage> {
+        let page =
+            node("page", json!({ "size": "LETTER", "style": page_style }), children.to_vec());
+        let document = build(Some(&node("document", json!({}), vec![page])), &LIMITS, None)
+            .expect("a valid layout");
+        let mut pages = Vec::new();
+
+        for source in document.pages {
+            let remaining = LIMITS.maximum_pages - pages.len();
+
+            pages.extend(paginate(source, pages.len() + 1, remaining).expect("pagination"));
+        }
+
+        let mut seen = HashSet::new();
+
+        for page in &mut pages {
+            drop_first_copies(&mut page.node, &mut seen);
+        }
+
+        pages
+    }
+
+    /// Numbers the pages and returns how many layout passes that took.
+    fn number_counting(
+        pages: &mut [LaidPage],
+        number: fn(&mut [LaidPage]) -> Result<(), String>,
+    ) -> usize {
+        let before = PASSES.get();
+
+        number(pages).expect("numbering");
+
+        PASSES.get() - before
+    }
+
+    /// Numbers the same document in place and by laying every numbered page out again, and
+    /// requires the same pages. Returns the pages and the passes each numbering took.
+    fn numbered_both_ways(
+        page_style: Value,
+        children: Vec<Value>,
+    ) -> (Vec<LaidPage>, usize, usize) {
+        let mut pages = laid(&page_style, &children);
+        let mut reference = laid(&page_style, &children);
+        let passes = number_counting(&mut pages, number_pages);
+        let reference_passes = number_counting(&mut reference, number_pages_reference);
+        let (numbered, expected) = (fingerprint(&pages), fingerprint(&reference));
+
+        assert_eq!(numbered.len(), expected.len());
+
+        for (line, (left, right)) in numbered.iter().zip(&expected).enumerate() {
+            assert_eq!(left, right, "first difference at fingerprint line {line}");
+        }
+
+        (pages, passes, reference_passes)
+    }
+
+    fn page_number_text(style: Value, template: &str) -> Value {
+        node("text", json!({ "pageNumberText": template, "style": style }), vec![])
+    }
+
+    /// A repeated page-number text.
+    fn numbered_footer(style: Value, template: &str) -> Value {
+        let mut footer = page_number_text(style, template);
+
+        footer["properties"]["fixed"] = json!(true);
+        footer
+    }
+
+    #[test]
+    fn an_absolute_footer_is_numbered_without_relayout() {
+        let (pages, passes, reference_passes) =
+            numbered_both_ways(json!({ "padding": 32 }), vec![text("The only page"), footer()]);
+
+        assert_eq!(pages.len(), 1);
+        assert_eq!(reference_passes, 1);
+        assert_eq!(passes, 0);
+
+        let footer = &pages[0].node.children[0];
+
+        assert_eq!(footer.text.as_ref().expect("text").spans()[0].text, "Page 1 of 1");
+        assert_eq!(footer.lines.len(), 1);
+    }
+
+    #[test]
+    fn an_in_flow_page_number_that_grows_still_relayouts() {
+        // A footer in the flow, as wide as its text and set against the right edge.
+        let footer = numbered_footer(
+            json!({ "alignSelf": "flex-end", "fontSize": 8 }),
+            "Page {pageNumber} of {totalPages}",
+        );
+        let children: Vec<Value> =
+            (0..10).map(|_| filler(700.0)).chain(std::iter::once(footer)).collect();
+        let style = json!({ "padding": 32 });
+        let footer_of = |page: &LaidPage| page.node.children.back().expect("footer").frame;
+        let before: Vec<f32> =
+            laid(&style, &children).iter().map(|page| footer_of(page).width).collect();
+        let (pages, passes, reference_passes) = numbered_both_ways(style, children);
+
+        assert_eq!(pages.len(), 10);
+        assert_eq!(reference_passes, 10);
+        // Pages 1 to 9 were measured as "Page n of n" and now read "Page n of 10".
+        assert_eq!(passes, 9);
+
+        for (index, page) in pages.iter().enumerate() {
+            let footer = page.node.children.back().expect("footer");
+            let expected = format!("Page {} of 10", index + 1);
+
+            assert_eq!(footer.text.as_ref().expect("text").spans()[0].text, expected);
+
+            if index < 9 {
+                assert!(footer.frame.width > before[index], "page {index} footer did not widen");
+                assert_eq!(footer.frame.left + footer.frame.width, 612.0 - 32.0);
+            } else {
+                assert_eq!(footer.frame.width, before[index]);
+            }
+        }
+    }
+
+    #[test]
+    fn a_footer_across_the_page_keeps_its_frame_while_its_number_widens() {
+        // Set across the page by both insets: a wider number changes only its lines.
+        let across = numbered_footer(
+            json!({ "position": "absolute", "bottom": 12, "left": 32, "right": 32, "textAlign": "right", "fontSize": 8 }),
+            "Page {pageNumber} of {totalPages}",
+        );
+        let children: Vec<Value> =
+            (0..12).map(|_| filler(700.0)).chain(std::iter::once(across)).collect();
+        let style = json!({ "padding": 32 });
+        let footer_of = |page: &LaidPage| -> Node { page.node.children[0].clone() };
+        let before: Vec<Node> = laid(&style, &children).iter().map(footer_of).collect();
+        let (pages, passes, reference_passes) = numbered_both_ways(style, children);
+
+        assert_eq!(pages.len(), 12);
+        assert_eq!(reference_passes, 12);
+        assert_eq!(passes, 0);
+
+        for (index, page) in pages.iter().enumerate() {
+            let footer = footer_of(page);
+            let line = &footer.lines[0];
+            let earlier = &before[index].lines[0];
+
+            assert_eq!(
+                footer.text.as_ref().expect("text").spans()[0].text,
+                format!("Page {} of 12", index + 1)
+            );
+            assert_eq!(footer.lines.len(), 1);
+            assert_eq!(footer.frame.width, before[index].frame.width);
+            assert_eq!(line.x + line.width, footer.frame.width, "set against the right edge");
+
+            if index < 9 {
+                assert!(line.width > earlier.width, "page {index}: the number widened");
+            }
+        }
+
+        // A box too narrow for the wider number takes another line: the page is laid out again.
+        let narrow = numbered_footer(
+            json!({ "position": "absolute", "bottom": 12, "left": 32, "width": 43, "fontSize": 8 }),
+            "Page {pageNumber} of {totalPages}",
+        );
+        let children: Vec<Value> =
+            (0..12).map(|_| filler(700.0)).chain(std::iter::once(narrow)).collect();
+        let style = json!({ "padding": 32 });
+        let height = |page: &LaidPage| page.node.children[0].frame.height;
+        let before: Vec<f32> = laid(&style, &children).iter().map(height).collect();
+        let (pages, passes, _) = numbered_both_ways(style, children);
+
+        // "Page n of n" fits one line until n reaches 10; "Page n of 12" takes two.
+        assert_eq!(passes, 9);
+
+        for (index, page) in pages.iter().enumerate() {
+            assert_eq!(page.node.children[0].lines.len(), 2);
+            assert_eq!(height(page) > before[index], index < 9, "page {index}");
+        }
+    }
+
+    #[test]
+    fn renumbering_matches_laying_every_page_out_again() {
+        let absolute = |extra: Value| {
+            let mut style = json!({ "position": "absolute", "bottom": 12, "fontSize": 8 });
+
+            for (key, value) in extra.as_object().expect("style") {
+                style[key] = value.clone();
+            }
+
+            style
+        };
+        let page_of = "Page {pageNumber} of {totalPages}";
+        // As the HTML converter writes an `@page` margin box that counts pages.
+        let margin_box = |align: &str| {
+            node(
+                "view",
+                json!({ "fixed": true, "style": { "position": "absolute", "top": 752, "height": 40, "left": 36, "right": 36, "justifyContent": "center" } }),
+                vec![page_number_text(json!({ "textAlign": align, "fontSize": 9 }), page_of)],
+            )
+        };
+        let qr = node(
+            "barcode",
+            json!({ "fixed": true, "format": "qr", "value": "{pageNumber}/{totalPages}", "style": { "position": "absolute", "bottom": 4, "right": 8, "width": 24 } }),
+            vec![],
+        );
+        let linear = node(
+            "barcode",
+            json!({ "fixed": true, "format": "code128", "value": "P-{pageNumber}-{totalPages}", "style": { "height": 12 } }),
+            vec![],
+        );
+        let row_footer = node(
+            "view",
+            json!({ "fixed": true, "style": { "flexDirection": "row", "alignItems": "baseline" } }),
+            vec![
+                node(
+                    "text",
+                    json!({ "style": { "flex": 1, "fontSize": 8 } }),
+                    vec![json!("Confidential")],
+                ),
+                page_number_text(json!({ "fontSize": 8 }), page_of),
+            ],
+        );
+        let header = node(
+            "view",
+            json!({ "fixed": true, "hideOnFirstPage": true, "style": { "height": 14 } }),
+            vec![page_number_text(json!({ "fontSize": 8, "textAlign": "center" }), "{pageNumber}")],
+        );
+        let footers: Vec<(&str, Vec<Value>)> = vec![
+            ("absolute left", vec![footer()]),
+            ("absolute right", vec![numbered_footer(absolute(json!({ "right": 32 })), page_of)]),
+            (
+                "absolute centred",
+                vec![numbered_footer(
+                    absolute(json!({ "left": 32, "right": 32, "textAlign": "center" })),
+                    page_of,
+                )],
+            ),
+            ("margin box right", vec![margin_box("right")]),
+            ("margin box centre", vec![margin_box("center")]),
+            (
+                "in flow",
+                vec![numbered_footer(json!({ "alignSelf": "flex-end", "fontSize": 8 }), page_of)],
+            ),
+            ("in flow stretched", vec![numbered_footer(json!({ "fontSize": 8 }), page_of)]),
+            ("in a row", vec![row_footer]),
+            (
+                "justified",
+                vec![numbered_footer(
+                    absolute(json!({ "left": 32, "width": 90, "textAlign": "justify" })),
+                    "Page {pageNumber} of {totalPages} of the agreement between the parties",
+                )],
+            ),
+            (
+                "hyphenated",
+                vec![numbered_footer(
+                    absolute(json!({ "left": 32, "width": 34 })),
+                    "Seiten\u{ad}zahl {pageNumber}\u{ad}von\u{ad}{totalPages}",
+                )],
+            ),
+            (
+                "right to left",
+                vec![numbered_footer(
+                    absolute(json!({ "right": 32, "textAlign": "right" })),
+                    "\u{5e2}\u{5de}\u{5d5}\u{5d3} {pageNumber} \u{5de}\u{5ea}\u{5d5}\u{5da} {totalPages}",
+                )],
+            ),
+            (
+                "proportional digits across the page",
+                vec![numbered_footer(
+                    absolute(
+                        json!({ "left": 48, "right": 48, "textAlign": "right", "fontFamily": "Archivo" }),
+                    ),
+                    page_of,
+                )],
+            ),
+            (
+                "right to left across the page",
+                vec![numbered_footer(
+                    absolute(json!({ "left": 32, "right": 32, "textAlign": "right" })),
+                    "\u{5e2}\u{5de}\u{5d5}\u{5d3} {pageNumber} \u{5de}\u{5ea}\u{5d5}\u{5da} {totalPages}",
+                )],
+            ),
+            (
+                "set width, centred by alignSelf",
+                vec![numbered_footer(
+                    absolute(json!({ "width": 90, "alignSelf": "center", "textAlign": "center" })),
+                    page_of,
+                )],
+            ),
+            (
+                "set width, alignSelf baseline",
+                vec![numbered_footer(
+                    absolute(json!({ "width": 90, "alignSelf": "baseline" })),
+                    page_of,
+                )],
+            ),
+            (
+                "narrow, centred by alignSelf",
+                vec![numbered_footer(
+                    absolute(json!({ "width": 43, "alignSelf": "center" })),
+                    page_of,
+                )],
+            ),
+            (
+                "narrow, taking more lines",
+                vec![numbered_footer(
+                    absolute(json!({ "left": 32, "width": 43, "textAlign": "center" })),
+                    page_of,
+                )],
+            ),
+            (
+                "mixed direction",
+                vec![numbered_footer(
+                    absolute(json!({ "left": 32, "width": 60 })),
+                    "Page {pageNumber} \u{5de}\u{5ea}\u{5d5}\u{5da} {totalPages} pages",
+                )],
+            ),
+            (
+                "total only",
+                vec![numbered_footer(absolute(json!({ "right": 32 })), "of {totalPages}")],
+            ),
+            ("no placeholder", vec![numbered_footer(absolute(json!({ "left": 32 })), "Draft")]),
+            ("barcodes", vec![qr, linear]),
+            ("header hidden on the first page", vec![header, footer()]),
+        ];
+
+        let mut saved = 0;
+
+        for (name, footer) in &footers {
+            for count in [1, 9, 10, 12] {
+                let fillers = (0..count).map(|_| filler(640.0));
+
+                for content in [fillers.collect::<Vec<_>>(), (0..count * 14).map(row).collect()] {
+                    let children: Vec<Value> = content.into_iter().chain(footer.clone()).collect();
+                    let (_, passes, reference_passes) =
+                        numbered_both_ways(json!({ "padding": 32 }), children);
+
+                    assert!(passes <= reference_passes, "{name}, {count} pages");
+                    saved += reference_passes - passes;
+                }
+            }
+        }
+
+        assert!(saved > 0);
+
+        // Numbered text in the flow, some of it long enough to be split across pages.
+        let numbered: Vec<Value> = (0..50)
+            .flat_map(|index| {
+                let template = if index % 7 == 0 {
+                    "Line {pageNumber} of {totalPages}. ".repeat(60)
+                } else {
+                    "On {pageNumber}/{totalPages}".to_owned()
+                };
+
+                [page_number_text(json!({ "fontSize": 9 }), &template), row(index)]
+            })
+            .collect();
+
+        numbered_both_ways(json!({ "padding": 32 }), numbered);
+    }
+
+    /// The native invoice the speed cases time: a page-number footer and a table whose header row
+    /// repeats on every page.
+    fn invoice(rows: usize) -> Vec<Value> {
+        let cell = |value: String, width: Option<f32>| {
+            let size = width.map_or(json!({ "flex": 1 }), |width| json!({ "width": width }));
+
+            node("text", json!({ "style": size }), vec![json!(value)])
+        };
+        let row = |values: [String; 3], fixed: bool| {
+            node(
+                "view",
+                json!({ "fixed": fixed, "wrap": false,
+                        "style": { "flexDirection": "row", "gap": 8, "paddingVertical": 4,
+                                   "borderBottomWidth": 0.5, "borderBottomColor": "#dddddd" } }),
+                vec![
+                    cell(values[0].clone(), None),
+                    cell(values[1].clone(), Some(40.0)),
+                    cell(values[2].clone(), Some(70.0)),
+                ],
+            )
+        };
+        let footer = node(
+            "text",
+            json!({ "fixed": true, "pageNumberText": "Page {pageNumber} of {totalPages}",
+                    "style": { "position": "absolute", "bottom": 24, "left": 48, "right": 48,
+                               "textAlign": "right", "fontSize": 8 } }),
+            vec![],
+        );
+        let mut table = vec![row(["Item".into(), "Qty".into(), "Price".into()], true)];
+
+        table.extend((0..rows).map(|index| {
+            row(
+                [
+                    format!("Freight charge {index}, pallet and handling"),
+                    "2".into(),
+                    format!("{index}.50"),
+                ],
+                false,
+            )
+        }));
+
+        vec![footer, node("view", json!({}), table)]
+    }
+
+    #[test]
+    fn window_planning_looks_at_each_child_a_bounded_number_of_times() {
+        let rows = 600;
+        let before = CHILDREN_SCANNED.get();
+        let laid = pages(invoice(rows));
+        let scanned = CHILDREN_SCANNED.get() - before;
+
+        // The footer, the table, its header row, and each row with its three cells.
+        let nodes = 3 + 4 * (rows + 1);
+
+        assert!(laid.len() > 12, "{} pages", laid.len());
+        // A node is looked at when the tree is built, and a row again when the cut of its page
+        // takes it off the table and when it stays there: not once for every page before it.
+        assert!(
+            scanned < 2 * nodes,
+            "{scanned} children looked at for {nodes} nodes on {} pages",
+            laid.len()
+        );
+    }
+
+    #[test]
+    fn window_plans_match_the_scanning_implementation() {
+        // Every pass over the remaining content requires the plan the scanning implementation
+        // makes and a kept scan that matches every node's children (see `plan_next_cut`). These
+        // are the documents with the most such passes.
+        let checked = || WINDOW_PLANS_CHECKED.get();
+        let before = checked();
+
+        leaving_out_the_tail_of_long_columns_changes_no_page();
+        a_footer_written_last_leaves_the_page_windowed_and_painted_last();
+        repeated_nodes_never_push_a_block_onto_an_identical_page();
+        columns_whose_layout_depends_on_their_tail_are_laid_out_whole();
+        renumbering_matches_laying_every_page_out_again();
+
+        let corpus = checked() - before;
+
+        assert!(corpus > 500, "{corpus} plans compared");
+
+        // Blocks that pull themselves up by a margin, each the first on its page, where the cut
+        // drops that margin: on the page and inside a column.
+        let pulled: Vec<Value> = (0..30)
+            .map(|index| {
+                let margin = if index % 7 == 0 && index > 0 { -3 } else { 0 };
+
+                node(
+                    "view",
+                    json!({ "wrap": false, "style": { "height": 100, "marginTop": margin } }),
+                    vec![],
+                )
+            })
+            .collect();
+        let before = checked();
+
+        assert!(same_with_both_reaches(json!({ "padding": 32 }), pulled.clone()) > 4);
+        assert!(
+            same_with_both_reaches(json!({ "padding": 32 }), vec![node("view", json!({}), pulled)])
+                > 4
+        );
+        assert!(checked() - before >= 8);
+
+        // The speed cases' documents, smaller.
+        let limits = Limits {
+            maximum_pages: 200,
+            maximum_pixels: 1_000_000,
+            maximum_nodes: 50_000,
+            maximum_response_bytes: 1 << 28,
+        };
+        let render = |body: Value| {
+            let before = checked();
+
+            crate::run(crate::Operation::Generate, body.to_string().as_bytes(), &limits, None)
+                .map_err(|error| error.message)
+                .expect("a PDF");
+            checked() - before
+        };
+        let page = node(
+            "page",
+            json!({ "size": "A4", "style": { "fontFamily": "Archivo", "fontSize": 10, "lineHeight": 1.4, "padding": 48, "paddingBottom": 60 } }),
+            invoice(1650),
+        );
+        let native = json!({ "version": 1, "layout": node("document", json!({}), vec![page]) });
+
+        assert!(render(native) > 50);
+
+        let rows: String = (0..500)
+            .map(|index| {
+                format!(
+                    "<tr><td>Freight charge {index}, pallet and handling</td><td>2</td><td>{index}.50</td></tr>"
+                )
+            })
+            .collect();
+        let html = format!(
+            "<meta charset='utf-8'><style>@page {{ size: A4; margin: 36pt }}
+             body {{ font-family: Archivo; font-size: 10pt }}
+             table {{ width: 100%; border-collapse: collapse }}
+             td, th {{ padding: 4pt; text-align: left; border-bottom: 0.5pt solid #dddddd }}
+             tr {{ break-inside: avoid }}</style>
+             <table><thead><tr><th>Item</th><th>Qty</th><th>Price</th></tr></thead>
+             <tbody>{rows}</tbody></table>"
+        );
+        let request = json!({ "version": 1, "html": html });
+        let compiled = pressjet_html::compile(
+            request.as_object().expect("an object"),
+            &crate::font_families(),
+        )
+        .expect("compiled");
+
+        assert!(render(compiled.body.clone()) > 10);
     }
 }

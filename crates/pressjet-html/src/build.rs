@@ -304,7 +304,7 @@ impl Native<'_> {
     fn length(&self, value: &str) -> Option<Value> {
         match css::length(value, self.computed.font_size, self.root_size)? {
             Length::Points(points) => Some(json!(round(points))),
-            Length::Percent(percent) => Some(json!(format!("{}%", round(percent)))),
+            Length::Percent(percent) => Some(Value::String(format!("{}%", round(percent)))),
             Length::Auto => Some(json!("auto")),
         }
     }
@@ -398,7 +398,7 @@ fn box_style(computed: &Computed, root: f32, parent: Option<&Computed>) -> Map<S
 
                 native.set(
                     &format!("border{title}"),
-                    json!(format!("{} {style} {color}", round(width))),
+                    Value::String(format!("{} {style} {color}", round(width))),
                 );
             }
         }
@@ -425,7 +425,7 @@ fn box_style(computed: &Computed, root: f32, parent: Option<&Computed>) -> Map<S
     }
 
     if let Some(color) = computed.get("background-color").filter(|color| *color != "transparent") {
-        native.set("backgroundColor", json!(color_of(color, computed)));
+        native.set("backgroundColor", Value::String(color_of(color, computed)));
     }
 
     if let Some(opacity) = computed.get("opacity").and_then(|value| value.parse::<f32>().ok()) {
@@ -475,8 +475,10 @@ fn text_style(computed: &Computed, parent: Option<&Computed>, native: &mut Nativ
     }
 
     if changed("font-family") {
-        native
-            .set("fontFamily", json!(family_list(computed.get("font-family").unwrap_or_default())));
+        native.set(
+            "fontFamily",
+            Value::String(family_list(computed.get("font-family").unwrap_or_default())),
+        );
     }
 
     if parent.is_none_or(|parent| (parent.font_size - computed.font_size).abs() > 0.001) {
@@ -512,7 +514,7 @@ fn text_style(computed: &Computed, parent: Option<&Computed>, native: &mut Nativ
         } else {
             match css::length(value, computed.font_size, native.root_size) {
                 Some(Length::Percent(percent)) => Some(json!(percent / 100.0)),
-                Some(Length::Points(points)) => Some(json!(format!("{}pt", round(points)))),
+                Some(Length::Points(points)) => Some(Value::String(format!("{}pt", round(points)))),
                 _ => None,
             }
         };
@@ -557,7 +559,7 @@ fn text_style(computed: &Computed, parent: Option<&Computed>, native: &mut Nativ
             .collect();
 
         if !parts.is_empty() {
-            native.set("textDecoration", json!(parts.join(" ")));
+            native.set("textDecoration", Value::String(parts.join(" ")));
         }
     }
 }
@@ -654,7 +656,17 @@ pub(crate) fn node(kind: &str, properties: Map<String, Value>, children: Vec<Val
     });
     let (properties, children) =
         if built { (properties, children) } else { (Map::new(), Vec::new()) };
-    // Built by moving the parts: `json!` would copy every descendant at every level.
+
+    native_node(kind, properties, children)
+}
+
+/// A native node built from its parts without charging the node budget. The parts are moved in:
+/// `json!` would copy every descendant at every level.
+pub(crate) fn native_node(
+    kind: &str,
+    properties: Map<String, Value>,
+    children: Vec<Value>,
+) -> Value {
     let mut value = Map::new();
 
     value.insert("type".to_owned(), Value::String(kind.to_owned()));
@@ -677,7 +689,8 @@ fn with_style(style: Map<String, Value>) -> Map<String, Value> {
 pub struct Context<'a> {
     pub elements: &'a [Element],
     pub computed: &'a [Computed],
-    pub images: &'a HashMap<String, String>,
+    /// Attached images by name, borrowed from the request.
+    pub images: &'a HashMap<&'a str, &'a str>,
     pub image_references: &'a HashMap<String, String>,
     pub diagnostics: &'a mut Diagnostics,
     pub root_size: f32,
@@ -696,7 +709,8 @@ pub struct Context<'a> {
     pub labels: HashMap<&'a str, String>,
     pub anchor_ids: HashMap<&'a str, usize>,
     pub placed_floats: HashSet<usize>,
-    pub svg_pixels_remaining: u32,
+    /// The document's inline SVGs, each rasterised once.
+    pub svg_rasters: crate::svg::Rasters<'a>,
     /// For each element, how many of its earlier siblings are list items; counted when the
     /// first list item is numbered.
     pub list_items_before: OnceCell<Vec<usize>>,
@@ -877,6 +891,32 @@ fn unescape(text: &str) -> String {
     }
 
     out
+}
+
+/// A child of an element, or the text its `::before` or `::after` generates, borrowed from the
+/// parsed document so building reads it without copying the element's children.
+#[derive(Clone, Copy)]
+enum Part<'a> {
+    Element(usize),
+    Text(&'a str),
+}
+
+/// The children of element `index` between the text its `::before` and `::after` generate.
+fn parts<'a>(
+    elements: &'a [Element],
+    before: &'a [Option<String>],
+    after: &'a [Option<String>],
+    index: usize,
+) -> impl Iterator<Item = Part<'a>> + use<'a> {
+    let generated = |text: &'a Option<String>| text.as_deref().map(Part::Text);
+
+    generated(&before[index])
+        .into_iter()
+        .chain(elements[index].children.iter().map(|child| match child {
+            Child::Element(child) => Part::Element(*child),
+            Child::Text(text) => Part::Text(text),
+        }))
+        .chain(generated(&after[index]))
 }
 
 /// A piece of inline content while a run is collected.
@@ -1072,7 +1112,7 @@ pub fn discard_quirky_top_margins(
     }
 }
 
-impl Context<'_> {
+impl<'a> Context<'a> {
     fn style_of(&self, index: usize) -> &Computed {
         &self.computed[index]
     }
@@ -1260,27 +1300,17 @@ impl Context<'_> {
         let mut output = Vec::new();
         let mut run: Vec<Inline> = Vec::new();
         let mut pending_break = false;
-        let mut children = self.elements[index].children.clone();
-
-        if let Some(text) = &self.before[index] {
-            children.insert(0, Child::Text(text.clone()));
-        }
-
-        if let Some(text) = &self.after[index] {
-            children.push(Child::Text(text.clone()));
-        }
-
         let clears_floats =
             self.clears_floats[index] || self.style_of(index).display() == "flow-root";
-        let mut children = children.into_iter().peekable();
+        let mut children = parts(self.elements, self.before, self.after, index).peekable();
         while let Some(child) = children.next() {
             // Past the node budget the document is refused; what follows is not built.
             if nodes_spent() {
                 break;
             }
             match child {
-                Child::Text(text) => run.push(Inline::Text(text)),
-                Child::Element(child) => {
+                Part::Text(text) => run.push(Inline::Text(text.to_owned())),
+                Part::Element(child) => {
                     let display = self.style_of(child).display().to_owned();
                     let absolute = self.style_of(child).get("position") == Some("absolute");
 
@@ -1294,11 +1324,11 @@ impl Context<'_> {
                     if clears_floats
                         && matches!(self.style_of(child).get("float"), Some("left" | "right"))
                     {
-                        while matches!(children.peek(), Some(Child::Text(text)) if text.chars().all(is_collapsible_space))
+                        while matches!(children.peek(), Some(Part::Text(text)) if text.chars().all(is_collapsible_space))
                         {
                             children.next();
                         }
-                        if let Some(Child::Element(second)) = children.peek()
+                        if let Some(Part::Element(second)) = children.peek()
                             && let Some([left, right]) = self.opposing_float_pair(child, *second)
                             && let (Some((mut left_block, _)), Some((mut right_block, _))) =
                                 (self.block(left), self.block(right))
@@ -1334,10 +1364,10 @@ impl Context<'_> {
                         && matches!(self.style_of(child).get("float"), Some("left" | "right"))
                         && run.iter().all(|item| matches!(item, Inline::Text(text) if text.chars().all(is_collapsible_space)))
                     {
-                        while matches!(children.peek(), Some(Child::Text(text)) if text.chars().all(is_collapsible_space)) {
+                        while matches!(children.peek(), Some(Part::Text(text)) if text.chars().all(is_collapsible_space)) {
                             children.next();
                         }
-                        if let Some(Child::Element(next)) = children.peek()
+                        if let Some(Part::Element(next)) = children.peek()
                             && let Some(mut wrapped) = self.floating_paragraph(child, *next)
                         {
                             children.next();
@@ -1554,7 +1584,7 @@ impl Context<'_> {
         if let Some(color) =
             computed.get("background-color").filter(|color| *color != "transparent")
         {
-            native.set("backgroundColor", json!(color_of(color, computed)));
+            native.set("backgroundColor", Value::String(color_of(color, computed)));
         }
 
         let mut style = native.style;
@@ -1566,20 +1596,11 @@ impl Context<'_> {
         self.check_family(index);
 
         let mut children = Vec::new();
-        let mut own = self.elements[index].children.clone();
 
-        if let Some(text) = &self.before[index] {
-            own.insert(0, Child::Text(text.clone()));
-        }
-
-        if let Some(text) = &self.after[index] {
-            own.push(Child::Text(text.clone()));
-        }
-
-        for child in own {
+        for child in parts(self.elements, self.before, self.after, index) {
             match child {
-                Child::Element(child) if self.is_running(child) => {}
-                Child::Element(child)
+                Part::Element(child) if self.is_running(child) => {}
+                Part::Element(child)
                     if self.elements[child].is_image()
                         && self.style_of(child).display() != "none" =>
                 {
@@ -1587,14 +1608,14 @@ impl Context<'_> {
                         children.push(Inline::Image(image));
                     }
                 }
-                Child::Text(text) => children.push(Inline::Text(self.transform(index, &text))),
-                Child::Element(child) if self.elements[child].name == "br" => {
+                Part::Text(text) => children.push(Inline::Text(self.transform(index, text))),
+                Part::Element(child) if self.elements[child].name == "br" => {
                     children.push(Inline::Break)
                 }
-                Child::Element(child) if self.style_of(child).display() != "none" => {
+                Part::Element(child) if self.style_of(child).display() != "none" => {
                     children.push(self.inline(child))
                 }
-                Child::Element(_) => {}
+                Part::Element(_) => {}
             }
         }
 
@@ -1682,7 +1703,7 @@ impl Context<'_> {
                 let template = flat.replace(PAGE, "{pageNumber}").replace(PAGES, "{totalPages}");
                 let mut properties = Map::new();
 
-                properties.insert("pageNumberText".into(), json!(template));
+                properties.insert("pageNumberText".into(), Value::String(template));
                 output.push(node("text", properties, Vec::new()));
             } else {
                 output.push(node("text", Map::new(), children));
@@ -1721,7 +1742,7 @@ impl Context<'_> {
                     collapse(&self.transform(parent, &text), last_space)
                 };
 
-                (!text.is_empty()).then(|| json!(text))
+                (!text.is_empty()).then_some(Value::String(text))
             }
             Inline::Span { style, href, lang, children: items, source } => {
                 let children: Vec<Value> = items
@@ -1735,10 +1756,10 @@ impl Context<'_> {
 
                 let mut properties = with_style(style);
                 if let Some(href) = href {
-                    properties.insert("href".into(), json!(href));
+                    properties.insert("href".into(), Value::String(href));
                 }
                 if let Some(lang) = lang {
-                    properties.insert("lang".into(), json!(lang));
+                    properties.insert("lang".into(), Value::String(lang));
                 }
 
                 let mut span = node("text", properties, children);
@@ -1750,12 +1771,12 @@ impl Context<'_> {
     }
 
     fn image(&mut self, index: usize) -> Option<Value> {
-        let element = &self.elements[index];
+        let element: &'a Element = &self.elements[index];
         let svg = if let Some(markup) = &element.svg {
             let rendered = markup
                 .as_deref()
                 .map_err(|reason| *reason)
-                .and_then(|value| crate::svg::rasterize(value, &mut self.svg_pixels_remaining));
+                .and_then(|value| self.svg_rasters.place(value));
             match rendered {
                 Ok(image) => Some(image),
                 Err(message) => {
@@ -1770,13 +1791,21 @@ impl Context<'_> {
         } else {
             None
         };
-        let source = element.attribute("src").unwrap_or_default().to_owned();
-        let data = if let Some((png, _, _)) = &svg {
-            Some(png.clone())
+        let source = element.attribute("src").unwrap_or_default();
+        // The image data is copied into the tree once: a rasterised SVG is moved in.
+        let (png, svg_size) = match svg {
+            Some((png, width, height)) => (Some(png), Some((width, height))),
+            None => (None, None),
+        };
+        let data = if png.is_some() {
+            png
         } else if let Some((_, data)) = source.split_once(";base64,") {
             Some(data.to_owned())
         } else {
-            self.images.get(&source).or_else(|| self.image_references.get(&source)).cloned()
+            self.images
+                .get(source)
+                .map(|data| (*data).to_owned())
+                .or_else(|| self.image_references.get(source).cloned())
         };
         if data.as_deref() == Some("") {
             return None;
@@ -1785,7 +1814,7 @@ impl Context<'_> {
         let Some(data) = data else {
             self.diagnostics.error(
                 "missing_resource",
-                format!("the image {} is not attached", shorten(&source)),
+                format!("the image {} is not attached", shorten(source)),
                 "Attach it under images with the same name, or use a data: URL.",
             );
 
@@ -1798,8 +1827,7 @@ impl Context<'_> {
         for (attribute, key) in [("width", "width"), ("height", "height")] {
             if !style.contains_key(key)
                 && let Some(points) = image_attribute_length(element, attribute).or_else(|| {
-                    svg.as_ref()
-                        .map(|(_, width, height)| if key == "width" { *width } else { *height })
+                    svg_size.map(|(width, height)| if key == "width" { width } else { height })
                 })
             {
                 style.insert(key.into(), json!(round(points)));
@@ -1810,7 +1838,7 @@ impl Context<'_> {
 
         let mut properties = with_style(style);
 
-        properties.insert("src".into(), json!(data));
+        properties.insert("src".into(), Value::String(data));
         let anchor = std::iter::successors(element.parent, |&parent| self.elements[parent].parent)
             .map(|parent| &self.elements[parent])
             .find(|parent| parent.name == "a");
@@ -1820,7 +1848,7 @@ impl Context<'_> {
             properties.insert("href".into(), json!(href));
         }
 
-        let alt = if svg.is_some() {
+        let alt = if svg_size.is_some() {
             if element.attribute("aria-hidden") == Some("true") {
                 Some("")
             } else {
@@ -1900,27 +1928,37 @@ impl Context<'_> {
         };
         style.entry("width").or_insert(json!(width));
         style.entry("height").or_insert(json!(height));
-        let mut properties = json!({
-            "name": name, "label": label, "kind": kind, "style": style,
-            "readOnly": attr("readonly").is_some() || attr("disabled").is_some(),
-            "required": attr("required").is_some(),
-        });
+        let mut properties = Map::new();
+        properties.insert("name".into(), Value::from(name));
+        properties.insert("label".into(), Value::from(label));
+        properties.insert("kind".into(), Value::from(kind));
+        properties.insert("style".into(), Value::Object(style));
+        properties.insert(
+            "readOnly".into(),
+            Value::Bool(attr("readonly").is_some() || attr("disabled").is_some()),
+        );
+        properties.insert("required".into(), Value::Bool(attr("required").is_some()));
         if let Some(order) =
             attr("tabindex").and_then(|value| value.parse::<u16>().ok()).filter(|order| *order > 0)
         {
-            properties["tabIndex"] = json!(order);
+            properties.insert("tabIndex".into(), json!(order));
         }
         match kind {
-            "text" => properties["value"] = json!(attr("value").unwrap_or("")),
-            "multiline" => properties["value"] = json!(element_text(self.elements, index)),
+            "text" => {
+                properties.insert("value".into(), Value::from(attr("value").unwrap_or("")));
+            }
+            "multiline" => {
+                properties
+                    .insert("value".into(), Value::String(element_text(self.elements, index)));
+            }
             "checkbox" | "radio" => {
-                properties["value"] = json!(attr("checked").is_some());
+                properties.insert("value".into(), Value::Bool(attr("checked").is_some()));
                 if kind == "radio" {
-                    properties["option"] = json!(attr("value").unwrap_or("on"));
+                    properties.insert("option".into(), Value::from(attr("value").unwrap_or("on")));
                     if let Some(option_label) =
                         explicit_label.filter(|option| *option != label).or(linked_label)
                     {
-                        properties["optionLabel"] = json!(option_label);
+                        properties.insert("optionLabel".into(), Value::from(option_label));
                     }
                 }
             }
@@ -1945,22 +1983,23 @@ impl Context<'_> {
                     }
                 }
                 if attr("multiple").is_some() {
-                    properties["multiple"] = json!(true);
-                    properties["value"] = json!(selected);
-                } else if let Some(value) =
-                    selected.last().cloned().map(Value::String).or_else(|| {
-                        (kind == "dropdown")
-                            .then(|| options.first().map(|option| option["value"].clone()))
-                            .flatten()
-                    })
-                {
-                    properties["value"] = value;
+                    properties.insert("multiple".into(), Value::Bool(true));
+                    properties.insert(
+                        "value".into(),
+                        Value::Array(selected.into_iter().map(Value::String).collect()),
+                    );
+                } else if let Some(value) = selected.pop().map(Value::String).or_else(|| {
+                    (kind == "dropdown")
+                        .then(|| options.first().map(|option| option["value"].clone()))
+                        .flatten()
+                }) {
+                    properties.insert("value".into(), value);
                 }
-                properties["options"] = json!(options);
+                properties.insert("options".into(), Value::Array(options));
             }
             _ => {}
         }
-        node("field", properties.as_object().expect("field properties").clone(), Vec::new())
+        node("field", properties, Vec::new())
     }
 
     pub fn block(&mut self, index: usize) -> Option<(Value, bool)> {
@@ -2075,7 +2114,10 @@ impl Context<'_> {
                     _ => 0.0,
                 };
 
-                style.insert("gap".into(), json!(format!("{} {}", points(row), points(column))));
+                style.insert(
+                    "gap".into(),
+                    Value::String(format!("{} {}", points(row), points(column))),
+                );
             }
         } else {
             style.insert("display".into(), json!("block"));
@@ -2214,7 +2256,7 @@ impl Context<'_> {
         let basis = if basis == "0pt" { "0".to_owned() } else { basis };
 
         if (grow, shrink, basis.as_str()) != ("0", "1", "auto") {
-            style.insert("flex".into(), json!(format!("{grow} {shrink} {basis}")));
+            style.insert("flex".into(), Value::String(format!("{grow} {shrink} {basis}")));
         }
 
         if let Some(value) = computed.get("align-self") {
@@ -2299,7 +2341,7 @@ impl Context<'_> {
             if computed.get("list-style-position") == Some("inside") {
                 body.insert(
                     0,
-                    node("text", with_style(Map::new()), vec![json!(format!("{marker} "))]),
+                    node("text", with_style(Map::new()), vec![Value::String(format!("{marker} "))]),
                 );
             } else {
                 // The marker sits outside the item, right-aligned, a space before the content.
@@ -2337,15 +2379,15 @@ impl Context<'_> {
                         "circle" => {
                             label.insert(
                                 "borderWidth".into(),
-                                json!(format!("{} solid {color}", round(size * 0.06))),
+                                Value::String(format!("{} solid {color}", round(size * 0.06))),
                             );
                             label.insert("borderRadius".into(), json!(diameter / 2.0));
                         }
                         "square" => {
-                            label.insert("backgroundColor".into(), json!(color));
+                            label.insert("backgroundColor".into(), Value::String(color));
                         }
                         _ => {
-                            label.insert("backgroundColor".into(), json!(color));
+                            label.insert("backgroundColor".into(), Value::String(color));
                             label.insert("borderRadius".into(), json!(diameter / 2.0));
                         }
                     }
@@ -2362,7 +2404,7 @@ impl Context<'_> {
                     label.insert("textAlign".into(), json!("right"));
                     properties = with_style(label);
                     properties.insert("role".into(), json!("label"));
-                    children.push(node("text", properties, vec![json!(marker)]));
+                    children.push(node("text", properties, vec![Value::String(marker)]));
                 }
             }
         }
@@ -2424,30 +2466,30 @@ impl Context<'_> {
         }
 
         let columns = tracks.len().max(1);
-        let rows: Vec<Value> = items
-            .chunks(columns)
-            .map(|items| {
-                let cells: Vec<Value> = items
-                    .iter()
-                    .zip(&tracks)
-                    .map(|(item, track)| {
-                        let mut item = item.clone();
+        let mut items = items.into_iter().peekable();
+        let mut rows: Vec<Value> = Vec::new();
 
-                        set_style(&mut item, track.clone());
-                        item
-                    })
-                    .collect();
-                let mut row = Map::new();
+        // The items are moved into their rows, `columns` at a time.
+        while items.peek().is_some() {
+            let cells: Vec<Value> = items
+                .by_ref()
+                .take(columns)
+                .zip(&tracks)
+                .map(|(mut item, track)| {
+                    set_style(&mut item, track.clone());
+                    item
+                })
+                .collect();
+            let mut row = Map::new();
 
-                row.insert("flexDirection".into(), json!("row"));
+            row.insert("flexDirection".into(), json!("row"));
 
-                if column_gap > 0.0 {
-                    row.insert("gap".into(), json!(format!("0 {column_gap}")));
-                }
+            if column_gap > 0.0 {
+                row.insert("gap".into(), Value::String(format!("0 {column_gap}")));
+            }
 
-                node("view", with_style(row), cells)
-            })
-            .collect();
+            rows.push(node("view", with_style(row), cells));
+        }
 
         Some(node("view", with_style(style), rows))
     }
@@ -2563,8 +2605,8 @@ impl Context<'_> {
                 .zip(&width_hints)
                 .zip(&weights)
                 .map(|((width, hint), weight)| match width.or(*hint) {
-                    Some(Length::Points(points)) => json!(format!("{}pt", round(points))),
-                    Some(Length::Percent(percent)) => json!(format!("{percent}%")),
+                    Some(Length::Points(points)) => Value::String(format!("{}pt", round(points))),
+                    Some(Length::Percent(percent)) => Value::String(format!("{percent}%")),
                     Some(Length::Auto) | None => json!(round(*weight)),
                 })
                 .collect::<Vec<_>>()
@@ -2574,7 +2616,7 @@ impl Context<'_> {
             .zip(width_hints)
             .map(|(css, hint)| match css.or(hint) {
                 Some(Length::Points(points)) => Some(json!(round(points))),
-                Some(Length::Percent(percent)) => Some(json!(format!("{percent}%"))),
+                Some(Length::Percent(percent)) => Some(Value::String(format!("{percent}%"))),
                 Some(Length::Auto) | None => None,
             })
             .collect();
@@ -2614,7 +2656,7 @@ impl Context<'_> {
             row_style.insert("flexDirection".into(), json!("row"));
 
             if spacing > 0.0 && grid.is_none() {
-                row_style.insert("gap".into(), json!(format!("0 {spacing}")));
+                row_style.insert("gap".into(), Value::String(format!("0 {spacing}")));
                 row_style.insert("paddingHorizontal".into(), json!(spacing));
                 row_style.insert("marginTop".into(), json!(spacing));
             }
@@ -2656,7 +2698,7 @@ impl Context<'_> {
                     let weight: f32 =
                         (column..(column + spans).min(columns)).map(|column| weights[column]).sum();
 
-                    size.insert("flex".into(), json!(format!("{} 1 0", round(weight))));
+                    size.insert("flex".into(), Value::String(format!("{} 1 0", round(weight))));
                 }
 
                 set_style(&mut value, size);
@@ -2690,7 +2732,7 @@ impl Context<'_> {
                     }
                     let mut properties = with_style(group);
                     properties.insert("wrap".into(), json!(false));
-                    properties.insert("tableColumns".into(), json!(tracks));
+                    properties.insert("tableColumns".into(), Value::Array(tracks.clone()));
                     if *header {
                         properties.insert("fixed".into(), json!(true));
                     }
@@ -2798,10 +2840,14 @@ impl Context<'_> {
             set_property(&mut value, "columnSpan", json!(column_span));
         }
         if let Some(id) = header_id {
-            set_property(&mut value, "tableHeaderId", json!(id));
+            set_property(&mut value, "tableHeaderId", Value::String(id));
         }
         if let Some(headers) = headers {
-            set_property(&mut value, "headers", json!(headers));
+            set_property(
+                &mut value,
+                "headers",
+                Value::Array(headers.into_iter().map(Value::String).collect()),
+            );
         }
 
         self.mark(cell, &mut value);
@@ -2884,13 +2930,21 @@ fn line_height(computed: &Computed) -> f32 {
 /// A cell whose content is aligned in its height: a view with the cell's box around the content.
 fn middle(cell: Value, align: &str) -> Value {
     let mut cell = cell;
-    let style =
-        cell["properties"].get("style").and_then(Value::as_object).cloned().unwrap_or_default();
 
     if cell["type"] == "text" {
+        // The style is taken out, not copied, and its text half put back in its place.
+        let style = match cell["properties"].get_mut("style").map(Value::take) {
+            Some(Value::Object(style)) => style,
+            _ => Map::new(),
+        };
         let (outer, inner): (Map<String, Value>, Map<String, Value>) =
             style.into_iter().partition(|(key, _)| is_box_key(key));
+        // The rest of the cell is copied on purpose: copying it measured a lower peak than
+        // moving it, which measured 13 % more peak memory on a 500-row table
+        // (`html-invoice-500` in bench/perf).
         let mut text = cell.clone();
+
+        drop(cell);
 
         text["properties"]["style"] = Value::Object(inner);
 
@@ -3033,11 +3087,11 @@ fn grid_tracks(value: &str) -> Vec<Map<String, Value>> {
         if let Some(fraction) =
             token.strip_suffix("fr").and_then(|number| number.parse::<f32>().ok())
         {
-            style.insert("flex".into(), json!(format!("{fraction} 1 0")));
+            style.insert("flex".into(), Value::String(format!("{fraction} 1 0")));
         } else if let Some(Length::Points(points)) = css::length(&token, 12.0, 12.0) {
             style.insert("width".into(), json!(round(points)));
         } else if let Some(Length::Percent(percent)) = css::length(&token, 12.0, 12.0) {
-            style.insert("width".into(), json!(format!("{percent}%")));
+            style.insert("width".into(), Value::String(format!("{percent}%")));
         } else {
             style.insert("flex".into(), json!("1 1 0"));
         }
@@ -3106,7 +3160,7 @@ fn adds_nothing(node: &Value) -> bool {
 /// a wrapper at every level could pass the renderer's 32-level nesting limit on deeply nested
 /// HTML. It stays when it places the node: around an absolutely positioned node, or a percentage
 /// height or offset, which resolves against the wrapper's auto height.
-fn unwrap_plain_wrapper(value: Value) -> Value {
+fn unwrap_plain_wrapper(mut value: Value) -> Value {
     let plain = value["type"] == "view"
         && value["properties"].as_object().is_some_and(|properties| {
             properties.len() == 1
@@ -3121,7 +3175,15 @@ fn unwrap_plain_wrapper(value: Value) -> Value {
             .iter()
             .any(|key| style[*key].as_str().is_some_and(|value| value.ends_with('%')));
 
-    if plain && child["type"] == "text" && !placed { child.clone() } else { value }
+    if plain && child["type"] == "text" && !placed {
+        // The lone child is moved out of the wrapper.
+        match value["children"].take() {
+            Value::Array(mut children) => children.pop().unwrap_or_default(),
+            _ => Value::Null,
+        }
+    } else {
+        value
+    }
 }
 
 fn valid_id(id: &str) -> bool {
@@ -3249,18 +3311,25 @@ fn flatten_images(items: Vec<Inline>) -> Vec<Inline> {
 
 /// The text of a run's nodes, without their styles.
 fn flatten(children: &[Value]) -> String {
-    children
-        .iter()
-        .map(|child| match child {
-            Value::String(text) => text.clone(),
-            Value::Object(object) => object
-                .get("children")
-                .and_then(Value::as_array)
-                .map(|inner| flatten(inner))
-                .unwrap_or_default(),
-            _ => String::new(),
-        })
-        .collect()
+    let mut text = String::new();
+
+    flatten_into(children, &mut text);
+    text
+}
+
+/// Appends the text of a run's nodes to `text`, without copying each piece first.
+fn flatten_into(children: &[Value], text: &mut String) {
+    for child in children {
+        match child {
+            Value::String(piece) => text.push_str(piece),
+            Value::Object(object) => {
+                if let Some(inner) = object.get("children").and_then(Value::as_array) {
+                    flatten_into(inner, text);
+                }
+            }
+            _ => {}
+        }
+    }
 }
 
 fn has_visible_text(value: &Value) -> bool {
@@ -3276,8 +3345,25 @@ fn has_visible_text(value: &Value) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{Computed, list_items_before, list_items_before_quadratic};
+    use serde_json::{Map, Value};
+
+    use super::{Computed, list_items_before, list_items_before_quadratic, node};
     use crate::dom::{MAXIMUM_ELEMENTS, parse};
+
+    #[test]
+    fn node_preserves_key_order() {
+        let mut properties = Map::new();
+
+        properties.insert("role".into(), Value::from("paragraph"));
+        properties.insert("id".into(), Value::from("first"));
+
+        let built = node("text", properties, vec![Value::from("Hello")]);
+
+        assert_eq!(
+            serde_json::to_string(&built).expect("serialises"),
+            r#"{"type":"text","properties":{"role":"paragraph","id":"first"},"children":["Hello"]}"#
+        );
+    }
 
     #[test]
     fn list_item_counts_match_the_quadratic_count() {

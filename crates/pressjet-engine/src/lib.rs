@@ -20,6 +20,7 @@
 
 mod acroform;
 mod barcode;
+mod cache_scope;
 mod dates;
 mod encrypt;
 #[cfg(test)]
@@ -58,7 +59,10 @@ pub use form_flatten::flatten_form;
 pub use images::ImageAssets;
 pub use inspect::{FontSource, FontUse, HtmlNode, HtmlSources, InspectOptions, Inspected};
 pub use job::{check_and_generate, generate_request, inspect, run};
-pub use layout::{check_layout, generate, generate_with_images, generate_with_resources};
+pub use layout::{
+    check_layout, generate, generate_with_images, generate_with_images_owned,
+    generate_with_resources,
+};
 pub use limits::Limits;
 pub use merge::{merge_documents, merge_pdf_slices};
 pub use operation::Operation;
@@ -77,6 +81,8 @@ pub use template::{expand_template, template_text_fields, validate_template};
 /// The version of the request body format this engine reads (the `version` field).
 pub const PROTOCOL_VERSION: u32 = 1;
 
+/// Keeps the process-wide caches of one caller apart from those of another.
+pub use cache_scope::with_cache_scope;
 /// The font families every document may name in `fontFamily`: the embedded ones, then those
 /// installed with [`install_fonts`]. A request may add its own with `fonts`.
 pub use fonts::{FontCatalog, font_families, install_fonts};

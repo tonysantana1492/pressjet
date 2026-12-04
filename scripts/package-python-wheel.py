@@ -1,17 +1,26 @@
-"""Add the verified static release executable to an otherwise universal SDK wheel."""
+"""Add a verified release executable to an otherwise universal SDK wheel.
+
+    package-python-wheel.py <universal wheel> <x86_64|aarch64> <gnu|musl> <executable> <output dir>
+
+The glibc build (gnu, glibc 2.28 and later) makes a manylinux_2_28 wheel; the static build (musl)
+a musllinux_1_2 wheel. Each binary gets exactly one platform tag, so pip on glibc picks the glibc
+build and pip on musl the static one.
+"""
 import shutil
 import subprocess
 import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-wheel, architecture, executable, output = sys.argv[1:]
+wheel, architecture, libc, executable, output = sys.argv[1:]
 wheel = Path(wheel).resolve()
 output = Path(output).resolve()
 root = Path(__file__).resolve().parents[1]
 
-if architecture not in {"x86_64", "aarch64"} or not wheel.name.endswith("-py3-none-any.whl"):
-    sys.exit("Expected a universal Pressjet wheel and an x86_64 or aarch64 release binary")
+if (architecture not in {"x86_64", "aarch64"} or libc not in {"gnu", "musl"}
+        or not wheel.name.endswith("-py3-none-any.whl")):
+    sys.exit("Expected a universal Pressjet wheel and an x86_64 or aarch64, gnu or musl release binary")
+platform = f"manylinux_2_28_{architecture}" if libc == "gnu" else f"musllinux_1_2_{architecture}"
 
 with TemporaryDirectory() as tmp:
     subprocess.run([sys.executable, "-m", "wheel", "unpack", "--dest", tmp, wheel], check=True)
@@ -49,7 +58,6 @@ with TemporaryDirectory() as tmp:
 
     wheel_info = info / "WHEEL"
     wheel_info.write_text(wheel_info.read_text().replace(
-        "Tag: py3-none-any",
-        f"Tag: py3-none-manylinux_2_17_{architecture}\nTag: py3-none-musllinux_1_2_{architecture}",
+        "Tag: py3-none-any", f"Tag: py3-none-{platform}",
     ).replace("Root-Is-Purelib: true", "Root-Is-Purelib: false"))
     subprocess.run([sys.executable, "-m", "wheel", "pack", "--dest-dir", output, package], check=True)

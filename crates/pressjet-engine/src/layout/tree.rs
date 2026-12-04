@@ -4,8 +4,10 @@
 //! and strings, a depth and node budget, and a document that contains pages and nothing else. A
 //! refusal names the failing place as a JSON Pointer into the layout.
 
-use std::cell::{OnceCell, RefCell};
+use std::borrow::Cow;
+use std::cell::{OnceCell, Ref, RefCell};
 use std::collections::{HashMap, VecDeque};
+use std::hash::BuildHasher;
 use std::num::NonZeroU32;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -17,6 +19,7 @@ use serde_json::{Map, Value};
 use crate::barcode::{Format, Spec, Symbol, encode};
 use crate::fonts::{Family, fonts};
 use crate::images::{ImageAssets, Picture, PixelBudget, decode_base64};
+use crate::layout::engine::ChildScan;
 use crate::layout::style::{BOTTOM, Color, Container, DEFAULT_FONT_SIZE, Length, Style, TextAlign};
 use crate::layout::text::{Line, Shaped, Span};
 use crate::limits::Limits;
@@ -196,6 +199,27 @@ impl Barcode {
     }
 }
 
+/// What a barcode's measured size depends on.
+fn symbol_extent(symbol: &Symbol) -> (u32, u32, u32, u32, bool) {
+    (symbol.columns, symbol.rows, symbol.row_height, symbol.quiet, symbol.linear)
+}
+
+/// A page-number template with the page and the total filled in.
+fn fill_page_numbers(template: &str, page_number: usize, total_pages: usize) -> String {
+    template
+        .replace("{pageNumber}", &page_number.to_string())
+        .replace("{totalPages}", &total_pages.to_string())
+}
+
+/// What filling in the final page numbers did to a page.
+#[derive(Default)]
+pub(super) struct Renumbered {
+    /// A page-number text or numbered code was filled in.
+    pub filled: bool,
+    /// A numbered node may now take a different size, so the page has to be laid out again.
+    pub resized: bool,
+}
+
 /// Where layout placed a node, relative to its parent's border box.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Frame {
@@ -215,11 +239,12 @@ impl Frame {
     }
 }
 
-/// Lines broken at one width, with the size they take.
+/// Lines broken at one width, with the size they take. The lines are shared with every node
+/// that shows them; nothing edits them in place.
 struct Broken {
     width: u32,
     align: TextAlign,
-    lines: Vec<Line>,
+    lines: Rc<[Line]>,
     natural_width: f32,
     natural_height: f32,
 }
@@ -228,10 +253,31 @@ struct Broken {
 /// asked for. Shared by the copies pagination makes, so a paragraph is shaped once and broken
 /// once per width however many times a page is laid out.
 pub struct TextBlock {
-    pub spans: Vec<Span>,
+    /// The spans until the text is shaped; shaping then takes them, and [`TextBlock::spans`]
+    /// reads them from there, so they are kept once.
+    unshaped: RefCell<Vec<Span>>,
     shaped: OnceCell<Shaped>,
     broken: RefCell<Vec<Broken>>,
     float: Option<super::text::FloatExclusion>,
+}
+
+/// The spans of a text block, wherever the block keeps them. Shaping the block while this is
+/// held copies the spans instead of taking them, so they are then kept twice until the block is
+/// dropped; read the spans and let go.
+pub enum Spans<'a> {
+    Unshaped(Ref<'a, Vec<Span>>),
+    Shaped(&'a [Span]),
+}
+
+impl std::ops::Deref for Spans<'_> {
+    type Target = [Span];
+
+    fn deref(&self) -> &[Span] {
+        match self {
+            Spans::Unshaped(spans) => spans,
+            Spans::Shaped(spans) => spans,
+        }
+    }
 }
 
 impl TextBlock {
@@ -240,11 +286,31 @@ impl TextBlock {
     }
 
     fn with_float(spans: Vec<Span>, float: Option<super::text::FloatExclusion>) -> Self {
-        Self { spans, shaped: OnceCell::new(), broken: RefCell::new(Vec::new()), float }
+        Self {
+            unshaped: RefCell::new(spans),
+            shaped: OnceCell::new(),
+            broken: RefCell::new(Vec::new()),
+            float,
+        }
     }
 
     pub fn shaped(&self) -> &Shaped {
-        self.shaped.get_or_init(|| Shaped::new(self.spans.clone()))
+        self.shaped.get_or_init(|| {
+            let spans = match self.unshaped.try_borrow_mut() {
+                Ok(mut spans) => std::mem::take(&mut *spans),
+                // A reader still holds the spans: shape a copy and leave theirs in place.
+                Err(_) => self.unshaped.borrow().clone(),
+            };
+
+            Shaped::new(spans)
+        })
+    }
+
+    pub fn spans(&self) -> Spans<'_> {
+        match self.shaped.get() {
+            Some(shaped) => Spans::Shaped(&shaped.spans),
+            None => Spans::Unshaped(self.unshaped.borrow()),
+        }
     }
 
     /// Runs `read` on the lines at this width, breaking them the first time.
@@ -254,11 +320,12 @@ impl TextBlock {
         let found = broken.iter().position(|entry| entry.width == key && entry.align == align);
 
         let index = found.unwrap_or_else(|| {
-            let lines = if self.float.is_some() {
+            let lines: Rc<[Line]> = if self.float.is_some() {
                 self.shaped().lines_with_float(width, align, self.float)
             } else {
                 self.shaped().lines(width, align)
-            };
+            }
+            .into();
             let natural_width = lines
                 .iter()
                 .map(|line| {
@@ -282,13 +349,20 @@ impl TextBlock {
         read(&broken[index])
     }
 
-    pub fn lines(&self, width: f32, align: TextAlign) -> Vec<Line> {
+    /// The lines at this width, shared with the other nodes that show them.
+    pub fn lines(&self, width: f32, align: TextAlign) -> Rc<[Line]> {
         self.with_broken(width, align, |broken| broken.lines.clone())
     }
 
     /// The widest line and the total height at this width.
     pub fn natural_size(&self, width: f32, align: TextAlign) -> (f32, f32) {
         self.with_broken(width, align, |broken| (broken.natural_width, broken.natural_height))
+    }
+
+    /// Whether `other` takes exactly the room this text takes at every width (see
+    /// [`Shaped::breaks_like`]).
+    fn lays_out_like(&self, other: &TextBlock) -> bool {
+        self.float.is_none() && other.float.is_none() && self.shaped().breaks_like(other.shaped())
     }
 }
 
@@ -538,6 +612,8 @@ pub struct Node {
     /// The children a pass over the remaining content laid out: the first `window_end`. The rest
     /// of a long column starts more than a page below the cut and waits for a later pass.
     pub window_end: usize,
+    /// What window planning needs to know about all the children, kept as pagination moves them.
+    pub(super) child_scan: ChildScan,
     /// Whether `frame` was set by a layout of this node as it is now. A part left over by a cut
     /// has not been laid out yet.
     pub measured: bool,
@@ -554,12 +630,23 @@ pub struct Node {
     pub(super) table_grid: Option<Rc<super::table_grid::Grid>>,
     pub(super) has_table_grid: bool,
     pub frame: Frame,
-    pub lines: Vec<Line>,
+    /// Shared with the text block that broke them and with copies of the node; a node whose
+    /// lines change gets a new slice (see [`no_lines`]).
+    pub lines: Rc<[Line]>,
     /// Set on the two halves of a text split across pages: their lines are not laid out again.
     pub lines_kept: bool,
     /// The node's place among its siblings as written, which is the order they are painted in.
     /// Layout may keep them in another order (see [`out_of_flow_first`]).
     pub paint_index: usize,
+}
+
+/// The lines of a node that has none: one empty slice per thread, so nodes allocate nothing for it.
+pub(super) fn no_lines() -> Rc<[Line]> {
+    thread_local! {
+        static NONE: Rc<[Line]> = Rc::default();
+    }
+
+    NONE.with(Rc::clone)
 }
 
 impl Node {
@@ -589,14 +676,8 @@ impl Node {
         if let Some(barcode) = self.barcode.as_mut() {
             changed |= barcode.resolve(page_number, total_pages);
         } else if let Some(template) = self.page_number_text.clone() {
-            let text = template
-                .replace("{pageNumber}", &page_number.to_string())
-                .replace("{totalPages}", &total_pages.to_string());
-
-            self.text = Some(TextBlock::new(vec![span(&self.style, text, None, None, None)]));
-            self.lines.clear();
-            self.lines_kept = false;
-            changed = true;
+            changed |=
+                self.set_page_number_text(&fill_page_numbers(&template, page_number, total_pages));
         }
 
         let end =
@@ -604,6 +685,118 @@ impl Node {
 
         for child in self.children.iter_mut().take(end) {
             changed |= child.resolve_page_numbers(page_number, total_pages, windowed);
+        }
+
+        if changed {
+            self.measured = false;
+        }
+
+        changed
+    }
+
+    /// Shows `text` as the node's page-number text. Returns false, keeping the text with its
+    /// shaping and lines, when the node already shows exactly this text.
+    pub fn set_page_number_text(&mut self, text: &str) -> bool {
+        let new = span(&self.style, text.to_owned(), None, None, None);
+        let shown =
+            self.text.as_ref().is_some_and(|block| *block.spans() == *std::slice::from_ref(&new));
+
+        // The part of a split text holds only some of its lines: it is always filled in anew.
+        if shown && !self.lines_kept {
+            return false;
+        }
+
+        self.text = Some(TextBlock::new(vec![new]));
+        self.lines = no_lines();
+        self.lines_kept = false;
+
+        true
+    }
+
+    /// Fills in the final page numbers of this node and its descendants on a page already laid
+    /// out. A text that keeps its frame (it takes exactly the room its old text took, or it is
+    /// out of flow with a set width and keeps its height) is only broken into lines again; any
+    /// other change is reported as `resized`.
+    pub(super) fn renumber(
+        &mut self,
+        page_number: usize,
+        total_pages: usize,
+        renumbered: &mut Renumbered,
+    ) {
+        if !self.numbered {
+            return;
+        }
+
+        if let Some(barcode) = self.barcode.as_mut() {
+            let extent = symbol_extent(&barcode.symbol);
+
+            if barcode.resolve(page_number, total_pages) {
+                renumbered.filled = true;
+                renumbered.resized |= symbol_extent(&barcode.symbol) != extent;
+            }
+        } else if let Some(template) = self.page_number_text.clone() {
+            let previous = (!self.lines_kept).then(|| self.text.clone()).flatten();
+
+            renumbered.filled = true;
+
+            if self.set_page_number_text(&fill_page_numbers(&template, page_number, total_pages)) {
+                let current = self.text.as_ref().expect("a page-number text was just set");
+
+                // The frame stays when the new text takes the room the old one took at every
+                // width, or, for a box whose width is set, the same height at that width.
+                let keeps_frame = previous.is_some_and(|previous| {
+                    let width = super::engine::text_width(self);
+                    let height =
+                        |text: &TextBlock| text.natural_size(width, self.text_align()).1.to_bits();
+
+                    previous.lays_out_like(current)
+                        || (super::engine::out_of_flow_with_set_width(self)
+                            && height(&previous) == height(current))
+                });
+
+                if self.kind == Kind::Text && keeps_frame {
+                    super::engine::break_lines(self);
+                } else {
+                    renumbered.resized = true;
+                }
+            }
+        }
+
+        for child in &mut self.children {
+            child.renumber(page_number, total_pages, renumbered);
+        }
+    }
+}
+
+#[cfg(test)]
+impl Node {
+    /// The filling-in that replaced every page-number text, changed or not.
+    pub(super) fn resolve_page_numbers_reference(
+        &mut self,
+        page_number: usize,
+        total_pages: usize,
+    ) -> bool {
+        if !self.numbered {
+            return false;
+        }
+
+        let mut changed = false;
+
+        if let Some(barcode) = self.barcode.as_mut() {
+            changed |= barcode.resolve(page_number, total_pages);
+        } else if let Some(template) = self.page_number_text.clone() {
+            let text = template
+                .replace("{pageNumber}", &page_number.to_string())
+                .replace("{totalPages}", &total_pages.to_string());
+
+            self.text = Some(TextBlock::new(vec![span(&self.style, text, None, None, None)]));
+            self.lines = no_lines();
+            self.lines_kept = false;
+            changed = true;
+        }
+
+        for child in &mut self.children {
+            changed |= child.resolve_page_numbers_reference(page_number, total_pages);
         }
 
         if changed {
@@ -782,26 +975,57 @@ struct Builder<'a> {
     /// The ids named so far, which must be unique.
     anchors: std::collections::HashSet<String>,
     fields: super::fields::Roster,
-    paragraphs: HashMap<String, Rc<TextBlock>>,
+    /// Single-span texts by [`Builder::paragraph_key`].
+    paragraphs: HashMap<u64, Rc<TextBlock>>,
     minimum_shared_text_bytes: usize,
 }
 
 const INVALID: &str = "Invalid visual layout";
 
-impl Builder<'_> {
+impl<'a> Builder<'a> {
+    fn new(limits: &'a Limits, assets: Option<&'a ImageAssets>, with_pointers: bool) -> Self {
+        Builder {
+            limits,
+            assets,
+            budget: PixelBudget::new(limits.maximum_pixels),
+            pictures: HashMap::new(),
+            vector_segments: super::vector::MAXIMUM_SEGMENTS,
+            nodes: 0,
+            pages: 0,
+            path: Vec::new(),
+            paths: with_pointers.then(NodePaths::default),
+            structure: None,
+            ua2: false,
+            anchors: std::collections::HashSet::new(),
+            fields: super::fields::Roster::default(),
+            paragraphs: HashMap::new(),
+            minimum_shared_text_bytes: 24,
+            signed: crate::verification::current_identity(),
+        }
+    }
+
+    /// The key a shared text is filed under: a hash of it, so the cache keeps no second copy of
+    /// the text. Two texts can have one hash; [`Builder::text_block`] compares before it shares.
+    fn paragraph_key(&self, text: &str) -> u64 {
+        self.paragraphs.hasher().hash_one(text)
+    }
+
     fn text_block(&mut self, spans: Vec<Span>) -> Rc<TextBlock> {
         // Repeated pages reuse short labels as well as paragraphs. Keep the cache bounded
         // and leave rich text and page-number substitutions on their existing paths.
         if let [span] = spans.as_slice()
             && (self.minimum_shared_text_bytes..=4096).contains(&span.text.len())
         {
-            if let Some(block) = self.paragraphs.get(&span.text) {
-                // Face, size, line height, color, links and decoration all affect the result.
-                if block.spans == spans {
+            let key = self.paragraph_key(&span.text);
+
+            if let Some(block) = self.paragraphs.get(&key) {
+                // The key is only a hash, so the spans decide: the text itself, and the face,
+                // size, line height, color, links and decoration that also affect the result.
+                // A text whose hash collides with another's is laid out on its own.
+                if *block.spans() == *spans {
                     return block.clone();
                 }
             } else if self.paragraphs.len() < 256 {
-                let key = span.text.clone();
                 let block = TextBlock::new(spans);
                 self.paragraphs.insert(key, block.clone());
                 return block;
@@ -1183,6 +1407,7 @@ impl Builder<'_> {
             forced_start: false,
             children: VecDeque::new(),
             window_end: 0,
+            child_scan: ChildScan::default(),
             measured: false,
             numbered: false,
             text: None,
@@ -1195,7 +1420,7 @@ impl Builder<'_> {
             has_table_grid: table_grid.is_some(),
             table_grid,
             frame: Frame::default(),
-            lines: Vec::new(),
+            lines: no_lines(),
             lines_kept: false,
             paint_index: 0,
             style,
@@ -1316,6 +1541,7 @@ impl Builder<'_> {
                 }
 
                 out_of_flow_first(&mut node.children);
+                node.child_scan = ChildScan::of(&node.children, &node.style);
                 if node.table_grid.is_some()
                     && node.children.iter().any(|row| {
                         row.style.absolute
@@ -1573,8 +1799,20 @@ fn out_of_flow_first(children: &mut VecDeque<Node>) {
 }
 
 /// Validates the request's layout and builds the typed tree, one source page per page node.
+#[cfg(test)]
 pub fn build(
     layout: Option<&Value>,
+    limits: &Limits,
+    assets: Option<&ImageAssets>,
+) -> Result<Document, String> {
+    build_from(layout.map(Cow::Borrowed), limits, assets)
+}
+
+/// Validates the request's layout and builds the typed tree, one source page per page node. An
+/// owned layout is rewritten in place and released before this returns, so the caller holds only
+/// the tree.
+pub(crate) fn build_from(
+    layout: Option<Cow<'_, Value>>,
     limits: &Limits,
     assets: Option<&ImageAssets>,
 ) -> Result<Document, String> {
@@ -1586,37 +1824,27 @@ pub fn build_with_pointers(
     layout: Option<&Value>,
     limits: &Limits,
 ) -> Result<(Document, NodePaths), String> {
-    build_with(layout, limits, true, None)
+    build_with(layout.map(Cow::Borrowed), limits, true, None)
 }
 
 fn build_with(
-    layout: Option<&Value>,
+    layout: Option<Cow<'_, Value>>,
     limits: &Limits,
     with_pointers: bool,
     assets: Option<&ImageAssets>,
 ) -> Result<(Document, NodePaths), String> {
-    let mut builder = Builder {
-        limits,
-        assets,
-        budget: PixelBudget::new(limits.maximum_pixels),
-        pictures: HashMap::new(),
-        vector_segments: super::vector::MAXIMUM_SEGMENTS,
-        nodes: 0,
-        pages: 0,
-        path: Vec::new(),
-        paths: with_pointers.then(NodePaths::default),
-        structure: None,
-        ua2: false,
-        anchors: std::collections::HashSet::new(),
-        fields: super::fields::Roster::default(),
-        paragraphs: HashMap::new(),
-        minimum_shared_text_bytes: 24,
-        signed: crate::verification::current_identity(),
-    };
+    let mut builder = Builder::new(limits, assets, with_pointers);
     let root = layout.ok_or_else(|| format!("{INVALID}: the request has no layout"))?;
-    // Tables become views first; everything after reads them as the views they are.
-    let expanded = super::table::expand(root).map_err(|reason| format!("{INVALID}: {reason}"))?;
-    let root = expanded.as_ref().unwrap_or(root);
+    // Tables become views first; everything after reads them as the views they are. A layout
+    // handed over is rewritten in place; a borrowed one is copied only where it holds a table.
+    let root = match root {
+        Cow::Borrowed(root) => super::table::rewrite(root),
+        Cow::Owned(mut root) => {
+            super::table::rewrite_in_place(&mut root).map(|()| Cow::Owned(root))
+        }
+    }
+    .map_err(|reason| format!("{INVALID}: {reason}"))?;
+    let root: &Value = &root;
     let (_, properties, children) = builder.inspect(root, None, 0)?;
     if children.len() > 1 {
         builder.minimum_shared_text_bytes = 1;
@@ -1930,6 +2158,43 @@ mod validation_properties {
             block(1).natural_size(width as f32, TextAlign::Right);
         }
         assert_eq!(narrow, block(0).natural_size(72.0, align));
+    }
+
+    #[test]
+    fn a_block_shapes_while_its_unshaped_spans_are_held() {
+        let style = Style::default();
+        let block =
+            TextBlock::new(vec![span(&style, "Held while shaped".to_owned(), None, None, None)]);
+        let held = block.spans();
+        assert!(matches!(held, Spans::Unshaped(_)));
+
+        let shaped = block.shaped();
+        assert_eq!(&shaped.spans[..], &held[..]);
+        drop(held);
+        assert!(matches!(block.spans(), Spans::Shaped(_)));
+        assert_eq!(block.spans()[0].text, "Held while shaped");
+    }
+
+    #[test]
+    fn a_hash_collision_never_shares_another_text() {
+        let limits = Limits::default();
+        let mut builder = Builder::new(&limits, None, false);
+        let style = Style::default();
+        let spans = |text: &str| vec![span(&style, text.to_owned(), None, None, None)];
+        let wanted = spans("The paragraph this node asks for, long enough to share.");
+        let different = spans("A different paragraph that happens to hash the same.");
+
+        // Another text filed under the wanted text's key, as a collision of their hashes leaves it.
+        let other = TextBlock::new(different.clone());
+        builder.paragraphs.insert(builder.paragraph_key(&wanted[0].text), other.clone());
+
+        let block = builder.text_block(wanted.clone());
+        assert!(!Rc::ptr_eq(&block, &other));
+        assert!(*block.spans() == *wanted);
+
+        // Texts filed under their own keys are still shared.
+        let shared = builder.text_block(different.clone());
+        assert!(Rc::ptr_eq(&shared, &builder.text_block(different)));
     }
 
     #[test]

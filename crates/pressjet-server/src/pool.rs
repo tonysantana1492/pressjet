@@ -7,12 +7,15 @@
 //! only the jobs that certify a PDF (`/v1/sign`, the pilot's seal and the envelope's seal and void
 //! copy) receive the signing identity, and their worker is replaced after the job. Every envelope
 //! job receives the key ring; a worker that received the key ring and nothing more serves only
-//! later envelope jobs that also receive the key ring and nothing more.
+//! later envelope jobs that also receive the key ring and nothing more. On Linux, a worker whose
+//! resident memory grew past `PRESSJET_WORKER_RECYCLE_RSS_MIB` is replaced after its job too, so
+//! the memory its allocator keeps after a large document goes back to the system.
 //!
 //! Cached results are kept per API key: one caller can never learn, from a fast answer, that
 //! another caller rendered the same document. Envelope signing results are never cached nor
 //! shared: they carry invitation tokens and the clock of their own request.
 
+use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap};
 use std::io::{self, IoSlice};
 use std::path::PathBuf;
@@ -23,7 +26,7 @@ use std::time::{Duration, Instant};
 
 use axum::body::Bytes;
 use sha2::{Digest, Sha256};
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
 use tokio::process::{Child, ChildStdin, ChildStdout, Command};
 use tokio::sync::{AcquireError, Semaphore, SemaphorePermit, watch};
 use tokio::time::timeout_at;
@@ -60,12 +63,187 @@ fn cacheable(operation: Operation) -> bool {
     )
 }
 
-/// Whether an HTML request asks for the reference layout service instead of the native
-/// compiler, which every worker runs.
-pub fn reference_engine(body: &[u8]) -> bool {
-    serde_json::from_slice::<serde_json::Value>(body).is_ok_and(|request| {
-        request.get("engine").and_then(serde_json::Value::as_str) == Some("reference")
-    })
+/// The layout engine an HTML request names in its `engine` field.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EngineKind {
+    /// The native compiler, which every worker runs.
+    Native,
+    /// The reference layout service.
+    Reference,
+}
+
+#[cfg(test)]
+thread_local! {
+    static PROBES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// A value read and dropped. It goes through `deserialize_any` like a parsed tree does, so it
+/// meets the parser's recursion limit at the same depth and fails on the same input; skipping
+/// with `IgnoredAny` has no limit.
+struct Skip;
+
+/// The value of the `engine` key, as the string it holds or nothing.
+struct EngineValue<'a>(Option<Cow<'a, str>>);
+
+/// Accepts any JSON value; `string` says what a string leaves behind.
+macro_rules! any_value {
+    ($visitor:ident, $value:ty, $nothing:expr, $string:ident) => {
+        struct $visitor;
+
+        impl<'de> serde::de::Visitor<'de> for $visitor {
+            type Value = $value;
+
+            fn expecting(&self, formatter: &mut std::fmt::Formatter) -> std::fmt::Result {
+                formatter.write_str("any JSON value")
+            }
+
+            fn visit_bool<E>(self, _: bool) -> Result<Self::Value, E> {
+                Ok($nothing)
+            }
+
+            fn visit_i64<E>(self, _: i64) -> Result<Self::Value, E> {
+                Ok($nothing)
+            }
+
+            fn visit_u64<E>(self, _: u64) -> Result<Self::Value, E> {
+                Ok($nothing)
+            }
+
+            fn visit_f64<E>(self, _: f64) -> Result<Self::Value, E> {
+                Ok($nothing)
+            }
+
+            fn visit_unit<E>(self) -> Result<Self::Value, E> {
+                Ok($nothing)
+            }
+
+            fn visit_none<E>(self) -> Result<Self::Value, E> {
+                Ok($nothing)
+            }
+
+            fn visit_seq<A: serde::de::SeqAccess<'de>>(
+                self,
+                mut seq: A,
+            ) -> Result<Self::Value, A::Error> {
+                while seq.next_element::<Skip>()?.is_some() {}
+                Ok($nothing)
+            }
+
+            fn visit_map<A: serde::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<Self::Value, A::Error> {
+                while map.next_entry::<serde::de::IgnoredAny, Skip>()?.is_some() {}
+                Ok($nothing)
+            }
+
+            $string!();
+        }
+    };
+}
+
+macro_rules! skip_strings {
+    () => {
+        fn visit_str<E>(self, _: &str) -> Result<Self::Value, E> {
+            Ok(Skip)
+        }
+    };
+}
+
+macro_rules! keep_strings {
+    () => {
+        fn visit_borrowed_str<E>(self, value: &'de str) -> Result<Self::Value, E> {
+            Ok(EngineValue(Some(Cow::Borrowed(value))))
+        }
+
+        fn visit_str<E>(self, value: &str) -> Result<Self::Value, E> {
+            Ok(EngineValue(Some(Cow::Owned(value.to_owned()))))
+        }
+    };
+}
+
+any_value!(SkipVisit, Skip, Skip, skip_strings);
+any_value!(EngineVisit, EngineValue<'de>, EngineValue(None), keep_strings);
+
+impl<'de> serde::Deserialize<'de> for Skip {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        deserializer.deserialize_any(SkipVisit)
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for EngineValue<'de> {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        deserializer.deserialize_any(EngineVisit)
+    }
+}
+
+/// An object key, reduced to whether it is `engine`.
+struct IsEngine(bool);
+
+impl<'de> serde::Deserialize<'de> for IsEngine {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct Visit;
+
+        impl serde::de::Visitor<'_> for Visit {
+            type Value = IsEngine;
+
+            fn expecting(&self, formatter: &mut std::fmt::Formatter) -> std::fmt::Result {
+                formatter.write_str("a string key")
+            }
+
+            fn visit_str<E>(self, key: &str) -> Result<IsEngine, E> {
+                Ok(IsEngine(key == "engine"))
+            }
+        }
+
+        deserializer.deserialize_str(Visit)
+    }
+}
+
+/// The top-level object of a request, reduced to its last `engine` key: a later duplicate wins,
+/// as in a parsed tree, and every other member is skipped without being built.
+struct Probe<'a>(Option<EngineValue<'a>>);
+
+impl<'de> serde::Deserialize<'de> for Probe<'de> {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct Visit;
+
+        impl<'de> serde::de::Visitor<'de> for Visit {
+            type Value = Probe<'de>;
+
+            fn expecting(&self, formatter: &mut std::fmt::Formatter) -> std::fmt::Result {
+                formatter.write_str("a JSON object")
+            }
+
+            fn visit_map<A: serde::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<Self::Value, A::Error> {
+                let mut engine = None;
+                while let Some(IsEngine(is_engine)) = map.next_key()? {
+                    if is_engine {
+                        engine = Some(map.next_value::<EngineValue>()?);
+                    } else {
+                        map.next_value::<Skip>()?;
+                    }
+                }
+                Ok(Probe(engine))
+            }
+        }
+
+        deserializer.deserialize_any(Visit)
+    }
+}
+
+/// The engine a JSON request body names: `None` when the body is not a JSON object, has no
+/// `engine` or holds a non-string there. The body is read once, without building a tree.
+pub fn requested_engine(body: &[u8]) -> Option<EngineKind> {
+    #[cfg(test)]
+    PROBES.with(|probes| probes.set(probes.get() + 1));
+
+    let probe = serde_json::from_slice::<Probe>(body).ok()?;
+    let name = probe.0?.0?;
+    Some(if name == "reference" { EngineKind::Reference } else { EngineKind::Native })
 }
 
 const SHUTTING_DOWN: Failure = Failure::new(503, "shutting_down");
@@ -305,6 +483,10 @@ pub struct Payload {
     pub format: Format,
     /// Whether an envelope job certifies a PDF and so needs the signing certificate.
     pub certify: bool,
+    /// The engine the HTML body names, read once by the handler (`None` for other operations).
+    /// A JSON HTML caller must set it from the body it submits (after any rewrite), because the
+    /// pool routes by this field and never reads the body.
+    pub engine: Option<EngineKind>,
 }
 
 /// The signing certificate and key ring a job receives. Only the whole-document signing
@@ -326,6 +508,27 @@ fn job_secrets(
 
 type Key = [u8; 32];
 
+/// How long a worker may take to render [`WARM_UP`] before it is dropped. The document is one
+/// line of text, so this is fixed rather than the configured job timeout.
+const WARM_UP_DEADLINE: Duration = Duration::from_secs(5);
+
+/// The document each worker renders when the pool warms up: one line of text in the default face.
+const WARM_UP: &[u8] = br#"{"version":1,"layout":{"type":"document","properties":{},"children":[{"type":"page","properties":{},"children":[{"type":"text","properties":{},"children":["Pressjet"]}]}]}}"#;
+
+/// The scopes a job runs under: the worker's cache scope, sent for every caller, and the
+/// verification scope, sent only for callers that may sign verification codes.
+type Scopes = ([u8; 8], Option<[u8; 8]>);
+
+/// The worker cache scope of a caller: the first 8 bytes of its scope digest (the key's credential
+/// digest for requests, the digest of the key id for durable and signing jobs). Without
+/// authentication every request is the anonymous key's, whose digest is fixed.
+fn cache_scope(scope: &[u8; 32]) -> [u8; 8] {
+    let mut prefix = [0; 8];
+
+    prefix.copy_from_slice(&scope[..8]);
+    prefix
+}
+
 struct CacheEntry {
     bytes: Bytes,
     expires_at: Instant,
@@ -339,7 +542,15 @@ struct Cache {
     recency: BTreeMap<u64, Key>,
     size: usize,
     clock: u64,
+    /// When expired entries were last swept; sweeping at most once a second keeps `store` from
+    /// scanning every entry on every insert. `get` still treats an expired entry as a miss, and
+    /// `store` still evicts down to the byte cap, so the sweep only returns memory sooner. For up
+    /// to a second an expired entry can survive while eviction drops an older live one (a
+    /// hit-rate trade-off; an expired entry is never served).
+    swept: Option<Instant>,
 }
+
+const SWEEP_INTERVAL: Duration = Duration::from_secs(1);
 
 impl Cache {
     fn remove(&mut self, key: &Key) {
@@ -372,15 +583,19 @@ impl Cache {
             return;
         }
 
-        let expired: Vec<Key> = self
-            .entries
-            .iter()
-            .filter(|(_, entry)| entry.expires_at <= now)
-            .map(|(key, _)| *key)
-            .collect();
+        if self.swept.is_none_or(|last| now.saturating_duration_since(last) >= SWEEP_INTERVAL) {
+            self.swept = Some(now);
 
-        for key in &expired {
-            self.remove(key);
+            let expired: Vec<Key> = self
+                .entries
+                .iter()
+                .filter(|(_, entry)| entry.expires_at <= now)
+                .map(|(key, _)| *key)
+                .collect();
+
+            for key in &expired {
+                self.remove(key);
+            }
         }
 
         self.remove(&key);
@@ -412,12 +627,18 @@ struct State {
 
 struct Worker {
     // Dropping the child kills it: `kill_on_drop` is set when it starts.
-    _child: Child,
+    child: Child,
     input: ChildStdin,
     output: ChildStdout,
     #[cfg(test)]
     executable: PathBuf,
 }
+
+/// Held for reading while a worker starts and for writing while a test writes a stand-in worker,
+/// so no process forked to start a worker still holds a script open for writing when another
+/// test starts that script ("text file busy").
+#[cfg(test)]
+static SCRIPTS: std::sync::RwLock<()> = std::sync::RwLock::new(());
 
 /// The live and the largest number of workers by executable, so a test can count its own pool's.
 #[cfg(test)]
@@ -447,6 +668,42 @@ fn check_result_frame(status: u8, length: usize, maximum: usize) -> std::io::Res
     Ok(())
 }
 
+/// The resident memory of process `pid` in bytes, from `/proc/<pid>/statm`, or `None` when it
+/// cannot be read.
+#[cfg(target_os = "linux")]
+fn resident_bytes(pid: u32) -> Option<u64> {
+    let statm = std::fs::read_to_string(format!("/proc/{pid}/statm")).ok()?;
+    let pages: u64 = statm.split_whitespace().nth(1)?.parse().ok()?;
+
+    Some(pages.saturating_mul(page_size()))
+}
+
+/// Other systems have no `/proc/<pid>/statm`: no worker is ever found to have grown.
+#[cfg(not(target_os = "linux"))]
+fn resident_bytes(_pid: u32) -> Option<u64> {
+    None
+}
+
+/// The size of a memory page, from the auxiliary vector the kernel gave this process
+/// (`AT_PAGESZ`). Workers run this same binary on the same system.
+#[cfg(target_os = "linux")]
+fn page_size() -> u64 {
+    const AT_PAGESZ: usize = 6;
+    const WORD: usize = size_of::<usize>();
+    static PAGE_SIZE: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
+
+    *PAGE_SIZE.get_or_init(|| {
+        let word = |bytes: &[u8]| bytes.try_into().map_or(0, usize::from_ne_bytes);
+        let auxv = std::fs::read("/proc/self/auxv").unwrap_or_default();
+        let (entries, _) = auxv.as_chunks::<{ 2 * WORD }>();
+
+        entries
+            .iter()
+            .find(|entry| word(&entry[..WORD]) == AT_PAGESZ)
+            .map_or(4096, |entry| word(&entry[WORD..]) as u64)
+    })
+}
+
 impl Worker {
     fn start(executable: &PathBuf, heap_mb: usize) -> std::io::Result<Worker> {
         let mut command = Command::new(executable);
@@ -459,6 +716,8 @@ impl Worker {
             }
         }
 
+        #[cfg(test)]
+        let _starting = SCRIPTS.read().unwrap_or_else(std::sync::PoisonError::into_inner);
         let mut child = command
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -479,12 +738,18 @@ impl Worker {
         }
 
         Ok(Worker {
-            _child: child,
+            child,
             input,
             output,
             #[cfg(test)]
             executable: executable.clone(),
         })
+    }
+
+    /// Whether the process holds more than `limit` bytes of resident memory. Never when `limit`
+    /// is zero or the memory cannot be read.
+    fn grew(&self, limit: u64) -> bool {
+        limit > 0 && self.child.id().and_then(resident_bytes).is_some_and(|bytes| bytes > limit)
     }
 
     /// Sends one job and reads its result: `Ok(Ok(bytes))` done, `Ok(Err((status, reason)))`
@@ -533,17 +798,32 @@ impl Worker {
         }
         self.input.flush().await?;
 
-        let mut frame = [0u8; 5];
-        self.output.read_exact(&mut frame).await?;
-        let [status, length @ ..] = frame;
-        let length = u32::from_le_bytes(length) as usize;
-        check_result_frame(status, length, maximum)?;
-        let mut payload = vec![0u8; length];
-
-        self.output.read_exact(&mut payload).await?;
-
-        Ok(if status == STATUS_DONE { Ok(payload) } else { Err((status, payload)) })
+        read_result(&mut self.output, maximum).await
     }
+}
+
+/// Reads one result frame: `Ok(Ok(bytes))` done, `Ok(Err((status, reason)))` refused. The length
+/// is checked against its limit before the payload's buffer is reserved, and the payload is read
+/// into that buffer without filling it with zeros first; a stream that ends sooner is an error,
+/// never a shorter PDF.
+async fn read_result(
+    source: &mut (impl AsyncRead + Unpin),
+    maximum: usize,
+) -> io::Result<Result<Vec<u8>, (u8, Vec<u8>)>> {
+    let mut frame = [0u8; 5];
+    source.read_exact(&mut frame).await?;
+    let [status, length @ ..] = frame;
+    let length = u32::from_le_bytes(length) as usize;
+    check_result_frame(status, length, maximum)?;
+    let mut payload = Vec::with_capacity(length);
+
+    source.take(length as u64).read_to_end(&mut payload).await?;
+
+    if payload.len() != length {
+        return Err(io::ErrorKind::UnexpectedEof.into());
+    }
+
+    Ok(if status == STATUS_DONE { Ok(payload) } else { Err((status, payload)) })
 }
 
 // Keep the wire format and avoid copying the body to join the frame fields.
@@ -582,6 +862,8 @@ struct Shared {
     cache_hits: AtomicU64,
     /// Makes the in-flight key of every uncached job unique.
     uncached: AtomicU64,
+    /// Resident bytes above which a worker is replaced after its job; zero keeps every worker.
+    recycle_rss_bytes: u64,
 }
 
 #[derive(Clone)]
@@ -609,19 +891,26 @@ enum AfterJob {
     /// receives the key ring and nothing more, or is replaced when another such worker waits.
     KeepForKeyRing,
     /// Its process is ended and a fresh one takes its place, for a worker that should not serve
-    /// another job, such as one that held the signing key.
+    /// another job, such as one that held the signing key. A worker whose memory grew past the
+    /// recycling threshold is replaced too, whatever its job.
     Replace,
 }
 
 impl Shared {
-    /// Hands a worker back after its job. A worker that held only the key ring waits apart when
-    /// no other such worker does. A worker to be replaced is ended first; its fresh
-    /// successor waits among the idle workers, so queued jobs do not wait for a process start.
-    /// If the successor cannot start, the next job starts one as it would after a crash. The
-    /// caller still holds the job's slot, so the number of workers never exceeds the configured
-    /// count.
+    /// Hands a worker back after its job. A worker whose resident memory grew past the threshold
+    /// is replaced, whatever its job. A worker that held only the key ring waits apart when no
+    /// other such worker does. A worker to be replaced is ended first; its fresh successor, which
+    /// never held a secret, waits among the idle workers, so queued jobs do not wait for a process
+    /// start. If the successor cannot start, the next job starts one as it would after a crash.
+    /// The caller still holds the job's slot, so the number of workers never exceeds the
+    /// configured count.
     fn release(&self, worker: Worker, after: AfterJob) {
         let closed = || self.state.lock().expect("pool state").closed;
+        let after = if after != AfterJob::Replace && worker.grew(self.recycle_rss_bytes) {
+            AfterJob::Replace
+        } else {
+            after
+        };
         let worker = match after {
             AfterJob::Keep => worker,
             AfterJob::KeepForKeyRing | AfterJob::Replace => {
@@ -672,6 +961,27 @@ impl Shared {
         Worker::start(&self.executable, self.config.worker_heap_mb)
     }
 
+    /// Renders [`WARM_UP`] on a fresh worker and hands the worker back as after any job. The job
+    /// carries no caller's fonts, images or secrets, so it leaves nothing a later job could find.
+    /// A worker that fails or takes longer than [`WARM_UP_DEADLINE`] is dropped, which ends its
+    /// process; the next job starts another.
+    async fn warm_up(&self, mut worker: Worker) {
+        let limits = &self.config.limits;
+        let header =
+            encode_job_header(Operation::Generate, limits, None, [0; 8], WARM_UP.len(), false);
+        let trailer = encode_job_trailer(None, None);
+        let deadline = tokio::time::Instant::now() + WARM_UP_DEADLINE;
+        let images = BTreeMap::new();
+        let exchange =
+            worker.exchange(&header, WARM_UP, &images, &trailer, limits.maximum_response_bytes);
+
+        if let Ok(Ok(_)) = timeout_at(deadline, exchange).await {
+            self.release(worker, AfterJob::Keep);
+        } else {
+            drop(worker);
+        }
+    }
+
     async fn acquire_slot(
         &self,
         small: bool,
@@ -702,6 +1012,7 @@ impl Pool {
     fn with_executable(config: Arc<Config>, executable: PathBuf) -> Pool {
         Pool {
             shared: Arc::new(Shared {
+                recycle_rss_bytes: config.worker_recycle_rss_mib as u64 * 1024 * 1024,
                 slots: Semaphore::new(config.workers - usize::from(!config.short_wait.is_zero())),
                 short_slot: (!config.short_wait.is_zero()).then(|| Semaphore::new(1)),
                 config,
@@ -731,17 +1042,29 @@ impl Pool {
         }
     }
 
-    /// Starts the workers ahead of the first request, so no caller pays for a process start.
-    pub fn warm(&self) {
+    /// Starts the workers ahead of the first request and has each render a built-in document, so
+    /// no caller pays for a process start or for the first use of the renderer's code and its
+    /// default face. The warm-up loads that face only; the other built-in faces load when a
+    /// document first uses them. Called before the pool takes jobs. A worker that cannot render
+    /// the document in time is dropped; the next job starts one.
+    pub async fn warm(&self) {
         let shared = &self.shared;
-        let mut idle = shared.idle.lock().expect("idle workers");
+        let missing = shared
+            .config
+            .workers
+            .saturating_sub(shared.idle.lock().expect("idle workers").workers.len());
+        let mut warming = tokio::task::JoinSet::new();
 
-        while idle.workers.len() < shared.config.workers {
-            match Worker::start(&shared.executable, shared.config.worker_heap_mb) {
-                Ok(worker) => idle.workers.push(worker),
-                Err(_) => break,
-            }
+        for _ in 0..missing {
+            let Ok(worker) = Worker::start(&shared.executable, shared.config.worker_heap_mb) else {
+                break;
+            };
+            let shared = shared.clone();
+
+            warming.spawn(async move { shared.warm_up(worker).await });
         }
+
+        while warming.join_next().await.is_some() {}
     }
 
     /// Refuses new work and stops every worker.
@@ -762,8 +1085,13 @@ impl Pool {
         body: Bytes,
         admission: impl Send + 'static,
     ) -> Outcome {
-        let payload =
-            Payload { body, images: BTreeMap::new(), format: Format::Json, certify: false };
+        let payload = Payload {
+            body,
+            images: BTreeMap::new(),
+            format: Format::Json,
+            certify: false,
+            engine: None,
+        };
         let tenant = Tenant::counted("test");
         self.submit_served(operation, scope, None, tenant, payload, admission)
             .await
@@ -772,7 +1100,8 @@ impl Pool {
 
     /// Runs a job as [`Pool::submit`] does, for `tenant`, and says how its answer was produced.
     /// Verification codes the job stamps are signed for `verification` (a key scope), or left
-    /// unsigned when it is `None`.
+    /// unsigned when it is `None`. The worker caches the job's fonts and images under the first
+    /// 8 bytes of `scope`, so no other caller's job finds them.
     pub async fn submit_served(
         &self,
         operation: Operation,
@@ -840,12 +1169,12 @@ impl Pool {
                 let pool = self.clone();
 
                 let queued_at = Instant::now();
+                let scopes = (cache_scope(scope), verification);
                 tokio::spawn(async move {
                     // Held until the job ends even if the caller leaves. A caller that shares its
                     // admission with the answer keeps it until the client has the answer.
                     let _admission = admission;
-                    let outcome =
-                        pool.run(operation, verification, tenant, payload, queued_at).await;
+                    let outcome = pool.run(operation, scopes, tenant, payload, queued_at).await;
                     let mut state = pool.shared.state.lock().expect("pool state");
 
                     state.pending.remove(&key);
@@ -876,7 +1205,7 @@ impl Pool {
     async fn run(
         &self,
         operation: Operation,
-        verification: Option<[u8; 8]>,
+        scopes: Scopes,
         tenant: Tenant,
         payload: Payload,
         queued_at: Instant,
@@ -889,7 +1218,7 @@ impl Pool {
             && payload.format == Format::Json
             && payload.images.is_empty()
             && payload.body.len() <= 16 * 1024
-            && (operation != Operation::Html || !reference_engine(&payload.body));
+            && (operation != Operation::Html || payload.engine != Some(EngineKind::Reference));
         let waiting = shared.lanes.wait(&tenant);
         let waited = timeout_at(deadline, async {
             // Beyond its share, a key takes a worker only if one is free at that moment.
@@ -914,13 +1243,13 @@ impl Pool {
 
         let outcome = if operation == Operation::Html
             && payload.format == Format::Json
-            && reference_engine(&payload.body)
+            && payload.engine == Some(EngineKind::Reference)
         {
             match crate::html::layout(config, &payload.body, deadline).await {
                 Ok(crate::html::Output::Layout(layout)) => {
                     self.run_on_worker(
                         Operation::Generate,
-                        verification,
+                        scopes,
                         &layout,
                         &BTreeMap::new(),
                         false,
@@ -935,7 +1264,7 @@ impl Pool {
         } else {
             self.run_on_worker(
                 operation,
-                verification,
+                scopes,
                 &payload.body,
                 &payload.images,
                 payload.format == Format::Mcp,
@@ -964,7 +1293,7 @@ impl Pool {
     async fn run_on_worker(
         &self,
         operation: Operation,
-        verification: Option<[u8; 8]>,
+        (cache_scope, verification): Scopes,
         body: &Bytes,
         images: &BTreeMap<String, Bytes>,
         mcp: bool,
@@ -984,7 +1313,14 @@ impl Pool {
         let mut worker =
             shared.take_worker(after == AfterJob::KeepForKeyRing).map_err(|_| WORKER_FAILED)?;
 
-        let header = encode_job_header(operation, &config.limits, verification, body.len(), mcp);
+        let header = encode_job_header(
+            operation,
+            &config.limits,
+            verification,
+            cache_scope,
+            body.len(),
+            mcp,
+        );
         let trailer = encode_job_trailer(signer, keys);
 
         // An expired or broken worker is dropped, which kills its process; the next job starts one.
@@ -1061,6 +1397,7 @@ mod frame_tests {
             maximum_request_bytes: 1024,
             limits: Default::default(),
             worker_heap_mb: 64,
+            worker_recycle_rss_mib: 0,
             cache_bytes: 0,
             cache_ttl: timeout,
             log_failures: false,
@@ -1075,6 +1412,38 @@ mod frame_tests {
     }
 
     #[test]
+    fn the_cache_hides_expired_entries_between_sweeps_and_keeps_its_byte_cap() {
+        let mut config = test_config(1, 1);
+        config.cache_bytes = 12;
+        config.cache_ttl = Duration::from_secs(10);
+        let t0 = Instant::now();
+        let mut cache = Cache::default();
+        let (a, b, c, d) = ([1; 32], [2; 32], [3; 32], [4; 32]);
+
+        cache.store(a, Bytes::from_static(b"aaaa"), t0, &config);
+        // A is still live, so this sweep keeps it.
+        let t1 = t0 + Duration::from_millis(9500);
+        cache.store(b, Bytes::from_static(b"bbbb"), t1, &config);
+        assert_eq!(cache.swept, Some(t1));
+
+        // 0.7 s after the last sweep: no sweep, so A (expired at t0 + 10 s) is still stored,
+        // but a lookup treats it as a miss.
+        let t2 = t0 + Duration::from_millis(10200);
+        cache.store(c, Bytes::from_static(b"cccc"), t2, &config);
+        assert_eq!(cache.swept, Some(t1));
+        assert!(cache.entries.contains_key(&a));
+        assert!(cache.get(&a, t2).is_none());
+        assert!(!cache.entries.contains_key(&a));
+
+        // Inside the window the byte cap is still enforced: the oldest live entry makes room.
+        cache.store(d, Bytes::from_static(b"dddddddd"), t2, &config);
+        assert_eq!(cache.swept, Some(t1));
+        assert!(cache.size <= config.cache_bytes);
+        assert!(!cache.entries.contains_key(&b));
+        assert!(cache.entries.contains_key(&d));
+    }
+
+    #[test]
     fn each_key_may_queue_at_least_one_request_beside_its_running_share() {
         // Several keys: the running share plus a quarter of the queue, and at least one.
         assert_eq!(test_config(2, 2).admission_share(2), 2);
@@ -1086,6 +1455,15 @@ mod frame_tests {
         assert_eq!(test_config(8, 32).admission_share(0), 20);
     }
 
+    /// Writes an executable stand-in worker while no worker is starting.
+    fn write_script(path: &std::path::Path, text: impl AsRef<[u8]>) {
+        use std::os::unix::fs::PermissionsExt;
+
+        let _writing = SCRIPTS.write().unwrap_or_else(std::sync::PoisonError::into_inner);
+        std::fs::write(path, text).unwrap();
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+
     /// A pool with a result cache whose worker is a shell script answering every job with `{}`,
     /// so the cache and the in-flight sharing can be observed without the real engine.
     fn answering_pool(name: &str) -> (Pool, PathBuf) {
@@ -1094,19 +1472,15 @@ mod frame_tests {
 
     /// [`answering_pool`] with its configuration changed by `configure`.
     fn answering_pool_with(name: &str, configure: impl FnOnce(&mut Config)) -> (Pool, PathBuf) {
-        use std::os::unix::fs::PermissionsExt;
-
         let directory =
             std::env::temp_dir().join(format!("pressjet-pool-{name}-{}", std::process::id()));
         std::fs::create_dir_all(&directory).unwrap();
         let script = directory.join("worker");
         // Result frames ahead of the jobs: status 0, length 2, `{}`. The pipe paces them.
-        std::fs::write(
+        write_script(
             &script,
             "#!/bin/sh\nwhile printf '\\000\\002\\000\\000\\000{}'; do :; done\n",
-        )
-        .unwrap();
-        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+        );
         let mut config = test_config(1, 1);
         config.cache_bytes = 1024 * 1024;
         configure(&mut config);
@@ -1133,6 +1507,7 @@ mod frame_tests {
             images: BTreeMap::new(),
             format: Format::Json,
             certify,
+            engine: None,
         };
         let (bytes, served) = pool
             .submit_served(operation, &[7; 32], None, Tenant::counted("test"), payload, ())
@@ -1140,6 +1515,74 @@ mod frame_tests {
             .unwrap();
         assert_eq!(&bytes[..], b"{}");
         served
+    }
+
+    /// Runs one job for `key` on a stand-in worker that keeps the job frame it reads, and returns
+    /// the job as the worker reads it.
+    async fn frame_sent_for(name: &str, key: &crate::keys::Key) -> crate::protocol::Job {
+        let directory =
+            std::env::temp_dir().join(format!("pressjet-pool-{name}-{}", std::process::id()));
+        std::fs::create_dir_all(&directory).unwrap();
+        let script = directory.join("worker");
+        let frame = directory.join("frame");
+        // A header of 54 bytes, the 2-byte body, no attachments (4 bytes) and the trailer byte.
+        write_script(
+            &script,
+            format!(
+                "#!/bin/sh\nhead -c 61 > '{}'\nprintf '\\000\\002\\000\\000\\000{{}}'\nexec cat > /dev/null\n",
+                frame.display()
+            ),
+        );
+        let pool = Pool::with_executable(Arc::new(test_config(1, 1)), script);
+        let payload = Payload {
+            body: Bytes::from_static(b"{}"),
+            images: BTreeMap::new(),
+            format: Format::Json,
+            certify: false,
+            engine: None,
+        };
+        let tenant = Tenant::counted("test");
+        let scope = &key.cache_scope;
+        let (bytes, _) = pool
+            .submit_served(
+                Operation::Generate,
+                scope,
+                key.verification_scope(),
+                tenant,
+                payload,
+                (),
+            )
+            .await
+            .unwrap();
+        assert_eq!(&bytes[..], b"{}");
+        pool.close();
+
+        let job = crate::protocol::read_job(&mut std::fs::read(&frame).unwrap().as_slice());
+        std::fs::remove_dir_all(&directory).unwrap();
+        job.unwrap().expect("a job frame")
+    }
+
+    #[tokio::test]
+    async fn every_key_sends_its_cache_scope_and_only_signing_keys_a_verification_scope() {
+        let mut key = crate::keys::Key {
+            cache_scope: *b"cache-scope-of-one-api-key-here!",
+            id: "unsigned".into(),
+            kind: crate::keys::Kind::Secret,
+            operations: Operation::ALL.to_vec(),
+            allowed_origins: Vec::new(),
+            rate_limit: None,
+            maximum_concurrent: None,
+            sign_verification_codes: false,
+        };
+
+        let unsigned = frame_sent_for("scope-unsigned", &key).await;
+        assert_eq!(unsigned.cache_scope, *b"cache-sc");
+        assert_eq!(unsigned.verification, None);
+
+        key.sign_verification_codes = true;
+        let signed = frame_sent_for("scope-signed", &key).await;
+        assert_eq!(signed.cache_scope, *b"cache-sc");
+        assert_eq!(signed.verification, Some(*b"cache-sc"));
     }
 
     #[tokio::test]
@@ -1200,9 +1643,9 @@ mod frame_tests {
     /// The process ids of the idle workers, and of the one kept for envelope jobs.
     fn idle_workers(pool: &Pool) -> (Vec<Option<u32>>, Option<Option<u32>>) {
         let idle = pool.shared.idle.lock().expect("idle workers");
-        let workers = idle.workers.iter().map(|worker| worker._child.id()).collect();
+        let workers = idle.workers.iter().map(|worker| worker.child.id()).collect();
 
-        (workers, idle.key_ring.as_ref().map(|worker| worker._child.id()))
+        (workers, idle.key_ring.as_ref().map(|worker| worker.child.id()))
     }
 
     /// The live and the largest number of workers the pool has run so far.
@@ -1251,7 +1694,7 @@ mod frame_tests {
             config.cache_bytes = 0;
             config.signing_keys = Some(Arc::new(b"{\"keys\":[]}".to_vec()));
         });
-        pool.warm();
+        pool.warm().await;
 
         for _ in 0..4 {
             served(&pool, Operation::Signing).await;
@@ -1308,6 +1751,101 @@ mod frame_tests {
     }
 
     #[tokio::test]
+    async fn a_worker_that_grew_is_replaced_and_never_kept_for_the_key_ring() {
+        let (mut pool, directory) = answering_pool_with("grew", |config| {
+            config.signing_keys = Some(Arc::new(b"{\"keys\":[]}".to_vec()));
+        });
+        // Every process holds more than one resident byte.
+        Arc::get_mut(&mut pool.shared).expect("one handle").recycle_rss_bytes = 1;
+
+        // The worker that rendered the warm-up document is replaced too.
+        pool.warm().await;
+        let (mut seen, kept) = idle_workers(&pool);
+        assert_eq!((seen.len(), kept), (1, None));
+
+        for (operation, body) in [
+            (Operation::Generate, &b"{\"first\":true}"[..]),
+            (Operation::Signing, b"{}"),
+            (Operation::Signing, b"{}"),
+            (Operation::Generate, b"{\"second\":true}"),
+        ] {
+            served_body(&pool, operation, body).await;
+            let (fresh, kept) = idle_workers(&pool);
+            assert_eq!((fresh.len(), kept), (1, None), "{operation:?} kept its worker apart");
+            assert!(!seen.contains(&fresh[0]), "{operation:?} kept its worker");
+            seen.push(fresh[0]);
+        }
+        assert!(worker_counts(&pool).1 <= 1);
+
+        pool.close();
+        let _ = std::fs::remove_dir_all(directory);
+    }
+
+    #[tokio::test]
+    async fn warming_renders_the_built_in_document_without_a_callers_scope_or_secrets() {
+        let directory =
+            std::env::temp_dir().join(format!("pressjet-pool-warm-{}", std::process::id()));
+        std::fs::create_dir_all(&directory).unwrap();
+        let script = directory.join("worker");
+        let frame = directory.join("frame");
+        // The 54-byte header, the body, no attachments (4 bytes) and the trailer byte.
+        write_script(
+            &script,
+            format!(
+                "#!/bin/sh\nhead -c {} > '{}'\nprintf '\\000\\002\\000\\000\\000{{}}'\nexec cat > /dev/null\n",
+                54 + WARM_UP.len() + 5,
+                frame.display()
+            ),
+        );
+        let mut config = test_config(1, 1);
+        config.signer = Some(test_signer());
+        config.signing_keys = Some(Arc::new(b"{\"keys\":[]}".to_vec()));
+        let pool = Pool::with_executable(Arc::new(config), script);
+
+        pool.warm().await;
+        assert_eq!(idle_workers(&pool).0.len(), 1, "the warmed worker waits for a job");
+        pool.close();
+
+        let job = crate::protocol::read_job(&mut std::fs::read(&frame).unwrap().as_slice());
+        std::fs::remove_dir_all(&directory).unwrap();
+        let job = job.unwrap().expect("a job frame");
+        assert_eq!(job.operation, Operation::Generate);
+        assert_eq!(job.body, WARM_UP);
+        assert_eq!((job.cache_scope, job.verification), ([0; 8], None));
+        assert!(job.signer.is_none() && job.keys.is_none() && job.images.is_empty());
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn resident_memory_is_read_in_bytes() {
+        let page = page_size();
+        let resident = resident_bytes(std::process::id()).expect("this process's memory");
+        let status = std::fs::read_to_string("/proc/self/status").unwrap();
+        let reported = status
+            .lines()
+            .find_map(|line| line.strip_prefix("VmRSS:"))
+            .and_then(|kib| kib.trim().trim_end_matches("kB").trim().parse::<u64>().ok())
+            .expect("VmRSS")
+            * 1024;
+
+        assert!(page.is_power_of_two() && page >= 4096, "page size {page}");
+        // Both are read a moment apart, while other tests allocate: within a quarter of each
+        // other, which a unit slip (pages, KiB) would be far outside.
+        assert!(resident.abs_diff(reported) <= reported / 4, "{resident} against {reported}");
+        assert_eq!(resident_bytes(u32::MAX), None);
+    }
+
+    #[test]
+    fn the_warm_up_document_renders() {
+        let limits = test_config(1, 1).limits;
+        let pdf =
+            crate::worker::run_job(Operation::Generate, WARM_UP, &limits, None, BTreeMap::new())
+                .expect("the warm-up document renders");
+
+        assert!(pdf.starts_with(b"%PDF-"));
+    }
+
+    #[tokio::test]
     async fn mixed_jobs_never_run_more_workers_than_configured() {
         let (pool, directory) = answering_pool_with("worker-count", |config| {
             config.workers = 3;
@@ -1316,7 +1854,7 @@ mod frame_tests {
             config.signer = Some(test_signer());
             config.signing_keys = Some(Arc::new(b"{\"keys\":[]}".to_vec()));
         });
-        pool.warm();
+        pool.warm().await;
 
         for _ in 0..8 {
             let mut jobs = tokio::task::JoinSet::new();
@@ -1550,5 +2088,235 @@ mod frame_tests {
         assert!(check_result_frame(STATUS_DONE, 9, 8).is_err());
         assert!(check_result_frame(STATUS_DOCUMENT, 16 * 1024 + 1, usize::MAX).is_err());
         assert!(check_result_frame(255, 0, 8).is_err());
+    }
+
+    /// A pipe that takes at most `limit` bytes per write, is interrupted once first, and records
+    /// every write it accepted: whether it was vectored and how many bytes it took.
+    struct Pipe {
+        bytes: Vec<u8>,
+        limit: usize,
+        interrupted: bool,
+        writes: Vec<(bool, usize)>,
+    }
+
+    impl Pipe {
+        fn new(limit: usize) -> Pipe {
+            Pipe { bytes: Vec::new(), limit, interrupted: false, writes: Vec::new() }
+        }
+
+        fn accept(&mut self, vectored: bool, parts: &[&[u8]]) -> io::Result<usize> {
+            if !self.interrupted {
+                self.interrupted = true;
+                return Err(io::ErrorKind::Interrupted.into());
+            }
+            let mut taken = 0;
+            for part in parts {
+                let take = part.len().min(self.limit - taken);
+                self.bytes.extend_from_slice(&part[..take]);
+                taken += take;
+            }
+            self.writes.push((vectored, taken));
+            Ok(taken)
+        }
+    }
+
+    impl std::io::Write for Pipe {
+        fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+            self.accept(false, &[bytes])
+        }
+
+        fn write_vectored(&mut self, parts: &[IoSlice<'_>]) -> io::Result<usize> {
+            let parts: Vec<&[u8]> = parts.iter().map(|part| &**part).collect();
+            self.accept(true, &parts)
+        }
+
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+
+    #[tokio::test]
+    async fn a_large_result_round_trips() {
+        use crate::protocol::write_result;
+
+        let pdf: Vec<u8> =
+            (0..8u32 << 20).map(|i| (i.wrapping_mul(2_654_435_761) >> 24) as u8).collect();
+
+        // One write carries the status, the length and the whole payload.
+        let mut whole = Pipe::new(usize::MAX);
+        write_result(&mut whole, &Ok(pdf.clone())).unwrap();
+        assert_eq!(whole.writes, [(true, 5 + pdf.len())]);
+
+        // A pipe that takes part of a write is given the rest, never a byte twice or out of order.
+        let mut pipe = Pipe::new(4093);
+        write_result(&mut pipe, &Ok(pdf.clone())).unwrap();
+        assert!(pipe.bytes == whole.bytes, "the frame arrives whole");
+        assert!(pipe.writes.iter().all(|&(vectored, taken)| vectored && taken > 0));
+
+        let read = read_result(&mut pipe.bytes.as_slice(), pdf.len()).await.unwrap();
+        assert!(read == Ok(pdf), "the payload reads back byte for byte");
+
+        let mut pipe = Pipe::new(3);
+        let refused = Err(pressjet_engine::Error {
+            kind: pressjet_engine::ErrorKind::Document,
+            message: "The document has no pages".into(),
+        });
+        write_result(&mut pipe, &refused).unwrap();
+        assert_eq!(
+            read_result(&mut pipe.bytes.as_slice(), 0).await.unwrap(),
+            Err((STATUS_DOCUMENT, b"The document has no pages".to_vec()))
+        );
+    }
+
+    #[tokio::test]
+    async fn a_short_read_is_an_error_not_a_truncated_pdf() {
+        let pdf = b"%PDF-1.7\n1 0 obj\n<<>>\nendobj\n%%EOF\n".to_vec();
+        let mut frame = Vec::new();
+        crate::protocol::write_result(&mut frame, &Ok(pdf.clone())).unwrap();
+
+        assert!(read_result(&mut frame.as_slice(), pdf.len()).await.unwrap() == Ok(pdf));
+        // The header cut short, the payload missing, the payload one byte short.
+        for cut in [3, 5, frame.len() - 1] {
+            let error = read_result(&mut &frame[..cut], 1 << 20).await.unwrap_err();
+            assert_eq!(error.kind(), io::ErrorKind::UnexpectedEof, "cut at {cut}");
+        }
+
+        // The worker reads job frames the same way: a body cut short is an error, not a shorter
+        // body.
+        let mut job =
+            encode_job_header(Operation::Generate, &Default::default(), None, [0; 8], 10, false);
+        job.extend_from_slice(b"{\"a\":");
+        let error = crate::protocol::read_job(&mut job.as_slice()).err().expect("a cut frame");
+        assert_eq!(error.kind(), io::ErrorKind::UnexpectedEof);
+    }
+
+    #[tokio::test]
+    async fn an_oversized_length_is_refused_before_allocating() {
+        for (status, length, maximum) in [
+            (STATUS_DONE, 1025, 1024),
+            (STATUS_DONE, u32::MAX, 64 << 20),
+            (STATUS_DOCUMENT, 16 * 1024 + 1, usize::MAX),
+            (STATUS_LIMIT, u32::MAX, usize::MAX),
+            (9, 0, usize::MAX),
+        ] {
+            let mut frame = vec![status];
+            frame.extend_from_slice(&u32::to_le_bytes(length));
+            frame.extend_from_slice(b"the rest of the stream");
+            let mut source = frame.as_slice();
+
+            let error = read_result(&mut source, maximum).await.unwrap_err();
+            assert_eq!(error.kind(), io::ErrorKind::InvalidData, "status {status} length {length}");
+            // Refused on the header alone: nothing after it was read, nothing sized for it.
+            assert_eq!(source, b"the rest of the stream");
+        }
+    }
+
+    /// What the request path did before the probe: parse a tree and look at `engine`.
+    fn tree_parse_says_reference(body: &[u8]) -> bool {
+        serde_json::from_slice::<serde_json::Value>(body).is_ok_and(|request| {
+            request.get("engine").and_then(serde_json::Value::as_str) == Some("reference")
+        })
+    }
+
+    #[test]
+    fn the_probe_agrees_with_the_tree_parse() {
+        let deep = |depth: usize| format!("{}{}", "[".repeat(depth), "]".repeat(depth));
+        let large = format!("{{\"pad\":\"{}\",\"engine\":\"reference\"}}", "x".repeat(2 << 20));
+        let cases: Vec<String> = vec![
+            r#"{"engine":"reference","html":"x"}"#.into(),
+            r#"{"html":"x","engine":"reference"}"#.into(),
+            r#"{"html":"x"}"#.into(),
+            r#"{"engine":"native","html":"x"}"#.into(),
+            r#"{"engine":"other"}"#.into(),
+            r#"{"engine":7}"#.into(),
+            r#"{"engine":null}"#.into(),
+            r#"{"engine":["reference"]}"#.into(),
+            r#"{"engine":{"engine":"reference"}}"#.into(),
+            r#"{"engine":"reference","engine":"native"}"#.into(),
+            r#"{"engine":"native","engine":"reference"}"#.into(),
+            r#"{"engine":"reference","engine":7}"#.into(),
+            r#"{"engine":7,"engine":"reference"}"#.into(),
+            r#"{"engine":"refer\u0065nce"}"#.into(),
+            r#"{"engine":"\u0072eference"}"#.into(),
+            r#"{"engine":"re\/ference"}"#.into(),
+            r#"{"engine":"ref\nerence"}"#.into(),
+            r#"{"\u0065ngine":"reference"}"#.into(),
+            r#"{"engin\u0065":"reference","engine":"native"}"#.into(),
+            r#"{"engine":"native","engin\u0065":"reference"}"#.into(),
+            r#"{"engine":"reference","engin\u0065":"native"}"#.into(),
+            r#"{"engin\u0065":"native","engine":"reference"}"#.into(),
+            r#"{"html":"a \"quoted\" \\ value","engine":"reference"}"#.into(),
+            r#"{"engine":"reference"} x"#.into(),
+            r#"{"engine":"reference"}{}"#.into(),
+            r#"{"engine":"reference""#.into(),
+            r#"{"engine":"reference",}"#.into(),
+            r#"["engine","reference"]"#.into(),
+            r#""reference""#.into(),
+            "null".into(),
+            "7".into(),
+            String::new(),
+            "not json".into(),
+            "\u{feff}{\"engine\":\"reference\"}".into(),
+            format!("{{\"engine\":\"reference\",\"deep\":{}}}", deep(127)),
+            format!("{{\"engine\":\"reference\",\"deep\":{}}}", deep(128)),
+            format!("{{\"engine\":\"reference\",\"deep\":{}}}", deep(129)),
+            format!("{{\"deep\":{},\"engine\":\"reference\"}}", deep(200)),
+            format!("{{\"engine\":{}}}", deep(200)),
+            format!("{{\"deep\":{}}}", "[".repeat(100_000)),
+            large,
+        ];
+
+        for case in &cases {
+            let probed = requested_engine(case.as_bytes()) == Some(EngineKind::Reference);
+            let label: String = case.chars().take(60).collect();
+            assert_eq!(
+                probed,
+                tree_parse_says_reference(case.as_bytes()),
+                "{label} len {}",
+                case.len()
+            );
+        }
+        for escaped in [
+            r#"{"engine":"refer\u0065nce"}"#,
+            r#"{"\u0065ngine":"reference"}"#,
+            r#"{"engin\u0065":"native","engine":"reference"}"#,
+        ] {
+            assert_eq!(
+                requested_engine(escaped.as_bytes()),
+                Some(EngineKind::Reference),
+                "{escaped}"
+            );
+        }
+        assert_eq!(requested_engine(br#"{"engine":"native"}"#), Some(EngineKind::Native));
+        assert_eq!(requested_engine(br#"{"engine":3}"#), None);
+        assert_eq!(requested_engine(b"{"), None);
+    }
+
+    #[test]
+    fn a_body_is_probed_once_per_request() {
+        let before = PROBES.with(std::cell::Cell::get);
+        requested_engine(br#"{"version":1,"html":"<p>x</p>","engine":"reference"}"#);
+        assert_eq!(PROBES.with(std::cell::Cell::get) - before, 1);
+    }
+
+    #[tokio::test]
+    async fn the_pool_routes_by_the_engine_the_handler_carried() {
+        let (pool, directory) = answering_pool("routes-by-field");
+        let probes = || PROBES.with(std::cell::Cell::get);
+        let before = probes();
+
+        // The body names the reference engine but the payload says nothing, so the job takes the
+        // native path (the answering worker) instead of the reference service, which has no
+        // socket here; and the pool does not read the body to decide.
+        let served = served_body(
+            &pool,
+            Operation::Html,
+            br#"{"version":1,"html":"<p>x</p>","engine":"reference"}"#,
+        )
+        .await;
+
+        assert!(matches!(served, Served::Rendered(_)));
+        assert_eq!(probes(), before);
+        let _ = std::fs::remove_dir_all(directory);
     }
 }

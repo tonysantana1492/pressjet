@@ -52,6 +52,12 @@ use crate::build::{Computed, Context};
 use crate::css::{Declared, Length};
 pub use crate::diagnostics::{Diagnostic, Diagnostics, Severity};
 
+thread_local! {
+    /// The user-agent sheet, parsed once per thread. It is the constant [`css::USER_AGENT`] and
+    /// nothing else: no request changes it.
+    static USER_AGENT: StyleSheet<'static> = StyleSheet::parse(css::USER_AGENT);
+}
+
 /// The keys an HTML request may carry.
 pub const REQUEST_KEYS: [&str; 15] = [
     "version",
@@ -263,7 +269,8 @@ fn compile_within(
         .get("stylesheets")
         .and_then(Value::as_array)
         .map_or_else(Vec::new, |list| list.iter().filter_map(Value::as_str).collect());
-    let mut images: HashMap<String, String> = request
+    // Borrowed from the request: an image's data is copied once, into the tree that uses it.
+    let mut images: HashMap<&str, &str> = request
         .get("images")
         .and_then(Value::as_object)
         .map(|images| {
@@ -273,19 +280,16 @@ fn compile_within(
                     let data = value.as_str()?;
                     let data = data.split_once(";base64,").map_or(data, |(_, data)| data);
 
-                    Some((name.clone(), data.to_owned()))
+                    Some((name.as_str(), data))
                 })
                 .collect()
         })
         .unwrap_or_default();
-    let omitted: Vec<String> =
-        request.get("omitImages").and_then(Value::as_array).map_or_else(Vec::new, |list| {
-            list.iter().filter_map(Value::as_str).map(str::to_owned).collect()
-        });
+    let omitted = request.get("omitImages").and_then(Value::as_array).into_iter().flatten();
 
-    for name in omitted {
+    for name in omitted.filter_map(Value::as_str) {
         // An image the caller chose to leave out is not drawn.
-        images.insert(name, String::new());
+        images.insert(name, "");
     }
 
     let (mut elements, quirks) = match dom::parse(html, element_limit, recording.is_some()) {
@@ -380,10 +384,11 @@ fn compile_within(
     let mut before: Vec<HashMap<String, Declared>> = vec![HashMap::new(); elements.len()];
     let mut after: Vec<HashMap<String, Declared>> = vec![HashMap::new(); elements.len()];
     let mut order = 0;
-    let user_agent = StyleSheet::parse(css::USER_AGENT);
     let element_index = css::ElementIndex::new(&elements);
 
-    css::cascade(&user_agent, 0, &element_index, &mut declared, &mut order, &mut budget);
+    USER_AGENT.with(|sheet| {
+        css::cascade(sheet, 0, &element_index, &mut declared, &mut order, &mut budget)
+    });
 
     let default_font_family = request.get("fontFamily").and_then(Value::as_str).unwrap_or("serif");
     if let Some(root) = elements.iter().position(|element| element.name == "html") {
@@ -562,7 +567,7 @@ fn compile_within(
         labels: build::field_labels(&elements),
         anchor_ids,
         placed_floats: Default::default(),
-        svg_pixels_remaining: 8_000_000,
+        svg_rasters: svg::Rasters::new(&elements),
         list_items_before: Default::default(),
         sources: recording.is_some(),
     };
@@ -623,7 +628,7 @@ fn compile_within(
     });
 
     if let Some(title) = title.filter(|title| !title.is_empty()) {
-        document.insert("title".into(), json!(title));
+        document.insert("title".into(), Value::String(title));
     }
 
     let lang = request.get("lang").and_then(Value::as_str).map(str::to_owned).or_else(|| {
@@ -631,7 +636,7 @@ fn compile_within(
     });
 
     if let Some(lang) = lang.filter(|lang| !lang.is_empty()) {
-        document.insert("lang".into(), json!(lang));
+        document.insert("lang".into(), Value::String(lang));
     }
 
     let mut conformance = Vec::new();
@@ -649,7 +654,7 @@ fn compile_within(
 
     if let Some(listed) = request.get("conformance") {
         match listed {
-            Value::String(name) => conformance.push(json!(name)),
+            Value::String(_) => conformance.push(listed.clone()),
             Value::Array(names) => conformance.extend(names.iter().cloned()),
             _ => {}
         }
@@ -679,7 +684,7 @@ fn compile_within(
 
     let mut page_properties = Map::new();
 
-    page_properties.insert("size".into(), json!(page.size));
+    page_properties.insert("size".into(), Value::String(page.size));
     page_properties.insert("style".into(), Value::Object(page_style));
 
     // The tree is moved into place; `json!` would copy it, and a deep tree is copied recursively.
@@ -756,7 +761,7 @@ fn inherit_root(root: &Computed, style: &mut Map<String, Value>) {
         let list: Vec<&str> =
             family.split(',').map(|name| name.trim().trim_matches(['"', '\''])).collect();
 
-        style.insert("fontFamily".into(), json!(list.join(", ")));
+        style.insert("fontFamily".into(), Value::String(list.join(", ")));
     }
 
     if let Some(color) = root.get("color") {
@@ -989,7 +994,7 @@ fn margin_boxes(
                             .map(|name| name.trim().trim_matches(['"', '\'']))
                             .collect();
 
-                        style.insert("fontFamily".into(), json!(list.join(", ")));
+                        style.insert("fontFamily".into(), Value::String(list.join(", ")));
                     }
                     "font-size" => {
                         if let Some(Length::Points(points)) =
@@ -999,7 +1004,7 @@ fn margin_boxes(
                         }
                     }
                     "color" => {
-                        style.insert("color".into(), json!(value));
+                        style.insert("color".into(), Value::String(value.clone()));
                     }
                     "font-weight" => {
                         style.insert(
@@ -1019,7 +1024,7 @@ fn margin_boxes(
                         );
                     }
                     "text-align" => {
-                        style.insert("textAlign".into(), json!(value));
+                        style.insert("textAlign".into(), Value::String(value.clone()));
                     }
                     _ => {}
                 }
@@ -1029,11 +1034,12 @@ fn margin_boxes(
 
             properties.insert("style".into(), Value::Object(style));
 
-            if counted {
-                properties.insert("pageNumberText".into(), json!(text));
-            }
-
-            let children = if counted { Vec::new() } else { vec![json!(text)] };
+            let children = if counted {
+                properties.insert("pageNumberText".into(), Value::String(text));
+                Vec::new()
+            } else {
+                vec![Value::String(text)]
+            };
             let label = match running {
                 Some(mut block) => {
                     if let Some(object) =
@@ -1046,14 +1052,13 @@ fn margin_boxes(
 
                     block
                 }
-                None => json!({ "type": "text", "properties": properties, "children": children }),
+                None => build::native_node("text", properties, children),
             };
+            let mut placed = Map::new();
 
-            boxes.push(json!({
-                "type": "view",
-                "properties": { "fixed": true, "style": place },
-                "children": [label],
-            }));
+            placed.insert("fixed".into(), Value::Bool(true));
+            placed.insert("style".into(), Value::Object(place));
+            boxes.push(build::native_node("view", placed, vec![label]));
         }
     }
 
@@ -1063,7 +1068,7 @@ fn margin_boxes(
 /// A `@font-face` rule as a request font, when its source is embedded or attached.
 fn font_face(
     face: &css::FontFace,
-    images: &HashMap<String, String>,
+    images: &HashMap<&str, &str>,
     diagnostics: &mut Diagnostics,
 ) -> Option<Value> {
     let get = |name: &str| {
@@ -1075,7 +1080,7 @@ fn font_face(
     let data = if let Some((_, data)) = url.split_once(";base64,") {
         data.to_owned()
     } else if let Some(data) = images.get(url) {
-        data.clone()
+        (*data).to_owned()
     } else {
         diagnostics.warn(
             "missing_resource",
@@ -1085,7 +1090,12 @@ fn font_face(
 
         return None;
     };
-    let mut font = json!({ "family": family, "src": data });
+    let mut font = Map::new();
+
+    font.insert("family".into(), Value::String(family));
+    font.insert("src".into(), Value::String(data));
+
+    let mut font = Value::Object(font);
 
     if let Some(weight) = get("font-weight") {
         let weight = match weight.trim() {
@@ -2289,6 +2299,106 @@ mod tests {
         assert_eq!(footer.len(), 1);
         assert_eq!(inline.len(), 1);
         assert!(codes.iter().any(|code| code.contains("p:not(.x,.y)")));
+    }
+
+    /// Compiles `html` and returns the body, or the messages of the errors that stopped it.
+    fn compiled_or_errors(html: &str) -> Result<Value, Vec<String>> {
+        let request = json!({ "version": 1, "html": html });
+        let families = ["Helvetica".to_owned()];
+
+        compile(request.as_object().expect("an object"), &families)
+            .map(|compiled| compiled.body)
+            .map_err(|diagnostics| {
+                diagnostics
+                    .list
+                    .iter()
+                    .map(|entry| format!("{}: {}", entry.code, entry.message))
+                    .collect()
+            })
+    }
+
+    fn image_sources(body: &Value) -> Vec<String> {
+        all(body, &|node| node["type"] == "image")
+            .iter()
+            .map(|node| node["properties"]["src"].as_str().expect("a source").to_owned())
+            .collect()
+    }
+
+    const SVG_LIMIT: &str = "unsupported_svg: Inline SVGs exceed the document image size limit";
+
+    #[test]
+    fn a_repeated_svg_is_rasterised_once() {
+        let icon = "<svg width='24' height='24'><circle cx='12' cy='12' r='9' fill='#c33'/></svg>";
+        let other = "<svg width='24' height='24'><rect width='20' height='20' fill='#33c'/></svg>";
+        let html = format!("<p>{icon} one</p><p>{icon} two</p><p>{other}</p><p>{icon} three</p>");
+
+        // One compile: `compiled` also compiles with sources, which rasterises again.
+        crate::svg::take_rasterised();
+        let body = compiled_or_errors(&html).expect("compiles");
+
+        assert_eq!(crate::svg::take_rasterised(), 2);
+        let (_, codes) = compiled(&html);
+        assert!(codes.is_empty(), "{codes:?}");
+        let images = all(&body, &|node| node["type"] == "image");
+        assert_eq!(images.len(), 4);
+        // Every placement of the icon carries the same image at the same size.
+        for repeat in [1, 3] {
+            assert_eq!(images[repeat]["properties"], images[0]["properties"]);
+        }
+        assert_ne!(images[2]["properties"]["src"], images[0]["properties"]["src"]);
+    }
+
+    #[test]
+    fn svg_pixel_budget_is_charged_once_per_distinct_image_and_still_enforced() {
+        // Each of these is drawn at 2048 x 2048 pixels: half the document's pixel budget.
+        let square = |fill: &str| {
+            format!(
+                "<svg width='1024' height='1024'><rect width='9' height='9' fill='{fill}'/></svg>"
+            )
+        };
+        let red = square("red");
+
+        // Placing one image many times charges its pixels once.
+        let repeated = compiled_or_errors(&format!("<div>{red}{red}{red}{red}</div>"))
+            .expect("a repeated image is within the budget");
+        assert_eq!(image_sources(&repeated).len(), 4);
+
+        // Two distinct images of that size are still past the budget.
+        let distinct = compiled_or_errors(&format!("<div>{red}{red}{}</div>", square("blue")));
+        assert_eq!(distinct.map(|_| ()), Err(vec![SVG_LIMIT.to_owned()]));
+    }
+
+    #[test]
+    fn svg_placements_are_charged_for_the_image_data_they_copy() {
+        // Noise does not compress: its PNG is about as large as its pixels.
+        let noise = "<svg width='512' height='512'><filter id='n'>\
+            <feTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='3'/></filter>\
+            <rect width='512' height='512' filter='url(#n)'/></svg>";
+        let placed =
+            |count: usize| compiled_or_errors(&format!("<div>{}</div>", noise.repeat(count)));
+        let once = image_sources(&placed(1).expect("one placement compiles"))[0].len();
+        let fit = crate::svg::PLACED_BYTES / once;
+
+        // More placements fit than the pixel budget would allow if each were charged its pixels.
+        assert!(
+            fit as u64 * 1024 * 1024 > u64::from(crate::svg::PIXELS),
+            "{once} bytes per placement"
+        );
+        crate::svg::take_rasterised();
+        assert_eq!(placed(fit).map(|body| image_sources(&body).len()), Ok(fit));
+        assert_eq!(crate::svg::take_rasterised(), 1);
+        assert_eq!(placed(fit + 1).map(|_| ()), Err(vec![SVG_LIMIT.to_owned()]));
+    }
+
+    #[test]
+    fn the_user_agent_sheet_styles_every_document_alike() {
+        let html = "<h1>Title</h1><ul><li>one</li></ul><table><tr><td>a</td></tr></table>";
+        let first = compiled(html);
+
+        // Later documents on the same thread reuse the parsed sheet and come out the same.
+        assert_eq!(compiled(html), first);
+        let other = std::thread::spawn(move || compiled(html)).join().expect("compiles");
+        assert_eq!(other, first);
     }
 
     const FAMILIES: [&str; 4] = ["Helvetica", "Times-Roman", "Courier", "Archivo"];

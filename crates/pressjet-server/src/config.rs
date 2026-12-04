@@ -66,6 +66,10 @@ pub struct Config {
     pub maximum_request_bytes: usize,
     pub limits: Limits,
     pub worker_heap_mb: usize,
+    /// Resident memory, in MiB, above which a worker is replaced after its job, so the memory its
+    /// allocator keeps after a large document goes back to the system; zero keeps every worker.
+    /// Read from `/proc`, so it applies on Linux only.
+    pub worker_recycle_rss_mib: usize,
     pub cache_bytes: usize,
     pub cache_ttl: Duration,
     /// When true, each refusal's reason is written to standard error too.
@@ -502,6 +506,7 @@ fn read_modes(authenticated: bool, signs: bool) -> Result<Config, String> {
             maximum_response_bytes,
         },
         worker_heap_mb: integer("PRESSJET_WORKER_HEAP_MB", 512, 64, 16_384)?,
+        worker_recycle_rss_mib: integer("PRESSJET_WORKER_RECYCLE_RSS_MIB", 96, 0, 16_384)?,
         cache_bytes: integer("PRESSJET_CACHE_BYTES", 64 * MIB, 0, 4096 * MIB)?,
         cache_ttl: Duration::from_millis(
             integer("PRESSJET_CACHE_TTL_MS", 60_000, 0, 3_600_000)? as u64

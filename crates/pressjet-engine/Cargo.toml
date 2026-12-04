@@ -42,7 +42,7 @@ serde = { version = "1", features = ["derive"] }
 serde_json = { workspace = true, features = ["float_roundtrip"] }
 sha2.workspace = true
 skrifa = "0.49"
-taffy = "0.16"
+taffy = { version = "0.16", default-features = false, features = ["std", "taffy_tree", "flexbox", "flexbox_balance", "grid", "block_layout", "content_size"] }
 time = { version = "0.3", features = ["parsing", "formatting", "macros"] }
 unicode-bidi = "0.3"
 unicode-linebreak = "0.1"

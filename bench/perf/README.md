@@ -23,6 +23,10 @@ python3 bench/perf/check.py bench/perf/baseline-c05ade5.json out.json --target-r
 python3 bench/perf/test_check.py      # the checker's tests
 ```
 
+`run.sh` measures the engine's `speed` example, which does not link the server's global
+allocator. `allocator.py` compares server binaries on the worker's job path instead; see
+`ALLOCATOR.md`.
+
 `run.sh` builds the `speed` example in the dev image (`pressjet-dev:1.100`, see `CONTRIBUTING.md`)
 and runs each case in its own container pinned to one P-core (`PERF_CPU`, default 2; CPUs 0 and 2
 are on different physical cores of the i7-1265U, and CPU 2 is the less used by the desktop) with

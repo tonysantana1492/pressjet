@@ -171,8 +171,13 @@ async fn worker_job(
     verification_codes: bool,
     body: Bytes,
 ) -> Result<Bytes, crate::pool::Failure> {
-    let payload =
-        Payload { body, images: Default::default(), format: Format::Json, certify: false };
+    let payload = Payload {
+        body,
+        images: Default::default(),
+        format: Format::Json,
+        certify: false,
+        engine: None,
+    };
     let tenant = crate::pool::Tenant::counted(project);
     let scope = crate::keys::digest(project);
     let verification = verification_codes.then(|| crate::keys::verification_scope(&scope));
@@ -277,7 +282,7 @@ pub fn command(mode: &str) -> Result<(), String> {
             config.timeout = config.timeout.min(std::time::Duration::from_secs(60));
             config.cache_bytes = 0;
             let pool = Pool::new(Arc::new(config)).map_err(|error| error.to_string())?;
-            pool.warm();
+            pool.warm().await;
             tokio::select! {
                 () = crate::stop_signal() => {}
                 () = database::close_pending(&db, &pool) => {}
@@ -325,7 +330,7 @@ pub fn command(mode: &str) -> Result<(), String> {
         let request_limit = RateLimit { per_minute: per_minute as u32, burst: burst as u32 };
         let config = Arc::new(config);
         let renderer = Pool::new(config.clone()).map_err(|error| error.to_string())?;
-        renderer.warm();
+        renderer.warm().await;
         let listener = tokio::net::TcpListener::bind((Ipv4Addr::LOCALHOST, config.port))
             .await
             .map_err(|error| error.to_string())?;

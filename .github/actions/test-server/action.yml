@@ -1,17 +1,17 @@
 name: Test server
-description: Downloads the server binary built by the `binary` job and starts it for SDK integration tests.
+description: Downloads the server binary built by the `binary` job (the glibc build) and starts it for SDK integration tests.
 runs:
   using: composite
   steps:
     - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
       with:
         name: pressjet-binary
-        path: target/static/release
+        path: target/gnu/release
     - shell: bash
       run: |
-        chmod +x target/static/release/pressjet
+        chmod +x target/gnu/release/pressjet
         port="${PRESSJET_TEST_URL##*:}"
-        nohup scripts/test-server.sh "$port" > test-server.log 2>&1 &
+        PRESSJET_BINARY=target/gnu/release/pressjet nohup scripts/test-server.sh "$port" > test-server.log 2>&1 &
         for attempt in $(seq 1 50); do
           curl -sf "$PRESSJET_TEST_URL/health" > /dev/null && exit 0
           sleep 0.2

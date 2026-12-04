@@ -11,16 +11,17 @@
 //! weight. A style or weight the family lacks is reported by the layout report; a missing italic
 //! is slanted.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
+use std::ops::Deref;
 use std::rc::Rc;
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use harfrust::{
-    Direction, FontRef, GlyphBuffer, ShapeOptions, ShapePlan, Shaper, ShaperData, UnicodeBuffer,
-    script,
+    Direction, FontRef, GlyphBuffer, Language, Script, ShapeOptions, ShapePlan, Shaper, ShaperData,
+    UnicodeBuffer, script,
 };
 use krilla::text::{Font, GlyphId, KrillaGlyph};
 
@@ -28,10 +29,33 @@ use serde_json::Value;
 use sha2::{Digest, Sha256};
 use skrifa::{MetadataProvider, charmap::Charmap, raw::TableProvider, string::StringId};
 
+/// A font file: embedded in the program, or read from a request, a catalog or the deployment and
+/// shared by the faces and PDF fonts made from it. Neither kind is copied when a face loads.
+#[derive(Clone)]
+enum FontBytes {
+    Static(&'static [u8]),
+    Shared(Arc<[u8]>),
+}
+
+impl AsRef<[u8]> for FontBytes {
+    fn as_ref(&self) -> &[u8] {
+        match self {
+            FontBytes::Static(data) => data,
+            FontBytes::Shared(data) => data,
+        }
+    }
+}
+
+/// A font file and the shaping data HarfRust keeps for it, which the face's shaper borrows.
+struct ShapingSource {
+    bytes: FontBytes,
+    data: ShaperData,
+}
+
 self_cell::self_cell!(
-    /// A shaping face over font bytes it owns.
+    /// A shaping face over font bytes and shaping data it owns.
     struct FontFaces {
-        owner: Arc<[u8]>,
+        owner: ShapingSource,
 
         #[covariant]
         dependent: ShapingFace,
@@ -41,8 +65,88 @@ self_cell::self_cell!(
 struct ShapingFace<'a> {
     metrics: skrifa::FontRef<'a>,
     charmap: Charmap<'a>,
-    font: FontRef<'a>,
-    shaper: ShaperData,
+    /// Built once, when the face loads: it only reads the font's tables and shaping data.
+    shaper: Shaper<'a>,
+}
+
+/// The most shape plans a face keeps besides its Latin and neutral ones: for other scripts, for
+/// right-to-left text and for languages. [`layout_bound`] charges them to the face.
+const CACHED_PLANS: usize = 8;
+
+/// What a plan is made for. Plans hold only what the font's tables give these three, never text.
+type PlanKey = (Direction, Script, Option<Language>);
+
+/// The plans a face keeps for the scripts, directions and languages it shaped most recently,
+/// oldest first.
+#[derive(Default)]
+struct Plans(Mutex<VecDeque<(PlanKey, Arc<ShapePlan>)>>);
+
+impl Plans {
+    fn get(&self, key: PlanKey, build: impl FnOnce() -> ShapePlan) -> Arc<ShapePlan> {
+        let find = |plans: &VecDeque<(PlanKey, Arc<ShapePlan>)>| {
+            plans.iter().find(|(kept, _)| *kept == key).map(|(_, plan)| plan.clone())
+        };
+        let lock = || self.0.lock().unwrap_or_else(PoisonError::into_inner);
+
+        if let Some(plan) = find(&lock()) {
+            return plan;
+        }
+
+        // Built without the lock, so other runs of the face are not held up.
+        let plan = Arc::new(build());
+        let mut plans = lock();
+
+        if let Some(kept) = find(&plans) {
+            return kept;
+        }
+        if plans.len() >= CACHED_PLANS {
+            plans.pop_front();
+        }
+        plans.push_back((key, plan.clone()));
+
+        plan
+    }
+}
+
+/// Runs of at most this many bytes are shaped in the buffer each thread keeps; longer runs get a
+/// buffer of their own, freed with them.
+const REUSED_BUFFER_TEXT: usize = 256;
+/// A run that comes out with more glyphs than this frees its buffer instead of keeping it, so a
+/// thread normally keeps a few dozen KiB. HarfRust lets a short run grow to 65 536 glyphs while it
+/// is shaped (256 per character, at least 65 536), and its capacity is not visible: a font that
+/// multiplies glyphs and joins them again can leave the kept buffer with up to 131 071 slots of
+/// 40 bytes (5 MiB, the vectors grow by doubling), once per thread.
+const KEPT_BUFFER_GLYPHS: usize = 1024;
+
+thread_local! {
+    /// The empty buffer the next short run on this thread is shaped in.
+    static SPARE_BUFFER: Cell<Option<UnicodeBuffer>> = const { Cell::new(None) };
+}
+
+/// A shaped run. Dropping it, however the caller leaves, empties its buffer and gives it back to
+/// the thread for the next run when the run was short and shaped to few glyphs.
+pub struct ShapedRun {
+    glyphs: Option<GlyphBuffer>,
+    direction: Direction,
+    reuse: bool,
+}
+
+impl Deref for ShapedRun {
+    type Target = GlyphBuffer;
+
+    fn deref(&self) -> &GlyphBuffer {
+        self.glyphs.as_ref().expect("a shaped run holds its glyphs until it is dropped")
+    }
+}
+
+impl Drop for ShapedRun {
+    fn drop(&mut self) {
+        let kept = |glyphs: &GlyphBuffer| self.reuse && glyphs.len() <= KEPT_BUFFER_GLYPHS;
+        if let Some(glyphs) = self.glyphs.take().filter(kept) {
+            let buffer = glyphs.clear();
+            let _ = SPARE_BUFFER.try_with(|spare| spare.set(Some(buffer)));
+        }
+    }
 }
 
 /// A font family of the catalog a document renders with: an index into its family names.
@@ -83,6 +187,8 @@ pub struct Face {
     // Immutable OpenType plans for our two most frequent left-to-right segments.
     latin_plan: OnceLock<ShapePlan>,
     neutral_plan: OnceLock<ShapePlan>,
+    /// Plans for the other runs, a few per face.
+    plans: Plans,
     pub font: Font,
     pub units_per_em: f32,
     inline_metrics: (f32, f32),
@@ -102,9 +208,8 @@ pub struct Face {
 }
 
 impl Face {
-    fn shaper(&self) -> Shaper<'_> {
-        let face = self.faces.borrow_dependent();
-        face.shaper.shaper(&face.font).build()
+    fn shaper(&self) -> &Shaper<'_> {
+        &self.faces.borrow_dependent().shaper
     }
 
     fn charmap(&self) -> &Charmap<'_> {
@@ -115,15 +220,58 @@ impl Face {
         self.charmap().map(' ').map_or(0, |id| id.to_u32())
     }
 
-    pub fn flow_glyphs(&self, text: &str) -> Vec<KrillaGlyph> {
-        let mut buffer = UnicodeBuffer::new();
+    /// Shapes `text` in the given direction, or the one its script runs in, with the text on
+    /// either side of it as context.
+    fn shape_text(
+        &self,
+        text: &str,
+        direction: Option<Direction>,
+        context: Option<(&str, &str)>,
+    ) -> ShapedRun {
+        let reuse = text.len() <= REUSED_BUFFER_TEXT;
+        let spare = if reuse { SPARE_BUFFER.try_with(Cell::take).ok().flatten() } else { None };
+        let mut buffer = spare.unwrap_or_default();
         buffer.push_str(text);
+        if let Some((before, after)) = context {
+            buffer.set_pre_context(before);
+            buffer.set_post_context(after);
+        }
+        if let Some(direction) = direction {
+            buffer.set_direction(direction);
+        }
         buffer.guess_segment_properties();
-        let rtl = buffer.direction() == Direction::RightToLeft;
-        let shaped = self.shaper().shape(buffer, ShapeOptions::new());
+
+        let shaper = self.shaper();
+        let direction = buffer.direction();
+        let script = buffer.script();
+        let language = buffer.language();
+        // Plans are made as HarfRust makes them when it is given none.
+        let build = || {
+            let plan_script = (script != script::UNKNOWN).then_some(script);
+            ShapePlan::new(shaper, direction, plan_script, language.as_ref(), &[])
+        };
+        let plan;
+        let plan = match (direction, script, &language) {
+            (Direction::LeftToRight, script::LATIN, None) => self.latin_plan.get_or_init(build),
+            (Direction::LeftToRight, script::UNKNOWN, None) => self.neutral_plan.get_or_init(build),
+            _ => {
+                plan = self.plans.get((direction, script, language.clone()), build);
+                &*plan
+            }
+        };
+        let glyphs = shaper.shape(buffer, ShapeOptions::new().plan(Some(plan)));
+
+        ShapedRun { glyphs: Some(glyphs), direction, reuse }
+    }
+
+    /// Replaces the contents of `glyphs` with the shaped `text`.
+    pub fn flow_glyphs(&self, text: &str, glyphs: &mut Vec<KrillaGlyph>) {
+        let shaped = self.shape_text(text, None, None);
+        let rtl = shaped.direction == Direction::RightToLeft;
         let positions = shaped.glyph_positions();
         let mut groups = shaped.glyph_infos().chunk_by(|a, b| a.cluster == b.cluster).peekable();
-        let mut glyphs = Vec::with_capacity(positions.len());
+        glyphs.clear();
+        glyphs.reserve(positions.len());
         let mut previous = text.len();
         while let Some(group) = groups.next() {
             let start = group[0].cluster as usize;
@@ -146,7 +294,6 @@ impl Face {
                 )
             }));
         }
-        glyphs
     }
 
     /// The part of a CSS line box below its baseline, in points. Use the face's
@@ -179,18 +326,20 @@ impl Face {
     }
 
     fn load(
-        data: Arc<[u8]>,
+        data: FontBytes,
         family: Family,
         weight: f32,
         italic: bool,
         standard_metrics: Option<(f32, f32)>,
     ) -> Option<Face> {
-        let faces = FontFaces::try_new(data.clone(), |data| {
-            let metrics = skrifa::FontRef::new(data).map_err(|_| ())?;
+        let shaping = ShaperData::new(&FontRef::new(data.as_ref()).ok()?);
+        let source = ShapingSource { bytes: data.clone(), data: shaping };
+        let faces = FontFaces::try_new(source, |source| {
+            let bytes = source.bytes.as_ref();
+            let metrics = skrifa::FontRef::new(bytes).map_err(|_| ())?;
             let charmap = metrics.charmap();
-            let font = FontRef::new(data).map_err(|_| ())?;
-            let shaper = ShaperData::new(&font);
-            Ok::<_, ()>(ShapingFace { metrics, charmap, font, shaper })
+            let shaper = source.data.shaper(&FontRef::new(bytes).map_err(|_| ())?).build();
+            Ok::<_, ()>(ShapingFace { metrics, charmap, shaper })
         })
         .ok()?;
         let face = faces.borrow_dependent();
@@ -225,6 +374,7 @@ impl Face {
         let ascii = std::array::from_fn(|code| {
             face.charmap.map(code as u32).is_some_and(|id| id.to_u32() != 0)
         });
+        // The PDF font reads the same bytes as the shaper.
         let bytes: Arc<dyn AsRef<[u8]> + Send + Sync> = Arc::new(data);
         let font = Font::new(bytes.into(), 0)?;
 
@@ -232,6 +382,7 @@ impl Face {
             faces,
             latin_plan: OnceLock::new(),
             neutral_plan: OnceLock::new(),
+            plans: Plans::default(),
             font,
             units_per_em,
             inline_metrics: (ascender, descender),
@@ -280,7 +431,10 @@ const SANS: Option<(f32, f32)> = Some((900.0, -200.0));
 const MONO: Option<(f32, f32)> = Some((900.0, -230.0));
 const SERIF: Option<(f32, f32)> = Some((900.0, -220.0));
 
-const SOURCES: [Source; 19] = [
+const BUILT_IN_FACES: usize = 19;
+
+/// A static, not a constant, so every face reads the one copy of each file in the program.
+static SOURCES: [Source; BUILT_IN_FACES] = [
     source!(ARCHIVO, 400.0, false, "Archivo_400Regular.ttf", None),
     source!(ARCHIVO, 600.0, false, "Archivo_600SemiBold.ttf", None),
     source!(Family::HELVETICA, 400.0, false, "LiberationSans-Regular.ttf", SANS),
@@ -312,34 +466,41 @@ pub const ARCHIVO_SEMIBOLD: FaceId = 1;
 /// DejaVu Sans, the last face tried for a character.
 const SYMBOLS_FACE: FaceId = 8;
 
-/// The faces one document renders with.
+/// The faces one document renders with: the embedded ones, by their index in [`SOURCES`], then
+/// the installed faces and the document's own.
 pub struct Fonts {
-    faces: Vec<Arc<Face>>,
+    built_in: &'static BuiltIn,
+    added: Vec<Arc<Face>>,
     /// Family names as first written: the embedded names, then installed and request ones.
     families: Vec<String>,
 }
 
-fn built_in() -> &'static [Arc<Face>] {
-    static FACES: OnceLock<Vec<Arc<Face>>> = OnceLock::new();
+/// The embedded faces of this process, each read from its file the first time a document uses
+/// it, so a document set in one face does not pay for the other files' shaping data.
+struct BuiltIn([OnceLock<Arc<Face>>; BUILT_IN_FACES]);
 
-    FACES.get_or_init(|| {
-        SOURCES
-            .iter()
-            .map(|source| {
-                let data: Arc<[u8]> = Arc::from(source.data);
-                let face = Face::load(
-                    data,
-                    source.family,
-                    source.weight,
-                    source.italic,
-                    source.standard_metrics,
-                );
+impl BuiltIn {
+    const fn new() -> BuiltIn {
+        BuiltIn([const { OnceLock::new() }; BUILT_IN_FACES])
+    }
 
-                Arc::new(face.expect("embedded fonts load"))
-            })
-            .collect()
-    })
+    fn face(&self, index: usize) -> &Arc<Face> {
+        self.0[index].get_or_init(|| {
+            let source = &SOURCES[index];
+            let face = Face::load(
+                FontBytes::Static(source.data),
+                source.family,
+                source.weight,
+                source.italic,
+                source.standard_metrics,
+            );
+
+            Arc::new(face.expect("embedded fonts load"))
+        })
+    }
 }
+
+static BUILT_IN: BuiltIn = BuiltIn::new();
 
 /// A face read from font bytes that are not embedded, before it joins a catalog.
 #[derive(Clone)]
@@ -352,8 +513,68 @@ struct Added {
     data: Arc<[u8]>,
 }
 
-/// Faces the deployment installed, with their family names. Set once, before any rendering.
-static INSTALLED: OnceLock<Vec<Added>> = OnceLock::new();
+/// Faces the deployment installed. Set once, before any rendering, and read once: like the
+/// embedded faces they are deployment data shared by every render in the process, whatever its
+/// cache scope, and never enter the request-font cache.
+static INSTALLED: OnceLock<Installed> = OnceLock::new();
+
+/// The installed faces, with the family list every catalog starts from.
+struct Installed {
+    added: Vec<Added>,
+    /// The embedded family names, then those the installed faces add, as a catalog lists them.
+    families: Vec<String>,
+    /// The family each face of `added` is registered under, an index into `families`.
+    family_of: Vec<Family>,
+    /// The faces of `added`, in order, read when the first catalog needs them, so a process that
+    /// installs fonts without rendering (the server) does not keep their shaping data.
+    faces: OnceLock<Vec<Arc<Face>>>,
+}
+
+impl Installed {
+    fn load(added: Vec<Added>) -> Result<Installed, String> {
+        let mut families: Vec<String> =
+            BUILT_IN_FAMILIES.iter().map(|name| (*name).to_owned()).collect();
+        let mut family_of = Vec::with_capacity(added.len());
+
+        for face in &added {
+            let family = family_index(&mut families, &face.family)?;
+
+            // Every face must also load for shaping and PDF writing.
+            face.load(family).ok_or("a font could not be read")?;
+            family_of.push(family);
+        }
+
+        Ok(Installed { added, families, family_of, faces: OnceLock::new() })
+    }
+
+    fn faces(&self) -> &[Arc<Face>] {
+        self.faces.get_or_init(|| {
+            let faces = self.added.iter().zip(&self.family_of);
+
+            faces
+                .map(|(face, family)| Arc::new(face.load(*family).expect("installed fonts load")))
+                .collect()
+        })
+    }
+}
+
+impl Added {
+    fn load(&self, family: Family) -> Option<Face> {
+        Face::load(FontBytes::Shared(self.data.clone()), family, self.weight, self.italic, None)
+    }
+}
+
+/// The family `name` is registered under in a catalog listing `families`, matched without regard
+/// to case, and added at the end as first written when it is new.
+fn family_index(families: &mut Vec<String>, name: &str) -> Result<Family, String> {
+    let index =
+        families.iter().position(|family| family.eq_ignore_ascii_case(name)).unwrap_or_else(|| {
+            families.push(name.to_owned());
+            families.len() - 1
+        });
+
+    Ok(Family(u16::try_from(index).map_err(|_| "too many font families")?))
+}
 
 thread_local! {
     static CURRENT: RefCell<Option<Rc<Fonts>>> = const { RefCell::new(None) };
@@ -430,13 +651,35 @@ pub fn with_request_fonts<T>(
     with_font_catalog(None, extra, render)
 }
 
+/// Runs `render` as [`with_request_fonts`] does with fonts the caller hands over: their JSON is
+/// released once the faces are read, before `render` starts.
+pub(crate) fn with_owned_request_fonts<T>(
+    extra: Option<Value>,
+    render: impl FnOnce() -> Result<T, String>,
+) -> Result<T, String> {
+    let added =
+        crate::inspect::span(crate::inspect::Phase::Fonts, || read_request_fonts(extra.as_ref()))?;
+
+    drop(extra);
+    with_added_fonts(None, added, render)
+}
+
 pub(crate) fn with_font_catalog<T>(
     catalog: Option<&FontCatalog>,
     extra: Option<&Value>,
     render: impl FnOnce() -> Result<T, String>,
 ) -> Result<T, String> {
+    let added = crate::inspect::span(crate::inspect::Phase::Fonts, || read_request_fonts(extra))?;
+
+    with_added_fonts(catalog, added, render)
+}
+
+fn with_added_fonts<T>(
+    catalog: Option<&FontCatalog>,
+    mut added: Vec<Added>,
+    render: impl FnOnce() -> Result<T, String>,
+) -> Result<T, String> {
     let catalog = crate::inspect::span(crate::inspect::Phase::Fonts, || {
-        let mut added = read_request_fonts(extra)?;
         if let Some(catalog) = catalog {
             if added.len() + catalog.faces.len() > MAXIMUM_REQUEST_FACES {
                 return Err(format!("at most {MAXIMUM_REQUEST_FACES} fonts per request"));
@@ -469,22 +712,25 @@ pub(crate) fn with_font_catalog<T>(
 
 impl Fonts {
     fn new(request: &[Added]) -> Result<Fonts, String> {
-        let mut families: Vec<String> =
-            BUILT_IN_FAMILIES.iter().map(|name| (*name).to_owned()).collect();
-        let mut faces: Vec<Arc<Face>> = built_in().to_vec();
-        let installed = INSTALLED.get().map_or(&[][..], Vec::as_slice);
+        Fonts::with_built_in(&BUILT_IN, INSTALLED.get(), request)
+    }
 
-        for added in installed.iter().chain(request) {
-            let index = families
-                .iter()
-                .position(|family| family.eq_ignore_ascii_case(&added.family))
-                .unwrap_or_else(|| {
-                    families.push(added.family.clone());
-                    families.len() - 1
-                });
-            let family = Family(u16::try_from(index).map_err(|_| "too many font families")?);
+    /// A catalog of the embedded faces, the installed ones (shared, never re-read) and the
+    /// request's own (read through the request-font cache of the current cache scope).
+    fn with_built_in(
+        built_in: &'static BuiltIn,
+        installed: Option<&Installed>,
+        request: &[Added],
+    ) -> Result<Fonts, String> {
+        let (mut families, mut added_faces) = match installed {
+            Some(installed) => (installed.families.clone(), installed.faces().to_vec()),
+            None => (BUILT_IN_FAMILIES.iter().map(|name| (*name).to_owned()).collect(), Vec::new()),
+        };
 
-            faces.push(cached_face(
+        for added in request {
+            let family = family_index(&mut families, &added.family)?;
+
+            added_faces.push(cached_face(
                 &added.data,
                 added.layout_bytes,
                 family,
@@ -493,11 +739,30 @@ impl Fonts {
             )?);
         }
 
-        Ok(Fonts { faces, families })
+        Ok(Fonts { built_in, added: added_faces, families })
+    }
+
+    /// The face, read from its file first if it is an embedded face no document has used yet.
+    fn loaded(&self, id: FaceId) -> &Arc<Face> {
+        match id.checked_sub(BUILT_IN_FACES) {
+            None => self.built_in.face(id),
+            Some(added) => &self.added[added],
+        }
+    }
+
+    /// The family, weight and style a face is registered under, without reading it.
+    fn style(&self, id: FaceId) -> (Family, f32, bool) {
+        match id.checked_sub(BUILT_IN_FACES) {
+            None => (SOURCES[id].family, SOURCES[id].weight, SOURCES[id].italic),
+            Some(added) => {
+                let face = &self.added[added];
+                (face.family, face.weight, face.italic)
+            }
+        }
     }
 
     pub fn face(&self, id: FaceId) -> Arc<Face> {
-        self.faces[id].clone()
+        self.loaded(id).clone()
     }
 
     /// The name of a family as first written: the embedded name, or that of the first installed
@@ -516,20 +781,20 @@ impl Fonts {
 
     /// How the inspection report names a face: its family, weight, style and where it came from.
     pub(crate) fn face_use(&self, id: FaceId) -> crate::inspect::FontUse {
-        let face = &self.faces[id];
-        let installed = INSTALLED.get().map_or(0, Vec::len);
-        let source = if id < SOURCES.len() {
+        let (family, weight, italic) = self.style(id);
+        let installed = INSTALLED.get().map_or(0, |installed| installed.added.len());
+        let source = if id < BUILT_IN_FACES {
             crate::inspect::FontSource::BuiltIn
-        } else if id < SOURCES.len() + installed {
+        } else if id < BUILT_IN_FACES + installed {
             crate::inspect::FontSource::Installed
         } else {
             crate::inspect::FontSource::Request
         };
 
         crate::inspect::FontUse {
-            family: self.family_name(face.family).to_owned(),
-            weight: face.weight,
-            italic: face.italic,
+            family: self.family_name(family).to_owned(),
+            weight,
+            italic,
             source,
         }
     }
@@ -538,24 +803,23 @@ impl Fonts {
     /// or else Helvetica's face of the same weight and style, then the symbol face. `None` when
     /// no face can draw it.
     pub fn face_for(&self, face: FaceId, character: char) -> Option<FaceId> {
-        let wanted = &self.faces[face];
-
-        if wanted.covers(character) {
+        if self.loaded(face).covers(character) {
             return Some(face);
         }
 
-        let (sans, _) = self.resolve(Family::HELVETICA, wanted.weight, wanted.italic);
+        let (_, weight, italic) = self.style(face);
+        let (sans, _) = self.resolve(Family::HELVETICA, weight, italic);
 
-        [sans, SYMBOLS_FACE].into_iter().find(|candidate| self.faces[*candidate].covers(character))
+        [sans, SYMBOLS_FACE].into_iter().find(|candidate| self.loaded(*candidate).covers(character))
     }
 
     /// The weight the face was registered with.
     pub fn weight(&self, id: FaceId) -> f32 {
-        self.faces[id].weight
+        self.style(id).1
     }
 
     /// Shapes left-to-right text in one face.
-    pub fn shape(&self, face_id: FaceId, text: &str) -> GlyphBuffer {
+    pub fn shape(&self, face_id: FaceId, text: &str) -> ShapedRun {
         self.shape_run(face_id, text, false, None)
     }
 
@@ -565,41 +829,25 @@ impl Fonts {
         text: &str,
         rtl: bool,
         context: Option<(&str, &str)>,
-    ) -> GlyphBuffer {
-        let mut buffer = UnicodeBuffer::new();
-        buffer.push_str(text);
-        if let Some((before, after)) = context {
-            buffer.set_pre_context(before);
-            buffer.set_post_context(after);
-        }
-        buffer.set_direction(if rtl { Direction::RightToLeft } else { Direction::LeftToRight });
-        buffer.guess_segment_properties();
-
-        let face = &self.faces[face_id];
-        let shaper = face.shaper();
-        if rtl {
-            return shaper.shape(buffer, ShapeOptions::new());
-        }
-        let (slot, script) = match buffer.script() {
-            script::LATIN => (&face.latin_plan, Some(script::LATIN)),
-            script::UNKNOWN => (&face.neutral_plan, None),
-            _ => return shaper.shape(buffer, ShapeOptions::new()),
-        };
-        let plan =
-            slot.get_or_init(|| ShapePlan::new(&shaper, Direction::LeftToRight, script, None, &[]));
-        shaper.shape(buffer, ShapeOptions::new().plan(Some(plan)))
+    ) -> ShapedRun {
+        let direction = if rtl { Direction::RightToLeft } else { Direction::LeftToRight };
+        self.loaded(face_id).shape_text(text, Some(direction), context)
     }
 
     /// Selects a face as CSS font matching does: the style first (an italic face, else an
     /// upright one to slant), then the weight by the CSS fallback rules. Also says whether the
     /// face must be slanted because the family has no italic.
     pub fn resolve(&self, family: Family, weight: f32, italic: bool) -> (FaceId, bool) {
-        let of_family = || self.faces.iter().enumerate().filter(|(_, face)| face.family == family);
-        let has_italic = of_family().any(|(_, face)| face.italic);
+        let of_family = || {
+            (0..BUILT_IN_FACES + self.added.len())
+                .map(|id| (id, self.style(id)))
+                .filter(|(_, (of, _, _))| *of == family)
+        };
+        let has_italic = of_family().any(|(_, (_, _, italic))| italic);
         let style = italic && has_italic;
         let mut candidates: Vec<(FaceId, f32)> = of_family()
-            .filter(|(_, face)| face.italic == style)
-            .map(|(id, face)| (id, face.weight))
+            .filter(|(_, (_, _, italic))| *italic == style)
+            .map(|(id, (_, weight, _))| (id, weight))
             .collect();
 
         // Later faces of the same weight (installed or sent with the request) win.
@@ -642,14 +890,18 @@ const MAXIMUM_FACE_BYTES: usize = 8 * 1024 * 1024;
 const MAXIMUM_REQUEST_FONT_BYTES: usize = 24 * 1024 * 1024;
 /// The most shaping data one render's own faces may build together, summing each face's
 /// [`layout_bound`]: the request's faces and those of a [`FontCatalog`] it renders with. Installed
-/// faces do not count. The largest real faces measured, Noto Serif Tibetan, need under 3 MiB each.
+/// faces do not count. The largest real faces measured, Noto Serif Tibetan, need under 3 MiB each
+/// (2.96 MiB); of the 405 faces of the Noto families measured (CJK collections included), the 59
+/// largest fit together, so any 32 of them, the most a request may send, do.
 const MAXIMUM_REQUEST_LAYOUT_BYTES: usize = 64 << 20;
 const CACHED_FACES: usize = 64;
 /// The most memory the request-font cache keeps, in charged bytes (see [`face_cost`]).
 const CACHED_FACE_BYTES: usize = 48 << 20;
 
-/// A face by the digest of its bytes and the family, weight and style it is registered under.
-type FaceKey = ([u8; 32], u16, u32, bool);
+/// A request face by the cache scope of the render that loaded it (see
+/// [`crate::with_cache_scope`]), the digest of its bytes, and the family, weight and style it is
+/// registered under. Embedded and installed faces are not keyed: every render shares them.
+type FaceKey = ([u8; 8], [u8; 32], u16, u32, bool);
 
 /// What a cached face holds for as long as it stays cached: the font file once (the parsed face
 /// and the PDF font borrow it rather than copy it) plus the most shaping data the shaper can
@@ -677,8 +929,15 @@ const MARK_SET_DIGEST_BYTES: usize = 24;
 const AAT_SUBTABLE_BYTES: usize = 128 + 512 + 2 * 21 * 1024;
 // A shape plan keeps one entry (12 bytes, up to twice that while its vector grows) for every
 // lookup index its features list, and the required feature of a language system is added again
-// when the feature tags found it too, so an index may be kept twice. A face keeps two plans.
-const PLAN_ENTRY_BYTES: usize = 2 * 2 * 2 * 12;
+// when the feature tags found it too, so an index may be kept twice. It keeps a list of flags for
+// each morx chain, an entry for each feature its script's shaper asks for and the font has (a few
+// dozen of 48 bytes at most), its stages and its shaper's data: about 1.4 KiB for real fonts,
+// charged at 8 KiB. A face keeps two plans and up to `CACHED_PLANS` more.
+const PLAN_ENTRY_BYTES: usize = 2 * 2 * 12;
+// A chain's flags are a vector (24 bytes) of at least one range of 12 bytes, allocated for four.
+const PLAN_CHAIN_BYTES: usize = 72;
+const PLAN_BYTES: usize = 8 << 10;
+const FACE_PLANS: usize = 2 + CACHED_PLANS;
 
 /// The most subtables (and morx chains) of `kern`, `kerx` and `morx` a font may have.
 const MAXIMUM_AAT_SUBTABLES: usize = 256;
@@ -809,7 +1068,9 @@ fn layout_counts(font: &skrifa::FontRef) -> Result<(usize, usize), String> {
 }
 
 /// The largest layout tables whose shaping data a font may make the shaper build, in bytes. Real
-/// fonts, including large Noto families, use a small fraction of it.
+/// fonts use under a fifth of it: of 405 Noto faces, the largest bounds are Noto Serif Tibetan
+/// 2.96 MiB, Noto Serif Devanagari 2.61 MiB, Noto Sans Syriac 2.10 MiB and Noto Sans and Serif
+/// CJK 1.36 MiB (2 193 listed lookup indices), with the plans of `FACE_PLANS` charged.
 const MAXIMUM_LAYOUT_BYTES: usize = 16 << 20;
 
 /// An upper bound on the heap the shaper builds for a font's GSUB and GPOS lookups and GDEF mark
@@ -876,9 +1137,12 @@ fn layout_bound(font: &skrifa::FontRef) -> Result<usize, String> {
             total.saturating_add(usize::from(sets.mark_glyph_set_count()) * MARK_SET_DIGEST_BYTES);
     }
 
+    let plan = PLAN_BYTES
+        .saturating_add(entries.saturating_mul(PLAN_ENTRY_BYTES))
+        .saturating_add(aat.saturating_mul(PLAN_CHAIN_BYTES));
     let total = total
         .saturating_add(aat.saturating_mul(AAT_SUBTABLE_BYTES))
-        .saturating_add(entries.saturating_mul(PLAN_ENTRY_BYTES));
+        .saturating_add(plan.saturating_mul(FACE_PLANS));
 
     if total > MAXIMUM_LAYOUT_BYTES {
         return Err("the font's layout tables are too large".into());
@@ -921,7 +1185,9 @@ impl FaceCache {
 
 static CACHE: Mutex<FaceCache> = Mutex::new(FaceCache::new());
 
-/// Parsed faces by the digest of their bytes, so a font sent with every request is read once.
+/// Parsed request faces (sent with a request or held in a [`FontCatalog`]) by the digest of their
+/// bytes, so a font sent with every request is read once. Entries are kept apart per cache scope:
+/// a caller never finds a face another caller loaded. Installed faces do not pass through here.
 fn cached_face(
     data: &Arc<[u8]>,
     layout_bytes: usize,
@@ -930,7 +1196,7 @@ fn cached_face(
     italic: bool,
 ) -> Result<Arc<Face>, String> {
     let digest: [u8; 32] = Sha256::digest(data.as_ref()).into();
-    let key = (digest, family.0, weight.to_bits(), italic);
+    let key = (crate::cache_scope::current(), digest, family.0, weight.to_bits(), italic);
     let mut cache = CACHE.lock().map_err(|_| "font cache unavailable")?;
 
     if let Some(found) = cache.get(&key) {
@@ -938,7 +1204,8 @@ fn cached_face(
     }
 
     let face = Arc::new(
-        Face::load(data.clone(), family, weight, italic, None).ok_or("a font could not be read")?,
+        Face::load(FontBytes::Shared(data.clone()), family, weight, italic, None)
+            .ok_or("a font could not be read")?,
     );
 
     cache.insert(key, face_cost(data, layout_bytes), face.clone());
@@ -1083,13 +1350,7 @@ pub fn install_fonts(files: Vec<Vec<u8>>) -> Result<Vec<String>, String> {
         .collect::<Result<Vec<_>, _>>()?;
     let mut names: Vec<String> = added.iter().map(|added| added.family.clone()).collect();
 
-    // Every face must also load for shaping and PDF writing.
-    for added in &added {
-        Face::load(added.data.clone(), Family(0), added.weight, added.italic, None)
-            .ok_or("a font could not be read")?;
-    }
-
-    INSTALLED.set(added).map_err(|_| "fonts are already installed")?;
+    INSTALLED.set(Installed::load(added)?).map_err(|_| "fonts are already installed")?;
     names.sort();
     names.dedup();
 
@@ -1101,7 +1362,7 @@ pub fn font_families() -> Vec<String> {
     let mut names: Vec<String> =
         ["Helvetica", "Times-Roman", "Courier", "Archivo"].map(str::to_owned).to_vec();
 
-    for added in INSTALLED.get().map_or(&[][..], Vec::as_slice) {
+    for added in INSTALLED.get().map_or(&[][..], |installed| installed.added.as_slice()) {
         if !names.iter().any(|name| name.eq_ignore_ascii_case(&added.family)) {
             names.push(added.family.clone());
         }
@@ -1142,7 +1403,9 @@ mod tests {
     }
 
     fn is_cached(data: &[u8], family: Family) -> bool {
-        let key: FaceKey = (sha2::Sha256::digest(data).into(), family.0, 400.0f32.to_bits(), false);
+        let scope = crate::cache_scope::current();
+        let digest = sha2::Sha256::digest(data).into();
+        let key: FaceKey = (scope, digest, family.0, 400.0f32.to_bits(), false);
         CACHE.lock().unwrap().get(&key).is_some()
     }
 
@@ -1188,13 +1451,55 @@ mod tests {
         assert!(Arc::ptr_eq(&first, &second));
 
         let glyphs = |face: &super::Face| {
-            face.flow_glyphs("Office naïve 1.234")
-                .iter()
-                .map(|glyph| format!("{glyph:?}"))
-                .collect::<Vec<_>>()
+            let mut shaped = Vec::new();
+            face.flow_glyphs("Office naïve 1.234", &mut shaped);
+            shaped.iter().map(|glyph| format!("{glyph:?}")).collect::<Vec<_>>()
         };
-        let fresh = super::Face::load(data.clone(), Family(7), 400.0, false, None).unwrap();
+        let fresh = super::Face::load(
+            super::FontBytes::Shared(data.clone()),
+            Family(7),
+            400.0,
+            false,
+            None,
+        )
+        .unwrap();
         assert_eq!(glyphs(&second), glyphs(&fresh));
+    }
+
+    #[test]
+    fn a_face_cached_in_one_scope_is_loaded_again_in_another() {
+        let _serial = CACHE_TESTS.lock().unwrap_or_else(|e| e.into_inner());
+        let data = padded_font(3000, 1 << 20);
+        let load = || cached_face(&data, charged(&data), Family(7), 400.0, false).unwrap();
+        let first = crate::with_cache_scope(*b"tenant-a", load);
+        let again = crate::with_cache_scope(*b"tenant-a", load);
+        assert!(Arc::ptr_eq(&first, &again), "the same scope finds its face");
+
+        assert!(!crate::with_cache_scope(*b"tenant-b", || is_cached(&data, Family(7))));
+        let other = crate::with_cache_scope(*b"tenant-b", load);
+        assert!(!Arc::ptr_eq(&first, &other), "another scope loads its own face");
+        assert!(crate::with_cache_scope(*b"tenant-b", || is_cached(&data, Family(7))));
+    }
+
+    #[test]
+    fn installed_faces_are_shared_by_every_cache_scope() {
+        let _serial = CACHE_TESTS.lock().unwrap_or_else(|e| e.into_inner());
+        let data = padded_font(3000, 1 << 20);
+        let added = super::read_added(data.to_vec(), Some("Installed Brand"), None, None).unwrap();
+        let installed = super::Installed::load(vec![added]).unwrap();
+        assert!(installed.faces.get().is_none(), "installing reads no face for rendering");
+        let cells: &'static super::BuiltIn = Box::leak(Box::new(super::BuiltIn::new()));
+        let catalog = || super::Fonts::with_built_in(cells, Some(&installed), &[]).unwrap();
+
+        let first = crate::with_cache_scope(*b"tenant-a", catalog);
+        let second = crate::with_cache_scope(*b"tenant-b", catalog);
+        assert!(Arc::ptr_eq(&first.added[0], &second.added[0]));
+        assert!(Arc::ptr_eq(&first.added[0], &installed.faces()[0]));
+
+        // The installed face never takes a place in the request-font cache of either scope.
+        let family = first.added[0].family;
+        assert!(!crate::with_cache_scope(*b"tenant-a", || is_cached(&data, family)));
+        assert!(!crate::with_cache_scope(*b"tenant-b", || is_cached(&data, family)));
     }
 
     fn with_gpos(font: &[u8], gpos: &[u8]) -> Vec<u8> {
@@ -1541,11 +1846,38 @@ mod tests {
     #[global_allocator]
     static COUNTING: Counting = Counting;
 
-    /// The heap a face holds after shaping one word, beyond its font file.
+    /// The heap a face holds after shaping a word and runs of more scripts and directions than
+    /// it keeps plans for, beyond its font file.
     fn retained_after_shaping(data: &Arc<[u8]>) -> usize {
+        use harfrust::Direction::{LeftToRight, RightToLeft};
+
+        // The buffer this thread keeps is not the face's.
+        let spare = || drop(super::SPARE_BUFFER.with(std::cell::Cell::take));
+        spare();
         let before = LIVE.get();
-        let face = super::Face::load(data.clone(), Family(7), 400.0, false, None).unwrap();
-        assert!(!face.flow_glyphs("Hello").is_empty());
+        let face = super::Face::load(
+            super::FontBytes::Shared(data.clone()),
+            Family(7),
+            400.0,
+            false,
+            None,
+        )
+        .unwrap();
+        let mut glyphs = Vec::new();
+        face.flow_glyphs("Hello", &mut glyphs);
+        assert!(!glyphs.is_empty());
+        drop(glyphs);
+
+        let runs = ["42", "Ελλάδα", "Москва", "مرحبا", "שלום", "हिन्दी", "ক্ষমা", "தமிழ்", "ไทย"];
+        for text in runs {
+            for direction in [LeftToRight, RightToLeft] {
+                drop(face.shape_text(text, Some(direction), None));
+            }
+        }
+        assert_eq!(face.plans.0.lock().unwrap().len(), super::CACHED_PLANS);
+        assert!(face.latin_plan.get().is_some() && face.neutral_plan.get().is_some());
+
+        spare();
         let held = (LIVE.get() - before) as usize;
         drop(face);
 
@@ -1624,6 +1956,306 @@ mod tests {
                 assert_eq!(glyphs(&actual), glyphs(&expected), "{text}");
             }
         }
+    }
+
+    /// Every field of a shaped run: glyph ids, clusters, glyph flags, advances and offsets.
+    type ShapedFields = Vec<(u32, u32, [bool; 3], [i32; 4])>;
+
+    fn shaped_fields(glyphs: &harfrust::GlyphBuffer) -> ShapedFields {
+        glyphs
+            .glyph_infos()
+            .iter()
+            .zip(glyphs.glyph_positions())
+            .map(|(info, position)| {
+                (
+                    info.glyph_id,
+                    info.cluster,
+                    [
+                        info.unsafe_to_break(),
+                        info.unsafe_to_concat(),
+                        info.safe_to_insert_tatweel(),
+                    ],
+                    [position.x_advance, position.y_advance, position.x_offset, position.y_offset],
+                )
+            })
+            .collect()
+    }
+
+    type MixedText = (String, Option<harfrust::Direction>, Option<(String, String)>);
+
+    /// Mixed-script runs: right-to-left scripts, combining marks, emoji, CJK, Indic and other
+    /// complex scripts, invisible controls, runs with surrounding context, and runs long enough
+    /// to be shaped in a buffer of their own.
+    fn mixed_texts(count: usize) -> Vec<MixedText> {
+        use harfrust::Direction::{LeftToRight, RightToLeft};
+
+        const PIECES: [&str; 34] = [
+            "Invoice 42",
+            "office naïve",
+            "€ 1.234,56",
+            "Ελλάδα",
+            "Москва",
+            "שָׁלוֹם עולם",
+            "مرحبا بالعالم",
+            "١٢٣٫٤",
+            "لا",
+            "e\u{301}",
+            "a\u{308}\u{323}\u{20dd}",
+            "👍🏽",
+            "👨\u{200d}👩\u{200d}👧",
+            "🇪🇸",
+            "漢字かなカナ",
+            "한국어",
+            "हिन्दी",
+            "क्षत्रिय",
+            "ক্ষমা",
+            "தமிழ்",
+            "ไทย",
+            "ក្សត្រ",
+            "မြန်မာ",
+            "ffi fl",
+            " ",
+            "\u{200f}",
+            "\u{202e}",
+            "(",
+            ")",
+            "-",
+            "\u{ad}",
+            "\t",
+            "→ ✓ ┼",
+            "",
+        ];
+
+        let mut state = 0x9E37_79B9_7F4A_7C15u64;
+        let mut next = move |n: usize| {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            (state % n as u64) as usize
+        };
+
+        (0..count)
+            .map(|_| {
+                let pieces = 1 + next(4);
+                let separator = if next(2) == 0 { " " } else { "" };
+                let mut text = (0..pieces)
+                    .map(|_| PIECES[next(PIECES.len())])
+                    .collect::<Vec<_>>()
+                    .join(separator);
+                if next(25) == 0 {
+                    text = text.repeat(40);
+                }
+                let direction = [None, Some(LeftToRight), Some(RightToLeft)][next(3)];
+                let context = (next(3) == 0).then(|| {
+                    (PIECES[next(PIECES.len())].to_owned(), PIECES[next(PIECES.len())].to_owned())
+                });
+
+                (text, direction, context)
+            })
+            .collect()
+    }
+
+    /// Runs shaped through the buffer, shaper and plans a thread and a face keep come out as
+    /// with a new buffer, shaper data, shaper and plan for each, field by field.
+    #[test]
+    fn reused_buffers_match_fresh_buffers() {
+        let archivo = include_bytes!("../fonts/Archivo_400Regular.ttf");
+        let catalog = fonts();
+        let mut faces: Vec<Arc<super::Face>> =
+            (0..super::BUILT_IN_FACES).map(|id| catalog.face(id)).collect();
+
+        for font in [
+            with_gpos(archivo, &repeated_lookups(40)),
+            with_gpos(archivo, &shared_features(200)),
+            with_table(archivo, *b"kern", &kern_v0(20)),
+            with_table(archivo, *b"kern", &kern_apple(20)),
+            with_table(archivo, *b"kerx", &kerx(20)),
+            with_table(archivo, *b"morx", &morx(20)),
+        ] {
+            let data = super::FontBytes::Shared(Arc::from(font));
+            faces.push(Arc::new(super::Face::load(data, Family(7), 400.0, false, None).unwrap()));
+        }
+
+        let texts = mixed_texts(1_000);
+        assert!(texts.iter().any(|(text, ..)| text.len() > super::REUSED_BUFFER_TEXT));
+        let mut compared = 0;
+
+        for face in &faces {
+            let bytes = bytes_of(face);
+            let font = harfrust::FontRef::new(bytes).unwrap();
+            let data = harfrust::ShaperData::new(&font);
+
+            for (text, direction, context) in &texts {
+                let context = context.as_ref().map(|(before, after)| (&before[..], &after[..]));
+                let mut buffer = harfrust::UnicodeBuffer::new();
+                buffer.push_str(text);
+                if let Some((before, after)) = context {
+                    buffer.set_pre_context(before);
+                    buffer.set_post_context(after);
+                }
+                if let Some(direction) = direction {
+                    buffer.set_direction(*direction);
+                }
+                buffer.guess_segment_properties();
+                let expected =
+                    data.shaper(&font).build().shape(buffer, harfrust::ShapeOptions::new());
+                let actual = face.shape_text(text, *direction, context);
+
+                assert_eq!(
+                    shaped_fields(&actual),
+                    shaped_fields(&expected),
+                    "{text:?} {direction:?} {context:?}"
+                );
+                compared += 1;
+            }
+        }
+
+        assert!(compared >= 1_000 * faces.len());
+    }
+
+    /// A short run's buffer is kept for the next run on the thread; a long run's is freed.
+    #[test]
+    fn only_short_runs_leave_their_buffer_to_the_thread() {
+        let face = fonts().face(super::ARCHIVO_REGULAR);
+        let kept = || {
+            super::SPARE_BUFFER.with(|spare| {
+                let buffer = spare.take();
+                let kept = buffer.is_some();
+                spare.set(buffer);
+                kept
+            })
+        };
+        let clear = || drop(super::SPARE_BUFFER.with(std::cell::Cell::take));
+
+        clear();
+        drop(face.shape_text("Invoice 42", None, None));
+        assert!(kept());
+
+        clear();
+        let long = "Invoice 42 ".repeat(30);
+        assert!(long.len() > super::REUSED_BUFFER_TEXT);
+        let shaped = face.shape_text(&long, None, None);
+        assert_eq!(shaped.len(), long.chars().count());
+        drop(shaped);
+        assert!(!kept());
+
+        // A kept buffer serves the next short run and is given back after it.
+        drop(face.shape_text("Invoice 42", None, None));
+        assert!(kept());
+        drop(face.shape_text("Total", None, None));
+        assert!(kept());
+    }
+
+    /// A GSUB table whose `ccmp` feature replaces `glyph` by `copies` copies of itself (a
+    /// multiple substitution), so a short run shapes to many glyphs.
+    fn multiplying_gsub(glyph: u16, copies: u16) -> Vec<u8> {
+        let script = [be(&[1]), b"DFLT".to_vec(), be(&[8, 4, 0, 0, 0xFFFF, 1, 0])].concat();
+        let feature = [be(&[1]), b"ccmp".to_vec(), be(&[8, 0, 1, 0])].concat();
+        let sequence =
+            [be(&[copies]), (0..copies).flat_map(|_| glyph.to_be_bytes()).collect()].concat();
+        let coverage = be(&[1, 1, glyph]);
+        let subtable = [be(&[1, (8 + sequence.len()) as u16, 1, 8]), sequence, coverage].concat();
+        let lookups = [be(&[1, 4, 2, 0, 1, 8]), subtable].concat();
+        let feature_at = 10 + script.len();
+        let lookups_at = feature_at + feature.len();
+
+        [be(&[1, 0, 10, feature_at as u16, lookups_at as u16]), script, feature, lookups].concat()
+    }
+
+    /// A run of at most 256 bytes that shapes to more than 1 024 glyphs frees its buffer like a
+    /// long run does.
+    #[test]
+    fn a_short_run_shaped_to_many_glyphs_frees_its_buffer() {
+        use skrifa::MetadataProvider;
+
+        let font = include_bytes!("../fonts/Archivo_400Regular.ttf");
+        let glyph = skrifa::FontRef::new(font).unwrap().charmap().map('A').unwrap().to_u32();
+        let data: Arc<[u8]> =
+            Arc::from(with_table(font, *b"GSUB", &multiplying_gsub(glyph as u16, 8)));
+        let face = super::Face::load(super::FontBytes::Shared(data), Family(7), 400.0, false, None)
+            .expect("a face");
+        let kept = || {
+            super::SPARE_BUFFER.with(|spare| {
+                let buffer = spare.take();
+                let kept = buffer.is_some();
+                spare.set(buffer);
+                kept
+            })
+        };
+        let clear = || drop(super::SPARE_BUFFER.with(std::cell::Cell::take));
+
+        clear();
+        drop(face.shape_text("A", None, None));
+        assert!(kept(), "eight glyphs leave the buffer to the thread");
+
+        clear();
+        let text = "A".repeat(200);
+        assert!(text.len() <= super::REUSED_BUFFER_TEXT);
+        let shaped = face.shape_text(&text, None, None);
+        assert_eq!(shaped.len(), 1_600);
+        assert!(shaped.len() > super::KEPT_BUFFER_GLYPHS);
+        drop(shaped);
+        assert!(!kept(), "a run that grew past the kept size frees its buffer");
+    }
+
+    /// The font file a face reads.
+    fn bytes_of(face: &super::Face) -> &[u8] {
+        face.faces.borrow_owner().bytes.as_ref()
+    }
+
+    #[test]
+    fn built_in_faces_load_one_at_a_time() {
+        let cells: &'static super::BuiltIn = Box::leak(Box::new(super::BuiltIn::new()));
+        let catalog = super::Fonts::with_built_in(cells, None, &[]).unwrap();
+        let loaded = || cells.0.iter().filter(|cell| cell.get().is_some()).count();
+
+        let (id, slanted) = catalog.resolve(super::ARCHIVO, 400.0, false);
+        assert_eq!((id, slanted), (super::ARCHIVO_REGULAR, false));
+        assert_eq!(loaded(), 0, "resolving reads no face");
+
+        assert_eq!(catalog.face_for(id, 'I'), Some(id));
+        assert!(!catalog.shape(id, "Invoice 42").glyph_infos().is_empty());
+        assert_eq!(catalog.face(id).weight, 400.0);
+        assert_eq!(loaded(), 1);
+        assert!(cells.0[super::ARCHIVO_REGULAR].get().is_some());
+    }
+
+    #[test]
+    fn built_in_bytes_are_not_copied() {
+        let catalog = fonts();
+
+        for id in [super::ARCHIVO_REGULAR, super::ARCHIVO_SEMIBOLD, super::SYMBOLS_FACE] {
+            let face = catalog.face(id);
+
+            assert_eq!(bytes_of(&face).as_ptr(), super::SOURCES[id].data.as_ptr(), "{id}");
+        }
+    }
+
+    #[test]
+    fn a_request_font_with_the_bytes_of_a_built_in_face_resolves_to_the_request_copy() {
+        use base64::Engine as _;
+
+        let _serial = CACHE_TESTS.lock().unwrap_or_else(|e| e.into_inner());
+        let archivo = super::SOURCES[super::ARCHIVO_REGULAR].data;
+        let request = serde_json::json!([
+            { "family": "Archivo", "weight": 400, "style": "normal", "src": super::STANDARD.encode(archivo) }
+        ]);
+
+        super::with_request_fonts(Some(&request), || {
+            let catalog = fonts();
+            let family = Family::from_name("Archivo").unwrap();
+            let (id, slanted) = catalog.resolve(family, 400.0, false);
+
+            assert!(id >= super::SOURCES.len(), "the request's face, not the built-in one: {id}");
+            assert!(!slanted);
+            assert_eq!(catalog.face_for(id, 'A'), Some(id));
+
+            let face = catalog.face(id);
+            assert_eq!(bytes_of(&face), archivo);
+            assert_ne!(bytes_of(&face).as_ptr(), archivo.as_ptr());
+            Ok(())
+        })
+        .unwrap();
     }
 
     #[test]

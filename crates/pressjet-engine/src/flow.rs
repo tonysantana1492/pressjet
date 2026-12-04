@@ -462,6 +462,7 @@ pub fn draw_flow(
 fn write(flow: &Flow, pages: &[Vec<Mark>]) -> Result<Vec<u8>, String> {
     let fonts = fonts();
     let mut document = PdfDocument::new();
+    let mut glyphs = Vec::new();
 
     for marks in pages {
         let settings = PageSettings::from_wh(flow.width, flow.height).ok_or("Invalid page size")?;
@@ -474,9 +475,10 @@ fn write(flow: &Flow, pages: &[Vec<Mark>]) -> Result<Vec<u8>, String> {
                 Mark::Text { text, face, size, x, y, color } => {
                     surface.set_fill(Some(ink(*color)));
                     let face = fonts.face(*face);
+                    face.flow_glyphs(text, &mut glyphs);
                     surface.draw_glyphs(
                         Point::from_xy(*x, flow.height - y),
-                        &face.flow_glyphs(text),
+                        &glyphs,
                         face.font.clone(),
                         text,
                         *size,

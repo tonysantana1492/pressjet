@@ -2,9 +2,16 @@
 import { chmod, copyFile, mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
-const [arch, version, executable, destination] = process.argv.slice(2);
-if (!["x64", "arm64"].includes(arch) || !version || !executable || !destination) {
-  throw new Error("Usage: stage-renderer.mjs <x64|arm64> <version> <executable> <destination>");
+// `gnu` is the glibc build (pressjet-linux-<arch>); `musl` the static one (pressjet-linux-<arch>-musl).
+const [arch, libc, version, executable, destination] = process.argv.slice(2);
+if (
+  !["x64", "arm64"].includes(arch) ||
+  !["gnu", "musl"].includes(libc) ||
+  !version ||
+  !executable ||
+  !destination
+) {
+  throw new Error("Usage: stage-renderer.mjs <x64|arm64> <gnu|musl> <version> <executable> <destination>");
 }
 
 const root = new URL("../../../", import.meta.url);
@@ -25,12 +32,16 @@ await writeFile(join(destination, "index.cjs"), 'module.exports = require.resolv
 
 const manifest = {
   main: "index.cjs",
-  name: `pressjet-linux-${arch}`,
+  name: libc === "gnu" ? `pressjet-linux-${arch}` : `pressjet-linux-${arch}-musl`,
   version,
-  description: `Native Pressjet PDF renderer for Linux ${arch}`,
+  description:
+    libc === "gnu"
+      ? `Native Pressjet PDF renderer for Linux ${arch} with glibc 2.28 or later`
+      : `Static native Pressjet PDF renderer for Linux ${arch} (musl, Alpine and older glibc)`,
   license: "SEE LICENSE IN LICENSE.md",
   repository: { type: "git", url: "git+https://github.com/tonysantana1492/pressjet.git" },
   os: ["linux"],
   cpu: [arch],
+  libc: [libc === "gnu" ? "glibc" : "musl"],
 };
 await writeFile(join(destination, "package.json"), JSON.stringify(manifest, null, 2) + "\n");

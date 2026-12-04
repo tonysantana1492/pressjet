@@ -1,14 +1,15 @@
 //! The frames exchanged between the HTTP process and a worker process over its standard streams.
 //!
 //! A job frame carries the operation, the limits, the key scope its verification codes are signed
-//! for (if any), the request body, the signing identity for the jobs that sign (`/v1/sign`, the
+//! for (if any), the cache scope that keeps the worker's cached fonts and images of one API key
+//! apart from those of another, the request body, the signing identity for the jobs that sign (`/v1/sign`, the
 //! pilot's seal and envelope signing), and the raw key-ring JSON for envelope signing jobs only.
 //! A result frame carries a status byte and the output or the failure reason; the status says
 //! which kind of failure it was.
 //! Every integer is little endian; every byte string is prefixed with its length as `u32`.
 
 use std::collections::BTreeMap;
-use std::io::{self, Read, Write};
+use std::io::{self, IoSlice, Read, Write};
 use std::ops::Deref;
 
 use pressjet_engine::{Error, ErrorKind, Identity, Limits, Operation, Signer};
@@ -33,6 +34,10 @@ pub struct Job {
     pub limits: Limits,
     /// The key scope the job's verification codes are signed for; `None` leaves them unsigned.
     pub verification: Option<[u8; 8]>,
+    /// The scope of the worker's caches for this job: the first 8 bytes of the caller's scope
+    /// digest (the key's credential digest for requests, the digest of the key id for durable and
+    /// signing jobs), sent for every caller whether or not it may sign verification codes.
+    pub cache_scope: [u8; 8],
     pub body: Vec<u8>,
     pub images: BTreeMap<String, Vec<u8>>,
     pub signer: Option<FrameSigner>,
@@ -68,6 +73,7 @@ pub fn encode_job_header(
     operation: Operation,
     limits: &Limits,
     verification: Option<[u8; 8]>,
+    cache_scope: [u8; 8],
     body_length: usize,
     mcp: bool,
 ) -> Vec<u8> {
@@ -80,6 +86,7 @@ pub fn encode_job_header(
     frame.extend_from_slice(&(limits.maximum_response_bytes as u64).to_le_bytes());
     frame.push(u8::from(verification.is_some()));
     frame.extend_from_slice(&verification.unwrap_or_default());
+    frame.extend_from_slice(&cache_scope);
     frame.extend_from_slice(&(body_length as u32).to_le_bytes());
 
     frame
@@ -152,13 +159,35 @@ fn read_u64(source: &mut impl Read) -> io::Result<u64> {
     Ok(u64::from_le_bytes(buffer))
 }
 
-fn read_bytes(source: &mut impl Read) -> io::Result<Vec<u8>> {
-    let length = read_u32(source)? as usize;
-    let mut bytes = vec![0u8; length];
+/// Reads exactly `length` bytes into a vector sized for them, without filling it with zeros
+/// first. A stream that ends sooner is an error, never a shorter value.
+fn read_length(source: &mut impl Read, length: usize) -> io::Result<Vec<u8>> {
+    let mut bytes = Vec::with_capacity(length);
 
-    source.read_exact(&mut bytes)?;
+    Read::take(&mut *source, length as u64).read_to_end(&mut bytes)?;
+
+    if bytes.len() != length {
+        return Err(io::ErrorKind::UnexpectedEof.into());
+    }
 
     Ok(bytes)
+}
+
+fn read_bytes(source: &mut impl Read) -> io::Result<Vec<u8>> {
+    let length = read_u32(source)? as usize;
+
+    read_length(source, length)
+}
+
+/// Reads the signer's private key into a buffer of its exact size, filled in place, so the vector
+/// the job wipes is the only copy of the key in the heap.
+fn read_key(source: &mut impl Read) -> io::Result<Vec<u8>> {
+    let length = read_u32(source)? as usize;
+    let mut key = vec![0u8; length];
+
+    source.read_exact(&mut key)?;
+
+    Ok(key)
 }
 
 fn read_text(source: &mut impl Read) -> io::Result<String> {
@@ -192,6 +221,9 @@ pub fn read_job(source: &mut impl Read) -> io::Result<Option<Job>> {
     source.read_exact(&mut scope)?;
 
     let verification = signed.then_some(scope);
+    let mut cache_scope = [0u8; 8];
+
+    source.read_exact(&mut cache_scope)?;
 
     let body = read_bytes(source)?;
     let count = read_u32(source)? as usize;
@@ -216,7 +248,7 @@ pub fn read_job(source: &mut impl Read) -> io::Result<Option<Job>> {
     let signer = if flags & TRAILER_SIGNER != 0 {
         // Owned by the wrapper at once, so a frame cut short still wipes the key.
         let mut signer = FrameSigner(Signer {
-            identity: Identity { key: read_bytes(source)?, certificates: Vec::new(), signer: 0 },
+            identity: Identity { key: read_key(source)?, certificates: Vec::new(), signer: 0 },
             location: String::new(),
             contact: String::new(),
         });
@@ -253,9 +285,10 @@ pub fn read_job(source: &mut impl Read) -> io::Result<Option<Job>> {
         None
     };
 
-    Ok(Some(Job { mcp, operation, limits, verification, body, images, signer, keys }))
+    Ok(Some(Job { mcp, operation, limits, verification, cache_scope, body, images, signer, keys }))
 }
 
+/// Writes one result frame: the status byte and the payload length, then the payload.
 pub fn write_result(target: &mut impl Write, result: &Result<Vec<u8>, Error>) -> io::Result<()> {
     let (status, payload) = match result {
         Ok(bytes) => (STATUS_DONE, bytes.as_slice()),
@@ -269,19 +302,38 @@ pub fn write_result(target: &mut impl Write, result: &Result<Vec<u8>, Error>) ->
         }
     };
 
-    target.write_all(&[status])?;
-    target.write_all(&(payload.len() as u32).to_le_bytes())?;
-    target.write_all(payload)?;
+    let [a, b, c, d] = (payload.len() as u32).to_le_bytes();
+    let header = [status, a, b, c, d];
+
+    write_parts(target, &mut [IoSlice::new(&header), IoSlice::new(payload)])?;
     target.flush()
+}
+
+/// Writes every part in order with as few `write_vectored` calls as the target accepts, so the
+/// header and the payload leave in one write without being copied together first.
+fn write_parts(target: &mut impl Write, mut parts: &mut [IoSlice<'_>]) -> io::Result<()> {
+    IoSlice::advance_slices(&mut parts, 0);
+
+    while !parts.is_empty() {
+        match target.write_vectored(parts) {
+            Ok(0) => return Err(io::ErrorKind::WriteZero.into()),
+            Ok(written) => IoSlice::advance_slices(&mut parts, written),
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+            Err(error) => return Err(error),
+        }
+    }
+
+    Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn round_trip(verification: Option<[u8; 8]>) -> Job {
+    fn round_trip(verification: Option<[u8; 8]>, cache_scope: [u8; 8]) -> Job {
         let limits = Limits::default();
-        let mut frame = encode_job_header(Operation::Generate, &limits, verification, 2, false);
+        let mut frame =
+            encode_job_header(Operation::Generate, &limits, verification, cache_scope, 2, false);
 
         frame.extend_from_slice(b"{}");
         frame.extend_from_slice(&0u32.to_le_bytes());
@@ -292,13 +344,23 @@ mod tests {
 
     #[test]
     fn a_job_frame_carries_its_verification_scope() {
-        assert_eq!(round_trip(Some(*b"tenant-a")).verification, Some(*b"tenant-a"));
-        assert_eq!(round_trip(None).verification, None);
-        assert_eq!(round_trip(None).body, b"{}");
+        assert_eq!(round_trip(Some(*b"tenant-a"), *b"tenant-a").verification, Some(*b"tenant-a"));
+        assert_eq!(round_trip(None, *b"tenant-a").verification, None);
+        assert_eq!(round_trip(None, *b"tenant-a").body, b"{}");
+    }
+
+    #[test]
+    fn a_job_frame_carries_its_cache_scope_apart_from_the_verification_scope() {
+        let signing = round_trip(Some(*b"verifier"), *b"cache-aa");
+        assert_eq!((signing.verification, signing.cache_scope), (Some(*b"verifier"), *b"cache-aa"));
+
+        let unsigned = round_trip(None, *b"cache-bb");
+        assert_eq!((unsigned.verification, unsigned.cache_scope), (None, *b"cache-bb"));
+        assert_eq!(unsigned.body, b"{}");
     }
 
     fn frame(operation: Operation, keys: Option<&[u8]>) -> Vec<u8> {
-        let mut frame = encode_job_header(operation, &Limits::default(), None, 2, false);
+        let mut frame = encode_job_header(operation, &Limits::default(), None, [0; 8], 2, false);
         frame.extend_from_slice(b"{}");
         frame.extend_from_slice(&0u32.to_le_bytes());
         frame.extend_from_slice(&encode_job_trailer(None, keys));

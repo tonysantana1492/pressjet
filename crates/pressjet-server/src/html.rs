@@ -78,7 +78,13 @@ pub async fn binary_request(
         return Err(invalid);
     }
 
-    Ok(Payload { body, images, format: crate::pool::Format::Multipart, certify: false })
+    Ok(Payload {
+        body,
+        images,
+        format: crate::pool::Format::Multipart,
+        certify: false,
+        engine: None,
+    })
 }
 
 fn image_name(name: &str) -> bool {

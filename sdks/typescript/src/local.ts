@@ -2,6 +2,8 @@ import { parseJson, readCheck } from "./answers.js";
 import type { CheckResult } from "./types.js";
 import { execFile } from "node:child_process";
 import { DEFAULT_MAX_RESPONSE_BYTES, DEFAULT_TIMEOUT_MS, type DocumentInput } from "./client.js";
+import { glibcVersion, rendererPackages } from "./platform.js";
+import { VERSION } from "./version.js";
 
 export interface LocalRenderOptions {
   /** An executable to use instead of the packaged binary. Also configurable via PRESSJET_BINARY. */
@@ -13,9 +15,10 @@ export interface LocalRenderOptions {
 }
 
 export async function packagedBinary(): Promise<string | undefined> {
-  if (process.platform === "linux" && (process.arch === "x64" || process.arch === "arm64")) {
+  const glibc = process.platform === "linux" ? glibcVersion() : undefined;
+  for (const name of rendererPackages(process.platform, process.arch, glibc)) {
     try {
-      const renderer = await import(`pressjet-linux-${process.arch}`);
+      const renderer = await import(name);
       return renderer.default;
     } catch (error) {
       const code = (error as NodeJS.ErrnoException).code;
@@ -68,7 +71,7 @@ async function runLocal(
         if (error.code === "ENOENT") {
           return reject(
             new Error(
-              `Cannot find the Pressjet executable "${binary}". Install the platform package or set PRESSJET_BINARY to its path.`,
+              `Cannot find the Pressjet executable "${binary}". Install the platform package; on musl or on glibc older than 2.28, install pressjet-linux-<arch>-musl@${VERSION} (npm install --force pressjet-linux-${process.arch}-musl@${VERSION}). Or set PRESSJET_BINARY to its path.`,
               { cause: error },
             ),
           );

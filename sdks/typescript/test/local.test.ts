@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { document, image, page } from "pressjet";
 import { renderLocal } from "pressjet/local";
+import { VERSION } from "../src/version.js";
 import { expect, it } from "vitest";
 import { INVOICE_PNG } from "./fixtures.js";
 import { buildInvoice } from "./invoice.js";
@@ -13,9 +14,9 @@ import { VerifiedJsx } from "./verified-jsx.js";
 const binaryPath = process.env.PRESSJET_TEST_BINARY;
 
 it("explains how to supply a missing executable", async () => {
-  await expect(renderLocal(buildInvoice(), { binaryPath: "/missing/pressjet" })).rejects.toThrow(
-    "PRESSJET_BINARY",
-  );
+  const missing = renderLocal(buildInvoice(), { binaryPath: "/missing/pressjet" });
+  await expect(missing).rejects.toThrow("PRESSJET_BINARY");
+  await expect(missing).rejects.toThrow(`pressjet-linux-${process.arch}-musl@${VERSION}`);
 });
 
 it.skipIf(!binaryPath)("exports the same PDF from builders and JSX", async () => {
