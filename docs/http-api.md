@@ -6,13 +6,15 @@ For the published Beta 7 image, use the [Beta 7 OpenAPI contract](https://github
 
 ## Authentication and request bodies
 
-Pass `Authorization: Bearer <key>` with requests to protected routes. JSON requests set `Content-Type: application/json` and include `"version":1`. The [OpenAPI contract](../spec/openapi.yaml) describes request fields, operations, response types, and authentication. See [API keys](self-hosting.md#api-keys) for permissions and rotation.
+Pass `Authorization: Bearer <key>` with requests to protected routes. Use `Content-Type: application/json` for JSON bodies. Rendering and PDF operation requests include `"version":1`. Use the route schema for signing envelopes, templates and other request types. The [OpenAPI contract](../spec/openapi.yaml) describes request fields, operations, response types, and authentication. See [API keys](self-hosting.md#api-keys) for permissions and rotation.
 
 ## Examples by operation
 
 - [Render HTML or a native document, and get a PNG preview](api/render.md).
 - [Check layout before rendering](api/check.md).
-- [Merge, rasterize, or sign an existing PDF](api/operations.md).
+- [Merge, overlay, rasterize, or sign an existing PDF](api/operations.md).
+- [Validate PDF signatures and encrypt unsigned PDFs](pdf-signatures.md).
+- [Integrate the signing pilot](signing-api.md) or [persist your own signing state](signing-library.md).
 
 ## Choose an endpoint
 
@@ -29,8 +31,13 @@ Pass `Authorization: Bearer <key>` with requests to protected routes. JSON reque
 | `POST /v1/overlay` | Paint stamps, signature images or watermarks over PDF pages (Beta 9 RC) |
 | `POST /v1/rasterize` | Render existing PDF pages as images |
 | `POST /v1/sign` | Sign a PDF with a deployment certificate |
+| `POST /v1/validate-signatures` | Validate supported PDF signatures with explicit trust anchors (development) |
+| `POST /v1/encrypt` | Encrypt an unsigned PDF with AES-256 (development) |
+| `POST /v1/signing/*` | Prepare and advance a storage-neutral agreement (development). See the exact routes in [OpenAPI](../spec/openapi.yaml). |
+| `POST /mcp` | Discover and invoke the authenticated tool routes. [Agent guide](agents/README.md) |
 | `POST /v1/verify` | Verify a [PressJet page code](verification.md) |
 
+The separate PostgreSQL signing pilot has its own [route reference](signing-api.md).
 See [stored templates](self-hosting.md#render-a-stored-template) and [durable jobs](durable-jobs.md) for deployment-specific routes.
 
 ## Handle responses

@@ -87,10 +87,16 @@ the navigation. Keep Markdown links relative so the docs also work on GitHub.
 
 ```sh
 python -m pip install -r tools/docs/requirements.txt
-python -m mkdocs serve
+python3 scripts/check-docs.py
 python -m mkdocs build --strict --site-dir web/docs
 python3 scripts/check-site.py
 ```
+
+When a capability moves or ships, update `docs/capabilities.json` and run
+`python3 scripts/check-docs.py --write` to regenerate its table. Use
+`python3 scripts/check-docs.py --binary target/release/pressjet` to run the CLI examples.
+See [documentation validation](docs/documentation-audit.md#prevent-documentation-drift)
+for evidence links and release-channel checks.
 
 The Website workflow publishes [the documentation](https://pressjet.dev/docs/) from `main`.
 PRs and release branches build a downloadable `docs-preview` artifact. Serve the extracted

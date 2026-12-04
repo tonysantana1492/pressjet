@@ -1,5 +1,5 @@
 site_name: PressJet Docs
-site_description: Generate, preview, and deploy PDFs with PressJet.
+site_description: Generate, inspect, process and sign PDFs with Pressjet.
 site_url: https://pressjet.dev/docs/
 repo_url: https://github.com/tonysantana1492/pressjet
 repo_name: PressJet
@@ -19,11 +19,14 @@ nav:
       - Generate your first PDF: quickstart.md
       - Choose where to run: run-modes.md
       - Install PressJet: beta.md
-      - SDKs: sdks.md
+      - Capability matrix: capabilities.md
   - Build documents:
+      - Rendering engine: rendering.md
+      - Advanced typography: typography.md
       - HTML and print CSS: html.md
       - Pagination and headers: guides/pagination.md
       - Fonts and images: guides/resources.md
+      - PDF standards and accessibility: standards.md
       - Accessible and archival PDFs: guides/pdf-profiles.md
       - Barcodes and verification: verification.md
   - Templates:
@@ -34,6 +37,7 @@ nav:
       - Author a template: agents/templates.md
       - Visual template builder: guides/visual-templates.md
   - Migrate:
+      - Compare alternatives: comparison.md
       - Plan a migration: migrate-to-pressjet.md
       - Puppeteer and Playwright: migrations/chromium.md
       - Gotenberg: migrations/gotenberg.md
@@ -44,12 +48,15 @@ nav:
       - Forme: migrations/forme.md
       - Verify before switching: migrations/verify.md
   - Signing:
+      - Electronic signing workflows: signing-workflows.md
       - Native signing: signing.md
       - Signing with your own database: signing-library.md
       - Sender and signer pages: signing-pages.md
       - Signing API: signing-api.md
       - PDF signatures, validation and encryption: pdf-signatures.md
   - Integrate:
+      - SDKs and frameworks: sdks.md
+      - PDF operations: pdf-operations.md
       - HTTP API overview: http-api.md
       - Render and preview: api/render.md
       - Check a document: api/check.md
@@ -59,7 +66,10 @@ nav:
       - Browser and edge: guides/browser.md
       - AI agents and MCP: agents/README.md
   - Deploy and operate:
-      - Self-host PressJet: self-hosting.md
+      - Architecture: architecture.md
+      - Self-host Pressjet: self-hosting.md
+      - Security: security.md
+      - Performance and benchmarks: performance.md
       - Server configuration: guides/server-configuration.md
       - Troubleshoot a deployment: guides/troubleshooting.md
       - Durable render jobs: durable-jobs.md
@@ -67,11 +77,13 @@ nav:
       - Document format: document-format.md
       - Layout diagnostics: layout-report.md
       - Error codes: errors.md
+      - Compatibility and limitations: compatibility.md
       - Release notes: release-notes.md
+      - Licensing: licensing.md
+      - Documentation audit: documentation-audit.md
+      - Contribution guide: https://github.com/tonysantana1492/pressjet/blob/main/CONTRIBUTING.md
 not_in_nav: |
   /agents/examples/README.md
-  /licensing.md
-  /architecture.md
   /sdk-design.md
   /roadmap.md
   /product-delivery/reader-acceptance.md

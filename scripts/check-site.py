@@ -4,6 +4,7 @@ from email.utils import parsedate_to_datetime
 from html.parser import HTMLParser
 from json import loads
 from pathlib import Path
+import re
 from urllib.parse import unquote, urljoin, urlsplit
 from urllib.robotparser import RobotFileParser
 from xml.etree import ElementTree
@@ -106,7 +107,12 @@ for path, page in pages.items():
     for link in page.links:
         check_target(path, urljoin(source_url, link))
 
+for url in re.findall(r"\]\((https://[^\s)]+)\)", Path("llms.txt").read_text()):
+    check_target(Path("llms.txt"), url)
+
 if docs_built:
+    catalog = Path("docs/capabilities.json")
+    assert (docs_site / catalog.name).read_bytes() == catalog.read_bytes(), "Capability catalog is missing or stale"
     search_index = docs_site / "search/search_index.json"
     indexed_pages = loads(search_index.read_text())["docs"]
     for entry in indexed_pages:

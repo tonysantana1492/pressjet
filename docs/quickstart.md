@@ -29,7 +29,7 @@ Download the sample JSON request to the folder where you will run the example. I
 
 [Download invoice-request.json](examples/files/invoice-request.json){ .pj-action .pj-action--primary download="invoice-request.json" }
 
-Run curl or save the Node.js (18+) or Python 3 example to a file. Use the same terminal so the API key is available.
+Run curl or save the Node.js (22+) or Python 3 example to a file. Use the same terminal so the API key is available.
 
 === "curl"
 
@@ -86,3 +86,16 @@ Open `invoice.pdf`. You should see one A4 page with the invoice title, line item
 Send your finished HTML to [the API](http-api.md), build a [native document](document-format.md) from application data, or bind data to a [reusable template](templates.md). Use the [Beta 7 OpenAPI contract](https://github.com/tonysantana1492/pressjet/blob/v0.1.0-beta.7/spec/openapi.yaml) for the exact routes supported by the image in this guide.
 
 When you finish testing, stop the container with `docker stop pressjet-quickstart`.
+
+## Render a native JSON document
+
+With the [published CLI](beta.md#print-your-first-pdf) installed, save the
+[sample native layout](examples/files/hello.document.json) as `hello.document.json`.
+
+```sh
+pressjet check hello.document.json
+pressjet render hello.document.json -o hello.pdf
+```
+
+See the [version 1 schema](../spec/document.schema.json) and [document format](document-format.md)
+for supported nodes, styles and document properties.

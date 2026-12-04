@@ -43,8 +43,8 @@ error missing_glyph at /children/0/children/2 (page 4): 1 character(s) have no g
 - **A document that cannot be rendered is a report**, not an HTTP error: `pageCount` is 0 and the
   diagnostics list what was refused. Only a malformed request (not JSON, a wrong `version`, an
   unknown request field) answers with a problem document.
-- **No document text is repeated.** A report carries key names the caller wrote (shortened), code
-  points and measurements, so it is safe to log.
+- **Treat reports as request data.** Findings can include abbreviated names and code points,
+  measurements and anchors that the caller supplied. Apply your application's logging policy.
 - **A finding is reported once** per code and node, with the first page it appears on, even when
   the node repeats on every page.
 - At most 50 diagnostics are listed; `dropped` counts the rest.
@@ -96,7 +96,7 @@ document format can produce it. The definitions above are the contract; the fixt
 
 ## Inspection report
 
-`pressjet check` says what is wrong. `pressjet inspect` explains how the document was laid out: the
+`pressjet check` says what is wrong. On main, `pressjet inspect` explains how the document was laid out: the
 pages, why a block broke or moved to the next page, how long each phase took and which fonts were
 used. The JSON report (`--json-report`) also lists every box on its page. It renders the document, so it can also write the PDF.
 

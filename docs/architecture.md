@@ -16,6 +16,7 @@
   and returns bytes or a refusal with a kind (request, document, limit). Fonts are compiled in.
 - **`pressjet-html`** compiles HTML and CSS into the native document tree.
 - **`pressjet`** exposes the in-process Rust SDK.
+- **`pressjet-pades`** provides the PAdES and evidence core with optional network and HSM providers.
 - **`pressjet-wasm`** exports the WASI render function used by the browser SDK and playground.
 - **`pressjet-server`** builds the `pressjet` binary: the HTTP server, the worker pool, keys, rate
   limits, metrics and the command line. `pressjet render` and `pressjet check` call the engine
@@ -24,12 +25,12 @@
 
 ## The server
 
-`src/server.rs` authenticates (`keys.rs`), applies the key's origin and operation rules, spends a
+[The server](../crates/pressjet-server/src/server.rs) authenticates requests, applies the key's origin and operation rules, spends a
 rate-limit token (`limiter.rs`), checks the content type and admission bound, reads the body up to
 its limit and submits it to the pool. Every answer gets a request id, no-store caching, CORS
 headers when an allowed origin asked, and rate-limit headers when the key has a limit.
 
-`src/pool.rs` runs jobs. Each worker is the same binary in `worker` mode, started without the
+[The pool](../crates/pressjet-server/src/pool.rs) runs jobs. Each worker is the same binary in `worker` mode, started without the
 server's environment and with `RLIMIT_DATA` set. A job frame (`protocol.rs`) carries the operation,
 limits, the key's cache scope (the worker's cached request fonts and decoded images are kept apart
 per API key; the embedded and installed faces are deployment data, parsed once per worker and shared
@@ -84,9 +85,10 @@ cost time in proportion to the square of its length. Instead:
   never copied.
 - Page-number text is filled in only where a pass lays it out.
 
-The result is the same layout node for node (the tests paginate both ways and compare every box and
-line), at 1.3 to 2.6 ms of CPU time per page from 1 to 500 pages on the
-[page-count benchmark](../README.md#page-count-and-concurrent-clients).
+Windowed and full pagination are compared node for node in the
+[paginator's tests](../crates/pressjet-engine/src/layout/paginate.rs).
+The [page-count benchmark](performance.md#startup-scale-and-concurrency) records CPU per page
+for the tested workload.
 
 **Painting** (`layout/paint.rs`) writes the PDF with [Krilla](https://github.com/LaurenzV/krilla),
 embedding font subsets. No creation date is written, so output is deterministic.
@@ -98,7 +100,7 @@ pages are measured instead of painted. Each finding carries the JSON Pointer of 
 while the tree is built. See [layout-report.md](layout-report.md).
 
 **Other operations.** `flow.rs` draws text and images top to bottom on fixed pages. `raster.rs`
-renders pages to PNG with [hayro](https://github.com/LaurenzV/hayro). `merge.rs` copies pages with
-everything they reference, untouched. `sign.rs` writes a PAdES B-B signature: a CMS SignedData
-(SHA-256, RSA PKCS#1 v1.5, content type, message digest and signing-certificate-v2 attributes) over
-every byte outside its placeholder.
+renders pages to PNG with [hayro](https://github.com/LaurenzV/hayro). `merge.rs` copies supported pages into a new PDF. `sign.rs` adapts PDF signing jobs to
+`pressjet-pades`. The HTTP service performs key-free timestamp and revocation completion outside
+the signing worker. See [PDF operations](pdf-operations.md),
+[digital signatures](pdf-signatures.md) and [electronic signing](signing-workflows.md).

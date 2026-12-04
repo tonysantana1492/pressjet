@@ -106,6 +106,8 @@ jobs:
       # The release's default Linux binary: glibc 2.28 and later, built in the pinned
       # manylinux_2_28 image with this job's toolchain.
       - run: CARGO_HOME_DIR="${CARGO_HOME:-$HOME/.cargo}" scripts/build-binary.sh --gnu
+      - name: Execute the documentation examples
+        run: python3 scripts/check-docs.py --binary target/gnu/release/pressjet
       - name: Verify both MCP revisions over stdio
         run: timeout 90s python3 scripts/check-mcp-stdio.py target/gnu/release/pressjet
       - name: Verify both MCP revisions over HTTP

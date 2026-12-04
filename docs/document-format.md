@@ -179,8 +179,9 @@ Fonts whose license forbids embedding are refused. The Liberation faces have the
 PDF standard fonts. Text covers Latin, Greek and Cyrillic; characters a face lacks fall back to
 Liberation Sans of the same weight and style, and then to DejaVu Sans for arrows, mathematical and
 technical symbols, check marks and box drawing. Characters no face has are reported by the
-[layout report](layout-report.md). CJK, right-to-left scripts and emoji are on the
-[roadmap](roadmap.md).
+[layout report](layout-report.md). Bidirectional shaping supports right-to-left runs when
+your fonts cover the text. Check complex scripts and emoji with the fonts and reader you ship.
+[Typography](typography.md)
 
 ## Structure, standards and anchors
 
@@ -217,8 +218,8 @@ technical symbols, check marks and box drawing. Characters no face has are repor
   and the PDF carries it as a named destination. Name a signature line `sig:tenant` to place a
   signature box there without hidden text markers.
 - **`href`** on text makes its spans clickable in regular PDFs. It accepts an absolute
-  HTTP(S) URL or `#id` for a named destination. PDF/UA currently preserves the text without
-  link annotations.
+  HTTP(S) URL or `#id` for a named destination. PDF/UA uses tagged link annotations.
+  Internal links in PDF/UA-2 target headings.
 
 ## HTML
 
@@ -228,9 +229,9 @@ same engine. See [HTML](html.md) for what the compiler reads.
 
 ## Text layout
 
-Lines break at Unicode line-break opportunities, first fit, without automatic hyphenation; a word
-wider than its line breaks between characters. `justify` spreads the spaces of every line but the
-last.
+First Fit uses Unicode line-break opportunities. A wider token can break at a shaping cluster
+boundary. U+00AD provides a discretionary hyphen and `justify` spreads eligible spaces on
+non-final lines. See [shaping, bidi and composition](typography.md).
 
 ## Limits
 
@@ -240,10 +241,11 @@ nodes, nesting 32 deep, 24 million image pixels, 100,000 characters per string, 
 
 ## Coming from react-pdf
 
-The node kinds, property names and style names are react-pdf's, so a react-pdf component tree maps
-one to one. Differences:
+The native format uses familiar document, page, view and text nodes. The development
+[react-pdf adapter](guides/browser.md#render-framework-components) maps a supported subset.
+When migrating, check these differences:
 
-- Line breaking is first fit without hyphenation (react-pdf uses Knuth–Plass with English
+- Line breaking uses First Fit without dictionary hyphenation (react-pdf uses Knuth–Plass with English
   hyphenation), so a paragraph can break at different words.
 - Rows stay whole across page breaks when they fit on the next page; react-pdf splits them.
 - Standard fonts are embedded (with the same metrics), so PDFs are slightly larger and look the
