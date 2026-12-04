@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::net::{IpAddr, SocketAddr};
 use std::sync::Arc;
 
@@ -6,6 +7,7 @@ use axum::extract::{ConnectInfo, Extension, Path, Request, State};
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::Response;
 use pressjet_engine::SigningField;
+use pressjet_engine::envelope::cloud_fields::{CloudField, FieldMark, FieldValue};
 use pressjet_engine::envelope::{
     self, Action, CONSENT, CONSENT_VERSION, DecisionContext, DecisionImages, DecisionInput,
     check_decision, check_recipients,
@@ -74,7 +76,8 @@ pub async fn open(
     if revision.get::<_, String>(0) != input.pdf_sha256 {
         return Err(Failure::conflict("revision_hash_mismatch"));
     }
-    let fields = stored_fields(revision.get(1))?;
+    let fields: Vec<SigningField> = serde_json::from_value(revision.get(1))
+        .map_err(|_| Failure::invalid("cloud_fields_required", Value::Null))?;
     let roles: Vec<_> =
         fields.chunk_by(|a, b| a.role == b.role).map(|group| &group[0].role).collect();
     check_recipients(&input.recipients, roles.len()).map_err(shared)?;
@@ -285,7 +288,16 @@ pub async fn view(
     if let Some(review) = row.get::<_, Option<&str>>(9) {
         let id: &str = row.get(8);
         let kind: &str = row.get(10);
-        let documents = cloud::documents(&connection, id, true).await?;
+        let mut documents = cloud::documents(&connection, id, true).await?;
+        let only_owned = |fields: &mut Value| {
+            if let Some(fields) = fields.as_array_mut() {
+                fields.retain(|field| field["role"] == role);
+            }
+        };
+        for document in &mut documents {
+            only_owned(&mut document["fields"]);
+        }
+        only_owned(&mut response["fields"]);
         response["documents"] = json!(documents);
         response["revisionId"] = json!(id);
         response["pdfSha256"] = json!(review);
@@ -296,6 +308,48 @@ pub async fn view(
         }
     }
     Ok(Json(response))
+}
+
+fn accepted_values(
+    fields: &[(usize, CloudField)],
+    submitted: Vec<FieldValue>,
+    signer: &str,
+    accepted_at: &str,
+) -> Result<Vec<FieldValue>> {
+    let invalid = || Failure::invalid("unassigned_field_value", Value::Null);
+    let mut remaining = HashMap::new();
+    for item in submitted {
+        if remaining.insert((item.document, item.anchor_id), item.value).is_some() {
+            return Err(Failure::invalid("duplicate_field_value", Value::Null));
+        }
+    }
+    let mut accepted = Vec::new();
+    for (position, field) in fields.iter().filter(|(_, field)| field.mark.signature().is_none()) {
+        let key = (*position, field.anchor_id.clone());
+        let supplied = remaining.remove(&key);
+        if supplied.is_some() && field.mark.automatic() {
+            return Err(invalid());
+        }
+        let value = match field.mark {
+            FieldMark::SignerName => Some(json!(signer)),
+            FieldMark::SignedDate => {
+                Some(json!(accepted_at.get(..10).ok_or_else(Failure::internal)?))
+            }
+            _ => supplied,
+        };
+        let details = || json!({"document": position, "anchorId": field.anchor_id});
+        if let Some(value) = value {
+            field.print_value(&value).map_err(|code| Failure::invalid(code, details()))?;
+            accepted.push(FieldValue {
+                document: *position,
+                anchor_id: field.anchor_id.clone(),
+                value,
+            });
+        } else if field.required {
+            return Err(Failure::invalid("missing_field_value", details()));
+        }
+    }
+    if remaining.is_empty() { Ok(accepted) } else { Err(invalid()) }
 }
 
 /// The address recorded as the signer's, and where it came from. A forwarded address counts only
@@ -348,9 +402,17 @@ pub async fn decide(
         .and_then(|value| value.to_str().ok())
         .map(str::to_owned);
     let (body, mut value): (_, Value) = read_body(&app, request).await?;
-    let reason =
-        value.as_object_mut().ok_or_else(|| Failure::bad("invalid_json"))?.remove("reason");
-    let input: DecisionInput = if reason.is_some() {
+    let members = value.as_object_mut().ok_or_else(|| Failure::bad("invalid_json"))?;
+    let reason = members.remove("reason");
+    let submitted = members
+        .remove("fieldValues")
+        .map(serde_json::from_value::<Vec<FieldValue>>)
+        .transpose()
+        .map_err(|_| Failure::bad("invalid_field_values"))?;
+    if submitted.as_ref().is_some_and(|values| values.len() > envelope::MAX_SIGNING_MARKS) {
+        return Err(Failure::bad("invalid_field_values"));
+    }
+    let input: DecisionInput = if reason.is_some() || submitted.is_some() {
         serde_json::from_value(value)
     } else {
         serde_json::from_slice(&body)
@@ -372,7 +434,7 @@ pub async fn decide(
         .ok_or_else(Failure::missing)?;
     let id: &str = envelope.get(0);
     let review: Option<&str> = envelope.get(5);
-    if review.is_none() && reason.is_some() {
+    if review.is_none() && (reason.is_some() || submitted.is_some()) {
         return Err(Failure::bad("invalid_json"));
     }
     let participant = tx
@@ -419,17 +481,22 @@ pub async fn decide(
     let name = input.name.as_deref();
     let initials = input.initials.as_deref();
     let accept = input.action == Action::Accept;
+    if submitted.is_some() && (!accept || kind != "signer") {
+        return Err(Failure::invalid("unassigned_field_value", Value::Null));
+    }
+    let cloud_fields = if accept && kind == "signer" && review.is_some() {
+        cloud::signer_fields(&tx, id, role).await?
+    } else {
+        Vec::new()
+    };
     // Only an acceptance reads the fields. The stored-fields parse and the no-own-fields guard run
     // first on purpose: only data the pilot wrote can reach them, and a signer with none of
     // their own is the pilot's internal error, which the shared rules leave to the caller.
     let fields = match (accept, kind, review) {
-        (true, "signer", Some(_)) => {
-            let mut fields = Vec::new();
-            for document in cloud::documents(&tx, id, true).await? {
-                fields.extend(stored_fields(document["fields"].clone())?);
-            }
-            fields
-        }
+        (true, "signer", Some(_)) => cloud_fields
+            .iter()
+            .filter_map(|(_, field)| field.mark.signature().map(|mark| field.geometry(mark)))
+            .collect(),
         (true, "signer", None) => stored_fields(envelope.get(4))?,
         _ => Vec::new(),
     };
@@ -480,6 +547,13 @@ pub async fn decide(
     if !now.get::<_, bool>(1) {
         return Err(Failure::conflict("envelope_expired"));
     }
+    let accepted_at: &str = now.get(0);
+    let field_values = accepted_values(
+        &cloud_fields,
+        submitted.unwrap_or_default(),
+        name.unwrap_or_default(),
+        accepted_at,
+    )?;
     let mut receipt = json!({
         "receiptId": new_id()?, "role": role, "action": if accept {"accept"} else {"decline"},
         "envelopeId": id, "revisionId": input.revision_id, "pdfSha256": input.pdf_sha256,
@@ -487,7 +561,7 @@ pub async fn decide(
         "accessMethod": if authenticated { "invitation-link+email-otp" } else { "invitation-link" },
         "consentVersion": input.consent_version,
         "consent": accept.then_some(if kind == "approver" { cloud::APPROVAL_CONSENT } else { CONSENT }),
-        "priorAcceptanceId": prior, "acceptedAt": now.get::<_, &str>(0),
+        "priorAcceptanceId": prior, "acceptedAt": accepted_at,
     });
     if review.is_some() {
         receipt["kind"] = json!(kind);
@@ -497,6 +571,9 @@ pub async fn decide(
         }
     }
     if accept {
+        if !field_values.is_empty() {
+            receipt["fieldValues"] = json!(field_values);
+        }
         if let Some(initials) = initials {
             receipt["initials"] = json!(initials);
         }

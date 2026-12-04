@@ -43,8 +43,15 @@ pub async fn cloud_event(
     data: &Value,
 ) -> Result<(), tokio_postgres::Error> {
     tx.execute(
-        "INSERT INTO signing_cloud_events (envelope_id, kind, data)
-         SELECT id, $2, $3 FROM signing_envelopes WHERE id = $1 AND review_sha IS NOT NULL",
+        "WITH event AS (
+             INSERT INTO signing_cloud_events (envelope_id, kind, data)
+             SELECT id, $2, $3 FROM signing_envelopes WHERE id = $1 AND review_sha IS NOT NULL
+             RETURNING cursor, envelope_id
+         )
+         INSERT INTO signing_cloud_webhook_deliveries (event_cursor, project, target_id, url_sha)
+         SELECT event.cursor, t.project, t.target_id, t.url_sha FROM event
+         JOIN signing_envelopes e ON e.id = event.envelope_id
+         JOIN signing_cloud_webhook_targets t ON t.project = e.project AND t.enabled",
         &[&envelope, &kind, data],
     )
     .await?;

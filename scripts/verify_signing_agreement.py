@@ -2,6 +2,7 @@
 """Verify a certified PressJet agreement and its attached CMS evidence offline."""
 
 import argparse
+from datetime import date
 import hashlib
 from hashlib import file_digest
 import json
@@ -186,6 +187,39 @@ def verify_certified_pdf(pdf, trust, signer_hashes):
     return report
 
 
+CLOUD_DATA_FIELDS = {"signerName", "signedDate", "date", "text", "number", "email",
+                     "checkbox", "dropdown", "radio"}
+
+
+def check_form_value(field, value, receipt):
+    kind = field["mark"]
+    if kind == "checkbox":
+        return type(value) is bool and (value or not field.get("required", True))
+    if (not isinstance(value, str) or not 1 <= len(value) <= 64 or value != value.strip()
+            or any(not (32 <= ord(char) <= 126 or 161 <= ord(char) <= 255)
+                   or char == "\xad" for char in value)):
+        return False
+    if kind == "signerName":
+        return value == receipt["name"]
+    if kind == "signedDate" and value != receipt["acceptedAt"][:10]:
+        return False
+    if kind in ("date", "signedDate"):
+        if not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", value):
+            return False
+        try:
+            date.fromisoformat(value)
+        except ValueError:
+            return False
+        return True
+    if kind == "number":
+        return len(value) <= 32 and re.fullmatch(r"-?[0-9]+(?:\.[0-9]+)?", value) is not None
+    if kind == "email":
+        return re.fullmatch(r'[^@\s()<>"\[\],;:\\]+@[^@\s()<>"\[\],;:\\]+', value, re.ASCII) is not None and value.isascii()
+    if kind in ("dropdown", "radio"):
+        return value in field["options"]
+    return kind == "text"
+
+
 def check_cloud_receipts(signed):
     receipts = signed["acceptances"]
     if not isinstance(receipts, list) or not 1 <= len(receipts) <= 32:
@@ -199,11 +233,15 @@ def check_cloud_receipts(signed):
         raise ValueError("Invalid Cloud receipt stages.")
     anchors = {stage: receipt["receiptId"] for stage, receipt in zip(stages, receipts, strict=True)}
     signing_roles = {receipt["role"] for receipt in receipts if receipt["kind"] == "signer"}
-    all_fields = [field for doc in signed["documents"] for field in doc["fields"]]
+    placed = [((doc["position"], field["anchorId"]), field)
+              for doc in signed["documents"] for field in doc["fields"]]
+    all_fields = [field for _, field in placed]
     if (not signing_roles or {field["role"] for field in all_fields if field["mark"] == "signature"} != signing_roles
-            or any(field["role"] not in signing_roles or field["mark"] not in ("signature", "initials")
+            or any(field["role"] not in signing_roles or field["mark"] not in CLOUD_DATA_FIELDS | {"signature", "initials"}
                    for field in all_fields)):
         raise ValueError("The signed roles do not match the document fields.")
+    if len(placed) != len({key for key, _ in placed}):
+        raise ValueError("The manifest assigns the same anchor more than once on a document.")
     consent = {
         "signer": ("pressjet-en-v1", "I have reviewed this version of the agreement and agree to sign it electronically."),
         "approver": ("pressjet-approval-en-v1",
@@ -218,6 +256,18 @@ def check_cloud_receipts(signed):
                 or (receipt["consentVersion"], receipt["consent"]) != consent.get(receipt["kind"])
                 or (receipt["role"] in initials and not receipt.get("initials"))):
             raise ValueError("A Cloud receipt does not match the recorded review.")
+        assigned = {key: field for key, field in placed if field["role"] == receipt["role"]
+                    and field["mark"] in CLOUD_DATA_FIELDS}
+        values = receipt.get("fieldValues", [])
+        if not isinstance(values, list):
+            raise ValueError("Cloud field values must be an array.")
+        for value in values:
+            key = (value["document"], value["anchorId"])
+            field = assigned.pop(key, None)
+            if type(value["document"]) is not int or not field or not check_form_value(field, value["value"], receipt):
+                raise ValueError("A Cloud receipt contains an invalid or unassigned field value.")
+        if any(field.get("required", True) for field in assigned.values()):
+            raise ValueError("A Cloud receipt is missing a required field.")
 
 
 def check_cloud(signed, pdfs, originals, trust, signer_hashes):

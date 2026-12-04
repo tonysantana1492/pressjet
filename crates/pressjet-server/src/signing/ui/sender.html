@@ -96,7 +96,7 @@
 <div class="actions">
 <button class="secondary" type="button" id="edit">Back</button>
 <button class="secondary" type="button" id="original">Download preview</button>
-<button class="secondary" type="button" id="edit-fields">Edit signature fields</button>
+<button class="secondary" type="button" id="edit-fields">Edit document fields</button>
 <button type="submit" class="primary push" id="send">Send for signature</button>
 </div>
 </form>
@@ -116,6 +116,15 @@
 <div class="actions" id="document-downloads"></div>
 <button class="secondary" type="button" data-download="evidence">Download signing evidence</button>
 </div>
+<details id="webhook-history" class="more" hidden>
+<summary>Webhook deliveries</summary>
+<p id="webhook-feedback" class="notice-bar" role="status"></p>
+<ul id="webhook-deliveries" class="people"></ul>
+<div class="actions">
+<button class="secondary" type="button" id="webhook-refresh">Refresh deliveries</button>
+<button class="secondary" type="button" id="webhook-more" hidden>Load more deliveries</button>
+</div>
+</details>
 <div class="actions">
 <button type="button" id="new">New agreement</button>
 <button class="secondary" type="button" id="refresh" hidden>Try again</button>
@@ -131,18 +140,37 @@
 </form>
 </details>
 <dialog class="sheet field-editor" id="field-editor" aria-labelledby="field-editor-title">
-<div class="sheet-head"><h2 id="field-editor-title">Signature fields</h2><button type="button" id="close-field-editor" class="secondary">Close</button></div>
+<div class="sheet-head"><h2 id="field-editor-title">Document fields</h2><button type="button" id="close-field-editor" class="secondary">Close</button></div>
 <div class="actions">
 <label>Page <select id="field-page"></select></label>
 <label>Signer <select id="field-signer"></select></label>
-<label>Type <select id="field-type"><option value="signature">Signature</option><option value="initials">Initials</option></select></label>
+<label>Type <select id="field-type">
+<option value="signature">Signature</option>
+<option value="initials">Initials</option>
+<option value="signerName">Signer's name</option>
+<option value="signedDate">Date signed</option>
+<option value="date">Date</option>
+<option value="text">Text</option>
+<option value="number">Number</option>
+<option value="email">Email</option>
+<option value="checkbox">Checkbox</option>
+<option value="dropdown">Dropdown</option>
+<option value="radio">Radio buttons</option>
+</select></label>
+</div>
+<div class="actions" id="field-settings" hidden>
+<label>Label <input id="field-label" maxlength="80"></label>
+<label class="check" id="field-required-option"><input id="field-required" type="checkbox" checked> Required</label>
+<label id="field-options-label" hidden>Choices, one per line <textarea id="field-options" rows="3"></textarea></label>
 </div>
 <p>Click the page to add a field. Drag existing fields to move them.</p>
 <canvas id="field-preview" aria-label="Field positions on the PDF"></canvas>
 <div class="actions">
 <label>Left (pt) <input id="field-left" type="number" min="0" step="1" value="30"></label>
 <label>Top (pt) <input id="field-top" type="number" min="0" step="1" value="30"></label>
+<label>Width (pt) <input id="field-width" type="number" min="44" step="1" value="185"></label>
 <button type="button" id="field-add" class="secondary">Add field</button>
+<button type="button" id="field-cancel-edit" class="secondary" hidden>Cancel edit</button>
 </div>
 <ol id="field-list"></ol>
 <p class="notice-bar" role="status" id="field-feedback"></p>

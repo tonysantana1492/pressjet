@@ -3,6 +3,7 @@
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
+use crate::envelope::cloud_fields::{CloudField, FieldMark, FieldValue};
 use crate::envelope::{MAX_SIGNING_MARKS, MAX_SIGNING_PARTICIPANTS, SigningField, SigningMark};
 use crate::error::Error;
 use crate::limits::Limits;
@@ -35,10 +36,18 @@ pub(crate) fn prepare(body: &[u8], limits: &Limits) -> Result<Vec<u8>, Error> {
         let pdf = crate::images::decode_base64(Some(&request.pdf)).map_err(Error::from_reason)?;
         let sizes = crate::stamp::source::page_sizes(&pdf, limits)
             .map_err(|error| Error::from_reason(error.to_string()))?;
-        let mut placed: Vec<_> = request.fields.into_iter().map(|field| (0, field)).collect();
+        let fields = request.fields;
+        if fields.iter().any(|field| !field.valid_definition()) {
+            return Err(Error::request("Invalid Cloud field definition"));
+        }
+        let mut placed: Vec<_> = fields
+            .iter()
+            .map(|field| {
+                (0, field.geometry(field.mark.signature().unwrap_or(SigningMark::Initials)))
+            })
+            .collect();
         crate::layout::validate_signing_geometry(&mut placed, &sizes)
             .map_err(Error::from_reason)?;
-        let fields: Vec<_> = placed.into_iter().map(|(_, field)| field).collect();
         let pages: Vec<_> = sizes
             .into_iter()
             .map(|(width, height)| json!({"width": width, "height": height}))
@@ -67,7 +76,7 @@ pub(crate) fn prepare(body: &[u8], limits: &Limits) -> Result<Vec<u8>, Error> {
 #[serde(deny_unknown_fields)]
 struct UploadedPdf {
     pdf: Value,
-    fields: Vec<SigningField>,
+    fields: Vec<CloudField>,
 }
 
 #[derive(serde::Deserialize)]
@@ -183,6 +192,16 @@ fn seal_cloud(
 ) -> Result<Vec<u8>, String> {
     let invalid = || "Invalid Cloud signing work item".to_owned();
     let actors = evidence["acceptances"].as_array().ok_or_else(invalid)?.clone();
+    let actors = actors
+        .iter()
+        .map(|actor| {
+            let values: Vec<FieldValue> = serde_json::from_value(
+                actor.get("fieldValues").cloned().unwrap_or_else(|| json!([])),
+            )
+            .map_err(|_| invalid())?;
+            Ok((actor, values))
+        })
+        .collect::<Result<Vec<_>, String>>()?;
     let sealed_at = evidence["sealedAt"].clone();
     let documents = evidence["documents"].as_array_mut().ok_or_else(invalid)?;
     let originals = originals.as_array().ok_or_else(invalid)?;
@@ -190,27 +209,36 @@ fn seal_cloud(
         return Err(invalid());
     }
     let mut output = Vec::new();
-    for (document, original) in documents.iter_mut().zip(originals) {
+    for (index, (document, original)) in documents.iter_mut().zip(originals).enumerate() {
         let pdf = crate::images::decode_base64(Some(original))?;
         if document["originalPdfSha256"] != digest(&pdf) {
             return Err(invalid());
         }
-        let fields: Vec<SigningField> =
+        let fields: Vec<CloudField> =
             serde_json::from_value(document["fields"].clone()).map_err(|_| invalid())?;
-        let marks = fields
-            .iter()
-            .map(|field| {
-                let actor = actors
-                    .iter()
-                    .find(|actor| {
-                        actor["role"] == field.role
-                            && actor["kind"] == "signer"
-                            && actor["action"] == "accept"
-                    })
-                    .ok_or_else(invalid)?;
-                mark(field, actor)
-            })
-            .collect::<Result<Vec<_>, _>>()?;
+        let mut marks = Vec::with_capacity(fields.len());
+        for field in &fields {
+            let (actor, values) = actors
+                .iter()
+                .find(|(actor, _)| {
+                    actor["role"] == field.role
+                        && actor["kind"] == "signer"
+                        && actor["action"] == "accept"
+                })
+                .ok_or_else(invalid)?;
+            if let Some(signature) = field.mark.signature() {
+                marks.push(mark(&field.geometry(signature), actor)?);
+            } else if let Some(text) = filled_text(field, index + 1, actor, values)? {
+                marks.push(StampMark {
+                    page: field.page,
+                    x: field.x,
+                    y: field.y,
+                    width: field.width,
+                    height: field.height,
+                    content: StampContent::Text(text.to_owned()),
+                });
+            }
+        }
         let signed = certify(&pdf, &marks, &sealed_at, signer, limits)?;
         document["finalPdfSha256"] = json!(digest(&signed));
         append_pdf(&mut output, &signed)?;
@@ -220,6 +248,33 @@ fn seal_cloud(
     append_pdf(&mut output, &certificate)?;
     let signed = sign_evidence(evidence.to_string().as_bytes(), signer)?;
     Ok(bundle(&signed, &output))
+}
+
+fn filled_text<'a>(
+    field: &CloudField,
+    document: usize,
+    actor: &Value,
+    values: &'a [FieldValue],
+) -> Result<Option<&'a str>, &'static str> {
+    let mut assigned = values
+        .iter()
+        .filter(|value| value.document == document && value.anchor_id == field.anchor_id);
+    let Some(assigned_value) = assigned.next() else {
+        return if field.required { Err("Missing accepted Cloud field value") } else { Ok(None) };
+    };
+    if assigned.next().is_some() {
+        return Err("Duplicate accepted Cloud field value");
+    }
+    let text = field.print_value(&assigned_value.value)?;
+    let expected = match field.mark {
+        FieldMark::SignerName => actor["name"].as_str(),
+        FieldMark::SignedDate => actor["acceptedAt"].as_str().and_then(|date| date.get(..10)),
+        _ => return Ok(text),
+    };
+    if text.is_none() || text != expected {
+        return Err("Inconsistent automatic Cloud field value");
+    }
+    Ok(text)
 }
 
 fn append_pdf(output: &mut Vec<u8>, signed: &[u8]) -> Result<(), String> {

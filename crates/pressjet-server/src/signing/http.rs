@@ -4,6 +4,7 @@ mod cloud_billing;
 pub(super) mod cloud_commands;
 mod cloud_drafts;
 mod cloud_templates;
+mod cloud_webhooks;
 mod cloud_workflows;
 mod envelopes;
 mod revisions;
@@ -422,6 +423,14 @@ pub(super) fn router(app: Arc<App>) -> Router {
         .route("/cloud/v1/envelopes/{envelope_id}/duplicate", post(cloud_drafts::duplicate))
         .route("/cloud/v1/envelopes/{envelope_id}/events", get(cloud::events))
         .route("/cloud/v1/envelopes/{envelope_id}/events/stream", get(cloud::event_stream))
+        .route(
+            "/cloud/v1/envelopes/{envelope_id}/webhook-deliveries",
+            get(cloud_webhooks::deliveries),
+        )
+        .route(
+            "/cloud/v1/envelopes/{envelope_id}/webhook-deliveries/{event}/{target}/retry",
+            post(cloud_webhooks::retry),
+        )
         .route("/cloud/v1/envelopes/{envelope_id}/revoke", post(envelopes::revoke))
         .route(
             "/cloud/v1/envelopes/{envelope_id}/recipients/{role}/reassign",

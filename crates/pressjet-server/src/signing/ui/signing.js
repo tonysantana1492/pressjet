@@ -29,6 +29,12 @@ const messages = {
   envelope_document_limit: "This envelope exceeds the combined PDF or field limit.",
   signer_fields_mismatch: "Assign each signer a signature field before sending.",
   invalid_verification_code: "This verification code is incorrect or expired.",
+  invalid_field_value: "Check that the field value is valid and fits in its box.",
+  invalid_signing_fields: "Check each field setting and make sure the choices fit in the field.",
+  missing_field_value: "Complete all required document fields.",
+  unassigned_field_value: "This field isn't assigned to your invitation.",
+  duplicate_field_value: "A document field was submitted twice.",
+  webhook_delivery_not_retryable: "The delivery status changed or its destination is inactive. Refresh the history.",
   email_delivery_disabled: "Enable email delivery on the signing service to require verification codes.",
   signature_initials_invalid: "Enter initials that fit in the marked boxes.",
   consent_required: "Confirm that you have reviewed the agreement and agree to sign it.",
@@ -126,6 +132,86 @@ function documentDownloads(documents, base) {
   }
 }
 
+function webhookHistory(envelopeId) {
+  const details = element("webhook-history");
+  const list = element("webhook-deliveries");
+  const feedback = element("webhook-feedback");
+  const more = element("webhook-more");
+  let after;
+  let requestNumber = 0;
+  const base = () => `/cloud/v1/envelopes/${encodeURIComponent(envelopeId())}/webhook-deliveries`;
+  const showError = (error) => { feedback.textContent = error?.message ?? ""; };
+  const statusLabel = {pending: "Pending", delivered: "Delivered", failed: "Failed"};
+  const statusClass = {pending: "warn", delivered: "good", failed: "bad"};
+
+  function row(delivery) {
+    const item = document.createElement("li");
+    item.className = "person";
+    const text = document.createElement("div");
+    text.className = "who";
+    const event = document.createElement("b");
+    event.textContent = delivery.type;
+    const target = document.createElement("span");
+    target.textContent = `#${delivery.eventId} · ${delivery.targetId} · ${delivery.attempts} ${delivery.attempts === 1 ? "attempt" : "attempts"}`;
+    if (!delivery.targetEnabled) target.textContent += " · Destination inactive";
+    text.append(event, target);
+    const status = document.createElement("span");
+    status.className = `pill ${statusClass[delivery.status]}`;
+    status.textContent = statusLabel[delivery.status];
+    item.append(text, status);
+    if (delivery.status === "failed" && delivery.targetEnabled) {
+      const retry = document.createElement("button");
+      retry.type = "button";
+      retry.className = "secondary";
+      retry.textContent = "Retry delivery";
+      bind(retry, "click", async () => {
+        await json(`${base()}/${delivery.eventId}/${encodeURIComponent(delivery.targetId)}/retry`, {method: "POST"});
+        if (item.isConnected) {
+          item.replaceWith(row({...delivery, status: "pending", attempts: 0}));
+          feedback.textContent = "Delivery queued for retry.";
+        }
+      }, showError);
+      item.append(retry);
+    }
+    return item;
+  }
+
+  async function load(cursor) {
+    const current = ++requestNumber;
+    try {
+      const path = cursor ? `${base()}?after=${encodeURIComponent(cursor)}` : base();
+      const result = await json(path);
+      if (current !== requestNumber) return;
+      const items = result.deliveries.map(row);
+      if (cursor) list.append(...items);
+      else list.replaceChildren(...items);
+      feedback.textContent = list.childElementCount ? "" : "No webhook deliveries for this agreement.";
+      after = result.after;
+      more.hidden = !after;
+    } catch (error) {
+      if (current === requestNumber) showError(error);
+    }
+  }
+
+  details.addEventListener("toggle", () => {
+    if (details.open && !details.hidden) load();
+  });
+  bind(element("webhook-refresh"), "click", () => load(), showError);
+  bind(more, "click", () => load(after), showError);
+  return {
+    show(available) { details.hidden = !available; },
+    reset() {
+      requestNumber++;
+      details.open = false;
+      details.hidden = true;
+      after = undefined;
+      more.hidden = true;
+      feedback.textContent = "";
+      list.replaceChildren();
+    },
+  };
+}
+
 function base64Pdf(file) {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -135,11 +221,30 @@ function base64Pdf(file) {
   });
 }
 
+const fieldNames = {
+  signature: "Signature", initials: "Initials", signerName: "Signer's name", signedDate: "Date signed",
+  date: "Date", text: "Text", number: "Number", email: "Email", checkbox: "Checkbox",
+  dropdown: "Dropdown", radio: "Radio buttons",
+};
+const signatureField = (mark = "signature") => mark === "signature" || mark === "initials";
+const automaticField = (mark) => mark === "signerName" || mark === "signedDate";
+const choiceField = (mark) => mark === "dropdown" || mark === "radio";
+const fieldLabel = (field) => field.label || fieldNames[field.mark ?? "signature"];
+
 function fieldEditor() {
   const dialog = element("field-editor");
   const page = element("field-page");
   const canvas = element("field-preview");
   const surface = canvas.getContext("2d");
+  const type = element("field-type");
+  const label = element("field-label");
+  const options = element("field-options");
+  const required = element("field-required");
+  const widthInput = element("field-width");
+  const left = element("field-left");
+  const top = element("field-top");
+  const addButton = element("field-add");
+  const cancelEdit = element("field-cancel-edit");
   const feedback = (error) => { element("field-feedback").textContent = error?.message ?? ""; };
   let source;
   let save;
@@ -149,9 +254,35 @@ function fieldEditor() {
   let image;
   let movement;
   let lastSave;
+  let editing;
   const number = () => Number(page.value);
   const size = () => source.pages[number() - 1];
   const clamp = (value, max) => Math.min(Math.max(value, 0), max);
+  const configureType = () => {
+    element("field-settings").hidden = signatureField(type.value);
+    element("field-required-option").hidden = automaticField(type.value);
+    element("field-options-label").hidden = !choiceField(type.value);
+  };
+  const resetEdit = () => {
+    editing = undefined;
+    addButton.textContent = "Add field";
+    cancelEdit.hidden = true;
+  };
+  const edit = (field) => {
+    editing = field.anchorId;
+    type.value = field.mark ?? "signature";
+    element("field-signer").value = field.role;
+    label.value = field.label ?? "";
+    required.checked = field.required !== false;
+    options.value = (field.options ?? []).join("\n");
+    widthInput.value = field.width;
+    left.value = field.x;
+    top.value = field.y;
+    addButton.textContent = "Apply field changes";
+    cancelEdit.hidden = false;
+    configureType();
+    type.focus();
+  };
   const paint = (items = fields) => {
     if (!image) return;
     surface.drawImage(image, 0, 0);
@@ -167,7 +298,7 @@ function fieldEditor() {
       surface.fillRect(x, y, width, height);
       surface.strokeRect(x, y, width, height);
       surface.fillStyle = "#592b08";
-      surface.fillText(roleLabel(field.role), x + 6, y + Math.min(height - 3, 18), width - 12);
+      surface.fillText(`${roleLabel(field.role)} · ${fieldLabel(field)}`, x + 6, y + Math.min(height - 3, 18), width - 12);
     }
   };
   const refresh = () => {
@@ -176,14 +307,23 @@ function fieldEditor() {
     element("field-redo").disabled = !redo.length;
     element("field-list").replaceChildren(...fields.filter((field) => field.page === number()).map((field) => {
       const entry = document.createElement("li");
-      entry.textContent = `${roleLabel(field.role)} · ${field.mark === "initials" ? "Initials" : "Signature"}`;
+      entry.textContent = `${roleLabel(field.role)} · ${fieldLabel(field)}`;
+      const editButton = document.createElement("button");
+      editButton.type = "button";
+      editButton.className = "secondary";
+      editButton.textContent = "Edit";
+      editButton.setAttribute("aria-label", `Edit ${entry.textContent} field`);
+      editButton.addEventListener("click", () => edit(field));
       const remove = document.createElement("button");
       remove.type = "button";
       remove.className = "secondary";
       remove.textContent = "Remove";
       remove.setAttribute("aria-label", `Remove ${entry.textContent} field`);
-      remove.addEventListener("click", () => change(fields.filter((item) => item !== field)));
-      entry.append(remove);
+      remove.addEventListener("click", () => {
+        if (editing === field.anchorId) resetEdit();
+        change(fields.filter((item) => item !== field));
+      });
+      entry.append(editButton, remove);
       return entry;
     }));
   };
@@ -194,6 +334,7 @@ function fieldEditor() {
     refresh();
   };
   const loadPage = async () => {
+    resetEdit();
     image?.close();
     image = undefined;
     const response = await request(`/cloud/v1/documents/${source.revisionId}/pages/${number()}`);
@@ -206,16 +347,29 @@ function fieldEditor() {
     ...field, x: clamp(x, Math.max(0, size().width - field.width)),
     y: clamp(y, Math.max(0, size().height - field.height)),
   });
-  const add = (x, y) => {
-    const mark = element("field-type").value;
+  const place = (x, y) => {
+    const mark = type.value;
     const role = element("field-signer").value;
-    const width = mark === "initials" ? 65 : 185;
-    if (size().width < width || size().height < 28 || !role) {
+    const width = Number(widthInput.value);
+    const minWidth = mark === "signature" ? 100 : 44;
+    if (width < minWidth || size().width < width || size().height < 28 || !role) {
       feedback(new Error("Choose a signer and a page large enough for the field."));
       return;
     }
-    change([...fields, move({anchorId: `field-${crypto.randomUUID()}`, page: number(), role, mark,
-      width, height: 28}, x, y)]);
+    const choices = choiceField(mark) ? options.value.split(/\r?\n/).map(value => value.trim()).filter(Boolean) : [];
+    if (choiceField(mark) && (choices.length < 2 || choices.length > 20 || new Set(choices).size !== choices.length)) {
+      feedback(new Error("Enter 2 to 20 distinct choices, one per line."));
+      return;
+    }
+    const next = move({
+      anchorId: editing ?? `field-${crypto.randomUUID()}`, page: number(), role, mark, width, height: 28,
+      ...(!signatureField(mark) && label.value.trim() ? {label: label.value.trim()} : {}),
+      ...(!signatureField(mark) && !automaticField(mark) && !required.checked ? {required: false} : {}),
+      ...(choices.length ? {options: choices} : {}),
+    }, x, y);
+    change(editing ? fields.map(field => field.anchorId === editing ? next : field) : [...fields, next]);
+    resetEdit();
+    feedback();
   };
   const pointer = (event) => {
     const rect = canvas.getBoundingClientRect();
@@ -242,7 +396,7 @@ function fieldEditor() {
     const [x, y] = pointer(event);
     const {field, x: startX, y: startY} = movement;
     movement = undefined;
-    if (!field) add(x, y);
+    if (!field) place(x, y);
     else if (Math.abs(x - startX) + Math.abs(y - startY) > 1) {
       change(fields.map((item) => item === field ? move(field, field.x + x - startX, field.y + y - startY) : item));
     }
@@ -261,8 +415,11 @@ function fieldEditor() {
     fields = redo.pop();
     refresh();
   });
-  element("field-add").addEventListener("click", () => {
-    add(Number(element("field-left").value), Number(element("field-top").value));
+  addButton.addEventListener("click", () => place(Number(left.value), Number(top.value)));
+  cancelEdit.addEventListener("click", resetEdit);
+  type.addEventListener("change", () => {
+    if (!editing) widthInput.value = {initials: 65, checkbox: 65, text: 245, email: 245, number: 225}[type.value] ?? 185;
+    configureType();
   });
   element("close-field-editor").addEventListener("click", () => dialog.close());
   dialog.addEventListener("close", () => { image?.close(); image = undefined; });
@@ -282,6 +439,12 @@ function fieldEditor() {
     backup = [];
     redo = [];
     lastSave = undefined;
+    type.value = "signature";
+    widthInput.value = 185;
+    label.value = "";
+    required.checked = true;
+    options.value = "";
+    configureType();
     feedback();
     page.replaceChildren(...source.pages.map((_, index) => new Option(String(index + 1), index + 1)));
     element("field-signer").replaceChildren(...roles.map((role) => new Option(roleLabel(role), role)));
@@ -365,6 +528,7 @@ function sender() {
   let templates = [];
   let id;
   let loginTicket;
+  const deliveryHistory = webhookHistory(() => id);
   const next = location.pathname === "/" ? new URLSearchParams(location.search).get("next") : null;
   const destination = new Map([["workspace", "/workspace"], ["signing", "/workspace/signing"]]).get(next);
   if (destination === "/workspace") element("enter").textContent = "Continue to workspace";
@@ -410,6 +574,7 @@ function sender() {
     () => json(base()),
     (data) => {
       element("refresh").hidden = true;
+      deliveryHistory.show(Array.isArray(data.documents));
       const state = element("state");
       const active = data.participants[0]?.signingStage
         ? data.participants.filter((participant) => participant.active)
@@ -486,6 +651,7 @@ function sender() {
   );
   const resetTracking = () => {
     follow.stop();
+    deliveryHistory.reset();
     element("state").textContent = "";
     element("mail-status").replaceChildren();
     element("progress").hidden = true;
@@ -880,11 +1046,97 @@ async function recipient() {
   const own = (fields) => fields.filter((field) => field.role === view.role);
   const mine = () => own(view.documents?.flatMap((doc) => doc.fields) ?? view.fields);
   const currentFields = () => own(view.documents?.find((doc) => doc.position === currentPosition())?.fields ?? view.fields);
-  const groups = () => ["initials", "signature"].map((mark) => ({
+  const groups = () => Object.keys(fieldNames).map((mark) => ({
     mark,
     pages: [...new Set(currentFields().filter((field) => (field.mark ?? "signature") === mark).map((field) => field.page))]
       .sort((a, b) => a - b),
   })).filter((group) => group.pages.length);
+  const values = [];
+  let formRevision;
+  const inputLabel = (caption, input) => {
+    const label = document.createElement("label");
+    if (input.type === "checkbox" || input.type === "radio") {
+      label.className = "check";
+      label.append(input, caption);
+    } else {
+      label.append(caption, input);
+    }
+    return label;
+  };
+  const formField = (field, position) => {
+    const mark = field.mark;
+    const caption = fieldLabel(field);
+    if (automaticField(mark)) {
+      const text = document.createElement("p");
+      text.textContent = mark === "signedDate" ? `${caption} uses the date you sign (UTC).` : `${caption} uses the name on your receipt.`;
+      return text;
+    }
+    const required = field.required !== false;
+    const maximum = Math.min(64, Math.floor((field.width - 12) / 6.6));
+    let control, getValue;
+    if (mark === "dropdown") {
+      const select = document.createElement("select");
+      select.required = required;
+      select.append(new Option(required ? "Choose an option" : "No selection", ""));
+      select.append(...field.options.map(value => new Option(value, value)));
+      control = inputLabel(caption, select);
+      getValue = () => select.value;
+    } else if (mark === "radio") {
+      const choices = document.createElement("fieldset");
+      choices.className = "choices";
+      const legend = document.createElement("legend");
+      legend.textContent = caption;
+      choices.append(legend);
+      const options = required ? field.options : ["", ...field.options];
+      const buttons = options.map((option, index) => {
+        const button = document.createElement("input");
+        button.type = "radio";
+        button.name = `field-${position}-${field.anchorId}`;
+        button.value = option;
+        button.required = required && index === 0;
+        button.checked = !required && index === 0;
+        choices.append(inputLabel(option || "No selection", button));
+        return button;
+      });
+      control = choices;
+      getValue = () => buttons.find(button => button.checked)?.value ?? "";
+    } else {
+      const input = document.createElement("input");
+      input.type = {date: "date", email: "email", checkbox: "checkbox"}[mark] ?? "text";
+      input.required = required;
+      input.maxLength = maximum;
+      if (mark === "date") {
+        input.min = "0001-01-01";
+        input.max = "9999-12-31";
+      }
+      if (mark === "number") {
+        input.inputMode = "decimal";
+        input.pattern = "-?[0-9]+(\\.[0-9]+)?";
+        input.maxLength = Math.min(32, maximum);
+      }
+      control = inputLabel(caption, input);
+      getValue = () => mark === "checkbox" ? input.checked : input.value.trim();
+    }
+    values.push(() => ({document: position, anchorId: field.anchorId, value: getValue()}));
+    return control;
+  };
+  const fillDataFields = () => {
+    if (formRevision === view.revisionId) return;
+    formRevision = view.revisionId;
+    values.length = 0;
+    const groups = (view.documents ?? []).flatMap(doc => {
+      const fields = own(doc.fields).filter(field => !signatureField(field.mark));
+      if (!fields.length) return [];
+      const group = document.createElement("fieldset");
+      const heading = document.createElement("legend");
+      heading.textContent = `PDF ${doc.position} fields`;
+      group.append(heading, ...fields.map(field => formField(field, doc.position)));
+      return [group];
+    });
+    const formFields = element("decision-fields");
+    formFields.replaceChildren(...groups);
+    formFields.hidden = !groups.length;
+  };
   const timeline = (rows) => {
     const list = document.createElement("ol");
     list.className = "timeline";
@@ -915,15 +1167,18 @@ async function recipient() {
     const pages = view.documents ? view.documents.reduce((sum, doc) => sum + doc.pages.length, 0) : view.pages.length;
     element("stat-pages").textContent = String(pages);
     element("stat-places").textContent = String(fields.length);
-    element("stat-places-label").textContent = approver() ? "signature fields" : fields.length === 1 ? "place to sign" : "places to sign";
+    const hasData = fields.some(field => !signatureField(field.mark));
+    element("stat-places-label").textContent = hasData ? (fields.length === 1 ? "field to complete" : "fields to complete")
+      : approver() ? "signature fields" : fields.length === 1 ? "place to sign" : "places to sign";
     const prior = view.priorAcceptance;
     element("intro-lede").textContent = approver() ? "Review the documents and record your approval."
+      : hasData ? "Review the documents, complete your fields and sign."
       : prior
       ? `${prior.name} has completed their step. Read the documents, then add your name in ${fields.length === 1 ? "one place" : `${fields.length} places`}.`
       : `Read it, then add your name in ${fields.length === 1 ? "one place" : `${fields.length} places`}. It takes about a minute.`;
     element("role").textContent = `${approver() ? "Reviewing" : `Signing as ${roleLabel(view.role)}`} · ${pages} ${pages === 1 ? "page" : "pages"}`;
     element("ring-label").textContent = String(fields.length);
-    element("ring").setAttribute("aria-label", `${fields.length} places to sign`);
+    element("ring").setAttribute("aria-label", `${fields.length} assigned ${fields.length === 1 ? "field" : "fields"}`);
     const priorChip = element("prior");
     priorChip.hidden = !prior;
     if (prior) priorChip.textContent = `${prior.name} completed the preceding stage`;
@@ -936,7 +1191,7 @@ async function recipient() {
       n.textContent = String(index + 1);
       const what = document.createElement("span");
       what.className = "what";
-      what.textContent = group.mark === "signature" ? "Your signature" : "Your initials";
+      what.textContent = fieldNames[group.mark];
       const where = document.createElement("span");
       where.className = "where";
       where.textContent = pageList(group.pages);
@@ -962,15 +1217,16 @@ async function recipient() {
     element("initials").required = needsInitials;
     element("preview-initials").hidden = !needsInitials;
     element("consent-text").textContent = view.consent;
+    fillDataFields();
   };
   const updatePreview = () => {
     const name = element("name").value.trim();
     if (!initialsEdited) element("initials").value = initialsOf(name);
     element("preview-name").textContent = name || "Your name";
     element("preview-initials").textContent = element("initials").value.trim() || "";
-    const ready = name && element("consent").checked && (!element("initials").required || element("initials").value.trim());
+    const ready = name && element("consent").checked && !element("decision").querySelector(":invalid");
     element("adopt").textContent = ready ? (approver() ? "Approve agreement" : "Sign agreement")
-      : !name ? "Type your name first" : !element("consent").checked ? "Tick the box to continue" : "Add your initials";
+      : !name ? "Type your name first" : !element("consent").checked ? "Tick the box to continue" : "Complete the assigned fields";
     element("adopt").disabled = !ready;
   };
   const otherSigners = () => {
@@ -1097,6 +1353,7 @@ async function recipient() {
       consentVersion: accept ? view.consentVersion : null,
       consent: accept && element("consent").checked,
       reason,
+      fieldValues: accept && values.length ? values.map(read => read()).filter(item => item.value !== "") : undefined,
     });
     closeDialogs();
     sealing = true;
@@ -1142,6 +1399,8 @@ async function recipient() {
   element("name").addEventListener("input", updatePreview);
   element("initials").addEventListener("input", () => { initialsEdited = true; updatePreview(); });
   element("consent").addEventListener("change", updatePreview);
+  element("decision-fields").addEventListener("input", updatePreview);
+  element("decision-fields").addEventListener("change", updatePreview);
   bind(element("decision"), "submit", () => decide("accept"));
   bind(element("decline"), "click", () => decide("decline"));
   bind(element("refresh"), "click", () => follow.start());

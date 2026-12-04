@@ -5,6 +5,7 @@ mod database;
 mod http;
 mod mail;
 mod otp;
+mod webhooks;
 
 use std::collections::{HashMap, HashSet};
 use std::env;
@@ -314,6 +315,11 @@ pub fn command(mode: &str) -> Result<(), String> {
         billing::register_workspaces(&db, projects.values())
             .await
             .map_err(|error| error.to_string())?;
+        let webhook_targets = webhooks::Targets::read().map_err(|error| error.to_string())?;
+        webhook_targets
+            .register(&db, projects.values())
+            .await
+            .map_err(|error| error.to_string())?;
         let mut by_project = HashMap::new();
         for grant in projects.values() {
             if let Some(previous) = by_project.insert(&grant.project, grant.signer_ui.as_ref())
@@ -402,6 +408,7 @@ pub fn command(mode: &str) -> Result<(), String> {
             cuts: Arc::default(),
         };
         let commands = tokio::spawn(http::cloud_commands::run(app.clone()));
+        let webhooks = tokio::spawn(webhook_targets.run(app.db.clone()));
         let router = http::router(app);
         let result = crate::listener::serve(
             listener,
@@ -411,6 +418,7 @@ pub fn command(mode: &str) -> Result<(), String> {
         )
         .await;
         commands.abort();
+        webhooks.abort();
         result.map_err(|error| error.to_string())?;
         renderer.close();
         Ok(())

@@ -356,6 +356,62 @@ paths:
       summary: Replay and follow events as server-sent events
       responses:
         "200": {description: Event stream}
+  /envelopes/{id}/webhook-deliveries:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+      - name: after
+        in: query
+        schema: {type: string, pattern: '^[1-9][0-9]*:[a-zA-Z0-9_-]{1,64}$'}
+        description: Cursor returned by the last page of deliveries.
+    get:
+      summary: List the workspace's webhook deliveries for an envelope
+      responses:
+        "200":
+          description: Delivery history and next cursor
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [deliveries, after]
+                properties:
+                  after: {type: [string, "null"]}
+                  deliveries:
+                    type: array
+                    maxItems: 100
+                    items:
+                      type: object
+                      required: [eventId, type, targetId, status, attempts, targetEnabled, deliveredAt]
+                      properties:
+                        eventId: {type: integer, minimum: 1}
+                        type: {type: string}
+                        targetId: {type: string}
+                        status: {type: string, enum: [pending, delivered, failed]}
+                        attempts: {type: integer, minimum: 0}
+                        targetEnabled: {type: boolean}
+                        deliveredAt: {type: [string, "null"], format: date-time}
+        "400": {description: Invalid cursor}
+        "404": {description: Envelope unavailable in the workspace}
+  /envelopes/{id}/webhook-deliveries/{event}/{target}/retry:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+      - {name: event, in: path, required: true, schema: {type: integer, minimum: 1}}
+      - {name: target, in: path, required: true, schema: {type: string, pattern: '^[a-zA-Z0-9_-]{1,64}$'}}
+    post:
+      summary: Queue another attempt cycle for a failed delivery
+      responses:
+        "200":
+          description: Delivery queued
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [eventId, targetId, status]
+                properties:
+                  eventId: {type: integer, minimum: 1}
+                  targetId: {type: string}
+                  status: {const: pending}
+        "404": {description: Delivery unavailable in the workspace}
+        "409": {description: The delivery has no matching active destination or is still pending or delivered}
   /reports/envelopes:
     get:
       summary: Summarize a workspace's envelope activity by send date
@@ -438,6 +494,11 @@ paths:
                 consentVersion: {type: [string, "null"]}
                 priorAcceptanceId: {type: [string, "null"]}
                 reason: {type: string, maxLength: 512, description: Required when an approver declines}
+                fieldValues:
+                  type: array
+                  maxItems: 256
+                  description: Values entered by this signer, identified by PDF position and anchor.
+                  items: {$ref: "#/components/schemas/FieldValue"}
       responses:
         "200": {description: Recorded decision receipt}
   /invitation/challenge:
@@ -489,6 +550,38 @@ paths:
       summary: Read an authorized original or final PDF at a position
       responses:
         "200": {description: PDF bytes}
+webhooks:
+  envelopeEvent:
+    post:
+      summary: Deliver an event to a configured workspace destination
+      security: []
+      parameters:
+        - name: PressJet-Webhook-Timestamp
+          in: header
+          required: true
+          description: UNIX seconds when this delivery attempt was signed.
+          schema: {type: string, pattern: '^[0-9]+$'}
+        - name: PressJet-Webhook-Signature
+          in: header
+          required: true
+          description: HMAC-SHA-256 of the timestamp, a period and the raw request body, encoded as unpadded base64url with a v1= prefix.
+          schema: {type: string, pattern: '^v1=[a-zA-Z0-9_-]{43}$'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [id, type, envelopeId, occurredAt, url]
+              properties:
+                id: {type: integer, minimum: 1}
+                type: {type: string}
+                envelopeId: {type: string}
+                occurredAt: {type: string, format: date-time}
+                url: {type: string, format: uri-reference}
+      responses:
+        "2XX": {description: Delivery acknowledged}
 components:
   securitySchemes:
     sender: {type: http, scheme: bearer}
@@ -635,7 +728,42 @@ components:
     Fields:
       type: array
       maxItems: 256
-      items: {$ref: "./openapi.yaml#/components/schemas/SigningField"}
+      items: {$ref: "#/components/schemas/CloudField"}
+    CloudField:
+      type: object
+      additionalProperties: false
+      required: [anchorId, role, page, x, y, width, height]
+      properties:
+        anchorId: {type: string, pattern: "^[A-Za-z0-9_:-]{1,64}$"}
+        role: {type: string, pattern: "^[A-Za-z0-9_:-]{1,64}$"}
+        mark:
+          type: string
+          default: signature
+          enum: [signature, initials, signerName, signedDate, date, text, number, email, checkbox, dropdown, radio]
+        label: {type: string, maxLength: 80}
+        required: {type: boolean, default: true}
+        options:
+          type: array
+          description: Dropdown and radio labels. These must fit in the field's box.
+          minItems: 2
+          maxItems: 20
+          uniqueItems: true
+          items: {type: string, minLength: 1, maxLength: 64}
+        page: {type: integer, minimum: 1}
+        x: {type: number, minimum: 0}
+        y: {type: number, minimum: 0}
+        width: {type: number, minimum: 44}
+        height: {type: number, minimum: 20}
+    FieldValue:
+      type: object
+      additionalProperties: false
+      required: [document, anchorId, value]
+      properties:
+        document: {type: integer, minimum: 1, maximum: 16}
+        anchorId: {type: string, pattern: "^[A-Za-z0-9_:-]{1,64}$"}
+        value:
+          type: [string, boolean]
+          description: Booleans represent checkboxes. Send decimal values as strings and dates in YYYY-MM-DD.
     Recipients:
       type: array
       maxItems: 32

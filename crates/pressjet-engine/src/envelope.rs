@@ -29,6 +29,7 @@
 
 mod canonical;
 mod chain;
+pub mod cloud_fields;
 mod documents;
 mod error;
 mod fields;

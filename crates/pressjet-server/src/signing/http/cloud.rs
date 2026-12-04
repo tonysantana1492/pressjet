@@ -7,10 +7,9 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::response::Response;
 use base64::{Engine, engine::general_purpose::STANDARD};
 use deadpool_postgres::GenericClient;
-use pressjet_engine::envelope::{
-    MAX_PREPARED_PDF_BYTES, MAX_SIGNING_MARKS, SigningMark, check_recipients,
-};
-use pressjet_engine::{Operation, SigningField};
+use pressjet_engine::Operation;
+use pressjet_engine::envelope::cloud_fields::{CloudField, FieldMark};
+use pressjet_engine::envelope::{MAX_PREPARED_PDF_BYTES, MAX_SIGNING_MARKS, check_recipients};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -32,7 +31,7 @@ pub(super) const APPROVAL_CONSENT_VERSION: &str = "pressjet-approval-en-v1";
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Upload {
     pdf: String,
-    fields: Vec<SigningField>,
+    fields: Vec<CloudField>,
 }
 
 pub(super) fn identifier(value: &str) -> bool {
@@ -55,9 +54,11 @@ pub async fn upload(
     prepare_upload(&app, &sender.project, &format!("upload:{intent}"), &body_sha, body).await
 }
 
-fn valid_fields(fields: &[SigningField]) -> bool {
+fn valid_fields(fields: &[CloudField]) -> bool {
     fields.len() <= MAX_SIGNING_MARKS
-        && fields.iter().all(|field| identifier(&field.role) && identifier(&field.anchor_id))
+        && fields.iter().all(|field| {
+            identifier(&field.role) && identifier(&field.anchor_id) && field.valid_definition()
+        })
 }
 
 async fn prepare_upload(
@@ -118,7 +119,7 @@ async fn prepare_upload(
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct FieldRevision {
-    fields: Vec<SigningField>,
+    fields: Vec<CloudField>,
 }
 
 pub async fn fields(
@@ -354,7 +355,7 @@ pub(super) async fn open_in_transaction(
         if row.get::<_, &str>(0) != reference.pdf_sha256 {
             return Err(Failure::conflict("revision_hash_mismatch"));
         }
-        let fields: Vec<SigningField> =
+        let fields: Vec<CloudField> =
             serde_json::from_value(row.get(1)).map_err(|_| Failure::internal())?;
         all_fields.extend(fields);
         total_bytes += row.get::<_, i32>(2) as usize;
@@ -374,7 +375,7 @@ pub(super) async fn open_in_transaction(
         .collect();
     let full_signatures: HashSet<_> = all_fields
         .iter()
-        .filter(|field| field.mark == SigningMark::Signature)
+        .filter(|field| field.mark == FieldMark::Signature)
         .map(|field| field.role.as_str())
         .collect();
     if signer_roles.is_empty()
@@ -443,6 +444,29 @@ pub(super) async fn documents(
         }
         doc
     }).collect())
+}
+
+pub(super) async fn signer_fields(
+    tx: &deadpool_postgres::Transaction<'_>,
+    id: &str,
+    role: &str,
+) -> Result<Vec<(usize, CloudField)>> {
+    let rows = tx.query(
+        "SELECT d.position, r.fields
+         FROM signing_envelope_documents d JOIN signing_revisions r ON r.project = d.project AND r.id = d.revision_id
+         WHERE d.envelope_id = $1 ORDER BY d.position",
+        &[&id],
+    ).await?;
+    let mut fields = Vec::new();
+    for row in rows {
+        let position = usize::try_from(row.get::<_, i32>(0)).map_err(|_| Failure::internal())?;
+        let placed: Vec<CloudField> =
+            serde_json::from_value(row.get(1)).map_err(|_| Failure::internal())?;
+        fields.extend(
+            placed.into_iter().filter(|field| field.role == role).map(|field| (position, field)),
+        );
+    }
+    Ok(fields)
 }
 
 #[derive(Deserialize)]

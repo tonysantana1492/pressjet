@@ -310,6 +310,31 @@ CREATE TABLE IF NOT EXISTS signing_cloud_workspaces (
     organization_id text NOT NULL REFERENCES signing_cloud_organizations (id)
 );
 
+CREATE TABLE IF NOT EXISTS signing_cloud_webhook_targets (
+    project text NOT NULL REFERENCES signing_cloud_workspaces (id),
+    target_id text NOT NULL,
+    url_sha text NOT NULL,
+    enabled boolean NOT NULL DEFAULT true,
+    PRIMARY KEY (project, target_id)
+);
+
+CREATE TABLE IF NOT EXISTS signing_cloud_webhook_deliveries (
+    event_cursor bigint NOT NULL REFERENCES signing_cloud_events (cursor),
+    project text NOT NULL,
+    target_id text NOT NULL,
+    url_sha text NOT NULL,
+    status text NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','delivered','failed')),
+    attempts integer NOT NULL DEFAULT 0 CHECK (attempts >= 0),
+    generation bigint NOT NULL DEFAULT 0,
+    next_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    delivered_at timestamptz,
+    PRIMARY KEY (event_cursor, target_id),
+    FOREIGN KEY (project, target_id) REFERENCES signing_cloud_webhook_targets (project, target_id)
+);
+
+CREATE INDEX IF NOT EXISTS signing_cloud_webhooks_pending
+    ON signing_cloud_webhook_deliveries (next_at, event_cursor) WHERE status = 'pending';
+
 CREATE TABLE IF NOT EXISTS signing_cloud_usage (
     envelope_id text PRIMARY KEY REFERENCES signing_envelopes (id),
     workspace_id text NOT NULL REFERENCES signing_cloud_workspaces (id),
