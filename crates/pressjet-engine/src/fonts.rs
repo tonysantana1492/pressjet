@@ -108,10 +108,15 @@ impl Plans {
     }
 }
 
-/// Runs of at most this many bytes are shaped in the buffer each thread keeps. HarfRust lets a
-/// run grow to 256 glyphs per character and at least 65 536, so the kept buffer never grows past
-/// 65 536 glyphs (2.5 MiB); longer runs get a buffer of their own, freed with them.
+/// Runs of at most this many bytes are shaped in the buffer each thread keeps; longer runs get a
+/// buffer of their own, freed with them.
 const REUSED_BUFFER_TEXT: usize = 256;
+/// A run that comes out with more glyphs than this frees its buffer instead of keeping it, so a
+/// thread normally keeps a few dozen KiB. HarfRust lets a short run grow to 65 536 glyphs while it
+/// is shaped (256 per character, at least 65 536), and its capacity is not visible: a font that
+/// multiplies glyphs and joins them again can leave the kept buffer with up to 131 071 slots of
+/// 40 bytes (5 MiB, the vectors grow by doubling), once per thread.
+const KEPT_BUFFER_GLYPHS: usize = 1024;
 
 thread_local! {
     /// The empty buffer the next short run on this thread is shaped in.
@@ -119,7 +124,7 @@ thread_local! {
 }
 
 /// A shaped run. Dropping it, however the caller leaves, empties its buffer and gives it back to
-/// the thread for the next run when the run was short.
+/// the thread for the next run when the run was short and shaped to few glyphs.
 pub struct ShapedRun {
     glyphs: Option<GlyphBuffer>,
     direction: Direction,
@@ -136,7 +141,8 @@ impl Deref for ShapedRun {
 
 impl Drop for ShapedRun {
     fn drop(&mut self) {
-        if let Some(glyphs) = self.glyphs.take().filter(|_| self.reuse) {
+        let kept = |glyphs: &GlyphBuffer| self.reuse && glyphs.len() <= KEPT_BUFFER_GLYPHS;
+        if let Some(glyphs) = self.glyphs.take().filter(kept) {
             let buffer = glyphs.clear();
             let _ = SPARE_BUFFER.try_with(|spare| spare.set(Some(buffer)));
         }
@@ -782,7 +788,9 @@ const MAXIMUM_FACE_BYTES: usize = 8 * 1024 * 1024;
 const MAXIMUM_REQUEST_FONT_BYTES: usize = 24 * 1024 * 1024;
 /// The most shaping data one render's own faces may build together, summing each face's
 /// [`layout_bound`]: the request's faces and those of a [`FontCatalog`] it renders with. Installed
-/// faces do not count. The largest real faces measured, Noto Serif Tibetan, need under 3 MiB each.
+/// faces do not count. The largest real faces measured, Noto Serif Tibetan, need under 3 MiB each
+/// (2.96 MiB); of the 405 faces of the Noto families measured (CJK collections included), the 59
+/// largest fit together, so any 32 of them, the most a request may send, do.
 const MAXIMUM_REQUEST_LAYOUT_BYTES: usize = 64 << 20;
 const CACHED_FACES: usize = 64;
 /// The most memory the request-font cache keeps, in charged bytes (see [`face_cost`]).
@@ -823,7 +831,8 @@ const AAT_SUBTABLE_BYTES: usize = 128 + 512 + 2 * 21 * 1024;
 // dozen of 48 bytes at most), its stages and its shaper's data: about 1.4 KiB for real fonts,
 // charged at 8 KiB. A face keeps two plans and up to `CACHED_PLANS` more.
 const PLAN_ENTRY_BYTES: usize = 2 * 2 * 12;
-const PLAN_CHAIN_BYTES: usize = 64;
+// A chain's flags are a vector (24 bytes) of at least one range of 12 bytes, allocated for four.
+const PLAN_CHAIN_BYTES: usize = 72;
 const PLAN_BYTES: usize = 8 << 10;
 const FACE_PLANS: usize = 2 + CACHED_PLANS;
 
@@ -956,7 +965,9 @@ fn layout_counts(font: &skrifa::FontRef) -> Result<(usize, usize), String> {
 }
 
 /// The largest layout tables whose shaping data a font may make the shaper build, in bytes. Real
-/// fonts, including large Noto families, use a small fraction of it.
+/// fonts use under a fifth of it: of 405 Noto faces, the largest bounds are Noto Serif Tibetan
+/// 2.96 MiB, Noto Serif Devanagari 2.61 MiB, Noto Sans Syriac 2.10 MiB and Noto Sans and Serif
+/// CJK 1.36 MiB (2 193 listed lookup indices), with the plans of `FACE_PLANS` charged.
 const MAXIMUM_LAYOUT_BYTES: usize = 16 << 20;
 
 /// An upper bound on the heap the shaper builds for a font's GSUB and GPOS lookups and GDEF mark
@@ -1987,6 +1998,39 @@ mod tests {
         }
 
         assert!(compared >= 1_000 * faces.len());
+    }
+
+    /// A short run's buffer is kept for the next run on the thread; a long run's is freed.
+    #[test]
+    fn only_short_runs_leave_their_buffer_to_the_thread() {
+        let face = fonts().face(super::ARCHIVO_REGULAR);
+        let kept = || {
+            super::SPARE_BUFFER.with(|spare| {
+                let buffer = spare.take();
+                let kept = buffer.is_some();
+                spare.set(buffer);
+                kept
+            })
+        };
+        let clear = || drop(super::SPARE_BUFFER.with(std::cell::Cell::take));
+
+        clear();
+        drop(face.shape_text("Invoice 42", None, None));
+        assert!(kept());
+
+        clear();
+        let long = "Invoice 42 ".repeat(30);
+        assert!(long.len() > super::REUSED_BUFFER_TEXT);
+        let shaped = face.shape_text(&long, None, None);
+        assert_eq!(shaped.len(), long.chars().count());
+        drop(shaped);
+        assert!(!kept());
+
+        // A kept buffer serves the next short run and is given back after it.
+        drop(face.shape_text("Invoice 42", None, None));
+        assert!(kept());
+        drop(face.shape_text("Total", None, None));
+        assert!(kept());
     }
 
     /// The font file a face reads.
