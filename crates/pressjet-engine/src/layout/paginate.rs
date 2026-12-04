@@ -7,14 +7,16 @@
 //! least `orphans` lines before a cut and `widows` after it (two by default). A row whose cells
 //! would land on different pages moves as a unit when it fits on the next page.
 //!
-//! A `break` before the first content of a page, at any depth, has no effect, as in Chromium: it
-//! would only leave the page blank. Nodes that repeat and absolute nodes are not content there: a
-//! header on every page does not make the break that follows it start a page.
+//! A `break` before the first content of a page has no effect, as in Chromium: it would only leave
+//! the page blank. The rule holds within a column, through the columns that hold it: nodes that
+//! repeat and absolute nodes are not content there, so a header on every page does not make the
+//! break that follows it start a page. In a row, a cell that stays counts as content before a
+//! break in a later cell, where Chromium would ignore that break.
 //!
 //! Each rule only removes cut points. When a rule leaves no cut point on a page (a chain of
 //! `keepWithNext` taller than a page, a paragraph whose orphans cannot fit an empty page), it is
 //! relaxed for that page, as CSS does, so pagination always makes progress. A margin that touches
-//! a cut is dropped on the next page unless a `break` forced the cut.
+//! a cut is dropped on the next page unless a `break` forced the cut or falls on it.
 //!
 //! When the page break can be decided from a prefix, pagination limits the work per page:
 //!
@@ -121,6 +123,8 @@ fn open_top(node: &mut Node) {
     node.frame.top = 0.0;
     // Its size is no longer the one its frame records.
     node.measured = false;
+    // What moves on starts at an unforced cut, whatever break the node started with.
+    node.page_break = false;
 }
 
 fn has_content(node: &Node) -> bool {
@@ -545,13 +549,27 @@ fn apply_plan(mut rest: VecDeque<Node>, plan: Plan) -> (VecDeque<Node>, VecDeque
     (staying, rest)
 }
 
+/// Whether a forced break starts the node: its own, or that of its first child that flows, as
+/// CSS carries `break-before` from a first child to its parent.
+fn starts_with_forced_break(node: &Node) -> bool {
+    node.forced_start
+        || node.page_break
+        || (node.kind == Kind::View
+            && node
+                .children
+                .iter()
+                .find(|child| flows(child))
+                .is_some_and(starts_with_forced_break))
+}
+
 /// Drops the top margins that touch the top of a page an unforced cut started: the first node
 /// that flows, and its first descendants while no padding or border separates them from the cut.
+/// A forced break that falls on the cut keeps them, as one that made the cut does.
 /// Reports whether a margin changed.
 fn drop_margins_at_cut(children: &mut VecDeque<Node>) -> bool {
     let Some(first) = children.iter_mut().find(|child| flows(child)) else { return false };
 
-    if first.forced_start {
+    if starts_with_forced_break(first) {
         return false;
     }
 
@@ -1148,6 +1166,48 @@ mod tests {
             pages(vec![text("first"), node("view", json!({}), vec![broken(text("second"))])]);
 
         assert_eq!(nested.len(), 2);
+    }
+
+    #[test]
+    fn consecutive_breaks_start_one_page_each_after_content() {
+        assert_eq!(pages(vec![broken(text("a")), broken(text("b"))]).len(), 2);
+        assert_eq!(pages(vec![text("x"), broken(text("a")), broken(text("b"))]).len(), 3);
+    }
+
+    /// A view 40 points tall with a 30-point top margin.
+    fn spaced() -> Value {
+        node("view", json!({ "style": { "height": 40, "marginTop": 30 } }), vec![])
+    }
+
+    #[test]
+    fn a_break_in_a_view_that_moves_on_whole_keeps_its_margin() {
+        // The view holding the break moves on whole, without being rearmed.
+        let nested = pages(vec![text("first"), node("view", json!({}), vec![broken(spaced())])]);
+        let holder = &nested[1].node.children[0];
+
+        assert_eq!(nested.len(), 2);
+        assert_eq!(holder.frame.top + holder.children[0].frame.top, 62.0);
+    }
+
+    #[test]
+    fn a_break_pushed_below_the_cut_by_its_margin_keeps_it() {
+        // Its own margin pushes the break below the cut: it moves on without being rearmed.
+        let pushed = pages(vec![filler(720.0), broken(spaced())]);
+
+        assert_eq!(pushed.len(), 2);
+        assert_eq!(pushed[1].node.children[0].frame.top, 62.0);
+    }
+
+    #[test]
+    fn the_rest_of_a_cut_node_whose_break_was_ignored_loses_margins_at_the_cut() {
+        // The view's break is ignored on page one; the unforced cut inside it drops the margin
+        // of the child that starts page two.
+        let view = broken(node("view", json!({}), vec![filler(700.0), spaced()]));
+        let laid = pages(vec![view]);
+        let rest = &laid[1].node.children[0];
+
+        assert_eq!(laid.len(), 2);
+        assert_eq!(rest.frame.top + rest.children[0].frame.top, 32.0);
     }
 
     #[test]
