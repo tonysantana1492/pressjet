@@ -1149,15 +1149,14 @@ dependencies = [
 
 [[package]]
 name = "harfrust"
-version = "0.16.2"
+version = "0.12.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d29463af2039b1bd7ccf60cb9f11fafbfe14b18ab6fb1790dab57aba456e155f"
+checksum = "c03d949a14aa089bbb282f7dd76a498a7f684428e4257202efc119ec010376f9"
 dependencies = [
  "bitflags",
  "bytemuck",
- "read-fonts 0.47.0",
+ "read-fonts 0.41.0",
  "smallvec",
- "yoke",
 ]
 
 [[package]]
