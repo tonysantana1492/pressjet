@@ -9,7 +9,7 @@
 //! Every integer is little endian; every byte string is prefixed with its length as `u32`.
 
 use std::collections::BTreeMap;
-use std::io::{self, Read, Write};
+use std::io::{self, IoSlice, Read, Write};
 use std::ops::Deref;
 
 use pressjet_engine::{Error, ErrorKind, Identity, Limits, Operation, Signer};
@@ -159,13 +159,35 @@ fn read_u64(source: &mut impl Read) -> io::Result<u64> {
     Ok(u64::from_le_bytes(buffer))
 }
 
-fn read_bytes(source: &mut impl Read) -> io::Result<Vec<u8>> {
-    let length = read_u32(source)? as usize;
-    let mut bytes = vec![0u8; length];
+/// Reads exactly `length` bytes into a vector sized for them, without filling it with zeros
+/// first. A stream that ends sooner is an error, never a shorter value.
+fn read_length(source: &mut impl Read, length: usize) -> io::Result<Vec<u8>> {
+    let mut bytes = Vec::with_capacity(length);
 
-    source.read_exact(&mut bytes)?;
+    Read::take(&mut *source, length as u64).read_to_end(&mut bytes)?;
+
+    if bytes.len() != length {
+        return Err(io::ErrorKind::UnexpectedEof.into());
+    }
 
     Ok(bytes)
+}
+
+fn read_bytes(source: &mut impl Read) -> io::Result<Vec<u8>> {
+    let length = read_u32(source)? as usize;
+
+    read_length(source, length)
+}
+
+/// Reads the signer's private key into a buffer of its exact size, filled in place, so the vector
+/// the job wipes is the only copy of the key in the heap.
+fn read_key(source: &mut impl Read) -> io::Result<Vec<u8>> {
+    let length = read_u32(source)? as usize;
+    let mut key = vec![0u8; length];
+
+    source.read_exact(&mut key)?;
+
+    Ok(key)
 }
 
 fn read_text(source: &mut impl Read) -> io::Result<String> {
@@ -226,7 +248,7 @@ pub fn read_job(source: &mut impl Read) -> io::Result<Option<Job>> {
     let signer = if flags & TRAILER_SIGNER != 0 {
         // Owned by the wrapper at once, so a frame cut short still wipes the key.
         let mut signer = FrameSigner(Signer {
-            identity: Identity { key: read_bytes(source)?, certificates: Vec::new(), signer: 0 },
+            identity: Identity { key: read_key(source)?, certificates: Vec::new(), signer: 0 },
             location: String::new(),
             contact: String::new(),
         });
@@ -266,6 +288,7 @@ pub fn read_job(source: &mut impl Read) -> io::Result<Option<Job>> {
     Ok(Some(Job { mcp, operation, limits, verification, cache_scope, body, images, signer, keys }))
 }
 
+/// Writes one result frame: the status byte and the payload length, then the payload.
 pub fn write_result(target: &mut impl Write, result: &Result<Vec<u8>, Error>) -> io::Result<()> {
     let (status, payload) = match result {
         Ok(bytes) => (STATUS_DONE, bytes.as_slice()),
@@ -279,10 +302,28 @@ pub fn write_result(target: &mut impl Write, result: &Result<Vec<u8>, Error>) ->
         }
     };
 
-    target.write_all(&[status])?;
-    target.write_all(&(payload.len() as u32).to_le_bytes())?;
-    target.write_all(payload)?;
+    let [a, b, c, d] = (payload.len() as u32).to_le_bytes();
+    let header = [status, a, b, c, d];
+
+    write_parts(target, &mut [IoSlice::new(&header), IoSlice::new(payload)])?;
     target.flush()
+}
+
+/// Writes every part in order with as few `write_vectored` calls as the target accepts, so the
+/// header and the payload leave in one write without being copied together first.
+fn write_parts(target: &mut impl Write, mut parts: &mut [IoSlice<'_>]) -> io::Result<()> {
+    IoSlice::advance_slices(&mut parts, 0);
+
+    while !parts.is_empty() {
+        match target.write_vectored(parts) {
+            Ok(0) => return Err(io::ErrorKind::WriteZero.into()),
+            Ok(written) => IoSlice::advance_slices(&mut parts, written),
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+            Err(error) => return Err(error),
+        }
+    }
+
+    Ok(())
 }
 
 #[cfg(test)]

@@ -2,7 +2,7 @@
 //! one job at a time, until the parent closes the stream.
 
 use std::collections::{BTreeMap, HashMap};
-use std::io::{self, BufReader, BufWriter};
+use std::io::{self, BufReader};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
@@ -222,7 +222,8 @@ pub fn run(heap_mb: Option<usize>) -> io::Result<()> {
     }
 
     let mut input = BufReader::with_capacity(1 << 16, io::stdin().lock());
-    let mut output = BufWriter::with_capacity(1 << 16, io::stdout().lock());
+    // Unbuffered: a result frame leaves in one vectored write, so a buffer would only copy it.
+    let mut output = io::stdout().lock();
 
     while let Some(job) = read_job(&mut input)? {
         let limit = job.limits.maximum_response_bytes;

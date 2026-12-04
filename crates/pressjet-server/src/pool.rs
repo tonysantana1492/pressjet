@@ -26,7 +26,7 @@ use std::time::{Duration, Instant};
 
 use axum::body::Bytes;
 use sha2::{Digest, Sha256};
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
 use tokio::process::{Child, ChildStdin, ChildStdout, Command};
 use tokio::sync::{AcquireError, Semaphore, SemaphorePermit, watch};
 use tokio::time::timeout_at;
@@ -779,17 +779,32 @@ impl Worker {
         }
         self.input.flush().await?;
 
-        let mut frame = [0u8; 5];
-        self.output.read_exact(&mut frame).await?;
-        let [status, length @ ..] = frame;
-        let length = u32::from_le_bytes(length) as usize;
-        check_result_frame(status, length, maximum)?;
-        let mut payload = vec![0u8; length];
-
-        self.output.read_exact(&mut payload).await?;
-
-        Ok(if status == STATUS_DONE { Ok(payload) } else { Err((status, payload)) })
+        read_result(&mut self.output, maximum).await
     }
+}
+
+/// Reads one result frame: `Ok(Ok(bytes))` done, `Ok(Err((status, reason)))` refused. The length
+/// is checked against its limit before the payload's buffer is reserved, and the payload is read
+/// into that buffer without filling it with zeros first; a stream that ends sooner is an error,
+/// never a shorter PDF.
+async fn read_result(
+    source: &mut (impl AsyncRead + Unpin),
+    maximum: usize,
+) -> io::Result<Result<Vec<u8>, (u8, Vec<u8>)>> {
+    let mut frame = [0u8; 5];
+    source.read_exact(&mut frame).await?;
+    let [status, length @ ..] = frame;
+    let length = u32::from_le_bytes(length) as usize;
+    check_result_frame(status, length, maximum)?;
+    let mut payload = Vec::with_capacity(length);
+
+    source.take(length as u64).read_to_end(&mut payload).await?;
+
+    if payload.len() != length {
+        return Err(io::ErrorKind::UnexpectedEof.into());
+    }
+
+    Ok(if status == STATUS_DONE { Ok(payload) } else { Err((status, payload)) })
 }
 
 // Keep the wire format and avoid copying the body to join the frame fields.
@@ -2015,6 +2030,127 @@ mod frame_tests {
         assert!(check_result_frame(STATUS_DONE, 9, 8).is_err());
         assert!(check_result_frame(STATUS_DOCUMENT, 16 * 1024 + 1, usize::MAX).is_err());
         assert!(check_result_frame(255, 0, 8).is_err());
+    }
+
+    /// A pipe that takes at most `limit` bytes per write, is interrupted once first, and records
+    /// every write it accepted: whether it was vectored and how many bytes it took.
+    struct Pipe {
+        bytes: Vec<u8>,
+        limit: usize,
+        interrupted: bool,
+        writes: Vec<(bool, usize)>,
+    }
+
+    impl Pipe {
+        fn new(limit: usize) -> Pipe {
+            Pipe { bytes: Vec::new(), limit, interrupted: false, writes: Vec::new() }
+        }
+
+        fn accept(&mut self, vectored: bool, parts: &[&[u8]]) -> io::Result<usize> {
+            if !self.interrupted {
+                self.interrupted = true;
+                return Err(io::ErrorKind::Interrupted.into());
+            }
+            let mut taken = 0;
+            for part in parts {
+                let take = part.len().min(self.limit - taken);
+                self.bytes.extend_from_slice(&part[..take]);
+                taken += take;
+            }
+            self.writes.push((vectored, taken));
+            Ok(taken)
+        }
+    }
+
+    impl std::io::Write for Pipe {
+        fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+            self.accept(false, &[bytes])
+        }
+
+        fn write_vectored(&mut self, parts: &[IoSlice<'_>]) -> io::Result<usize> {
+            let parts: Vec<&[u8]> = parts.iter().map(|part| &**part).collect();
+            self.accept(true, &parts)
+        }
+
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+
+    #[tokio::test]
+    async fn a_large_result_round_trips() {
+        use crate::protocol::write_result;
+
+        let pdf: Vec<u8> =
+            (0..8u32 << 20).map(|i| (i.wrapping_mul(2_654_435_761) >> 24) as u8).collect();
+
+        // One write carries the status, the length and the whole payload.
+        let mut whole = Pipe::new(usize::MAX);
+        write_result(&mut whole, &Ok(pdf.clone())).unwrap();
+        assert_eq!(whole.writes, [(true, 5 + pdf.len())]);
+
+        // A pipe that takes part of a write is given the rest, never a byte twice or out of order.
+        let mut pipe = Pipe::new(4093);
+        write_result(&mut pipe, &Ok(pdf.clone())).unwrap();
+        assert!(pipe.bytes == whole.bytes, "the frame arrives whole");
+        assert!(pipe.writes.iter().all(|&(vectored, taken)| vectored && taken > 0));
+
+        let read = read_result(&mut pipe.bytes.as_slice(), pdf.len()).await.unwrap();
+        assert!(read == Ok(pdf), "the payload reads back byte for byte");
+
+        let mut pipe = Pipe::new(3);
+        let refused = Err(pressjet_engine::Error {
+            kind: pressjet_engine::ErrorKind::Document,
+            message: "The document has no pages".into(),
+        });
+        write_result(&mut pipe, &refused).unwrap();
+        assert_eq!(
+            read_result(&mut pipe.bytes.as_slice(), 0).await.unwrap(),
+            Err((STATUS_DOCUMENT, b"The document has no pages".to_vec()))
+        );
+    }
+
+    #[tokio::test]
+    async fn a_short_read_is_an_error_not_a_truncated_pdf() {
+        let pdf = b"%PDF-1.7\n1 0 obj\n<<>>\nendobj\n%%EOF\n".to_vec();
+        let mut frame = Vec::new();
+        crate::protocol::write_result(&mut frame, &Ok(pdf.clone())).unwrap();
+
+        assert!(read_result(&mut frame.as_slice(), pdf.len()).await.unwrap() == Ok(pdf));
+        // The header cut short, the payload missing, the payload one byte short.
+        for cut in [3, 5, frame.len() - 1] {
+            let error = read_result(&mut &frame[..cut], 1 << 20).await.unwrap_err();
+            assert_eq!(error.kind(), io::ErrorKind::UnexpectedEof, "cut at {cut}");
+        }
+
+        // The worker reads job frames the same way: a body cut short is an error, not a shorter
+        // body.
+        let mut job =
+            encode_job_header(Operation::Generate, &Default::default(), None, [0; 8], 10, false);
+        job.extend_from_slice(b"{\"a\":");
+        let error = crate::protocol::read_job(&mut job.as_slice()).err().expect("a cut frame");
+        assert_eq!(error.kind(), io::ErrorKind::UnexpectedEof);
+    }
+
+    #[tokio::test]
+    async fn an_oversized_length_is_refused_before_allocating() {
+        for (status, length, maximum) in [
+            (STATUS_DONE, 1025, 1024),
+            (STATUS_DONE, u32::MAX, 64 << 20),
+            (STATUS_DOCUMENT, 16 * 1024 + 1, usize::MAX),
+            (STATUS_LIMIT, u32::MAX, usize::MAX),
+            (9, 0, usize::MAX),
+        ] {
+            let mut frame = vec![status];
+            frame.extend_from_slice(&u32::to_le_bytes(length));
+            frame.extend_from_slice(b"the rest of the stream");
+            let mut source = frame.as_slice();
+
+            let error = read_result(&mut source, maximum).await.unwrap_err();
+            assert_eq!(error.kind(), io::ErrorKind::InvalidData, "status {status} length {length}");
+            // Refused on the header alone: nothing after it was read, nothing sized for it.
+            assert_eq!(source, b"the rest of the stream");
+        }
     }
 
     /// What the request path did before the probe: parse a tree and look at `engine`.
