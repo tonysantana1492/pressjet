@@ -15,6 +15,7 @@ Current main: Beta 9 development. Check runtime and release scope before using a
 
 ## Generate and inspect documents
 
+- [Installer](https://pressjet.dev/install.sh): `curl -fsSL https://pressjet.dev/install.sh | sh` installs pressjet on Linux and connects it to Claude Code, Codex and Cursor
 - [Agent setup playbook](https://pressjet.dev/get-started.md): Steps a coding agent follows to install the CLI, add the skill or plugin, connect MCP and render a first PDF
 - [AI agents and MCP](https://pressjet.dev/docs/agents/): CLI, stdio/HTTP tools, templates and the correction loop
 - [Agent Skill](https://raw.githubusercontent.com/tonysantana1492/pressjet/main/skills/pressjet-pdf/SKILL.md): Portable project skill for Claude Code, Codex and other skill-enabled runners

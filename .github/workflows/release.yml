@@ -124,6 +124,13 @@ jobs:
             runner: ubuntu-24.04
           - target: aarch64-unknown-linux-musl
             runner: ubuntu-24.04-arm
+          # macOS 12 and later; each runs on its own architecture so the smoke test can run it.
+          - target: aarch64-apple-darwin
+            runner: macos-15
+          - target: x86_64-apple-darwin
+            runner: macos-15-intel
+    env:
+      MACOSX_DEPLOYMENT_TARGET: "12.0"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -139,6 +146,11 @@ jobs:
           echo "BINARY=target/${{ matrix.target }}/release/pressjet" >> "$GITHUB_ENV"
       # In the pinned manylinux_2_28 image (glibc 2.28) with this job's Rust toolchain; the script
       # refuses a binary that needs a newer glibc.
+      - name: Build the macOS binary
+        if: endsWith(matrix.target, '-apple-darwin')
+        run: |
+          cargo build --release --locked -p pressjet-server --target ${{ matrix.target }}
+          echo "BINARY=target/${{ matrix.target }}/release/pressjet" >> "$GITHUB_ENV"
       - name: Build the glibc binary
         if: endsWith(matrix.target, '-gnu')
         run: |
@@ -154,13 +166,24 @@ jobs:
             x86_64-*) machine='Advanced Micro Devices X86-64' ;;
             aarch64-*) machine='AArch64' ;;
           esac
-          header=$(readelf -h "$name/pressjet")
-          dynamic=$(readelf -d "$name/pressjet")
-          grep -Eq "Machine: +$machine\$" <<< "$header"
-          if [[ "${{ matrix.target }}" == *-musl ]]; then
-            if grep -q NEEDED <<< "$dynamic"; then echo 'the static build links shared libraries' >&2; exit 1; fi
+          if [[ "${{ matrix.target }}" == *-apple-darwin ]]; then
+            # A thin Mach-O for this architecture that links only libraries macOS ships.
+            case "${{ matrix.target }}" in
+              x86_64-*) test "$(lipo -archs "$name/pressjet")" = x86_64 ;;
+              aarch64-*) test "$(lipo -archs "$name/pressjet")" = arm64 ;;
+            esac
+            if otool -L "$name/pressjet" | tail -n +2 | grep -Ev '^\s+(/usr/lib/|/System/Library/)'; then
+              echo 'the macOS build links a library macOS does not ship' >&2; exit 1
+            fi
           else
-            grep -q 'NEEDED.*libc\.so\.6' <<< "$dynamic"
+            header=$(readelf -h "$name/pressjet")
+            dynamic=$(readelf -d "$name/pressjet")
+            grep -Eq "Machine: +$machine\$" <<< "$header"
+            if [[ "${{ matrix.target }}" == *-musl ]]; then
+              if grep -q NEEDED <<< "$dynamic"; then echo 'the static build links shared libraries' >&2; exit 1; fi
+            else
+              grep -q 'NEEDED.*libc\.so\.6' <<< "$dynamic"
+            fi
           fi
           cp -r crates/pressjet-engine/fonts "$name/fonts"
           find "$name/fonts" -type f ! -name '*.txt' -delete
@@ -168,7 +191,7 @@ jobs:
           "$name/pressjet" render spec/fixtures/invoice.document.json -o "$RUNNER_TEMP/test.pdf"
           test "$(head -c 5 "$RUNNER_TEMP/test.pdf")" = '%PDF-'
           tar czf "$name.tar.gz" "$name"
-          sha256sum "$name.tar.gz" > "$name.tar.gz.sha256"
+          shasum -a 256 "$name.tar.gz" > "$name.tar.gz.sha256"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: binary-${{ matrix.target }}

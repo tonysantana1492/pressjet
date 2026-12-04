@@ -8,6 +8,12 @@ All notable changes are listed here. The format follows
 
 ### Added
 
+- Release binaries for macOS 12 and later on Apple silicon (`aarch64-apple-darwin`) and Intel
+  (`x86_64-apple-darwin`). CI builds and smoke-tests both on every pull request.
+- `https://pressjet.dev/install.sh` installs `pressjet` on Linux and macOS without sudo, checks
+  the release's SHA-256, and adds the MCP server and the `pressjet-pdf` skill to Claude Code,
+  Codex and Cursor when they are installed. `https://pressjet.dev/get-started.md` is the setup
+  playbook a coding agent follows.
 - `pressjet inspect`, `pressjet dev`'s inspection route and the WASM `inspect` option report the
   box tree, page-break reasons, phase timings and fonts of a render. `inspectionPointer`, in
   `@pressjet/wasm` and `pressjet`, spells the JSON Pointer of a node the report names.
