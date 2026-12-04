@@ -1059,10 +1059,18 @@ export interface InspectionTiming {
   }>;
 }
 
-/** A node the report names, and for HTML input the element it was built for. */
+/**
+ * A node the report names, or an ancestor of one, and for HTML input the element it was built for.
+ * Its JSON Pointer in the layout is the chain of `/children/{index}` from the document down its
+ * parents; `inspectionPointer(inspection, id)` spells it.
+ */
 export interface InspectionNode {
-  /** JSON Pointer to the node in the layout; empty for the document. */
-  pointer: string;
+  /** The id of the parent node; absent for the document and for a node with its own `pointer`. */
+  parent?: number;
+  /** The node's index in its parent's `children`; present with `parent`. */
+  index?: number;
+  /** JSON Pointer to the node in the layout, only for a node whose parent is not a node. */
+  pointer?: string;
   /** HTML input only: the line of the element's start tag in the submitted HTML, from 1. */
   line?: number;
   /** HTML input only: the element name. */
@@ -1086,7 +1094,7 @@ export interface Inspection {
   timings: InspectionTiming;
   /** Each distinct style a box has, once; a box's `style` is an index into it. */
   styles: InspectionStyle[];
-  /** The nodes the report names, keyed by id: `nodes[box.id].pointer`. */
+  /** The nodes the report names and their ancestors, keyed by id: `nodes[box.id]`. */
   nodes: Record<string, InspectionNode>;
   /** Boxes beyond the 20,000 listed. */
   omittedBoxes: number;

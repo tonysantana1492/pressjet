@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
-import { createRenderer } from "@pressjet/wasm";
+import { createRenderer, inspectionPointer } from "@pressjet/wasm";
 import { mountPreview } from "@pressjet/wasm/preview";
 import React from "react";
 import { Document, Link, Page, StyleSheet, Text, View } from "@react-pdf/renderer";
@@ -99,6 +99,12 @@ assert.equal("inspection" in plainInvoice, false);
 const { timings, ...untimed } = inspectedInvoice.inspection;
 assert.ok(timings.totalMs >= 0 && timings.phases.some(({ name }) => name === "layout"));
 assert.deepEqual(untimed, golden);
+const invoiceBoxes = inspectedInvoice.inspection.pages.flatMap(({ boxes }) => boxes);
+for (const box of invoiceBoxes) {
+  const pointed = inspectionPointer(inspectedInvoice.inspection, box.id).split("/").slice(1)
+    .reduce((node, key) => node[key], invoice);
+  assert.equal(pointed.type, box.kind);
+}
 assert.deepEqual(inspectedInvoice.pdf, plainInvoice.pdf);
 assert.deepEqual(inspectedInvoice.diagnostics, plainInvoice.diagnostics);
 const firstPage = await renderer.renderDocument(invoice, { inspect: true, pages: { from: 1, to: 1 } });
@@ -121,6 +127,11 @@ const plainHtml = await renderer.renderHtml(sectioned, { lang: "en" });
 const inspectedHtml = await renderer.renderHtml(sectioned, { lang: "en", inspect: true });
 assert.equal("inspection" in plainHtml, false);
 assert.ok(Object.values(inspectedHtml.inspection.nodes).some(({ tag, line }) => tag === "h1" && line === 2));
+// Each box's parent links spell a pointer to a node of the box's kind in the compiled layout.
+const heading = Object.entries(inspectedHtml.inspection.nodes).find(([, { tag }]) => tag === "h1");
+assert.match(inspectionPointer(inspectedHtml.inspection, Number(heading[0])), /^(\/children\/\d+){3,}$/);
+assert.equal(inspectionPointer(inspectedHtml.inspection, 0), "");
+assert.throws(() => inspectionPointer(inspectedHtml.inspection, 1e9), RangeError);
 assert.equal("sources" in inspectedHtml.inspection, false);
 assert.equal(inspectedHtml.inspection.timings.phases[0].name, "htmlParse");
 assert.deepEqual(inspectedHtml.pdf, plainHtml.pdf);

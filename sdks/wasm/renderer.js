@@ -6,6 +6,24 @@ const maxBytes = 4 * 1024 * 1024;
 // WASM linear memory cannot shrink. Retire a large guest instead of retaining its peak.
 const maxIdleBytes = 32 * 1024 * 1024;
 
+/** The JSON Pointer in the layout of node `id` of an inspection report; see index.d.ts. */
+export function inspectionPointer(inspection, id) {
+  const indices = [];
+  let at = id;
+  // A report's nesting is far shallower; the bound stops a report whose parents loop.
+  for (let level = 0; level < 1000; level += 1) {
+    const node = inspection.nodes[String(at)];
+    if (node === undefined) break;
+    if (node.pointer === undefined && node.parent !== undefined) {
+      indices.push(node.index ?? 0);
+      at = node.parent;
+      continue;
+    }
+    return (node.pointer ?? "") + indices.reverse().map((index) => `/children/${index}`).join("");
+  }
+  throw new RangeError(`The inspection does not list node ${id} and its parents`);
+}
+
 /** Pass an imported WebAssembly.Module on edge runtimes that restrict dynamic compilation. */
 export function createRenderer(module, { maxInputBytes = maxBytes } = {}) {
   if (!Number.isInteger(maxInputBytes) || maxInputBytes < 1 || maxInputBytes > maxBytes) {

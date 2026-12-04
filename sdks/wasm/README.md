@@ -45,12 +45,14 @@ reason for each page break, phase timings, the fonts used and the layout checker
 format is [spec/inspection.schema.json](../../spec/inspection.schema.json), typed as `Inspection`.
 
 ```js
+import { inspectionPointer } from "@pressjet/wasm";
+
 const { pdf, diagnostics, inspection } = await renderer.renderHtml(html, {
   inspect: true,
   pages: { from: 2, to: 3 }, // list the boxes of these pages only (optional, from 1)
 });
 for (const entry of inspection.breaks) {
-  console.log(entry.page, entry.reason, inspection.nodes[entry.id].pointer);
+  console.log(entry.page, entry.reason, inspectionPointer(inspection, entry.id), inspection.nodes[entry.id].line);
 }
 ```
 
@@ -68,8 +70,11 @@ An engine module built before this option refuses `inspect` instead of ignoring 
   counts the checker's findings beyond them.
 - The layout checker's pass is the `check` phase, between `pagination` and `paint`.
 - A break entry's `remaining` is the room at the node's own nesting level.
-- Boxes, breaks and `repeated` name nodes by id: `inspection.nodes[id]` has the JSON Pointer and,
-  for HTML, the `line` and `tag` of the element. A box's `style` is an index into
+- Boxes, breaks and `repeated` name nodes by id: `inspection.nodes[id]` has the node's `parent` id
+  and its `index` in the parent's `children` (the document has neither) and, for HTML, the `line`
+  and `tag` of the element. `inspectionPointer(inspection, id)` follows the parents to the JSON
+  Pointer, such as `/children/0/children/3`; `nodes` lists every ancestor of a node it names, so
+  the chain always reaches the document. A box's `style` is an index into
   `inspection.styles`. Empty `margin`, `border`, `padding`, `style` and `children` are left out.
 - HTML lines are the line where the parser finished reading the start tag, so a tag split over
   several lines maps to its last line.

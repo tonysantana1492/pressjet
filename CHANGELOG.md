@@ -9,7 +9,8 @@ All notable changes are listed here. The format follows
 ### Added
 
 - `pressjet inspect`, `pressjet dev`'s inspection route and the WASM `inspect` option report the
-  box tree, page-break reasons, phase timings and fonts of a render.
+  box tree, page-break reasons, phase timings and fonts of a render. `inspectionPointer`, in
+  `@pressjet/wasm` and `pressjet`, spells the JSON Pointer of a node the report names.
 - Deploy the PDF API or the PDF API with a temporary signing demo to Vercel.
 - Add native SVG artwork using basic vector shapes, paths and solid paints.
 - Wrap the next ordinary HTML paragraph around one explicitly sized left or right float.
