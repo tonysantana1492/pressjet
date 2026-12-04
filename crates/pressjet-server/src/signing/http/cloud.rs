@@ -518,6 +518,9 @@ pub(super) async fn open_in_transaction(
          SELECT $1, id, organization_id, $3 FROM signing_cloud_workspaces WHERE id = $2",
         &[&id, &sender.project, &(input.documents.len() as i32)],
     ).await?;
+    if let Some(publisher) = &app.metering {
+        publisher.enqueue(tx, &id, super::super::billing::organization(sender)).await?;
+    }
     Ok(json!({"envelopeId": id, "reviewSha256": sha}))
 }
 

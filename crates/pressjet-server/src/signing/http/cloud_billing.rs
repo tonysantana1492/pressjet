@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use axum::Json;
-use axum::extract::{Query, Request, State};
+use axum::extract::{Path, Query, Request, State};
 use axum::http::{HeaderMap, StatusCode};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -41,7 +41,8 @@ pub async fn get(State(app): State<Arc<App>>, headers: HeaderMap) -> Result<Json
     })).collect();
     Ok(Json(json!({"organizationId": id, "displayName": row.get::<_, &str>(0),
         "version": row.get::<_, i64>(1), "workspaces": workspaces, "subscriptions": subscriptions,
-        "checkoutEnabled": row.get::<_, bool>(2) && app.billing.checkout_enabled()})))
+        "checkoutEnabled": row.get::<_, bool>(2) && app.billing.checkout_enabled(),
+        "meteringEnabled": app.metering.as_ref().is_some_and(|publisher| publisher.enabled(id))})))
 }
 
 #[derive(Deserialize)]
@@ -83,27 +84,76 @@ pub async fn usage(
     headers: HeaderMap,
 ) -> Result<Json<Value>> {
     let id = admin(&app, &headers).await?;
+    let environment = app.metering.as_ref().map(|publisher| publisher.environment.as_str());
     let rows = app.db.get().await?.query(
-        "SELECT envelope_id, workspace_id, document_count,
-                to_char(occurred_at AT TIME ZONE 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"')
-         FROM signing_cloud_usage WHERE organization_id = $1
-           AND ($2::text IS NULL OR (occurred_at,envelope_id) >
+        "SELECT u.envelope_id, u.workspace_id, u.document_count,
+                to_char(u.occurred_at AT TIME ZONE 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"'),
+                CASE WHEN d.status IN ('pending','rejected') AND d.expires_at <= clock_timestamp()
+                     THEN 'expired' ELSE d.status END,
+                d.attempts, d.response_status,
+                coalesce(d.status = 'rejected' AND d.environment = $3 AND d.expires_at > clock_timestamp(), false),
+                to_char(d.accepted_at AT TIME ZONE 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"')
+         FROM signing_cloud_usage u LEFT JOIN signing_cloud_usage_deliveries d USING (envelope_id)
+         WHERE u.organization_id = $1
+           AND ($2::text IS NULL OR (u.occurred_at,u.envelope_id) >
                 (SELECT occurred_at,envelope_id FROM signing_cloud_usage WHERE organization_id = $1 AND envelope_id = $2))
-         ORDER BY occurred_at,envelope_id LIMIT 101",
-        &[&id, &query.after],
+         ORDER BY u.occurred_at,u.envelope_id LIMIT 101",
+        &[&id, &query.after, &environment],
     ).await?;
     let entries: Vec<_> = rows
         .iter()
         .take(100)
         .map(|row| {
-            json!({
+            let mut entry = json!({
                 "envelopeId": row.get::<_, &str>(0), "workspaceId": row.get::<_, &str>(1),
                 "documentsSent": row.get::<_, i32>(2), "occurredAt": row.get::<_, &str>(3),
-            })
+            });
+            if let Some(status) = row.get::<_, Option<&str>>(4) {
+                entry["metering"] = json!({
+                    "status": status, "attempts": row.get::<_, i32>(5),
+                    "httpStatus": row.get::<_, Option<i32>>(6), "retryable": row.get::<_, bool>(7),
+                    "acceptedAt": row.get::<_, Option<&str>>(8),
+                });
+            }
+            entry
         })
         .collect();
     let after = (rows.len() > 100).then(|| rows[99].get::<_, &str>(0));
     Ok(Json(json!({"organizationId": id, "entries": entries, "after": after})))
+}
+
+pub async fn retry_usage(
+    State(app): State<Arc<App>>,
+    Path(envelope): Path<String>,
+    headers: HeaderMap,
+) -> Result<Json<Value>> {
+    let id = admin(&app, &headers).await?;
+    let publisher = app
+        .metering
+        .as_ref()
+        .ok_or_else(|| Failure::new(StatusCode::SERVICE_UNAVAILABLE, "metering_disabled"))?;
+    let db = app.db.get().await?;
+    let updated = db.execute(
+        "UPDATE signing_cloud_usage_deliveries d SET status = 'pending', next_at = clock_timestamp()
+         FROM signing_cloud_usage u WHERE d.envelope_id = $1 AND u.envelope_id = d.envelope_id
+           AND u.organization_id = $2 AND d.environment = $3 AND d.status = 'rejected'
+           AND d.expires_at > clock_timestamp()",
+        &[&envelope, &id, &publisher.environment],
+    ).await?;
+    if updated == 0 {
+        if db
+            .query_opt(
+                "SELECT 1 FROM signing_cloud_usage WHERE envelope_id = $1 AND organization_id = $2",
+                &[&envelope, &id],
+            )
+            .await?
+            .is_none()
+        {
+            return Err(Failure::missing());
+        }
+        return Err(Failure::conflict("usage_delivery_not_retryable"));
+    }
+    Ok(Json(json!({"status": "pending"})))
 }
 
 pub async fn checkout(State(app): State<Arc<App>>, headers: HeaderMap) -> Result<Json<Value>> {

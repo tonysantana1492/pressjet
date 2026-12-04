@@ -11,10 +11,31 @@ use crate::pool::Pool;
 use super::{digest, unbundle, worker_job};
 
 pub async fn initialize(db: &Database) -> Result<(), Box<dyn std::error::Error>> {
+    let schema = include_str!("schema.sql");
+    let version = digest(schema.as_bytes());
     let mut connection = db.get().await?;
     let transaction = connection.transaction().await?;
     transaction.query_one("SELECT pg_advisory_xact_lock(7531858892743146001)", &[]).await?;
-    transaction.batch_execute(include_str!("schema.sql")).await?;
+    transaction
+        .batch_execute(
+            "CREATE TABLE IF NOT EXISTS signing_schema_versions (sha256 text PRIMARY KEY)",
+        )
+        .await?;
+    // Workers and the HTTP process boot independently. Avoid schema locks on live data
+    // when another process has already applied this version.
+    let applied: bool = transaction
+        .query_one(
+            "SELECT EXISTS (SELECT 1 FROM signing_schema_versions WHERE sha256 = $1)",
+            &[&version],
+        )
+        .await?
+        .get(0);
+    if !applied {
+        transaction.batch_execute(schema).await?;
+        transaction
+            .execute("INSERT INTO signing_schema_versions (sha256) VALUES ($1)", &[&version])
+            .await?;
+    }
     transaction.commit().await?;
     Ok(())
 }

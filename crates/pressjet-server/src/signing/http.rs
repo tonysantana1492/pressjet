@@ -518,6 +518,7 @@ pub(super) fn router(app: Arc<App>) -> Router {
         .route("/cloud/v1/reports/envelopes", get(cloud::report))
         .route("/cloud/v1/organization", get(cloud_billing::get).put(cloud_billing::edit))
         .route("/cloud/v1/organization/usage", get(cloud_billing::usage))
+        .route("/cloud/v1/organization/usage/{id}/retry", post(cloud_billing::retry_usage))
         .route("/cloud/v1/organization/checkout", post(cloud_billing::checkout))
         .route("/cloud/v1/team/members", get(cloud_team::list).post(cloud_team::create))
         .route("/cloud/v1/team/members/{id}", axum::routing::put(cloud_team::edit))

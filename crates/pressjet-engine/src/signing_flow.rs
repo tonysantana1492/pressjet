@@ -170,7 +170,7 @@ fn certify(
     signer: &Signer,
     limits: &Limits,
 ) -> Result<Vec<u8>, String> {
-    let request_stamp = StampRequest { images: &[], marks: &marks, watermark: None };
+    let request_stamp = StampRequest { images: &[], marks, watermark: None };
     let stamped;
     let pdf = if marks.is_empty() {
         pdf

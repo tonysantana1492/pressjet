@@ -175,9 +175,7 @@ impl Mail {
         let from: Mailbox = required("PRESSJET_SIGNING_SMTP_FROM")?
             .parse()
             .map_err(|_| "Invalid PRESSJET_SIGNING_SMTP_FROM")?;
-        Mode::Smtp
-            .check(&from.email.to_string())
-            .map_err(|_| "Invalid PRESSJET_SIGNING_SMTP_FROM")?;
+        Mode::Smtp.check(from.email.as_ref()).map_err(|_| "Invalid PRESSJET_SIGNING_SMTP_FROM")?;
         let transport = AsyncSmtpTransport::<Tokio1Executor>::builder_dangerous(host)
             .port(port)
             .tls(tls)

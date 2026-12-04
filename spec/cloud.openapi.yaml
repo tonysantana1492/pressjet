@@ -603,7 +603,47 @@ paths:
       parameters:
         - {name: after, in: query, schema: {type: string}}
       responses:
-        "200": {description: Sent-document usage and next cursor}
+        "200":
+          description: Sent-document usage, metering delivery status where configured and next cursor
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [organizationId, entries, after]
+                properties:
+                  organizationId: {type: string}
+                  after: {type: [string, "null"]}
+                  entries:
+                    type: array
+                    maxItems: 100
+                    items:
+                      type: object
+                      required: [envelopeId, workspaceId, documentsSent, occurredAt]
+                      properties:
+                        envelopeId: {type: string}
+                        workspaceId: {type: string}
+                        documentsSent: {type: integer, minimum: 1, maximum: 16}
+                        occurredAt: {type: string, format: date-time}
+                        metering:
+                          type: object
+                          required: [status, attempts, httpStatus, retryable, acceptedAt]
+                          properties:
+                            status: {type: string, enum: [pending, accepted, rejected, expired]}
+                            attempts: {type: integer, minimum: 0}
+                            httpStatus: {type: [integer, "null"]}
+                            retryable: {type: boolean}
+                            acceptedAt: {type: [string, "null"], format: date-time}
+  /organization/usage/{id}/retry:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    post:
+      summary: Requeue a rejected metering event in the administered organization
+      responses:
+        "200": {description: The original event was requeued with its existing transaction ID}
+        "403": {description: Organization administrator required}
+        "404": {description: Usage entry unavailable in this organization}
+        "409": {description: Delivery is ineligible for a retry}
+        "503": {description: The usage publisher is disabled}
   /organization/checkout:
     post:
       summary: Initiate an organization subscription through Stripe Checkout

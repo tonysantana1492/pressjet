@@ -405,6 +405,20 @@ CREATE TABLE IF NOT EXISTS signing_cloud_usage (
 );
 CREATE INDEX IF NOT EXISTS signing_cloud_usage_scope ON signing_cloud_usage (organization_id, occurred_at);
 
+CREATE TABLE IF NOT EXISTS signing_cloud_usage_deliveries (
+    envelope_id text PRIMARY KEY REFERENCES signing_cloud_usage (envelope_id),
+    environment text NOT NULL,
+    customer_id text NOT NULL,
+    status text NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','accepted','rejected','expired')),
+    attempts integer NOT NULL DEFAULT 0,
+    next_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    expires_at timestamptz NOT NULL,
+    accepted_at timestamptz,
+    response_status integer
+);
+CREATE INDEX IF NOT EXISTS signing_cloud_usage_deliveries_due
+    ON signing_cloud_usage_deliveries (environment, next_at, envelope_id) WHERE status = 'pending';
+
 CREATE TABLE IF NOT EXISTS signing_cloud_stripe_events (
     id text PRIMARY KEY,
     organization_id text REFERENCES signing_cloud_organizations (id),

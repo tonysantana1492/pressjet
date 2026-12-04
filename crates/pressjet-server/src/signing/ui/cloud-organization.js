@@ -5,6 +5,7 @@ const endpoint = "/cloud/v1/organization";
 const notice = (text) => { element("organization-notice").textContent = text; };
 let organization;
 let cursor;
+let usageGeneration = 0;
 const checkoutIntent = crypto.randomUUID();
 
 async function request(path, options = {}) {
@@ -35,17 +36,53 @@ function bind(node, event, button, action) {
 }
 
 async function usage() {
+  const generation = ++usageGeneration;
   const path = cursor ? `${endpoint}/usage?after=${encodeURIComponent(cursor)}` : `${endpoint}/usage`;
   const data = await request(path);
+  if (generation !== usageGeneration) return;
   element("organization-usage").append(...data.entries.map((entry) => {
     const count = entry.documentsSent;
     const label = `${count} ${count === 1 ? "document" : "documents"} · ${entry.workspaceId} · ${new Date(entry.occurredAt).toLocaleString()}`;
-    return Object.assign(item(label), {className: "person"});
+    const row = Object.assign(item(label), {className: "person"});
+    const delivery = entry.metering;
+    if (!delivery) return row;
+    const states = {pending: "Usage queued", accepted: "Usage accepted", rejected: "Usage rejected", expired: "Usage window expired"};
+    const status = document.createElement("span");
+    status.className = "pill";
+    status.textContent = states[delivery.status];
+    row.append(status);
+    if (delivery.retryable) {
+      const retry = document.createElement("button");
+      retry.type = "button";
+      retry.className = "secondary";
+      retry.textContent = "Retry usage delivery";
+      retry.addEventListener("click", async () => {
+        retry.disabled = true;
+        notice("");
+        try {
+          await request(`${endpoint}/usage/${encodeURIComponent(entry.envelopeId)}/retry`, {method: "POST"});
+          retry.remove();
+          status.textContent = states.pending;
+        } catch (error) {
+          notice(error.message);
+          retry.disabled = false;
+        }
+      });
+      row.append(retry);
+    }
+    return row;
   }));
   if (!data.entries.length && !cursor) element("organization-usage").append(item("No recorded usage."));
   cursor = data.after;
   element("organization-more").hidden = !cursor;
 }
+
+bind("organization-refresh", "click", "organization-refresh", async () => {
+  cursor = undefined;
+  element("organization-more").hidden = true;
+  element("organization-usage").replaceChildren();
+  await usage();
+});
 
 bind("organization-settings", "submit", "organization-save", async () => {
   const displayName = element("organization-name").value.trim();

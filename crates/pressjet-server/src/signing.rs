@@ -4,6 +4,7 @@ mod billing;
 mod database;
 mod http;
 mod mail;
+mod metering;
 mod oidc;
 mod otp;
 mod webhooks;
@@ -103,6 +104,7 @@ struct App {
     request_limit: RateLimit,
     limiter: Limiter,
     billing: billing::Billing,
+    metering: Option<Arc<metering::Metering>>,
     oidc: oidc::Providers,
 }
 
@@ -316,6 +318,7 @@ pub fn command(mode: &str) -> Result<(), String> {
             serde_json::from_str(&required("PRESSJET_SIGNING_PROJECTS")?)
                 .map_err(|error| format!("Invalid PRESSJET_SIGNING_PROJECTS: {error}"))?;
         let billing = billing::Billing::from_environment()?;
+        let metering = metering::Metering::read(billing.live, projects.values())?.map(Arc::new);
         billing::register_workspaces(&db, projects.values())
             .await
             .map_err(|error| error.to_string())?;
@@ -388,6 +391,7 @@ pub fn command(mode: &str) -> Result<(), String> {
             request_limit,
             limiter: Limiter::default(),
             billing,
+            metering: metering.clone(),
             oidc,
         });
         eprintln!("PressJet signing listening on {bound}");
@@ -421,6 +425,7 @@ pub fn command(mode: &str) -> Result<(), String> {
         };
         let commands = tokio::spawn(http::cloud_commands::run(app.clone()));
         let webhooks = tokio::spawn(webhook_targets.run(app.db.clone()));
+        let usage = metering.map(|publisher| tokio::spawn(publisher.run(app.db.clone())));
         let router = http::router(app);
         let result = crate::listener::serve(
             listener,
@@ -431,6 +436,9 @@ pub fn command(mode: &str) -> Result<(), String> {
         .await;
         commands.abort();
         webhooks.abort();
+        if let Some(worker) = usage {
+            worker.abort();
+        }
         result.map_err(|error| error.to_string())?;
         renderer.close();
         Ok(())
@@ -487,6 +495,8 @@ mod tests {
             request_limit: limit,
             limiter: Limiter::default(),
             billing: billing::Billing::default(),
+            metering: None,
+            oidc: oidc::Providers::new(),
         })
     }
 

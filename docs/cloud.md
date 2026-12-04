@@ -364,6 +364,48 @@ The organization admin creates hosted Checkout links through
 clearly older event cannot replace a newer subscription state. Simultaneous, conflicting
 events mark the subscription for reconciliation.
 
+### Metered document usage
+
+PressJet can send the Cloud usage ledger to Metronome so a usage contract can rate
+documents and invoice through Stripe. Map each participating PressJet organization to
+an existing Metronome customer, linked to that organization's Stripe Customer in the
+billing provider. Configure a metric for the event `pressjet_documents_sent` that sums
+the `document_count` property, and attach the metric to the customer's usage contract.
+Keep the billing period and pricing in that contract.
+[Metronome usage events](https://docs.metronome.com/guides/events/send-usage-events) ·
+[Stripe invoicing](https://docs.metronome.com/integrations/invoice-integrations/stripe)
+
+Set `PRESSJET_CLOUD_METRONOME_FILE` to a JSON file that maps organization IDs to
+Metronome Customer UUIDs. Set `PRESSJET_CLOUD_METRONOME_TOKEN` in the server's secret
+configuration with access to ingest usage in the same Metronome environment. Use distinct
+environment IDs, credentials and databases for sandbox and production.
+
+```json
+{
+  "environment": "signing-sandbox",
+  "customers": {
+    "acme": "3c1174f9-d358-46df-a1bd-2b85b695c52e"
+  }
+}
+```
+
+The publisher queues usage only for new Cloud envelopes from configured organizations.
+Each queued event keeps the billing customer, timestamp, document count and envelope-based
+transaction ID across retries and restarts. Pending events keep the environment and customer
+assigned at send time. Preserve the environment ID when rotating a token for that environment.
+Use a new ID if the destination environment changes. PostgreSQL records the envelope and the
+usage event together, and the publisher contacts Metronome after that transaction commits.
+
+**Document usage** shows queued, accepted, rejected and expired deliveries. Accepted means
+Metronome acknowledged ingestion. Reconcile rated usage against the configured contract and
+its generated Stripe invoice before enabling production collection. For a rejected delivery,
+investigate the returned HTTP status before retrying through the organization panel or
+`POST /cloud/v1/organization/usage/{envelopeId}/retry`. Retries reuse the original event and
+stop 33 days after the send. Monitor delayed deliveries before the billing period closes.
+
+The optional `testIngestUrl` accepts a loopback `/v1/ingest` fixture in Stripe test mode.
+Fixture delivery status is isolated from the Metronome sandbox and production queues.
+
 ## Verify a completed envelope independently
 
 Provide the final PDFs in envelope order and a trusted public PEM certificate. To verify the
