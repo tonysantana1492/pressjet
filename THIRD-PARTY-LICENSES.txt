@@ -5639,7 +5639,9 @@ Used by:
   - font-types 0.12.7 <https://github.com/googlefonts/fontations>
   - read-fonts 0.41.0 <https://github.com/googlefonts/fontations>
   - read-fonts 0.46.0 <https://github.com/googlefonts/fontations>
+  - read-fonts 0.47.0 <https://github.com/googlefonts/fontations>
   - skrifa 0.49.0 <https://github.com/googlefonts/fontations>
+  - skrifa 0.50.0 <https://github.com/googlefonts/fontations>
 
 Apache License
 
@@ -7390,7 +7392,7 @@ MIT License (MIT)
 
 Used by:
   - libm 0.2.16 <https://github.com/rust-lang/compiler-builtins>
-  - taffy 0.16.0 <https://github.com/DioxusLabs/taffy>
+  - taffy 0.16.1 <https://github.com/DioxusLabs/taffy>
 
 MIT License
 
