@@ -14,8 +14,10 @@
       "pdf": "4afafc86ebd276ff3b4e62890769d3cce975b5648ba77f8d2cb18c474e46c29d"
     },
     "spec-defects": {
-      "baseline": "7ed026a",
-      "pdf": "82e3b7dec79617656d251460f49e3193e61e28f46e2286099903c12f59eec6a0"
+      "baseline": "4659fc9",
+      "pdf": "2bda3e1daa00c3853ea99eb02f275529c291cbf82ef664b1a4f9703025eabc1c",
+      "baseline_pdf": "2bda3e1daa00c3853ea99eb02f275529c291cbf82ef664b1a4f9703025eabc1c",
+      "reason": "defects fixture gains hyphens_without_language and loose_line samples"
     },
     "invoice-1": {
       "baseline": "7ed026a",
