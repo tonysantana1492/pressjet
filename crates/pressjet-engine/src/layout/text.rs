@@ -12,6 +12,7 @@ use unicode_bidi::{BidiClass, BidiInfo, Level, bidi_class};
 use unicode_linebreak::{BreakOpportunity, linebreaks};
 
 use crate::fonts::{FaceId, fonts};
+use crate::layout::linebreak::{Chosen, Opportunity, greedy};
 use crate::layout::style::{Color, TextAlign};
 
 /// A stretch of text with one appearance.
@@ -71,20 +72,12 @@ pub struct Run {
     pub level: Level,
 }
 
-/// A place where a line may end: after glyph `glyph`, always or only when the line is full.
-#[derive(Clone, Copy, Debug)]
-struct Break {
-    glyph: usize,
-    mandatory: bool,
-    hyphen: bool,
-}
-
 pub struct Shaped {
     pub text: String,
     pub spans: Vec<Span>,
     pub glyphs: Vec<Glyph>,
     pub runs: Vec<Run>,
-    breaks: Vec<Break>,
+    breaks: Vec<Opportunity>,
     paragraphs: Vec<unicode_bidi::ParagraphInfo>,
 }
 
@@ -285,8 +278,8 @@ impl Shaped {
         while start < self.glyphs.len() {
             let inset = float.filter(|float| y < float.height).map_or(0.0, |float| float.width);
             let limit = width - inset + 0.01;
-            let (mut end, mut inked, mut broken_word, mut hyphen) =
-                self.choose_break(start, limit, &mut next_break);
+            let Chosen { mut end, mut inked, mut broken_word, mut hyphen } =
+                greedy::next(&self.glyphs, &self.breaks, start, limit, &mut next_break);
             let mut reshaped = self.reshape_at_breaks(start..end);
             while let Some(shape) = &reshaped {
                 let width = line_width(&shape.glyphs, hyphen);
@@ -374,48 +367,6 @@ impl Shaped {
         }
 
         lines
-    }
-
-    fn choose_break(
-        &self,
-        start: usize,
-        limit: f32,
-        next_break: &mut usize,
-    ) -> (usize, f32, bool, bool) {
-        let mut advance = 0.0;
-        let mut inked = 0.0;
-        let mut last_break = None;
-        for (cursor, glyph) in self.glyphs.iter().enumerate().skip(start) {
-            let next_advance = advance + if glyph.discretionary { 0.0 } else { glyph.advance };
-            let next_inked =
-                if glyph.whitespace || glyph.discretionary { inked } else { next_advance };
-            if next_inked > limit && cursor > start && self.glyphs[cursor - 1].start != glyph.start
-            {
-                if let Some((end, width, hyphen, resume)) = last_break {
-                    *next_break = resume;
-                    return (end, width, false, hyphen);
-                }
-                return (cursor, inked, true, false);
-            }
-            advance = next_advance;
-            inked = next_inked;
-
-            let end = cursor + 1;
-            while self.breaks.get(*next_break).is_some_and(|opportunity| opportunity.glyph < end) {
-                *next_break += 1;
-            }
-            if let Some(opportunity) = self.breaks.get(*next_break).filter(|b| b.glyph == end) {
-                if opportunity.mandatory {
-                    *next_break += 1;
-                    return (end, inked, false, false);
-                }
-                let width = if opportunity.hyphen { advance + glyph.advance } else { inked };
-                if width <= limit && (!opportunity.hyphen || inked > 0.0) {
-                    last_break = Some((end, width, opportunity.hyphen, *next_break + 1));
-                }
-            }
-        }
-        (self.glyphs.len(), inked, false, false)
     }
 
     fn unsafe_boundary(&self, index: usize) -> bool {
@@ -656,7 +607,7 @@ fn shape_segment(
 }
 
 /// Maps the Unicode break opportunities of the text onto glyph positions.
-fn find_breaks(text: &str, glyphs: &[Glyph]) -> Vec<Break> {
+fn find_breaks(text: &str, glyphs: &[Glyph]) -> Vec<Opportunity> {
     let mut breaks = Vec::new();
     let mut glyph = 0usize;
 
@@ -673,7 +624,7 @@ fn find_breaks(text: &str, glyphs: &[Glyph]) -> Vec<Break> {
 
         if glyph > 0 && (glyph < glyphs.len() || mandatory) {
             let hyphen = text[..offset].ends_with('\u{00ad}');
-            breaks.push(Break { glyph, mandatory, hyphen });
+            breaks.push(Opportunity { glyph, mandatory, hyphen });
         }
     }
 

@@ -6,6 +6,7 @@ mod engine;
 mod factur_x;
 mod fields;
 pub(crate) mod form_appearance;
+mod linebreak;
 mod paginate;
 mod paint;
 pub mod style;
