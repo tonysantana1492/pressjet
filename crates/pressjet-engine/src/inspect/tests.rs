@@ -1377,25 +1377,30 @@ mod breaks {
 
     #[test]
     fn forced_break_first_child() {
-        // Pagination as it stands moves a first child with `break: true` on and leaves the first
-        // page empty; the report explains that page with the break instead of hiding it.
+        // A break on the first child has nothing before it on the page: it is ignored, so the
+        // first page is not blank and the report names no break there. The second child's break
+        // follows content and starts page two.
         let first = with(paragraph(3), json!({ "break": true }));
         let second = with(paragraph(3), json!({ "break": true }));
         let inspection = inspected(vec![first, second]);
         let forced: Vec<&Value> =
             breaks(&inspection).iter().filter(|entry| entry["reason"] == "forced_break").collect();
-        let mut seen: Vec<(Value, Value, Value)> = breaks(&inspection)
-            .iter()
-            .map(|entry| (entry["page"].clone(), entry["pointer"].clone(), entry["reason"].clone()))
+        let on_page_one: Vec<Value> = super::report_boxes(&inspection)
+            .into_iter()
+            .filter(|(page, _)| *page == 1)
+            .map(|(_, node)| node["pointer"].clone())
             .collect();
 
-        seen.sort_by_key(|key| format!("{key:?}"));
-        seen.dedup();
-        assert_eq!(seen.len(), breaks(&inspection).len(), "{:#}", inspection["breaks"]);
-        // Each page but the last ends at a forced break, once.
-        assert_eq!(forced.len(), pages(&inspection).len() - 1, "{forced:?}");
-        assert_eq!(forced.iter().filter(|entry| entry["pointer"] == at(1)).count(), 1);
-        assert_eq!(forced.last().expect("a forced break")["pointer"], at(1));
+        assert_eq!(pages(&inspection).len(), 2);
+        assert!(on_page_one.contains(&json!(at(0))), "{on_page_one:?}");
+        assert!(
+            !breaks(&inspection).iter().any(|entry| entry["pointer"] == at(0)),
+            "{:#}",
+            inspection["breaks"]
+        );
+        assert_eq!(forced.len(), 1, "{forced:?}");
+        assert_eq!(forced[0]["pointer"], at(1));
+        assert_eq!(forced[0]["page"], 1);
 
         // A page with only fixed nodes ends and lists them.
         let header = node("view", json!({ "fixed": true, "style": { "height": 20 } }), vec![]);
