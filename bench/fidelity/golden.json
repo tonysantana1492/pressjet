@@ -139,9 +139,11 @@
       "tree": "1f8537b9d09ec5d5d59676a45300e8d6f1f7eab6823c73597e9f4f18184c167f"
     },
     "justify-hyphenate": {
-      "baseline": "7ed026a",
-      "pdf": "cb5266be7c2f244efc67c92c6410d794e3ac35cdc62f268170d8635b6d158dfa",
-      "tree": "10372c58e71ff578410b614d5745ffacd08f15ee9a47ced6dd2bfa9fc24a6fb1"
+      "baseline": "e226025",
+      "pdf": "642cd4cbdf350cf1fc3ea690831815882cd63a740666d206f43f42ea63230a73",
+      "baseline_pdf": "642cd4cbdf350cf1fc3ea690831815882cd63a740666d206f43f42ea63230a73",
+      "reason": "HTML hyphens:auto with lang is now honored, as in Chromium",
+      "tree": "0970a75d0838f91f44ae9fff1bb1a106f3b7690a3a34a67e0ab8f78461524035"
     },
     "rtl-arabic-hebrew": {
       "baseline": "7ed026a",
