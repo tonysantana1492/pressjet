@@ -818,6 +818,12 @@ a.card:hover {
   font-size: 13px;
   color: var(--sage);
 }
+.footer-base a {
+  color: var(--mist);
+}
+.footer-base a:hover {
+  color: var(--peach);
+}
 
 /* Page heads */
 .page-head {

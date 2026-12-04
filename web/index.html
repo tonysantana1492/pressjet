@@ -201,7 +201,7 @@
                 <b class="title" id="chart-title" style="font-size: 20px">Median time per invoice</b>
                 <span id="chart-sub" style="font-size: 14px; color: var(--muted)">HTTP round trip with PDF download · lower is better</span>
               </div>
-              <div class="metric-tabs" role="radiogroup" aria-label="Metric" id="metric-tabs" hidden>
+              <div class="metric-tabs ink-tabs" role="radiogroup" aria-label="Metric" id="metric-tabs" hidden>
                 <button type="button" role="radio" aria-checked="true" data-metric="time">Speed</button>
                 <button type="button" role="radio" aria-checked="false" data-metric="cpu">CPU</button>
                 <button type="button" role="radio" aria-checked="false" data-metric="ram">Memory</button>
@@ -209,7 +209,7 @@
               </div>
             </div>
             <div class="scale-bar" id="scale-controls" hidden>
-              <div class="seg dark" role="radiogroup" aria-label="Invoice size" id="scale-sizes">
+              <div class="ink-tabs" role="radiogroup" aria-label="Invoice size" id="scale-sizes">
                 <button type="button" role="radio" aria-checked="true" data-size="1">1 item</button>
                 <button type="button" role="radio" aria-checked="false" data-size="100">100 items</button>
                 <button type="button" role="radio" aria-checked="false" data-size="500">500 items</button>
@@ -302,17 +302,17 @@
 </a>
 
 <a href="docs/layout-report/" class="bx span2" style="background: #fffefa">
-<div class="art" style="gap: 22px; padding: 22px 24px 0">
+<div class="art" style="gap: 18px; padding: 22px 24px 0">
 <div style="background: #0b0b0b; color: #e8e6df; border-radius: 10px; padding: 12px 14px; font: 12px/1.75 'Geist Mono', monospace; box-shadow: 0 14px 28px -16px rgba(0,0,0,0.6)">
 <div><span style="color: #ff6038">$</span> pressjet inspect invoice.json</div>
 <div>page 2 <span style="color: #7d7d7d">←</span> <span style="color: #ffb454">forced_break</span></div>
 <div>page 3 <span style="color: #7d7d7d">←</span> <span style="color: #ffb454">unsplittable</span></div>
 <div><span style="color: #6fe39a">✓</span> layout 8.6 ms</div>
 </div>
-<div style="position: relative; display: flex; gap: 10px">
-<div class="sheet" style="width: 76px; height: 100px; padding: 10px 9px; display: flex; flex-direction: column; gap: 5px"><span class="ln" style="background: #152722; width: 60%"></span><span class="ln"></span><span class="ln"></span><span class="ln"></span><span class="ln" style="width: 70%"></span></div>
-<div class="sheet" style="width: 76px; height: 100px; padding: 10px 9px; display: flex; flex-direction: column; gap: 5px"><span style="display: block; height: 24px; border: 1.5px dashed #1f4fc9; background: #ffe6dc"></span><span class="ln"></span><span class="ln" style="width: 60%"></span></div>
-<span class="pj-ink" style="position: absolute; left: 92px; top: -30px; font-size: 21px; white-space: nowrap; transform: rotate(-4deg)">kept this row whole ↓</span>
+<div style="position: relative; display: flex; align-items: flex-start; gap: 10px">
+<div class="sheet" style="width: 72px; height: 100px; padding: 10px 9px; display: flex; flex-direction: column; gap: 5px"><span class="ln" style="background: #152722; width: 60%"></span><span class="ln"></span><span class="ln"></span><span class="ln"></span><span class="ln" style="width: 70%"></span></div>
+<div class="sheet" style="width: 72px; height: 100px; padding: 10px 9px; display: flex; flex-direction: column; gap: 5px"><span style="display: block; height: 24px; border: 1.5px dashed #1f4fc9; background: #ffe6dc"></span><span class="ln"></span><span class="ln" style="width: 60%"></span></div>
+<span class="pj-ink" style="display: flex; align-items: center; gap: 4px; margin: 8px 0 0 -18px; font-size: 19px; line-height: 1; white-space: nowrap; transform: rotate(-3deg)"><svg width="30" height="22" viewBox="0 0 30 22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="max-width: none; flex: none"><path d="M28 6C20 3 10 6 4 14"></path><path d="M3 7l1 7 7-1"></path></svg><span>kept this<br>row whole</span></span>
 </div>
 </div>
 <div class="txt" style="padding-top: 18px">
@@ -461,8 +461,8 @@
 <div class="more">
 <a href="features/#barcodes"><span class="ic"><svg width="64" height="64" viewBox="0 0 64 64" aria-hidden="true"><rect x="1" y="1" width="62" height="62" rx="14" fill="#f1eee6" stroke="#152722" stroke-width="1.5"></rect><rect x="14" y="14" width="36" height="36" rx="3" fill="#fffefa" stroke="#152722" stroke-width="2"></rect><rect x="18" y="18" width="8" height="8" fill="none" stroke="#152722" stroke-width="2.2"></rect><rect x="20.75" y="20.75" width="2.5" height="2.5" fill="#152722"></rect><rect x="38" y="18" width="8" height="8" fill="none" stroke="#152722" stroke-width="2.2"></rect><rect x="40.75" y="20.75" width="2.5" height="2.5" fill="#152722"></rect><rect x="18" y="38" width="8" height="8" fill="none" stroke="#152722" stroke-width="2.2"></rect><rect x="20.75" y="40.75" width="2.5" height="2.5" fill="#152722"></rect><rect x="31" y="20" width="3.2" height="3.2" fill="#152722"></rect><rect x="31" y="26" width="3.2" height="3.2" fill="#152722"></rect><rect x="37" y="31" width="3.2" height="3.2" fill="#152722"></rect><rect x="43" y="37" width="3.2" height="3.2" fill="#152722"></rect><rect x="39" y="42" width="3.2" height="3.2" fill="#152722"></rect><rect x="31" y="41" width="3.2" height="3.2" fill="#152722"></rect><rect x="26" y="31" width="3.2" height="3.2" fill="#152722"></rect><rect x="45" y="45" width="3.2" height="3.2" fill="#152722"></rect><path d="M9 32h46" stroke="#ff6038" stroke-width="3" stroke-linecap="round"></path></svg></span><span><b>Scans on the first try.</b>QR, PDF417, Data Matrix and Code 128, as crisp vectors.</span></a>
 <a href="features/#standards"><span class="ic"><svg width="64" height="64" viewBox="0 0 64 64" aria-hidden="true"><rect x="1" y="1" width="62" height="62" rx="14" fill="#f1eee6" stroke="#152722" stroke-width="1.5"></rect><path d="M14 12h20l8 8v32H14z" fill="#fffefa" stroke="#152722" stroke-width="2" stroke-linejoin="round"></path><path d="M34 12v8h8" fill="none" stroke="#152722" stroke-width="2" stroke-linejoin="round"></path><rect x="18" y="24" width="12" height="7" rx="1.5" fill="#ff6038"></rect><text x="24" y="29.6" text-anchor="middle" font-family="Arial" font-weight="700" font-size="5.5" fill="#152722">H1</text><path d="M18 36h18M18 41h14M18 46h16" stroke="#152722" stroke-width="1.8" stroke-linecap="round"></path><path d="M46 28c3 2.5 3 7.5 0 10M50 24c5.5 4.5 5.5 13.5 0 18" fill="none" stroke="#ff6038" stroke-width="2.4" stroke-linecap="round"></path></svg></span><span><b>Readable by every reader.</b>PDF/UA-2 output with tagged headings and tables.</span></a>
-<a href="features/#standards"><span class="ic"><svg width="64" height="64" viewBox="0 0 64 64" aria-hidden="true"><rect x="1" y="1" width="62" height="62" rx="14" fill="#f1eee6" stroke="#152722" stroke-width="1.5"></rect><path d="M16 10h22l8 8v36H16z" fill="#fffefa" stroke="#152722" stroke-width="2" stroke-linejoin="round"></path><path d="M38 10v8h8" fill="none" stroke="#152722" stroke-width="2" stroke-linejoin="round"></path><path d="M21 22h14M21 27h18" stroke="#152722" stroke-width="1.8" stroke-linecap="round"></path><path d="M30 44l-5 12 5-3 5 3-5-12" fill="#152722"></path><circle cx="30" cy="40" r="8" fill="#ff6038" stroke="#152722" stroke-width="2"></circle><text x="30" y="43.5" text-anchor="middle" font-family="Arial" font-weight="700" font-size="10" fill="#152722">A</text></svg></span><span><b>Archive-ready, e-invoice ready.</b>PDF/A-4 archives and Factur-X invoices.</span></a>
-<a href="docs/durable-jobs/"><span class="ic"><svg width="64" height="64" viewBox="0 0 64 64" aria-hidden="true"><rect x="1" y="1" width="62" height="62" rx="14" fill="#f1eee6" stroke="#152722" stroke-width="1.5"></rect><rect x="10" y="22" width="28" height="9" rx="2" fill="#fffefa" stroke="#152722" stroke-width="1.8"></rect><rect x="10" y="33" width="28" height="9" rx="2" fill="#fffefa" stroke="#152722" stroke-width="1.8"></rect><rect x="10" y="44" width="28" height="9" rx="2" fill="#ff6038" stroke="#152722" stroke-width="1.8"></rect><path d="M54 24a9 9 0 1 1-3-7" fill="none" stroke="#ff6038" stroke-width="2.6" stroke-linecap="round"></path><path d="M52 10v7h-7" fill="none" stroke="#ff6038" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"></path></svg></span><span><b>Jobs that survive restarts.</b>PostgreSQL queue, idempotency and signed webhooks.</span></a>
+<a href="features/#standards"><span class="ic"><svg width="64" height="64" viewBox="0 0 64 64" aria-hidden="true"><rect x="1" y="1" width="62" height="62" rx="14" fill="#f1eee6" stroke="#152722" stroke-width="1.5"></rect><path d="M16 10h22l8 8v36H16z" fill="#fffefa" stroke="#152722" stroke-width="2" stroke-linejoin="round"></path><path d="M38 10v8h8" fill="none" stroke="#152722" stroke-width="2" stroke-linejoin="round"></path><path d="M21 22h14M21 27h18" stroke="#152722" stroke-width="1.8" stroke-linecap="round"></path><circle cx="31" cy="40" r="8" fill="#ff6038" stroke="#152722" stroke-width="2"></circle><text x="31" y="43.5" text-anchor="middle" font-family="Arial" font-weight="700" font-size="10" fill="#152722">A</text></svg></span><span><b>Archive-ready, e-invoice ready.</b>PDF/A-4 archives and Factur-X invoices.</span></a>
+<a href="docs/durable-jobs/"><span class="ic"><svg width="64" height="64" viewBox="0 0 64 64" aria-hidden="true"><rect x="1" y="1" width="62" height="62" rx="14" fill="#f1eee6" stroke="#152722" stroke-width="1.5"></rect><rect x="10" y="27" width="25" height="8" rx="2" fill="#fffefa" stroke="#152722" stroke-width="1.8"></rect><rect x="10" y="38" width="25" height="8" rx="2" fill="#fffefa" stroke="#152722" stroke-width="1.8"></rect><rect x="10" y="49" width="25" height="8" rx="2" fill="#ff6038" stroke="#152722" stroke-width="1.8"></rect><path d="M14 31h9M14 42h12M14 53h7" stroke="#152722" stroke-width="1.6" stroke-linecap="round"></path><circle cx="46" cy="20" r="11.5" fill="#ff6038" stroke="#152722" stroke-width="1.8"></circle><path d="M44.96 14.09A6 6 0 1 0 51.64 17.95" fill="none" stroke="#fffefa" stroke-width="2.6" stroke-linecap="round"></path><path d="M50.2 13.9L55 17.4L48.9 19.7Z" fill="#fffefa" stroke="#fffefa" stroke-width="1.2" stroke-linejoin="round"></path></svg></span><span><b>Jobs that survive restarts.</b>PostgreSQL queue, idempotency and signed webhooks.</span></a>
 <a href="docs/guides/redaction/"><span class="ic"><svg width="64" height="64" viewBox="0 0 64 64" aria-hidden="true"><rect x="1" y="1" width="62" height="62" rx="14" fill="#f1eee6" stroke="#152722" stroke-width="1.5"></rect><path d="M14 10h26l8 8v36H14z" fill="#fffefa" stroke="#152722" stroke-width="2" stroke-linejoin="round"></path><path d="M19 20h16" stroke="#c8d2cd" stroke-width="2.5" stroke-linecap="round"></path><rect x="19" y="26" width="24" height="6" rx="1" fill="#0b0b0b"></rect><path d="M19 38h10" stroke="#c8d2cd" stroke-width="2.5" stroke-linecap="round"></path><rect x="31" y="35" width="12" height="6" rx="1" fill="#0b0b0b"></rect><path d="M19 47h18" stroke="#c8d2cd" stroke-width="2.5" stroke-linecap="round"></path><path d="M44 46l10-10 4 4-10 10-6 2z" fill="#ff6038" stroke="#152722" stroke-width="1.8" stroke-linejoin="round"></path></svg></span><span><b>Gone means gone.</b>Redaction removes the text itself, not a box on top.</span></a>
 <a href="docs/html/"><span class="ic"><svg width="64" height="64" viewBox="0 0 64 64" aria-hidden="true"><rect x="1" y="1" width="62" height="62" rx="14" fill="#f1eee6" stroke="#152722" stroke-width="1.5"></rect><path d="M12 10h40v44H12z" fill="#fffefa" stroke="#152722" stroke-width="2" stroke-linejoin="round"></path><rect x="17" y="16" width="14" height="14" rx="2" fill="#ff6038" stroke="#152722" stroke-width="1.8"></rect><path d="M35 18h12M35 23h12M35 28h9M17 35h30M17 40h30M17 45h20" stroke="#152722" stroke-width="2" stroke-linecap="round"></path></svg></span><span><b>Text that flows around.</b>Paragraphs wrap a sized left or right float.</span></a>
 <a href="features/#layout"><span class="ic"><svg width="64" height="64" viewBox="0 0 64 64" aria-hidden="true"><rect x="1" y="1" width="62" height="62" rx="14" fill="#f1eee6" stroke="#152722" stroke-width="1.5"></rect><path d="M12 46C18 18 46 18 52 46" fill="none" stroke="#152722" stroke-width="2.6" stroke-linecap="round"></path><path d="M12 46L22 16M52 46L42 16" stroke="#9fb0a9" stroke-width="1.5" stroke-dasharray="2.5 2.5"></path><circle cx="22" cy="16" r="3.5" fill="#ff6038" stroke="#152722" stroke-width="1.5"></circle><circle cx="42" cy="16" r="3.5" fill="#ff6038" stroke="#152722" stroke-width="1.5"></circle><rect x="9" y="43" width="6" height="6" fill="#fffefa" stroke="#152722" stroke-width="1.5"></rect><rect x="49" y="43" width="6" height="6" fill="#fffefa" stroke="#152722" stroke-width="1.5"></rect></svg></span><span><b>Vector art, natively.</b>SVG shapes, paths and paints inside your templates.</span></a>
@@ -661,7 +661,7 @@
             </div>
             <div style="gap: 8px; align-items: flex-start">
               <span style="font-size: 14px; color: var(--muted)">Measured with</span>
-              <div class="seg" role="radiogroup" aria-label="Coding agent" id="agent-tabs">
+              <div class="ink-tabs" role="radiogroup" aria-label="Coding agent" id="agent-tabs">
                 <button type="button" role="radio" aria-checked="true" data-agent="claude">Claude Code</button>
                 <button type="button" role="radio" aria-checked="false" data-agent="codex">Codex</button>
               </div>
@@ -766,7 +766,7 @@
               </div>
               <div data-for="source" data-value="html" hidden><textarea id="html-source" aria-label="Invoice HTML" spellcheck="false" maxlength="2000000"></textarea></div>
               <div data-for="source" data-value="json" hidden><textarea id="json-source" aria-label="Invoice data as JSON" spellcheck="false" maxlength="64000"></textarea></div>
-              <button type="button" class="pj-key" id="render" style="font-size: 24px; padding: 24px 30px; border-width: 2px; border-radius: 18px; box-shadow: 0 5px 0 var(--accent)"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path fill="#ff6038" d="M8 5.5v13a1 1 0 0 0 1.5.86l10.6-6.5a1 1 0 0 0 0-1.72L9.5 4.64A1 1 0 0 0 8 5.5z" /></svg><span>Pull the proof</span></button>
+              <button type="button" class="pj-key" id="render" style="font-size: 21px; padding: 15px 26px; border-width: 2px; border-radius: 16px; box-shadow: 0 4px 0 var(--accent)"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path fill="#ff6038" d="M8 5.5v13a1 1 0 0 0 1.5.86l10.6-6.5a1 1 0 0 0 0-1.72L9.5 4.64A1 1 0 0 0 8 5.5z" /></svg><span>Pull the proof</span></button>
               <span style="font-size: 16px; color: var(--muted)">No invoice handy? <button type="button" id="use-sample" style="padding: 0; border: 0; background: none; font-weight: 700; color: var(--accent-ink); text-decoration: underline; cursor: pointer">Use the house sample</button></span>
               <p class="proof-status" id="caption" role="status"></p>
               <div class="proof-checks"><b>THE PROOFREADER CHECKS</b><div><span>Page size and margins</span><span>Page breaks</span><span>Fonts</span><span>CSS it can't use</span></div></div>
@@ -928,7 +928,7 @@
 <p style="margin: 0; max-width: 560px; font-size: 20px; line-height: 1.55; color: #c8d2cd; text-wrap: pretty">PressJet deploys to your own Vercel account and gives you a private HTTPS endpoint that turns HTML into PDFs. No PDF vendor. No fee per document. No Chrome to keep alive.</p>
 
 <div class="key-row" style="display: flex; flex-wrap: wrap; align-items: center; gap: 28px; padding-top: 8px">
-<a href="https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2Ftonysantana1492%2Fpressjet&amp;project-name=pressjet-api&amp;env=PRESSJET_API_KEY%2CPORT%2CPRESSJET_MAX_CONNECTIONS_PER_ADDRESS&amp;envDefaults=%7B%22PORT%22%3A%228080%22%2C%22PRESSJET_MAX_CONNECTIONS_PER_ADDRESS%22%3A%220%22%7D&amp;envDescription=Generate%20your%20own%20key%20with%20openssl%20rand%20-hex%2032.&amp;envLink=https%3A%2F%2Fpressjet.dev%2Fdocs%2Fself-hosting%2F%23deploy-to-vercel" class="pj-key" style="display: flex; align-items: center; gap: 16px; font-size: 26px; font-weight: 800; letter-spacing: -0.02em; color: #0b0b0b; background: #fffefa; border: 2.5px solid #0b0b0b; border-radius: 18px; padding: 26px 40px; text-decoration: none; box-shadow: 0 5px 0 #ff6038">
+<a href="https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2Ftonysantana1492%2Fpressjet&amp;project-name=pressjet-api&amp;env=PRESSJET_API_KEY%2CPORT%2CPRESSJET_MAX_CONNECTIONS_PER_ADDRESS&amp;envDefaults=%7B%22PORT%22%3A%228080%22%2C%22PRESSJET_MAX_CONNECTIONS_PER_ADDRESS%22%3A%220%22%7D&amp;envDescription=Generate%20your%20own%20key%20with%20openssl%20rand%20-hex%2032.&amp;envLink=https%3A%2F%2Fpressjet.dev%2Fdocs%2Fself-hosting%2F%23deploy-to-vercel" class="pj-key" style="display: flex; align-items: center; gap: 16px; font-size: 22px; font-weight: 800; letter-spacing: -0.02em; color: #0b0b0b; background: #fffefa; border: 2px solid #0b0b0b; border-radius: 16px; padding: 16px 30px; text-decoration: none; box-shadow: 0 4px 0 #ff6038">
 <svg width="24" height="21" viewBox="0 0 24 21" aria-hidden="true"><path fill="#0b0b0b" d="M12 0l12 21H0z"></path></svg>Deploy to Vercel</a>
 <div style="display: flex; align-items: center; gap: 6px; transform: rotate(-5deg)">
 <svg width="64" height="40" viewBox="0 0 64 40" fill="none" stroke="#ffb199" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M62 30C44 36 20 32 6 12"></path><path d="M4 22L6 12l10 3"></path></svg>
@@ -987,10 +987,12 @@
 </div>
 </div>
 
-<div style="margin: 32px -40px 0; transform: rotate(-1.6deg); background: #ff6038; color: #152722; padding: 18px 0; overflow: hidden; border-top: 2px solid #0b0b0b; border-bottom: 2px solid #0b0b0b">
-<div class="pj-run" style="display: flex; width: max-content; gap: 40px; font-family: Arial, Helvetica, sans-serif; font-weight: 700; font-size: 44px; letter-spacing: -0.03em; white-space: nowrap">
-<span>NO PDF VENDOR</span><span aria-hidden="true">✦</span><span>NO FEE PER DOCUMENT</span><span aria-hidden="true">✦</span><span>NO CHROME TO BABYSIT</span><span aria-hidden="true">✦</span><span style="font-family: Georgia, serif; font-style: italic; font-weight: 400">your account, your data</span><span aria-hidden="true">✦</span>
-<span aria-hidden="true">NO PDF VENDOR</span><span aria-hidden="true">✦</span><span aria-hidden="true">NO FEE PER DOCUMENT</span><span aria-hidden="true">✦</span><span aria-hidden="true">NO CHROME TO BABYSIT</span><span aria-hidden="true">✦</span><span aria-hidden="true" style="font-family: Georgia, serif; font-style: italic; font-weight: 400">your account, your data</span><span aria-hidden="true">✦</span>
+<div class="tape orange" style="padding: 32px 0 0" aria-label="What one-click deploy removes">
+<div>
+<div class="tape-run">
+<span class="a">NO PDF VENDOR</span><span class="s" aria-hidden="true">✦</span><span class="g">no fee per document</span><span class="s" aria-hidden="true">✦</span><span class="m">NO CHROME TO BABYSIT</span><span class="s" aria-hidden="true">✦</span><span class="p">Your account</span><span class="s" aria-hidden="true">✦</span><span class="a">YOUR DATA</span><span class="s" aria-hidden="true">✦</span><span class="g">one click</span><span class="s" aria-hidden="true">✦</span><span class="m">$0.00 PER PDF</span><span class="s" aria-hidden="true">✦</span><span class="p">Ship it</span><span class="s" aria-hidden="true">✦</span>
+<span class="a" aria-hidden="true">NO PDF VENDOR</span><span class="s" aria-hidden="true">✦</span><span class="g" aria-hidden="true">no fee per document</span><span class="s" aria-hidden="true">✦</span><span class="m" aria-hidden="true">NO CHROME TO BABYSIT</span><span class="s" aria-hidden="true">✦</span><span class="p" aria-hidden="true">Your account</span><span class="s" aria-hidden="true">✦</span><span class="a" aria-hidden="true">YOUR DATA</span><span class="s" aria-hidden="true">✦</span><span class="g" aria-hidden="true">one click</span><span class="s" aria-hidden="true">✦</span><span class="m" aria-hidden="true">$0.00 PER PDF</span><span class="s" aria-hidden="true">✦</span><span class="p" aria-hidden="true">Ship it</span><span class="s" aria-hidden="true">✦</span>
+</div>
 </div>
 </div>
 
@@ -1043,7 +1045,7 @@
 <div><span class="c-ok">listening on 127.0.0.1:8080</span> <span class="pj-cursor"></span></div>
 </div>
 </div>
-<a href="get-started/" class="pj-key" style="align-self: flex-start; color: #f2efe6; background: #152722; box-shadow: 0 5px 0 #0b0b0b">Run the API with Docker <span aria-hidden="true" style="color: #ff6038">→</span></a>
+<a href="get-started/" class="pj-key" style="align-self: flex-start; color: #f2efe6; background: #152722; box-shadow: 0 4px 0 #0b0b0b">Run the API with Docker <span aria-hidden="true" style="color: #ff6038">→</span></a>
 </div>
 </div>
 </section>
@@ -1061,7 +1063,7 @@
           <nav aria-label="Developers"><b>Developers</b><a href="get-started/">Get started</a><a href="beta.html">Install beta</a><a href="docs/">Docs</a><a href="html-to-pdf/">HTML to PDF</a><a href="https://github.com/tonysantana1492/pressjet">GitHub</a></nav>
           <nav aria-label="Learn"><b>Learn</b><a href="use-cases/">Use cases</a><a href="digital-signatures/">Digital signatures</a><a href="blog/">Blog</a><a href="https://github.com/sponsors/tonysantana1492">Sponsor</a></nav>
         </div>
-        <div class="footer-base"><span>© 2026 Tony Santana. PressJet is a project by Tony Santana.</span><a href="assets/NOTICES.txt">Logo and font notices</a></div>
+        <div class="footer-base"><span>© 2026 Tony Santana. PressJet is a project by <a href="https://tonysantana.dev" rel="author">Tony Santana</a>.</span><a href="assets/NOTICES.txt">Logo and font notices</a></div>
       </div>
     </footer>
     <!-- /site-footer -->
