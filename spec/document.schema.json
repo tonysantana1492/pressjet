@@ -330,6 +330,15 @@
           "default": "wrap",
           "description": "How text breaks into lines: wrap fills each line in turn, pretty chooses the breaks of a whole paragraph together so no line is left much looser than the others, and balance evens out the lines of a short text such as a heading. Inherited."
         },
+        "hyphens": {
+          "type": "string",
+          "enum": [
+            "manual",
+            "auto"
+          ],
+          "default": "manual",
+          "description": "Where words may break across lines: manual only at the soft hyphens (U+00AD) the text holds, auto also at the syllables of the text's language (its own lang, the nearest view's, or the document's). Words of fewer than 5 letters, or holding anything but letters, stay whole. Inherited."
+        },
         "textDecoration": {
           "type": "string",
           "maxLength": 160,
@@ -575,6 +584,18 @@
               "pattern": "^[A-Za-z0-9]+(-[A-Za-z0-9]+)*$",
               "maxLength": 35,
               "description": "The document's language, such as en or es-MX. Needed for PDF/UA-1."
+            },
+            "hyphenationExceptions": {
+              "type": "array",
+              "maxItems": 256,
+              "uniqueItems": true,
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64,
+                "pattern": "^[^-]+(-[^-]+)*$"
+              },
+              "description": "Words that hyphens: \"auto\" breaks only where a - marks them, such as Press-jet; a word without one is never broken. Letters only, compared without regard to case; each word once."
             },
             "created": {
               "type": "string",

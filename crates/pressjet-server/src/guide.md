@@ -194,6 +194,8 @@ and the `fixed` header repeats on each page the table reaches.
 | `overflows_parent` | A node is larger than the view that holds it and may cover what follows. |
 | `cramped_lines` | Lines are closer together than the text is tall and overlap. |
 | `word_broken` | A column is so narrow that words are split between letters. |
+| `loose_line` | Justified lines whose spaces stretch too far; use `textWrap: "pretty"` or `hyphens: "auto"`. |
+| `hyphens_without_language` | `hyphens: "auto"` on text with no `lang`, so no word is hyphenated. |
 | `sparse_last_page` | The last page is nearly empty. |
 | `stranded_heading` | A heading sits at the bottom of a page, apart from its content. |
 | `low_resolution_image` | An image is drawn larger than its pixels allow. |

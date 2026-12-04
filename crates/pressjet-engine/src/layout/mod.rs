@@ -6,6 +6,7 @@ mod engine;
 mod factur_x;
 mod fields;
 pub(crate) mod form_appearance;
+mod hyphenate;
 mod linebreak;
 mod paginate;
 mod paint;
@@ -628,6 +629,57 @@ mod tests {
             assert!(page_count(&wrapped) > 0);
             assert!(wrapped != plain, "textWrap {wrap} left every line where it was");
         }
+    }
+
+    #[test]
+    fn hyphens_change_only_the_documents_that_ask_for_them() {
+        let limits = Limits { maximum_pages: 40, maximum_nodes: 5_000, ..LIMITS };
+        let lease: Value =
+            serde_json::from_str(include_str!("../../../../spec/fixtures/lease.document.json"))
+                .expect("the lease fixture");
+        let render = |hyphens: Option<&str>, exceptions: Option<Value>| {
+            let mut layout = lease.clone();
+
+            if let Some(hyphens) = hyphens {
+                for page in layout["children"].as_array_mut().expect("pages") {
+                    page["properties"]["style"]["hyphens"] = json!(hyphens);
+                }
+            }
+            if let Some(exceptions) = exceptions {
+                layout["properties"]["hyphenationExceptions"] = exceptions;
+            }
+
+            generate(Some(&layout), None, &limits).expect("a PDF")
+        };
+        let plain = render(None, None);
+
+        assert!(plain == render(Some("manual"), None), "manual hyphens changed the PDF");
+        assert!(
+            plain == render(None, Some(json!(["ten-ant"]))),
+            "unused exceptions changed the PDF"
+        );
+
+        let hyphenated = render(Some("auto"), None);
+        assert!(page_count(&hyphenated) > 0);
+        // Without the patterns, automatic hyphens validate and break nothing.
+        let hyphenation = cfg!(feature = "hyphenation");
+        assert!((hyphenated != plain) == hyphenation, "hyphens auto changed the wrong lines");
+        // Exceptions that keep every word of the lease whole leave its lines where they were.
+        let mut words = std::collections::BTreeSet::new();
+        let mut pending = vec![&lease];
+        while let Some(value) = pending.pop() {
+            match value {
+                Value::String(text) => words.extend(
+                    text.split(|character: char| !character.is_alphabetic())
+                        .filter(|word| word.chars().count() >= 5)
+                        .map(str::to_lowercase),
+                ),
+                Value::Array(items) => pending.extend(items),
+                Value::Object(fields) => pending.extend(fields.values()),
+                _ => {}
+            }
+        }
+        assert!(plain == render(Some("auto"), Some(json!(words))), "whole words were hyphenated");
     }
 
     #[test]

@@ -64,13 +64,15 @@ Lengths are points. "Past" an edge means by more than 0.5 pt.
 | --- | --- | --- | --- |
 | `invalid_document` | error | A node type, node key, property or style key the format does not have, a missing `properties` or `children`, loose text outside a `text` node, what a requested `conformance` needs and is missing (a PDF/UA title, language or image `alt`), or any other refusal of the validator. Unknown keys are all listed in one answer; other refusals stop at the first. | |
 | `limit_exceeded` | error | The document passes a budget: pages, nodes or image pixels. | |
-| `ignored_value` | warning | A keyword style (`flexDirection`, `flexWrap`, `justifyContent`, `alignItems`, `alignSelf`, `textAlign`, `textWrap`, `position`, `borderStyle`, `objectFit`) or a color whose value the format does not have. Rendering ignores it. | |
+| `ignored_value` | warning | A keyword style (`flexDirection`, `flexWrap`, `justifyContent`, `alignItems`, `alignSelf`, `textAlign`, `textWrap`, `hyphens`, `position`, `borderStyle`, `objectFit`) or a color whose value the format does not have. Rendering ignores it. | |
 | `missing_glyph` | error | A text node holds characters that neither its face nor the fallback faces (Liberation Sans, then DejaVu Sans) have a glyph for. | `characters` (up to 8 code points), `count` |
 | `unsupported_script` | error | Reserved for scripts whose layout the engine does not support. | `count` |
 | `outside_page` | error | A node's box, or the lines of a text node, pass an edge of the page. Reported for the outermost node that passes each edge, not for its children. | `overflow` |
 | `overflows_parent` | warning | A node in the flow passes an edge of the `view` that holds it. Absolutely positioned nodes are exempt. | `overflow` |
 | `cramped_lines` | error | A text node of more than one line whose line height is less than 85% of its font size, so lines print over one another. It happens when a `lineHeight` in points is inherited by larger text. | `lineHeight`, `fontSize` |
 | `word_broken` | warning | A line of a text node ends inside a word because the word alone is wider than the line. | `lines`, `width` |
+| `loose_line` | warning | A justified line that does not end its paragraph widens each space by more than 60% of the space's own advance. Fix it with `textWrap: "pretty"` or `hyphens: "auto"`. | `lines` |
+| `hyphens_without_language` | warning | A text asks for `hyphens: "auto"` but neither it, a view that holds it nor the document sets `lang`, so no word is hyphenated. | |
 | `sparse_last_page` | warning | The last page a `page` node flows onto, when there is more than one, has less than 15% of its content height filled. | `filled` |
 | `stranded_heading` | warning | The flow of a page ends with a text node of at most two lines, and the next page of the same `page` node begins with text that is smaller by 1 pt or more, or the same size and not bold while the first is bold. Only columns are followed to find the last node. Fix it with `keepWithNext` on the heading. | |
 | `low_resolution_image` | warning | An image is drawn at fewer than 100 pixels per inch. | `dpi` |

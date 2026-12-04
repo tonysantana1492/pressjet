@@ -1,11 +1,13 @@
 //! Text shaping and line breaking.
 //!
 //! A text block is shaped once with HarfRust; breaking it into lines for a given width is then a
-//! walk over the shaped glyphs. Lines break at Unicode line-break opportunities, first fit unless
-//! `textWrap` asks for total-fit or balanced lines, and a word wider than the line breaks between
-//! its characters. The tallest run sets the line height, and the baseline sits half the leading
-//! and one ascent below the top, as in CSS.
+//! walk over the shaped glyphs. Lines break at Unicode line-break opportunities and soft hyphens,
+//! and with `hyphens: "auto"` also at syllables; first fit unless `textWrap` asks for total-fit or
+//! balanced lines, and a word wider than the line breaks between its characters. The tallest run
+//! sets the line height, and the baseline sits half the leading and one ascent below the top, as
+//! in CSS.
 
+use std::borrow::Cow;
 use std::ops::Range;
 use std::rc::Rc;
 
@@ -13,8 +15,9 @@ use unicode_bidi::{BidiClass, BidiInfo, Level, bidi_class};
 use unicode_linebreak::{BreakOpportunity, linebreaks};
 
 use crate::fonts::{FaceId, fonts};
+use crate::layout::hyphenate::{self, Hyphenation};
 use crate::layout::linebreak::{Chosen, Opportunity, greedy, optimal};
-use crate::layout::style::{Color, TextAlign, TextWrap};
+use crate::layout::style::{Color, Hyphens, TextAlign, TextWrap};
 
 /// A stretch of text with one appearance.
 #[derive(Clone, Debug, PartialEq)]
@@ -35,6 +38,10 @@ pub struct Span {
     pub decoration: Decoration,
     pub href: Option<Rc<str>>,
     pub lang: Option<Rc<str>>,
+    pub hyphens: Hyphens,
+    /// The language and exceptions automatic hyphenation follows; absent when `hyphens` is
+    /// manual or no language applies to the text.
+    pub(crate) hyphenation: Option<Rc<Hyphenation>>,
 }
 
 /// Lines drawn with the text, as CSS `text-decoration-line`.
@@ -128,20 +135,84 @@ impl Line {
 
 impl Shaped {
     pub fn new(spans: Vec<Span>) -> Shaped {
+        let shaped = Self::shape(spans, &[]);
+        let hyphens = shaped.automatic_hyphens();
+
+        if hyphens.is_empty() {
+            return shaped;
+        }
+
+        // Every break is safe to shape across, so shaping again with a soft hyphen at each gives
+        // the same glyphs and adds the hyphen a line may end with.
+        Self::shape(shaped.spans, &hyphens)
+    }
+
+    /// Where automatic hyphenation may break the words of the spans with `hyphens: "auto"`: the
+    /// byte offsets of the text that start a cluster the shaper marks safe to break before.
+    fn automatic_hyphens(&self) -> Vec<usize> {
+        let mut offsets = Vec::new();
+        let mut base = 0;
+
+        for span in &self.spans {
+            if let (Hyphens::Auto, Some(hyphenation)) = (span.hyphens, &span.hyphenation) {
+                let points =
+                    hyphenate::text_points(&span.text, &hyphenation.lang, &hyphenation.exceptions);
+
+                for offset in points.into_iter().map(|point| base + point) {
+                    let glyph =
+                        self.glyphs.partition_point(|glyph| (glyph.start as usize) < offset);
+
+                    if self.glyphs.get(glyph).is_some_and(|glyph| glyph.start as usize == offset)
+                        && !self.unsafe_boundary(glyph)
+                    {
+                        offsets.push(offset);
+                    }
+                }
+            }
+            base += span.text.len();
+        }
+
+        offsets
+    }
+
+    /// Shapes the spans with a soft hyphen added at each of the `hyphens` byte offsets of their
+    /// text, which are in increasing order.
+    fn shape(spans: Vec<Span>, hyphens: &[usize]) -> Shaped {
         let fonts = fonts();
         let mut text = String::new();
         let mut glyphs = Vec::new();
         let mut runs = Vec::new();
         let mut base = 0usize;
+        let mut written = 0usize;
+        let mut pending = hyphens.iter().peekable();
+        let texts: Vec<Cow<'_, str>> = spans
+            .iter()
+            .map(|span| {
+                let start = written;
+                written += span.text.len();
+                if pending.peek().is_none_or(|&&offset| offset >= written) {
+                    return Cow::Borrowed(span.text.as_str());
+                }
+                let mut hyphenated = String::with_capacity(span.text.len() + 8);
+                let mut copied = 0;
+                while let Some(offset) = pending.next_if(|&&offset| offset < written) {
+                    hyphenated.push_str(&span.text[copied..offset - start]);
+                    hyphenated.push('\u{00ad}');
+                    copied = offset - start;
+                }
+                hyphenated.push_str(&span.text[copied..]);
+                Cow::Owned(hyphenated)
+            })
+            .collect();
 
-        for span in &spans {
-            text.push_str(&span.text);
+        for source in &texts {
+            text.push_str(source);
         }
         let bidi =
             (!text.is_ascii() && text.chars().any(needs_bidi)).then(|| BidiInfo::new(&text, None));
         let default = Level::ltr();
 
-        for (index, span) in spans.iter().enumerate() {
+        for (index, (span, source)) in spans.iter().zip(&texts).enumerate() {
             let mut segment_start = 0;
             let mut current = None;
             let flush = |range: Range<usize>,
@@ -154,7 +225,7 @@ impl Shaped {
 
                 let first = glyphs.len();
                 shape_segment(
-                    &span.text[range.clone()],
+                    &source[range.clone()],
                     base + range.start,
                     face,
                     span,
@@ -167,7 +238,7 @@ impl Shaped {
                 runs.push(Run { span: index, face, glyphs: first..glyphs.len(), level });
             };
 
-            for (offset, character) in span.text.char_indices() {
+            for (offset, character) in source.char_indices() {
                 let level = bidi.as_ref().map_or(default, |info| info.levels[base + offset]);
 
                 if character == '\u{00ad}' {
@@ -200,9 +271,9 @@ impl Shaped {
             }
 
             if let Some(segment) = current {
-                flush(segment_start..span.text.len(), segment, &mut glyphs, &mut runs);
+                flush(segment_start..source.len(), segment, &mut glyphs, &mut runs);
             }
-            base += span.text.len();
+            base += source.len();
         }
 
         if crate::inspect::is_on() {
@@ -695,12 +766,19 @@ pub fn measure(text: &str, face_id: FaceId, size: f32) -> f32 {
 
 #[cfg(test)]
 pub(super) mod tests {
+    use std::rc::Rc;
+
     use super::{Decoration, Shaped, Span};
     use crate::fonts::ARCHIVO_REGULAR;
-    use crate::layout::style::{Color, TextAlign, TextWrap};
+    use crate::layout::hyphenate::{Exceptions, Hyphenation};
+    use crate::layout::style::{Color, Hyphens, TextAlign, TextWrap};
 
     pub(in crate::layout) fn shaped(text: &str) -> Shaped {
-        Shaped::new(vec![Span {
+        Shaped::new(vec![span(text)])
+    }
+
+    fn span(text: &str) -> Span {
+        Span {
             text: text.to_owned(),
             face: ARCHIVO_REGULAR,
             slanted: false,
@@ -714,7 +792,20 @@ pub(super) mod tests {
             background: None,
             href: None,
             lang: None,
-        }])
+            hyphens: Hyphens::Manual,
+            hyphenation: None,
+        }
+    }
+
+    fn shaped_hyphens(text: &str, lang: &str, hyphens: Hyphens) -> Shaped {
+        let hyphenation =
+            Hyphenation { lang: Rc::from(lang), exceptions: Rc::new(Exceptions::default()) };
+
+        Shaped::new(vec![Span { hyphens, hyphenation: Some(Rc::new(hyphenation)), ..span(text) }])
+    }
+
+    fn shaped_auto(text: &str, lang: &str) -> Shaped {
+        shaped_hyphens(text, lang, Hyphens::Auto)
     }
 
     fn texts(shaped: &Shaped, width: f32) -> Vec<String> {
@@ -815,6 +906,36 @@ pub(super) mod tests {
         assert!(wrapped[0].hyphen);
         assert!((wrapped[0].width - prefix).abs() < 0.25);
         assert!(!word.lines(prefix - 0.05, TextAlign::Left)[0].hyphen);
+    }
+
+    #[test]
+    #[cfg_attr(not(feature = "hyphenation"), ignore = "needs the hyphenation patterns")]
+    fn automatic_hyphens_break_words_at_syllables_only_when_asked() {
+        let text = "extraordinary circumstances";
+        let auto = shaped_auto(text, "en");
+        let lines = auto.lines(55.0, TextAlign::Left);
+
+        assert!(lines[0].hyphen);
+        assert!(lines.iter().all(|line| line.width <= 55.01));
+        assert!(
+            shaped_hyphens(text, "en", Hyphens::Manual)
+                .lines(55.0, TextAlign::Left)
+                .iter()
+                .all(|line| !line.hyphen)
+        );
+        // An unbroken line draws the same glyphs with and without the possible breaks.
+        let drawn = |shaped: &Shaped| {
+            let line = &shaped.lines(f32::INFINITY, TextAlign::Left)[0];
+            (line.width, shaped.glyphs.iter().filter(|glyph| !glyph.discretionary).count())
+        };
+        assert_eq!(drawn(&auto), drawn(&shaped(text)));
+        assert!(auto.glyphs.iter().any(|glyph| glyph.discretionary));
+        assert_eq!(auto.spans[0].text, text);
+        // A language without patterns breaks nothing and keeps Arabic joined.
+        let arabic = "مرحبا بالعالم الجميل";
+        let unbroken = shaped_auto(arabic, "ar");
+        assert!(unbroken.glyphs.iter().all(|glyph| !glyph.discretionary));
+        assert_eq!(drawn(&unbroken), drawn(&shaped(arabic)));
     }
 
     #[test]

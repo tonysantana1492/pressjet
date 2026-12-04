@@ -20,8 +20,9 @@ use crate::barcode::{Format, Spec, Symbol, encode};
 use crate::fonts::{Family, fonts};
 use crate::images::{ImageAssets, Picture, PixelBudget, decode_base64};
 use crate::layout::engine::ChildScan;
+use crate::layout::hyphenate::{Exceptions, Hyphenation};
 use crate::layout::style::{
-    BOTTOM, Color, Container, DEFAULT_FONT_SIZE, Length, Style, TextAlign, TextWrap,
+    BOTTOM, Color, Container, DEFAULT_FONT_SIZE, Hyphens, Length, Style, TextAlign, TextWrap,
 };
 use crate::layout::text::{Line, Shaped, Span};
 use crate::limits::Limits;
@@ -65,6 +66,7 @@ pub(crate) const STYLE_KEYS: &[&str] = &[
     "lineHeight",
     "textAlign",
     "textWrap",
+    "hyphens",
     "color",
     "backgroundColor",
     "position",
@@ -381,6 +383,7 @@ pub(crate) fn properties_of(kind: &str) -> Option<&'static [&'static str]> {
             "title",
             "author",
             "lang",
+            "hyphenationExceptions",
             "created",
             "conformance",
             "verification",
@@ -706,10 +709,15 @@ impl Node {
         changed
     }
 
+    /// What automatic hyphenation the node's text follows, kept when page numbers fill it in.
+    fn hyphenation(&self) -> Option<Rc<Hyphenation>> {
+        self.text.as_ref()?.spans().first()?.hyphenation.clone()
+    }
+
     /// Shows `text` as the node's page-number text. Returns false, keeping the text with its
     /// shaping and lines, when the node already shows exactly this text.
     pub fn set_page_number_text(&mut self, text: &str) -> bool {
-        let new = span(&self.style, text.to_owned(), None, None, None);
+        let new = span(&self.style, text.to_owned(), None, None, None, self.hyphenation());
         let shown =
             self.text.as_ref().is_some_and(|block| *block.spans() == *std::slice::from_ref(&new));
 
@@ -802,7 +810,9 @@ impl Node {
                 .replace("{pageNumber}", &page_number.to_string())
                 .replace("{totalPages}", &total_pages.to_string());
 
-            self.text = Some(TextBlock::new(vec![span(&self.style, text, None, None, None)]));
+            let hyphenation = self.hyphenation();
+            self.text =
+                Some(TextBlock::new(vec![span(&self.style, text, None, None, None, hyphenation)]));
             self.lines = no_lines();
             self.lines_kept = false;
             changed = true;
@@ -935,6 +945,7 @@ fn span(
     background: Option<Color>,
     href: Option<&Rc<str>>,
     lang: Option<&Rc<str>>,
+    hyphenation: Option<Rc<Hyphenation>>,
 ) -> Span {
     let family = style.font_family.unwrap_or(Family::HELVETICA);
     let weight = style.font_weight.unwrap_or(400.0);
@@ -955,6 +966,8 @@ fn span(
         background,
         href: href.cloned(),
         lang: lang.cloned(),
+        hyphens: style.hyphens.unwrap_or_default(),
+        hyphenation,
     }
 }
 
@@ -991,6 +1004,11 @@ struct Builder<'a> {
     /// Single-span texts by [`Builder::paragraph_key`].
     paragraphs: HashMap<u64, Rc<TextBlock>>,
     minimum_shared_text_bytes: usize,
+    /// The language of the node being read: its own `lang`, or the nearest ancestor's, or the
+    /// document's.
+    language: Option<Rc<str>>,
+    /// The document's `hyphenationExceptions`.
+    exceptions: Rc<Exceptions>,
 }
 
 const INVALID: &str = "Invalid visual layout";
@@ -1013,6 +1031,8 @@ impl<'a> Builder<'a> {
             fields: super::fields::Roster::default(),
             paragraphs: HashMap::new(),
             minimum_shared_text_bytes: 24,
+            language: None,
+            exceptions: Rc::default(),
             signed: crate::verification::current_identity(),
         }
     }
@@ -1021,6 +1041,17 @@ impl<'a> Builder<'a> {
     /// the text. Two texts can have one hash; [`Builder::text_block`] compares before it shares.
     fn paragraph_key(&self, text: &str) -> u64 {
         self.paragraphs.hasher().hash_one(text)
+    }
+
+    /// What automatic hyphenation follows in text of this style, in `lang` or else the language
+    /// of the node being read; nothing when the text's hyphens are manual or no language applies.
+    fn hyphenation(&self, style: &Style, lang: Option<&Rc<str>>) -> Option<Rc<Hyphenation>> {
+        if style.hyphens != Some(Hyphens::Auto) {
+            return None;
+        }
+        let lang = lang.or(self.language.as_ref())?.clone();
+
+        Some(Rc::new(Hyphenation { lang, exceptions: self.exceptions.clone() }))
     }
 
     fn text_block(&mut self, spans: Vec<Span>) -> Rc<TextBlock> {
@@ -1324,6 +1355,10 @@ impl<'a> Builder<'a> {
     ) -> Result<Node, String> {
         let (kind, properties, children) = self.inspect(value, Some(parent), depth)?;
         let id = (self.nodes - 1) as u32;
+        let outer_language = properties
+            .get("lang")
+            .and_then(Value::as_str)
+            .map(|lang| self.language.replace(Rc::from(lang)));
         let field = if kind == "field" {
             if !children.is_empty() {
                 return Err(self.at("fields must be empty", ""));
@@ -1471,7 +1506,7 @@ impl<'a> Builder<'a> {
                 if flag("inlineBaseline") == Some(true)
                     && let Length::Points(margin) = node.style.margin[BOTTOM]
                 {
-                    let font = span(parent_style, String::new(), None, None, None);
+                    let font = span(parent_style, String::new(), None, None, None, None);
                     let descent =
                         fonts().face(font.face).inline_descent(font.size, font.line_height);
                     node.style.margin[BOTTOM] = Length::Points(margin + descent);
@@ -1624,6 +1659,9 @@ impl<'a> Builder<'a> {
 
             record(structure, id, entry);
         }
+        if let Some(outer) = outer_language {
+            self.language = outer;
+        }
 
         Ok(node)
     }
@@ -1740,6 +1778,7 @@ impl<'a> Builder<'a> {
                     style.background,
                     style.href,
                     style.lang,
+                    self.hyphenation(style.style, style.lang),
                 ));
             }
 
@@ -1873,6 +1912,21 @@ fn build_with(
     }
 
     let text = |name: &str| properties.get(name).and_then(Value::as_str).map(str::to_owned);
+    builder.language = text("lang").map(Rc::from);
+    if let Some(list) = properties.get("hyphenationExceptions") {
+        let words = list
+            .as_array()
+            .and_then(|words| {
+                words
+                    .iter()
+                    .map(|word| word.as_str().map(str::to_owned))
+                    .collect::<Option<Vec<_>>>()
+            })
+            .ok_or_else(|| "hyphenationExceptions is a list of words".to_owned())
+            .and_then(|words| Exceptions::parse(&words))
+            .map_err(|reason| builder.at(reason, "/properties/hyphenationExceptions"))?;
+        builder.exceptions = Rc::new(words);
+    }
     if standards.ua2 {
         for key in ["title", "lang"] {
             if text(key).is_none_or(|value| value.trim().is_empty()) {
@@ -2176,8 +2230,14 @@ mod validation_properties {
     #[test]
     fn a_block_shapes_while_its_unshaped_spans_are_held() {
         let style = Style::default();
-        let block =
-            TextBlock::new(vec![span(&style, "Held while shaped".to_owned(), None, None, None)]);
+        let block = TextBlock::new(vec![span(
+            &style,
+            "Held while shaped".to_owned(),
+            None,
+            None,
+            None,
+            None,
+        )]);
         let held = block.spans();
         assert!(matches!(held, Spans::Unshaped(_)));
 
@@ -2193,7 +2253,7 @@ mod validation_properties {
         let limits = Limits::default();
         let mut builder = Builder::new(&limits, None, false);
         let style = Style::default();
-        let spans = |text: &str| vec![span(&style, text.to_owned(), None, None, None)];
+        let spans = |text: &str| vec![span(&style, text.to_owned(), None, None, None, None)];
         let wanted = spans("The paragraph this node asks for, long enough to share.");
         let different = spans("A different paragraph that happens to hash the same.");
 

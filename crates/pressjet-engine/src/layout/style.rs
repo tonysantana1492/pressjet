@@ -111,6 +111,16 @@ pub enum TextWrap {
     Balance,
 }
 
+/// Where words may break, as CSS `hyphens`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Hyphens {
+    /// Only at the soft hyphens (U+00AD) the text holds.
+    #[default]
+    Manual,
+    /// Also at the syllables of the text's language.
+    Auto,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BorderStyle {
     Solid,
@@ -212,6 +222,7 @@ pub struct Style {
     pub line_height: Option<LineHeight>,
     pub text_align: Option<TextAlign>,
     pub text_wrap: Option<TextWrap>,
+    pub hyphens: Option<Hyphens>,
     pub opacity: Option<f32>,
     /// The fewest lines of a paragraph left at the bottom of a page and carried to the top of
     /// the next; inherited, 2 when no ancestor sets them.
@@ -263,6 +274,7 @@ impl Default for Style {
             line_height: None,
             text_align: None,
             text_wrap: None,
+            hyphens: None,
             opacity: None,
             orphans: None,
             widows: None,
@@ -589,6 +601,13 @@ impl Style {
                     _ => None,
                 }
             }
+            "hyphens" => {
+                self.hyphens = match text {
+                    Some("manual") => Some(Hyphens::Manual),
+                    Some("auto") => Some(Hyphens::Auto),
+                    _ => None,
+                }
+            }
             "color" => self.color = text.and_then(Color::parse),
             "backgroundColor" => self.background = text.and_then(Color::parse),
             "position" => self.absolute = text == Some("absolute"),
@@ -768,6 +787,7 @@ impl Style {
         self.line_height = self.line_height.or(parent.line_height);
         self.text_align = self.text_align.or(parent.text_align);
         self.text_wrap = self.text_wrap.or(parent.text_wrap);
+        self.hyphens = self.hyphens.or(parent.hyphens);
         self.opacity = self.opacity.or(parent.opacity);
         self.orphans = self.orphans.or(parent.orphans);
         self.widows = self.widows.or(parent.widows);
