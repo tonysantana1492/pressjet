@@ -138,12 +138,17 @@ fn patterns(_word: &str, _lang: &str) -> Vec<usize> {
 }
 
 /// The byte offsets inside `text` where its words may break: each stretch between two Unicode
-/// line-break opportunities, without the punctuation and spaces around it, is one word.
+/// line-break opportunities, without the punctuation and spaces around it, is one word. A soft
+/// hyphen ends no word, so a word the author hyphenated reaches [`points`] whole and keeps only
+/// the author's breaks.
 pub(super) fn text_points(text: &str, lang: &str, exceptions: &Exceptions) -> Vec<usize> {
     let mut breaks = Vec::new();
     let mut start = 0;
 
     for (end, _) in unicode_linebreak::linebreaks(text) {
+        if end < text.len() && text[..end].ends_with('\u{00ad}') {
+            continue;
+        }
         let not_letter = |character: char| !character.is_alphabetic();
         let segment = &text[start..end];
         let trimmed = segment.trim_start_matches(not_letter);
@@ -177,6 +182,9 @@ mod tests {
         let none = Exceptions::default();
         assert_eq!(text_points("(hyphenation), into", "en", &none), vec![3, 7]);
         assert!(text_points("hy\u{ad}phen\u{ad}ation", "en", &none).is_empty());
+        // The author's soft hyphen keeps "ordinary" from breaking at or-di-nary on its own.
+        assert!(text_points("extra\u{ad}ordinary", "en", &none).is_empty());
+        assert_eq!(text_points("extra\u{ad}ordinary hyphenation", "en", &none), vec![18, 22]);
     }
 
     #[test]

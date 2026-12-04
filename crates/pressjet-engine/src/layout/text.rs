@@ -931,6 +931,15 @@ pub(super) mod tests {
         assert_eq!(drawn(&auto), drawn(&shaped(text)));
         assert!(auto.glyphs.iter().any(|glyph| glyph.discretionary));
         assert_eq!(auto.spans[0].text, text);
+        // A word the author hyphenated keeps only the author's soft hyphen.
+        let manual = shaped_auto("extra\u{ad}ordinary", "en");
+        let discretionary: Vec<u32> = manual
+            .glyphs
+            .iter()
+            .filter(|glyph| glyph.discretionary)
+            .map(|glyph| glyph.start)
+            .collect();
+        assert_eq!(discretionary, [5]);
         // A language without patterns breaks nothing and keeps Arabic joined.
         let arabic = "مرحبا بالعالم الجميل";
         let unbroken = shaped_auto(arabic, "ar");
