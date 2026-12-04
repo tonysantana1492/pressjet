@@ -205,8 +205,7 @@ impl App {
                     .map_err(|_| Failure::new(400, "invalid_request"))?;
                 if !value.is_object()
                     || (template_id.is_none()
-                        && crate::pool::requested_engine(&body)
-                            == Some(crate::pool::EngineKind::Reference))
+                        && value.get("engine").and_then(Value::as_str) == Some("reference"))
                 {
                     return Err(Failure::new(400, "invalid_request"));
                 }

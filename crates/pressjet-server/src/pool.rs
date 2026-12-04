@@ -481,6 +481,8 @@ pub struct Payload {
     /// Whether an envelope job certifies a PDF and so needs the signing certificate.
     pub certify: bool,
     /// The engine the HTML body names, read once by the handler (`None` for other operations).
+    /// A JSON HTML caller must set it from the body it submits (after any rewrite), because the
+    /// pool routes by this field and never reads the body.
     pub engine: Option<EngineKind>,
 }
 
@@ -2040,9 +2042,15 @@ mod frame_tests {
             r#"{"engine":"native","engine":"reference"}"#.into(),
             r#"{"engine":"reference","engine":7}"#.into(),
             r#"{"engine":7,"engine":"reference"}"#.into(),
-            r#"{"engine":"reference"}"#.into(),
+            r#"{"engine":"refer\u0065nce"}"#.into(),
+            r#"{"engine":"\u0072eference"}"#.into(),
+            r#"{"engine":"re\/ference"}"#.into(),
             r#"{"engine":"ref\nerence"}"#.into(),
-            r#"{"engine":"reference"}"#.into(),
+            r#"{"\u0065ngine":"reference"}"#.into(),
+            r#"{"engin\u0065":"reference","engine":"native"}"#.into(),
+            r#"{"engine":"native","engin\u0065":"reference"}"#.into(),
+            r#"{"engine":"reference","engin\u0065":"native"}"#.into(),
+            r#"{"engin\u0065":"native","engine":"reference"}"#.into(),
             r#"{"html":"a \"quoted\" \\ value","engine":"reference"}"#.into(),
             r#"{"engine":"reference"} x"#.into(),
             r#"{"engine":"reference"}{}"#.into(),
@@ -2074,30 +2082,47 @@ mod frame_tests {
                 case.len()
             );
         }
+        for escaped in [
+            r#"{"engine":"refer\u0065nce"}"#,
+            r#"{"\u0065ngine":"reference"}"#,
+            r#"{"engin\u0065":"native","engine":"reference"}"#,
+        ] {
+            assert_eq!(
+                requested_engine(escaped.as_bytes()),
+                Some(EngineKind::Reference),
+                "{escaped}"
+            );
+        }
         assert_eq!(requested_engine(br#"{"engine":"native"}"#), Some(EngineKind::Native));
         assert_eq!(requested_engine(br#"{"engine":3}"#), None);
         assert_eq!(requested_engine(b"{"), None);
     }
 
+    #[test]
+    fn a_body_is_probed_once_per_request() {
+        let before = PROBES.with(std::cell::Cell::get);
+        requested_engine(br#"{"version":1,"html":"<p>x</p>","engine":"reference"}"#);
+        assert_eq!(PROBES.with(std::cell::Cell::get) - before, 1);
+    }
+
     #[tokio::test]
-    async fn a_body_is_probed_once_per_request() {
+    async fn the_pool_routes_by_the_engine_the_handler_carried() {
+        let (pool, directory) = answering_pool("routes-by-field");
         let probes = || PROBES.with(std::cell::Cell::get);
         let before = probes();
-        let engine = requested_engine(br#"{"version":1,"html":"<p>x</p>","engine":"reference"}"#);
-        assert_eq!(probes() - before, 1);
 
-        // The pool reads the answer the handler carried and never looks at the body again.
-        let pool = test_pool(1, Duration::from_secs(1));
-        let payload = Payload {
-            body: Bytes::from_static(b"{}"),
-            images: BTreeMap::new(),
-            format: Format::Json,
-            certify: false,
-            engine,
-        };
-        let before = probes();
-        let tenant = Tenant::counted("test");
-        let _ = pool.submit_served(Operation::Html, &[7; 32], None, tenant, payload, ()).await;
+        // The body names the reference engine but the payload says nothing, so the job takes the
+        // native path (the answering worker) instead of the reference service, which has no
+        // socket here; and the pool does not read the body to decide.
+        let served = served_body(
+            &pool,
+            Operation::Html,
+            br#"{"version":1,"html":"<p>x</p>","engine":"reference"}"#,
+        )
+        .await;
+
+        assert!(matches!(served, Served::Rendered(_)));
         assert_eq!(probes(), before);
+        let _ = std::fs::remove_dir_all(directory);
     }
 }
