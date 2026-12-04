@@ -1,8 +1,10 @@
 //! Resolves document styles into typed values for layout and painting.
 
+use std::rc::Rc;
+
 use serde_json::{Map, Value};
 
-use crate::fonts::Family;
+use crate::fonts::{Family, Feature};
 use crate::layout::text::Decoration;
 
 /// Default font size in points.
@@ -121,6 +123,62 @@ pub enum Hyphens {
     Auto,
 }
 
+/// How digits are drawn, as CSS `font-variant-numeric`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum FontVariantNumeric {
+    /// The font's default digits; resets what an ancestor asked for.
+    #[default]
+    Normal,
+    /// Every digit as wide as the others, so columns of figures line up (`tnum`).
+    TabularNums,
+    /// Digits that sit on and below the baseline like lowercase letters (`onum`).
+    OldstyleNums,
+    /// A zero with a slash through it (`zero`).
+    SlashedZero,
+}
+
+impl FontVariantNumeric {
+    /// The OpenType feature this variant switches on.
+    fn tag(self) -> Option<[u8; 4]> {
+        match self {
+            FontVariantNumeric::Normal => None,
+            FontVariantNumeric::TabularNums => Some(*b"tnum"),
+            FontVariantNumeric::OldstyleNums => Some(*b"onum"),
+            FontVariantNumeric::SlashedZero => Some(*b"zero"),
+        }
+    }
+}
+
+/// The most features `fontFeatureSettings` may name.
+pub const MAXIMUM_FEATURES: usize = 16;
+/// The largest value of a feature in `fontFeatureSettings`.
+pub const MAXIMUM_FEATURE_VALUE: u64 = 99;
+/// Why `fontFeatureSettings` is refused.
+const FEATURE_SETTINGS: &str = "fontFeatureSettings is an object of at most 16 four-character lowercase tags with integer values 0 to 99";
+
+/// Reads the `fontFeatureSettings` object: OpenType feature tags (four lowercase letters or
+/// digits) with integer values from 0 to 99, in tag order so equal settings compare equal.
+pub fn feature_settings(value: &Value) -> Result<Rc<[Feature]>, &'static str> {
+    let settings = value.as_object().filter(|settings| settings.len() <= MAXIMUM_FEATURES);
+    let mut features = Vec::new();
+
+    for (tag, value) in settings.ok_or(FEATURE_SETTINGS)? {
+        let tag: [u8; 4] = tag.as_bytes().try_into().map_err(|_| FEATURE_SETTINGS)?;
+        let value = value
+            .as_u64()
+            .filter(|value| *value <= MAXIMUM_FEATURE_VALUE)
+            .ok_or(FEATURE_SETTINGS)?;
+
+        if !tag.iter().all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit()) {
+            return Err(FEATURE_SETTINGS);
+        }
+        features.push(Feature { tag, value: value as u16 });
+    }
+    features.sort_by_key(|feature| feature.tag);
+
+    Ok(features.into())
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BorderStyle {
     Solid,
@@ -223,6 +281,11 @@ pub struct Style {
     pub text_align: Option<TextAlign>,
     pub text_wrap: Option<TextWrap>,
     pub hyphens: Option<Hyphens>,
+    /// OpenType features switched on for text, by tag; inherited.
+    pub font_feature_settings: Option<Rc<[Feature]>>,
+    /// How digits are drawn; inherited. See [`Style::features`] for how it combines with
+    /// `font_feature_settings`.
+    pub font_variant_numeric: Option<FontVariantNumeric>,
     pub opacity: Option<f32>,
     /// The fewest lines of a paragraph left at the bottom of a page and carried to the top of
     /// the next; inherited, 2 when no ancestor sets them.
@@ -275,6 +338,8 @@ impl Default for Style {
             text_align: None,
             text_wrap: None,
             hyphens: None,
+            font_feature_settings: None,
+            font_variant_numeric: None,
             opacity: None,
             orphans: None,
             widows: None,
@@ -608,6 +673,16 @@ impl Style {
                     _ => None,
                 }
             }
+            "fontFeatureSettings" => self.font_feature_settings = Some(feature_settings(value)?),
+            "fontVariantNumeric" => {
+                self.font_variant_numeric = match text {
+                    Some("normal") => Some(FontVariantNumeric::Normal),
+                    Some("tabular-nums") => Some(FontVariantNumeric::TabularNums),
+                    Some("oldstyle-nums") => Some(FontVariantNumeric::OldstyleNums),
+                    Some("slashed-zero") => Some(FontVariantNumeric::SlashedZero),
+                    _ => None,
+                }
+            }
             "color" => self.color = text.and_then(Color::parse),
             "backgroundColor" => self.background = text.and_then(Color::parse),
             "position" => self.absolute = text == Some("absolute"),
@@ -788,9 +863,36 @@ impl Style {
         self.text_align = self.text_align.or(parent.text_align);
         self.text_wrap = self.text_wrap.or(parent.text_wrap);
         self.hyphens = self.hyphens.or(parent.hyphens);
+        self.font_feature_settings =
+            self.font_feature_settings.take().or_else(|| parent.font_feature_settings.clone());
+        self.font_variant_numeric = self.font_variant_numeric.or(parent.font_variant_numeric);
         self.opacity = self.opacity.or(parent.opacity);
         self.orphans = self.orphans.or(parent.orphans);
         self.widows = self.widows.or(parent.widows);
+    }
+
+    /// The OpenType features text in this style is shaped with: `fontVariantNumeric` lowered to
+    /// `tnum`, `onum` or `zero`, and `fontFeatureSettings` on top of it, so that when both name a
+    /// tag the settings win, as in CSS. Sorted by tag; empty (and allocation-free) when neither
+    /// is set.
+    pub fn features(&self) -> Rc<[Feature]> {
+        let numeric = self.font_variant_numeric.and_then(FontVariantNumeric::tag);
+
+        match (&self.font_feature_settings, numeric) {
+            (None, None) => Feature::none(),
+            (Some(settings), None) => settings.clone(),
+            (settings, Some(tag)) => {
+                let settings = settings.as_deref().unwrap_or_default();
+                let mut features = settings.to_vec();
+
+                if !settings.iter().any(|feature| feature.tag == tag) {
+                    features.push(Feature { tag, value: 1 });
+                    features.sort_by_key(|feature| feature.tag);
+                }
+
+                features.into()
+            }
+        }
     }
 
     /// The `transform` as one matrix `[a, b, c, d, e, f]` (x' = a·x + c·y + e,
@@ -1003,6 +1105,42 @@ mod tests {
     fn resolves_css_color_space_syntax() {
         let red = Color::parse("#ff0000").unwrap();
         assert_eq!(Color::parse("color(srgb 1 0 0)"), Some(red));
+    }
+
+    #[test]
+    fn features_inherit_and_the_settings_win_over_the_numeric_variant() {
+        use crate::fonts::Feature;
+
+        let feature = |tag: &[u8; 4], value| Feature { tag: *tag, value };
+        let none = resolve(json!({}));
+
+        assert!(none.features().is_empty());
+        assert_eq!(
+            resolve(json!({ "fontVariantNumeric": "tabular-nums" })).features().as_ref(),
+            [feature(b"tnum", 1)]
+        );
+        assert!(resolve(json!({ "fontVariantNumeric": "normal" })).features().is_empty());
+        assert_eq!(
+            resolve(json!({ "fontFeatureSettings": { "liga": 0, "ccmp": 1 } })).features().as_ref(),
+            [feature(b"ccmp", 1), feature(b"liga", 0)]
+        );
+
+        let both = resolve(json!({
+            "fontVariantNumeric": "slashed-zero",
+            "fontFeatureSettings": { "zero": 0, "liga": 0 },
+        }));
+        assert_eq!(both.features().as_ref(), [feature(b"liga", 0), feature(b"zero", 0)]);
+
+        let mut child = resolve(json!({ "fontVariantNumeric": "oldstyle-nums" }));
+        let mut parent = resolve(json!({ "fontFeatureSettings": { "liga": 0 } }));
+        parent.font_variant_numeric = Some(super::FontVariantNumeric::TabularNums);
+        child.inherit(&parent);
+        assert_eq!(child.features().as_ref(), [feature(b"liga", 0), feature(b"onum", 1)]);
+
+        let mut reset =
+            resolve(json!({ "fontVariantNumeric": "normal", "fontFeatureSettings": {} }));
+        reset.inherit(&parent);
+        assert!(reset.features().is_empty());
     }
 
     #[test]

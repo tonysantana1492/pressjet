@@ -14,7 +14,7 @@ use std::rc::Rc;
 use unicode_bidi::{BidiClass, BidiInfo, Level, bidi_class};
 use unicode_linebreak::{BreakOpportunity, linebreaks};
 
-use crate::fonts::{FaceId, fonts};
+use crate::fonts::{FaceId, Feature, fonts};
 use crate::layout::hyphenate::{self, Hyphenation};
 use crate::layout::linebreak::{Chosen, Opportunity, greedy, optimal};
 use crate::layout::style::{Color, Hyphens, TextAlign, TextWrap};
@@ -42,6 +42,8 @@ pub struct Span {
     /// The language and exceptions automatic hyphenation follows; absent when `hyphens` is
     /// manual or no language applies to the text.
     pub(crate) hyphenation: Option<Rc<Hyphenation>>,
+    /// OpenType features the span's text is shaped with, sorted by tag; empty for none.
+    pub features: Rc<[Feature]>,
 }
 
 /// Lines drawn with the text, as CSS `text-decoration-line`.
@@ -686,7 +688,7 @@ fn shape_segment(
     glyphs: &mut Vec<Glyph>,
 ) {
     let face = fonts().face(face_id);
-    let shaped = fonts().shape_run(face_id, text, level.is_rtl(), context);
+    let shaped = fonts().shape_run(face_id, text, level.is_rtl(), context, &span.features);
     let scale = span.size / face.units_per_em;
     let infos = shaped.glyph_infos();
     let positions = shaped.glyph_positions();
@@ -769,7 +771,7 @@ pub(super) mod tests {
     use std::rc::Rc;
 
     use super::{Decoration, Shaped, Span};
-    use crate::fonts::ARCHIVO_REGULAR;
+    use crate::fonts::{ARCHIVO_REGULAR, Feature};
     use crate::layout::hyphenate::{Exceptions, Hyphenation};
     use crate::layout::style::{Color, Hyphens, TextAlign, TextWrap};
 
@@ -794,6 +796,7 @@ pub(super) mod tests {
             lang: None,
             hyphens: Hyphens::Manual,
             hyphenation: None,
+            features: Feature::none(),
         }
     }
 
@@ -945,6 +948,45 @@ pub(super) mod tests {
         let unbroken = shaped_auto(arabic, "ar");
         assert!(unbroken.glyphs.iter().all(|glyph| !glyph.discretionary));
         assert_eq!(drawn(&unbroken), drawn(&shaped(arabic)));
+    }
+
+    #[test]
+    #[cfg_attr(not(feature = "hyphenation"), ignore = "needs the hyphenation patterns")]
+    fn features_reach_the_shaping_that_adds_automatic_hyphens() {
+        let tnum: Rc<[Feature]> = Rc::from([Feature { tag: *b"tnum", value: 1 }]);
+        let hyphenation = Rc::new(Hyphenation {
+            lang: Rc::from("en"),
+            exceptions: Rc::new(Exceptions::default()),
+        });
+        let digits = |features: Rc<[Feature]>| {
+            let shaped = Shaped::new(vec![Span {
+                hyphens: Hyphens::Auto,
+                hyphenation: Some(hyphenation.clone()),
+                features,
+                ..span("hyphenation 18 81")
+            }]);
+            let hyphens = shaped.glyphs.iter().filter(|glyph| glyph.discretionary).count();
+            let advances: Vec<f32> = shaped
+                .text
+                .char_indices()
+                .filter(|(_, character)| character.is_ascii_digit())
+                .map(|(offset, _)| {
+                    shaped
+                        .glyphs
+                        .iter()
+                        .find(|glyph| glyph.start as usize == offset)
+                        .unwrap()
+                        .advance
+                })
+                .collect();
+
+            (hyphens, advances)
+        };
+        let (hyphens, advances) = digits(tnum);
+
+        assert!(hyphens > 0, "the text was not hyphenated");
+        assert!(advances.windows(2).all(|pair| pair[0] == pair[1]), "{advances:?}");
+        assert!(!digits(Feature::none()).1.windows(2).all(|pair| pair[0] == pair[1]));
     }
 
     #[test]

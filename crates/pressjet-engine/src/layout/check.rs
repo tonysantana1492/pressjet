@@ -353,6 +353,7 @@ fn keywords(key: &str) -> Option<&'static [&'static str]> {
         "textAlign" => &["left", "right", "center", "justify"],
         "textWrap" => &["wrap", "pretty", "balance"],
         "hyphens" => &["manual", "auto"],
+        "fontVariantNumeric" => &["normal", "tabular-nums", "oldstyle-nums", "slashed-zero"],
         "position" => &["relative", "absolute"],
         "borderStyle" | "borderTopStyle" | "borderRightStyle" | "borderBottomStyle"
         | "borderLeftStyle" => &["solid", "dashed", "dotted", "none", "hidden"],
@@ -584,7 +585,7 @@ impl Lint<'_> {
 
 /// The fix for a refusal the validator or the layout made.
 fn refusal_fix(reason: &str) -> &'static str {
-    const FIXES: [(&str, &str); 15] = [
+    const FIXES: [(&str, &str); 16] = [
         (
             "unknown font family",
             "Use Helvetica, Times-Roman, Courier or Archivo, a family installed on the server, or one sent in the request's fonts. A list such as \"Brand, Archivo, sans-serif\" takes the first it has.",
@@ -593,6 +594,10 @@ fn refusal_fix(reason: &str) -> &'static str {
         (
             "invalid style value",
             "Style values are numbers (points) or strings of at most 160 characters, within ±100000.",
+        ),
+        (
+            "fontFeatureSettings",
+            "Write an object of OpenType tags and integer values, such as { \"tnum\": 1, \"liga\": 0 }.",
         ),
         ("unknown page size", "Use LETTER, A4, LEGAL or A5."),
         ("the root node must be a document", "Wrap the pages in { \"type\": \"document\" }."),
@@ -1564,7 +1569,7 @@ fn join_rows(mut pieces: Vec<Piece>) -> Vec<String> {
 
 #[cfg(test)]
 mod tests {
-    use serde_json::{Value, json};
+    use serde_json::{Map, Value, json};
 
     use super::check;
     use crate::limits::Limits;
@@ -1833,6 +1838,58 @@ mod tests {
                 "/children/0/children/0/properties/style/textWrap".to_owned()
             )]
         );
+    }
+
+    #[test]
+    fn numeric_variants_take_their_keywords_and_feature_settings_are_validated() {
+        for variant in ["normal", "tabular-nums", "oldstyle-nums", "slashed-zero"] {
+            let sound =
+                report(&document(vec![text(json!({ "fontVariantNumeric": variant }), "1,234")]));
+
+            assert_eq!(sound["diagnostics"], json!([]), "{variant}");
+        }
+
+        let ignored =
+            report(&document(vec![text(json!({ "fontVariantNumeric": "lining-nums" }), "1")]));
+
+        assert_eq!(
+            findings(&ignored),
+            [(
+                "ignored_value".to_owned(),
+                "/children/0/children/0/properties/style/fontVariantNumeric".to_owned()
+            )]
+        );
+
+        let sound = json!({ "tnum": 1, "liga": 0, "ss01": 99 });
+        assert_eq!(
+            report(&document(vec![text(json!({ "fontFeatureSettings": sound }), "1")]))["diagnostics"],
+            json!([])
+        );
+
+        let seventeen: Map<String, Value> =
+            (0..17).map(|index| (format!("ss{index:02}"), json!(1))).collect();
+        for wrong in [
+            json!("tnum"),
+            json!({ "tnu": 1 }),
+            json!({ "tnums": 1 }),
+            json!({ "TNUM": 1 }),
+            json!({ "tnum": 100 }),
+            json!({ "tnum": -1 }),
+            json!({ "tnum": 1.5 }),
+            json!({ "tnum": true }),
+            Value::Object(seventeen),
+        ] {
+            let layout = document(vec![text(json!({ "fontFeatureSettings": wrong.clone() }), "1")]);
+
+            assert_eq!(
+                findings(&report(&layout)),
+                [(
+                    "invalid_document".to_owned(),
+                    "/children/0/children/0/properties/style/fontFeatureSettings".to_owned()
+                )],
+                "{wrong}"
+            );
+        }
     }
 
     #[test]

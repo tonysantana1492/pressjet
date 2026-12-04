@@ -23,6 +23,7 @@ use crate::layout::engine::ChildScan;
 use crate::layout::hyphenate::{Exceptions, Hyphenation};
 use crate::layout::style::{
     BOTTOM, Color, Container, DEFAULT_FONT_SIZE, Hyphens, Length, Style, TextAlign, TextWrap,
+    feature_settings,
 };
 use crate::layout::text::{Line, Shaped, Span};
 use crate::limits::Limits;
@@ -67,6 +68,8 @@ pub(crate) const STYLE_KEYS: &[&str] = &[
     "textAlign",
     "textWrap",
     "hyphens",
+    "fontFeatureSettings",
+    "fontVariantNumeric",
     "color",
     "backgroundColor",
     "position",
@@ -868,6 +871,10 @@ fn style_problem(style: &Map<String, Value>) -> Option<(String, &'static str)> {
             return (!known).then(|| (key.clone(), "unknown font family"));
         }
 
+        if key == "fontFeatureSettings" {
+            return feature_settings(value).err().map(|reason| (key.clone(), reason));
+        }
+
         let valid = match value {
             Value::Number(number) => number
                 .as_f64()
@@ -968,6 +975,7 @@ fn span(
         lang: lang.cloned(),
         hyphens: style.hyphens.unwrap_or_default(),
         hyphenation,
+        features: style.features(),
     }
 }
 
