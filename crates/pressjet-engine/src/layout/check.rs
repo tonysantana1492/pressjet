@@ -35,8 +35,11 @@ const MINIMUM_IMAGE_DPI: f32 = 100.0;
 const LISTED_CHARACTERS: usize = 8;
 /// Lines closer together than this share of the font size are reported as overlapping.
 const CRAMPED_LINES: f32 = 0.85;
-/// A justified line whose spaces grow by more than this share of a space is reported as loose.
-const LOOSE_SPACE: f32 = 0.6;
+/// A justified line whose spaces grow by more than this share of a space, so each space is over
+/// three times its natural width, is reported as loose. Ordinary justified columns stretch their
+/// spaces well past half a space (the lease fixture reaches 1.8); beyond 2 the gaps read as holes
+/// in the column, which `textWrap: "pretty"` or `hyphens: "auto"` close.
+const LOOSE_SPACE: f32 = 2.0;
 /// How deep the first reading follows children; validation refuses trees deeper than 32.
 const MAXIMUM_LINT_DEPTH: usize = 40;
 const SIDES: [(usize, &str); 4] =

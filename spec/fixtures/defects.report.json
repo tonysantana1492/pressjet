@@ -74,9 +74,9 @@
             "severity": "warning",
             "pointer": "/children/0/children/7",
             "page": 1,
-            "message": "3 justified line(s) widen their spaces by more than 60% of a space",
+            "message": "1 justified line(s) widen their spaces by more than 200% of a space",
             "fix": "Set textWrap: \"pretty\" or hyphens: \"auto\".",
-            "lines": 3
+            "lines": 1
         }
     ]
 }

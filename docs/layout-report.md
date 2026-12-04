@@ -71,7 +71,7 @@ Lengths are points. "Past" an edge means by more than 0.5 pt.
 | `overflows_parent` | warning | A node in the flow passes an edge of the `view` that holds it. Absolutely positioned nodes are exempt. | `overflow` |
 | `cramped_lines` | error | A text node of more than one line whose line height is less than 85% of its font size, so lines print over one another. It happens when a `lineHeight` in points is inherited by larger text. | `lineHeight`, `fontSize` |
 | `word_broken` | warning | A line of a text node ends inside a word because the word alone is wider than the line. | `lines`, `width` |
-| `loose_line` | warning | A justified line that does not end its paragraph widens each space by more than 60% of the space's own advance. Fix it with `textWrap: "pretty"` or `hyphens: "auto"`. | `lines` |
+| `loose_line` | warning | A justified line that does not end its paragraph widens each space by more than twice the space's own advance, so each space is over three times its natural width. Fix it with `textWrap: "pretty"` or `hyphens: "auto"`. | `lines` |
 | `hyphens_without_language` | warning | A text asks for `hyphens: "auto"` but neither it, a view that holds it nor the document sets `lang`, so no word is hyphenated. | |
 | `sparse_last_page` | warning | The last page a `page` node flows onto, when there is more than one, has less than 15% of its content height filled. | `filled` |
 | `stranded_heading` | warning | The flow of a page ends with a text node of at most two lines, and the next page of the same `page` node begins with text that is smaller by 1 pt or more, or the same size and not bold while the first is bold. Only columns are followed to find the last node. Fix it with `keepWithNext` on the heading. | |
