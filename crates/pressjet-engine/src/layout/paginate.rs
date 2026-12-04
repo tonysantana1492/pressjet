@@ -7,6 +7,10 @@
 //! least `orphans` lines before a cut and `widows` after it (two by default). A row whose cells
 //! would land on different pages moves as a unit when it fits on the next page.
 //!
+//! A `break` before the first content of a page, at any depth, has no effect, as in Chromium: it
+//! would only leave the page blank. Nodes that repeat and absolute nodes are not content there: a
+//! header on every page does not make the break that follows it start a page.
+//!
 //! Each rule only removes cut points. When a rule leaves no cut point on a page (a chain of
 //! `keepWithNext` taller than a page, a paragraph whose orphans cannot fit an empty page), it is
 //! relaxed for that page, as CSS does, so pagination always makes progress. A margin that touches
@@ -178,18 +182,25 @@ fn tears_row(row: &Node, cut: &Cut) -> bool {
 
 /// Whether the node starts the next page before anything of it is placed: a forced `break`, or a
 /// node that may not split and does not fit. A margin that does not fit never moves a node: as in
-/// CSS, a margin that meets a page break is dropped.
-fn should_break(child: &Node, height: f32) -> bool {
+/// CSS, a margin that meets a page break is dropped. `content_before` says whether content that
+/// flows sits on this page before the node: without it, a forced break starts no page.
+fn should_break(child: &Node, height: f32, content_before: bool) -> bool {
     if child.is_fixed() {
         return false;
     }
 
     let bottom = child.frame.top + child.frame.height;
 
-    child.page_break || (height < bottom && !child.wrap)
+    (child.page_break && content_before) || (height < bottom && !child.wrap)
 }
 
-fn plan_split(child: &Node, height: f32, content_area: f32, preceding_flow: bool) -> Cut {
+fn plan_split(
+    child: &Node,
+    height: f32,
+    content_area: f32,
+    preceding_flow: bool,
+    content_before: bool,
+) -> Cut {
     match child.kind {
         Kind::Text => Cut::Text { kept: line_break(child, height, preceding_flow) },
         _ => {
@@ -200,6 +211,7 @@ fn plan_split(child: &Node, height: f32, content_area: f32, preceding_flow: bool
                 &child.children,
                 child.window_end,
                 preceding_flow,
+                content_before,
             );
 
             Cut::View { available, plan }
@@ -210,14 +222,18 @@ fn plan_split(child: &Node, height: f32, content_area: f32, preceding_flow: bool
 /// Decides how `height` points of a list of children divide between this page and the next.
 /// Children from `window_end` on were left out of the last pass: they start well below the cut,
 /// so they move on untouched and reach further than anything the cut compares them with.
+/// `preceding_flow` says whether anything flows on this page before the list, and
+/// `content_before` whether any of it is content that flows: neither `fixed` nor absolute.
 fn plan_cut(
     height: f32,
     content_area: f32,
     nodes: &VecDeque<Node>,
     window_end: usize,
     preceding_flow: bool,
+    content_before: bool,
 ) -> Plan {
-    let mut plan = plan_fits(height, content_area, nodes, window_end, preceding_flow);
+    let mut plan =
+        plan_fits(height, content_area, nodes, window_end, preceding_flow, content_before);
 
     keep_with_next(&mut plan, nodes, content_area, preceding_flow);
 
@@ -302,6 +318,7 @@ fn plan_fits(
     nodes: &VecDeque<Node>,
     window_end: usize,
     preceding_flow: bool,
+    content_before: bool,
 ) -> Plan {
     let end = window_end.min(nodes.len());
     let mut plan = Plan::default();
@@ -314,6 +331,8 @@ fn plan_fits(
     // tall for any page keeps only those written before it, as in the written order.
     let is_overlay = |node: &Node| node.is_fixed() && node.style.absolute;
     let mut page_has_flow = false;
+    // Whether content that flows stays on this page before the child, for its forced break.
+    let mut page_has_content = content_before;
 
     for (index, child) in nodes.iter().enumerate().take(end) {
         let top = child.frame.top;
@@ -345,7 +364,7 @@ fn plan_fits(
             return plan;
         }
 
-        if should_break(child, height) {
+        if should_break(child, height, page_has_content) {
             plan.fates.push(Fate::MovesOn { rearmed: true });
             plan.repeated_after = repeated_from(index + 1);
 
@@ -359,7 +378,7 @@ fn plan_fits(
                 plan.repeated_after = repeated_from(index + 1);
                 return plan;
             }
-            let cut = plan_split(child, height, content_area, can_move);
+            let cut = plan_split(child, height, content_area, can_move, page_has_content);
 
             // A cut that keeps nothing here moves the node whole: a text cut above its first
             // line, or a view whose children all move on. Cutting it would leave an empty
@@ -386,13 +405,20 @@ fn plan_fits(
 
             plan.fates.push(Fate::Cut(cut));
             page_has_flow = true;
+            page_has_content |= flows(child);
 
             continue;
         }
 
         // A node that fits may still hold a forced break: its own plan finds the cut there.
         if child.breaks_inside && child.kind == Kind::View {
-            let cut = plan_split(child, height, content_area, preceding_flow || page_has_flow);
+            let cut = plan_split(
+                child,
+                height,
+                content_area,
+                preceding_flow || page_has_flow,
+                page_has_content,
+            );
             let cut_inside = matches!(&cut, Cut::View { plan, .. }
                 if plan.fates.len() < child.children.len().min(child.window_end)
                     || !plan.repeated_after.is_empty()
@@ -414,6 +440,7 @@ fn plan_fits(
 
         plan.fates.push(Fate::Stays);
         page_has_flow = true;
+        page_has_content |= flows(child);
     }
 
     plan
@@ -594,7 +621,7 @@ pub(crate) fn paginate_with(
         let wrap_area = height - padding_bottom;
         let content_area = height - padding_bottom - padding_top;
         let children = std::mem::take(&mut page.children);
-        let plan = plan_cut(wrap_area, content_area, &children, page.window_end, false);
+        let plan = plan_cut(wrap_area, content_area, &children, page.window_end, false, false);
         let (staying, moving) = apply_plan(children, plan);
         let mut current = page.clone();
 
@@ -1055,6 +1082,72 @@ mod tests {
         assert_eq!(pages[0].node.children.len(), 1);
         assert_eq!(pages[1].node.children[0].frame.height, 100.0);
         assert_eq!(pages[2].node.children.len(), 1);
+    }
+
+    fn broken(mut node: Value) -> Value {
+        node["properties"]["break"] = json!(true);
+        node
+    }
+
+    #[test]
+    fn a_break_before_the_first_content_of_a_page_starts_no_page() {
+        let laid = pages(vec![broken(text("first")), text("second")]);
+
+        assert_eq!(laid.len(), 1);
+        assert_eq!(texts(&laid[0]), ["first", "second"]);
+    }
+
+    #[test]
+    fn a_break_on_the_first_child_of_the_first_view_starts_no_page() {
+        let view = |children| node("view", json!({}), children);
+        let nested = pages(vec![view(vec![broken(text("first")), text("second")])]);
+
+        assert_eq!(nested.len(), 1);
+        assert_eq!(nested[0].node.children[0].children.len(), 2);
+
+        let deeper = pages(vec![view(vec![view(vec![broken(text("first"))]), text("second")])]);
+
+        assert_eq!(deeper.len(), 1);
+
+        // A view too tall for the page is cut where the page ends, its first child on page one.
+        let tall = pages(vec![view(vec![broken(text("first")), filler(1000.0)])]);
+
+        assert_eq!(tall.len(), 2);
+        assert_eq!(tall[0].node.children[0].children.len(), 2);
+        assert!(!tall[0].node.children[0].children[0].lines.is_empty());
+    }
+
+    #[test]
+    fn repeated_and_absolute_nodes_are_no_content_before_a_break() {
+        let header =
+            node("view", json!({ "fixed": true, "style": { "height": 20 } }), vec![text("Header")]);
+        let absolute = node(
+            "view",
+            json!({ "style": { "position": "absolute", "top": 0, "width": 10, "height": 10 } }),
+            vec![],
+        );
+
+        for before in [header, overlay(), absolute] {
+            let laid = pages(vec![before, broken(text("first")), text("second")]);
+
+            assert_eq!(laid.len(), 1);
+            assert_eq!(texts(&laid[0]), ["first", "second"]);
+        }
+    }
+
+    #[test]
+    fn a_break_after_content_still_starts_a_page() {
+        let flat = pages(vec![text("first"), broken(text("second"))]);
+
+        assert_eq!(flat.len(), 2);
+        assert_eq!(texts(&flat[0]), ["first"]);
+        assert_eq!(texts(&flat[1]), ["second"]);
+
+        // Content before the view counts for the break on the view's first child.
+        let nested =
+            pages(vec![text("first"), node("view", json!({}), vec![broken(text("second"))])]);
+
+        assert_eq!(nested.len(), 2);
     }
 
     #[test]

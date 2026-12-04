@@ -529,6 +529,25 @@ mod tests {
     }
 
     #[test]
+    fn html_whose_first_element_breaks_before_has_no_blank_first_page() {
+        let pages = |html: &str| {
+            let request = json!({ "version": 1, "html": html });
+            let compiled =
+                pressjet_html::compile(request.as_object().unwrap(), &crate::font_families())
+                    .expect("compiled HTML");
+
+            page_count(&generate(Some(&compiled.body["layout"]), None, &LIMITS).expect("a PDF"))
+        };
+
+        assert_eq!(pages("<p style='break-before: page'>Invoice</p><p>Total</p>"), 1);
+        assert_eq!(
+            pages("<div style='page-break-before: always'><h1>Invoice</h1><p>Total</p></div>"),
+            1
+        );
+        assert_eq!(pages("<p>Cover</p><p style='break-before: page'>Invoice</p>"), 2);
+    }
+
+    #[test]
     fn the_same_layout_gives_the_same_bytes() {
         let layout = document(vec![node("text", json!({}), vec![json!("Stable output")])]);
 
