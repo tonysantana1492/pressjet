@@ -261,13 +261,18 @@ When a mixed workload needs a latency target, `PRESSJET_SHORT_JOB_WAIT_MS` lets 
 
 - A worker renders one job at a time, so `PRESSJET_WORKERS` equal to the CPUs is right for most
   loads. A worker may grow up to `PRESSJET_WORKER_HEAP_MB`; a 500-page invoice needed
-  `PRESSJET_WORKER_HEAP_MB=900` and fails at the default 512. A fresh one-worker container used
-  2.8 MiB, and the warm service measured about 15–28 MiB on the
-  [invoice benchmark](../bench/competitors/README.md), including charged file cache.
+  `PRESSJET_WORKER_HEAP_MB=900` and fails at the default 512. The warm service measured about
+  15–28 MiB on the [invoice benchmark](../bench/competitors/README.md), including charged file
+  cache.
 - A worker keeps some of the memory a large document used after the job ends. Measured on x86-64,
-  a worker held 11–13 MiB resident after its start-up render, and 13–24 MiB after a mix of
-  one-page to 330-row invoices and reports; a 6,600-row invoice left up to 152 MiB behind. The
-  default `PRESSJET_WORKER_RECYCLE_RSS_MIB=96` replaces only workers like the last one.
+  in MiB resident for the glibc build (the one the Docker image runs) and the static musl build: 13
+  and 11 after the start-up render; 13–21 and 13–24 after a mix of one-page to 330-row invoices and
+  reports; 43 and 26 after a 1,650-row invoice; 63 and 152 after a 6,600-row invoice; 235 and 151
+  after an 8,000-row HTML invoice. The default `PRESSJET_WORKER_RECYCLE_RSS_MIB=96` replaces only
+  workers left that large: on glibc the 6,600-row invoice stays under it and its worker is kept,
+  on musl it is replaced. A replaced worker's caches of request fonts and decoded images go with
+  it, and those caches count toward its resident memory, so heavy use of large request fonts or
+  images can by itself bring a worker to the threshold and have it replaced.
 - On the [page-count benchmark](../README.md#page-count-and-concurrent-clients) a page cost
   1.3–2.6 ms of CPU, and one pinned CPU served 593 one-page documents per second to one client
   (p95 2.2 ms) and 791 to eight clients (p95 13.7 ms). Heavy images and very dense pages cost

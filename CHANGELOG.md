@@ -42,6 +42,9 @@ All notable changes are listed here. The format follows
   with `POST /v1/overlay`, the SDKs' `overlay` and `Renderer::overlay`.
 - `/metrics` reports `pressjet_responses_cut_total`, the answers closed because the client took
   them too slowly, by `reason` (`rate`, `deadline` or `stall`).
+- `pressjet_engine` adds `with_cache_scope`, which keeps the process-wide caches of request fonts
+  and decoded images of one caller apart from another's, and `generate_with_images_owned`, which
+  takes the layout and fonts by value and releases them once the document's tree is built.
 - `PRESSJET_WORKER_RECYCLE_RSS_MIB` (default `96`, `0` turns it off): on Linux, a worker whose
   resident memory is above this many MiB after a job is replaced by a fresh process before the
   next job takes its place, so the memory kept after a large document goes back to the system.
@@ -49,8 +52,8 @@ All notable changes are listed here. The format follows
 
 ### Changed
 
-- Linux releases ship a glibc build (glibc 2.28 and later) of the `pressjet` binary as the default,
-  alongside the static musl build for Alpine and older systems: tarballs
+- **Breaking:** Linux releases ship a glibc build (glibc 2.28 and later) of the `pressjet` binary
+  as the default, alongside the static musl build for Alpine and older systems: tarballs
   `pressjet-<tag>-<arch>-unknown-linux-gnu.tar.gz` next to `…-unknown-linux-musl.tar.gz`. The npm
   packages `pressjet-linux-x64` and `pressjet-linux-arm64` now carry the glibc build (`"libc":
   ["glibc"]`); the static build moves to the new `pressjet-linux-x64-musl` and
@@ -58,14 +61,17 @@ All notable changes are listed here. The format follows
   library. The Python CLI wheels are tagged `manylinux_2_28` (glibc build) and `musllinux_1_2`
   (static build) instead of one wheel with both tags. The glibc build renders about 1.4 times as
   many one-page documents per second on one core (bench/perf/ALLOCATOR.md).
-  On a glibc older than 2.28 (Amazon Linux 2, CentOS 7, Ubuntu 18.04) the default binary does not
-  run: use the `…-unknown-linux-musl` tarball. npm installs the glibc package there too (its `libc`
-  field has no version); the SDK then looks only for the static package, which needs
-  `npm install --force pressjet-linux-<arch>-musl`, or `PRESSJET_BINARY`. pip there finds no CLI
-  wheel and installs the universal HTTP-only wheel.
+  On a glibc older than 2.28 (Amazon Linux 2, CentOS 7, Ubuntu 18.04) the default tarball's binary
+  does not run, the npm package does not run (npm installs the glibc package there too, since its
+  `libc` field has no version), and pip finds no CLI wheel and installs the universal HTTP-only
+  wheel. Use the static musl build there: the `…-unknown-linux-musl` tarball, and for the
+  TypeScript SDK `PRESSJET_BINARY` set to its binary, or
+  `npm install --force pressjet-linux-<arch>-musl@<version>` at the SDK's version (later installs
+  that add or update it need `--force` again).
 - Decoded images are reused across documents rendered by the same API key; request fonts and
-  images cached in a worker are kept apart per API key. `pressjet_engine` adds
-  `with_cache_scope`, which keeps the process-wide caches of one caller apart from another's.
+  images cached in a worker are kept apart per API key. Installed fonts (`PRESSJET_FONTS_DIR`) are
+  read once per worker and shared by every key, like the embedded ones, and take no room in the
+  cache of request fonts.
 - Base images of the local console, the benchmark containers and the Vercel demo are pinned by digest.
 - The TypeScript and Python SDKs make `signingTime` optional and the Go SDK omits a zero
   `SigningTime`, so the server's clock is used.
@@ -107,12 +113,12 @@ All notable changes are listed here. The format follows
   font's tables is bounded by them. The request-font cache charges each face its file size plus
   the same bound.
 - Each face keeps up to 8 shape plans for right-to-left and non-Latin text besides its Latin
-  ones, and the shaping data charged to a face counts them: Noto Sans CJK goes from 0.48 to
-  1.36 MiB, Noto Serif Tibetan from 2.86 to 2.96 MiB. Output is unchanged.
+  ones, and the shaping data charged to a face counts them (Noto Sans CJK 1.36 MiB, Noto Serif
+  Tibetan 2.96 MiB). Output is unchanged.
 - **Breaking:** The fonts of one request, together with those of a `FontCatalog` it renders
   with, may need at most 64 MiB of shaping data by the same bound; more is refused with "fonts
   need more than 64 MiB of shaping data" (`invalid_document`, HTTP 422). The largest real faces,
-  Noto Serif Tibetan, need under 3 MiB each, and any 32 Noto faces fit together.
+  Noto Serif Tibetan, need under 3 MiB each, and any 32 different Noto faces fit together.
   Installed fonts do not count.
 - A document with 100 or more warnings and an error lost the error from its diagnostics and was
   rendered; it is now refused with that error.
@@ -120,6 +126,11 @@ All notable changes are listed here. The format follows
   pseudo-classes; rules past them are ignored with an `ignored_css` warning.
 - The HTML compiler's work on an element's children grows linearly with their number (structural
   pseudo-classes, list numbering, content the parser moves in front of a table).
+- **Breaking:** An inline SVG that an HTML document repeats is rasterised once and charged once
+  against the inline-SVG pixel budget, instead of once per placement; each placement's copy of its
+  PNG is still bounded. A document that places one very often is refused by the image pixel budget
+  ("Image pixel budget exceeded", `limit_exceeded`) instead of with the `unsupported_svg`
+  diagnostic.
 - **Breaking:** Signed verification codes name the key scope they were issued for (the first 16
   hex digits of the SHA-256 of the API key that asked for the document), and the signature covers
   it: the text form is `PJV1:<id>:<digest>:<page>/<total>:<key scope>:<signature>` and the url

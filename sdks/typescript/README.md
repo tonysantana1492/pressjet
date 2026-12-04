@@ -43,8 +43,10 @@ releases split it: `pressjet-linux-<arch>` holds the glibc build (glibc 2.28 or 
 `pressjet-linux-<arch>-musl` the static build. `pressjet` lists both as optional dependencies, the
 package manager installs the one for your C library, and the SDK uses the static build on musl and
 on glibc older than 2.28. npm does not compare glibc versions, so on an older glibc (Amazon Linux 2,
-CentOS 7, Ubuntu 18.04) add the static package with `npm install --force pressjet-linux-<arch>-musl`
-or set `PRESSJET_BINARY` to the binary of the `…-unknown-linux-musl` release archive.
+CentOS 7, Ubuntu 18.04) set `PRESSJET_BINARY` to the binary of the `…-unknown-linux-musl` release
+archive, or add the static package at the SDK's version with
+`npm install --force pressjet-linux-<arch>-musl@<version>`. npm refuses that package on glibc, so
+later installs that add or update it need `--force` again.
 
 Keep optional dependencies enabled when installing. When bundling a Node app, keep the SDK and its native
 package external and ship both with the app. The main SDK import also works in browsers.
