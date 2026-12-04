@@ -118,8 +118,9 @@ pub async fn duplicate(
     let db = app.db.get().await?;
     let row = db.query_opt(
         "SELECT e.id, (SELECT jsonb_agg(jsonb_build_object('role', p.signing_role,'email',p.email,
-            'kind',p.participant_kind,'stage',p.routing_stage,'auth',p.recipient_auth) ORDER BY p.position)
-          FROM signing_participants p WHERE p.envelope_id = e.id)
+            'kind',p.participant_kind,'stage',COALESCE(p.routing_stage, 0),'auth',p.recipient_auth)
+            || CASE WHEN p.delegation_allowed THEN jsonb_build_object('delegationAllowed',true) ELSE '{}'::jsonb END ORDER BY p.position)
+          FROM signing_participants p WHERE p.envelope_id = e.id), e.reminder_after_minutes
          FROM signing_envelopes e WHERE e.id = $1 AND e.project = $2 AND e.review_sha IS NOT NULL",
         &[&id, &sender.project],
     ).await?.ok_or_else(Failure::missing)?;
@@ -136,8 +137,12 @@ pub async fn duplicate(
         .map(|row| Document { revision_id: row.get(0), pdf_sha256: row.get(1) })
         .collect();
     let recipients: Value = row.get(1);
+    let mut contents = json!({"documents": documents, "recipients": recipients});
+    if let Some(minutes) = row.get::<_, Option<i32>>(2) {
+        contents["reminderAfterMinutes"] = json!(minutes);
+    }
     drop(db);
-    insert(&app, &sender.project, json!({"documents": documents, "recipients": recipients})).await
+    insert(&app, &sender.project, contents).await
 }
 
 #[derive(Deserialize)]

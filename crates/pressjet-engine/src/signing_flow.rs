@@ -222,7 +222,7 @@ fn seal_cloud(
                 .iter()
                 .find(|(actor, _)| {
                     actor["role"] == field.role
-                        && actor["kind"] == "signer"
+                        && matches!(actor["kind"].as_str(), Some("signer" | "witness"))
                         && actor["action"] == "accept"
                 })
                 .ok_or_else(invalid)?;
@@ -313,7 +313,11 @@ fn completion_certificate(
     let people = evidence["acceptances"].as_array().ok_or("Missing certificate receipts")?;
     for person in people {
         let field = |key: &str| person[key].as_str().unwrap_or("");
-        let action = if person["kind"] == "approver" { "Approved" } else { "Signed" };
+        let action = match person["kind"].as_str() {
+            Some("approver") => "Approved",
+            Some("witness") => "Witnessed",
+            _ => "Signed",
+        };
         page.push(line(format!(
             "{}  ·  {}  ·  stage {}",
             field("name"),

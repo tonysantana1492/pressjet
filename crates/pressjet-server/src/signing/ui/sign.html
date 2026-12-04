@@ -66,7 +66,7 @@
 <p class="kicker">Where your name goes</p>
 <ol class="places" id="places"></ol>
 </div>
-<div class="dock-space"></div>
+<div class="dock-space" id="dock-space"></div>
 <div class="dock" id="dock">
 <div class="txt"><span id="dock-kicker">Read it, then sign</span><b id="dock-title">Create your signature</b></div>
 <button type="button" id="open-sheet" aria-haspopup="dialog">Sign</button>
@@ -93,7 +93,8 @@
 <span class="grip" aria-hidden="true"></span>
 <div class="menu-list" id="menu-list">
 <button type="button" id="original"><svg class="pj-icon" width="26" height="26" viewBox="0 0 48 48" aria-hidden="true"><circle class="b" cx="24" cy="22" r="20"/><path class="f" d="M20 6h8v15h7.5L24 34 12.5 21H20z"/><rect class="f" x="8" y="38" width="32" height="6" rx="3"/></svg>Download PDF</button>
-<hr>
+<hr id="decision-menu-rule">
+<button type="button" id="delegate-open" hidden>Delegate your step</button>
 <button type="button" class="bad" id="decline-open"><svg class="pj-icon red" width="26" height="26" viewBox="0 0 48 48" aria-hidden="true"><circle class="b" cx="28" cy="28" r="17"/><circle class="f" cx="21" cy="21" r="17"/><rect class="w" x="12" y="19" width="18" height="4" rx="2"/></svg>Decline to sign</button>
 </div>
 <div class="confirm" id="decline-confirm" hidden>
@@ -102,6 +103,13 @@
 <label id="decline-reason-field" hidden>Reason <textarea id="decline-reason" maxlength="512" rows="3"></textarea></label>
 <div class="row"><button type="button" class="secondary" id="decline-cancel">Keep it</button><button type="button" class="danger" id="decline">Decline</button></div>
 </div>
+<form class="confirm" id="delegate-form" hidden>
+<b>Delegate this step?</b>
+<p class="lede">We’ll email an invitation to the new recipient and close this link.</p>
+<label>New recipient email <input id="delegate-email" type="email" maxlength="254" required></label>
+<div class="row"><button type="button" class="secondary" id="delegate-cancel">Cancel</button><button type="submit" class="primary">Send invitation</button></div>
+<p id="delegate-feedback" class="notice-bar" role="status"></p>
+</form>
 </dialog>
 
 <section id="sealing" class="view" hidden>

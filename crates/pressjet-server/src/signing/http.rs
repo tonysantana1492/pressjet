@@ -275,6 +275,7 @@ async fn invitation_cors(
             | "/cloud/v1/invitation"
             | "/cloud/v1/invitation/challenge"
             | "/cloud/v1/invitation/challenge/verify"
+            | "/cloud/v1/invitation/delegate"
     );
     let mut response = if preflight {
         let requested_method = request
@@ -384,6 +385,10 @@ pub(super) fn router(app: Arc<App>) -> Router {
         .route(
             "/cloud/v1/invitation/challenge/verify",
             post(cloud_access::verify).options(|| async { StatusCode::NO_CONTENT }),
+        )
+        .route(
+            "/cloud/v1/invitation/delegate",
+            post(cloud::delegate).options(|| async { StatusCode::NO_CONTENT }),
         )
         .route_layer(middleware::from_fn_with_state(app.clone(), cloud_access::gate))
         .route_layer(limited.clone())

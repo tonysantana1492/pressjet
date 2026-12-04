@@ -13,6 +13,24 @@ use super::{Failure, InvitationOrigin, Result, read_body, token_sha};
 
 const HEADER: &str = "x-pressjet-access";
 
+pub(super) fn proof_matches(
+    app: &App,
+    participant: &str,
+    nonce: Option<&str>,
+    proof: Option<&str>,
+) -> bool {
+    nonce.zip(proof).is_some_and(|(nonce, proof)| {
+        crate::server::same_bytes(
+            otp::proof(&app.link_secret, participant, nonce).as_bytes(),
+            proof.as_bytes(),
+        )
+    })
+}
+
+pub(super) fn access_proof(headers: &HeaderMap) -> Option<&str> {
+    headers.get(HEADER).and_then(|value| value.to_str().ok())
+}
+
 pub async fn gate(State(app): State<Arc<App>>, request: Request, next: Next) -> Response {
     if request.method() == Method::OPTIONS
         || matches!(
@@ -46,13 +64,8 @@ async fn check(app: &App, headers: &HeaderMap) -> Result<()> {
     let Some(row) = row else {
         return Ok(());
     };
-    let provided = headers.get(HEADER).and_then(|value| value.to_str().ok());
     if row.get::<_, Option<bool>>(2) == Some(true)
-        && let (Some(nonce), Some(provided)) = (row.get::<_, Option<&str>>(1), provided)
-        && crate::server::same_bytes(
-            otp::proof(&app.link_secret, row.get(0), nonce).as_bytes(),
-            provided.as_bytes(),
-        )
+        && proof_matches(app, row.get(0), row.get(1), access_proof(headers))
     {
         return Ok(());
     }
@@ -77,7 +90,7 @@ pub async fn challenge(
     let available = tx.query_opt(
         "SELECT 1 FROM signing_participants p JOIN signing_envelopes e ON e.id = p.envelope_id
          JOIN signing_participant_turns turn ON turn.id = p.id LEFT JOIN signing_artifacts a ON a.envelope_id = e.id
-         WHERE p.id = $1 AND turn.unblocked
+         WHERE p.id = $1 AND turn.unblocked AND (p.participant_kind <> 'cc' OR e.status = 'available')
            AND ((e.status IN ('open','finalizing') AND e.expires_at > clock_timestamp())
                 OR (e.status = 'available' AND a.published_at + interval '7 days' > clock_timestamp()))",
         &[&id],

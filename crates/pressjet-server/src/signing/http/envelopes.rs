@@ -18,7 +18,8 @@ use serde_json::{Value, json};
 use super::super::{App, assigned_invitation, database, digest, invitation, new_id};
 use super::super::{PROXY_SECRET_HEADER, TrustedProxy};
 use super::{
-    Failure, InvitationOrigin, Result, attachment, cloud, project, read_body, shared, token_sha,
+    Failure, InvitationOrigin, Result, attachment, cloud, cloud_access, project, read_body, shared,
+    token_sha,
 };
 
 #[derive(Deserialize)]
@@ -150,12 +151,15 @@ pub async fn status(
             "SELECT e.status, e.expires_at <= clock_timestamp(), e.revision_id, p.id,
                 p.email, p.signing_role, p.decision, a.pdf_sha, a.evidence_sha, e.notify_by_email,
                 invitation.status, completion.status, e.signer_ui, turn.unblocked, p.routing_stage,
-                e.review_sha, p.participant_kind, p.invitation_nonce
+                e.review_sha, p.participant_kind, p.invitation_nonce,
+                CASE WHEN reminder.status = 'queued' AND reminder.attempt = 0 THEN 'scheduled' ELSE reminder.status END,
+                COALESCE(a.published_at + interval '7 days' > clock_timestamp(), false)
          FROM signing_envelopes e JOIN signing_participants p ON p.envelope_id = e.id
          JOIN signing_participant_turns turn ON turn.id = p.id
          LEFT JOIN signing_artifacts a ON a.envelope_id = e.id
          LEFT JOIN signing_notifications invitation ON invitation.participant_id = p.id AND invitation.kind = 'invitation'
          LEFT JOIN signing_notifications completion ON completion.participant_id = p.id AND completion.kind = 'completion'
+         LEFT JOIN signing_notifications reminder ON reminder.participant_id = p.id AND reminder.kind = 'reminder'
          WHERE e.id = $1 AND e.project = $2 ORDER BY p.position",
             &[&id, &sender.project],
         )
@@ -172,7 +176,12 @@ pub async fn status(
         .map(|row| {
             let role: &str = row.get(5);
             let decision: Option<Value> = row.get(6);
-            let active = status == "open" && decision.is_none() && row.get::<_, bool>(13);
+            let kind: &str = row.get(16);
+            let active = if kind == "cc" {
+                status == "available" && row.get::<_, bool>(19)
+            } else {
+                status == "open" && decision.is_none() && row.get::<_, bool>(13)
+            };
             if !notify_by_email && active {
                 let participant: &str = row.get(3);
                 let token = assigned_invitation(&app.link_secret, participant, row.get(17));
@@ -191,7 +200,17 @@ pub async fn status(
                 participant["active"] = json!(active);
             }
             if row.get::<_, Option<&str>>(15).is_some() {
-                participant["kind"] = json!(row.get::<_, &str>(16));
+                participant["kind"] = json!(kind);
+                participant["active"] = json!(active);
+                if let Some(reminder) = row.get::<_, Option<&str>>(18) {
+                    participant["reminderEmailStatus"] = json!(if status == "expired"
+                        && matches!(reminder, "scheduled" | "queued")
+                    {
+                        "skipped"
+                    } else {
+                        reminder
+                    });
+                }
             }
             participant
         })
@@ -206,6 +225,7 @@ pub async fn status(
         response["invitations"] = json!(invitations);
     }
     if let Some(review) = row.get::<_, Option<&str>>(15) {
+        response["invitations"] = json!(invitations);
         response["reviewSha256"] = json!(review);
         response["documents"] = json!(cloud::documents(&connection, &id, false).await?);
     }
@@ -241,6 +261,7 @@ pub async fn revoke(
                 return Err(Failure::conflict("envelope_expired"));
             }
             database::cloud_event(&tx, &id, "revoked", &json!({})).await?;
+            database::cancel_reminders(&tx, &id).await?;
         }
         _ => return Err(Failure::conflict("envelope_closed")),
     }
@@ -257,7 +278,7 @@ pub async fn view(
     let connection = app.db.get().await?;
     let row = connection.query_opt(
         "SELECT e.status, e.revision_id, r.pdf_sha, r.fields, r.pages, p.signing_role, p.decision, turn.prior_decision
-                , e.id, e.review_sha, p.participant_kind
+                , e.id, e.review_sha, p.participant_kind, p.delegation_allowed
          FROM signing_participants p JOIN signing_envelopes e ON e.id = p.envelope_id
          JOIN signing_revisions r ON r.id = e.revision_id AND r.project = e.project
          JOIN signing_participant_turns turn ON turn.id = p.id
@@ -265,7 +286,9 @@ pub async fn view(
          WHERE p.token_sha = $1 AND ($2::text IS NULL OR e.signer_origin = $2)
            AND (CASE WHEN e.status = 'available' THEN a.published_at + interval '7 days'
                      ELSE e.expires_at END) > clock_timestamp()
-           AND turn.unblocked",
+           AND turn.unblocked
+           AND (p.participant_kind <> 'cc' OR e.status = 'available')
+           AND (p.participant_kind <> 'reader' OR e.status IN ('open','finalizing','available'))",
         &[&hash, &origin],
     ).await?.ok_or_else(Failure::missing)?;
     let role: &str = row.get(5);
@@ -300,9 +323,17 @@ pub async fn view(
         response["revisionId"] = json!(id);
         response["pdfSha256"] = json!(review);
         response["kind"] = json!(kind);
-        if kind == "approver" {
-            response["consentVersion"] = json!(cloud::APPROVAL_CONSENT_VERSION);
-            response["consent"] = json!(cloud::APPROVAL_CONSENT);
+        if state == "open" && response["decision"].is_null() && row.get::<_, bool>(11) {
+            response["delegationAllowed"] = json!(true);
+        }
+        if matches!(kind, "reader" | "cc") {
+            response["priorAcceptance"] = Value::Null;
+            response["consentVersion"] = Value::Null;
+            response["consent"] = Value::Null;
+        } else {
+            let (version, consent) = cloud::decision_consent(kind);
+            response["consentVersion"] = json!(version);
+            response["consent"] = json!(consent);
         }
     }
     Ok(Json(response))
@@ -447,17 +478,20 @@ pub async fn decide(
             &[&id, &hash],
         )
         .await?.ok_or_else(Failure::missing)?;
+    let kind: &str = participant.get(7);
+    if matches!(kind, "reader" | "cc") {
+        return Err(Failure::new(StatusCode::FORBIDDEN, "recipient_read_only"));
+    }
     let authenticated = participant.get::<_, &str>(8) == "email_otp";
-    if authenticated {
-        let nonce: Option<&str> = participant.get(9);
-        if !nonce.zip(access.as_deref()).is_some_and(|(nonce, proof)| {
-            crate::server::same_bytes(
-                super::super::otp::proof(&app.link_secret, participant.get(0), nonce).as_bytes(),
-                proof.as_bytes(),
-            )
-        }) {
-            return Err(Failure::new(StatusCode::FORBIDDEN, "access_challenge_required"));
-        }
+    if authenticated
+        && !cloud_access::proof_matches(
+            &app,
+            participant.get(0),
+            participant.get(9),
+            access.as_deref(),
+        )
+    {
+        return Err(Failure::new(StatusCode::FORBIDDEN, "access_challenge_required"));
     }
     if let Some(receipt) = participant.get::<_, Option<Value>>(3) {
         if participant.get::<_, Option<&str>>(4) == Some(body_sha.as_str()) {
@@ -475,14 +509,14 @@ pub async fn decide(
         .filter(|decision| decision["action"] == "accept")
         .and_then(|decision| decision["receiptId"].as_str());
     let role: &str = participant.get(5);
-    let kind: &str = participant.get(7);
+    let stamps = matches!(kind, "signer" | "witness");
     let name = input.name.as_deref();
     let initials = input.initials.as_deref();
     let accept = input.action == Action::Accept;
-    if submitted.is_some() && (!accept || kind != "signer") {
+    if submitted.is_some() && (!accept || !stamps) {
         return Err(Failure::invalid("unassigned_field_value", Value::Null));
     }
-    let cloud_fields = if accept && kind == "signer" && review.is_some() {
+    let cloud_fields = if accept && stamps && review.is_some() {
         cloud::signer_fields(&tx, id, role).await?
     } else {
         Vec::new()
@@ -490,15 +524,15 @@ pub async fn decide(
     // Only an acceptance reads the fields. The stored-fields parse and the no-own-fields guard run
     // first on purpose: only data the pilot wrote can reach them, and a signer with none of
     // their own is the pilot's internal error, which the shared rules leave to the caller.
-    let fields = match (accept, kind, review) {
-        (true, "signer", Some(_)) => cloud_fields
+    let fields = match (accept && stamps, review) {
+        (true, Some(_)) => cloud_fields
             .iter()
             .filter_map(|(_, field)| field.mark.signature().map(|mark| field.geometry(mark)))
             .collect(),
-        (true, "signer", None) => stored_fields(envelope.get(4))?,
+        (true, None) => stored_fields(envelope.get(4))?,
         _ => Vec::new(),
     };
-    if accept && kind == "signer" && !fields.iter().any(|field| field.role == role) {
+    if accept && stamps && !fields.iter().any(|field| field.role == role) {
         return Err(Failure::internal());
     }
     let context = DecisionContext {
@@ -510,14 +544,12 @@ pub async fn decide(
         prior_acceptance_id: prior,
     };
     let images = DecisionImages::default();
-    if accept && kind == "approver" {
-        let mut approval = input.clone();
-        if approval.consent_version.as_deref() == Some(cloud::APPROVAL_CONSENT_VERSION) {
-            approval.consent_version = Some(CONSENT_VERSION.to_owned());
-        } else {
-            approval.consent_version = None;
-        }
-        check_decision(&context, &approval, &images).map_err(shared)?;
+    let (consent_version, consent) = cloud::decision_consent(kind);
+    if accept && consent_version != CONSENT_VERSION {
+        let mut checked = input.clone();
+        checked.consent_version = (input.consent_version.as_deref() == Some(consent_version))
+            .then(|| CONSENT_VERSION.to_owned());
+        check_decision(&context, &checked, &images).map_err(shared)?;
         if !name.is_some_and(envelope::valid_signing_name) {
             return Err(shared(envelope::EnvelopeError::SignatureNameInvalid));
         }
@@ -558,7 +590,7 @@ pub async fn decide(
         "name": name, "email": participant.get::<_, &str>(2), "participantId": existing,
         "accessMethod": if authenticated { "invitation-link+email-otp" } else { "invitation-link" },
         "consentVersion": input.consent_version,
-        "consent": accept.then_some(if kind == "approver" { cloud::APPROVAL_CONSENT } else { CONSENT }),
+        "consent": accept.then_some(consent),
         "priorAcceptanceId": prior, "acceptedAt": accepted_at,
     });
     if review.is_some() {
@@ -585,18 +617,26 @@ pub async fn decide(
     )
     .await?;
     if review.is_some() {
+        tx.execute(
+            "UPDATE signing_notifications SET status = 'skipped' WHERE participant_id = $1
+             AND kind = 'reminder' AND status = 'queued'",
+            &[&existing],
+        )
+        .await?;
         database::cloud_event(&tx, id, if accept { "accepted" } else { "declined" }, &receipt)
             .await?;
     }
     if !accept {
         tx.execute("UPDATE signing_envelopes SET status = 'declined' WHERE id = $1", &[&id])
             .await?;
+        database::cancel_reminders(&tx, id).await?;
     } else {
         // The envelope lock serializes decisions, advancing each stage and queuing the close once.
         let pending_stage: Option<i32> = tx
             .query_one(
                 "SELECT min(COALESCE(routing_stage, position + 1)) FROM signing_participants
-                 WHERE envelope_id = $1 AND decision IS NULL",
+                 WHERE envelope_id = $1 AND decision IS NULL
+                   AND participant_kind IN ('signer', 'approver', 'witness')",
                 &[&id],
             )
             .await?
@@ -665,7 +705,7 @@ pub async fn participant_artifact(
                AND (CASE WHEN e.status = 'available' THEN a.published_at + interval '7 days'
                          ELSE e.expires_at END) > clock_timestamp()
                AND e.status IN ('open','finalizing','available')
-               AND turn.unblocked",
+               AND turn.unblocked AND p.participant_kind <> 'cc'",
                 &[&hash, &origin],
             )
             .await?
@@ -684,7 +724,8 @@ pub async fn participant_artifact(
         "SELECT {columns} FROM signing_artifacts a JOIN signing_envelopes e ON e.id = a.envelope_id
          JOIN signing_participants p ON p.envelope_id = e.id
          WHERE p.token_sha = $1 AND ($2::text IS NULL OR e.signer_origin = $2)
-           AND e.status = 'available' AND p.decision->>'action' = 'accept'
+           AND e.status = 'available'
+           AND (p.decision->>'action' = 'accept' OR ($3 = 'pdf' AND p.participant_kind IN ('reader', 'cc')))
            AND a.published_at + interval '7 days' > clock_timestamp()
            AND ($3 <> 'certificate' OR a.certificate IS NOT NULL)"
     ),

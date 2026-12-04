@@ -232,7 +232,11 @@ def check_cloud_receipts(signed):
     if any(type(stage) is not int for stage in stages) or sorted(set(stages)) != list(range(1, len(set(stages)) + 1)):
         raise ValueError("Invalid Cloud receipt stages.")
     anchors = {stage: receipt["receiptId"] for stage, receipt in zip(stages, receipts, strict=True)}
-    signing_roles = {receipt["role"] for receipt in receipts if receipt["kind"] == "signer"}
+    signer_stages = [stage for stage, receipt in zip(stages, receipts, strict=True) if receipt["kind"] == "signer"]
+    if not signer_stages or any(stage <= max(signer_stages) for stage, receipt in zip(stages, receipts, strict=True)
+                               if receipt["kind"] == "witness"):
+        raise ValueError("A Cloud witness must follow all signing stages.")
+    signing_roles = {receipt["role"] for receipt in receipts if receipt["kind"] in ("signer", "witness")}
     placed = [((doc["position"], field["anchorId"]), field)
               for doc in signed["documents"] for field in doc["fields"]]
     all_fields = [field for _, field in placed]
@@ -246,6 +250,9 @@ def check_cloud_receipts(signed):
         "signer": ("pressjet-en-v1", "I have reviewed this version of the agreement and agree to sign it electronically."),
         "approver": ("pressjet-approval-en-v1",
                      "I have reviewed these documents and approve this agreement proceeding to the next stage."),
+        "witness": ("pressjet-witness-en-v1",
+                    "I have reviewed this agreement and attest that the preceding signers completed their recorded signing steps. "
+                    "I agree to sign electronically as a witness."),
     }
     initials = {field["role"] for field in all_fields if field["mark"] == "initials"}
     for stage, receipt in zip(stages, receipts, strict=True):

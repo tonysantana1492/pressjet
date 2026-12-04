@@ -404,6 +404,8 @@ jobs:
           python3 scripts/check-cloud-fields.py --binary ./pressjet
           python3 scripts/check-cloud-webhooks.py --binary ./pressjet
           python3 scripts/check-cloud-smtp.py --binary ./pressjet
+          python3 scripts/check-cloud-roles.py --binary ./pressjet
+          python3 scripts/check-cloud-reminders.py --binary ./pressjet
 
   factur-x:
     name: Factur-X PDF and XML validation

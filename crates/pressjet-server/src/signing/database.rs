@@ -25,10 +25,17 @@ pub async fn enqueue_stage_invitations(
     stage: i32,
 ) -> Result<(), tokio_postgres::Error> {
     tx.execute(
-        "INSERT INTO signing_notifications (participant_id, kind)
-         SELECT p.id, 'invitation'
+        "INSERT INTO signing_notifications (participant_id, kind, claim_until)
+         SELECT p.id, message.kind, message.send_at
          FROM signing_participants p JOIN signing_envelopes e ON e.id = p.envelope_id
+         CROSS JOIN LATERAL (
+             SELECT 'invitation' AS kind, clock_timestamp() AS send_at
+             UNION ALL
+             SELECT 'reminder', clock_timestamp() + make_interval(mins => e.reminder_after_minutes)
+             WHERE e.reminder_after_minutes IS NOT NULL AND p.participant_kind IN ('signer','approver','witness')
+         ) message
          WHERE e.id = $1 AND COALESCE(p.routing_stage, p.position + 1) = $2 AND e.notify_by_email
+           AND p.participant_kind <> 'cc'
          ON CONFLICT DO NOTHING",
         &[&envelope, &stage],
     )
@@ -53,6 +60,20 @@ pub async fn cloud_event(
          JOIN signing_envelopes e ON e.id = event.envelope_id
          JOIN signing_cloud_webhook_targets t ON t.project = e.project AND t.enabled",
         &[&envelope, &kind, data],
+    )
+    .await?;
+    Ok(())
+}
+
+pub async fn cancel_reminders(
+    tx: &deadpool_postgres::Transaction<'_>,
+    envelope: &str,
+) -> Result<(), tokio_postgres::Error> {
+    tx.execute(
+        "UPDATE signing_notifications n SET status = 'skipped'
+         FROM signing_participants p WHERE p.envelope_id = $1 AND n.participant_id = p.id
+           AND n.kind = 'reminder' AND n.status = 'queued'",
+        &[&envelope],
     )
     .await?;
     Ok(())
@@ -191,7 +212,7 @@ async fn create_artifacts(
     let (acceptances, stages): (Vec<_>, Vec<_>) = connection
         .query(
             "SELECT decision, routing_stage FROM signing_participants
-             WHERE envelope_id = $1 ORDER BY position",
+             WHERE envelope_id = $1 AND participant_kind IN ('signer', 'approver', 'witness') ORDER BY position",
             &[&id],
         )
         .await?

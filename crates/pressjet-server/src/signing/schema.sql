@@ -68,15 +68,29 @@ $signing_participant_migration$;
 ALTER TABLE signing_participants ADD COLUMN IF NOT EXISTS routing_stage integer
     CHECK (routing_stage BETWEEN 1 AND 32);
 
+ALTER TABLE signing_participants ADD COLUMN IF NOT EXISTS participant_kind text NOT NULL DEFAULT 'signer';
+DO $signing_participant_kind_migration$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = 'signing_participants'::regclass
+                   AND conname = 'signing_participants_supported_kind') THEN
+        ALTER TABLE signing_participants DROP CONSTRAINT IF EXISTS signing_participants_participant_kind_check;
+        ALTER TABLE signing_participants ADD CONSTRAINT signing_participants_supported_kind
+            CHECK (participant_kind IN ('signer', 'approver', 'witness', 'reader', 'cc'));
+    END IF;
+END
+$signing_participant_kind_migration$;
+
 CREATE OR REPLACE VIEW signing_participant_turns AS
 WITH stages AS NOT MATERIALIZED (
-    SELECT id, envelope_id, position, decision, COALESCE(routing_stage, position + 1) AS stage
+    SELECT id, envelope_id, position, decision, participant_kind,
+           CASE WHEN participant_kind = 'cc' THEN 0 ELSE COALESCE(routing_stage, position + 1) END AS stage
     FROM signing_participants
 )
 SELECT p.id, p.stage,
        NOT EXISTS (
            SELECT 1 FROM stages earlier
            WHERE earlier.envelope_id = p.envelope_id AND earlier.stage < p.stage
+             AND earlier.participant_kind IN ('signer', 'approver', 'witness')
              AND earlier.decision->>'action' IS DISTINCT FROM 'accept'
        ) AS unblocked,
        (
@@ -154,6 +168,8 @@ END
 $signing_ui_migration$;
 
 ALTER TABLE signing_envelopes ADD COLUMN IF NOT EXISTS review_sha text;
+ALTER TABLE signing_envelopes ADD COLUMN IF NOT EXISTS reminder_after_minutes integer
+    CHECK (reminder_after_minutes IS NULL OR (reminder_after_minutes BETWEEN 1 AND 10080 AND notify_by_email));
 CREATE INDEX IF NOT EXISTS signing_cloud_envelopes_created
     ON signing_envelopes (project, created_at DESC, id DESC) WHERE review_sha IS NOT NULL;
 ALTER TABLE signing_envelopes ADD COLUMN IF NOT EXISTS cloud_intent text;
@@ -166,19 +182,22 @@ CREATE UNIQUE INDEX IF NOT EXISTS signing_cloud_intent
 ALTER TABLE signing_envelopes DROP CONSTRAINT IF EXISTS signing_envelopes_project_revision_id_key;
 CREATE UNIQUE INDEX IF NOT EXISTS signing_envelope_project ON signing_envelopes (project, id);
 
-ALTER TABLE signing_participants ADD COLUMN IF NOT EXISTS participant_kind text NOT NULL
-    DEFAULT 'signer' CHECK (participant_kind IN ('signer', 'approver'));
 ALTER TABLE signing_participants ADD COLUMN IF NOT EXISTS invitation_nonce text;
 ALTER TABLE signing_participants ADD COLUMN IF NOT EXISTS recipient_auth text NOT NULL
     DEFAULT 'link' CHECK (recipient_auth IN ('link','email_otp'));
+ALTER TABLE signing_participants ADD COLUMN IF NOT EXISTS delegation_allowed boolean NOT NULL DEFAULT false
+    CHECK (NOT delegation_allowed OR (
+        recipient_auth = 'email_otp' AND participant_kind IN ('signer', 'approver', 'witness')
+    ));
 ALTER TABLE signing_notifications ADD COLUMN IF NOT EXISTS generation integer NOT NULL DEFAULT 0;
 DO $signing_otp_notifications$
 BEGIN
     IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = 'signing_notifications'::regclass
-                   AND conname = 'signing_notification_kind') THEN
+                   AND conname = 'signing_notification_kind' AND pg_get_constraintdef(oid) LIKE '%reminder%') THEN
         ALTER TABLE signing_notifications DROP CONSTRAINT IF EXISTS signing_notifications_kind_check;
+        ALTER TABLE signing_notifications DROP CONSTRAINT IF EXISTS signing_notification_kind;
         ALTER TABLE signing_notifications ADD CONSTRAINT signing_notification_kind
-            CHECK (kind IN ('invitation','completion','otp'));
+            CHECK (kind IN ('invitation','completion','otp','reminder'));
     END IF;
 END
 $signing_otp_notifications$;

@@ -528,6 +528,7 @@ paths:
                   items: {$ref: "#/components/schemas/FieldValue"}
       responses:
         "200": {description: Recorded decision receipt}
+        "403": {description: Read-only recipient or verification required}
   /invitation/challenge:
     post:
       security:
@@ -553,6 +554,31 @@ paths:
       responses:
         "200": {description: Access token to send in X-PressJet-Access with the invitation bearer}
         "403": {description: "Incorrect, expired or already consumed code"}
+  /invitation/delegate:
+    post:
+      security:
+        - invitation: []
+      summary: Delegate an assigned decision to a new email recipient
+      parameters:
+        - name: X-PressJet-Access
+          in: header
+          required: true
+          schema: {type: string}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email]
+              additionalProperties: false
+              properties:
+                email: {type: string, format: email, maxLength: 254}
+      responses:
+        "200": {description: Old invitation revoked and replacement invitation queued}
+        "400": {description: Invalid email or an email already in the envelope}
+        "403": {description: Sender permission or current email verification required}
+        "404": {description: No active undecided assignment for this invitation}
   /invitation/evidence:
     get:
       security:
@@ -660,6 +686,7 @@ components:
         templateId: {type: string}
         templateSha256: {$ref: "#/components/schemas/Digest"}
         additionalDocuments: {type: array, maxItems: 15, items: {$ref: "#/components/schemas/Document"}}
+        reminderAfterMinutes: {$ref: "#/components/schemas/ReminderDelay"}
         roles:
           type: array
           minItems: 1
@@ -667,12 +694,13 @@ components:
           items:
             type: object
             additionalProperties: false
-            required: [role, kind, stage]
+            required: [role, kind]
             properties:
               role: {type: string}
-              kind: {type: string, enum: [signer, approver]}
-              stage: {type: integer, minimum: 1, maximum: 32}
+              kind: {$ref: "#/components/schemas/RecipientKind"}
+              stage: {$ref: "#/components/schemas/RecipientStage"}
               auth: {type: string, enum: [link, email_otp], default: link}
+              delegationAllowed: {$ref: "#/components/schemas/DelegationAllowed"}
     Assignments:
       type: array
       maxItems: 32
@@ -695,6 +723,7 @@ components:
             additionalDocuments: {type: array, maxItems: 15, items: {$ref: "#/components/schemas/Document"}}
             recipients: {$ref: "#/components/schemas/Recipients"}
             sendAt: {type: string, format: date-time}
+            reminderAfterMinutes: {$ref: "#/components/schemas/ReminderDelay"}
         - type: object
           additionalProperties: false
           required: [envelopeTemplate, variables, recipients]
@@ -791,19 +820,38 @@ components:
         value:
           type: [string, boolean]
           description: Booleans represent checkboxes. Send decimal values as strings and dates in YYYY-MM-DD.
+    RecipientKind:
+      type: string
+      enum: [signer, approver, witness, reader, cc]
+      description: Signers and witnesses need signature fields. Only signers, witnesses and approvers record a decision. Readers can review and download PDFs. CC recipients get the completed PDFs.
+    RecipientStage:
+      type: integer
+      minimum: 0
+      maximum: 32
+      description: Required for everyone except CC. Witnesses follow all signers. Readers use an existing decision stage. CC recipients omit this property or set it to 0 for delivery after publication.
+    DelegationAllowed:
+      type: boolean
+      default: false
+      description: Enables delegation for a signer, approver or witness using email_otp.
     Recipients:
       type: array
       maxItems: 32
       items:
         type: object
         additionalProperties: false
-        required: [role, email, kind, stage]
+        required: [role, email, kind]
         properties:
           role: {type: string, maxLength: 64}
           email: {type: string, format: email, maxLength: 254}
-          kind: {type: string, enum: [signer, approver]}
-          stage: {type: integer, minimum: 1, maximum: 32}
+          kind: {$ref: "#/components/schemas/RecipientKind"}
+          stage: {$ref: "#/components/schemas/RecipientStage"}
           auth: {type: string, enum: [link, email_otp], default: link}
+          delegationAllowed: {$ref: "#/components/schemas/DelegationAllowed"}
+    ReminderDelay:
+      type: integer
+      minimum: 1
+      maximum: 10080
+      description: Schedule one email reminder if the recipient remains undecided this many minutes after their stage opens. Requires email delivery.
     EnvelopeInput:
       type: object
       additionalProperties: false
@@ -814,3 +862,4 @@ components:
           maxItems: 16
           items: {$ref: "#/components/schemas/Document"}
         recipients: {$ref: "#/components/schemas/Recipients"}
+        reminderAfterMinutes: {$ref: "#/components/schemas/ReminderDelay"}

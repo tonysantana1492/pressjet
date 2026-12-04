@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use super::super::{App, Project, digest, new_id, unbundle, worker_job};
-use super::cloud::{Document, Open, Recipient, lock_intent, open_envelope};
+use super::cloud::{Document, Open, Recipient, lock_intent, open_envelope, validate_reminder};
 use super::cloud_templates::{self, Definition};
 use super::{Failure, Result, idempotency_key, project, read_body, sender};
 
@@ -26,6 +26,8 @@ struct Generate {
     recipients: Vec<Recipient>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     send_at: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    reminder_after_minutes: Option<i32>,
 }
 
 #[derive(Deserialize)]
@@ -106,6 +108,7 @@ async fn normalize(
     }
     match submission {
         Submission::Registered(generate) => {
+            validate_reminder(generate.reminder_after_minutes)?;
             let entry = app
                 .templates
                 .get(&generate.template_id)
@@ -146,6 +149,7 @@ async fn normalize(
                         kind: role.kind,
                         stage: role.stage,
                         auth: role.auth,
+                        delegation_allowed: role.delegation_allowed,
                     })
                 })
                 .collect::<Result<Vec<_>>>()?;
@@ -159,6 +163,7 @@ async fn normalize(
                     additional_documents: definition.additional_documents,
                     recipients,
                     send_at: published.send_at,
+                    reminder_after_minutes: definition.reminder_after_minutes,
                 },
                 job,
             ))
@@ -321,7 +326,11 @@ async fn execute(app: &App, row: &tokio_postgres::Row, id: &str, workspace: &str
         sender,
         &format!("generate:{id}"),
         row.get(2),
-        Open { documents, recipients: request.recipients },
+        Open {
+            documents,
+            recipients: request.recipients,
+            reminder_after_minutes: request.reminder_after_minutes,
+        },
     )
     .await
 }

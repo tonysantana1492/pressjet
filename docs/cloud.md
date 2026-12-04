@@ -18,10 +18,10 @@ and authorization. Template IDs and digests are available from `GET /cloud/v1/te
    `POST /cloud/v1/envelopes`. Each document is identified by its revision ID and SHA-256.
    Document order is the order in the request. Use version checks when editing or sending a
    draft. Duplicate an envelope to a new draft using `POST /cloud/v1/envelopes/{id}/duplicate`.
-3. Choose a unique role and email for every recipient. Each signer needs a signature field on
-   at least one document. Approvers review the envelope and record a decision without a field.
-   For an approval followed by two parallel signatures, assign stage 1 to the approver and
-   stage 2 to both signers. A declined approval requires a reason.
+3. Choose a unique role and email for every recipient. For an approval followed by two
+   parallel signatures, assign stage 1 to the approver and stage 2 to both signers. To
+   attest to their recorded signing steps, add a witness with a signature field at stage 3.
+   A declined approval requires a reason.
 4. In manual delivery, share the active links from the envelope status. In mail mode, the
    worker queues links when each stage opens. Read the invitation's review identifier,
    review hash and prior receipt, then send these values back with the recipient's decision.
@@ -32,6 +32,13 @@ A sender can reassign an undecided recipient on an open envelope by providing th
 and replacement email addresses. This rotates the invitation. With email enabled,
 the sender can also request a reminder for an active recipient.
 
+With email delivery enabled, set `reminderAfterMinutes` on a send request or a published
+template to schedule one follow-up per decision maker, from the opening of their stage.
+The delay accepts 1 to 10,080 minutes. The worker sends the reminder if the initial
+invitation was accepted by the relay and the recipient remains undecided. A manual
+reminder replaces a pending automatic reminder. The sender can track reminder status and
+receives a `reminded` event after the relay accepts an automatic reminder.
+
 For a verification code by email, set `auth: "email_otp"` for a recipient in an envelope
 or template role. After opening the link, request a code at
 `POST /cloud/v1/invitation/challenge` and exchange the code at
@@ -40,10 +47,33 @@ or template role. After opening the link, request a code at
 and reassigning the recipient invalidates the verification. The hosted recipient page
 handles this exchange when the sender enables email verification.
 
-In the sender panel, **Add an approver or attachments** enables these options for a native
+A sender can also enable `delegationAllowed` for a signer, approver or witness using
+`email_otp`. The recipient verifies their email and delegates the open step from the
+review menu, or by posting the replacement `email` to `/cloud/v1/invitation/delegate`
+with both invitation and access tokens. The service records a `delegated` event in
+the workspace history, revokes the previous link and verification session, and emails
+the new recipient. The replacement completes the same stage and verifies their own email.
+
+In the sender panel, **Add recipients or attachments** enables these options for a native
 agreement. **Edit document fields** shows the PDF as a page image. Add or move fields and
 edit their labels, assignments, widths, required settings and choices before saving a new
 revision. The keyboard controls can also place a field by coordinates.
+
+| Recipient kind | Access and routing |
+| --- | --- |
+| `signer` | Reviews the source PDFs and completes assigned fields. At least one signature field is required. |
+| `approver` | Reviews the PDFs and records a decision without assigned fields. |
+| `witness` | Signs with a separate attestation after all signer stages. At least one signature field is required. The certificate and manifest record the witness's decision. |
+| `reader` | Opens the source PDFs starting at the assigned decision stage and can download the final PDFs after publication. |
+| `cc` | Can download final PDFs after publication. Omit `stage` or use `0`. |
+
+Readers and CC recipients have read-only PDF access. Only signers, approvers and witnesses
+can record decisions and download the completion certificate and signing evidence. A reader
+or CC recipient does not block the closing worker. By default the sender panel places a
+reader at stage 1 and a witness after the last signer. The API and saved templates also
+support multiple recipients in these roles and let the sender place reader and witness stages.
+Upgrade the signing server, sealing worker and mail worker before sending envelopes with
+these roles, delegation or automatic reminders.
 
 Cloud documents support signatures, initials, signer names, signing dates, dates, text,
 numbers, email addresses, checkboxes, dropdowns and radio choices. The signer supplies the

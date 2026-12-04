@@ -8,9 +8,10 @@ use lettre::message::Mailbox;
 use lettre::transport::smtp::authentication::Credentials;
 use lettre::transport::smtp::client::{Certificate, Tls, TlsParameters};
 use lettre::{Address, AsyncSmtpTransport, AsyncTransport, Message, Tokio1Executor};
+use serde_json::json;
 use url::{Host, Url};
 
-use super::{assigned_invitation, digest, optional, otp, required};
+use super::{assigned_invitation, database, digest, optional, otp, required};
 
 const MAX_ATTEMPTS: i64 = 8;
 const SMTP_DEADLINE: Duration = Duration::from_secs(8);
@@ -226,21 +227,24 @@ impl Mail {
         let generation: i32 = job.get(3);
         let audience = connection
             .query_opt(
-                "SELECT p.email, p.token_sha, e.signer_ui, p.invitation_nonce, challenge.nonce
+                "SELECT p.email, p.token_sha, e.signer_ui, p.invitation_nonce, challenge.nonce, p.participant_kind
              FROM signing_participants p JOIN signing_envelopes e ON e.id = p.envelope_id
              JOIN signing_participant_turns turn ON turn.id = p.id
              JOIN signing_notifications n ON n.participant_id = p.id AND n.kind = $2 AND n.generation = $3
              LEFT JOIN signing_artifacts a ON a.envelope_id = e.id
              LEFT JOIN signing_otp_challenges challenge ON challenge.participant_id = p.id
+             LEFT JOIN signing_notifications invite ON invite.participant_id = p.id AND invite.kind = 'invitation'
              WHERE p.id = $1 AND e.notify_by_email AND (
-               ($2 = 'invitation' AND e.status = 'open' AND p.decision IS NULL
+               (($2 = 'invitation' OR ($2 = 'reminder' AND invite.status = 'accepted'))
+                 AND e.status = 'open' AND p.decision IS NULL
                  AND e.expires_at > clock_timestamp()
                  AND turn.unblocked) OR
-               ($2 = 'completion' AND e.status = 'available' AND p.decision->>'action' = 'accept'
+               ($2 = 'completion' AND e.status = 'available'
+                  AND (p.decision->>'action' = 'accept' OR p.participant_kind IN ('reader', 'cc'))
                   AND a.published_at + interval '7 days' > clock_timestamp()) OR
                ($2 = 'otp' AND challenge.verified_at IS NULL AND challenge.expires_at > clock_timestamp()
                  AND turn.unblocked AND
-                 ((e.status IN ('open','finalizing') AND e.expires_at > clock_timestamp()) OR
+                 ((p.participant_kind <> 'cc' AND e.status IN ('open','finalizing') AND e.expires_at > clock_timestamp()) OR
                   (e.status = 'available' AND a.published_at + interval '7 days' > clock_timestamp())))
              )",
                 &[&participant, &kind, &generation],
@@ -272,21 +276,41 @@ impl Mail {
                 } else {
                     format!("{participant}.{generation}")
                 };
-                self.send(address, &message, kind, &link, attempt).await
+                self.send(address, &message, kind, row.get(5), &link, attempt).await
             }
         } else {
             "skipped"
         };
         let wait_seconds = 2_i32.pow((attempt - 1).clamp(0, 7) as u32);
-        db.get()
-            .await?
-            .execute(
-                "UPDATE signing_notifications SET status = $4,
+        let mut connection = db.get().await?;
+        let tx = connection.transaction().await?;
+        if kind == "reminder" {
+            tx.query_one(
+                "SELECT e.id FROM signing_envelopes e JOIN signing_participants p ON p.envelope_id = e.id
+                 WHERE p.id = $1 FOR UPDATE OF e",
+                &[&participant],
+            ).await?;
+        }
+        let updated = tx
+            .query_opt(
+                "UPDATE signing_notifications n SET status = $4,
                  claim_until = clock_timestamp() + make_interval(secs => $5::int)
-             WHERE participant_id = $1 AND kind = $2 AND attempt = $3 AND status = 'queued' AND generation = $6",
+             FROM signing_participants p
+             WHERE n.participant_id = $1 AND p.id = n.participant_id AND n.kind = $2
+               AND n.attempt = $3 AND n.status = 'queued' AND n.generation = $6
+             RETURNING p.envelope_id, p.signing_role",
                 &[&participant, &kind, &attempt, &status, &wait_seconds, &generation],
             )
             .await?;
+        if kind == "reminder"
+            && status == "accepted"
+            && let Some(assignment) = updated
+        {
+            database::cloud_event(&tx, assignment.get(0), "reminded", &json!({
+                "participantId": participant, "role": assignment.get::<_, &str>(1), "automatic": true,
+            })).await?;
+        }
+        tx.commit().await?;
         Ok(())
     }
 
@@ -295,17 +319,35 @@ impl Mail {
         address: &str,
         participant: &str,
         kind: &str,
+        role: &str,
         link: &str,
         attempt: i64,
     ) -> &'static str {
         let Ok(to) = address.parse::<Mailbox>() else { return "failed" };
         let (subject, action) = if kind == "invitation" {
-            ("Agreement ready for your signature", "Review and sign the agreement at this link")
+            match role {
+                "reader" => ("Agreement ready for review", "Read the agreement at this link"),
+                "witness" => (
+                    "Agreement ready for you to witness",
+                    "Review the agreement and sign as a witness at this link",
+                ),
+                _ => (
+                    "Agreement ready for your signature",
+                    "Review and sign the agreement at this link",
+                ),
+            }
+        } else if kind == "reminder" {
+            (
+                "Reminder: Agreement waiting for your response",
+                "Review the agreement and complete your assigned step",
+            )
         } else if kind == "otp" {
             (
                 "Your PressJet verification code",
                 "Enter this verification code on the agreement page",
             )
+        } else if matches!(role, "reader" | "cc") {
+            ("Your signed agreement is ready", "Download the signed agreement at this link")
         } else {
             (
                 "Your signed agreement is ready",

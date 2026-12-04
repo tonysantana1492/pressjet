@@ -86,10 +86,19 @@
 <form id="recipients-form" class="panel">
 <div id="recipients" class="recipients"></div>
 <details class="more" id="cloud-options">
-<summary>Add an approver or attachments</summary>
+<summary>Add recipients or attachments</summary>
 <label>Approver email <input type="email" id="approver-email" maxlength="254" placeholder="reviewer@company.com"></label>
 <p>The approver reviews the documents before the first signing stage.</p>
+<label>Witness email <input type="email" id="witness-email" maxlength="254" placeholder="witness@company.com"></label>
+<p>Assign a signature field to the witness. Their stage opens after the signers finish.</p>
+<label>Reader email <input type="email" id="reader-email" maxlength="254" placeholder="reader@company.com"></label>
+<p>The reader can view the documents from the first stage.</p>
+<label>Final copy email <input type="email" id="cc-email" maxlength="254" placeholder="records@company.com"></label>
+<p>This recipient gets the final PDFs when the agreement is complete.</p>
 <label><input type="checkbox" id="email-verification"> Require a verification code by email</label>
+<label><input type="checkbox" id="allow-delegation" disabled> Let decision makers delegate after email verification</label>
+<label>Automatic reminder delay in minutes <input type="number" id="reminder-after" min="1" max="10080" step="1" inputmode="numeric"></label>
+<p>With email delivery enabled, the service sends one reminder to undecided recipients after their stage opens.</p>
 <label>PDF attachments <input type="file" id="attachments" accept="application/pdf,.pdf" multiple></label>
 <div class="actions" id="attachment-previews"></div>
 </details>

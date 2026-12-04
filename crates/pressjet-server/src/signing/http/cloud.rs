@@ -17,8 +17,8 @@ use super::super::{
     App, Project, database, digest, invitation, mail, new_id, unbundle, worker_job,
 };
 use super::{
-    Failure, InvitationOrigin, Result, attachment, idempotency_key, project, read_body,
-    read_body_limited, shared, token_sha,
+    Failure, InvitationOrigin, Result, attachment, cloud_access, idempotency_key, project,
+    read_body, read_body_limited, shared, token_sha,
 };
 
 const MAX_DOCUMENTS: usize = 16;
@@ -26,6 +26,16 @@ const MAX_UPLOAD_BODY: usize = MAX_PREPARED_PDF_BYTES.div_ceil(3) * 4 + 512 * 10
 pub(super) const APPROVAL_CONSENT: &str =
     "I have reviewed these documents and approve this agreement proceeding to the next stage.";
 pub(super) const APPROVAL_CONSENT_VERSION: &str = "pressjet-approval-en-v1";
+const WITNESS_CONSENT: &str = "I have reviewed this agreement and attest that the preceding signers completed their recorded signing steps. I agree to sign electronically as a witness.";
+const WITNESS_CONSENT_VERSION: &str = "pressjet-witness-en-v1";
+
+pub(super) fn decision_consent(kind: &str) -> (&'static str, &'static str) {
+    match kind {
+        "approver" => (APPROVAL_CONSENT_VERSION, APPROVAL_CONSENT),
+        "witness" => (WITNESS_CONSENT_VERSION, WITNESS_CONSENT),
+        _ => (pressjet_engine::envelope::CONSENT_VERSION, pressjet_engine::envelope::CONSENT),
+    }
+}
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -213,6 +223,9 @@ pub(super) struct Document {
 pub(super) enum Kind {
     Signer,
     Approver,
+    Witness,
+    Reader,
+    Cc,
 }
 
 impl Kind {
@@ -220,8 +233,35 @@ impl Kind {
         match self {
             Self::Signer => "signer",
             Self::Approver => "approver",
+            Self::Witness => "witness",
+            Self::Reader => "reader",
+            Self::Cc => "cc",
         }
     }
+
+    fn decides(self) -> bool {
+        matches!(self, Self::Signer | Self::Approver | Self::Witness)
+    }
+
+    fn stamps(self) -> bool {
+        matches!(self, Self::Signer | Self::Witness)
+    }
+}
+
+pub(super) fn valid_routes(routes: impl Iterator<Item = (Kind, i32)> + Clone) -> bool {
+    let stages: HashSet<_> =
+        routes.clone().filter_map(|(kind, stage)| kind.decides().then_some(stage)).collect();
+    let Some(last_signer) =
+        routes.clone().filter_map(|(kind, stage)| (kind == Kind::Signer).then_some(stage)).max()
+    else {
+        return false;
+    };
+    (1..=stages.len() as i32).all(|stage| stages.contains(&stage))
+        && routes.into_iter().all(|(kind, stage)| match kind {
+            Kind::Cc => stage == 0,
+            Kind::Witness => stage > last_signer,
+            _ => stages.contains(&stage),
+        })
 }
 
 #[derive(Deserialize, serde::Serialize)]
@@ -230,9 +270,20 @@ pub(super) struct Recipient {
     pub role: String,
     pub email: String,
     pub kind: Kind,
+    #[serde(default)]
     pub stage: i32,
     #[serde(default)]
     pub auth: RecipientAuth,
+    #[serde(default, skip_serializing_if = "omit_false")]
+    pub delegation_allowed: bool,
+}
+
+pub(super) fn omit_false(value: &bool) -> bool {
+    !*value
+}
+
+pub(super) fn valid_delegation(kind: Kind, auth: RecipientAuth, allowed: bool) -> bool {
+    !allowed || (kind.decides() && auth == RecipientAuth::EmailOtp)
 }
 
 #[derive(Clone, Copy, Default, Deserialize, PartialEq, Eq, serde::Serialize)]
@@ -257,6 +308,15 @@ impl RecipientAuth {
 pub(super) struct Open {
     pub documents: Vec<Document>,
     pub recipients: Vec<Recipient>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reminder_after_minutes: Option<i32>,
+}
+
+pub(super) fn validate_reminder(minutes: Option<i32>) -> Result<()> {
+    if minutes.is_some_and(|value| !(1..=10_080).contains(&value)) {
+        return Err(Failure::invalid("invalid_reminder_delay", Value::Null));
+    }
+    Ok(())
 }
 
 pub async fn open(
@@ -303,9 +363,15 @@ pub(super) async fn open_in_transaction(
     {
         return Err(Failure::bad("invalid_recipient_roles"));
     }
-    let stages: HashSet<_> = input.recipients.iter().map(|recipient| recipient.stage).collect();
-    if !(1..=stages.len() as i32).all(|stage| stages.contains(&stage)) {
+    if !valid_routes(input.recipients.iter().map(|recipient| (recipient.kind, recipient.stage))) {
         return Err(Failure::invalid("signing_stages_invalid", Value::Null));
+    }
+    if input
+        .recipients
+        .iter()
+        .any(|person| !valid_delegation(person.kind, person.auth, person.delegation_allowed))
+    {
+        return Err(Failure::invalid("invalid_delegation_policy", Value::Null));
     }
     let mut revision_ids = HashSet::new();
     if !(1..=MAX_DOCUMENTS).contains(&input.documents.len())
@@ -336,8 +402,10 @@ pub(super) async fn open_in_transaction(
     for email in &emails {
         app.mail_mode.check(email).map_err(Failure::bad)?;
     }
+    validate_reminder(input.reminder_after_minutes)?;
     if !app.mail_mode.enabled()
-        && input.recipients.iter().any(|recipient| recipient.auth == RecipientAuth::EmailOtp)
+        && (input.reminder_after_minutes.is_some()
+            || input.recipients.iter().any(|recipient| recipient.auth == RecipientAuth::EmailOtp))
     {
         return Err(Failure::conflict("email_delivery_disabled"));
     }
@@ -367,12 +435,8 @@ pub(super) async fn open_in_transaction(
             "maxBytes": MAX_PREPARED_PDF_BYTES, "maxFields": MAX_SIGNING_MARKS}),
         ));
     }
-    let signer_roles: HashSet<_> = input
-        .recipients
-        .iter()
-        .filter(|p| p.kind == Kind::Signer)
-        .map(|p| p.role.as_str())
-        .collect();
+    let signer_roles: HashSet<_> =
+        input.recipients.iter().filter(|p| p.kind.stamps()).map(|p| p.role.as_str()).collect();
     let full_signatures: HashSet<_> = all_fields
         .iter()
         .filter(|field| field.mark == FieldMark::Signature)
@@ -389,11 +453,12 @@ pub(super) async fn open_in_transaction(
     let sha = digest(&review);
     tx.execute(
         "INSERT INTO signing_envelopes (id, project, revision_id, notify_by_email, signer_ui, signer_origin,
-                                        review_sha, cloud_intent, cloud_body_sha, smtp_delivery)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)",
+                                        review_sha, cloud_intent, cloud_body_sha, smtp_delivery, reminder_after_minutes)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)",
         &[&id, &sender.project, &revision_ids[0], &app.mail_mode.enabled(),
           &sender.signer_ui.as_ref().map(|ui| ui.url.as_str()),
-          &sender.signer_ui.as_ref().map(|ui| ui.origin.as_str()), &sha, &intent, &body_sha, &app.mail_mode.smtp()],
+          &sender.signer_ui.as_ref().map(|ui| ui.origin.as_str()), &sha, &intent, &body_sha, &app.mail_mode.smtp(),
+          &input.reminder_after_minutes],
     ).await?;
     for (position, revision) in revision_ids.into_iter().enumerate() {
         tx.execute(
@@ -406,12 +471,13 @@ pub(super) async fn open_in_transaction(
     for (position, recipient) in input.recipients.iter().enumerate() {
         let participant = new_id()?;
         let token_sha = digest(invitation(&app.link_secret, &participant).as_bytes());
+        let stage = (recipient.kind != Kind::Cc).then_some(recipient.stage);
         tx.execute(
             "INSERT INTO signing_participants
-             (id, envelope_id, position, email, token_sha, signing_role, routing_stage, participant_kind, recipient_auth)
-             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)",
+             (id, envelope_id, position, email, token_sha, signing_role, routing_stage, participant_kind, recipient_auth, delegation_allowed)
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)",
             &[&participant, &id, &(position as i32), &recipient.email, &token_sha,
-              &recipient.role, &recipient.stage, &recipient.kind.name(), &recipient.auth.name()],
+              &recipient.role, &stage, &recipient.kind.name(), &recipient.auth.name(), &recipient.delegation_allowed],
         ).await?;
     }
     database::enqueue_stage_invitations(tx, &id, 1).await?;
@@ -558,7 +624,11 @@ pub async fn participant_artifact(
 ) -> Result<Response> {
     let token = token_sha(&headers)?;
     let (columns, condition, filename) = artifact(&kind)?;
-    let accepted = if kind == "pdf" { "AND p.decision->>'action' = 'accept'" } else { "" };
+    let permissions = if kind == "pdf" {
+        "AND (p.decision->>'action' = 'accept' OR p.participant_kind IN ('reader', 'cc'))"
+    } else {
+        "AND p.participant_kind <> 'cc'"
+    };
     let sql = format!(
         "SELECT {columns} FROM signing_participants p
          JOIN signing_participant_turns turns ON turns.id = p.id
@@ -570,7 +640,7 @@ pub async fn participant_artifact(
          WHERE p.token_sha = $1 AND ($2::text IS NULL OR e.signer_origin = $2) AND d.position = $3
            AND (CASE WHEN e.status = 'available' THEN bundle.published_at + interval '7 days'
                      ELSE e.expires_at END) > clock_timestamp()
-           AND turns.unblocked AND e.status IN ('open','finalizing','available') AND {condition} {accepted}"
+           AND turns.unblocked AND e.status IN ('open','finalizing','available') AND {condition} {permissions}"
     );
     let row = app
         .db
@@ -809,6 +879,46 @@ async fn requeue_invitation(
     Ok(())
 }
 
+async fn change_recipient(
+    tx: &deadpool_postgres::Transaction<'_>,
+    secret: &[u8],
+    participant: &str,
+    email: &str,
+) -> Result<()> {
+    if tx.query_opt(
+        "SELECT 1 FROM signing_participants assigned
+         JOIN signing_participants other ON assigned.envelope_id = other.envelope_id AND other.id <> assigned.id
+         WHERE assigned.id = $1 AND lower(other.email) = lower($2)",
+        &[&participant, &email],
+    ).await?.is_some() {
+        return Err(Failure::bad("distinct_recipients_required"));
+    }
+    let nonce = new_id()?;
+    let token = super::super::assigned_invitation(secret, participant, Some(&nonce));
+    tx.execute(
+        "UPDATE signing_participants SET email = $1, invitation_nonce = $2, token_sha = $3 WHERE id = $4",
+        &[&email, &nonce, &digest(token.as_bytes()), &participant],
+    ).await?;
+    tx.execute("DELETE FROM signing_otp_challenges WHERE participant_id = $1", &[&participant])
+        .await?;
+    tx.execute(
+        "UPDATE signing_notifications SET generation = generation + 1, status = 'skipped'
+                WHERE participant_id = $1 AND kind = 'otp'",
+        &[&participant],
+    )
+    .await?;
+    tx.execute(
+        "UPDATE signing_notifications n SET generation = generation + 1, attempt = 0,
+            claim_until = clock_timestamp() + make_interval(mins => e.reminder_after_minutes)
+         FROM signing_participants p JOIN signing_envelopes e ON e.id = p.envelope_id
+         WHERE n.participant_id = p.id AND n.participant_id = $1 AND n.kind = 'reminder'
+           AND n.status = 'queued' AND e.reminder_after_minutes IS NOT NULL",
+        &[&participant],
+    )
+    .await?;
+    Ok(())
+}
+
 pub async fn reassign(
     State(app): State<Arc<App>>,
     Path((id, role)): Path<(String, String)>,
@@ -823,7 +933,7 @@ pub async fn reassign(
     email_mode.check(&input.email).map_err(Failure::bad)?;
     let row = tx
         .query_opt(
-            "SELECT p.id, p.email, p.decision IS NULL, routes.unblocked
+        "SELECT p.id, p.email, p.decision IS NULL, routes.unblocked AND p.participant_kind <> 'cc'
          FROM signing_participants p JOIN signing_participant_turns routes ON p.id = routes.id
          WHERE p.envelope_id = $1 AND p.signing_role = $2",
             &[&id, &role],
@@ -841,27 +951,8 @@ pub async fn reassign(
     if current != input.expected_email {
         return Err(Failure::conflict("recipient_changed"));
     }
-    if tx.query_opt(
-        "SELECT 1 FROM signing_participants WHERE envelope_id = $1 AND lower(email) = lower($2) AND signing_role <> $3",
-        &[&id, &input.email, &role],
-    ).await?.is_some() {
-        return Err(Failure::bad("distinct_recipients_required"));
-    }
     let participant: &str = row.get(0);
-    let nonce = new_id()?;
-    let token = super::super::assigned_invitation(&app.link_secret, participant, Some(&nonce));
-    tx.execute(
-        "UPDATE signing_participants SET email = $1, invitation_nonce = $2, token_sha = $3 WHERE id = $4",
-        &[&input.email, &nonce, &digest(token.as_bytes()), &participant],
-    ).await?;
-    tx.execute("DELETE FROM signing_otp_challenges WHERE participant_id = $1", &[&participant])
-        .await?;
-    tx.execute(
-        "UPDATE signing_notifications SET generation = generation + 1, status = 'skipped'
-                WHERE participant_id = $1 AND kind = 'otp'",
-        &[&participant],
-    )
-    .await?;
+    change_recipient(&tx, &app.link_secret, participant, &input.email).await?;
     if email_mode.enabled() && row.get::<_, bool>(3) {
         requeue_invitation(&tx, participant).await?;
     }
@@ -870,6 +961,63 @@ pub async fn reassign(
     })).await?;
     tx.commit().await?;
     Ok(Json(reply))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Delegate {
+    email: String,
+}
+
+pub async fn delegate(
+    State(app): State<Arc<App>>,
+    Extension(InvitationOrigin(origin)): Extension<InvitationOrigin>,
+    request: Request,
+) -> Result<Json<Value>> {
+    let hash = token_sha(request.headers())?;
+    let proof = cloud_access::access_proof(request.headers()).map(str::to_owned);
+    let (_, input): (_, Delegate) = read_body(&app, request).await?;
+    check_recipients(std::slice::from_ref(&input.email), 1).map_err(shared)?;
+    let mut connection = app.db.get().await?;
+    let tx = connection.transaction().await?;
+    let envelope = tx.query_opt(
+        "SELECT e.id FROM signing_participants p JOIN signing_envelopes e ON e.id = p.envelope_id
+         WHERE p.token_sha = $1 AND e.review_sha IS NOT NULL AND ($2::text IS NULL OR e.signer_origin = $2)
+         FOR UPDATE OF e",
+        &[&hash, &origin],
+    ).await?.ok_or_else(Failure::missing)?;
+    let id: &str = envelope.get(0);
+    let row = tx.query_opt(
+        "SELECT p.id, p.email, p.signing_role, p.delegation_allowed, e.notify_by_email, e.smtp_delivery,
+                CASE WHEN challenge.verified_at + interval '20 minutes' > clock_timestamp() THEN challenge.nonce END
+         FROM signing_participants p JOIN signing_envelopes e ON e.id = p.envelope_id
+         JOIN signing_participant_turns turn ON p.id = turn.id
+         LEFT JOIN signing_otp_challenges challenge ON challenge.participant_id = p.id
+         WHERE e.id = $1 AND p.token_sha = $2 AND e.status = 'open' AND e.expires_at > clock_timestamp()
+           AND p.decision IS NULL AND turn.unblocked",
+        &[&id, &hash],
+    ).await?.ok_or_else(Failure::missing)?;
+    let email_mode = mail::Mode::stored(row.get(4), row.get(5));
+    if !row.get::<_, bool>(3) || !email_mode.enabled() {
+        return Err(Failure::new(StatusCode::FORBIDDEN, "delegation_not_allowed"));
+    }
+    let participant: &str = row.get(0);
+    if !cloud_access::proof_matches(&app, participant, row.get(6), proof.as_deref()) {
+        return Err(Failure::new(StatusCode::FORBIDDEN, "access_challenge_required"));
+    }
+    email_mode.check(&input.email).map_err(Failure::bad)?;
+    let current: &str = row.get(1);
+    if current.eq_ignore_ascii_case(&input.email) {
+        return Err(Failure::bad("delegation_same_recipient"));
+    }
+    change_recipient(&tx, &app.link_secret, participant, &input.email).await?;
+    requeue_invitation(&tx, participant).await?;
+    let role: &str = row.get(2);
+    database::cloud_event(&tx, id, "delegated", &json!({
+        "participantId": participant, "role": role, "previousEmail": current, "email": input.email,
+    })).await?;
+    tx.commit().await?;
+    Ok(Json(json!({"status": "delegated"})))
 }
 
 pub async fn remind(
@@ -885,7 +1033,8 @@ pub async fn remind(
     }
     let row = tx.query_opt(
         "SELECT p.id FROM signing_participants p JOIN signing_participant_turns turn ON turn.id = p.id
-         WHERE p.envelope_id = $1 AND p.signing_role = $2 AND p.decision IS NULL AND turn.unblocked",
+         WHERE p.envelope_id = $1 AND p.signing_role = $2 AND p.decision IS NULL AND turn.unblocked
+           AND p.participant_kind <> 'cc'",
         &[&id, &role],
     ).await?.ok_or_else(Failure::missing)?;
     let participant: &str = row.get(0);
@@ -896,6 +1045,12 @@ pub async fn remind(
     ).await?;
     if recent.is_none() {
         requeue_invitation(&tx, participant).await?;
+        tx.execute(
+            "UPDATE signing_notifications SET status = 'skipped' WHERE participant_id = $1
+             AND kind = 'reminder' AND status = 'queued'",
+            &[&participant],
+        )
+        .await?;
         database::cloud_event(
             &tx,
             &id,

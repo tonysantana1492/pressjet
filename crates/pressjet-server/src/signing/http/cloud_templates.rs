@@ -8,7 +8,10 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use super::super::App;
-use super::cloud::{Document, Kind, RecipientAuth, identifier, lock_intent};
+use super::cloud::{
+    Document, Kind, RecipientAuth, identifier, lock_intent, omit_false, valid_delegation,
+    valid_routes, validate_reminder,
+};
 use super::{Failure, Result, project, read_body};
 
 #[derive(Deserialize, Serialize)]
@@ -16,9 +19,12 @@ use super::{Failure, Result, project, read_body};
 pub(super) struct Role {
     pub role: String,
     pub kind: Kind,
+    #[serde(default)]
     pub stage: i32,
     #[serde(default, skip_serializing_if = "is_link")]
     pub auth: RecipientAuth,
+    #[serde(default, rename = "delegationAllowed", skip_serializing_if = "omit_false")]
+    pub delegation_allowed: bool,
 }
 
 fn is_link(auth: &RecipientAuth) -> bool {
@@ -33,6 +39,8 @@ pub(super) struct Definition {
     pub roles: Vec<Role>,
     #[serde(default)]
     pub additional_documents: Vec<Document>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reminder_after_minutes: Option<i32>,
 }
 
 pub async fn publish(
@@ -42,14 +50,17 @@ pub async fn publish(
 ) -> Result<(StatusCode, Json<Value>)> {
     let sender = project(&app, request.headers()).await?;
     let (_, definition): (_, Definition) = read_body(&app, request).await?;
+    validate_reminder(definition.reminder_after_minutes)?;
     let mut roles = HashSet::new();
-    let stages: HashSet<_> = definition.roles.iter().map(|role| role.stage).collect();
     if !identifier(&key)
         || !(1..=32).contains(&definition.roles.len())
         || definition.additional_documents.len() > 15
         || definition.roles.iter().any(|role| !identifier(&role.role) || !roles.insert(&role.role))
-        || !definition.roles.iter().any(|role| role.kind == Kind::Signer)
-        || !(1..=stages.len() as i32).all(|stage| stages.contains(&stage))
+        || !valid_routes(definition.roles.iter().map(|role| (role.kind, role.stage)))
+        || definition
+            .roles
+            .iter()
+            .any(|role| !valid_delegation(role.kind, role.auth, role.delegation_allowed))
     {
         return Err(Failure::bad("invalid_envelope_template"));
     }
