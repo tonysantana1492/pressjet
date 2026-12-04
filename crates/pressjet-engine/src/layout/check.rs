@@ -357,24 +357,35 @@ fn keywords(key: &str) -> Option<&'static [&'static str]> {
 /// The first reading: everything the format does not have, found without stopping at the first.
 struct Lint<'a> {
     report: &'a mut Report,
-    path: Vec<String>,
+    /// The index in `children` at each level of the node being read.
+    path: Vec<usize>,
     /// Whether the document asks for PDF/UA-1, whose requirements are checked as it is read.
     accessible: Option<&'static str>,
 }
 
 impl Lint<'_> {
     fn at(&self, suffix: &str) -> String {
-        let pointer: String = self.path.iter().map(|segment| format!("/{segment}")).collect();
+        let mut pointer = String::new();
 
-        format!("{pointer}{suffix}")
+        for index in &self.path {
+            pointer.push_str("/children/");
+            pointer.push_str(&index.to_string());
+        }
+        pointer.push_str(suffix);
+
+        pointer
+    }
+
+    /// Where style property `key` of the node being read is. Built only for a finding.
+    fn style_place(&self, key: &str) -> String {
+        self.at(&format!("/properties/style/{}", pointer_segment(key)))
     }
 
     fn style(&mut self, style: &Map<String, Value>) {
         for (key, value) in style {
-            let place = self.at(&format!("/properties/style/{}", pointer_segment(key)));
-
             if !STYLE_KEYS.contains(&key.as_str()) {
                 let message = format!("unknown style property \"{}\"", shown(key));
+                let place = self.style_place(key);
 
                 self.report.refuse(&place, message, style_advice(key));
 
@@ -394,6 +405,8 @@ impl Lint<'_> {
             };
 
             if let Some(fix) = ignored {
+                let place = self.style_place(key);
+
                 self.report.add(Finding {
                     code: "ignored_value",
                     severity: Severity::Warning,
@@ -545,7 +558,7 @@ impl Lint<'_> {
         }
 
         for (index, child) in children.iter().enumerate() {
-            self.path.push(format!("children/{index}"));
+            self.path.push(index);
 
             match (child.is_string(), kind) {
                 (true, Some("text")) => {}
