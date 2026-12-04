@@ -132,7 +132,9 @@ def verify(workspace, modern):
 
 
 with TemporaryDirectory() as temp:
-    folder = Path(temp)
+    # On macOS the temporary folder is reached through the /var -> /private/var link; the server
+    # reports resolved paths.
+    folder = Path(temp).resolve()
     shutil.copytree(ROOT / "docs/agents/examples", folder / "input")
     shutil.copyfile(ROOT / "spec/fixtures/defects.document.json", folder / "defects.json")
     (folder / "link").symlink_to(ROOT / "spec/fixtures/invoice.document.json")
