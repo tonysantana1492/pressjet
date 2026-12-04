@@ -1,7 +1,7 @@
 // Home page: benchmark chart, agent study, and the in-browser render playground.
 // Every figure comes from the published data files in this folder.
 import { singleSelection, tabGroup } from "./common.js";
-import { renderOnDevice, batchHtml, pagesPerSecondFraction } from "./render.js";
+import { renderOnDevice } from "./render.js";
 import { createEditor } from "./editor.js";
 import { barRows, fmt, parseCsv, readAsset } from "./bench.js";
 
@@ -31,12 +31,36 @@ async function benchmarks() {
     $("#chart-title").textContent = title;
     $("#chart-sub").textContent = sub;
     $("#scale-controls").hidden = !scale;
-    if (!scale) return barRows($("#bars"), at(500), key, unit, metric === "ram");
+    if (!scale) {
+      barRows($("#bars"), at(500), key, unit, metric === "ram");
+      return annotate(at(500), key);
+    }
     const data = at(size);
     barRows($("#bars"), data, key, unit, false, longest);
     const of = (id) => data.find((row) => row.engine === id).median_latency_ms;
     const items = size === 1 ? "1 item" : size + " items";
     $("#scale-insight").innerHTML = `With ${items}, PressJet JSON takes <b>${ms(of("pressjet"))}</b>. ${size === 1 ? `Gotenberg already takes ${ms(of("gotenberg"))} for a one-line invoice.` : `Gotenberg takes ${ms(of("gotenberg"))}, about the same as for a single item.`}`;
+  };
+  // A dimension line from PressJet's bar to Gotenberg's, and a hand-written "that's us".
+  const annotate = (data, key) => {
+    const list = $("#bars");
+    const max = Math.max(...data.map((row) => row[key]));
+    const ours = data.find((row) => row.engine === "pressjet")[key];
+    const theirs = data.find((row) => row.engine === "gotenberg")[key];
+    const row = document.createElement("li");
+    row.className = "dim-row";
+    row.setAttribute("aria-hidden", "true");
+    row.innerHTML = `<span></span><span><i class="pj-dim" style="left:${(ours / max) * 100}%;width:${((theirs - ours) / max) * 100}%">${fmt(theirs / ours, 1)}×</i></span><span></span>`;
+    list.prepend(row);
+    const track = list.querySelector(".fill.pj")?.parentElement;
+    if (track) {
+      const note = document.createElement("span");
+      note.className = "pj-ink us";
+      note.setAttribute("aria-hidden", "true");
+      note.style.setProperty("--w", Math.max(1.5, (ours / max) * 100) + "%");
+      note.textContent = "← that's us";
+      track.append(note);
+    }
   };
   tabs.hidden = false;
   singleSelection(tabs, (button) => {
@@ -47,6 +71,7 @@ async function benchmarks() {
     size = Number(button.dataset.size);
     show();
   }, { initialize: false });
+  show();
 }
 
 // ---------------------------------------------------------------- Gauge
@@ -119,7 +144,7 @@ function playAgentRace(race) {
   const controls = $("#race-controls");
   const pause = $("#race-pause");
   const motion = matchMedia("(prefers-reduced-motion: reduce)");
-  const sessions = new Map([...race.querySelectorAll(".term")].map((terminal) => [terminal, {
+  const sessions = new Map([...race.querySelectorAll(".race-term")].map((terminal) => [terminal, {
     visible: false,
     animations: [],
   }]));
@@ -201,78 +226,73 @@ function agents() {
   const tabs = $("#agent-tabs");
   if (!tabs) return;
   let agent = "claude";
-  let measure = "out";
   const restart = playAgentRace($("#race"));
-  const renderTasks = () => {
-    const column = { in: 1, out: 2, time: 3 }[measure];
-    $("#task-bars").innerHTML = agentStudy[agent].tasks
-      .map((task) => `<div class="task"><b>${task[0]}</b><span class="alone"></span><span class="lbl">alone</span><span class="with" style="width:${100 - task[column]}%"></span><span class="delta">−${task[column]}%</span></div>`)
-      .join("");
-  };
   const renderAgent = () => {
     const study = agentStudy[agent];
-    const set = (key, value) => (document.querySelector(`[data-k="${key}"]`).textContent = value);
+    const set = (key, value) => {
+      const node = document.querySelector(`[data-k="${key}"]`);
+      if (node) node.textContent = value;
+    };
     set("base-tokens", study.base[0].toLocaleString("en-US"));
     set("base-time", study.base[1] + " s");
     set("pj-tokens", study.pj[0].toLocaleString("en-US"));
     set("pj-time", study.pj[1] + " s");
-    document.querySelector('[data-k="pj-tokens-bar"]').style.width = Math.round((study.pj[0] / study.base[0]) * 100) + "%";
-    document.querySelector('[data-k="pj-time-bar"]').style.width = Math.round((study.pj[1] / study.base[1]) * 100) + "%";
-    $("#agent-stats").innerHTML = study.stats
-      .map(([label, big, detail]) => `<div class="stat"><span class="label">${label}</span><span class="big">${big}</span><span class="detail">${detail}</span></div>`)
+    set("pj-tokens-d", study.stats[0][1]);
+    set("pj-time-d", study.stats[1][1]);
+    const [, passed, note] = study.stats[3];
+    const alone = note.match(/^Default workflow: (.+)$/);
+    set("passing", `Every PressJet PDF passed its checks (${passed}).` + (alone ? ` The agent alone passed ${alone[1]}.` : ""));
+    $("#task-bars").innerHTML = study.tasks
+      .map((task) => `<b>${task[0]}</b><span class="rail"><i style="width:${100 - task[2]}%"></i></span><span class="d">−${task[2]}%</span>`)
       .join("");
-    renderTasks();
     restart?.();
   };
   singleSelection(tabs, (button) => {
     agent = button.dataset.agent;
     renderAgent();
   }, { initialize: false });
-  singleSelection($("#task-tabs"), (button) => {
-    measure = button.dataset.task;
-    renderTasks();
-  }, { initialize: false });
 }
 
 // ---------------------------------------------------------------- Playground
+// Pull a proof: render the visitor's invoice once, show the PDF and the engine's notes.
+const countPages = (pdf) => {
+  const text = new TextDecoder("latin1").decode(pdf);
+  return (text.match(/\/Type\s*\/Page(?![s\w])/g) ?? []).length || 1;
+};
+const escapeHtml = (text) =>
+  String(text).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+
 async function playground() {
   const renderButton = $("#render");
   if (!renderButton) return;
-  const [examples, invoices, http] = await Promise.all([
-    readAsset("examples.json"),
-    readAsset("invoices.json"),
-    readAsset("invoice-batch-http.json"),
-  ]);
+  const [examples, invoices] = await Promise.all([readAsset("examples.json"), readAsset("invoices.json")]);
   const invoice = examples.find((example) => example.kind === "invoice");
   $("#html-source").value = invoices.html.body.html;
   $("#json-source").value = JSON.stringify(invoice.input, null, 2);
   for (const [id, language] of [["#html-source", "html"], ["#json-source", "json"]]) {
     createEditor($(id), { language }).catch((error) => console.warn(error));
   }
-  // The browser engine caps a document at 25,000 nodes: 200 HTML copies exceed it, JSON fits.
-  const limitBatch = (mode) => {
-    const big = document.querySelector('#batch [data-pages="200"]');
-    const htmlSource = mode !== "json";
-    big.disabled = htmlSource;
-    $("#batch-note").hidden = !htmlSource;
-    if (htmlSource && big.getAttribute("aria-checked") === "true") document.querySelector('#batch [data-pages="20"]').click();
-  };
-  const source = tabGroup(document.querySelector('[data-tabs="source"]'), (mode) => limitBatch(mode));
+  const source = tabGroup(document.querySelector('[data-tabs="source"]'));
 
   let uploaded = null;
   const file = $("#file");
   const drop = $("#drop");
+  const status = $("#caption");
+  const showFile = (picked) => {
+    $("#file-name").textContent = picked.name;
+    $("#file-size").textContent = (picked.size / 1024).toFixed(1) + " KB · loaded";
+    $("#file-ready").hidden = false;
+    $("#file-empty").hidden = true;
+  };
   const accept = async (picked) => {
     if (!picked) return;
     if (picked.size > 2 * 1024 * 1024) {
-      $("#caption").textContent = "That file is over 2 MB. Try a smaller invoice.";
+      status.textContent = "That file is over 2 MB. Try a smaller invoice.";
       return;
     }
     uploaded = { name: picked.name, html: await picked.text() };
-    $("#file-name").textContent = picked.name;
-    $("#file-size").textContent = (picked.size / 1024).toFixed(1) + " KB · HTML";
-    drop.hidden = true;
-    $("#file-ready").hidden = false;
+    showFile(picked);
+    status.textContent = "Loaded. Press Pull the proof.";
   };
   file.addEventListener("change", () => accept(file.files[0]));
   drop.addEventListener("dragover", (event) => {
@@ -285,100 +305,100 @@ async function playground() {
     drop.classList.remove("over");
     accept(event.dataTransfer.files[0]);
   });
-  $("#file-change").addEventListener("click", () => {
-    uploaded = null;
+  $("#file-change").addEventListener("click", (event) => {
+    event.preventDefault();
     file.value = "";
-    drop.hidden = false;
-    $("#file-ready").hidden = true;
     file.click();
   });
-
-  let pages = 20;
-  singleSelection($("#batch"), (button) => {
-    pages = Number(button.dataset.pages);
+  $("#use-sample").addEventListener("click", () => {
+    uploaded = null;
+    file.value = "";
+    $("#file-ready").hidden = true;
+    $("#file-empty").hidden = false;
+    pull("sample");
   });
 
-  const ticks = $("#ticks");
-  const needle = $("#needle");
-  const setGauge = (fraction) => {
-    drawTicks(ticks, fraction, false);
-    needle.style.transform = `rotate(${-90 + fraction * 180}deg)`;
+  const notes = $("#proof-notes");
+  const arrow = '<svg width="48" height="34" viewBox="0 0 48 34" fill="none" stroke="#1f4fc9" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:none"><path d="M46 26C32 28 16 22 6 9"/><path d="M4 20L5 8l12 0"/></svg>';
+  const showNotes = (diagnostics) => {
+    const list = (diagnostics ?? []).filter((item) => item && (item.message || item.code));
+    if (!list.length) {
+      notes.innerHTML = `<div class="note">${arrow}<div><span class="pj-ink clean" style="color:#1f7a4d">all clear ✓</span><span>PressJet read every part of this file.</span></div></div>`;
+      return 0;
+    }
+    notes.innerHTML = list
+      .slice(0, 4)
+      .map((item) => {
+        const title = String(item.code ?? "note").replace(/_/g, " ") + "?";
+        const sentence = (text) => {
+          const trimmed = String(text ?? "").trim();
+          if (!trimmed) return "";
+          const capital = trimmed[0].toUpperCase() + trimmed.slice(1);
+          return /[.!?]$/.test(capital) ? capital : capital + ".";
+        };
+        const text = [sentence(item.message), sentence(item.fix)].filter(Boolean).join(" ");
+        return `<div class="note">${arrow}<div><span class="pj-ink">${escapeHtml(title)}</span><span>${escapeHtml(text)}</span></div></div>`;
+      })
+      .join("");
+    return list.length;
   };
-  setGauge(0);
 
+  let proofs = 0;
   let lastUrl;
-  renderButton.addEventListener("click", async () => {
+  const pull = async (mode = source.value) => {
     const label = renderButton.querySelector("span");
-    const renderPages = pages;
     renderButton.disabled = true;
-    label.textContent = "Rendering…";
-    $("#clock-state").textContent = "RENDERING";
-    $("#vs").hidden = true;
-    $("#result-actions").hidden = true;
-    $("#progress").hidden = false;
-    const bar = $("#progress i");
-    bar.style.width = "0";
-    $("#caption").textContent = `Rendering ${renderPages} pages in your browser…`;
-    const started = performance.now();
-    let sweep = 0;
-    const timer = setInterval(() => {
-      sweep = Math.min(0.9, sweep + 0.04);
-      setGauge(sweep);
-      bar.style.width = sweep * 100 + "%";
-      $("#readout").textContent = (performance.now() - started).toFixed(1);
-    }, 60);
+    label.textContent = "Pulling…";
+    status.textContent = "Rendering in your browser…";
     try {
       let request;
-      const mode = source.value;
-      if (mode === "json") {
-        const input = JSON.parse($("#json-source").value);
-        request = { invoiceBatch: { pages: renderPages, sample: { ...invoice, input }, logo: await readAsset("invoice-batch-mark.json") } };
-      } else {
-        const html = mode === "upload" ? uploaded?.html ?? invoices.html.body.html : $("#html-source").value;
-        request = { html: batchHtml(html, renderPages) };
-      }
-      const { pdf, elapsed } = await renderOnDevice(request);
-      clearInterval(timer);
-      const fraction = pagesPerSecondFraction(renderPages, elapsed);
-      setGauge(fraction);
-      bar.style.width = "100%";
-      $("#readout").textContent = elapsed.toFixed(1);
-      $("#clock-state").textContent = "DONE";
-      const server = http.pages[String(renderPages)];
-      const ours = server["Pressjet JSON"].median_ms;
-      const theirs = server["Gotenberg HTML"].median_ms;
-      $("#caption").textContent = `${renderPages} pages rendered in your browser in ${fmt(elapsed, 1)} ms of engine time.`;
-      const max = Math.max(elapsed, ours, theirs);
-      $("#vs-you").style.width = Math.max(3, (elapsed / max) * 100) + "%";
-      $("#vs-pj").style.width = Math.max(3, (ours / max) * 100) + "%";
-      $("#vs-you-ms").textContent = fmt(elapsed, 1) + " ms";
-      $("#vs-pj-ms").textContent = fmt(ours, 1) + " ms";
-      $("#vs-them-ms").textContent = fmt(theirs, 1) + " ms";
-      $("#vs").hidden = false;
+      if (mode === "json") request = { invoiceBatch: { pages: 1, sample: { ...invoice, input: JSON.parse($("#json-source").value) }, logo: await readAsset("invoice-batch-mark.json") } };
+      else if (mode === "html") request = { html: $("#html-source").value };
+      else if (mode === "upload" && uploaded) request = { html: uploaded.html };
+      else request = { html: invoices.html.body.html };
+      const { pdf, elapsed, diagnostics } = await renderOnDevice(request);
+      const pages = countPages(pdf);
       if (lastUrl) URL.revokeObjectURL(lastUrl);
       lastUrl = URL.createObjectURL(new Blob([pdf], { type: "application/pdf" }));
+      const frame = $("#proof-frame");
+      frame.src = lastUrl + "#toolbar=0&navpanes=0&view=FitH";
+      frame.hidden = false;
+      $("#proof-sample").hidden = true;
+      $("#proof-wait").hidden = true;
+      proofs += 1;
+      $("#proof-stamp-no").textContent = "PROOF NO. " + proofs;
+      $("#proof-stamp-ms").textContent = fmt(elapsed, 1) + " ms";
+      $("#proof-stamp").toggleAttribute("hidden", false);
+      const marks = showNotes(diagnostics);
+      $("#proof-facts").innerHTML = `<span><b>${pages}</b> page${pages === 1 ? "" : "s"}</span><span><b>${marks}</b> mark${marks === 1 ? "" : "s"}</span><span><b>0</b> bytes uploaded</span>`;
       $("#open-pdf").href = $("#download").href = lastUrl;
-      $("#download").download = "pressjet-batch-" + renderPages + ".pdf";
+      $("#download").download = (uploaded?.name?.replace(/\.html?$/i, "") || "invoice") + ".pdf";
       $("#result-actions").hidden = false;
-      label.textContent = "Render again";
+      status.textContent = `Made in ${fmt(elapsed, 1)} ms on your device.`;
+      label.textContent = "Pull another proof";
     } catch (error) {
-      clearInterval(timer);
-      setGauge(0);
-      $("#readout").textContent = "0.0";
-      $("#clock-state").textContent = "ERROR";
-      $("#caption").textContent =
-        error instanceof SyntaxError
-          ? "The JSON is not valid: " + error.message
-          : /node budget/.test(error.message)
-            ? `This HTML repeated ${renderPages} times has more elements than the browser build accepts. Try the 20-page batch, or JSON for 200 pages.`
-            : error.message;
-      label.textContent = "Render PDF";
+      // A render the engine refuses comes back as its diagnostics: show them as marks.
+      let refused;
+      try {
+        refused = JSON.parse(error.message);
+      } catch {}
+      if (Array.isArray(refused) && refused.length) {
+        const marks = showNotes(refused);
+        $("#proof-stamp").toggleAttribute("hidden", true);
+        $("#proof-frame").hidden = true;
+        $("#proof-sample").hidden = false;
+        $("#result-actions").hidden = true;
+        $("#proof-facts").innerHTML = `<span><b>0</b> pages</span><span><b>${marks}</b> mark${marks === 1 ? "" : "s"}</span><span><b>0</b> bytes uploaded</span>`;
+        status.textContent = `No proof yet: PressJet stopped on ${marks} problem${marks === 1 ? "" : "s"}. Fix ${marks === 1 ? "it" : "them"} and pull again.`;
+      } else {
+        status.textContent = error instanceof SyntaxError ? "The JSON is not valid: " + error.message : error.message;
+      }
+      label.textContent = "Pull the proof";
     } finally {
-      $("#progress").hidden = true;
       renderButton.disabled = false;
     }
-  });
-
+  };
+  renderButton.addEventListener("click", () => pull());
 }
 
 if ($("#metric-tabs")) {

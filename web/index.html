@@ -8,6 +8,8 @@
     <link rel="icon" href="pressjet-icon.svg" />
     <link rel="preload" href="assets/fonts/Geist-Variable.woff2" as="font" type="font/woff2" crossorigin />
     <link rel="stylesheet" href="assets/site.css" />
+    <link rel="stylesheet" href="assets/home.css" />
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Caveat:wght@500;600;700&amp;family=Permanent+Marker&amp;display=swap" />
     <link rel="canonical" href="https://pressjet.dev/" />
     <link rel="alternate" type="application/rss+xml" title="PressJet Blog" href="blog/feed.xml" />
     <meta name="robots" content="index, follow, max-image-preview:large" />
@@ -89,90 +91,122 @@
     </header>
     <!-- /site-header -->
 
-    <main id="main">
-      <section class="wrap hero" id="top">
-        <div class="hero-copy">
-          <span class="eyebrow">Self-hosted PDF engine · public beta</span>
-          <h1 class="display">Generate PDFs from <em>JSON and HTML</em>, <span class="underline">fast</span><span class="dot">.</span></h1>
-          <p class="lede">Generate invoices, contracts, labels and reports without running a headless browser. Deploy the API on your infrastructure or try the engine in your browser.</p>
-          <div class="row">
-            <a class="btn accent lg" href="get-started/">Get started <span aria-hidden="true">→</span></a>
-            <a class="btn lg" href="#playground"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M8 5.5v13a1 1 0 0 0 1.5.86l10.6-6.5a1 1 0 0 0 0-1.72L9.5 4.64A1 1 0 0 0 8 5.5z"/></svg>Try it with your invoice</a>
-            <a class="btn lg" href="#deploy">Deploy on Vercel</a>
+    <main id="main" class="home">
+      <section class="home-sec home-paper" id="top" aria-labelledby="hero-title">
+        <div class="home-wrap">
+          <div class="masthead">
+            <span style="letter-spacing: 0.08em">VOL. 1 · BETA 8</span>
+            <span aria-hidden="true" style="width: 1px; height: 16px; background: var(--ink)"></span>
+            <span class="news"><a href="docs/pdf-signatures/">PAdES signing up to B-LTA</a><span class="star" aria-hidden="true">✦</span><a href="docs/layout-report/">Inspection report</a><span class="star" aria-hidden="true">✦</span><a href="features/#watermarks">Overlay API</a><span class="star" aria-hidden="true">✦</span><a href="playground/">react-pdf in the browser</a></span>
+            <a class="log" href="https://github.com/tonysantana1492/pressjet/blob/main/CHANGELOG.md">Changelog →</a>
           </div>
-          <div class="checks">
-            <span><svg class="icon s22 tone-green" aria-hidden="true"><use href="assets/icons.svg#success" /></svg>No headless browser</span>
-            <span><svg class="icon s22 tone-green" aria-hidden="true"><use href="assets/icons.svg#success" /></svg>Runs on your servers</span>
-            <span><svg class="icon s22 tone-green" aria-hidden="true"><use href="assets/icons.svg#success" /></svg>Signing included</span>
+          <div class="home-hero">
+            <div class="home-hero-copy">
+              <span class="pj-eyebrow">Self-hosted PDF engine · public beta</span>
+              <h1 class="pj-h1" id="hero-title">Generate PDFs from <em>JSON and HTML</em>, <span class="pj-underline">fast</span><span class="pj-dot">.</span></h1>
+              <p class="pj-lede">Generate invoices, contracts, labels and reports without running a headless browser. Deploy the API on your infrastructure or try the engine in your browser.</p>
+              <div class="home-hero-cta">
+                <a class="pj-key" href="get-started/">Get started <span class="key-arrow" aria-hidden="true">→</span></a>
+                <a class="pj-btn" href="#playground">Try your invoice</a>
+                <a class="pj-btn" href="#deploy"><svg width="14" height="12" viewBox="0 0 24 21" aria-hidden="true"><path fill="currentColor" d="M12 0l12 21H0z" /></svg>Deploy on Vercel</a>
+              </div>
+              <div class="home-hero-checks">
+                <span><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#1f7a4d" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l5 5 9-10" /></svg>No headless browser</span>
+                <span><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#1f7a4d" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l5 5 9-10" /></svg>Runs on your servers</span>
+                <span><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#1f7a4d" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l5 5 9-10" /></svg>Signing included</span>
+              </div>
+            </div>
+            <figure class="drafting" aria-label="A freshly printed 17-page invoice on drafting paper, measured at A4">
+              <div style="position: absolute; left: 104px; top: 92px; width: 270px; height: 360px; background: #e9e5da; border: 1px solid var(--ink); transform: rotate(6deg)"></div>
+              <div style="position: absolute; left: 98px; top: 88px; width: 270px; height: 360px; background: #f5eacc; border: 1px solid var(--ink); transform: rotate(2.5deg)"></div>
+              <div style="position: absolute; left: 92px; top: 84px; width: 270px; height: 360px; transform: rotate(-2deg)">
+                <div class="pj-dim" style="position: absolute; left: 0; right: 0; top: -34px">210 mm</div>
+                <div class="pj-vdim" style="position: absolute; right: -34px; top: 0; bottom: 0"><span>297 mm</span></div>
+                <div style="position: absolute; inset: 0; background: #fff; border: 1.5px solid var(--ink); box-shadow: 10px 12px 0 rgba(21, 39, 34, 0.16); padding: 22px; box-sizing: border-box; display: flex; flex-direction: column; gap: 8px">
+                  <div style="display: flex; justify-content: space-between; align-items: center"><span style="width: 26px; height: 26px; border-radius: 6px; background: var(--accent)"></span><b style="font-size: 15px; letter-spacing: -0.02em">Invoice INV-1042</b></div>
+                  <i style="height: 5px; width: 50%; background: var(--mist); margin-top: 10px"></i><i style="height: 5px; width: 36%; background: var(--line)"></i>
+                  <i style="height: 12px; background: var(--deep); margin-top: 14px"></i>
+                  <i style="height: 6px; background: var(--line)"></i><i style="height: 6px; background: var(--line)"></i><i style="height: 6px; background: var(--line)"></i><i style="height: 6px; background: var(--line)"></i><i style="height: 6px; width: 80%; background: var(--line)"></i>
+                  <i style="height: 9px; width: 38%; background: var(--ink); align-self: flex-end; margin-top: 10px"></i>
+                  <span style="margin-top: auto; align-self: center; font: 400 11px var(--mono); color: var(--slate)">Page 1 of 17</span>
+                </div>
+              </div>
+              <svg role="img" aria-label="Stamp: 52.73 milliseconds" viewBox="0 0 180 180" style="position: absolute; right: 22px; bottom: 40px; width: 128px; height: 128px; transform: rotate(-10deg)">
+                <defs><path id="hero-ring" d="M90 90m-64 0a64 64 0 1 1 128 0a64 64 0 1 1 -128 0" /></defs>
+                <circle cx="90" cy="90" r="84" fill="#fbfaf5" />
+                <circle cx="90" cy="90" r="82" fill="none" stroke="#ff6038" stroke-width="4" />
+                <circle cx="90" cy="90" r="50" fill="none" stroke="#ff6038" stroke-width="2" />
+                <text fill="#ff6038" font-family="Geist Mono, monospace" font-size="14" font-weight="700" letter-spacing="3"><textPath href="#hero-ring">MEDIAN · HTTP · 500 ITEMS ✦ MEDIAN · HTTP ✦</textPath></text>
+                <text x="90" y="96" text-anchor="middle" fill="#ff6038" font-family="Arial, Helvetica, sans-serif" font-size="28" font-weight="700" letter-spacing="-1">52.73</text>
+                <text x="90" y="114" text-anchor="middle" fill="#ff6038" font-family="Geist Mono, monospace" font-size="11" letter-spacing="2">MS</text>
+              </svg>
+              <div style="position: absolute; left: 18px; bottom: 26px; display: flex; align-items: flex-end; gap: 4px; transform: rotate(-4deg)">
+                <span class="pj-ink" style="font-size: 30px">17 pages,<br />no browser</span>
+                <svg width="58" height="56" viewBox="0 0 58 56" fill="none" stroke="#1f4fc9" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 50C24 48 44 34 52 8" /><path d="M42 14l10-7 3 12" /></svg>
+              </div>
+            </figure>
           </div>
         </div>
-        <figure class="hero-art">
-          <svg viewBox="0 0 560 350" role="img" aria-label="PressJet folded P, formed by a stack of printed sheets">
-            <defs>
-              <pattern id="art-grid" width="22" height="22" patternUnits="userSpaceOnUse"><path d="M22 0H0V22" fill="none" stroke="#638071" stroke-width=".55" /></pattern>
-              <pattern id="art-dots" width="3.7" height="3.7" patternUnits="userSpaceOnUse"><circle cx="1.3" cy="1.3" r=".65" fill="#172822" /></pattern>
-              <path id="art-slab" fill-rule="evenodd" d="M0 14 48 0 72 17 72 46 25 60 25 75 0 83ZM25 29v13l25-7V22Z" />
-              <g id="art-cross" fill="none" stroke="#c0c8ab" stroke-width=".8"><path d="M-8 0H8M0-8V8" /><circle r="4.5" /></g>
-            </defs>
-            <rect width="560" height="350" fill="#203932" />
-            <rect width="560" height="350" fill="url(#art-grid)" />
-            <g fill="none" stroke="#829981" stroke-width=".7">
-              <circle cx="291" cy="179" r="141" stroke-dasharray="4 5" />
-              <ellipse cx="291" cy="191" rx="203" ry="93" transform="rotate(-16 291 191)" />
-              <path d="m97 262 337-98M109 185l333-97" stroke-dasharray="4 5" />
-            </g>
-            <g transform="translate(155 42) scale(3.02)">
-              <use href="#art-slab" x="9" y="8.5" fill="#14251e" />
-              <use href="#art-slab" x="8" y="7.5" fill="#f5eacc" stroke="#293e31" stroke-width=".55" />
-              <use href="#art-slab" x="6" y="6" fill="#b9c2a8" stroke="#293e31" stroke-width=".55" />
-              <use href="#art-slab" x="4.5" y="4.5" fill="#f5eacc" stroke="#293e31" stroke-width=".55" />
-              <use href="#art-slab" x="3" y="3" fill="#c1c6ae" stroke="#293e31" stroke-width=".55" />
-              <use href="#art-slab" x="1.5" y="1.5" fill="#fff4d6" stroke="#293e31" stroke-width=".55" />
-              <use href="#art-slab" fill="#ff6038" stroke="#293e31" stroke-width=".65" />
-              <path d="m0 14 25 15 25-7-25-15Z" fill="#ffdfaa" />
-              <path d="m0 14 25 15v46L0 83Z" fill="url(#art-dots)" opacity=".72" />
-              <path d="m25 42 25-7V22l22-5" stroke="#263c2e" stroke-width=".45" fill="none" />
-            </g>
-            <use href="#art-cross" x="33" y="51" />
-            <use href="#art-cross" x="527" y="306" />
-            <g transform="translate(20 317)"><rect width="10" height="10" fill="#ff6038" /><rect x="13" width="10" height="10" fill="#ffdfaa" /><rect x="26" width="10" height="10" fill="#a9b9a0" /></g>
-          </svg>
-          <div class="ejector" aria-hidden="true">
-            <div class="sheet-mini"><i class="ln head"></i><i class="ln"></i><i class="ln"></i><i class="ln w70"></i><i class="ln foot"></i></div>
-            <div class="sheet-mini"><i class="ln head"></i><i class="ln"></i><i class="ln"></i><i class="ln w70"></i><i class="ln foot"></i></div>
-            <div class="sheet-mini"><i class="ln head"></i><i class="ln"></i><i class="ln"></i><i class="ln w70"></i><i class="ln foot"></i></div>
+        <div class="tape" aria-label="Documents people make with PressJet">
+          <div>
+            <div class="tape-run">
+              <span class="a">Invoices</span><span class="s" aria-hidden="true">✦</span><span class="g">contracts</span><span class="s" aria-hidden="true">✦</span><span class="m">SHIPPING LABELS</span><span class="s" aria-hidden="true">✦</span><span class="p">Tickets</span><span class="s" aria-hidden="true">✦</span><span class="a">CERTIFICATES</span><span class="s" aria-hidden="true">✦</span><span class="g">statements</span><span class="s" aria-hidden="true">✦</span><span class="m">REPORTS</span><span class="s" aria-hidden="true">✦</span><span class="p">Forms</span><span class="s" aria-hidden="true">✦</span>
+              <span class="a" aria-hidden="true">Invoices</span><span class="s" aria-hidden="true">✦</span><span class="g" aria-hidden="true">contracts</span><span class="s" aria-hidden="true">✦</span><span class="m" aria-hidden="true">SHIPPING LABELS</span><span class="s" aria-hidden="true">✦</span><span class="p" aria-hidden="true">Tickets</span><span class="s" aria-hidden="true">✦</span><span class="a" aria-hidden="true">CERTIFICATES</span><span class="s" aria-hidden="true">✦</span><span class="g" aria-hidden="true">statements</span><span class="s" aria-hidden="true">✦</span><span class="m" aria-hidden="true">REPORTS</span><span class="s" aria-hidden="true">✦</span><span class="p" aria-hidden="true">Forms</span><span class="s" aria-hidden="true">✦</span>
+            </div>
           </div>
-        </figure>
+        </div>
       </section>
 
-      <div class="marquee" aria-label="Documents people make with PressJet">
-        <div class="run">
-          <span>Invoices</span><span>Contracts</span><span>Shipping labels</span><span>Tickets</span><span>Certificates</span><span>Statements</span><span>Reports</span><span>Forms</span>
-          <span aria-hidden="true">Invoices</span><span aria-hidden="true">Contracts</span><span aria-hidden="true">Shipping labels</span><span aria-hidden="true">Tickets</span><span aria-hidden="true">Certificates</span><span aria-hidden="true">Statements</span><span aria-hidden="true">Reports</span><span aria-hidden="true">Forms</span>
-        </div>
-      </div>
-
-      <section class="band-deep" id="benchmarks" aria-labelledby="bench-title">
-        <div class="wrap section stack" style="gap: 32px">
-          <div class="stack" style="gap: 12px; max-width: 720px">
-            <span class="kicker">Benchmarks · 7 renderers · same 500-item invoice</span>
-            <h2 class="h2" id="bench-title">Faster, lighter, <em>cheaper to run</em><span class="dot">.</span></h2>
+      <section class="home-sec home-deep pj-dark" id="benchmarks" aria-labelledby="bench-title">
+        <div class="ruler" aria-hidden="true"></div>
+        <div class="home-wrap" style="padding-top: 80px; padding-bottom: 96px; display: flex; flex-direction: column; gap: 32px">
+          <div style="display: flex; flex-direction: column; gap: 12px; max-width: 720px">
+            <span class="pj-kicker">Benchmarks · 7 renderers · same 500-item invoice</span>
+            <h2 class="pj-h2" id="bench-title">Faster, lighter, <em>cheaper to run</em><span class="pj-dot">.</span></h2>
           </div>
-          <div class="grid-stats">
-            <div class="stat"><span class="label">Time per invoice</span><span class="big">10.2×<small> faster</small></span><span class="detail">52.73 ms vs 536.87 ms in Gotenberg</span></div>
-            <div class="stat"><span class="label">CPU per invoice</span><span class="big">10.3×<small> less CPU</small></span><span class="detail">51.97 ms of CPU vs 534.96 ms in Gotenberg</span></div>
-            <div class="stat"><span class="label">Peak memory</span><span class="big">22×<small> less RAM</small></span><span class="detail">25.7 MiB vs 573.2 MiB in Gotenberg, 817.7 in Browserless</span></div>
+          <div class="bench-stats">
+            <article class="bench-stat">
+              <div class="hd"><span>TIME PER INVOICE</span><span>VS <img src="assets/logos/gotenberg.png" alt="" width="18" height="18" /> GOTENBERG</span></div>
+              <div class="big"><b>10.2×</b><em>faster</em></div>
+              <span class="line">Ten invoices out before Gotenberg finishes one.</span>
+              <div class="bench-vis">
+                <div class="vis-row"><span class="who pj"><img src="pressjet-icon.svg" alt="" width="16" height="16" />PressJet</span><span class="cells"><i class="cell on"></i><i class="cell on"></i><i class="cell on"></i><i class="cell on"></i><i class="cell on"></i><i class="cell on"></i><i class="cell on"></i><i class="cell on"></i><i class="cell on"></i><i class="cell on"></i></span></div>
+                <div class="vis-row"><span class="who"><img src="assets/logos/gotenberg.png" alt="" width="16" height="16" />Gotenberg</span><span class="cells"><i class="cell done"></i><i class="cell wait"></i><i class="cell wait"></i><i class="cell wait"></i><i class="cell wait"></i><i class="cell wait"></i><i class="cell wait"></i><i class="cell wait"></i><i class="cell wait"></i><i class="cell wait"></i></span></div>
+                <span class="note">in the same 536.87 ms</span>
+              </div>
+            </article>
+            <article class="bench-stat">
+              <div class="hd"><span>CPU PER INVOICE</span><span>VS <img src="assets/logos/gotenberg.png" alt="" width="18" height="18" /> GOTENBERG</span></div>
+              <div class="big"><b>10.3×</b><em>less CPU</em></div>
+              <span class="line">The core that ran one Gotenberg render now runs ten.</span>
+              <div class="bench-vis">
+                <div class="vis-row"><span class="who pj"><img src="pressjet-icon.svg" alt="" width="16" height="16" />PressJet</span><span class="cells"><i class="cell cpu on"></i></span></div>
+                <div class="vis-row"><span class="who"><img src="assets/logos/gotenberg.png" alt="" width="16" height="16" />Gotenberg</span><span class="cells"><i class="cell cpu hatch"></i><i class="cell cpu hatch"></i><i class="cell cpu hatch"></i><i class="cell cpu hatch"></i><i class="cell cpu hatch"></i><i class="cell cpu hatch"></i><i class="cell cpu hatch"></i><i class="cell cpu hatch"></i><i class="cell cpu hatch"></i><i class="cell cpu hatch"></i></span></div>
+                <span class="note">CPU per invoice · 51.97 ms vs 534.96 ms</span>
+              </div>
+            </article>
+            <article class="bench-stat">
+              <div class="hd"><span>PEAK MEMORY</span><span>VS <img src="assets/logos/gotenberg.png" alt="" width="18" height="18" /> GOTENBERG</span></div>
+              <div class="big"><b>22×</b><em>less RAM</em></div>
+              <span class="line">Twenty-two PressJet workers fit in one Gotenberg's memory.</span>
+              <div class="bench-vis" style="flex-direction: row; align-items: flex-end; gap: 16px">
+                <span style="position: relative; width: 112px; height: 112px; flex: none; box-sizing: border-box; border: 1.5px solid var(--ink); background: repeating-linear-gradient(135deg, rgba(21, 39, 34, 0.35) 0 1.5px, transparent 1.5px 6px)"><i style="position: absolute; left: -1.5px; bottom: -1.5px; width: 24px; height: 24px; background: var(--accent); border: 1.5px solid var(--ink); box-sizing: border-box"></i></span>
+                <span style="display: flex; flex-direction: column; gap: 8px"><span><b>PressJet</b> 25.7 MiB</span><span class="note" style="font-family: var(--sans); font-size: 13px">Gotenberg 573.2 MiB</span><span class="note" style="font-family: var(--sans); font-size: 13px">Browserless 817.7 MiB</span></span>
+              </div>
+            </article>
           </div>
-          <div class="chart-card">
-            <div class="metric-tabs" role="radiogroup" aria-label="Metric" id="metric-tabs" hidden>
-              <button type="button" role="radio" aria-checked="true" data-metric="time"><svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><span>Speed<small>per invoice</small></span></button>
-              <button type="button" role="radio" aria-checked="false" data-metric="cpu"><svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="5" width="14" height="14" rx="2"/><rect x="9" y="9" width="6" height="6" rx="1"/><path d="M9 2v3M15 2v3M9 19v3M15 19v3M2 9h3M2 15h3M19 9h3M19 15h3"/></svg><span>CPU<small>processor use</small></span></button>
-              <button type="button" role="radio" aria-checked="false" data-metric="ram"><svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="6" width="18" height="11" rx="2"/><path d="M7 10v3M11 10v3M15 10v3M7 17v3M12 17v3M17 17v3"/></svg><span>Memory<small>peak RAM</small></span></button>
-              <button type="button" role="radio" aria-checked="false" data-metric="scale"><svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 17l6-6 4 4 8-8"/><path d="M15 7h6v6"/></svg><span>Scaling<small>as size grows</small></span></button>
-            </div>
-            <div class="stack" style="gap: 4px">
-              <b class="title" id="chart-title">Median time per invoice</b>
-              <span class="small" id="chart-sub">HTTP round trip with PDF download · lower is better</span>
+          <div class="bench-sheet chart-card">
+            <div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-end; gap: 16px">
+              <div style="display: flex; flex-direction: column; gap: 4px">
+                <b class="title" id="chart-title" style="font-size: 20px">Median time per invoice</b>
+                <span id="chart-sub" style="font-size: 14px; color: var(--muted)">HTTP round trip with PDF download · lower is better</span>
+              </div>
+              <div class="metric-tabs" role="radiogroup" aria-label="Metric" id="metric-tabs" hidden>
+                <button type="button" role="radio" aria-checked="true" data-metric="time">Speed</button>
+                <button type="button" role="radio" aria-checked="false" data-metric="cpu">CPU</button>
+                <button type="button" role="radio" aria-checked="false" data-metric="ram">Memory</button>
+                <button type="button" role="radio" aria-checked="false" data-metric="scale">Scaling</button>
+              </div>
             </div>
             <div class="scale-bar" id="scale-controls" hidden>
               <div class="seg dark" role="radiogroup" aria-label="Invoice size" id="scale-sizes">
@@ -192,400 +226,827 @@
               <li data-engine="weasyprint" title="WeasyPrint: 2,419.25 ms"><span class="who"><span class="logo"><img src="assets/logos/weasyprint.svg" alt="" /></span>WeasyPrint</span><span class="track"><i class="fill" style="width: 95.82%"></i></span><span class="val">2,419.25 ms</span></li>
               <li data-engine="react-pdf" title="react-pdf: 2,524.93 ms"><span class="who"><span class="logo"><img src="assets/logos/react-pdf.png" alt="" /></span>react-pdf</span><span class="track"><i class="fill" style="width: 100%"></i></span><span class="val">2,524.93 ms</span></li>
             </ol>
-
             <div class="chart-foot">
-              <span>Medians of 21 HTTP requests per engine, one logical CPU, 1 GiB limit, same invoice data. Hover a bar for its value.</span>
-              <a href="benchmarks/">Method, raw data and table view →</a>
+              <span>Medians of 21 HTTP requests per engine, one logical CPU, 1 GiB limit, same invoice data.</span>
+              <span style="display: flex; align-items: center; gap: 10px"><span class="pj-ink" style="font-size: 24px; color: #1f4fc9; transform: rotate(-3deg)">raw data's public</span><a href="benchmarks/">Method, raw data and table view →</a></span>
             </div>
           </div>
         </div>
       </section>
 
-      <section class="wrap section stack" style="gap: 32px; padding-bottom: 24px" aria-labelledby="how-title">
-        <div class="stack" style="gap: 8px; align-items: center; text-align: center">
-          <span class="kicker">How it works</span>
-          <h2 class="h2" id="how-title">Your data in. <em>A finished PDF</em> out.</h2>
-        </div>
-        <ol class="timeline">
-          <li><span class="node">1</span><div class="step"><span class="stamp">t = 0</span><b>Your app sends data or HTML</b><p>An order, a customer record, or the page you already print.</p><span class="tag">JSON · HTML</span></div></li>
-          <li><span class="node">2</span><div class="step dark"><span class="stamp" style="color: var(--sage)">in memory</span><b>PressJet lays it out</b><p>Pages, fonts, tables, page numbers and barcodes. No browser starts.</p><span class="tag">Rust engine</span></div></li>
-          <li><span class="node">3</span><div class="step"><span class="stamp hot">t = 52.73 ms</span><b>The PDF is ready</b><p>A 17-page, 500-item invoice, median over HTTP. Download, store or email it.</p><span class="tag">PDF · PDF/A · PDF/UA</span></div></li>
-          <li><span class="node">4</span><div class="step"><span class="stamp">when you need it</span><b>Signed and sealed</b><p>Signers get a link, sign on their phone, everyone gets the sealed copy.</p><span class="tag">Optional</span></div></li>
-        </ol>
-      </section>
-
-      <section class="wrap section stack" style="gap: 28px" id="build" aria-labelledby="build-title">
-        <div class="split">
-          <h2 class="h2" id="build-title">What will you <em>build</em>?</h2>
-          <p class="muted" style="margin: 0; max-width: 360px">Not sure yet? Here is what teams make with PressJet. Each card opens a working example.</p>
-        </div>
-        <div class="grid-cards">
-          <a class="card" href="playground/?example=invoice">
-            <div class="art stacking" aria-hidden="true">
-              <div class="page-mini"><i class="ln head"></i><i class="ln"></i><i class="ln"></i><i class="ln w70"></i><i class="ln foot"></i></div>
-              <div class="page-mini"><i class="ln head"></i><i class="ln"></i><i class="ln"></i><i class="ln w70"></i><i class="ln foot"></i></div>
-              <div class="page-mini"><i class="ln head"></i><i class="ln"></i><i class="ln"></i><i class="ln w70"></i><i class="ln foot"></i></div>
-            </div>
-            <div class="body"><b class="title">Invoices by the thousand</b><span class="muted">Totals, page breaks and repeating headers from your billing data.</span></div>
-          </a>
-          <a class="card" href="signing/">
-            <div class="art" aria-hidden="true">
-              <div class="page-mini" style="width: 200px; height: 130px; padding: 12px">
-                <i class="ln head" style="width: 40%; height: 5px"></i><i class="ln"></i><i class="ln"></i><i class="ln w60"></i>
-                <svg width="150" height="50" viewBox="0 0 250 90" style="margin-top: auto"><path class="ink-path" d="M10 60c20-40 30-48 34-30s-10 40 6 30 18-44 30-30 2 30 14 24 16-30 26-20 0 24 14 18 20-26 34-18 10 16 24 10 22-16 40-14" fill="none" stroke="#152722" stroke-width="4" stroke-linecap="round" /></svg>
-                <span class="pop" style="position: absolute; right: -14px; top: -14px; width: 36px; height: 36px; border-radius: 50%; background: var(--ok); display: flex; align-items: center; justify-content: center"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#fffefa" stroke-width="3"><path d="M5 12.5l4.5 4.5L19 7.5" /></svg></span>
-              </div>
-            </div>
-            <div class="body"><b class="title">Contracts that get signed</b><span class="muted">Generate the agreement and collect signatures in the same service.</span></div>
-          </a>
-          <a class="card" href="features/#barcodes">
-            <div class="art">
-              <div class="codes">
-                <figure><img src="assets/barcodes/qr.svg" alt="QR code" width="46" height="46" /><figcaption>QR</figcaption></figure>
-                <figure><img src="assets/barcodes/pdf417.svg" alt="PDF417 code" width="138" height="46" /><figcaption>PDF417</figcaption></figure>
-                <figure><img src="assets/barcodes/datamatrix.svg" alt="Data Matrix code" width="46" height="46" /><figcaption>Data Matrix</figcaption></figure>
-                <figure><img src="assets/barcodes/code128.svg" alt="Code 128 barcode" width="138" height="46" /><figcaption>Code 128</figcaption></figure>
-              </div>
-            </div>
-            <div class="body"><b class="title">Labels, tickets and barcodes</b><span class="muted">QR, PDF417, Data Matrix and Code 128, drawn by PressJet as sharp vectors. The four above came straight from the engine.</span></div>
-          </a>
-          <a class="card" href="playground/?example=invoice&amp;input=html">
-            <div class="art" aria-hidden="true" style="gap: 14px">
-              <div class="page-mini" style="width: 110px; height: 140px; gap: 4px"><i class="ln"></i><i class="ln w80"></i><i class="ln"></i><i class="ln w60"></i><i class="ln"></i></div>
-              <svg width="40" height="20" viewBox="0 0 40 20"><path d="M2 10h32M28 4l6 6-6 6" fill="none" stroke="#ff6038" stroke-width="2.4" /></svg>
-              <div class="page-mini" style="width: 110px; height: 140px; gap: 4px"><i class="ln head" style="width: 50%; height: 5px"></i><i class="ln"></i><i class="ln w80"></i><i class="ln"></i><span style="margin-top: auto; font: 400 9px/1 var(--mono); color: var(--accent-ink)">@page · counter</span></div>
-            </div>
-            <div class="body"><b class="title">Print the HTML you already have</b><span class="muted">Move off wkhtmltopdf or Puppeteer without rewriting templates.</span></div>
-          </a>
-          <a class="card" href="docs/document-format/#fillable-fields">
-            <div class="art" aria-hidden="true">
-              <div class="page-mini" style="width: 220px; height: 130px; padding: 12px; gap: 8px">
-                <div class="row" style="gap: 8px; flex-wrap: nowrap"><span class="tag" style="font: 600 10px/1 var(--mono); padding: 3px 6px; border-radius: 4px; background: #e5eefb; color: #1d4f91">Name</span><span style="flex: 1; height: 22px; border-radius: 4px; background: #f6f0fb"></span></div>
-                <div class="row" style="gap: 8px; flex-wrap: nowrap"><span class="tag" style="font: 600 10px/1 var(--mono); padding: 3px 6px; border-radius: 4px; background: #e5eefb; color: #1d4f91">Email</span><span style="flex: 1; height: 22px; border-radius: 4px; background: #f6f0fb"></span></div>
-                <div class="row" style="gap: 8px; flex-wrap: nowrap"><span style="width: 16px; height: 16px; border-radius: 3px; background: #f6f0fb"></span><i class="ln w60"></i></div>
-              </div>
-            </div>
-            <div class="body"><b class="title">Fillable forms</b><span class="muted">Text fields, checkboxes and signature boxes people can fill in any reader.</span></div>
-          </a>
-          <a class="card" href="playground/">
-            <div class="art" aria-hidden="true">
-              <div style="width: 240px; border-radius: 12px; background: var(--ink); padding: 10px; box-shadow: 0 8px 20px rgba(21, 39, 34, 0.2); display: flex; flex-direction: column; gap: 8px">
-                <div class="lights"><i style="background: #ff6038"></i><i style="background: #c48a00"></i><i style="background: #1f7a4d"></i></div>
-                <div style="display: flex; gap: 8px"><span style="flex: 1; height: 80px; border-radius: 4px; background: var(--deep-2)"></span><span style="flex: 1; height: 80px; border-radius: 4px; background: var(--surface)"></span></div>
-                <span style="font: 400 10px/1 var(--mono); color: var(--peach)">@pressjet/wasm · offline</span>
-              </div>
-            </div>
-            <div class="body"><b class="title">PDFs in the browser</b><span class="muted">The same engine in WebAssembly for live previews and offline exports.</span></div>
-          </a>
-        </div>
-      </section>
-
-      <section class="band-sand" id="see-it-work" aria-labelledby="work-title">
-        <div class="wrap section stack" style="gap: 28px">
-          <h2 class="h2" id="work-title">See it <em>work</em>.</h2>
-          <div class="grid-cards">
-            <a class="card pad stack" href="signing/">
-              <div class="demo" aria-hidden="true">
-                <div class="page-mini" style="width: 240px; height: auto; padding: 16px; gap: 6px; box-shadow: 0 10px 24px rgba(21, 39, 34, 0.12)">
-                  <span style="font-size: 11px; font-weight: 700; letter-spacing: 0.08em">SERVICE AGREEMENT</span>
-                  <i class="ln"></i><i class="ln"></i><i class="ln w70"></i>
-                  <div style="margin-top: 10px; height: 64px; border-radius: 6px; display: flex; align-items: center; justify-content: center; background: repeating-linear-gradient(135deg, rgba(21, 39, 34, 0.035) 0 8px, rgba(21, 39, 34, 0.07) 8px 16px)">
-                    <svg width="180" height="54" viewBox="0 0 250 90"><path class="ink-path" style="animation-duration: 4s" d="M10 60c20-40 30-48 34-30s-10 40 6 30 18-44 30-30 2 30 14 24 16-30 26-20 0 24 14 18 20-26 34-18 10 16 24 10 22-16 40-14" fill="none" stroke="#152722" stroke-width="3.5" stroke-linecap="round" /></svg>
-                  </div>
-                  <span class="pop tag ok" style="position: absolute; right: -16px; bottom: -14px; background: var(--ok); color: var(--surface); font-weight: 700; box-shadow: 0 6px 14px rgba(21, 39, 34, 0.2); animation-duration: 4s">Signed · sealed</span>
-                </div>
-              </div>
-              <b class="title" style="font-size: 22px">Signatures built in</b>
-              <span class="muted">Send the PDF you just made for signature. Signers open a link, review and sign in order, and the result is sealed with proof.</span>
-              <span class="card-action">Learn about signing →</span>
-            </a>
-            <a class="card pad stack" href="docs/guides/pdf-profiles/">
-              <div class="demo" aria-hidden="true">
-                <div class="page-mini" style="width: 180px; height: auto; padding: 14px; gap: 10px">
-                  <div class="outline-tag" style="--c: #2f6fd1"><span class="role">H1</span><span style="font-size: 12px; font-weight: 700">Invoice</span></div>
-                  <div class="outline-tag" style="--c: #7b4bb0; flex-direction: column; align-items: stretch; gap: 4px; animation-delay: 0.6s"><span class="role">P</span><i class="ln"></i><i class="ln w70"></i></div>
-                  <div class="outline-tag" style="--c: #1f7a4d; flex-direction: column; align-items: stretch; gap: 3px; animation-delay: 1.2s"><span class="role">Table</span><span style="height: 8px; background: var(--sand)"></span><span style="height: 8px; background: var(--paper)"></span></div>
-                </div>
-                <div style="width: 130px; padding: 10px 12px; border-radius: 14px; background: var(--ink); color: var(--cream); font-size: 12px; line-height: 1.4; animation: pj-tag 5s ease-out 1.8s infinite both">
-                  <svg class="icon s22" style="--f: #ff6038; --b: #5b4038"><use href="assets/icons.svg#accessibility" /></svg>
-                  <div>“Heading level 1, Invoice. Table, 3 rows.”</div>
-                </div>
-              </div>
-              <b class="title" style="font-size: 22px">PDFs with a reading order</b>
-              <span class="muted">Use tagged headings, paragraphs and tables for assistive technology. Choose and validate a PDF/UA or PDF/A profile for delivery.</span>
-              <span class="card-action">Choose a PDF profile →</span>
-            </a>
-            <a class="card pad stack" href="benchmarks/">
-              <div class="demo dark" aria-hidden="true">
-                <svg width="250" height="150" viewBox="0 0 320 180" class="demo-gauge"></svg>
-                <span>Gotenberg: 1,453.5 ms for the same batch</span>
-              </div>
-              <b class="title" style="font-size: 22px">Compare a 200-page batch</b>
-              <span class="muted">PressJet rendered this batch in a median 276.1 ms over HTTP. See the fixture, hardware and results on the benchmarks page.</span>
-              <span class="card-action">Compare benchmark results →</span>
-            </a>
+      <section class="home-sec home-paper" aria-labelledby="how-title">
+        <div class="perforated" aria-hidden="true"></div>
+        <div class="home-wrap" style="padding-top: 72px; padding-bottom: 96px; display: flex; flex-direction: column; gap: 44px">
+          <div style="display: flex; flex-direction: column; gap: 10px; align-items: center; text-align: center">
+            <span class="pj-kicker">How it works</span>
+            <h2 class="pj-h2" id="how-title">Your data in. <em>A finished PDF</em> out<span class="pj-dot">.</span></h2>
+          </div>
+          <div style="display: flex; flex-direction: column; gap: 18px">
+            <ol class="steps">
+              <li><span class="step-stamp" style="transform: rotate(-3deg)">T = 0</span><div class="step-card"><span class="n">1</span><b>Your app sends data or HTML</b><span class="d">An order, a customer record, or the page you already print.</span><span class="tg">JSON · HTML</span></div></li>
+              <li class="dark"><span class="step-stamp" style="transform: rotate(2deg)">IN MEMORY</span><div class="step-card"><span class="n">2</span><b>PressJet lays it out</b><span class="d">Pages, fonts, tables, page numbers and barcodes. No browser starts.</span><span class="tg">RUST ENGINE</span></div></li>
+              <li class="hot"><span class="step-stamp" style="transform: rotate(-2deg)">T = 52.73 MS</span><div class="step-card"><span class="n">3</span><b>The PDF is ready</b><span class="d">A 17-page, 500-item invoice, median over HTTP. Download, store or email it.</span><span class="tg">PDF · PDF/A · PDF/UA</span></div></li>
+              <li class="opt"><span class="step-stamp" style="transform: rotate(3deg)">WHEN YOU NEED IT</span><div class="step-card"><span class="n">4</span><b>Signed and sealed</b><span class="d">Signers get a link, sign on their phone, everyone gets the sealed copy.</span><span class="tg">OPTIONAL</span></div></li>
+            </ol>
+            <div class="steps-dim" aria-hidden="true"><div class="pj-dim">52.73 ms from request to finished PDF</div></div>
           </div>
         </div>
       </section>
 
-      <section class="band-surface" id="agents" aria-labelledby="agents-title">
-        <div class="wrap section stack" style="gap: 32px">
-          <div class="split" style="gap: 24px">
-            <div class="stack" style="max-width: 780px">
-              <h2 class="h2" id="agents-title">Generate PDFs from an agent. <em style="color: var(--accent-ink)">Codex used 53% fewer output tokens</em> in our four-task study<span class="dot">.</span></h2>
-              <p class="lede">Without PressJet, a coding agent writes PDF code by hand and guesses at page breaks. With the PressJet MCP server it calls one tool, checks the result and is done.</p>
+      <section class="home-sec home-sand" id="features-tour" aria-labelledby="features-title">
+        <div class="home-wrap" style="padding-top: 96px; padding-bottom: 104px; display: flex; flex-direction: column; gap: 30px">
+          <div class="home-head">
+            <div><span class="pj-kicker">Features</span><h2 class="pj-h2" id="features-title">Everything the press <em>can print</em><span class="pj-dot">.</span></h2></div>
+            <p class="pj-lede" style="max-width: 420px">Layout, signatures, standards and tooling in one engine. No plugins, no browser, nothing to bolt on.</p>
+          </div>
+          <span class="pj-marker" style="font-size: 40px; color: var(--accent); transform: rotate(-3deg); transform-origin: left bottom; align-self: flex-start; margin: 14px 0 -4px 4px">New in beta 8</span>
+<div class="bento">
+
+<a href="docs/pdf-signatures/" class="bx span2 tall" style="background: #203932; color: #f2efe6">
+<div class="art pades-art" style="gap: 72px; padding: 30px 24px 0">
+<div class="pades-sheet" style="position: relative; transform: rotate(-3deg)">
+<div class="sheet" style="width: 220px; height: 300px; padding: 24px 20px; display: flex; flex-direction: column; gap: 9px; color: #152722; box-shadow: 12px 14px 0 rgba(0,0,0,0.25)">
+<b style="font: 700 13px/1 Arial, Helvetica, sans-serif; letter-spacing: 0.12em">SERVICE AGREEMENT</b>
+<span class="mono" style="font-size: 10px; color: #6f8179">No. 2026-0412 · page 3 of 3</span>
+<span class="ln" style="margin-top: 10px"></span><span class="ln"></span><span class="ln" style="width: 86%"></span><span class="ln"></span><span class="ln" style="width: 62%"></span>
+<div style="display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: auto">
+<div style="display: flex; flex-direction: column; gap: 4px"><svg viewBox="0 0 120 36" style="width: 100%; height: 34px"><path d="M4 26C12 6 22 4 20 22 18 34 30 10 36 18 40 24 38 30 46 24 54 16 58 10 64 18 68 24 76 22 84 12 90 6 96 10 98 18" fill="none" stroke="#152722" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"></path></svg><i style="display: block; border-top: 1.5px solid #152722"></i><span class="mono" style="font-size: 9px">ANA RUIZ</span></div>
+<div style="display: flex; flex-direction: column; gap: 4px"><svg viewBox="0 0 120 36" style="width: 100%; height: 34px"><path d="M6 24C14 10 18 30 26 16 32 6 36 28 44 20 50 14 56 22 62 16 70 8 74 24 84 18 92 14 100 20 112 12" fill="none" stroke="#1f4fc9" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"></path></svg><i style="display: block; border-top: 1.5px solid #152722"></i><span class="mono" style="font-size: 9px">LEO PARK</span></div>
+</div>
+</div>
+<svg role="img" aria-label="Wax seal: B-LTA" viewBox="0 0 180 220" style="position: absolute; right: -48px; bottom: -70px; width: 124px; height: 152px; transform: rotate(-8deg)">
+<path d="M70 148L52 214l17-11 13 15 11-64z" fill="#c4452a" stroke="#152722" stroke-width="2.2" stroke-linejoin="round"></path>
+<path d="M110 148l18 66-17-11-13 15-11-64z" fill="#a83214" stroke="#152722" stroke-width="2.2" stroke-linejoin="round"></path>
+<path d="M168.9 90.0Q178.5 102.7 164.7 111.9Q169.3 126.2 158.1 133.7Q155.4 146.7 140.7 148.5Q136.7 162.7 123.3 163.0Q114.6 173.7 101.3 168.4Q90.0 179.3 79.0 166.6Q65.6 173.2 56.7 162.8Q42.2 164.3 39.4 148.4Q23.1 148.0 23.0 133.0Q10.4 126.3 15.7 111.8Q2.7 102.6 12.5 90.0Q4.6 77.7 13.7 67.6Q11.6 54.2 21.0 45.7Q24.4 33.1 39.1 31.2Q42.0 15.4 57.5 18.7Q65.3 5.8 78.5 10.1Q90.0 2.7 101.8 8.2Q114.9 5.2 123.4 16.8Q137.5 16.1 142.0 30.0Q155.9 32.9 159.7 45.2Q171.1 53.0 164.1 68.2Q177.9 77.4 168.9 90.0Z" fill="#ff6038" stroke="#152722" stroke-width="2.2" stroke-linejoin="round"></path>
+<circle cx="90" cy="90" r="62" fill="#e8532f" stroke="#152722" stroke-width="2"></circle>
+<circle cx="90" cy="90" r="58" fill="none" stroke="#ff8a66" stroke-width="1.5"></circle>
+<circle cx="90" cy="90" r="37" fill="#ff6038" stroke="#152722" stroke-width="1.6"></circle>
+<defs><path id="seal-ring3" d="M90 90m-48 0a48 48 0 1 1 96 0a48 48 0 1 1 -96 0"></path></defs>
+<text fill="#152722" font-family="Geist Mono, monospace" font-size="9" font-weight="700" textLength="298" lengthAdjust="spacing" dominant-baseline="middle"><textPath href="#seal-ring3">SIGNED ✦ TIME-STAMPED ✦ ARCHIVED ✦ VERIFIED ✦</textPath></text>
+<text x="90" y="82" text-anchor="middle" fill="#152722" font-family="Geist Mono, monospace" font-size="8" font-weight="700" letter-spacing="2">PADES</text>
+<text x="90" y="103" text-anchor="middle" fill="#152722" font-family="Arial, Helvetica, sans-serif" font-size="22" font-weight="700" letter-spacing="-0.8">B-LTA</text>
+</svg>
+</div>
+<div class="stamps" style="display: flex; flex-direction: column; gap: 16px">
+<span style="display: flex; flex-direction: column; gap: 3px; align-self: flex-start; padding: 8px 12px; border: 2.5px solid #f2efe6; border-radius: 6px; color: #f2efe6; transform: rotate(-5deg)"><b class="mono" style="font-size: 14px; letter-spacing: 0.12em">SIGNED</b><span class="mono" style="font-size: 10px; letter-spacing: 0.08em; opacity: 0.85">ECDSA P-256 · SHA-256</span></span>
+<span style="display: flex; flex-direction: column; gap: 3px; align-self: flex-start; padding: 8px 12px; border: 2.5px solid #ffb199; border-radius: 6px; color: #ffb199; transform: rotate(4deg)"><b class="mono" style="font-size: 14px; letter-spacing: 0.12em">TIME-STAMPED</b><span class="mono" style="font-size: 10px; letter-spacing: 0.08em; opacity: 0.85">RFC 3161 · TRUSTED TIME</span></span>
+<span style="display: flex; flex-direction: column; gap: 3px; align-self: flex-start; padding: 8px 12px; border: 2.5px solid #f2efe6; border-radius: 6px; color: #f2efe6; transform: rotate(-2deg)"><b class="mono" style="font-size: 14px; letter-spacing: 0.12em">REVOCATION PROOF</b><span class="mono" style="font-size: 10px; letter-spacing: 0.08em; opacity: 0.85">OCSP · CRL · IN THE PDF</span></span>
+<span style="display: flex; flex-direction: column; gap: 3px; align-self: flex-start; padding: 8px 12px; border: 4px double #6fe39a; border-radius: 6px; color: #6fe39a; transform: rotate(5deg)"><b class="mono" style="font-size: 14px; letter-spacing: 0.12em">ARCHIVED</b><span class="mono" style="font-size: 10px; letter-spacing: 0.08em; opacity: 0.85">RENEWABLE · NO KEY NEEDED</span></span>
+</div>
+</div>
+<div class="txt" style="padding-top: 26px">
+<span class="lbl" style="color: #ffb199">PADES SIGNATURES</span>
+<h3 class="cp" style="font-size: 36px">Signed today. <em>Verifiable for decades.</em></h3>
+<span class="sub" style="color: #c8d2cd; max-width: 520px">PAdES from B-B up to B-LTA: trusted time-stamps, revocation proof and archive renewal, all stored inside the PDF.</span>
+</div>
+</a>
+
+<a href="docs/layout-report/" class="bx span2" style="background: #fffefa">
+<div class="art" style="gap: 22px; padding: 22px 24px 0">
+<div style="background: #0b0b0b; color: #e8e6df; border-radius: 10px; padding: 12px 14px; font: 12px/1.75 'Geist Mono', monospace; box-shadow: 0 14px 28px -16px rgba(0,0,0,0.6)">
+<div><span style="color: #ff6038">$</span> pressjet inspect invoice.json</div>
+<div>page 2 <span style="color: #7d7d7d">←</span> <span style="color: #ffb454">forced_break</span></div>
+<div>page 3 <span style="color: #7d7d7d">←</span> <span style="color: #ffb454">unsplittable</span></div>
+<div><span style="color: #6fe39a">✓</span> layout 8.6 ms</div>
+</div>
+<div style="position: relative; display: flex; gap: 10px">
+<div class="sheet" style="width: 76px; height: 100px; padding: 10px 9px; display: flex; flex-direction: column; gap: 5px"><span class="ln" style="background: #152722; width: 60%"></span><span class="ln"></span><span class="ln"></span><span class="ln"></span><span class="ln" style="width: 70%"></span></div>
+<div class="sheet" style="width: 76px; height: 100px; padding: 10px 9px; display: flex; flex-direction: column; gap: 5px"><span style="display: block; height: 24px; border: 1.5px dashed #1f4fc9; background: #ffe6dc"></span><span class="ln"></span><span class="ln" style="width: 60%"></span></div>
+<span class="pj-ink" style="position: absolute; left: 92px; top: -30px; font-size: 21px; white-space: nowrap; transform: rotate(-4deg)">kept this row whole ↓</span>
+</div>
+</div>
+<div class="txt" style="padding-top: 18px">
+<span class="lbl" style="color: #a83214">INSPECTION REPORT</span>
+<h3 class="cp">Every page break, <em>explained.</em></h3>
+<span class="sub" style="color: #4a5a54">The node, the reason and the time spent, for every page of every render.</span>
+</div>
+</a>
+
+<a href="docs/pdf-signatures/" class="bx" style="background: #ff6038; color: #152722">
+<div class="art">
+<div class="sheet" style="width: 110px; height: 140px; padding: 14px 12px; display: flex; flex-direction: column; gap: 6px; transform: rotate(-4deg); box-shadow: 8px 8px 0 #152722"><span class="ln" style="background: #152722; width: 60%"></span><span class="ln"></span><span class="ln"></span><span class="ln"></span><span class="ln" style="width: 70%"></span><span class="ln"></span></div>
+<svg width="86" height="100" viewBox="0 0 86 100" aria-hidden="true" style="position: absolute; left: calc(50% + 4px); top: 58px"><path d="M22 44V30a21 21 0 0 1 42 0v14" fill="none" stroke="#152722" stroke-width="8" stroke-linecap="round"></path><rect x="8" y="42" width="70" height="52" rx="10" fill="#fffefa" stroke="#152722" stroke-width="3.5"></rect><circle cx="43" cy="64" r="7" fill="#152722"></circle><path d="M43 70v12" stroke="#152722" stroke-width="5" stroke-linecap="round"></path></svg>
+</div>
+<div class="txt">
+<span class="lbl">AES-256</span>
+<h3 class="cp">Locked <em>before it leaves.</em></h3>
+<span class="sub">Passwords and permissions on any finished PDF.</span>
+</div>
+</a>
+
+<a href="signing/" class="bx" style="background: #fffefa">
+<div class="art">
+<div class="sheet" style="width: 210px; padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; border-radius: 4px; box-shadow: 6px 6px 0 #152722">
+<div style="display: grid; grid-template-columns: 18px 1fr 60px; align-items: center; gap: 8px"><b class="mono" style="font-size: 11px">1</b><span style="font-size: 12px">Ana Ruiz</span><svg viewBox="0 0 60 18" style="width: 60px; height: 16px"><path d="M2 12C8 2 12 16 18 8 22 2 26 14 32 8 38 2 44 12 58 6" fill="none" stroke="#152722" stroke-width="1.8" stroke-linecap="round"></path></svg></div>
+<div style="display: grid; grid-template-columns: 18px 1fr 60px; align-items: center; gap: 8px"><b class="mono" style="font-size: 11px">2</b><span style="font-size: 12px">Leo Park</span><svg viewBox="0 0 60 18" style="width: 60px; height: 16px"><path d="M2 10C10 4 14 14 22 8 28 4 34 14 42 6 48 2 52 12 58 8" fill="none" stroke="#1f4fc9" stroke-width="1.8" stroke-linecap="round"></path></svg></div>
+<div style="display: grid; grid-template-columns: 18px 1fr 60px; align-items: center; gap: 8px"><b class="mono" style="font-size: 11px">3</b><span style="font-size: 12px">Mia Chen</span><span class="mono" style="font-size: 10px; color: #a83214">signing…</span></div>
+<div style="display: grid; grid-template-columns: 18px 1fr 60px; align-items: center; gap: 8px; color: #9fb0a9"><b class="mono" style="font-size: 11px">⋮</b><span style="font-size: 12px">⋯</span><span></span></div>
+<div style="display: grid; grid-template-columns: 18px 1fr 60px; align-items: center; gap: 8px; color: #6f8179"><b class="mono" style="font-size: 11px">32</b><span style="font-size: 12px">Sam Ito</span><span class="mono" style="font-size: 10px">waiting</span></div>
+</div>
+</div>
+<div class="txt">
+<span class="lbl" style="color: #a83214">ORDERED SIGNING</span>
+<h3 class="cp">Thirty-two signers. <em>One order.</em></h3>
+<span class="sub" style="color: #4a5a54">Each with their own signature and initials boxes.</span>
+</div>
+</a>
+
+<a href="features/#watermarks" class="bx span2" style="background: #f7f5ee">
+<div class="art" style="gap: 30px; padding: 24px 24px 0">
+<div style="position: relative">
+<span class="mono" style="position: absolute; left: 0; top: -20px; font-size: 10px; background: #152722; color: #f2efe6; padding: 3px 8px; border-radius: 4px 4px 0 0">invoice_0412.pdf</span>
+<div class="sheet" style="position: relative; overflow: hidden; width: 200px; height: 150px; padding: 14px; display: flex; flex-direction: column; gap: 6px; border-radius: 0 4px 4px 4px">
+<span class="ln" style="background: #152722; width: 40%"></span><span class="ln" style="margin-top: 6px"></span><span class="ln"></span><span class="ln" style="width: 80%"></span><span class="ln"></span>
+<span style="position: absolute; left: 10px; top: 54px; font: 700 40px/1 Arial, Helvetica, sans-serif; letter-spacing: 0.1em; color: rgba(21,39,34,0.08); transform: rotate(-24deg)">COPY</span>
+<span class="mono" style="position: absolute; right: 12px; bottom: 16px; font-size: 22px; font-weight: 700; color: #ff6038; border: 3px solid #ff6038; padding: 3px 10px; transform: rotate(-12deg); letter-spacing: 0.08em">PAID</span>
+</div>
+</div>
+<div style="display: flex; flex-direction: column; gap: 10px">
+<span class="mono" style="font-size: 12px; color: #f2efe6; background: #152722; padding: 8px 10px; border-radius: 8px">POST /v1/overlay</span>
+<span class="pj-ink" style="font-size: 24px; transform: rotate(-3deg)">no re-render,<br>just the marks</span>
+</div>
+</div>
+<div class="txt" style="padding-top: 18px">
+<span class="lbl" style="color: #a83214">OVERLAY API</span>
+<h3 class="cp">Stamp the PDFs <em>you already have.</em></h3>
+<span class="sub" style="color: #4a5a54">Signature images, stamps and watermarks on any unsigned PDF.</span>
+</div>
+</a>
+
+<a href="docs/signing-library/" class="bx" style="background: #152722; color: #f2efe6">
+<div class="art" style="gap: 14px">
+<svg width="92" height="66" viewBox="0 0 92 66" aria-hidden="true"><rect x="2" y="4" width="88" height="60" rx="4" fill="#fffefa" stroke="#0b0b0b" stroke-width="2.5"></rect><path d="M4 8l42 30 42-30" fill="none" stroke="#152722" stroke-width="2.5"></path><circle cx="46" cy="38" r="11" fill="#ff6038" stroke="#0b0b0b" stroke-width="2"></circle><text x="46" y="43" text-anchor="middle" font-family="Arial" font-weight="700" font-size="13" fill="#152722">P</text></svg>
+<svg width="36" height="20" viewBox="0 0 36 20" aria-hidden="true"><path d="M2 10h30M24 3l8 7-8 7" fill="none" stroke="#ffb199" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"></path></svg>
+<svg width="64" height="80" viewBox="0 0 64 80" aria-hidden="true"><path d="M3 12v56c0 5 13 9 29 9s29-4 29-9V12" fill="#2b4a40" stroke="#f2efe6" stroke-width="2.5"></path><ellipse cx="32" cy="12" rx="29" ry="9" fill="#ff6038" stroke="#f2efe6" stroke-width="2.5"></ellipse><path d="M3 31c0 5 13 9 29 9s29-4 29-9M3 50c0 5 13 9 29 9s29-4 29-9" fill="none" stroke="#f2efe6" stroke-width="2"></path></svg>
+</div>
+<div class="txt">
+<span class="lbl" style="color: #ffb199">YOUR OWN DATABASE</span>
+<h3 class="cp">Your records <em>never leave home.</em></h3>
+<span class="sub" style="color: #c8d2cd">Signing state lives in your PostgreSQL, MySQL or MongoDB.</span>
+</div>
+</a>
+
+<a href="playground/" class="bx" style="background: #fffefa">
+<div class="art" style="gap: 10px">
+<div style="background: #0b0b0b; border-radius: 8px; padding: 10px 12px; font: 11px/1.7 'Geist Mono', monospace; color: #e8e6df"><div>&lt;<span style="color: #ffb199">Document</span>&gt;</div><div>  &lt;<span style="color: #ffb199">Page</span>&gt;</div><div>    &lt;<span style="color: #ffb199">Text</span>&gt;Hi&lt;/<span style="color: #ffb199">Text</span>&gt;</div><div>  &lt;/<span style="color: #ffb199">Page</span>&gt;</div></div>
+<svg width="24" height="16" viewBox="0 0 24 16" aria-hidden="true"><path d="M2 8h18M14 2l6 6-6 6" fill="none" stroke="#ff6038" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"></path></svg>
+<div class="sheet" style="width: 64px; height: 84px; padding: 10px 8px; display: flex; flex-direction: column; gap: 5px; box-shadow: 4px 4px 0 #152722"><b style="font: 700 14px/1 Arial, Helvetica, sans-serif">Hi</b><span class="ln"></span><span class="ln" style="width: 60%"></span></div>
+</div>
+<div class="txt">
+<span class="lbl" style="color: #a83214">REACT-PDF ADAPTER</span>
+<h3 class="cp">Keep your <em>react-pdf code.</em></h3>
+<span class="sub" style="color: #4a5a54">Render its components in the browser with the PressJet engine.</span>
+</div>
+</a>
+
+<a href="#deploy" class="bx span2" style="background: #0b0b0b; color: #f2efe6; border-color: #0b0b0b">
+<div class="art" style="flex-direction: column; gap: 18px; padding: 24px 24px 0">
+<div style="display: flex; align-items: center; gap: 10px; width: min(420px, 100%); background: #1a1a1a; border: 1px solid #333; border-radius: 10px; padding: 10px 14px; font: 13px 'Geist Mono', monospace">
+<i style="width: 9px; height: 9px; border-radius: 50%; background: #28c840; box-shadow: 0 0 0 4px rgba(40,200,64,0.18)"></i><span style="color: #9a9a9a">https://</span>invoices-api.vercel.app<span style="margin-left: auto; color: #6fe39a; font-size: 11px">Ready</span>
+</div>
+<div style="display: flex; align-items: center; gap: 18px">
+<span style="display: flex; align-items: center; gap: 10px; font: 800 17px Geist, sans-serif; color: #0b0b0b; background: #fffefa; border-radius: 12px; padding: 13px 20px; box-shadow: 0 4px 0 #ff6038"><svg width="16" height="14" viewBox="0 0 24 21" aria-hidden="true"><path fill="#0b0b0b" d="M12 0l12 21H0z"></path></svg>Deploy</span>
+<span class="pj-ink" style="color: #ffb199; font-size: 26px; transform: rotate(-4deg)">← one click, your account</span>
+</div>
+</div>
+<div class="txt" style="padding-top: 18px">
+<span class="lbl" style="color: #ffb199">VERCEL</span>
+<h3 class="cp">Your PDF API, <em>live in one click.</em></h3>
+<span class="sub" style="color: #9fb0a9">The API, or the API with a signing demo, in your own Vercel account.</span>
+</div>
+</a>
+
+<a href="docs/pdf-signatures/" class="bx" style="background: #fffefa">
+<div class="art">
+<div class="sheet" style="position: relative; width: 120px; height: 150px; padding: 14px 12px; display: flex; flex-direction: column; gap: 6px; transform: rotate(3deg)"><span class="ln" style="background: #152722; width: 50%"></span><span class="ln"></span><span class="ln"></span><span class="ln" style="width: 70%"></span>
+<span class="mono" style="position: absolute; left: 14px; bottom: 28px; font-size: 14px; font-weight: 700; color: #1f7a4d; border: 2.5px solid #1f7a4d; padding: 3px 8px; transform: rotate(-12deg); background: #fffefa">PASSED</span></div>
+<svg width="76" height="76" viewBox="0 0 76 76" aria-hidden="true" style="position: absolute; right: calc(50% - 98px); top: 22px"><circle cx="30" cy="30" r="22" fill="rgba(255,255,255,0.55)" stroke="#152722" stroke-width="4"></circle><path d="M46 46l24 24" stroke="#152722" stroke-width="7" stroke-linecap="round"></path></svg>
+</div>
+<div class="txt">
+<span class="lbl" style="color: #a83214">SIGNATURE VALIDATION</span>
+<h3 class="cp">Proof that <em>holds up.</em></h3>
+<span class="sub" style="color: #4a5a54">Check any signed PDF offline, tampering tricks included.</span>
+</div>
+</a>
+
+<a href="docs/pdf-signatures/" class="bx" style="background: #ffe6dc">
+<div class="art" style="flex-direction: column; gap: 12px; padding: 14px 0 18px">
+<div style="position: relative">
+<svg width="150" height="128" viewBox="0 0 176 150" role="img" aria-label="A safe holding the signing key">
+<rect x="14" y="136" width="18" height="10" rx="2" fill="#152722"></rect><rect x="118" y="136" width="18" height="10" rx="2" fill="#152722"></rect>
+<rect x="4" y="6" width="142" height="132" rx="12" fill="#152722"></rect>
+<rect x="16" y="18" width="118" height="108" rx="8" fill="#2b4a40" stroke="#0b0b0b" stroke-width="2"></rect>
+<rect x="8" y="34" width="10" height="18" rx="2" fill="#c8d2cd" stroke="#0b0b0b" stroke-width="1.5"></rect><rect x="8" y="92" width="10" height="18" rx="2" fill="#c8d2cd" stroke="#0b0b0b" stroke-width="1.5"></rect>
+<circle cx="75" cy="66" r="34" fill="#fffefa" stroke="#0b0b0b" stroke-width="3"></circle>
+<line x1="75" y1="34" x2="75" y2="40" stroke="#152722" stroke-width="2" transform="rotate(0 75 66)"></line><line x1="75" y1="34" x2="75" y2="40" stroke="#152722" stroke-width="2" transform="rotate(30 75 66)"></line><line x1="75" y1="34" x2="75" y2="40" stroke="#152722" stroke-width="2" transform="rotate(60 75 66)"></line><line x1="75" y1="34" x2="75" y2="40" stroke="#152722" stroke-width="2" transform="rotate(90 75 66)"></line><line x1="75" y1="34" x2="75" y2="40" stroke="#152722" stroke-width="2" transform="rotate(120 75 66)"></line><line x1="75" y1="34" x2="75" y2="40" stroke="#152722" stroke-width="2" transform="rotate(150 75 66)"></line><line x1="75" y1="34" x2="75" y2="40" stroke="#152722" stroke-width="2" transform="rotate(180 75 66)"></line><line x1="75" y1="34" x2="75" y2="40" stroke="#152722" stroke-width="2" transform="rotate(210 75 66)"></line><line x1="75" y1="34" x2="75" y2="40" stroke="#152722" stroke-width="2" transform="rotate(240 75 66)"></line><line x1="75" y1="34" x2="75" y2="40" stroke="#152722" stroke-width="2" transform="rotate(270 75 66)"></line><line x1="75" y1="34" x2="75" y2="40" stroke="#152722" stroke-width="2" transform="rotate(300 75 66)"></line><line x1="75" y1="34" x2="75" y2="40" stroke="#152722" stroke-width="2" transform="rotate(330 75 66)"></line>
+<circle cx="75" cy="66" r="20" fill="#ff6038" stroke="#0b0b0b" stroke-width="2.5"></circle>
+<path d="M75 66V50" stroke="#152722" stroke-width="3.5" stroke-linecap="round"></path>
+<circle cx="75" cy="66" r="5" fill="#152722"></circle>
+<rect x="116" y="52" width="10" height="30" rx="5" fill="#c8d2cd" stroke="#0b0b0b" stroke-width="2"></rect>
+<circle cx="128" cy="28" r="4" fill="#6fe39a"></circle>
+</svg>
+</div>
+<div class="mono" style="display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; font-size: 10px"><span style="background: #fffefa; border: 1.5px solid #152722; border-radius: 5px; padding: 4px 7px">HSM</span><span style="background: #fffefa; border: 1.5px solid #152722; border-radius: 5px; padding: 4px 7px">AWS KMS</span><span style="background: #fffefa; border: 1.5px solid #152722; border-radius: 5px; padding: 4px 7px">AZURE KEY VAULT</span><span style="background: #fffefa; border: 1.5px solid #152722; border-radius: 5px; padding: 4px 7px">GCP KMS</span></div>
+</div>
+<div class="txt">
+<span class="lbl" style="color: #a83214">KEY PROVIDERS</span>
+<h3 class="cp">Keys stay <em>in your vault.</em></h3>
+<span class="sub" style="color: #4a5a54">Sign with PKCS#12, an HSM or your cloud's key service.</span>
+</div>
+</a>
+</div>
+
+
+          <span class="pj-marker" style="font-size: 34px; color: var(--ink); transform: rotate(-2.5deg); transform-origin: left bottom; align-self: flex-start; margin: 28px 0 -4px 4px">And plenty more</span>
+<div class="more">
+<a href="features/#barcodes"><span class="ic"><svg width="64" height="64" viewBox="0 0 64 64" aria-hidden="true"><rect x="1" y="1" width="62" height="62" rx="14" fill="#f1eee6" stroke="#152722" stroke-width="1.5"></rect><rect x="14" y="14" width="36" height="36" rx="3" fill="#fffefa" stroke="#152722" stroke-width="2"></rect><rect x="18" y="18" width="8" height="8" fill="none" stroke="#152722" stroke-width="2.2"></rect><rect x="20.75" y="20.75" width="2.5" height="2.5" fill="#152722"></rect><rect x="38" y="18" width="8" height="8" fill="none" stroke="#152722" stroke-width="2.2"></rect><rect x="40.75" y="20.75" width="2.5" height="2.5" fill="#152722"></rect><rect x="18" y="38" width="8" height="8" fill="none" stroke="#152722" stroke-width="2.2"></rect><rect x="20.75" y="40.75" width="2.5" height="2.5" fill="#152722"></rect><rect x="31" y="20" width="3.2" height="3.2" fill="#152722"></rect><rect x="31" y="26" width="3.2" height="3.2" fill="#152722"></rect><rect x="37" y="31" width="3.2" height="3.2" fill="#152722"></rect><rect x="43" y="37" width="3.2" height="3.2" fill="#152722"></rect><rect x="39" y="42" width="3.2" height="3.2" fill="#152722"></rect><rect x="31" y="41" width="3.2" height="3.2" fill="#152722"></rect><rect x="26" y="31" width="3.2" height="3.2" fill="#152722"></rect><rect x="45" y="45" width="3.2" height="3.2" fill="#152722"></rect><path d="M9 32h46" stroke="#ff6038" stroke-width="3" stroke-linecap="round"></path></svg></span><span><b>Scans on the first try.</b>QR, PDF417, Data Matrix and Code 128, as crisp vectors.</span></a>
+<a href="features/#standards"><span class="ic"><svg width="64" height="64" viewBox="0 0 64 64" aria-hidden="true"><rect x="1" y="1" width="62" height="62" rx="14" fill="#f1eee6" stroke="#152722" stroke-width="1.5"></rect><path d="M14 12h20l8 8v32H14z" fill="#fffefa" stroke="#152722" stroke-width="2" stroke-linejoin="round"></path><path d="M34 12v8h8" fill="none" stroke="#152722" stroke-width="2" stroke-linejoin="round"></path><rect x="18" y="24" width="12" height="7" rx="1.5" fill="#ff6038"></rect><text x="24" y="29.6" text-anchor="middle" font-family="Arial" font-weight="700" font-size="5.5" fill="#152722">H1</text><path d="M18 36h18M18 41h14M18 46h16" stroke="#152722" stroke-width="1.8" stroke-linecap="round"></path><path d="M46 28c3 2.5 3 7.5 0 10M50 24c5.5 4.5 5.5 13.5 0 18" fill="none" stroke="#ff6038" stroke-width="2.4" stroke-linecap="round"></path></svg></span><span><b>Readable by every reader.</b>PDF/UA-2 output with tagged headings and tables.</span></a>
+<a href="features/#standards"><span class="ic"><svg width="64" height="64" viewBox="0 0 64 64" aria-hidden="true"><rect x="1" y="1" width="62" height="62" rx="14" fill="#f1eee6" stroke="#152722" stroke-width="1.5"></rect><path d="M16 10h22l8 8v36H16z" fill="#fffefa" stroke="#152722" stroke-width="2" stroke-linejoin="round"></path><path d="M38 10v8h8" fill="none" stroke="#152722" stroke-width="2" stroke-linejoin="round"></path><path d="M21 22h14M21 27h18" stroke="#152722" stroke-width="1.8" stroke-linecap="round"></path><path d="M30 44l-5 12 5-3 5 3-5-12" fill="#152722"></path><circle cx="30" cy="40" r="8" fill="#ff6038" stroke="#152722" stroke-width="2"></circle><text x="30" y="43.5" text-anchor="middle" font-family="Arial" font-weight="700" font-size="10" fill="#152722">A</text></svg></span><span><b>Archive-ready, e-invoice ready.</b>PDF/A-4 archives and Factur-X invoices.</span></a>
+<a href="docs/durable-jobs/"><span class="ic"><svg width="64" height="64" viewBox="0 0 64 64" aria-hidden="true"><rect x="1" y="1" width="62" height="62" rx="14" fill="#f1eee6" stroke="#152722" stroke-width="1.5"></rect><rect x="10" y="22" width="28" height="9" rx="2" fill="#fffefa" stroke="#152722" stroke-width="1.8"></rect><rect x="10" y="33" width="28" height="9" rx="2" fill="#fffefa" stroke="#152722" stroke-width="1.8"></rect><rect x="10" y="44" width="28" height="9" rx="2" fill="#ff6038" stroke="#152722" stroke-width="1.8"></rect><path d="M54 24a9 9 0 1 1-3-7" fill="none" stroke="#ff6038" stroke-width="2.6" stroke-linecap="round"></path><path d="M52 10v7h-7" fill="none" stroke="#ff6038" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"></path></svg></span><span><b>Jobs that survive restarts.</b>PostgreSQL queue, idempotency and signed webhooks.</span></a>
+<a href="docs/guides/redaction/"><span class="ic"><svg width="64" height="64" viewBox="0 0 64 64" aria-hidden="true"><rect x="1" y="1" width="62" height="62" rx="14" fill="#f1eee6" stroke="#152722" stroke-width="1.5"></rect><path d="M14 10h26l8 8v36H14z" fill="#fffefa" stroke="#152722" stroke-width="2" stroke-linejoin="round"></path><path d="M19 20h16" stroke="#c8d2cd" stroke-width="2.5" stroke-linecap="round"></path><rect x="19" y="26" width="24" height="6" rx="1" fill="#0b0b0b"></rect><path d="M19 38h10" stroke="#c8d2cd" stroke-width="2.5" stroke-linecap="round"></path><rect x="31" y="35" width="12" height="6" rx="1" fill="#0b0b0b"></rect><path d="M19 47h18" stroke="#c8d2cd" stroke-width="2.5" stroke-linecap="round"></path><path d="M44 46l10-10 4 4-10 10-6 2z" fill="#ff6038" stroke="#152722" stroke-width="1.8" stroke-linejoin="round"></path></svg></span><span><b>Gone means gone.</b>Redaction removes the text itself, not a box on top.</span></a>
+<a href="docs/html/"><span class="ic"><svg width="64" height="64" viewBox="0 0 64 64" aria-hidden="true"><rect x="1" y="1" width="62" height="62" rx="14" fill="#f1eee6" stroke="#152722" stroke-width="1.5"></rect><path d="M12 10h40v44H12z" fill="#fffefa" stroke="#152722" stroke-width="2" stroke-linejoin="round"></path><rect x="17" y="16" width="14" height="14" rx="2" fill="#ff6038" stroke="#152722" stroke-width="1.8"></rect><path d="M35 18h12M35 23h12M35 28h9M17 35h30M17 40h30M17 45h20" stroke="#152722" stroke-width="2" stroke-linecap="round"></path></svg></span><span><b>Text that flows around.</b>Paragraphs wrap a sized left or right float.</span></a>
+<a href="features/#layout"><span class="ic"><svg width="64" height="64" viewBox="0 0 64 64" aria-hidden="true"><rect x="1" y="1" width="62" height="62" rx="14" fill="#f1eee6" stroke="#152722" stroke-width="1.5"></rect><path d="M12 46C18 18 46 18 52 46" fill="none" stroke="#152722" stroke-width="2.6" stroke-linecap="round"></path><path d="M12 46L22 16M52 46L42 16" stroke="#9fb0a9" stroke-width="1.5" stroke-dasharray="2.5 2.5"></path><circle cx="22" cy="16" r="3.5" fill="#ff6038" stroke="#152722" stroke-width="1.5"></circle><circle cx="42" cy="16" r="3.5" fill="#ff6038" stroke="#152722" stroke-width="1.5"></circle><rect x="9" y="43" width="6" height="6" fill="#fffefa" stroke="#152722" stroke-width="1.5"></rect><rect x="49" y="43" width="6" height="6" fill="#fffefa" stroke="#152722" stroke-width="1.5"></rect></svg></span><span><b>Vector art, natively.</b>SVG shapes, paths and paints inside your templates.</span></a>
+<a href="get-started/"><span class="ic"><svg width="64" height="64" viewBox="0 0 64 64" aria-hidden="true"><rect x="1" y="1" width="62" height="62" rx="14" fill="#f1eee6" stroke="#152722" stroke-width="1.5"></rect><path d="M10 44a22 22 0 0 1 44 0" fill="#fffefa" stroke="#152722" stroke-width="2.2"></path><path d="M40 26a22 22 0 0 1 14 18" fill="none" stroke="#ff6038" stroke-width="4"></path><path d="M32 16v4" stroke="#152722" stroke-width="2" stroke-linecap="round" transform="rotate(-80 32 40)"></path><path d="M32 16v4" stroke="#152722" stroke-width="2" stroke-linecap="round" transform="rotate(-48 32 40)"></path><path d="M32 16v4" stroke="#152722" stroke-width="2" stroke-linecap="round" transform="rotate(-16 32 40)"></path><path d="M32 16v4" stroke="#152722" stroke-width="2" stroke-linecap="round" transform="rotate(16 32 40)"></path><path d="M32 16v4" stroke="#152722" stroke-width="2" stroke-linecap="round" transform="rotate(48 32 40)"></path><path d="M32 16v4" stroke="#152722" stroke-width="2" stroke-linecap="round" transform="rotate(80 32 40)"></path><path d="M32 42L45 27" stroke="#152722" stroke-width="3" stroke-linecap="round"></path><circle cx="32" cy="42" r="4" fill="#ff6038" stroke="#152722" stroke-width="2"></circle><text x="32" y="56" text-anchor="middle" font-family="Geist Mono, monospace" font-weight="700" font-size="7" fill="#152722">1.4×</text></svg></span><span><b>1.4× more pages per core.</b>The new glibc build for Linux servers.</span></a>
+</div>
+
+
+          <a href="features/" style="align-self: flex-end; font-weight: 700; color: var(--accent-ink)">See every feature with its guide →</a>
+        </div>
+      </section>
+      <section class="home-sec" id="build" style="background: #e9e5da" aria-labelledby="build-title">
+        <div class="home-wrap" style="padding-top: 88px; padding-bottom: 96px; display: flex; flex-direction: column; gap: 44px">
+          <div class="home-head">
+            <div><span class="pj-kicker">Use cases</span><h2 class="pj-h2" id="build-title">What will you <em>build</em>?</h2></div>
+            <p class="pj-lede" style="max-width: 360px">Not sure yet? Here is what teams make with PressJet. Each card opens a working example.</p>
+          </div>
+<div class="tickets">
+
+<a href="playground/?example=invoice" class="ticket" style="position: relative; display: flex; flex-direction: column; background: #fffefa; border: 1.5px solid #152722; box-shadow: 7px 8px 0 rgba(21,39,34,0.22); text-decoration: none; transform: rotate(-1.2deg)">
+<div style="display: flex; justify-content: space-between; align-items: center; padding: 14px 18px; border-bottom: 1.5px dashed #152722; font-family: 'Geist Mono', monospace; font-size: 13px; letter-spacing: 0.1em"><b style="color: #a83214">JOB 01</b><span>×1,000</span></div>
+<div aria-hidden="true" style="height: 170px; position: relative; background: #f1eee6; overflow: hidden">
+<span style="position: absolute; left: 112px; top: 34px; width: 110px; height: 140px; background: #ffffff; border: 1px solid #152722; transform: rotate(8deg)"></span>
+<span style="position: absolute; left: 104px; top: 30px; width: 110px; height: 140px; background: #ffffff; border: 1px solid #152722; transform: rotate(3deg)"></span>
+<span style="position: absolute; left: 96px; top: 26px; width: 110px; height: 140px; background: #ffffff; border: 1.5px solid #152722; transform: rotate(-3deg); padding: 12px; box-sizing: border-box; display: flex; flex-direction: column; gap: 5px"><i style="height: 6px; width: 50%; background: #ff6038"></i><i style="height: 4px; background: #e2ddd0; margin-top: 6px"></i><i style="height: 4px; background: #e2ddd0"></i><i style="height: 4px; background: #e2ddd0"></i><i style="height: 6px; width: 40%; background: #152722; align-self: flex-end; margin-top: 8px"></i></span>
+</div>
+<div style="padding: 20px 20px 22px; display: flex; flex-direction: column; gap: 8px">
+<b style="font-family: Arial, Helvetica, sans-serif; font-size: 26px; letter-spacing: -0.04em; line-height: 1.05">Invoices by the thousand</b>
+<span style="font-size: 16px; line-height: 1.5; color: #4a5a54">Totals, page breaks and repeating headers from your billing data.</span>
+<span style="font-size: 15px; font-weight: 700; color: #a83214; padding-top: 4px">Open the example →</span>
+</div>
+</a>
+
+<a href="signing/" class="ticket" style="position: relative; display: flex; flex-direction: column; background: #fffefa; border: 1.5px solid #152722; box-shadow: 7px 8px 0 rgba(21,39,34,0.22); text-decoration: none; transform: rotate(0.8deg)">
+<div style="display: flex; justify-content: space-between; align-items: center; padding: 14px 18px; border-bottom: 1.5px dashed #152722; font-family: 'Geist Mono', monospace; font-size: 13px; letter-spacing: 0.1em"><b style="color: #a83214">JOB 02</b><span>SIGN + SEAL</span></div>
+<div aria-hidden="true" style="height: 170px; position: relative; background: #f1eee6; display: flex; align-items: center; justify-content: center">
+<span style="position: relative; width: 210px; height: 120px; background: #ffffff; border: 1.5px solid #152722; padding: 14px; box-sizing: border-box; display: flex; flex-direction: column; gap: 6px"><i style="height: 6px; width: 46%; background: #152722"></i><i style="height: 4px; background: #e2ddd0"></i><i style="height: 4px; width: 80%; background: #e2ddd0"></i>
+<svg viewBox="0 0 168 30" style="width: 120px; height: 24px; margin-top: auto"><path d="M4 22C10 6 20 4 18 18 16 28 26 8 32 14 36 18 34 24 40 20 46 16 50 10 56 16 60 20 66 20 72 12 78 4 84 6 86 14 88 20 96 20 104 12" fill="none" stroke="#ff6038" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"></path></svg>
+<span style="position: absolute; right: -18px; top: -16px; font-family: 'Geist Mono', monospace; font-size: 11px; font-weight: 700; letter-spacing: 0.08em; color: #1f7a4d; background: #fffefa; border: 2px solid #1f7a4d; border-radius: 6px; padding: 5px 8px; transform: rotate(8deg)">SIGNED</span></span>
+</div>
+<div style="padding: 20px 20px 22px; display: flex; flex-direction: column; gap: 8px">
+<b style="font-family: Arial, Helvetica, sans-serif; font-size: 26px; letter-spacing: -0.04em; line-height: 1.05">Contracts that get signed</b>
+<span style="font-size: 16px; line-height: 1.5; color: #4a5a54">Generate the agreement and collect signatures in the same service.</span>
+<span style="font-size: 15px; font-weight: 700; color: #a83214; padding-top: 4px">See signing →</span>
+</div>
+</a>
+
+<a href="features/#barcodes" class="ticket" style="position: relative; display: flex; flex-direction: column; background: #fffefa; border: 1.5px solid #152722; box-shadow: 7px 8px 0 rgba(21,39,34,0.22); text-decoration: none; transform: rotate(-0.6deg)">
+<div style="display: flex; justify-content: space-between; align-items: center; padding: 14px 18px; border-bottom: 1.5px dashed #152722; font-family: 'Geist Mono', monospace; font-size: 13px; letter-spacing: 0.1em"><b style="color: #a83214">JOB 03</b><span>VECTOR CODES</span></div>
+<div aria-hidden="true" style="height: 170px; background: #f1eee6; display: flex; align-items: center; justify-content: center; gap: 22px">
+<span style="position: relative; width: 74px; height: 74px; background: #ffffff; border: 1px solid #152722"><i style="position: absolute; left: 6px; top: 6px; width: 18px; height: 18px; border: 4px solid #152722"></i><i style="position: absolute; right: 6px; top: 6px; width: 18px; height: 18px; border: 4px solid #152722"></i><i style="position: absolute; left: 6px; bottom: 6px; width: 18px; height: 18px; border: 4px solid #152722"></i><i style="position: absolute; right: 12px; bottom: 12px; width: 12px; height: 12px; background: #152722"></i><i style="position: absolute; left: 36px; top: 36px; width: 8px; height: 8px; background: #152722"></i></span>
+<span style="display: flex; flex-direction: column; gap: 6px; align-items: center"><span style="display: flex; gap: 2px; height: 58px; background: #ffffff; padding: 6px; border: 1px solid #152722"><i style="width: 3px; background: #152722"></i><i style="width: 1px; background: #152722"></i><i style="width: 2px; background: #152722"></i><i style="width: 4px; background: #152722"></i><i style="width: 1px; background: #152722"></i><i style="width: 3px; background: #152722"></i><i style="width: 1px; background: #152722"></i><i style="width: 2px; background: #152722"></i><i style="width: 4px; background: #152722"></i><i style="width: 1px; background: #152722"></i><i style="width: 2px; background: #152722"></i><i style="width: 3px; background: #152722"></i><i style="width: 1px; background: #152722"></i><i style="width: 4px; background: #152722"></i><i style="width: 2px; background: #152722"></i><i style="width: 1px; background: #152722"></i><i style="width: 3px; background: #152722"></i></span><span style="font-family: 'Geist Mono', monospace; font-size: 11px">CODE 128</span></span>
+</div>
+<div style="padding: 20px 20px 22px; display: flex; flex-direction: column; gap: 8px">
+<b style="font-family: Arial, Helvetica, sans-serif; font-size: 26px; letter-spacing: -0.04em; line-height: 1.05">Labels, tickets and barcodes</b>
+<span style="font-size: 16px; line-height: 1.5; color: #4a5a54">QR, PDF417, Data Matrix and Code 128, drawn by PressJet as sharp vectors.</span>
+<span style="font-size: 15px; font-weight: 700; color: #a83214; padding-top: 4px">See barcodes →</span>
+</div>
+</a>
+
+<a href="playground/?example=invoice&amp;input=html" class="ticket" style="position: relative; display: flex; flex-direction: column; background: #fffefa; border: 1.5px solid #152722; box-shadow: 7px 8px 0 rgba(21,39,34,0.22); text-decoration: none; transform: rotate(1deg)">
+<div style="display: flex; justify-content: space-between; align-items: center; padding: 14px 18px; border-bottom: 1.5px dashed #152722; font-family: 'Geist Mono', monospace; font-size: 13px; letter-spacing: 0.1em"><b style="color: #a83214">JOB 04</b><span>HTML REPRINT</span></div>
+<div aria-hidden="true" style="height: 170px; background: #f1eee6; display: flex; align-items: center; justify-content: center; gap: 14px">
+<span style="width: 108px; height: 132px; background: #152722; color: #ffb199; font-family: 'Geist Mono', monospace; font-size: 11px; line-height: 1.6; padding: 10px; box-sizing: border-box">&lt;table&gt;<br>&lt;tr&gt;…<br>@page {<br>  size: A4;<br>}</span>
+<svg width="26" height="18" viewBox="0 0 26 18" fill="none" stroke="#ff6038" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M2 9h20M16 3l6 6-6 6"></path></svg>
+<span style="width: 104px; height: 132px; background: #ffffff; border: 1.5px solid #152722; padding: 10px; box-sizing: border-box; display: flex; flex-direction: column; gap: 5px"><i style="height: 6px; width: 50%; background: #152722"></i><i style="height: 4px; background: #e2ddd0; margin-top: 4px"></i><i style="height: 4px; background: #e2ddd0"></i><i style="height: 4px; width: 70%; background: #e2ddd0"></i><span style="margin-top: auto; font-family: 'Geist Mono', monospace; font-size: 9px; color: #a83214">page 1 / 2</span></span>
+</div>
+<div style="padding: 20px 20px 22px; display: flex; flex-direction: column; gap: 8px">
+<b style="font-family: Arial, Helvetica, sans-serif; font-size: 26px; letter-spacing: -0.04em; line-height: 1.05">Print the HTML you already have</b>
+<span style="font-size: 16px; line-height: 1.5; color: #4a5a54">Move off wkhtmltopdf or Puppeteer without rewriting templates.</span>
+<span style="font-size: 15px; font-weight: 700; color: #a83214; padding-top: 4px">Open the example →</span>
+</div>
+</a>
+
+<a href="features/#layout" class="ticket" style="position: relative; display: flex; flex-direction: column; background: #fffefa; border: 1.5px solid #152722; box-shadow: 7px 8px 0 rgba(21,39,34,0.22); text-decoration: none; transform: rotate(-0.9deg)">
+<div style="display: flex; justify-content: space-between; align-items: center; padding: 14px 18px; border-bottom: 1.5px dashed #152722; font-family: 'Geist Mono', monospace; font-size: 13px; letter-spacing: 0.1em"><b style="color: #a83214">JOB 05</b><span>FILL-IN FORMS</span></div>
+<div aria-hidden="true" style="height: 170px; background: #f1eee6; display: flex; align-items: center; justify-content: center">
+<span style="width: 230px; background: #ffffff; border: 1.5px solid #152722; padding: 14px; box-sizing: border-box; display: flex; flex-direction: column; gap: 10px; font-family: 'Geist Mono', monospace; font-size: 11px">
+<span style="display: flex; align-items: center; gap: 8px"><span style="width: 44px">NAME</span><span style="flex: 1; height: 22px; border-bottom: 1.5px solid #152722; color: #a83214; font-family: Georgia, serif; font-style: italic; font-size: 15px">Ana Ruiz</span></span>
+<span style="display: flex; align-items: center; gap: 8px"><span style="width: 44px">EMAIL</span><span style="flex: 1; height: 22px; border-bottom: 1.5px solid #152722"></span></span>
+<span style="display: flex; align-items: center; gap: 8px"><span style="width: 16px; height: 16px; border: 1.5px solid #152722; display: flex; align-items: center; justify-content: center; color: #ff6038; font-weight: 700">✓</span>I agree to the terms</span>
+</span>
+</div>
+<div style="padding: 20px 20px 22px; display: flex; flex-direction: column; gap: 8px">
+<b style="font-family: Arial, Helvetica, sans-serif; font-size: 26px; letter-spacing: -0.04em; line-height: 1.05">Fillable forms</b>
+<span style="font-size: 16px; line-height: 1.5; color: #4a5a54">Text fields, checkboxes and signature boxes people can fill in any reader.</span>
+<span style="font-size: 15px; font-weight: 700; color: #a83214; padding-top: 4px">See form fields →</span>
+</div>
+</a>
+
+<a href="playground/" class="ticket" style="position: relative; display: flex; flex-direction: column; background: #fffefa; border: 1.5px solid #152722; box-shadow: 7px 8px 0 rgba(21,39,34,0.22); text-decoration: none; transform: rotate(1.3deg)">
+<div style="display: flex; justify-content: space-between; align-items: center; padding: 14px 18px; border-bottom: 1.5px dashed #152722; font-family: 'Geist Mono', monospace; font-size: 13px; letter-spacing: 0.1em"><b style="color: #a83214">JOB 06</b><span>OFFLINE</span></div>
+<div aria-hidden="true" style="height: 170px; background: #f1eee6; display: flex; align-items: center; justify-content: center">
+<span style="width: 240px; background: #152722; border: 1.5px solid #0b0b0b; padding: 10px; box-sizing: border-box; display: flex; flex-direction: column; gap: 8px; box-shadow: 5px 5px 0 #ff6038">
+<span style="display: flex; gap: 5px"><i style="width: 8px; height: 8px; border-radius: 50%; background: #ff6038"></i><i style="width: 8px; height: 8px; border-radius: 50%; background: #ffdfaa"></i><i style="width: 8px; height: 8px; border-radius: 50%; background: #a9b9a0"></i></span>
+<span style="display: flex; gap: 8px"><span style="flex: 1; height: 70px; background: #2b4a40"></span><span style="flex: 1; height: 70px; background: #fffefa"></span></span>
+<span style="font-family: 'Geist Mono', monospace; font-size: 10px; color: #ffb199">@pressjet/wasm · offline</span>
+</span>
+</div>
+<div style="padding: 20px 20px 22px; display: flex; flex-direction: column; gap: 8px">
+<b style="font-family: Arial, Helvetica, sans-serif; font-size: 26px; letter-spacing: -0.04em; line-height: 1.05">PDFs in the browser</b>
+<span style="font-size: 16px; line-height: 1.5; color: #4a5a54">The same engine in WebAssembly for live previews and offline exports.</span>
+<span style="font-size: 15px; font-weight: 700; color: #a83214; padding-top: 4px">Try it in the playground →</span>
+</div>
+</a>
+</div>
+        </div>
+      </section>
+      <section class="home-sec home-paper" id="inspect" aria-labelledby="inspect-title">
+<div class="home-wrap" style="padding-top: 96px; padding-bottom: 88px; display: flex; flex-direction: column; gap: 40px">
+<div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-end; gap: 20px 48px">
+<div style="display: flex; flex-direction: column; gap: 12px; max-width: 700px">
+<span class="pj-kicker">New · inspection report</span>
+<h2 class="pj-h2" id="inspect-title">Know <em>why</em> it broke there<span class="pj-dot">.</span></h2>
+</div>
+<p class="pj-lede" style="max-width: 440px">Every page break gets a reason, every phase a timing, every font a name. Ask the CLI, the dev server or the browser build, and point straight at the node in your template.</p>
+</div>
+
+<div class="spot-row">
+<div class="pj-console">
+<div class="pj-console-bar"><i></i><i></i><i></i><span style="margin-left: 10px">~/billing — zsh</span></div>
+<div class="pj-console-body"><div><span class="c-prompt">$</span> pressjet inspect invoice.json</div><div><span class="c-ok">✓</span> 3 pages <span class="c-dim">·</span> 214 boxes <span class="c-dim">·</span> 2 fonts</div><div>&#160;</div><div><span class="c-dim">phase      time</span></div><div>parse      <span class="c-str">0.9 ms</span></div><div>layout     <span class="c-str">8.6 ms</span></div><div>paint      <span class="c-str">3.2 ms</span></div><div>&#160;</div><div><span class="c-dim">page  starts at                  because</span></div><div>2     <span class="c-key">/children/0/children/14</span>    <span class="c-warn">forced_break</span></div><div>3     <span class="c-key">/children/0/children/31</span>    <span class="c-warn">unsplittable</span></div><div>&#160;</div><div><span class="c-dim">fonts</span>  Geist 400, 700 <span class="c-dim">·</span> Geist Mono 400</div><div><span class="c-prompt">$</span> <span class="pj-cursor"></span></div></div>
+</div>
+
+<div class="inspect-art"><div style="position: relative; width: 520px; height: 400px">
+<div style="position: absolute; left: 0; top: 20px; width: 190px; height: 250px; background: #ffffff; border: 1px solid #c8d2cd; box-shadow: 6px 8px 0 rgba(21,39,34,0.1); padding: 16px; box-sizing: border-box; display: flex; flex-direction: column; gap: 6px; transform: rotate(-2deg)">
+<i style="height: 6px; width: 50%; background: #152722"></i><i style="height: 9px; background: #203932; margin-top: 10px"></i><i style="height: 4px; background: #e2ddd0"></i><i style="height: 4px; background: #e2ddd0"></i><i style="height: 4px; background: #e2ddd0"></i><i style="height: 4px; background: #e2ddd0"></i><i style="height: 4px; background: #e2ddd0"></i><i style="height: 4px; width: 70%; background: #e2ddd0"></i>
+<span style="margin-top: auto; align-self: center; font-family: 'Geist Mono', monospace; font-size: 10px; color: #6f8179">1</span>
+</div>
+<div style="position: absolute; left: 160px; top: 0; width: 190px; height: 250px; background: #ffffff; border: 1px solid #c8d2cd; box-shadow: 6px 8px 0 rgba(21,39,34,0.1); padding: 16px; box-sizing: border-box; display: flex; flex-direction: column; gap: 6px; transform: rotate(1.5deg)">
+<span style="position: relative; height: 22px; background: #ffe6dc; border: 1.5px dashed #1f4fc9; display: flex; align-items: center; padding: 0 6px; font-family: 'Geist Mono', monospace; font-size: 10px">Section: Freight</span>
+<i style="height: 4px; background: #e2ddd0; margin-top: 6px"></i><i style="height: 4px; background: #e2ddd0"></i><i style="height: 4px; background: #e2ddd0"></i><i style="height: 4px; width: 60%; background: #e2ddd0"></i>
+<span style="margin-top: auto; align-self: center; font-family: 'Geist Mono', monospace; font-size: 10px; color: #6f8179">2</span>
+</div>
+<div style="position: absolute; left: 320px; top: 34px; width: 190px; height: 250px; background: #ffffff; border: 1px solid #c8d2cd; box-shadow: 6px 8px 0 rgba(21,39,34,0.1); padding: 16px; box-sizing: border-box; display: flex; flex-direction: column; gap: 6px; transform: rotate(-1deg)">
+<span style="display: flex; flex-direction: column; gap: 4px; border: 1.5px dashed #1f4fc9; padding: 6px"><i style="height: 7px; background: #203932"></i><i style="height: 4px; background: #e2ddd0"></i><i style="height: 4px; background: #e2ddd0"></i><i style="height: 4px; background: #e2ddd0"></i></span>
+<i style="height: 6px; width: 40%; background: #152722; align-self: flex-end; margin-top: 10px"></i>
+<span style="margin-top: auto; align-self: center; font-family: 'Geist Mono', monospace; font-size: 10px; color: #6f8179">3</span>
+</div>
+<div style="position: absolute; left: 150px; top: 284px; display: flex; align-items: flex-start; gap: 6px; transform: rotate(-3deg)">
+<svg width="44" height="50" viewBox="0 0 44 50" fill="none" stroke="#1f4fc9" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M30 46C14 40 8 26 14 4"></path><path d="M6 12l8-9 7 10"></path></svg>
+<span class="pj-ink" style="font-size: 25px">you asked for<br>a break here</span>
+</div>
+<div style="position: absolute; left: 350px; top: 304px; display: flex; align-items: flex-start; gap: 6px; transform: rotate(2deg)">
+<svg width="40" height="40" viewBox="0 0 40 40" fill="none" stroke="#1f4fc9" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 36C10 22 16 12 26 4"></path><path d="M16 4h11v10"></path></svg>
+<span class="pj-ink" style="font-size: 25px">row kept<br>in one piece</span>
+</div>
+</div>
+</div>
+</div>
+<span style="font-size: 14px; color: var(--muted)">Sample output. <code style="font-family: 'Geist Mono', monospace">pressjet check</code> lists layout problems with a fix for each, and <code style="font-family: 'Geist Mono', monospace">pressjet dev</code> shows the same report in your browser. <a href="docs/layout-report/" style="font-weight: 700">Read the inspection guide →</a></span>
+</div>
+</section>
+      <section class="home-sec pj-dark" id="pades" style="background: var(--deep); color: var(--cream)" aria-labelledby="sign-title">
+<div class="home-wrap" style="padding-top: 96px; padding-bottom: 96px; display: flex; flex-direction: column; gap: 44px">
+<div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-end; gap: 20px 48px">
+<div style="display: flex; flex-direction: column; gap: 12px; max-width: 760px">
+<span class="pj-kicker">New · PAdES signatures</span>
+<h2 class="pj-h2" id="sign-title">Signatures that <em>outlive</em> the certificate<span class="pj-dot">.</span></h2>
+</div>
+<p class="pj-lede" style="max-width: 440px">Sign at the level the document needs, from a basic signature up to a long-term archive, and validate any signed PDF offline.</p>
+</div>
+
+<div style="position: relative; padding-top: 8px">
+<div class="pj-dim" style="margin: 0 0 18px">from signed today to verifiable in decades</div>
+<ol style="margin: 0; padding: 0; list-style: none; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(250px, 100%), 1fr)); gap: 14px">
+<li style="background: #2b4a40; border-radius: 16px; padding: 22px; display: flex; flex-direction: column; gap: 8px"><b style="font-family: 'Geist Mono', monospace; font-size: 26px; color: #ffb199">B-B</b><b style="font-size: 18px">The signature</b><span style="font-size: 15px; line-height: 1.5; color: #c8d2cd">RSA or ECDSA, SHA-256 and up. Weak keys and SHA-1 are refused.</span></li>
+<li style="background: #2b4a40; border-radius: 16px; padding: 22px; display: flex; flex-direction: column; gap: 8px"><b style="font-family: 'Geist Mono', monospace; font-size: 26px; color: #ffb199">B-T</b><b style="font-size: 18px">+ a trusted time</b><span style="font-size: 15px; line-height: 1.5; color: #c8d2cd">An RFC 3161 time-stamp proves when it was signed.</span></li>
+<li style="background: #2b4a40; border-radius: 16px; padding: 22px; display: flex; flex-direction: column; gap: 8px"><b style="font-family: 'Geist Mono', monospace; font-size: 26px; color: #ffb199">B-LT</b><b style="font-size: 18px">+ revocation proof</b><span style="font-size: 15px; line-height: 1.5; color: #c8d2cd">OCSP and CRL answers stored inside the PDF.</span></li>
+<li style="background: #ff6038; color: #152722; border-radius: 16px; padding: 22px; display: flex; flex-direction: column; gap: 8px"><b style="font-family: 'Geist Mono', monospace; font-size: 26px">B-LTA</b><b style="font-size: 18px">+ archive time-stamps</b><span style="font-size: 15px; line-height: 1.5">Renewed without the signing key, so it stays verifiable.</span></li>
+</ol>
+</div>
+
+<div class="spot-row" style="gap: 32px; align-items: stretch">
+<div class="pj-console">
+<div class="pj-console-bar"><i></i><i></i><i></i><span style="margin-left: 10px">~/contracts — zsh</span></div>
+<div class="pj-console-body"><div><span class="c-prompt">$</span> pressjet signatures validate agreement.pdf</div><div>signature 1  <span class="c-ok">PASSED</span>  B-LTA  ECDSA P-256  <span class="c-dim">signer: Ana Ruiz</span></div><div>signature 2  <span class="c-ok">PASSED</span>  B-LTA  RSA-PSS 3072 <span class="c-dim">signer: Leo Park</span></div><div><span class="c-dim">checked: wrapping, incremental saves, shadow attacks</span></div><div><span class="c-prompt">$</span> <span class="pj-cursor"></span></div></div>
+</div>
+<div style="flex: 1 1 380px; min-width: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px">
+<div style="border: 1px solid #3d5f53; border-radius: 14px; padding: 16px; display: flex; flex-direction: column; gap: 4px"><b style="font-family: Arial, Helvetica, sans-serif; font-size: 34px; letter-spacing: -0.05em">32</b><span style="font-size: 14px; color: #c8d2cd">signers in order, each with signature and initials boxes</span></div>
+<div style="border: 1px solid #3d5f53; border-radius: 14px; padding: 16px; display: flex; flex-direction: column; gap: 4px"><b style="font-family: Arial, Helvetica, sans-serif; font-size: 34px; letter-spacing: -0.05em">AES-256</b><span style="font-size: 14px; color: #c8d2cd">passwords and permissions on finished PDFs</span></div>
+<div style="border: 1px solid #3d5f53; border-radius: 14px; padding: 16px; display: flex; flex-direction: column; gap: 4px"><b style="font-size: 17px">Your keys, your vault</b><span style="font-size: 14px; color: #c8d2cd">PKCS#12, HSMs, AWS KMS, Azure Key Vault, Google Cloud KMS</span></div>
+<div style="border: 1px solid #3d5f53; border-radius: 14px; padding: 16px; display: flex; flex-direction: column; gap: 4px"><b style="font-size: 17px">Your database</b><span style="font-size: 14px; color: #c8d2cd">Signing state lives in your PostgreSQL, MySQL or MongoDB</span></div>
+</div>
+</div>
+<a href="signing/" class="pj-btn" style="align-self: flex-start; color: var(--cream)">Explore signing →</a>
+</div>
+</section>
+
+      <section class="home-sec" id="agents" style="background: var(--surface)" aria-labelledby="agents-title">
+        <div class="home-wrap" style="padding-top: 96px; padding-bottom: 96px; display: flex; flex-direction: column; gap: 36px">
+          <div class="home-head" style="align-items: flex-end">
+            <div style="flex: 1 1 680px; max-width: 800px">
+              <span class="pj-kicker">Agents · MCP server · Claude Code plugin</span>
+              <h2 class="pj-h2" id="agents-title">Generate PDFs from an agent. <em style="color: var(--accent-ink)">Codex used 53% fewer output tokens</em> in our four-task study<span class="pj-dot">.</span></h2>
+              <p class="pj-lede">Without PressJet, a coding agent writes PDF code by hand and guesses at page breaks. With the PressJet MCP server it calls one tool, checks the result and is done.</p>
             </div>
-            <div class="stack" style="gap: 8px; align-items: flex-end">
-              <span class="small">Measured with</span>
+            <div style="gap: 8px; align-items: flex-start">
+              <span style="font-size: 14px; color: var(--muted)">Measured with</span>
               <div class="seg" role="radiogroup" aria-label="Coding agent" id="agent-tabs">
                 <button type="button" role="radio" aria-checked="true" data-agent="claude">Claude Code</button>
                 <button type="button" role="radio" aria-checked="false" data-agent="codex">Codex</button>
               </div>
             </div>
           </div>
-          <div class="race" id="race">
-            <div class="term">
-              <div class="top"><span aria-hidden="true">›_</span><b>Agent alone</b></div>
-              <ol>
-                <li class="prompt">Make an invoice PDF for Corsa Logistics</li>
-                <li class="write">Writing invoice.py with a PDF library</li>
-                <li class="write">Hand-coding the table, totals and page breaks</li>
-                <li class="command">python invoice.py</li>
-                <li class="warn">Totals fell alone on page 2</li>
-                <li class="write">Editing the layout and running again</li>
-                <li class="ok">invoice.pdf</li>
-              </ol>
-              <div class="meters">
-                <div class="meter"><span>Output tokens</span><span class="rail"><i style="width: 100%"></i></span><b data-k="base-tokens">2,441</b></div>
-                <div class="meter"><span>Session time</span><span class="rail"><i style="width: 100%"></i></span><b data-k="base-time">19.9 s</b></div>
+          <div class="race-grid" id="race">
+            <div>
+              <div class="pj-console race-term">
+                <div class="pj-console-bar"><i></i><i></i><i></i><span style="margin-left: 10px">agent alone</span><span class="c-dim" style="margin-left: auto">7 steps</span></div>
+                <ol class="pj-console-body">
+                  <li><span class="c-prompt">›</span> Make an invoice PDF for Corsa Logistics</li>
+                  <li><span class="c-dim">  writing</span> invoice.py with a PDF library</li>
+                  <li><span class="c-dim">  writing</span> the table, totals and page breaks by hand</li>
+                  <li><span class="c-prompt">$</span> python invoice.py</li>
+                  <li><span class="c-warn">  ! totals fell alone on page 2</span></li>
+                  <li><span class="c-dim">  editing</span> the layout, running again</li>
+                  <li><span class="c-ok">  ✓ invoice.pdf</span></li>
+                </ol>
+              </div>
+              <div class="tiles">
+                <div><span>Output tokens</span><b data-k="base-tokens">2,441</b></div>
+                <div><span>Session time</span><b data-k="base-time">19.9 s</b></div>
               </div>
             </div>
-            <div class="term win">
-              <div class="top"><span aria-hidden="true">›_</span><b>Agent + PressJet MCP</b></div>
-              <ol>
-                <li class="prompt">Make an invoice PDF for Corsa Logistics</li>
-                <li class="tool">authoring_guide</li>
-                <li class="tool">render_document invoice.json</li>
-                <li class="tool">check_document → 0 warnings</li>
-                <li class="ok">invoice.pdf · 1 page, checked</li>
-              </ol>
-              <div class="meters">
-                <div class="meter"><span>Output tokens</span><span class="rail"><i data-k="pj-tokens-bar" style="width: 61%"></i></span><b data-k="pj-tokens">1,497</b></div>
-                <div class="meter"><span>Session time</span><span class="rail"><i data-k="pj-time-bar" style="width: 71%"></i></span><b data-k="pj-time">14.1 s</b></div>
+            <div>
+              <div class="pj-console race-term win">
+                <div class="pj-console-bar"><i></i><i></i><i></i><span style="margin-left: 10px">agent + PressJet MCP</span><span style="margin-left: auto; color: var(--peach)">4 steps</span></div>
+                <ol class="pj-console-body">
+                  <li><span class="c-prompt">›</span> Make an invoice PDF for Corsa Logistics</li>
+                  <li><span class="c-key">  tool</span> authoring_guide</li>
+                  <li><span class="c-key">  tool</span> render_document <span class="c-str">invoice.json</span></li>
+                  <li><span class="c-key">  tool</span> check_document <span class="c-dim">→</span> <span class="c-ok">0 warnings</span></li>
+                  <li><span class="c-ok">  ✓ invoice.pdf</span> <span class="c-dim">· 1 page, checked</span></li>
+                </ol>
+              </div>
+              <div class="tiles pj">
+                <div><span>Output tokens</span><b><span data-k="pj-tokens">1,497</span> <small data-k="pj-tokens-d">−38.7%</small></b></div>
+                <div><span>Session time</span><b><span data-k="pj-time">14.1 s</span> <small data-k="pj-time-d">−29.0%</small></b></div>
               </div>
             </div>
           </div>
-          <div class="split" style="align-items: center; margin-top: -12px">
-            <span class="small">Illustration of one invoice session. Token and time figures are the study's means over 20 sessions per side.</span>
+          <div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; margin-top: -14px">
+            <span style="font-size: 14px; color: var(--muted)">Illustration of one invoice session. Token and time figures are the study's means over 20 sessions per side. <span data-k="passing">Every PressJet PDF passed its checks (20/20).</span></span>
             <div class="row" id="race-controls" style="gap: 8px" hidden>
               <button type="button" class="btn sm" id="race-pause" aria-controls="race">Pause animation</button>
-              <button type="button" class="btn sm" id="replay" aria-controls="race"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5" /></svg>Replay</button>
+              <button type="button" class="btn sm" id="replay" aria-controls="race">Replay</button>
             </div>
           </div>
-          <div class="grid-stats" id="agent-stats">
-            <div class="stat"><span class="label">Output tokens</span><span class="big">−38.7%</span><span class="detail">2,441 → 1,497 per export</span></div>
-            <div class="stat"><span class="label">Session time</span><span class="big">−29.0%</span><span class="detail">19.9 s → 14.1 s</span></div>
-            <div class="stat"><span class="label">Total input</span><span class="big">−11.7%</span><span class="detail">120,178 → 106,155 tokens</span></div>
-            <div class="stat"><span class="label">PDFs passing</span><span class="big">20/20</span><span class="detail">Every PressJet PDF passed its checks</span></div>
-          </div>
-          <div class="row" style="align-items: stretch; gap: 16px">
-            <div class="card flat pad stack" style="flex: 1 1 460px; min-width: 0; gap: 18px">
-              <div class="split" style="align-items: flex-start">
-                <div class="stack" style="gap: 4px">
-                  <b style="font-size: 18px">What each task cost, alone vs with PressJet</b>
-                  <span class="small">The agent alone is the full gray bar. The orange bar is what it needed with PressJet.</span>
+          <div style="display: flex; flex-wrap: wrap; gap: 20px; align-items: stretch">
+            <div style="flex: 1 1 520px; min-width: 0; border: 1px solid var(--line); border-radius: 20px; padding: 26px; display: flex; flex-direction: column; gap: 16px">
+              <div style="display: flex; flex-direction: column; gap: 4px"><b style="font-size: 18px">Output tokens per task, alone vs with PressJet</b><span style="font-size: 14px; color: var(--muted)">The gray bar is the agent alone. The orange bar is what it needed with PressJet.</span></div>
+              <div class="task-bars2" id="task-bars">
+                <b>Invoice</b><span class="rail"><i style="width: 61%"></i></span><span class="d">−39%</span>
+                <b>Report</b><span class="rail"><i style="width: 53%"></i></span><span class="d">−47%</span>
+                <b>Data sheet</b><span class="rail"><i style="width: 53%"></i></span><span class="d">−47%</span>
+                <b>Contract</b><span class="rail"><i style="width: 80%"></i></span><span class="d">−20%</span>
+              </div>
+              <span style="font-size: 14px; color: var(--muted)">Four fixed tasks, five repetitions each, Nov 29, 2026. <a href="https://github.com/tonysantana1492/pressjet/blob/main/bench/agents/results/2026-11-29-phase2/README.md" style="font-weight: 700; color: var(--accent-ink)">Read the study →</a></span>
+            </div>
+            <div style="flex: 1 1 420px; min-width: 0; display: flex; flex-direction: column; gap: 14px">
+              <b style="font-size: 18px">Install it in your agent</b>
+              <div class="pj-console">
+                <div class="pj-console-bar"><i></i><i></i><i></i><span style="margin-left: 10px">claude</span><button type="button" class="copy" data-copy="#plugin-cmd" style="margin-left: auto; font: 600 12px var(--sans); color: var(--cream); background: #2a2a2a; border: 0; border-radius: 6px; padding: 6px 10px; cursor: pointer">Copy</button></div>
+                <div class="pj-console-body" style="padding: 16px 18px">
+                  <div><span class="c-prompt">›</span> <span id="plugin-cmd">/plugin install pressjet --marketplace tonysantana1492/pressjet</span></div>
+                  <div><span class="c-ok">  ✓ installed</span> <span class="c-dim">· tools: check, render, preview, merge, sign, guide</span></div>
                 </div>
-                <div class="seg" role="radiogroup" aria-label="Measure" id="task-tabs">
-                  <button type="button" role="radio" aria-checked="true" data-task="out">Output tokens</button>
-                  <button type="button" role="radio" aria-checked="false" data-task="time">Time</button>
-                  <button type="button" role="radio" aria-checked="false" data-task="in">Input tokens</button>
+              </div>
+              <span style="font-size: 14px; color: var(--muted); line-height: 1.5">Also in the MCP Registry as <code>dev.pressjet/pressjet</code> for any MCP client, and as PressJet Preview for VS Code. Nothing leaves your workspace while rendering.</span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="home-sec home-paper" id="playground" aria-labelledby="play-title">
+        <div class="home-wrap" style="padding-top: 104px; padding-bottom: 96px; display: flex; flex-direction: column; gap: 44px">
+          <div class="home-head">
+            <div><span class="pj-kicker">Playground · runs in your browser</span><h2 class="pj-h2" id="play-title">Bring your <em>own</em> invoice<span class="pj-dot">.</span></h2></div>
+            <p class="pj-lede" style="max-width: 440px">Drop an HTML invoice and see the PDF PressJet makes from it, with a note on anything it couldn't read. It runs here as WebAssembly, so your file never leaves this page.</p>
+          </div>
+          <div class="proof">
+            <div class="proof-in">
+              <div class="src-tabs" role="tablist" aria-label="Source" data-tabs="source" data-manual>
+                <button type="button" role="tab" aria-selected="true" data-value="upload">Upload</button>
+                <button type="button" role="tab" aria-selected="false" data-value="html">HTML</button>
+                <button type="button" role="tab" aria-selected="false" data-value="json">JSON</button>
+              </div>
+              <div data-for="source" data-value="upload">
+                <label class="tray" id="drop">
+                  <span class="tray-label">FEED TRAY</span>
+                  <span class="tray-file" id="file-ready" hidden>
+                    <span class="tray-doc">HTML</span>
+                    <span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px"><b id="file-name" style="font-size: 22px; letter-spacing: -0.02em; overflow-wrap: anywhere">invoice.html</b><span class="mono" id="file-size" style="font-size: 13px; color: var(--muted)"></span></span>
+                    <button type="button" class="pj-btn" id="file-change" style="padding: 10px 14px; font-size: 15px">Swap</button>
+                  </span>
+                  <span class="tray-file" id="file-empty">
+                    <span class="tray-doc" style="box-shadow: none; border-style: dashed">HTML</span>
+                    <span style="display: flex; flex-direction: column; gap: 4px"><b style="font-size: 20px; letter-spacing: -0.02em">Drop your invoice.html</b><span style="font-size: 15px; color: var(--muted)">or choose a file · HTML with print CSS, up to 2 MB</span></span>
+                  </span>
+                  <input type="file" id="file" accept=".html,.htm,text/html" class="sr-only" />
+                </label>
+              </div>
+              <div data-for="source" data-value="html" hidden><textarea id="html-source" aria-label="Invoice HTML" spellcheck="false" maxlength="2000000"></textarea></div>
+              <div data-for="source" data-value="json" hidden><textarea id="json-source" aria-label="Invoice data as JSON" spellcheck="false" maxlength="64000"></textarea></div>
+              <button type="button" class="pj-key" id="render" style="font-size: 24px; padding: 24px 30px; border-width: 2px; border-radius: 18px; box-shadow: 0 5px 0 var(--accent)"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path fill="#ff6038" d="M8 5.5v13a1 1 0 0 0 1.5.86l10.6-6.5a1 1 0 0 0 0-1.72L9.5 4.64A1 1 0 0 0 8 5.5z" /></svg><span>Pull the proof</span></button>
+              <span style="font-size: 16px; color: var(--muted)">No invoice handy? <button type="button" id="use-sample" style="padding: 0; border: 0; background: none; font-weight: 700; color: var(--accent-ink); text-decoration: underline; cursor: pointer">Use the house sample</button></span>
+              <p class="proof-status" id="caption" role="status"></p>
+              <div class="proof-checks"><b>THE PROOFREADER CHECKS</b><div><span>Page size and margins</span><span>Page breaks</span><span>Fonts</span><span>CSS it can't use</span></div></div>
+            </div>
+            <div class="proof-out">
+              <div class="proof-desk">
+                <div class="proof-sheet" id="proof-sheet">
+                  <img src="assets/invoice-json.png" alt="First page of the sample invoice INV-1042 from North Quay Supply, rendered by PressJet" id="proof-sample" loading="lazy" />
+                  <iframe id="proof-frame" title="Your PDF" hidden></iframe>
+                  <span class="waiting" id="proof-wait">Your proof<br />lands here</span>
+                  <svg class="proof-stamp" id="proof-stamp" role="img" aria-label="Proof stamp" viewBox="0 0 170 92" hidden>
+                    <rect x="3" y="3" width="164" height="86" rx="6" fill="rgba(255,255,255,0.85)" stroke="#ff6038" stroke-width="3.5" />
+                    <rect x="10" y="10" width="150" height="72" rx="3" fill="none" stroke="#ff6038" stroke-width="1.4" />
+                    <text x="85" y="36" text-anchor="middle" fill="#ff6038" font-family="Geist Mono, monospace" font-size="12" font-weight="700" letter-spacing="3" id="proof-stamp-no">PROOF NO. 1</text>
+                    <text x="85" y="68" text-anchor="middle" fill="#ff6038" font-family="Arial, Helvetica, sans-serif" font-size="28" font-weight="700" letter-spacing="-1" id="proof-stamp-ms">0 ms</text>
+                  </svg>
+                </div>
+                <div class="proof-notes" id="proof-notes" aria-live="polite">
+                  <div class="note"><svg width="48" height="34" viewBox="0 0 48 34" fill="none" stroke="#1f4fc9" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="M46 26C32 28 16 22 6 9" /><path d="M4 20L5 8l12 0" /></svg><div><span class="pj-ink">marks go here</span><span>Anything PressJet can't read in your file shows up as a note, with how to fix it.</span></div></div>
                 </div>
               </div>
-              <div class="task-bars" id="task-bars">
-                <div class="task"><b>Invoice</b><span class="alone"></span><span class="lbl">alone</span><span class="with" style="width: 61%"></span><span class="delta">−39%</span></div>
-                <div class="task"><b>Report</b><span class="alone"></span><span class="lbl">alone</span><span class="with" style="width: 53%"></span><span class="delta">−47%</span></div>
-                <div class="task"><b>Data sheet</b><span class="alone"></span><span class="lbl">alone</span><span class="with" style="width: 53%"></span><span class="delta">−47%</span></div>
-                <div class="task"><b>Contract</b><span class="alone"></span><span class="lbl">alone</span><span class="with" style="width: 80%"></span><span class="delta">−20%</span></div>
-              </div>
-              <div class="key"><span><i></i>Agent alone = 100%</span><span><i class="hot"></i>With PressJet</span></div>
-              <span class="small">Four fixed tasks, five repetitions each, Nov 29, 2026. Input includes cache reads. <a href="https://github.com/tonysantana1492/pressjet/blob/main/bench/agents/results/2026-11-29-phase2/README.md">Read the study →</a></span>
-            </div>
-            <div class="stack" style="flex: 1 1 360px; min-width: 0">
-              <div class="card flat pad stack" style="gap: 12px">
-                <div class="row" style="flex-wrap: nowrap"><img class="mcp-mark" src="assets/logos/mcp.svg" width="40" height="40" alt="Model Context Protocol" loading="lazy" /><b style="font-size: 18px">MCP server and Claude Code plugin</b></div>
-                <span class="muted" style="font-size: 14px">Agents validate, render, preview, merge and sign PDFs locally. Nothing leaves your workspace while rendering.</span>
-                <div class="row" style="gap: 6px"><code class="chip">authoring_guide</code><code class="chip">check_document</code><code class="chip">render_document</code><code class="chip">preview_pages</code><code class="chip">merge_pdfs</code><code class="chip">sign_pdf</code></div>
-                <div class="codebox"><div class="bar"><span>Command</span><button type="button" class="copy" data-copy="#plugin-cmd">Copy</button></div><pre id="plugin-cmd" tabindex="0">/plugin install pressjet --marketplace tonysantana1492/pressjet</pre></div>
-                <span class="small">Also in the MCP Registry as <code>dev.pressjet/pressjet</code> for any MCP client.</span>
-              </div>
-              <div class="card flat pad stack" style="gap: 14px">
-                <div class="row" style="flex-wrap: nowrap"><span class="square light"><svg width="24" height="24" viewBox="0 0 16 16" aria-hidden="true"><path fill="#2196f3" d="M11.5 11.19V4.8L7.3 7.99M1.17 6.07a.6.6 0 0 1-.01-.81L2 4.48c.14-.13.48-.18.73 0l2.39 1.83 5.55-5.09c.22-.22.61-.32 1.05-.08l2.8 1.34c.25.15.49.38.49.81v9.49c0 .28-.2.58-.42.7l-3.08 1.48c-.22.09-.64 0-.79-.14L5.11 9.69l-2.38 1.83c-.27.18-.6.13-.74 0l-.84-.77c-.22-.23-.2-.61.04-.84l2.1-1.9" /></svg></span><b style="font-size: 18px">PressJet Preview for VS Code</b></div>
-                <div class="vscode" aria-hidden="true">
-                  <pre>{
-  "template": "invoice",
-  "data": "invoice.data.json"
-}
-
-▸ PressJet: Open Local Preview</pre>
-                  <div class="pv"><div class="page-mini"><i class="ln head" style="width: 60%; height: 5px"></i><i class="ln"></i><i class="ln"></i><span style="height: 10px; margin-top: 4px; background: rgba(21, 39, 34, 0.06)"></span><i class="ln w70"></i></div></div>
+              <div class="proof-meta">
+                <div class="facts" id="proof-facts"><span>— pages</span><span>— marks</span><span><b>0</b> bytes uploaded</span></div>
+                <div class="acts" id="result-actions" hidden>
+                  <a class="dl" id="download" download><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14" /></svg>Download PDF</a>
+                  <a class="op" id="open-pdf" target="_blank" rel="noopener">Open</a>
                 </div>
-                <span class="muted" style="font-size: 14px">Live preview as you save, jump from a page to its source, and stop the server from the command palette.</span>
               </div>
             </div>
           </div>
+          <a href="#deploy" style="align-self: flex-start; display: flex; align-items: center; gap: 14px; color: var(--ink); text-decoration: none"><span class="pj-h3" style="font-size: 32px">Like the result? <em>Deploy the same engine on Vercel.</em></span><svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="#ff6038" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v16M5 13l7 7 7-7" /></svg></a>
         </div>
       </section>
 
-      <section class="wrap section stack" style="gap: 28px" id="playground" aria-labelledby="play-title">
-        <div class="split">
-          <div class="stack" style="gap: 10px">
-            <span class="kicker">Playground · runs in your browser</span>
-            <h2 class="h2" id="play-title">Bring your <em>own</em> invoice.</h2>
-          </div>
-          <p class="muted" style="margin: 0; max-width: 380px">Drop an HTML invoice, press Render and watch the clock. PressJet runs here as WebAssembly, so your file never leaves this page.</p>
-        </div>
-        <div class="play">
-          <div class="play-in">
-            <div class="seg" role="tablist" aria-label="Source" data-tabs="source" data-manual style="align-self: flex-start">
-              <button type="button" role="tab" aria-selected="true" data-value="upload">Upload invoice</button>
-              <button type="button" role="tab" aria-selected="false" data-value="html">HTML</button>
-              <button type="button" role="tab" aria-selected="false" data-value="json">JSON</button>
-            </div>
-            <div data-for="source" data-value="upload">
-              <label class="drop" id="drop">
-                <svg class="drop-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V4M7 9l5-5 5 5"/><path d="M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/></svg>
-                Drop your invoice.html here
-                <small>or choose a file · HTML with print CSS, up to 2 MB</small>
-                <input type="file" id="file" accept=".html,.htm,text/html" class="sr-only" />
-              </label>
-              <div class="file-ready" id="file-ready" hidden>
-                <div class="row" style="flex-wrap: nowrap; gap: 14px">
-                  <span class="doc">HTML</span>
-                  <div class="stack" style="gap: 2px; flex: 1; min-width: 0"><b id="file-name" style="overflow-wrap: anywhere">invoice.html</b><span class="small" id="file-size"></span></div>
-                  <button type="button" class="btn sm" id="file-change">Change</button>
-                </div>
-                <span class="ok"><svg class="icon s22 tone-green" aria-hidden="true"><use href="assets/icons.svg#success" /></svg>Ready. We will repeat it to fill the batch you pick below.</span>
-              </div>
-            </div>
-            <div data-for="source" data-value="html" hidden><textarea id="html-source" aria-label="Invoice HTML" spellcheck="false" maxlength="2000000"></textarea></div>
-            <div data-for="source" data-value="json" hidden><textarea id="json-source" aria-label="Invoice data as JSON" spellcheck="false" maxlength="64000"></textarea></div>
-            <div class="stack" style="gap: 8px">
-              <span style="font-size: 14px; font-weight: 600" id="batch-label">Stress test</span>
-              <div class="radios" role="radiogroup" aria-labelledby="batch-label" id="batch">
-                <button type="button" role="radio" aria-checked="true" data-pages="20">20 pages</button>
-                <button type="button" role="radio" aria-checked="false" data-pages="200">200 pages</button>
-              </div>
-              <span class="small" id="batch-note" hidden>Choose JSON to render a 200-page batch.</span>
-            </div>
-            <button type="button" class="btn accent lg wide" id="render"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M8 5.5v13a1 1 0 0 0 1.5.86l10.6-6.5a1 1 0 0 0 0-1.72L9.5 4.64A1 1 0 0 0 8 5.5z"/></svg><span>Render PDF</span></button>
-            <p class="small render-feedback" id="caption" role="status">Press Render PDF to test this batch on your device.</p>
-            <div class="quick-actions" id="result-actions" hidden>
-              <a class="btn ink sm" id="download" download>Download PDF</a>
-              <a class="btn sm" id="open-pdf" target="_blank" rel="noopener">Open PDF</a>
-            </div>
-          </div>
-          <div class="play-out">
-            <div class="clock-head"><span>RENDER CLOCK</span><span id="clock-state">READY</span></div>
-            <svg class="gauge" viewBox="0 0 320 190" role="img" aria-labelledby="gauge-label">
-              <title id="gauge-label">Render clock</title>
-              <g id="ticks"></g>
-              <path d="M 52 160 A 108 108 0 0 1 268 160" fill="none" stroke="#2f4a41" stroke-width="1" />
-              <g class="needle" id="needle" style="transform: rotate(-90deg)"><line x1="160" y1="160" x2="160" y2="60" stroke="#ffb199" stroke-width="2" stroke-linecap="round" /></g>
-              <circle cx="160" cy="160" r="5" fill="#ffb199" />
-              <text x="38" y="182" fill="#6f8179" font-size="10" font-family="Geist Mono, monospace" letter-spacing="1">SLOW</text>
-              <text x="282" y="182" text-anchor="end" fill="#6f8179" font-size="10" font-family="Geist Mono, monospace" letter-spacing="1">FAST</text>
-              <text x="160" y="128" text-anchor="middle" fill="#f2efe6" font-size="40" font-weight="600" font-family="Geist Mono, monospace" id="readout">0.0</text>
-              <text x="160" y="148" text-anchor="middle" fill="#9fb0a9" font-size="11" font-family="Geist Mono, monospace" letter-spacing="2">MILLISECONDS</text>
-            </svg>
-            <div class="progress" id="progress" hidden><i></i></div>
-            <div class="vs" id="vs" hidden>
-              <div><span>Your browser</span><i class="pj" id="vs-you"></i><span id="vs-you-ms"></span></div>
-              <div><span>PressJet over HTTP</span><i class="pj" id="vs-pj"></i><span id="vs-pj-ms"></span></div>
-              <div style="color: var(--mist)"><span>Gotenberg over HTTP</span><i style="width: 100%"></i><span id="vs-them-ms"></span></div>
-              <span class="small" style="grid-column: 1 / -1">Server figures: median of 7 HTTP requests, same batch, one logical CPU.</span>
-            </div>
-          </div>
-        </div>
-        <div class="sample">
-          <div class="stack" style="flex: 1 1 280px; gap: 12px">
-            <span class="kicker" >JSON sample · page 1</span>
-            <b style="font-size: 26px; line-height: 1.15; letter-spacing: -0.03em">Sample invoice</b>
-            <span class="muted" style="font-size: 15px">This page was rendered by PressJet from the JSON sample: two addresses, purchase order, eight line items, discount, sales tax, deposit and a page counter in the footer. Each page of the batch gets its own customer and numbers.</span>
-            <div class="row" style="gap: 8px"><span class="tag">Repeating table header</span><span class="tag">Embedded logo</span><span class="tag">Page counter</span><span class="tag">Totals that add up</span></div>
-          </div>
-          <div class="paper-stack">
-            <img src="assets/invoice-json.png" width="743" height="1050" alt="First page of the sample invoice INV-1042 from North Quay Supply, rendered by PressJet" loading="lazy" />
-            <span class="badge" >A4 · 8 line items</span>
-          </div>
-        </div>
-      </section>
+      <section class="home-sec home-paper" aria-labelledby="switch-title">
+        <div class="home-wrap" style="padding-top: 24px; padding-bottom: 104px; display: flex; flex-direction: column; gap: 26px">
+          <h2 class="pj-h3" id="switch-title">Why teams <em>switch</em><span class="pj-dot">.</span></h2>
+<div class="switch-row">
+<div role="region" aria-label="Comparison of PressJet, headless browsers and PDF libraries" tabindex="0" style="flex: 1; min-width: 0; background: #fffefa; border: 1px solid #e2ddd0; border-radius: 20px; overflow-x: auto">
+<table style="width: 100%; min-width: 760px; border-collapse: collapse; font-size: 16px">
+<thead>
+<tr style="border-bottom: 1px solid #e2ddd0">
+<th scope="col" style="text-align: left; padding: 20px 24px; font-weight: 600; width: 22%">500-item invoice</th>
+<th scope="col" style="text-align: left; padding: 20px 24px; background: #ffe6dc; width: 24%"><span style="display: flex; align-items: center; gap: 10px; font-weight: 700"><img src="pressjet-icon.svg" alt="" width="28" height="28" style="display: block; border-radius: 6px">PressJet</span></th>
+<th scope="col" style="text-align: left; padding: 20px 24px; width: 27%"><span style="display: flex; flex-direction: column; gap: 6px"><b>Headless browser</b><span style="display: flex; align-items: center; gap: 8px; font-weight: 400; font-size: 13px; color: #4a5a54"><img src="assets/logos/gotenberg.png" alt="" width="22" height="22" style="display: block; object-fit: contain; flex: none">Gotenberg<img src="assets/logos/browserless.png" alt="" width="22" height="22" style="display: block; object-fit: contain; flex: none; margin-left: 6px">Browserless</span></span></th>
+<th scope="col" style="text-align: left; padding: 20px 24px; width: 27%"><span style="display: flex; flex-direction: column; gap: 6px"><b>PDF libraries</b><span style="display: flex; align-items: center; gap: 10px"><span title="jsPDF" style="display: flex"><img src="assets/logos/jspdf.svg" alt="" width="22" height="22" style="display: block; object-fit: contain; flex: none"></span><span title="react-pdf" style="display: flex"><img src="assets/logos/react-pdf.png" alt="" width="22" height="22" style="display: block; object-fit: contain; flex: none"></span><span title="dompdf" style="display: flex"><img src="assets/logos/dompdf.png" alt="" width="22" height="22" style="display: block; object-fit: contain; flex: none"></span><span title="WeasyPrint" style="display: flex"><img src="assets/logos/weasyprint.svg" alt="" width="22" height="22" style="display: block; object-fit: contain; flex: none"></span></span><small style="font-weight: 400; font-size: 13px; color: #4a5a54">jsPDF, react-pdf, dompdf, WeasyPrint</small></span></th>
+</tr>
+</thead>
+<tbody>
+<tr style="border-bottom: 1px solid #e2ddd0">
+<th scope="row" style="text-align: left; padding: 20px 24px; font-weight: 500">Median time</th>
+<td style="padding: 20px 24px; background: #ffe6dc; font-family: 'Geist Mono', monospace; font-weight: 700"><span style="position: relative">52.73 ms<svg aria-hidden="true" viewBox="0 0 120 60" preserveAspectRatio="none" style="position: absolute; left: -18px; right: -18px; top: -12px; bottom: -12px; transform: rotate(-4deg); overflow: visible; max-width: none"><path d="M30 7C70 -1 117 9 115 30C113 51 74 58 44 56C14 54 1 42 5 26C9 11 30 3 60 3C82 3 98 6 106 13" fill="none" stroke="#1f4fc9" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"></path></svg></span></td>
+<td style="padding: 20px 24px; font-family: 'Geist Mono', monospace; color: #4a5a54">537–805 ms</td>
+<td style="padding: 20px 24px; font-family: 'Geist Mono', monospace; color: #4a5a54">134–2,525 ms</td>
+</tr>
+<tr style="border-bottom: 1px solid #e2ddd0">
+<th scope="row" style="text-align: left; padding: 20px 24px; font-weight: 500">Peak memory</th>
+<td style="padding: 20px 24px; background: #ffe6dc; font-family: 'Geist Mono', monospace; font-weight: 700"><span style="position: relative">25.7 MiB<span aria-hidden="true" style="position: absolute; left: -10px; right: -10px; bottom: -6px; height: 8px; border-bottom: 2px solid #1f4fc9; border-radius: 0 0 50% 50%"></span></span></td>
+<td style="padding: 20px 24px; font-family: 'Geist Mono', monospace; color: #4a5a54">573–818 MiB</td>
+<td style="padding: 20px 24px; font-family: 'Geist Mono', monospace; color: #4a5a54">47–174 MiB</td>
+</tr>
+<tr style="border-bottom: 1px solid #e2ddd0">
+<th scope="row" style="text-align: left; padding: 20px 24px; font-weight: 500">Needs Chrome running</th>
+<td style="padding: 20px 24px; background: #ffe6dc; font-weight: 700; color: #1f7a4d">No</td>
+<td style="padding: 20px 24px; color: #4a5a54">Yes</td>
+<td style="padding: 20px 24px; color: #4a5a54">No</td>
+</tr>
+<tr>
+<th scope="row" style="text-align: left; padding: 20px 24px; font-weight: 500">JSON templates and HTML</th>
+<td style="padding: 20px 24px; background: #ffe6dc; font-weight: 700; color: #1f7a4d">Both</td>
+<td style="padding: 20px 24px; color: #4a5a54">HTML</td>
+<td style="padding: 20px 24px; color: #4a5a54">Code or HTML, by library</td>
+</tr>
+</tbody>
+</table>
+</div>
+<aside aria-label="Margin notes" style="flex: 0 0 240px; position: relative; align-self: stretch">
+<div style="position: absolute; left: 8px; top: 96px; display: flex; align-items: flex-start; gap: 6px; transform: rotate(-3deg)">
+<svg aria-hidden="true" width="46" height="54" viewBox="0 0 46 54" fill="none" stroke="#1f4fc9" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" style="flex: none"><path d="M44 6C30 8 12 22 6 46"></path><path d="M1 37l5 10 9-7"></path></svg>
+<span class="pj-ink" style="font-size: 26px">10× faster than<br>a headless browser</span>
+</div>
+<div style="position: absolute; left: 8px; top: 214px; display: flex; align-items: flex-end; gap: 6px; transform: rotate(2deg)">
+<svg aria-hidden="true" width="46" height="54" viewBox="0 0 46 54" fill="none" stroke="#1f4fc9" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" style="flex: none; align-self: flex-start"><path d="M44 48C30 46 12 32 6 8"></path><path d="M1 17l5-10 9 7"></path></svg>
+<span class="pj-ink" style="font-size: 26px; padding-top: 22px">a fraction of<br>a browser's RAM</span>
+</div>
+</aside>
+</div>
+          <div class="switch-cards">
+<style>
+.switch-cards .mc{background:var(--surface);border:1px solid var(--line);border-radius:18px;overflow:hidden}
+.switch-cards .mc h3{margin:0;padding:14px 16px 0;font:600 13px/1 var(--mono);letter-spacing:.08em;color:var(--muted)}
+.switch-cards .pj{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:12px 12px 0;padding:12px 14px;background:var(--accent-wash);border-radius:12px}
+.switch-cards .pj span{display:flex;align-items:center;gap:8px;font-weight:700;font-size:15px}
+.switch-cards .pj b{font:700 20px var(--mono)}
+.switch-cards .ot{display:flex;flex-direction:column;padding:6px 16px 14px}
+.switch-cards .ot div{display:flex;justify-content:space-between;gap:10px;padding:9px 0;border-bottom:1px solid #efece3;font-size:14px;color:var(--muted)}
+.switch-cards .ot div:last-child{border-bottom:0}
+.switch-cards .ot div span{display:flex;align-items:center;gap:6px}
+</style>
+<section class="mc" aria-label="Median time">
+<h3>MEDIAN TIME</h3>
+<div class="pj"><span><img src="pressjet-icon.svg" alt="" width="24" height="24" style="border-radius: 6px">PressJet</span><b style="position: relative">52.73 ms<svg aria-hidden="true" viewBox="0 0 120 60" preserveAspectRatio="none" style="position: absolute; left: -16px; right: -16px; top: -12px; bottom: -12px; width: calc(100% + 32px); height: calc(100% + 24px); overflow: visible; max-width: none"><path d="M30 7C70 -1 117 9 115 30C113 51 74 58 44 56C14 54 1 42 5 26C9 11 30 3 60 3C82 3 98 6 106 13" fill="none" stroke="#1f4fc9" stroke-width="2.2" stroke-linecap="round" vector-effect="non-scaling-stroke"></path></svg></b></div>
+<div class="ot">
+<div><span><img src="assets/logos/gotenberg.png" alt="" width="18" height="18"><img src="assets/logos/browserless.png" alt="" width="18" height="18">Headless browser</span><span class="mono">537–805 ms</span></div>
+<div><span><img src="assets/logos/jspdf.svg" alt="" width="18" height="18"><img src="assets/logos/dompdf.png" alt="" width="18" height="18">PDF libraries</span><span class="mono">134–2,525 ms</span></div>
+</div>
+</section>
+<div style="display: flex; align-items: center; gap: 6px; margin: -6px 0 -4px 26px; transform: rotate(-2deg)">
+<svg aria-hidden="true" width="34" height="30" viewBox="0 0 34 30" fill="none" stroke="#1f4fc9" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M30 26C22 24 10 18 6 6"></path><path d="M2 13l4-8 8 4"></path></svg>
+<span class="pj-ink" style="font-size: 24px">10× faster than a headless browser</span>
+</div>
 
-      <section class="wrap section stack compare" style="gap: 24px; padding-top: 0" aria-labelledby="switch-title">
-        <h2 class="h3" id="switch-title">Why teams <em>switch</em>.</h2>
-        <div class="table-card" tabindex="0" role="region" aria-labelledby="switch-title">
-          <table style="min-width: 760px">
-            <thead>
-              <tr>
-                <th scope="col">500-item invoice</th>
-                <th scope="col" class="pj"><span class="who-cell"><img src="pressjet-icon.svg" alt="" />PressJet</span></th>
-                <th scope="col">Headless browser<small>Gotenberg, Browserless</small></th>
-                <th scope="col">PDF libraries<small>jsPDF, react-pdf, dompdf, WeasyPrint</small></th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr><th scope="row">Median time</th><td class="pj mono">52.73 ms</td><td class="mono">537–805 ms</td><td class="mono">134–2,525 ms</td></tr>
-              <tr><th scope="row">Peak memory</th><td class="pj mono">25.7 MiB</td><td class="mono">573–818 MiB</td><td class="mono">47–174 MiB</td></tr>
-              <tr><th scope="row">Needs Chrome running</th><td class="pj yes">No</td><td>Yes</td><td>No</td></tr>
-              <tr><th scope="row">JSON templates and HTML</th><td class="pj yes">Both</td><td>HTML</td><td>Code or HTML, by library</td></tr>
-            </tbody>
-          </table>
-        </div>
-        <div class="compare-cards">
-          <div class="card"><div>Median time, 500-item invoice</div><div class="pj"><span>PressJet</span><span>52.73 ms</span></div><div><span class="muted">Headless browser</span><span>537–805 ms</span></div><div><span class="muted">PDF libraries</span><span>134–2,525 ms</span></div></div>
-          <div class="card"><div>Peak memory</div><div class="pj"><span>PressJet</span><span>25.7 MiB</span></div><div><span class="muted">Headless browser</span><span>573–818 MiB</span></div><div><span class="muted">PDF libraries</span><span>47–174 MiB</span></div></div>
-          <div class="card"><div>Needs Chrome running</div><div class="pj"><span>PressJet</span><span>No</span></div><div><span class="muted">Headless browser</span><span>Yes</span></div><div><span class="muted">PDF libraries</span><span>No</span></div></div>
-          <div class="card"><div>JSON templates and HTML</div><div class="pj"><span>PressJet</span><span>Both</span></div><div><span class="muted">Headless browser</span><span>HTML</span></div><div><span class="muted">PDF libraries</span><span>Code or HTML</span></div></div>
-        </div>
-      </section>
+<section class="mc" aria-label="Peak memory">
+<h3>PEAK MEMORY</h3>
+<div class="pj"><span><img src="pressjet-icon.svg" alt="" width="24" height="24" style="border-radius: 6px">PressJet</span><b>25.7 MiB</b></div>
+<div class="ot">
+<div><span><img src="assets/logos/gotenberg.png" alt="" width="18" height="18"><img src="assets/logos/browserless.png" alt="" width="18" height="18">Headless browser</span><span class="mono">573–818 MiB</span></div>
+<div><span><img src="assets/logos/jspdf.svg" alt="" width="18" height="18"><img src="assets/logos/dompdf.png" alt="" width="18" height="18">PDF libraries</span><span class="mono">47–174 MiB</span></div>
+</div>
+</section>
 
-      <section class="band-night band-grid" id="deploy" aria-labelledby="deploy-title">
-        <div class="wrap section deploy-section">
-          <img class="vercel-logo" src="assets/logos/vercel.svg" alt="Vercel" width="112" height="22" loading="lazy" />
-          <h2 class="h2" id="deploy-title">Deploy in one click. <em>Test it yourself.</em></h2>
-          <p class="lede">Vercel copies the public PressJet source to your Git account and builds the Docker container in your Vercel project. Choose a demo and add your own API key in the setup wizard.</p>
-          <div class="deploy-options">
-            <article class="deploy-option">
-              <h3>PDF API</h3>
-              <p>Render HTML and JSON as PDFs using your own HTTPS endpoint.</p>
-              <div class="quick-actions">
-                <a class="btn ink" href="https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2Ftonysantana1492%2Fpressjet&amp;project-name=pressjet-api&amp;env=PRESSJET_API_KEY%2CPORT%2CPRESSJET_MAX_CONNECTIONS_PER_ADDRESS&amp;envDefaults=%7B%22PORT%22%3A%228080%22%2C%22PRESSJET_MAX_CONNECTIONS_PER_ADDRESS%22%3A%220%22%7D&amp;envDescription=Generate%20your%20own%20key%20with%20openssl%20rand%20-hex%2032.&amp;envLink=https%3A%2F%2Fpressjet.dev%2Fdocs%2Fself-hosting%2F%23deploy-to-vercel">Deploy PDF API<span class="ext" aria-hidden="true"></span></a>
-                <a class="btn" href="docs/self-hosting/#deploy-to-vercel">Setup guide</a>
-              </div>
-            </article>
-            <article class="deploy-option">
-              <h3>PDF API + signing demo</h3>
-              <p>Try the sender dashboard and sign a sample agreement with two recipients. Demo data is temporary.</p>
-              <div class="quick-actions">
-                <a class="btn ink" href="https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2Ftonysantana1492%2Fpressjet&amp;project-name=pressjet-signing-demo&amp;env=PRESSJET_API_KEY%2CPORT&amp;envDefaults=%7B%22PORT%22%3A%228080%22%7D&amp;envDescription=Generate%20your%20own%20key%20with%20openssl%20rand%20-hex%2032.&amp;envLink=https%3A%2F%2Fpressjet.dev%2Fdocs%2Fself-hosting%2F%23deploy-the-signing-demo-to-vercel&amp;root-directory=deploy%2Fvercel-signing-demo">Deploy signing demo<span class="ext" aria-hidden="true"></span></a>
-                <a class="btn" href="docs/self-hosting/#deploy-the-signing-demo-to-vercel">Demo guide</a>
-              </div>
-            </article>
-          </div>
-          <p class="small">Vercel, the Vercel design, Next.js and related marks, designs and logos are trademarks or registered trademarks of Vercel, Inc. or its affiliates in the US and other countries.</p>
-        </div>
-      </section>
+<section class="mc" aria-label="Needs Chrome running">
+<h3>NEEDS CHROME RUNNING</h3>
+<div class="pj"><span><img src="pressjet-icon.svg" alt="" width="24" height="24" style="border-radius: 6px">PressJet</span><b style="color: #1f7a4d; font-family: Geist, sans-serif">No</b></div>
+<div class="ot">
+<div><span>Headless browser</span><span>Yes</span></div>
+<div><span>PDF libraries</span><span>No</span></div>
+</div>
+</section>
 
-      <section class="band-deep" aria-labelledby="cta-title">
-        <div class="wrap section cta-row">
-          <div class="stack" style="gap: 14px; max-width: 680px">
-            <h2 class="h2" id="cta-title">Generate your <em>first PDF</em><span class="dot">.</span></h2>
-            <p class="lede" style="font-size: 17px">Run the API locally and render a sample document.</p>
-          </div>
-          <div class="stack" style="flex: 1 1 300px; min-width: 0; max-width: 520px; gap: 10px">
-            <a class="btn cream lg" href="get-started/">Run the API with Docker <span aria-hidden="true">→</span></a>
+<section class="mc" aria-label="JSON templates and HTML">
+<h3>JSON TEMPLATES AND HTML</h3>
+<div class="pj"><span><img src="pressjet-icon.svg" alt="" width="24" height="24" style="border-radius: 6px">PressJet</span><b style="color: #1f7a4d; font-family: Geist, sans-serif">Both</b></div>
+<div class="ot">
+<div><span>Headless browser</span><span>HTML</span></div>
+<div><span>PDF libraries</span><span>Code or HTML</span></div>
+</div>
+</section>
           </div>
         </div>
       </section>
+      <section class="press-room pj-dark" id="deploy" aria-labelledby="deploy-title" style="position: relative; overflow: hidden; background-color: #14251e; background-image: radial-gradient(rgba(255,177,153,0.11) 1.2px, transparent 1.4px); background-size: 22px 22px; color: #f2efe6; font-family: Geist, system-ui, sans-serif; padding: 72px 0 64px; box-sizing: border-box; width: 100%">
+
+<div class="home-wrap" style="position: relative; padding-top: 48px; padding-bottom: 48px; display: flex; flex-direction: column; gap: 40px">
+
+<div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 16px; font-family: 'Geist Mono', monospace; font-size: 13px; color: #ffb199">
+<span>Deploy · one click · your Vercel account</span>
+<span style="display: flex; align-items: center; gap: 14px"><span style="display: flex; align-items: center; gap: 8px; color: #f2efe6"><img src="pressjet-icon.svg" alt="" width="20" height="20" style="display: block; border-radius: 5px">PRESSJET</span>
+<span style="color: #6f8179">×</span>
+<span style="display: flex; align-items: center; gap: 8px; color: #f2efe6"><svg width="16" height="14" viewBox="0 0 24 21" aria-hidden="true"><path fill="#f2efe6" d="M12 0l12 21H0z"></path></svg>VERCEL</span>
+<svg width="26" height="26" viewBox="0 0 26 26" fill="none" stroke="#ffb199" stroke-width="1.2" aria-hidden="true"><circle cx="13" cy="13" r="7"></circle><path d="M13 0v26M0 13h26"></path></svg>
+</span>
+</div>
+
+<div style="display: flex; flex-wrap: wrap; gap: 48px; align-items: flex-start">
+
+<div style="flex: 1 1 640px; min-width: 0; display: flex; flex-direction: column; gap: 30px">
+<h2 class="pj-h1" id="deploy-title">Deploy in one click. <em>Test it yourself.</em></h2>
+<p style="margin: 0; max-width: 560px; font-size: 20px; line-height: 1.55; color: #c8d2cd; text-wrap: pretty">PressJet deploys to your own Vercel account and gives you a private HTTPS endpoint that turns HTML into PDFs. No PDF vendor. No fee per document. No Chrome to keep alive.</p>
+
+<div class="key-row" style="display: flex; flex-wrap: wrap; align-items: center; gap: 28px; padding-top: 8px">
+<a href="https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2Ftonysantana1492%2Fpressjet&amp;project-name=pressjet-api&amp;env=PRESSJET_API_KEY%2CPORT%2CPRESSJET_MAX_CONNECTIONS_PER_ADDRESS&amp;envDefaults=%7B%22PORT%22%3A%228080%22%2C%22PRESSJET_MAX_CONNECTIONS_PER_ADDRESS%22%3A%220%22%7D&amp;envDescription=Generate%20your%20own%20key%20with%20openssl%20rand%20-hex%2032.&amp;envLink=https%3A%2F%2Fpressjet.dev%2Fdocs%2Fself-hosting%2F%23deploy-to-vercel" class="pj-key" style="display: flex; align-items: center; gap: 16px; font-size: 26px; font-weight: 800; letter-spacing: -0.02em; color: #0b0b0b; background: #fffefa; border: 2.5px solid #0b0b0b; border-radius: 18px; padding: 26px 40px; text-decoration: none; box-shadow: 0 5px 0 #ff6038">
+<svg width="24" height="21" viewBox="0 0 24 21" aria-hidden="true"><path fill="#0b0b0b" d="M12 0l12 21H0z"></path></svg>Deploy to Vercel</a>
+<div style="display: flex; align-items: center; gap: 6px; transform: rotate(-5deg)">
+<svg width="64" height="40" viewBox="0 0 64 40" fill="none" stroke="#ffb199" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M62 30C44 36 20 32 6 12"></path><path d="M4 22L6 12l10 3"></path></svg>
+<span class="pj-ink" style="font-size: 32px">that's the whole setup.</span>
+</div>
+</div>
+
+<div class="deploy-fine" style="display: flex; flex-wrap: wrap; align-items: center; gap: 10px 20px; font-size: 15px; color: #9fb0a9">
+<span>Free on Vercel Hobby for personal projects</span>
+<span aria-hidden="true" style="color: #3d5f53">/</span>
+<span>Vercel Pro for commercial use</span>
+<span aria-hidden="true" style="color: #3d5f53">/</span>
+<a href="docs/self-hosting/#deploy-to-vercel" style="font-weight: 600; color: #ffb199">Setup guide →</a>
+</div>
+</div>
+
+<div style="flex: 0 1 420px; min-width: 300px; position: relative; padding: 24px 24px 48px">
+<div class="receipt-paper" style="position: relative; transform: rotate(3deg); background: #fffefa; color: #152722; font-family: 'Geist Mono', monospace; font-size: 14px; padding: 30px 28px 18px; display: flex; flex-direction: column; gap: 14px; box-shadow: 18px 22px 0 rgba(0,0,0,0.28)">
+<div style="display: flex; flex-direction: column; align-items: center; gap: 4px; text-align: center">
+<b style="display: flex; align-items: center; gap: 8px; font-family: Arial, Helvetica, sans-serif; font-size: 30px; letter-spacing: -0.04em"><img src="pressjet-icon.svg" alt="" width="30" height="30" style="display: block; border-radius: 6px">PressJet</b>
+<span style="font-size: 12px; letter-spacing: 0.18em; color: #4a5a54">DEPLOY RECEIPT</span>
+</div>
+<div style="display: flex; justify-content: space-between; font-size: 12px; color: #4a5a54; border-top: 1.5px dashed #152722; border-bottom: 1.5px dashed #152722; padding: 8px 0"><span>NO. 000001</span><span>YOUR VERCEL ACCOUNT</span></div>
+<div style="display: flex; flex-direction: column; gap: 9px">
+<div style="display: flex; align-items: baseline; gap: 8px"><span>Clicks</span><span style="flex: 1; border-bottom: 2px dotted #c8d2cd"></span><b>1</b></div>
+<div style="display: flex; align-items: baseline; gap: 8px"><span>Secret keys</span><span style="flex: 1; border-bottom: 2px dotted #c8d2cd"></span><b>1</b></div>
+<div style="display: flex; align-items: baseline; gap: 8px"><span>Chrome installs</span><span style="flex: 1; border-bottom: 2px dotted #c8d2cd"></span><b>0</b></div>
+<div style="display: flex; align-items: baseline; gap: 8px"><span>PDF vendors</span><span style="flex: 1; border-bottom: 2px dotted #c8d2cd"></span><b>0</b></div>
+<div style="display: flex; align-items: baseline; gap: 8px"><span>500-item invoice</span><span style="flex: 1; border-bottom: 2px dotted #c8d2cd"></span><b>52.7 ms</b></div>
+<div style="display: flex; align-items: baseline; gap: 8px"><span>Peak memory</span><span style="flex: 1; border-bottom: 2px dotted #c8d2cd"></span><b>25.7 MiB</b></div>
+</div>
+<div style="border-top: 1.5px dashed #152722; padding-top: 12px; display: flex; justify-content: space-between; align-items: flex-end; gap: 12px">
+<span style="font-size: 12px; letter-spacing: 0.1em; line-height: 1.4">PRESSJET FEE<br>PER PDF</span>
+<b style="font-family: Arial, Helvetica, sans-serif; font-size: 52px; line-height: 0.9; letter-spacing: -0.05em">$0.00</b>
+</div>
+<div style="border-top: 1.5px dashed #152722; padding-top: 12px; display: flex; flex-direction: column; gap: 4px">
+<span style="font-size: 12px; letter-spacing: 0.1em; color: #4a5a54">YOUR ENDPOINT</span>
+<span style="font-weight: 700; word-break: break-all">https://[your-project].vercel.app</span>
+</div>
+<div aria-hidden="true" style="display: flex; align-items: stretch; gap: 2px; height: 46px; margin-top: 6px">
+<i style="width: 3px; background: #152722"></i><i style="width: 1px; background: #152722"></i><i style="width: 2px; background: #152722"></i><i style="width: 4px; background: #152722"></i><i style="width: 1px; background: #152722"></i><i style="width: 2px; background: #152722"></i><i style="width: 1px; background: #152722"></i><i style="width: 3px; background: #152722"></i><i style="width: 2px; background: #152722"></i><i style="width: 1px; background: #152722"></i><i style="width: 4px; background: #152722"></i><i style="width: 2px; background: #152722"></i><i style="width: 1px; background: #152722"></i><i style="width: 3px; background: #152722"></i><i style="width: 1px; background: #152722"></i><i style="width: 2px; background: #152722"></i><i style="width: 4px; background: #152722"></i><i style="width: 1px; background: #152722"></i><i style="width: 2px; background: #152722"></i><i style="width: 3px; background: #152722"></i><i style="width: 1px; background: #152722"></i><i style="width: 1px; background: #152722"></i><i style="width: 4px; background: #152722"></i><i style="width: 2px; background: #152722"></i><i style="width: 1px; background: #152722"></i><i style="width: 3px; background: #152722"></i><i style="width: 2px; background: #152722"></i><i style="width: 1px; background: #152722"></i><i style="width: 4px; background: #152722"></i><i style="width: 1px; background: #152722"></i><i style="width: 2px; background: #152722"></i><i style="width: 3px; background: #152722"></i><i style="width: 1px; background: #152722"></i><i style="width: 2px; background: #152722"></i><i style="width: 4px; background: #152722"></i><i style="width: 1px; background: #152722"></i><i style="width: 3px; background: #152722"></i><i style="width: 2px; background: #152722"></i><i style="width: 1px; background: #152722"></i><i style="width: 3px; background: #152722"></i>
+</div>
+<span style="text-align: center; font-size: 12px; letter-spacing: 0.08em; color: #4a5a54">KEEP THIS. IT'S YOUR API NOW.</span>
+<svg aria-hidden="true" viewBox="0 0 400 14" preserveAspectRatio="none" style="position: absolute; left: 0; bottom: -13px; width: 100%; height: 14px"><path fill="#fffefa" d="M0 0h400v2l-10 12-10-12-10 12-10-12-10 12-10-12-10 12-10-12-10 12-10-12-10 12-10-12-10 12-10-12-10 12-10-12-10 12-10-12-10 12-10-12-10 12-10-12-10 12-10-12-10 12-10-12-10 12-10-12-10 12-10-12-10 12-10-12-10 12-10-12-10 12-10-12-10 12-10-12-10 12-10-12-10 12-10-12-10 12-10-12-10 12-10-12-10 12-10-12-10 12-10-12z"></path></svg>
+</div>
+<svg class="receipt-stamp" role="img" aria-label="Stamp: no Chrome required" viewBox="0 0 180 180" style="position: absolute; right: -30px; top: -26px; width: 118px; height: 118px; transform: rotate(14deg)">
+<defs><path id="pj-ring" d="M90 90m-64 0a64 64 0 1 1 128 0a64 64 0 1 1 -128 0"></path></defs>
+<circle cx="90" cy="90" r="86" fill="#14251e"></circle>
+<circle cx="90" cy="90" r="82" fill="none" stroke="#ff6038" stroke-width="4"></circle>
+<circle cx="90" cy="90" r="50" fill="none" stroke="#ff6038" stroke-width="2"></circle>
+<text fill="#ff6038" font-family="Geist Mono, monospace" font-size="15" font-weight="700" letter-spacing="3.2"><textPath href="#pj-ring">NO CHROME REQUIRED ✦ NO CHROME REQUIRED ✦</textPath></text>
+<text x="90" y="98" text-anchor="middle" fill="#ff6038" font-family="Arial, Helvetica, sans-serif" font-size="30" font-weight="700" letter-spacing="-1">0 MB</text>
+<text x="90" y="116" text-anchor="middle" fill="#ff6038" font-family="Geist Mono, monospace" font-size="10" letter-spacing="1.5">OF BROWSER</text>
+</svg>
+</div>
+</div>
+</div>
+
+<div style="margin: 32px -40px 0; transform: rotate(-1.6deg); background: #ff6038; color: #152722; padding: 18px 0; overflow: hidden; border-top: 2px solid #0b0b0b; border-bottom: 2px solid #0b0b0b">
+<div class="pj-run" style="display: flex; width: max-content; gap: 40px; font-family: Arial, Helvetica, sans-serif; font-weight: 700; font-size: 44px; letter-spacing: -0.03em; white-space: nowrap">
+<span>NO PDF VENDOR</span><span aria-hidden="true">✦</span><span>NO FEE PER DOCUMENT</span><span aria-hidden="true">✦</span><span>NO CHROME TO BABYSIT</span><span aria-hidden="true">✦</span><span style="font-family: Georgia, serif; font-style: italic; font-weight: 400">your account, your data</span><span aria-hidden="true">✦</span>
+<span aria-hidden="true">NO PDF VENDOR</span><span aria-hidden="true">✦</span><span aria-hidden="true">NO FEE PER DOCUMENT</span><span aria-hidden="true">✦</span><span aria-hidden="true">NO CHROME TO BABYSIT</span><span aria-hidden="true">✦</span><span aria-hidden="true" style="font-family: Georgia, serif; font-style: italic; font-weight: 400">your account, your data</span><span aria-hidden="true">✦</span>
+</div>
+</div>
+
+<div style="max-width: 1280px; margin: 64px auto 0; padding: 0 40px; box-sizing: border-box; display: flex; flex-direction: column; gap: 28px">
+<div style="display: flex; flex-wrap: wrap; background: #f2efe6; color: #152722; border-radius: 6px; overflow: hidden">
+<div style="flex: 0 0 auto; display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 14px; padding: 22px 30px; border-right: 2.5px dashed #9fb0a9; background: #ece9e1">
+<span style="font-family: 'Geist Mono', monospace; font-size: 12px; letter-spacing: 0.18em; color: #a83214">B-SIDE</span>
+<div style="position: relative; width: 196px; transform: rotate(-3deg); background: #ffffff; border: 1.5px solid #152722; box-shadow: 5px 5px 0 #152722; padding: 12px 14px 10px; box-sizing: border-box; display: flex; flex-direction: column; gap: 2px">
+<span style="font-family: 'Geist Mono', monospace; font-size: 11px; letter-spacing: 0.14em; color: #4a5a54">SIGN HERE</span>
+<svg role="img" aria-label="A handwritten signature on a signature line" viewBox="0 0 168 58" style="width: 100%; height: 58px; overflow: visible">
+<path d="M10 40C16 14 30 8 27 30 25 46 18 50 22 38 28 22 40 14 44 28 47 38 42 44 48 36 54 26 60 24 61 33 62 40 66 40 72 31 78 22 84 22 84 31 84 38 90 38 96 29 102 20 106 18 108 26 110 34 114 34 120 27 126 20 132 18 134 26" fill="none" stroke="#ff6038" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"></path>
+<path d="M30 46C66 38 104 40 160 32" fill="none" stroke="#ff6038" stroke-width="2" stroke-linecap="round"></path>
+<path d="M2 52h164" stroke="#152722" stroke-width="1.2"></path>
+<path d="M3 43l6 6M9 43l-6 6" stroke="#152722" stroke-width="1.6" stroke-linecap="round"></path>
+</svg>
+<div style="display: flex; justify-content: space-between; align-items: center; font-family: 'Geist Mono', monospace; font-size: 11px; color: #4a5a54">
+<span>Recipient 2 of 2</span>
+<span style="display: flex; align-items: center; gap: 4px; color: #1f7a4d; font-weight: 700"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l5 5 9-10"></path></svg>SIGNED</span>
+</div>
+</div>
+</div>
+<div style="flex: 1 1 420px; display: flex; flex-direction: column; gap: 6px; padding: 26px 30px">
+<b style="font-family: Arial, Helvetica, sans-serif; font-size: 30px; letter-spacing: -0.04em">Need signatures <em style="font-family: Georgia, serif; font-weight: 400">too?</em></b>
+<span style="font-size: 17px; line-height: 1.5; color: #4a5a54">Deploy the signing demo: the same PDF API plus a sender dashboard and a sample agreement for two recipients. Demo data clears on restart.</span>
+</div>
+<div style="flex: 0 1 auto; display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 26px 30px">
+<a href="https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2Ftonysantana1492%2Fpressjet&amp;project-name=pressjet-signing-demo&amp;env=PRESSJET_API_KEY%2CPORT&amp;envDefaults=%7B%22PORT%22%3A%228080%22%7D&amp;envDescription=Generate%20your%20own%20key%20with%20openssl%20rand%20-hex%2032.&amp;envLink=https%3A%2F%2Fpressjet.dev%2Fdocs%2Fself-hosting%2F%23deploy-the-signing-demo-to-vercel&amp;root-directory=deploy%2Fvercel-signing-demo" style="display: flex; align-items: center; gap: 10px; font-size: 17px; font-weight: 700; color: #f2efe6; background: #152722; border-radius: 12px; padding: 16px 22px; text-decoration: none">
+<svg width="15" height="13" viewBox="0 0 24 21" aria-hidden="true"><path fill="#f2efe6" d="M12 0l12 21H0z"></path></svg>Deploy signing demo</a>
+<a href="docs/self-hosting/#deploy-the-signing-demo-to-vercel" style="font-size: 16px; font-weight: 600; color: #a83214; padding: 16px 6px">Demo guide</a>
+</div>
+</div>
+<p style="margin: 0; font-size: 13px; color: #9fb0a9">Vercel, the Vercel design, Next.js and related marks, designs and logos are trademarks or registered trademarks of Vercel, Inc. or its affiliates in the US and other countries.</p>
+</div>
+
+</section>
+      <section class="home-cta" aria-labelledby="cta-title">
+<div class="home-wrap" style=" display: flex; flex-wrap: wrap; align-items: center; gap: 40px 64px">
+<div style="flex: 1 1 520px; min-width: 0; display: flex; flex-direction: column; gap: 16px">
+<h2 id="cta-title" class="pj-h2" style="font-size: 72px">Generate your <em>first PDF</em><span style="color: #fffefa">.</span></h2>
+<p class="pj-lede" style="color: #152722; font-size: 19px">Run the API locally and render a sample document.</p>
+<span class="pj-ink" style="color: #152722; font-size: 30px; transform: rotate(-2deg); align-self: flex-start">two commands, no Chrome to install</span>
+</div>
+<div style="flex: 1 1 520px; min-width: 0; display: flex; flex-direction: column; gap: 22px">
+<div class="pj-console">
+<div class="pj-console-bar"><i></i><i></i><i></i><span style="margin-left: 10px">~ — zsh</span></div>
+<div class="pj-console-body">
+<div><span class="c-prompt">$</span> export PRESSJET_API_KEY=$(openssl rand -hex 32)</div>
+<div><span class="c-prompt">$</span> docker run --rm -p 127.0.0.1:8080:8080 -e PRESSJET_API_KEY \</div>
+<div>    ghcr.io/tonysantana1492/pressjet:0.1.0-beta.7</div>
+<div><span class="c-ok">listening on 127.0.0.1:8080</span> <span class="pj-cursor"></span></div>
+</div>
+</div>
+<a href="get-started/" class="pj-key" style="align-self: flex-start; color: #f2efe6; background: #152722; box-shadow: 0 5px 0 #0b0b0b">Run the API with Docker <span aria-hidden="true" style="color: #ff6038">→</span></a>
+</div>
+</div>
+</section>
     </main>
 
     <!-- site-footer -->
