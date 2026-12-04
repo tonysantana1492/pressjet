@@ -3390,11 +3390,20 @@ fn the_command_line_keeps_a_private_plan_key_per_user() {
         .set_modified(std::time::SystemTime::now() - std::time::Duration::from_secs(3600))
         .expect("mtime");
     drop(probe);
-    std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o500)).expect("chmod");
-    let read_only = apply("h.pdf");
-    std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o700)).expect("chmod");
-    assert!(read_only.status.success(), "{}", String::from_utf8_lossy(&read_only.stderr));
-    assert!(stale.exists(), "nothing can be removed from a read-only folder");
+    // The superuser writes into a folder whatever its mode, so only other users see it read-only.
+    // This test made the folder, so its owner is the effective user (`unsafe_code` rules out
+    // calling geteuid).
+    let as_root =
+        std::os::unix::fs::MetadataExt::uid(&std::fs::metadata(&folder).expect("folder")) == 0;
+    if as_root {
+        eprintln!("note: running as root, so the read-only folder checks were skipped");
+    } else {
+        std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o500)).expect("chmod");
+        let read_only = apply("h.pdf");
+        std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o700)).expect("chmod");
+        assert!(read_only.status.success(), "{}", String::from_utf8_lossy(&read_only.stderr));
+        assert!(stale.exists(), "nothing can be removed from a read-only folder");
+    }
     assert!(apply("i.pdf").status.success());
     assert!(!stale.exists());
 
