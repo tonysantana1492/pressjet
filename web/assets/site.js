@@ -401,8 +401,25 @@ async function playground() {
   renderButton.addEventListener("click", () => pull());
 }
 
+// ------------------------------------------------------------- Copy buttons
+function copyButtons() {
+  for (const button of document.querySelectorAll("[data-copy]")) {
+    const label = button.querySelector("span") || button;
+    const idle = label.textContent;
+    button.addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText(button.dataset.copy);
+        label.textContent = "Copied";
+      } catch {
+        label.textContent = "Select and copy";
+      }
+      setTimeout(() => (label.textContent = idle), 2000);
+    });
+  }
+}
+
 if ($("#metric-tabs")) {
-  for (const task of [benchmarks, demoGauge, agents, playground]) {
+  for (const task of [benchmarks, demoGauge, agents, playground, copyButtons]) {
     Promise.resolve()
       .then(task)
       .catch((error) => console.error(error));
