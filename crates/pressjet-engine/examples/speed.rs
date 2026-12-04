@@ -3,7 +3,7 @@
 //!
 //! ```text
 //! cargo run --release -p pressjet-engine --example speed -- [--runs 15] [--only name] [--json]
-//!     [--html file.html ...] [request.json ...]
+//!     [--inspect [--save dir]] [--html file.html ...] [request.json ...]
 //! ```
 //!
 //! Without files it times the built-in cases: native invoices (30 to 6 600 rows, a header repeated
@@ -19,6 +19,11 @@
 //! per case only when `--only` selects one case (the process high-water mark accumulates).
 //! `--runs 0` does the setup and two warm-up renders but times nothing: the difference in retired
 //! instructions between `--runs N` and `--runs 0` is the cost of N renders (see bench/perf).
+//! `--inspect` times `pressjet_engine::inspect` instead of generating, and each line also reports
+//! the inspection JSON size and the PDF size in bytes (`inspection_bytes`, `pdf_bytes` with
+//! `--json`, two more columns otherwise). HTML cases are then compiled with their source map, which
+//! the report includes. `--save dir` writes the last report and PDF of each case there, as
+//! `name.inspection.json` and `name.pdf`.
 //! Built with `--features dhat-heap`, dhat is the global allocator and the run writes
 //! `dhat-heap.json` (heap bytes at peak by call site) in the working directory.
 
@@ -27,7 +32,7 @@ use std::time::Instant;
 use base64::Engine as _;
 use serde_json::Map;
 
-use pressjet_engine::{Limits, Operation, run};
+use pressjet_engine::{HtmlSources, InspectOptions, Limits, Operation, inspect, run};
 use serde_json::{Value, json};
 
 #[cfg(feature = "dhat-heap")]
@@ -168,10 +173,55 @@ enum Input {
     Html(String),
 }
 
+/// The result of one render: the PDF and, with `--inspect`, the inspection JSON.
+struct Rendered {
+    pdf: Vec<u8>,
+    inspection: Option<String>,
+}
+
 impl Input {
-    fn render(&self) -> Vec<u8> {
+    fn render(&self, inspecting: bool) -> Rendered {
+        if inspecting {
+            let (body, html) = self.inspected_body();
+            let request: Value = serde_json::from_slice(&body).expect("a JSON request");
+            let options = InspectOptions { pages: None, html };
+            let inspected = inspect(&request, &LIMITS, &options).expect("an inspection");
+
+            return Rendered { pdf: inspected.pdf, inspection: Some(inspected.inspection) };
+        }
+
+        Rendered {
+            pdf: run(Operation::Generate, &self.body(), &LIMITS, None).expect("a PDF"),
+            inspection: None,
+        }
+    }
+
+    /// The request body as [`Input::body`] makes it, and for HTML what an inspection adds: the
+    /// source map, the compiler's phases and its diagnostics.
+    fn inspected_body(&self) -> (std::borrow::Cow<'_, [u8]>, Option<HtmlSources>) {
+        let Self::Html(html) = self else {
+            return (self.body(), None);
+        };
+        let mut request = Map::new();
+        request.insert("version".into(), json!(1));
+        request.insert("html".into(), json!(html));
+        let (compiled, map) = pressjet_html::compile_with_sources(
+            &request,
+            &pressjet_engine::font_families(),
+            &std::collections::HashMap::new(),
+            None,
+        )
+        .unwrap_or_else(|_| panic!("the HTML compiles"));
+        let sources =
+            HtmlSources::from_compiler(map.nodes, map.phases, compiled.diagnostics.to_json());
+
+        (compiled.body.to_string().into_bytes().into(), Some(sources))
+    }
+
+    /// The request body: the native input as is, HTML compiled.
+    fn body(&self) -> std::borrow::Cow<'_, [u8]> {
         match self {
-            Self::Native(body) => run(Operation::Generate, body, &LIMITS, None).expect("a PDF"),
+            Self::Native(body) => body.into(),
             Self::Html(html) => {
                 let mut request = Map::new();
                 request.insert("version".into(), json!(1));
@@ -179,8 +229,7 @@ impl Input {
                 let compiled = pressjet_html::compile(&request, &pressjet_engine::font_families())
                     .unwrap_or_else(|_| panic!("the HTML compiles"));
 
-                run(Operation::Generate, compiled.body.to_string().as_bytes(), &LIMITS, None)
-                    .expect("a PDF")
+                compiled.body.to_string().into_bytes().into()
             }
         }
     }
@@ -216,27 +265,45 @@ fn memory() -> Memory {
     Memory { peak, peak_anon: peak.saturating_sub(field("RssFile") + field("RssShmem")) }
 }
 
-fn time(name: &str, input: &Input, runs: usize, json_output: bool) {
+fn time(
+    name: &str,
+    input: &Input,
+    runs: usize,
+    json_output: bool,
+    inspecting: bool,
+    save: Option<&str>,
+) {
     let mut samples = Vec::with_capacity(runs);
     let mut cpu = Vec::with_capacity(runs);
-    let mut last = Vec::new();
+    let mut last = Rendered { pdf: Vec::new(), inspection: None };
 
     // A fixed warm-up (not time-based) keeps the instruction count of a run exactly
     // `runs` renders above that of `--runs 0`, which does everything but the timed renders.
     for _ in 0..2 {
-        last = input.render();
+        last = input.render(inspecting);
     }
 
     for _ in 0..runs {
         let cpu_start = thread_cpu_ns();
         let start = Instant::now();
-        last = input.render();
+        last = input.render(inspecting);
         samples.push(start.elapsed().as_secs_f64() * 1000.0);
         cpu.push((thread_cpu_ns() - cpu_start) as f64 / 1e6);
     }
 
     // Read before the page count below: counting loads the PDF and must not enter the peak.
     let Memory { peak, peak_anon } = memory();
+    let Rendered { pdf: last, inspection } = last;
+    let inspection_bytes = inspection.as_ref().map(String::len);
+
+    if let (Some(directory), Some(inspection)) = (save, &inspection) {
+        let directory = std::path::Path::new(directory);
+
+        std::fs::create_dir_all(directory).expect("the --save directory");
+        std::fs::write(directory.join(format!("{name}.inspection.json")), inspection)
+            .expect("the report");
+        std::fs::write(directory.join(format!("{name}.pdf")), &last).expect("the PDF");
+    }
     let count =
         lopdf::Document::load_mem(&last).map_or_else(|_| pages(&last), |doc| doc.get_pages().len());
     let median_of = |mut values: Vec<f64>| {
@@ -247,13 +314,19 @@ fn time(name: &str, input: &Input, runs: usize, json_output: bool) {
     let cpu_mean = cpu.iter().sum::<f64>() / cpu.len().max(1) as f64;
 
     if json_output {
-        println!(
-            "{}",
-            json!({ "name": name, "pages": count, "median_ms": median, "min_ms": min,
-                    "cpu_ms": cpu_mean, "peak_kib": peak, "peak_anon_kib": peak_anon })
-        );
+        let mut line = json!({ "name": name, "pages": count, "median_ms": median, "min_ms": min,
+                               "cpu_ms": cpu_mean, "peak_kib": peak, "peak_anon_kib": peak_anon });
+
+        if let Some(bytes) = inspection_bytes {
+            line["inspection_bytes"] = json!(bytes);
+            line["pdf_bytes"] = json!(last.len());
+        }
+        println!("{line}");
     } else {
-        println!("{name} {count} {median:.2} {min:.2} {:.3}", median / count.max(1) as f64);
+        let sizes =
+            inspection_bytes.map_or_else(String::new, |bytes| format!(" {bytes} {}", last.len()));
+
+        println!("{name} {count} {median:.2} {min:.2} {:.3}{sizes}", median / count.max(1) as f64);
     }
 }
 
@@ -293,6 +366,8 @@ fn main() {
     let mut runs = 15;
     let mut only = None;
     let mut json_output = false;
+    let mut inspecting = false;
+    let mut save = None;
     let mut files = Vec::new();
     let mut html_files = Vec::new();
 
@@ -304,6 +379,8 @@ fn main() {
             }
             "--only" => only = Some(arguments.next().expect("--only <name>")),
             "--json" => json_output = true,
+            "--inspect" => inspecting = true,
+            "--save" => save = Some(arguments.next().expect("--save <dir>")),
             "--html" => html_files.push(arguments.next().expect("--html <file>")),
             _ => files.push(argument),
         }
@@ -337,6 +414,6 @@ fn main() {
     }
 
     for (name, build) in &cases {
-        time(name, &build(), runs, json_output);
+        time(name, &build(), runs, json_output, inspecting, save.as_deref());
     }
 }

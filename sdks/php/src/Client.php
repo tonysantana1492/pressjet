@@ -413,7 +413,8 @@ class Client
      * @param string|Base64 $pdf Raw bytes, or a {@see Base64} value.
      * @param string $name Who signs.
      * @param string $reason Why.
-     * @param \DateTimeInterface $signingTime Sent as RFC 3339 in UTC.
+     * @param \DateTimeInterface|null $signingTime Sent as RFC 3339 in UTC; null leaves it out and the
+     *     server records its own clock. A time more than 300 seconds from it is refused.
      * @param bool|int $certify `true` or `1`: no changes allowed afterwards; `2`: form filling
      *                          and signing; `3`: also annotations. First signature only.
      * @param 'B-B'|'B-T'|'B-LT'|'B-LTA'|null $level The PAdES level; `B-B` when null.
@@ -434,7 +435,7 @@ class Client
         string|Base64 $pdf,
         string $name,
         string $reason,
-        \DateTimeInterface $signingTime,
+        ?\DateTimeInterface $signingTime = null,
         ?RequestOptions $options = null,
         bool|int $certify = false,
         ?string $level = null,
@@ -452,9 +453,9 @@ class Client
         $signature = [
             'name' => $name,
             'reason' => $reason,
-            'signingTime' => Time::rfc3339($signingTime),
         ];
         $optional = [
+            'signingTime' => $signingTime === null ? null : Time::rfc3339($signingTime),
             'certify' => $certify === false ? null : $certify,
             'level' => $level,
             'field' => $field,

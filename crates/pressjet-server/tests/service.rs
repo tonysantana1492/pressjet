@@ -1,7 +1,8 @@
 //! The server through its real HTTP and process boundary.
 
-use std::io::Read;
+use std::io::{BufRead, Read};
 use std::net::TcpListener;
+use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -49,6 +50,10 @@ impl Reply {
 impl Server {
     /// Starts the binary on a free port with small limits and the given variables.
     fn start(variables: &[(&str, &str)]) -> Server {
+        let host = variables
+            .iter()
+            .find(|(name, _)| *name == "PRESSJET_HOST")
+            .map_or("127.0.0.1", |(_, host)| *host);
         let port = TcpListener::bind("127.0.0.1:0")
             .expect("a free port")
             .local_addr()
@@ -90,7 +95,7 @@ impl Server {
 
         let server = Server {
             child: command.spawn().expect("the server starts"),
-            origin: format!("http://127.0.0.1:{port}"),
+            origin: format!("http://{host}:{port}"),
         };
         let deadline = Instant::now() + Duration::from_secs(10);
 
@@ -1823,10 +1828,14 @@ impl Raw {
     }
 
     fn send_as(server: &Server, key: &str, path: &str, body: &[u8]) -> Raw {
-        use std::io::Write;
-
         let address = server.origin.trim_start_matches("http://");
-        let mut stream = std::net::TcpStream::connect(address).expect("a connection");
+
+        Raw::send_on(std::net::TcpStream::connect(address).expect("a connection"), key, path, body)
+    }
+
+    /// Sends the request on a connection the caller opened.
+    fn send_on(mut stream: std::net::TcpStream, key: &str, path: &str, body: &[u8]) -> Raw {
+        use std::io::Write;
 
         write!(
             stream,
@@ -1964,22 +1973,97 @@ fn inflight_response_bytes_are_bounded() {
     assert_eq!(third.finish(0), third.length());
 }
 
+/// Answers closed because their client fell below the minimum rate.
+const RATE_CUTS: &str = "pressjet_responses_cut_total{reason=\"rate\"}";
+
+/// A connection whose receive buffer is held at 64 KiB, so how fast the server can write depends
+/// on how fast the client reads rather than on a buffer the system grows on its own.
+fn small_window(server: &Server) -> std::net::TcpStream {
+    let target: std::net::SocketAddr =
+        server.origin.trim_start_matches("http://").parse().expect("an address");
+    let runtime =
+        tokio::runtime::Builder::new_current_thread().enable_io().build().expect("a runtime");
+
+    runtime.block_on(async {
+        let socket = tokio::net::TcpSocket::new_v4().expect("a socket");
+
+        socket.set_recv_buffer_size(64 * 1024).expect("a receive buffer size");
+
+        let stream = socket.connect(target).await.expect("a connection").into_std().expect("std");
+
+        stream.set_nonblocking(false).expect("a blocking stream");
+        stream
+    })
+}
+
+#[test]
+fn a_compliant_slow_reader_gets_the_whole_answer() {
+    const MINIMUM_RATE: usize = 256 * 1024;
+
+    let server = Server::start(&[
+        ("PRESSJET_MAX_REQUEST_BYTES", "33554432"),
+        ("PRESSJET_MIN_WRITE_BYTES_PER_SECOND", &MINIMUM_RATE.to_string()),
+    ]);
+
+    // Sixteen MiB: more than the client reads below plus the server's send buffer, which the
+    // system lets grow to 4 MiB, and the client's 128 KiB receive buffer, so the server is still
+    // writing when the reading stops.
+    let mut slow =
+        Raw::send_on(small_window(&server), KEY, "/v1/merge", &large_merge("compliant", 8));
+
+    assert_eq!(slow.status, 200);
+
+    // About 400 KiB a second, half again the rate this server asks for, for 25 seconds: past
+    // the rate checks at the end of the second ten-second window.
+    let started = Instant::now();
+    let mut received = 0;
+
+    while started.elapsed() < Duration::from_secs(25) {
+        let read = slow.read(32 * 1024).len();
+
+        assert!(read > 0, "the answer stopped at {received} of {}", slow.length());
+        received += read;
+        thread::sleep(Duration::from_millis(80));
+    }
+
+    let rate = received as f64 / started.elapsed().as_secs_f64();
+
+    assert!(rate >= 1.25 * MINIMUM_RATE as f64, "the client read {rate:.0} bytes a second");
+
+    // The request stays admitted until its last bytes are handed to the connection, so the
+    // server was still writing across both checks.
+    assert_eq!(server.metric("pressjet_requests_admitted"), 1.0, "the answer is still being sent");
+
+    // The rest arrives in full, and no answer was cut.
+    assert_eq!(slow.finish(received), slow.length());
+    assert_eq!(server.metric(RATE_CUTS), 0.0);
+}
+
 #[test]
 fn a_reader_below_the_minimum_rate_is_disconnected() {
     let server = Server::start(&[
         ("PRESSJET_MAX_REQUEST_BYTES", "33554432"),
         ("PRESSJET_MIN_WRITE_BYTES_PER_SECOND", "1048576"),
     ]);
-    let mut slow = Raw::send(&server, "/v1/merge", &large_merge("slow", 8));
+    let mut slow = Raw::send_on(small_window(&server), KEY, "/v1/merge", &large_merge("slow", 8));
 
     assert_eq!(slow.status, 200);
 
-    // Sixteen KiB a second is far below the one MiB a second this server asks for.
+    // A quarter of the one MiB a second this server asks for. The client keeps taking bytes, so
+    // every part of the answer is handed over well within a window; only the rate over the
+    // whole answer ends it, at the check after 20 or 30 seconds. Sixteen MiB is more than
+    // 35 seconds of reading plus the server's send buffer (at most 4 MiB).
     let started = Instant::now();
     let mut received = 0;
 
-    while started.elapsed() < Duration::from_secs(25) {
-        received += slow.read(1024).len();
+    while started.elapsed() < Duration::from_secs(35) {
+        let read = slow.read(16 * 1024).len();
+
+        if read == 0 {
+            break;
+        }
+
+        received += read;
         thread::sleep(Duration::from_millis(62));
     }
 
@@ -1988,6 +2072,7 @@ fn a_reader_below_the_minimum_rate_is_disconnected() {
     let total = slow.finish(received);
 
     assert!(total < slow.length(), "the slow answer was cut: {total} of {}", slow.length());
+    assert!(server.metric(RATE_CUTS) >= 1.0, "the cut was counted");
 
     // The server lets go of the request and keeps serving.
     let deadline = Instant::now() + Duration::from_secs(10);
@@ -2167,6 +2252,7 @@ fn one_configured_key_may_use_the_whole_budget() {
 }
 
 /// A connection from a chosen loopback address, so one machine can stand in for several clients.
+#[cfg(target_os = "linux")]
 fn connect_from(server: &Server, local: &str) -> std::net::TcpStream {
     let target: std::net::SocketAddr =
         server.origin.trim_start_matches("http://").parse().expect("an address");
@@ -2213,6 +2299,7 @@ fn health_on(stream: &mut std::net::TcpStream) -> String {
     answer.lines().next().unwrap_or_default().to_owned()
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn idle_connections_from_one_address_cannot_take_every_slot() {
     let server = Server::start(&[
@@ -2249,6 +2336,90 @@ fn idle_connections_from_one_address_cannot_take_every_slot() {
     assert_eq!(health_on(&mut third), "HTTP/1.1 200 OK");
 }
 
+#[cfg(target_os = "linux")]
+#[test]
+fn a_health_check_from_the_servers_own_address_uses_the_reserve() {
+    let server = Server::start(&[
+        ("PRESSJET_HOST", "127.0.0.2"),
+        ("PRESSJET_MAX_CONNECTIONS", "1"),
+        ("PRESSJET_FIRST_BYTE_SECONDS", "60"),
+        ("PRESSJET_HEADER_TIMEOUT_MS", "60000"),
+    ]);
+
+    // Another address takes the one slot, once the start's own checks have let it go.
+    let mut held = (0..50)
+        .map(|_| connect_from(&server, "127.0.0.3"))
+        .find_map(|mut stream| {
+            (!closed_within(&mut stream, Duration::from_millis(200))).then_some(stream)
+        })
+        .expect("a connection holds the slot");
+    let mut over = connect_from(&server, "127.0.0.4");
+
+    assert!(closed_within(&mut over, Duration::from_secs(2)), "every slot is taken");
+
+    // A check from the address the server is bound to is this machine's own, so it is answered.
+    assert_eq!(health_on(&mut connect_from(&server, "127.0.0.2")), "HTTP/1.1 200 OK");
+    assert_eq!(health_on(&mut held), "HTTP/1.1 200 OK");
+}
+
+/// What the server writes to standard error before it says it is listening.
+fn startup_notices(variables: &[(&str, &str)]) -> String {
+    use std::io::BufRead;
+
+    let mut command = Command::new(BINARY);
+
+    command
+        .env_clear()
+        .env("PRESSJET_HOST", "127.0.0.1")
+        .env("PRESSJET_PORT", "0")
+        .env("PRESSJET_WORKERS", "1")
+        .env("PRESSJET_API_KEY", KEY)
+        .envs(variables.iter().copied())
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped());
+
+    let mut child = command.spawn().expect("the binary runs");
+    let stderr = std::io::BufReader::new(child.stderr.take().expect("standard error"));
+    let mut notices = String::new();
+    let mut listening = false;
+
+    for line in stderr.lines() {
+        let line = line.expect("a line");
+
+        if line.contains(" listening on ") {
+            listening = true;
+            break;
+        }
+
+        notices.push_str(&line);
+        notices.push('\n');
+    }
+
+    let _ = child.kill();
+    let _ = child.wait();
+
+    assert!(listening, "the server did not start: {notices}");
+    notices
+}
+
+#[test]
+fn a_very_broad_proxy_range_is_warned_about_at_start() {
+    let broad = startup_notices(&[("PRESSJET_PROXY_ADDRESSES", "0.0.0.0/0")]);
+
+    assert!(
+        broad.contains(
+            "pressjet: PRESSJET_PROXY_ADDRESSES includes 0.0.0.0/0, so connections from every \
+             address in it are not counted against PRESSJET_MAX_CONNECTIONS_PER_ADDRESS"
+        ),
+        "{broad}"
+    );
+
+    let narrow = startup_notices(&[("PRESSJET_PROXY_ADDRESSES", "10.0.0.0/8")]);
+
+    assert!(!narrow.contains("PRESSJET_PROXY_ADDRESSES"), "{narrow}");
+}
+
 #[test]
 fn a_connection_that_sends_nothing_is_closed_after_the_first_byte_timeout() {
     use std::io::Write;
@@ -2278,6 +2449,7 @@ fn a_connection_that_sends_nothing_is_closed_after_the_first_byte_timeout() {
     assert!(answer.starts_with("HTTP/1.1 200"), "{answer}");
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn connections_from_a_configured_proxy_are_not_counted_per_address() {
     let server = Server::start(&[
@@ -2416,7 +2588,10 @@ fn one_busy_key_may_use_every_idle_worker() {
 
     let job = timing(&alone, "render");
 
-    assert!(job > 400.0, "the document renders in {job} ms, too fast to measure a wait");
+    // The second request arrives 50 ms after the first. Had it waited for the first worker, it
+    // would have queued for about `job - 50` ms, which is at least `job / 2` once a job takes
+    // longer than 100 ms; 200 ms leaves room for renders that vary between runs.
+    assert!(job > 200.0, "the document renders in {job} ms, too fast to measure a wait");
 
     let replies: Vec<Reply> = thread::scope(|scope| {
         let handles: Vec<_> = (0..2)
@@ -2557,7 +2732,12 @@ impl Server {
 #[cfg(target_os = "linux")]
 #[test]
 fn a_worker_is_replaced_after_signing() {
-    let server = Server::signing(&[("PRESSJET_MAX_QUEUE", "8")]);
+    let server = Server::signing(&[
+        ("PRESSJET_MAX_QUEUE", "8"),
+        ("PRESSJET_MAX_PAGES", "16"),
+        ("PRESSJET_MAX_PIXELS", "24000000"),
+        ("PRESSJET_TIMEOUT_MS", "60000"),
+    ]);
     let pdf = server.post("/v1/generate", &generate_body("Lease"));
 
     assert_eq!(pdf.status, 200);
@@ -2584,18 +2764,31 @@ fn a_worker_is_replaced_after_signing() {
         thread::sleep(Duration::from_millis(20));
     }
 
-    // Jobs queued behind a sign job run on the worker that replaces it. The sign request differs
-    // from the first one and goes first, so it is a job of its own, not an earlier answer.
-    let (queued_sign, replies) = thread::scope(|scope| {
+    // Jobs queued behind a sign job run on the worker that replaces it. A slow preview holds the
+    // only worker, so the sign request waits in the queue ahead of the others. It differs from
+    // the first one, so it is a job of its own, not an earlier answer.
+    let (blocker, queued_sign, replies) = thread::scope(|scope| {
         let server = &server;
         let pdf = &pdf.body;
         let mut body = sign_body(pdf, Some(&rfc3339(epoch_seconds())));
 
         body["signature"]["reason"] = json!("Queued approval");
 
+        let blocker = scope.spawn(move || server.post("/v1/preview", &slow("blocker", 16)));
+        let deadline = Instant::now() + Duration::from_secs(10);
+
+        while server.metric("pressjet_jobs_active") != 1.0 {
+            assert!(Instant::now() < deadline, "the blocking job never started");
+            thread::sleep(Duration::from_millis(5));
+        }
+
         let sign = scope.spawn(move || server.post("/v1/sign", &body));
 
-        thread::sleep(Duration::from_millis(20));
+        // The sign job waits behind the blocking one before the others arrive.
+        while server.metric("pressjet_jobs_queued") < 1.0 {
+            assert!(Instant::now() < deadline, "the sign job never queued");
+            thread::sleep(Duration::from_millis(5));
+        }
 
         let handles: Vec<_> = (0..4)
             .map(|index| {
@@ -2607,9 +2800,10 @@ fn a_worker_is_replaced_after_signing() {
         let replies: Vec<Reply> =
             handles.into_iter().map(|handle| handle.join().expect("a reply")).collect();
 
-        (sign.join().expect("a reply"), replies)
+        (blocker.join().expect("a reply"), sign.join().expect("a reply"), replies)
     });
 
+    assert_eq!(blocker.status, 200, "{}", said(&blocker));
     assert_eq!(queued_sign.status, 200, "{}", said(&queued_sign));
     assert_eq!(queued_sign.header("x-pressjet-served"), "rendered");
 
@@ -2899,6 +3093,17 @@ fn mcp_signing_needs_the_sign_operation_and_takes_the_server_clock() {
 
     std::fs::create_dir_all(&directory).expect("a directory");
 
+    // Removes the folder however the test ends.
+    struct Folder(std::path::PathBuf);
+
+    impl Drop for Folder {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    let _folder = Folder(directory.clone());
+
     let file = directory.join("keys.json");
     let (plain, plain_entry) = new_key(&["--id", "plain"]);
     let (signer, mut signer_entry) = new_key(&["--id", "signer"]);
@@ -2975,8 +3180,6 @@ fn mcp_signing_needs_the_sign_operation_and_takes_the_server_clock() {
     }));
 
     assert_eq!(backdated["isError"], true, "{backdated}");
-
-    let _ = std::fs::remove_dir_all(&directory);
 }
 
 #[test]
@@ -3187,11 +3390,21 @@ fn the_command_line_keeps_a_private_plan_key_per_user() {
         .set_modified(std::time::SystemTime::now() - std::time::Duration::from_secs(3600))
         .expect("mtime");
     drop(probe);
+    // A process that writes into the folder whatever its mode, such as the superuser or one with
+    // CAP_DAC_OVERRIDE, never sees it read-only: a probe file it can still create shows that.
     std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o500)).expect("chmod");
-    let read_only = apply("h.pdf");
-    std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o700)).expect("chmod");
-    assert!(read_only.status.success(), "{}", String::from_utf8_lossy(&read_only.stderr));
-    assert!(stale.exists(), "nothing can be removed from a read-only folder");
+    let writable_probe = folder.join(".writable-probe");
+    let still_writable = std::fs::File::create(&writable_probe).is_ok();
+    if still_writable {
+        std::fs::remove_file(&writable_probe).expect("remove the probe");
+        std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o700)).expect("chmod");
+        eprintln!("note: the folder is still writable at mode 500; skipped the read-only checks");
+    } else {
+        let read_only = apply("h.pdf");
+        std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o700)).expect("chmod");
+        assert!(read_only.status.success(), "{}", String::from_utf8_lossy(&read_only.stderr));
+        assert!(stale.exists(), "nothing can be removed from a read-only folder");
+    }
     assert!(apply("i.pdf").status.success());
     assert!(!stale.exists());
 
@@ -3841,6 +4054,325 @@ fn a_wrong_typed_input_does_not_echo_the_client_value() {
     assert_eq!(reply.status, 400);
     let problem = reply.json();
     assert!(!problem.to_string().contains("ana@example.test"), "{problem}");
+}
+
+/// Runs `pressjet inspect` on a file written to a fresh directory.
+fn inspect_run(name: &str, text: &str, arguments: &[&str]) -> (std::process::Output, PathBuf) {
+    let directory = std::env::temp_dir().join(format!(
+        "pressjet-inspect-{}-{}",
+        std::process::id(),
+        name.replace('.', "-")
+            + &arguments.iter().map(|argument| argument.len().to_string()).collect::<String>()
+    ));
+
+    std::fs::create_dir_all(&directory).expect("a directory");
+
+    let input = directory.join(name);
+
+    std::fs::write(&input, text).expect("the input");
+
+    let output = Command::new(BINARY)
+        .arg("inspect")
+        .arg(&input)
+        .args(arguments)
+        .current_dir(&directory)
+        .output()
+        .expect("inspect runs");
+
+    (output, directory)
+}
+
+fn three_page_layout() -> String {
+    slow("Invoice", 3)["layout"].to_string()
+}
+
+#[test]
+fn inspect_prints_sections() {
+    let (output, directory) = inspect_run("invoice.json", &three_page_layout(), &[]);
+    let text = String::from_utf8_lossy(&output.stdout);
+
+    assert_eq!(output.status.code(), Some(0), "{}", String::from_utf8_lossy(&output.stderr));
+    for section in ["Pages", "Breaks", "Timings", "Fonts"] {
+        assert!(text.lines().any(|line| line == section), "{section}: {text}");
+    }
+    assert!(text.contains("612"), "{text}");
+    // Breaks name their node by the pointer the node table's parent links spell.
+    let breaks: Vec<&str> = text.lines().filter(|line| line.starts_with("  page ")).collect();
+    assert!(!breaks.is_empty(), "{text}");
+    assert!(breaks.iter().all(|line| line.contains(" at /children/0/children/")), "{text}");
+    let _ = std::fs::remove_dir_all(directory);
+}
+
+#[test]
+fn inspect_json_report_is_versioned() {
+    let (output, directory) = inspect_run("invoice.json", &three_page_layout(), &["--json-report"]);
+    let report: Value = serde_json::from_slice(&output.stdout).expect("a JSON report");
+
+    assert_eq!(output.status.code(), Some(0));
+    assert_eq!(report["version"], 1);
+    assert_eq!(report["pages"].as_array().map(Vec::len), Some(3));
+    let _ = std::fs::remove_dir_all(directory);
+}
+
+#[test]
+fn inspect_html_has_sources() {
+    let (output, directory) = inspect_run(
+        "two.html",
+        "<!DOCTYPE html>\n<body>\n<p>One</p>\n<p>Two</p>\n</body>\n",
+        &["--json-report"],
+    );
+    let report: Value = serde_json::from_slice(&output.stdout).expect("a JSON report");
+    let nodes = report["nodes"].as_object().expect("nodes");
+
+    assert_eq!(output.status.code(), Some(0), "{}", String::from_utf8_lossy(&output.stderr));
+    assert!(report.get("sources").is_none());
+    assert!(nodes.values().any(|node| node["line"] == 3 && node["tag"] == "p"), "{nodes:?}");
+    assert!(nodes.values().any(|node| node["line"] == 4 && node["tag"] == "p"), "{nodes:?}");
+    let _ = std::fs::remove_dir_all(directory);
+}
+
+/// The command line and the WebAssembly renderer inspect the HTML fixture to the same report:
+/// both compare theirs, timings left out, with the committed golden one, which the WebAssembly
+/// consumer test reads. `PRESSJET_UPDATE_GOLDEN=1` writes it again.
+#[test]
+fn inspect_html_matches_the_golden_report() {
+    let fixtures = concat!(env!("CARGO_MANIFEST_DIR"), "/../../spec/fixtures/inspection");
+    let golden_path = format!("{fixtures}/statement.inspection.json");
+    let output = Command::new(BINARY)
+        .args(["inspect", &format!("{fixtures}/statement.html"), "--json-report"])
+        .output()
+        .expect("inspect runs");
+    let mut report: Value = serde_json::from_slice(&output.stdout).expect("a JSON report");
+
+    // The bar wider than the page is an `outside_page` error, so the command exits 1.
+    assert_eq!(output.status.code(), Some(1), "{}", String::from_utf8_lossy(&output.stderr));
+    report.as_object_mut().expect("a report").shift_remove("timings");
+    if std::env::var_os("PRESSJET_UPDATE_GOLDEN").is_some() {
+        let text = serde_json::to_string_pretty(&report).expect("JSON") + "\n";
+
+        std::fs::write(&golden_path, text).expect("the golden report");
+    }
+
+    let golden: Value =
+        serde_json::from_str(&std::fs::read_to_string(&golden_path).expect("the golden report"))
+            .expect("JSON");
+    let codes: Vec<&str> = report["diagnostics"]
+        .as_array()
+        .expect("diagnostics")
+        .iter()
+        .filter_map(|finding| finding["code"].as_str())
+        .collect();
+
+    // The compiler's diagnostics come first, then the checker's.
+    assert_eq!(codes.first(), Some(&"ignored_css"), "{codes:?}");
+    assert!(codes.contains(&"outside_page"), "{codes:?}");
+    assert!(report["pages"].as_array().is_some_and(|pages| pages.len() > 1));
+    assert!(report == golden, "the inspection of statement.html differs from {golden_path}");
+}
+
+#[test]
+fn inspect_pages_range() {
+    let (output, directory) =
+        inspect_run("invoice.json", &three_page_layout(), &["--json-report", "--pages", "2-2"]);
+    let report: Value = serde_json::from_slice(&output.stdout).expect("a JSON report");
+    let pages = report["pages"].as_array().expect("pages");
+
+    assert_eq!(pages.len(), 1);
+    assert_eq!(pages[0]["number"], 2);
+
+    let (refused, other) = inspect_run("invoice.json", &three_page_layout(), &["--pages", "3-2"]);
+
+    assert_eq!(refused.status.code(), Some(2));
+    let _ = std::fs::remove_dir_all(directory);
+    let _ = std::fs::remove_dir_all(other);
+}
+
+#[test]
+fn inspect_errors_exit_1() {
+    let wide = node(
+        "page",
+        json!({ "size": "LETTER" }),
+        vec![node("view", json!({ "style": { "width": 2000, "height": 10 } }), vec![])],
+    );
+    let layout = node("document", json!({}), vec![wide]).to_string();
+    let (output, directory) = inspect_run("wide.json", &layout, &["-o", "wide.pdf"]);
+    let text = String::from_utf8_lossy(&output.stdout);
+
+    assert_eq!(output.status.code(), Some(1), "{}", String::from_utf8_lossy(&output.stderr));
+    assert!(text.contains("outside_page"), "{text}");
+    assert!(std::fs::read(directory.join("wide.pdf")).expect("the PDF").starts_with(b"%PDF-"));
+
+    let (missing, other) = inspect_run("wide.json", &layout, &["--html", "--json"]);
+
+    assert_eq!(missing.status.code(), Some(2));
+    let _ = std::fs::remove_dir_all(directory);
+    let _ = std::fs::remove_dir_all(other);
+}
+
+struct DevServer(std::process::Child);
+
+impl Drop for DevServer {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+fn dev_get(authority: &str, host: &str, path: &str) -> (u16, String) {
+    use std::io::Write;
+    use std::net::TcpStream;
+
+    let mut stream = TcpStream::connect(authority).expect("the dev server");
+
+    write!(stream, "GET {path} HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n")
+        .expect("a request");
+
+    let mut reply = String::new();
+
+    stream.read_to_string(&mut reply).expect("a reply");
+
+    let status = reply.split(' ').nth(1).and_then(|code| code.parse().ok()).expect("a status");
+    let body = reply.split_once("\r\n\r\n").map_or("", |(_, body)| body).to_owned();
+
+    (status, body)
+}
+
+#[test]
+fn dev_inspection_route() {
+    let directory =
+        std::env::temp_dir().join(format!("pressjet-dev-inspect-{}", std::process::id()));
+
+    std::fs::create_dir_all(&directory).expect("a directory");
+    std::fs::write(directory.join("doc.json"), three_page_layout()).expect("the input");
+
+    let mut child = Command::new(BINARY)
+        .args(["dev", "doc.json", "--json"])
+        .current_dir(&directory)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("dev runs");
+    let mut line = String::new();
+
+    std::io::BufReader::new(child.stdout.take().expect("stdout"))
+        .read_line(&mut line)
+        .expect("the address");
+
+    let _guard = DevServer(child);
+    let address = line.trim().trim_start_matches("http://").trim_end_matches('/');
+    let (authority, token) = address.split_once('/').expect("an authority and a token");
+    let status = || {
+        let (code, body) = dev_get(authority, authority, &format!("/{token}/status"));
+
+        assert_eq!(code, 200);
+        serde_json::from_str::<Value>(&body).expect("a status")
+    };
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let revision = loop {
+        let status = status();
+
+        if let Some(revision) = status["pdfRevision"].as_u64() {
+            break revision;
+        }
+        assert!(Instant::now() < deadline, "no revision: {status}");
+        thread::sleep(Duration::from_millis(50));
+    };
+
+    let (code, body) = dev_get(authority, authority, &format!("/{token}/inspection/{revision}"));
+    let report: Value = serde_json::from_str(&body).expect("the inspection");
+
+    assert_eq!(code, 200, "{body}");
+    assert_eq!(report["version"], 1);
+    assert_eq!(report["pages"].as_array().map(Vec::len), Some(3));
+
+    let again = dev_get(authority, authority, &format!("/{token}/inspection/{revision}")).1;
+
+    assert_eq!(
+        serde_json::from_str::<Value>(&again).expect("cached")["timings"],
+        report["timings"]
+    );
+    assert_eq!(dev_get(authority, authority, &format!("/{token}/inspection/999")).0, 404);
+    assert_eq!(dev_get(authority, authority, &format!("/wrong/inspection/{revision}")).0, 404);
+    assert_eq!(dev_get(authority, authority, &format!("/inspection/{revision}")).0, 404);
+    assert_eq!(
+        dev_get(authority, "evil.example", &format!("/{token}/inspection/{revision}")).0,
+        403
+    );
+
+    let _ = std::fs::remove_dir_all(directory);
+}
+
+const ONE_PIXEL_PNG: &str = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
+
+#[test]
+fn inspect_reads_html_as_render_does() {
+    let directory =
+        std::env::temp_dir().join(format!("pressjet-inspect-same-{}", std::process::id()));
+
+    std::fs::create_dir_all(&directory).expect("a directory");
+    std::fs::write(directory.join("logo.png"), STANDARD.decode(ONE_PIXEL_PNG).expect("a PNG"))
+        .expect("the image");
+    std::fs::write(
+        directory.join("doc.html"),
+        "<!DOCTYPE html>\n<body>\n<p>Hello</p>\n<img src=\"logo.png\" width=\"40\" height=\"40\">\n</body>\n",
+    )
+    .expect("the input");
+
+    let run = |arguments: &[&str]| {
+        Command::new(BINARY)
+            .args(arguments)
+            .current_dir(&directory)
+            .output()
+            .expect("the command runs")
+    };
+    let rendered = run(&["render", "doc.html", "-o", "rendered.pdf", "--quiet"]);
+
+    assert!(rendered.status.success(), "{}", String::from_utf8_lossy(&rendered.stderr));
+
+    let expected = std::fs::read(directory.join("rendered.pdf")).expect("the PDF");
+
+    // The extension and the explicit flag read the file the same way.
+    for flags in [&["--html"][..], &[][..]] {
+        let mut arguments = vec!["inspect", "doc.html", "--json-report", "-o", "inspected.pdf"];
+
+        arguments.extend_from_slice(flags);
+
+        let inspected = run(&arguments);
+        let report: Value = serde_json::from_slice(&inspected.stdout).expect("a JSON report");
+
+        assert_eq!(
+            inspected.status.code(),
+            Some(0),
+            "{}",
+            String::from_utf8_lossy(&inspected.stderr)
+        );
+        let nodes = report["nodes"].as_object().expect("nodes");
+
+        assert!(nodes.values().any(|node| node["tag"] == "p"), "{nodes:?}");
+        assert_eq!(std::fs::read(directory.join("inspected.pdf")).expect("the PDF"), expected);
+    }
+
+    // The image made it into both PDFs.
+    assert!(expected.windows(6).any(|window| window == b"/Image"));
+
+    let _ = std::fs::remove_dir_all(directory);
+}
+
+#[test]
+fn inspect_and_render_accept_the_same_large_html() {
+    let html = format!("<!DOCTYPE html>\n<body>\n{}</body>\n", "<p>x</p>\n".repeat(6_000));
+    let (inspected, directory) = inspect_run("large.html", &html, &["--json-report"]);
+    let report: Value = serde_json::from_slice(&inspected.stdout).expect("a JSON report");
+    let rendered = Command::new(BINARY)
+        .args(["render", "large.html", "--quiet", "-o", "large.pdf"])
+        .current_dir(&directory)
+        .output()
+        .expect("render runs");
+
+    assert_eq!(inspected.status.code(), Some(0), "{}", String::from_utf8_lossy(&inspected.stderr));
+    assert!(rendered.status.success(), "{}", String::from_utf8_lossy(&rendered.stderr));
+    assert!(report["pages"].as_array().is_some_and(|pages| pages.len() > 10));
+    let _ = std::fs::remove_dir_all(directory);
 }
 
 #[test]

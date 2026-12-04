@@ -541,8 +541,14 @@ mod tests {
             HeaderValue::from_static("0123456789abcdef0123456789abcdeX"),
         );
         assert_eq!(client_ip(trusted.ip, Some(&trusted), &headers), None);
-        headers.append("x-pressjet-proxy-secret", HeaderValue::from_static(SECRET));
-        assert_eq!(client_ip(trusted.ip, Some(&trusted), &headers), None);
+
+        // The correct secret first, then a second copy of the header, correct or not.
+        for second in [SECRET, "wrong"] {
+            headers.insert("x-pressjet-proxy-secret", HeaderValue::from_static(SECRET));
+            assert!(client_ip(trusted.ip, Some(&trusted), &headers).is_some());
+            headers.append("x-pressjet-proxy-secret", HeaderValue::from_static(second));
+            assert_eq!(client_ip(trusted.ip, Some(&trusted), &headers), None, "{second}");
+        }
     }
 
     #[test]

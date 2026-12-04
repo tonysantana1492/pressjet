@@ -43,6 +43,9 @@ const MAXIMUM_TEXT_LENGTH: usize = 300;
 const RANGE_PLACEHOLDER: i64 = 9_999_999_999;
 
 /// The signing key and the certificates that travel in the signature, all as DER.
+///
+/// `key` is secret: a caller that holds an `Identity` should overwrite `key` (for example with
+/// `zeroize`) once it no longer signs. The type has no `Drop` because its fields are public.
 pub struct Identity {
     /// The private key as PKCS#8 (RSA, or ECDSA on P-256, P-384 or P-521).
     pub key: Vec<u8>,

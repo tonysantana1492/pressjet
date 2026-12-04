@@ -15,7 +15,7 @@ Check prints JSON with pageCount and up to three diagnostics. Layout errors exit
 
 const MAX_INPUT_BYTES: u64 = 32 * 1024 * 1024;
 
-fn read_json(path: &str) -> Result<Value, String> {
+pub(crate) fn read_json(path: &str) -> Result<Value, String> {
     let reader: Box<dyn Read> = if path == "-" {
         Box::new(std::io::stdin().lock())
     } else {

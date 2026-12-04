@@ -20,6 +20,7 @@ mod config;
 mod dev;
 mod fonts;
 mod html;
+mod inspect;
 mod keys;
 mod limiter;
 mod listener;
@@ -78,6 +79,13 @@ Usage:
       --text                        Also print every page's text on standard output (needs -o)
       --embedded-images-only        Read image data from the document only
   pressjet check <file> [--json]    Report layout problems without writing a PDF
+  pressjet inspect <file> [options] Explain how a document was laid out: pages, page breaks, timings
+      --html [--css <file>]         Read the file as HTML (the default for .html and .htm files)
+      --json                        Read the file as JSON (the default for any other file)
+      --data <file>                 Read the file as a template and expand it with this data
+      --pages <from>-<to>           List only these pages, their boxes (JSON) and breaks
+      --json-report                 Print the inspection as JSON
+      -o, --output <file>           Also write the PDF
   pressjet template check <template> <data>          Check a v1 template against JSON data
   pressjet template render <template> <data> <pdf>   Write a PDF from a v1 template
   pressjet dev <source> --data <data>               Preview a local template while editing
@@ -111,7 +119,7 @@ Usage:
 A <file> of '-' reads standard input. A .py, .js or .mjs file is run with python3 or node and
 must print the document as JSON. A render file is either a document (a node of type
 \"document\") or a full request body with \"version\": 1. An image \"src\" may be the path of a PNG
-or JPEG file, relative to the document. `check` exits 1 when the report has errors.
+or JPEG file, relative to the document. `check` and `inspect` exit 1 when the report has errors.
 
 Local render, check, template, dev and redact commands read PRESSJET_MAX_PIXELS
 (default 24000000, range 1 to 200000000). Redact commands stop after
@@ -150,6 +158,13 @@ fn main() {
         ["healthcheck"] => i32::from(!healthy()),
         ["render", rest @ ..] => report(render(rest)),
         ["check", rest @ ..] => match check(rest) {
+            Ok(sound) => i32::from(!sound),
+            Err(reason) => {
+                eprintln!("pressjet: {reason}");
+                2
+            }
+        },
+        ["inspect", rest @ ..] => match inspect::command(rest) {
             Ok(sound) => i32::from(!sound),
             Err(reason) => {
                 eprintln!("pressjet: {reason}");
@@ -365,19 +380,43 @@ thread_local! {
     static COMPILED: std::cell::RefCell<Vec<Value>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
-/// Compiles an HTML request into a native one; its diagnostics join the layout report.
-fn compile_html(request: Value) -> Result<Value, String> {
+/// Compiles an HTML request into a native one; its diagnostics join the layout report. With
+/// `sources` it also returns, for an inspection, the lines of the HTML each node of the body came
+/// from, the time compiling took and the diagnostics.
+fn compile_html_recording(
+    request: Value,
+    sources: bool,
+) -> Result<(Value, Option<pressjet_engine::HtmlSources>), String> {
     let fields = request.as_object().ok_or("the request must be an object")?;
     let families = pressjet_engine::font_families();
+    let compiled = if sources {
+        pressjet_html::compile_with_sources(
+            fields,
+            &families,
+            &std::collections::HashMap::new(),
+            None,
+        )
+        .map(|(compiled, map)| {
+            let sources = pressjet_engine::HtmlSources::from_compiler(
+                map.nodes,
+                map.phases,
+                compiled.diagnostics.to_json(),
+            );
 
-    match pressjet_html::compile(fields, &families) {
-        Ok(compiled) => {
+            (compiled, Some(sources))
+        })
+    } else {
+        pressjet_html::compile(fields, &families).map(|compiled| (compiled, None))
+    };
+
+    match compiled {
+        Ok((compiled, recorded)) => {
             let mut body = compiled.body;
 
             COMPILED.with(|found| *found.borrow_mut() = compiled.diagnostics.to_json());
             date_archival_layout(body.get_mut("layout"));
 
-            Ok(body)
+            Ok((body, recorded))
         }
         Err(diagnostics) => {
             let report = serde_json::json!({ "ok": false, "pageCount": 0, "pages": [], "diagnostics": diagnostics.to_json() });
@@ -442,6 +481,24 @@ fn attach_fonts(body: &mut Value, base: &Path) -> Result<(), String> {
 
 /// Reads a document or request file into a request body, with image and font files attached.
 fn read_request(input: &str, embedded_images_only: bool) -> Result<Value, String> {
+    read_request_recording(input, embedded_images_only, false, None, None).map(|(body, _)| body)
+}
+
+/// How a file is read when its name does not say: as HTML or as a JSON document.
+#[derive(Clone, Copy)]
+enum Format {
+    Html,
+    Json,
+}
+
+/// Reads a request as [`read_request`] does; with `sources`, an HTML file also yields its source map.
+fn read_request_recording(
+    input: &str,
+    embedded_images_only: bool,
+    sources: bool,
+    format: Option<Format>,
+    styles: Option<&str>,
+) -> Result<(Value, Option<pressjet_engine::HtmlSources>), String> {
     let mut text = Vec::new();
 
     if input == "-" {
@@ -454,7 +511,11 @@ fn read_request(input: &str, embedded_images_only: bool) -> Result<Value, String
 
     let base = Path::new(input).parent().unwrap_or(Path::new(""));
     let lowered = input.to_ascii_lowercase();
-    let value: Value = if lowered.ends_with(".html") || lowered.ends_with(".htm") {
+    let html_file = match format {
+        Some(format) => matches!(format, Format::Html),
+        None => lowered.ends_with(".html") || lowered.ends_with(".htm"),
+    };
+    let mut value: Value = if html_file {
         let html = String::from_utf8(text).map_err(|_| format!("{input} is not UTF-8"))?;
         let images = local_resources(&html, base);
 
@@ -463,8 +524,18 @@ fn read_request(input: &str, embedded_images_only: bool) -> Result<Value, String
         serde_json::from_slice(&text).map_err(|error| format!("{input} is not JSON: {error}"))?
     };
 
+    if let Some(path) = styles {
+        let css = std::fs::read_to_string(path)
+            .map_err(|error| format!("cannot read {path}: {error}"))?;
+
+        match value.as_object_mut().filter(|fields| fields.contains_key("html")) {
+            Some(fields) => fields.insert("stylesheets".into(), serde_json::json!([css])),
+            None => return Err("--css needs an HTML document".into()),
+        };
+    }
+
     if value.get("html").is_some() {
-        return compile_html(value);
+        return compile_html_recording(value, sources);
     }
 
     // A bare document becomes the layout of a request body.
@@ -484,7 +555,7 @@ fn read_request(input: &str, embedded_images_only: bool) -> Result<Value, String
 
     date_archival_layout(body.get_mut("layout"));
 
-    Ok(body)
+    Ok((body, None))
 }
 
 /// The topic that names each section of the guide in `pressjet guide <topic>`, by its heading.
@@ -950,7 +1021,8 @@ async fn serve(config: Arc<Config>, keys: KeyRing) -> std::io::Result<()> {
 
     let listener = tokio::net::TcpListener::bind((config.host.as_str(), config.port)).await?;
     let key_count = keys.len();
-    let mut app = server::App::new(config.clone(), pool.clone(), keys, templates);
+    let cuts = Arc::new(listener::Cuts::default());
+    let mut app = server::App::new(config.clone(), pool.clone(), keys, templates, cuts.clone());
     app.start_jobs().await?;
     let app = Arc::new(app);
 
@@ -978,6 +1050,8 @@ async fn serve(config: Arc<Config>, keys: KeyRing) -> std::io::Result<()> {
         );
     }
 
+    listener::warn_about_broad_proxy_ranges(&config.proxy_addresses);
+
     // With port 0 the system picks a free port; this line is how a test harness learns it.
     eprintln!(
         "pressjet {VERSION} listening on {} with {} worker(s) and {key_count} key(s)",
@@ -994,6 +1068,7 @@ async fn serve(config: Arc<Config>, keys: KeyRing) -> std::io::Result<()> {
         write_timeout: config.write_timeout,
         response_deadline: config.response_write,
         minimum_write_rate: config.minimum_write_rate,
+        cuts,
     };
 
     let router = server::router(app);

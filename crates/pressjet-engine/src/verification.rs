@@ -589,19 +589,31 @@ fn parse(code: &str) -> Option<Code> {
             pair.split_once('=').filter(|(key, _)| *key == name).map(|(_, value)| value.to_owned())
         })
     };
-    let id = field("id").or_else(|| address.rsplit('/').next().map(str::to_owned))?;
+    let named = field("id");
+    let from_path = named.is_none();
+    let id = named.or_else(|| address.rsplit('/').next().map(str::to_owned))?;
     let (page, total) = pages(&field("p")?)?;
 
     (field("v").as_deref() == Some("1")).then_some(())?;
 
-    issued(Code {
+    let code = Code {
         id,
         digest: field("d")?,
         page,
         total,
         scope: read_scope(field("k").as_deref())?,
         signature: field("s"),
-    })
+    };
+
+    // A url whose `{id}` is not its last path segment leaves some other segment there. Nothing is
+    // signed in an unsigned code, so that segment is read as it is, within bounds.
+    if from_path && code.signature.is_none() {
+        let segment = code.id.chars().count() <= 200 && !code.id.chars().any(char::is_control);
+
+        return (segment && valid_digest(&code.digest)).then_some(code);
+    }
+
+    issued(code)
 }
 
 /// The code when its id and digest have the shapes a stamp writes, so the message its signature
@@ -779,6 +791,128 @@ mod tests {
                 (scoped["valid"].clone(), scoped["reason"].clone()),
                 (json!(false), json!("scope"))
             );
+        }
+    }
+
+    /// A url that puts `{id}` somewhere other than the last path segment leaves that segment to
+    /// an unsigned code: it is read as the id, and the document match decides.
+    #[test]
+    fn unsigned_url_codes_take_any_last_path_segment() {
+        let d = digest(&document());
+        let other = json!({ "type": "document", "properties": {}, "children": [] });
+
+        for (code, id) in [
+            (format!("https://verify.example.com/check/?doc=OH-2026-0417&v=1&d={d}&p=1/1"), ""),
+            (
+                format!("https://verify.example.com/v/OH%202026%2F0417?v=1&d={d}&p=1/1"),
+                "OH%202026%2F0417",
+            ),
+        ] {
+            let matching = check(&code, None, Some(&document()), None);
+            let different = check(&code, None, Some(&other), None);
+
+            assert_eq!(
+                (matching["valid"].clone(), matching["id"].clone(), matching.get("reason")),
+                (json!(true), json!(id), None),
+                "{code}"
+            );
+            assert_eq!(
+                (different["valid"].clone(), different["reason"].clone()),
+                (json!(false), json!("document")),
+                "{code}"
+            );
+
+            // The same shapes with a signature are not codes a stamp signed.
+            let signed = check(&format!("{code}&s=xyz"), None, Some(&document()), None);
+
+            assert_eq!(
+                (signed["valid"].clone(), signed["reason"].clone()),
+                (json!(false), json!("not a Pressjet verification code")),
+                "{code}"
+            );
+        }
+
+        // The digest keeps its shape, and the segment is a bounded text without control
+        // characters.
+        let segment = |segment: &str| {
+            parse(&format!("https://verify.example.com/v/{segment}?v=1&d={d}&p=1/1")).is_some()
+        };
+
+        assert!(segment(&"A".repeat(200)));
+        assert!(!segment(&"A".repeat(201)));
+        assert!(!segment("OH\u{7}1"));
+        assert!(parse("https://verify.example.com/v/OH%201?v=1&d=short&p=1/1").is_none());
+    }
+
+    type Fields = (String, String, u32, u32, Option<String>, Option<String>);
+
+    fn fields(code: &str) -> Option<Fields> {
+        parse(code)
+            .map(|code| (code.id, code.digest, code.page, code.total, code.scope, code.signature))
+    }
+
+    /// Every signed code the other tests use, and signed codes of the url shapes an unsigned code
+    /// may take, read exactly as they did before unsigned url codes took any last path segment.
+    #[test]
+    fn signed_codes_parse_as_strictly_as_before() {
+        const D: &str = "abcdefghijklmnopqrstuv";
+        const L: &str = LEGACY_DIGEST;
+        let scope = "0123456789abcdef";
+        let read = |id: &str, digest: &str, page, total, scope: Option<&str>, signature: &str| {
+            Some((
+                id.to_owned(),
+                digest.to_owned(),
+                page,
+                total,
+                scope.map(str::to_owned),
+                Some(signature.to_owned()),
+            ))
+        };
+
+        for (code, expected) in [
+            (
+                format!("https://verify.example/v/OH-1?v=1&d={D}&p=3/19&s=xyz"),
+                read("OH-1", D, 3, 19, None, "xyz"),
+            ),
+            (format!("PJV1:OH-1:{D}:3/19:{scope}:xyz"), read("OH-1", D, 3, 19, Some(scope), "xyz")),
+            (format!("PJV1:OH-1:{D}:3/19:not-a-scope:xyz"), None),
+            (format!("https://verify.example/v/OH-1?v=1&d={D}&p=3/19&k=XYZ&s=xyz"), None),
+            (
+                format!("PJV1:OH-2026-0417:{L}:1/1:{LEGACY_SIGNATURE}"),
+                read("OH-2026-0417", L, 1, 1, None, LEGACY_SIGNATURE),
+            ),
+            (
+                format!("https://verify.example.com/check?id=OH-2026-0417&v=1&d={L}&p=1/1&s=xyz"),
+                read("OH-2026-0417", L, 1, 1, None, "xyz"),
+            ),
+            (format!("PJV1:{scope}|OH-2026-0417:{L}:1/1:xyz"), None),
+            (format!("PJV1:{scope}:OH-2026-0417|{L}:1/1:xyz"), None),
+            (
+                format!(
+                    "https://verify.example.com/check?id={scope}|OH-2026-0417&v=1&d={L}&p=1/1&s=xyz"
+                ),
+                None,
+            ),
+            (
+                format!(
+                    "https://verify.example.com/check?id={scope}&v=1&d=OH-2026-0417|{L}&p=1/1&s=xyz"
+                ),
+                None,
+            ),
+            (format!("https://verify.example.com/check/?doc=OH-1&v=1&d={D}&p=1/1&s=xyz"), None),
+            (format!("https://verify.example.com/v/OH%2F1?v=1&d={D}&p=1/1&s=xyz"), None),
+            (
+                format!("https://verify.example.com/v/OH-1?v=1&d={D}&p=1/1&s="),
+                read("OH-1", D, 1, 1, None, ""),
+            ),
+            (format!("https://verify.example.com/v/?v=1&d={D}&p=1/1&s="), None),
+            (
+                format!("https://verify.example.com/v/{}?v=1&d={D}&p=1/1&s=xyz", "A".repeat(65)),
+                None,
+            ),
+            (format!("https://verify.example.com/v/?v=1&d={D}&p=1/1&k={scope}&s=xyz"), None),
+        ] {
+            assert_eq!(fields(&code), expected, "{code}");
         }
     }
 }

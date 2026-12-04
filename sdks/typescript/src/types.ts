@@ -856,6 +856,254 @@ export interface CheckResult {
   anchors?: Anchor[];
 }
 
+/** A length in an inspected box's style: points, a percentage as declared (`"50%"`), or `"auto"`. */
+export type InspectionLength = number | "auto" | `${number}%`;
+
+/** `#rrggbb`, or `#rrggbbaa` when not opaque. */
+export type InspectionColor = string;
+
+/** An alignment in an inspected box's style. */
+export type InspectionAlign =
+  | "flex-start"
+  | "center"
+  | "flex-end"
+  | "stretch"
+  | "baseline"
+  | "space-between"
+  | "space-around"
+  | "space-evenly";
+
+/**
+ * The styles of an inspected box that differ from their defaults, in the request's camelCase
+ * names, after inheritance. Lengths are points; percentages and line heights in points stay
+ * strings as declared (`"50%"`, `"14pt"`). Sides are `[top, right, bottom, left]`. `margin`,
+ * `padding` and `borderWidth` are left out when the box's own `margin`, `padding` and `border`
+ * already show them, and kept when a side is declared as a percentage or `"auto"`.
+ */
+export interface InspectionStyle {
+  display?: "block" | "flex";
+  boxSizing?: "border-box" | "content-box";
+  flexDirection?: "column" | "column-reverse" | "row" | "row-reverse";
+  flexWrap?: "nowrap" | "wrap" | "wrap-reverse";
+  alignItems?: InspectionAlign;
+  alignSelf?: InspectionAlign;
+  justifyContent?: InspectionAlign;
+  /** Grow, shrink and basis, as in `"1 1 0pt"`. */
+  flex?: string;
+  /** Row gap, then column gap. */
+  gap?: [InspectionLength, InspectionLength];
+  width?: InspectionLength;
+  height?: InspectionLength;
+  minWidth?: InspectionLength;
+  minHeight?: InspectionLength;
+  maxWidth?: InspectionLength;
+  maxHeight?: InspectionLength;
+  padding?: [InspectionLength, InspectionLength, InspectionLength, InspectionLength];
+  margin?: [InspectionLength, InspectionLength, InspectionLength, InspectionLength];
+  top?: InspectionLength;
+  right?: InspectionLength;
+  bottom?: InspectionLength;
+  left?: InspectionLength;
+  position?: "absolute" | "relative";
+  /** Points. */
+  borderWidth?: [number, number, number, number];
+  borderColor?: [InspectionColor, InspectionColor, InspectionColor, InspectionColor];
+  borderStyle?: [InspectionBorderStyle, InspectionBorderStyle, InspectionBorderStyle, InspectionBorderStyle];
+  /** Top left, top right, bottom right, bottom left. */
+  borderRadius?: [InspectionLength, InspectionLength, InspectionLength, InspectionLength];
+  backgroundColor?: InspectionColor;
+  objectFit?: "fill" | "contain" | "cover" | "none" | "scale-down";
+  /** The transform functions in order, such as `"rotate(30deg)"`. Box coordinates are before it. */
+  transform?: string;
+  /** Horizontal, then vertical. */
+  transformOrigin?: [InspectionLength, InspectionLength];
+  /** Horizontal, then vertical; `null` where the default applies. */
+  objectPosition?: [InspectionLength | null, InspectionLength | null];
+  color?: InspectionColor;
+  fontFamily?: string;
+  /** Points. */
+  fontSize?: number;
+  /** A whole number such as 400 or 700, unless the request asked for a fraction. */
+  fontWeight?: number;
+  fontStyle?: "normal" | "italic";
+  textDecoration?: "none" | "underline" | "line-through" | "underline line-through";
+  /** Points. */
+  letterSpacing?: number;
+  /** `"normal"`, a multiple of the font size, or points as declared (`"14pt"`). */
+  lineHeight?: "normal" | number | `${number}pt`;
+  textAlign?: "left" | "center" | "right" | "justify";
+  opacity?: number;
+  orphans?: number;
+  widows?: number;
+}
+
+/** The line style of one side of a border. */
+export type InspectionBorderStyle = "solid" | "dashed" | "dotted";
+
+/**
+ * One laid-out box. Coordinates are points from the page's top left corner. What is empty is left
+ * out: `margin`, `border` and `padding` default to `[0, 0, 0, 0]`, `style` to `{}` and `children`
+ * to `[]`.
+ */
+export interface InspectionBox {
+  /** The node's id, its key in `Inspection.nodes`; the parts of a node a page break divided share it. */
+  id: number;
+  kind: "page" | "view" | "text" | "image" | "barcode";
+  /** Only on nodes a page break divided: which part this is, from 0, of how many. */
+  part?: { index: number; count: number };
+  /** The border box, before transforms. */
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  /** Points, `[top, right, bottom, left]`. */
+  margin?: [number, number, number, number];
+  /** Border widths in points, `[top, right, bottom, left]`. */
+  border?: [number, number, number, number];
+  /** Points, `[top, right, bottom, left]`. */
+  padding?: [number, number, number, number];
+  /** The index of the box's style in `Inspection.styles`. */
+  style?: number;
+  /** Text boxes only: the lines of this part of the text. */
+  lines?: number;
+  children?: InspectionBox[];
+}
+
+/** One page of an inspected render. */
+export interface InspectionPage {
+  /** The page, from 1. */
+  number: number;
+  /** Points. */
+  width: number;
+  /** Points. */
+  height: number;
+  /** Points left in the content area below the last content that flows on the page. */
+  remaining: number;
+  /** The ids of the fixed nodes repeated on this page, such as headers and footers. */
+  repeated: number[];
+  /** The top-level boxes of the page. */
+  boxes: InspectionBox[];
+}
+
+/** What pagination did with a node at a page break. */
+export type InspectionDecision = "moved" | "split" | "overflowed" | "relaxed";
+
+/** Why pagination decided what it did at a page break. */
+export type InspectionReason =
+  | "forced_break"
+  | "unsplittable"
+  | "keep_together"
+  | "keep_with_next"
+  | "row_kept_whole"
+  | "nothing_left_here"
+  | "text_lines"
+  | "view_children"
+  | "break_inside"
+  | "taller_than_page"
+  | "no_room_to_move"
+  | "keep_with_next_chain_too_tall"
+  | "orphans_widows";
+
+/** One decision pagination made at a page break. */
+export interface InspectionBreak {
+  /** The page the break ends. */
+  page: number;
+  /** The node's id, its key in `Inspection.nodes`. */
+  id: number;
+  decision: InspectionDecision;
+  reason: InspectionReason;
+  /** The room left at the node's own nesting level, measured from its top, in points. */
+  remaining: number;
+  /** The height of the node, or of its `keepWithNext` chain, in points. */
+  needed: number;
+  /** `text_lines`: the lines that stay on the page. */
+  keptLines?: number;
+  /** `text_lines`: the lines that move on. */
+  movedLines?: number;
+  /** The orphans rule in effect. */
+  orphans?: number;
+  /** The widows rule in effect. */
+  widows?: number;
+}
+
+/** A font face the render set text in. */
+export interface InspectionFont {
+  family: string;
+  /** A whole number such as 400, unless the face's weight is a fraction. */
+  weight: number;
+  style: "normal" | "italic";
+  /** Compiled into the engine, installed by the deployment, or sent with the request. */
+  source: "builtIn" | "installed" | "request";
+}
+
+/** A stage of a render: the HTML compiler's three, then the engine's, `check` being the layout checker. */
+export type InspectionPhase =
+  | "htmlParse"
+  | "css"
+  | "htmlBuild"
+  | "fonts"
+  | "images"
+  | "build"
+  | "layout"
+  | "pagination"
+  | "check"
+  | "paint";
+
+/** Wall-clock time per phase, exclusive and in render order. It varies between runs. */
+export interface InspectionTiming {
+  /** The whole render, HTML compilation included. */
+  totalMs: number;
+  phases: Array<{
+    name: InspectionPhase;
+    ms: number;
+  }>;
+}
+
+/**
+ * A node the report names, or an ancestor of one, and for HTML input the element it was built for.
+ * Its JSON Pointer in the layout is the chain of `/children/{index}` from the document down its
+ * parents; `inspectionPointer(inspection, id)` spells it.
+ */
+export interface InspectionNode {
+  /** The id of the parent node; absent for the document and for a node with its own `pointer`. */
+  parent?: number;
+  /** The node's index in its parent's `children`; present with `parent`. */
+  index?: number;
+  /** JSON Pointer to the node in the layout, only for a node whose parent is not a node. */
+  pointer?: string;
+  /** HTML input only: the line of the element's start tag in the submitted HTML, from 1. */
+  line?: number;
+  /** HTML input only: the element name. */
+  tag?: string;
+}
+
+/** How one render was made (`spec/inspection.schema.json`). */
+export interface Inspection {
+  version: 1;
+  /** Every page, or those of the requested page range. */
+  pages: InspectionPage[];
+  /** At most 5,000; the rest are counted in `omittedBreaks`. */
+  breaks: InspectionBreak[];
+  /** Each face used, once, for the whole render. */
+  fonts: InspectionFont[];
+  /**
+   * For HTML, the compiler's diagnostics first; then the layout checker's findings, at most 50.
+   * They cover the whole render and never withhold the PDF.
+   */
+  diagnostics: Diagnostic[];
+  timings: InspectionTiming;
+  /** Each distinct style a box has, once; a box's `style` is an index into it. */
+  styles: InspectionStyle[];
+  /** The nodes the report names and their ancestors, keyed by id: `nodes[box.id]`. */
+  nodes: Record<string, InspectionNode>;
+  /** Boxes beyond the 20,000 listed. */
+  omittedBoxes: number;
+  /** Page break decisions beyond the 5,000 listed. */
+  omittedBreaks: number;
+  /** Checker findings beyond the 50 listed; `/v1/check` calls this `dropped`. The compiler's are not counted. */
+  omittedDiagnostics: number;
+}
+
 /** The server's limits, as reported by {@link ServerInfo}. */
 export interface ServerLimits {
   /** Maximum pages per document. */
@@ -936,8 +1184,11 @@ export interface SignatureOptions {
   name: string;
   /** Why the document is signed, 1 to 300 characters. */
   reason: string;
-  /** When it was signed. A `Date` is sent as RFC 3339 in UTC; a string is sent unchanged. */
-  signingTime: Date | string;
+  /**
+   * When it was signed. A `Date` is sent as RFC 3339 in UTC; a string is sent unchanged. Leave it
+   * out to let the server record its own clock; a time more than 300 seconds from it is refused.
+   */
+  signingTime?: Date | string | undefined;
   /**
    * Make this a certification signature, only on the first signature: `true` or `1` allows no
    * changes afterwards, `2` form filling and signing, `3` also annotations.

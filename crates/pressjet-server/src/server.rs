@@ -54,6 +54,8 @@ pub struct App {
     pub keys: RwLock<Arc<KeyRing>>,
     pub limiter: Limiter,
     pub metrics: Metrics,
+    /// Answers the listener closed because their clients took them too slowly.
+    cuts: Arc<crate::listener::Cuts>,
     artifacts: Mutex<artifacts::Store>,
     templates: Option<crate::template_registry::Registry>,
     jobs: Option<jobs::Jobs>,
@@ -336,6 +338,7 @@ impl App {
         pool: Pool,
         keys: KeyRing,
         templates: Option<crate::template_registry::Registry>,
+        cuts: Arc<crate::listener::Cuts>,
     ) -> App {
         // Without keys every caller is this one key. It may sign only when a certificate is
         // configured, which `config::read` refuses unless the operator allowed it explicitly.
@@ -365,6 +368,7 @@ impl App {
             keys: RwLock::new(Arc::new(keys)),
             limiter: Limiter::default(),
             metrics: Metrics::default(),
+            cuts,
             admitted: Arc::default(),
             admitted_per_key: Arc::default(),
             anonymous,
@@ -426,7 +430,8 @@ impl App {
             return plain(StatusCode::UNAUTHORIZED);
         }
 
-        let text = self.metrics.render(&self.pool.status(), self.admitted.load(Ordering::Relaxed));
+        let admitted = self.admitted.load(Ordering::Relaxed);
+        let text = self.metrics.render(&self.pool.status(), admitted, &self.cuts);
 
         with_body(StatusCode::OK, "text/plain; version=0.0.4", text)
     }
@@ -595,7 +600,12 @@ impl App {
                 let body = to_bytes(body, body_limit)
                     .await
                     .map_err(|_| Failure::new(413, "payload_too_large"))?;
-                Ok(Payload { body, images: Default::default(), format: crate::pool::Format::Json })
+                Ok(Payload {
+                    body,
+                    images: Default::default(),
+                    format: crate::pool::Format::Json,
+                    certify: certifies,
+                })
             }
         })
         .await
@@ -875,14 +885,16 @@ impl App {
     }
 }
 
-/// Compares in time that depends only on the length of the expected value.
+/// Compares both values through their SHA-256 digests, so the time taken does not depend on how
+/// much of the presented value matches.
 pub(crate) fn same_bytes(actual: &[u8], expected: &[u8]) -> bool {
-    actual.len() == expected.len()
-        && actual
-            .iter()
-            .zip(expected)
-            .fold(0u8, |difference, (left, right)| difference | (left ^ right))
-            == 0
+    use sha2::{Digest, Sha256};
+
+    Sha256::digest(actual)
+        .iter()
+        .zip(Sha256::digest(expected).iter())
+        .fold(0u8, |difference, (left, right)| difference | (left ^ right))
+        == 0
 }
 
 async fn handle(State(app): State<Arc<App>>, request: Request) -> Response {
@@ -1032,6 +1044,16 @@ async fn finish_signature(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn same_bytes_matches_only_the_whole_value() {
+        let expected = b"Bearer 0123456789abcdef0123456789abcdef";
+        assert!(same_bytes(expected, expected));
+        assert!(!same_bytes(&expected[..expected.len() - 1], expected));
+        assert!(!same_bytes(b"Bearer 0123456789abcdef0123456789abcdefX", expected));
+        assert!(!same_bytes(b"Bearer 0123456789abcdef0123456789abcdeF", expected));
+        assert!(!same_bytes(b"", expected));
+    }
 
     async fn answer(worker: &[u8]) -> (u16, Value) {
         let response = signing_response(worker, "request-1");

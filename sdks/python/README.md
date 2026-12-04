@@ -141,7 +141,7 @@ from pressjet import document, page, view, text, image, barcode, table, page_num
 | `merge(pdfs)` | PDF `bytes` |
 | `overlay(pdf, marks, fonts=)` | PDF `bytes` |
 | `rasterize(data, options=None)` | `Raster(total_pages, pages)` |
-| `sign(pdf, *, name, reason, signing_time)` | PDF `bytes` |
+| `sign(pdf, *, name, reason, signing_time=None)` | PDF `bytes` |
 | `info()` | the server's capabilities as a `dict`, with `verificationKey` (base64url, or `None`) |
 | `health()` | `{"status": "ok", "version": ...}` |
 
@@ -195,7 +195,8 @@ if any(problem.code == DiagnosticCode.MISSING_GLYPH for problem in report.diagno
   `memoryview`, which the SDK encodes as base64, or a string that is already base64 or a `data:`
   URL.
 - `flow` is a flow as plain JSON data ([`spec/flow.schema.json`](https://github.com/tonysantana1492/pressjet/blob/main/spec/flow.schema.json)).
-- `signing_time` must be a timezone-aware `datetime`; it is sent as RFC 3339 in UTC. A naive
+- `signing_time` is optional: the server records its own clock and refuses a time more than 300 s
+  from it. When given it must be a timezone-aware `datetime`; it is sent as RFC 3339 in UTC. A naive
   `datetime` raises `ValueError` rather than guessing its time zone. Use
   `datetime.now(timezone.utc)`.
 - Every method also takes keyword-only `timeout` (seconds) and `headers` that apply to that call.

@@ -202,6 +202,8 @@ timeouts: the server's limits protect one process, not a public edge.
 
 - List the proxy's address in `PRESSJET_PROXY_ADDRESSES`. A proxy in another container or on
   another host otherwise counts as a single client against `PRESSJET_MAX_CONNECTIONS_PER_ADDRESS`.
+- For the signing service, set `PRESSJET_SIGNING_TRUSTED_PROXY_IP` and
+  `PRESSJET_SIGNING_PROXY_SECRET` as described in [signing API](signing-api.md#limits).
 - Keep the first-byte, header, write-rate and response settings in the table above as a second
   layer behind the proxy's own.
 - Probe `/health` from inside the container (`pressjet healthcheck`), not through the public edge.
@@ -251,7 +253,11 @@ When a mixed workload needs a latency target, `PRESSJET_SHORT_JOB_WAIT_MS` lets 
 - **Request ids.** A safe `X-Request-Id` from the caller is kept, otherwise one is made; it is in the
   response header, the access log and every error body.
 - **Metrics.** With `PRESSJET_METRICS_TOKEN` set, `GET /metrics` serves Prometheus text: requests by
-  operation and status, time spent, queue and worker gauges, cache hits.
+  operation and status, time spent, queue and worker gauges, cache hits, and
+  `pressjet_responses_cut_total`, the answers closed because the client took them too slowly, by
+  `reason`: `rate` (below `PRESSJET_MIN_WRITE_BYTES_PER_SECOND`), `deadline` (past
+  `PRESSJET_RESPONSE_WRITE_SECONDS` with no minimum rate) or `stall` (no progress for
+  `PRESSJET_WRITE_TIMEOUT_MS`).
 
 ## Security model
 
@@ -260,9 +266,11 @@ When a mixed workload needs a latency target, `PRESSJET_SHORT_JOB_WAIT_MS` lets 
 - Nothing is fetched: images arrive in the request. Nothing is read from disk while rendering; fonts
   are compiled in.
 - Each job runs in a separate worker process started without the server's environment, with a
-  memory cap (`RLIMIT_DATA`) and a deadline after which it is killed and replaced. Only sign jobs
-  receive the signing key, in a buffer wiped once it is sent; the worker that received it is
-  ended after that one job and a fresh one takes its place.
+  memory cap (`RLIMIT_DATA`) and a deadline after which it is killed and replaced. Only the jobs
+  that certify a PDF (`/v1/sign`, the signing pilot's seal and the envelope's `seal` and
+  `void-copy`) receive the signing key, in a buffer wiped once it is sent; the worker that
+  received it is ended after that one job and a fresh one takes its place. Envelope calls receive
+  the key ring the same way, and a worker that holds it serves only envelope calls.
 - Error details describe the request's structure (for example
   `unknown font family at /children/0/…/fontFamily`); they repeat no document content beyond the
   key names the caller wrote, shortened.
@@ -305,6 +313,12 @@ database, and PressJet seals it with a secret so that a changed copy is refused.
 key ring. Without one, all ten routes answer `501 signing_keys_not_configured` and `/v1/info` leaves
 `signing` out of its operations. `seal` and `void-copy` also need the certificate of
 [Signing](#signing) and otherwise answer `501 signing_not_configured`.
+
+Only `seal` and `void-copy`, the two calls that certify a PDF, receive the certificate, and the
+worker that ran one is replaced afterwards. Every envelope call receives the key ring. At most one
+worker that received only the key ring is kept apart, for the next envelope call that does not
+certify a PDF; a job of another kind that finds it the only idle worker ends it and runs on a fresh
+worker. So neither secret stays in a worker that serves other jobs.
 
 This is an example: generate your own; never use this one. It is public, so anyone can forge envelopes
 sealed with it.
@@ -362,8 +376,11 @@ an instant earlier than one it already records. A clock that steps back, or skew
 request once the skew has passed.
 
 **Load.** Every signing call, including each signer-page `view`, takes a worker slot and counts toward
-`PRESSJET_MAX_QUEUE`, `503 server_busy` and the per-key `maxConcurrent`. A worker that ran a signing
-call received the key ring, so it is replaced by a fresh one afterwards. To keep signer traffic from
+`PRESSJET_MAX_QUEUE`, `503 server_busy` and the per-key `maxConcurrent`. The worker kept apart for
+envelope calls counts toward `PRESSJET_WORKERS`. Envelope calls that do not certify a PDF and run one
+after another reuse it, adding well under a millisecond; concurrent ones beyond the first run on a
+worker that is then replaced. A job of another kind that finds only that worker idle ends it and waits
+for a fresh process, which adds about 5 ms to a small render. To keep signer traffic from
 crowding out rendering (or the reverse), give signing its own key with its own `maxConcurrent`.
 
 ## Verification codes

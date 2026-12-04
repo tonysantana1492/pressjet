@@ -61,7 +61,7 @@ Every method takes a `context.Context` first.
 | `Health(ctx)` | `*HealthStatus{Status, Version}` |
 
 Byte inputs are base64-encoded for you. `RasterOptions`, `HTMLOptions` and `VerifyOptions` may be
-`nil` to use the server defaults. `SigningTime` is sent as RFC 3339 in UTC; a zero time means now.
+`nil` to use the server defaults. `SigningTime` is sent as RFC 3339 in UTC; a zero time is left out, so the server records its own clock. The server refuses a time more than 300 s from its clock.
 
 `pressjet.WithFonts(fonts...)` sends TrueType or OpenType faces with `Generate`, `Preview` or
 `Check` (at most 32 per request), so `FontFamily` can name them:

@@ -394,6 +394,28 @@ func TestSignSendsUTCSigningTime(t *testing.T) {
 	}
 }
 
+func TestSignOmitsZeroSigningTime(t *testing.T) {
+	var body map[string]any
+	client := testClient(t, func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		_, _ = w.Write([]byte("%PDF"))
+	})
+	if _, err := client.Sign(context.Background(), []byte("%PDF"),
+		SignatureDetails{Name: "Ada", Reason: "Approval"}); err != nil {
+		t.Fatal(err)
+	}
+	signature, ok := body["signature"].(map[string]any)
+	if !ok {
+		t.Fatalf("unexpected body %+v", body)
+	}
+	if _, present := signature["signingTime"]; present {
+		t.Fatalf("signingTime sent for a zero time: %+v", signature)
+	}
+	if signature["name"] != "Ada" || signature["reason"] != "Approval" {
+		t.Fatalf("unexpected signature %+v", signature)
+	}
+}
+
 func TestOverlaySendsPageNumbersOrAll(t *testing.T) {
 	var path string
 	var body map[string]any

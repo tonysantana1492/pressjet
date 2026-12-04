@@ -622,6 +622,30 @@ impl Drop for NodeBudget {
     }
 }
 
+/// The key under which a node carries the index of the element it was built for, while the
+/// compiler records sources. No layout key can hold a NUL, and the key is removed before the
+/// layout leaves the compiler.
+pub(crate) const SOURCE: &str = "\u{0}source";
+
+/// Marks `value` and every descendant not yet marked as built for element `index`. A marked node
+/// was built for an element of its own, and so was everything below it, so the walk stops there
+/// and each node is visited about once over the whole build.
+fn mark_source(value: &mut Value, index: usize) {
+    let mut pending = vec![value];
+
+    while let Some(value) = pending.pop() {
+        let Value::Object(node) = value else { continue };
+
+        if node.contains_key(SOURCE) {
+            continue;
+        }
+        node.insert(SOURCE.to_owned(), Value::from(index));
+        if let Some(Value::Array(children)) = node.get_mut("children") {
+            pending.extend(children.iter_mut());
+        }
+    }
+}
+
 pub(crate) fn node(kind: &str, properties: Map<String, Value>, children: Vec<Value>) -> Value {
     // Past the budget the node keeps its shape but not its content; the document is refused.
     let built = NODES_LEFT.with(|left| {
@@ -676,6 +700,8 @@ pub struct Context<'a> {
     /// For each element, how many of its earlier siblings are list items; counted when the
     /// first list item is numbered.
     pub list_items_before: OnceCell<Vec<usize>>,
+    /// Whether each node carries the element it was built for, under [`SOURCE`].
+    pub sources: bool,
 }
 
 /// For each element, how many of its earlier siblings have `display: list-item`, in one pass over
@@ -863,6 +889,8 @@ enum Inline {
         href: Option<String>,
         lang: Option<String>,
         children: Vec<Inline>,
+        /// The element the span was made for.
+        source: usize,
     },
     Break,
 }
@@ -1047,6 +1075,14 @@ pub fn discard_quirky_top_margins(
 impl Context<'_> {
     fn style_of(&self, index: usize) -> &Computed {
         &self.computed[index]
+    }
+
+    /// When sources are recorded, marks the nodes built for element `index` that no element of
+    /// their own claimed: the node itself and what the compiler made for it.
+    fn mark(&self, index: usize, value: &mut Value) {
+        if self.sources {
+            mark_source(value, index);
+        }
     }
 
     fn check_family(&mut self, index: usize) {
@@ -1569,7 +1605,7 @@ impl Context<'_> {
             .filter(|href| supported_href(href))
             .map(str::to_owned);
         let lang = element_language(self.elements[index].attribute("lang")).map(str::to_owned);
-        Inline::Span { style, href, lang, children }
+        Inline::Span { style, href, lang, children, source: index }
     }
 
     fn transform(&self, index: usize, text: &str) -> String {
@@ -1687,7 +1723,7 @@ impl Context<'_> {
 
                 (!text.is_empty()).then(|| json!(text))
             }
-            Inline::Span { style, href, lang, children: items } => {
+            Inline::Span { style, href, lang, children: items, source } => {
                 let children: Vec<Value> = items
                     .into_iter()
                     .filter_map(|item| self.inline_value(item, preserve, last_space, parent))
@@ -1705,7 +1741,10 @@ impl Context<'_> {
                     properties.insert("lang".into(), json!(lang));
                 }
 
-                Some(node("text", properties, children))
+                let mut span = node("text", properties, children);
+
+                self.mark(source, &mut span);
+                Some(span)
             }
         }
     }
@@ -1811,6 +1850,7 @@ impl Context<'_> {
         if baseline {
             set_property(&mut image, "inlineBaseline", json!(true));
         }
+        self.mark(index, &mut image);
         Some(image)
     }
 
@@ -1924,7 +1964,10 @@ impl Context<'_> {
     }
 
     pub fn block(&mut self, index: usize) -> Option<(Value, bool)> {
-        grow_stack(|| self.block_in(index))
+        let (mut value, break_after) = grow_stack(|| self.block_in(index))?;
+
+        self.mark(index, &mut value);
+        Some((value, break_after))
     }
 
     fn block_in(&mut self, index: usize) -> Option<(Value, bool)> {
@@ -1986,8 +2029,11 @@ impl Context<'_> {
             && let Some((image, floated)) = self.fixed_float_row(index, &style)
         {
             let mut children = Vec::new();
-            if let Some(image) = image.and_then(|image| self.image(image)) {
-                children.push(image);
+            if let Some(image) = image
+                && let Some(mut value) = self.image(image)
+            {
+                self.mark(image, &mut value);
+                children.push(value);
             }
             if let Some((mut child, _)) = self.block(floated) {
                 set_style(&mut child, Map::from_iter([("marginLeft".into(), json!("auto"))]));
@@ -2075,6 +2121,13 @@ impl Context<'_> {
         if merge {
             // A block that holds only inline content is one text node with the block's box.
             let mut text = children.into_iter().next()?;
+
+            // The node is the block's box now, so it is the block's.
+            if self.sources
+                && let Some(object) = text.as_object_mut()
+            {
+                object.shift_remove(SOURCE);
+            }
 
             style.remove("display");
 
@@ -2623,9 +2676,11 @@ impl Context<'_> {
                 properties.insert("wrap".into(), json!(false));
             }
 
-            let row = node("view", properties, native_cells);
+            let mut native_row = node("view", properties, native_cells);
+
+            self.mark(*row, &mut native_row);
             if let Some(tracks) = &grid_tracks {
-                grid_rows.push(row);
+                grid_rows.push(native_row);
                 if row_index + 1 == grid_end {
                     let mut group = Map::new();
                     if spacing > 0.0 {
@@ -2639,10 +2694,15 @@ impl Context<'_> {
                     if *header {
                         properties.insert("fixed".into(), json!(true));
                     }
-                    native_rows.push(node("view", properties, std::mem::take(&mut grid_rows)));
+                    // The rows a span joins are one row the compiler makes, for their row group
+                    // (or the table, for rows directly under it).
+                    let mut joined = node("view", properties, std::mem::take(&mut grid_rows));
+
+                    self.mark(self.elements[*row].parent.unwrap_or(index), &mut joined);
+                    native_rows.push(joined);
                 }
             } else {
-                native_rows.push(row);
+                native_rows.push(native_row);
             }
         }
 
@@ -2744,6 +2804,7 @@ impl Context<'_> {
             set_property(&mut value, "headers", json!(headers));
         }
 
+        self.mark(cell, &mut value);
         Some(value)
     }
 
@@ -3152,7 +3213,7 @@ fn flatten_images(items: Vec<Inline>) -> Vec<Inline> {
 
     for item in items {
         match item {
-            Inline::Span { style, href, lang, children: inner }
+            Inline::Span { style, href, lang, children: inner, source }
                 if inner.iter().any(contains_image) =>
             {
                 let mut pending = Vec::new();
@@ -3165,6 +3226,7 @@ fn flatten_images(items: Vec<Inline>) -> Vec<Inline> {
                                 href: href.clone(),
                                 lang: lang.clone(),
                                 children: std::mem::take(&mut pending),
+                                source,
                             });
                         }
 
@@ -3175,7 +3237,7 @@ fn flatten_images(items: Vec<Inline>) -> Vec<Inline> {
                 }
 
                 if !pending.is_empty() {
-                    out.push(Inline::Span { style, href, lang, children: pending });
+                    out.push(Inline::Span { style, href, lang, children: pending, source });
                 }
             }
             other => out.push(other),
@@ -3229,7 +3291,7 @@ mod tests {
             })
             .collect();
         let (elements, _) =
-            parse(&format!("<ol start=4>{items}</ol>"), MAXIMUM_ELEMENTS).expect("parses");
+            parse(&format!("<ol start=4>{items}</ol>"), MAXIMUM_ELEMENTS, false).expect("parses");
         let computed: Vec<Computed> = elements
             .iter()
             .map(|element| {

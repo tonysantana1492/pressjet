@@ -357,24 +357,35 @@ fn keywords(key: &str) -> Option<&'static [&'static str]> {
 /// The first reading: everything the format does not have, found without stopping at the first.
 struct Lint<'a> {
     report: &'a mut Report,
-    path: Vec<String>,
+    /// The index in `children` at each level of the node being read.
+    path: Vec<usize>,
     /// Whether the document asks for PDF/UA-1, whose requirements are checked as it is read.
     accessible: Option<&'static str>,
 }
 
 impl Lint<'_> {
     fn at(&self, suffix: &str) -> String {
-        let pointer: String = self.path.iter().map(|segment| format!("/{segment}")).collect();
+        let mut pointer = String::new();
 
-        format!("{pointer}{suffix}")
+        for index in &self.path {
+            pointer.push_str("/children/");
+            pointer.push_str(&index.to_string());
+        }
+        pointer.push_str(suffix);
+
+        pointer
+    }
+
+    /// Where style property `key` of the node being read is. Built only for a finding.
+    fn style_place(&self, key: &str) -> String {
+        self.at(&format!("/properties/style/{}", pointer_segment(key)))
     }
 
     fn style(&mut self, style: &Map<String, Value>) {
         for (key, value) in style {
-            let place = self.at(&format!("/properties/style/{}", pointer_segment(key)));
-
             if !STYLE_KEYS.contains(&key.as_str()) {
                 let message = format!("unknown style property \"{}\"", shown(key));
+                let place = self.style_place(key);
 
                 self.report.refuse(&place, message, style_advice(key));
 
@@ -394,6 +405,8 @@ impl Lint<'_> {
             };
 
             if let Some(fix) = ignored {
+                let place = self.style_place(key);
+
                 self.report.add(Finding {
                     code: "ignored_value",
                     severity: Severity::Warning,
@@ -545,7 +558,7 @@ impl Lint<'_> {
         }
 
         for (index, child) in children.iter().enumerate() {
-            self.path.push(format!("children/{index}"));
+            self.path.push(index);
 
             match (child.is_string(), kind) {
                 (true, Some("text")) => {}
@@ -661,13 +674,7 @@ fn ink(node: &Node, x: f32, y: f32) -> Rect {
 }
 
 fn kind_name(node: &Node) -> &'static str {
-    match node.kind {
-        Kind::Page => "page",
-        Kind::View => "view",
-        Kind::Text => "text",
-        Kind::Image => "image",
-        Kind::Barcode => "barcode",
-    }
+    node.kind.name()
 }
 
 /// The sides that pass an edge, as a phrase and as the details of a finding.
@@ -697,7 +704,7 @@ fn invisible(character: char) -> bool {
 
 struct Inspector<'a> {
     report: &'a mut Report,
-    pointers: &'a [String],
+    pointers: &'a tree::NodePaths,
     source: Option<&'a Value>,
     /// Text nodes already checked for glyphs: a paragraph split across pages is read once.
     read: HashSet<u32>,
@@ -754,8 +761,8 @@ impl Rect {
 }
 
 impl Inspector<'_> {
-    fn pointer(&self, node: &Node) -> &str {
-        self.pointers.get(node.id as usize).map_or("", String::as_str)
+    fn pointer(&self, node: &Node) -> String {
+        self.pointers.pointer(node.id)
     }
 
     fn find(
@@ -767,7 +774,7 @@ impl Inspector<'_> {
         fix: &str,
         details: Vec<(&'static str, Value)>,
     ) {
-        let pointer = self.pointer(node).to_owned();
+        let pointer = self.pointer(node);
 
         self.report.add(Finding {
             code,
@@ -962,11 +969,13 @@ impl Inspector<'_> {
         }
 
         let rect = ink(node, x, y).mapped(self.matrix);
-        if let Some(source) = self.source
-            && let Some(pointer) = self.pointers.get(node.id as usize)
-            && source.pointer(pointer).and_then(|value| value.get("type")).is_some()
-            && node.kind != Kind::Page
-        {
+        let pointer = self.source.filter(|_| node.kind != Kind::Page).and_then(|source| {
+            let pointer = self.pointers.pointer(node.id);
+
+            source.pointer(&pointer)?.get("type").map(|_| pointer)
+        });
+
+        if let Some(pointer) = pointer {
             if self.report.fragments.len() < MAXIMUM_SOURCE_FRAGMENTS {
                 self.report.fragments.push(json!({
                     "pointer": pointer,
@@ -1087,7 +1096,7 @@ impl Inspector<'_> {
 
         for (code, id) in barcodes {
             if marks.iter().any(|(mark, other)| *other != id && mark.overlaps(&code)) {
-                let pointer = self.pointers.get(id as usize).cloned().unwrap_or_default();
+                let pointer = self.pointers.pointer(id);
 
                 self.report.add(Finding {
                     code: "barcode_covered",
@@ -1175,7 +1184,7 @@ fn filled(page: &Node, height: f32) -> f32 {
 /// Measures the laid-out pages and returns the summary of each.
 fn inspect(
     laid: &Laid,
-    pointers: &[String],
+    pointers: &tree::NodePaths,
     source: Option<&Value>,
     report: &mut Report,
 ) -> Vec<Value> {
@@ -1305,6 +1314,39 @@ fn check_then<T>(
     })
 }
 
+/// Reports what is wrong with the request's layout before it is laid out.
+fn lint(root: &Value, report: &mut Report) {
+    let conformance = root.pointer("/properties/conformance");
+    let accessible = ["pdf-ua-2", "pdf-ua-1"].into_iter().find(|profile| {
+        conformance.is_some_and(|value| {
+            value.as_str() == Some(profile)
+                || value
+                    .as_array()
+                    .is_some_and(|names| names.iter().any(|name| name.as_str() == Some(profile)))
+        })
+    });
+
+    Lint { report, path: Vec::new(), accessible }.node(root, None, 0);
+}
+
+/// The findings [`check`] reports, for a layout already laid out as `laid`: those of the request
+/// itself, then those of the pages, and how many more its cap left out (its `dropped`). `layout`
+/// is the stamped layout the pages were built from.
+pub(crate) fn diagnostics(
+    layout: Option<&Value>,
+    laid: &Laid,
+    pointers: &tree::NodePaths,
+) -> (Vec<Value>, usize) {
+    let mut report = Report::default();
+
+    if let Some(root) = layout {
+        lint(root, &mut report);
+    }
+    inspect(laid, pointers, None, &mut report);
+
+    (report.diagnostics, report.dropped)
+}
+
 fn check_with_fonts<T>(
     layout: Option<&Value>,
     limits: &Limits,
@@ -1322,23 +1364,16 @@ fn check_with_fonts<T>(
         return (report.finish(Vec::new()), None);
     };
 
-    let conformance = root.pointer("/properties/conformance");
-    let accessible = ["pdf-ua-2", "pdf-ua-1"].into_iter().find(|profile| {
-        conformance.is_some_and(|value| {
-            value.as_str() == Some(profile)
-                || value
-                    .as_array()
-                    .is_some_and(|names| names.iter().any(|name| name.as_str() == Some(profile)))
-        })
-    });
-
-    Lint { report: &mut report, path: Vec::new(), accessible }.node(root, None, 0);
+    lint(root, &mut report);
 
     if report.errors > 0 {
         return (report.finish(Vec::new()), None);
     }
 
-    let laid = tree::build_with_pointers(layout, limits).and_then(|(mut document, pointers)| {
+    let laid = crate::inspect::span(crate::inspect::Phase::Build, || {
+        tree::build_with_pointers(layout, limits)
+    })
+    .and_then(|(mut document, pointers)| {
         let laid = lay_out(std::mem::take(&mut document.pages), limits)?;
         Ok((document, laid, pointers))
     });

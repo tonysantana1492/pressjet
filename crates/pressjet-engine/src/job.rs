@@ -7,6 +7,7 @@ use serde_json::Value;
 use crate::error::Error;
 use crate::flow::draw_flow;
 use crate::images::decode_base64;
+use crate::inspect::{InspectOptions, Inspected};
 use crate::layout::{check, generate};
 use crate::limits::Limits;
 use crate::merge::{merge_documents, read_pdf_list};
@@ -82,6 +83,24 @@ pub fn check_and_generate(
 pub fn generate_request(request: &Value, limits: &Limits) -> Result<Vec<u8>, Error> {
     let fields = request_fields(request)?;
     generate(fields.get("layout"), fields.get("fonts"), limits).map_err(Error::from_reason)
+}
+
+/// Generates a PDF from a parsed versioned request, as [`generate_request`] does, and reports how
+/// the render went: its box tree, fonts, the checker's findings and phase timings. It refuses
+/// exactly what [`generate_request`] refuses and otherwise returns the same PDF bytes, even when
+/// the checker finds errors.
+pub fn inspect(
+    request: &Value,
+    limits: &Limits,
+    options: &InspectOptions,
+) -> Result<Inspected, Error> {
+    let (rendered, recording) = crate::inspect::record(|| {
+        let fields = request_fields(request)?;
+        crate::layout::generate_inspected(fields.get("layout"), fields.get("fonts"), limits)
+            .map_err(Error::from_reason)
+    });
+
+    Ok(crate::inspect::assemble(rendered?, recording, options))
 }
 
 fn request_fields(request: &Value) -> Result<&serde_json::Map<String, Value>, Error> {

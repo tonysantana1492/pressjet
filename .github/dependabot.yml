@@ -31,3 +31,15 @@ updates:
   - package-ecosystem: pip
     directory: /services/html
     schedule: { interval: weekly }
+  - package-ecosystem: docker
+    directory: /services/local-console
+    schedule: { interval: weekly }
+  - package-ecosystem: docker
+    directory: /bench/competitors
+    schedule: { interval: weekly }
+  - package-ecosystem: docker
+    directory: /deploy/vercel-signing-demo
+    schedule: { interval: weekly }
+    ignore:
+      # The demo pins the PressJet release it deploys; it moves with releases.
+      - dependency-name: ghcr.io/tonysantana1492/pressjet

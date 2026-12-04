@@ -454,15 +454,16 @@ class _Operations:
         pdf: Binary,
         name: str,
         reason: str,
-        signing_time: datetime,
+        signing_time: datetime | None,
         certify: bool | int,
         options: Mapping[str, Any],
     ) -> Call[bytes]:
         signature: dict[str, Any] = {
             "name": name,
             "reason": reason,
-            "signingTime": rfc3339(signing_time),
         }
+        if signing_time is not None:
+            signature["signingTime"] = rfc3339(signing_time)
         if certify is True or (not isinstance(certify, bool) and certify in (1, 2, 3)):
             signature["certify"] = certify
         elif certify is not False:
@@ -735,7 +736,7 @@ class Client:
         *,
         name: str,
         reason: str,
-        signing_time: datetime,
+        signing_time: datetime | None = None,
         certify: bool | int = False,
         level: SignatureLevel | None = None,
         field: str | None = None,
@@ -750,12 +751,16 @@ class Client:
         """Signs a PDF with the server's certificate, as a PAdES signature in an incremental
         revision: a signed PDF can be signed again and earlier signatures stay valid.
 
-        ``signing_time`` must be timezone-aware; it is sent as RFC 3339 in UTC. A naive
-        ``datetime`` raises ``ValueError`` because its moment is ambiguous. ``level`` above
-        ``B-B`` needs a time-stamp authority on the server. ``certify`` is ``True`` or ``1``
-        (no changes allowed afterwards), ``2`` (form filling and signing) or ``3`` (also
-        annotations), and only on the first signature. ``visible`` shows the signature on a
-        page; ``lock`` locks form fields; ``field`` signs or names a signature field.
+        ``signing_time`` is optional: leave it out and the server records its own clock (a time
+        more than 300 seconds from it is refused). When given it must be timezone-aware and is
+        sent as RFC 3339 in UTC. A naive ``datetime`` raises ``ValueError`` because its moment is
+        ambiguous.
+
+        ``level`` above ``B-B`` needs a time-stamp authority on the server. ``certify`` is
+        ``True`` or ``1`` (no changes allowed afterwards), ``2`` (form filling and signing) or
+        ``3`` (also annotations), and only on the first signature. ``visible`` shows the
+        signature on a page; ``lock`` locks form fields; ``field`` signs or names a signature
+        field.
         """
         options = {
             "level": level,
@@ -1042,7 +1047,7 @@ class AsyncClient:
         *,
         name: str,
         reason: str,
-        signing_time: datetime,
+        signing_time: datetime | None = None,
         certify: bool | int = False,
         level: SignatureLevel | None = None,
         field: str | None = None,
@@ -1054,7 +1059,10 @@ class AsyncClient:
         timeout: float | None = None,
         headers: Mapping[str, str] | None = None,
     ) -> bytes:
-        """Signs a PDF with the server's certificate; see ``Client.sign``."""
+        """Signs a PDF with the server's certificate; an optional ``signing_time`` must be aware.
+
+        See ``Client.sign`` for the options.
+        """
         options = {
             "level": level,
             "field": field,

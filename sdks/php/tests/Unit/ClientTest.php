@@ -668,6 +668,19 @@ final class ClientTest extends TestCase
         ], $transport->body());
     }
 
+    public function testSignOmitsTheTimeWhenNull(): void
+    {
+        $transport = new FakeTransport(self::pdf());
+
+        self::client($transport)->sign(self::PDF, 'Ada Lovelace', 'Approved');
+
+        self::assertSame([
+            'version' => 1,
+            'pdf' => base64_encode(self::PDF),
+            'signature' => ['name' => 'Ada Lovelace', 'reason' => 'Approved'],
+        ], $transport->body());
+    }
+
     public function testSignSendsPadesOptions(): void
     {
         $transport = new FakeTransport(self::pdf());

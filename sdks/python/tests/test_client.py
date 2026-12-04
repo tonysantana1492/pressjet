@@ -243,6 +243,23 @@ def test_sign_sends_rfc3339_in_utc(server: FakeServer) -> None:
     }
 
 
+def test_sign_omits_signing_time_when_unset(server: FakeServer) -> None:
+    server.reply(Reply(200, PDF))
+    client_for(server).sign(b"pdf", name="Ana", reason="Approval")
+    assert server.received[0].json()["signature"] == {"name": "Ana", "reason": "Approval"}
+
+
+def test_async_sign_omits_signing_time_when_unset(server: FakeServer) -> None:
+    server.reply(Reply(200, PDF))
+
+    async def run() -> bytes:
+        async with AsyncClient(api_key="k", base_url=server.url) as client:
+            return await client.sign(b"pdf", name="Ana", reason="Approval")
+
+    assert asyncio.run(run()) == PDF
+    assert "signingTime" not in server.received[0].json()["signature"]
+
+
 def test_sign_sends_pades_options(server: FakeServer) -> None:
     server.reply(Reply(200, PDF))
     moment = datetime(2026, 1, 2, 3, 4, 5, tzinfo=UTC)

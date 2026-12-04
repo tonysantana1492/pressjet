@@ -71,7 +71,7 @@ impl Family {
             fonts
                 .families
                 .iter()
-                .position(|family| *family == key)
+                .position(|family| family.eq_ignore_ascii_case(key))
                 .filter(|index| *index != usize::from(Family::SYMBOLS.0))
                 .map(|index| Family(index as u16))
         })
@@ -257,8 +257,9 @@ struct Source {
     standard_metrics: Option<(f32, f32)>,
 }
 
-/// The embedded family names, in the order of [`Family`] indices.
-const BUILT_IN_FAMILIES: [&str; 5] = ["helvetica", "times-roman", "courier", "archivo", "symbols"];
+/// The embedded family names, in the order of [`Family`] indices. Names match without regard
+/// to case.
+const BUILT_IN_FAMILIES: [&str; 5] = ["Helvetica", "Times-Roman", "Courier", "Archivo", "Symbols"];
 const TIMES: Family = Family(1);
 const COURIER: Family = Family(2);
 const ARCHIVO: Family = Family(3);
@@ -314,6 +315,7 @@ const SYMBOLS_FACE: FaceId = 8;
 /// The faces one document renders with.
 pub struct Fonts {
     faces: Vec<Arc<Face>>,
+    /// Family names as first written: the embedded names, then installed and request ones.
     families: Vec<String>,
 }
 
@@ -373,6 +375,8 @@ pub fn fonts() -> Rc<Fonts> {
 pub struct FontCatalog {
     faces: Vec<Added>,
     bytes: usize,
+    /// The shaping data its faces may build together (see [`MAXIMUM_REQUEST_LAYOUT_BYTES`]).
+    layout_bytes: usize,
 }
 
 impl FontCatalog {
@@ -396,9 +400,14 @@ impl FontCatalog {
             return Err("font weight is a number from 1 to 1000".into());
         }
         let face = read_added(bytes, family, weight, italic)?;
+        let layout_bytes = self.layout_bytes + face.layout_bytes;
+        if layout_bytes > MAXIMUM_REQUEST_LAYOUT_BYTES {
+            return Err("fonts need more than 64 MiB of shaping data".into());
+        }
         let family = face.family.clone();
         self.faces.push(face);
         self.bytes = size;
+        self.layout_bytes = layout_bytes;
         Ok(family)
     }
 
@@ -426,19 +435,26 @@ pub(crate) fn with_font_catalog<T>(
     extra: Option<&Value>,
     render: impl FnOnce() -> Result<T, String>,
 ) -> Result<T, String> {
-    let mut added = read_request_fonts(extra)?;
-    if let Some(catalog) = catalog {
-        if added.len() + catalog.faces.len() > MAXIMUM_REQUEST_FACES {
-            return Err(format!("at most {MAXIMUM_REQUEST_FACES} fonts per request"));
+    let catalog = crate::inspect::span(crate::inspect::Phase::Fonts, || {
+        let mut added = read_request_fonts(extra)?;
+        if let Some(catalog) = catalog {
+            if added.len() + catalog.faces.len() > MAXIMUM_REQUEST_FACES {
+                return Err(format!("at most {MAXIMUM_REQUEST_FACES} fonts per request"));
+            }
+            if catalog.bytes + added.iter().map(|face| face.data.len()).sum::<usize>()
+                > MAXIMUM_REQUEST_FONT_BYTES
+            {
+                return Err("fonts exceed 24 MiB".into());
+            }
+            if catalog.layout_bytes + added.iter().map(|face| face.layout_bytes).sum::<usize>()
+                > MAXIMUM_REQUEST_LAYOUT_BYTES
+            {
+                return Err("fonts need more than 64 MiB of shaping data".into());
+            }
+            added.extend(catalog.faces.iter().cloned());
         }
-        if catalog.bytes + added.iter().map(|face| face.data.len()).sum::<usize>()
-            > MAXIMUM_REQUEST_FONT_BYTES
-        {
-            return Err("fonts exceed 24 MiB".into());
-        }
-        added.extend(catalog.faces.iter().cloned());
-    }
-    let catalog = Rc::new(Fonts::new(&added)?);
+        Fonts::new(&added).map(Rc::new)
+    })?;
 
     // Restore the caller's catalog on errors, nested calls, and unwinding in an embedding app.
     struct Restore(Option<Rc<Fonts>>);
@@ -459,11 +475,13 @@ impl Fonts {
         let installed = INSTALLED.get().map_or(&[][..], Vec::as_slice);
 
         for added in installed.iter().chain(request) {
-            let key = added.family.to_ascii_lowercase();
-            let index = families.iter().position(|family| *family == key).unwrap_or_else(|| {
-                families.push(key);
-                families.len() - 1
-            });
+            let index = families
+                .iter()
+                .position(|family| family.eq_ignore_ascii_case(&added.family))
+                .unwrap_or_else(|| {
+                    families.push(added.family.clone());
+                    families.len() - 1
+                });
             let family = Family(u16::try_from(index).map_err(|_| "too many font families")?);
 
             faces.push(cached_face(
@@ -480,6 +498,40 @@ impl Fonts {
 
     pub fn face(&self, id: FaceId) -> Arc<Face> {
         self.faces[id].clone()
+    }
+
+    /// The name of a family as first written: the embedded name, or that of the first installed
+    /// or request face of the family.
+    pub fn family_name(&self, family: Family) -> &str {
+        self.families.get(usize::from(family.0)).map_or("", String::as_str)
+    }
+
+    /// Records that shaping set text in `id`, when an inspected render is running. Callers check
+    /// [`crate::inspect::is_on`] first, so an ordinary render does no work here.
+    pub(crate) fn note_use(&self, id: FaceId) {
+        if crate::inspect::is_on() {
+            crate::inspect::note_face(id);
+        }
+    }
+
+    /// How the inspection report names a face: its family, weight, style and where it came from.
+    pub(crate) fn face_use(&self, id: FaceId) -> crate::inspect::FontUse {
+        let face = &self.faces[id];
+        let installed = INSTALLED.get().map_or(0, Vec::len);
+        let source = if id < SOURCES.len() {
+            crate::inspect::FontSource::BuiltIn
+        } else if id < SOURCES.len() + installed {
+            crate::inspect::FontSource::Installed
+        } else {
+            crate::inspect::FontSource::Request
+        };
+
+        crate::inspect::FontUse {
+            family: self.family_name(face.family).to_owned(),
+            weight: face.weight,
+            italic: face.italic,
+            source,
+        }
     }
 
     /// The face that draws `character` for text set in `face`: that face when it has the glyph,
@@ -588,6 +640,10 @@ fn choose_weight(candidates: &[(FaceId, f32)], weight: f32) -> Option<FaceId> {
 const MAXIMUM_REQUEST_FACES: usize = 32;
 const MAXIMUM_FACE_BYTES: usize = 8 * 1024 * 1024;
 const MAXIMUM_REQUEST_FONT_BYTES: usize = 24 * 1024 * 1024;
+/// The most shaping data one render's own faces may build together, summing each face's
+/// [`layout_bound`]: the request's faces and those of a [`FontCatalog`] it renders with. Installed
+/// faces do not count. The largest real faces measured, Noto Serif Tibetan, need under 3 MiB each.
+const MAXIMUM_REQUEST_LAYOUT_BYTES: usize = 64 << 20;
 const CACHED_FACES: usize = 64;
 /// The most memory the request-font cache keeps, in charged bytes (see [`face_cost`]).
 const CACHED_FACE_BYTES: usize = 48 << 20;
@@ -956,6 +1012,7 @@ fn read_request_fonts(value: Option<&Value>) -> Result<Vec<Added>, String> {
     }
 
     let mut total = 0;
+    let mut layout_bytes = 0;
 
     entries
         .iter()
@@ -1002,7 +1059,16 @@ fn read_request_fonts(value: Option<&Value>) -> Result<Vec<Added>, String> {
                 return Err("fonts exceed 24 MiB".into());
             }
 
-            read_added(data, text("family")?, weight.map(|weight| weight as f32), italic)
+            let added =
+                read_added(data, text("family")?, weight.map(|weight| weight as f32), italic)?;
+
+            layout_bytes += added.layout_bytes;
+
+            if layout_bytes > MAXIMUM_REQUEST_LAYOUT_BYTES {
+                return Err("fonts need more than 64 MiB of shaping data".into());
+            }
+
+            Ok(added)
         })
         .collect()
 }
@@ -1323,6 +1389,110 @@ mod tests {
         assert!(crafted.len() < 300_000);
         assert_eq!(refusal(crafted).as_deref(), Some("the font's layout tables are too large"));
         assert!(super::read_added(archivo.to_vec(), None, None, None).is_ok());
+    }
+
+    const SHAPING_CAP: usize = 64 << 20;
+    const TOO_MUCH_SHAPING_DATA: &str = "fonts need more than 64 MiB of shaping data";
+
+    fn crafted(lookups: usize) -> Vec<u8> {
+        with_gpos(include_bytes!("../fonts/Archivo_400Regular.ttf"), &repeated_lookups(lookups))
+    }
+
+    /// Five faces whose shaping data come to just over the per-request cap when `over`, and just
+    /// under it otherwise: four large faces and a smaller one, one lookup longer when `over`.
+    fn faces_totalling(over: bool) -> Vec<Vec<u8>> {
+        let large = crafted(1_000);
+        let four = 4 * charged(&large);
+        let fits = |lookups| four + charged(&crafted(lookups)) <= SHAPING_CAP;
+        let (mut low, mut high) = (0, 1_000);
+
+        while high - low > 1 {
+            let middle = (low + high) / 2;
+            if fits(middle) { low = middle } else { high = middle }
+        }
+
+        let last = crafted(if over { high } else { low });
+        let total = four + charged(&last);
+
+        // Within one lookup's shaping data (under 16 KiB) of the cap.
+        if over {
+            assert!(total > SHAPING_CAP && total <= SHAPING_CAP + (16 << 10), "{total}");
+        } else {
+            assert!(total <= SHAPING_CAP && total > SHAPING_CAP - (16 << 10), "{total}");
+        }
+
+        vec![large.clone(), large.clone(), large.clone(), large, last]
+    }
+
+    fn request(faces: &[Vec<u8>]) -> serde_json::Value {
+        use base64::Engine as _;
+
+        faces
+            .iter()
+            .map(|face| serde_json::json!({ "src": super::STANDARD.encode(face) }))
+            .collect()
+    }
+
+    #[test]
+    fn request_fonts_together_need_at_most_64_mib_of_shaping_data() {
+        let _serial = CACHE_TESTS.lock().unwrap_or_else(|e| e.into_inner());
+
+        for (over, expected) in [(false, None), (true, Some(TOO_MUCH_SHAPING_DATA))] {
+            let fonts = request(&faces_totalling(over));
+            let rendered = super::with_request_fonts(Some(&fonts), || Ok(()));
+
+            assert_eq!(rendered.err().as_deref(), expected, "over: {over}");
+        }
+
+        // Refused like the other font limits: the document cannot be rendered.
+        assert_eq!(
+            crate::Error::from_reason(TOO_MUCH_SHAPING_DATA.into()).kind,
+            crate::ErrorKind::Document
+        );
+    }
+
+    #[test]
+    fn a_font_catalog_holds_at_most_64_mib_of_shaping_data() {
+        for over in [false, true] {
+            let mut faces = faces_totalling(over);
+            let last = faces.pop().unwrap();
+            let mut catalog = super::FontCatalog::default();
+
+            for face in faces {
+                catalog.add(face, None, None, None).unwrap();
+            }
+
+            let before = (catalog.families().count(), catalog.byte_len());
+            let added = catalog.add(last, None, None, None);
+
+            if over {
+                assert_eq!(added.err().as_deref(), Some(TOO_MUCH_SHAPING_DATA));
+                // A refused face leaves the catalog as it was.
+                assert_eq!((catalog.families().count(), catalog.byte_len()), before);
+            } else {
+                assert!(added.is_ok());
+            }
+        }
+    }
+
+    #[test]
+    fn a_catalog_and_request_fonts_together_need_at_most_64_mib_of_shaping_data() {
+        let _serial = CACHE_TESTS.lock().unwrap_or_else(|e| e.into_inner());
+
+        for (over, expected) in [(false, None), (true, Some(TOO_MUCH_SHAPING_DATA))] {
+            let mut faces = faces_totalling(over);
+            let last = faces.pop().unwrap();
+            let mut catalog = super::FontCatalog::default();
+
+            for face in faces {
+                catalog.add(face, None, None, None).unwrap();
+            }
+
+            let fonts = request(&[last]);
+            let rendered = super::with_font_catalog(Some(&catalog), Some(&fonts), || Ok(()));
+
+            assert_eq!(rendered.err().as_deref(), expected, "over: {over}");
+        }
     }
 
     #[test]

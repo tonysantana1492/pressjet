@@ -510,7 +510,7 @@ fn assign(
             layout.padding.left,
         ],
         border: [layout.border.top, layout.border.right, layout.border.bottom, layout.border.left],
-        margin_bottom: layout.margin.bottom,
+        margin: [layout.margin.top, layout.margin.right, layout.margin.bottom, layout.margin.left],
     };
 
     node.measured = true;
@@ -545,7 +545,7 @@ fn assign(
         // The children left out follow the last one laid out, and nothing pulls them up.
         let last = node.children.iter().take(end).rev().find(|child| !child.style.absolute);
         let bottom = last
-            .map(|child| top + child.frame.top + child.frame.height + child.frame.margin_bottom);
+            .map(|child| top + child.frame.top + child.frame.height + child.frame.margin_bottom());
 
         if bottom.is_none_or(|bottom| bottom < reached.threshold) {
             reached.proven = false;
@@ -666,12 +666,26 @@ pub fn layout_page(
     page_height: f32,
     height: Option<f32>,
 ) -> Result<(), String> {
-    run_pass(page, width, page_height, height, false, 0.0).map(|_| ())
+    crate::inspect::span(crate::inspect::Phase::Layout, || {
+        run_pass(page, width, page_height, height, false, 0.0).map(|_| ())
+    })
 }
 
 /// Lays out the content still to be paginated, with no height limit, as far as `reach` asks, and
 /// fills in the page number it will carry first.
 pub fn layout_remaining(
+    page: &mut Node,
+    width: f32,
+    page_height: f32,
+    page_number: usize,
+    reach: Reach,
+) -> Result<(), String> {
+    crate::inspect::span(crate::inspect::Phase::Layout, || {
+        layout_remaining_untimed(page, width, page_height, page_number, reach)
+    })
+}
+
+fn layout_remaining_untimed(
     page: &mut Node,
     width: f32,
     page_height: f32,

@@ -6,13 +6,35 @@ const maxBytes = 4 * 1024 * 1024;
 // WASM linear memory cannot shrink. Retire a large guest instead of retaining its peak.
 const maxIdleBytes = 32 * 1024 * 1024;
 
+/** The JSON Pointer in the layout of node `id` of an inspection report; see index.d.ts. */
+export function inspectionPointer(inspection, id) {
+  const indices = [];
+  let at = id;
+  // A report's nesting is far shallower; the bound stops a report whose parents loop.
+  for (let level = 0; level < 1000; level += 1) {
+    const node = inspection.nodes[String(at)];
+    if (node === undefined) break;
+    if (node.pointer === undefined && node.parent !== undefined) {
+      if (node.index === undefined) throw new RangeError(`The inspection does not list the index of node ${at}`);
+      indices.push(node.index);
+      at = node.parent;
+      continue;
+    }
+    return (node.pointer ?? "") + indices.reverse().map((index) => `/children/${index}`).join("");
+  }
+  throw new RangeError(`The inspection does not list node ${id} and its parents`);
+}
+
 /** Pass an imported WebAssembly.Module on edge runtimes that restrict dynamic compilation. */
 export function createRenderer(module, { maxInputBytes = maxBytes } = {}) {
   if (!Number.isInteger(maxInputBytes) || maxInputBytes < 1 || maxInputBytes > maxBytes) {
     throw new RangeError("maxInputBytes must be between 1 and 4194304");
   }
   if (!(module instanceof WebAssembly.Module)) throw new TypeError("Expected a compiled WebAssembly.Module");
-  const reusable = WebAssembly.Module.exports(module).some(({ name }) => name === "pressjet_render");
+  const exports = WebAssembly.Module.exports(module).map(({ name }) => name);
+  const reusable = exports.includes("pressjet_render");
+  // Reactors built before the inspect flag lack this export and read any non-zero flags as HTML.
+  const inspectable = reusable && exports.includes("pressjet_abi_version");
   let current;
 
   async function instantiate() {
@@ -22,7 +44,8 @@ export function createRenderer(module, { maxInputBytes = maxBytes } = {}) {
     return { wasi, instance };
   }
 
-  async function render(mode, request) {
+  async function render(mode, request, inspect = false) {
+    if (inspect && !inspectable) throw new Error("This engine module cannot inspect a render");
     const input = encoder.encode(JSON.stringify(request));
     if (input.length > maxInputBytes) throw new RangeError(`Render input exceeds ${maxInputBytes} bytes`);
     const output = new File([]);
@@ -47,10 +70,18 @@ export function createRenderer(module, { maxInputBytes = maxBytes } = {}) {
     wasi.args = ["pressjet", mode];
     try {
       // Synchronous until all request descriptors are detached, including on exceptions.
-      const status = reusable ? instance.exports.pressjet_render(Number(mode === "html")) : wasi.start(instance);
+      // Flags: bit 0 an HTML request, bit 1 inspect the render.
+      const flags = (mode === "html" ? 1 : 0) | (inspect ? 2 : 0);
+      const status = reusable ? instance.exports.pressjet_render(flags) : wasi.start(instance);
       const detail = decoder.decode(errors.data).trim();
       if (status !== 0) throw new Error(detail || "Pressjet render failed");
-      return { pdf: output.data, diagnostics: detail ? JSON.parse(detail) : [] };
+      if (!inspect) return { pdf: output.data, diagnostics: detail ? JSON.parse(detail) : [] };
+      const report = detail ? JSON.parse(detail) : null;
+      const isObject = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
+      if (!isObject(report) || !isObject(report.inspection) || !Array.isArray(report.diagnostics)) {
+        throw new Error("The engine module returned no inspection report");
+      }
+      return { pdf: output.data, diagnostics: report.diagnostics, inspection: report.inspection };
     } catch (error) {
       if (current === pending) current = undefined;
       throw error;
@@ -59,12 +90,28 @@ export function createRenderer(module, { maxInputBytes = maxBytes } = {}) {
       if (current === pending && instance.exports.memory.buffer.byteLength > maxIdleBytes) current = undefined;
     }
   }
+  // The guest removes `inspectPages` from the request before it compiles or renders it.
+  function inspection({ inspect = false, pages } = {}) {
+    // `null` means no range, as `undefined` does.
+    if (pages === null) pages = undefined;
+    if (pages !== undefined && !inspect) throw new TypeError("pages needs inspect: true");
+    if (pages === undefined) return { inspect: Boolean(inspect), fields: {} };
+    const { from, to } = typeof pages === "object" ? pages : {};
+    if (!Number.isSafeInteger(from) || !Number.isSafeInteger(to) || from < 1 || from > to) {
+      throw new RangeError("pages must be { from, to } with whole numbers 1 <= from <= to");
+    }
+    return { inspect: Boolean(inspect), fields: { inspectPages: { from, to } } };
+  }
   return {
-    renderDocument(layout) {
-      return render("generate", { version: 1, layout });
+    async renderDocument(layout, options) {
+      const { inspect, fields } = inspection(options ?? {});
+      return render("generate", { ...fields, version: 1, layout }, inspect);
     },
-    renderHtml(html, options = {}) {
-      return render("html", { ...options, version: 1, html });
+    async renderHtml(html, options) {
+      // `compile` refuses keys it does not know, so the inspection options stay out of the request.
+      const { inspect: wanted, pages, ...htmlOptions } = options ?? {};
+      const { inspect, fields } = inspection({ inspect: wanted, pages });
+      return render("html", { ...htmlOptions, ...fields, version: 1, html }, inspect);
     },
   };
 }

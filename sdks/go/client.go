@@ -315,7 +315,7 @@ func (r *CheckResult) Errors() []Diagnostic {
 	return found
 }
 
-// SignatureDetails describe a signature. A zero SigningTime means now.
+// SignatureDetails describe a signature. A zero SigningTime is left out and the server records its own clock.
 type SignatureDetails struct {
 	Name        string
 	Reason      string
@@ -745,9 +745,9 @@ func (c *Client) Rasterize(ctx context.Context, data []byte, opts *RasterOptions
 // revision: a signed PDF can be signed again and earlier signatures stay valid. A server without
 // a certificate refuses with [CodeSigningNotConfigured].
 func (c *Client) Sign(ctx context.Context, pdf []byte, signature SignatureDetails) ([]byte, error) {
-	signingTime := signature.SigningTime
-	if signingTime.IsZero() {
-		signingTime = time.Now()
+	signingTime := ""
+	if !signature.SigningTime.IsZero() {
+		signingTime = signature.SigningTime.UTC().Format(time.RFC3339)
 	}
 	var certify any
 	switch {
@@ -765,7 +765,7 @@ func (c *Client) Sign(ctx context.Context, pdf []byte, signature SignatureDetail
 		"signature": struct {
 			Name        string            `json:"name"`
 			Reason      string            `json:"reason"`
-			SigningTime string            `json:"signingTime"`
+			SigningTime string            `json:"signingTime,omitempty"`
 			Certify     any               `json:"certify,omitempty"`
 			Level       SignatureLevel    `json:"level,omitempty"`
 			Field       string            `json:"field,omitempty"`
@@ -775,7 +775,7 @@ func (c *Client) Sign(ctx context.Context, pdf []byte, signature SignatureDetail
 			RSAPadding  string            `json:"rsaPadding,omitempty"`
 			Location    string            `json:"location,omitempty"`
 		}{
-			signature.Name, signature.Reason, signingTime.UTC().Format(time.RFC3339), certify,
+			signature.Name, signature.Reason, signingTime, certify,
 			signature.Level, signature.Field, signature.Visible, signature.Lock, signature.Digest,
 			signature.RSAPadding, signature.Location,
 		},
