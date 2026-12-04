@@ -157,6 +157,53 @@
         </div>
       </section>
 
+      <section class="home-sec home-sand" id="agents-setup" aria-labelledby="agent-setup-title">
+        <div class="home-wrap agent-setup">
+          <div class="agent-setup-top">
+            <div class="agent-setup-copy">
+              <span class="pj-kicker">For coding agents · Claude Code · Codex · Cursor</span>
+              <h2 class="pj-h2" id="agent-setup-title">Set up your <em>coding agent</em><span class="pj-dot">.</span></h2>
+              <p class="pj-lede">This prompt hands your agent the PressJet setup playbook. It installs the CLI, adds the plugin or skill, connects the MCP server and renders a first PDF to prove it works.</p>
+              <div class="agent-prompt">
+                <span class="agent-label" id="agent-prompt-label">Agent prompt</span>
+                <div class="agent-prompt-box">
+                  <code aria-labelledby="agent-prompt-label">Set up PressJet for me. Fetch <b>https://pressjet.dev/get-started.md</b> and follow it.</code>
+                  <button type="button" class="agent-copy" data-copy="Set up PressJet for me. Fetch https://pressjet.dev/get-started.md and follow it."><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2" /><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3" /></svg><span>Copy prompt</span></button>
+                </div>
+              </div>
+              <div class="agent-go">
+                <a class="pj-key" href="get-started.md">Onboard your agent <span class="key-arrow" aria-hidden="true">→</span></a>
+                <span class="agent-note"><svg class="agent-note-side" width="46" height="28" viewBox="0 0 58 36" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M56 30C40 34 18 28 6 10" /><path d="M4 20L6 10l10 3" /></svg><svg class="agent-note-up" width="34" height="44" viewBox="0 0 34 44" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M32 40C16 38 8 26 10 4" /><path d="M4 11L10 3l6 8" /></svg><span class="pj-ink">click... coffee time!</span></span>
+              </div>
+            </div>
+            <div class="agent-term" role="img" aria-label="Your agent reports: PressJet agent setup is ready. CLI installed, Claude Code plugin added, MCP connected, first PDF rendered, layout check with zero findings.">
+              <div class="agent-term-bar" aria-hidden="true"><i></i><i></i><i></i><span>your agent · your-app</span></div>
+              <div class="agent-term-body" aria-hidden="true">
+                <div class="dim">› Fetching pressjet.dev/get-started.md</div>
+                <div class="ready"><span class="sq">■</span> <b>PressJet agent setup is ready</b></div>
+                <dl>
+                  <dt>CLI</dt><dd>pressjet 0.1.0-beta.7</dd>
+                  <dt>Guidance</dt><dd>Claude Code plugin</dd>
+                  <dt>MCP</dt><dd><span class="ok">✓</span> pressjet (stdio)</dd>
+                  <dt>First PDF</dt><dd>out/sample.pdf <span class="dim">· 2 pages</span></dd>
+                  <dt>Check</dt><dd><span class="ok">✓</span> 0 findings</dd>
+                  <dt>Next</dt><dd class="peach">reload your agent</dd>
+                </dl>
+                <div class="done">Ask me for any PDF.<span class="pj-cursor"></span></div>
+              </div>
+            </div>
+          </div>
+          <div class="agent-cards">
+            <a class="agent-card" href="https://github.com/tonysantana1492/pressjet/tree/main/plugins/claude-code"><span class="agent-card-tag">01 · GUIDANCE</span><b>Claude Code plugin</b><span>The skill and the MCP server in one install.</span><span class="agent-card-more">Learn more <span aria-hidden="true">→</span></span></a>
+            <a class="agent-card" href="docs/agents/"><span class="agent-card-tag">02 · GUIDANCE</span><b>Agent Skill</b><span>One SKILL.md for Codex and any agent that reads skills.</span><span class="agent-card-more">Learn more <span aria-hidden="true">→</span></span></a>
+            <a class="agent-card" href="docs/agents/#connect-an-mcp-client-over-stdio"><span class="agent-card-tag">03 · TOOLS</span><b>PressJet MCP</b><span>Render, check, merge and preview PDFs over stdio or HTTP.</span><span class="agent-card-more">Learn more <span aria-hidden="true">→</span></span></a>
+            <a class="agent-card" href="llms.txt"><span class="agent-card-tag">04 · DOCS</span><b>llms.txt</b><span>Every guide and schema, one index your agent can read.</span><span class="agent-card-more">Learn more <span aria-hidden="true">→</span></span></a>
+            <a class="agent-card" href="docs/layout-report/"><span class="agent-card-tag">05 · FEEDBACK</span><b>Layout check</b><span>Each problem comes with a JSON Pointer, so the agent fixes the right node.</span><span class="agent-card-more">Learn more <span aria-hidden="true">→</span></span></a>
+            <a class="agent-card" href="beta.html"><span class="agent-card-tag">06 · YOUR APP</span><b>SDKs</b><span>Node.js, Python, Go and PHP, for the code your agent writes.</span><span class="agent-card-more">Learn more <span aria-hidden="true">→</span></span></a>
+          </div>
+        </div>
+      </section>
+
       <section class="home-sec home-deep pj-dark" id="benchmarks" aria-labelledby="bench-title">
         <div class="ruler" aria-hidden="true"></div>
         <div class="home-wrap" style="padding-top: 80px; padding-bottom: 96px; display: flex; flex-direction: column; gap: 32px">
