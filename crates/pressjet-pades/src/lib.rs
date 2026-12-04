@@ -26,5 +26,6 @@ pub use pdf::prepare::{
     DocMdpPermission, FieldLock, PreparedPdf, SignatureOptions, prepare_signature,
 };
 pub use provider::{CallbackProvider, SigningProvider, SoftwareKey};
-pub use sign::{Level, Services, extend, finish, sign};
+pub use sign::{ExternalSignature, Level, Services, SignatureCheckpoint, extend, finish, sign};
 pub use validate::{Indication, ValidationPolicy, ValidationReport, validate};
+pub use x509_cert::Certificate;

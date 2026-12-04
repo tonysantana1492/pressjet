@@ -11,7 +11,7 @@
 
 use x509_cert::Certificate;
 
-use crate::algorithm::{AlgorithmPolicy, oid};
+use crate::algorithm::{AlgorithmPolicy, DigestAlgorithm, SignatureAlgorithm, oid};
 use crate::chain::{TrustStore, build_path};
 use crate::cms::{ParsedCms, PendingCms, sign_detached};
 use crate::error::{Error, Result};
@@ -86,17 +86,128 @@ pub fn estimate(
     timestamps: usize,
     policy: &AlgorithmPolicy,
 ) -> Result<usize> {
-    let algorithm = provider.algorithm();
+    reservation(provider.certificate(), provider.chain(), provider.algorithm(), timestamps, policy)
+}
+
+fn reservation(
+    certificate: &Certificate,
+    chain: &[Certificate],
+    algorithm: SignatureAlgorithm,
+    timestamps: usize,
+    policy: &AlgorithmPolicy,
+) -> Result<usize> {
     let pending = PendingCms::new(
         &vec![0u8; algorithm.digest.output_len()],
-        provider.certificate().clone(),
-        provider.chain().to_vec(),
+        certificate.clone(),
+        chain.to_vec(),
         algorithm,
         None,
         policy,
     )?;
-    let size = pending.assemble(&vec![0xff; maximum_signature(provider.certificate())?])?.len();
+    let size = pending.assemble(&vec![0xff; maximum_signature(certificate)?])?.len();
     Ok((size + CONTENTS_MARGIN + timestamps * TOKEN_ALLOWANCE).min(MAXIMUM_CONTENTS))
+}
+
+/// Trusted state for resuming an outstanding signing request after a restart.
+/// Keep this record and the prepared PDF under the application's control.
+#[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SignatureCheckpoint {
+    byte_range: [usize; 4],
+    prepared_sha256: Vec<u8>,
+    signing_digest: Vec<u8>,
+}
+
+/// A PAdES B-B revision awaiting a raw signature from the holder of the certificate.
+/// Applying it appends an incremental revision and preserves earlier PDF signatures.
+pub struct ExternalSignature {
+    prepared: crate::pdf::prepare::PreparedPdf,
+    pending: PendingCms,
+}
+
+impl ExternalSignature {
+    pub fn prepare(
+        pdf: &[u8],
+        options: &SignatureOptions,
+        certificate: Certificate,
+        chain: Vec<Certificate>,
+        algorithm: SignatureAlgorithm,
+        policy: &AlgorithmPolicy,
+    ) -> Result<Self> {
+        let size = reservation(&certificate, &chain, algorithm, 0, policy)?;
+        let prepared = prepare(pdf, Placeholder::Signature(options), size)?;
+        Self::from_prepared(prepared, certificate, chain, algorithm, policy)
+    }
+
+    fn from_prepared(
+        prepared: crate::pdf::prepare::PreparedPdf,
+        certificate: Certificate,
+        chain: Vec<Certificate>,
+        algorithm: SignatureAlgorithm,
+        policy: &AlgorithmPolicy,
+    ) -> Result<Self> {
+        let pending = PendingCms::new(
+            &prepared.digest(algorithm.digest),
+            certificate,
+            chain,
+            algorithm,
+            None,
+            policy,
+        )?;
+        Ok(Self { prepared, pending })
+    }
+
+    pub fn prepared_pdf(&self) -> &[u8] {
+        self.prepared.as_bytes()
+    }
+
+    /// The digest of the CMS signed attributes to pass to a certificate holder or provider.
+    pub fn digest(&self) -> &[u8] {
+        self.pending.digest()
+    }
+
+    pub fn checkpoint(&self) -> SignatureCheckpoint {
+        SignatureCheckpoint {
+            byte_range: self.prepared.byte_range(),
+            prepared_sha256: DigestAlgorithm::Sha256.digest(self.prepared_pdf()),
+            signing_digest: self.digest().to_vec(),
+        }
+    }
+
+    /// Restores a request from the original prepared PDF and trusted application state.
+    pub fn resume(
+        pdf: Vec<u8>,
+        checkpoint: &SignatureCheckpoint,
+        certificate: Certificate,
+        chain: Vec<Certificate>,
+        algorithm: SignatureAlgorithm,
+        policy: &AlgorithmPolicy,
+    ) -> Result<Self> {
+        let invalid =
+            || Error::Pdf("the prepared PDF does not match the signing checkpoint".into());
+        let [start, left, right, tail] = checkpoint.byte_range;
+        if start != 0
+            || left == 0
+            || right.checked_sub(left).is_none_or(|len| {
+                len < 4 || !len.is_multiple_of(2) || (len - 2) / 2 > MAXIMUM_CONTENTS
+            })
+            || right.checked_add(tail) != Some(pdf.len())
+            || DigestAlgorithm::Sha256.digest(&pdf) != checkpoint.prepared_sha256
+        {
+            return Err(invalid());
+        }
+        let prepared = reopen(pdf, (left, right))?;
+        let resumed = Self::from_prepared(prepared, certificate, chain, algorithm, policy)?;
+        if resumed.digest() != checkpoint.signing_digest {
+            return Err(invalid());
+        }
+        Ok(resumed)
+    }
+
+    /// Verifies the signature against the certificate before inserting it into the PDF.
+    pub fn embed(self, signature: &[u8], policy: &AlgorithmPolicy) -> Result<Vec<u8>> {
+        self.prepared.embed(&self.pending.finish(signature, policy)?)
+    }
 }
 
 /// Adds an RFC 3161 signature time-stamp to a CMS (B-T).

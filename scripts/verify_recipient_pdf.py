@@ -2,6 +2,7 @@
 """Verify the delivered PDF against the recipient's public trust anchors."""
 
 import argparse
+import hashlib
 import json
 from pathlib import Path
 
@@ -16,7 +17,7 @@ from pyhanko.sign.validation.status import SignatureCoverageLevel
 from pyhanko_certvalidator import ValidationContext
 
 
-def verify(source, trust_roots, require_certification=False):
+def verify(source, trust_roots, require_certification=False, revision_hashes=False):
     reader = PdfFileReader(source)
     certification = read_certification_data(reader)
     permission = certification.permission if certification else None
@@ -37,6 +38,17 @@ def verify(source, trust_roots, require_certification=False):
             "coverage": coverage.name if coverage is not None else None,
             "valid": status.bottom_line,
         })
+        if revision_hashes and coverage in (SignatureCoverageLevel.ENTIRE_FILE, SignatureCoverageLevel.ENTIRE_REVISION):
+            remaining = int(signature.byte_range[2]) + int(signature.byte_range[3])
+            source.seek(0)
+            revision = hashlib.sha256()
+            while remaining:
+                chunk = source.read(min(remaining, 65536))
+                if not chunk:
+                    raise ValueError("A signature revision ends outside the delivered PDF.")
+                revision.update(chunk)
+                remaining -= len(chunk)
+            results[-1]["revisionSha256"] = revision.hexdigest()
 
     complete = any(item["coverage"] == SignatureCoverageLevel.ENTIRE_FILE.name for item in results)
     certified = permission == MDPPerm.NO_CHANGES and any(

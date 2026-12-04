@@ -354,6 +354,26 @@ Document and envelope routes continue to use the workspace in the caller's grant
 The usage ledger records each sent envelope exactly once, with its workspace and document
 count. Use those records to reconcile document usage with a billing system.
 
+### Monthly plan limits
+
+Set `PRESSJET_CLOUD_PLANS_FILE` to an optional JSON file that assigns a configured
+organization to a named plan.
+
+```json
+{
+  "plans": {"starter": {"monthlyDocuments": 100}},
+  "organizations": {"acme": "starter"}
+}
+```
+
+The limit counts Cloud documents sent across the organization's workspaces during the
+current UTC calendar month. A successful retry of an existing send uses the same ledger
+entry. A new send that exceeds the remaining allowance returns `422 usage_limit_reached`.
+The same rule applies to drafts, direct sends and automation. In-flight signing, access
+to evidence and cancellation remain available. The organization response includes the
+plan, documents sent, remaining allowance and next reset. Plans and customer assignments
+stay in the operator's configuration. Assign none to leave limits disabled.
+
 To connect subscription billing, first associate a Stripe Customer by setting
 `stripeCustomerId` in an organization grant. In a Stripe sandbox, configure
 `PRESSJET_CLOUD_STRIPE_WEBHOOK_SECRET` for `/cloud/v1/billing/stripe/webhook`. Checkout
@@ -406,6 +426,37 @@ stop 33 days after the send. Monitor delayed deliveries before the billing perio
 The optional `testIngestUrl` accepts a loopback `/v1/ingest` fixture in Stripe test mode.
 Fixture delivery status is isolated from the Metronome sandbox and production queues.
 
+## Individual certificate signatures
+
+For certificate signing, send one PDF with one signature box and a separate stage per
+signer. The initial mode supports up to eight RSA signers and one PDF of up to 8 MiB.
+In the sender panel, open **Individual certificates** and assign each signer the
+SHA-256 fingerprint of their public DER certificate. Through the API, set
+`certificateSha256` on every recipient. Assign the fingerprints before sending.
+
+After viewing the PDF, a signer supplies their public DER certificate and any public
+intermediates, downloads the digest and signs it with their own signing tool. The
+private key stays with the signer. Upload the raw RSA PKCS#1 v1.5 signature over the
+SHA-256 digest. For a local OpenSSL test identity, the digest can be signed as follows.
+
+```sh
+openssl pkeyutl -sign -inkey signer.key -in agreement-sha256.bin \
+  -pkeyopt digest:sha256 -pkeyopt rsa_padding_mode:pkcs1 -out agreement.sig
+```
+
+API clients call `POST /cloud/v1/invitation/certificate/prepare` with the reviewed envelope digest,
+signer name and base64 DER public certificates. Submit the returned request ID and the
+base64 raw signature as `certificateSignature` on the normal invitation decision. PressJet
+checks the signature on the exact prepared bytes before advancing the envelope. Each new
+signature adds a PDF revision, preserving the preceding signatures. The completion
+certificate and signed evidence identify the resulting PDF. Validate the individual
+signatures with the applicable issuing trust anchors. Certificate access through a remote
+CSC or eID Easy account requires a provider integration.
+
+The `pressjet signatures prepare` and `complete` commands also support offline signing.
+The request file contains the prepared PDF. Keep it under the caller's control between
+preparation and completion. Its `signingDigest` field is the base64 digest to sign.
+
 ## Verify a completed envelope independently
 
 Provide the final PDFs in envelope order and a trusted public PEM certificate. To verify the
@@ -418,7 +469,23 @@ python3 scripts/verify_signing_agreement.py final-1.pdf evidence.p7m \
   --certificate completion-certificate.pdf
 ```
 
-The verifier checks the CMS manifest, the certification on every final PDF, the review
-hash and the receipt references between stages. The proof includes approvals as well as
-the acceptances that produced visible marks. The final PDFs and proof use the service's
-configured sealing certificate.
+The verifier checks the CMS manifest, the final PDF hashes, the review hash and the
+receipt references between stages. For the service seal, it checks the sealing certificate
+on the final PDFs and proof. For individual certificate signatures, pass each issuing
+root with `--signer-trust-anchor`. The verifier checks each recorded signature against
+its PDF revision and keeps the service trust anchor for the evidence and completion certificate.
+
+## Validate a deployment
+
+Run the signing API and sealing worker with access to the same persistent PostgreSQL
+database. Run the mail worker too when using SMTP. Serve the panel at a fixed HTTPS origin
+through the reverse proxy and set `PRESSJET_SIGNING_PANEL_ORIGIN` to that origin. Keep the
+signing link key, service certificate and provider credentials in the deployment's secret
+configuration. Keep the OIDC and metering settings unset until the corresponding provider
+accounts are ready.
+
+Use a test workspace to sign in with the configured OIDC client, send an agreement to
+two signers, and verify the final PDF and evidence offline. With metering enabled for that
+workspace, match the ledger's document count to the rated events and the Stripe test invoice.
+Exercise a quota with concurrent sends and confirm that the completed agreements remain
+downloadable. Repeat after restarting the signing and sealing processes against the same database.

@@ -247,6 +247,15 @@ async fn create_artifacts(
              WHERE d.envelope_id = $1 ORDER BY d.position",
             &[&id],
         ).await?;
+        let personal = connection
+            .query_opt(
+                "SELECT s.signed_pdf FROM signing_participants p
+             JOIN signing_personal_signatures s ON s.participant_id = p.id
+             WHERE p.envelope_id = $1 AND p.certificate_sha IS NOT NULL AND s.signed_pdf IS NOT NULL
+             ORDER BY p.routing_stage DESC LIMIT 1",
+                &[&id],
+            )
+            .await?;
         drop(connection);
         let (docs, originals): (Vec<_>, Vec<_>) = documents
             .iter()
@@ -273,7 +282,11 @@ async fn create_artifacts(
             "documents": docs,
             "acceptances": acceptances,
         });
-        let body = serde_json::to_vec(&json!([{"evidence": metadata}, originals]))?;
+        let mut request = json!({"evidence": metadata});
+        if let Some(pdf) = personal {
+            request["personalPdf"] = json!(STANDARD.encode(pdf.get::<_, &[u8]>(0)));
+        }
+        let body = serde_json::to_vec(&json!([request, originals]))?;
         let (evidence, mut output) = run_seal(pool, row.get(0), body).await?;
         let mut documents = Vec::with_capacity(count);
         for _ in 0..count {

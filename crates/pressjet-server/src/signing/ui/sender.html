@@ -86,6 +86,11 @@
 <div class="page-title"><h2 tabindex="-1" id="preview-heading">Who needs <em>to sign?</em></h2><p>Give signers the same stage to let them sign in parallel. Everyone in that stage must sign before the next stage opens.</p></div>
 <form id="recipients-form" class="panel">
 <div id="recipients" class="recipients"></div>
+<details class="more">
+<summary>Individual certificates</summary>
+<label class="check"><input type="checkbox" id="personal-certificates"> Require each signer to use their certificate</label>
+<div id="certificate-pins" hidden></div>
+</details>
 <details class="more" id="cloud-options">
 <summary>Add recipients or attachments</summary>
 <label>Approver email <input type="email" id="approver-email" maxlength="254" placeholder="reviewer@company.com"></label>

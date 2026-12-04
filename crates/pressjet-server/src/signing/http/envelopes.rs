@@ -284,7 +284,7 @@ pub async fn view(
     let connection = app.db.get().await?;
     let row = connection.query_opt(
         "SELECT e.status, e.revision_id, r.pdf_sha, r.fields, r.pages, p.signing_role, p.decision, turn.prior_decision
-                , e.id, e.review_sha, p.participant_kind, p.delegation_allowed
+                , e.id, e.review_sha, p.participant_kind, p.delegation_allowed, p.certificate_sha
          FROM signing_participants p JOIN signing_envelopes e ON e.id = p.envelope_id
          JOIN signing_revisions r ON r.id = e.revision_id AND r.project = e.project
          JOIN signing_participant_turns turn ON turn.id = p.id
@@ -329,6 +329,9 @@ pub async fn view(
         response["revisionId"] = json!(id);
         response["pdfSha256"] = json!(review);
         response["kind"] = json!(kind);
+        if let Some(certificate) = row.get::<_, Option<&str>>(12) {
+            response["certificateSha256"] = json!(certificate);
+        }
         if state == "open" && response["decision"].is_null() && row.get::<_, bool>(11) {
             response["delegationAllowed"] = json!(true);
         }
@@ -439,6 +442,11 @@ pub async fn decide(
     let (body, mut value): (_, Value) = read_body(&app, request).await?;
     let members = value.as_object_mut().ok_or_else(|| Failure::bad("invalid_json"))?;
     let reason = members.remove("reason");
+    let certificate = members
+        .remove("certificateSignature")
+        .map(serde_json::from_value::<super::personal::Submission>)
+        .transpose()
+        .map_err(|_| Failure::bad("invalid_certificate_signature"))?;
     let submitted = members
         .remove("fieldValues")
         .map(serde_json::from_value::<Vec<FieldValue>>)
@@ -447,18 +455,19 @@ pub async fn decide(
     if submitted.as_ref().is_some_and(|values| values.len() > envelope::MAX_SIGNING_MARKS) {
         return Err(Failure::bad("invalid_field_values"));
     }
-    let input: DecisionInput = if reason.is_some() || submitted.is_some() {
-        serde_json::from_value(value)
-    } else {
-        serde_json::from_slice(&body)
-    }
-    .map_err(|_| Failure::bad("invalid_json"))?;
+    let input: DecisionInput =
+        if reason.is_some() || submitted.is_some() || certificate.is_some() {
+            serde_json::from_value(value)
+        } else {
+            serde_json::from_slice(&body)
+        }
+        .map_err(|_| Failure::bad("invalid_json"))?;
     let body_sha = digest(&body);
     let mut connection = app.db.get().await?;
     let tx = connection.transaction().await?;
     let envelope = tx
         .query_opt(
-            "SELECT e.id, e.status, r.id, r.pdf_sha, r.fields, e.review_sha
+            "SELECT e.id, e.status, r.id, r.pdf_sha, r.fields, e.review_sha, e.project
          FROM signing_envelopes e JOIN signing_participants p ON p.envelope_id = e.id
          JOIN signing_revisions r ON r.id = e.revision_id AND r.project = e.project
          WHERE p.token_sha = $1 AND ($2::text IS NULL OR e.signer_origin = $2)
@@ -476,7 +485,8 @@ pub async fn decide(
         .query_opt(
             "SELECT p.id, turn.stage, p.email, p.decision, p.request_sha, p.signing_role,
                     CASE WHEN turn.unblocked THEN turn.prior_decision END, p.participant_kind, p.recipient_auth,
-                    CASE WHEN c.verified_at + interval '20 minutes' > clock_timestamp() THEN c.nonce END
+                    CASE WHEN c.verified_at + interval '20 minutes' > clock_timestamp() THEN c.nonce END,
+                    p.certificate_sha
              FROM signing_participants p
              JOIN signing_participant_turns turn ON turn.id = p.id
              LEFT JOIN signing_otp_challenges c ON c.participant_id = p.id
@@ -591,6 +601,23 @@ pub async fn decide(
         name.unwrap_or_default(),
         accepted_at,
     )?;
+    let pinned = participant.get::<_, Option<&str>>(10).is_some();
+    let signed = match (pinned && accept, certificate) {
+        (true, Some(submission)) => Some(
+            super::personal::complete(
+                &app,
+                &tx,
+                envelope.get(6),
+                existing,
+                name.ok_or_else(Failure::internal)?,
+                submission,
+            )
+            .await?,
+        ),
+        (true, None) => return Err(Failure::conflict("certificate_signature_required")),
+        (false, Some(_)) => return Err(Failure::bad("unexpected_certificate_signature")),
+        (false, None) => None,
+    };
     let mut receipt = json!({
         "receiptId": new_id()?, "role": role, "action": if accept {"accept"} else {"decline"},
         "envelopeId": id, "revisionId": input.revision_id, "pdfSha256": input.pdf_sha256,
@@ -608,6 +635,9 @@ pub async fn decide(
         }
     }
     if accept {
+        if let Some(signature) = signed {
+            receipt["certificate"] = signature;
+        }
         if !field_values.is_empty() {
             receipt["fieldValues"] = json!(field_values);
         }

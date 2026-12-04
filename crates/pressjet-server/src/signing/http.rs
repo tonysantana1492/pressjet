@@ -9,6 +9,7 @@ mod cloud_webhooks;
 mod cloud_workflows;
 mod envelopes;
 mod oidc;
+mod personal;
 mod revisions;
 mod sessions;
 
@@ -344,6 +345,7 @@ async fn invitation_cors(
             | "/cloud/v1/invitation/challenge"
             | "/cloud/v1/invitation/challenge/verify"
             | "/cloud/v1/invitation/delegate"
+            | "/cloud/v1/invitation/certificate/prepare"
     );
     let mut response = if preflight {
         let requested_method = request
@@ -457,6 +459,10 @@ pub(super) fn router(app: Arc<App>) -> Router {
         .route(
             "/cloud/v1/invitation/delegate",
             post(cloud::delegate).options(|| async { StatusCode::NO_CONTENT }),
+        )
+        .route(
+            "/cloud/v1/invitation/certificate/prepare",
+            post(personal::prepare).options(|| async { StatusCode::NO_CONTENT }),
         )
         .route_layer(middleware::from_fn_with_state(app.clone(), cloud_access::gate))
         .route_layer(limited.clone())

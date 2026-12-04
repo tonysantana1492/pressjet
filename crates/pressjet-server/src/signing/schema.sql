@@ -477,3 +477,17 @@ CREATE TABLE IF NOT EXISTS signing_oidc_attempts (
 
 CREATE INDEX IF NOT EXISTS signing_oidc_attempts_expiry ON signing_oidc_attempts (expires_at);
 CREATE INDEX IF NOT EXISTS signing_oidc_attempts_browser ON signing_oidc_attempts (browser_sha);
+
+ALTER TABLE signing_participants ADD COLUMN IF NOT EXISTS certificate_sha text;
+CREATE TABLE IF NOT EXISTS signing_personal_signatures (
+    participant_id text PRIMARY KEY REFERENCES signing_participants (id),
+    request_id text NOT NULL UNIQUE,
+    signer_name text NOT NULL,
+    certificate bytea NOT NULL,
+    chain jsonb NOT NULL,
+    prepared_pdf bytea NOT NULL,
+    checkpoint jsonb NOT NULL,
+    signing_digest text NOT NULL,
+    signed_pdf bytea,
+    signed_sha text
+);

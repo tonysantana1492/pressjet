@@ -38,6 +38,11 @@ const messages = {
   invalid_verification_code: "This verification code is incorrect or expired.",
   invalid_field_value: "Check that the field value is valid and fits in its box.",
   invalid_signing_fields: "Check each field setting and make sure the choices fit in the field.",
+  unsupported_certificate_envelope: "Certificate signing requires one PDF, one signature field per signer and a separate stage for each signer.",
+  certificate_or_review_mismatch: "Use the certificate assigned by the sender for this version of the agreement.",
+  certificate_signature_required: "Prepare the digest and upload the signature from your signing tool.",
+  invalid_certificate_signature: "The signature file did not match your certificate and this digest.",
+  usage_limit_reached: "This organization has reached its document limit for the month.",
   missing_field_value: "Complete all required document fields.",
   unassigned_field_value: "This field isn't assigned to your invitation.",
   duplicate_field_value: "A document field was submitted twice.",
@@ -236,11 +241,11 @@ function webhookHistory(envelopeId) {
   };
 }
 
-function base64Pdf(file) {
+function base64File(file) {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => resolve(reader.result.split(",", 2)[1]);
-    reader.onerror = () => reject(new Error("Could not read this PDF."));
+    reader.onerror = () => reject(new Error("Could not read this file."));
     reader.readAsDataURL(file);
   });
 }
@@ -673,6 +678,14 @@ function team() {
 
 function sender() {
   const editFields = fieldEditor();
+  const personalCertificates = element("personal-certificates");
+  const certificatePins = element("certificate-pins");
+  const refreshPins = () => {
+    certificatePins.hidden = !personalCertificates.checked;
+    for (const input of certificatePins.querySelectorAll("input")) input.required = personalCertificates.checked;
+  };
+  personalCertificates.addEventListener("change", refreshPins);
+  element("recipients-form").addEventListener("reset", () => queueMicrotask(refreshPins));
   const emailVerification = element("email-verification");
   const allowDelegation = element("allow-delegation");
   const refreshDelegation = () => {
@@ -1104,6 +1117,19 @@ function sender() {
       while (roles.includes(role)) role = `${kind}-${suffix++}`;
       return [kind, role];
     }));
+    const previousPins = new Map([...certificatePins.querySelectorAll("input")].map(input => [input.name, input.value]));
+    certificatePins.replaceChildren(...roles.map(role => {
+      const label = document.createElement("label");
+      label.textContent = `${roleLabel(role)} certificate SHA-256 fingerprint`;
+      const input = document.createElement("input");
+      input.name = role;
+      input.pattern = "[0-9A-Fa-f]{64}";
+      input.maxLength = 64;
+      input.value = previousPins.get(role) ?? "";
+      label.append(input);
+      return label;
+    }));
+    refreshPins();
     draft = {revision, roles, extraRoles, uploads: new Map()};
     show("preview");
     element("preview-heading").focus();
@@ -1123,7 +1149,7 @@ function sender() {
     const upload = draft.uploads.get(file);
     upload.document ??= await json("/cloud/v1/documents", {
       method: "POST", headers: {"Idempotency-Key": upload.intent},
-      body: JSON.stringify({pdf: await base64Pdf(file), fields: []}),
+      body: JSON.stringify({pdf: await base64File(file), fields: []}),
     });
     return upload;
   };
@@ -1172,6 +1198,10 @@ function sender() {
       throw new Error(messages.distinct_recipients_required);
     }
     const files = [...element("attachments").files];
+    if (personalCertificates.checked && (files.length || extras.length || allowDelegation.checked
+      || new Set(signingStages).size !== signingStages.length)) {
+      throw new Error(messages.unsupported_certificate_envelope);
+    }
     if (files.length >= 16 || files.reduce((size, file) => size + file.size, 0) > 16 * 1024 * 1024) {
       throw new Error(messages.envelope_document_limit);
     }
@@ -1183,6 +1213,10 @@ function sender() {
     const people = draft.roles.map((role, index) => ({
       role, email: recipients[index], kind: "signer", stage: signingStages[index] + Number(!!approver), auth, ...delegation,
     }));
+    if (personalCertificates.checked) {
+      const fingerprints = [...certificatePins.querySelectorAll("input")];
+      people.forEach((person, index) => { person.certificateSha256 = fingerprints[index].value.toLowerCase(); });
+    }
     people.unshift(...extras.filter(({kind}) => kind === "approver"));
     people.push(...extras.filter(({kind}) => kind !== "approver"));
     const body = JSON.stringify({documents, recipients: people, ...reminders});
@@ -1278,6 +1312,7 @@ async function recipient() {
   let reviewing = false;
   let sealing = false;
   let initialsEdited = false;
+  let certificateRequest;
   const reviewed = new Set();
   const documentChoice = element("review-document");
   const currentPosition = () => Number(documentChoice.value) || 1;
@@ -1500,6 +1535,8 @@ async function recipient() {
       ? "Your name is recorded on the approval receipt."
       : "Your typed name is placed on every marked page.";
     element("signature-preview").hidden = approver();
+    element("certificate-signing").hidden = !view.certificateSha256;
+    if (view.certificateSha256) element("sheet-description").textContent = "Use the public certificate assigned to you and sign the digest in your signing tool.";
     element("decline-reason-field").hidden = !approver();
     const needsInitials = fields.some((field) => field.mark === "initials");
     element("name").maxLength = view.documents ? 128 : 64;
@@ -1515,9 +1552,11 @@ async function recipient() {
     if (!initialsEdited) element("initials").value = initialsOf(name);
     element("preview-name").textContent = name || "Your name";
     element("preview-initials").textContent = element("initials").value.trim() || "";
-    const ready = name && element("consent").checked && !element("decision").querySelector(":invalid");
+    const signatureReady = !view.certificateSha256 || (certificateRequest && element("certificate-signature").files.length);
+    const ready = name && element("consent").checked && signatureReady && !element("decision").querySelector(":invalid");
     element("adopt").textContent = ready ? (approver() ? "Approve agreement" : witness() ? "Sign as witness" : "Sign agreement")
-      : !name ? "Type your name first" : !element("consent").checked ? "Tick the box to continue" : "Complete the assigned fields";
+      : !name ? "Type your name first" : !signatureReady ? "Upload your signature file"
+        : !element("consent").checked ? "Tick the box to continue" : "Complete the assigned fields";
     element("adopt").disabled = !ready;
   };
   const otherSigners = () => {
@@ -1616,6 +1655,33 @@ async function recipient() {
     notice(error.message);
   };
   const follow = monitor(() => json(base), render, failure);
+  bind(element("prepare-certificate"), "click", async () => {
+    const certificate = element("public-certificate").files[0];
+    const chain = [...element("certificate-chain").files];
+    const name = element("name").value.trim();
+    if (!name || !certificate || chain.length > 6 || [certificate, ...chain].some(file => file.size > 12 * 1024)) {
+      throw new Error("Enter your name and choose the public DER certificate and any intermediates.");
+    }
+    certificateRequest = await json("/cloud/v1/invitation/certificate/prepare", {
+      method: "POST", body: JSON.stringify({
+        name, reviewSha256: view.pdfSha256, certificate: await base64File(certificate),
+        chain: await Promise.all(chain.map(base64File)),
+      }),
+    });
+    element("name").readOnly = true;
+    element("public-certificate").disabled = true;
+    element("certificate-chain").disabled = true;
+    const bytes = Uint8Array.from(atob(certificateRequest.digest), character => character.charCodeAt(0));
+    const url = URL.createObjectURL(new Blob([bytes], {type: "application/octet-stream"}));
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "agreement-sha256.bin";
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    element("certificate-note").textContent = "Use RSA PKCS#1 v1.5 with SHA-256 on the downloaded digest, then upload the raw signature.";
+    updatePreview();
+  }, (error) => { if (error) element("certificate-note").textContent = error.message; });
+  element("certificate-signature").addEventListener("change", updatePreview);
   bind(element("send-code"), "click", async () => {
     await json("/cloud/v1/invitation/challenge", {method: "POST"});
     notice("Check your inbox for your eight-digit code.");
@@ -1636,6 +1702,12 @@ async function recipient() {
       element("decline-reason").focus();
       throw new Error(messages.invalid_decline_reason);
     }
+    let certificateSignature;
+    if (accept && view.certificateSha256) {
+      const file = element("certificate-signature").files[0];
+      if (!certificateRequest || !file || file.size > 3072) throw new Error(messages.invalid_certificate_signature);
+      certificateSignature = {requestId: certificateRequest.requestId, signature: await base64File(file)};
+    }
     const body = JSON.stringify({
       revisionId: view.revisionId, pdfSha256: view.pdfSha256, action,
       name: accept ? element("name").value.trim() : null,
@@ -1644,6 +1716,7 @@ async function recipient() {
       consentVersion: accept ? view.consentVersion : null,
       consent: accept && element("consent").checked,
       reason,
+      certificateSignature,
       fieldValues: accept && values.length ? values.map(read => read()).filter(item => item.value !== "") : undefined,
     });
     closeDialogs();

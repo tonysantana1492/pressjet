@@ -7,6 +7,7 @@ mod mail;
 mod metering;
 mod oidc;
 mod otp;
+mod plans;
 mod webhooks;
 
 use std::collections::{HashMap, HashSet};
@@ -105,6 +106,7 @@ struct App {
     limiter: Limiter,
     billing: billing::Billing,
     metering: Option<Arc<metering::Metering>>,
+    plans: plans::Plans,
     oidc: oidc::Providers,
 }
 
@@ -319,6 +321,7 @@ pub fn command(mode: &str) -> Result<(), String> {
                 .map_err(|error| format!("Invalid PRESSJET_SIGNING_PROJECTS: {error}"))?;
         let billing = billing::Billing::from_environment()?;
         let metering = metering::Metering::read(billing.live, projects.values())?.map(Arc::new);
+        let plans = plans::Plans::read(projects.values())?;
         billing::register_workspaces(&db, projects.values())
             .await
             .map_err(|error| error.to_string())?;
@@ -392,6 +395,7 @@ pub fn command(mode: &str) -> Result<(), String> {
             limiter: Limiter::default(),
             billing,
             metering: metering.clone(),
+            plans,
             oidc,
         });
         eprintln!("PressJet signing listening on {bound}");
@@ -496,6 +500,7 @@ mod tests {
             limiter: Limiter::default(),
             billing: billing::Billing::default(),
             metering: None,
+            plans: plans::Plans::default(),
             oidc: oidc::Providers::new(),
         })
     }

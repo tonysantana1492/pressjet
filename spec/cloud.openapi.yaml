@@ -581,7 +581,7 @@ paths:
     get:
       summary: Inspect an administered organization's workspaces and subscription status
       responses:
-        "200": {description: "Organization, workspace list and subscription status"}
+        "200": {description: "Organization, workspace list, subscription status and optional monthly plan usage"}
     put:
       summary: Update the organization display name with a version check
       requestBody:
@@ -688,6 +688,13 @@ paths:
                 consent: {type: boolean}
                 consentVersion: {type: [string, "null"]}
                 priorAcceptanceId: {type: [string, "null"]}
+                certificateSignature:
+                  type: object
+                  additionalProperties: false
+                  required: [requestId, signature]
+                  properties:
+                    requestId: {type: string}
+                    signature: {type: string, contentEncoding: base64, maxLength: 4096}
                 reason: {type: string, maxLength: 512, description: Required when an approver declines}
                 fieldValues:
                   type: array
@@ -697,6 +704,29 @@ paths:
       responses:
         "200": {description: Recorded decision receipt}
         "403": {description: Read-only recipient or verification required}
+  /invitation/certificate/prepare:
+    post:
+      security:
+        - invitation: []
+      summary: Prepare the digest for the invited signer with a pinned RSA certificate
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [reviewSha256, name, certificate]
+              properties:
+                reviewSha256: {$ref: "#/components/schemas/Digest"}
+                name: {type: string, maxLength: 128}
+                certificate: {type: string, contentEncoding: base64, maxLength: 16384, description: Public DER certificate}
+                chain: {type: array, maxItems: 6, items: {type: string, contentEncoding: base64, maxLength: 16384}}
+      responses:
+        "200": {description: Request ID and base64 SHA-256 digest for RSA PKCS#1 v1.5}
+        "403": {description: Invitation verification required}
+        "404": {description: Invitation unavailable or signing stage not yet active}
+        "409": {description: "Certificate, review hash or prepared request does not match"}
   /invitation/challenge:
     post:
       security:
@@ -1035,6 +1065,7 @@ components:
           stage: {$ref: "#/components/schemas/RecipientStage"}
           auth: {type: string, enum: [link, email_otp], default: link}
           delegationAllowed: {$ref: "#/components/schemas/DelegationAllowed"}
+          certificateSha256: {$ref: "#/components/schemas/Digest"}
     ReminderDelay:
       type: integer
       minimum: 1

@@ -150,6 +150,7 @@ async fn normalize(
                         stage: role.stage,
                         auth: role.auth,
                         delegation_allowed: role.delegation_allowed,
+                        certificate_sha256: None,
                     })
                 })
                 .collect::<Result<Vec<_>>>()?;

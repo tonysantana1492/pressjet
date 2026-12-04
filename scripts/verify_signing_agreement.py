@@ -281,7 +281,28 @@ def check_cloud_receipts(signed):
             raise ValueError("A Cloud receipt is missing a required field.")
 
 
-def check_cloud(signed, pdfs, originals, trust, signer_hashes):
+def verify_individual_signatures(pdf, receipts, trust):
+    if not trust:
+        raise ValueError("Supply the signers' trust anchors with --signer-trust-anchor.")
+    with pdf.open("rb") as source:
+        report = verify(source, trust, revision_hashes=True)
+    if not report["accepted"]:
+        raise ValueError("An individual certificate or its PDF revision did not verify.")
+    fields = {item["field"]: item for item in report["signatures"]}
+    pins = set()
+    for receipt in receipts:
+        certificate = receipt.get("certificate", {})
+        expected = certificate.get("sha256", "")
+        entry = fields.get(f"PressJet-{receipt['signingStage']}", {})
+        if (receipt["kind"] != "signer" or not HEX64.fullmatch(expected) or expected in pins
+                or entry.get("signerSha256") != expected
+                or entry.get("revisionSha256") != certificate.get("signedPdfSha256")):
+            raise ValueError("An individual certificate signature does not match its receipt.")
+        pins.add(expected)
+    return report
+
+
+def check_cloud(signed, pdfs, originals, trust, signer_hashes, personal_trust=()):
     documents = signed["documents"]
     if not isinstance(documents, list) or not 1 <= len(documents) <= 16 or len(pdfs) != len(documents):
         raise ValueError("Supply every final document in envelope order.")
@@ -289,6 +310,10 @@ def check_cloud(signed, pdfs, originals, trust, signer_hashes):
         raise ValueError("Supply every original document in envelope order.")
     review = []
     reports = []
+    check_cloud_receipts(signed)
+    personal = any("certificate" in receipt for receipt in signed["acceptances"])
+    if personal and len(documents) != 1:
+        raise ValueError("Individual certificate evidence must cover one PDF.")
     for position, (doc, pdf) in enumerate(zip(documents, pdfs, strict=True), 1):
         original_sha = doc["originalPdfSha256"]
         if (doc["position"] != position or not HEX64.fullmatch(str(original_sha))
@@ -299,18 +324,18 @@ def check_cloud(signed, pdfs, originals, trust, signer_hashes):
             raise ValueError(f"Document {position} does not match its final digest.")
         if originals and original_sha != digest(originals[position - 1]):
             raise ValueError(f"Original document {position} does not match the recorded review.")
-        reports.append(verify_certified_pdf(pdf, trust, signer_hashes))
+        reports.append(verify_individual_signatures(pdf, signed["acceptances"], personal_trust)
+                       if personal else verify_certified_pdf(pdf, trust, signer_hashes))
     if len({item["revisionId"] for item in review}) != len(review):
         raise ValueError("Duplicate revision in the document manifest.")
     review_sha = hashlib.sha256(json.dumps(review, separators=(",", ":"), ensure_ascii=False).encode()).hexdigest()
     if review_sha != signed["reviewSha256"]:
         raise ValueError("The review hash does not match the document manifest.")
-    check_cloud_receipts(signed)
     return {"accepted": True, "pdfs": reports, "evidence": signed}
 
 
 def check(pdf, evidence, trust_anchor, original, events=None, documents=(), original_documents=(),
-          certificate=None):
+          certificate=None, signer_trust_anchors=()):
     trust = list(load_certs_from_pemder([trust_anchor]))
     if not trust:
         raise ValueError("The trust anchor contains no certificates.")
@@ -319,7 +344,8 @@ def check(pdf, evidence, trust_anchor, original, events=None, documents=(), orig
     if signed.get("format") == CLOUD:
         if events is not None:
             raise ValueError("The Cloud manifest carries its own acceptance receipts.")
-        report = check_cloud(signed, [pdf, *documents], originals, trust, signer_hashes)
+        personal_trust = list(load_certs_from_pemder(signer_trust_anchors))
+        report = check_cloud(signed, [pdf, *documents], originals, trust, signer_hashes, personal_trust)
         if certificate:
             if signed.get("certificateSha256") != digest(certificate):
                 raise ValueError("The completion certificate does not match the manifest.")
@@ -357,13 +383,15 @@ def main():
     parser.add_argument("--original-document", type=Path, action="append", default=[],
                         help="Additional original Cloud PDF, in envelope order")
     parser.add_argument("--certificate", type=Path, help="Optional Cloud completion certificate PDF")
+    parser.add_argument("--signer-trust-anchor", type=Path, action="append", default=[],
+                        help="Trust anchor for an individual signer. Repeat to trust multiple issuing roots.")
     args = parser.parse_args()
     try:
         events = json.loads(args.events.read_text()) if args.events else None
         if args.original_document and not args.original:
             raise ValueError("Supply the first original PDF with --original.")
         report = check(args.pdf, args.evidence, args.trust_anchor, args.original, events,
-                       args.document, args.original_document, args.certificate)
+                       args.document, args.original_document, args.certificate, args.signer_trust_anchor)
     except (OSError, ValueError, TypeError, KeyError, PdfError, SignatureValidationError,
             subprocess.CalledProcessError, json.JSONDecodeError) as error:
         print(json.dumps({"accepted": False, "error": str(error)}, indent=2))

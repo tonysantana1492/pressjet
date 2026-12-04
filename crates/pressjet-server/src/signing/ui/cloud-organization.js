@@ -8,6 +8,17 @@ let cursor;
 let usageGeneration = 0;
 const checkoutIntent = crypto.randomUUID();
 
+function showPlan(plan) {
+  const summary = element("organization-plan");
+  summary.hidden = !plan;
+  if (plan) {
+    const limit = new Intl.NumberFormat().format(plan.monthlyDocuments);
+    const used = new Intl.NumberFormat().format(plan.documentsSent);
+    const resets = new Date(plan.resetsAt).toLocaleDateString(undefined, {timeZone: "UTC"});
+    summary.textContent = `${plan.id} plan · ${used} of ${limit} documents sent · Resets ${resets} (UTC)`;
+  }
+}
+
 async function request(path, options = {}) {
   const headers = {...options.headers};
   if (options.method) headers["X-PressJet-Panel"] = "1";
@@ -81,7 +92,7 @@ bind("organization-refresh", "click", "organization-refresh", async () => {
   cursor = undefined;
   element("organization-more").hidden = true;
   element("organization-usage").replaceChildren();
-  await usage();
+  await Promise.all([usage(), request(endpoint).then((info) => showPlan(info.plan))]);
 });
 
 bind("organization-settings", "submit", "organization-save", async () => {
@@ -103,6 +114,7 @@ bind("organization-checkout", "click", "organization-checkout", async () => {
 
 request(endpoint).then((info) => {
   organization = info;
+  showPlan(info.plan);
   element("organization-name").value = info.displayName;
   element("organization-save").disabled = false;
   element("organization-workspaces").replaceChildren(...info.workspaces.map(item));

@@ -42,7 +42,8 @@ pub async fn get(State(app): State<Arc<App>>, headers: HeaderMap) -> Result<Json
     Ok(Json(json!({"organizationId": id, "displayName": row.get::<_, &str>(0),
         "version": row.get::<_, i64>(1), "workspaces": workspaces, "subscriptions": subscriptions,
         "checkoutEnabled": row.get::<_, bool>(2) && app.billing.checkout_enabled(),
-        "meteringEnabled": app.metering.as_ref().is_some_and(|publisher| publisher.enabled(id))})))
+        "meteringEnabled": app.metering.as_ref().is_some_and(|publisher| publisher.enabled(id)),
+        "plan": app.plans.summary(&db, id).await?})))
 }
 
 #[derive(Deserialize)]

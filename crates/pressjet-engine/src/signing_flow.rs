@@ -1,5 +1,10 @@
 //! Private worker operations for the native signing workflow.
 
+use base64::{Engine, engine::general_purpose::STANDARD};
+use pressjet_pades::{
+    AlgorithmPolicy, Appearance, DigestAlgorithm, ExternalSignature, SignatureAlgorithm,
+    SignatureCheckpoint, SignatureOptions, SignatureScheme, VisibleSignature,
+};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
@@ -23,6 +28,12 @@ fn bundle(metadata: &[u8], pdf: &[u8]) -> Vec<u8> {
 }
 
 pub(crate) fn prepare(body: &[u8], limits: &Limits) -> Result<Vec<u8>, Error> {
+    if let Ok(request) = serde_json::from_slice::<PersonalPreparation>(body) {
+        return prepare_personal(request).map_err(Error::from_reason);
+    }
+    if let Ok(request) = serde_json::from_slice::<PersonalCompletion>(body) {
+        return complete_personal(request).map_err(Error::from_reason);
+    }
     if let Ok(request) = serde_json::from_slice::<PagePreview>(body) {
         let pdf = crate::images::decode_base64(Some(&request.pdf)).map_err(Error::from_reason)?;
         let preview =
@@ -90,12 +101,104 @@ struct PagePreview {
     scale: f64,
 }
 
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PersonalPreparation {
+    personal_pdf: String,
+    certificate: String,
+    chain: Vec<String>,
+    field: String,
+    name: String,
+    page: usize,
+    rect: [f64; 4],
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PersonalCompletion {
+    prepared_personal_pdf: String,
+    certificate: String,
+    chain: Vec<String>,
+    checkpoint: SignatureCheckpoint,
+    signature: String,
+}
+
+fn decode_personal(value: &str) -> Result<Vec<u8>, String> {
+    STANDARD.decode(value).map_err(|_| "Invalid base64 in certificate signing request".into())
+}
+
+fn prepare_personal(request: PersonalPreparation) -> Result<Vec<u8>, String> {
+    let pdf = decode_personal(&request.personal_pdf)?;
+    let options = SignatureOptions {
+        name: Some(request.name.clone()),
+        field: Some(request.field),
+        visible: Some(VisibleSignature {
+            page: request.page,
+            rect: request.rect,
+            appearance: Appearance::Text(vec![request.name]),
+        }),
+        ..SignatureOptions::default()
+    };
+    let (leaf, chain) = personal_certificates(&request.certificate, &request.chain)?;
+    let pending = ExternalSignature::prepare(
+        &pdf,
+        &options,
+        leaf,
+        chain,
+        personal_algorithm(),
+        &AlgorithmPolicy::default(),
+    )
+    .map_err(|error| error.to_string())?;
+    let meta =
+        json!({"checkpoint": pending.checkpoint(), "digest": STANDARD.encode(pending.digest())});
+    Ok(bundle(meta.to_string().as_bytes(), pending.prepared_pdf()))
+}
+
+fn complete_personal(request: PersonalCompletion) -> Result<Vec<u8>, String> {
+    let (leaf, chain) = personal_certificates(&request.certificate, &request.chain)?;
+    let policy = AlgorithmPolicy::default();
+    let pending = ExternalSignature::resume(
+        decode_personal(&request.prepared_personal_pdf)?,
+        &request.checkpoint,
+        leaf,
+        chain,
+        personal_algorithm(),
+        &policy,
+    )
+    .map_err(|error| error.to_string())?;
+    pending.embed(&decode_personal(&request.signature)?, &policy).map_err(|error| error.to_string())
+}
+
+fn personal_algorithm() -> SignatureAlgorithm {
+    SignatureAlgorithm::new(SignatureScheme::RsaPkcs1v15, DigestAlgorithm::Sha256)
+}
+
+fn personal_certificates(
+    leaf: &str,
+    chain: &[String],
+) -> Result<(pressjet_pades::Certificate, Vec<pressjet_pades::Certificate>), String> {
+    let certificate = |value: &str| {
+        let encoded = decode_personal(value)?;
+        let certs = pressjet_pades::provider::read_certificates(&encoded)
+            .map_err(|error| error.to_string())?;
+        let [certificate] =
+            <[_; 1]>::try_from(certs).map_err(|_| "Expected one certificate per entry")?;
+        Ok::<_, String>(certificate)
+    };
+    let leaf = certificate(leaf)?;
+    let (start, end) = pressjet_pades::chain::validity(&leaf);
+    if !(start..=end).contains(&std::time::SystemTime::now()) {
+        return Err("The signing certificate is outside its validity period".into());
+    }
+    Ok((leaf, chain.iter().map(|value| certificate(value)).collect::<Result<_, _>>()?))
+}
+
 pub(crate) fn seal(body: &[u8], signer: &Signer, limits: &Limits) -> Result<Vec<u8>, String> {
     let invalid = || "Invalid signing work item".to_owned();
     let [request, pdf]: [Value; 2] = serde_json::from_slice(body).map_err(|_| invalid())?;
     let mut evidence = request["evidence"].clone();
     if evidence["format"] == "pressjet-cloud-evidence-v1" {
-        return seal_cloud(evidence, pdf, signer, limits);
+        return seal_cloud(evidence, pdf, request.get("personalPdf"), signer, limits);
     }
     let pdf = crate::images::decode_base64(Some(&pdf))?;
     if request["evidence"]["originalPdfSha256"] != digest(&pdf) {
@@ -197,6 +300,7 @@ fn certify(
 fn seal_cloud(
     mut evidence: Value,
     originals: Value,
+    personal_pdf: Option<&Value>,
     signer: &Signer,
     limits: &Limits,
 ) -> Result<Vec<u8>, String> {
@@ -223,6 +327,24 @@ fn seal_cloud(
         let pdf = crate::images::decode_base64(Some(original))?;
         if document["originalPdfSha256"] != digest(&pdf) {
             return Err(invalid());
+        }
+        if let Some(personal) = personal_pdf {
+            // Certificate signatures already carry the visible marks. Rewriting any page
+            // before certification would invalidate previous participants' signatures.
+            let signed = crate::images::decode_base64(Some(personal))?;
+            let sha = digest(&signed);
+            let updated = actors.iter().max_by_key(|(actor, _)| actor["signingStage"].as_i64());
+            if originals.len() != 1
+                || actors.is_empty()
+                || !signed.starts_with(&pdf)
+                || actors.iter().any(|(actor, _)| actor["certificate"]["sha256"].as_str().is_none())
+                || updated.is_none_or(|(actor, _)| actor["certificate"]["signedPdfSha256"] != sha)
+            {
+                return Err(invalid());
+            }
+            document["finalPdfSha256"] = json!(sha);
+            append_pdf(&mut output, &signed)?;
+            continue;
         }
         let fields: Vec<CloudField> =
             serde_json::from_value(document["fields"].clone()).map_err(|_| invalid())?;

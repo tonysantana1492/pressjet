@@ -84,6 +84,14 @@
 <label>Full name<input id="name" autocomplete="name" maxlength="64" required></label>
 <label id="initials-field" hidden>Initials<small>Placed on the pages marked for initials</small><input id="initials" maxlength="12" autocapitalize="characters"></label>
 <div id="decision-fields" class="decision-fields" hidden></div>
+<fieldset id="certificate-signing" hidden>
+<legend>Sign with your certificate</legend>
+<label>Public certificate in DER format<input type="file" id="public-certificate" accept=".der,.cer"></label>
+<label>Intermediate certificates in DER format (optional)<input type="file" id="certificate-chain" accept=".der,.cer" multiple></label>
+<button type="button" class="secondary" id="prepare-certificate">Download digest</button>
+<p id="certificate-note" role="status">Sign the digest with the private key held by your signing tool.</p>
+<label>Signature file<input type="file" id="certificate-signature"></label>
+</fieldset>
 <label class="check"><input id="consent" type="checkbox"><span id="consent-text"></span></label>
 <button type="submit" class="primary wide" id="adopt">Sign agreement</button>
 </form>

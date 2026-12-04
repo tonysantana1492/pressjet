@@ -284,6 +284,8 @@ pub(super) struct Recipient {
     pub auth: RecipientAuth,
     #[serde(default, skip_serializing_if = "omit_false")]
     pub delegation_allowed: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub certificate_sha256: Option<String>,
 }
 
 pub(super) fn omit_false(value: &bool) -> bool {
@@ -466,6 +468,25 @@ pub(super) async fn open_in_transaction(
     {
         return Err(Failure::invalid("signer_fields_mismatch", Value::Null));
     }
+    if input.recipients.iter().any(|person| person.certificate_sha256.is_some()) {
+        let certificates: HashSet<_> = input
+            .recipients
+            .iter()
+            .filter_map(|person| person.certificate_sha256.as_deref())
+            .collect();
+        let stages: HashSet<_> = input.recipients.iter().map(|person| person.stage).collect();
+        if input.documents.len() != 1
+            || total_bytes > 8 * 1024 * 1024
+            || input.recipients.len() > 8
+            || certificates.len() != input.recipients.len()
+            || stages.len() != input.recipients.len()
+            || all_fields.len() != input.recipients.len()
+            || input.recipients.iter().any(|p| p.kind != Kind::Signer || p.delegation_allowed)
+            || certificates.iter().any(|value| !super::personal::fingerprint(value))
+        {
+            return Err(Failure::invalid("unsupported_certificate_envelope", Value::Null));
+        }
+    }
     let id = new_id()?;
     let review = serde_json::to_vec(&input.documents).map_err(|_| Failure::internal())?;
     let sha = digest(&review);
@@ -492,10 +513,11 @@ pub(super) async fn open_in_transaction(
         let stage = (recipient.kind != Kind::Cc).then_some(recipient.stage);
         tx.execute(
             "INSERT INTO signing_participants
-             (id, envelope_id, position, email, token_sha, signing_role, routing_stage, participant_kind, recipient_auth, delegation_allowed)
-             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)",
+             (id, envelope_id, position, email, token_sha, signing_role, routing_stage, participant_kind, recipient_auth, delegation_allowed, certificate_sha)
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)",
             &[&participant, &id, &(position as i32), &recipient.email, &token_sha,
-              &recipient.role, &stage, &recipient.kind.name(), &recipient.auth.name(), &recipient.delegation_allowed],
+              &recipient.role, &stage, &recipient.kind.name(), &recipient.auth.name(), &recipient.delegation_allowed,
+              &recipient.certificate_sha256],
         ).await?;
     }
     if let Some(owner) = owner {
@@ -513,11 +535,9 @@ pub(super) async fn open_in_transaction(
         event["sentByMemberId"] = json!(owner);
     }
     database::cloud_event(tx, &id, "sent", &event).await?;
-    tx.execute(
-        "INSERT INTO signing_cloud_usage (envelope_id, workspace_id, organization_id, document_count)
-         SELECT $1, id, organization_id, $3 FROM signing_cloud_workspaces WHERE id = $2",
-        &[&id, &sender.project, &(input.documents.len() as i32)],
-    ).await?;
+    if let Some(limit) = app.plans.record(tx, sender, &id, input.documents.len() as i32).await? {
+        return Err(Failure::invalid("usage_limit_reached", limit));
+    }
     if let Some(publisher) = &app.metering {
         publisher.enqueue(tx, &id, super::super::billing::organization(sender)).await?;
     }
@@ -973,7 +993,7 @@ pub async fn reassign(
     email_mode.check(&input.email).map_err(Failure::bad)?;
     let row = tx
         .query_opt(
-        "SELECT p.id, p.email, p.decision IS NULL, routes.unblocked AND p.participant_kind <> 'cc'
+        "SELECT p.id, p.email, p.decision IS NULL, routes.unblocked AND p.participant_kind <> 'cc', p.certificate_sha IS NOT NULL
          FROM signing_participants p JOIN signing_participant_turns routes ON p.id = routes.id
          WHERE p.envelope_id = $1 AND p.signing_role = $2",
             &[&id, &role],
@@ -984,6 +1004,9 @@ pub async fn reassign(
         return Err(Failure::conflict("decision_already_recorded"));
     }
     let current: &str = row.get(1);
+    if current != input.email && row.get::<_, bool>(4) {
+        return Err(Failure::conflict("certificate_recipient_pinned"));
+    }
     let reply = json!({"role": role, "email": input.email});
     if current == input.email {
         return Ok(Json(reply));
