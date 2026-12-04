@@ -1,8 +1,9 @@
 # PDF signatures: PAdES, validation and encryption
 
-Pressjet signs PDFs at the four PAdES baseline levels (ETSI EN 319 142-1), validates signed PDFs
-from any producer, and protects PDFs with AES-256 passwords. The signing core is the
-`pressjet-pades` crate: Rust, no browser, no network of its own.
+Beta 7 supports PAdES B-B with a PKCS#12 RSA key, PKCS#1 v1.5 and SHA-256. Main adds
+the four baseline levels in the `pressjet-pades` Rust crate, signature validation for
+supported detached CMS/CAdES PDFs, and an AES-256 encryption operation. The settings and
+interfaces below describe main. [Release availability](release-notes.md)
 
 | Level | What it adds | Needs |
 | --- | --- | --- |
@@ -11,9 +12,33 @@ from any producer, and protects PDFs with AES-256 passwords. The signing core is
 | B-LT | The certificates and OCSP or CRL answers needed to validate it later, in the PDF's DSS | Access to the issuers' OCSP or CRL servers |
 | B-LTA | A document time-stamp over all of it, renewable before it expires | The TSA again |
 
-Every signature is an incremental revision: a PDF can collect any number of signatures and each
-stays valid. Levels above B-B are added without the key, so the signing worker never touches the
-network.
+Signing appends incremental revisions and leaves earlier signed bytes intact. Later
+changes remain subject to document certification, field locks and revision validation. The
+server sends B-B to the signing worker and completes higher levels without passing the key to
+its network transport. [Revision preparation](../crates/pressjet-pades/src/pdf/prepare.rs) ·
+[Modification checks](../crates/pressjet-pades/src/pdf/diff.rs)
+
+## Algorithms and trust
+
+The default policy accepts RSA PKCS#1 v1.5 and RSA-PSS with 2048–8192-bit RSA keys and ECDSA
+with NIST P-256, P-384 or P-521. Allowed digests are SHA-256, SHA-384 and SHA-512. PSS
+validation requires compatible MGF1 and digest-length salt. The default software signing
+algorithm is RSA PKCS#1 v1.5 with SHA-256 or a curve-matched ECDSA digest. SHA-1 and MD5 are
+refused as signature digests. SHA-1 identifiers defined for OCSP or DSS are a separate use.
+Rust callers can narrow the policy. [Algorithm policy and tests](../crates/pressjet-pades/src/algorithm.rs)
+
+CMS binds signed attributes, the certificate and the covered PDF bytes. X.509 path validation
+checks issuer signatures, validity, relevant key usage and constraints to an explicit trust
+anchor. Timestamp checks cover the RFC 3161 imprint, nonce where applicable, signature and
+TSA purpose. Revocation checks use supported OCSP responses or CRLs with issuer, signature and
+freshness checks. The DSS stores available certificates and evidence for offline validation.
+Certificate policy processing, name constraints, indirect and delta CRLs, and signature field
+seed-value enforcement are outside the supported validation subset.
+[Certificate paths](../crates/pressjet-pades/src/chain.rs) ·
+[Timestamps](../crates/pressjet-pades/src/tsp.rs) ·
+[Revocation](../crates/pressjet-pades/src/revocation.rs) ·
+[DSS](../crates/pressjet-pades/src/pdf/dss.rs) ·
+[RFC 3161](https://www.rfc-editor.org/rfc/rfc3161) · [RFC 6960](https://www.rfc-editor.org/rfc/rfc6960)
 
 ## Sign over HTTP
 
@@ -57,8 +82,9 @@ Configuration for levels above B-B:
 ## Validate
 
 `POST /v1/validate-signatures` with `pdf` and `trustAnchors` (PEM text; or set
-`PRESSJET_TRUST_ANCHORS` to a PEM file). The answer lists every signature and document
-time-stamp:
+`PRESSJET_TRUST_ANCHORS` to a PEM file). The answer lists each inspected signature and document timestamp. You can pass
+`validationTime` and `revocation` (`require`, `bestEffort` or `off`). The response's
+`valid` flag means every reported signature and timestamp passed and at least one was found.
 
 ```json
 {
@@ -103,6 +129,11 @@ What validation checks, beyond the cryptography:
 AES-256 only (PDF 2.0, V5 R6). Signed PDFs are refused: encryption rewrites every string and
 stream, which breaks their signatures.
 
+The owner password is required and must differ from the user password. An empty user password
+allows the document to open without an entry prompt. Readers interpret permission flags.
+Metadata encryption is the default. Signing and the documented mutation paths require
+unencrypted input. [Implementation and tests](../crates/pressjet-engine/src/encrypt.rs)
+
 ## SDKs
 
 | SDK | Sign with PAdES options | Validate | Encrypt |
@@ -122,7 +153,13 @@ pressjet signatures extend signed.pdf --level B-LTA --tsa https://tsa.example.co
 ```
 
 `extend` on a B-LTA document adds a new archival time-stamp: run it before the last one's TSA
-certificate expires to keep the signatures verifiable.
+certificate expires as part of an archival maintenance policy.
+Use `pressjet render request.json --operation encrypt -o encrypted.pdf` for the encryption
+request. For signing, call the server from a command-line HTTP client or use an MCP session
+configured with a signing identity. The MCP tool exposes baseline signing fields.
+Advanced controls are available through HTTP or Rust. Validation exits 0 when all
+signatures pass, 1 for failed, indeterminate or unsigned input, and 2 for operational errors.
+[CLI parser and dispatch](../crates/pressjet-server/src/signatures.rs)
 
 ## Rust
 
@@ -141,7 +178,7 @@ is embedded:
 
 | Provider | Type | Notes |
 | --- | --- | --- |
-| PKCS#12 or PKCS#8 in memory | `SoftwareKey` | Wiped from memory when dropped. |
+| PKCS#12 or PKCS#8 in memory | `SoftwareKey` | Owned software key material is zeroized on drop. |
 | PKCS#11 token or HSM | `provider::pkcs11::Pkcs11Key` (feature `pkcs11`) | Found by label; RSA PKCS#1 v1.5, RSA-PSS, ECDSA. |
 | AWS KMS | `provider::remote::KmsProvider` with `KeyService::AwsKms` | SigV4 with `AwsCredentials`; `MessageType: DIGEST`. |
 | Azure Key Vault | `KmsProvider` with `KeyService::AzureKeyVault` | Bearer token (static or managed identity). |
@@ -150,15 +187,18 @@ is embedded:
 | A signer that answers later | `prepare_signature` + `cms::PendingCms` | Send `PendingCms::digest()`, then `finish` with the signature and `PreparedPdf::embed`. |
 
 `pressjet_pades::evidence` adds what an e-signature workflow records around the PDF: a
-hash-chained `AuditTrail`, a `CompletionCertificate` sealed as a time-stamped CMS that
-`openssl cms -verify` can check, and `qr_payload` for a signed QR code. They record what the
-platform decided; identity verification and consent capture stay with the platform.
+hash-chained `AuditTrail`, a `CompletionCertificate` sealed as CMS with an optional timestamp,
+and `qr_payload` for a signed QR code. The electronic agreement workflow emits its own CMS
+evidence. Keep provider credentials, certificate renewal, and key custody in your integration.
+[Evidence implementation and checks](../crates/pressjet-pades/tests/evidence.rs) ·
+[Electronic signing](signing-workflows.md)
 
 ## Interoperability and compliance
 
-Output is checked in CI with pyHanko (including ETSI AdES LTA validation, offline) and poppler's
-pdfsig; Adobe Acrobat has not been tested automatically. The evaluation against ISO 32000-2,
+CI exercises pyHanko validation, including offline ETSI AdES LTA, and Poppler pdfsig CMS
+checks on selected test-PKI outputs. The PKCS#11 integration uses SoftHSM. The cloud KMS
+tests use simulated transports. Acrobat and production cloud or HSM deployments remain
+separate interoperability checks. The evaluation against ISO 32000-2,
 ETSI EN 319 142-1 and 319 102-1, RFC 5280, 3161 and 6960 is in
 [`plans/digital-signatures/compliance.md`](../plans/digital-signatures/compliance.md). Pressjet
-provides building blocks for eIDAS, ESIGN and UETA workflows; it has not been assessed or
-certified against any of them.
+documents the scope of profile evidence in the [standards matrix](standards.md).

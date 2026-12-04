@@ -1,6 +1,6 @@
 # Render and edit PDFs in Rust
 
-The in-process SDK is distributed separately from the HTTP server. Start with the published [Beta 8 Rust crate](https://docs.rs/pressjet/0.1.0-beta.8/pressjet/). The Beta 9 RC examples below require the current source checkout.
+The in-process SDK is distributed separately from the HTTP server. Start with the published [Beta 8 Rust crate](https://docs.rs/pressjet/0.1.0-beta.8/pressjet/). The HTML example below works with Beta 8. Development-only APIs use a path dependency to the checkout of main.
 
 ```toml
 [dependencies]
@@ -28,6 +28,8 @@ Register a compressed image with `add_image` and a font with `add_font`. The ren
 resolves named image sources against its resources. HTML can also carry embedded images and
 inline CSS. Resource access belongs to the caller, so the SDK never fetches a URL or reads a path.
 
+The published Rust facade supports basic forms, a redaction plan lifecycle and sequential approvals. On main, the renderer also exposes overlays, additional redaction options and storage-neutral signing.
+
 For interactive forms, render the native tree or HTML controls and call `form_values` or
 `fill_form`. `flatten_form` accepts supported unsigned forms and preserves field reading order in tagged documents. `merge` borrows PDF
 slices and refuses signed inputs. Redaction uses a plan and preview bound to the original bytes
@@ -42,7 +44,7 @@ subprocess you limit yourself.
 documents, operation failures, and budget limits. See the runnable [in-memory example](../../crates/pressjet/examples/in-memory.rs)
 and the [redaction guide](redaction.md).
 
-## Collect sequential approvals (Beta 9 RC) { #collect-sequential-approvals }
+## Collect sequential approvals { #collect-sequential-approvals }
 
 Declare a separate empty signature field for each approval on the original PDF. Start with
 `Renderer::start_approvals`, call `approve` with each field name and signing identity, then
@@ -111,8 +113,8 @@ any change by someone who holds both the database and the key. Keep the key away
 
 ## Package the SDK for release
 
-The release script builds and verifies the `pressjet-engine`, `pressjet-html`, and
-`pressjet` crates from the current Git commit. Supply the Cargo release version and
+The release script builds and verifies the `pressjet-pades`, `pressjet-engine`,
+`pressjet-html` and `pressjet` crates from the current Git commit. Supply the Cargo release version and
 an output directory. The script writes the source commit and SHA-256 checksums with
 the archives.
 
@@ -122,12 +124,12 @@ scripts/package-rust-sdk.sh 0.1.0-beta.9 ./dist/rust-sdk
 
 Append `--publish` for a registry release after authenticating Cargo with the
 account that owns the release. The release build uses a staging workspace, and the
-three library crates carry the requested version together.
+four library crates carry the requested version together.
 
 The SDK and each dependency have version and licensing metadata in their Cargo manifests.
-The engine and HTML packages must be available in the selected registry before publishing the
+The PAdES, engine and HTML dependencies must be available in the selected registry before publishing the
 SDK there. For candidate builds, use a path dependency pointing at `crates/pressjet` in a checkout of the candidate revision.
 
-GitHub Actions verifies the three packages in CI and attaches them to tagged GitHub releases.
+GitHub Actions verifies the packages in CI and attaches them to tagged GitHub releases.
 See the [release workflow in the repository](https://github.com/tonysantana1492/pressjet/blob/release/beta-8/CONTRIBUTING.md#creating-a-release)
 for crates.io publication and the clean-install check.

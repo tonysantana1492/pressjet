@@ -37,4 +37,15 @@ const { pdf, diagnostics } = await renderPdf(renderer, <Invoice number="42" />, 
 });
 ```
 
+On main, `@pressjet/wasm/react-pdf` separately maps a supported subset of
+`@react-pdf/renderer` components. This is component compatibility for migration, with a
+different line breaker and documented differences in nodes and styles.
+[Adapter and limitations](../../sdks/wasm/README.md#render-existing-react-pdf-components)
+
+The PDF renderer builds for `wasm32-wasip1` and uses a JavaScript WASI host, including
+in-memory input and output. Use a bundler or host that exposes the compiled module. Reuse it
+between documents. Signing and PDF mutation belong to the server or native surfaces.
+The standalone PAdES core has separate WebAssembly target checks.
+[Engine wrapper](../../crates/pressjet-wasm/src/render.rs) · [Edge example](../../sdks/wasm/examples/edge.mjs)
+
 Use the [HTML and print CSS reference](../html.md) when choosing layout rules. Check client-side [resource limits and isolation](../../sdks/wasm/README.md) before shipping templates that use large images.

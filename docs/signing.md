@@ -4,6 +4,11 @@ badge: Pilot
 
 # Local native signing pilot
 
+This guide describes the development pilot. The Beta 7 server supports two ordered recipients.
+Main expands the workflow to up to 32 participants. See the
+[workflow comparison](signing-workflows.md) for the storage-neutral signing API and each
+integration's responsibilities.
+
 !!! note "Two ways to run signing"
     This pilot, `pressjet signing serve`, keeps agreements in its own PostgreSQL and sends the
     emails. To keep every signing record in your own database instead, any engine, and call

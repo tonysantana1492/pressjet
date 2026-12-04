@@ -1,8 +1,20 @@
 # Pressjet for AI agents
 
 An agent that can run a command can make a PDF with Pressjet: it writes the document as JSON,
-runs one command, and reads a report that says what is wrong and how to fix it. No server, no
-network, no PDF library, and no code written by the model has to run to draw the page.
+runs the native CLI, and reads diagnostics it can use for a targeted correction. The
+[document schema](../../spec/document.schema.json) constrains the tree and helps a model emit
+structured output. The [layout checker](../layout-report.md) measures the same layout the renderer
+uses and reports where an edit is needed, down to a JSON Pointer. Layout and rendering can run
+offline with supplied resources.
+
+## Choose an agent interface
+
+Install the [published CLI, npm or Python package](../beta.md). Claude Code and Codex can load
+the [Agent Skill](../../skills/README.md) from a project. The repository includes a
+[Claude Code plugin](../../plugins/claude-code) and an [MCP Registry manifest](../../server.json).
+Agents that support MCP can discover tools, render PDFs on demand, merge and preview them,
+or use an authorized signing tool. Use the CLI for path-scoped local iteration and Streamable
+HTTP when the deployment owns authentication and artifacts.
 
 ## Export from application data
 
@@ -108,9 +120,12 @@ edit the node the pointer names, render again
   out.pdf: 4 pages, no layout problems
 ```
 
-The report is the reason this is cheaper than writing a program. A diagnostic is one line of text
-that names the node to change, where a page preview is an image the model has to read. What
-each code means, exactly, is in [layout-report.md](../layout-report.md).
+Use the finding's code and JSON Pointer to edit a small part of the layout, then check again.
+Preview important pages and validate the final PDF against independent assertions for its
+content, geometry or profile. On main, `pressjet inspect input.json --json-report`
+or WASM `inspect: true` gives box trees, font use, page-break reasons and phase timings.
+The application can implement its own correction loop using these reports.
+[Diagnostic and inspection contracts](../layout-report.md)
 
 ## Over HTTP
 
@@ -120,10 +135,23 @@ cannot be rendered answers 200 with a report that lists everything refused.
 
 ## What is measured
 
-[bench/agents](../../bench/agents/README.md) runs Claude Code and Codex on four PDF tasks with and
-without Pressjet and publishes every transcript, every PDF and the checks that judged them.
+The [agent benchmark](../../bench/agents/README.md) supplies tasks, reproduction scripts,
+provider usage counters, generated PDFs and independent Poppler checks. It tests correct
+document generation as well as token usage and time. The conditions give the same agent,
+model, prompts and tool environment to each lane, with Pressjet and its skill added to the
+Pressjet lane. Dispatch and guided reuse experiments have their own conditions.
 
-## What comes next
+| Run | Observed outcomes |
+| --- | --- |
+| Matched replication | Claude Code passed 12/12 by default and 11/12 with Pressjet, with higher median total input in the Pressjet condition. Codex passed 12/12 in each condition with lower total input and wall time in the Pressjet lane. [Matched results](../../bench/agents/results/2026-11-28-matched/README.md) |
+| Short skill plus tables and running headers | Claude Code passed 20/20 in each condition. Codex passed 19/20 by default and 20/20 with Pressjet. Measured median total input and output tokens fell for both agents. Codex median fresh input was higher in the Pressjet lane. [Phase 2 results](../../bench/agents/results/2026-11-29-phase2/README.md) |
+| Reusable layouts and data binding | Separate studies compare literal JSON, template authoring, SDK code and template selection, including tasks with original prose. [Template trials](../../bench/agents/template-trials/README.md) · [Scaling and payload counts](../../bench/agents/tokens/README.md) |
 
-[plan.md](https://github.com/tonysantana1492/pressjet/blob/main/docs/agents/plan.md): MCP inside the binary, hosted template storage, and the open specification of the
-document format and the layout report.
+The Phase 2 report pins Claude Code 2.1.310 with `claude-sonnet-5-5`, Codex 0.164.0 with
+`gpt-6.1-terra`, and the Pressjet build used for that run. The checks cover text, page counts,
+geometry and task constraints and leave subjective design quality and exhaustive language
+coverage open. Cache order affects provider-reported costs. Compare matched lanes and distinguish
+total input from fresh input. Re-read only the current diagnostic or guide topic to limit
+context, and keep application-owned data outside a generation prompt when a reusable template
+can bind it directly.
+[Reproduction commands](../../bench/agents/results/2026-11-29-phase2/README.md#method)

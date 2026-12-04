@@ -1,39 +1,28 @@
-# PressJet documentation
+# Pressjet documentation
 
-Generate PDFs from print-ready HTML or a structured document. Run PressJet from the command line, in a browser, or as an HTTP API you host.
+Generate paginated PDFs from native JSON or print HTML, inspect their layout, process existing
+files and integrate signatures. Choose between a Linux CLI or HTTP server, the native Rust
+library and the WebAssembly renderer. [Release availability](release-notes.md) ·
+[Capability matrix](capabilities.md)
 
 <div class="pj-cards" markdown>
-<a class="pj-card pj-card--dark" href="quickstart/"><small>Docker · curl</small><b>Make your first PDF</b><span>Run the API and render one invoice.</span></a>
-<a class="pj-card" href="sdks/"><small>SDKs · HTTP</small><b>Use it from your app</b><span>Call the HTTP API from your backend, or use an SDK.</span></a>
-<a class="pj-card" href="signing/"><small>Signing</small><b>Collect signatures</b><span>Send agreements from your own servers.</span></a>
-<a class="pj-card" href="self-hosting/"><small>Docker</small><b>Run it in production</b><span>Self-host, scale and monitor the service.</span></a>
-</div>
-
-## Coming from another tool?
-
-Each guide maps your current requests and CSS to PressJet, then shows how to compare the output before you switch.
-
-<div class="pj-tiles" markdown>
-<a class="pj-tile" href="migrations/chromium/">Puppeteer / Playwright</a>
-<a class="pj-tile" href="migrations/gotenberg/">Gotenberg</a>
-<a class="pj-tile" href="migrations/weasyprint/">WeasyPrint</a>
-<a class="pj-tile" href="migrations/wkhtmltopdf/">wkhtmltopdf</a>
-<a class="pj-tile" href="migrations/dompdf/">Dompdf</a>
-<a class="pj-tile" href="migrations/react-pdf/">react-pdf</a>
-<a class="pj-tile" href="migrations/forme/">Forme</a>
+<a class="pj-card pj-card--dark" href="quickstart/"><small>CLI · HTTP</small><b>Generate your first PDF</b><span>Render an HTML invoice or native JSON.</span></a>
+<a class="pj-card" href="sdks/"><small>Rust · SDKs</small><b>Integrate with your app</b><span>Choose a language and runtime.</span></a>
+<a class="pj-card" href="agents/"><small>CLI · MCP</small><b>Build an agent workflow</b><span>Render, inspect and repair a layout.</span></a>
+<a class="pj-card" href="signing-workflows/"><small>Signing</small><b>Collect signatures</b><span>Choose the PostgreSQL pilot or your own storage.</span></a>
 </div>
 
 ## Find a guide
 
 | I want to… | Start here |
 | --- | --- |
-| Print HTML from an existing application | [HTML and print CSS](html.md) |
-| Replace my current PDF renderer | [Choose a migration guide](migrate-to-pressjet.md) |
-| Start from a real document | [Browse the template gallery](examples/index.md) |
-| Add PDF exports to a backend | [HTTP API](http-api.md) · [SDKs](sdks.md) |
-| Run PressJet in my own infrastructure | [Self-host PressJet](self-hosting.md) |
-| Fix missing text, fonts, or page breaks | [Troubleshoot a render](guides/troubleshooting.md) |
-
-## Where to run it
-
-Use the [CLI](beta.md#print-your-first-pdf) for scripts and local files. Use an [HTTP server](self-hosting.md#run-it) when multiple applications need the same rendering service. Use the [WebAssembly SDK](guides/browser.md) when your application needs to render in a browser or edge worker. The [deployment comparison](run-modes.md) explains the trade-offs. To try it without installing anything, open the [Playground](https://pressjet.dev/playground/).
+| Understand native rendering and typography | [Architecture](architecture.md) · [Rendering](rendering.md) · [Typography](typography.md) |
+| Print HTML or port an existing template | [HTML and CSS](html.md) · [Migration guides](migrate-to-pressjet.md) |
+| Build reusable layouts | [Template gallery](examples/index.md) · [Templates](templates.md) |
+| Merge, overlay, redact or fill a PDF | [PDF operations](pdf-operations.md) |
+| Build accessible, archival or hybrid invoices | [Standards matrix](standards.md) · [Profiles guide](guides/pdf-profiles.md) |
+| Sign a PDF and validate its certificate | [Digital signatures and cryptography](pdf-signatures.md) |
+| Deploy the service or run at the edge | [Self-hosting](self-hosting.md) · [Browser and edge](guides/browser.md) · [Security](security.md) |
+| Compare compatibility and measured performance | [Compatibility](compatibility.md) · [Performance](performance.md) · [Alternatives](comparison.md) |
+| Find an exact field, route or error | [HTTP API](http-api.md) · [Document format](document-format.md) · [Layout diagnostics](layout-report.md) |
+| Review licensing or contribute | [Licensing](licensing.md) · [Contribution guide](../CONTRIBUTING.md) · [Documentation audit](documentation-audit.md) |

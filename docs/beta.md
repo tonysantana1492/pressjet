@@ -3,6 +3,7 @@
 [Download v0.1.0-beta.7](https://github.com/tonysantana1492/pressjet/releases/tag/v0.1.0-beta.7) · [Benchmarks](https://pressjet.dev/benchmarks/) · [Blog](https://pressjet.dev/blog/)
 
 The GitHub prerelease distributes the Linux x86-64 and ARM64 executables, both Node renderer packages, the TypeScript/JavaScript SDK, Linux CLI wheels, a universal Python SDK wheel and a source archive, Go and PHP SDK archives, and the WebAssembly SDK. The HTTP document format stays at version 1. Keep the binary, SDK and optional HTML worker on matching beta versions.
+For crates.io Beta 8 and features on main, see [release availability](release-notes.md).
 
 ## Print your first PDF
 
@@ -117,6 +118,6 @@ The package includes adapters for React, Preact, Vue and Svelte. The [WebAssembl
 
 ## Evaluate the beta
 
-Use a representative document, check extracted text and page breaks, and measure a complete export. The public service benchmark uses 21 warm sequential requests per configuration on one logical CPU. The four competing renderers handle the same invoice contents. Agent token costs and local CLI memory use have their own measurements. [Method and raw observations](../bench/competitors/README.md) · [Agent results](../reports/pdf-agent-benchmark.md)
+Use a representative document, check extracted text and page breaks, and measure a complete export. The November 30 service comparison uses 21 warm sequential requests per configuration on one logical CPU, with eight rendering paths across seven deployments. Agent token costs and local CLI memory use have their own measurements. [Performance and raw observations](performance.md) · [Agent results](../reports/pdf-agent-benchmark.md)
 
 Report issues with the version, input format, expected output and a synthetic reproduction. [Issue tracker](https://github.com/tonysantana1492/pressjet/issues)

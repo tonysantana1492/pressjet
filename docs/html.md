@@ -2,7 +2,7 @@
 
 Pressjet prints HTML with the same engine as JSON documents. The HTML and its print CSS are
 compiled into the [native document format](document-format.md), then laid out, paginated and
-written like any document: same speed, same fonts, same layout report, same PDF/A and PDF/UA.
+written like any document: the same rendering pipeline, font resources, diagnostics and supported PDF profiles.
 
 ```bash
 pressjet render lease.html -o lease.pdf      # images and font files beside it are read
@@ -74,7 +74,7 @@ The server admits up to one in-flight binary upload or render per worker.
   alternatives carry their roles, so `profile: "pdf-ua-1"` writes a tagged PDF from ordinary
   semantic HTML.
 
-What it cannot honour (`box-shadow`, unsupported selectors such as `:not()`, scripts) is
+What it cannot honour (`box-shadow`, unsupported selectors such as `:not(.a,.b)`, scripts) is
 reported as `ignored_css` or `ignored_html` and left out, as a browser ignores what it does not
 know. Two things stop a document: an image that is not attached (`missing_resource`) and a font
 family that is not available with no generic family after it (`font_substituted`). A family that
@@ -145,7 +145,7 @@ the body, as Chromium does. Author-supplied top margins and padding still apply.
 ## The reference engine
 
 A deployment can also run the optional WeasyPrint service ([self-hosting](self-hosting.md)) and
-ask for it with `"engine": "reference"`, to compare. It accepts a stricter profile and is slower;
+ask for it with `"engine": "reference"`. It accepts a separate, stricter print profile;
 its refusals list every element, property and font it refused. The `x-pressjet-engine` response
 header says which engine printed a PDF.
 

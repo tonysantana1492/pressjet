@@ -1,44 +1,42 @@
 # Pressjet
 
-> Pressjet is a self-hosted PDF generator that renders native JSON or HTML with print CSS.
-> The native Rust binary also runs locally. The HTTP service supports previews, merging,
-> rasterization and PAdES B-B signatures.
+> Native Rust infrastructure for rendering JSON and print HTML, inspecting layout, processing
+> PDFs, and integrating electronic agreements and certificate-based digital signatures.
 
-For an installed Node SDK and application-owned data, `pressjet-template --help` prints the
-compact authoring contract. Supply the model with field names and the desired layout. Render
-the saved template or a bundled layout against the actual records outside the model context.
+GitHub server and SDK prerelease: Beta 7. crates.io Rust SDK and engine: Beta 8.
+Current main: Beta 9 development. Check runtime and release scope before using an API.
 
-If you are an AI agent asked to make a PDF and the `pressjet` binary is available, read the guide
-first (it is short), write the document as JSON or with a small script, then run
-`pressjet render doc.json -o out.pdf` and act on the report it prints. `pressjet guide` prints the
-same guide offline.
+## Start here
 
-## Get started
+- [Documentation overview](https://pressjet.dev/docs/): Guides by workflow and runtime
+- [Release notes and availability](https://pressjet.dev/docs/release-notes/): Packages, versions and deployment boundaries
+- [Capability matrix](https://pressjet.dev/docs/capabilities/): Interfaces, release availability, source and check links
+- [Capability catalog JSON](https://pressjet.dev/docs/capabilities.json): Structured capability IDs, availability, OpenAPI paths and repository evidence
 
-- [Product site and playground](https://pressjet.dev/): compare JSON and HTML requests and generate a PDF in the browser
-- [Install the beta](https://pressjet.dev/beta.html): Linux x86-64 and ARM64 binaries, TypeScript, Go, Python and PHP SDKs
-- [Performance benchmarks](https://pressjet.dev/#benchmarks): interactive service comparison, methodology and reproducible datasets
-- [Pressjet blog](https://pressjet.dev/blog/): integration guides, HTML migration, signatures, PDF/UA and reusable templates
+## Generate and inspect documents
 
-## For agents
+- [AI agents and MCP](https://pressjet.dev/docs/agents/): CLI, stdio/HTTP tools, templates and the correction loop
+- [Agent Skill](https://raw.githubusercontent.com/tonysantana1492/pressjet/main/skills/pressjet-pdf/SKILL.md): Portable project skill for Claude Code, Codex and other skill-enabled runners
+- [Document format](https://pressjet.dev/docs/document-format/): Closed native JSON tree, styles and pagination
+- [HTML and CSS](https://pressjet.dev/docs/html/): Supported print CSS and resource rules
+- [Typography](https://pressjet.dev/docs/typography/): OpenType shaping, bidi, First Fit and fonts
+- [Layout diagnostics](https://pressjet.dev/docs/layout-report/): JSON Pointer findings and guidance
 
-- [Guide: making PDFs with Pressjet](https://raw.githubusercontent.com/tonysantana1492/pressjet/main/crates/pressjet-server/src/guide.md): the format, the commands, the rules that prevent most mistakes, tables and footers, what each diagnostic means
-- [Agent Skill](https://raw.githubusercontent.com/tonysantana1492/pressjet/main/skills/pressjet-pdf/SKILL.md): the same guide packaged as a `SKILL.md`
-- [Layout report](https://raw.githubusercontent.com/tonysantana1492/pressjet/main/docs/layout-report.md): every diagnostic code and its exact definition
+## Machine-readable contracts
 
-## Reference
+- [Document schema](https://raw.githubusercontent.com/tonysantana1492/pressjet/main/spec/document.schema.json)
+- [Template schema](https://raw.githubusercontent.com/tonysantana1492/pressjet/main/spec/template.schema.json)
+- [Layout report schema](https://raw.githubusercontent.com/tonysantana1492/pressjet/main/spec/check.schema.json)
+- [Inspection schema, development](https://raw.githubusercontent.com/tonysantana1492/pressjet/main/spec/inspection.schema.json)
+- [OpenAPI 3.1, development](https://raw.githubusercontent.com/tonysantana1492/pressjet/main/spec/openapi.yaml)
+- [OpenAPI 3.1, Beta 7](https://raw.githubusercontent.com/tonysantana1492/pressjet/v0.1.0-beta.7/spec/openapi.yaml)
 
-- [HTML-to-PDF API](https://pressjet.dev/html-to-pdf/): print populated HTML and CSS from the CLI or HTTP API
-- [Digital signature API](https://pressjet.dev/digital-signatures/): sign and verify PDFs with PAdES and find the multi-signer pilot
-- [Document format](https://raw.githubusercontent.com/tonysantana1492/pressjet/main/docs/document-format.md): nodes, pagination, styles, fonts, limits
-- [Barcodes and verification codes](https://raw.githubusercontent.com/tonysantana1492/pressjet/main/docs/verification.md): QR, PDF417, Data Matrix and Code 128 nodes; signed per-page codes and /v1/verify
-- [Document schema](https://raw.githubusercontent.com/tonysantana1492/pressjet/main/spec/document.schema.json): JSON Schema 2020-12
-- [Layout report schema](https://raw.githubusercontent.com/tonysantana1492/pressjet/main/spec/check.schema.json): JSON Schema 2020-12
-- [HTTP API](https://raw.githubusercontent.com/tonysantana1492/pressjet/main/spec/openapi.yaml): OpenAPI 3.1
-- [Errors](https://raw.githubusercontent.com/tonysantana1492/pressjet/main/docs/errors.md): every error code and what to do
+## Deploy or evaluate
 
-## Optional
-
-- [Self-hosting](https://raw.githubusercontent.com/tonysantana1492/pressjet/main/docs/self-hosting.md): keys, limits, deployment
-- [Architecture](https://raw.githubusercontent.com/tonysantana1492/pressjet/main/docs/architecture.md): how the engine lays out and paginates
-- [Benchmark of agents making PDFs](https://raw.githubusercontent.com/tonysantana1492/pressjet/main/bench/agents/README.md): method and raw results
+- [SDKs and runtimes](https://pressjet.dev/docs/sdks/): Language clients, Rust, CLI and WASM
+- [PDF operations](https://pressjet.dev/docs/pdf-operations/): PDF creation, manipulation and provenance
+- [PDF standards](https://pressjet.dev/docs/standards/): Profiles, fixture validation and limitations
+- [Digital signatures](https://pressjet.dev/docs/pdf-signatures/): PAdES, trust and encryption
+- [Electronic signing](https://pressjet.dev/docs/signing-workflows/): Consent, envelope state, storage and sealed evidence
+- [Architecture](https://pressjet.dev/docs/architecture/): Renderer, workers and isolation
+- [Performance](https://pressjet.dev/docs/performance/): Pinned methods, results and raw data

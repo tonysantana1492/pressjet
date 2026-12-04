@@ -1,0 +1,17 @@
+{
+  "type": "document",
+  "properties": { "title": "My first Pressjet PDF" },
+  "children": [
+    {
+      "type": "page",
+      "properties": { "size": "A4", "style": { "padding": 48 } },
+      "children": [
+        {
+          "type": "text",
+          "properties": { "style": { "fontFamily": "Helvetica", "fontSize": 20 } },
+          "children": ["My first Pressjet PDF"]
+        }
+      ]
+    }
+  ]
+}

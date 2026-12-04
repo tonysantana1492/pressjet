@@ -1,10 +1,10 @@
 name: Website
 on:
   pull_request:
-    paths: ['web/**', 'docs/**', 'mkdocs.yml', 'tools/docs/**', 'spec/**', 'crates/pressjet-engine/**', 'Cargo.toml', 'Cargo.lock', 'sdks/typescript/**', 'tools/site/**', 'scripts/build-site-runtime.sh', 'scripts/check-site.py', 'llms.txt', '.github/workflows/pages.yml', 'bench/competitors/forme_table.py', 'crates/pressjet-html/**', 'crates/pressjet-wasm/**', 'sdks/wasm/**', 'bench/results/competitors-*-summary.csv']
+    paths: ['web/**', 'docs/**', 'mkdocs.yml', 'tools/docs/**', 'spec/**', 'crates/pressjet-engine/**', 'Cargo.toml', 'Cargo.lock', 'sdks/typescript/**', 'tools/site/**', 'scripts/build-site-runtime.sh', 'scripts/check-site.py', 'scripts/check-docs.py', 'README.md', 'llms.txt', '.github/workflows/pages.yml', 'bench/competitors/forme_table.py', 'crates/pressjet-html/**', 'crates/pressjet-wasm/**', 'sdks/wasm/**', 'bench/results/competitors-*-summary.csv']
   push:
     branches: [main, release/beta-8]
-    paths: ['web/**', 'docs/**', 'mkdocs.yml', 'tools/docs/**', 'spec/**', 'crates/pressjet-engine/**', 'Cargo.toml', 'Cargo.lock', 'sdks/typescript/**', 'tools/site/**', 'scripts/build-site-runtime.sh', 'scripts/check-site.py', 'llms.txt', '.github/workflows/pages.yml', 'bench/competitors/forme_table.py', 'crates/pressjet-html/**', 'crates/pressjet-wasm/**', 'sdks/wasm/**', 'bench/results/competitors-*-summary.csv']
+    paths: ['web/**', 'docs/**', 'mkdocs.yml', 'tools/docs/**', 'spec/**', 'crates/pressjet-engine/**', 'Cargo.toml', 'Cargo.lock', 'sdks/typescript/**', 'tools/site/**', 'scripts/build-site-runtime.sh', 'scripts/check-site.py', 'scripts/check-docs.py', 'README.md', 'llms.txt', '.github/workflows/pages.yml', 'bench/competitors/forme_table.py', 'crates/pressjet-html/**', 'crates/pressjet-wasm/**', 'sdks/wasm/**', 'bench/results/competitors-*-summary.csv']
   workflow_dispatch:
 permissions:
   contents: read
@@ -41,6 +41,7 @@ jobs:
           PRESSJET_DOCS_REVISION: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
           python -m pip install -r tools/docs/requirements.txt
+          python3 scripts/check-docs.py
           python -m mkdocs build --strict --site-dir web/docs
           python3 scripts/check-site.py
       - name: Save the documentation preview

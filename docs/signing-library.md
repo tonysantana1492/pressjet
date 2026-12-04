@@ -1,5 +1,8 @@
 # Signing with your own database
 
+This interface requires a development build from main. See
+[release availability](release-notes.md) and [electronic signing responsibilities](signing-workflows.md).
+
 **Requires the Beta 9 release candidate or a newer server.** If you installed Beta 7, start with the [PostgreSQL signing pilot](signing.md).
 
 PressJet can run a multi-signer agreement without keeping any of it. Your application stores each
@@ -505,7 +508,8 @@ page as `/v1/rasterize` draws it. See [Placing the boxes](#the-signers-page).
 A box that breaks a rule answers `signing_field_invalid`, and `detail` names it.
 
 - **Roles.** `cliente` is signer 1, `empresa` signer 2, and `signer-N` signer N, up to 32. Signers
-  are numbered from 1 with no gaps and sign in that order. `cliente` needs `empresa`.
+  are numbered from 1 with no gaps and sign in that order. The legacy `cliente` role needs
+  `empresa`. Use `signer-1` for a one-person agreement.
 - **Marks.** `signature` or `initials`. Every signer needs at least one `signature` box.
 - **Sizes.** A signature box is at least 100 by 20 points, an initials box 44 by 20.
 - **Placement.** Every box lies inside its page and overlaps no other box. At most 256 boxes.

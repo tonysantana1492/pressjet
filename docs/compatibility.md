@@ -1,0 +1,21 @@
+# Compatibility and limitations
+
+Check the [release notes](release-notes.md) and [feature matrix](capabilities.md) before
+selecting a package. The GitHub prerelease, Cargo release and development workspace have
+different interfaces. Pin a package and its engine together when you compare output across
+versions.
+
+| Area | What to verify |
+| --- | --- |
+| HTML and CSS | Static print input, supported selectors and property subset, explicit grid columns, restricted floats and supplied resources. Use the [print profile](html.md) and compare the rendered output as part of a [migration](migrate-to-pressjet.md). |
+| Fonts and composition | Font embedding rights and glyph coverage, text extraction in target readers, and line and page breaks after a dependency upgrade. The engine uses First Fit and discretionary soft hyphens. [Typography](typography.md) |
+| PDF inputs | Operations have distinct rules for encrypted or signed PDFs, interactive fields, certification and prior revisions. Redaction produces a flattened copy. [PDF operations](pdf-operations.md) |
+| PDF profiles | Structural and external fixture checks cover selected output profiles. Validate each finished PDF and review accessibility with target readers. [Standards matrix](standards.md) |
+| WebAssembly | Renderer and JS SDK version, runtime support for the module, worker execution, and host budgets. Rendering adapters operate on documented subsets of framework output. [Browser and edge](guides/browser.md) |
+| Signatures | Certificate algorithm and trust policy, vendor-specific inputs, timestamp and revocation services, and acceptable PDF changes. [Digital signatures](pdf-signatures.md) |
+| Signing UX | The signing pilot and storage-neutral state machine have different ownership and feature boundaries. Deploy with your own authentication and governance requirements. [Electronic signing](signing-workflows.md) |
+| Delivery | Linux binaries and matching SDK runtime versions are the packaged surface. Service isolation, deployed limits, load mix and large document memory determine achievable throughput. [Deployment](self-hosting.md) · [Performance](performance.md) |
+
+Check output beyond byte comparison when upgrading. Extract text, compare page and box geometry,
+inspect bookmarks and form state, and run the applicable standards validators. Compare signatures
+using their trust inputs and modification rules.

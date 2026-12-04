@@ -11,14 +11,20 @@ Choose a client for the language you already use. HTTP clients call a [PressJet 
 | PHP | HTTP client | [PHP SDK](../sdks/php/README.md) |
 | Other languages | HTTP and JSON | [HTTP API](http-api.md) |
 
-Find versioned packages and copyable commands in [Install PressJet](beta.md#choose-an-sdk).
+Find versioned packages and copyable commands in [Install Pressjet](beta.md#choose-an-sdk).
+See the [feature matrix](capabilities.md) for operation coverage by runtime and the
+[release notes](release-notes.md) for independently published package versions.
 
-The Rust, TypeScript, Python, Go and PHP SDKs can also run multi-signer agreements that you keep in your
+On main, the Rust, TypeScript, Python, Go and PHP SDKs can also run multi-signer agreements that you keep in your
 own database. See [Signing with your own database](signing-library.md).
 
 ## Browser and edge
 
 The WebAssembly SDK renders in-process with HTML or the native document format. Use its framework adapters if your templates are already React, Preact, Vue, or Svelte components. See [installation](beta.md#render-in-the-browser-or-on-an-edge-worker) and the [WASM SDK guide](../sdks/wasm/README.md) for loading the module and rendering.
+
+The [VS Code preview extension](../tools/vscode/README.md) uses the local binary and source
+anchors to preview HTML, native documents and templates while editing. The browser
+[template builder](guides/visual-templates.md) supports edits and preview for its authoring subset.
 
 ## TypeScript and JavaScript
 

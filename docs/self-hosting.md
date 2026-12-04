@@ -27,7 +27,12 @@ docker run -d --name pressjet -p 127.0.0.1:8080:8080 \
 reserved connections when every other slot is taken (see `PRESSJET_MAX_CONNECTIONS`). `GET /v1/info`
 lists the operations, fonts and limits the server offers.
 
-Examples for Docker Compose and Kubernetes are in [deploy/](../deploy).
+The [Compose manifest](../deploy/docker-compose.yml) provides a starting point for the API.
+The [Kubernetes example](../deploy/kubernetes.yaml) includes worker sizing, secret references,
+readiness and liveness probes, and CPU and memory settings. Use separate Compose configurations
+for [durable jobs](durable-jobs.md), the [reference HTML worker](#the-optional-reference-service)
+or the [signing pilot](signing.md). Match the configuration to the
+[artifact version](release-notes.md) that you deploy.
 
 ## Deploy to Vercel
 
@@ -541,7 +546,7 @@ project keys, validation and activation of template revisions, and a local usage
 
 ## Certify a PDF
 
-Add `"certify": true` to the existing signature object in `POST /v1/sign` to declare the
+On main, add `"certify": true` to the existing signature object in `POST /v1/sign` to declare the
 document final. The signing service adds the document modification policy to the same
 certificate-backed signature. The certification option requires an unsigned PDF with
 no existing permissions dictionary. Use the [recipient PDF verifier](product-delivery/reader-acceptance.md#verify-a-delivered-pdf)
