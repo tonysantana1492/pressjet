@@ -204,7 +204,9 @@ impl App {
                 let value: Value = serde_json::from_slice(&body)
                     .map_err(|_| Failure::new(400, "invalid_request"))?;
                 if !value.is_object()
-                    || (template_id.is_none() && crate::pool::reference_engine(&body))
+                    || (template_id.is_none()
+                        && crate::pool::requested_engine(&body)
+                            == Some(crate::pool::EngineKind::Reference))
                 {
                     return Err(Failure::new(400, "invalid_request"));
                 }
@@ -496,11 +498,14 @@ async fn render_one(
         Err(Failure::new(500, "render_failed"))
     } else {
         let scope = Sha256::digest(project.as_bytes()).into();
+        let engine =
+            if operation == Operation::Html { crate::pool::requested_engine(&body) } else { None };
         let payload = Payload {
             body: body.into(),
             images: Default::default(),
             format: Format::Json,
             certify: false,
+            engine,
         };
         // The loop runs one job at a time, so it never waits for the project's interactive jobs,
         // but its job counts toward the project's share of the workers.

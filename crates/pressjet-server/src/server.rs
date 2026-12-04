@@ -605,6 +605,7 @@ impl App {
                     images: Default::default(),
                     format: crate::pool::Format::Json,
                     certify: certifies,
+                    engine: None,
                 })
             }
         })
@@ -632,9 +633,10 @@ impl App {
             payload.body = self.signing_job(name, &payload.body)?;
         }
 
-        let reference = operation == Operation::Html
-            && !multipart
-            && crate::pool::reference_engine(&payload.body);
+        if operation == Operation::Html && !multipart {
+            payload.engine = crate::pool::requested_engine(&payload.body);
+        }
+        let reference = payload.engine == Some(crate::pool::EngineKind::Reference);
         if reference && self.config.html_socket.is_none() {
             return Err(Failure::new(501, "html_not_configured"));
         }

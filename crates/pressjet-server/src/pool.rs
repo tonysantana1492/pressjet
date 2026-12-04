@@ -15,6 +15,7 @@
 //! another caller rendered the same document. Envelope signing results are never cached nor
 //! shared: they carry invitation tokens and the clock of their own request.
 
+use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap};
 use std::io::{self, IoSlice};
 use std::path::PathBuf;
@@ -59,12 +60,187 @@ fn cacheable(operation: Operation) -> bool {
     !matches!(operation, Operation::Sign | Operation::SealSigning | Operation::Signing)
 }
 
-/// Whether an HTML request asks for the reference layout service instead of the native
-/// compiler, which every worker runs.
-pub fn reference_engine(body: &[u8]) -> bool {
-    serde_json::from_slice::<serde_json::Value>(body).is_ok_and(|request| {
-        request.get("engine").and_then(serde_json::Value::as_str) == Some("reference")
-    })
+/// The layout engine an HTML request names in its `engine` field.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EngineKind {
+    /// The native compiler, which every worker runs.
+    Native,
+    /// The reference layout service.
+    Reference,
+}
+
+#[cfg(test)]
+thread_local! {
+    static PROBES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// A value read and dropped. It goes through `deserialize_any` like a parsed tree does, so it
+/// meets the parser's recursion limit at the same depth and fails on the same input; skipping
+/// with `IgnoredAny` has no limit.
+struct Skip;
+
+/// The value of the `engine` key, as the string it holds or nothing.
+struct EngineValue<'a>(Option<Cow<'a, str>>);
+
+/// Accepts any JSON value; `string` says what a string leaves behind.
+macro_rules! any_value {
+    ($visitor:ident, $value:ty, $nothing:expr, $string:ident) => {
+        struct $visitor;
+
+        impl<'de> serde::de::Visitor<'de> for $visitor {
+            type Value = $value;
+
+            fn expecting(&self, formatter: &mut std::fmt::Formatter) -> std::fmt::Result {
+                formatter.write_str("any JSON value")
+            }
+
+            fn visit_bool<E>(self, _: bool) -> Result<Self::Value, E> {
+                Ok($nothing)
+            }
+
+            fn visit_i64<E>(self, _: i64) -> Result<Self::Value, E> {
+                Ok($nothing)
+            }
+
+            fn visit_u64<E>(self, _: u64) -> Result<Self::Value, E> {
+                Ok($nothing)
+            }
+
+            fn visit_f64<E>(self, _: f64) -> Result<Self::Value, E> {
+                Ok($nothing)
+            }
+
+            fn visit_unit<E>(self) -> Result<Self::Value, E> {
+                Ok($nothing)
+            }
+
+            fn visit_none<E>(self) -> Result<Self::Value, E> {
+                Ok($nothing)
+            }
+
+            fn visit_seq<A: serde::de::SeqAccess<'de>>(
+                self,
+                mut seq: A,
+            ) -> Result<Self::Value, A::Error> {
+                while seq.next_element::<Skip>()?.is_some() {}
+                Ok($nothing)
+            }
+
+            fn visit_map<A: serde::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<Self::Value, A::Error> {
+                while map.next_entry::<serde::de::IgnoredAny, Skip>()?.is_some() {}
+                Ok($nothing)
+            }
+
+            $string!();
+        }
+    };
+}
+
+macro_rules! skip_strings {
+    () => {
+        fn visit_str<E>(self, _: &str) -> Result<Self::Value, E> {
+            Ok(Skip)
+        }
+    };
+}
+
+macro_rules! keep_strings {
+    () => {
+        fn visit_borrowed_str<E>(self, value: &'de str) -> Result<Self::Value, E> {
+            Ok(EngineValue(Some(Cow::Borrowed(value))))
+        }
+
+        fn visit_str<E>(self, value: &str) -> Result<Self::Value, E> {
+            Ok(EngineValue(Some(Cow::Owned(value.to_owned()))))
+        }
+    };
+}
+
+any_value!(SkipVisit, Skip, Skip, skip_strings);
+any_value!(EngineVisit, EngineValue<'de>, EngineValue(None), keep_strings);
+
+impl<'de> serde::Deserialize<'de> for Skip {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        deserializer.deserialize_any(SkipVisit)
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for EngineValue<'de> {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        deserializer.deserialize_any(EngineVisit)
+    }
+}
+
+/// An object key, reduced to whether it is `engine`.
+struct IsEngine(bool);
+
+impl<'de> serde::Deserialize<'de> for IsEngine {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct Visit;
+
+        impl serde::de::Visitor<'_> for Visit {
+            type Value = IsEngine;
+
+            fn expecting(&self, formatter: &mut std::fmt::Formatter) -> std::fmt::Result {
+                formatter.write_str("a string key")
+            }
+
+            fn visit_str<E>(self, key: &str) -> Result<IsEngine, E> {
+                Ok(IsEngine(key == "engine"))
+            }
+        }
+
+        deserializer.deserialize_str(Visit)
+    }
+}
+
+/// The top-level object of a request, reduced to its last `engine` key: a later duplicate wins,
+/// as in a parsed tree, and every other member is skipped without being built.
+struct Probe<'a>(Option<EngineValue<'a>>);
+
+impl<'de> serde::Deserialize<'de> for Probe<'de> {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct Visit;
+
+        impl<'de> serde::de::Visitor<'de> for Visit {
+            type Value = Probe<'de>;
+
+            fn expecting(&self, formatter: &mut std::fmt::Formatter) -> std::fmt::Result {
+                formatter.write_str("a JSON object")
+            }
+
+            fn visit_map<A: serde::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<Self::Value, A::Error> {
+                let mut engine = None;
+                while let Some(IsEngine(is_engine)) = map.next_key()? {
+                    if is_engine {
+                        engine = Some(map.next_value::<EngineValue>()?);
+                    } else {
+                        map.next_value::<Skip>()?;
+                    }
+                }
+                Ok(Probe(engine))
+            }
+        }
+
+        deserializer.deserialize_any(Visit)
+    }
+}
+
+/// The engine a JSON request body names: `None` when the body is not a JSON object, has no
+/// `engine` or holds a non-string there. The body is read once, without building a tree.
+pub fn requested_engine(body: &[u8]) -> Option<EngineKind> {
+    #[cfg(test)]
+    PROBES.with(|probes| probes.set(probes.get() + 1));
+
+    let probe = serde_json::from_slice::<Probe>(body).ok()?;
+    let name = probe.0?.0?;
+    Some(if name == "reference" { EngineKind::Reference } else { EngineKind::Native })
 }
 
 const SHUTTING_DOWN: Failure = Failure::new(503, "shutting_down");
@@ -304,6 +480,8 @@ pub struct Payload {
     pub format: Format,
     /// Whether an envelope job certifies a PDF and so needs the signing certificate.
     pub certify: bool,
+    /// The engine the HTML body names, read once by the handler (`None` for other operations).
+    pub engine: Option<EngineKind>,
 }
 
 /// The signing certificate and key ring a job receives. Only the whole-document signing
@@ -866,8 +1044,13 @@ impl Pool {
         body: Bytes,
         admission: impl Send + 'static,
     ) -> Outcome {
-        let payload =
-            Payload { body, images: BTreeMap::new(), format: Format::Json, certify: false };
+        let payload = Payload {
+            body,
+            images: BTreeMap::new(),
+            format: Format::Json,
+            certify: false,
+            engine: None,
+        };
         let tenant = Tenant::counted("test");
         self.submit_served(operation, scope, None, tenant, payload, admission)
             .await
@@ -994,7 +1177,7 @@ impl Pool {
             && payload.format == Format::Json
             && payload.images.is_empty()
             && payload.body.len() <= 16 * 1024
-            && (operation != Operation::Html || !reference_engine(&payload.body));
+            && (operation != Operation::Html || payload.engine != Some(EngineKind::Reference));
         let waiting = shared.lanes.wait(&tenant);
         let waited = timeout_at(deadline, async {
             // Beyond its share, a key takes a worker only if one is free at that moment.
@@ -1019,7 +1202,7 @@ impl Pool {
 
         let outcome = if operation == Operation::Html
             && payload.format == Format::Json
-            && reference_engine(&payload.body)
+            && payload.engine == Some(EngineKind::Reference)
         {
             match crate::html::layout(config, &payload.body, deadline).await {
                 Ok(crate::html::Output::Layout(layout)) => {
@@ -1250,6 +1433,7 @@ mod frame_tests {
             images: BTreeMap::new(),
             format: Format::Json,
             certify,
+            engine: None,
         };
         let (bytes, served) = pool
             .submit_served(operation, &[7; 32], None, Tenant::counted("test"), payload, ())
@@ -1281,6 +1465,7 @@ mod frame_tests {
             images: BTreeMap::new(),
             format: Format::Json,
             certify: false,
+            engine: None,
         };
         let tenant = Tenant::counted("test");
         let scope = &key.cache_scope;
@@ -1828,5 +2013,91 @@ mod frame_tests {
         assert!(check_result_frame(STATUS_DONE, 9, 8).is_err());
         assert!(check_result_frame(STATUS_DOCUMENT, 16 * 1024 + 1, usize::MAX).is_err());
         assert!(check_result_frame(255, 0, 8).is_err());
+    }
+
+    /// What the request path did before the probe: parse a tree and look at `engine`.
+    fn tree_parse_says_reference(body: &[u8]) -> bool {
+        serde_json::from_slice::<serde_json::Value>(body).is_ok_and(|request| {
+            request.get("engine").and_then(serde_json::Value::as_str) == Some("reference")
+        })
+    }
+
+    #[test]
+    fn the_probe_agrees_with_the_tree_parse() {
+        let deep = |depth: usize| format!("{}{}", "[".repeat(depth), "]".repeat(depth));
+        let large = format!("{{\"pad\":\"{}\",\"engine\":\"reference\"}}", "x".repeat(2 << 20));
+        let cases: Vec<String> = vec![
+            r#"{"engine":"reference","html":"x"}"#.into(),
+            r#"{"html":"x","engine":"reference"}"#.into(),
+            r#"{"html":"x"}"#.into(),
+            r#"{"engine":"native","html":"x"}"#.into(),
+            r#"{"engine":"other"}"#.into(),
+            r#"{"engine":7}"#.into(),
+            r#"{"engine":null}"#.into(),
+            r#"{"engine":["reference"]}"#.into(),
+            r#"{"engine":{"engine":"reference"}}"#.into(),
+            r#"{"engine":"reference","engine":"native"}"#.into(),
+            r#"{"engine":"native","engine":"reference"}"#.into(),
+            r#"{"engine":"reference","engine":7}"#.into(),
+            r#"{"engine":7,"engine":"reference"}"#.into(),
+            r#"{"engine":"reference"}"#.into(),
+            r#"{"engine":"ref\nerence"}"#.into(),
+            r#"{"engine":"reference"}"#.into(),
+            r#"{"html":"a \"quoted\" \\ value","engine":"reference"}"#.into(),
+            r#"{"engine":"reference"} x"#.into(),
+            r#"{"engine":"reference"}{}"#.into(),
+            r#"{"engine":"reference""#.into(),
+            r#"{"engine":"reference",}"#.into(),
+            r#"["engine","reference"]"#.into(),
+            r#""reference""#.into(),
+            "null".into(),
+            "7".into(),
+            String::new(),
+            "not json".into(),
+            "\u{feff}{\"engine\":\"reference\"}".into(),
+            format!("{{\"engine\":\"reference\",\"deep\":{}}}", deep(127)),
+            format!("{{\"engine\":\"reference\",\"deep\":{}}}", deep(128)),
+            format!("{{\"engine\":\"reference\",\"deep\":{}}}", deep(129)),
+            format!("{{\"deep\":{},\"engine\":\"reference\"}}", deep(200)),
+            format!("{{\"engine\":{}}}", deep(200)),
+            format!("{{\"deep\":{}}}", "[".repeat(100_000)),
+            large,
+        ];
+
+        for case in &cases {
+            let probed = requested_engine(case.as_bytes()) == Some(EngineKind::Reference);
+            let label: String = case.chars().take(60).collect();
+            assert_eq!(
+                probed,
+                tree_parse_says_reference(case.as_bytes()),
+                "{label} len {}",
+                case.len()
+            );
+        }
+        assert_eq!(requested_engine(br#"{"engine":"native"}"#), Some(EngineKind::Native));
+        assert_eq!(requested_engine(br#"{"engine":3}"#), None);
+        assert_eq!(requested_engine(b"{"), None);
+    }
+
+    #[tokio::test]
+    async fn a_body_is_probed_once_per_request() {
+        let probes = || PROBES.with(std::cell::Cell::get);
+        let before = probes();
+        let engine = requested_engine(br#"{"version":1,"html":"<p>x</p>","engine":"reference"}"#);
+        assert_eq!(probes() - before, 1);
+
+        // The pool reads the answer the handler carried and never looks at the body again.
+        let pool = test_pool(1, Duration::from_secs(1));
+        let payload = Payload {
+            body: Bytes::from_static(b"{}"),
+            images: BTreeMap::new(),
+            format: Format::Json,
+            certify: false,
+            engine,
+        };
+        let before = probes();
+        let tenant = Tenant::counted("test");
+        let _ = pool.submit_served(Operation::Html, &[7; 32], None, tenant, payload, ()).await;
+        assert_eq!(probes(), before);
     }
 }
