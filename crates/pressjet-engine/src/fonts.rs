@@ -11,16 +11,17 @@
 //! weight. A style or weight the family lacks is reported by the layout report; a missing italic
 //! is slanted.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
+use std::ops::Deref;
 use std::rc::Rc;
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use harfrust::{
-    Direction, FontRef, GlyphBuffer, ShapeOptions, ShapePlan, Shaper, ShaperData, UnicodeBuffer,
-    script,
+    Direction, FontRef, GlyphBuffer, Language, Script, ShapeOptions, ShapePlan, Shaper, ShaperData,
+    UnicodeBuffer, script,
 };
 use krilla::text::{Font, GlyphId, KrillaGlyph};
 
@@ -45,10 +46,16 @@ impl AsRef<[u8]> for FontBytes {
     }
 }
 
+/// A font file and the shaping data HarfRust keeps for it, which the face's shaper borrows.
+struct ShapingSource {
+    bytes: FontBytes,
+    data: ShaperData,
+}
+
 self_cell::self_cell!(
-    /// A shaping face over font bytes it owns.
+    /// A shaping face over font bytes and shaping data it owns.
     struct FontFaces {
-        owner: FontBytes,
+        owner: ShapingSource,
 
         #[covariant]
         dependent: ShapingFace,
@@ -58,8 +65,82 @@ self_cell::self_cell!(
 struct ShapingFace<'a> {
     metrics: skrifa::FontRef<'a>,
     charmap: Charmap<'a>,
-    font: FontRef<'a>,
-    shaper: ShaperData,
+    /// Built once, when the face loads: it only reads the font's tables and shaping data.
+    shaper: Shaper<'a>,
+}
+
+/// The most shape plans a face keeps besides its Latin and neutral ones: for other scripts, for
+/// right-to-left text and for languages. [`layout_bound`] charges them to the face.
+const CACHED_PLANS: usize = 8;
+
+/// What a plan is made for. Plans hold only what the font's tables give these three, never text.
+type PlanKey = (Direction, Script, Option<Language>);
+
+/// The plans a face keeps for the scripts, directions and languages it shaped most recently,
+/// oldest first.
+#[derive(Default)]
+struct Plans(Mutex<VecDeque<(PlanKey, Arc<ShapePlan>)>>);
+
+impl Plans {
+    fn get(&self, key: PlanKey, build: impl FnOnce() -> ShapePlan) -> Arc<ShapePlan> {
+        let find = |plans: &VecDeque<(PlanKey, Arc<ShapePlan>)>| {
+            plans.iter().find(|(kept, _)| *kept == key).map(|(_, plan)| plan.clone())
+        };
+        let lock = || self.0.lock().unwrap_or_else(PoisonError::into_inner);
+
+        if let Some(plan) = find(&lock()) {
+            return plan;
+        }
+
+        // Built without the lock, so other runs of the face are not held up.
+        let plan = Arc::new(build());
+        let mut plans = lock();
+
+        if let Some(kept) = find(&plans) {
+            return kept;
+        }
+        if plans.len() >= CACHED_PLANS {
+            plans.pop_front();
+        }
+        plans.push_back((key, plan.clone()));
+
+        plan
+    }
+}
+
+/// Runs of at most this many bytes are shaped in the buffer each thread keeps. HarfRust lets a
+/// run grow to 256 glyphs per character and at least 65 536, so the kept buffer never grows past
+/// 65 536 glyphs (2.5 MiB); longer runs get a buffer of their own, freed with them.
+const REUSED_BUFFER_TEXT: usize = 256;
+
+thread_local! {
+    /// The empty buffer the next short run on this thread is shaped in.
+    static SPARE_BUFFER: Cell<Option<UnicodeBuffer>> = const { Cell::new(None) };
+}
+
+/// A shaped run. Dropping it, however the caller leaves, empties its buffer and gives it back to
+/// the thread for the next run when the run was short.
+pub struct ShapedRun {
+    glyphs: Option<GlyphBuffer>,
+    direction: Direction,
+    reuse: bool,
+}
+
+impl Deref for ShapedRun {
+    type Target = GlyphBuffer;
+
+    fn deref(&self) -> &GlyphBuffer {
+        self.glyphs.as_ref().expect("a shaped run holds its glyphs until it is dropped")
+    }
+}
+
+impl Drop for ShapedRun {
+    fn drop(&mut self) {
+        if let Some(glyphs) = self.glyphs.take().filter(|_| self.reuse) {
+            let buffer = glyphs.clear();
+            let _ = SPARE_BUFFER.try_with(|spare| spare.set(Some(buffer)));
+        }
+    }
 }
 
 /// A font family of the catalog a document renders with: an index into its family names.
@@ -100,6 +181,8 @@ pub struct Face {
     // Immutable OpenType plans for our two most frequent left-to-right segments.
     latin_plan: OnceLock<ShapePlan>,
     neutral_plan: OnceLock<ShapePlan>,
+    /// Plans for the other runs, a few per face.
+    plans: Plans,
     pub font: Font,
     pub units_per_em: f32,
     inline_metrics: (f32, f32),
@@ -119,9 +202,8 @@ pub struct Face {
 }
 
 impl Face {
-    fn shaper(&self) -> Shaper<'_> {
-        let face = self.faces.borrow_dependent();
-        face.shaper.shaper(&face.font).build()
+    fn shaper(&self) -> &Shaper<'_> {
+        &self.faces.borrow_dependent().shaper
     }
 
     fn charmap(&self) -> &Charmap<'_> {
@@ -132,13 +214,54 @@ impl Face {
         self.charmap().map(' ').map_or(0, |id| id.to_u32())
     }
 
+    /// Shapes `text` in the given direction, or the one its script runs in, with the text on
+    /// either side of it as context.
+    fn shape_text(
+        &self,
+        text: &str,
+        direction: Option<Direction>,
+        context: Option<(&str, &str)>,
+    ) -> ShapedRun {
+        let reuse = text.len() <= REUSED_BUFFER_TEXT;
+        let spare = if reuse { SPARE_BUFFER.try_with(Cell::take).ok().flatten() } else { None };
+        let mut buffer = spare.unwrap_or_default();
+        buffer.push_str(text);
+        if let Some((before, after)) = context {
+            buffer.set_pre_context(before);
+            buffer.set_post_context(after);
+        }
+        if let Some(direction) = direction {
+            buffer.set_direction(direction);
+        }
+        buffer.guess_segment_properties();
+
+        let shaper = self.shaper();
+        let direction = buffer.direction();
+        let script = buffer.script();
+        let language = buffer.language();
+        // Plans are made as HarfRust makes them when it is given none.
+        let build = || {
+            let plan_script = (script != script::UNKNOWN).then_some(script);
+            ShapePlan::new(shaper, direction, plan_script, language.as_ref(), &[])
+        };
+        let plan;
+        let plan = match (direction, script, &language) {
+            (Direction::LeftToRight, script::LATIN, None) => self.latin_plan.get_or_init(build),
+            (Direction::LeftToRight, script::UNKNOWN, None) => self.neutral_plan.get_or_init(build),
+            _ => {
+                plan = self.plans.get((direction, script, language.clone()), build);
+                &*plan
+            }
+        };
+        let glyphs = shaper.shape(buffer, ShapeOptions::new().plan(Some(plan)));
+
+        ShapedRun { glyphs: Some(glyphs), direction, reuse }
+    }
+
     /// Replaces the contents of `glyphs` with the shaped `text`.
     pub fn flow_glyphs(&self, text: &str, glyphs: &mut Vec<KrillaGlyph>) {
-        let mut buffer = UnicodeBuffer::new();
-        buffer.push_str(text);
-        buffer.guess_segment_properties();
-        let rtl = buffer.direction() == Direction::RightToLeft;
-        let shaped = self.shaper().shape(buffer, ShapeOptions::new());
+        let shaped = self.shape_text(text, None, None);
+        let rtl = shaped.direction == Direction::RightToLeft;
         let positions = shaped.glyph_positions();
         let mut groups = shaped.glyph_infos().chunk_by(|a, b| a.cluster == b.cluster).peekable();
         glyphs.clear();
@@ -203,13 +326,14 @@ impl Face {
         italic: bool,
         standard_metrics: Option<(f32, f32)>,
     ) -> Option<Face> {
-        let faces = FontFaces::try_new(data.clone(), |data| {
-            let data = data.as_ref();
-            let metrics = skrifa::FontRef::new(data).map_err(|_| ())?;
+        let shaping = ShaperData::new(&FontRef::new(data.as_ref()).ok()?);
+        let source = ShapingSource { bytes: data.clone(), data: shaping };
+        let faces = FontFaces::try_new(source, |source| {
+            let bytes = source.bytes.as_ref();
+            let metrics = skrifa::FontRef::new(bytes).map_err(|_| ())?;
             let charmap = metrics.charmap();
-            let font = FontRef::new(data).map_err(|_| ())?;
-            let shaper = ShaperData::new(&font);
-            Ok::<_, ()>(ShapingFace { metrics, charmap, font, shaper })
+            let shaper = source.data.shaper(&FontRef::new(bytes).map_err(|_| ())?).build();
+            Ok::<_, ()>(ShapingFace { metrics, charmap, shaper })
         })
         .ok()?;
         let face = faces.borrow_dependent();
@@ -252,6 +376,7 @@ impl Face {
             faces,
             latin_plan: OnceLock::new(),
             neutral_plan: OnceLock::new(),
+            plans: Plans::default(),
             font,
             units_per_em,
             inline_metrics: (ascender, descender),
@@ -586,7 +711,7 @@ impl Fonts {
     }
 
     /// Shapes left-to-right text in one face.
-    pub fn shape(&self, face_id: FaceId, text: &str) -> GlyphBuffer {
+    pub fn shape(&self, face_id: FaceId, text: &str) -> ShapedRun {
         self.shape_run(face_id, text, false, None)
     }
 
@@ -596,29 +721,9 @@ impl Fonts {
         text: &str,
         rtl: bool,
         context: Option<(&str, &str)>,
-    ) -> GlyphBuffer {
-        let mut buffer = UnicodeBuffer::new();
-        buffer.push_str(text);
-        if let Some((before, after)) = context {
-            buffer.set_pre_context(before);
-            buffer.set_post_context(after);
-        }
-        buffer.set_direction(if rtl { Direction::RightToLeft } else { Direction::LeftToRight });
-        buffer.guess_segment_properties();
-
-        let face = self.loaded(face_id);
-        let shaper = face.shaper();
-        if rtl {
-            return shaper.shape(buffer, ShapeOptions::new());
-        }
-        let (slot, script) = match buffer.script() {
-            script::LATIN => (&face.latin_plan, Some(script::LATIN)),
-            script::UNKNOWN => (&face.neutral_plan, None),
-            _ => return shaper.shape(buffer, ShapeOptions::new()),
-        };
-        let plan =
-            slot.get_or_init(|| ShapePlan::new(&shaper, Direction::LeftToRight, script, None, &[]));
-        shaper.shape(buffer, ShapeOptions::new().plan(Some(plan)))
+    ) -> ShapedRun {
+        let direction = if rtl { Direction::RightToLeft } else { Direction::LeftToRight };
+        self.loaded(face_id).shape_text(text, Some(direction), context)
     }
 
     /// Selects a face as CSS font matching does: the style first (an italic face, else an
@@ -713,8 +818,14 @@ const MARK_SET_DIGEST_BYTES: usize = 24;
 const AAT_SUBTABLE_BYTES: usize = 128 + 512 + 2 * 21 * 1024;
 // A shape plan keeps one entry (12 bytes, up to twice that while its vector grows) for every
 // lookup index its features list, and the required feature of a language system is added again
-// when the feature tags found it too, so an index may be kept twice. A face keeps two plans.
-const PLAN_ENTRY_BYTES: usize = 2 * 2 * 2 * 12;
+// when the feature tags found it too, so an index may be kept twice. It keeps a list of flags for
+// each morx chain, an entry for each feature its script's shaper asks for and the font has (a few
+// dozen of 48 bytes at most), its stages and its shaper's data: about 1.4 KiB for real fonts,
+// charged at 8 KiB. A face keeps two plans and up to `CACHED_PLANS` more.
+const PLAN_ENTRY_BYTES: usize = 2 * 2 * 12;
+const PLAN_CHAIN_BYTES: usize = 64;
+const PLAN_BYTES: usize = 8 << 10;
+const FACE_PLANS: usize = 2 + CACHED_PLANS;
 
 /// The most subtables (and morx chains) of `kern`, `kerx` and `morx` a font may have.
 const MAXIMUM_AAT_SUBTABLES: usize = 256;
@@ -912,9 +1023,12 @@ fn layout_bound(font: &skrifa::FontRef) -> Result<usize, String> {
             total.saturating_add(usize::from(sets.mark_glyph_set_count()) * MARK_SET_DIGEST_BYTES);
     }
 
+    let plan = PLAN_BYTES
+        .saturating_add(entries.saturating_mul(PLAN_ENTRY_BYTES))
+        .saturating_add(aat.saturating_mul(PLAN_CHAIN_BYTES));
     let total = total
         .saturating_add(aat.saturating_mul(AAT_SUBTABLE_BYTES))
-        .saturating_add(entries.saturating_mul(PLAN_ENTRY_BYTES));
+        .saturating_add(plan.saturating_mul(FACE_PLANS));
 
     if total > MAXIMUM_LAYOUT_BYTES {
         return Err("the font's layout tables are too large".into());
@@ -1608,8 +1722,14 @@ mod tests {
     #[global_allocator]
     static COUNTING: Counting = Counting;
 
-    /// The heap a face holds after shaping one word, beyond its font file.
+    /// The heap a face holds after shaping a word and runs of more scripts and directions than
+    /// it keeps plans for, beyond its font file.
     fn retained_after_shaping(data: &Arc<[u8]>) -> usize {
+        use harfrust::Direction::{LeftToRight, RightToLeft};
+
+        // The buffer this thread keeps is not the face's.
+        let spare = || drop(super::SPARE_BUFFER.with(std::cell::Cell::take));
+        spare();
         let before = LIVE.get();
         let face = super::Face::load(
             super::FontBytes::Shared(data.clone()),
@@ -1623,6 +1743,17 @@ mod tests {
         face.flow_glyphs("Hello", &mut glyphs);
         assert!(!glyphs.is_empty());
         drop(glyphs);
+
+        let runs = ["42", "Ελλάδα", "Москва", "مرحبا", "שלום", "हिन्दी", "ক্ষমা", "தமிழ்", "ไทย"];
+        for text in runs {
+            for direction in [LeftToRight, RightToLeft] {
+                drop(face.shape_text(text, Some(direction), None));
+            }
+        }
+        assert_eq!(face.plans.0.lock().unwrap().len(), super::CACHED_PLANS);
+        assert!(face.latin_plan.get().is_some() && face.neutral_plan.get().is_some());
+
+        spare();
         let held = (LIVE.get() - before) as usize;
         drop(face);
 
@@ -1703,9 +1834,164 @@ mod tests {
         }
     }
 
+    /// Every field of a shaped run: glyph ids, clusters, glyph flags, advances and offsets.
+    type ShapedFields = Vec<(u32, u32, [bool; 3], [i32; 4])>;
+
+    fn shaped_fields(glyphs: &harfrust::GlyphBuffer) -> ShapedFields {
+        glyphs
+            .glyph_infos()
+            .iter()
+            .zip(glyphs.glyph_positions())
+            .map(|(info, position)| {
+                (
+                    info.glyph_id,
+                    info.cluster,
+                    [
+                        info.unsafe_to_break(),
+                        info.unsafe_to_concat(),
+                        info.safe_to_insert_tatweel(),
+                    ],
+                    [position.x_advance, position.y_advance, position.x_offset, position.y_offset],
+                )
+            })
+            .collect()
+    }
+
+    type MixedText = (String, Option<harfrust::Direction>, Option<(String, String)>);
+
+    /// Mixed-script runs: right-to-left scripts, combining marks, emoji, CJK, Indic and other
+    /// complex scripts, invisible controls, runs with surrounding context, and runs long enough
+    /// to be shaped in a buffer of their own.
+    fn mixed_texts(count: usize) -> Vec<MixedText> {
+        use harfrust::Direction::{LeftToRight, RightToLeft};
+
+        const PIECES: [&str; 34] = [
+            "Invoice 42",
+            "office naïve",
+            "€ 1.234,56",
+            "Ελλάδα",
+            "Москва",
+            "שָׁלוֹם עולם",
+            "مرحبا بالعالم",
+            "١٢٣٫٤",
+            "لا",
+            "e\u{301}",
+            "a\u{308}\u{323}\u{20dd}",
+            "👍🏽",
+            "👨\u{200d}👩\u{200d}👧",
+            "🇪🇸",
+            "漢字かなカナ",
+            "한국어",
+            "हिन्दी",
+            "क्षत्रिय",
+            "ক্ষমা",
+            "தமிழ்",
+            "ไทย",
+            "ក្សត្រ",
+            "မြန်မာ",
+            "ffi fl",
+            " ",
+            "\u{200f}",
+            "\u{202e}",
+            "(",
+            ")",
+            "-",
+            "\u{ad}",
+            "\t",
+            "→ ✓ ┼",
+            "",
+        ];
+
+        let mut state = 0x9E37_79B9_7F4A_7C15u64;
+        let mut next = move |n: usize| {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            (state % n as u64) as usize
+        };
+
+        (0..count)
+            .map(|_| {
+                let pieces = 1 + next(4);
+                let separator = if next(2) == 0 { " " } else { "" };
+                let mut text = (0..pieces)
+                    .map(|_| PIECES[next(PIECES.len())])
+                    .collect::<Vec<_>>()
+                    .join(separator);
+                if next(25) == 0 {
+                    text = text.repeat(40);
+                }
+                let direction = [None, Some(LeftToRight), Some(RightToLeft)][next(3)];
+                let context = (next(3) == 0).then(|| {
+                    (PIECES[next(PIECES.len())].to_owned(), PIECES[next(PIECES.len())].to_owned())
+                });
+
+                (text, direction, context)
+            })
+            .collect()
+    }
+
+    /// Runs shaped through the buffer, shaper and plans a thread and a face keep come out as
+    /// with a new buffer, shaper data, shaper and plan for each, field by field.
+    #[test]
+    fn reused_buffers_match_fresh_buffers() {
+        let archivo = include_bytes!("../fonts/Archivo_400Regular.ttf");
+        let catalog = fonts();
+        let mut faces: Vec<Arc<super::Face>> =
+            (0..super::BUILT_IN_FACES).map(|id| catalog.face(id)).collect();
+
+        for font in [
+            with_gpos(archivo, &repeated_lookups(40)),
+            with_gpos(archivo, &shared_features(200)),
+            with_table(archivo, *b"kern", &kern_v0(20)),
+            with_table(archivo, *b"kern", &kern_apple(20)),
+            with_table(archivo, *b"kerx", &kerx(20)),
+            with_table(archivo, *b"morx", &morx(20)),
+        ] {
+            let data = super::FontBytes::Shared(Arc::from(font));
+            faces.push(Arc::new(super::Face::load(data, Family(7), 400.0, false, None).unwrap()));
+        }
+
+        let texts = mixed_texts(1_000);
+        assert!(texts.iter().any(|(text, ..)| text.len() > super::REUSED_BUFFER_TEXT));
+        let mut compared = 0;
+
+        for face in &faces {
+            let bytes = bytes_of(face);
+            let font = harfrust::FontRef::new(bytes).unwrap();
+            let data = harfrust::ShaperData::new(&font);
+
+            for (text, direction, context) in &texts {
+                let context = context.as_ref().map(|(before, after)| (&before[..], &after[..]));
+                let mut buffer = harfrust::UnicodeBuffer::new();
+                buffer.push_str(text);
+                if let Some((before, after)) = context {
+                    buffer.set_pre_context(before);
+                    buffer.set_post_context(after);
+                }
+                if let Some(direction) = direction {
+                    buffer.set_direction(*direction);
+                }
+                buffer.guess_segment_properties();
+                let expected =
+                    data.shaper(&font).build().shape(buffer, harfrust::ShapeOptions::new());
+                let actual = face.shape_text(text, *direction, context);
+
+                assert_eq!(
+                    shaped_fields(&actual),
+                    shaped_fields(&expected),
+                    "{text:?} {direction:?} {context:?}"
+                );
+                compared += 1;
+            }
+        }
+
+        assert!(compared >= 1_000 * faces.len());
+    }
+
     /// The font file a face reads.
     fn bytes_of(face: &super::Face) -> &[u8] {
-        face.faces.borrow_owner().as_ref()
+        face.faces.borrow_owner().bytes.as_ref()
     }
 
     #[test]
