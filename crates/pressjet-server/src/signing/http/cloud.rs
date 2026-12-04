@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use axum::Json;
 use axum::extract::{Extension, Path, Query, Request, State};
-use axum::http::{HeaderMap, StatusCode};
+use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::Response;
 use base64::{Engine, engine::general_purpose::STANDARD};
 use deadpool_postgres::GenericClient;
@@ -762,19 +762,25 @@ pub async fn event_stream(
         })
         .transpose()?;
     let after = resume.or(filter.after).unwrap_or(0).max(0);
+    let browser = (!headers.contains_key(header::AUTHORIZATION)).then_some(headers);
     let feed = futures_util::stream::unfold(
-        (app.db.clone(), id, after, VecDeque::new()),
-        |(db, id, mut cursor, mut page): (_, String, i64, VecDeque<Value>)| async move {
+        (app, browser, id, after, VecDeque::new()),
+        |(app, browser, id, mut cursor, mut page): (_, _, String, i64, VecDeque<Value>)| async move {
             loop {
                 if let Some(item) = page.pop_front() {
                     cursor = item["cursor"].as_i64().expect("integer event cursor");
                     let event = Event::default().id(cursor.to_string()).data(item.to_string());
                     return Some((
                         Ok::<_, std::convert::Infallible>(event),
-                        (db, id, cursor, page),
+                        (app, browser, id, cursor, page),
                     ));
                 }
-                match event_page(&db, &id, cursor).await {
+                if let Some(headers) = &browser
+                    && super::sessions::current_actor(&app, headers).await.is_err()
+                {
+                    return None;
+                }
+                match event_page(&app.db, &id, cursor).await {
                     Ok(items) if !items.is_empty() => page.extend(items),
                     Ok(_) => tokio::time::sleep(Duration::from_secs(2)).await,
                     Err(_) => return None,

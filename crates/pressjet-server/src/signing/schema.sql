@@ -348,6 +348,10 @@ CREATE TABLE IF NOT EXISTS signing_cloud_members (
     UNIQUE (workspace_id, external_id)
 );
 
+ALTER TABLE signing_cloud_members ADD COLUMN IF NOT EXISTS oidc_identity text;
+CREATE UNIQUE INDEX IF NOT EXISTS signing_cloud_member_oidc_scope
+    ON signing_cloud_members (workspace_id, oidc_identity) WHERE oidc_identity IS NOT NULL;
+
 CREATE TABLE IF NOT EXISTS signing_cloud_member_events (
     cursor bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     workspace_id text NOT NULL,
@@ -361,6 +365,7 @@ CREATE TABLE IF NOT EXISTS signing_cloud_member_events (
 );
 
 CREATE INDEX IF NOT EXISTS signing_cloud_member_events_scope ON signing_cloud_member_events (workspace_id, cursor);
+ALTER TABLE signing_cloud_member_events ADD COLUMN IF NOT EXISTS oidc_changed boolean NOT NULL DEFAULT false;
 
 ALTER TABLE signing_revisions ADD COLUMN IF NOT EXISTS owner_member_id text;
 ALTER TABLE signing_cloud_drafts ADD COLUMN IF NOT EXISTS owner_member_id text;
@@ -438,9 +443,23 @@ CREATE INDEX IF NOT EXISTS signing_panel_expiry ON signing_panel_tokens (expires
 
 ALTER TABLE signing_panel_tokens ADD COLUMN IF NOT EXISTS member_id text;
 ALTER TABLE signing_panel_tokens ADD COLUMN IF NOT EXISTS member_access_version bigint;
+ALTER TABLE signing_panel_tokens ADD COLUMN IF NOT EXISTS oidc_binding text;
 
 CREATE OR REPLACE VIEW signing_panel_grants AS
 SELECT t.token_sha, t.key_digest, t.project, t.kind, t.expires_at, t.member_id,
        t.member_access_version, m.display_name, m.role
 FROM signing_panel_tokens t LEFT JOIN signing_cloud_members m ON m.workspace_id = t.project
     AND m.id = t.member_id AND m.active AND m.access_version = t.member_access_version;
+
+CREATE TABLE IF NOT EXISTS signing_oidc_attempts (
+    state_sha text PRIMARY KEY,
+    browser_sha text NOT NULL,
+    provider_binding text NOT NULL,
+    nonce text NOT NULL,
+    verifier text NOT NULL,
+    previous_session_sha text,
+    expires_at timestamptz NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS signing_oidc_attempts_expiry ON signing_oidc_attempts (expires_at);
+CREATE INDEX IF NOT EXISTS signing_oidc_attempts_browser ON signing_oidc_attempts (browser_sha);

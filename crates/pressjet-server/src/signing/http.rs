@@ -8,6 +8,7 @@ mod cloud_templates;
 mod cloud_webhooks;
 mod cloud_workflows;
 mod envelopes;
+mod oidc;
 mod revisions;
 mod sessions;
 
@@ -532,6 +533,8 @@ pub(super) fn router(app: Arc<App>) -> Router {
         .route("/workspace/team", get(workspace_team))
         .route("/v1/signing/panel-links", post(sessions::issue))
         .route("/v1/signing/panel-links/inspect", post(sessions::inspect))
+        .route("/v1/signing/oidc/{provider}/start", get(oidc::start))
+        .route("/v1/signing/oidc/{provider}/callback", get(oidc::callback))
         .route(
             "/v1/signing/panel-session",
             get(sessions::current).post(sessions::open).delete(sessions::logout),
@@ -539,7 +542,7 @@ pub(super) fn router(app: Arc<App>) -> Router {
         .route_layer(limited);
     Router::new()
         .route("/cloud/v1/billing/stripe/webhook", post(cloud_billing::webhook))
-        .route("/", get(|| async { page(include_str!("ui/sender.html")) }))
+        .route("/", get(|State(app): State<Arc<App>>| async move { sender_page(&app) }))
         .route("/pressjet-icon.svg", get(|| async {
             asset(include_str!("ui/pressjet-icon.svg"), "image/svg+xml")
         }))
@@ -596,7 +599,7 @@ async fn workspace(State(app): State<Arc<App>>, headers: HeaderMap) -> Response 
 }
 
 async fn workspace_signing(State(app): State<Arc<App>>, headers: HeaderMap) -> Response {
-    workspace_page(&app, &headers, "/?next=signing", |_| page(include_str!("ui/sender.html"))).await
+    workspace_page(&app, &headers, "/?next=signing", |_| sender_page(&app)).await
 }
 
 async fn workspace_workflows(State(app): State<Arc<App>>, headers: HeaderMap) -> Response {
@@ -624,7 +627,15 @@ async fn workspace_organization(State(app): State<Arc<App>>, headers: HeaderMap)
 async fn workspace_team(State(app): State<Arc<App>>, headers: HeaderMap) -> Response {
     workspace_page(&app, &headers, "/?next=workspace", |actor| {
         if actor.team_admin() {
-            page(include_str!("ui/team.html"))
+            let choices: String = app
+                .oidc
+                .iter()
+                .filter(|(_, provider)| provider.workspace == actor.workspace.project)
+                .map(|(id, provider)| {
+                    format!("<option value=\"{id}\">{}</option>", html_text(&provider.label))
+                })
+                .collect();
+            Html(include_str!("ui/team.html").replace("{{oidc_choices}}", &choices)).into_response()
         } else {
             StatusCode::FORBIDDEN.into_response()
         }
@@ -649,6 +660,30 @@ async fn workspace_page(
 
 async fn signing_page() -> Response {
     page(include_str!("ui/sign.html"))
+}
+
+fn html_text(value: &str) -> String {
+    value.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;")
+}
+
+fn sender_page(app: &App) -> Response {
+    let links: String = app
+        .oidc
+        .iter()
+        .map(|(id, provider)| {
+            format!(
+                "<a class=\"button secondary\" href=\"{}\">Sign in with {}</a>",
+                oidc::path(id, "start"),
+                html_text(&provider.label),
+            )
+        })
+        .collect();
+    let options = if links.is_empty() {
+        String::new()
+    } else {
+        format!("<div class=\"actions\">{links}</div>")
+    };
+    Html(include_str!("ui/sender.html").replace("{{oidc_links}}", &options)).into_response()
 }
 
 fn page(html: &'static str) -> Response {

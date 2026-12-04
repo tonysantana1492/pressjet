@@ -53,6 +53,9 @@ const messages = {
   member_changed: "The member changed in another session. Refresh the page and try again.",
   invalid_member_external_id: "Enter an external account ID without spaces.",
   invalid_member_name: "Enter a display name of up to 120 characters.",
+  invalid_oidc_provider: "Choose a sign-in provider configured for this workspace.",
+  invalid_oidc_subject: "Enter the exact account subject from your sign-in provider.",
+  oidc_account_already_linked: "This sign-in account is linked to another member in the workspace.",
   distinct_recipients_required: "Enter a different email address for each signer.",
   incompatible_template: "Fix the signature fields in this template.",
 };
@@ -76,6 +79,10 @@ const signInProblems = {
     "Check that you copied the full PressJet API key for this project, or use a sign-in link."],
   signing_permission_required: ["This API key cannot open the signing panel.",
     "Ask your project admin for a signing link or an API key with access to signing."],
+  oidc_sign_in_failed: ["Single sign-on could not finish.", "Start a new sign-in from this browser tab."],
+  oidc_provider_unavailable: ["Your sign-in provider is unavailable.", "Try again in a moment."],
+  oidc_token_rejected: ["Your sign-in could not be verified.", "Try again or contact your workspace administrator."],
+  oidc_membership_required: ["This account cannot open the workspace.", "Ask your workspace administrator to link your sign-in account."],
 };
 function roleLabel(role, kind) {
   const labels = {approver: "Approver", witness: "Witness", reader: "Reader", cc: "Final copy"};
@@ -545,6 +552,21 @@ function team() {
   const editor = element("edit-member");
   const moreMembers = element("more-members");
   const moreEvents = element("more-team-events");
+  const newProvider = element("new-oidc-provider");
+  const editProvider = element("edit-oidc-provider");
+  const external = element("new-member-external");
+  const setSubject = (mode, linked) => {
+    element(`${mode}-oidc-subject-row`).hidden = !linked;
+    element(`${mode}-oidc-subject`).required = linked;
+  };
+  const refreshNewProvider = () => {
+    setSubject("new", Boolean(newProvider.value));
+    external.required = !newProvider.value;
+  };
+  const refreshEditProvider = () => setSubject("edit", Boolean(editProvider.value && editProvider.value !== "_"));
+  element("new-oidc-choice").hidden = newProvider.options.length < 2;
+  newProvider.addEventListener("change", refreshNewProvider);
+  editProvider.addEventListener("change", refreshEditProvider);
   const roles = {admin: "Administrator", sender: "Sender", viewer: "Viewer"};
   let selected;
   let memberCursor;
@@ -558,7 +580,7 @@ function team() {
     const name = document.createElement("b");
     name.textContent = member.displayName;
     const summary = document.createElement("span");
-    summary.textContent = `${roles[member.role]} · ${member.active ? "Active" : "Inactive"} · ${member.externalId}`;
+    summary.textContent = `${roles[member.role]} · ${member.active ? "Active" : "Inactive"} · ${member.externalId}${member.oidcLinked ? " · Single sign-on" : ""}`;
     details.append(name, summary);
     const edit = document.createElement("button");
     edit.type = "button";
@@ -571,6 +593,11 @@ function team() {
       element("edit-member-name").value = member.displayName;
       element("edit-member-role").value = member.role;
       element("edit-member-active").checked = member.active;
+      editProvider.value = "";
+      editProvider.options[1].hidden = !member.oidcLinked;
+      element("edit-oidc-choice").hidden = !member.oidcLinked && editProvider.options.length < 3;
+      element("edit-oidc-subject").value = "";
+      refreshEditProvider();
       editor.hidden = false;
       element("edit-member-name").focus();
     });
@@ -593,7 +620,7 @@ function team() {
       const row = document.createElement("li");
       row.className = "person";
       const when = new Date(event.occurredAt).toLocaleString();
-      row.textContent = `${when} · ${event.type === "created" ? "Added" : "Updated"} ${event.memberId} · ${roles[event.role]} · ${event.active ? "Active" : "Inactive"} · ${event.actor}`;
+      row.textContent = `${when} · ${event.type === "created" ? "Added" : "Updated"} ${event.memberId} · ${roles[event.role]} · ${event.active ? "Active" : "Inactive"} · ${event.actor}${event.oidcChanged ? " · Single sign-on updated" : ""}`;
       return row;
     });
     if (after) history.append(...rows);
@@ -613,23 +640,29 @@ function team() {
     if (element("team-audit").open) events().catch((error) => notice(error.message));
   });
   bind(element("create-member"), "submit", async () => {
-    await json(`${base}/members`, {method: "POST", body: JSON.stringify({
+    const values = {
       displayName: element("new-member-name").value,
-      externalId: element("new-member-external").value.trim(),
       role: element("new-member-role").value,
-    })});
+    };
+    if (external.value.trim()) values.externalId = external.value.trim();
+    if (newProvider.value) values.oidc = {provider: newProvider.value, subject: element("new-oidc-subject").value};
+    await json(`${base}/members`, {method: "POST", body: JSON.stringify(values)});
     element("create-member").reset();
+    refreshNewProvider();
     element("new-member").open = false;
     await refresh();
     notice("Team member added.");
   });
   bind(editor, "submit", async () => {
-    await json(`${base}/members/${encodeURIComponent(selected.id)}`, {method: "PUT", body: JSON.stringify({
+    const values = {
       version: selected.version,
       displayName: element("edit-member-name").value,
       role: element("edit-member-role").value,
       active: element("edit-member-active").checked,
-    })});
+    };
+    if (editProvider.value === "_") values.oidc = null;
+    else if (editProvider.value) values.oidc = {provider: editProvider.value, subject: element("edit-oidc-subject").value};
+    await json(`${base}/members/${encodeURIComponent(selected.id)}`, {method: "PUT", body: JSON.stringify(values)});
     editor.hidden = true;
     await refresh();
     notice("Permissions saved.");
@@ -1193,6 +1226,16 @@ function sender() {
     if (ticketFromHash(location.hash)) location.reload();
   });
   async function start() {
+    const query = new URLSearchParams(location.search);
+    const oidc = query.get("oidc");
+    if (oidc && oidc.startsWith("oidc_") && Object.hasOwn(signInProblems, oidc)) {
+      query.delete("oidc");
+      const search = query.toString();
+      history.replaceState(null, "", location.pathname + (search ? `?${search}` : ""));
+      showSignIn();
+      signInFeedback({code: oidc});
+      return;
+    }
     const ticket = ticketFromHash(location.hash);
     if (ticket) {
       history.replaceState(null, "", location.pathname + location.search);

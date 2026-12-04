@@ -1,0 +1,285 @@
+#!/usr/bin/env python3
+"""Verify PressJet's workspace OIDC flow with a local authorization server and signed ID tokens."""
+import argparse
+import base64
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing, contextmanager
+from hashlib import sha256
+import http.client
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import json
+import os
+from pathlib import Path
+import runpy
+import secrets
+import socket
+import subprocess
+import tempfile
+import threading
+import time
+from urllib.parse import parse_qs, urlencode, urlsplit
+
+TEAM = runpy.run_path(str(Path(__file__).with_name("check-cloud-team.py")))
+ROUTES = "/v1/signing/oidc"
+MEMBERS, SESSION, call, process = (TEAM[name] for name in ("MEMBERS", "SESSION", "call", "process"))
+IDP_SECRET = "local-client-fixture"
+
+
+def encoded(data):
+    return base64.urlsafe_b64encode(data).rstrip(b"=").decode()
+
+
+def signed_token(key, claims):
+    payload = ".".join(encoded(json.dumps(value).encode()) for value in (
+        {"alg": "RS256", "kid": "idp-test-key"}, claims,
+    )).encode()
+    signature = subprocess.check_output(
+        ["openssl", "dgst", "-sha256", "-sign", str(key)], input=payload,
+    )
+    return payload.decode() + "." + encoded(signature)
+
+
+class Provider(BaseHTTPRequestHandler):
+    def log_message(self, *_):
+        pass
+
+    def response(self, status, payload=None, **headers):
+        self.send_response(status)
+        for name, value in headers.items():
+            self.send_header(name, value)
+        if payload is not None:
+            self.send_header("Content-Type", "application/json")
+        self.end_headers()
+        if payload is not None:
+            self.wfile.write(json.dumps(payload).encode())
+
+    def do_GET(self):
+        url = urlsplit(self.path)
+        if url.path == "/keys":
+            return self.response(200, {"keys": [self.server.jwk]})
+        if url.path != "/authorize":
+            return self.response(404)
+        authorization = {name: value[0] for name, value in parse_qs(url.query).items()}
+        assert authorization["scope"] == "openid"
+        assert authorization["response_type"] == "code"
+        assert authorization["code_challenge_method"] == "S256"
+        code = secrets.token_urlsafe(32)
+        with self.server.lock:
+            self.server.codes[code] = authorization.copy() | self.server.scenario.copy()
+        query = urlencode({"code": code, "state": authorization["state"], "iss": self.server.origin})
+        self.response(303, Location=authorization["redirect_uri"] + "?" + query)
+
+    def do_POST(self):
+        if self.path != "/token":
+            return self.response(404)
+        form = parse_qs(self.rfile.read(int(self.headers["Content-Length"])).decode())
+        with self.server.lock:
+            authorization = self.server.codes.pop(form["code"][0], None)
+        if authorization is None:
+            return self.response(400)
+        client = authorization["client_id"]
+        if client == "first-client":
+            credentials = base64.b64encode(f"{client}:{IDP_SECRET}".encode()).decode()
+            assert self.headers["Authorization"] == "Basic " + credentials
+            assert "client_secret" not in form
+        else:
+            assert form["client_id"] == [client] and form["client_secret"] == [IDP_SECRET]
+            assert self.headers.get("Authorization") is None
+        assert form["grant_type"] == ["authorization_code"]
+        assert form["redirect_uri"] == [authorization["redirect_uri"]]
+        verifier = form["code_verifier"][0]
+        assert 43 <= len(verifier) <= 128
+        assert encoded(sha256(verifier.encode()).digest()) == authorization["code_challenge"]
+        access_token = "fixture-access-token"
+        now = int(time.time())
+        claims = {
+            "iss": self.server.origin, "aud": client, "sub": "workspace-user", "iat": now,
+            "exp": now + 300, "nonce": authorization["nonce"],
+            "at_hash": encoded(sha256(access_token.encode()).digest()[:16]),
+        } | {name: authorization[name] for name in ("sub", "iss", "aud", "nonce", "exp") if name in authorization}
+        key = authorization.get("signing_key", self.server.key)
+        self.response(200, {
+            "id_token": signed_token(key, claims), "access_token": access_token, "token_type": "Bearer",
+        })
+
+
+@contextmanager
+def provider(out):
+    key = out / "identity.key"
+    unused = out / "untrusted.key"
+    for path in (key, unused):
+        subprocess.run(
+            ["openssl", "genpkey", "-algorithm", "RSA", "-pkeyopt", "rsa_keygen_bits:2048", "-out", str(path)],
+            check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        )
+    modulus = subprocess.check_output(["openssl", "rsa", "-in", str(key), "-modulus", "-noout"]).decode()
+    jwk = {"kty": "RSA", "use": "sig", "alg": "RS256", "kid": "idp-test-key",
+           "n": encoded(bytes.fromhex(modulus.strip().split("=")[1])), "e": "AQAB"}
+    with ThreadingHTTPServer(("127.0.0.1", 0), Provider) as server:
+        server.origin = f"http://127.0.0.1:{server.server_port}"
+        server.scenario, server.codes = {}, {}
+        server.lock = threading.Lock()
+        server.key, server.unused_key, server.jwk = key, unused, jwk
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            yield server
+        finally:
+            server.shutdown()
+            thread.join()
+
+
+def configuration(out, idp, database, host="127.0.0.1"):
+    with socket.socket() as port:
+        port.bind(("127.0.0.1", 0))
+        port_number = port.getsockname()[1]
+    env, owner, other, _, grants = TEAM["fixture"](out, database)
+    settings = out / "oidc.json"
+    definitions = {
+        workspace: {
+            "label": label, "projectKeyId": workspace, "issuer": idp.origin,
+            "authorizationEndpoint": idp.origin + "/authorize",
+            "tokenEndpoint": idp.origin + "/token", "jwksUri": idp.origin + "/keys",
+            "clientId": workspace + "-client", "clientSecret": IDP_SECRET, "tokenAuth": method,
+        }
+        for workspace, label, method in (
+            ("first", "First Workspace", "client_secret_basic"),
+            ("second", "Second Workspace", "client_secret_post"),
+        )
+    }
+    settings.write_text(json.dumps(definitions))
+    env.update(PRESSJET_SIGNING_OIDC_FILE=str(settings), PRESSJET_PORT=str(port_number),
+               PRESSJET_SIGNING_PANEL_ORIGIN=f"http://{host}:{port_number}")
+    return env, owner, other, grants
+
+
+def get(url, cookie=None):
+    target = urlsplit(url)
+    with_http = http.client.HTTPConnection(target.hostname, target.port, timeout=8)
+    try:
+        path = target.path + ("?" + target.query if target.query else "")
+        with_http.request("GET", path, headers={"Cookie": cookie} if cookie else {})
+        response = with_http.getresponse()
+        response.read()
+        return response.status, response.getheader("Location"), response.headers.get_all("Set-Cookie") or []
+    finally:
+        with_http.close()
+
+
+def begin(url, workspace="first"):
+    base = f"http://{url[0]}:{url[1]}"
+    status, authorization, cookies = get(f"{base}{ROUTES}/{workspace}/start")
+    assert status == 303 and "HttpOnly; SameSite=Lax" in cookies[0] and "Max-Age=300" in cookies[0]
+    status, callback, _ = get(authorization)
+    assert status == 303
+    return callback, cookies[0].split(";", 1)[0]
+
+
+def finish(callback, browser, error=None):
+    status, destination, cookies = get(callback, browser)
+    assert status == 303
+    if error:
+        assert destination == "/?oidc=" + error and not cookies, (destination, cookies)
+        return None
+    assert destination == "/?next=workspace", destination
+    assert "HttpOnly; SameSite=Strict" in cookies[0]
+    cookie = cookies[0].split(";", 1)[0]
+    assert cookies[1].startswith("pressjet-oidc=;") and "Max-Age=0" in cookies[1]
+    return {"Cookie": cookie}
+
+
+def run(binary, database, out):
+    account = {"provider": "first", "subject": "workspace-user"}
+    with provider(out) as idp:
+        env, owner, other, grants = configuration(out, idp, database)
+        with process(binary, "serve", env, out) as url:
+            member = TEAM["add"](url, owner, "existing:staff", "Current member", "sender")
+            pre_oidc = TEAM["redeem"](url, TEAM["ticket"](url, owner, member), "sender")
+            finish(*begin(url), "oidc_membership_required")
+            call(url, other, "POST", MEMBERS, {
+                "displayName": "Wrong workspace", "role": "viewer", "oidc": account,
+            }, expected=400)
+            linked = TEAM["change"](url, owner, member, oidc=account)
+            assert linked["id"] == member["id"] and linked["externalId"] == member["externalId"] and linked["oidcLinked"]
+            call(url, "", "GET", SESSION, expected=401, headers=pre_oidc)
+            call(url, owner, "POST", MEMBERS, {
+                "displayName": "Duplicate", "role": "viewer", "externalId": "different", "oidc": account,
+            }, expected=409)
+            event = call(url, owner, "GET", TEAM["TEAM"] + "/events")["events"][-1]
+            assert event["oidcChanged"] and event["memberId"] == member["id"]
+            second = call(url, other, "POST", MEMBERS, {
+                "displayName": "Other workspace", "role": "viewer",
+                "oidc": account | {"provider": "second"},
+            }, expected=201)
+            assert second["oidcLinked"]
+
+            callback, browser = begin(url)
+            finish(callback, None, "oidc_sign_in_failed")
+            finish(callback.replace("/first/callback", "/second/callback"), browser, "oidc_sign_in_failed")
+            headers = finish(callback, browser)
+            profile = call(url, "", "GET", SESSION, headers=headers)
+            assert profile["member"]["id"] == member["id"] and profile["member"]["role"] == "sender"
+            finish(callback, browser, "oidc_sign_in_failed")
+            second_headers = finish(*begin(url, "second"))
+            second_profile = call(url, "", "GET", SESSION, headers=second_headers)
+            assert second_profile["project"] == grants["second"]["project"]
+            call(url, "", "GET", "/cloud/v1/templates", expected=403, headers=second_headers)
+
+            for scenario in (
+                {"iss": "https://other.example.test"}, {"aud": "another-client"},
+                {"aud": ["first-client", "untrusted-audience"]}, {"nonce": "wrong-nonce"},
+                {"exp": int(time.time()) - 120}, {"signing_key": idp.unused_key},
+            ):
+                idp.scenario = scenario
+                finish(*begin(url), "oidc_token_rejected")
+            idp.scenario = {}
+            callback, browser = begin(url)
+            with ThreadPoolExecutor(max_workers=2) as executor:
+                results = list(executor.map(lambda _: get(callback, browser), range(2)))
+            assert sorted(result[1] for result in results) == ["/?next=workspace", "/?oidc=oidc_sign_in_failed"]
+
+            renamed = TEAM["change"](url, owner, linked, displayName="Still linked")
+            assert renamed["oidcLinked"]
+            assert call(url, "", "GET", SESSION, headers=headers)["member"]["displayName"] == "Still linked"
+            cloud = TEAM["CLOUD"]
+            template = call(url, owner, "GET", "/cloud/v1/templates")[0]
+            revision = cloud["send"](url, owner, "/cloud/v1/documents:render", {
+                "templateId": template["id"], "templateSha256": template["sha256"],
+                "data": {"clausulas": "Session revocation test agreement."},
+            }, "oidc-test-document")
+            envelope = cloud["send"](url, owner, TEAM["ENVELOPES"], {
+                "documents": [cloud["reference"](revision)],
+                "recipients": [
+                    {"role": "cliente", "kind": "signer", "stage": 1, "email": "client@example.test"},
+                    {"role": "empresa", "kind": "signer", "stage": 2, "email": "company@example.test"},
+                ],
+            }, "oidc-test-envelope")
+            with closing(http.client.HTTPConnection(*url, timeout=8)) as connection:
+                connection.request("GET", f"{TEAM['ENVELOPES']}/{envelope['envelopeId']}/events/stream"
+                                   "?after=9223372036854775807", headers=headers)
+                stream = connection.getresponse()
+                assert stream.status == 200 and stream.getheader("Content-Type") == "text/event-stream"
+                unlinked = TEAM["change"](url, owner, renamed, oidc=None)
+                assert stream.read() == b""
+            assert not unlinked["oidcLinked"]
+            call(url, "", "GET", SESSION, expected=401, headers=headers)
+            finish(*begin(url), "oidc_membership_required")
+            pending = begin(url, "second")
+
+        with process(binary, "serve", env, out) as url:
+            assert call(url, "", "GET", SESSION, headers=second_headers)["member"]["id"] == second["id"]
+            assert finish(*pending)
+
+        without_provider = env.copy()
+        without_provider.pop("PRESSJET_SIGNING_OIDC_FILE")
+        with process(binary, "serve", without_provider, out) as url:
+            call(url, "", "GET", SESSION, expected=401, headers=second_headers)
+    print("Verified OIDC code flow with PKCE, ID token validation, workspace roles, linking and session revocation.")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--binary", type=Path, required=True)
+    args = parser.parse_args()
+    with tempfile.TemporaryDirectory(prefix="pressjet-oidc-") as scratch:
+        run(args.binary.resolve(), os.environ["PRESSJET_SIGNING_DATABASE_URL"], Path(scratch))

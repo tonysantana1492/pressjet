@@ -4,6 +4,7 @@ mod billing;
 mod database;
 mod http;
 mod mail;
+mod oidc;
 mod otp;
 mod webhooks;
 
@@ -102,6 +103,7 @@ struct App {
     request_limit: RateLimit,
     limiter: Limiter,
     billing: billing::Billing,
+    oidc: oidc::Providers,
 }
 
 /// Header on which the reverse proxy proves it is the source of `X-Real-IP`.
@@ -369,6 +371,7 @@ pub fn command(mode: &str) -> Result<(), String> {
             .map_err(|error| error.to_string())?;
         let bound = listener.local_addr().map_err(|error| error.to_string())?;
         let (panel_origin, allow_panel_preview) = panel_origin(bound.port())?;
+        let oidc = oidc::read(&panel_origin, &keys, &projects)?;
         let app = Arc::new(App {
             db,
             keys,
@@ -385,6 +388,7 @@ pub fn command(mode: &str) -> Result<(), String> {
             request_limit,
             limiter: Limiter::default(),
             billing,
+            oidc,
         });
         eprintln!("PressJet signing listening on {bound}");
         if trusted_proxy.is_none() {

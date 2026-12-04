@@ -31,6 +31,8 @@
 <label>Display name <input id="edit-member-name" maxlength="120" required></label>
 <label>Role <select id="edit-member-role"><option value="viewer">Viewer</option><option value="sender">Sender</option><option value="admin">Administrator</option></select></label>
 <label class="check"><input id="edit-member-active" type="checkbox"> Active member</label>
+<label id="edit-oidc-choice" hidden>Single sign-on <select id="edit-oidc-provider"><option value="">Keep current setting</option><option value="_">Remove linked account</option>{{oidc_choices}}</select></label>
+<label id="edit-oidc-subject-row" hidden>Account subject <input id="edit-oidc-subject" maxlength="255" autocomplete="off"></label>
 <div class="actions"><button type="button" class="secondary" id="close-member-editor">Cancel</button><button>Save permissions</button></div>
 </form>
 <details class="more" id="new-member">
@@ -39,6 +41,8 @@
 <label>Display name <input id="new-member-name" maxlength="120" required></label>
 <label>External account ID <input id="new-member-external" maxlength="255" required autocomplete="off"></label>
 <label>Role <select id="new-member-role"><option value="viewer">Viewer</option><option value="sender">Sender</option><option value="admin">Administrator</option></select></label>
+<label id="new-oidc-choice" hidden>Single sign-on <select id="new-oidc-provider"><option value="">Use an external account ID</option>{{oidc_choices}}</select></label>
+<label id="new-oidc-subject-row" hidden>Account subject <input id="new-oidc-subject" maxlength="255" autocomplete="off"></label>
 <button>Add member</button>
 </form>
 </details>

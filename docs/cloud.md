@@ -296,6 +296,53 @@ The team API lists and creates members at `/cloud/v1/team/members`. Update a mem
 with `PUT /cloud/v1/team/members/{id}` and their current `version`. Read changes to
 roles and activation at `/cloud/v1/team/events` with the returned pagination cursor.
 
+### Workspace single sign-on
+
+To enable OpenID Connect, set `PRESSJET_SIGNING_PANEL_ORIGIN` to the panel's public HTTPS
+origin and point `PRESSJET_SIGNING_OIDC_FILE` at a JSON file readable only by the signing
+service. The JSON keys identify provider connections, and their labels appear on the
+sign-in page. A connection uses the workspace of its `projectKeyId`, which must name an
+enabled secret key with team administration.
+
+```json
+{
+  "acme": {
+    "label": "Acme Workspace",
+    "projectKeyId": "acme-team",
+    "issuer": "https://id.example.test/realms/acme",
+    "authorizationEndpoint": "https://id.example.test/realms/acme/protocol/openid-connect/auth",
+    "tokenEndpoint": "https://id.example.test/realms/acme/protocol/openid-connect/token",
+    "jwksUri": "https://id.example.test/realms/acme/protocol/openid-connect/certs",
+    "clientId": "pressjet-panel",
+    "clientSecret": "replace-with-the-provider-client-secret",
+    "tokenAuth": "client_secret_basic"
+  }
+}
+```
+
+Copy the issuer and endpoints from the provider's discovery document. Register a
+confidential client for the authorization code flow with PKCE S256, RS256 ID tokens and
+the `openid` scope. Register `https://sign.example.test/v1/signing/oidc/acme/callback`
+using your panel origin and connection ID. The service also accepts `client_secret_post`
+as `tokenAuth`. Loopback HTTP endpoints are available when the panel also runs on loopback.
+Configure your proxy to omit callback query strings from access logs.
+[OpenID Connect Core](https://openid.net/specs/openid-connect-core-1_0.html) ·
+[PKCE](https://www.rfc-editor.org/rfc/rfc7636.html)
+
+In **Manage team**, add or edit a member, choose the provider, and enter the account's
+exact `sub` claim for this client. The service matches issuer, client and subject within
+that workspace. It uses the existing team's roles without auto-enrolling accounts.
+Changing or removing a member's connection invalidates their current panel credentials.
+Existing drafts and agreement access stay with the same member record. Signing out ends
+the PressJet session. The identity provider controls its own session.
+
+The team API accepts `"oidc": {"provider": "acme", "subject": "provider-subject"}` on
+creation or update. Use `"oidc": null` on update to unlink an account, or omit it to keep
+the current connection. `externalId` may be omitted when creating a member with OIDC.
+`oidcLinked` reports whether a member is linked, and `oidcChanged` identifies changes in
+the audit feed. Removing the connection from the service configuration invalidates its
+outstanding authorization attempts and OIDC sessions after restart.
+
 ## Organization administration and subscription billing
 
 Set `organization` on the signing grants for workspaces that belong together. An existing

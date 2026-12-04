@@ -6,7 +6,7 @@ use axum::http::{HeaderMap, StatusCode};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use super::super::{App, new_id};
+use super::super::{App, new_id, oidc};
 use super::{Actor, Failure, Result, actor, read_body};
 
 #[derive(Clone, Copy, Deserialize, PartialEq, Eq, Serialize)]
@@ -56,6 +56,7 @@ fn member(row: &tokio_postgres::Row) -> Value {
         "id": row.get::<_, &str>(0), "externalId": row.get::<_, &str>(1),
         "displayName": row.get::<_, &str>(2), "role": row.get::<_, &str>(3),
         "active": row.get::<_, bool>(4), "version": row.get::<_, i64>(5),
+        "oidcLinked": row.get::<_, bool>(6),
     })
 }
 
@@ -80,7 +81,7 @@ pub async fn list(
         .get()
         .await?
         .query(
-            "SELECT id, external_id, display_name, role, active, version
+            "SELECT id, external_id, display_name, role, active, version, oidc_identity IS NOT NULL
          FROM signing_cloud_members WHERE workspace_id = $1 AND ($2::text IS NULL OR id > $2)
            AND ($3::text IS NULL OR external_id = $3)
          ORDER BY id LIMIT 101",
@@ -95,9 +96,39 @@ pub async fn list(
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Create {
-    external_id: String,
+    external_id: Option<String>,
     display_name: String,
     role: Role,
+    oidc: Option<OidcAccount>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct OidcAccount {
+    provider: String,
+    subject: String,
+}
+
+fn oidc_identity(app: &App, workspace: &str, account: OidcAccount) -> Result<String> {
+    let provider = app
+        .oidc
+        .get(&account.provider)
+        .filter(|provider| provider.workspace == workspace)
+        .ok_or_else(|| Failure::bad("invalid_oidc_provider"))?;
+    if !oidc::valid_subject(&account.subject) {
+        return Err(Failure::bad("invalid_oidc_subject"));
+    }
+    Ok(provider.external_id(&account.subject))
+}
+
+fn member_write_error(error: tokio_postgres::Error) -> Failure {
+    match error.as_db_error().and_then(|error| error.constraint()) {
+        Some("signing_cloud_member_oidc_scope") => Failure::conflict("oidc_account_already_linked"),
+        Some("signing_cloud_members_workspace_id_external_id_key") => {
+            Failure::conflict("member_already_exists")
+        }
+        _ => error.into(),
+    }
 }
 
 fn display_name(value: &str) -> Result<&str> {
@@ -117,6 +148,7 @@ async fn record(
     actor: &Actor<'_>,
     row: &tokio_postgres::Row,
     kind: &str,
+    oidc_changed: bool,
 ) -> Result<()> {
     let principal = if let Some(id) = actor.owner() {
         format!("member:{id}")
@@ -124,10 +156,10 @@ async fn record(
         format!("key:{}", actor.key_id)
     };
     tx.execute(
-        "INSERT INTO signing_cloud_member_events (workspace_id, member_id, actor, kind, role, active)
-         VALUES ($1,$2,$3,$4,$5,$6)",
+        "INSERT INTO signing_cloud_member_events (workspace_id, member_id, actor, kind, role, active, oidc_changed)
+         VALUES ($1,$2,$3,$4,$5,$6,$7)",
         &[&actor.workspace.project, &row.get::<_, &str>(0), &principal, &kind,
-          &row.get::<_, &str>(3), &row.get::<_, bool>(4)],
+          &row.get::<_, &str>(3), &row.get::<_, bool>(4), &oidc_changed],
     ).await?;
     Ok(())
 }
@@ -139,22 +171,26 @@ pub async fn create(
     let actor = admin(&app, request.headers()).await?;
     let (_, input): (_, Create) = read_body(&app, request).await?;
     let name = display_name(&input.display_name)?;
-    if !valid_external_id(&input.external_id) {
-        return Err(Failure::bad("invalid_member_external_id"));
-    }
+    let project = &actor.workspace.project;
+    let binding = input.oidc.map(|account| oidc_identity(&app, project, account)).transpose()?;
+    let external_id = input
+        .external_id
+        .as_deref()
+        .or(binding.as_deref())
+        .filter(|id| valid_external_id(id))
+        .ok_or_else(|| Failure::bad("invalid_member_external_id"))?;
     let id = new_id()?;
     let mut db = app.db.get().await?;
     let tx = db.transaction().await?;
     let row = tx
-        .query_opt(
-            "INSERT INTO signing_cloud_members (workspace_id, id, external_id, display_name, role)
-         VALUES ($1,$2,$3,$4,$5) ON CONFLICT (workspace_id, external_id) DO NOTHING
-         RETURNING id, external_id, display_name, role, active, version",
-            &[&actor.workspace.project, &id, &input.external_id, &name, &input.role.as_str()],
+        .query_one(
+            "INSERT INTO signing_cloud_members (workspace_id, id, external_id, display_name, role, oidc_identity)
+         VALUES ($1,$2,$3,$4,$5,$6)
+         RETURNING id, external_id, display_name, role, active, version, oidc_identity IS NOT NULL",
+            &[project, &id, &external_id, &name, &input.role.as_str(), &binding],
         )
-        .await?
-        .ok_or_else(|| Failure::conflict("member_already_exists"))?;
-    record(&tx, &actor, &row, "created").await?;
+        .await.map_err(member_write_error)?;
+    record(&tx, &actor, &row, "created", binding.is_some()).await?;
     tx.commit().await?;
     Ok((StatusCode::CREATED, Json(member(&row))))
 }
@@ -166,6 +202,14 @@ struct Edit {
     display_name: String,
     role: Role,
     active: bool,
+    #[serde(default, deserialize_with = "read_oidc_edit")]
+    oidc: Option<Option<OidcAccount>>,
+}
+
+fn read_oidc_edit<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> std::result::Result<Option<Option<OidcAccount>>, D::Error> {
+    Option::deserialize(deserializer).map(Some)
 }
 
 pub async fn edit(
@@ -179,23 +223,30 @@ pub async fn edit(
     let mut db = app.db.get().await?;
     let tx = db.transaction().await?;
     let previous = tx.query_opt(
-        "SELECT version FROM signing_cloud_members WHERE workspace_id = $1 AND id = $2 FOR UPDATE",
+        "SELECT version, oidc_identity FROM signing_cloud_members WHERE workspace_id = $1 AND id = $2 FOR UPDATE",
         &[&actor.workspace.project, &id],
     ).await?.ok_or_else(Failure::missing)?;
     if previous.get::<_, i64>(0) != input.version {
         return Err(Failure::conflict("member_changed"));
     }
+    let old_binding: Option<&str> = previous.get(1);
+    let binding: Option<String> = match input.oidc {
+        Some(account) => account
+            .map(|account| oidc_identity(&app, &actor.workspace.project, account))
+            .transpose()?,
+        None => old_binding.map(str::to_owned),
+    };
     let row = tx
         .query_one(
             "UPDATE signing_cloud_members
-         SET display_name = $3, role = $4, active = $5, version = version + 1,
-             access_version = access_version + (role <> $4 OR active <> $5)::int
+         SET display_name = $3, role = $4, active = $5, oidc_identity = $6, version = version + 1,
+             access_version = access_version + (role <> $4 OR active <> $5 OR oidc_identity IS DISTINCT FROM $6)::int
          WHERE workspace_id = $1 AND id = $2
-         RETURNING id, external_id, display_name, role, active, version",
-            &[&actor.workspace.project, &id, &name, &input.role.as_str(), &input.active],
+         RETURNING id, external_id, display_name, role, active, version, oidc_identity IS NOT NULL",
+            &[&actor.workspace.project, &id, &name, &input.role.as_str(), &input.active, &binding],
         )
-        .await?;
-    record(&tx, &actor, &row, "updated").await?;
+        .await.map_err(member_write_error)?;
+    record(&tx, &actor, &row, "updated", binding.as_deref() != old_binding).await?;
     tx.commit().await?;
     Ok(Json(member(&row)))
 }
@@ -221,7 +272,7 @@ pub async fn events(
         .await?
         .query(
             "SELECT cursor, member_id, actor, kind, role, active,
-                to_char(occurred_at AT TIME ZONE 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"')
+                to_char(occurred_at AT TIME ZONE 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"'), oidc_changed
          FROM signing_cloud_member_events WHERE workspace_id = $1 AND cursor > $2
          ORDER BY cursor LIMIT 101",
             &[&actor.workspace.project, &after],
@@ -237,6 +288,7 @@ pub async fn events(
                 "actor": row.get::<_, &str>(2), "type": row.get::<_, &str>(3),
                 "role": row.get::<_, &str>(4), "active": row.get::<_, bool>(5),
                 "occurredAt": row.get::<_, &str>(6),
+                "oidcChanged": row.get::<_, bool>(7),
             })
         })
         .collect();

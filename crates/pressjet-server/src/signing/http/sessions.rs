@@ -16,7 +16,7 @@ use super::cloud_team::{Member, Role};
 use super::{Actor, Failure, Result, bearer, grant, read_body};
 
 const TICKET_SECONDS: i32 = 300;
-const SESSION_SECONDS: i32 = 8 * 3600;
+pub(super) const SESSION_SECONDS: i32 = 8 * 3600;
 const LOGIN_NEEDED: &str = "panel_session_required";
 
 fn unauthorized(code: &'static str) -> Failure {
@@ -29,7 +29,7 @@ pub(super) fn service_key(app: &App, headers: &HeaderMap) -> Result<Arc<Key>> {
     Ok(key)
 }
 
-fn token_is_well_formed(token: &str) -> bool {
+pub(super) fn token_is_well_formed(token: &str) -> bool {
     token.len() == 32
         && token.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_')
 }
@@ -38,19 +38,23 @@ fn cookie_name(secure: bool) -> &'static str {
     if secure { "__Host-pressjet-panel" } else { "pressjet-panel" }
 }
 
-fn cookie_token(headers: &HeaderMap, secure: bool) -> Option<&str> {
+pub(super) fn named_cookie<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
     headers
         .get_all(header::COOKIE)
         .iter()
         .filter_map(|value| value.to_str().ok())
         .flat_map(|value| value.split(';'))
         .filter_map(|part| part.trim().split_once('='))
-        .find_map(|(name, token)| {
-            (name == cookie_name(secure) && token_is_well_formed(token)).then_some(token)
+        .find_map(|(cookie, token)| {
+            (cookie == name && token_is_well_formed(token)).then_some(token)
         })
 }
 
-fn cookie(secure: bool, token: &str, seconds: i32) -> HeaderValue {
+pub(super) fn cookie_token(headers: &HeaderMap, secure: bool) -> Option<&str> {
+    named_cookie(headers, cookie_name(secure))
+}
+
+pub(super) fn cookie(secure: bool, token: &str, seconds: i32) -> HeaderValue {
     let transport = if secure { "; Secure" } else { "" };
     HeaderValue::from_str(&format!(
         "{}={token}; Path=/; HttpOnly; SameSite=Strict; Max-Age={seconds}{transport}",
@@ -86,7 +90,16 @@ pub(super) fn require_panel_origin(app: &App, headers: &HeaderMap) -> Result<boo
 fn stored_actor<'a>(app: &'a App, row: &tokio_postgres::Row) -> Result<(Actor<'a>, Digest32)> {
     let bytes: &[u8] = row.get(0);
     let digest = bytes.try_into().map_err(|_| Failure::internal())?;
-    let key = app.keys.find_digest(&digest).ok_or_else(|| unauthorized(LOGIN_NEEDED))?;
+    let key_digest = if let Some(binding) = row.get::<_, Option<&str>>(6) {
+        app.oidc
+            .values()
+            .find(|provider| provider.binding == binding && provider.session_key() == digest)
+            .ok_or_else(|| unauthorized(LOGIN_NEEDED))?
+            .key
+    } else {
+        digest
+    };
+    let key = app.keys.find_digest(&key_digest).ok_or_else(|| unauthorized(LOGIN_NEEDED))?;
     let workspace = grant(app, key)?;
     if workspace.project != row.get::<_, &str>(1) {
         return Err(unauthorized(LOGIN_NEEDED));
@@ -139,9 +152,9 @@ pub(super) async fn current_actor<'a>(app: &'a App, headers: &HeaderMap) -> Resu
         .get()
         .await?
         .query_opt(
-            "SELECT key_digest, project, member_id, member_access_version, display_name, role
-         FROM signing_panel_grants
-         WHERE token_sha = $1 AND kind = 'session' AND expires_at > clock_timestamp()",
+            "SELECT g.key_digest, g.project, g.member_id, g.member_access_version, g.display_name, g.role, t.oidc_binding
+         FROM signing_panel_grants g JOIN signing_panel_tokens t USING (token_sha)
+         WHERE g.token_sha = $1 AND g.kind = 'session' AND g.expires_at > clock_timestamp()",
             &[&digest(token.as_bytes())],
         )
         .await?
@@ -220,7 +233,7 @@ pub(super) async fn inspect(State(app): State<Arc<App>>, request: Request) -> Re
         .get()
         .await?
         .query_opt(
-            "SELECT key_digest, project, member_id, member_access_version, display_name, role FROM signing_panel_grants
+            "SELECT key_digest, project, member_id, member_access_version, display_name, role, NULL::text FROM signing_panel_grants
          WHERE token_sha = $1 AND kind = 'ticket' AND expires_at > clock_timestamp()",
             &[&ticket],
         )
@@ -265,9 +278,9 @@ pub(super) async fn open(State(app): State<Arc<App>>, request: Request) -> Resul
                 "WITH ticket AS (
                  DELETE FROM signing_panel_tokens WHERE token_sha = $1 AND kind = 'ticket'
                    AND expires_at > clock_timestamp()
-                 RETURNING key_digest, project, member_id, member_access_version
+                 RETURNING key_digest, project, member_id, member_access_version, oidc_binding
              )
-             SELECT t.key_digest, t.project, t.member_id, t.member_access_version, m.display_name, m.role
+             SELECT t.key_digest, t.project, t.member_id, t.member_access_version, m.display_name, m.role, t.oidc_binding
              FROM ticket t LEFT JOIN signing_cloud_members m ON m.workspace_id = t.project
                AND m.id = t.member_id AND m.active AND m.access_version = t.member_access_version",
                 &[&ticket],

@@ -477,11 +477,15 @@ paths:
             schema:
               type: object
               additionalProperties: false
-              required: [externalId, displayName, role]
+              required: [displayName, role]
+              anyOf:
+                - required: [externalId]
+                - required: [oidc]
               properties:
                 externalId: {type: string, minLength: 1, maxLength: 255, pattern: '^[!-~]+$'}
                 displayName: {type: string, minLength: 1, maxLength: 120}
                 role: {$ref: "#/components/schemas/TeamRole"}
+                oidc: {$ref: "#/components/schemas/OidcAccount"}
       responses:
         "201":
           description: Active member
@@ -494,7 +498,7 @@ paths:
     parameters:
       - $ref: "#/components/parameters/Id"
     put:
-      summary: Update a member's name and permissions with a version check
+      summary: Update a member's name, permissions and sign-in connection with a version check
       requestBody:
         required: true
         content:
@@ -508,6 +512,11 @@ paths:
                 displayName: {type: string, minLength: 1, maxLength: 120}
                 role: {$ref: "#/components/schemas/TeamRole"}
                 active: {type: boolean}
+                oidc:
+                  description: Link an account, pass null to unlink or omit to preserve the current link.
+                  oneOf:
+                    - $ref: "#/components/schemas/OidcAccount"
+                    - type: "null"
       responses:
         "200":
           description: Updated member
@@ -516,7 +525,7 @@ paths:
               schema: {$ref: "#/components/schemas/TeamMember"}
         "403": {description: Team administrator required}
         "404": {description: Member unavailable in this workspace}
-        "409": {description: Member version changed}
+        "409": {description: Member version changed or the OIDC account is already linked}
   /team/members/{id}/panel-links:
     parameters:
       - $ref: "#/components/parameters/Id"
@@ -557,7 +566,7 @@ paths:
                     maxItems: 100
                     items:
                       type: object
-                      required: [cursor, memberId, actor, type, role, active, occurredAt]
+                      required: [cursor, memberId, actor, type, role, active, occurredAt, oidcChanged]
                       properties:
                         cursor: {type: integer, minimum: 1}
                         memberId: {type: string}
@@ -566,6 +575,7 @@ paths:
                         role: {$ref: "#/components/schemas/TeamRole"}
                         active: {type: boolean}
                         occurredAt: {type: string, format: date-time}
+                        oidcChanged: {type: boolean}
         "403": {description: Team administrator required}
   /organization:
     get:
@@ -791,9 +801,16 @@ components:
           schema: {$ref: "#/components/schemas/EnvelopeInput"}
   schemas:
     TeamRole: {type: string, enum: [admin, sender, viewer]}
+    OidcAccount:
+      type: object
+      additionalProperties: false
+      required: [provider, subject]
+      properties:
+        provider: {type: string, minLength: 1, maxLength: 64, pattern: '^[a-z0-9-]+$'}
+        subject: {type: string, minLength: 1, maxLength: 255, pattern: '^[!-~]+$'}
     TeamMember:
       type: object
-      required: [id, externalId, displayName, role, active, version]
+      required: [id, externalId, displayName, role, active, version, oidcLinked]
       properties:
         id: {type: string}
         externalId: {type: string}
@@ -801,6 +818,7 @@ components:
         role: {$ref: "#/components/schemas/TeamRole"}
         active: {type: boolean}
         version: {type: integer, minimum: 1}
+        oidcLinked: {type: boolean}
     TemplateVersion:
       type: object
       additionalProperties: false

@@ -410,6 +410,7 @@ jobs:
           python3 scripts/check-cloud-roles.py --binary ./pressjet
           python3 scripts/check-cloud-reminders.py --binary ./pressjet
           python3 scripts/check-cloud-team.py --binary ./pressjet
+          python3 scripts/check-cloud-oidc.py --binary ./pressjet
 
   factur-x:
     name: Factur-X PDF and XML validation
