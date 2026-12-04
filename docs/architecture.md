@@ -32,7 +32,8 @@ headers when an allowed origin asked, and rate-limit headers when the key has a 
 `src/pool.rs` runs jobs. Each worker is the same binary in `worker` mode, started without the
 server's environment and with `RLIMIT_DATA` set. A job frame (`protocol.rs`) carries the operation,
 limits, the key's cache scope (the worker's cached request fonts and decoded images are kept apart
-per API key), body and, for sign jobs only, the signing identity; a result frame carries a status byte and
+per API key; the embedded and installed faces are deployment data, parsed once per worker and shared
+by every key), body and, for sign jobs only, the signing identity; a result frame carries a status byte and
 the output or the refusal. A job past its deadline has its process killed and replaced, so a
 document that loops or exhausts memory can only end its own worker. Results are cached by
 `(credential digest, operation, body)` with a byte bound and a time to live, and identical requests in flight

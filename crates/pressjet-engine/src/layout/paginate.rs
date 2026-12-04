@@ -815,8 +815,18 @@ mod tests {
             ));
 
             for line in node.lines.iter() {
+                // The glyphs the line draws, with their placement, as the PDF writer reads them.
+                let drawn = node.text.as_ref().map(|text| {
+                    let (glyphs, _, range) = line.content(text.shaped());
+
+                    glyphs[range]
+                        .iter()
+                        .map(|glyph| (glyph.id, glyph.advance, glyph.x_offset, glyph.y_offset))
+                        .collect::<Vec<_>>()
+                });
+
                 out.push(format!(
-                    "  line {} {} {} {} {:?} {} {} {} {}",
+                    "  line {} {} {} {} {:?} {} {} {} {} {:?}",
                     line.x,
                     line.y,
                     line.width,
@@ -825,7 +835,8 @@ mod tests {
                     line.ascent,
                     line.space_stretch,
                     line.broken_word,
-                    line.hyphen
+                    line.hyphen,
+                    drawn
                 ));
             }
 
@@ -1676,6 +1687,27 @@ mod tests {
                 vec![numbered_footer(
                     absolute(json!({ "left": 32, "right": 32, "textAlign": "right" })),
                     "\u{5e2}\u{5de}\u{5d5}\u{5d3} {pageNumber} \u{5de}\u{5ea}\u{5d5}\u{5da} {totalPages}",
+                )],
+            ),
+            (
+                "set width, centred by alignSelf",
+                vec![numbered_footer(
+                    absolute(json!({ "width": 90, "alignSelf": "center", "textAlign": "center" })),
+                    page_of,
+                )],
+            ),
+            (
+                "set width, alignSelf baseline",
+                vec![numbered_footer(
+                    absolute(json!({ "width": 90, "alignSelf": "baseline" })),
+                    page_of,
+                )],
+            ),
+            (
+                "narrow, centred by alignSelf",
+                vec![numbered_footer(
+                    absolute(json!({ "width": 43, "alignSelf": "center" })),
+                    page_of,
                 )],
             ),
             (

@@ -209,6 +209,9 @@ fn render_template(body: &[u8], limits: &Limits) -> Result<Vec<u8>, Error> {
 mod tests {
     use serde_json::{Value, json};
 
+    use base64::Engine;
+    use base64::engine::general_purpose::STANDARD;
+
     use super::{generate_request, run};
     use crate::limits::Limits;
     use crate::operation::Operation;
@@ -248,6 +251,61 @@ mod tests {
         assert_eq!(
             run(Operation::Generate, missing.as_bytes(), &LIMITS, None).map_err(|e| e.to_string()),
             generate_request(&json!({ "version": 1 }), &LIMITS).map_err(|e| e.to_string())
+        );
+    }
+
+    fn invoice() -> Value {
+        let table = json!({ "type": "table", "properties": {
+            "columns": ["Item", { "header": "Total", "align": "right" }],
+            "rows": [["Freight", 12.5], ["Handling", "3.00"]] }, "children": [] });
+        let page = json!({ "type": "page", "properties": { "size": "A5" }, "children": [table] });
+
+        json!({ "type": "document", "properties": { "title": "Owned" }, "children": [page] })
+    }
+
+    #[test]
+    fn an_owned_preview_matches_one_rendered_from_a_borrowed_request() {
+        let request = request(invoice());
+        let pdf = generate_request(&request, &LIMITS).expect("a PDF");
+        let borrowed = crate::raster::rasterize(&pdf, request.get("options"), &LIMITS)
+            .expect("a preview")
+            .finish(Some(&STANDARD.encode(&pdf)));
+
+        assert_eq!(
+            run(Operation::Preview, request.to_string().as_bytes(), &LIMITS, None),
+            Ok(borrowed)
+        );
+    }
+
+    #[test]
+    fn an_owned_template_render_matches_the_borrowed_expansion() {
+        let template = json!({ "v": 1, "root": ["document", ["page", ["each", "rows",
+            ["text", "Invoice ", ["field", "number"], " for ", ["field", "customer"]]]]] });
+        let data = json!({ "rows": [
+            { "number": "INV-7", "customer": "Acme" },
+            { "number": "INV-8", "customer": "Globex" }
+        ] });
+        let layout = crate::expand_template(&template, &data).expect("an expanded layout");
+        let borrowed = crate::layout::generate(Some(&layout), None, &LIMITS).expect("a PDF");
+        let body = json!([template, { "version": 1, "data": data }]).to_string();
+
+        assert_eq!(run(Operation::TemplateRender, body.as_bytes(), &LIMITS, None), Ok(borrowed));
+    }
+
+    #[test]
+    fn an_owned_request_with_fonts_matches_a_borrowed_one() {
+        let font = STANDARD.encode(include_bytes!("../fonts/Archivo_700Bold.ttf"));
+        let text = json!({ "type": "text", "properties": { "style": { "fontFamily": "Brand" } },
+            "children": ["Set in the request's own face"] });
+        let page = json!({ "type": "page", "properties": {}, "children": [text] });
+        let mut request =
+            request(json!({ "type": "document", "properties": {}, "children": [page] }));
+        request["fonts"] = json!([{ "family": "Brand", "weight": 400, "src": font }]);
+        let borrowed = generate_request(&request, &LIMITS).expect("a PDF");
+
+        assert_eq!(
+            run(Operation::Generate, request.to_string().as_bytes(), &LIMITS, None),
+            Ok(borrowed)
         );
     }
 }

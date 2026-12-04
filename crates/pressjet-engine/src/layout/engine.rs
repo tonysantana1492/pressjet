@@ -224,6 +224,11 @@ fn pinned(child: &Node) -> bool {
 ///
 /// What a child contributes reads only its style, `fixed` and the column's `justifyContent`, so
 /// layout passes, page numbers and the `measured` flag never change it.
+///
+/// One change leaves the count stale: after pagination, `drop_first_copies` removes the first
+/// copy of each `hideOnFirstPage` node without updating it. Nothing reads it after that: page
+/// numbering lays pages out with no window room, and only a pass with a room plans windows from
+/// the count.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct ChildScan {
     /// The children after the last one that is pinned: all of them when none is. Counted from the
@@ -250,7 +255,12 @@ impl ChildScan {
         front: usize,
         parent: &Style,
     ) -> Self {
+        debug_assert!(front <= children.len(), "the moved front is part of the column");
         let kept = children.len() - front;
+        debug_assert!(
+            taken_not_stacking <= self.not_stacking,
+            "a cut took more children that do not stack plainly than the column counted"
+        );
         let rest = Self {
             after_pinned: self.after_pinned.min(kept),
             not_stacking: self.not_stacking - taken_not_stacking,
@@ -270,6 +280,7 @@ impl ChildScan {
     /// Takes a child's change into account: `before` and `after` are what [`ChildScan::counts`]
     /// gave for it before and after the change.
     pub(super) fn restack(&mut self, before: usize, after: usize) {
+        debug_assert!(before <= self.not_stacking, "a restacked child was not counted");
         self.not_stacking = self.not_stacking - before + after;
     }
 
@@ -681,12 +692,21 @@ pub(super) fn break_lines(node: &mut Node) {
 /// Whether a node is out of flow with a width its style alone sets: a `width`, or both
 /// horizontal insets, which stretch it across its containing block. Its content then decides
 /// only its height, and its size moves no other node.
+///
+/// Only a node with no `alignSelf`, or `stretch`, qualifies. Taffy 0.16 puts an absolute child
+/// whose insets leave an axis free at its static position in that axis; in the cross axis it
+/// reads that from `alignSelf` (else the parent's `alignItems`), and places `stretch` (and
+/// `baseline`) at the start edge whatever the child's size, while `center` and the end edges
+/// place it by its size. A node naming another `alignSelf` is laid out again instead of relying
+/// on where Taffy would keep it.
 pub(super) fn out_of_flow_with_set_width(node: &Node) -> bool {
     let style = &node.style;
     let inset =
         |side: usize| matches!(style.inset[side], Some(Length::Points(_) | Length::Fraction(_)));
 
-    style.absolute && (is_set(style.width) || (inset(LEFT) && inset(RIGHT)))
+    style.absolute
+        && matches!(style.align_self, None | Some(Align::Stretch))
+        && (is_set(style.width) || (inset(LEFT) && inset(RIGHT)))
 }
 
 fn assign(

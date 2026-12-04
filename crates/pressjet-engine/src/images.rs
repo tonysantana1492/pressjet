@@ -473,7 +473,11 @@ mod tests {
     /// twice its length (the logo's 45 256-byte colour stream sits in a 65 536-byte buffer).
     #[test]
     fn the_charge_covers_what_a_prepared_png_keeps() {
-        for bytes in [logo(), png(300, 200, 3)] {
+        let mut cases =
+            vec![(logo(), false), (png(300, 200, 3), false), (png_with_profile(), true)];
+        cases.extend([1, 2, 4].map(|depth| (gray_png_with_transparency(depth), false)));
+
+        for (bytes, has_profile) in cases {
             let src = base64::engine::general_purpose::STANDARD.encode(&bytes);
             let root = json!({"type":"document","properties":{},"children":[
                 {"type":"page","properties":{},"children":[
@@ -483,7 +487,7 @@ mod tests {
             let pdf = crate::layout::generate(Some(&root), None, &crate::Limits::default())
                 .expect("a PDF");
             let document = lopdf::Document::load_mem(&pdf).expect("a readable PDF");
-            let kept: usize = document
+            let images: Vec<&lopdf::Stream> = document
                 .objects
                 .values()
                 .filter_map(|object| object.as_stream().ok())
@@ -491,11 +495,104 @@ mod tests {
                     stream.dict.get(b"Subtype").and_then(|kind| kind.as_name()).ok()
                         == Some(b"Image".as_slice())
                 })
-                .map(|stream| stream.content.len())
+                .collect();
+            // The colour profiles the images name: `/ColorSpace [/ICCBased <profile stream>]`,
+            // directly or through a reference.
+            let resolve = |object| document.dereference(object).ok().map(|(_, found)| found);
+            let profiles: usize = images
+                .iter()
+                .filter_map(|image| resolve(image.dict.get(b"ColorSpace").ok()?)?.as_array().ok())
+                .filter(|space| {
+                    space.first().and_then(|name| name.as_name().ok())
+                        == Some(b"ICCBased".as_slice())
+                })
+                .filter_map(|space| resolve(space.get(1)?)?.as_stream().ok())
+                .map(|profile| profile.content.len())
                 .sum();
-            assert!(kept > 0);
+            let kept = images.iter().map(|image| image.content.len()).sum::<usize>() + profiles;
+
+            assert!(!images.is_empty());
+            assert_eq!(profiles > 0, has_profile, "the profile is kept only when the PNG has one");
             assert!(2 * kept <= charged(&bytes), "{kept} kept, {} charged", charged(&bytes));
         }
+    }
+
+    /// An RGB PNG carrying an 8 KiB colour profile (iCCP) that does not compress, as a camera
+    /// or editor writes one. krilla reads only the profile's version and colour space.
+    fn png_with_profile() -> Vec<u8> {
+        use image::ImageEncoder;
+
+        let mut profile: Vec<u8> =
+            (0..8192u32).map(|i| (i.wrapping_mul(2_654_435_761) >> 13) as u8).collect();
+        profile[8] = 2;
+        profile[9] = 0x10;
+        profile[16..20].copy_from_slice(b"RGB ");
+        let image = image::RgbImage::from_fn(120, 90, |x, y| image::Rgb([x as u8, y as u8, 99]));
+        let mut bytes = Vec::new();
+        let mut encoder = image::codecs::png::PngEncoder::new(&mut bytes);
+        encoder.set_icc_profile(profile).expect("a profile");
+        encoder
+            .write_image(image.as_raw(), 120, 90, image::ExtendedColorType::Rgb8)
+            .expect("a PNG");
+        bytes
+    }
+
+    /// A 300x200 gray PNG of `depth` bits per pixel with one gray level transparent (tRNS):
+    /// decoded, every pixel takes a byte of gray and a byte of alpha.
+    fn gray_png_with_transparency(depth: u8) -> Vec<u8> {
+        fn crc32(bytes: &[u8]) -> u32 {
+            let mut crc = !0u32;
+            for &byte in bytes {
+                crc ^= u32::from(byte);
+                for _ in 0..8 {
+                    crc = if crc & 1 == 1 { (crc >> 1) ^ 0xEDB8_8320 } else { crc >> 1 };
+                }
+            }
+            !crc
+        }
+
+        let (width, height) = (300u32, 200u32);
+        let row = (width as usize * usize::from(depth)).div_ceil(8);
+        let mut raw = Vec::new();
+        for y in 0..height as usize {
+            raw.push(0);
+            raw.extend((0..row).map(|x| (x * 37 + y * 11) as u8));
+        }
+
+        // A zlib stream of stored blocks, so no compressor is needed.
+        let mut zlib = vec![0x78, 0x01];
+        let chunks: Vec<&[u8]> = raw.chunks(65_535).collect();
+        for (index, block) in chunks.iter().enumerate() {
+            let length = block.len() as u16;
+            zlib.push(u8::from(index + 1 == chunks.len()));
+            zlib.extend(length.to_le_bytes());
+            zlib.extend((!length).to_le_bytes());
+            zlib.extend_from_slice(block);
+        }
+        let (mut a, mut b) = (1u32, 0u32);
+        for &byte in &raw {
+            a = (a + u32::from(byte)) % 65_521;
+            b = (b + a) % 65_521;
+        }
+        zlib.extend(((b << 16) | a).to_be_bytes());
+
+        let mut header = Vec::new();
+        header.extend(width.to_be_bytes());
+        header.extend(height.to_be_bytes());
+        header.extend([depth, 0, 0, 0, 0]);
+
+        let mut bytes = b"\x89PNG\r\n\x1a\n".to_vec();
+        for (kind, data) in
+            [(b"IHDR", header), (b"tRNS", vec![0, 1]), (b"IDAT", zlib), (b"IEND", Vec::new())]
+        {
+            bytes.extend((data.len() as u32).to_be_bytes());
+            let start = bytes.len();
+            bytes.extend_from_slice(kind);
+            bytes.extend(&data);
+            let crc = crc32(&bytes[start..]);
+            bytes.extend(crc.to_be_bytes());
+        }
+        bytes
     }
 
     #[test]

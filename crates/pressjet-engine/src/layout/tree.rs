@@ -242,7 +242,8 @@ pub struct TextBlock {
 }
 
 /// The spans of a text block, wherever the block keeps them. Shaping the block while this is
-/// held panics; read the spans and let go.
+/// held copies the spans instead of taking them, so they are then kept twice until the block is
+/// dropped; read the spans and let go.
 pub enum Spans<'a> {
     Unshaped(Ref<'a, Vec<Span>>),
     Shaped(&'a [Span]),
@@ -274,7 +275,15 @@ impl TextBlock {
     }
 
     pub fn shaped(&self) -> &Shaped {
-        self.shaped.get_or_init(|| Shaped::new(self.unshaped.take()))
+        self.shaped.get_or_init(|| {
+            let spans = match self.unshaped.try_borrow_mut() {
+                Ok(mut spans) => std::mem::take(&mut *spans),
+                // A reader still holds the spans: shape a copy and leave theirs in place.
+                Err(_) => self.unshaped.borrow().clone(),
+            };
+
+            Shaped::new(spans)
+        })
     }
 
     pub fn spans(&self) -> Spans<'_> {
@@ -1980,6 +1989,21 @@ mod validation_properties {
             block(1).natural_size(width as f32, TextAlign::Right);
         }
         assert_eq!(narrow, block(0).natural_size(72.0, align));
+    }
+
+    #[test]
+    fn a_block_shapes_while_its_unshaped_spans_are_held() {
+        let style = Style::default();
+        let block =
+            TextBlock::new(vec![span(&style, "Held while shaped".to_owned(), None, None, None)]);
+        let held = block.spans();
+        assert!(matches!(held, Spans::Unshaped(_)));
+
+        let shaped = block.shaped();
+        assert_eq!(&shaped.spans[..], &held[..]);
+        drop(held);
+        assert!(matches!(block.spans(), Spans::Shaped(_)));
+        assert_eq!(block.spans()[0].text, "Held while shaped");
     }
 
     #[test]

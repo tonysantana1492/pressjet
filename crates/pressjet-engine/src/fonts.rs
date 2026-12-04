@@ -511,8 +511,68 @@ struct Added {
     data: Arc<[u8]>,
 }
 
-/// Faces the deployment installed, with their family names. Set once, before any rendering.
-static INSTALLED: OnceLock<Vec<Added>> = OnceLock::new();
+/// Faces the deployment installed. Set once, before any rendering, and read once: like the
+/// embedded faces they are deployment data shared by every render in the process, whatever its
+/// cache scope, and never enter the request-font cache.
+static INSTALLED: OnceLock<Installed> = OnceLock::new();
+
+/// The installed faces, with the family list every catalog starts from.
+struct Installed {
+    added: Vec<Added>,
+    /// The embedded family names, then those the installed faces add, as a catalog lists them.
+    families: Vec<String>,
+    /// The family each face of `added` is registered under, an index into `families`.
+    family_of: Vec<Family>,
+    /// The faces of `added`, in order, read when the first catalog needs them, so a process that
+    /// installs fonts without rendering (the server) does not keep their shaping data.
+    faces: OnceLock<Vec<Arc<Face>>>,
+}
+
+impl Installed {
+    fn load(added: Vec<Added>) -> Result<Installed, String> {
+        let mut families: Vec<String> =
+            BUILT_IN_FAMILIES.iter().map(|name| (*name).to_owned()).collect();
+        let mut family_of = Vec::with_capacity(added.len());
+
+        for face in &added {
+            let family = family_index(&mut families, &face.family)?;
+
+            // Every face must also load for shaping and PDF writing.
+            face.load(family).ok_or("a font could not be read")?;
+            family_of.push(family);
+        }
+
+        Ok(Installed { added, families, family_of, faces: OnceLock::new() })
+    }
+
+    fn faces(&self) -> &[Arc<Face>] {
+        self.faces.get_or_init(|| {
+            let faces = self.added.iter().zip(&self.family_of);
+
+            faces
+                .map(|(face, family)| Arc::new(face.load(*family).expect("installed fonts load")))
+                .collect()
+        })
+    }
+}
+
+impl Added {
+    fn load(&self, family: Family) -> Option<Face> {
+        Face::load(FontBytes::Shared(self.data.clone()), family, self.weight, self.italic, None)
+    }
+}
+
+/// The family `name` is registered under in a catalog listing `families`, added at the end when
+/// it is new.
+fn family_index(families: &mut Vec<String>, name: &str) -> Result<Family, String> {
+    let key = name.to_ascii_lowercase();
+    let index = families.iter().position(|family| *family == key).unwrap_or_else(|| {
+        families.push(key);
+        families.len() - 1
+    });
+
+    Ok(Family(u16::try_from(index).map_err(|_| "too many font families")?))
+}
 
 thread_local! {
     static CURRENT: RefCell<Option<Rc<Fonts>>> = const { RefCell::new(None) };
@@ -645,22 +705,23 @@ fn with_added_fonts<T>(
 
 impl Fonts {
     fn new(request: &[Added]) -> Result<Fonts, String> {
-        Fonts::with_built_in(&BUILT_IN, request)
+        Fonts::with_built_in(&BUILT_IN, INSTALLED.get(), request)
     }
 
-    fn with_built_in(built_in: &'static BuiltIn, request: &[Added]) -> Result<Fonts, String> {
-        let mut families: Vec<String> =
-            BUILT_IN_FAMILIES.iter().map(|name| (*name).to_owned()).collect();
-        let mut added_faces = Vec::new();
-        let installed = INSTALLED.get().map_or(&[][..], Vec::as_slice);
+    /// A catalog of the embedded faces, the installed ones (shared, never re-read) and the
+    /// request's own (read through the request-font cache of the current cache scope).
+    fn with_built_in(
+        built_in: &'static BuiltIn,
+        installed: Option<&Installed>,
+        request: &[Added],
+    ) -> Result<Fonts, String> {
+        let (mut families, mut added_faces) = match installed {
+            Some(installed) => (installed.families.clone(), installed.faces().to_vec()),
+            None => (BUILT_IN_FAMILIES.iter().map(|name| (*name).to_owned()).collect(), Vec::new()),
+        };
 
-        for added in installed.iter().chain(request) {
-            let key = added.family.to_ascii_lowercase();
-            let index = families.iter().position(|family| *family == key).unwrap_or_else(|| {
-                families.push(key);
-                families.len() - 1
-            });
-            let family = Family(u16::try_from(index).map_err(|_| "too many font families")?);
+        for added in request {
+            let family = family_index(&mut families, &added.family)?;
 
             added_faces.push(cached_face(
                 &added.data,
@@ -796,8 +857,9 @@ const CACHED_FACES: usize = 64;
 /// The most memory the request-font cache keeps, in charged bytes (see [`face_cost`]).
 const CACHED_FACE_BYTES: usize = 48 << 20;
 
-/// A face by the cache scope of the render that loaded it (see [`crate::with_cache_scope`]), the
-/// digest of its bytes, and the family, weight and style it is registered under.
+/// A request face by the cache scope of the render that loaded it (see
+/// [`crate::with_cache_scope`]), the digest of its bytes, and the family, weight and style it is
+/// registered under. Embedded and installed faces are not keyed: every render shares them.
 type FaceKey = ([u8; 8], [u8; 32], u16, u32, bool);
 
 /// What a cached face holds for as long as it stays cached: the font file once (the parsed face
@@ -1082,8 +1144,9 @@ impl FaceCache {
 
 static CACHE: Mutex<FaceCache> = Mutex::new(FaceCache::new());
 
-/// Parsed faces by the digest of their bytes, so a font sent with every request is read once.
-/// Entries are kept apart per cache scope: a caller never finds a face another caller loaded.
+/// Parsed request faces (sent with a request or held in a [`FontCatalog`]) by the digest of their
+/// bytes, so a font sent with every request is read once. Entries are kept apart per cache scope:
+/// a caller never finds a face another caller loaded. Installed faces do not pass through here.
 fn cached_face(
     data: &Arc<[u8]>,
     layout_bytes: usize,
@@ -1246,19 +1309,7 @@ pub fn install_fonts(files: Vec<Vec<u8>>) -> Result<Vec<String>, String> {
         .collect::<Result<Vec<_>, _>>()?;
     let mut names: Vec<String> = added.iter().map(|added| added.family.clone()).collect();
 
-    // Every face must also load for shaping and PDF writing.
-    for added in &added {
-        Face::load(
-            FontBytes::Shared(added.data.clone()),
-            Family(0),
-            added.weight,
-            added.italic,
-            None,
-        )
-        .ok_or("a font could not be read")?;
-    }
-
-    INSTALLED.set(added).map_err(|_| "fonts are already installed")?;
+    INSTALLED.set(Installed::load(added)?).map_err(|_| "fonts are already installed")?;
     names.sort();
     names.dedup();
 
@@ -1270,7 +1321,7 @@ pub fn font_families() -> Vec<String> {
     let mut names: Vec<String> =
         ["Helvetica", "Times-Roman", "Courier", "Archivo"].map(str::to_owned).to_vec();
 
-    for added in INSTALLED.get().map_or(&[][..], Vec::as_slice) {
+    for added in INSTALLED.get().map_or(&[][..], |installed| installed.added.as_slice()) {
         if !names.iter().any(|name| name.eq_ignore_ascii_case(&added.family)) {
             names.push(added.family.clone());
         }
@@ -1387,6 +1438,27 @@ mod tests {
         let other = crate::with_cache_scope(*b"tenant-b", load);
         assert!(!Arc::ptr_eq(&first, &other), "another scope loads its own face");
         assert!(crate::with_cache_scope(*b"tenant-b", || is_cached(&data, Family(7))));
+    }
+
+    #[test]
+    fn installed_faces_are_shared_by_every_cache_scope() {
+        let _serial = CACHE_TESTS.lock().unwrap_or_else(|e| e.into_inner());
+        let data = padded_font(3000, 1 << 20);
+        let added = super::read_added(data.to_vec(), Some("Installed Brand"), None, None).unwrap();
+        let installed = super::Installed::load(vec![added]).unwrap();
+        assert!(installed.faces.get().is_none(), "installing reads no face for rendering");
+        let cells: &'static super::BuiltIn = Box::leak(Box::new(super::BuiltIn::new()));
+        let catalog = || super::Fonts::with_built_in(cells, Some(&installed), &[]).unwrap();
+
+        let first = crate::with_cache_scope(*b"tenant-a", catalog);
+        let second = crate::with_cache_scope(*b"tenant-b", catalog);
+        assert!(Arc::ptr_eq(&first.added[0], &second.added[0]));
+        assert!(Arc::ptr_eq(&first.added[0], &installed.faces()[0]));
+
+        // The installed face never takes a place in the request-font cache of either scope.
+        let family = first.added[0].family;
+        assert!(!crate::with_cache_scope(*b"tenant-a", || is_cached(&data, family)));
+        assert!(!crate::with_cache_scope(*b"tenant-b", || is_cached(&data, family)));
     }
 
     fn with_gpos(font: &[u8], gpos: &[u8]) -> Vec<u8> {
@@ -2033,6 +2105,58 @@ mod tests {
         assert!(kept());
     }
 
+    /// A GSUB table whose `ccmp` feature replaces `glyph` by `copies` copies of itself (a
+    /// multiple substitution), so a short run shapes to many glyphs.
+    fn multiplying_gsub(glyph: u16, copies: u16) -> Vec<u8> {
+        let script = [be(&[1]), b"DFLT".to_vec(), be(&[8, 4, 0, 0, 0xFFFF, 1, 0])].concat();
+        let feature = [be(&[1]), b"ccmp".to_vec(), be(&[8, 0, 1, 0])].concat();
+        let sequence =
+            [be(&[copies]), (0..copies).flat_map(|_| glyph.to_be_bytes()).collect()].concat();
+        let coverage = be(&[1, 1, glyph]);
+        let subtable = [be(&[1, (8 + sequence.len()) as u16, 1, 8]), sequence, coverage].concat();
+        let lookups = [be(&[1, 4, 2, 0, 1, 8]), subtable].concat();
+        let feature_at = 10 + script.len();
+        let lookups_at = feature_at + feature.len();
+
+        [be(&[1, 0, 10, feature_at as u16, lookups_at as u16]), script, feature, lookups].concat()
+    }
+
+    /// A run of at most 256 bytes that shapes to more than 1 024 glyphs frees its buffer like a
+    /// long run does.
+    #[test]
+    fn a_short_run_shaped_to_many_glyphs_frees_its_buffer() {
+        use skrifa::MetadataProvider;
+
+        let font = include_bytes!("../fonts/Archivo_400Regular.ttf");
+        let glyph = skrifa::FontRef::new(font).unwrap().charmap().map('A').unwrap().to_u32();
+        let data: Arc<[u8]> =
+            Arc::from(with_table(font, *b"GSUB", &multiplying_gsub(glyph as u16, 8)));
+        let face = super::Face::load(super::FontBytes::Shared(data), Family(7), 400.0, false, None)
+            .expect("a face");
+        let kept = || {
+            super::SPARE_BUFFER.with(|spare| {
+                let buffer = spare.take();
+                let kept = buffer.is_some();
+                spare.set(buffer);
+                kept
+            })
+        };
+        let clear = || drop(super::SPARE_BUFFER.with(std::cell::Cell::take));
+
+        clear();
+        drop(face.shape_text("A", None, None));
+        assert!(kept(), "eight glyphs leave the buffer to the thread");
+
+        clear();
+        let text = "A".repeat(200);
+        assert!(text.len() <= super::REUSED_BUFFER_TEXT);
+        let shaped = face.shape_text(&text, None, None);
+        assert_eq!(shaped.len(), 1_600);
+        assert!(shaped.len() > super::KEPT_BUFFER_GLYPHS);
+        drop(shaped);
+        assert!(!kept(), "a run that grew past the kept size frees its buffer");
+    }
+
     /// The font file a face reads.
     fn bytes_of(face: &super::Face) -> &[u8] {
         face.faces.borrow_owner().bytes.as_ref()
@@ -2041,7 +2165,7 @@ mod tests {
     #[test]
     fn built_in_faces_load_one_at_a_time() {
         let cells: &'static super::BuiltIn = Box::leak(Box::new(super::BuiltIn::new()));
-        let catalog = super::Fonts::with_built_in(cells, &[]).unwrap();
+        let catalog = super::Fonts::with_built_in(cells, None, &[]).unwrap();
         let loaded = || cells.0.iter().filter(|cell| cell.get().is_some()).count();
 
         let (id, slanted) = catalog.resolve(super::ARCHIVO, 400.0, false);
