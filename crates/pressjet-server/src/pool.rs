@@ -535,7 +535,13 @@ struct Cache {
     recency: BTreeMap<u64, Key>,
     size: usize,
     clock: u64,
+    /// When expired entries were last swept; sweeping at most once a second keeps `store` from
+    /// scanning every entry on every insert. `get` still treats an expired entry as a miss, and
+    /// `store` still evicts down to the byte cap, so the sweep only returns memory sooner.
+    swept: Option<Instant>,
 }
+
+const SWEEP_INTERVAL: Duration = Duration::from_secs(1);
 
 impl Cache {
     fn remove(&mut self, key: &Key) {
@@ -568,15 +574,19 @@ impl Cache {
             return;
         }
 
-        let expired: Vec<Key> = self
-            .entries
-            .iter()
-            .filter(|(_, entry)| entry.expires_at <= now)
-            .map(|(key, _)| *key)
-            .collect();
+        if self.swept.is_none_or(|last| now.saturating_duration_since(last) >= SWEEP_INTERVAL) {
+            self.swept = Some(now);
 
-        for key in &expired {
-            self.remove(key);
+            let expired: Vec<Key> = self
+                .entries
+                .iter()
+                .filter(|(_, entry)| entry.expires_at <= now)
+                .map(|(key, _)| *key)
+                .collect();
+
+            for key in &expired {
+                self.remove(key);
+            }
         }
 
         self.remove(&key);
@@ -1384,6 +1394,28 @@ mod frame_tests {
             signing_keys: None,
             html_socket: None,
         }
+    }
+
+    #[test]
+    fn the_cache_hides_expired_entries_between_sweeps_and_keeps_its_byte_cap() {
+        let mut config = test_config(1, 1);
+        config.cache_bytes = 10;
+        config.cache_ttl = Duration::from_secs(10);
+        let start = Instant::now();
+        let mut cache = Cache::default();
+
+        cache.store([1; 32], Bytes::from_static(b"aaaa"), start, &config);
+        // Within a second of the first sweep nothing is swept, yet the expired entry is a miss.
+        let later = start + Duration::from_secs(10) + Duration::from_millis(1);
+        cache.store([2; 32], Bytes::from_static(b"bbbb"), later, &config);
+        assert!(cache.get(&[1; 32], later).is_none());
+        assert!(cache.get(&[2; 32], later).is_some());
+
+        // Inserts inside the sweep interval still evict to stay under the byte cap.
+        let soon = later + Duration::from_millis(10);
+        cache.store([3; 32], Bytes::from_static(b"cccc"), soon, &config);
+        cache.store([4; 32], Bytes::from_static(b"dddd"), soon, &config);
+        assert!(cache.size <= config.cache_bytes);
     }
 
     #[test]

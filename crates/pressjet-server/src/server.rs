@@ -235,7 +235,20 @@ fn request_id(headers: &HeaderMap) -> String {
     let mut random = [0u8; 12];
     let _ = getrandom::fill(&mut random);
 
-    random.iter().map(|byte| format!("{byte:02x}")).collect()
+    String::from_utf8_lossy(&hex_lower(&random)).into_owned()
+}
+
+/// Twelve bytes as 24 lowercase hex digits, in a fixed buffer.
+fn hex_lower(bytes: &[u8; 12]) -> [u8; 24] {
+    const DIGITS: &[u8; 16] = b"0123456789abcdef";
+    let mut out = [0u8; 24];
+
+    for (index, byte) in bytes.iter().enumerate() {
+        out[2 * index] = DIGITS[usize::from(byte >> 4)];
+        out[2 * index + 1] = DIGITS[usize::from(byte & 0xf)];
+    }
+
+    out
 }
 
 fn plain(status: StatusCode) -> Response {
@@ -509,13 +522,15 @@ impl App {
     }
 
     async fn render(&self, request: Request, exchange: &mut Exchange) -> Result<Response, Failure> {
-        let path = request.uri().path().to_owned();
-        let method = request.method().clone();
-        let headers = request.headers().clone();
+        // Borrow the head and take the body apart from it: the headers are read after the body.
+        let (head, body) = request.into_parts();
+        let path = head.uri.path();
+        let method = &head.method;
+        let headers = &head.headers;
 
-        let template_id = crate::template_registry::id_from_path(&path);
+        let template_id = crate::template_registry::id_from_path(path);
         let Some(operation) =
-            template_id.map(|_| Operation::TemplateRender).or_else(|| Operation::from_path(&path))
+            template_id.map(|_| Operation::TemplateRender).or_else(|| Operation::from_path(path))
         else {
             return Err(Failure::new(404, "not_found"));
         };
@@ -526,17 +541,17 @@ impl App {
         // the answer follow from it.
         let signing = match operation {
             Operation::Signing => {
-                Some(Operation::signing_operation(&path).ok_or(Failure::new(404, "not_found"))?)
+                Some(Operation::signing_operation(path).ok_or(Failure::new(404, "not_found"))?)
             }
             _ => None,
         };
         exchange.signing_operation = signing;
 
-        if method != Method::POST {
+        if *method != Method::POST {
             return Err(Failure::new(405, "method_not_allowed"));
         }
 
-        let key = self.authenticate(&headers, exchange)?;
+        let key = self.authenticate(headers, exchange)?;
         if !key.allows(operation) {
             return Err(Failure::new(403, "forbidden"));
         }
@@ -593,7 +608,6 @@ impl App {
             config.maximum_request_bytes
         };
         let mut payload = tokio::time::timeout(config.body_timeout, async {
-            let body = request.into_body();
             if multipart {
                 crate::html::binary_request(body, content_type, body_limit).await
             } else {
@@ -959,6 +973,18 @@ mod tests {
         assert!(!same_bytes(b"Bearer 0123456789abcdef0123456789abcdefX", expected));
         assert!(!same_bytes(b"Bearer 0123456789abcdef0123456789abcdeF", expected));
         assert!(!same_bytes(b"", expected));
+    }
+
+    #[test]
+    fn request_ids_are_24_lowercase_hex() {
+        let id = request_id(&HeaderMap::new());
+        assert_eq!(id.len(), 24);
+        assert!(id.bytes().all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f')));
+        assert_ne!(id, request_id(&HeaderMap::new()));
+        assert_eq!(
+            &hex_lower(&[0, 1, 0x0a, 0xff, 0x10, 0xab, 0xcd, 0xef, 0x7f, 0x80, 0x55, 0xaa]),
+            b"00010aff10abcdef7f8055aa"
+        );
     }
 
     async fn answer(worker: &[u8]) -> (u16, Value) {
