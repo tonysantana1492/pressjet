@@ -127,6 +127,10 @@ BEGIN
 END
 $signing_mail_migration$;
 
+-- Existing deliveries belong to the local sink. Keep their transport choice on the envelope.
+ALTER TABLE signing_envelopes ADD COLUMN IF NOT EXISTS smtp_delivery boolean NOT NULL DEFAULT false
+    CHECK (NOT smtp_delivery OR notify_by_email);
+
 CREATE TABLE IF NOT EXISTS signing_notifications (
     participant_id text NOT NULL REFERENCES signing_participants(id),
     kind text NOT NULL CHECK (kind IN ('invitation', 'completion')),
@@ -150,6 +154,8 @@ END
 $signing_ui_migration$;
 
 ALTER TABLE signing_envelopes ADD COLUMN IF NOT EXISTS review_sha text;
+CREATE INDEX IF NOT EXISTS signing_cloud_envelopes_created
+    ON signing_envelopes (project, created_at DESC, id DESC) WHERE review_sha IS NOT NULL;
 ALTER TABLE signing_envelopes ADD COLUMN IF NOT EXISTS cloud_intent text;
 ALTER TABLE signing_envelopes ADD COLUMN IF NOT EXISTS cloud_body_sha text;
 -- The pilot still deduplicates by revision. Cloud deduplicates by the sender's intent.

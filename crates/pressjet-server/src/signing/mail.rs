@@ -1,30 +1,122 @@
-//! Durable notification delivery for the loopback signing pilot.
+//! Durable notification delivery for signing envelopes.
 
+use std::io::Read;
 use std::time::Duration;
 
 use deadpool_postgres::Pool;
 use lettre::message::Mailbox;
+use lettre::transport::smtp::authentication::Credentials;
+use lettre::transport::smtp::client::{Certificate, Tls, TlsParameters};
 use lettre::{Address, AsyncSmtpTransport, AsyncTransport, Message, Tokio1Executor};
+use url::{Host, Url};
 
-use super::{assigned_invitation, digest, otp, required};
+use super::{assigned_invitation, digest, optional, otp, required};
 
 const MAX_ATTEMPTS: i64 = 8;
 const SMTP_DEADLINE: Duration = Duration::from_secs(8);
 
-pub(super) fn is_test_address(address: &str) -> bool {
-    address
-        .parse::<Address>()
-        .is_ok_and(|address| address.domain().to_ascii_lowercase().ends_with(".test"))
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Mode {
+    Off,
+    Local,
+    Smtp,
 }
 
-pub(super) struct LocalMail {
+impl Mode {
+    pub fn read(default: Self) -> Result<Self, String> {
+        match optional("PRESSJET_SIGNING_EMAIL")?.as_deref() {
+            None => Ok(default),
+            Some("off") => Ok(Self::Off),
+            Some("local") => Ok(Self::Local),
+            Some("smtp") => Ok(Self::Smtp),
+            Some(_) => Err("PRESSJET_SIGNING_EMAIL must be off, local or smtp".into()),
+        }
+    }
+
+    pub fn stored(enabled: bool, smtp: bool) -> Self {
+        match (enabled, smtp) {
+            (false, _) => Self::Off,
+            (true, false) => Self::Local,
+            (true, true) => Self::Smtp,
+        }
+    }
+
+    pub fn enabled(self) -> bool {
+        self != Self::Off
+    }
+
+    pub fn smtp(self) -> bool {
+        self == Self::Smtp
+    }
+
+    pub fn check(self, address: &str) -> Result<(), &'static str> {
+        if !self.enabled() {
+            return Ok(());
+        }
+        let parsed = address.parse::<Address>().map_err(|_| "invalid_delivery_email")?;
+        let test = parsed.domain().to_ascii_lowercase().ends_with(".test");
+        match (self, test) {
+            (Self::Local, false) => Err("test_email_required"),
+            (Self::Smtp, true) => Err("smtp_email_required"),
+            _ => Ok(()),
+        }
+    }
+}
+
+pub(super) fn smtp_origin() -> Result<String, String> {
+    let value = required("PRESSJET_SIGNING_ORIGIN")?;
+    let invalid = || "PRESSJET_SIGNING_ORIGIN must be an HTTPS origin in smtp mode".to_owned();
+    let parsed = Url::parse(&value).map_err(|_| invalid())?;
+    let origin = parsed.origin().ascii_serialization();
+    if parsed.scheme() != "https"
+        || parsed.port() == Some(0)
+        || value.trim_end_matches('/') != origin
+    {
+        return Err(invalid());
+    }
+    Ok(origin)
+}
+
+fn smtp_port(value: &str) -> Result<u16, String> {
+    value
+        .parse::<u16>()
+        .ok()
+        .filter(|port| *port != 0)
+        .ok_or_else(|| "Invalid PRESSJET_SIGNING_SMTP_PORT".into())
+}
+
+fn read_file(name: &str, path: &str, maximum: u64) -> Result<Vec<u8>, String> {
+    let invalid = || format!("Invalid {name}");
+    let mut bytes = Vec::new();
+    std::fs::File::open(path)
+        .map_err(|_| invalid())?
+        .take(maximum + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|_| invalid())?;
+    if bytes.is_empty() || bytes.len() as u64 > maximum {
+        return Err(invalid());
+    }
+    Ok(bytes)
+}
+
+pub(super) struct Mail {
     transport: AsyncSmtpTransport<Tokio1Executor>,
+    mode: Mode,
     origin: String,
+    from: Mailbox,
     link_secret: Vec<u8>,
 }
 
-impl LocalMail {
+impl Mail {
     pub fn from_environment(link_secret: Vec<u8>) -> Result<Self, String> {
+        match Mode::read(Mode::Local)? {
+            Mode::Off => Err("pressjet signing mail requires local or smtp email mode".into()),
+            Mode::Local => Self::local(link_secret),
+            Mode::Smtp => Self::smtp(link_secret),
+        }
+    }
+
+    fn local(link_secret: Vec<u8>) -> Result<Self, String> {
         let origin = required("PRESSJET_SIGNING_ORIGIN")?;
         let valid_origin = origin
             .strip_prefix("http://127.0.0.1:")
@@ -33,16 +125,65 @@ impl LocalMail {
         if !valid_origin {
             return Err("PRESSJET_SIGNING_ORIGIN must be a loopback HTTP origin with a port".into());
         }
-        let port = required("PRESSJET_SIGNING_SMTP_PORT")?
-            .parse::<u16>()
-            .ok()
-            .filter(|port| *port != 0)
-            .ok_or("Invalid PRESSJET_SIGNING_SMTP_PORT")?;
+        let port = smtp_port(&required("PRESSJET_SIGNING_SMTP_PORT")?)?;
         let transport = AsyncSmtpTransport::<Tokio1Executor>::builder_dangerous("127.0.0.1")
             .port(port)
             .timeout(Some(SMTP_DEADLINE))
             .build();
-        Ok(Self { transport, origin, link_secret })
+        let from = "PressJet <notifications@pressjet.test>".parse().expect("fixed local sender");
+        Ok(Self { transport, mode: Mode::Local, origin, from, link_secret })
+    }
+
+    fn smtp(link_secret: Vec<u8>) -> Result<Self, String> {
+        let origin = smtp_origin()?;
+        let host = match Host::parse(&required("PRESSJET_SIGNING_SMTP_HOST")?) {
+            Ok(Host::Domain(domain)) => domain,
+            Ok(Host::Ipv4(address)) => address.to_string(),
+            Ok(Host::Ipv6(address)) => address.to_string(),
+            Err(_) => return Err("Invalid PRESSJET_SIGNING_SMTP_HOST".into()),
+        };
+        let mut parameters = TlsParameters::builder(host.clone());
+        if let Some(root) = optional("PRESSJET_SIGNING_SMTP_CA_FILE")? {
+            let bytes = read_file("PRESSJET_SIGNING_SMTP_CA_FILE", &root, 256 * 1024)?;
+            let certificate = Certificate::from_pem(&bytes)
+                .map_err(|_| "Invalid PRESSJET_SIGNING_SMTP_CA_FILE")?;
+            parameters = parameters.add_root_certificate(certificate);
+        }
+        let tls = parameters.build().map_err(|_| "Invalid signing SMTP TLS settings")?;
+        let (tls, default_port) = match optional("PRESSJET_SIGNING_SMTP_TLS")?.as_deref() {
+            None | Some("starttls") => (Tls::Required(tls), 587),
+            Some("implicit") => (Tls::Wrapper(tls), 465),
+            _ => return Err("PRESSJET_SIGNING_SMTP_TLS must be starttls or implicit".into()),
+        };
+        let port = optional("PRESSJET_SIGNING_SMTP_PORT")?
+            .as_deref()
+            .map(smtp_port)
+            .transpose()?
+            .unwrap_or(default_port);
+        let username = required("PRESSJET_SIGNING_SMTP_USERNAME")?;
+        let path = required("PRESSJET_SIGNING_SMTP_PASSWORD_FILE")?;
+        let bytes =
+            zeroize::Zeroizing::new(read_file("PRESSJET_SIGNING_SMTP_PASSWORD_FILE", &path, 4096)?);
+        let password = std::str::from_utf8(&bytes)
+            .ok()
+            .map(|value| {
+                value.strip_suffix("\r\n").or_else(|| value.strip_suffix('\n')).unwrap_or(value)
+            })
+            .filter(|value| !value.is_empty() && !value.chars().any(char::is_control))
+            .ok_or("Invalid PRESSJET_SIGNING_SMTP_PASSWORD_FILE")?;
+        let from: Mailbox = required("PRESSJET_SIGNING_SMTP_FROM")?
+            .parse()
+            .map_err(|_| "Invalid PRESSJET_SIGNING_SMTP_FROM")?;
+        Mode::Smtp
+            .check(&from.email.to_string())
+            .map_err(|_| "Invalid PRESSJET_SIGNING_SMTP_FROM")?;
+        let transport = AsyncSmtpTransport::<Tokio1Executor>::builder_dangerous(host)
+            .port(port)
+            .tls(tls)
+            .credentials(Credentials::new(username, password.to_owned()))
+            .timeout(Some(SMTP_DEADLINE))
+            .build();
+        Ok(Self { transport, mode: Mode::Smtp, origin, from, link_secret })
     }
 
     pub async fn run(&self, db: &Pool) {
@@ -62,15 +203,17 @@ impl LocalMail {
         let Some(job) = connection
             .query_opt(
                 "WITH next AS (
-                SELECT participant_id, kind FROM signing_notifications
-                WHERE status = 'queued' AND claim_until <= clock_timestamp()
-                ORDER BY claim_until, participant_id, kind FOR UPDATE SKIP LOCKED LIMIT 1
+                SELECT n.participant_id, n.kind FROM signing_notifications n
+                JOIN signing_participants p ON p.id = n.participant_id
+                JOIN signing_envelopes e ON e.id = p.envelope_id
+                WHERE n.status = 'queued' AND n.claim_until <= clock_timestamp() AND e.smtp_delivery = $1
+                ORDER BY n.claim_until, n.participant_id, n.kind FOR UPDATE OF n SKIP LOCKED LIMIT 1
              )
              UPDATE signing_notifications n
              SET attempt = n.attempt + 1, claim_until = clock_timestamp() + interval '30 seconds'
              FROM next WHERE n.participant_id = next.participant_id AND n.kind = next.kind
              RETURNING n.participant_id, n.kind, n.attempt, n.generation",
-                &[],
+                &[&self.mode.smtp()],
             )
             .await?
         else {
@@ -110,7 +253,7 @@ impl LocalMail {
         } else if let Some(row) = audience {
             let address: &str = row.get(0);
             let token = assigned_invitation(&self.link_secret, participant, row.get(3));
-            if !is_test_address(address) {
+            if self.mode.check(address).is_err() {
                 "failed"
             } else if digest(token.as_bytes()) != row.get::<_, &str>(1) {
                 // A rolling restart with a mismatched secret can be corrected before the next retry.
@@ -169,12 +312,12 @@ impl LocalMail {
                 "Download the signed agreement and its signing evidence",
             )
         };
-        let from = "PressJet <notifications@pressjet.test>".parse().expect("fixed local sender");
+        let domain = self.from.email.domain();
         let Ok(message) = Message::builder()
-            .from(from)
+            .from(self.from.clone())
             .to(to)
             .subject(subject)
-            .message_id(Some(format!("<{participant}.{kind}@pressjet.test>")))
+            .message_id(Some(format!("<{participant}.{kind}@{domain}>")))
             .body(format!("{action}:\n\n{link}\n\nPressJet\n"))
         else {
             return "failed";

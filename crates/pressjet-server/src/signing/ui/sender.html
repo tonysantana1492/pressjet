@@ -134,10 +134,29 @@
 
 <details id="resume-tools" class="more" hidden>
 <summary>Find another agreement</summary>
+<form id="agreement-search" class="actions">
+<label>Envelope ID or recipient email <input id="agreement-query" type="search" maxlength="254" autocomplete="off"></label>
+<label>Status <select id="agreement-status">
+<option value="">All statuses</option>
+<option value="open">Waiting for signatures</option>
+<option value="finalizing">Finalizing</option>
+<option value="available">Completed</option>
+<option value="declined">Declined</option>
+<option value="revoked">Canceled</option>
+<option value="expired">Expired</option>
+</select></label>
+<button class="secondary">Search</button>
+</form>
+<p class="notice-bar" id="agreement-search-feedback" role="status"></p>
+<ul id="agreement-results" class="people"></ul>
+<button type="button" class="secondary" id="agreement-more" hidden>Load more agreements</button>
+<details class="more">
+<summary>Open by envelope ID</summary>
 <form id="resume" class="find">
 <label class="find">Envelope ID <input id="envelope" required></label>
 <button class="secondary">Find</button>
 </form>
+</details>
 </details>
 <dialog class="sheet field-editor" id="field-editor" aria-labelledby="field-editor-title">
 <div class="sheet-head"><h2 id="field-editor-title">Document fields</h2><button type="button" id="close-field-editor" class="secondary">Close</button></div>

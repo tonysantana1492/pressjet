@@ -1,7 +1,7 @@
 # PressJet Cloud development API
 
 Start the [PostgreSQL signing service](signing.md#start-the-pilot), the sealing worker and, for
-test email, the SMTP worker. The Cloud API is served alongside the pilot at `/cloud/v1`. On this
+email delivery, the mail worker. The Cloud API is served alongside the pilot at `/cloud/v1`. On this
 service, the project in each configured signing grant scopes the sender's workspace. Recipient
 requests use the invitation token rather than a project credential.
 
@@ -29,7 +29,7 @@ and authorization. Template IDs and digests are available from `GET /cloud/v1/te
    certified PDF.
 
 A sender can reassign an undecided recipient on an open envelope by providing the current
-and replacement email addresses. This rotates the invitation. With test email enabled,
+and replacement email addresses. This rotates the invitation. With email enabled,
 the sender can also request a reminder for an active recipient.
 
 For a verification code by email, set `auth: "email_otp"` for a recipient in an envelope
@@ -62,6 +62,44 @@ Envelopes support up to 16 PDFs, 16 MiB of source PDF bytes in total, 32 recipie
 fields. Positions and PDF pages start at 1. Field coordinates are in
 points from the upper-left of the displayed page. PDFs must be supported by the signing
 engine's page and stamping checks.
+
+## Deliver email with an SMTP relay
+
+Set `PRESSJET_SIGNING_EMAIL=smtp` on `pressjet signing serve` and `pressjet signing mail`.
+Both processes use the same `PRESSJET_SIGNING_ORIGIN` HTTPS origin, PostgreSQL database and
+`PRESSJET_SIGNING_LINK_SECRET`. Any custom signer page in the grants also uses HTTPS.
+The signing listener still runs on loopback behind the HTTPS reverse proxy.
+
+The mail worker uses the following settings.
+
+| Setting | Value |
+| --- | --- |
+| `PRESSJET_SIGNING_SMTP_HOST` | Relay hostname |
+| `PRESSJET_SIGNING_SMTP_FROM` | Relay-authorized mailbox, optionally with a display name |
+| `PRESSJET_SIGNING_SMTP_USERNAME` | SMTP authentication username |
+| `PRESSJET_SIGNING_SMTP_PASSWORD_FILE` | Path to the worker's SMTP password file |
+| `PRESSJET_SIGNING_SMTP_TLS` | `starttls` by default, or `implicit` for TLS at connection start |
+| `PRESSJET_SIGNING_SMTP_PORT` | Optional override, with defaults of 587 for STARTTLS and 465 for implicit TLS |
+| `PRESSJET_SIGNING_SMTP_CA_FILE` | Optional PEM trust certificate for a private relay |
+
+The worker checks the relay certificate against its configured hostname before authenticating.
+Invitations, verification codes and completion emails use the durable outbox. Temporary failures
+are retried. The panel reports when the relay accepts a message.
+
+Each worker claims only deliveries for its configured mode. The envelope keeps the mode it
+was sent with, so existing test messages stay with the `local` worker. Use `.test` addresses
+in the local test flow. Upgrade both the server and worker before enabling SMTP.
+
+## Find sent agreements
+
+Open **Find another agreement** in the signing panel to search by envelope ID or by the
+start of a recipient's email address. Filter by status and open a result to see the
+signing progress, invitations and downloads. The original lookup by envelope ID also
+opens agreements created through the pilot API.
+
+`GET /cloud/v1/envelopes` accepts the same filters as `q` and `status`. Results are
+scoped to the caller's workspace and ordered newest first. Continue with `before` using
+the cursor returned by the previous page and the same filters.
 
 ## Generate and send in one call
 

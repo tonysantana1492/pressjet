@@ -307,14 +307,6 @@ pub(super) async fn open_in_transaction(
     if !(1..=stages.len() as i32).all(|stage| stages.contains(&stage)) {
         return Err(Failure::invalid("signing_stages_invalid", Value::Null));
     }
-    if app.notify_by_email && !emails.iter().all(|email| mail::is_test_address(email)) {
-        return Err(Failure::bad("test_email_required"));
-    }
-    if !app.notify_by_email
-        && input.recipients.iter().any(|recipient| recipient.auth == RecipientAuth::EmailOtp)
-    {
-        return Err(Failure::conflict("email_delivery_disabled"));
-    }
     let mut revision_ids = HashSet::new();
     if !(1..=MAX_DOCUMENTS).contains(&input.documents.len())
         || input.documents.iter().any(|doc| !revision_ids.insert(doc.revision_id.as_str()))
@@ -340,6 +332,14 @@ pub(super) async fn open_in_transaction(
         return Ok(
             json!({"envelopeId": row.get::<_, &str>(0), "reviewSha256": row.get::<_, &str>(1)}),
         );
+    }
+    for email in &emails {
+        app.mail_mode.check(email).map_err(Failure::bad)?;
+    }
+    if !app.mail_mode.enabled()
+        && input.recipients.iter().any(|recipient| recipient.auth == RecipientAuth::EmailOtp)
+    {
+        return Err(Failure::conflict("email_delivery_disabled"));
     }
     let rows = tx.query(
         "SELECT r.pdf_sha, r.fields, octet_length(r.pdf) FROM unnest($2::text[]) WITH ORDINALITY ids(id, position)
@@ -389,11 +389,11 @@ pub(super) async fn open_in_transaction(
     let sha = digest(&review);
     tx.execute(
         "INSERT INTO signing_envelopes (id, project, revision_id, notify_by_email, signer_ui, signer_origin,
-                                        review_sha, cloud_intent, cloud_body_sha)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)",
-        &[&id, &sender.project, &revision_ids[0], &app.notify_by_email,
+                                        review_sha, cloud_intent, cloud_body_sha, smtp_delivery)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)",
+        &[&id, &sender.project, &revision_ids[0], &app.mail_mode.enabled(),
           &sender.signer_ui.as_ref().map(|ui| ui.url.as_str()),
-          &sender.signer_ui.as_ref().map(|ui| ui.origin.as_str()), &sha, &intent, &body_sha],
+          &sender.signer_ui.as_ref().map(|ui| ui.origin.as_str()), &sha, &intent, &body_sha, &app.mail_mode.smtp()],
     ).await?;
     for (position, revision) in revision_ids.into_iter().enumerate() {
         tx.execute(
@@ -473,6 +473,7 @@ pub(super) async fn signer_fields(
 pub(super) struct List {
     status: Option<String>,
     before: Option<String>,
+    q: Option<String>,
 }
 
 pub async fn list(
@@ -481,18 +482,33 @@ pub async fn list(
     headers: HeaderMap,
 ) -> Result<Json<Value>> {
     let sender = project(&app, &headers).await?;
+    let search = filter.q.as_deref().map(str::trim).filter(|value| !value.is_empty());
+    if search.is_some_and(|value| value.len() > 254 || value.chars().any(char::is_control)) {
+        return Err(Failure::bad("invalid_envelope_search"));
+    }
     let connection = app.db.get().await?;
     let rows = connection.query(
-        "WITH scoped AS (
-           SELECT id, created_at, review_sha,
+        "WITH scoped AS NOT MATERIALIZED (
+           SELECT id, revision_id, project, created_at, review_sha,
                   CASE WHEN status = 'open' AND expires_at <= now() THEN 'expired' ELSE status END AS state
            FROM signing_envelopes WHERE project = $1 AND review_sha IS NOT NULL
+         ), page AS (
+           SELECT e.* FROM scoped e
+           WHERE ($2::text IS NULL OR e.state = $2)
+             AND ($3::text IS NULL OR (e.created_at,e.id) < (SELECT created_at,id FROM scoped WHERE id = $3))
+             AND ($4::text IS NULL OR e.id = $4 OR EXISTS (
+                 SELECT 1 FROM signing_participants p WHERE p.envelope_id = e.id
+                   AND starts_with(lower(p.email), lower($4))
+             ))
+           ORDER BY e.created_at DESC, e.id DESC LIMIT 51
          )
-         SELECT id, review_sha, state FROM scoped
-         WHERE ($2::text IS NULL OR state = $2)
-           AND ($3::text IS NULL OR (created_at,id) < (SELECT created_at,id FROM scoped WHERE id = $3))
-         ORDER BY created_at DESC, id DESC LIMIT 51",
-        &[&sender.project, &filter.status, &filter.before],
+         SELECT e.id, e.review_sha, e.state, r.template_id,
+                to_char(e.created_at AT TIME ZONE 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"'),
+                (SELECT count(*) FROM signing_envelope_documents WHERE envelope_id = e.id),
+                (SELECT array_agg(email ORDER BY position) FROM signing_participants WHERE envelope_id = e.id)
+         FROM page e JOIN signing_revisions r ON r.id = e.revision_id AND r.project = e.project
+         ORDER BY e.created_at DESC, e.id DESC",
+        &[&sender.project, &filter.status, &filter.before, &search],
     ).await?;
     let envelopes: Vec<_> = rows
         .iter()
@@ -500,7 +516,9 @@ pub async fn list(
         .map(|row| {
             json!({
                 "envelopeId": row.get::<_, &str>(0), "reviewSha256": row.get::<_, &str>(1),
-                "status": row.get::<_, &str>(2),
+                "status": row.get::<_, &str>(2), "templateId": row.get::<_, &str>(3),
+                "createdAt": row.get::<_, &str>(4), "documentCount": row.get::<_, i64>(5),
+                "recipients": row.get::<_, Vec<&str>>(6),
             })
         })
         .collect();
@@ -760,16 +778,20 @@ struct Reassign {
     email: String,
 }
 
-async fn lock_open(tx: &deadpool_postgres::Transaction<'_>, id: &str, scope: &str) -> Result<bool> {
+async fn lock_open(
+    tx: &deadpool_postgres::Transaction<'_>,
+    id: &str,
+    scope: &str,
+) -> Result<mail::Mode> {
     let row = tx.query_opt(
-        "SELECT status = 'open' AND expires_at > clock_timestamp(), notify_by_email FROM signing_envelopes
+        "SELECT status = 'open' AND expires_at > clock_timestamp(), notify_by_email, smtp_delivery FROM signing_envelopes
          WHERE id = $1 AND project = $2 AND review_sha IS NOT NULL FOR UPDATE",
         &[&id, &scope],
     ).await?.ok_or_else(Failure::missing)?;
     if !row.get::<_, bool>(0) {
         return Err(Failure::conflict("envelope_closed"));
     }
-    Ok(row.get(1))
+    Ok(mail::Mode::stored(row.get(1), row.get(2)))
 }
 
 async fn requeue_invitation(
@@ -798,9 +820,7 @@ pub async fn reassign(
     let mut connection = app.db.get().await?;
     let tx = connection.transaction().await?;
     let email_mode = lock_open(&tx, &id, &sender.project).await?;
-    if email_mode && !mail::is_test_address(&input.email) {
-        return Err(Failure::bad("test_email_required"));
-    }
+    email_mode.check(&input.email).map_err(Failure::bad)?;
     let row = tx
         .query_opt(
             "SELECT p.id, p.email, p.decision IS NULL, routes.unblocked
@@ -842,7 +862,7 @@ pub async fn reassign(
         &[&participant],
     )
     .await?;
-    if email_mode && row.get::<_, bool>(3) {
+    if email_mode.enabled() && row.get::<_, bool>(3) {
         requeue_invitation(&tx, participant).await?;
     }
     database::cloud_event(&tx, &id, "reassigned", &json!({
@@ -860,7 +880,7 @@ pub async fn remind(
     let sender = project(&app, &headers).await?;
     let mut connection = app.db.get().await?;
     let tx = connection.transaction().await?;
-    if !lock_open(&tx, &id, &sender.project).await? {
+    if !lock_open(&tx, &id, &sender.project).await?.enabled() {
         return Err(Failure::conflict("email_delivery_disabled"));
     }
     let row = tx.query_opt(

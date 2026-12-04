@@ -343,6 +343,31 @@ def check_email_code(binary, env, sender, out, request):
             assert receipt["accessMethod"] == "invitation-link+email-otp"
 
 
+def check_agreement_search(url, sender, other, request):
+    recipients = [participant | {"email": f"finder-{participant['role']}@example.test"}
+                  for participant in request["recipients"]]
+    ids = []
+    for index in range(51):
+        envelope = send(url, sender, ENVELOPES, request | {"recipients": recipients}, f"finder-{index}")
+        ids.append(envelope["envelopeId"])
+    query = ENVELOPES + "?q=FINDER-CLIENTE&status=open"
+    first = call(url, sender, "GET", query)
+    assert [item["envelopeId"] for item in first["envelopes"]] == list(reversed(ids[1:]))
+    assert first["before"] == ids[1]
+    second = call(url, sender, "GET", query + f"&before={first['before']}")
+    assert [item["envelopeId"] for item in second["envelopes"]] == [ids[0]]
+    assert second["before"] is None
+    item = second["envelopes"][0]
+    assert item["documentCount"] == len(request["documents"])
+    assert item["recipients"] == [participant["email"] for participant in recipients]
+    assert datetime.fromisoformat(item["createdAt"]).tzinfo is not None
+    assert call(url, sender, "GET", ENVELOPES + f"?q={ids[0]}")["envelopes"] == [item]
+    assert not call(url, other, "GET", query)["envelopes"]
+    assert not call(url, sender, "GET", ENVELOPES + "?q=FINDER-&status=available")["envelopes"]
+    assert not call(url, sender, "GET", ENVELOPES + "?q=%25")["envelopes"]
+    call(url, sender, "GET", ENVELOPES + "?q=%0Ahi%0Athere", expected=400)
+
+
 def accept(url, sender, path, sources):
     tokens = active(url, sender, path, ["approver"])
     approver = tokens["approver"]
@@ -438,8 +463,9 @@ def run(binary, db, out):
             check_events(url, sender, other, path)
             check_automation(url, sender, other, request)
             check_billing(url, sender, other, member, (workspace, member_workspace), stripe_fixture)
+            check_agreement_search(url, sender, other, request)
     check_email_code(binary, env, sender, out, request)
-    print("Verified multi-document signing, approvals, recovery, automation, email OTP, organization usage and Stripe webhooks.")
+    print("Verified multi-document signing, approvals, search, recovery, automation, email OTP, organization usage and Stripe webhooks.")
 
 
 def main():

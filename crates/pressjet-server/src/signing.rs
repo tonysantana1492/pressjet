@@ -95,7 +95,7 @@ struct App {
     link_secret: Vec<u8>,
     body_timeout: std::time::Duration,
     trusted_proxy: Option<TrustedProxy>,
-    notify_by_email: bool,
+    mail_mode: mail::Mode,
     /// Requests per client address, and per credential, that may reach the database.
     request_limit: RateLimit,
     limiter: Limiter,
@@ -283,7 +283,7 @@ pub fn command(mode: &str) -> Result<(), String> {
     runtime.block_on(async {
         database::initialize(&db).await.map_err(|error| error.to_string())?;
         if mode == "mail" {
-            let mail = mail::LocalMail::from_environment(link_secret()?)?;
+            let mail = mail::Mail::from_environment(link_secret()?)?;
             tokio::select! {
                 () = crate::stop_signal() => {}
                 () = mail.run(&db) => {}
@@ -335,11 +335,17 @@ pub fn command(mode: &str) -> Result<(), String> {
         let templates = template_registry::load(Path::new(&required("PRESSJET_TEMPLATE_DIR")?))
             .map_err(|error| error.to_string())?;
         let link_secret = link_secret()?;
-        let notify_by_email = match env::var("PRESSJET_SIGNING_EMAIL").as_deref() {
-            Err(_) | Ok("off") => false,
-            Ok("local") => true,
-            Ok(_) => return Err("PRESSJET_SIGNING_EMAIL must be off or local".into()),
-        };
+        let mail_mode = mail::Mode::read(mail::Mode::Off)?;
+        if mail_mode.smtp() {
+            mail::smtp_origin()?;
+            if projects
+                .values()
+                .filter_map(|grant| grant.signer_ui.as_ref())
+                .any(|ui| ui.url.scheme() != "https")
+            {
+                return Err("Signing projects must use HTTPS signerUi in smtp mode".into());
+            }
+        }
         let trusted_proxy = trusted_proxy(
             optional("PRESSJET_SIGNING_TRUSTED_PROXY_IP")?.as_deref(),
             optional("PRESSJET_SIGNING_PROXY_SECRET")?.as_deref(),
@@ -373,7 +379,7 @@ pub fn command(mode: &str) -> Result<(), String> {
             link_secret,
             body_timeout: config.body_timeout,
             trusted_proxy: trusted_proxy.clone(),
-            notify_by_email,
+            mail_mode,
             request_limit,
             limiter: Limiter::default(),
             billing,
@@ -471,7 +477,7 @@ mod tests {
             link_secret: vec![0; 32],
             body_timeout: std::time::Duration::from_secs(5),
             trusted_proxy,
-            notify_by_email: false,
+            mail_mode: mail::Mode::Off,
             request_limit: limit,
             limiter: Limiter::default(),
             billing: billing::Billing::default(),

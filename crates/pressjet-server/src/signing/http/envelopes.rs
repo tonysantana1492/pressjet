@@ -15,7 +15,7 @@ use pressjet_engine::envelope::{
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use super::super::{App, assigned_invitation, database, digest, invitation, mail, new_id};
+use super::super::{App, assigned_invitation, database, digest, invitation, new_id};
 use super::super::{PROXY_SECRET_HEADER, TrustedProxy};
 use super::{
     Failure, InvitationOrigin, Result, attachment, cloud, project, read_body, shared, token_sha,
@@ -105,18 +105,16 @@ pub async fn open(
         }
         id
     } else {
-        if app.notify_by_email
-            && !input.recipients.iter().all(|address| mail::is_test_address(address))
-        {
-            return Err(Failure::bad("test_email_required"));
+        for address in &input.recipients {
+            app.mail_mode.check(address).map_err(Failure::bad)?;
         }
         let envelope = new_id()?;
         tx.execute(
-                "INSERT INTO signing_envelopes (id, project, revision_id, notify_by_email, signer_ui, signer_origin)
-                 VALUES ($1,$2,$3,$4,$5,$6)",
-                &[&envelope, &sender.project, &input.revision_id, &app.notify_by_email,
+                "INSERT INTO signing_envelopes (id, project, revision_id, notify_by_email, signer_ui, signer_origin, smtp_delivery)
+                 VALUES ($1,$2,$3,$4,$5,$6,$7)",
+                &[&envelope, &sender.project, &input.revision_id, &app.mail_mode.enabled(),
                    &sender.signer_ui.as_ref().map(|ui| ui.url.as_str()),
-                   &sender.signer_ui.as_ref().map(|ui| ui.origin.as_str())],
+                   &sender.signer_ui.as_ref().map(|ui| ui.origin.as_str()), &app.mail_mode.smtp()],
             )
             .await?;
         for (index, ((email, role), stage)) in

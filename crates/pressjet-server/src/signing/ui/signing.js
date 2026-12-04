@@ -21,6 +21,9 @@ const messages = {
   credential_invalid: "The project API key is invalid.",
   signature_name_invalid: "Enter a shorter name or remove unsupported characters.",
   test_email_required: "Use test email addresses ending in .test.",
+  smtp_email_required: "Use a deliverable email address for this agreement.",
+  invalid_delivery_email: "Enter a valid email address for every recipient.",
+  invalid_envelope_search: "Enter an envelope ID or up to 254 bytes of a recipient email.",
   signer_count_invalid: "The agreement has an invalid number of signers.",
   recipient_count_mismatch: "Enter the email address for every signer shown in the agreement.",
   waiting_for_previous_signer: "This invitation opens when the earlier signing stages are complete.",
@@ -669,6 +672,70 @@ function sender() {
     element("tracking-heading").focus();
     await follow.start();
   };
+  const searchFeedback = element("agreement-search-feedback");
+  const searchResults = element("agreement-results");
+  const moreAgreements = element("agreement-more");
+  const statusOptions = element("agreement-status");
+  const statusNames = Object.fromEntries([...statusOptions.options].map((option) => [option.value, option.text]));
+  let searchFilters;
+  let searchCursor;
+  let searchGeneration = 0;
+  const searchError = (error) => { searchFeedback.textContent = error?.message ?? ""; };
+
+  function agreementRow(agreement) {
+    const item = document.createElement("li");
+    item.className = "person";
+    const detail = document.createElement("div");
+    detail.className = "who";
+    const people = document.createElement("b");
+    people.textContent = agreement.recipients.join(", ");
+    const summary = document.createElement("span");
+    const date = new Date(agreement.createdAt).toLocaleString(undefined, {dateStyle: "medium", timeStyle: "short"});
+    summary.textContent = `${date} · ${agreement.documentCount} ${agreement.documentCount === 1 ? "PDF" : "PDFs"} · ${agreement.templateId}`;
+    const reference = document.createElement("span");
+    reference.textContent = agreement.envelopeId;
+    detail.append(people, summary, reference);
+    const status = document.createElement("span");
+    status.className = "pill";
+    status.textContent = statusNames[agreement.status] ?? agreement.status;
+    const open = document.createElement("button");
+    open.type = "button";
+    open.className = "secondary";
+    open.textContent = "Open agreement";
+    bind(open, "click", () => track(agreement.envelopeId), searchError);
+    item.append(detail, status, open);
+    return item;
+  }
+
+  async function searchAgreements(append = false) {
+    const current = ++searchGeneration;
+    if (!append) {
+      searchFilters = new URLSearchParams();
+      const query = element("agreement-query").value.trim();
+      if (query) searchFilters.set("q", query);
+      if (statusOptions.value) searchFilters.set("status", statusOptions.value);
+      searchResults.replaceChildren();
+      moreAgreements.hidden = true;
+    }
+    const params = new URLSearchParams(searchFilters);
+    if (append && searchCursor) params.set("before", searchCursor);
+    searchFeedback.textContent = "Loading agreements…";
+    try {
+      const page = await json(`/cloud/v1/envelopes?${params}`);
+      if (current !== searchGeneration) return;
+      searchResults.append(...page.envelopes.map(agreementRow));
+      searchCursor = page.before;
+      moreAgreements.hidden = !searchCursor;
+      searchFeedback.textContent = searchResults.childElementCount ? "" : "No matching agreements.";
+    } catch (error) {
+      if (current === searchGeneration) searchError(error);
+    }
+  }
+  element("resume-tools").addEventListener("toggle", () => {
+    if (element("resume-tools").open) searchAgreements();
+  });
+  bind(element("agreement-search"), "submit", () => searchAgreements(), searchError);
+  bind(moreAgreements, "click", () => searchAgreements(true), searchError);
 
   element("template").addEventListener("change", useTemplate);
   const enterProject = async () => {

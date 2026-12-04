@@ -154,10 +154,37 @@ paths:
     get:
       summary: List workspace envelopes
       parameters:
-        - {name: status, in: query, schema: {type: string}}
+        - {name: status, in: query, schema: {type: string, enum: [open, finalizing, available, declined, revoked, expired]}}
         - {name: before, in: query, schema: {type: string}}
+        - name: q
+          in: query
+          description: Exact envelope ID or case-insensitive prefix of a recipient email address, up to 254 UTF-8 bytes.
+          schema: {type: string, maxLength: 254}
       responses:
-        "200": {description: Envelopes and next cursor}
+        "200":
+          description: Envelopes in descending creation order and next cursor
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [envelopes, before]
+                properties:
+                  before: {type: [string, "null"]}
+                  envelopes:
+                    type: array
+                    maxItems: 50
+                    items:
+                      type: object
+                      required: [envelopeId, reviewSha256, status, templateId, createdAt, documentCount, recipients]
+                      properties:
+                        envelopeId: {type: string}
+                        reviewSha256: {type: string}
+                        status: {type: string}
+                        templateId: {type: string}
+                        createdAt: {type: string, format: date-time}
+                        documentCount: {type: integer, minimum: 1}
+                        recipients: {type: array, items: {type: string, format: email}}
+        "400": {description: Invalid search query}
     post:
       summary: Send an ordered set of frozen document revisions
       parameters:
@@ -313,7 +340,7 @@ paths:
       - $ref: "#/components/parameters/Id"
       - $ref: "#/components/parameters/Role"
     post:
-      summary: Queue a test email reminder for an active recipient
+      summary: Queue an email reminder for an active recipient
       responses:
         "200": {description: Queued invitation delivery}
   /envelopes/{id}/evidence:
