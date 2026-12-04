@@ -320,6 +320,16 @@
             "justify"
           ]
         },
+        "textWrap": {
+          "type": "string",
+          "enum": [
+            "wrap",
+            "pretty",
+            "balance"
+          ],
+          "default": "wrap",
+          "description": "How text breaks into lines: wrap fills each line in turn, pretty chooses the breaks of a whole paragraph together so no line is left much looser than the others, and balance evens out the lines of a short text such as a heading. Inherited."
+        },
         "textDecoration": {
           "type": "string",
           "maxLength": 160,

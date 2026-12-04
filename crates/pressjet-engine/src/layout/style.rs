@@ -98,6 +98,19 @@ pub enum TextAlign {
     Justify,
 }
 
+/// How text breaks into lines, as CSS `text-wrap`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum TextWrap {
+    /// First fit: each line takes as many words as fit.
+    #[default]
+    Wrap,
+    /// The breaks of a whole paragraph are chosen together, so no line is left much looser
+    /// than the others.
+    Pretty,
+    /// The lines of a short text come out of nearly even length, as headings want.
+    Balance,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BorderStyle {
     Solid,
@@ -198,6 +211,7 @@ pub struct Style {
     /// as in CSS, so each text resolves it against its own font size.
     pub line_height: Option<LineHeight>,
     pub text_align: Option<TextAlign>,
+    pub text_wrap: Option<TextWrap>,
     pub opacity: Option<f32>,
     /// The fewest lines of a paragraph left at the bottom of a page and carried to the top of
     /// the next; inherited, 2 when no ancestor sets them.
@@ -248,6 +262,7 @@ impl Default for Style {
             letter_spacing: None,
             line_height: None,
             text_align: None,
+            text_wrap: None,
             opacity: None,
             orphans: None,
             widows: None,
@@ -566,6 +581,14 @@ impl Style {
                     _ => None,
                 }
             }
+            "textWrap" => {
+                self.text_wrap = match text {
+                    Some("wrap") => Some(TextWrap::Wrap),
+                    Some("pretty") => Some(TextWrap::Pretty),
+                    Some("balance") => Some(TextWrap::Balance),
+                    _ => None,
+                }
+            }
             "color" => self.color = text.and_then(Color::parse),
             "backgroundColor" => self.background = text.and_then(Color::parse),
             "position" => self.absolute = text == Some("absolute"),
@@ -744,6 +767,7 @@ impl Style {
         self.letter_spacing = self.letter_spacing.or(parent.letter_spacing);
         self.line_height = self.line_height.or(parent.line_height);
         self.text_align = self.text_align.or(parent.text_align);
+        self.text_wrap = self.text_wrap.or(parent.text_wrap);
         self.opacity = self.opacity.or(parent.opacity);
         self.orphans = self.orphans.or(parent.orphans);
         self.widows = self.widows.or(parent.widows);

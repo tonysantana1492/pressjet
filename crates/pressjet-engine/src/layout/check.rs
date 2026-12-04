@@ -346,6 +346,7 @@ fn keywords(key: &str) -> Option<&'static [&'static str]> {
         }
         "alignItems" | "alignSelf" => &["flex-start", "flex-end", "center", "stretch", "baseline"],
         "textAlign" => &["left", "right", "center", "justify"],
+        "textWrap" => &["wrap", "pretty", "balance"],
         "position" => &["relative", "absolute"],
         "borderStyle" | "borderTopStyle" | "borderRightStyle" | "borderBottomStyle"
         | "borderLeftStyle" => &["solid", "dashed", "dotted", "none", "hidden"],
@@ -1745,6 +1746,25 @@ mod tests {
 
         assert_eq!(report["ok"], json!(true));
         assert_eq!(codes(&report), ["ignored_value", "ignored_value"]);
+    }
+
+    #[test]
+    fn text_wrap_takes_its_three_keywords_and_reports_any_other_as_ignored() {
+        for wrap in ["wrap", "pretty", "balance"] {
+            let sound = report(&document(vec![text(json!({ "textWrap": wrap }), "Wrapped")]));
+
+            assert_eq!(sound["diagnostics"], json!([]), "{wrap}");
+        }
+
+        let ignored = report(&document(vec![text(json!({ "textWrap": "nowrap" }), "Wrapped")]));
+
+        assert_eq!(
+            findings(&ignored),
+            [(
+                "ignored_value".to_owned(),
+                "/children/0/children/0/properties/style/textWrap".to_owned()
+            )]
+        );
     }
 
     #[test]

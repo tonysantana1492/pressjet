@@ -1,9 +1,10 @@
 //! Text shaping and line breaking.
 //!
 //! A text block is shaped once with HarfRust; breaking it into lines for a given width is then a
-//! walk over the shaped glyphs. Lines break at Unicode line-break opportunities, first fit, and a
-//! word wider than the line breaks between its characters. The tallest run sets the line
-//! height, and the baseline sits half the leading and one ascent below the top, as in CSS.
+//! walk over the shaped glyphs. Lines break at Unicode line-break opportunities, first fit unless
+//! `textWrap` asks for total-fit or balanced lines, and a word wider than the line breaks between
+//! its characters. The tallest run sets the line height, and the baseline sits half the leading
+//! and one ascent below the top, as in CSS.
 
 use std::ops::Range;
 use std::rc::Rc;
@@ -12,8 +13,8 @@ use unicode_bidi::{BidiClass, BidiInfo, Level, bidi_class};
 use unicode_linebreak::{BreakOpportunity, linebreaks};
 
 use crate::fonts::{FaceId, fonts};
-use crate::layout::linebreak::{Chosen, Opportunity, greedy};
-use crate::layout::style::{Color, TextAlign};
+use crate::layout::linebreak::{Chosen, Opportunity, greedy, optimal};
+use crate::layout::style::{Color, TextAlign, TextWrap};
 
 /// A stretch of text with one appearance.
 #[derive(Clone, Debug, PartialEq)]
@@ -255,8 +256,43 @@ impl Shaped {
     }
 
     /// Breaks the text into lines no wider than `width` and positions them.
+    #[cfg(test)]
     pub fn lines(&self, width: f32, align: TextAlign) -> Vec<Line> {
         self.lines_with_float(width, align, None)
+    }
+
+    /// Breaks the text as `wrap` asks. Breaking around a float, or without a finite width,
+    /// is always first fit.
+    pub(super) fn lines_wrapped(
+        &self,
+        width: f32,
+        align: TextAlign,
+        wrap: TextWrap,
+        float: Option<FloatExclusion>,
+    ) -> Vec<Line> {
+        let measured = width.is_finite() && width > 0.0 && float.is_none();
+
+        match wrap {
+            TextWrap::Pretty if measured => {
+                let mut planner = optimal::Planner::new(align == TextAlign::Justify);
+
+                self.break_lines(width, align, None, |start, limit, next_break| {
+                    planner.next(&self.glyphs, &self.breaks, start, limit, next_break)
+                })
+            }
+            TextWrap::Balance if measured => {
+                let mut narrowed = None;
+
+                self.break_lines(width, align, None, |start, limit, next_break| {
+                    let limit = *narrowed.get_or_insert_with(|| {
+                        optimal::balanced(&self.glyphs, &self.breaks, limit)
+                    });
+
+                    greedy::next(&self.glyphs, &self.breaks, start, limit, next_break)
+                })
+            }
+            _ => self.lines_with_float(width, align, float),
+        }
     }
 
     pub(super) fn lines_with_float(
@@ -264,6 +300,21 @@ impl Shaped {
         width: f32,
         align: TextAlign,
         float: Option<FloatExclusion>,
+    ) -> Vec<Line> {
+        self.break_lines(width, align, float, |start, limit, next_break| {
+            greedy::next(&self.glyphs, &self.breaks, start, limit, next_break)
+        })
+    }
+
+    /// Breaks the text into lines and positions them, asking `choose` where each line that
+    /// starts at a glyph ends within a limit; `choose` keeps the index of the next break
+    /// opportunity, as [`greedy::next`] does.
+    fn break_lines(
+        &self,
+        width: f32,
+        align: TextAlign,
+        float: Option<FloatExclusion>,
+        mut choose: impl FnMut(usize, f32, &mut usize) -> Chosen,
     ) -> Vec<Line> {
         if self.runs.is_empty() {
             return Vec::new();
@@ -279,7 +330,7 @@ impl Shaped {
             let inset = float.filter(|float| y < float.height).map_or(0.0, |float| float.width);
             let limit = width - inset + 0.01;
             let Chosen { mut end, mut inked, mut broken_word, mut hyphen } =
-                greedy::next(&self.glyphs, &self.breaks, start, limit, &mut next_break);
+                choose(start, limit, &mut next_break);
             let mut reshaped = self.reshape_at_breaks(start..end);
             while let Some(shape) = &reshaped {
                 let width = line_width(&shape.glyphs, hyphen);
@@ -502,7 +553,9 @@ impl Shaped {
     }
 }
 
-fn line_width(glyphs: &[Glyph], hyphen: bool) -> f32 {
+/// The width of a line holding these glyphs: without the whitespace that ends it, and with the
+/// soft hyphen it ends at when `hyphen` is set.
+pub(super) fn line_width(glyphs: &[Glyph], hyphen: bool) -> f32 {
     let end = if hyphen {
         glyphs.len()
     } else {
@@ -641,12 +694,12 @@ pub fn measure(text: &str, face_id: FaceId, size: f32) -> f32 {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::{Decoration, Shaped, Span};
     use crate::fonts::ARCHIVO_REGULAR;
-    use crate::layout::style::{Color, TextAlign};
+    use crate::layout::style::{Color, TextAlign, TextWrap};
 
-    fn shaped(text: &str) -> Shaped {
+    pub(in crate::layout) fn shaped(text: &str) -> Shaped {
         Shaped::new(vec![Span {
             text: text.to_owned(),
             face: ARCHIVO_REGULAR,
@@ -931,6 +984,7 @@ mod tests {
         };
         let mut checked = 0usize;
         let mut controls = 0usize;
+        let wraps = [TextWrap::Wrap, TextWrap::Pretty, TextWrap::Balance];
         for text in &corpus {
             let shaped = shaped(text);
             for glyph in &shaped.glyphs {
@@ -943,8 +997,21 @@ mod tests {
                 checked += 1;
                 controls += usize::from(glyph.control);
             }
-            for width in [f32::INFINITY, 200.0, 60.0, 15.0] {
-                for line in shaped.lines(width, TextAlign::Justify) {
+            for (width, wrap) in [f32::INFINITY, 200.0, 60.0, 15.0]
+                .into_iter()
+                .flat_map(|width| wraps.map(|wrap| (width, wrap)))
+            {
+                let lines = shaped.lines_wrapped(width, TextAlign::Justify, wrap, None);
+                let mut end = 0;
+                for line in &lines {
+                    assert!(
+                        line.glyphs.start == end && !line.glyphs.is_empty(),
+                        "{text:?} breaks {wrap:?} into lines that skip or repeat glyphs"
+                    );
+                    end = line.glyphs.end;
+                }
+                assert_eq!(end, shaped.glyphs.len(), "{text:?} loses glyphs at {width} {wrap:?}");
+                for line in lines {
                     let (glyphs, _, range) = line.content(&shaped);
                     for glyph in &glyphs[range] {
                         assert_eq!(

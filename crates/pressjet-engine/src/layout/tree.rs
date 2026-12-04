@@ -20,7 +20,9 @@ use crate::barcode::{Format, Spec, Symbol, encode};
 use crate::fonts::{Family, fonts};
 use crate::images::{ImageAssets, Picture, PixelBudget, decode_base64};
 use crate::layout::engine::ChildScan;
-use crate::layout::style::{BOTTOM, Color, Container, DEFAULT_FONT_SIZE, Length, Style, TextAlign};
+use crate::layout::style::{
+    BOTTOM, Color, Container, DEFAULT_FONT_SIZE, Length, Style, TextAlign, TextWrap,
+};
 use crate::layout::text::{Line, Shaped, Span};
 use crate::limits::Limits;
 
@@ -62,6 +64,7 @@ pub(crate) const STYLE_KEYS: &[&str] = &[
     "letterSpacing",
     "lineHeight",
     "textAlign",
+    "textWrap",
     "color",
     "backgroundColor",
     "position",
@@ -244,6 +247,7 @@ impl Frame {
 struct Broken {
     width: u32,
     align: TextAlign,
+    wrap: TextWrap,
     lines: Rc<[Line]>,
     natural_width: f32,
     natural_height: f32,
@@ -314,18 +318,22 @@ impl TextBlock {
     }
 
     /// Runs `read` on the lines at this width, breaking them the first time.
-    fn with_broken<T>(&self, width: f32, align: TextAlign, read: impl FnOnce(&Broken) -> T) -> T {
+    fn with_broken<T>(
+        &self,
+        width: f32,
+        align: TextAlign,
+        wrap: TextWrap,
+        read: impl FnOnce(&Broken) -> T,
+    ) -> T {
         let key = width.to_bits();
         let mut broken = self.broken.borrow_mut();
-        let found = broken.iter().position(|entry| entry.width == key && entry.align == align);
+        let found = broken
+            .iter()
+            .position(|entry| entry.width == key && entry.align == align && entry.wrap == wrap);
 
         let index = found.unwrap_or_else(|| {
-            let lines: Rc<[Line]> = if self.float.is_some() {
-                self.shaped().lines_with_float(width, align, self.float)
-            } else {
-                self.shaped().lines(width, align)
-            }
-            .into();
+            let lines: Rc<[Line]> =
+                self.shaped().lines_wrapped(width, align, wrap, self.float).into();
             let natural_width = lines
                 .iter()
                 .map(|line| {
@@ -342,7 +350,7 @@ impl TextBlock {
             if broken.len() == 8 {
                 broken.remove(0);
             }
-            broken.push(Broken { width: key, align, lines, natural_width, natural_height });
+            broken.push(Broken { width: key, align, wrap, lines, natural_width, natural_height });
             broken.len() - 1
         });
 
@@ -350,13 +358,13 @@ impl TextBlock {
     }
 
     /// The lines at this width, shared with the other nodes that show them.
-    pub fn lines(&self, width: f32, align: TextAlign) -> Rc<[Line]> {
-        self.with_broken(width, align, |broken| broken.lines.clone())
+    pub fn lines(&self, width: f32, align: TextAlign, wrap: TextWrap) -> Rc<[Line]> {
+        self.with_broken(width, align, wrap, |broken| broken.lines.clone())
     }
 
     /// The widest line and the total height at this width.
-    pub fn natural_size(&self, width: f32, align: TextAlign) -> (f32, f32) {
-        self.with_broken(width, align, |broken| (broken.natural_width, broken.natural_height))
+    pub fn natural_size(&self, width: f32, align: TextAlign, wrap: TextWrap) -> (f32, f32) {
+        self.with_broken(width, align, wrap, |broken| (broken.natural_width, broken.natural_height))
     }
 
     /// Whether `other` takes exactly the room this text takes at every width (see
@@ -658,6 +666,10 @@ impl Node {
         self.style.text_align.unwrap_or(TextAlign::Left)
     }
 
+    pub fn text_wrap(&self) -> TextWrap {
+        self.style.text_wrap.unwrap_or_default()
+    }
+
     /// Fills in the page numbers of this node and its descendants, and reports whether any
     /// text changed. With `windowed` set, only the children the current pass lays out are
     /// visited; the others are filled in when a later pass reaches them.
@@ -746,8 +758,9 @@ impl Node {
                 // width, or, for a box whose width is set, the same height at that width.
                 let keeps_frame = previous.is_some_and(|previous| {
                     let width = super::engine::text_width(self);
-                    let height =
-                        |text: &TextBlock| text.natural_size(width, self.text_align()).1.to_bits();
+                    let height = |text: &TextBlock| {
+                        text.natural_size(width, self.text_align(), self.text_wrap()).1.to_bits()
+                    };
 
                     previous.lays_out_like(current)
                         || (super::engine::out_of_flow_with_set_width(self)
@@ -2151,13 +2164,13 @@ mod validation_properties {
         assert!(!Rc::ptr_eq(block(0), block(2)));
         assert!(!Rc::ptr_eq(block(0), block(3)));
 
-        let align = TextAlign::Left;
-        let narrow = block(0).natural_size(72.0, align);
-        assert!(narrow.1 > block(1).natural_size(250.0, align).1);
+        let (align, wrap) = (TextAlign::Left, TextWrap::Wrap);
+        let narrow = block(0).natural_size(72.0, align, wrap);
+        assert!(narrow.1 > block(1).natural_size(250.0, align, wrap).1);
         for width in 100..120 {
-            block(1).natural_size(width as f32, TextAlign::Right);
+            block(1).natural_size(width as f32, TextAlign::Right, wrap);
         }
-        assert_eq!(narrow, block(0).natural_size(72.0, align));
+        assert_eq!(narrow, block(0).natural_size(72.0, align, wrap));
     }
 
     #[test]

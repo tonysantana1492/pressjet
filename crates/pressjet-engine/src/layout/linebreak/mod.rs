@@ -1,9 +1,11 @@
 //! Line breaking: where each line of a shaped text ends.
 //!
 //! A breaker walks the glyphs of a text from the start of a line and reports where the line
-//! ends. The greedy breaker fills each line as far as the width allows.
+//! ends. The greedy breaker fills each line as far as the width allows; the optimal breaker
+//! chooses the ends of a whole paragraph together, and balances short texts.
 
 pub(super) mod greedy;
+pub(super) mod optimal;
 
 /// A place where a line may end: after glyph `glyph`, always or only when the line is full.
 #[derive(Clone, Copy, Debug)]

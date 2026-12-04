@@ -1670,7 +1670,7 @@ mod tests {
         let laid = pages(vec![paragraph(), paragraph()]);
         let (first, second) = (&laid[0].node.children[0], &laid[0].node.children[1]);
         let block = first.text.as_ref().expect("a text block");
-        let shared = block.lines(text_width(first), first.text_align());
+        let shared = block.lines(text_width(first), first.text_align(), first.text_wrap());
 
         assert!(shared.len() > 4);
         assert!(Rc::ptr_eq(&first.lines, &shared));
@@ -1681,7 +1681,7 @@ mod tests {
         let (staying, moved) = (&laid[0].node.children[1], &laid[1].node.children[0]);
         let copy = &laid[1].node.children[1];
         let block = staying.text.as_ref().expect("a text block");
-        let shared = block.lines(text_width(copy), copy.text_align());
+        let shared = block.lines(text_width(copy), copy.text_align(), copy.text_wrap());
         let kept = staying.lines.len();
 
         assert!(kept >= 2 && moved.lines.len() >= 2);

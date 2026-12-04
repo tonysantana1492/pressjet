@@ -603,6 +603,34 @@ mod tests {
     }
 
     #[test]
+    fn text_wrap_changes_only_the_documents_that_ask_for_it() {
+        let limits = Limits { maximum_pages: 40, maximum_nodes: 5_000, ..LIMITS };
+        let lease: Value =
+            serde_json::from_str(include_str!("../../../../spec/fixtures/lease.document.json"))
+                .expect("the lease fixture");
+        let render = |wrap: Option<&str>| {
+            let mut layout = lease.clone();
+
+            if let Some(wrap) = wrap {
+                for page in layout["children"].as_array_mut().expect("pages") {
+                    page["properties"]["style"]["textWrap"] = json!(wrap);
+                }
+            }
+
+            generate(Some(&layout), None, &limits).expect("a PDF")
+        };
+        let plain = render(None);
+
+        assert!(plain == render(Some("wrap")), "the default wrap changed the PDF");
+        for wrap in ["pretty", "balance"] {
+            let wrapped = render(Some(wrap));
+
+            assert!(page_count(&wrapped) > 0);
+            assert!(wrapped != plain, "textWrap {wrap} left every line where it was");
+        }
+    }
+
+    #[test]
     fn numbering_in_place_writes_the_pdf_that_laying_out_again_writes() {
         use crate::layout::paginate::NUMBER_WITH_REFERENCE;
 
