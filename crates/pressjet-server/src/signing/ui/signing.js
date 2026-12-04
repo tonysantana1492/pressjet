@@ -2,6 +2,7 @@
 
 const element = (id) => document.getElementById(id);
 let credential;
+let accessProof;
 let previewUrl;
 let actionPending = false;
 const panelSession = "/v1/signing/panel-session";
@@ -22,12 +23,18 @@ const messages = {
   test_email_required: "Use test email addresses ending in .test.",
   signer_count_invalid: "The agreement has an invalid number of signers.",
   recipient_count_mismatch: "Enter the email address for every signer shown in the agreement.",
-  waiting_for_previous_signer: "This invitation opens when the previous signer accepts.",
+  waiting_for_previous_signer: "This invitation opens when the earlier signing stages are complete.",
+  signing_stages_invalid: "Use consecutive signing stages starting at 1. Signers may share a stage.",
+  invalid_decline_reason: "Enter a reason for declining the agreement, up to 512 characters.",
+  envelope_document_limit: "This envelope exceeds the combined PDF or field limit.",
+  signer_fields_mismatch: "Assign each signer a signature field before sending.",
+  invalid_verification_code: "This verification code is incorrect or expired.",
+  email_delivery_disabled: "Enable email delivery on the signing service to require verification codes.",
   signature_initials_invalid: "Enter initials that fit in the marked boxes.",
   consent_required: "Confirm that you have reviewed the agreement and agree to sign it.",
   layout_invalid: "The template has layout errors.",
   distinct_recipients_required: "Enter a different email address for each signer.",
-  revision_already_sent: "This agreement was already sent to different recipients. Review the details to prepare a new revision.",
+  revision_already_sent: "This agreement was already sent with different recipients or signing stages. Review the details to prepare a new revision.",
   incompatible_template: "Fix the signature fields in this template.",
 };
 const mailStates = {
@@ -72,6 +79,7 @@ async function request(path, options = {}) {
     headers["X-PressJet-Panel"] = "1";
   }
   if (credential && !headers.Authorization) headers.Authorization = `Bearer ${credential}`;
+  if (accessProof) headers["X-PressJet-Access"] = accessProof;
   if (options.body) headers["Content-Type"] = "application/json";
   const response = await fetch(path, {...options, headers, mode: "same-origin", cache: "no-store"});
   if (!response.ok) {
@@ -91,9 +99,195 @@ function clearPreview() {
 }
 async function showPdf(path) {
   const bytes = await (await request(path)).blob();
+  previewPdf(bytes);
+}
+function previewPdf(bytes) {
   clearPreview();
   previewUrl = URL.createObjectURL(bytes);
   element("pdf").src = previewUrl;
+}
+function documentDownloads(documents, base) {
+  const group = element("document-downloads");
+  element("downloads").querySelector('[data-download="pdf"]').hidden = !!documents?.length;
+  group.replaceChildren(...(documents ?? []).map(({position}) => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = `Download signed PDF ${position}`;
+    bind(button, "click", () => download(`${base}/documents/${position}/pdf`, `signed-document-${position}.pdf`));
+    return button;
+  }));
+  if (documents?.length) {
+    const certificate = document.createElement("button");
+    certificate.type = "button";
+    certificate.className = "secondary";
+    certificate.textContent = "Download completion certificate";
+    bind(certificate, "click", () => download(`${base}/certificate`, "completion-certificate.pdf"));
+    group.append(certificate);
+  }
+}
+
+function base64Pdf(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result.split(",", 2)[1]);
+    reader.onerror = () => reject(new Error("Could not read this PDF."));
+    reader.readAsDataURL(file);
+  });
+}
+
+function fieldEditor() {
+  const dialog = element("field-editor");
+  const page = element("field-page");
+  const canvas = element("field-preview");
+  const surface = canvas.getContext("2d");
+  const feedback = (error) => { element("field-feedback").textContent = error?.message ?? ""; };
+  let source;
+  let save;
+  let fields;
+  let backup;
+  let redo;
+  let image;
+  let movement;
+  let lastSave;
+  const number = () => Number(page.value);
+  const size = () => source.pages[number() - 1];
+  const clamp = (value, max) => Math.min(Math.max(value, 0), max);
+  const paint = (items = fields) => {
+    if (!image) return;
+    surface.drawImage(image, 0, 0);
+    const {width, height} = size();
+    const xf = canvas.width / width, yf = canvas.height / height;
+    surface.lineWidth = 2;
+    surface.font = "15px system-ui";
+    for (const field of items.filter((field) => field.page === number())) {
+      const x = field.x * xf, y = field.y * yf;
+      const width = field.width * xf, height = field.height * yf;
+      surface.fillStyle = "#ffddabbb";
+      surface.strokeStyle = "#98480d";
+      surface.fillRect(x, y, width, height);
+      surface.strokeRect(x, y, width, height);
+      surface.fillStyle = "#592b08";
+      surface.fillText(roleLabel(field.role), x + 6, y + Math.min(height - 3, 18), width - 12);
+    }
+  };
+  const refresh = () => {
+    paint();
+    element("field-undo").disabled = !backup.length;
+    element("field-redo").disabled = !redo.length;
+    element("field-list").replaceChildren(...fields.filter((field) => field.page === number()).map((field) => {
+      const entry = document.createElement("li");
+      entry.textContent = `${roleLabel(field.role)} · ${field.mark === "initials" ? "Initials" : "Signature"}`;
+      const remove = document.createElement("button");
+      remove.type = "button";
+      remove.className = "secondary";
+      remove.textContent = "Remove";
+      remove.setAttribute("aria-label", `Remove ${entry.textContent} field`);
+      remove.addEventListener("click", () => change(fields.filter((item) => item !== field)));
+      entry.append(remove);
+      return entry;
+    }));
+  };
+  const change = (next) => {
+    backup.push(fields);
+    redo = [];
+    fields = next;
+    refresh();
+  };
+  const loadPage = async () => {
+    image?.close();
+    image = undefined;
+    const response = await request(`/cloud/v1/documents/${source.revisionId}/pages/${number()}`);
+    image = await createImageBitmap(await response.blob());
+    canvas.width = image.width;
+    canvas.height = image.height;
+    refresh();
+  };
+  const move = (field, x, y) => ({
+    ...field, x: clamp(x, Math.max(0, size().width - field.width)),
+    y: clamp(y, Math.max(0, size().height - field.height)),
+  });
+  const add = (x, y) => {
+    const mark = element("field-type").value;
+    const role = element("field-signer").value;
+    const width = mark === "initials" ? 65 : 185;
+    if (size().width < width || size().height < 28 || !role) {
+      feedback(new Error("Choose a signer and a page large enough for the field."));
+      return;
+    }
+    change([...fields, move({anchorId: `field-${crypto.randomUUID()}`, page: number(), role, mark,
+      width, height: 28}, x, y)]);
+  };
+  const pointer = (event) => {
+    const rect = canvas.getBoundingClientRect();
+    return [(event.clientX - rect.left) / rect.width * size().width,
+      (event.clientY - rect.top) / rect.height * size().height];
+  };
+  canvas.addEventListener("pointerdown", (event) => {
+    if (!image || event.button !== 0) return;
+    const [x, y] = pointer(event);
+    const field = fields.find((item) => item.page === number()
+      && item.x <= x && x <= item.x + item.width && item.y <= y && y <= item.y + item.height);
+    movement = {field, x, y};
+    canvas.setPointerCapture(event.pointerId);
+  });
+  canvas.addEventListener("pointermove", (event) => {
+    if (!movement?.field) return;
+    const [x, y] = pointer(event);
+    const {field} = movement;
+    paint(fields.map((item) => item === field
+      ? move(field, field.x + x - movement.x, field.y + y - movement.y) : item));
+  });
+  canvas.addEventListener("pointerup", (event) => {
+    if (!movement) return;
+    const [x, y] = pointer(event);
+    const {field, x: startX, y: startY} = movement;
+    movement = undefined;
+    if (!field) add(x, y);
+    else if (Math.abs(x - startX) + Math.abs(y - startY) > 1) {
+      change(fields.map((item) => item === field ? move(field, field.x + x - startX, field.y + y - startY) : item));
+    }
+  });
+  canvas.addEventListener("pointercancel", () => { movement = undefined; refresh(); });
+  bind(page, "change", loadPage, feedback);
+  element("field-undo").addEventListener("click", () => {
+    if (!backup.length) return;
+    redo.push(fields);
+    fields = backup.pop();
+    refresh();
+  });
+  element("field-redo").addEventListener("click", () => {
+    if (!redo.length) return;
+    backup.push(fields);
+    fields = redo.pop();
+    refresh();
+  });
+  element("field-add").addEventListener("click", () => {
+    add(Number(element("field-left").value), Number(element("field-top").value));
+  });
+  element("close-field-editor").addEventListener("click", () => dialog.close());
+  dialog.addEventListener("close", () => { image?.close(); image = undefined; });
+  bind(element("save-fields"), "click", async () => {
+    const body = JSON.stringify({fields});
+    if (lastSave?.body !== body) lastSave = {body, intent: crypto.randomUUID()};
+    const revision = await json(`/cloud/v1/documents/${source.revisionId}/fields`, {
+      method: "POST", headers: {"Idempotency-Key": lastSave.intent}, body,
+    });
+    save(revision);
+    dialog.close();
+  }, feedback);
+  return async (document, roles, onSave) => {
+    source = document;
+    save = onSave;
+    fields = document.fields;
+    backup = [];
+    redo = [];
+    lastSave = undefined;
+    feedback();
+    page.replaceChildren(...source.pages.map((_, index) => new Option(String(index + 1), index + 1)));
+    element("field-signer").replaceChildren(...roles.map((role) => new Option(roleLabel(role), role)));
+    dialog.showModal();
+    try { await loadPage(); } catch (error) { feedback(error); }
+  };
 }
 async function download(path, file) {
   const blob = await (await request(path)).blob();
@@ -163,6 +357,7 @@ function workspace() {
 }
 
 function sender() {
+  const editFields = fieldEditor();
   let draft;
   let intent;
   let previous;
@@ -216,22 +411,28 @@ function sender() {
     (data) => {
       element("refresh").hidden = true;
       const state = element("state");
-      const waiting = data.participants.find((participant) => !participant.decision);
-      const copy = data.status === "open" && waiting
-        ? `Waiting for ${waiting.email} to sign.`
-        : messages[data.status];
+      const active = data.participants[0]?.signingStage
+        ? data.participants.filter((participant) => participant.active)
+        : data.participants.filter((participant) => data.status === "open" && !participant.decision).slice(0, 1);
+      let copy = messages[data.status];
+      if (active.length === 1) copy = `Waiting for ${active[0].email} to sign.`;
+      if (active.length > 1) copy = `Waiting for ${active.length} people to sign in this stage.`;
       if (state.textContent !== copy) state.textContent = copy;
       const people = element("mail-status");
       const signed = data.participants.filter((participant) => participant.decision?.action === "accept").length;
       const progress = element("progress");
       progress.hidden = false;
       element("progress-bar").style.setProperty("width", `${Math.round(signed / Math.max(1, data.participants.length) * 100)}%`);
-      element("progress-text").textContent = `${signed} of ${data.participants.length} signed`;
+      element("progress-text").textContent = `${signed} of ${data.participants.length} ${data.documents ? "completed" : "signed"}`;
       element("sent-banner").hidden = data.status !== "open";
+      element("sent-title").textContent = data.notifyByEmail ? "Sent." : "Invitations ready.";
+      element("sent-detail").textContent = data.notifyByEmail
+        ? "We email each signer when their stage opens."
+        : "Share each active invitation with its signer.";
       people.replaceChildren(...data.participants.map((participant, index) => {
         const item = document.createElement("li");
         const decision = participant.decision?.action;
-        const turn = data.status === "open" && participant === waiting;
+        const turn = active.includes(participant);
         item.className = `person${!decision && !turn ? " later" : ""}`;
         const avatar = document.createElement("span");
         avatar.className = `avatar ${decision === "accept" ? "done" : `c${index % 5}`}`;
@@ -243,24 +444,37 @@ function sender() {
         const detail = document.createElement("span");
         const invite = mailStates[participant.invitationEmailStatus];
         const copy = mailStates[participant.completionEmailStatus];
-        detail.textContent = `${roleLabel(participant.role)} · signs ${index + 1}${["st", "nd", "rd"][index] ?? "th"}`
-          + (data.notifyByEmail ? ` · Invitation: ${invite ?? "waits for the previous signer"}${copy ? ` · Signed copy: ${copy}` : ""}` : "");
+        detail.textContent = `${roleLabel(participant.role)} · Stage ${participant.signingStage ?? index + 1}`
+          + (data.notifyByEmail ? ` · Invitation: ${invite ?? "Waiting for its stage"}${copy ? ` · Signed copy: ${copy}` : ""}` : "");
         who.append(name, detail);
         const pill = document.createElement("span");
-        const [label, tone] = decision === "accept" ? ["Signed", "good"] : decision === "decline" ? ["Declined", "bad"]
+        const confirmed = participant.kind === "approver" ? "Approved" : "Signed";
+        const [label, tone] = decision === "accept" ? [confirmed, "good"] : decision === "decline" ? ["Declined", "bad"]
           : turn ? ["Their turn", "warn"] : data.status === "open" ? ["Not yet", ""] : ["Closed", ""];
         pill.className = `pill ${tone}`;
         pill.textContent = label;
         item.append(avatar, who, pill);
         return item;
       }));
-      const link = element("invitation");
-      link.hidden = !data.invitation;
-      if (data.invitation) {
-        link.href = data.invitation.url ?? data.invitation.path;
-        link.textContent = `Open invitation for ${roleLabel(data.invitation.role)}`;
-      } else link.removeAttribute("href");
+      const invitations = data.invitations ?? (data.invitation ? [data.invitation] : []);
+      const links = element("invitation");
+      links.hidden = !invitations.length;
+      if (links.childElementCount !== invitations.length || invitations.some((invitation, index) =>
+        links.children[index].getAttribute("href") !== (invitation.url ?? invitation.path))) {
+        links.replaceChildren(...invitations.map((invitation) => {
+          const link = document.createElement("a");
+          link.className = "button secondary";
+          link.target = "_blank";
+          link.rel = "noopener";
+          link.href = invitation.url ?? invitation.path;
+          link.textContent = `Open invitation for ${roleLabel(invitation.role)}`;
+          return link;
+        }));
+      }
       element("downloads").hidden = data.status !== "available";
+      if (data.status === "available") {
+        documentDownloads(data.documents, `/cloud/v1/envelopes/${encodeURIComponent(id)}`);
+      }
       element("revoke").hidden = data.status !== "open";
       return data.status === "open" || data.status === "finalizing"
         || (data.status === "available" && data.participants.some((p) => p.completionEmailStatus === "queued"));
@@ -278,7 +492,7 @@ function sender() {
     for (const field of ["invitation", "revoke", "downloads", "refresh"]) {
       element(field).hidden = true;
     }
-    element("invitation").removeAttribute("href");
+    element("invitation").replaceChildren();
   };
   const track = async (envelope) => {
     resetTracking();
@@ -411,6 +625,8 @@ function sender() {
     previous = undefined;
     element("prepare").reset();
     element("recipients").replaceChildren();
+    element("recipients-form").reset();
+    element("attachment-previews").replaceChildren();
     element("template-fields").replaceChildren();
     element("template").replaceChildren();
     element("envelope").value = "";
@@ -433,18 +649,22 @@ function sender() {
     const recipients = element("recipients");
     const previousEmails = new Map([...recipients.querySelectorAll("input")]
       .map((input) => [input.name, input.value]));
+    const previousStages = new Map([...recipients.querySelectorAll("select")]
+      .map((select) => [select.name, select.value]));
     recipients.replaceChildren(...roles.map((role, index) => {
-      const label = document.createElement("label");
-      label.className = "recipient-card";
+      const card = document.createElement("div");
+      card.className = "recipient-card";
       const avatar = document.createElement("span");
       avatar.className = `avatar c${index % 5}`;
       avatar.textContent = String(index + 1);
       avatar.setAttribute("aria-hidden", "true");
-      const title = document.createElement("span");
+      const title = document.createElement("label");
       title.className = "role";
+      title.htmlFor = `recipient-${index}`;
       title.textContent = `${roleLabel(role)} email`;
       const input = document.createElement("input");
       input.type = "email";
+      input.id = title.htmlFor;
       input.name = role;
       input.maxLength = 254;
       input.required = true;
@@ -452,28 +672,97 @@ function sender() {
       input.value = previousEmails.get(role) ?? "";
       const pages = document.createElement("small");
       pages.className = "where";
-      pages.textContent = `Signs ${index + 1}${["st", "nd", "rd"][index] ?? "th"} · ${placements(revision.fields.filter((field) => field.role === role))}`;
-      label.append(avatar, title, pages, input);
-      return label;
+      pages.textContent = placements(revision.fields.filter((field) => field.role === role));
+      const stage = document.createElement("select");
+      stage.name = role;
+      stage.className = "signing-stage";
+      stage.setAttribute("aria-label", `Signing stage for ${roleLabel(role)}`);
+      stage.replaceChildren(...roles.map((_, step) => new Option(`Stage ${step + 1}`, step + 1)));
+      stage.value = previousStages.get(role) ?? String(index + 1);
+      if (!stage.value) stage.value = String(index + 1);
+      stage.hidden = roles.length === 1;
+      card.append(avatar, title, pages, input, stage);
+      return card;
     }));
-    draft = {revision};
+    draft = {revision, roles, uploads: new Map()};
     show("preview");
     element("preview-heading").focus();
   });
   bind(element("edit"), "click", () => show("compose"));
   bind(element("original"), "click", () => download(draft.revision.pdfUrl, "agreement.pdf"));
+  bind(element("edit-fields"), "click", () => editFields(draft.revision, draft.roles, (revision) => {
+    draft.revision = revision;
+    draft.customized = true;
+  }));
+  const attach = async (file) => {
+    if (file.size > 16 * 1024 * 1024) throw new Error(messages.envelope_document_limit);
+    if (!draft.uploads.has(file)) draft.uploads.set(file, {intent: crypto.randomUUID()});
+    const upload = draft.uploads.get(file);
+    upload.document ??= await json("/cloud/v1/documents", {
+      method: "POST", headers: {"Idempotency-Key": upload.intent},
+      body: JSON.stringify({pdf: await base64Pdf(file), fields: []}),
+    });
+    return upload;
+  };
+  element("attachments").addEventListener("change", () => {
+    const items = [...element("attachments").files].flatMap((file) => [
+      [`Preview ${file.name}`, () => previewPdf(file)],
+      [`Edit fields in ${file.name}`, async () => {
+        const upload = await attach(file);
+        await editFields(upload.document, draft.roles, (revision) => { upload.document = revision; });
+      }],
+    ]);
+    if (items.length) items.unshift(["Preview main PDF", () => showPdf(draft.revision.pdfUrl)]);
+    element("attachment-previews").replaceChildren(...items.map(([label, action]) => {
+      const button = document.createElement("button");
+      button.className = "secondary";
+      button.type = "button";
+      button.textContent = label;
+      bind(button, "click", action);
+      return button;
+    }));
+  });
   bind(element("recipients-form"), "submit", async () => {
     const {revision} = draft;
     const recipients = [...element("recipients").querySelectorAll("input")]
       .map((input) => input.value.trim());
-    if (new Set(recipients.map((email) => email.toLowerCase())).size !== recipients.length) {
+    const signingStages = [...element("recipients").querySelectorAll("select")]
+      .map((select) => Number(select.value));
+    const approver = element("approver-email").value.trim();
+    const addresses = approver ? [...recipients, approver] : recipients;
+    if (new Set(addresses.map((email) => email.toLowerCase())).size !== addresses.length) {
       throw new Error(messages.distinct_recipients_required);
     }
     let result;
     try {
-      result = await json("/v1/signing/envelopes", {method: "POST", body: JSON.stringify({
-        revisionId: revision.revisionId, pdfSha256: revision.pdfSha256, recipients,
-      })});
+      const files = [...element("attachments").files];
+      const auth = element("email-verification").checked ? "email_otp" : "link";
+      if (approver || files.length || draft.customized || auth === "email_otp") {
+        if (files.length >= 16 || files.reduce((size, file) => size + file.size, 0) > 16 * 1024 * 1024) {
+          throw new Error(messages.envelope_document_limit);
+        }
+        const reference = ({revisionId, pdfSha256}) => ({revisionId, pdfSha256});
+        const documents = [reference(revision)];
+        for (const file of files) {
+          documents.push(reference((await attach(file)).document));
+        }
+        const people = draft.roles.map((role, index) => ({
+          role, email: recipients[index], kind: "signer", stage: signingStages[index] + Number(!!approver), auth,
+        }));
+        if (approver) people.unshift({role: "approver", email: approver, kind: "approver", stage: 1, auth});
+        const body = JSON.stringify({documents, recipients: people});
+        if (body !== draft.sentBody) {
+          draft.sentBody = body;
+          draft.sendIntent = crypto.randomUUID();
+        }
+        result = await json("/cloud/v1/envelopes", {
+          method: "POST", headers: {"Idempotency-Key": draft.sendIntent}, body,
+        });
+      } else {
+        result = await json("/v1/signing/envelopes", {method: "POST", body: JSON.stringify({
+          revisionId: revision.revisionId, pdfSha256: revision.pdfSha256, recipients, signingStages,
+        })});
+      }
     } catch (error) {
       if (error.code === "revision_already_sent") previous = undefined;
       throw error;
@@ -486,6 +775,8 @@ function sender() {
     draft = undefined;
     previous = undefined;
     element("prepare").reset();
+    element("recipients-form").reset();
+    element("attachment-previews").replaceChildren();
     element("recipients").replaceChildren();
     useTemplate();
     show("compose");
@@ -545,7 +836,20 @@ async function recipient() {
   let reviewing = false;
   let sealing = false;
   let initialsEdited = false;
-  const screens = ["loading", "intro", "review", "sealing", "outcome"];
+  const reviewed = new Set();
+  const documentChoice = element("review-document");
+  const currentPosition = () => Number(documentChoice.value) || 1;
+  const originalPath = () => view.documents
+    ? `/cloud/v1/invitation/documents/${currentPosition()}/original` : `${base}/original`;
+  const approver = () => view.kind === "approver";
+  const openPdf = async () => {
+    const position = currentPosition();
+    await showPdf(originalPath());
+    reviewed.add(position);
+    pdfReady = true;
+    fillReview();
+  };
+  const screens = ["loading", "intro", "review", "sealing", "outcome", "verify"];
   const showView = (name) => {
     for (const screen of screens) element(screen).hidden = screen !== name;
     document.body.dataset.view = name;
@@ -573,10 +877,12 @@ async function recipient() {
     element("downloads").hidden = !files;
     showView("outcome");
   };
-  const mine = () => view.fields.filter((field) => field.role === view.role);
+  const own = (fields) => fields.filter((field) => field.role === view.role);
+  const mine = () => own(view.documents?.flatMap((doc) => doc.fields) ?? view.fields);
+  const currentFields = () => own(view.documents?.find((doc) => doc.position === currentPosition())?.fields ?? view.fields);
   const groups = () => ["initials", "signature"].map((mark) => ({
     mark,
-    pages: [...new Set(mine().filter((field) => (field.mark ?? "signature") === mark).map((field) => field.page))]
+    pages: [...new Set(currentFields().filter((field) => (field.mark ?? "signature") === mark).map((field) => field.page))]
       .sort((a, b) => a - b),
   })).filter((group) => group.pages.length);
   const timeline = (rows) => {
@@ -606,20 +912,22 @@ async function recipient() {
   const fillReview = () => {
     const fields = mine();
     const parts = groups();
-    const pages = Array.isArray(view.pages) ? view.pages.length : new Set(view.fields.map((field) => field.page)).size;
+    const pages = view.documents ? view.documents.reduce((sum, doc) => sum + doc.pages.length, 0) : view.pages.length;
     element("stat-pages").textContent = String(pages);
     element("stat-places").textContent = String(fields.length);
-    element("stat-places-label").textContent = fields.length === 1 ? "place to sign" : "places to sign";
+    element("stat-places-label").textContent = approver() ? "signature fields" : fields.length === 1 ? "place to sign" : "places to sign";
     const prior = view.priorAcceptance;
-    element("intro-lede").textContent = prior
-      ? `${prior.name} has already signed. Read it, then add your name in ${fields.length === 1 ? "one place" : `${fields.length} places`}.`
+    element("intro-lede").textContent = approver() ? "Review the documents and record your approval."
+      : prior
+      ? `${prior.name} has completed their step. Read the documents, then add your name in ${fields.length === 1 ? "one place" : `${fields.length} places`}.`
       : `Read it, then add your name in ${fields.length === 1 ? "one place" : `${fields.length} places`}. It takes about a minute.`;
-    element("role").textContent = `Signing as ${roleLabel(view.role)} · ${pages} ${pages === 1 ? "page" : "pages"}`;
+    element("role").textContent = `${approver() ? "Reviewing" : `Signing as ${roleLabel(view.role)}`} · ${pages} ${pages === 1 ? "page" : "pages"}`;
     element("ring-label").textContent = String(fields.length);
     element("ring").setAttribute("aria-label", `${fields.length} places to sign`);
     const priorChip = element("prior");
     priorChip.hidden = !prior;
-    if (prior) priorChip.textContent = `${prior.name} has already signed this version`;
+    if (prior) priorChip.textContent = `${prior.name} completed the preceding stage`;
+    element("signature-places").hidden = approver() || !parts.length;
     element("places").replaceChildren(...parts.map((group, index) => {
       const item = document.createElement("li");
       item.className = "place";
@@ -635,9 +943,20 @@ async function recipient() {
       item.append(n, what, where);
       return item;
     }));
-    const all = [...new Set(fields.map((field) => field.page))].sort((a, b) => a - b);
-    element("dock-kicker").textContent = `${fields.length} ${fields.length === 1 ? "place" : "places"} · ${pageList(all)}`;
-    element("dock-title").textContent = "Add your name and sign";
+    const all = [...new Set(currentFields().map((field) => field.page))].sort((a, b) => a - b);
+    element("dock-kicker").textContent = view.documents
+      ? `${reviewed.size} of ${view.documents.length} PDFs opened`
+      : `${fields.length} ${fields.length === 1 ? "place" : "places"} · ${pageList(all)}`;
+    element("dock-title").textContent = approver() ? "Record your approval" : "Add your name and sign";
+    element("open-sheet").textContent = approver() ? "Approve" : "Sign";
+    element("open-sheet").disabled = !!view.documents?.some((doc) => !reviewed.has(doc.position));
+    element("begin").firstChild.nodeValue = approver() ? "Review for approval" : "Review and sign";
+    element("sheet-title").textContent = approver() ? "Your approval" : "Your signature";
+    element("sheet-description").textContent = approver()
+      ? "Your name is recorded on the approval receipt."
+      : "Your typed name is placed on every marked page.";
+    element("signature-preview").hidden = approver();
+    element("decline-reason-field").hidden = !approver();
     const needsInitials = fields.some((field) => field.mark === "initials");
     element("initials-field").hidden = !needsInitials;
     element("initials").required = needsInitials;
@@ -650,13 +969,13 @@ async function recipient() {
     element("preview-name").textContent = name || "Your name";
     element("preview-initials").textContent = element("initials").value.trim() || "";
     const ready = name && element("consent").checked && (!element("initials").required || element("initials").value.trim());
-    element("adopt").textContent = ready ? "Sign agreement"
+    element("adopt").textContent = ready ? (approver() ? "Approve agreement" : "Sign agreement")
       : !name ? "Type your name first" : !element("consent").checked ? "Tick the box to continue" : "Add your initials";
     element("adopt").disabled = !ready;
   };
   const otherSigners = () => {
     const rows = [];
-    if (view.priorAcceptance) rows.push([initialsOf(view.priorAcceptance.name), "done", view.priorAcceptance.name, roleLabel(view.priorAcceptance.role), ["Signed", "good"], false]);
+    if (view.priorAcceptance) rows.push([initialsOf(view.priorAcceptance.name), "done", view.priorAcceptance.name, roleLabel(view.priorAcceptance.role), ["Completed", "good"], false]);
     return rows;
   };
   const render = async (data) => {
@@ -666,12 +985,15 @@ async function recipient() {
     const decision = view.decision;
     const signedBy = decision?.name ? decision.name.split(/\s+/)[0] : "";
     if (view.status === "open" && !decision) {
+      if (view.documents && !documentChoice.options.length) {
+        documentChoice.replaceChildren(...view.documents.map(({position}) => new Option(`PDF ${position}`, position)));
+        element("document-choice").hidden = view.documents.length === 1;
+      }
       fillReview();
       if (!reviewing) { showView("intro"); return false; }
       showView("review");
       if (!pdfReady) {
-        await showPdf(`${base}/original`);
-        pdfReady = true;
+        await openPdf();
       }
       return false;
     }
@@ -682,14 +1004,16 @@ async function recipient() {
       return false;
     }
     if (view.status === "available") {
-      outcome({art: "sealed", title: "Everyone", rest: "has signed.",
+      documentDownloads(view.documents, "/cloud/v1/invitation");
+      outcome({art: "sealed", title: view.documents ? "Agreement" : "Everyone", rest: view.documents ? "is complete." : "has signed.",
         body: "The agreement is complete and sealed. This link now lets you download it.",
         downloads: true});
       return false;
     }
     if (decision && (view.status === "open" || view.status === "finalizing")) {
-      const rows = [...otherSigners(), [initialsOf(decision.name ?? ""), "done", `You · ${decision.name ?? ""}`, roleLabel(view.role), ["Signed", "good"], false]];
-      outcome({art: "signed", title: signedBy ? "Signed," : "Signed.", rest: signedBy ? `thank you ${signedBy}.` : "Thank you.",
+      const label = approver() ? "Approved" : "Signed";
+      const rows = [...otherSigners(), [initialsOf(decision.name ?? ""), "done", `You · ${decision.name ?? ""}`, roleLabel(view.role), [label, "good"], false]];
+      outcome({art: "signed", title: signedBy ? `${label},` : `${label}.`, rest: signedBy ? `thank you ${signedBy}.` : "Thank you.",
         body: view.status === "finalizing"
           ? "Everyone has signed. We're sealing the final copy now; it appears here in a moment."
           : "We'll email the sealed copy when everyone has signed.",
@@ -717,6 +1041,15 @@ async function recipient() {
   const failure = (error) => {
     if (sealing) showView(view?.status === "open" && !view.decision ? "review" : "outcome");
     sealing = false;
+    if (error.code === "access_challenge_required") {
+      accessProof = undefined;
+      reviewed.clear();
+      pdfReady = false;
+      clearPreview();
+      closeDialogs();
+      showView("verify");
+      return;
+    }
     if (error.code === "not_found" || error.status === 404) {
       outcome({art: "expired", title: "This link", rest: "is no longer active.",
         body: "It may have expired, been used, or the sender canceled the request. Ask the sender for a new link.", receipt: false});
@@ -724,7 +1057,7 @@ async function recipient() {
     }
     if (error.code === "waiting_for_previous_signer") {
       outcome({art: "waiting", title: "Not your turn", rest: "just yet.",
-        body: "Another signer goes first. We'll email you the moment it's your turn.", receipt: false});
+        body: "Earlier signing stages are still open. This link will work when it's your turn.", receipt: false});
       return;
     }
     if (document.body.dataset.view === "loading") {
@@ -736,8 +1069,26 @@ async function recipient() {
     notice(error.message);
   };
   const follow = monitor(() => json(base), render, failure);
+  bind(element("send-code"), "click", async () => {
+    await json("/cloud/v1/invitation/challenge", {method: "POST"});
+    notice("Check your inbox for your eight-digit code.");
+    element("verification-code").focus();
+  });
+  bind(element("verify-form"), "submit", async () => {
+    const proof = await json("/cloud/v1/invitation/challenge/verify", {
+      method: "POST", body: JSON.stringify({code: element("verification-code").value.trim()}),
+    });
+    accessProof = proof.accessToken;
+    element("verification-code").value = "";
+    await follow.start();
+  });
   const decide = async (action) => {
     const accept = action === "accept";
+    const reason = !accept && approver() ? element("decline-reason").value.trim() : undefined;
+    if (reason === "") {
+      element("decline-reason").focus();
+      throw new Error(messages.invalid_decline_reason);
+    }
     const body = JSON.stringify({
       revisionId: view.revisionId, pdfSha256: view.pdfSha256, action,
       name: accept ? element("name").value.trim() : null,
@@ -745,6 +1096,7 @@ async function recipient() {
       priorAcceptanceId: view.priorAcceptance?.receiptId ?? null,
       consentVersion: accept ? view.consentVersion : null,
       consent: accept && element("consent").checked,
+      reason,
     });
     closeDialogs();
     sealing = true;
@@ -762,11 +1114,11 @@ async function recipient() {
     showView("review");
     if (!pdfReady) {
       try {
-        await showPdf(`${base}/original`);
-        pdfReady = true;
+        await openPdf();
       } catch (error) { failure(error); }
     }
   });
+  bind(documentChoice, "change", openPdf, (error) => { if (error) failure(error); });
   element("open-sheet").addEventListener("click", () => {
     updatePreview();
     sheet.showModal();
@@ -793,7 +1145,7 @@ async function recipient() {
   bind(element("decision"), "submit", () => decide("accept"));
   bind(element("decline"), "click", () => decide("decline"));
   bind(element("refresh"), "click", () => follow.start());
-  bind(element("original"), "click", () => download(`${base}/original`, "agreement.pdf"));
+  bind(element("original"), "click", () => download(originalPath(), "agreement.pdf"));
   downloads(() => base);
   await follow.start();
 }

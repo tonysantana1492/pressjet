@@ -82,12 +82,21 @@
 
 <section id="preview" class="split" hidden>
 <div class="panel">
-<div class="page-title"><h2 tabindex="-1" id="preview-heading">Who needs <em>to sign?</em></h2><p>Each signer gets their own link, one after another, in this order.</p></div>
+<div class="page-title"><h2 tabindex="-1" id="preview-heading">Who needs <em>to sign?</em></h2><p>Give signers the same stage to let them sign in parallel. Everyone in that stage must sign before the next stage opens.</p></div>
 <form id="recipients-form" class="panel">
 <div id="recipients" class="recipients"></div>
+<details class="more" id="cloud-options">
+<summary>Add an approver or attachments</summary>
+<label>Approver email <input type="email" id="approver-email" maxlength="254" placeholder="reviewer@company.com"></label>
+<p>The approver reviews the documents before the first signing stage.</p>
+<label><input type="checkbox" id="email-verification"> Require a verification code by email</label>
+<label>PDF attachments <input type="file" id="attachments" accept="application/pdf,.pdf" multiple></label>
+<div class="actions" id="attachment-previews"></div>
+</details>
 <div class="actions">
 <button class="secondary" type="button" id="edit">Back</button>
 <button class="secondary" type="button" id="original">Download preview</button>
+<button class="secondary" type="button" id="edit-fields">Edit signature fields</button>
 <button type="submit" class="primary push" id="send">Send for signature</button>
 </div>
 </form>
@@ -96,14 +105,15 @@
 </section>
 
 <section id="tracking" class="panel" hidden>
-<div class="sent" id="sent-banner"><svg class="pj-icon green" width="40" height="40" viewBox="0 0 48 48" aria-hidden="true"><circle class="b" cx="28" cy="28" r="17"/><circle class="f" cx="21" cy="21" r="17"/><path class="ws" d="M13 21.5l5.5 5.5 10-10.5" stroke-width="4.5"/></svg><div><b>Sent.</b><span>We email each signer when it's their turn.</span></div></div>
+<div class="sent" id="sent-banner"><svg class="pj-icon green" width="40" height="40" viewBox="0 0 48 48" aria-hidden="true"><circle class="b" cx="28" cy="28" r="17"/><circle class="f" cx="21" cy="21" r="17"/><path class="ws" d="M13 21.5l5.5 5.5 10-10.5" stroke-width="4.5"/></svg><div><b id="sent-title"></b><span id="sent-detail"></span></div></div>
 <div class="page-title"><h2 tabindex="-1" id="tracking-heading">Track signatures</h2>
 <div class="progress" id="progress" hidden><span class="bar"><i id="progress-bar"></i></span><span id="progress-text"></span></div>
 <p id="state" role="status"></p></div>
 <ul id="mail-status" class="people"></ul>
-<a id="invitation" class="button secondary" target="_blank" rel="noopener" hidden></a>
+<div id="invitation" class="actions" hidden></div>
 <div id="downloads" class="actions" hidden>
 <button type="button" class="primary" data-download="pdf">Download signed agreement</button>
+<div class="actions" id="document-downloads"></div>
 <button class="secondary" type="button" data-download="evidence">Download signing evidence</button>
 </div>
 <div class="actions">
@@ -120,6 +130,28 @@
 <button class="secondary">Find</button>
 </form>
 </details>
+<dialog class="sheet field-editor" id="field-editor" aria-labelledby="field-editor-title">
+<div class="sheet-head"><h2 id="field-editor-title">Signature fields</h2><button type="button" id="close-field-editor" class="secondary">Close</button></div>
+<div class="actions">
+<label>Page <select id="field-page"></select></label>
+<label>Signer <select id="field-signer"></select></label>
+<label>Type <select id="field-type"><option value="signature">Signature</option><option value="initials">Initials</option></select></label>
+</div>
+<p>Click the page to add a field. Drag existing fields to move them.</p>
+<canvas id="field-preview" aria-label="Field positions on the PDF"></canvas>
+<div class="actions">
+<label>Left (pt) <input id="field-left" type="number" min="0" step="1" value="30"></label>
+<label>Top (pt) <input id="field-top" type="number" min="0" step="1" value="30"></label>
+<button type="button" id="field-add" class="secondary">Add field</button>
+</div>
+<ol id="field-list"></ol>
+<p class="notice-bar" role="status" id="field-feedback"></p>
+<div class="actions">
+<button type="button" id="field-undo" class="secondary">Undo</button>
+<button type="button" id="field-redo" class="secondary">Redo</button>
+<button type="button" id="save-fields" class="primary push">Save fields</button>
+</div>
+</dialog>
 </div>
 </main>
 </body>

@@ -1,0 +1,80 @@
+"use strict";
+
+const element = (id) => document.getElementById(id);
+const endpoint = "/cloud/v1/organization";
+const notice = (text) => { element("organization-notice").textContent = text; };
+let organization;
+let cursor;
+const checkoutIntent = crypto.randomUUID();
+
+async function request(path, options = {}) {
+  const headers = {...options.headers};
+  if (options.method) headers["X-PressJet-Panel"] = "1";
+  if (options.body) headers["Content-Type"] = "application/json";
+  const response = await fetch(path, {...options, headers});
+  const data = await response.json();
+  if (!response.ok) throw new Error(data.error?.code?.replaceAll("_", " ") ?? "The request failed.");
+  return data;
+}
+
+function item(content) {
+  const entry = document.createElement("li");
+  entry.textContent = content;
+  return entry;
+}
+
+function bind(node, event, button, action) {
+  element(node).addEventListener(event, async (event) => {
+    event.preventDefault();
+    const control = element(button);
+    control.disabled = true;
+    notice("");
+    try { await action(); } catch (error) { notice(error.message); }
+    finally { control.disabled = false; }
+  });
+}
+
+async function usage() {
+  const path = cursor ? `${endpoint}/usage?after=${encodeURIComponent(cursor)}` : `${endpoint}/usage`;
+  const data = await request(path);
+  element("organization-usage").append(...data.entries.map((entry) => {
+    const count = entry.documentsSent;
+    const label = `${count} ${count === 1 ? "document" : "documents"} · ${entry.workspaceId} · ${new Date(entry.occurredAt).toLocaleString()}`;
+    return Object.assign(item(label), {className: "person"});
+  }));
+  if (!data.entries.length && !cursor) element("organization-usage").append(item("No recorded usage."));
+  cursor = data.after;
+  element("organization-more").hidden = !cursor;
+}
+
+bind("organization-settings", "submit", "organization-save", async () => {
+  const displayName = element("organization-name").value.trim();
+  const result = await request(endpoint, {
+    method: "PUT", body: JSON.stringify({displayName, version: organization.version}),
+  });
+  organization.version = result.version;
+  element("organization-name").value = result.displayName;
+  notice("Organization name saved.");
+});
+bind("organization-more", "click", "organization-more", usage);
+bind("organization-checkout", "click", "organization-checkout", async () => {
+  const checkout = await request(`${endpoint}/checkout`, {
+    method: "POST", headers: {"Idempotency-Key": checkoutIntent},
+  });
+  location.assign(checkout.url);
+});
+
+request(endpoint).then((info) => {
+  organization = info;
+  element("organization-name").value = info.displayName;
+  element("organization-save").disabled = false;
+  element("organization-workspaces").replaceChildren(...info.workspaces.map(item));
+  element("organization-subscriptions").replaceChildren(...(
+    info.subscriptions.length ? info.subscriptions.map((plan) => item(
+      `${plan.status.replaceAll("_", " ")}${plan.needsReconciliation ? " · review pending" : ""}`))
+      : [item("No active subscription is recorded.")]
+  ));
+  element("organization-checkout").hidden = !info.checkoutEnabled
+    || info.subscriptions.some((sub) => sub.needsReconciliation || !["canceled", "incomplete_expired"].includes(sub.status));
+  return usage();
+}).catch((error) => notice(error.message));

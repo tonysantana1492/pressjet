@@ -24,6 +24,8 @@ def digest(path):
 
 V1 = "pressjet-signing-evidence-v1"
 V2 = "pressjet-signing-evidence-v2"
+V3 = "pressjet-signing-evidence-v3"
+CLOUD = "pressjet-cloud-evidence-v1"
 V2_KEYS = ["format", "custody", "envelopeId", "revisionId", "source", "templateId", "templateSha256",
            "originalPdfSha256", "sealedAt", "chainHead", "fields", "acceptances", "finalPdfSha256"]
 HEX64 = re.compile(r"[0-9a-f]{64}")
@@ -42,11 +44,13 @@ EVENT_DATA = {
 
 
 def check_format(signed):
-    """Return 1 or 2 for a supported evidence format, otherwise refuse."""
+    """Return the evidence format version."""
     if signed.get("format") == V1:
         return 1
     if signed.get("format") == V2:
         return 2
+    if signed.get("format") == V3:
+        return 3
     raise ValueError("The evidence has an unsupported format.")
 
 
@@ -136,12 +140,17 @@ def check_receipts(signed, version):
         raise ValueError("Each signer must have a distinct participant ID.")
     if len(receipts) != len({receipt["receiptId"] for receipt in receipts}):
         raise ValueError("Each acceptance must have a distinct receipt ID.")
-    previous = None
-    for receipt in receipts:
-        prior = receipt["priorAcceptanceId"] if version == 1 else receipt.get("priorAcceptanceId")
-        if prior != previous:
-            raise ValueError("The acceptance sequence does not link to the previous receipt.")
-        previous = receipt["receiptId"]
+    stages = signed["signingStages"] if version == 3 else list(range(1, len(receipts) + 1))
+    if (not isinstance(stages, list) or len(stages) != len(receipts)
+            or any(type(stage) is not int for stage in stages)
+            or sorted(set(stages)) != list(range(1, len(set(stages)) + 1))):
+        raise ValueError("Invalid signing stages in the evidence.")
+    # The last role in document order anchors the next stage, regardless of when it signed.
+    anchors = {stage: receipt["receiptId"] for stage, receipt in zip(stages, receipts, strict=True)}
+    for stage, receipt in zip(stages, receipts, strict=True):
+        prior = receipt.get("priorAcceptanceId") if version == 2 else receipt["priorAcceptanceId"]
+        if prior != anchors.get(stage - 1):
+            raise ValueError("The acceptance does not link to the preceding signing stage.")
         if (receipt["envelopeId"] != signed["envelopeId"]
                 or receipt["revisionId"] != signed["revisionId"]
                 or receipt["pdfSha256"] != original_hash
@@ -154,12 +163,7 @@ def check_receipts(signed, version):
         raise ValueError("An acceptance is missing the initials for its prepared fields.")
 
 
-def check(pdf, evidence, trust_anchor, original, events=None):
-    trust = list(load_certs_from_pemder([trust_anchor]))
-    if not trust:
-        raise ValueError("The trust anchor contains no certificates.")
-    with pdf.open("rb") as source:
-        report = verify(source, trust, require_certification=True)
+def read_evidence(evidence, trust_anchor):
     with tempfile.TemporaryDirectory(prefix="pressjet-verify-") as directory:
         signer = Path(directory) / "signer.pem"
         result = subprocess.run(
@@ -169,10 +173,100 @@ def check(pdf, evidence, trust_anchor, original, events=None):
         )
         signer_hashes = [cert.sha256.hex() for cert in load_certs_from_pemder([signer])]
         signed = json.loads(result.stdout)
+    return signed, signer_hashes
+
+
+def verify_certified_pdf(pdf, trust, signer_hashes):
+    with pdf.open("rb") as source:
+        report = verify(source, trust, require_certification=True)
     if len(report["signatures"]) != 1 or not report["accepted"]:
         raise ValueError("The PDF must have one trusted, intact certification covering the whole file.")
     if signer_hashes != [report["signatures"][0]["signerSha256"]]:
         raise ValueError("The PDF and the evidence must be signed by the same certificate.")
+    return report
+
+
+def check_cloud_receipts(signed):
+    receipts = signed["acceptances"]
+    if not isinstance(receipts, list) or not 1 <= len(receipts) <= 32:
+        raise ValueError("Invalid number of Cloud receipts.")
+    for key in ("role", "participantId", "receiptId"):
+        values = [receipt[key] for receipt in receipts]
+        if any(not isinstance(value, str) or not value for value in values) or len(set(values)) != len(values):
+            raise ValueError(f"Cloud receipts must carry distinct {key} values.")
+    stages = [receipt["signingStage"] for receipt in receipts]
+    if any(type(stage) is not int for stage in stages) or sorted(set(stages)) != list(range(1, len(set(stages)) + 1)):
+        raise ValueError("Invalid Cloud receipt stages.")
+    anchors = {stage: receipt["receiptId"] for stage, receipt in zip(stages, receipts, strict=True)}
+    signing_roles = {receipt["role"] for receipt in receipts if receipt["kind"] == "signer"}
+    all_fields = [field for doc in signed["documents"] for field in doc["fields"]]
+    if (not signing_roles or {field["role"] for field in all_fields if field["mark"] == "signature"} != signing_roles
+            or any(field["role"] not in signing_roles or field["mark"] not in ("signature", "initials")
+                   for field in all_fields)):
+        raise ValueError("The signed roles do not match the document fields.")
+    consent = {
+        "signer": ("pressjet-en-v1", "I have reviewed this version of the agreement and agree to sign it electronically."),
+        "approver": ("pressjet-approval-en-v1",
+                     "I have reviewed these documents and approve this agreement proceeding to the next stage."),
+    }
+    initials = {field["role"] for field in all_fields if field["mark"] == "initials"}
+    for stage, receipt in zip(stages, receipts, strict=True):
+        if (receipt["action"] != "accept" or receipt["priorAcceptanceId"] != anchors.get(stage - 1)
+                or receipt["envelopeId"] != signed["envelopeId"] or receipt["revisionId"] != signed["envelopeId"]
+                or receipt["pdfSha256"] != signed["reviewSha256"] or not receipt["name"]
+                or receipt["accessMethod"] not in ("invitation-link", "invitation-link+email-otp")
+                or (receipt["consentVersion"], receipt["consent"]) != consent.get(receipt["kind"])
+                or (receipt["role"] in initials and not receipt.get("initials"))):
+            raise ValueError("A Cloud receipt does not match the recorded review.")
+
+
+def check_cloud(signed, pdfs, originals, trust, signer_hashes):
+    documents = signed["documents"]
+    if not isinstance(documents, list) or not 1 <= len(documents) <= 16 or len(pdfs) != len(documents):
+        raise ValueError("Supply every final document in envelope order.")
+    if originals and len(originals) != len(documents):
+        raise ValueError("Supply every original document in envelope order.")
+    review = []
+    reports = []
+    for position, (doc, pdf) in enumerate(zip(documents, pdfs, strict=True), 1):
+        original_sha = doc["originalPdfSha256"]
+        if (doc["position"] != position or not HEX64.fullmatch(str(original_sha))
+                or not isinstance(doc["revisionId"], str) or not doc["revisionId"]):
+            raise ValueError("The document manifest has an invalid position, revision or digest.")
+        review.append({"revisionId": doc["revisionId"], "pdfSha256": original_sha})
+        if doc["finalPdfSha256"] != digest(pdf):
+            raise ValueError(f"Document {position} does not match its final digest.")
+        if originals and original_sha != digest(originals[position - 1]):
+            raise ValueError(f"Original document {position} does not match the recorded review.")
+        reports.append(verify_certified_pdf(pdf, trust, signer_hashes))
+    if len({item["revisionId"] for item in review}) != len(review):
+        raise ValueError("Duplicate revision in the document manifest.")
+    review_sha = hashlib.sha256(json.dumps(review, separators=(",", ":"), ensure_ascii=False).encode()).hexdigest()
+    if review_sha != signed["reviewSha256"]:
+        raise ValueError("The review hash does not match the document manifest.")
+    check_cloud_receipts(signed)
+    return {"accepted": True, "pdfs": reports, "evidence": signed}
+
+
+def check(pdf, evidence, trust_anchor, original, events=None, documents=(), original_documents=(),
+          certificate=None):
+    trust = list(load_certs_from_pemder([trust_anchor]))
+    if not trust:
+        raise ValueError("The trust anchor contains no certificates.")
+    signed, signer_hashes = read_evidence(evidence, trust_anchor)
+    originals = ([original] if original else []) + list(original_documents)
+    if signed.get("format") == CLOUD:
+        if events is not None:
+            raise ValueError("The Cloud manifest carries its own acceptance receipts.")
+        report = check_cloud(signed, [pdf, *documents], originals, trust, signer_hashes)
+        if certificate:
+            if signed.get("certificateSha256") != digest(certificate):
+                raise ValueError("The completion certificate does not match the manifest.")
+            report["certificate"] = verify_certified_pdf(certificate, trust, signer_hashes)
+        return report
+    if documents or original_documents or certificate:
+        raise ValueError("This evidence format covers a single PDF.")
+    report = verify_certified_pdf(pdf, trust, signer_hashes)
     version = check_format(signed)
     if version == 2:
         check_v2_shape(signed)
@@ -197,10 +291,18 @@ def main():
     parser.add_argument("--trust-anchor", type=Path, required=True, help="Trusted public root in PEM format")
     parser.add_argument("--original", type=Path, help="Optional original PDF reviewed by the signers")
     parser.add_argument("--events", type=Path, help="Optional events.json of a v2 agreement; checks the hash chain")
+    parser.add_argument("--document", type=Path, action="append", default=[],
+                        help="Additional final Cloud PDF, in envelope order")
+    parser.add_argument("--original-document", type=Path, action="append", default=[],
+                        help="Additional original Cloud PDF, in envelope order")
+    parser.add_argument("--certificate", type=Path, help="Optional Cloud completion certificate PDF")
     args = parser.parse_args()
     try:
         events = json.loads(args.events.read_text()) if args.events else None
-        report = check(args.pdf, args.evidence, args.trust_anchor, args.original, events)
+        if args.original_document and not args.original:
+            raise ValueError("Supply the first original PDF with --original.")
+        report = check(args.pdf, args.evidence, args.trust_anchor, args.original, events,
+                       args.document, args.original_document, args.certificate)
     except (OSError, ValueError, TypeError, KeyError, PdfError, SignatureValidationError,
             subprocess.CalledProcessError, json.JSONDecodeError) as error:
         print(json.dumps({"accepted": False, "error": str(error)}, indent=2))

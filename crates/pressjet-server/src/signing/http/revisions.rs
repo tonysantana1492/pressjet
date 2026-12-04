@@ -138,7 +138,10 @@ pub async fn prepare(
     Ok((StatusCode::CREATED, Json(response)))
 }
 
-fn receipt(row: tokio_postgres::Row, body_sha: &str) -> Result<(StatusCode, Json<Value>)> {
+pub(super) fn receipt(
+    row: tokio_postgres::Row,
+    body_sha: &str,
+) -> Result<(StatusCode, Json<Value>)> {
     if row.get::<_, String>(0) != body_sha {
         return Err(Failure::conflict("idempotency_key_reused"));
     }

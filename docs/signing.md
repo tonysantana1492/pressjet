@@ -9,15 +9,18 @@ Main expands the workflow to up to 32 participants. See the
 [workflow comparison](signing-workflows.md) for the storage-neutral signing API and each
 integration's responsibilities.
 
+For multiple PDFs, approvers, durable sending, and workspace operation, see the
+[PressJet Cloud development API](cloud.md).
+
 !!! note "Two ways to run signing"
     This pilot, `pressjet signing serve`, keeps agreements in its own PostgreSQL and sends the
     emails. To keep every signing record in your own database instead, any engine, and call
     stateless routes from an SDK, read [Signing with your own database](signing-library.md).
 
-PressJet prepares a native contract template and records electronic acceptances in order
-for up to 32 signers. The sender can open each invitation from the local dashboard or send it to a
-local test inbox. After the last acceptance, a Rust worker places each signer's marks, certifies
-the PDF once, and publishes it with signed evidence.
+PressJet prepares a native contract template and records electronic acceptances
+for up to 32 signers in sequential or parallel stages. The sender can open each invitation from
+the local dashboard or send it to a local test inbox. After the last acceptance, a Rust worker
+places each signer's marks, certifies the PDF once, and publishes it with signed evidence.
 
 Use synthetic contracts and a test certificate. The HTTP listener binds to loopback, the PostgreSQL connection uses loopback or a Unix socket, and the email worker uses a loopback SMTP test server. The invitation proves access to the link. The organizational certificate seals the resulting PDF and evidence.
 
@@ -88,7 +91,7 @@ python3 examples/signing/multi-page-template.py --signers 4 --pages 5 \
 ```
 
 Update the signing server and its mail and closing workers together before using numbered
-templates. PostgreSQL upgrades existing two-signer envelopes when the signing service starts.
+templates or parallel stages. PostgreSQL upgrades existing two-signer envelopes when the signing service starts.
 
 ## Send automatic invitations to a local test inbox
 
@@ -113,8 +116,8 @@ export PRESSJET_SIGNING_SMTP_PORT=11025
 target/debug/pressjet signing mail
 ```
 
-Review the contract, click **Send for signature** and open Mailpit at `http://127.0.0.1:18025`. The first invitation is
-queued with the envelope. Each later invitation is queued with the previous acceptance. The
+Review the contract, click **Send for signature** and open Mailpit at `http://127.0.0.1:18025`. The first stage's invitations are
+queued with the envelope. To let people sign in parallel, choose the same stage for them in the sender panel. The next stage's invitations are queued once everyone in the current stage has signed. The
 worker queues a completion notice for every signer when it publishes the artifacts. Each recipient
 receives their own
 download link in the completion notice. It stays available for seven days from publication.
@@ -148,6 +151,7 @@ The integration test uses a local disposable database, synthetic addresses, an e
 python3 scripts/check-native-signing.py --binary target/debug/pressjet
 python3 scripts/check-native-signing.py --email --binary target/debug/pressjet
 python3 scripts/check-native-signing.py --signers 4 --email --custom-ui --trusted-proxy --binary target/debug/pressjet
+python3 scripts/check-native-signing.py --staged --email --binary target/debug/pressjet
 ```
 
 The email test uses a local SMTP fixture that rejects the first attempt temporarily. It signs

@@ -7603,6 +7603,8 @@ Used by:
   - aho-corasick 1.1.5 <https://github.com/BurntSushi/aho-corasick>
   - byteorder-lite 0.1.0 <https://github.com/image-rs/byteorder-lite>
   - byteorder 1.5.0 <https://github.com/BurntSushi/byteorder>
+  - csv-core 0.1.13 <https://github.com/BurntSushi/rust-csv>
+  - csv 1.4.0 <https://github.com/BurntSushi/rust-csv>
   - memchr 2.8.3 <https://github.com/BurntSushi/memchr>
 
 The MIT License (MIT)

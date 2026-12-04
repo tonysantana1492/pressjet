@@ -64,6 +64,29 @@ BEGIN
 END
 $signing_participant_migration$;
 
+-- A missing stage preserves the original one-participant-per-position route.
+ALTER TABLE signing_participants ADD COLUMN IF NOT EXISTS routing_stage integer
+    CHECK (routing_stage BETWEEN 1 AND 32);
+
+CREATE OR REPLACE VIEW signing_participant_turns AS
+WITH stages AS NOT MATERIALIZED (
+    SELECT id, envelope_id, position, decision, COALESCE(routing_stage, position + 1) AS stage
+    FROM signing_participants
+)
+SELECT p.id, p.stage,
+       NOT EXISTS (
+           SELECT 1 FROM stages earlier
+           WHERE earlier.envelope_id = p.envelope_id AND earlier.stage < p.stage
+             AND earlier.decision->>'action' IS DISTINCT FROM 'accept'
+       ) AS unblocked,
+       (
+           SELECT earlier.decision FROM stages earlier
+           WHERE earlier.envelope_id = p.envelope_id AND earlier.stage = p.stage - 1
+             AND earlier.decision->>'action' = 'accept'
+           ORDER BY earlier.position DESC LIMIT 1
+       ) AS prior_decision
+FROM stages p;
+
 CREATE TABLE IF NOT EXISTS signing_close_jobs (
     envelope_id text PRIMARY KEY REFERENCES signing_envelopes(id),
     generation bigint NOT NULL DEFAULT 0,
@@ -125,6 +148,202 @@ BEGIN
     END IF;
 END
 $signing_ui_migration$;
+
+ALTER TABLE signing_envelopes ADD COLUMN IF NOT EXISTS review_sha text;
+ALTER TABLE signing_envelopes ADD COLUMN IF NOT EXISTS cloud_intent text;
+ALTER TABLE signing_envelopes ADD COLUMN IF NOT EXISTS cloud_body_sha text;
+-- The pilot still deduplicates by revision. Cloud deduplicates by the sender's intent.
+CREATE UNIQUE INDEX IF NOT EXISTS signing_pilot_revision
+    ON signing_envelopes (project, revision_id) WHERE review_sha IS NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS signing_cloud_intent
+    ON signing_envelopes (project, cloud_intent) WHERE review_sha IS NOT NULL;
+ALTER TABLE signing_envelopes DROP CONSTRAINT IF EXISTS signing_envelopes_project_revision_id_key;
+CREATE UNIQUE INDEX IF NOT EXISTS signing_envelope_project ON signing_envelopes (project, id);
+
+ALTER TABLE signing_participants ADD COLUMN IF NOT EXISTS participant_kind text NOT NULL
+    DEFAULT 'signer' CHECK (participant_kind IN ('signer', 'approver'));
+ALTER TABLE signing_participants ADD COLUMN IF NOT EXISTS invitation_nonce text;
+ALTER TABLE signing_participants ADD COLUMN IF NOT EXISTS recipient_auth text NOT NULL
+    DEFAULT 'link' CHECK (recipient_auth IN ('link','email_otp'));
+ALTER TABLE signing_notifications ADD COLUMN IF NOT EXISTS generation integer NOT NULL DEFAULT 0;
+DO $signing_otp_notifications$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = 'signing_notifications'::regclass
+                   AND conname = 'signing_notification_kind') THEN
+        ALTER TABLE signing_notifications DROP CONSTRAINT IF EXISTS signing_notifications_kind_check;
+        ALTER TABLE signing_notifications ADD CONSTRAINT signing_notification_kind
+            CHECK (kind IN ('invitation','completion','otp'));
+    END IF;
+END
+$signing_otp_notifications$;
+
+CREATE TABLE IF NOT EXISTS signing_otp_challenges (
+    participant_id text PRIMARY KEY REFERENCES signing_participants (id),
+    nonce text NOT NULL,
+    requested_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    expires_at timestamptz NOT NULL DEFAULT clock_timestamp() + interval '10 minutes',
+    attempts integer NOT NULL DEFAULT 0,
+    verified_at timestamptz
+);
+
+CREATE TABLE IF NOT EXISTS signing_envelope_documents (
+    envelope_id text NOT NULL,
+    project text NOT NULL,
+    position integer NOT NULL CHECK (position >= 1),
+    revision_id text NOT NULL,
+    PRIMARY KEY (envelope_id, position),
+    UNIQUE (envelope_id, revision_id),
+    FOREIGN KEY (project, envelope_id) REFERENCES signing_envelopes (project, id),
+    FOREIGN KEY (project, revision_id) REFERENCES signing_revisions (project, id)
+);
+
+CREATE TABLE IF NOT EXISTS signing_document_artifacts (
+    envelope_id text NOT NULL,
+    position integer NOT NULL,
+    pdf bytea NOT NULL,
+    pdf_sha text NOT NULL,
+    PRIMARY KEY (envelope_id, position),
+    FOREIGN KEY (envelope_id, position) REFERENCES signing_envelope_documents (envelope_id, position)
+);
+
+ALTER TABLE signing_artifacts ADD COLUMN IF NOT EXISTS certificate bytea;
+ALTER TABLE signing_artifacts ADD COLUMN IF NOT EXISTS certificate_sha text;
+
+CREATE TABLE IF NOT EXISTS signing_cloud_operations (
+    id text PRIMARY KEY,
+    project text NOT NULL,
+    intent text NOT NULL,
+    body_sha text NOT NULL,
+    request jsonb NOT NULL,
+    render_job bytea NOT NULL,
+    verification_codes boolean NOT NULL,
+    status text NOT NULL DEFAULT 'queued'
+        CHECK (status IN ('queued', 'running', 'available', 'failed')),
+    claim_until timestamptz NOT NULL DEFAULT clock_timestamp(),
+    attempts integer NOT NULL DEFAULT 0,
+    result jsonb,
+    UNIQUE (project, intent)
+);
+
+CREATE INDEX IF NOT EXISTS signing_cloud_operations_pending
+    ON signing_cloud_operations (claim_until, id) WHERE status IN ('queued','running');
+
+CREATE TABLE IF NOT EXISTS signing_cloud_templates (
+    project text NOT NULL,
+    template_key text NOT NULL,
+    version integer NOT NULL CHECK (version >= 1),
+    definition jsonb NOT NULL,
+    source text NOT NULL,
+    PRIMARY KEY (project, template_key, version)
+);
+
+CREATE TABLE IF NOT EXISTS signing_cloud_batches (
+    id text PRIMARY KEY,
+    project text NOT NULL,
+    intent text NOT NULL,
+    body_sha text NOT NULL,
+    UNIQUE (project, intent)
+);
+
+CREATE TABLE IF NOT EXISTS signing_cloud_batch_rows (
+    batch_id text NOT NULL REFERENCES signing_cloud_batches (id),
+    position integer NOT NULL CHECK (position BETWEEN 1 AND 200),
+    operation_id text REFERENCES signing_cloud_operations (id),
+    problem jsonb,
+    PRIMARY KEY (batch_id, position),
+    CHECK ((operation_id IS NULL) <> (problem IS NULL))
+);
+
+CREATE TABLE IF NOT EXISTS signing_cloud_workflows (
+    project text NOT NULL,
+    workflow_key text NOT NULL,
+    version integer NOT NULL CHECK (version > 0),
+    definition jsonb NOT NULL,
+    PRIMARY KEY (project, workflow_key, version)
+);
+
+CREATE TABLE IF NOT EXISTS signing_cloud_workflow_runs (
+    id text PRIMARY KEY,
+    project text NOT NULL,
+    workflow_key text NOT NULL,
+    version integer NOT NULL,
+    intent text NOT NULL,
+    body_sha text NOT NULL,
+    input jsonb NOT NULL,
+    trace jsonb NOT NULL,
+    operation_id text REFERENCES signing_cloud_operations (id),
+    UNIQUE (project, workflow_key, version, intent),
+    FOREIGN KEY (project, workflow_key, version)
+        REFERENCES signing_cloud_workflows (project, workflow_key, version)
+);
+
+CREATE TABLE IF NOT EXISTS signing_cloud_events (
+    cursor bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    envelope_id text NOT NULL REFERENCES signing_envelopes (id),
+    kind text NOT NULL,
+    occurred_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    data jsonb NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS signing_cloud_events_by_envelope
+    ON signing_cloud_events (envelope_id, cursor);
+
+CREATE TABLE IF NOT EXISTS signing_cloud_drafts (
+    id text PRIMARY KEY,
+    project text NOT NULL,
+    version bigint NOT NULL DEFAULT 1 CHECK (version >= 1),
+    contents jsonb NOT NULL,
+    updated_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    sent_envelope_id text,
+    FOREIGN KEY (project, sent_envelope_id) REFERENCES signing_envelopes (project, id)
+);
+
+CREATE TABLE IF NOT EXISTS signing_cloud_organizations (
+    id text PRIMARY KEY,
+    display_name text NOT NULL,
+    version bigint NOT NULL DEFAULT 1,
+    stripe_customer_id text UNIQUE
+);
+
+CREATE TABLE IF NOT EXISTS signing_cloud_workspaces (
+    id text PRIMARY KEY,
+    organization_id text NOT NULL REFERENCES signing_cloud_organizations (id)
+);
+
+CREATE TABLE IF NOT EXISTS signing_cloud_usage (
+    envelope_id text PRIMARY KEY REFERENCES signing_envelopes (id),
+    workspace_id text NOT NULL REFERENCES signing_cloud_workspaces (id),
+    organization_id text NOT NULL REFERENCES signing_cloud_organizations (id),
+    document_count integer NOT NULL CHECK (document_count BETWEEN 1 AND 16),
+    occurred_at timestamptz NOT NULL DEFAULT clock_timestamp()
+);
+CREATE INDEX IF NOT EXISTS signing_cloud_usage_scope ON signing_cloud_usage (organization_id, occurred_at);
+
+CREATE TABLE IF NOT EXISTS signing_cloud_stripe_events (
+    id text PRIMARY KEY,
+    organization_id text REFERENCES signing_cloud_organizations (id),
+    kind text NOT NULL,
+    created bigint NOT NULL,
+    resource_id text NOT NULL,
+    recorded_at timestamptz NOT NULL DEFAULT clock_timestamp()
+);
+
+CREATE TABLE IF NOT EXISTS signing_cloud_subscriptions (
+    id text PRIMARY KEY,
+    organization_id text NOT NULL REFERENCES signing_cloud_organizations (id),
+    status text NOT NULL,
+    event_created bigint NOT NULL,
+    reconcile boolean NOT NULL DEFAULT false
+);
+
+CREATE TABLE IF NOT EXISTS signing_cloud_checkout (
+    organization_id text NOT NULL REFERENCES signing_cloud_organizations (id),
+    live boolean NOT NULL,
+    provider_key text NOT NULL,
+    expires_at bigint NOT NULL,
+    url text,
+    PRIMARY KEY (organization_id, live)
+);
 
 CREATE TABLE IF NOT EXISTS signing_panel_tokens (
     token_sha text PRIMARY KEY,

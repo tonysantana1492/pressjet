@@ -6,7 +6,7 @@ use deadpool_postgres::Pool;
 use lettre::message::Mailbox;
 use lettre::{Address, AsyncSmtpTransport, AsyncTransport, Message, Tokio1Executor};
 
-use super::{digest, invitation, required};
+use super::{assigned_invitation, digest, otp, required};
 
 const MAX_ATTEMPTS: i64 = 8;
 const SMTP_DEADLINE: Duration = Duration::from_secs(8);
@@ -69,7 +69,7 @@ impl LocalMail {
              UPDATE signing_notifications n
              SET attempt = n.attempt + 1, claim_until = clock_timestamp() + interval '30 seconds'
              FROM next WHERE n.participant_id = next.participant_id AND n.kind = next.kind
-             RETURNING n.participant_id, n.kind, n.attempt",
+             RETURNING n.participant_id, n.kind, n.attempt, n.generation",
                 &[],
             )
             .await?
@@ -80,22 +80,27 @@ impl LocalMail {
         let participant: &str = job.get(0);
         let kind: &str = job.get(1);
         let attempt: i64 = job.get(2);
+        let generation: i32 = job.get(3);
         let audience = connection
             .query_opt(
-                "SELECT p.email, p.token_sha, e.signer_ui
+                "SELECT p.email, p.token_sha, e.signer_ui, p.invitation_nonce, challenge.nonce
              FROM signing_participants p JOIN signing_envelopes e ON e.id = p.envelope_id
+             JOIN signing_participant_turns turn ON turn.id = p.id
+             JOIN signing_notifications n ON n.participant_id = p.id AND n.kind = $2 AND n.generation = $3
              LEFT JOIN signing_artifacts a ON a.envelope_id = e.id
+             LEFT JOIN signing_otp_challenges challenge ON challenge.participant_id = p.id
              WHERE p.id = $1 AND e.notify_by_email AND (
                ($2 = 'invitation' AND e.status = 'open' AND p.decision IS NULL
                  AND e.expires_at > clock_timestamp()
-                 AND (p.position = 0 OR EXISTS (
-                    SELECT 1 FROM signing_participants prior WHERE prior.envelope_id = e.id
-                      AND prior.position = p.position - 1 AND prior.decision->>'action' = 'accept'
-                 ))) OR
+                 AND turn.unblocked) OR
                ($2 = 'completion' AND e.status = 'available' AND p.decision->>'action' = 'accept'
-                  AND a.published_at + interval '7 days' > clock_timestamp())
+                  AND a.published_at + interval '7 days' > clock_timestamp()) OR
+               ($2 = 'otp' AND challenge.verified_at IS NULL AND challenge.expires_at > clock_timestamp()
+                 AND turn.unblocked AND
+                 ((e.status IN ('open','finalizing') AND e.expires_at > clock_timestamp()) OR
+                  (e.status = 'available' AND a.published_at + interval '7 days' > clock_timestamp())))
              )",
-                &[&participant, &kind],
+                &[&participant, &kind, &generation],
             )
             .await?;
         drop(connection);
@@ -104,18 +109,27 @@ impl LocalMail {
             "failed"
         } else if let Some(row) = audience {
             let address: &str = row.get(0);
-            let token = invitation(&self.link_secret, participant);
+            let token = assigned_invitation(&self.link_secret, participant, row.get(3));
             if !is_test_address(address) {
                 "failed"
             } else if digest(token.as_bytes()) != row.get::<_, &str>(1) {
                 // A rolling restart with a mismatched secret can be corrected before the next retry.
                 if attempt == MAX_ATTEMPTS { "failed" } else { "queued" }
             } else {
-                let link = match row.get::<_, Option<&str>>(2) {
-                    Some(ui) => format!("{ui}#{token}"),
-                    None => format!("{}/sign#{token}", self.origin),
+                let link = if kind == "otp" {
+                    otp::code(&self.link_secret, participant, row.get(4))
+                } else {
+                    match row.get::<_, Option<&str>>(2) {
+                        Some(ui) => format!("{ui}#{token}"),
+                        None => format!("{}/sign#{token}", self.origin),
+                    }
                 };
-                self.send(address, participant, kind, &link, attempt).await
+                let message = if generation == 0 {
+                    participant.to_owned()
+                } else {
+                    format!("{participant}.{generation}")
+                };
+                self.send(address, &message, kind, &link, attempt).await
             }
         } else {
             "skipped"
@@ -126,8 +140,8 @@ impl LocalMail {
             .execute(
                 "UPDATE signing_notifications SET status = $4,
                  claim_until = clock_timestamp() + make_interval(secs => $5::int)
-             WHERE participant_id = $1 AND kind = $2 AND attempt = $3 AND status = 'queued'",
-                &[&participant, &kind, &attempt, &status, &wait_seconds],
+             WHERE participant_id = $1 AND kind = $2 AND attempt = $3 AND status = 'queued' AND generation = $6",
+                &[&participant, &kind, &attempt, &status, &wait_seconds, &generation],
             )
             .await?;
         Ok(())
@@ -144,6 +158,11 @@ impl LocalMail {
         let Ok(to) = address.parse::<Mailbox>() else { return "failed" };
         let (subject, action) = if kind == "invitation" {
             ("Agreement ready for your signature", "Review and sign the agreement at this link")
+        } else if kind == "otp" {
+            (
+                "Your PressJet verification code",
+                "Enter this verification code on the agreement page",
+            )
         } else {
             (
                 "Your signed agreement is ready",

@@ -1,3 +1,10 @@
+mod cloud;
+mod cloud_access;
+mod cloud_billing;
+pub(super) mod cloud_commands;
+mod cloud_drafts;
+mod cloud_templates;
+mod cloud_workflows;
 mod envelopes;
 mod revisions;
 mod sessions;
@@ -201,16 +208,35 @@ fn token_sha(headers: &HeaderMap) -> Result<String> {
 }
 
 async fn read_body<T: DeserializeOwned>(app: &App, request: Request) -> Result<(Bytes, T)> {
+    read_body_limited(app, request, MAX_BODY).await
+}
+
+async fn read_body_limited<T: DeserializeOwned>(
+    app: &App,
+    request: Request,
+    limit: usize,
+) -> Result<(Bytes, T)> {
     let content_type = request.headers().get(header::CONTENT_TYPE).and_then(|v| v.to_str().ok());
     if !content_type.is_some_and(|value| value.split(';').next() == Some("application/json")) {
         return Err(Failure::new(StatusCode::UNSUPPORTED_MEDIA_TYPE, "json_required"));
     }
-    let body = tokio::time::timeout(app.body_timeout, to_bytes(request.into_body(), MAX_BODY))
+    let body = tokio::time::timeout(app.body_timeout, to_bytes(request.into_body(), limit))
         .await
         .map_err(|_| Failure::new(StatusCode::REQUEST_TIMEOUT, "body_timeout"))?
         .map_err(|_| Failure::new(StatusCode::PAYLOAD_TOO_LARGE, "body_limit"))?;
     let value = serde_json::from_slice(&body).map_err(|_| Failure::bad("invalid_json"))?;
     Ok((body, value))
+}
+
+fn idempotency_key(headers: &HeaderMap) -> Result<String> {
+    headers
+        .get("idempotency-key")
+        .and_then(|value| value.to_str().ok())
+        .filter(|key| {
+            !key.is_empty() && key.len() <= 128 && key.bytes().all(|c| c.is_ascii_graphic())
+        })
+        .map(str::to_owned)
+        .ok_or_else(|| Failure::bad("idempotency_key_required"))
 }
 
 fn attachment(
@@ -241,7 +267,14 @@ async fn invitation_cors(
         .filter(|value| value.to_str().is_ok_and(|origin| app.signer_origins.contains(origin)))
         .cloned();
     let preflight = request.method() == Method::OPTIONS;
-    let can_post = request.uri().path() == "/v1/signing/invitation";
+    let cloud = request.uri().path().starts_with("/cloud/v1/");
+    let can_post = matches!(
+        request.uri().path(),
+        "/v1/signing/invitation"
+            | "/cloud/v1/invitation"
+            | "/cloud/v1/invitation/challenge"
+            | "/cloud/v1/invitation/challenge/verify"
+    );
     let mut response = if preflight {
         let requested_method = request
             .headers()
@@ -251,9 +284,11 @@ async fn invitation_cors(
             request.headers().get(header::ACCESS_CONTROL_REQUEST_HEADERS).is_none_or(|value| {
                 value.to_str().is_ok_and(|headers| {
                     headers.split(',').all(|name| {
-                        ["authorization", "content-type"]
-                            .iter()
-                            .any(|allowed| name.trim().eq_ignore_ascii_case(allowed))
+                        let name = name.trim();
+                        (cloud && name.eq_ignore_ascii_case("x-pressjet-access"))
+                            || ["authorization", "content-type"]
+                                .iter()
+                                .any(|allowed| name.eq_ignore_ascii_case(allowed))
                     })
                 })
             });
@@ -295,7 +330,11 @@ async fn invitation_cors(
             headers.insert(header::ACCESS_CONTROL_ALLOW_METHODS, HeaderValue::from_static(method));
             headers.insert(
                 header::ACCESS_CONTROL_ALLOW_HEADERS,
-                HeaderValue::from_static("Authorization, Content-Type"),
+                HeaderValue::from_static(if cloud {
+                    "Authorization, Content-Type, X-PressJet-Access"
+                } else {
+                    "Authorization, Content-Type"
+                }),
             );
         } else {
             headers.insert(
@@ -323,6 +362,29 @@ pub(super) fn router(app: Arc<App>) -> Router {
             "/v1/signing/invitation/{artifact}",
             get(envelopes::participant_artifact).options(|| async { StatusCode::NO_CONTENT }),
         )
+        .route(
+            "/cloud/v1/invitation",
+            get(envelopes::view)
+                .post(envelopes::decide)
+                .options(|| async { StatusCode::NO_CONTENT }),
+        )
+        .route(
+            "/cloud/v1/invitation/{artifact}",
+            get(envelopes::participant_artifact).options(|| async { StatusCode::NO_CONTENT }),
+        )
+        .route(
+            "/cloud/v1/invitation/documents/{position}/{artifact}",
+            get(cloud::participant_artifact).options(|| async { StatusCode::NO_CONTENT }),
+        )
+        .route(
+            "/cloud/v1/invitation/challenge",
+            post(cloud_access::challenge).options(|| async { StatusCode::NO_CONTENT }),
+        )
+        .route(
+            "/cloud/v1/invitation/challenge/verify",
+            post(cloud_access::verify).options(|| async { StatusCode::NO_CONTENT }),
+        )
+        .route_layer(middleware::from_fn_with_state(app.clone(), cloud_access::gate))
         .route_layer(limited.clone())
         .route_layer(middleware::from_fn_with_state(app.clone(), invitation_cors));
     let sender = Router::new()
@@ -333,11 +395,55 @@ pub(super) fn router(app: Arc<App>) -> Router {
         .route("/v1/signing/envelopes/{envelope_id}", get(envelopes::status))
         .route("/v1/signing/envelopes/{envelope_id}/revoke", post(envelopes::revoke))
         .route("/v1/signing/envelopes/{envelope_id}/{artifact}", get(envelopes::sender_artifact))
+        .route("/cloud/v1/templates", get(revisions::list_templates))
+        .route("/cloud/v1/envelope-templates", get(cloud_templates::list))
+        .route("/cloud/v1/envelope-templates/{id}/versions", post(cloud_templates::publish))
+        .route("/cloud/v1/envelope-templates/{id}/versions/{version}", get(cloud_templates::get))
+        .route("/cloud/v1/documents", post(cloud::upload))
+        .route("/cloud/v1/documents:render", post(revisions::prepare))
+        .route("/cloud/v1/documents/{revision_id}/pdf", get(revisions::download))
+        .route("/cloud/v1/documents/{revision_id}/fields", post(cloud::fields))
+        .route("/cloud/v1/documents/{revision_id}/pages/{page}", get(cloud::page))
+        .route("/cloud/v1/envelopes", get(cloud::list).post(cloud::open))
+        .route("/cloud/v1/envelopes:generate-and-send", post(cloud_commands::generate))
+        .route("/cloud/v1/operations/{id}", get(cloud_commands::status))
+        .route("/cloud/v1/batches", post(cloud_commands::batch_start))
+        .route("/cloud/v1/batches:preview", post(cloud_commands::batch_preview))
+        .route("/cloud/v1/batches/{id}", get(cloud_commands::batch_status))
+        .route("/cloud/v1/batches/{id}/rows/{row}/retry", post(cloud_commands::batch_retry))
+        .route("/cloud/v1/workflows/{id}/versions", post(cloud_workflows::publish))
+        .route("/cloud/v1/workflows/{id}/versions/{version}", get(cloud_workflows::get))
+        .route("/cloud/v1/workflows/{id}/versions/{version}/runs", post(cloud_workflows::start))
+        .route("/cloud/v1/workflow-runs/{id}", get(cloud_workflows::run_status))
+        .route("/cloud/v1/drafts", post(cloud_drafts::create))
+        .route("/cloud/v1/drafts/{id}", get(cloud_drafts::get).put(cloud_drafts::edit))
+        .route("/cloud/v1/drafts/{id}/send", post(cloud_drafts::send))
+        .route("/cloud/v1/envelopes/{envelope_id}", get(envelopes::status))
+        .route("/cloud/v1/envelopes/{envelope_id}/duplicate", post(cloud_drafts::duplicate))
+        .route("/cloud/v1/envelopes/{envelope_id}/events", get(cloud::events))
+        .route("/cloud/v1/envelopes/{envelope_id}/events/stream", get(cloud::event_stream))
+        .route("/cloud/v1/envelopes/{envelope_id}/revoke", post(envelopes::revoke))
+        .route(
+            "/cloud/v1/envelopes/{envelope_id}/recipients/{role}/reassign",
+            post(cloud::reassign),
+        )
+        .route("/cloud/v1/envelopes/{envelope_id}/recipients/{role}/remind", post(cloud::remind))
+        .route("/cloud/v1/envelopes/{envelope_id}/{artifact}", get(envelopes::sender_artifact))
+        .route(
+            "/cloud/v1/envelopes/{envelope_id}/documents/{position}/{artifact}",
+            get(cloud::sender_artifact),
+        )
+        .route("/cloud/v1/reports/envelopes", get(cloud::report))
+        .route("/cloud/v1/organization", get(cloud_billing::get).put(cloud_billing::edit))
+        .route("/cloud/v1/organization/usage", get(cloud_billing::usage))
+        .route("/cloud/v1/organization/checkout", post(cloud_billing::checkout))
         .route_layer(limited.clone())
         .route_layer(middleware::from_fn_with_state(app.clone(), sender_origin));
     let sessions = Router::new()
         .route("/workspace", get(workspace))
         .route("/workspace/signing", get(workspace_signing))
+        .route("/workspace/workflows", get(workspace_workflows))
+        .route("/workspace/organization", get(workspace_organization))
         .route("/v1/signing/panel-links", post(sessions::issue))
         .route("/v1/signing/panel-links/inspect", post(sessions::inspect))
         .route(
@@ -346,6 +452,7 @@ pub(super) fn router(app: Arc<App>) -> Router {
         )
         .route_layer(limited);
     Router::new()
+        .route("/cloud/v1/billing/stripe/webhook", post(cloud_billing::webhook))
         .route("/", get(|| async { page(include_str!("ui/sender.html")) }))
         .route("/pressjet-icon.svg", get(|| async {
             asset(include_str!("ui/pressjet-icon.svg"), "image/svg+xml")
@@ -353,6 +460,8 @@ pub(super) fn router(app: Arc<App>) -> Router {
         .route("/sign", get(signing_page))
         .route("/firmar", get(signing_page))
         .route("/signing.js", get(|| async { asset(include_str!("ui/signing.js"), "text/javascript; charset=utf-8") }))
+        .route("/cloud-workflows.js", get(|| async { asset(include_str!("ui/cloud-workflows.js"), "text/javascript; charset=utf-8") }))
+        .route("/cloud-organization.js", get(|| async { asset(include_str!("ui/cloud-organization.js"), "text/javascript; charset=utf-8") }))
         .route("/signing.css", get(|| async { asset(include_str!("ui/signing.css"), "text/css; charset=utf-8") }))
         .merge(sessions)
         .merge(sender)
@@ -364,7 +473,7 @@ pub(super) fn router(app: Arc<App>) -> Router {
             headers.insert(header::REFERRER_POLICY, "no-referrer".parse().unwrap());
             headers.insert(header::X_CONTENT_TYPE_OPTIONS, "nosniff".parse().unwrap());
             headers.insert(header::CONTENT_SECURITY_POLICY,
-                "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; frame-src blob:; base-uri 'none'; frame-ancestors 'none'; form-action 'none'".parse().unwrap());
+                "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob:; connect-src 'self'; frame-src blob:; base-uri 'none'; frame-ancestors 'none'; form-action 'none'".parse().unwrap());
             response
         }))
         .with_state(app)
@@ -374,13 +483,35 @@ async fn workspace(State(app): State<Arc<App>>, headers: HeaderMap) -> Response 
     workspace_page(&app, &headers, "/?next=workspace", |project| {
         // The configured project name is inserted into an HTML text node.
         let name = project.project.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;");
-        Html(include_str!("ui/workspace.html").replacen("{{project}}", &name, 1)).into_response()
+        let organization = if project.organization_admin {
+            r#"<a class="button secondary" href="/workspace/organization">Organization and billing</a>"#
+        } else {
+            ""
+        };
+        Html(include_str!("ui/workspace.html").replacen("{{project}}", &name, 1)
+            .replacen("{{organization_link}}", organization, 1)).into_response()
     })
     .await
 }
 
 async fn workspace_signing(State(app): State<Arc<App>>, headers: HeaderMap) -> Response {
     workspace_page(&app, &headers, "/?next=signing", |_| page(include_str!("ui/sender.html"))).await
+}
+
+async fn workspace_workflows(State(app): State<Arc<App>>, headers: HeaderMap) -> Response {
+    workspace_page(&app, &headers, "/?next=workspace", |_| page(include_str!("ui/workflows.html")))
+        .await
+}
+
+async fn workspace_organization(State(app): State<Arc<App>>, headers: HeaderMap) -> Response {
+    workspace_page(&app, &headers, "/?next=workspace", |project| {
+        if project.organization_admin {
+            page(include_str!("ui/organization.html"))
+        } else {
+            StatusCode::FORBIDDEN.into_response()
+        }
+    })
+    .await
 }
 
 async fn workspace_page(

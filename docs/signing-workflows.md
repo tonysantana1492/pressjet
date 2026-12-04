@@ -11,7 +11,7 @@ their own validation and trust policy. [Digital signatures](pdf-signatures.md)
 | Responsibility | PostgreSQL pilot | Storage-neutral signing on main |
 | --- | --- | --- |
 | Service or library | `pressjet signing serve`, `worker` and optional `mail` processes | Ordinary HTTP server, or in-process Rust with `pressjet::signing` |
-| Documents and signers | Registry template, exact review bytes, ordered recipients. Beta 7 accepts two distinct recipients. Main supports up to 32 signers. | Templates or supported unsigned PDFs with boxes. 1–32 ordered participants and at most 256 marks. Use `signer-1` for a one-person agreement. |
+| Documents and signers | Registry template and exact review bytes. Beta 7 accepts two distinct recipients. Main supports up to 32 signers in sequential or parallel stages. | Templates or supported unsigned PDFs with boxes. 1–32 ordered participants and at most 256 marks. Use `signer-1` for a one-person agreement. |
 | Review UI and marks | Included sender and recipient pages, or build your own over the API. Typed names and initials. | Caller supplies the UI. Typed or drawn PNG signatures and initials. |
 | Persistence and concurrency | PostgreSQL stores revisions, envelopes, receipts and leased jobs. Preparation is idempotent. Transactions guard acceptance and finalization. | Caller stores the sealed envelope verbatim and commits each transition with a version check, event append and delivery work. |
 | Notifications | Manual links or configured SMTP worker for invitations and completion. | Pressjet returns invitation, seal and completion effects. The caller dispatches them idempotently. |
@@ -25,7 +25,7 @@ their own validation and trust policy. [Digital signatures](pdf-signatures.md)
 1. **Prepare the exact document.** Resolve the template data or upload the PDF, validate
    fields and positions, then bind the review to its SHA-256. Keep the original bytes and
    revision available for the signer.
-2. **Invite participants in order.** A bearer token authorizes the specified invitation.
+2. **Invite participants.** A bearer token authorizes the specified invitation. In the local pilot, everyone in a signing stage can act as soon as that stage opens.
    The default window is seven days. The storage-neutral workflow accepts a configured future
    expiry up to 365 days. Expiration is evaluated against the transition clock.
 3. **Capture the decision.** Return the review ID and PDF hash, consent and consent version,

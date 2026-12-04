@@ -1,0 +1,865 @@
+use std::collections::HashSet;
+use std::sync::Arc;
+
+use axum::Json;
+use axum::extract::{Extension, Path, Query, Request, State};
+use axum::http::{HeaderMap, StatusCode};
+use axum::response::Response;
+use base64::{Engine, engine::general_purpose::STANDARD};
+use deadpool_postgres::GenericClient;
+use pressjet_engine::envelope::{
+    MAX_PREPARED_PDF_BYTES, MAX_SIGNING_MARKS, SigningMark, check_recipients,
+};
+use pressjet_engine::{Operation, SigningField};
+use serde::Deserialize;
+use serde_json::{Value, json};
+
+use super::super::{
+    App, Project, database, digest, invitation, mail, new_id, unbundle, worker_job,
+};
+use super::{
+    Failure, InvitationOrigin, Result, attachment, idempotency_key, project, read_body,
+    read_body_limited, shared, token_sha,
+};
+
+const MAX_DOCUMENTS: usize = 16;
+const MAX_UPLOAD_BODY: usize = MAX_PREPARED_PDF_BYTES.div_ceil(3) * 4 + 512 * 1024;
+pub(super) const APPROVAL_CONSENT: &str =
+    "I have reviewed these documents and approve this agreement proceeding to the next stage.";
+pub(super) const APPROVAL_CONSENT_VERSION: &str = "pressjet-approval-en-v1";
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Upload {
+    pdf: String,
+    fields: Vec<SigningField>,
+}
+
+pub(super) fn identifier(value: &str) -> bool {
+    !value.is_empty()
+        && value.len() <= 64
+        && value.bytes().all(|byte| byte.is_ascii_alphanumeric() || b"-_:".contains(&byte))
+}
+
+pub async fn upload(
+    State(app): State<Arc<App>>,
+    request: Request,
+) -> Result<(StatusCode, Json<Value>)> {
+    let sender = project(&app, request.headers()).await?;
+    let intent = idempotency_key(request.headers())?;
+    let (body, input): (_, Upload) = read_body_limited(&app, request, MAX_UPLOAD_BODY).await?;
+    if input.pdf.is_empty() || !valid_fields(&input.fields) {
+        return Err(Failure::bad("invalid_upload"));
+    }
+    let body_sha = digest(&body);
+    prepare_upload(&app, &sender.project, &format!("upload:{intent}"), &body_sha, body).await
+}
+
+fn valid_fields(fields: &[SigningField]) -> bool {
+    fields.len() <= MAX_SIGNING_MARKS
+        && fields.iter().all(|field| identifier(&field.role) && identifier(&field.anchor_id))
+}
+
+async fn prepare_upload(
+    app: &App,
+    scope: &str,
+    intent: &str,
+    body_sha: &str,
+    body: axum::body::Bytes,
+) -> Result<(StatusCode, Json<Value>)> {
+    let lookup = "SELECT body_sha, receipt FROM signing_requests
+                  WHERE project = $1 AND operation = 'cloud-upload' AND intent = $2";
+    if let Some(row) = app.db.get().await?.query_opt(lookup, &[&scope, &intent]).await? {
+        return super::revisions::receipt(row, body_sha);
+    }
+    let output = worker_job(&app.renderer, Operation::PrepareSigning, scope, false, body)
+        .await
+        .map_err(|failure| {
+            if [400, 422].contains(&failure.status) {
+                Failure::invalid("invalid_signing_pdf", json!(failure.detail.as_deref()))
+            } else {
+                Failure::new(
+                    StatusCode::from_u16(failure.status)
+                        .unwrap_or(StatusCode::INTERNAL_SERVER_ERROR),
+                    failure.code,
+                )
+            }
+        })?;
+    let (metadata, pdf) = unbundle(output).ok_or_else(Failure::internal)?;
+    let metadata: Value = serde_json::from_slice(&metadata).map_err(|_| Failure::internal())?;
+    if !pdf.starts_with(b"%PDF-") || pdf.len() > MAX_PREPARED_PDF_BYTES {
+        return Err(Failure::invalid("invalid_signing_pdf", Value::Null));
+    }
+    let id = new_id()?;
+    let sha = digest(&pdf);
+    let reply = json!({"revisionId": id, "pdfSha256": sha, "pdfUrl": format!("/cloud/v1/documents/{id}/pdf"),
+        "pages": metadata["pages"], "fields": metadata["fields"]});
+    let mut connection = app.db.get().await?;
+    let tx = connection.transaction().await?;
+    lock_intent(&tx, "upload", scope, intent).await?;
+    if let Some(row) = tx.query_opt(lookup, &[&scope, &intent]).await? {
+        return super::revisions::receipt(row, body_sha);
+    }
+    tx.execute(
+        "INSERT INTO signing_revisions (id, project, template_id, template_sha, pdf_sha, pdf, pages, fields)
+         VALUES ($1,$2,'','',$3,$4,$5,$6)",
+        &[&id, &scope, &sha, &pdf.as_ref(), &metadata["pages"], &metadata["fields"]],
+    ).await?;
+    tx.execute(
+        "INSERT INTO signing_requests (project, operation, intent, body_sha, revision_id, receipt)
+         VALUES ($1,'cloud-upload',$2,$3,$4,$5)",
+        &[&scope, &intent, &body_sha, &id, &reply],
+    )
+    .await?;
+    tx.commit().await?;
+    Ok((StatusCode::CREATED, Json(reply)))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct FieldRevision {
+    fields: Vec<SigningField>,
+}
+
+pub async fn fields(
+    State(app): State<Arc<App>>,
+    Path(id): Path<String>,
+    request: Request,
+) -> Result<(StatusCode, Json<Value>)> {
+    let sender = project(&app, request.headers()).await?;
+    let intent = idempotency_key(request.headers())?;
+    let (body, input): (_, FieldRevision) = read_body(&app, request).await?;
+    if !valid_fields(&input.fields) {
+        return Err(Failure::bad("invalid_signing_fields"));
+    }
+    let row = app
+        .db
+        .get()
+        .await?
+        .query_opt(
+            "SELECT pdf FROM signing_revisions WHERE project = $1 AND id = $2",
+            &[&sender.project, &id],
+        )
+        .await?
+        .ok_or_else(Failure::missing)?;
+    let pdf = STANDARD.encode(row.get::<_, &[u8]>(0));
+    let job = json!({"pdf": pdf, "fields": input.fields}).to_string().into();
+    prepare_upload(&app, &sender.project, &format!("fields:{id}:{intent}"), &digest(&body), job)
+        .await
+}
+
+pub async fn page(
+    State(app): State<Arc<App>>,
+    Path((id, page)): Path<(String, usize)>,
+    headers: HeaderMap,
+) -> Result<Response> {
+    use axum::response::IntoResponse;
+    let sender = project(&app, &headers).await?;
+    let row = app
+        .db
+        .get()
+        .await?
+        .query_opt(
+            "SELECT pdf, pages FROM signing_revisions WHERE project = $1 AND id = $2",
+            &[&sender.project, &id],
+        )
+        .await?
+        .ok_or_else(Failure::missing)?;
+    let pages: Value = row.get(1);
+    let size =
+        page.checked_sub(1).and_then(|index| pages.get(index)).ok_or_else(Failure::missing)?;
+    let dimension =
+        size["width"].as_f64().unwrap_or(1200.0).max(size["height"].as_f64().unwrap_or(1200.0));
+    let job = json!({"pdf": STANDARD.encode(row.get::<_, &[u8]>(0)), "page": page,
+        "scale": (1400.0 / dimension).min(1.5)})
+    .to_string();
+    let bytes =
+        worker_job(&app.renderer, Operation::PrepareSigning, &sender.project, false, job.into())
+            .await
+            .map_err(|failure| {
+                Failure::new(
+                    StatusCode::from_u16(failure.status)
+                        .unwrap_or(StatusCode::INTERNAL_SERVER_ERROR),
+                    failure.code,
+                )
+            })?;
+    Ok(([("content-type", "image/png")], bytes).into_response())
+}
+
+pub(super) async fn lock_intent(
+    tx: &deadpool_postgres::Transaction<'_>,
+    operation: &str,
+    project: &str,
+    intent: &str,
+) -> Result<()> {
+    tx.query_one(
+        "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",
+        &[&format!("pressjet-cloud-{operation}:{project}:{intent}")],
+    )
+    .await?;
+    Ok(())
+}
+
+#[derive(Clone, Deserialize, serde::Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(super) struct Document {
+    pub revision_id: String,
+    pub pdf_sha256: String,
+}
+
+#[derive(Clone, Copy, Deserialize, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "lowercase")]
+pub(super) enum Kind {
+    Signer,
+    Approver,
+}
+
+impl Kind {
+    fn name(self) -> &'static str {
+        match self {
+            Self::Signer => "signer",
+            Self::Approver => "approver",
+        }
+    }
+}
+
+#[derive(Deserialize, serde::Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(super) struct Recipient {
+    pub role: String,
+    pub email: String,
+    pub kind: Kind,
+    pub stage: i32,
+    #[serde(default)]
+    pub auth: RecipientAuth,
+}
+
+#[derive(Clone, Copy, Default, Deserialize, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub(super) enum RecipientAuth {
+    #[default]
+    Link,
+    EmailOtp,
+}
+
+impl RecipientAuth {
+    fn name(self) -> &'static str {
+        match self {
+            Self::Link => "link",
+            Self::EmailOtp => "email_otp",
+        }
+    }
+}
+
+#[derive(Deserialize, serde::Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(super) struct Open {
+    pub documents: Vec<Document>,
+    pub recipients: Vec<Recipient>,
+}
+
+pub async fn open(
+    State(app): State<Arc<App>>,
+    request: Request,
+) -> Result<(StatusCode, Json<Value>)> {
+    let sender = project(&app, request.headers()).await?;
+    let intent = idempotency_key(request.headers())?;
+    let (body, input): (_, Open) = read_body(&app, request).await?;
+    let reply =
+        open_envelope(&app, sender, &format!("send:{intent}"), &digest(&body), input).await?;
+    Ok((StatusCode::CREATED, Json(reply)))
+}
+
+pub(super) async fn open_envelope(
+    app: &App,
+    sender: &Project,
+    intent: &str,
+    body_sha: &str,
+    input: Open,
+) -> Result<Value> {
+    let mut db = app.db.get().await?;
+    let tx = db.transaction().await?;
+    let result = open_in_transaction(app, sender, &tx, intent, body_sha, input).await?;
+    tx.commit().await?;
+    Ok(result)
+}
+
+pub(super) async fn open_in_transaction(
+    app: &App,
+    sender: &Project,
+    tx: &deadpool_postgres::Transaction<'_>,
+    intent: &str,
+    body_sha: &str,
+    input: Open,
+) -> Result<Value> {
+    let emails: Vec<_> = input.recipients.iter().map(|recipient| recipient.email.clone()).collect();
+    check_recipients(&emails, input.recipients.len()).map_err(shared)?;
+    let mut roles = HashSet::new();
+    if input
+        .recipients
+        .iter()
+        .any(|person| !identifier(&person.role) || !roles.insert(person.role.as_str()))
+    {
+        return Err(Failure::bad("invalid_recipient_roles"));
+    }
+    let stages: HashSet<_> = input.recipients.iter().map(|recipient| recipient.stage).collect();
+    if !(1..=stages.len() as i32).all(|stage| stages.contains(&stage)) {
+        return Err(Failure::invalid("signing_stages_invalid", Value::Null));
+    }
+    if app.notify_by_email && !emails.iter().all(|email| mail::is_test_address(email)) {
+        return Err(Failure::bad("test_email_required"));
+    }
+    if !app.notify_by_email
+        && input.recipients.iter().any(|recipient| recipient.auth == RecipientAuth::EmailOtp)
+    {
+        return Err(Failure::conflict("email_delivery_disabled"));
+    }
+    let mut revision_ids = HashSet::new();
+    if !(1..=MAX_DOCUMENTS).contains(&input.documents.len())
+        || input.documents.iter().any(|doc| !revision_ids.insert(doc.revision_id.as_str()))
+    {
+        return Err(Failure::invalid(
+            "invalid_envelope_documents",
+            json!({"maxDocuments": MAX_DOCUMENTS}),
+        ));
+    }
+    let revision_ids: Vec<_> = input.documents.iter().map(|doc| doc.revision_id.as_str()).collect();
+    lock_intent(tx, "send", &sender.project, intent).await?;
+    if let Some(row) = tx
+        .query_opt(
+            "SELECT id, review_sha, cloud_body_sha FROM signing_envelopes WHERE project = $1
+         AND cloud_intent = $2 AND review_sha IS NOT NULL",
+            &[&sender.project, &intent],
+        )
+        .await?
+    {
+        if row.get::<_, &str>(2) != body_sha {
+            return Err(Failure::conflict("idempotency_key_reused"));
+        }
+        return Ok(
+            json!({"envelopeId": row.get::<_, &str>(0), "reviewSha256": row.get::<_, &str>(1)}),
+        );
+    }
+    let rows = tx.query(
+        "SELECT r.pdf_sha, r.fields, octet_length(r.pdf) FROM unnest($2::text[]) WITH ORDINALITY ids(id, position)
+         JOIN signing_revisions r ON r.id = ids.id AND r.project = $1 ORDER BY ids.position",
+        &[&sender.project, &revision_ids],
+    ).await?;
+    if rows.len() != input.documents.len() {
+        return Err(Failure::missing());
+    }
+    let mut all_fields = Vec::new();
+    let mut total_bytes = 0usize;
+    for (reference, row) in input.documents.iter().zip(rows) {
+        if row.get::<_, &str>(0) != reference.pdf_sha256 {
+            return Err(Failure::conflict("revision_hash_mismatch"));
+        }
+        let fields: Vec<SigningField> =
+            serde_json::from_value(row.get(1)).map_err(|_| Failure::internal())?;
+        all_fields.extend(fields);
+        total_bytes += row.get::<_, i32>(2) as usize;
+    }
+    if total_bytes > MAX_PREPARED_PDF_BYTES || all_fields.len() > MAX_SIGNING_MARKS {
+        return Err(Failure::invalid(
+            "envelope_document_limit",
+            json!({
+            "maxBytes": MAX_PREPARED_PDF_BYTES, "maxFields": MAX_SIGNING_MARKS}),
+        ));
+    }
+    let signer_roles: HashSet<_> = input
+        .recipients
+        .iter()
+        .filter(|p| p.kind == Kind::Signer)
+        .map(|p| p.role.as_str())
+        .collect();
+    let full_signatures: HashSet<_> = all_fields
+        .iter()
+        .filter(|field| field.mark == SigningMark::Signature)
+        .map(|field| field.role.as_str())
+        .collect();
+    if signer_roles.is_empty()
+        || signer_roles != full_signatures
+        || all_fields.iter().any(|field| !signer_roles.contains(field.role.as_str()))
+    {
+        return Err(Failure::invalid("signer_fields_mismatch", Value::Null));
+    }
+    let id = new_id()?;
+    let review = serde_json::to_vec(&input.documents).map_err(|_| Failure::internal())?;
+    let sha = digest(&review);
+    tx.execute(
+        "INSERT INTO signing_envelopes (id, project, revision_id, notify_by_email, signer_ui, signer_origin,
+                                        review_sha, cloud_intent, cloud_body_sha)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)",
+        &[&id, &sender.project, &revision_ids[0], &app.notify_by_email,
+          &sender.signer_ui.as_ref().map(|ui| ui.url.as_str()),
+          &sender.signer_ui.as_ref().map(|ui| ui.origin.as_str()), &sha, &intent, &body_sha],
+    ).await?;
+    for (position, revision) in revision_ids.into_iter().enumerate() {
+        tx.execute(
+            "INSERT INTO signing_envelope_documents (envelope_id, project, position, revision_id)
+             VALUES ($1,$2,$3,$4)",
+            &[&id, &sender.project, &(position as i32 + 1), &revision],
+        )
+        .await?;
+    }
+    for (position, recipient) in input.recipients.iter().enumerate() {
+        let participant = new_id()?;
+        let token_sha = digest(invitation(&app.link_secret, &participant).as_bytes());
+        tx.execute(
+            "INSERT INTO signing_participants
+             (id, envelope_id, position, email, token_sha, signing_role, routing_stage, participant_kind, recipient_auth)
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)",
+            &[&participant, &id, &(position as i32), &recipient.email, &token_sha,
+              &recipient.role, &recipient.stage, &recipient.kind.name(), &recipient.auth.name()],
+        ).await?;
+    }
+    database::enqueue_stage_invitations(tx, &id, 1).await?;
+    database::cloud_event(tx, &id, "sent", &json!({"documents": input.documents.len()})).await?;
+    tx.execute(
+        "INSERT INTO signing_cloud_usage (envelope_id, workspace_id, organization_id, document_count)
+         SELECT $1, id, organization_id, $3 FROM signing_cloud_workspaces WHERE id = $2",
+        &[&id, &sender.project, &(input.documents.len() as i32)],
+    ).await?;
+    Ok(json!({"envelopeId": id, "reviewSha256": sha}))
+}
+
+pub(super) async fn documents(
+    db: &impl GenericClient,
+    id: &str,
+    include_fields: bool,
+) -> Result<Vec<Value>> {
+    Ok(db.query(
+        "SELECT d.position, r.id, r.pdf_sha, r.pages, r.fields, a.pdf_sha
+         FROM signing_envelope_documents d JOIN signing_revisions r ON r.project = d.project AND r.id = d.revision_id
+         LEFT JOIN signing_document_artifacts a ON a.envelope_id = d.envelope_id AND a.position = d.position
+         WHERE d.envelope_id = $1 ORDER BY d.position",
+        &[&id],
+    ).await?.into_iter().map(|row| {
+        let mut doc = json!({"position": row.get::<_, i32>(0), "revisionId": row.get::<_, &str>(1),
+            "pdfSha256": row.get::<_, &str>(2), "pages": row.get::<_, Value>(3),
+            "finalPdfSha256": row.get::<_, Option<&str>>(5)});
+        if include_fields {
+            doc["fields"] = row.get(4);
+        }
+        doc
+    }).collect())
+}
+
+#[derive(Deserialize)]
+pub(super) struct List {
+    status: Option<String>,
+    before: Option<String>,
+}
+
+pub async fn list(
+    State(app): State<Arc<App>>,
+    Query(filter): Query<List>,
+    headers: HeaderMap,
+) -> Result<Json<Value>> {
+    let sender = project(&app, &headers).await?;
+    let connection = app.db.get().await?;
+    let rows = connection.query(
+        "WITH scoped AS (
+           SELECT id, created_at, review_sha,
+                  CASE WHEN status = 'open' AND expires_at <= now() THEN 'expired' ELSE status END AS state
+           FROM signing_envelopes WHERE project = $1 AND review_sha IS NOT NULL
+         )
+         SELECT id, review_sha, state FROM scoped
+         WHERE ($2::text IS NULL OR state = $2)
+           AND ($3::text IS NULL OR (created_at,id) < (SELECT created_at,id FROM scoped WHERE id = $3))
+         ORDER BY created_at DESC, id DESC LIMIT 51",
+        &[&sender.project, &filter.status, &filter.before],
+    ).await?;
+    let envelopes: Vec<_> = rows
+        .iter()
+        .take(50)
+        .map(|row| {
+            json!({
+                "envelopeId": row.get::<_, &str>(0), "reviewSha256": row.get::<_, &str>(1),
+                "status": row.get::<_, &str>(2),
+            })
+        })
+        .collect();
+    let before = (rows.len() > 50).then(|| rows[49].get::<_, &str>(0));
+    Ok(Json(json!({"envelopes": envelopes, "before": before})))
+}
+
+pub async fn sender_artifact(
+    State(app): State<Arc<App>>,
+    Path((id, position, kind)): Path<(String, i32, String)>,
+    headers: HeaderMap,
+) -> Result<Response> {
+    let sender = project(&app, &headers).await?;
+    let (columns, condition, filename) = artifact(&kind)?;
+    let sql = format!(
+        "SELECT {columns} FROM signing_envelope_documents d
+         JOIN signing_envelopes e ON e.id = d.envelope_id AND e.project = d.project
+         JOIN signing_revisions r ON r.id = d.revision_id AND r.project = d.project
+         LEFT JOIN signing_document_artifacts a ON a.envelope_id = d.envelope_id AND a.position = d.position
+         WHERE e.id = $1 AND e.project = $2 AND d.position = $3 AND {condition}"
+    );
+    let row = app
+        .db
+        .get()
+        .await?
+        .query_opt(&sql, &[&id, &sender.project, &position])
+        .await?
+        .ok_or_else(Failure::missing)?;
+    attachment(row.get(0), &row.get::<_, String>(1), filename, "application/pdf")
+}
+
+pub async fn participant_artifact(
+    State(app): State<Arc<App>>,
+    Path((position, kind)): Path<(i32, String)>,
+    Extension(InvitationOrigin(origin)): Extension<InvitationOrigin>,
+    headers: HeaderMap,
+) -> Result<Response> {
+    let token = token_sha(&headers)?;
+    let (columns, condition, filename) = artifact(&kind)?;
+    let accepted = if kind == "pdf" { "AND p.decision->>'action' = 'accept'" } else { "" };
+    let sql = format!(
+        "SELECT {columns} FROM signing_participants p
+         JOIN signing_participant_turns turns ON turns.id = p.id
+         JOIN signing_envelopes e ON e.id = p.envelope_id
+         JOIN signing_envelope_documents d ON d.envelope_id = e.id AND d.project = e.project
+         JOIN signing_revisions r ON r.id = d.revision_id AND r.project = d.project
+         LEFT JOIN signing_artifacts bundle ON bundle.envelope_id = e.id
+         LEFT JOIN signing_document_artifacts a ON a.envelope_id = d.envelope_id AND a.position = d.position
+         WHERE p.token_sha = $1 AND ($2::text IS NULL OR e.signer_origin = $2) AND d.position = $3
+           AND (CASE WHEN e.status = 'available' THEN bundle.published_at + interval '7 days'
+                     ELSE e.expires_at END) > clock_timestamp()
+           AND turns.unblocked AND e.status IN ('open','finalizing','available') AND {condition} {accepted}"
+    );
+    let row = app
+        .db
+        .get()
+        .await?
+        .query_opt(&sql, &[&token, &origin, &position])
+        .await?
+        .ok_or_else(Failure::missing)?;
+    attachment(row.get(0), &row.get::<_, String>(1), filename, "application/pdf")
+}
+
+fn artifact(kind: &str) -> Result<(&'static str, &'static str, &'static str)> {
+    match kind {
+        "original" => Ok(("r.pdf, r.pdf_sha", "true", "inline; filename=document.pdf")),
+        "pdf" => Ok((
+            "a.pdf, a.pdf_sha",
+            "e.status = 'available' AND a.pdf IS NOT NULL",
+            "attachment; filename=signed-document.pdf",
+        )),
+        _ => Err(Failure::missing()),
+    }
+}
+
+#[derive(Deserialize)]
+pub(super) struct After {
+    after: Option<i64>,
+}
+
+async fn events_access(app: &App, headers: &HeaderMap, id: &str) -> Result<()> {
+    let sender = project(app, headers).await?;
+    app.db.get().await?.query_opt(
+        "SELECT 1 FROM signing_envelopes WHERE project = $1 AND id = $2 AND review_sha IS NOT NULL",
+        &[&sender.project, &id],
+    ).await?.ok_or_else(Failure::missing)?;
+    Ok(())
+}
+
+async fn event_page(db: &super::super::Database, id: &str, after: i64) -> Result<Vec<Value>> {
+    let rows = db.get().await?.query(
+        "SELECT cursor, kind, to_char(occurred_at AT TIME ZONE 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"'), data
+         FROM signing_cloud_events WHERE envelope_id = $1 AND cursor > $2 ORDER BY cursor LIMIT 100",
+        &[&id, &after],
+    ).await?;
+    Ok(rows
+        .into_iter()
+        .map(|row| {
+            json!({
+                "cursor": row.get::<_, i64>(0), "type": row.get::<_, &str>(1),
+                "occurredAt": row.get::<_, &str>(2), "data": row.get::<_, Value>(3),
+            })
+        })
+        .collect())
+}
+
+pub async fn events(
+    State(app): State<Arc<App>>,
+    Path(id): Path<String>,
+    Query(filter): Query<After>,
+    headers: HeaderMap,
+) -> Result<Json<Value>> {
+    events_access(&app, &headers, &id).await?;
+    let cursor = filter.after.unwrap_or(0).max(0);
+    let events = event_page(&app.db, &id, cursor).await?;
+    let after = events.last().and_then(|event| event["cursor"].as_i64()).unwrap_or(cursor);
+    Ok(Json(json!({"events": events, "after": after})))
+}
+
+pub async fn event_stream(
+    State(app): State<Arc<App>>,
+    Path(id): Path<String>,
+    Query(filter): Query<After>,
+    headers: HeaderMap,
+) -> Result<Response> {
+    use axum::response::IntoResponse;
+    use axum::response::sse::{Event, Sse};
+    use std::collections::VecDeque;
+    use std::time::Duration;
+
+    events_access(&app, &headers, &id).await?;
+    let resume = headers
+        .get("last-event-id")
+        .map(|value| {
+            value
+                .to_str()
+                .ok()
+                .and_then(|value| value.parse::<i64>().ok())
+                .ok_or_else(|| Failure::bad("invalid_event_cursor"))
+        })
+        .transpose()?;
+    let after = resume.or(filter.after).unwrap_or(0).max(0);
+    let feed = futures_util::stream::unfold(
+        (app.db.clone(), id, after, VecDeque::new()),
+        |(db, id, mut cursor, mut page): (_, String, i64, VecDeque<Value>)| async move {
+            loop {
+                if let Some(item) = page.pop_front() {
+                    cursor = item["cursor"].as_i64().expect("integer event cursor");
+                    let event = Event::default().id(cursor.to_string()).data(item.to_string());
+                    return Some((
+                        Ok::<_, std::convert::Infallible>(event),
+                        (db, id, cursor, page),
+                    ));
+                }
+                match event_page(&db, &id, cursor).await {
+                    Ok(items) if !items.is_empty() => page.extend(items),
+                    Ok(_) => tokio::time::sleep(Duration::from_secs(2)).await,
+                    Err(_) => return None,
+                }
+            }
+        },
+    );
+    Ok(Sse::new(feed).keep_alive(axum::response::sse::KeepAlive::default()).into_response())
+}
+
+#[derive(Deserialize)]
+pub(super) struct Report {
+    from: Option<String>,
+    to: Option<String>,
+    template: Option<String>,
+    format: Option<String>,
+}
+
+pub async fn report(
+    State(app): State<Arc<App>>,
+    Query(filter): Query<Report>,
+    headers: HeaderMap,
+) -> Result<Response> {
+    use axum::response::IntoResponse;
+    use time::{OffsetDateTime, format_description::well_known::Rfc3339};
+
+    let sender = project(&app, &headers).await?;
+    let date = |value: Option<String>| -> Result<Option<String>> {
+        value
+            .map(|value| {
+                OffsetDateTime::parse(&value, &Rfc3339)
+                    .map(|_| value)
+                    .map_err(|_| Failure::bad("invalid_report_date"))
+            })
+            .transpose()
+    };
+    let from = date(filter.from)?;
+    let to = date(filter.to)?;
+    let format = filter.format.as_deref().unwrap_or("json");
+    if !matches!(format, "json" | "csv") {
+        return Err(Failure::bad("invalid_report_format"));
+    }
+    let row = app.db.get().await?.query_one(
+        "SELECT count(*), count(*) FILTER (WHERE e.status = 'available'),
+                count(*) FILTER (WHERE e.status = 'open' AND e.expires_at > now()),
+                count(*) FILTER (WHERE e.status = 'declined'),
+                count(*) FILTER (WHERE e.status = 'revoked'),
+                count(*) FILTER (WHERE e.status = 'open' AND e.expires_at <= now()),
+                count(*) FILTER (WHERE e.status = 'finalizing'),
+                avg(extract(epoch FROM a.published_at - e.created_at))::double precision,
+                COALESCE(sum((SELECT count(*) FROM signing_envelope_documents WHERE envelope_id = e.id)), 0)::bigint
+         FROM signing_envelopes e JOIN signing_revisions r ON r.id = e.revision_id AND r.project = e.project
+         LEFT JOIN signing_artifacts a ON a.envelope_id = e.id
+         WHERE e.project = $1 AND e.review_sha IS NOT NULL
+           AND ($2::text IS NULL OR e.created_at >= $2::text::timestamptz)
+           AND ($3::text IS NULL OR e.created_at < $3::text::timestamptz)
+           AND ($4::text IS NULL OR r.template_id = $4)",
+        &[&sender.project, &from, &to, &filter.template],
+    ).await?;
+    let names = [
+        "sent",
+        "completed",
+        "open",
+        "declined",
+        "revoked",
+        "expired",
+        "finalizing",
+        "meanCompletionSeconds",
+        "documentsSent",
+        "completionRate",
+    ];
+    let sent: i64 = row.get(0);
+    let completed: i64 = row.get(1);
+    let rate = (sent != 0).then(|| completed as f64 / sent as f64);
+    let values: Vec<_> = (0..7)
+        .map(|column| json!(row.get::<_, i64>(column)))
+        .chain([json!(row.get::<_, Option<f64>>(7)), json!(row.get::<_, i64>(8)), json!(rate)])
+        .collect();
+    if format == "csv" {
+        let fields: Vec<_> = values
+            .iter()
+            .map(|value| if value.is_null() { String::new() } else { value.to_string() })
+            .collect();
+        return Ok((
+            [
+                ("content-type", "text/csv; charset=utf-8"),
+                ("content-disposition", "attachment; filename=envelopes.csv"),
+            ],
+            format!("{}\r\n{}\r\n", names.join(","), fields.join(",")),
+        )
+            .into_response());
+    }
+    let metrics: serde_json::Map<_, _> = names.into_iter().map(str::to_owned).zip(values).collect();
+    Ok(Json(json!({"from": from, "to": to, "template": filter.template, "metrics": metrics}))
+        .into_response())
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Reassign {
+    expected_email: String,
+    email: String,
+}
+
+async fn lock_open(tx: &deadpool_postgres::Transaction<'_>, id: &str, scope: &str) -> Result<bool> {
+    let row = tx.query_opt(
+        "SELECT status = 'open' AND expires_at > clock_timestamp(), notify_by_email FROM signing_envelopes
+         WHERE id = $1 AND project = $2 AND review_sha IS NOT NULL FOR UPDATE",
+        &[&id, &scope],
+    ).await?.ok_or_else(Failure::missing)?;
+    if !row.get::<_, bool>(0) {
+        return Err(Failure::conflict("envelope_closed"));
+    }
+    Ok(row.get(1))
+}
+
+async fn requeue_invitation(
+    tx: &deadpool_postgres::Transaction<'_>,
+    participant: &str,
+) -> Result<()> {
+    tx.execute(
+        "INSERT INTO signing_notifications (participant_id, kind) VALUES ($1, 'invitation')
+         ON CONFLICT (participant_id, kind) DO UPDATE
+         SET status = 'queued', claim_until = clock_timestamp(), attempt = 0,
+             generation = signing_notifications.generation + 1",
+        &[&participant],
+    )
+    .await?;
+    Ok(())
+}
+
+pub async fn reassign(
+    State(app): State<Arc<App>>,
+    Path((id, role)): Path<(String, String)>,
+    request: Request,
+) -> Result<Json<Value>> {
+    let sender = project(&app, request.headers()).await?;
+    let (_, input): (_, Reassign) = read_body(&app, request).await?;
+    check_recipients(std::slice::from_ref(&input.email), 1).map_err(shared)?;
+    let mut connection = app.db.get().await?;
+    let tx = connection.transaction().await?;
+    let email_mode = lock_open(&tx, &id, &sender.project).await?;
+    if email_mode && !mail::is_test_address(&input.email) {
+        return Err(Failure::bad("test_email_required"));
+    }
+    let row = tx
+        .query_opt(
+            "SELECT p.id, p.email, p.decision IS NULL, routes.unblocked
+         FROM signing_participants p JOIN signing_participant_turns routes ON p.id = routes.id
+         WHERE p.envelope_id = $1 AND p.signing_role = $2",
+            &[&id, &role],
+        )
+        .await?
+        .ok_or_else(Failure::missing)?;
+    if !row.get::<_, bool>(2) {
+        return Err(Failure::conflict("decision_already_recorded"));
+    }
+    let current: &str = row.get(1);
+    let reply = json!({"role": role, "email": input.email});
+    if current == input.email {
+        return Ok(Json(reply));
+    }
+    if current != input.expected_email {
+        return Err(Failure::conflict("recipient_changed"));
+    }
+    if tx.query_opt(
+        "SELECT 1 FROM signing_participants WHERE envelope_id = $1 AND lower(email) = lower($2) AND signing_role <> $3",
+        &[&id, &input.email, &role],
+    ).await?.is_some() {
+        return Err(Failure::bad("distinct_recipients_required"));
+    }
+    let participant: &str = row.get(0);
+    let nonce = new_id()?;
+    let token = super::super::assigned_invitation(&app.link_secret, participant, Some(&nonce));
+    tx.execute(
+        "UPDATE signing_participants SET email = $1, invitation_nonce = $2, token_sha = $3 WHERE id = $4",
+        &[&input.email, &nonce, &digest(token.as_bytes()), &participant],
+    ).await?;
+    tx.execute("DELETE FROM signing_otp_challenges WHERE participant_id = $1", &[&participant])
+        .await?;
+    tx.execute(
+        "UPDATE signing_notifications SET generation = generation + 1, status = 'skipped'
+                WHERE participant_id = $1 AND kind = 'otp'",
+        &[&participant],
+    )
+    .await?;
+    if email_mode && row.get::<_, bool>(3) {
+        requeue_invitation(&tx, participant).await?;
+    }
+    database::cloud_event(&tx, &id, "reassigned", &json!({
+        "participantId": participant, "role": role, "previousEmail": current, "email": input.email,
+    })).await?;
+    tx.commit().await?;
+    Ok(Json(reply))
+}
+
+pub async fn remind(
+    State(app): State<Arc<App>>,
+    Path((id, role)): Path<(String, String)>,
+    headers: HeaderMap,
+) -> Result<Json<Value>> {
+    let sender = project(&app, &headers).await?;
+    let mut connection = app.db.get().await?;
+    let tx = connection.transaction().await?;
+    if !lock_open(&tx, &id, &sender.project).await? {
+        return Err(Failure::conflict("email_delivery_disabled"));
+    }
+    let row = tx.query_opt(
+        "SELECT p.id FROM signing_participants p JOIN signing_participant_turns turn ON turn.id = p.id
+         WHERE p.envelope_id = $1 AND p.signing_role = $2 AND p.decision IS NULL AND turn.unblocked",
+        &[&id, &role],
+    ).await?.ok_or_else(Failure::missing)?;
+    let participant: &str = row.get(0);
+    let recent = tx.query_opt(
+        "SELECT 1 FROM signing_cloud_events WHERE envelope_id = $1 AND kind = 'reminded'
+         AND data->>'participantId' = $2 AND occurred_at > clock_timestamp() - interval '5 minutes' LIMIT 1",
+        &[&id, &participant],
+    ).await?;
+    if recent.is_none() {
+        requeue_invitation(&tx, participant).await?;
+        database::cloud_event(
+            &tx,
+            &id,
+            "reminded",
+            &json!({"participantId": participant, "role": role}),
+        )
+        .await?;
+    }
+    tx.commit().await?;
+    Ok(Json(json!({"status": "queued"})))
+}

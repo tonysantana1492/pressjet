@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Organization and billing · PressJet</title>
+<link rel="icon" href="/pressjet-icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/signing.css">
+<script src="/cloud-organization.js" defer></script>
+</head>
+<body>
+<main>
+<header class="app-top">
+<a class="brand" href="/workspace"><img src="/pressjet-icon.svg" alt="" width="36" height="36"><span class="brand-sub"><b>PressJet</b><span>Workspace</span></span></a>
+</header>
+<div class="app-main panel">
+<div class="page-title"><h1>Organization and billing</h1></div>
+<p id="organization-notice" class="notice-bar" role="status"></p>
+<form id="organization-settings" class="card panel">
+<label>Organization name <input id="organization-name" maxlength="120" required></label>
+<div class="actions"><button type="submit" id="organization-save" disabled>Save name</button></div>
+</form>
+<div class="split">
+<section class="card"><h2>Workspaces</h2><ul id="organization-workspaces"></ul></section>
+<section class="card"><h2>Subscriptions</h2><ul id="organization-subscriptions"></ul>
+<button type="button" id="organization-checkout" hidden>Start a subscription</button></section>
+</div>
+<section class="card panel">
+<h2>Document usage</h2>
+<ul id="organization-usage" class="people"></ul>
+<button type="button" class="secondary" id="organization-more" hidden>Load more</button>
+</section>
+</div>
+</main>
+</body>
+</html>

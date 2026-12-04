@@ -41,6 +41,18 @@
 </div>
 </section>
 
+<section id="verify" class="view" hidden aria-labelledby="verify-title">
+<div class="grow panel">
+<h1 id="verify-title">Verify your email</h1>
+<p>The sender requires a verification code before you can open the agreement.</p>
+<div class="actions"><button type="button" id="send-code">Email my code</button></div>
+<form id="verify-form" class="card panel">
+<label>Verification code <input id="verification-code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{8}" maxlength="8" required></label>
+<button type="submit">Verify</button>
+</form>
+</div>
+</section>
+
 <section id="review" class="view" hidden aria-labelledby="review-title">
 <div class="doc-head">
 <span class="ring" id="ring"><span id="ring-label">0/0</span></span>
@@ -48,8 +60,9 @@
 <button type="button" class="round" id="open-menu" aria-label="More options" aria-haspopup="dialog"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg></button>
 </div>
 <p class="prior" id="prior" hidden></p>
+<label id="document-choice" hidden>Document <select id="review-document"></select></label>
 <div class="doc-frame"><iframe title="Agreement to review" id="pdf"></iframe></div>
-<div>
+<div id="signature-places">
 <p class="kicker">Where your name goes</p>
 <ol class="places" id="places"></ol>
 </div>
@@ -63,11 +76,11 @@
 <dialog class="sheet" id="sheet" aria-labelledby="sheet-title">
 <span class="grip" aria-hidden="true"></span>
 <div class="sheet-head">
-<div><h2 id="sheet-title">Your signature</h2><p>Your typed name is placed on every marked page.</p></div>
+<div><h2 id="sheet-title">Your signature</h2><p id="sheet-description">Your typed name is placed on every marked page.</p></div>
 <button type="button" class="round" id="close-sheet" aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
 </div>
 <form id="decision">
-<div class="sig-preview" aria-hidden="true"><span class="x">×</span><div class="typed"><span class="name" id="preview-name">Your name</span><span class="ini" id="preview-initials" hidden></span></div><span class="note">Preview of the text added to the PDF</span></div>
+<div class="sig-preview" id="signature-preview" aria-hidden="true"><span class="x">×</span><div class="typed"><span class="name" id="preview-name">Your name</span><span class="ini" id="preview-initials" hidden></span></div><span class="note">Preview of the text added to the PDF</span></div>
 <label>Full name<input id="name" autocomplete="name" maxlength="64" required></label>
 <label id="initials-field" hidden>Initials<small>Placed on the pages marked for initials</small><input id="initials" maxlength="12" autocapitalize="characters"></label>
 <label class="check"><input id="consent" type="checkbox"><span id="consent-text"></span></label>
@@ -85,6 +98,7 @@
 <div class="confirm" id="decline-confirm" hidden>
 <b>Decline this agreement?</b>
 <p class="lede">The sender is told, and this link stops working. You can't undo this.</p>
+<label id="decline-reason-field" hidden>Reason <textarea id="decline-reason" maxlength="512" rows="3"></textarea></label>
 <div class="row"><button type="button" class="secondary" id="decline-cancel">Keep it</button><button type="button" class="danger" id="decline">Decline</button></div>
 </div>
 </dialog>
@@ -104,6 +118,7 @@
 <div class="bottom">
 <div id="downloads" class="bottom" hidden>
 <button type="button" data-download="pdf">Download signed agreement</button>
+<div class="actions" id="document-downloads"></div>
 <button type="button" class="secondary" data-download="evidence">Download proof of signing (.p7m)</button>
 <p class="fineprint">The proof file lets anyone check the signatures later.</p>
 </div>

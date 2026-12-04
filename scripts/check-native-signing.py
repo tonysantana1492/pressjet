@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Exercise ordered signers, appearance placement and a worker restart."""
+"""Exercise signing stages, appearance placement and a worker restart."""
 
 import argparse
 import base64
@@ -148,13 +148,20 @@ class LocalInbox(ThreadingTCPServer):
         self.lock = Lock()
 
     def token(self, recipient, subject, ui):
-        message = self.messages.get(timeout=15)
-        assert message["To"].addresses[0].addr_spec == recipient, message["To"]
-        assert str(message["Subject"]) == subject, message["Subject"]
-        body = message.get_content()
-        match = re.search(re.escape(ui) + r"#([A-Za-z0-9_-]{43})", body)
-        assert match, body
-        return match[1]
+        return self.tokens({recipient}, subject, ui)[recipient]
+
+    def tokens(self, recipients, subject, ui):
+        tokens = {}
+        for _ in recipients:
+            message = self.messages.get(timeout=15)
+            recipient = message["To"].addresses[0].addr_spec
+            assert recipient in recipients and recipient not in tokens, message["To"]
+            assert str(message["Subject"]) == subject, message["Subject"]
+            body = message.get_content()
+            match = re.search(re.escape(ui) + r"#([A-Za-z0-9_-]{43})", body)
+            assert match, body
+            tokens[recipient] = match[1]
+        return tokens
 
     def quiet(self):
         try:
@@ -396,6 +403,8 @@ def acceptances(url, first, second, revision, original, mailbox=None, custom_ui=
              body | {"recipients": ["blocked@example.org", *emails[1:]]}, 400)
     opened = call(url, first, "POST", "/v1/signing/envelopes", body, 201)
     assert call(url, first, "POST", "/v1/signing/envelopes", body, 201) == opened
+    assert call(url, first, "POST", "/v1/signing/envelopes",
+                body | {"signingStages": list(range(1, len(roles) + 1))}, 201) == opened
     path = f"/v1/signing/envelopes/{opened['envelopeId']}"
     call(url, second, "GET", path, expected=404)
     invitation = "/v1/signing/invitation"
@@ -492,7 +501,96 @@ def acceptances(url, first, second, revision, original, mailbox=None, custom_ui=
     return path, tokens, receipts
 
 
-def verify(url, first, path, tokens, receipts, directory, original, custom_ui=False):
+def staged_acceptances(url, first, second, revision, original, mailbox, custom_ui):
+    roles = list(dict.fromkeys(field["role"] for field in revision["fields"]))
+    emails = {role: f"{role}@example.test" for role in roles}
+    stages = [2, 1, 2, 1]
+    earlier, later = ([role for role, assigned in zip(roles, stages) if assigned == stage]
+                      for stage in (1, 2))
+    envelopes = "/v1/signing/envelopes"
+    invitation = "/v1/signing/invitation"
+    body = {"revisionId": revision["revisionId"], "pdfSha256": revision["pdfSha256"],
+            "recipients": list(emails.values()), "signingStages": stages}
+    for invalid in ([1, 1], [0, 1, 1, 2], [1, 1, 3, 3], [2, 2, 2, 2]):
+        error = call(url, first, "POST", envelopes, body | {"signingStages": invalid}, 422)
+        assert error["error"]["code"] == "signing_stages_invalid"
+    opened = call(url, first, "POST", envelopes, body, 201)
+    assert call(url, first, "POST", envelopes, body, 201) == opened
+    call(url, first, "POST", envelopes, body | {"signingStages": [1, 1, 1, 1]}, 409)
+    path = f"{envelopes}/{opened['envelopeId']}"
+    call(url, second, "GET", path, expected=404)
+    headers = {"Origin": CUSTOM_ORIGIN} if custom_ui else None
+    ui = CUSTOM_UI if custom_ui else f"http://{url[0]}:{url[1]}/sign"
+    tokens = {}
+    receipts = {}
+
+    def active_roles(expected):
+        tracking = call(url, first, "GET", path)
+        assert tracking["status"] == "open"
+        assert [p["signingStage"] for p in tracking["participants"]] == stages
+        assert [p["role"] for p in tracking["participants"] if p["active"]] == expected
+        assert [i["role"] for i in tracking["invitations"]] == ([] if mailbox else expected)
+        assert tracking["invitation"] == next(iter(tracking["invitations"]), None)
+        return tracking["invitations"]
+
+    def invite(expected):
+        invitations = active_roles(expected)
+        if mailbox:
+            delivered = mailbox.tokens({emails[role] for role in expected},
+                                       "Agreement ready for your signature", ui)
+            tokens.update({role: delivered[emails[role]] for role in expected})
+            mailbox.quiet()
+        else:
+            tokens.update({i["role"]: (i.get("url") or i["path"]).split("#", 1)[1]
+                           for i in invitations})
+
+    def decision(role, prior):
+        view = call(url, tokens[role], "GET", invitation, headers=headers)
+        assert view["role"] == role and view["decision"] is None
+        assert view["priorAcceptance"] == (
+            {key: prior[key] for key in ("receiptId", "name", "role")} if prior else None
+        )
+        assert call(url, tokens[role], "GET", invitation + "/original", headers=headers) == original
+        index = roles.index(role) + 1
+        payload = {"revisionId": view["revisionId"], "pdfSha256": view["pdfSha256"], "action": "accept",
+                   "name": f"Signer {index} García", "consent": True, "consentVersion": view["consentVersion"],
+                   "priorAcceptanceId": prior["receiptId"] if prior else None}
+        if any(field["role"] == role and field.get("mark") == "initials" for field in view["fields"]):
+            payload["initials"] = f"S{index}"
+        return payload
+
+    invite(earlier)
+    # Accept the document's last role first. The second stage still waits for the other signer,
+    # and both eventual invitations reference the same deterministic receipt.
+    for index, role in enumerate(reversed(earlier)):
+        payload = decision(role, None)
+        receipts[role] = call(url, tokens[role], "POST", invitation, payload, headers=headers)
+        if index == 0:
+            active_roles(earlier[:1])
+            if mailbox:
+                mailbox.quiet()
+            call(url, first, "GET", path + "/pdf", expected=404)
+    invite(later)
+    prior = receipts[earlier[-1]]
+    payloads = {role: decision(role, prior) for role in later}
+    for role in later:
+        error = call(url, tokens[role], "POST", invitation,
+                     payloads[role] | {"priorAcceptanceId": receipts[earlier[0]]["receiptId"]},
+                     409, headers)
+        assert error["error"]["code"] == "prior_acceptance_changed"
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        results = {role: executor.submit(call, url, tokens[role], "POST", invitation, payloads[role],
+                                         headers=headers) for role in later}
+        receipts.update({role: result.result() for role, result in results.items()})
+    assert len({receipt["receiptId"] for receipt in receipts.values()}) == len(roles)
+    for role in later:
+        assert call(url, tokens[role], "POST", invitation, payloads[role], headers=headers) == receipts[role]
+    tracking = call(url, first, "GET", path)
+    assert tracking["status"] == "finalizing" and not tracking["invitations"]
+    return path, [tokens[role] for role in roles], [receipts[role] for role in roles], stages
+
+
+def verify(url, first, path, tokens, receipts, directory, original, custom_ui=False, stages=None):
     report = call(url, first, "GET", path)
     pdf = call(url, first, "GET", path + "/pdf")
     evidence = call(url, first, "GET", path + "/evidence")
@@ -516,15 +614,17 @@ def verify(url, first, path, tokens, receipts, directory, original, custom_ui=Fa
     assert decoded["originalPdfSha256"] == sha256(original).hexdigest()
     assert decoded["finalPdfSha256"] == sha256(pdf).hexdigest()
     assert decoded["acceptances"] == receipts
-    prior = None
-    for receipt in receipts:
-        assert receipt["priorAcceptanceId"] == prior
-        prior = receipt["receiptId"]
+    assert decoded["format"] == f"pressjet-signing-evidence-v{3 if stages else 1}"
+    assert decoded.get("signingStages") == stages
+    positions = stages or list(range(1, len(receipts) + 1))
+    anchors = {stage: receipt["receiptId"] for stage, receipt in zip(positions, receipts, strict=True)}
+    for stage, receipt in zip(positions, receipts, strict=True):
+        assert receipt["priorAcceptanceId"] == anchors.get(stage - 1)
         assert receipt["consentVersion"] == "pressjet-en-v1"
         assert receipt["consent"] == (
             "I have reviewed this version of the agreement and agree to sign it electronically."
         )
-    assert decoded["sealedAt"] >= receipts[-1]["acceptedAt"]
+    assert decoded["sealedAt"] >= max(receipt["acceptedAt"] for receipt in receipts)
     xml = subprocess.check_output(["pdftotext", "-bbox", directory / "signed.pdf", "-"])
     pages = ElementTree.fromstring(xml).findall(".//{*}page")
     by_role = {receipt["role"]: receipt for receipt in receipts}
@@ -542,7 +642,8 @@ def verify(url, first, path, tokens, receipts, directory, original, custom_ui=Fa
         assert " ".join(words) == expected, (field, words)
 
 
-def run(binary, database, directory, email=False, custom_ui=False, trusted_proxy=False, signer_count=2):
+def run(binary, database, directory, email=False, custom_ui=False, trusted_proxy=False, signer_count=2,
+        staged=False):
     templates = directory / "templates"
     templates.mkdir()
     fixture = templates / "servicio.template.json"
@@ -594,9 +695,15 @@ def run(binary, database, directory, email=False, custom_ui=False, trusted_proxy
                 data, revision, original = preparation(url, first, second, directory)
             else:
                 data, revision, original = multipage_preparation(url, first, fixture, signer_count)
-            path, tokens, receipts = acceptances(
-                url, first, second, revision, original, mailbox, custom_ui, trusted_proxy,
-            )
+            stages = None
+            if staged:
+                path, tokens, receipts, stages = staged_acceptances(
+                    url, first, second, revision, original, mailbox, custom_ui,
+                )
+            else:
+                path, tokens, receipts = acceptances(
+                    url, first, second, revision, original, mailbox, custom_ui, trusted_proxy,
+                )
             if mailbox:
                 mailbox.quiet()
         # The first server exits while the durable close job still awaits a worker.
@@ -620,7 +727,7 @@ def run(binary, database, directory, email=False, custom_ui=False, trusted_proxy
                     time.sleep(.1)
                 else:
                     raise RuntimeError((directory / "worker.log").read_text())
-                verify(url, first, path, tokens, receipts, directory, original, custom_ui)
+                verify(url, first, path, tokens, receipts, directory, original, custom_ui, stages)
                 if mailbox:
                     links = {receipt["email"]: token for receipt, token in zip(receipts, tokens, strict=True)}
                     completed = set()
@@ -634,13 +741,13 @@ def run(binary, database, directory, email=False, custom_ui=False, trusted_proxy
                     assert completed == set(links)
                     mailbox.quiet()
                     assert len(mailbox.attempts) == 2 * len(tokens) + 1
-                    assert mailbox.attempts[0] == mailbox.attempts[1]
+                    assert mailbox.attempts.count(mailbox.attempts[0]) == 2
                     assert len(set(mailbox.attempts)) == 2 * len(tokens)
                     status = call(url, first, "GET", path)
                     for signer in status["participants"]:
                         assert signer["invitationEmailStatus"] == "accepted"
                         assert signer["completionEmailStatus"] == "accepted"
-                    print("Verified ordered email invitations, all final copies and a retry with the same Message-ID.")
+                    print("Verified email invitations by stage, all final copies and a retry with the same Message-ID.")
     print(f"Verified {signer_count} signers, signed receipts, replay, restart and visible PDF marks.")
 
 
@@ -653,16 +760,19 @@ def main():
     parser.add_argument("--trusted-proxy", action="store_true", help="Verify trusted client IP forwarding")
     parser.add_argument("--signers", type=int, choices=range(1, 33), default=2,
                         help="Use the legacy template for two signers, or test a five-page template.")
+    parser.add_argument("--staged", action="store_true", help="Test two stages of two parallel signers.")
     args = parser.parse_args()
+    if args.staged:
+        args.signers = 4
     database = os.environ["PRESSJET_SIGNING_DATABASE_URL"]
     if args.output:
         args.output.mkdir(parents=True, exist_ok=False)
         run(args.binary.resolve(), database, args.output.resolve(), args.email, args.custom_ui,
-            args.trusted_proxy, args.signers)
+            args.trusted_proxy, args.signers, args.staged)
     else:
         with tempfile.TemporaryDirectory(prefix="pressjet-signing-") as directory:
             run(args.binary.resolve(), database, Path(directory), args.email, args.custom_ui,
-                args.trusted_proxy, args.signers)
+                args.trusted_proxy, args.signers, args.staged)
 
 
 if __name__ == "__main__":

@@ -1,8 +1,10 @@
 //! The first-party signing pilot. Authenticated senders and invitees use distinct routes.
 
+mod billing;
 mod database;
 mod http;
 mod mail;
+mod otp;
 
 use std::collections::{HashMap, HashSet};
 use std::env;
@@ -37,6 +39,11 @@ struct Project {
     templates: Vec<String>,
     #[serde(default, rename = "signerUi", deserialize_with = "read_signer_ui")]
     signer_ui: Option<SignerUi>,
+    organization: Option<String>,
+    #[serde(default, rename = "organizationAdmin")]
+    organization_admin: bool,
+    #[serde(rename = "stripeCustomerId")]
+    stripe_customer_id: Option<String>,
 }
 
 #[derive(PartialEq, Eq)]
@@ -91,6 +98,7 @@ struct App {
     /// Requests per client address, and per credential, that may reach the database.
     request_limit: RateLimit,
     limiter: Limiter,
+    billing: billing::Billing,
 }
 
 /// Header on which the reverse proxy proves it is the source of `X-Real-IP`.
@@ -160,6 +168,13 @@ fn invitation(secret: &[u8], id: &str) -> String {
     mac.update(b"pressjet-signing-invitation-v1\0");
     mac.update(id.as_bytes());
     URL_SAFE_NO_PAD.encode(mac.finalize().into_bytes())
+}
+
+fn assigned_invitation(secret: &[u8], id: &str, nonce: Option<&str>) -> String {
+    match nonce {
+        Some(nonce) => invitation(secret, &format!("{id}:{nonce}")),
+        None => invitation(secret, id),
+    }
 }
 
 /// Runs a signing job for `project`. With `verification_codes`, the verification codes its
@@ -295,6 +310,10 @@ pub fn command(mode: &str) -> Result<(), String> {
         let projects: HashMap<String, Project> =
             serde_json::from_str(&required("PRESSJET_SIGNING_PROJECTS")?)
                 .map_err(|error| format!("Invalid PRESSJET_SIGNING_PROJECTS: {error}"))?;
+        let billing = billing::Billing::from_environment()?;
+        billing::register_workspaces(&db, projects.values())
+            .await
+            .map_err(|error| error.to_string())?;
         let mut by_project = HashMap::new();
         for grant in projects.values() {
             if let Some(previous) = by_project.insert(&grant.project, grant.signer_ui.as_ref())
@@ -351,6 +370,7 @@ pub fn command(mode: &str) -> Result<(), String> {
             notify_by_email,
             request_limit,
             limiter: Limiter::default(),
+            billing,
         });
         eprintln!("PressJet signing listening on {bound}");
         if trusted_proxy.is_none() {
@@ -381,15 +401,17 @@ pub fn command(mode: &str) -> Result<(), String> {
             // This listener's cuts are not reported anywhere.
             cuts: Arc::default(),
         };
+        let commands = tokio::spawn(http::cloud_commands::run(app.clone()));
         let router = http::router(app);
-        crate::listener::serve(
+        let result = crate::listener::serve(
             listener,
             |peer| router.clone().layer(axum::Extension(ConnectInfo(peer))),
             limits,
             crate::stop_signal(),
         )
-        .await
-        .map_err(|error| error.to_string())?;
+        .await;
+        commands.abort();
+        result.map_err(|error| error.to_string())?;
         renderer.close();
         Ok(())
     })
@@ -444,6 +466,7 @@ mod tests {
             notify_by_email: false,
             request_limit: limit,
             limiter: Limiter::default(),
+            billing: billing::Billing::default(),
         })
     }
 

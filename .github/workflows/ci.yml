@@ -355,7 +355,9 @@ jobs:
           sudo apt-get update && sudo apt-get install -y --no-install-recommends openssl poppler-utils postgresql-client
           python3 scripts/check-native-signing.py --binary ./pressjet
           python3 scripts/check-native-signing.py --binary ./pressjet --signers 4 --email --custom-ui --trusted-proxy
+          python3 scripts/check-native-signing.py --binary ./pressjet --staged --email --custom-ui
           python3 scripts/check-pilot-scenarios.py --binary ./pressjet --check
+          python3 scripts/check-cloud-signing.py --binary ./pressjet
 
   factur-x:
     name: Factur-X PDF and XML validation

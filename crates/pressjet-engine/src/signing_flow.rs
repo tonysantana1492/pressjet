@@ -19,6 +19,33 @@ fn bundle(metadata: &[u8], pdf: &[u8]) -> Vec<u8> {
 }
 
 pub(crate) fn prepare(body: &[u8], limits: &Limits) -> Result<Vec<u8>, Error> {
+    if let Ok(request) = serde_json::from_slice::<PagePreview>(body) {
+        let pdf = crate::images::decode_base64(Some(&request.pdf)).map_err(Error::from_reason)?;
+        let preview =
+            crate::raster::preview_pdf_pages(&pdf, request.page, 1, request.scale, limits)
+                .map_err(Error::from_reason)?;
+        return preview
+            .pages
+            .into_iter()
+            .next()
+            .map(|page| page.png)
+            .ok_or_else(|| Error::request("The preview page is missing"));
+    }
+    if let Ok(request) = serde_json::from_slice::<UploadedPdf>(body) {
+        let pdf = crate::images::decode_base64(Some(&request.pdf)).map_err(Error::from_reason)?;
+        let sizes = crate::stamp::source::page_sizes(&pdf, limits)
+            .map_err(|error| Error::from_reason(error.to_string()))?;
+        let mut placed: Vec<_> = request.fields.into_iter().map(|field| (0, field)).collect();
+        crate::layout::validate_signing_geometry(&mut placed, &sizes)
+            .map_err(Error::from_reason)?;
+        let fields: Vec<_> = placed.into_iter().map(|(_, field)| field).collect();
+        let pages: Vec<_> = sizes
+            .into_iter()
+            .map(|(width, height)| json!({"width": width, "height": height}))
+            .collect();
+        let report = json!({"pages": pages, "fields": fields});
+        return Ok(bundle(report.to_string().as_bytes(), &pdf));
+    }
     let [template, request]: [Value; 2] =
         serde_json::from_slice(body).map_err(|_| Error::request("Invalid preparation request"))?;
     let data = request
@@ -36,13 +63,29 @@ pub(crate) fn prepare(body: &[u8], limits: &Limits) -> Result<Vec<u8>, Error> {
     Ok(bundle(report.to_string().as_bytes(), pdf.as_deref().unwrap_or_default()))
 }
 
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct UploadedPdf {
+    pdf: Value,
+    fields: Vec<SigningField>,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PagePreview {
+    pdf: Value,
+    page: usize,
+    scale: f64,
+}
+
 pub(crate) fn seal(body: &[u8], signer: &Signer, limits: &Limits) -> Result<Vec<u8>, String> {
     let invalid = || "Invalid signing work item".to_owned();
     let [request, pdf]: [Value; 2] = serde_json::from_slice(body).map_err(|_| invalid())?;
+    let mut evidence = request["evidence"].clone();
+    if evidence["format"] == "pressjet-cloud-evidence-v1" {
+        return seal_cloud(evidence, pdf, signer, limits);
+    }
     let pdf = crate::images::decode_base64(Some(&pdf))?;
-    let digest = |bytes: &[u8]| {
-        Sha256::digest(bytes).iter().map(|byte| format!("{byte:02x}")).collect::<String>()
-    };
     if request["evidence"]["originalPdfSha256"] != digest(&pdf) {
         return Err("The prepared PDF hash did not match the evidence".into());
     }
@@ -65,48 +108,167 @@ pub(crate) fn seal(body: &[u8], signer: &Signer, limits: &Limits) -> Result<Vec<
             return Err(invalid());
         }
         for field in group {
-            let key = match field.mark {
-                SigningMark::Signature => "name",
-                SigningMark::Initials => "initials",
-            };
-            let text = actor[key].as_str().ok_or_else(invalid)?;
-            if !field.fits_text(text)
-                || field.height < 20.0
-                || field.width < field.mark.minimum_width()
-            {
-                return Err(invalid());
-            }
-            marks.push(StampMark {
-                page: field.page,
-                x: field.x,
-                y: field.y,
-                width: field.width,
-                height: field.height,
-                content: StampContent::Text(text.to_owned()),
-            });
+            marks.push(mark(field, actor)?);
         }
     }
-    // The stamp refusals cannot fire on a PDF the pilot prepared: `prepare` refuses prepared PDFs
-    // over 16 MiB (`MAX_STAMP_PDF_BYTES`), layout page sides are 36-14,400 pt (inside stamp's
-    // 1-14,400), and both paths use the same `Limits`.
-    let request_stamp = StampRequest { images: &[], marks: &marks, watermark: None };
-    let stamped = crate::stamp::stamp_with(
-        &pdf,
-        &request_stamp,
-        limits,
-        MAX_STAMP_IMAGES,
-        limits.maximum_pixels,
-    )
-    .map_err(|error| error.to_string())?;
-    let details = read_signature_details(Some(&json!({
-        "name": "PressJet",
-        "reason": "Final document following the recorded acceptances",
-        "signingTime": request["evidence"]["sealedAt"],
-        "certify": true,
-    })))?;
-    let pdf = sign_document(&stamped, &details, signer)?;
-    let mut evidence = request["evidence"].clone();
+    let pdf = certify(&pdf, &marks, &evidence["sealedAt"], signer, limits)?;
     evidence["finalPdfSha256"] = json!(digest(&pdf));
     let signed = sign_evidence(evidence.to_string().as_bytes(), signer)?;
     Ok(bundle(&signed, &pdf))
+}
+
+fn digest(bytes: &[u8]) -> String {
+    Sha256::digest(bytes).iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+fn mark(field: &SigningField, actor: &Value) -> Result<StampMark, String> {
+    let key = match field.mark {
+        SigningMark::Signature => "name",
+        SigningMark::Initials => "initials",
+    };
+    let text = actor[key]
+        .as_str()
+        .filter(|text| {
+            field.fits_text(text)
+                && field.height >= 20.0
+                && field.width >= field.mark.minimum_width()
+        })
+        .ok_or("Invalid signing mark")?;
+    Ok(StampMark {
+        page: field.page,
+        x: field.x,
+        y: field.y,
+        width: field.width,
+        height: field.height,
+        content: StampContent::Text(text.to_owned()),
+    })
+}
+
+fn certify(
+    pdf: &[u8],
+    marks: &[StampMark],
+    sealed_at: &Value,
+    signer: &Signer,
+    limits: &Limits,
+) -> Result<Vec<u8>, String> {
+    let request_stamp = StampRequest { images: &[], marks: &marks, watermark: None };
+    let stamped;
+    let pdf = if marks.is_empty() {
+        pdf
+    } else {
+        stamped = crate::stamp::stamp_with(
+            pdf,
+            &request_stamp,
+            limits,
+            MAX_STAMP_IMAGES,
+            limits.maximum_pixels,
+        )
+        .map_err(|error| error.to_string())?;
+        &stamped
+    };
+    let details = read_signature_details(Some(&json!({
+        "name": "PressJet",
+        "reason": "Final document following the recorded acceptances",
+        "signingTime": sealed_at,
+        "certify": true,
+    })))?;
+    sign_document(pdf, &details, signer)
+}
+
+fn seal_cloud(
+    mut evidence: Value,
+    originals: Value,
+    signer: &Signer,
+    limits: &Limits,
+) -> Result<Vec<u8>, String> {
+    let invalid = || "Invalid Cloud signing work item".to_owned();
+    let actors = evidence["acceptances"].as_array().ok_or_else(invalid)?.clone();
+    let sealed_at = evidence["sealedAt"].clone();
+    let documents = evidence["documents"].as_array_mut().ok_or_else(invalid)?;
+    let originals = originals.as_array().ok_or_else(invalid)?;
+    if documents.is_empty() || documents.len() != originals.len() {
+        return Err(invalid());
+    }
+    let mut output = Vec::new();
+    for (document, original) in documents.iter_mut().zip(originals) {
+        let pdf = crate::images::decode_base64(Some(original))?;
+        if document["originalPdfSha256"] != digest(&pdf) {
+            return Err(invalid());
+        }
+        let fields: Vec<SigningField> =
+            serde_json::from_value(document["fields"].clone()).map_err(|_| invalid())?;
+        let marks = fields
+            .iter()
+            .map(|field| {
+                let actor = actors
+                    .iter()
+                    .find(|actor| {
+                        actor["role"] == field.role
+                            && actor["kind"] == "signer"
+                            && actor["action"] == "accept"
+                    })
+                    .ok_or_else(invalid)?;
+                mark(field, actor)
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        let signed = certify(&pdf, &marks, &sealed_at, signer, limits)?;
+        document["finalPdfSha256"] = json!(digest(&signed));
+        append_pdf(&mut output, &signed)?;
+    }
+    let certificate = completion_certificate(&evidence, signer, limits)?;
+    evidence["certificateSha256"] = json!(digest(&certificate));
+    append_pdf(&mut output, &certificate)?;
+    let signed = sign_evidence(evidence.to_string().as_bytes(), signer)?;
+    Ok(bundle(&signed, &output))
+}
+
+fn append_pdf(output: &mut Vec<u8>, signed: &[u8]) -> Result<(), String> {
+    let length = u32::try_from(signed.len()).map_err(|_| "Closing document exceeds frame limit")?;
+    output.extend(length.to_be_bytes());
+    output.extend(signed);
+    Ok(())
+}
+
+fn completion_certificate(
+    evidence: &Value,
+    signer: &Signer,
+    limits: &Limits,
+) -> Result<Vec<u8>, String> {
+    let heading = |text: &str| json!(["text", {"style": {"fontSize": 14, "fontWeight": "bold", "marginTop": 10}} , text]);
+    let line = |text: String| json!(["text", {"style": {"fontSize": 10, "marginBottom": 2}}, text]);
+    let member = |key: &str| evidence[key].as_str().unwrap_or("");
+    let mut page = vec![
+        json!("page"),
+        json!({"size": "A4", "style": {"display": "block", "padding": 44}}),
+        json!(["text", {"style": {"fontSize": 27, "fontWeight": "bold"}}, "Certificate of completion"]),
+        line(format!("Envelope {}", member("envelopeId"))),
+        line(format!("Completed {}", member("sealedAt"))),
+        line(format!("Review SHA-256 {}", member("reviewSha256"))),
+        heading("Certified documents"),
+    ];
+    let docs = evidence["documents"].as_array().ok_or("Missing certificate documents")?;
+    for doc in docs {
+        page.push(line(format!(
+            "PDF {}  ·  {}",
+            doc["position"],
+            doc["finalPdfSha256"].as_str().unwrap_or("")
+        )));
+    }
+    page.push(heading("Participants"));
+    let people = evidence["acceptances"].as_array().ok_or("Missing certificate receipts")?;
+    for person in people {
+        let field = |key: &str| person[key].as_str().unwrap_or("");
+        let action = if person["kind"] == "approver" { "Approved" } else { "Signed" };
+        page.push(line(format!(
+            "{}  ·  {}  ·  stage {}",
+            field("name"),
+            action,
+            person["signingStage"]
+        )));
+        page.push(line(format!("{}  ·  receipt {}", field("acceptedAt"), field("receiptId"))));
+    }
+    let template = json!({"v": 1, "root": ["document", {"title": "Certificate of completion", "lang": "en"}, page]});
+    let layout = crate::expand_template(&template, &json!({}))?;
+    let pdf = crate::layout::generate(Some(&layout), None, limits)?;
+    certify(&pdf, &[], &evidence["sealedAt"], signer, limits)
 }

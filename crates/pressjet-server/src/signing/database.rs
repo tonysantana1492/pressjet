@@ -19,18 +19,33 @@ pub async fn initialize(db: &Database) -> Result<(), Box<dyn std::error::Error>>
     Ok(())
 }
 
-pub async fn enqueue_invitation(
+pub async fn enqueue_stage_invitations(
     tx: &deadpool_postgres::Transaction<'_>,
     envelope: &str,
-    position: i32,
+    stage: i32,
 ) -> Result<(), tokio_postgres::Error> {
     tx.execute(
         "INSERT INTO signing_notifications (participant_id, kind)
          SELECT p.id, 'invitation'
          FROM signing_participants p JOIN signing_envelopes e ON e.id = p.envelope_id
-         WHERE e.id = $1 AND p.position = $2 AND e.notify_by_email
+         WHERE e.id = $1 AND COALESCE(p.routing_stage, p.position + 1) = $2 AND e.notify_by_email
          ON CONFLICT DO NOTHING",
-        &[&envelope, &position],
+        &[&envelope, &stage],
+    )
+    .await?;
+    Ok(())
+}
+
+pub async fn cloud_event(
+    tx: &deadpool_postgres::Transaction<'_>,
+    envelope: &str,
+    kind: &str,
+    data: &Value,
+) -> Result<(), tokio_postgres::Error> {
+    tx.execute(
+        "INSERT INTO signing_cloud_events (envelope_id, kind, data)
+         SELECT id, $2, $3 FROM signing_envelopes WHERE id = $1 AND review_sha IS NOT NULL",
+        &[&envelope, &kind, data],
     )
     .await?;
     Ok(())
@@ -70,7 +85,7 @@ async fn close_one(db: &Database, pool: &Pool) -> Result<(), Box<dyn std::error:
     drop(connection);
 
     let result = create_artifacts(db, pool, &id).await;
-    let Some((evidence, pdf)) = result.ok() else {
+    let Some(Artifacts { evidence, pdf, documents, certificate }) = result.ok() else {
         db.get()
             .await?
             .execute(
@@ -98,17 +113,27 @@ async fn close_one(db: &Database, pool: &Pool) -> Result<(), Box<dyn std::error:
         return Ok(());
     }
     tx.execute(
-        "INSERT INTO signing_artifacts (envelope_id, pdf, evidence, pdf_sha, evidence_sha)
-         VALUES ($1, $2, $3, $4, $5)",
-        &[&id, &pdf.as_ref(), &evidence.as_ref(), &digest(&pdf), &digest(&evidence)],
+        "INSERT INTO signing_artifacts (envelope_id, pdf, evidence, pdf_sha, evidence_sha, certificate, certificate_sha)
+         VALUES ($1, $2, $3, $4, $5, $6, $7)",
+        &[&id, &pdf.as_ref(), &evidence.as_ref(), &digest(&pdf), &digest(&evidence),
+          &certificate.as_deref(), &certificate.as_ref().map(|bytes| digest(bytes))],
     )
     .await?;
+    for (index, document) in documents.iter().enumerate() {
+        tx.execute(
+            "INSERT INTO signing_document_artifacts (envelope_id, position, pdf, pdf_sha)
+             VALUES ($1, $2, $3, $4)",
+            &[&id, &(index as i32 + 1), &document.as_ref(), &digest(document)],
+        )
+        .await?;
+    }
     if tx.execute(
         "UPDATE signing_envelopes SET status = 'available' WHERE id = $1 AND status = 'finalizing'",
         &[&id],
     ).await? != 1 {
         return Err("the agreement was not ready for publication".into());
     }
+    cloud_event(&tx, &id, "published", &json!({"evidenceSha256": digest(&evidence)})).await?;
     tx.execute(
         "INSERT INTO signing_notifications (participant_id, kind)
          SELECT p.id, 'completion'
@@ -122,33 +147,100 @@ async fn close_one(db: &Database, pool: &Pool) -> Result<(), Box<dyn std::error:
     Ok(())
 }
 
+struct Artifacts {
+    evidence: Bytes,
+    pdf: Bytes,
+    documents: Vec<Bytes>,
+    certificate: Option<Bytes>,
+}
+
+fn take_pdf(output: &mut Bytes) -> Result<Bytes, Box<dyn std::error::Error>> {
+    let header = output.get(..4).ok_or("invalid closing document frame")?;
+    let length = u32::from_be_bytes(header.try_into()?) as usize;
+    if length > output.len() - 4 {
+        return Err("truncated closing document frame".into());
+    }
+    let frame = output.split_to(length + 4).slice(4..);
+    if !frame.starts_with(b"%PDF-") {
+        return Err("closing worker returned an invalid PDF".into());
+    }
+    Ok(frame)
+}
+
 async fn create_artifacts(
     db: &Database,
     pool: &Pool,
     id: &str,
-) -> Result<(Bytes, Bytes), Box<dyn std::error::Error>> {
+) -> Result<Artifacts, Box<dyn std::error::Error>> {
     let connection = db.get().await?;
     let row = connection.query_one(
         "SELECT e.project, r.id, r.template_id, r.template_sha, r.pdf_sha, r.pdf, r.pages, r.fields,
-                to_char(clock_timestamp() AT TIME ZONE 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"')
+                to_char(clock_timestamp() AT TIME ZONE 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"'), e.review_sha
          FROM signing_envelopes e JOIN signing_revisions r
            ON r.project = e.project AND r.id = e.revision_id
          WHERE e.id = $1 AND e.status = 'finalizing'",
         &[&id],
     ).await?;
-    let acceptances: Vec<Value> = connection
+    let (acceptances, stages): (Vec<_>, Vec<_>) = connection
         .query(
-            "SELECT decision FROM signing_participants WHERE envelope_id = $1 ORDER BY position",
+            "SELECT decision, routing_stage FROM signing_participants
+             WHERE envelope_id = $1 ORDER BY position",
             &[&id],
         )
         .await?
         .into_iter()
-        .map(|row| row.get(0))
-        .collect();
+        .map(|row| (row.get::<_, Value>(0), row.get::<_, Option<i32>>(1)))
+        .unzip();
+    if let Some(review) = row.get::<_, Option<String>>(9) {
+        let documents = connection.query(
+            "SELECT d.position, r.id, r.pdf_sha, r.pdf, r.fields FROM signing_envelope_documents d
+             JOIN signing_revisions r ON r.project = d.project AND r.id = d.revision_id
+             WHERE d.envelope_id = $1 ORDER BY d.position",
+            &[&id],
+        ).await?;
+        drop(connection);
+        let (docs, originals): (Vec<_>, Vec<_>) = documents
+            .iter()
+            .map(|document| {
+                let pdf: &[u8] = document.get(3);
+                (
+                    json!({
+                        "position": document.get::<_, i32>(0),
+                        "revisionId": document.get::<_, &str>(1),
+                        "originalPdfSha256": document.get::<_, &str>(2),
+                        "fields": document.get::<_, Value>(4),
+                    }),
+                    STANDARD.encode(pdf),
+                )
+            })
+            .unzip();
+        let count = docs.len();
+        let metadata = json!({
+            "format": "pressjet-cloud-evidence-v1",
+            "workspace": row.get::<_, &str>(0),
+            "envelopeId": id,
+            "reviewSha256": review,
+            "sealedAt": row.get::<_, &str>(8),
+            "documents": docs,
+            "acceptances": acceptances,
+        });
+        let body = serde_json::to_vec(&json!([{"evidence": metadata}, originals]))?;
+        let (evidence, mut output) = run_seal(pool, row.get(0), body).await?;
+        let mut documents = Vec::with_capacity(count);
+        for _ in 0..count {
+            documents.push(take_pdf(&mut output)?);
+        }
+        let certificate = Some(take_pdf(&mut output)?);
+        if !output.is_empty() {
+            return Err("unexpected closing document frame".into());
+        }
+        let pdf = documents.first().ok_or("closing worker returned no PDFs")?.clone();
+        return Ok(Artifacts { evidence, pdf, documents, certificate });
+    }
     drop(connection);
     let project: String = row.get(0);
     let pdf: Vec<u8> = row.get(5);
-    let evidence = json!({
+    let mut evidence = json!({
         "format": "pressjet-signing-evidence-v1",
         "project": project,
         "envelopeId": id,
@@ -160,18 +252,34 @@ async fn create_artifacts(
         "fields": row.get::<_, Value>(7),
         "acceptances": acceptances,
     });
+    if stages.iter().any(Option::is_some) {
+        let stages: Option<Vec<_>> = stages.into_iter().collect();
+        evidence["format"] = json!("pressjet-signing-evidence-v3");
+        evidence["signingStages"] = json!(stages.ok_or("agreement has incomplete routing stages")?);
+    }
     let body = json!([
         {"evidence": evidence, "pages": row.get::<_, Value>(6)},
         STANDARD.encode(pdf),
     ]);
-    let body = serde_json::to_vec(&body)?;
+    let (evidence, pdf) = run_seal(pool, &project, serde_json::to_vec(&body)?).await?;
+    if !pdf.starts_with(b"%PDF-") {
+        return Err("closing worker omitted an artifact".into());
+    }
+    Ok(Artifacts { evidence, pdf, documents: Vec::new(), certificate: None })
+}
+
+async fn run_seal(
+    pool: &Pool,
+    project: &str,
+    body: Vec<u8>,
+) -> Result<(Bytes, Bytes), Box<dyn std::error::Error>> {
     // Sealing stamps no verification code.
-    let result = worker_job(pool, Operation::SealSigning, &project, false, body.into())
+    let result = worker_job(pool, Operation::SealSigning, project, false, body.into())
         .await
         .map_err(|failure| format!("closing job failed ({})", failure.code))?;
     let (evidence, pdf) = unbundle(result).ok_or("invalid closing worker result")?;
-    if evidence.is_empty() || !pdf.starts_with(b"%PDF-") {
-        return Err("closing worker omitted an artifact".into());
+    if evidence.is_empty() {
+        return Err("closing worker omitted evidence".into());
     }
     Ok((evidence, pdf))
 }

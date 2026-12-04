@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Workflows · PressJet</title>
+<link rel="icon" href="/pressjet-icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/signing.css">
+<script src="/cloud-workflows.js" defer></script>
+</head>
+<body>
+<main>
+<header class="app-top">
+<a class="brand" href="/workspace"><img src="/pressjet-icon.svg" alt="" width="36" height="36"><span class="brand-sub"><b>PressJet</b><span>Workspace</span></span></a>
+</header>
+<div class="app-main panel">
+<div class="page-title"><h1>Design a workflow</h1><p>Choose which envelope to send based on a value in your template data.</p></div>
+<p id="workflow-notice" class="notice-bar" role="status"></p>
+<form id="workflow-form" class="panel">
+<label>Workflow ID <input id="workflow-id" required maxlength="64" pattern="[A-Za-z0-9_:\-]+"></label>
+<fieldset class="card">
+<legend>Condition</legend>
+<div class="actions">
+<label>Variable <input id="workflow-variable" required maxlength="64" placeholder="amount"></label>
+<label>Operator <select id="workflow-compare"><option value="greaterThan">Greater than</option><option value="lessThan">Less than</option><option value="equals">Equals</option></select></label>
+<label>Value <input id="workflow-value" required type="number" step="any"></label>
+</div>
+</fieldset>
+<div class="split">
+<fieldset class="card"><legend>When it matches</legend><label>Action <select id="workflow-yes"></select></label></fieldset>
+<fieldset class="card"><legend>Otherwise</legend><label>Action <select id="workflow-no"></select></label></fieldset>
+</div>
+<div class="actions"><button type="submit" id="workflow-publish">Publish version</button></div>
+</form>
+<section class="panel" id="workflow-run" hidden>
+<h2>Run this version</h2>
+<form id="workflow-run-form" class="card">
+<label>Template variables (JSON) <textarea id="workflow-variables" class="code" rows="4" required>{}</textarea></label>
+<label>Recipient assignments (JSON) <textarea id="workflow-recipients" class="code" rows="4" required>[]</textarea></label>
+<button type="submit" id="workflow-start">Run workflow</button>
+</form>
+<ol id="workflow-trace" class="people"></ol>
+</section>
+</div>
+</main>
+</body>
+</html>
