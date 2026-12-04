@@ -8,6 +8,14 @@ All notable changes are listed here. The format follows
 
 ### Added
 
+- HTML: `text-wrap`, `hyphens`, `font-feature-settings`, `font-variant-numeric`, `line-clamp`,
+  `-webkit-line-clamp` and `text-overflow: ellipsis` (on a `white-space: nowrap` box that hides its
+  overflow) are read and mapped to the native `textWrap`, `hyphens`, `fontFeatureSettings`,
+  `fontVariantNumeric`, `maxLines` and `textOverflow`; `hyphens: none` also removes the soft
+  hyphens from the element's text. They were reported as `ignored_css` before, so a document that
+  sets one changes its output (a paragraph with `hyphens: auto` and a `lang` now hyphenates, as a
+  browser prints it). Values outside the supported set are still reported as `ignored_css`, now
+  naming the declaration.
 - Release binaries for macOS 12 and later on Apple silicon (`aarch64-apple-darwin`) and Intel
   (`x86_64-apple-darwin`). CI builds and smoke-tests both on every pull request.
 - `https://pressjet.dev/install.sh` installs `pressjet` on Linux and macOS without sudo, checks

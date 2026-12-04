@@ -2592,6 +2592,232 @@ mod tests {
         assert!(compared >= 3, "compared {compared}");
     }
 
+    /// The native text node whose first child is `label`.
+    fn text_with<'a>(body: &'a Value, label: &str) -> &'a Value {
+        let found = all(body, &|node| node["type"] == "text" && node["children"][0] == label);
+
+        assert_eq!(found.len(), 1, "{label}");
+        found[0]
+    }
+
+    fn ignored(codes: &[String]) -> Vec<&String> {
+        codes.iter().filter(|code| code.starts_with("ignored_css")).collect()
+    }
+
+    #[test]
+    fn typography_properties_reach_the_native_text_style() {
+        let (body, codes) = compiled(
+            "<p lang=\"en\" style=\"hyphens:auto;text-wrap:pretty;\
+             font-variant-numeric:tabular-nums\">Typeset paragraph</p>",
+        );
+        let text = text_with(&body, "Typeset paragraph");
+        let style = &text["properties"]["style"];
+
+        assert_eq!(style["hyphens"], "auto");
+        assert_eq!(style["textWrap"], "pretty");
+        assert_eq!(style["fontVariantNumeric"], "tabular-nums");
+        assert_eq!(text["properties"]["lang"], "en");
+        assert!(ignored(&codes).is_empty(), "{codes:?}");
+    }
+
+    #[test]
+    fn text_wrap_takes_wrap_pretty_and_balance_and_ignores_the_rest() {
+        for value in ["wrap", "pretty", "balance"] {
+            let (body, codes) = compiled(&format!("<p style=\"text-wrap:{value}\">Heading</p>"));
+
+            assert_eq!(text_with(&body, "Heading")["properties"]["style"]["textWrap"], value);
+            assert!(ignored(&codes).is_empty(), "{codes:?}");
+        }
+
+        let (body, codes) = compiled("<p style=\"text-wrap:nowrap\">Heading</p>");
+
+        assert!(text_with(&body, "Heading")["properties"]["style"].get("textWrap").is_none());
+        assert_eq!(ignored(&codes).len(), 1, "{codes:?}");
+        assert!(ignored(&codes)[0].contains("text-wrap: nowrap"), "{codes:?}");
+    }
+
+    #[test]
+    fn inherited_typography_is_written_once_where_it_changes() {
+        let (body, codes) = compiled(
+            "<div style=\"hyphens:auto;font-feature-settings:'tnum' 1\">\
+               <p>Inherits</p>\
+               <p style=\"hyphens:manual;font-feature-settings:normal\">Resets</p>\
+               <p style=\"hyphens:initial\">Initial</p>\
+             </div>",
+        );
+        let divs = all(&body, &|node| node["properties"]["style"]["hyphens"] == "auto");
+
+        assert_eq!(divs.len(), 1);
+        assert_eq!(divs[0]["properties"]["style"]["fontFeatureSettings"], json!({ "tnum": 1 }));
+
+        let inherits = &text_with(&body, "Inherits")["properties"]["style"];
+        let resets = &text_with(&body, "Resets")["properties"]["style"];
+        let initial = &text_with(&body, "Initial")["properties"]["style"];
+
+        assert!(inherits.get("hyphens").is_none() && inherits.get("fontFeatureSettings").is_none());
+        assert_eq!(resets["hyphens"], "manual");
+        assert_eq!(resets["fontFeatureSettings"], json!({}));
+        assert_eq!(initial["hyphens"], "manual");
+        assert!(ignored(&codes).is_empty(), "{codes:?}");
+    }
+
+    #[test]
+    fn hyphens_none_is_manual_without_the_soft_hyphens_of_the_element() {
+        let (body, codes) = compiled(
+            "<p style=\"hyphens:none\">in&shy;ter&shy;na&shy;tion<span>al&shy;ly</span></p>\
+             <p style=\"hyphens:manual\">in&shy;ter&shy;na&shy;tion&shy;al</p>\
+             <div style=\"hyphens:none\"><p>one&shy;two</p><p style=\"hyphens:manual\">\
+             three&shy;four</p></div>",
+        );
+        let none = text_with(&body, "internation");
+
+        assert_eq!(none["properties"]["style"]["hyphens"], "manual");
+        assert_eq!(none["children"][0], "internation");
+        assert_eq!(none["children"][1]["children"][0], "ally");
+        assert_eq!(
+            text_with(&body, "in\u{ad}ter\u{ad}na\u{ad}tion\u{ad}al")["properties"]["style"]["hyphens"],
+            "manual"
+        );
+        assert_eq!(text_with(&body, "onetwo")["children"][0], "onetwo");
+        assert_eq!(text_with(&body, "three\u{ad}four")["properties"]["style"]["hyphens"], "manual");
+        assert!(ignored(&codes).is_empty(), "{codes:?}");
+    }
+
+    #[test]
+    fn font_feature_settings_become_tags_with_values() {
+        let (body, codes) = compiled(
+            "<p style='font-feature-settings: \"tnum\" 1, \"liga\" off, \"smcp\", \"ss01\" on, \"zero\" 99'>Tags</p>",
+        );
+        let style = &text_with(&body, "Tags")["properties"]["style"];
+
+        assert_eq!(
+            style["fontFeatureSettings"],
+            json!({ "tnum": 1, "liga": 0, "smcp": 1, "ss01": 1, "zero": 99 })
+        );
+        assert!(ignored(&codes).is_empty(), "{codes:?}");
+
+        let (body, codes) = compiled("<p style=\"font-feature-settings: normal\">Normal</p>");
+
+        assert_eq!(
+            text_with(&body, "Normal")["properties"]["style"]["fontFeatureSettings"],
+            json!({})
+        );
+        assert!(ignored(&codes).is_empty(), "{codes:?}");
+    }
+
+    #[test]
+    fn malformed_font_feature_settings_are_ignored_and_named() {
+        for (declaration, shown) in [
+            ("font-feature-settings: 'tnum' 100", "font-feature-settings: 'tnum' 100"),
+            ("font-feature-settings: 'tnum' -1", "font-feature-settings: 'tnum' -1"),
+            ("font-feature-settings: 'tn' 1", "font-feature-settings: 'tn' 1"),
+            ("font-feature-settings: 'tnum' 1, liga", "font-feature-settings: 'tnum' 1, liga"),
+            ("font-feature-settings: 'TNUM' 1", "font-feature-settings: 'TNUM' 1"),
+            ("font-feature-settings: 'tnum' 1.5", "font-feature-settings: 'tnum' 1.5"),
+        ] {
+            let (body, codes) = compiled(&format!("<p style=\"{declaration}\">Plain</p>"));
+
+            assert!(
+                text_with(&body, "Plain")["properties"]["style"]
+                    .get("fontFeatureSettings")
+                    .is_none(),
+                "{declaration}"
+            );
+            assert_eq!(ignored(&codes).len(), 1, "{declaration}: {codes:?}");
+            assert!(ignored(&codes)[0].contains(shown), "{declaration}: {codes:?}");
+        }
+    }
+
+    #[test]
+    fn font_variant_numeric_takes_the_native_keywords_only() {
+        for value in ["normal", "tabular-nums", "oldstyle-nums", "slashed-zero"] {
+            let (body, codes) =
+                compiled(&format!("<p style=\"font-variant-numeric:{value}\">Figures</p>"));
+
+            assert_eq!(
+                text_with(&body, "Figures")["properties"]["style"]["fontVariantNumeric"],
+                value
+            );
+            assert!(ignored(&codes).is_empty(), "{codes:?}");
+        }
+
+        let (body, codes) = compiled("<p style=\"font-variant-numeric:lining-nums\">Figures</p>");
+
+        assert!(
+            text_with(&body, "Figures")["properties"]["style"].get("fontVariantNumeric").is_none()
+        );
+        assert!(ignored(&codes)[0].contains("font-variant-numeric: lining-nums"), "{codes:?}");
+    }
+
+    #[test]
+    fn nowrap_ellipsis_in_a_hidden_box_is_a_one_line_clamp() {
+        let (body, codes) = compiled(
+            "<p style=\"white-space:nowrap;overflow:hidden;text-overflow:ellipsis\">One line</p>",
+        );
+        let style = &text_with(&body, "One line")["properties"]["style"];
+
+        assert_eq!(
+            (style["maxLines"].clone(), style["textOverflow"].clone()),
+            (json!(1), json!("ellipsis"))
+        );
+        assert!(ignored(&codes).is_empty(), "{codes:?}");
+    }
+
+    #[test]
+    fn a_clamp_on_a_box_of_boxes_is_reported() {
+        let (body, codes) = compiled("<div style=\"line-clamp:2\"><p>One</p><p>Two</p></div>");
+
+        assert!(
+            all(&body, &|node| node["properties"]["style"].get("maxLines").is_some()).is_empty()
+        );
+        assert_eq!(ignored(&codes).len(), 1, "{codes:?}");
+    }
+
+    #[test]
+    fn line_clamp_is_max_lines_with_an_ellipsis() {
+        for property in ["-webkit-line-clamp", "line-clamp"] {
+            let (body, _) = compiled(&format!("<p style=\"{property}:3\">Clamped</p>"));
+            let style = &text_with(&body, "Clamped")["properties"]["style"];
+
+            assert_eq!(style["maxLines"], 3, "{property}");
+            assert_eq!(style["textOverflow"], "ellipsis", "{property}");
+        }
+
+        let (body, codes) = compiled("<p style=\"line-clamp:none\">Free</p>");
+
+        assert!(text_with(&body, "Free")["properties"]["style"].get("maxLines").is_none());
+        assert!(ignored(&codes).is_empty(), "{codes:?}");
+    }
+
+    #[test]
+    fn line_clamp_is_not_inherited() {
+        let (body, _) = compiled("<div style=\"line-clamp:2\"><p>Child</p></div>");
+
+        assert!(text_with(&body, "Child")["properties"]["style"].get("maxLines").is_none());
+    }
+
+    #[test]
+    fn clamps_outside_the_table_are_ignored_and_named() {
+        for (style, shown) in [
+            ("text-overflow:ellipsis", "text-overflow: ellipsis"),
+            ("white-space:nowrap;text-overflow:ellipsis", "text-overflow: ellipsis"),
+            ("overflow:hidden;text-overflow:ellipsis", "text-overflow: ellipsis"),
+            ("text-overflow:fade", "text-overflow: fade"),
+            ("line-clamp:0", "line-clamp: 0"),
+            ("-webkit-line-clamp:1001", "-webkit-line-clamp: 1001"),
+            ("line-clamp:auto", "line-clamp: auto"),
+        ] {
+            let (body, codes) = compiled(&format!("<p style=\"{style}\">Whole</p>"));
+            let node = &text_with(&body, "Whole")["properties"]["style"];
+
+            assert!(
+                node.get("maxLines").is_none() && node.get("textOverflow").is_none(),
+                "{style}"
+            );
+            assert!(ignored(&codes).iter().any(|code| code.contains(shown)), "{style}: {codes:?}");
+        }
+    }
+
     #[test]
     fn phases_named() {
         let (_, _, phases) = with_sources("<p>Hello</p>");

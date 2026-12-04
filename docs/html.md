@@ -56,6 +56,18 @@ The server admits up to one in-flight binary upload or render per worker.
 - **Text.** Font family lists, sizes (keywords, `em`, `rem`, `%`), weights, `italic`,
   `text-decoration`, `text-transform`, `letter-spacing`, `line-height`, `text-align: justify`,
   `orphans`, `widows`, `white-space: pre`.
+- **Typography.** `text-wrap` (`wrap`, `pretty`, `balance`); `hyphens` (`auto` breaks words at the
+  syllables of their `lang`, `manual` only at soft hyphens, `none` also removes the soft hyphens
+  from that element's text); `font-feature-settings` (`"tnum" 1`, `"liga" off`, a bare `"smcp"`
+  is on; `normal` sets none; up to 16 four-character lowercase tags with values 0 to 99);
+  `font-variant-numeric` (`normal`, `tabular-nums`, `oldstyle-nums`, `slashed-zero`, one keyword
+  only). `line-clamp: N` and `-webkit-line-clamp: N` keep N lines of a text block with an
+  ellipsis, as does `text-overflow: ellipsis` on a block with `white-space: nowrap` and
+  `overflow: hidden` (one line). Every one of these is inherited except the clamp, which applies
+  to the block that sets it and only to a block of text: on a box that holds other boxes it is
+  reported as `ignored_css`. A declaration with a value outside this list, a malformed
+  `font-feature-settings`, or `text-overflow: ellipsis` without both `white-space: nowrap` and
+  `overflow: hidden` is reported as `ignored_css`, naming the declaration, and left out.
 - **Lists.** Markers drawn outside as browsers draw them (disc, circle, square as shapes; decimal,
   roman and alphabetic numbers as text), `start` and `value`, `list-style-position: inside`.
 - **Tables.** Rows as rows, cells centred in their row (`vertical-align`), `<thead>` rows repeated
