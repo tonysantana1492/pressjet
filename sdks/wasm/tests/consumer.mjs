@@ -132,6 +132,8 @@ const heading = Object.entries(inspectedHtml.inspection.nodes).find(([, { tag }]
 assert.match(inspectionPointer(inspectedHtml.inspection, Number(heading[0])), /^(\/children\/\d+){3,}$/);
 assert.equal(inspectionPointer(inspectedHtml.inspection, 0), "");
 assert.throws(() => inspectionPointer(inspectedHtml.inspection, 1e9), RangeError);
+// A node below the document without an index has no pointer, rather than the first child's.
+assert.throws(() => inspectionPointer({ nodes: { 0: {}, 1: { parent: 0 } } }, 1), RangeError);
 assert.equal("sources" in inspectedHtml.inspection, false);
 assert.equal(inspectedHtml.inspection.timings.phases[0].name, "htmlParse");
 assert.deepEqual(inspectedHtml.pdf, plainHtml.pdf);

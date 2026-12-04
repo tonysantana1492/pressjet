@@ -49,4 +49,13 @@ describe("inspectionPointer", () => {
       expect(() => inspectionPointer(inspection, id)).toThrow(RangeError);
     }
   });
+
+  it("refuses a node below the document whose index is missing", () => {
+    const inspection = {
+      nodes: { "0": {}, "1": { parent: 0 }, "2": { parent: 1, index: 3 } },
+    } as unknown as Inspection;
+    expect(() => inspectionPointer(inspection, 1)).toThrow(RangeError);
+    expect(() => inspectionPointer(inspection, 2)).toThrow(RangeError);
+    expect(inspectionPointer(inspection, 0)).toBe("");
+  });
 });

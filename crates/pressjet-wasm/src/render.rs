@@ -34,18 +34,8 @@ pub fn render(html: bool, inspect: bool) -> Result<(), Box<dyn std::error::Error
                 Some(limits.maximum_nodes),
             )
             .map_err(refused)?;
-            let sources = HtmlSources {
-                nodes: map
-                    .nodes
-                    .into_iter()
-                    .map(|node| pressjet_engine::HtmlNode {
-                        parent: node.parent,
-                        element: node.element,
-                    })
-                    .collect(),
-                phases: map.phases,
-                diagnostics: compiled.diagnostics.to_json(),
-            };
+            let sources =
+                HtmlSources::from_compiler(map.nodes, map.phases, compiled.diagnostics.to_json());
             (compiled, Some(sources))
         } else {
             let compiled = pressjet_html::compile_with_node_limit(

@@ -3390,15 +3390,16 @@ fn the_command_line_keeps_a_private_plan_key_per_user() {
         .set_modified(std::time::SystemTime::now() - std::time::Duration::from_secs(3600))
         .expect("mtime");
     drop(probe);
-    // The superuser writes into a folder whatever its mode, so only other users see it read-only.
-    // This test made the folder, so its owner is the effective user (`unsafe_code` rules out
-    // calling geteuid).
-    let as_root =
-        std::os::unix::fs::MetadataExt::uid(&std::fs::metadata(&folder).expect("folder")) == 0;
-    if as_root {
-        eprintln!("note: running as root, so the read-only folder checks were skipped");
+    // A process that writes into the folder whatever its mode, such as the superuser or one with
+    // CAP_DAC_OVERRIDE, never sees it read-only: a probe file it can still create shows that.
+    std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o500)).expect("chmod");
+    let writable_probe = folder.join(".writable-probe");
+    let still_writable = std::fs::File::create(&writable_probe).is_ok();
+    if still_writable {
+        std::fs::remove_file(&writable_probe).expect("remove the probe");
+        std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o700)).expect("chmod");
+        eprintln!("note: the folder is still writable at mode 500; skipped the read-only checks");
     } else {
-        std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o500)).expect("chmod");
         let read_only = apply("h.pdf");
         std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o700)).expect("chmod");
         assert!(read_only.status.success(), "{}", String::from_utf8_lossy(&read_only.stderr));

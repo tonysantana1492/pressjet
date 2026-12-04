@@ -88,6 +88,14 @@ pub struct SourceNode {
     pub element: Option<(u32, String)>,
 }
 
+/// The node's `parent` and `element` as plain values, which `pressjet_engine::HtmlSources`
+/// takes without this crate depending on the engine or the engine on this crate.
+impl From<SourceNode> for (Option<(u32, u32)>, Option<(u32, String)>) {
+    fn from(node: SourceNode) -> Self {
+        (node.parent, node.element)
+    }
+}
+
 /// Where the compiled layout came from in the HTML, and how long compiling it took.
 #[derive(Clone, Debug, Default)]
 pub struct SourceMap {

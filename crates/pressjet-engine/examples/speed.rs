@@ -212,18 +212,8 @@ impl Input {
             None,
         )
         .unwrap_or_else(|_| panic!("the HTML compiles"));
-        let sources = HtmlSources {
-            nodes: map
-                .nodes
-                .into_iter()
-                .map(|node| pressjet_engine::HtmlNode {
-                    parent: node.parent,
-                    element: node.element,
-                })
-                .collect(),
-            phases: map.phases,
-            diagnostics: compiled.diagnostics.to_json(),
-        };
+        let sources =
+            HtmlSources::from_compiler(map.nodes, map.phases, compiled.diagnostics.to_json());
 
         (compiled.body.to_string().into_bytes().into(), Some(sources))
     }

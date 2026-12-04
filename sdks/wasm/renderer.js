@@ -15,7 +15,8 @@ export function inspectionPointer(inspection, id) {
     const node = inspection.nodes[String(at)];
     if (node === undefined) break;
     if (node.pointer === undefined && node.parent !== undefined) {
-      indices.push(node.index ?? 0);
+      if (node.index === undefined) throw new RangeError(`The inspection does not list the index of node ${at}`);
+      indices.push(node.index);
       at = node.parent;
       continue;
     }

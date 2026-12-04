@@ -167,20 +167,29 @@ The shape above was the first draft. Before anything shipped it was settled as f
     "version": 1,
     "pages": [{
       "number": 1, "width": 595.28, "height": 841.89, "remaining": 112.4,
-      "repeated": [2],
+      "repeated": [3],
       "boxes": [{
-        "id": 7, "kind": "view", "part": {"index": 0, "count": 2},
-        "x": 40, "y": 120.5, "width": 515.28, "height": 600,
-        "margin": [0, 0, 12, 0], "border": [1, 1, 1, 1], "padding": [8, 8, 8, 8],
-        "style": 0,
-        "children": [{"id": 8, "kind": "text", "x": 49, "y": 129.5, "width": 497.28,
-                      "height": 12, "style": 1, "lines": 1}]
+        "id": 2, "kind": "view", "part": {"index": 0, "count": 2},
+        "x": 40, "y": 40, "width": 515.28, "height": 761.89, "style": 0,
+        "children": [
+          {"id": 3, "kind": "view", "x": 40, "y": 40, "width": 515.28, "height": 60, "style": 0},
+          {
+            "id": 7, "kind": "view", "part": {"index": 0, "count": 2},
+            "x": 40, "y": 120.5, "width": 515.28, "height": 600,
+            "margin": [0, 0, 12, 0], "border": [1, 1, 1, 1], "padding": [8, 8, 8, 8],
+            "style": 0,
+            "children": [{"id": 8, "kind": "text", "x": 49, "y": 129.5, "width": 497.28,
+                          "height": 12, "style": 1, "lines": 1}]
+          }
+        ]
       }]
     }],
-    "breaks": [{
-      "page": 1, "id": 7, "decision": "split", "reason": "view_children",
-      "remaining": 112.4, "needed": 140
-    }],
+    "breaks": [
+      {"page": 1, "id": 2, "decision": "split", "reason": "view_children",
+       "remaining": 761.89, "needed": 1240},
+      {"page": 1, "id": 7, "decision": "split", "reason": "view_children",
+       "remaining": 112.4, "needed": 140}
+    ],
     "fonts": [{"family": "Inter", "weight": 400, "style": "normal", "source": "request"}],
     "diagnostics": [],
     "timings": {"totalMs": 41.2, "phases": [{"name": "layout", "ms": 12.1}, {"name": "check", "ms": 1.3}]},
@@ -190,8 +199,9 @@ The shape above was the first draft. Before anything shipped it was settled as f
     ],
     "nodes": {
       "0": {}, "1": {"parent": 0, "index": 0},
-      "2": {"parent": 1, "index": 0, "line": 12, "tag": "header"},
-      "7": {"parent": 1, "index": 3, "line": 42, "tag": "section"},
+      "2": {"parent": 1, "index": 0, "line": 11, "tag": "body"},
+      "3": {"parent": 2, "index": 0, "line": 12, "tag": "header"},
+      "7": {"parent": 2, "index": 3, "line": 42, "tag": "section"},
       "8": {"parent": 7, "index": 0, "line": 43, "tag": "p"}
     },
     "omittedBoxes": 0, "omittedBreaks": 0, "omittedDiagnostics": 0

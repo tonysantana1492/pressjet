@@ -59,6 +59,31 @@ pub struct HtmlSources {
     pub diagnostics: Vec<Value>,
 }
 
+impl HtmlSources {
+    /// What the HTML compiler recorded: the nodes of its source map in order, each as its
+    /// `parent` and `element` (a `pressjet_html::SourceNode` converts into them), its phases and
+    /// its diagnostics.
+    pub fn from_compiler<N>(
+        nodes: impl IntoIterator<Item = N>,
+        phases: Vec<(&'static str, f64)>,
+        diagnostics: Vec<Value>,
+    ) -> Self
+    where
+        N: Into<(Option<(u32, u32)>, Option<(u32, String)>)>,
+    {
+        let nodes = nodes
+            .into_iter()
+            .map(|node| {
+                let (parent, element) = node.into();
+
+                HtmlNode { parent, element }
+            })
+            .collect();
+
+        HtmlSources { nodes, phases, diagnostics }
+    }
+}
+
 /// The PDF of a render and the report of how it was made.
 #[derive(Clone, Debug)]
 pub struct Inspected {
