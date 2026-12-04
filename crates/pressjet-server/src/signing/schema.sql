@@ -335,6 +335,37 @@ CREATE TABLE IF NOT EXISTS signing_cloud_workspaces (
     organization_id text NOT NULL REFERENCES signing_cloud_organizations (id)
 );
 
+CREATE TABLE IF NOT EXISTS signing_cloud_members (
+    workspace_id text NOT NULL REFERENCES signing_cloud_workspaces (id),
+    id text NOT NULL,
+    external_id text NOT NULL,
+    display_name text NOT NULL,
+    role text NOT NULL CHECK (role IN ('admin','sender','viewer')),
+    active boolean NOT NULL DEFAULT true,
+    version bigint NOT NULL DEFAULT 1,
+    access_version bigint NOT NULL DEFAULT 1,
+    PRIMARY KEY (workspace_id, id),
+    UNIQUE (workspace_id, external_id)
+);
+
+CREATE TABLE IF NOT EXISTS signing_cloud_member_events (
+    cursor bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    workspace_id text NOT NULL,
+    member_id text NOT NULL,
+    actor text NOT NULL,
+    kind text NOT NULL,
+    role text NOT NULL,
+    active boolean NOT NULL,
+    occurred_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    FOREIGN KEY (workspace_id, member_id) REFERENCES signing_cloud_members (workspace_id, id)
+);
+
+CREATE INDEX IF NOT EXISTS signing_cloud_member_events_scope ON signing_cloud_member_events (workspace_id, cursor);
+
+ALTER TABLE signing_revisions ADD COLUMN IF NOT EXISTS owner_member_id text;
+ALTER TABLE signing_cloud_drafts ADD COLUMN IF NOT EXISTS owner_member_id text;
+ALTER TABLE signing_envelopes ADD COLUMN IF NOT EXISTS sent_by_member_id text;
+
 CREATE TABLE IF NOT EXISTS signing_cloud_webhook_targets (
     project text NOT NULL REFERENCES signing_cloud_workspaces (id),
     target_id text NOT NULL,
@@ -404,3 +435,12 @@ CREATE TABLE IF NOT EXISTS signing_panel_tokens (
 );
 
 CREATE INDEX IF NOT EXISTS signing_panel_expiry ON signing_panel_tokens (expires_at);
+
+ALTER TABLE signing_panel_tokens ADD COLUMN IF NOT EXISTS member_id text;
+ALTER TABLE signing_panel_tokens ADD COLUMN IF NOT EXISTS member_access_version bigint;
+
+CREATE OR REPLACE VIEW signing_panel_grants AS
+SELECT t.token_sha, t.key_digest, t.project, t.kind, t.expires_at, t.member_id,
+       t.member_access_version, m.display_name, m.role
+FROM signing_panel_tokens t LEFT JOIN signing_cloud_members m ON m.workspace_id = t.project
+    AND m.id = t.member_id AND m.active AND m.access_version = t.member_access_version;

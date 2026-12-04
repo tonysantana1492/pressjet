@@ -47,6 +47,12 @@ const messages = {
   signature_initials_invalid: "Enter initials that fit in the marked boxes.",
   consent_required: "Confirm that you have reviewed the agreement and agree to sign it.",
   layout_invalid: "The template has layout errors.",
+  workspace_read_only: "Your workspace role has read-only access to sent agreements.",
+  team_admin_required: "This page requires a workspace administrator.",
+  member_already_exists: "This account already belongs to the workspace.",
+  member_changed: "The member changed in another session. Refresh the page and try again.",
+  invalid_member_external_id: "Enter an external account ID without spaces.",
+  invalid_member_name: "Enter a display name of up to 120 characters.",
   distinct_recipients_required: "Enter a different email address for each signer.",
   incompatible_template: "Fix the signature fields in this template.",
 };
@@ -529,6 +535,107 @@ function workspace() {
     await request(panelSession, {method: "DELETE"});
     location.replace("/?next=workspace");
   });
+  if (element("team")) team();
+}
+
+function team() {
+  const base = "/cloud/v1/team";
+  const list = element("member-list");
+  const history = element("team-events");
+  const editor = element("edit-member");
+  const moreMembers = element("more-members");
+  const moreEvents = element("more-team-events");
+  const roles = {admin: "Administrator", sender: "Sender", viewer: "Viewer"};
+  let selected;
+  let memberCursor;
+  let eventCursor;
+
+  function memberRow(member) {
+    const row = document.createElement("li");
+    row.className = "person";
+    const details = document.createElement("div");
+    details.className = "who";
+    const name = document.createElement("b");
+    name.textContent = member.displayName;
+    const summary = document.createElement("span");
+    summary.textContent = `${roles[member.role]} · ${member.active ? "Active" : "Inactive"} · ${member.externalId}`;
+    details.append(name, summary);
+    const edit = document.createElement("button");
+    edit.type = "button";
+    edit.className = "secondary";
+    edit.textContent = "Edit permissions";
+    edit.setAttribute("aria-label", `Edit permissions for ${member.displayName}`);
+    edit.addEventListener("click", () => {
+      selected = member;
+      element("member-form-title").textContent = `Edit ${member.displayName}`;
+      element("edit-member-name").value = member.displayName;
+      element("edit-member-role").value = member.role;
+      element("edit-member-active").checked = member.active;
+      editor.hidden = false;
+      element("edit-member-name").focus();
+    });
+    row.append(details, edit);
+    return row;
+  }
+
+  async function members(after) {
+    const page = await json(`${base}/members${after ? `?after=${encodeURIComponent(after)}` : ""}`);
+    const rows = page.members.map(memberRow);
+    if (after) list.append(...rows);
+    else list.replaceChildren(...rows);
+    memberCursor = page.after;
+    moreMembers.hidden = !memberCursor;
+  }
+
+  async function events(after) {
+    const page = await json(`${base}/events${after ? `?after=${after}` : ""}`);
+    const rows = page.events.map((event) => {
+      const row = document.createElement("li");
+      row.className = "person";
+      const when = new Date(event.occurredAt).toLocaleString();
+      row.textContent = `${when} · ${event.type === "created" ? "Added" : "Updated"} ${event.memberId} · ${roles[event.role]} · ${event.active ? "Active" : "Inactive"} · ${event.actor}`;
+      return row;
+    });
+    if (after) history.append(...rows);
+    else history.replaceChildren(...rows);
+    eventCursor = page.after;
+    moreEvents.hidden = eventCursor == null;
+  }
+
+  async function refresh() {
+    await members();
+    if (element("team-audit").open) await events();
+  }
+
+  bind(moreMembers, "click", () => members(memberCursor));
+  bind(moreEvents, "click", () => events(eventCursor));
+  element("team-audit").addEventListener("toggle", () => {
+    if (element("team-audit").open) events().catch((error) => notice(error.message));
+  });
+  bind(element("create-member"), "submit", async () => {
+    await json(`${base}/members`, {method: "POST", body: JSON.stringify({
+      displayName: element("new-member-name").value,
+      externalId: element("new-member-external").value.trim(),
+      role: element("new-member-role").value,
+    })});
+    element("create-member").reset();
+    element("new-member").open = false;
+    await refresh();
+    notice("Team member added.");
+  });
+  bind(editor, "submit", async () => {
+    await json(`${base}/members/${encodeURIComponent(selected.id)}`, {method: "PUT", body: JSON.stringify({
+      version: selected.version,
+      displayName: element("edit-member-name").value,
+      role: element("edit-member-role").value,
+      active: element("edit-member-active").checked,
+    })});
+    editor.hidden = true;
+    await refresh();
+    notice("Permissions saved.");
+  });
+  bind(element("close-member-editor"), "click", () => { editor.hidden = true; });
+  refresh().catch((error) => notice(error.message));
 }
 
 function sender() {
@@ -549,6 +656,7 @@ function sender() {
   let templates = [];
   let id;
   let loginTicket;
+  let readOnly = false;
   const deliveryHistory = webhookHistory(() => id);
   const next = location.pathname === "/" ? new URLSearchParams(location.search).get("next") : null;
   const destination = new Map([["workspace", "/workspace"], ["signing", "/workspace/signing"]]).get(next);
@@ -561,6 +669,7 @@ function sender() {
     element("sender").classList.toggle("sign-in-view", active === "access");
     element("workspace-header").hidden = active === "access";
     element("flow").hidden = active === "access";
+    element("steps").hidden = readOnly;
     element("resume-tools").hidden = active === "access";
     const order = ["compose", "preview", "tracking"];
     for (const step of element("steps").children) {
@@ -595,7 +704,7 @@ function sender() {
     () => json(base()),
     (data) => {
       element("refresh").hidden = true;
-      deliveryHistory.show(Array.isArray(data.documents));
+      deliveryHistory.show(!readOnly && Array.isArray(data.documents));
       const state = element("state");
       const active = data.documents || data.participants[0]?.signingStage
         ? data.participants.filter((participant) => participant.active)
@@ -612,7 +721,7 @@ function sender() {
       progress.hidden = false;
       element("progress-bar").style.setProperty("width", `${Math.round(signed / Math.max(1, decisionMakers.length) * 100)}%`);
       element("progress-text").textContent = `${signed} of ${decisionMakers.length} ${data.documents ? "completed" : "signed"}`;
-      element("sent-banner").hidden = data.status !== "open";
+      element("sent-banner").hidden = readOnly || data.status !== "open";
       element("sent-title").textContent = data.notifyByEmail ? "Sent." : "Invitations ready.";
       element("sent-detail").textContent = data.notifyByEmail
         ? "We email recipients when their access opens."
@@ -669,7 +778,7 @@ function sender() {
       if (data.status === "available") {
         documentDownloads(data.documents, `/cloud/v1/envelopes/${encodeURIComponent(id)}`);
       }
-      element("revoke").hidden = data.status !== "open";
+      element("revoke").hidden = readOnly || data.status !== "open";
       return data.status === "open" || data.status === "finalizing"
         || (data.status === "available" && data.participants.some((p) => p.completionEmailStatus === "queued"));
     },
@@ -765,9 +874,16 @@ function sender() {
 
   element("template").addEventListener("change", useTemplate);
   const enterProject = async () => {
+    const profile = await json(panelSession);
     if (destination) {
-      await json(panelSession);
       location.replace(destination);
+      return;
+    }
+    readOnly = profile.member?.role === "viewer";
+    element("new").textContent = readOnly ? "Back to agreements" : "New agreement";
+    if (readOnly) {
+      show("browse");
+      element("resume-tools").open = true;
       return;
     }
     templates = await json("/v1/signing/templates");
@@ -877,6 +993,12 @@ function sender() {
       return;
     }
     resetTracking();
+    searchGeneration++;
+    searchResults.replaceChildren();
+    searchFeedback.textContent = "";
+    moreAgreements.hidden = true;
+    element("resume-tools").open = false;
+    element("agreement-search").reset();
     id = undefined;
     credential = undefined;
     clearPreview();
@@ -1043,6 +1165,12 @@ function sender() {
   });
   bind(element("new"), "click", () => {
     resetTracking();
+    if (readOnly) {
+      show("browse");
+      element("resume-tools").open = true;
+      element("agreement-query").focus();
+      return;
+    }
     draft = undefined;
     previous = undefined;
     element("prepare").reset();

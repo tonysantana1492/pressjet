@@ -12,7 +12,7 @@ use super::cloud::{
     Document, Kind, RecipientAuth, identifier, lock_intent, omit_false, valid_delegation,
     valid_routes, validate_reminder,
 };
-use super::{Failure, Result, project, read_body};
+use super::{Failure, Result, project, read_body, service_project};
 
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -48,7 +48,7 @@ pub async fn publish(
     Path(key): Path<String>,
     request: Request,
 ) -> Result<(StatusCode, Json<Value>)> {
-    let sender = project(&app, request.headers()).await?;
+    let sender = service_project(&app, request.headers()).await?;
     let (_, definition): (_, Definition) = read_body(&app, request).await?;
     validate_reminder(definition.reminder_after_minutes)?;
     let mut roles = HashSet::new();
@@ -81,7 +81,7 @@ pub async fn publish(
         }
         let row = tx
             .query_opt(
-                "SELECT pdf_sha FROM signing_revisions WHERE project = $1 AND id = $2",
+                "SELECT pdf_sha FROM signing_revisions WHERE project = $1 AND id = $2 AND owner_member_id IS NULL",
                 &[&sender.project, &doc.revision_id],
             )
             .await?

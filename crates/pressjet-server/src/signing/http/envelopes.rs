@@ -20,8 +20,8 @@ use serde_json::{Value, json};
 use super::super::{App, assigned_invitation, database, digest, invitation, new_id};
 use super::super::{PROXY_SECRET_HEADER, TrustedProxy};
 use super::{
-    Failure, InvitationOrigin, Result, attachment, cloud, cloud_access, project, read_body, shared,
-    token_sha,
+    Failure, InvitationOrigin, Result, actor, attachment, cloud, cloud_access, project, read_body,
+    service_project, shared, token_sha, tracking_project,
 };
 
 #[derive(Deserialize)]
@@ -61,7 +61,7 @@ pub async fn open(
     State(app): State<Arc<App>>,
     request: Request,
 ) -> Result<(StatusCode, Json<Value>)> {
-    let sender = project(&app, request.headers()).await?;
+    let sender = service_project(&app, request.headers()).await?;
     let (_, input): (_, Open) = read_body(&app, request).await?;
     // The count and email rules come before the revision lookup, and the role count after the
     // hash check, as the pilot always answered: one signer per recipient cannot mismatch here.
@@ -71,7 +71,7 @@ pub async fn open(
     let revision = tx
         .query_opt(
             "SELECT pdf_sha, fields FROM signing_revisions WHERE project = $1
-                                AND id = $2 FOR UPDATE",
+                                AND id = $2 AND owner_member_id IS NULL FOR UPDATE",
             &[&sender.project, &input.revision_id],
         )
         .await?
@@ -145,7 +145,8 @@ pub async fn status(
     Path(id): Path<String>,
     headers: HeaderMap,
 ) -> Result<Json<Value>> {
-    let sender = project(&app, &headers).await?;
+    let actor = actor(&app, &headers).await?;
+    let sender = actor.workspace;
     let connection = app.db.get().await?;
     // One SQL snapshot keeps the envelope, decisions and active invitations coherent.
     let rows = connection
@@ -155,7 +156,7 @@ pub async fn status(
                 invitation.status, completion.status, e.signer_ui, turn.unblocked, p.routing_stage,
                 e.review_sha, p.participant_kind, p.invitation_nonce,
                 CASE WHEN reminder.status = 'queued' AND reminder.attempt = 0 THEN 'scheduled' ELSE reminder.status END,
-                COALESCE(a.published_at + interval '7 days' > clock_timestamp(), false)
+                COALESCE(a.published_at + interval '7 days' > clock_timestamp(), false), e.sent_by_member_id
          FROM signing_envelopes e JOIN signing_participants p ON p.envelope_id = e.id
          JOIN signing_participant_turns turn ON turn.id = p.id
          LEFT JOIN signing_artifacts a ON a.envelope_id = e.id
@@ -184,7 +185,7 @@ pub async fn status(
             } else {
                 status == "open" && decision.is_none() && row.get::<_, bool>(13)
             };
-            if !notify_by_email && active {
+            if actor.can_edit() && !notify_by_email && active {
                 let participant: &str = row.get(3);
                 let token = assigned_invitation(&app.link_secret, participant, row.get(17));
                 invitations.push(match row.get::<_, Option<&str>>(12) {
@@ -230,6 +231,9 @@ pub async fn status(
         response["invitations"] = json!(invitations);
         response["reviewSha256"] = json!(review);
         response["documents"] = json!(cloud::documents(&connection, &id, false).await?);
+    }
+    if let Some(member) = row.get::<_, Option<&str>>(20) {
+        response["sentByMemberId"] = json!(member);
     }
     Ok(Json(response))
 }
@@ -669,7 +673,7 @@ pub async fn sender_artifact(
     Path((id, kind)): Path<(String, String)>,
     headers: HeaderMap,
 ) -> Result<Response> {
-    let sender = project(&app, &headers).await?;
+    let sender = tracking_project(&app, &headers).await?;
     let (columns, filename, media) = final_artifact(&kind)?;
     let row = app
         .db

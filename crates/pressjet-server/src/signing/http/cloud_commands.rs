@@ -13,7 +13,7 @@ use serde_json::{Value, json};
 use super::super::{App, Project, digest, new_id, unbundle, worker_job};
 use super::cloud::{Document, Open, Recipient, lock_intent, open_envelope, validate_reminder};
 use super::cloud_templates::{self, Definition};
-use super::{Failure, Result, idempotency_key, project, read_body, sender};
+use super::{Failure, Result, idempotency_key, read_body, service_project, service_sender};
 
 #[derive(Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -65,7 +65,7 @@ pub async fn generate(
     State(app): State<Arc<App>>,
     request: Request,
 ) -> Result<(StatusCode, [(header::HeaderName, String); 1], Json<Value>)> {
-    let (sender, verification) = sender(&app, request.headers()).await?;
+    let (sender, verification) = service_sender(&app, request.headers()).await?;
     let intent = idempotency_key(request.headers())?;
     let (body, submission): (_, Submission) = read_body(&app, request).await?;
     let intent = format!("send:{intent}");
@@ -241,7 +241,7 @@ pub async fn status(
     Path(id): Path<String>,
     headers: HeaderMap,
 ) -> Result<Json<Value>> {
-    let sender = project(&app, &headers).await?;
+    let sender = service_project(&app, &headers).await?;
     let row = app
         .db
         .get()
@@ -324,6 +324,7 @@ async fn execute(app: &App, row: &tokio_postgres::Row, id: &str, workspace: &str
     open_envelope(
         app,
         sender,
+        None,
         &format!("generate:{id}"),
         row.get(2),
         Open {
@@ -502,7 +503,7 @@ fn problem(failure: Failure) -> Value {
 }
 
 pub async fn batch_preview(State(app): State<Arc<App>>, request: Request) -> Result<Json<Value>> {
-    let sender = project(&app, request.headers()).await?;
+    let sender = service_project(&app, request.headers()).await?;
     let (_, batch): (_, BatchInput) = read_body(&app, request).await?;
     let records = batch.rows()?;
     batch_size(&records)?;
@@ -525,7 +526,7 @@ pub async fn batch_start(
     State(app): State<Arc<App>>,
     request: Request,
 ) -> Result<(StatusCode, Json<Value>)> {
-    let (sender, verification) = sender(&app, request.headers()).await?;
+    let (sender, verification) = service_sender(&app, request.headers()).await?;
     let intent = idempotency_key(request.headers())?;
     let (body, batch): (_, BatchInput) = read_body(&app, request).await?;
     let records = batch.rows()?;
@@ -591,7 +592,7 @@ pub async fn batch_status(
     Path(id): Path<String>,
     headers: HeaderMap,
 ) -> Result<Json<Value>> {
-    let sender = project(&app, &headers).await?;
+    let sender = service_project(&app, &headers).await?;
     let db = app.db.get().await?;
     let rows = db
         .query(
@@ -623,7 +624,7 @@ pub async fn batch_retry(
     Path((id, row)): Path<(String, i32)>,
     headers: HeaderMap,
 ) -> Result<Json<Value>> {
-    let sender = project(&app, &headers).await?;
+    let sender = service_project(&app, &headers).await?;
     let db = app.db.get().await?;
     let selected = db.query_opt(
         "SELECT r.operation_id FROM signing_cloud_batches b JOIN signing_cloud_batch_rows r ON r.batch_id = b.id

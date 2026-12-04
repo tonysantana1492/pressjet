@@ -8,33 +8,33 @@ use serde_json::{Value, json};
 
 use super::super::{App, digest, new_id};
 use super::cloud::{Document, Open, open_in_transaction};
-use super::{Failure, Result, project, read_body};
+use super::{Actor, Failure, Result, editing_actor, read_body};
 
 pub async fn create(
     State(app): State<Arc<App>>,
     request: Request,
 ) -> Result<(StatusCode, Json<Value>)> {
-    let sender = project(&app, request.headers()).await?;
+    let actor = editing_actor(&app, request.headers()).await?;
     let (_, contents): (_, Open) = read_body(&app, request).await?;
-    can_edit(&app, &sender.project, &contents).await?;
+    can_edit(&app, &actor, &contents).await?;
     let value = serde_json::to_value(contents).map_err(|_| Failure::internal())?;
-    insert(&app, &sender.project, value).await
+    insert(&app, &actor, value).await
 }
 
-async fn insert(app: &App, project: &str, value: Value) -> Result<(StatusCode, Json<Value>)> {
+async fn insert(app: &App, actor: &Actor<'_>, value: Value) -> Result<(StatusCode, Json<Value>)> {
     let id = new_id()?;
     app.db
         .get()
         .await?
         .execute(
-            "INSERT INTO signing_cloud_drafts (id, project, contents) VALUES ($1,$2,$3)",
-            &[&id, &project, &value],
+            "INSERT INTO signing_cloud_drafts (id, project, contents, owner_member_id) VALUES ($1,$2,$3,$4)",
+            &[&id, &actor.workspace.project, &value, &actor.owner()],
         )
         .await?;
     Ok((StatusCode::CREATED, Json(json!({"draftId": id, "version": 1, "contents": value}))))
 }
 
-async fn can_edit(app: &App, scope: &str, contents: &Open) -> Result<()> {
+async fn can_edit(app: &App, actor: &Actor<'_>, contents: &Open) -> Result<()> {
     if contents.documents.len() > 16 || contents.recipients.len() > 32 {
         return Err(Failure::invalid("invalid_draft", Value::Null));
     }
@@ -45,8 +45,9 @@ async fn can_edit(app: &App, scope: &str, contents: &Open) -> Result<()> {
         .await?
         .query(
             "SELECT r.pdf_sha FROM unnest($2::text[]) WITH ORDINALITY ids(id, position)
-         JOIN signing_revisions r ON r.id = ids.id AND r.project = $1 ORDER BY ids.position",
-            &[&scope, &ids],
+         JOIN signing_revisions r ON r.id = ids.id AND r.project = $1
+           AND (r.owner_member_id IS NULL OR r.owner_member_id = $3) ORDER BY ids.position",
+            &[&actor.workspace.project, &ids, &actor.owner()],
         )
         .await?;
     if rows.len() != ids.len() {
@@ -67,11 +68,18 @@ pub async fn get(
     Path(id): Path<String>,
     headers: HeaderMap,
 ) -> Result<Json<Value>> {
-    let sender = project(&app, &headers).await?;
-    let row = app.db.get().await?.query_opt(
-        "SELECT version, contents, sent_envelope_id FROM signing_cloud_drafts WHERE id = $1 AND project = $2",
-        &[&id, &sender.project],
-    ).await?.ok_or_else(Failure::missing)?;
+    let actor = editing_actor(&app, &headers).await?;
+    let row = app
+        .db
+        .get()
+        .await?
+        .query_opt(
+            "SELECT version, contents, sent_envelope_id FROM signing_cloud_drafts
+         WHERE id = $1 AND project = $2 AND owner_member_id IS NOT DISTINCT FROM $3",
+            &[&id, &actor.workspace.project, &actor.owner()],
+        )
+        .await?
+        .ok_or_else(Failure::missing)?;
     Ok(Json(json!({"draftId": id, "version": row.get::<_, i64>(0),
         "contents": row.get::<_, Value>(1), "envelopeId": row.get::<_, Option<String>>(2)})))
 }
@@ -88,21 +96,23 @@ pub async fn edit(
     Path(id): Path<String>,
     request: Request,
 ) -> Result<Json<Value>> {
-    let sender = project(&app, request.headers()).await?;
+    let actor = editing_actor(&app, request.headers()).await?;
     let (_, input): (_, Edit) = read_body(&app, request).await?;
-    can_edit(&app, &sender.project, &input.contents).await?;
+    can_edit(&app, &actor, &input.contents).await?;
     let value = serde_json::to_value(input.contents).map_err(|_| Failure::internal())?;
     let db = app.db.get().await?;
     if let Some(row) = db.query_opt(
         "UPDATE signing_cloud_drafts SET version = version + 1, contents = $3, updated_at = clock_timestamp()
-         WHERE id = $1 AND project = $2 AND version = $4 AND sent_envelope_id IS NULL RETURNING version",
-        &[&id, &sender.project, &value, &input.version],
+         WHERE id = $1 AND project = $2 AND version = $4 AND sent_envelope_id IS NULL
+           AND owner_member_id IS NOT DISTINCT FROM $5 RETURNING version",
+        &[&id, &actor.workspace.project, &value, &input.version, &actor.owner()],
     ).await? {
         return Ok(Json(json!({"draftId": id, "version": row.get::<_, i64>(0), "contents": value})));
     }
     db.query_opt(
-        "SELECT version FROM signing_cloud_drafts WHERE id = $1 AND project = $2",
-        &[&id, &sender.project],
+        "SELECT version FROM signing_cloud_drafts
+         WHERE id = $1 AND project = $2 AND owner_member_id IS NOT DISTINCT FROM $3",
+        &[&id, &actor.workspace.project, &actor.owner()],
     )
     .await?
     .ok_or_else(Failure::missing)?;
@@ -114,7 +124,8 @@ pub async fn duplicate(
     Path(id): Path<String>,
     headers: HeaderMap,
 ) -> Result<(StatusCode, Json<Value>)> {
-    let sender = project(&app, &headers).await?;
+    let actor = editing_actor(&app, &headers).await?;
+    let sender = actor.workspace;
     let db = app.db.get().await?;
     let row = db.query_opt(
         "SELECT e.id, (SELECT jsonb_agg(jsonb_build_object('role', p.signing_role,'email',p.email,
@@ -142,7 +153,7 @@ pub async fn duplicate(
         contents["reminderAfterMinutes"] = json!(minutes);
     }
     drop(db);
-    insert(&app, &sender.project, contents).await
+    insert(&app, &actor, contents).await
 }
 
 #[derive(Deserialize)]
@@ -156,23 +167,35 @@ pub async fn send(
     Path(id): Path<String>,
     request: Request,
 ) -> Result<(StatusCode, Json<Value>)> {
-    let sender = project(&app, request.headers()).await?;
+    let actor = editing_actor(&app, request.headers()).await?;
+    let sender = actor.workspace;
     let (_, input): (_, Send) = read_body(&app, request).await?;
     let mut connection = app.db.get().await?;
     let tx = connection.transaction().await?;
-    let draft = tx.query_opt(
-        "SELECT version, contents FROM signing_cloud_drafts WHERE id = $1 AND project = $2 FOR UPDATE",
-        &[&id, &sender.project],
-    ).await?.ok_or_else(Failure::missing)?;
+    let draft = tx
+        .query_opt(
+            "SELECT version, contents FROM signing_cloud_drafts WHERE id = $1 AND project = $2
+         AND owner_member_id IS NOT DISTINCT FROM $3 FOR UPDATE",
+            &[&id, &sender.project, &actor.owner()],
+        )
+        .await?
+        .ok_or_else(Failure::missing)?;
     if draft.get::<_, i64>(0) != input.version {
         return Err(Failure::conflict("draft_changed"));
     }
     let contents: Value = draft.get(1);
     let body = serde_json::to_vec(&contents).map_err(|_| Failure::internal())?;
     let open = serde_json::from_value(contents).map_err(|_| Failure::internal())?;
-    let envelope =
-        open_in_transaction(&app, sender, &tx, &format!("draft:{id}"), &digest(&body), open)
-            .await?;
+    let envelope = open_in_transaction(
+        &app,
+        sender,
+        actor.owner(),
+        &tx,
+        &format!("draft:{id}"),
+        &digest(&body),
+        open,
+    )
+    .await?;
     let envelope_id = envelope["envelopeId"].as_str().ok_or_else(Failure::internal)?;
     tx.execute(
         "UPDATE signing_cloud_drafts SET sent_envelope_id = $1 WHERE id = $2 AND project = $3",

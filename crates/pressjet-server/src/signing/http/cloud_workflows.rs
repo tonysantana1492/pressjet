@@ -10,7 +10,9 @@ use serde_json::{Map, Value, json};
 use super::super::{App, digest, new_id};
 use super::cloud::{identifier, lock_intent};
 use super::cloud_commands::{Assignment, enqueue_workflow};
-use super::{Failure, Result, cloud_templates, idempotency_key, project, read_body, sender};
+use super::{
+    Failure, Result, cloud_templates, idempotency_key, read_body, service_project, service_sender,
+};
 
 #[derive(Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -141,7 +143,7 @@ pub async fn publish(
     Path(key): Path<String>,
     request: Request,
 ) -> Result<(StatusCode, Json<Value>)> {
-    let sender = project(&app, request.headers()).await?;
+    let sender = service_project(&app, request.headers()).await?;
     let (_, graph): (_, Definition) = read_body(&app, request).await?;
     if !identifier(&key) {
         return Err(invalid());
@@ -173,7 +175,7 @@ pub async fn get(
     Path((key, version)): Path<(String, i32)>,
     headers: HeaderMap,
 ) -> Result<Json<Value>> {
-    let sender = project(&app, &headers).await?;
+    let sender = service_project(&app, &headers).await?;
     let row = app.db.get().await?.query_opt(
         "SELECT definition FROM signing_cloud_workflows WHERE project = $1 AND workflow_key = $2 AND version = $3",
         &[&sender.project, &key, &version],
@@ -193,7 +195,7 @@ pub async fn start(
     Path((key, version)): Path<(String, i32)>,
     request: Request,
 ) -> Result<(StatusCode, Json<Value>)> {
-    let (sender, verification) = sender(&app, request.headers()).await?;
+    let (sender, verification) = service_sender(&app, request.headers()).await?;
     let intent = idempotency_key(request.headers())?;
     let (body, wire): (_, Value) = read_body(&app, request).await?;
     let input: Run = serde_json::from_slice(&body).map_err(|_| Failure::bad("invalid_json"))?;
@@ -259,7 +261,7 @@ pub async fn run_status(
     Path(id): Path<String>,
     headers: HeaderMap,
 ) -> Result<Json<Value>> {
-    let sender = project(&app, &headers).await?;
+    let sender = service_project(&app, &headers).await?;
     let row = app
         .db
         .get()

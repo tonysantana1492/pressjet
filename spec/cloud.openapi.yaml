@@ -7,6 +7,7 @@ servers:
   - url: http://127.0.0.1:8091/cloud/v1
 security:
   - sender: []
+  - workspaceSession: []
 paths:
   /templates:
     get:
@@ -449,6 +450,123 @@ paths:
         - {name: format, in: query, schema: {type: string, enum: [json, csv]}}
       responses:
         "200": {description: "Workspace report, in JSON or CSV"}
+  /team/members:
+    get:
+      summary: List members in an administered workspace
+      parameters:
+        - {name: after, in: query, schema: {type: string}}
+        - {name: externalId, in: query, schema: {type: string, minLength: 1, maxLength: 255}}
+      responses:
+        "200":
+          description: Members and next cursor
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [members, after]
+                properties:
+                  members: {type: array, maxItems: 100, items: {$ref: "#/components/schemas/TeamMember"}}
+                  after: {type: [string, "null"]}
+        "403": {description: Team administrator required}
+    post:
+      summary: Add a team member to the workspace
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [externalId, displayName, role]
+              properties:
+                externalId: {type: string, minLength: 1, maxLength: 255, pattern: '^[!-~]+$'}
+                displayName: {type: string, minLength: 1, maxLength: 120}
+                role: {$ref: "#/components/schemas/TeamRole"}
+      responses:
+        "201":
+          description: Active member
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/TeamMember"}
+        "403": {description: Team administrator required}
+        "409": {description: This account already belongs to the workspace}
+  /team/members/{id}:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    put:
+      summary: Update a member's name and permissions with a version check
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [version, displayName, role, active]
+              properties:
+                version: {type: integer, minimum: 1}
+                displayName: {type: string, minLength: 1, maxLength: 120}
+                role: {$ref: "#/components/schemas/TeamRole"}
+                active: {type: boolean}
+      responses:
+        "200":
+          description: Updated member
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/TeamMember"}
+        "403": {description: Team administrator required}
+        "404": {description: Member unavailable in this workspace}
+        "409": {description: Member version changed}
+  /team/members/{id}/panel-links:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    post:
+      security:
+        - sender: []
+      summary: Issue a single-use browser sign-in link for an active member
+      responses:
+        "201":
+          description: Sign-in URL and lifetime in seconds
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [url, expiresIn]
+                properties:
+                  url: {type: string, format: uri}
+                  expiresIn: {type: integer, const: 300}
+        "403": {description: Team administration grant required on the calling service credential}
+        "404": {description: Active member unavailable in this workspace}
+  /team/events:
+    parameters:
+      - $ref: "#/components/parameters/After"
+    get:
+      summary: Read member changes in an administered workspace
+      responses:
+        "200":
+          description: Access history and next cursor
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [events, after]
+                properties:
+                  after: {type: [integer, "null"]}
+                  events:
+                    type: array
+                    maxItems: 100
+                    items:
+                      type: object
+                      required: [cursor, memberId, actor, type, role, active, occurredAt]
+                      properties:
+                        cursor: {type: integer, minimum: 1}
+                        memberId: {type: string}
+                        actor: {type: string}
+                        type: {type: string, enum: [created, updated]}
+                        role: {$ref: "#/components/schemas/TeamRole"}
+                        active: {type: boolean}
+                        occurredAt: {type: string, format: date-time}
+        "403": {description: Team administrator required}
   /organization:
     get:
       summary: Inspect an administered organization's workspaces and subscription status
@@ -638,6 +756,7 @@ webhooks:
 components:
   securitySchemes:
     sender: {type: http, scheme: bearer}
+    workspaceSession: {type: apiKey, in: cookie, name: __Host-pressjet-panel}
     invitation: {type: http, scheme: bearer}
   parameters:
     Id: {name: id, in: path, required: true, schema: {type: string}}
@@ -671,6 +790,17 @@ components:
         application/json:
           schema: {$ref: "#/components/schemas/EnvelopeInput"}
   schemas:
+    TeamRole: {type: string, enum: [admin, sender, viewer]}
+    TeamMember:
+      type: object
+      required: [id, externalId, displayName, role, active, version]
+      properties:
+        id: {type: string}
+        externalId: {type: string}
+        displayName: {type: string}
+        role: {$ref: "#/components/schemas/TeamRole"}
+        active: {type: boolean}
+        version: {type: integer, minimum: 1}
     TemplateVersion:
       type: object
       additionalProperties: false

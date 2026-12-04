@@ -263,6 +263,39 @@ mean completion time, number of documents sent and completion rate. Filters `fro
 bound the send cohort in RFC 3339, with the upper bound excluded. Use `template` to filter
 by the primary document's template. The same metrics are available with `format=csv`.
 
+## Workspace members and permissions
+
+The **Manage team** page adds and updates workspace members. Set `teamAdmin: true` on
+a workspace's service credential to enable team administration. An organization admin's
+credential can also administer members in its own workspace. Use a stable account ID
+from your identity system as the member's `externalId`. Each workspace can assign the
+same account a different role. The backend can resolve the account with
+`GET /cloud/v1/team/members?externalId=...` before issuing its panel link.
+
+| Role | Permissions |
+| --- | --- |
+| Administrator | Manage members and review access changes, plus the sender's permissions. |
+| Sender | Prepare and send agreements, work on their own drafts and manage sent agreements in the workspace. |
+| Viewer | Track sent agreements and download available envelope artifacts. |
+
+Unsent revisions and drafts created in a member session belong to that member. Sending an
+envelope shares its PDF revisions with the workspace. The draft itself stays private.
+Viewers receive document and status details through sent envelopes. Active signer links
+remain available to senders. Organization billing and automation configuration use
+service credentials with their existing grants.
+
+Use `POST /cloud/v1/team/members/{id}/panel-links` from a trusted backend after it
+authenticates the member in your application. The backend uses its team administrator
+service credential and redirects the browser to the returned URL. The link is scoped
+to the member and workspace and can be used once within five minutes. The resulting
+session expires after eight hours. Changing a member's role or activation status
+invalidates the member's existing links and sessions. Display-name corrections appear
+in existing sessions.
+
+The team API lists and creates members at `/cloud/v1/team/members`. Update a member
+with `PUT /cloud/v1/team/members/{id}` and their current `version`. Read changes to
+roles and activation at `/cloud/v1/team/events` with the returned pagination cursor.
+
 ## Organization administration and subscription billing
 
 Set `organization` on the signing grants for workspaces that belong together. An existing

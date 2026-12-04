@@ -10,7 +10,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use super::super::{App, digest, new_id, unbundle, worker_job};
-use super::{Failure, Result, attachment, project, read_body, sender};
+use super::{Failure, Result, attachment, editing_actor, project, read_body};
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -43,7 +43,9 @@ pub async fn prepare(
     State(app): State<Arc<App>>,
     request: Request,
 ) -> Result<(StatusCode, Json<Value>)> {
-    let (sender, verification_codes) = sender(&app, request.headers()).await?;
+    let actor = editing_actor(&app, request.headers()).await?;
+    let sender = actor.workspace;
+    let operation = actor.namespace("prepare");
     let intent = request
         .headers()
         .get("idempotency-key")
@@ -60,9 +62,10 @@ pub async fn prepare(
         return Err(Failure::bad("invalid_template_sha256"));
     }
     let body_sha = digest(&body);
-    let params: &[&(dyn tokio_postgres::types::ToSql + Sync)] = &[&sender.project, &intent];
+    let params: &[&(dyn tokio_postgres::types::ToSql + Sync)] =
+        &[&sender.project, &intent, &operation];
     let lookup = "SELECT body_sha, receipt FROM signing_requests
-                  WHERE project = $1 AND operation = 'prepare' AND intent = $2";
+                  WHERE project = $1 AND operation = $3 AND intent = $2";
     if let Some(row) = app.db.get().await?.query_opt(lookup, params).await? {
         return receipt(row, &body_sha);
     }
@@ -79,7 +82,7 @@ pub async fn prepare(
         &app.renderer,
         Operation::PrepareSigning,
         &sender.project,
-        verification_codes,
+        actor.verification_codes,
         entry.job(job.as_bytes()),
     )
     .await
@@ -116,22 +119,22 @@ pub async fn prepare(
     // Render outside this transaction. The lock serializes only publication of the same intent.
     tx.query_one(
         "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",
-        &[&format!("pressjet-signing-prepare:{}:{intent}", sender.project)],
+        &[&format!("pressjet-signing:{operation}:{}:{intent}", sender.project)],
     )
     .await?;
     if let Some(row) = tx.query_opt(lookup, params).await? {
         return receipt(row, &body_sha);
     }
     tx.execute(
-        "INSERT INTO signing_revisions (id, project, template_id, template_sha, pdf_sha, pdf, pages, fields)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8)",
+        "INSERT INTO signing_revisions (id, project, template_id, template_sha, pdf_sha, pdf, pages, fields, owner_member_id)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)",
         &[&revision, &sender.project, &input.template_id, &input.template_sha256,
-          &pdf_sha, &pdf.as_ref(), &metadata["pages"], &metadata["fields"]],
+          &pdf_sha, &pdf.as_ref(), &metadata["pages"], &metadata["fields"], &actor.owner()],
     ).await?;
     tx.execute(
         "INSERT INTO signing_requests (project, operation, intent, body_sha, revision_id, receipt)
-         VALUES ($1,'prepare',$2,$3,$4,$5)",
-        &[&sender.project, &intent, &body_sha, &revision, &response],
+         VALUES ($1,$6,$2,$3,$4,$5)",
+        &[&sender.project, &intent, &body_sha, &revision, &response, &operation],
     )
     .await?;
     tx.commit().await?;
@@ -153,14 +156,15 @@ pub async fn download(
     Path(revision): Path<String>,
     headers: HeaderMap,
 ) -> Result<Response> {
-    let sender = project(&app, &headers).await?;
+    let actor = editing_actor(&app, &headers).await?;
     let row = app
         .db
         .get()
         .await?
         .query_opt(
-            "SELECT pdf, pdf_sha FROM signing_revisions WHERE project = $1 AND id = $2",
-            &[&sender.project, &revision],
+            "SELECT pdf, pdf_sha FROM signing_revisions WHERE project = $1 AND id = $2
+             AND (owner_member_id IS NULL OR owner_member_id = $3)",
+            &[&actor.workspace.project, &revision, &actor.owner()],
         )
         .await?
         .ok_or_else(Failure::missing)?;

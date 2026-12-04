@@ -17,8 +17,8 @@ use super::super::{
     App, Project, database, digest, invitation, mail, new_id, unbundle, worker_job,
 };
 use super::{
-    Failure, InvitationOrigin, Result, attachment, cloud_access, idempotency_key, project,
-    read_body, read_body_limited, shared, token_sha,
+    Actor, Failure, InvitationOrigin, Result, attachment, cloud_access, editing_actor,
+    idempotency_key, project, read_body, read_body_limited, shared, token_sha, tracking_project,
 };
 
 const MAX_DOCUMENTS: usize = 16;
@@ -54,14 +54,14 @@ pub async fn upload(
     State(app): State<Arc<App>>,
     request: Request,
 ) -> Result<(StatusCode, Json<Value>)> {
-    let sender = project(&app, request.headers()).await?;
+    let actor = editing_actor(&app, request.headers()).await?;
     let intent = idempotency_key(request.headers())?;
     let (body, input): (_, Upload) = read_body_limited(&app, request, MAX_UPLOAD_BODY).await?;
     if input.pdf.is_empty() || !valid_fields(&input.fields) {
         return Err(Failure::bad("invalid_upload"));
     }
     let body_sha = digest(&body);
-    prepare_upload(&app, &sender.project, &format!("upload:{intent}"), &body_sha, body).await
+    prepare_upload(&app, &actor, &format!("upload:{intent}"), &body_sha, body).await
 }
 
 fn valid_fields(fields: &[CloudField]) -> bool {
@@ -73,14 +73,17 @@ fn valid_fields(fields: &[CloudField]) -> bool {
 
 async fn prepare_upload(
     app: &App,
-    scope: &str,
+    actor: &Actor<'_>,
     intent: &str,
     body_sha: &str,
     body: axum::body::Bytes,
 ) -> Result<(StatusCode, Json<Value>)> {
+    let scope = &actor.workspace.project;
+    let operation = actor.namespace("cloud-upload");
     let lookup = "SELECT body_sha, receipt FROM signing_requests
-                  WHERE project = $1 AND operation = 'cloud-upload' AND intent = $2";
-    if let Some(row) = app.db.get().await?.query_opt(lookup, &[&scope, &intent]).await? {
+                  WHERE project = $1 AND operation = $3 AND intent = $2";
+    if let Some(row) = app.db.get().await?.query_opt(lookup, &[&scope, &intent, &operation]).await?
+    {
         return super::revisions::receipt(row, body_sha);
     }
     let output = worker_job(&app.renderer, Operation::PrepareSigning, scope, false, body)
@@ -107,19 +110,19 @@ async fn prepare_upload(
         "pages": metadata["pages"], "fields": metadata["fields"]});
     let mut connection = app.db.get().await?;
     let tx = connection.transaction().await?;
-    lock_intent(&tx, "upload", scope, intent).await?;
-    if let Some(row) = tx.query_opt(lookup, &[&scope, &intent]).await? {
+    lock_intent(&tx, &operation, scope, intent).await?;
+    if let Some(row) = tx.query_opt(lookup, &[&scope, &intent, &operation]).await? {
         return super::revisions::receipt(row, body_sha);
     }
     tx.execute(
-        "INSERT INTO signing_revisions (id, project, template_id, template_sha, pdf_sha, pdf, pages, fields)
-         VALUES ($1,$2,'','',$3,$4,$5,$6)",
-        &[&id, &scope, &sha, &pdf.as_ref(), &metadata["pages"], &metadata["fields"]],
+        "INSERT INTO signing_revisions (id, project, template_id, template_sha, pdf_sha, pdf, pages, fields, owner_member_id)
+         VALUES ($1,$2,'','',$3,$4,$5,$6,$7)",
+        &[&id, &scope, &sha, &pdf.as_ref(), &metadata["pages"], &metadata["fields"], &actor.owner()],
     ).await?;
     tx.execute(
         "INSERT INTO signing_requests (project, operation, intent, body_sha, revision_id, receipt)
-         VALUES ($1,'cloud-upload',$2,$3,$4,$5)",
-        &[&scope, &intent, &body_sha, &id, &reply],
+         VALUES ($1,$6,$2,$3,$4,$5)",
+        &[&scope, &intent, &body_sha, &id, &reply, &operation],
     )
     .await?;
     tx.commit().await?;
@@ -137,7 +140,7 @@ pub async fn fields(
     Path(id): Path<String>,
     request: Request,
 ) -> Result<(StatusCode, Json<Value>)> {
-    let sender = project(&app, request.headers()).await?;
+    let actor = editing_actor(&app, request.headers()).await?;
     let intent = idempotency_key(request.headers())?;
     let (body, input): (_, FieldRevision) = read_body(&app, request).await?;
     if !valid_fields(&input.fields) {
@@ -148,15 +151,15 @@ pub async fn fields(
         .get()
         .await?
         .query_opt(
-            "SELECT pdf FROM signing_revisions WHERE project = $1 AND id = $2",
-            &[&sender.project, &id],
+            "SELECT pdf FROM signing_revisions WHERE project = $1 AND id = $2
+             AND (owner_member_id IS NULL OR owner_member_id = $3)",
+            &[&actor.workspace.project, &id, &actor.owner()],
         )
         .await?
         .ok_or_else(Failure::missing)?;
     let pdf = STANDARD.encode(row.get::<_, &[u8]>(0));
     let job = json!({"pdf": pdf, "fields": input.fields}).to_string().into();
-    prepare_upload(&app, &sender.project, &format!("fields:{id}:{intent}"), &digest(&body), job)
-        .await
+    prepare_upload(&app, &actor, &format!("fields:{id}:{intent}"), &digest(&body), job).await
 }
 
 pub async fn page(
@@ -165,14 +168,15 @@ pub async fn page(
     headers: HeaderMap,
 ) -> Result<Response> {
     use axum::response::IntoResponse;
-    let sender = project(&app, &headers).await?;
+    let actor = editing_actor(&app, &headers).await?;
     let row = app
         .db
         .get()
         .await?
         .query_opt(
-            "SELECT pdf, pages FROM signing_revisions WHERE project = $1 AND id = $2",
-            &[&sender.project, &id],
+            "SELECT pdf, pages FROM signing_revisions WHERE project = $1 AND id = $2
+             AND (owner_member_id IS NULL OR owner_member_id = $3)",
+            &[&actor.workspace.project, &id, &actor.owner()],
         )
         .await?
         .ok_or_else(Failure::missing)?;
@@ -184,16 +188,20 @@ pub async fn page(
     let job = json!({"pdf": STANDARD.encode(row.get::<_, &[u8]>(0)), "page": page,
         "scale": (1400.0 / dimension).min(1.5)})
     .to_string();
-    let bytes =
-        worker_job(&app.renderer, Operation::PrepareSigning, &sender.project, false, job.into())
-            .await
-            .map_err(|failure| {
-                Failure::new(
-                    StatusCode::from_u16(failure.status)
-                        .unwrap_or(StatusCode::INTERNAL_SERVER_ERROR),
-                    failure.code,
-                )
-            })?;
+    let bytes = worker_job(
+        &app.renderer,
+        Operation::PrepareSigning,
+        &actor.workspace.project,
+        false,
+        job.into(),
+    )
+    .await
+    .map_err(|failure| {
+        Failure::new(
+            StatusCode::from_u16(failure.status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR),
+            failure.code,
+        )
+    })?;
     Ok(([("content-type", "image/png")], bytes).into_response())
 }
 
@@ -323,24 +331,32 @@ pub async fn open(
     State(app): State<Arc<App>>,
     request: Request,
 ) -> Result<(StatusCode, Json<Value>)> {
-    let sender = project(&app, request.headers()).await?;
+    let actor = editing_actor(&app, request.headers()).await?;
     let intent = idempotency_key(request.headers())?;
     let (body, input): (_, Open) = read_body(&app, request).await?;
-    let reply =
-        open_envelope(&app, sender, &format!("send:{intent}"), &digest(&body), input).await?;
+    let reply = open_envelope(
+        &app,
+        actor.workspace,
+        actor.owner(),
+        &format!("{}:{intent}", actor.namespace("send")),
+        &digest(&body),
+        input,
+    )
+    .await?;
     Ok((StatusCode::CREATED, Json(reply)))
 }
 
 pub(super) async fn open_envelope(
     app: &App,
     sender: &Project,
+    owner: Option<&str>,
     intent: &str,
     body_sha: &str,
     input: Open,
 ) -> Result<Value> {
     let mut db = app.db.get().await?;
     let tx = db.transaction().await?;
-    let result = open_in_transaction(app, sender, &tx, intent, body_sha, input).await?;
+    let result = open_in_transaction(app, sender, owner, &tx, intent, body_sha, input).await?;
     tx.commit().await?;
     Ok(result)
 }
@@ -348,6 +364,7 @@ pub(super) async fn open_envelope(
 pub(super) async fn open_in_transaction(
     app: &App,
     sender: &Project,
+    owner: Option<&str>,
     tx: &deadpool_postgres::Transaction<'_>,
     intent: &str,
     body_sha: &str,
@@ -411,8 +428,9 @@ pub(super) async fn open_in_transaction(
     }
     let rows = tx.query(
         "SELECT r.pdf_sha, r.fields, octet_length(r.pdf) FROM unnest($2::text[]) WITH ORDINALITY ids(id, position)
-         JOIN signing_revisions r ON r.id = ids.id AND r.project = $1 ORDER BY ids.position",
-        &[&sender.project, &revision_ids],
+         JOIN signing_revisions r ON r.id = ids.id AND r.project = $1
+           AND (r.owner_member_id IS NULL OR r.owner_member_id = $3) ORDER BY ids.position",
+        &[&sender.project, &revision_ids, &owner],
     ).await?;
     if rows.len() != input.documents.len() {
         return Err(Failure::missing());
@@ -453,12 +471,12 @@ pub(super) async fn open_in_transaction(
     let sha = digest(&review);
     tx.execute(
         "INSERT INTO signing_envelopes (id, project, revision_id, notify_by_email, signer_ui, signer_origin,
-                                        review_sha, cloud_intent, cloud_body_sha, smtp_delivery, reminder_after_minutes)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)",
+                                        review_sha, cloud_intent, cloud_body_sha, smtp_delivery, reminder_after_minutes, sent_by_member_id)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)",
         &[&id, &sender.project, &revision_ids[0], &app.mail_mode.enabled(),
           &sender.signer_ui.as_ref().map(|ui| ui.url.as_str()),
           &sender.signer_ui.as_ref().map(|ui| ui.origin.as_str()), &sha, &intent, &body_sha, &app.mail_mode.smtp(),
-          &input.reminder_after_minutes],
+          &input.reminder_after_minutes, &owner],
     ).await?;
     for (position, revision) in revision_ids.into_iter().enumerate() {
         tx.execute(
@@ -480,8 +498,21 @@ pub(super) async fn open_in_transaction(
               &recipient.role, &stage, &recipient.kind.name(), &recipient.auth.name(), &recipient.delegation_allowed],
         ).await?;
     }
+    if let Some(owner) = owner {
+        // An immutable PDF included in a sent envelope becomes available to the workspace.
+        tx.execute(
+            "UPDATE signing_revisions SET owner_member_id = NULL
+             WHERE project = $1 AND owner_member_id = $2
+               AND id IN (SELECT revision_id FROM signing_envelope_documents WHERE envelope_id = $3)",
+            &[&sender.project, &owner, &id],
+        ).await?;
+    }
     database::enqueue_stage_invitations(tx, &id, 1).await?;
-    database::cloud_event(tx, &id, "sent", &json!({"documents": input.documents.len()})).await?;
+    let mut event = json!({"documents": input.documents.len()});
+    if let Some(owner) = owner {
+        event["sentByMemberId"] = json!(owner);
+    }
+    database::cloud_event(tx, &id, "sent", &event).await?;
     tx.execute(
         "INSERT INTO signing_cloud_usage (envelope_id, workspace_id, organization_id, document_count)
          SELECT $1, id, organization_id, $3 FROM signing_cloud_workspaces WHERE id = $2",
@@ -547,7 +578,7 @@ pub async fn list(
     Query(filter): Query<List>,
     headers: HeaderMap,
 ) -> Result<Json<Value>> {
-    let sender = project(&app, &headers).await?;
+    let sender = tracking_project(&app, &headers).await?;
     let search = filter.q.as_deref().map(str::trim).filter(|value| !value.is_empty());
     if search.is_some_and(|value| value.len() > 254 || value.chars().any(char::is_control)) {
         return Err(Failure::bad("invalid_envelope_search"));
@@ -597,7 +628,7 @@ pub async fn sender_artifact(
     Path((id, position, kind)): Path<(String, i32, String)>,
     headers: HeaderMap,
 ) -> Result<Response> {
-    let sender = project(&app, &headers).await?;
+    let sender = tracking_project(&app, &headers).await?;
     let (columns, condition, filename) = artifact(&kind)?;
     let sql = format!(
         "SELECT {columns} FROM signing_envelope_documents d
@@ -770,7 +801,7 @@ pub async fn report(
     use axum::response::IntoResponse;
     use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 
-    let sender = project(&app, &headers).await?;
+    let sender = tracking_project(&app, &headers).await?;
     let date = |value: Option<String>| -> Result<Option<String>> {
         value
             .map(|value| {

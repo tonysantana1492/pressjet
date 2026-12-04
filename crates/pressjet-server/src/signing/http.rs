@@ -3,6 +3,7 @@ mod cloud_access;
 mod cloud_billing;
 pub(super) mod cloud_commands;
 mod cloud_drafts;
+mod cloud_team;
 mod cloud_templates;
 mod cloud_webhooks;
 mod cloud_workflows;
@@ -29,6 +30,7 @@ use serde_json::{Value, json};
 use crate::keys::{Kind, RateLimit};
 
 use super::{App, Project};
+use cloud_team::{Member, Role};
 
 const MAX_BODY: usize = 512 * 1024;
 
@@ -113,18 +115,83 @@ fn grant<'a>(app: &'a App, key: &crate::keys::Key) -> Result<&'a Project> {
 }
 
 async fn project<'a>(app: &'a App, headers: &HeaderMap) -> Result<&'a Project> {
-    sender(app, headers).await.map(|(project, _)| project)
+    editing_actor(app, headers).await.map(|actor| actor.workspace)
 }
 
-/// The project a request acts for, and whether the key that granted it may obtain signed
-/// verification codes (its `signVerificationCodes`).
-async fn sender<'a>(app: &'a App, headers: &HeaderMap) -> Result<(&'a Project, bool)> {
+struct Actor<'a> {
+    workspace: &'a Project,
+    key_id: String,
+    verification_codes: bool,
+    member: Option<Member>,
+}
+
+impl Actor<'_> {
+    fn can_edit(&self) -> bool {
+        self.member.as_ref().is_none_or(|member| member.role != Role::Viewer)
+    }
+
+    fn team_admin(&self) -> bool {
+        self.member
+            .as_ref()
+            .map_or(self.workspace.team_admin || self.workspace.organization_admin, |member| {
+                member.role == Role::Admin
+            })
+    }
+
+    fn organization_admin(&self) -> bool {
+        self.member.is_none() && self.workspace.organization_admin
+    }
+
+    fn owner(&self) -> Option<&str> {
+        self.member.as_ref().map(|member| member.id.as_str())
+    }
+
+    fn namespace(&self, operation: &str) -> String {
+        self.owner().map_or_else(|| operation.to_owned(), |id| format!("member:{id}:{operation}"))
+    }
+
+    fn service(&self) -> Result<()> {
+        if self.member.is_some() {
+            return Err(Failure::new(StatusCode::FORBIDDEN, "service_key_required"));
+        }
+        Ok(())
+    }
+}
+
+async fn actor<'a>(app: &'a App, headers: &HeaderMap) -> Result<Actor<'a>> {
     if headers.contains_key(header::AUTHORIZATION) {
         let key = sessions::service_key(app, headers)?;
-        Ok((grant(app, &key)?, key.sign_verification_codes))
+        Ok(Actor {
+            workspace: grant(app, &key)?,
+            key_id: key.id.clone(),
+            verification_codes: key.sign_verification_codes,
+            member: None,
+        })
     } else {
-        sessions::current_grant(app, headers).await
+        sessions::current_actor(app, headers).await
     }
+}
+
+async fn editing_actor<'a>(app: &'a App, headers: &HeaderMap) -> Result<Actor<'a>> {
+    let actor = actor(app, headers).await?;
+    if !actor.can_edit() {
+        return Err(Failure::new(StatusCode::FORBIDDEN, "workspace_read_only"));
+    }
+    Ok(actor)
+}
+
+async fn tracking_project<'a>(app: &'a App, headers: &HeaderMap) -> Result<&'a Project> {
+    actor(app, headers).await.map(|actor| actor.workspace)
+}
+
+async fn service_project<'a>(app: &'a App, headers: &HeaderMap) -> Result<&'a Project> {
+    service_sender(app, headers).await.map(|(project, _)| project)
+}
+
+async fn service_sender<'a>(app: &'a App, headers: &HeaderMap) -> Result<(&'a Project, bool)> {
+    let actor = actor(app, headers).await?;
+    actor.service()?;
+    Ok((actor.workspace, actor.verification_codes))
 }
 
 async fn sender_origin(State(app): State<Arc<App>>, request: Request, next: Next) -> Response {
@@ -451,6 +518,10 @@ pub(super) fn router(app: Arc<App>) -> Router {
         .route("/cloud/v1/organization", get(cloud_billing::get).put(cloud_billing::edit))
         .route("/cloud/v1/organization/usage", get(cloud_billing::usage))
         .route("/cloud/v1/organization/checkout", post(cloud_billing::checkout))
+        .route("/cloud/v1/team/members", get(cloud_team::list).post(cloud_team::create))
+        .route("/cloud/v1/team/members/{id}", axum::routing::put(cloud_team::edit))
+        .route("/cloud/v1/team/events", get(cloud_team::events))
+        .route("/cloud/v1/team/members/{id}/panel-links", post(sessions::issue_member))
         .route_layer(limited.clone())
         .route_layer(middleware::from_fn_with_state(app.clone(), sender_origin));
     let sessions = Router::new()
@@ -458,6 +529,7 @@ pub(super) fn router(app: Arc<App>) -> Router {
         .route("/workspace/signing", get(workspace_signing))
         .route("/workspace/workflows", get(workspace_workflows))
         .route("/workspace/organization", get(workspace_organization))
+        .route("/workspace/team", get(workspace_team))
         .route("/v1/signing/panel-links", post(sessions::issue))
         .route("/v1/signing/panel-links/inspect", post(sessions::inspect))
         .route(
@@ -494,16 +566,31 @@ pub(super) fn router(app: Arc<App>) -> Router {
 }
 
 async fn workspace(State(app): State<Arc<App>>, headers: HeaderMap) -> Response {
-    workspace_page(&app, &headers, "/?next=workspace", |project| {
+    workspace_page(&app, &headers, "/?next=workspace", |actor| {
         // The configured project name is inserted into an HTML text node.
-        let name = project.project.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;");
-        let organization = if project.organization_admin {
+        let name = actor.workspace.project.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;");
+        let organization = if actor.organization_admin() {
             r#"<a class="button secondary" href="/workspace/organization">Organization and billing</a>"#
         } else {
             ""
         };
-        Html(include_str!("ui/workspace.html").replacen("{{project}}", &name, 1)
-            .replacen("{{organization_link}}", organization, 1)).into_response()
+        let team = if actor.team_admin() {
+            r#"<a class="button secondary" href="/workspace/team">Manage team</a>"#
+        } else {
+            ""
+        };
+        let label = if actor.can_edit() { "Send for signature" } else { "View agreements" };
+        let workflows = if actor.member.is_none() {
+            r#"<a class="button secondary" href="/workspace/workflows">Design a workflow</a>"#
+        } else {
+            ""
+        };
+        Html(include_str!("ui/workspace.html")
+            .replacen("{{organization_link}}", organization, 1)
+            .replacen("{{team_link}}", team, 1)
+            .replacen("{{signing_label}}", label, 1)
+            .replacen("{{workflows_link}}", workflows, 1)
+            .replacen("{{project}}", &name, 1)).into_response()
     })
     .await
 }
@@ -513,14 +600,31 @@ async fn workspace_signing(State(app): State<Arc<App>>, headers: HeaderMap) -> R
 }
 
 async fn workspace_workflows(State(app): State<Arc<App>>, headers: HeaderMap) -> Response {
-    workspace_page(&app, &headers, "/?next=workspace", |_| page(include_str!("ui/workflows.html")))
-        .await
+    workspace_page(&app, &headers, "/?next=workspace", |actor| {
+        if actor.member.is_none() {
+            page(include_str!("ui/workflows.html"))
+        } else {
+            StatusCode::FORBIDDEN.into_response()
+        }
+    })
+    .await
 }
 
 async fn workspace_organization(State(app): State<Arc<App>>, headers: HeaderMap) -> Response {
-    workspace_page(&app, &headers, "/?next=workspace", |project| {
-        if project.organization_admin {
+    workspace_page(&app, &headers, "/?next=workspace", |actor| {
+        if actor.organization_admin() {
             page(include_str!("ui/organization.html"))
+        } else {
+            StatusCode::FORBIDDEN.into_response()
+        }
+    })
+    .await
+}
+
+async fn workspace_team(State(app): State<Arc<App>>, headers: HeaderMap) -> Response {
+    workspace_page(&app, &headers, "/?next=workspace", |actor| {
+        if actor.team_admin() {
+            page(include_str!("ui/team.html"))
         } else {
             StatusCode::FORBIDDEN.into_response()
         }
@@ -532,10 +636,10 @@ async fn workspace_page(
     app: &App,
     headers: &HeaderMap,
     sign_in: &'static str,
-    render: impl FnOnce(&Project) -> Response,
+    render: impl FnOnce(&Actor<'_>) -> Response,
 ) -> Response {
-    match sessions::current_project(app, headers).await {
-        Ok(project) => render(project),
+    match sessions::current_actor(app, headers).await {
+        Ok(actor) => render(&actor),
         Err(Failure(StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN, ..)) => {
             Redirect::to(sign_in).into_response()
         }

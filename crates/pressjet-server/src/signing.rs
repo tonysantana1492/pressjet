@@ -43,6 +43,8 @@ struct Project {
     organization: Option<String>,
     #[serde(default, rename = "organizationAdmin")]
     organization_admin: bool,
+    #[serde(default, rename = "teamAdmin")]
+    team_admin: bool,
     #[serde(rename = "stripeCustomerId")]
     stripe_customer_id: Option<String>,
 }

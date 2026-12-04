@@ -7,14 +7,14 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use super::super::{App, billing, digest};
-use super::{Failure, Result, idempotency_key, project, read_body};
+use super::{Failure, Result, actor, idempotency_key, read_body};
 
 async fn admin<'a>(app: &'a App, headers: &HeaderMap) -> Result<&'a str> {
-    let grant = project(app, headers).await?;
-    if !grant.organization_admin {
+    let actor = actor(app, headers).await?;
+    if !actor.organization_admin() {
         return Err(Failure::new(StatusCode::FORBIDDEN, "organization_admin_required"));
     }
-    Ok(billing::organization(grant))
+    Ok(billing::organization(actor.workspace))
 }
 
 pub async fn get(State(app): State<Arc<App>>, headers: HeaderMap) -> Result<Json<Value>> {

@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use axum::Json;
-use axum::extract::{Request, State};
+use axum::extract::{Path, Request, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use serde::Deserialize;
@@ -11,8 +11,9 @@ use serde_json::{Value, json};
 
 use crate::keys::{Digest32, Key};
 
-use super::super::{App, Project, digest, new_id};
-use super::{Failure, Result, bearer, grant, read_body};
+use super::super::{App, digest, new_id};
+use super::cloud_team::{Member, Role};
+use super::{Actor, Failure, Result, bearer, grant, read_body};
 
 const TICKET_SECONDS: i32 = 300;
 const SESSION_SECONDS: i32 = 8 * 3600;
@@ -82,35 +83,49 @@ pub(super) fn require_panel_origin(app: &App, headers: &HeaderMap) -> Result<boo
     Err(Failure::new(StatusCode::FORBIDDEN, "panel_origin_required"))
 }
 
-fn stored_grant<'a>(app: &'a App, row: &tokio_postgres::Row) -> Result<(&'a Project, Digest32)> {
-    stored_key(app, row).map(|(project, digest, _)| (project, digest))
-}
-
-/// The project a stored session acts for, its key's digest, and whether that key may obtain
-/// signed verification codes.
-fn stored_key<'a>(
-    app: &'a App,
-    row: &tokio_postgres::Row,
-) -> Result<(&'a Project, Digest32, bool)> {
+fn stored_actor<'a>(app: &'a App, row: &tokio_postgres::Row) -> Result<(Actor<'a>, Digest32)> {
     let bytes: &[u8] = row.get(0);
     let digest = bytes.try_into().map_err(|_| Failure::internal())?;
     let key = app.keys.find_digest(&digest).ok_or_else(|| unauthorized(LOGIN_NEEDED))?;
-    let project = grant(app, key)?;
-    if project.project != row.get::<_, &str>(1) {
+    let workspace = grant(app, key)?;
+    if workspace.project != row.get::<_, &str>(1) {
         return Err(unauthorized(LOGIN_NEEDED));
     }
-    Ok((project, digest, key.sign_verification_codes))
+    let member = if let Some(id) = row.get::<_, Option<String>>(2) {
+        if !(workspace.team_admin || workspace.organization_admin) {
+            return Err(unauthorized(LOGIN_NEEDED));
+        }
+        let role = row.get::<_, Option<&str>>(5).ok_or_else(|| unauthorized(LOGIN_NEEDED))?;
+        Some(Member {
+            id,
+            role: Role::stored(role)?,
+            access_version: row.get(3),
+            display_name: row.get(4),
+        })
+    } else {
+        None
+    };
+    Ok((
+        Actor {
+            workspace,
+            key_id: key.id.clone(),
+            verification_codes: member.is_none() && key.sign_verification_codes,
+            member,
+        },
+        digest,
+    ))
 }
 
-pub(super) async fn current_project<'a>(app: &'a App, headers: &HeaderMap) -> Result<&'a Project> {
-    current_grant(app, headers).await.map(|(project, _)| project)
+fn profile(actor: &Actor<'_>) -> Value {
+    let mut profile = json!({"project": actor.workspace.project});
+    if let Some(member) = &actor.member {
+        profile["member"] =
+            json!({"id": member.id, "displayName": member.display_name, "role": member.role});
+    }
+    profile
 }
 
-/// As [`current_project`], with whether the session's key may obtain signed verification codes.
-pub(super) async fn current_grant<'a>(
-    app: &'a App,
-    headers: &HeaderMap,
-) -> Result<(&'a Project, bool)> {
+pub(super) async fn current_actor<'a>(app: &'a App, headers: &HeaderMap) -> Result<Actor<'a>> {
     let token = cookie_token(headers, true)
         .filter(|_| app.allow_panel_preview || app.panel_origin.starts_with("https://"))
         .or_else(|| {
@@ -124,13 +139,14 @@ pub(super) async fn current_grant<'a>(
         .get()
         .await?
         .query_opt(
-            "SELECT key_digest, project FROM signing_panel_tokens
+            "SELECT key_digest, project, member_id, member_access_version, display_name, role
+         FROM signing_panel_grants
          WHERE token_sha = $1 AND kind = 'session' AND expires_at > clock_timestamp()",
             &[&digest(token.as_bytes())],
         )
         .await?
         .ok_or_else(|| unauthorized(LOGIN_NEEDED))?;
-    stored_key(app, &row).map(|(project, _, sign)| (project, sign))
+    stored_actor(app, &row).map(|(actor, _)| actor)
 }
 
 #[derive(Deserialize)]
@@ -151,25 +167,47 @@ pub(super) async fn issue(
     State(app): State<Arc<App>>,
     headers: HeaderMap,
 ) -> Result<(StatusCode, Json<Value>)> {
-    let key = service_key(&app, &headers)?;
-    let project = grant(&app, &key)?;
+    issue_link(&app, &headers, None).await
+}
+
+pub(super) async fn issue_member(
+    State(app): State<Arc<App>>,
+    Path(member): Path<String>,
+    headers: HeaderMap,
+) -> Result<(StatusCode, Json<Value>)> {
+    issue_link(&app, &headers, Some(&member)).await
+}
+
+async fn issue_link(
+    app: &App,
+    headers: &HeaderMap,
+    member: Option<&str>,
+) -> Result<(StatusCode, Json<Value>)> {
+    let key = service_key(app, headers)?;
+    let project = grant(app, &key)?;
+    if member.is_some() && !(project.team_admin || project.organization_admin) {
+        return Err(Failure::new(StatusCode::FORBIDDEN, "team_admin_required"));
+    }
     let ticket = new_id()?;
     let connection = app.db.get().await?;
     connection
         .execute("DELETE FROM signing_panel_tokens WHERE expires_at <= clock_timestamp()", &[])
         .await?;
-    connection
-        .execute(
-            "INSERT INTO signing_panel_tokens (token_sha, key_digest, project, kind, expires_at)
-         VALUES ($1,$2,$3,'ticket',clock_timestamp() + make_interval(secs => $4::int))",
-            &[&digest(ticket.as_bytes()), &&key.cache_scope[..], &project.project, &TICKET_SECONDS],
-        )
-        .await?;
+    let inserted = connection.execute(
+        "INSERT INTO signing_panel_tokens (token_sha, key_digest, project, kind, expires_at, member_id, member_access_version)
+         SELECT $1,$2,$3,'ticket',clock_timestamp() + make_interval(secs => $4::int),$5,m.access_version
+         FROM (SELECT 1) candidate
+         LEFT JOIN signing_cloud_members m ON m.workspace_id = $3 AND m.id = $5 AND m.active
+         WHERE $5::text IS NULL OR m.id IS NOT NULL",
+        &[&digest(ticket.as_bytes()), &&key.cache_scope[..], &project.project, &TICKET_SECONDS, &member],
+    ).await?;
+    if inserted == 0 {
+        return Err(Failure::missing());
+    }
     Ok((
         StatusCode::CREATED,
         Json(json!({
-            "url": format!("{}/#login={ticket}", app.panel_origin),
-            "expiresIn": TICKET_SECONDS,
+            "url": format!("{}/#login={ticket}", app.panel_origin), "expiresIn": TICKET_SECONDS,
         })),
     ))
 }
@@ -182,22 +220,22 @@ pub(super) async fn inspect(State(app): State<Arc<App>>, request: Request) -> Re
         .get()
         .await?
         .query_opt(
-            "SELECT key_digest, project FROM signing_panel_tokens
+            "SELECT key_digest, project, member_id, member_access_version, display_name, role FROM signing_panel_grants
          WHERE token_sha = $1 AND kind = 'ticket' AND expires_at > clock_timestamp()",
             &[&ticket],
         )
         .await?
         .ok_or_else(|| unauthorized("panel_link_invalid"))?;
-    let (project, _) = stored_grant(&app, &row)?;
-    Ok(Json(json!({"project": project.project})))
+    let (actor, _) = stored_actor(&app, &row)?;
+    Ok(Json(profile(&actor)))
 }
 
 pub(super) async fn current(
     State(app): State<Arc<App>>,
     headers: HeaderMap,
 ) -> Result<Json<Value>> {
-    let project = current_project(&app, &headers).await?;
-    Ok(Json(json!({"project": project.project})))
+    let actor = current_actor(&app, &headers).await?;
+    Ok(Json(profile(&actor)))
 }
 
 pub(super) async fn open(State(app): State<Arc<App>>, request: Request) -> Result<Response> {
@@ -211,19 +249,32 @@ pub(super) async fn open(State(app): State<Arc<App>>, request: Request) -> Resul
     let ticket = if key.is_none() { Some(browser_ticket(&app, request).await?) } else { None };
     let mut connection = app.db.get().await?;
     let tx = connection.transaction().await?;
-    let (project, key_digest) = if let Some(key) = key {
-        (grant(&app, &key)?, key.cache_scope)
+    let (actor, key_digest) = if let Some(key) = key {
+        (
+            Actor {
+                workspace: grant(&app, &key)?,
+                key_id: key.id.clone(),
+                verification_codes: key.sign_verification_codes,
+                member: None,
+            },
+            key.cache_scope,
+        )
     } else {
         let row = tx
             .query_opt(
-                "DELETE FROM signing_panel_tokens
-             WHERE token_sha = $1 AND kind = 'ticket' AND expires_at > clock_timestamp()
-             RETURNING key_digest, project",
+                "WITH ticket AS (
+                 DELETE FROM signing_panel_tokens WHERE token_sha = $1 AND kind = 'ticket'
+                   AND expires_at > clock_timestamp()
+                 RETURNING key_digest, project, member_id, member_access_version
+             )
+             SELECT t.key_digest, t.project, t.member_id, t.member_access_version, m.display_name, m.role
+             FROM ticket t LEFT JOIN signing_cloud_members m ON m.workspace_id = t.project
+               AND m.id = t.member_id AND m.active AND m.access_version = t.member_access_version",
                 &[&ticket],
             )
             .await?
             .ok_or_else(|| unauthorized("panel_link_invalid"))?;
-        stored_grant(&app, &row)?
+        stored_actor(&app, &row)?
     };
     if let Some(previous) = previous {
         tx.execute(
@@ -234,16 +285,14 @@ pub(super) async fn open(State(app): State<Arc<App>>, request: Request) -> Resul
     }
     let token = new_id()?;
     tx.execute(
-        "INSERT INTO signing_panel_tokens (token_sha, key_digest, project, kind, expires_at)
-         VALUES ($1,$2,$3,'session',clock_timestamp() + make_interval(secs => $4::int))",
-        &[&digest(token.as_bytes()), &&key_digest[..], &project.project, &SESSION_SECONDS],
+        "INSERT INTO signing_panel_tokens (token_sha, key_digest, project, kind, expires_at, member_id, member_access_version)
+         VALUES ($1,$2,$3,'session',clock_timestamp() + make_interval(secs => $4::int),$5,$6)",
+        &[&digest(token.as_bytes()), &&key_digest[..], &actor.workspace.project, &SESSION_SECONDS,
+          &actor.owner(), &actor.member.as_ref().map(|member| member.access_version)],
     )
     .await?;
     tx.commit().await?;
-    Ok((
-        [(header::SET_COOKIE, cookie(secure, &token, SESSION_SECONDS))],
-        Json(json!({"project": project.project})),
-    )
+    Ok(([(header::SET_COOKIE, cookie(secure, &token, SESSION_SECONDS))], Json(profile(&actor)))
         .into_response())
 }
 

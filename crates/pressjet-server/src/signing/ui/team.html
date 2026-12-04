@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#f6f3ec">
+<title>Team · PressJet</title>
+<link rel="icon" href="/pressjet-icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/signing.css">
+<script src="/signing.js" defer></script>
+</head>
+<body>
+<main id="workspace">
+<header class="app-top">
+<div class="brand"><img src="/pressjet-icon.svg" alt="" width="36" height="36"><span class="brand-sub"><b>PressJet</b><span>Workspace</span></span></div>
+<span class="spacer"></span>
+<a class="button secondary" href="/workspace">Workspace</a>
+<button type="button" class="secondary" id="workspace-sign-out">Sign out</button>
+</header>
+<div class="app-main">
+<div class="page-title"><h1>Manage team</h1><p>Manage who can read or send agreements in this workspace.</p></div>
+<p id="notice" class="notice-bar" role="status"></p>
+<section id="team" class="panel" aria-labelledby="members-title">
+<h2 id="members-title">Members</h2>
+<ul id="member-list" class="people"></ul>
+<div class="actions">
+<button id="more-members" class="secondary" type="button" hidden>Load more members</button>
+</div>
+<form id="edit-member" class="card panel" hidden>
+<h3 id="member-form-title">Edit member</h3>
+<label>Display name <input id="edit-member-name" maxlength="120" required></label>
+<label>Role <select id="edit-member-role"><option value="viewer">Viewer</option><option value="sender">Sender</option><option value="admin">Administrator</option></select></label>
+<label class="check"><input id="edit-member-active" type="checkbox"> Active member</label>
+<div class="actions"><button type="button" class="secondary" id="close-member-editor">Cancel</button><button>Save permissions</button></div>
+</form>
+<details class="more" id="new-member">
+<summary>Add a team member</summary>
+<form id="create-member" class="card panel">
+<label>Display name <input id="new-member-name" maxlength="120" required></label>
+<label>External account ID <input id="new-member-external" maxlength="255" required autocomplete="off"></label>
+<label>Role <select id="new-member-role"><option value="viewer">Viewer</option><option value="sender">Sender</option><option value="admin">Administrator</option></select></label>
+<button>Add member</button>
+</form>
+</details>
+<details class="more" id="team-audit">
+<summary>Access history</summary>
+<ul class="people" id="team-events"></ul>
+<button class="secondary" type="button" id="more-team-events" hidden>Load more events</button>
+</details>
+</section>
+</div>
+</main>
+</body>
+</html>
