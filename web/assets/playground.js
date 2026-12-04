@@ -1,5 +1,6 @@
 // Playground page: edit a sample as JSON data or HTML, render it with the WebAssembly engine
 // on this device, and preview or download the PDF. Nothing is uploaded.
+import { singleSelection } from "./common.js";
 import { readAsset } from "./bench.js";
 import { prepareInvoiceData } from "./invoice-data.js";
 import { renderOnDevice } from "./render.js";
@@ -24,16 +25,25 @@ let example = examples[0];
 let input = "json";
 const drafts = new Map();
 let pdfUrl;
+let revision = 0;
+let uploadId = 0;
 
 const exampleList = $("#examples");
-for (const item of examples) {
+for (const [index, item] of examples.entries()) {
   const button = document.createElement("button");
   button.type = "button";
-  button.setAttribute("role", "tab");
-  button.textContent = item.kind === "invoice" ? "Invoice" : item.name;
-  button.addEventListener("click", () => choose(item, input === "html" && item.kind !== "invoice" ? "json" : input));
+  button.setAttribute("role", "radio");
+  button.setAttribute("aria-checked", String(index === 0));
+  button.textContent = item.kind === "invoice" ? "Invoice" : item.label ?? item.name;
+  if (item.label) button.setAttribute("aria-label", item.name);
+  button.dataset.example = index;
   exampleList.append(button);
 }
+exampleList.hidden = false;
+const exampleChoice = singleSelection(exampleList, (button) => {
+  const item = examples[Number(button.dataset.example)];
+  choose(item, item.kind === "invoice" ? input : "json");
+}, { initialize: false });
 const inputButtons = [...document.querySelectorAll("#inputs button")];
 for (const button of inputButtons) button.addEventListener("click", () => choose(example, button.dataset.input));
 
@@ -44,11 +54,13 @@ function sampleSource() {
 }
 let started = false;
 function choose(item, mode) {
+  if (started && example === item && input === mode) return;
+  uploadId++;
   if (started) drafts.set(key(), source.value);
   started = true;
   example = item;
   input = mode;
-  [...exampleList.children].forEach((button, index) => button.setAttribute("aria-selected", String(examples[index] === item)));
+  exampleChoice.select(exampleList.children[examples.indexOf(item)], { notify: false });
   for (const button of inputButtons) {
     const disabled = button.dataset.input === "html" && item.kind !== "invoice";
     button.disabled = disabled;
@@ -60,28 +72,40 @@ function choose(item, mode) {
   $("#file-name").textContent = mode === "html" ? "invoice.html" : slug(item.name) + ".data.json";
   showSample();
 }
-function showSample() {
-  const images = example.images ?? [mode() === "html" ? "assets/invoice-html.png" : example.image];
-  $("#proof").hidden = false;
+function clearResult() {
+  revision++;
   $("#stage").querySelector("iframe")?.remove();
+  $("#pdf-actions").hidden = true;
+  $("#open-pdf").hidden = true;
+  $("#download").removeAttribute("href");
+  $("#open-pdf").removeAttribute("href");
+  if (pdfUrl) URL.revokeObjectURL(pdfUrl);
+  pdfUrl = undefined;
+}
+
+function showSample() {
+  clearResult();
+  const images = example.images ?? [input === "html" ? "assets/invoice-html.png" : example.image];
+  $("#proof").hidden = false;
   $("#proof").src = "../" + images[0];
   $("#proof").alt = example.name + ", page 1 of the sample PDF";
-  $("#page-info").textContent = "Sample · " + images.length + (images.length === 1 ? " page shown" : " pages shown");
-  setStatus("", "Sample preview · press Render to run the engine here", "", "");
+  $("#page-info").textContent = "Sample · first page";
+  setStatus("", "Sample preview · Press Render to generate the PDF on this device.");
 }
-const mode = () => input;
-function setStatus(state, text, pages, diagnostics) {
+function setStatus(state, text, diagnostics = "") {
   $("#led").className = "led " + state;
   $("#status-text").textContent = text;
-  $("#status-pages").textContent = pages;
   $("#status-diag").textContent = diagnostics;
 }
 
 async function render() {
   const button = $("#render");
+  if (button.disabled) return;
+  showSample();
+  const current = revision;
   button.disabled = true;
   $("#busy").hidden = false;
-  setStatus("run", "Rendering on this device…", "", "");
+  setStatus("run", "Rendering on this device…");
   try {
     let request;
     if (input === "html") request = { html: source.value };
@@ -90,27 +114,27 @@ async function render() {
       request = { template: example.template, data: example.kind === "invoice" ? prepareInvoiceData(data) : data };
     }
     const { pdf, elapsed, diagnostics = [] } = await renderOnDevice(request);
+    if (current !== revision) return;
     const text = new TextDecoder("latin1").decode(pdf);
     const counts = [...text.matchAll(/\/Count\s+(\d+)/g)].map((match) => Number(match[1]));
-    const pages = counts.length ? Math.max(...counts) : 0;
-    if (pdfUrl) URL.revokeObjectURL(pdfUrl);
+    const pages = counts.length ? Math.max(...counts) : undefined;
     pdfUrl = URL.createObjectURL(new Blob([pdf], { type: "application/pdf" }));
     $("#proof").hidden = true;
-    $("#stage").querySelector("iframe")?.remove();
     const frame = document.createElement("iframe");
     frame.title = "Rendered PDF";
     frame.src = pdfUrl;
     $("#stage").prepend(frame);
-    $("#download").disabled = false;
-    $("#page-info").textContent = (pages === 1 ? "1 page" : pages + " pages") + " · " + (pdf.byteLength / 1024).toFixed(1) + " KiB";
-    setStatus(
-      "",
-      `Rendered in your browser in ${elapsed.toFixed(1)} ms · up to date`,
-      pages + (pages === 1 ? " page" : " pages"),
-      diagnostics.length ? diagnostics.length + " notes: " + diagnostics[0].message : "0 notes",
-    );
+    $("#download").href = $("#open-pdf").href = pdfUrl;
+    $("#download").download = slug(example.name) + ".pdf";
+    $("#pdf-actions").hidden = false;
+    $("#open-pdf").hidden = false;
+    const size = (pdf.byteLength / 1024).toFixed(1) + " KiB";
+    $("#page-info").textContent = pages ? (pages === 1 ? "1 page" : pages + " pages") + " · " + size : size;
+    setStatus("", "PDF ready · " + elapsed.toFixed(1) + " ms", diagnostics[0]?.message);
   } catch (error) {
-    setStatus("err", error instanceof SyntaxError ? "The JSON is not valid: " + error.message : error.message, "", "");
+    if (current === revision) {
+      setStatus("err", error instanceof SyntaxError ? "Fix the JSON and render again. " + error.message : error.message);
+    }
   } finally {
     $("#busy").hidden = true;
     button.disabled = false;
@@ -120,22 +144,31 @@ $("#render").addEventListener("click", render);
 textarea.addEventListener("keydown", (event) => {
   if ((event.metaKey || event.ctrlKey) && event.key === "Enter") render();
 });
-$("#download").addEventListener("click", () => {
-  const a = document.createElement("a");
-  a.href = pdfUrl;
-  a.download = slug(example.name) + ".pdf";
-  document.body.append(a);
-  a.click();
-  a.remove();
+textarea.addEventListener("input", () => {
+  if (pdfUrl || $("#render").disabled || $("#led").classList.contains("err")) showSample();
+  setStatus("", "Source changed · Press Render to update the PDF.");
 });
 $("#upload").addEventListener("change", async (event) => {
   const file = event.target.files[0];
-  if (!file) return;
-  const html = /\.html?$/i.test(file.name) || file.type === "text/html";
-  choose(html ? examples.find((item) => item.kind === "invoice") : example, html ? "html" : "json");
-  source.value = await file.text();
-  $("#file-name").textContent = file.name;
   event.target.value = "";
+  if (!file) return;
+  const current = ++uploadId;
+  if (file.size > 2_000_000) {
+    setStatus("err", "Choose an HTML or JSON file smaller than 2 MB.");
+    return;
+  }
+  try {
+    const text = await file.text();
+    if (current !== uploadId) return;
+    const html = /\.html?$/i.test(file.name) || file.type === "text/html";
+    choose(html ? examples.find((item) => item.kind === "invoice") : example, html ? "html" : "json");
+    source.value = text;
+    $("#file-name").textContent = file.name;
+    showSample();
+    setStatus("", "File loaded · Press Render to generate the PDF.");
+  } catch {
+    if (current === uploadId) setStatus("err", "Could not read the selected file.");
+  }
 });
 
 // Links can open a sample directly: ?example=invoice|dispatch-slip|project-brief|meeting-agenda&input=html|json

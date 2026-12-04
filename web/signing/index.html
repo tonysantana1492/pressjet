@@ -41,12 +41,13 @@
           <div class="stack" style="flex: 1 1 460px; min-width: 0; gap: 24px">
             <span class="kicker">PressJet Sign · pilot</span>
             <h1 class="display sign-hero-title" style="font-size: clamp(48px, 6.6vw, 92px); line-height: 0.92; letter-spacing: -0.07em">Sign it in <em style="color: #fff4d6">ink</em>.<br />Seal it in <span style="font-family: var(--mono); font-weight: 500; letter-spacing: -0.06em; color: var(--accent)">math</span>.</h1>
-            <p class="lede" style="font-size: 19px; max-width: 500px">Your signers sign from a link on their phone. PressJet seals every name into the PDF with a timestamp and a fingerprint nobody can fake, on your own servers.</p>
-            <div class="row">
-              <a class="btn accent lg" href="../docs/signing/">Set up signing <span aria-hidden="true">→</span></a>
-              <a class="btn ghost lg" href="../digital-signatures/">Sign a finished PDF</a>
-              <a class="btn ghost lg" href="https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2Ftonysantana1492%2Fpressjet&amp;root-directory=deploy%2Fvercel-signing-demo&amp;project-name=pressjet-signing-demo&amp;env=PRESSJET_API_KEY%2CPORT&amp;envDefaults=%7B%22PORT%22%3A%228080%22%7D&amp;envDescription=Generate%20a%20demo%20key%20with%20openssl%20rand%20-hex%2032%20and%20leave%20PORT%20set%20to%208080.%20This%20demo%20clears%20all%20documents%20on%20restart.&amp;envLink=https%3A%2F%2Fgithub.com%2Ftonysantana1492%2Fpressjet%2Fblob%2Fmain%2Fdocs%2Fself-hosting.md%23deploy-the-signing-demo-to-vercel">Deploy PDF API and signing demo</a>
+            <p class="lede" style="font-size: 19px; max-width: 500px">Send an agreement for signature from your own infrastructure. Each person reviews and signs in order. The workflow records consent and seals the final PDF with signed evidence.</p>
+            <div class="quick-actions">
+              <a class="btn accent lg" href="../docs/signing/">Set up signing</a>
+              <a class="btn cream lg" href="../beta.html#vercel-signing-demo">Deploy signing demo</a>
+              <a class="btn lg sign-pdf" href="../digital-signatures/">Sign a finished PDF</a>
             </div>
+            <p class="small">The demo uses temporary storage. Use sample data and download the files you want to keep.</p>
           </div>
           <figure class="stack" style="flex: 1 1 420px; min-width: 0; margin: 0; align-items: center; gap: 18px" role="img" aria-label="A signature being drawn and sealed on an agreement">
             <div class="sheet-wrap" aria-hidden="true">
@@ -57,8 +58,7 @@
                 <span><b>10. Governing law.</b> This agreement is governed by the laws stated in Schedule B.</span>
                 <div class="sig-area">
                   <svg width="352" height="128" viewBox="0 0 250 90">
-                    <path class="ink" d="M10 60c20-40 30-48 34-30s-10 40 6 30 18-44 30-30 2 30 14 24 16-30 26-20 0 24 14 18 20-26 34-18 10 16 24 10 22-16 40-14" fill="none" stroke="#14213d" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round" />
-                    <circle r="3.6" fill="#14213d"><animateMotion dur="7s" repeatCount="indefinite" keyPoints="0;0;1;1" keyTimes="0;0.06;0.46;1" calcMode="linear" path="M10 60c20-40 30-48 34-30s-10 40 6 30 18-44 30-30 2 30 14 24 16-30 26-20 0 24 14 18 20-26 34-18 10 16 24 10 22-16 40-14" /></circle>
+                    <path class="ink" pathLength="1" d="M10 60c20-40 30-48 34-30s-10 40 6 30 18-44 30-30 2 30 14 24 16-30 26-20 0 24 14 18 20-26 34-18 10 16 24 10 22-16 40-14" fill="none" stroke="#14213d" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round" />
                   </svg>
                   <span class="who">Laura Gómez · Client</span>
                   <div class="seal">
@@ -67,7 +67,7 @@
                       <defs><path id="seal-ring" d="M62 62 m-44 0 a44 44 0 1 1 88 0 a44 44 0 1 1 -88 0" /></defs>
                       <circle cx="62" cy="62" r="58" fill="#ff6038" />
                       <circle cx="62" cy="62" r="52" fill="none" stroke="#a83214" stroke-width="1.2" stroke-dasharray="2 3" />
-                      <g class="ring"><text font-family="Geist Mono, monospace" font-size="8.6" font-weight="600" letter-spacing="1.5" fill="#152722"><textPath href="#seal-ring">SEALED · SHA-256 · PRESSJET · PADES ·</textPath></text></g>
+                      <text font-family="Geist Mono, monospace" font-size="8.6" font-weight="600" letter-spacing="1.5" fill="#152722"><textPath href="#seal-ring">SEALED · SHA-256 · PRESSJET · PADES ·</textPath></text>
                       <circle cx="62" cy="62" r="28" fill="#152722" />
                       <image href="../pressjet-icon.svg" x="44" y="44" width="36" height="36" />
                     </svg>
@@ -75,7 +75,13 @@
                 </div>
               </div>
             </div>
-            <div class="typed" aria-hidden="true"><span style="color: var(--slate)">$</span><span class="t">sealed sha256:9b1c…e04d · 2026-12-01T14:02:11Z</span><span class="caret"></span></div>
+            <div class="sign-terminal" aria-hidden="true">
+              <span class="prompt">$</span>
+              <span class="output">
+                <span class="result">sealed sha256:9b1c…e04d</span>
+                <time datetime="2026-12-01T14:02:11Z">2026-12-01T14:02:11Z</time>
+              </span>
+            </div>
           </figure>
         </div>
       </section>
@@ -87,19 +93,19 @@
         </div>
         <div class="journey" role="list">
           <span class="envelope" aria-hidden="true"><svg class="icon s22 tone-ember"><use href="../assets/icons.svg#email" /></svg></span>
-          <div role="listitem"><span class="node">1</span><div class="stack" style="gap: 4px; min-width: 0"><span class="time">13:40</span><b>You send it</b><p>Fill the template, add signers in order. Each one gets their own link by email.</p><a class="link" style="font-size: 13px" href="../docs/signing/#open-signing-from-the-pressjet-workspace">The sender dashboard →</a></div></div>
-          <div role="listitem"><span class="node">2</span><div class="stack" style="gap: 4px; min-width: 0"><span class="time">14:02</span><b>Laura signs</b><p>On her phone, in about a minute. Ana is invited the moment she finishes.</p><a class="link" style="font-size: 13px" href="../docs/signing/#signer-page">The signer page →</a></div></div>
+          <div role="listitem"><span class="node">1</span><div class="stack" style="gap: 4px; min-width: 0"><span class="time">13:40</span><b>You send it</b><p>Fill the template, add signers in order. Each one gets their own link by email.</p><a class="link" style="font-size: 13px" href="../docs/signing-pages/#sender-dashboard">The sender dashboard →</a></div></div>
+          <div role="listitem"><span class="node">2</span><div class="stack" style="gap: 4px; min-width: 0"><span class="time">14:02</span><b>Laura signs</b><p>On her phone, in about a minute. Ana is invited the moment she finishes.</p><a class="link" style="font-size: 13px" href="../docs/signing-pages/#signer-page">The signer page →</a></div></div>
           <div role="listitem"><span class="node">3</span><div class="stack" style="gap: 4px; min-width: 0"><span class="time">16:38</span><b>Ana signs</b><p>The last signature closes the envelope. No reminders sent by you.</p><a class="link" style="font-size: 13px" href="../docs/signing/#send-automatic-invitations-to-a-local-test-inbox">Invitations →</a></div></div>
-          <div role="listitem"><span class="node">✓</span><div class="stack" style="gap: 4px; min-width: 0"><span class="time">16:38</span><b>Sealed for everyone</b><p>One PDF with every signature and its proof file lands in every inbox.</p><a class="link" style="font-size: 13px" href="../docs/signing/#acceptance-receipts-and-signed-evidence">Receipts and evidence →</a></div></div>
+          <div role="listitem"><span class="node">✓</span><div class="stack" style="gap: 4px; min-width: 0"><span class="time">16:38</span><b>Sealed for everyone</b><p>One PDF with every signature and its proof file lands in every inbox.</p><a class="link" style="font-size: 13px" href="../docs/signing-api/#acceptance-receipts-and-signed-evidence">Receipts and evidence →</a></div></div>
         </div>
       </section>
 
       <section class="wrap row" style="gap: 48px; align-items: flex-start; padding-top: 48px; padding-bottom: 88px" aria-labelledby="proof-title">
         <div class="stack" style="flex: 1 1 380px; min-width: 0; gap: 28px">
-          <h2 class="h2" id="proof-title">Proof you can <em>hand to a lawyer</em>.</h2>
+          <h2 class="h2" id="proof-title">Verify the <em>signed agreement</em>.</h2>
           <ol class="roman">
-            <li><span class="n">i</span><div><b>Nothing leaves your servers</b><p>Your database, your mail server, your keys. No third party ever sees the agreement.</p></div></li>
-            <li><span class="n">ii</span><div><b>Tamper-evident by design</b><p>A signed version can't be merged or drawn over. Every signature points to the exact bytes people reviewed.</p></div></li>
+            <li><span class="n">i</span><div><b>Run the signing service yourself</b><p>Choose the database, mail provider and signing identity that handle your agreements.</p></div></li>
+            <li><span class="n">ii</span><div><b>Tamper-evident by design</b><p>PressJet rejects merge and overlay operations on signed files. The evidence records the exact PDF revision people reviewed.</p></div></li>
             <li><span class="n">iii</span><div><b>Our pages or yours</b><p>Use the built-in sender and signer pages, or build your own on the HTTP API.</p></div></li>
           </ol>
         </div>
@@ -123,17 +129,18 @@
         <div class="wrap section row" style="gap: 32px; justify-content: space-between">
           <div class="stack" style="flex: 1 1 340px; min-width: 0; gap: 12px">
             <span class="kicker">For developers</span>
-            <h2 class="h3" id="dev-title">Two calls. <em>Done.</em></h2>
+            <h2 class="h3" id="dev-title">Start an agreement <em>from your app</em>.</h2>
             <p class="lede" style="font-size: 16px">Prepare a revision from your template, then open an envelope for its signers. PressJet sends the invitations in order and publishes the sealed PDF and evidence.</p>
-            <a class="link" style="color: var(--peach)" href="../docs/signing/#http-entry-points">All signing endpoints<span class="ext" aria-hidden="true"></span></a>
+            <a class="link" style="color: var(--peach)" href="../docs/signing-api/">All signing endpoints<span class="ext" aria-hidden="true"></span></a>
           </div>
-<pre class="api"><span class="verb">POST</span> /v1/signing/revisions <span class="dim">→ revisionId, pdfSha256</span>
+<div class="codebox api-shell"><div class="bar"><span>HTTP sequence</span></div>
+<pre id="signing-workflow" tabindex="0"><span class="verb">POST</span> /v1/signing/revisions <span class="dim">→ revisionId, pdfSha256</span>
 <span class="verb">POST</span> /v1/signing/envelopes
 {
   "revisionId": "rev_7f3a21",
   "pdfSha256": "9b1c…e04d",
   "recipients": ["laura@corsa.example", "ana@acme.example"]
-}</pre>
+}</pre></div>
         </div>
       </section>
     </main>

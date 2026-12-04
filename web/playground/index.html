@@ -9,11 +9,11 @@
     <link rel="preload" href="../assets/fonts/Geist-Variable.woff2" as="font" type="font/woff2" crossorigin />
     <link rel="stylesheet" href="../assets/site.css" />
     <link rel="canonical" href="https://pressjet.dev/playground/" />
-    <meta name="description" content="Edit an invoice, dispatch slip, brief or agenda as JSON or HTML and render it to PDF with the PressJet WebAssembly engine, without uploading anything." />
+    <meta name="description" content="Edit invoice HTML or try a JSON template for invoices, labels, briefs or agendas. Render a PDF with PressJet on your own device." />
     <meta property="og:type" content="website" />
     <meta property="og:url" content="https://pressjet.dev/playground/" />
     <meta property="og:title" content="PressJet playground · Render PDFs in your browser" />
-    <meta property="og:description" content="Edit an invoice, dispatch slip, brief or agenda as JSON or HTML and render it to PDF with the PressJet WebAssembly engine, without uploading anything." />
+    <meta property="og:description" content="Edit invoice HTML or try a JSON template for invoices, labels, briefs or agendas. Render a PDF with PressJet on your own device." />
     <meta property="og:site_name" content="PressJet" />
     <meta property="og:image" content="https://pressjet.dev/assets/pressjet-social-invoice-batch.jpg" />
     <meta name="twitter:card" content="summary_large_image" />
@@ -38,7 +38,7 @@
     <main id="main" class="pg">
       <div class="pg-bar">
         <h1>Playground</h1>
-        <div class="seg" role="tablist" aria-label="Example" id="examples"></div>
+        <div class="seg" role="radiogroup" aria-label="Example" id="examples" hidden></div>
         <div class="seg" role="group" aria-label="Input" id="inputs">
           <button type="button" aria-pressed="false" data-input="html">HTML</button>
           <button type="button" aria-pressed="true" data-input="json">JSON</button>
@@ -48,25 +48,32 @@
         <label class="btn sm" style="cursor: pointer">Upload file<input type="file" id="upload" accept=".html,.htm,.json,text/html,application/json" class="sr-only" /></label>
         <button type="button" class="btn accent" id="render"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M8 5.5v13a1 1 0 0 0 1.5.86l10.6-6.5a1 1 0 0 0 0-1.72L9.5 4.64A1 1 0 0 0 8 5.5z"/></svg><span>Render</span></button>
       </div>
+      <div class="pg-feedback">
+        <div class="pg-status" role="status">
+          <span class="led" id="led" aria-hidden="true"></span>
+          <span id="status-text">Sample preview · Press Render to generate the PDF on this device.</span>
+          <span id="status-diag"></span>
+        </div>
+        <div class="quick-actions" id="pdf-actions" hidden>
+          <a class="btn sm" href="#playground-preview">View preview</a>
+          <a class="btn ink sm" id="download" download>Download PDF</a>
+        </div>
+      </div>
       <div class="pg-main">
-        <div class="pg-editor">
+        <div class="pg-editor" id="playground-editor">
           <div class="file" id="file-name">invoice.data.json</div>
           <textarea id="source" aria-label="Document source" spellcheck="false" maxlength="2000000"></textarea>
         </div>
-        <div class="pg-preview">
-          <div class="head"><b>Preview</b><span id="page-info">A4</span><button type="button" class="btn xs" id="download" disabled>Download PDF</button></div>
+        <section class="pg-preview" id="playground-preview" tabindex="-1" aria-labelledby="preview-title">
+          <div class="head">
+            <b id="preview-title">Preview</b><span id="page-info"></span>
+            <a class="btn xs" id="open-pdf" target="_blank" rel="noopener" hidden>Open PDF in a new tab</a>
+          </div>
           <div class="stage" id="stage">
             <img id="proof" alt="" />
             <div class="busy" id="busy" hidden><span>Rendering…</span></div>
           </div>
-        </div>
-      </div>
-      <div class="pg-status" role="status">
-        <span class="led" id="led"></span>
-        <span id="status-text">Sample preview · press Render to run the engine here</span>
-        <span id="status-pages"></span>
-        <span id="status-diag"></span>
-        <a href="../features/">What can I use here?</a>
+        </section>
       </div>
     </main>
     <!-- site-footer -->
@@ -85,7 +92,6 @@
       </div>
     </footer>
     <!-- /site-footer -->
-    <script type="module" src="../assets/common.js"></script>
     <script type="module" src="../assets/playground.js"></script>
   </body>
 </html>

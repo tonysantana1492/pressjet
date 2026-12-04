@@ -31,9 +31,11 @@ image = { version = "0.25", default-features = false, features = ["png", "jpeg",
 krilla = { version = "0.8", default-features = false, features = ["raster-images"] }
 lopdf.workspace = true
 p12-keystore = "0.4"
+pressjet-pades.workspace = true
+x509-cert = { version = "0.3", default-features = false, features = ["std"] }
+zeroize = "1"
 qrcode = { version = "0.15", default-features = false }
 regex = { version = "1", default-features = false, features = ["std", "unicode", "perf"] }
-rsa = { version = "0.10", features = ["pkcs1v15"] }
 roxmltree = "0.21"
 self_cell = "1"
 serde = { version = "1", features = ["derive"] }
@@ -46,7 +48,6 @@ unicode-bidi = "0.3"
 unicode-linebreak = "0.1"
 unicode-normalization = "0.1"
 usvg = { version = "0.50", default-features = false }
-zeroize = "1"
 
 [features]
 # Makes dhat the global allocator of the `speed` example, which then writes dhat-heap.json. The
@@ -55,6 +56,7 @@ dhat-heap = ["dep:dhat"]
 
 [dev-dependencies]
 pressjet-html = { path = "../pressjet-html" }
+pressjet-pades = { path = "../pressjet-pades", features = ["testkit"] }
 getrandom = { version = "0.4", features = ["sys_rng"] }
 
 [lints]

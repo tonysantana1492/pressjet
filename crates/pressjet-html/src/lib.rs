@@ -43,6 +43,7 @@ mod work {
 }
 
 use std::collections::HashMap;
+use std::time::Instant;
 
 use serde_json::{Map, Value, json};
 use simplecss::StyleSheet;
@@ -82,6 +83,104 @@ pub struct Compiled {
     pub diagnostics: Diagnostics,
 }
 
+/// One node of the compiled `layout`, and the element it was built for.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct SourceNode {
+    /// The position of the node's parent in [`SourceMap::nodes`] and the node's index in the
+    /// parent's `children`; `None` for the document.
+    pub parent: Option<(u32, u32)>,
+    /// The line of the element's start tag, counted from 1, and the element's name. The document,
+    /// the page and margin boxes made from CSS alone come from no element and have none.
+    pub element: Option<(u32, String)>,
+}
+
+/// The node's `parent` and `element` as plain values, which `pressjet_engine::HtmlSources`
+/// takes without this crate depending on the engine or the engine on this crate.
+impl From<SourceNode> for (Option<(u32, u32)>, Option<(u32, String)>) {
+    fn from(node: SourceNode) -> Self {
+        (node.parent, node.element)
+    }
+}
+
+/// Where the compiled layout came from in the HTML, and how long compiling it took.
+#[derive(Clone, Debug, Default)]
+pub struct SourceMap {
+    /// Every node of the compiled `layout`, in document order: the document first, and each node
+    /// before its children.
+    pub nodes: Vec<SourceNode>,
+    /// `htmlParse`, `css` and `htmlBuild`, in that order, in milliseconds; each excludes the
+    /// others.
+    pub phases: Vec<(&'static str, f64)>,
+}
+
+impl SourceMap {
+    /// The JSON Pointer in the layout of the node at `position` in [`SourceMap::nodes`]: `""` for
+    /// the document, then `/children/{index}` per level.
+    pub fn pointer(&self, position: usize) -> String {
+        let mut indices = Vec::new();
+        let mut at = position;
+
+        while let Some((parent, index)) = self.nodes.get(at).and_then(|node| node.parent) {
+            indices.push(index);
+            at = parent as usize;
+        }
+
+        indices.iter().rev().map(|index| format!("/children/{index}")).collect()
+    }
+}
+
+/// What [`compile_with_sources`] records while it compiles.
+struct Recording {
+    /// When the phase being timed began.
+    since: Instant,
+    map: SourceMap,
+}
+
+impl Recording {
+    /// Ends the phase being timed and starts the next.
+    fn lap(&mut self, phase: &'static str) {
+        let now = Instant::now();
+
+        self.map.phases.push((phase, now.duration_since(self.since).as_secs_f64() * 1000.0));
+        self.since = now;
+    }
+}
+
+/// Compiles HTML as [`compile_with_node_limit`] does, to the same body, and also returns the
+/// line of the element each node was built for and how long each phase of compiling took.
+pub fn compile_with_sources(
+    request: &Map<String, Value>,
+    families: &[String],
+    image_references: &HashMap<String, String>,
+    maximum_nodes: Option<usize>,
+) -> Result<(Compiled, SourceMap), Diagnostics> {
+    let mut recording = Recording { since: Instant::now(), map: SourceMap::default() };
+    // `None` compiles under the limits of `compile_with_images`, `Some` under those of
+    // `compile_with_node_limit`.
+    let compiled = match maximum_nodes {
+        None => compile_within(
+            request,
+            families,
+            image_references,
+            dom::MAXIMUM_ELEMENTS,
+            css::MAXIMUM_STYLE_BYTES,
+            build::built_node_limit(dom::MAXIMUM_ELEMENTS),
+            Some(&mut recording),
+        ),
+        Some(maximum_nodes) => compile_within(
+            request,
+            families,
+            image_references,
+            dom::element_limit(maximum_nodes),
+            css::style_budget(maximum_nodes),
+            build::built_node_limit(maximum_nodes),
+            Some(&mut recording),
+        ),
+    }?;
+
+    Ok((compiled, recording.map))
+}
+
 /// Compiles an HTML request body into a native request body. `families` names the font
 /// families the renderer has (embedded and installed), to report a family it does not.
 pub fn compile(request: &Map<String, Value>, families: &[String]) -> Result<Compiled, Diagnostics> {
@@ -101,6 +200,7 @@ pub fn compile_with_images(
         dom::MAXIMUM_ELEMENTS,
         css::MAXIMUM_STYLE_BYTES,
         build::built_node_limit(dom::MAXIMUM_ELEMENTS),
+        None,
     )
 }
 
@@ -121,11 +221,13 @@ pub fn compile_with_node_limit(
         dom::element_limit(maximum_nodes),
         css::style_budget(maximum_nodes),
         build::built_node_limit(maximum_nodes),
+        None,
     )
 }
 
 /// Compiles with the parser building at most `element_limit` nodes, styles holding at most
-/// `style_bytes` (see [`css::StyleBudget`]) and at most `node_limit` native nodes built.
+/// `style_bytes` (see [`css::StyleBudget`]) and at most `node_limit` native nodes built. With a
+/// `recording`, also maps the nodes to their elements and times the phases.
 fn compile_within(
     request: &Map<String, Value>,
     families: &[String],
@@ -133,6 +235,7 @@ fn compile_within(
     element_limit: usize,
     style_bytes: usize,
     node_limit: usize,
+    mut recording: Option<&mut Recording>,
 ) -> Result<Compiled, Diagnostics> {
     let mut diagnostics = Diagnostics::default();
     let mut budget = css::StyleBudget::new(style_bytes);
@@ -189,7 +292,7 @@ fn compile_within(
         images.insert(name, "");
     }
 
-    let (mut elements, quirks) = match dom::parse(html, element_limit) {
+    let (mut elements, quirks) = match dom::parse(html, element_limit, recording.is_some()) {
         Ok(parsed) => parsed,
         Err(dom::Refusal::TooDeep) => {
             diagnostics.error(
@@ -216,6 +319,9 @@ fn compile_within(
             return Err(diagnostics);
         }
     };
+    if let Some(recording) = recording.as_deref_mut() {
+        recording.lap("htmlParse");
+    }
     let mut author_text = Vec::new();
 
     for element in &elements {
@@ -432,6 +538,9 @@ fn compile_within(
             Some((name.to_owned(), index))
         })
         .collect();
+    if let Some(recording) = recording.as_deref_mut() {
+        recording.lap("css");
+    }
     let mut anchor_ids = HashMap::new();
     for (index, id) in elements
         .iter()
@@ -460,6 +569,7 @@ fn compile_within(
         placed_floats: Default::default(),
         svg_rasters: svg::Rasters::new(&elements),
         list_items_before: Default::default(),
+        sources: recording.is_some(),
     };
     let built = build::NodeBudget::start(node_limit);
     let mut children = margin_boxes(&pages, &page, root_size, &computed, html_index, &mut context);
@@ -579,7 +689,11 @@ fn compile_within(
 
     // The tree is moved into place; `json!` would copy it, and a deep tree is copied recursively.
     let page = build::node("page", page_properties, children);
-    let layout = build::node("document", document, vec![page]);
+    let mut layout = build::node("document", document, vec![page]);
+
+    if let Some(recording) = recording.as_deref_mut() {
+        recording.map.nodes = take_sources(&mut layout, &elements);
+    }
     let mut body = Map::new();
 
     body.insert("version".into(), json!(1));
@@ -593,8 +707,42 @@ fn compile_within(
     if diagnostics.has_errors() {
         return Err(diagnostics);
     }
+    if let Some(recording) = recording {
+        recording.lap("htmlBuild");
+    }
 
     Ok(Compiled { body, diagnostics })
+}
+
+/// Removes the element each node of `layout` was built for and lists every node in document
+/// order, with its parent and that element.
+fn take_sources(layout: &mut Value, elements: &[dom::Element]) -> Vec<SourceNode> {
+    let mut nodes = Vec::new();
+    let mut pending = vec![(layout, None)];
+
+    while let Some((value, parent)) = pending.pop() {
+        let Value::Object(node) = value else { continue };
+        let position = nodes.len() as u32;
+        let element = node
+            .shift_remove(build::SOURCE)
+            .and_then(|index| elements.get(index.as_u64()? as usize))
+            .map(|element| (element.line, element.name.clone()));
+
+        nodes.push(SourceNode { parent, element });
+        if let Some(Value::Array(children)) = node.get_mut("children") {
+            // Pushed in reverse so the nodes are listed in document order.
+            pending.extend(
+                children
+                    .iter_mut()
+                    .enumerate()
+                    .rev()
+                    .filter(|(_, child)| child.is_object())
+                    .map(|(index, child)| (child, Some((position, index as u32)))),
+            );
+        }
+    }
+
+    nodes
 }
 
 fn diagnostics_error(diagnostics: &mut Diagnostics, message: String) {
@@ -972,7 +1120,9 @@ fn font_face(
 
 #[cfg(test)]
 mod tests {
-    use serde_json::{Value, json};
+    use std::collections::HashMap;
+
+    use serde_json::{Map, Value, json};
 
     use super::{compile, content_text, page_size};
     use crate::css::{Length, expand, length};
@@ -981,7 +1131,13 @@ mod tests {
         let request = json!({ "version": 1, "html": html });
         let families: Vec<String> =
             ["Helvetica", "Times-Roman", "Courier", "Archivo"].map(str::to_owned).to_vec();
-        let result = compile(request.as_object().expect("an object"), &families).expect("compiles");
+        let request = request.as_object().expect("an object");
+        let result = compile(request, &families).expect("compiles");
+        // Recording sources leaves the body as it is, byte for byte.
+        let (mapped, _) = super::compile_with_sources(request, &families, &HashMap::new(), None)
+            .expect("compiles with sources");
+
+        assert_eq!(mapped.body.to_string(), result.body.to_string());
         let codes = result
             .diagnostics
             .list
@@ -1100,6 +1256,20 @@ mod tests {
             ["html_too_many_elements"]
         );
         assert!(started.elapsed() < std::time::Duration::from_secs(5), "{:?}", started.elapsed());
+    }
+
+    #[test]
+    fn recording_sources_without_a_limit_accepts_what_compile_accepts() {
+        let html = format!("<!DOCTYPE html><body>{}</body>", "<p>x</p>".repeat(30_000));
+        let request = json!({ "version": 1, "html": html });
+        let request = request.as_object().expect("an object");
+        let families = ["Helvetica".to_owned()];
+        let plain = compile(request, &families).expect("compiles");
+        let (mapped, map) = super::compile_with_sources(request, &families, &HashMap::new(), None)
+            .expect("compiles with sources");
+
+        assert_eq!(mapped.body.to_string(), plain.body.to_string());
+        assert!(map.nodes.iter().any(|node| node.element.is_some()));
     }
 
     #[test]
@@ -2162,10 +2332,12 @@ mod tests {
         let other = "<svg width='24' height='24'><rect width='20' height='20' fill='#33c'/></svg>";
         let html = format!("<p>{icon} one</p><p>{icon} two</p><p>{other}</p><p>{icon} three</p>");
 
+        // One compile: `compiled` also compiles with sources, which rasterises again.
         crate::svg::take_rasterised();
-        let (body, codes) = compiled(&html);
+        let body = compiled_or_errors(&html).expect("compiles");
 
         assert_eq!(crate::svg::take_rasterised(), 2);
+        let (_, codes) = compiled(&html);
         assert!(codes.is_empty(), "{codes:?}");
         let images = all(&body, &|node| node["type"] == "image");
         assert_eq!(images.len(), 4);
@@ -2227,5 +2399,205 @@ mod tests {
         assert_eq!(compiled(html), first);
         let other = std::thread::spawn(move || compiled(html)).join().expect("compiles");
         assert_eq!(other, first);
+    }
+
+    const FAMILIES: [&str; 4] = ["Helvetica", "Times-Roman", "Courier", "Archivo"];
+
+    /// Compiles with the source map, and returns the body, its sources and the phases.
+    fn with_sources(html: &str) -> (Value, Map<String, Value>, Vec<(&'static str, f64)>) {
+        let request = json!({ "version": 1, "html": html });
+        let families = FAMILIES.map(str::to_owned).to_vec();
+        let (compiled, map) = super::compile_with_sources(
+            request.as_object().expect("an object"),
+            &families,
+            &HashMap::new(),
+            Some(20_000),
+        )
+        .unwrap_or_else(|diagnostics| panic!("compiles: {:?}", diagnostics.list));
+
+        // Keyed by pointer, as a reader of the map finds the element of a node.
+        let sources = map
+            .nodes
+            .iter()
+            .enumerate()
+            .filter_map(|(position, node)| {
+                let (line, tag) = node.element.as_ref()?;
+
+                Some((map.pointer(position), json!({ "line": line, "tag": tag })))
+            })
+            .collect();
+
+        (compiled.body, sources, map.phases)
+    }
+
+    /// The JSON Pointer, in the layout, of each node `wanted` accepts.
+    fn pointers(layout: &Value, wanted: &dyn Fn(&Value) -> bool) -> Vec<String> {
+        let mut found = Vec::new();
+        let mut pending = vec![(layout, String::new())];
+
+        while let Some((node, pointer)) = pending.pop() {
+            if wanted(node) {
+                found.push(pointer.clone());
+            }
+            if let Some(children) = node["children"].as_array() {
+                for (index, child) in children.iter().enumerate().rev() {
+                    if child.is_object() {
+                        pending.push((child, format!("{pointer}/children/{index}")));
+                    }
+                }
+            }
+        }
+
+        found
+    }
+
+    fn source(sources: &Map<String, Value>, pointer: &str) -> Value {
+        sources.get(pointer).cloned().unwrap_or_else(|| panic!("no source for {pointer:?}"))
+    }
+
+    #[test]
+    fn lines_of_elements() {
+        let (body, sources, _) = with_sources("<html><body>\n<h1>A</h1>\n\n<p>B</p></body></html>");
+        let layout = &body["layout"];
+        let heading = pointers(layout, &|node| node["children"] == json!(["A"]));
+        let paragraph = pointers(layout, &|node| node["children"] == json!(["B"]));
+
+        assert_eq!(heading.len(), 1, "{layout}");
+        assert_eq!(paragraph.len(), 1, "{layout}");
+        assert!(heading[0].starts_with("/children/0/children/"), "{}", heading[0]);
+        assert_eq!(source(&sources, &heading[0]), json!({ "line": 2, "tag": "h1" }));
+        assert_eq!(source(&sources, &paragraph[0]), json!({ "line": 4, "tag": "p" }));
+
+        // Every node the body built has a line; the document and the page come from no element.
+        let built = pointers(layout, &|_| true);
+        for pointer in &built {
+            assert_eq!(
+                sources.contains_key(pointer),
+                pointer.len() > "/children/0".len(),
+                "{pointer}"
+            );
+        }
+        assert_eq!(sources.len(), built.len() - 2);
+        assert!(!body.to_string().contains("\\u0000"), "{body}");
+    }
+
+    #[test]
+    fn nodes_listed_in_document_order() {
+        let request =
+            json!({ "version": 1, "html": "<h1>A</h1><table><tr><td>1</td></tr></table>" });
+        let families = FAMILIES.map(str::to_owned).to_vec();
+        let (compiled, map) = super::compile_with_sources(
+            request.as_object().expect("an object"),
+            &families,
+            &HashMap::new(),
+            None,
+        )
+        .unwrap_or_else(|diagnostics| panic!("compiles: {:?}", diagnostics.list));
+        let built = pointers(&compiled.body["layout"], &|_| true);
+        let listed: Vec<String> =
+            (0..map.nodes.len()).map(|position| map.pointer(position)).collect();
+
+        assert_eq!(listed, built);
+        assert_eq!(map.nodes[0].parent, None);
+        assert!(map.nodes[1..].iter().all(|node| node.parent.is_some()));
+    }
+
+    #[test]
+    fn synthesized_nodes_take_their_element_line() {
+        // A header row repeats on each page as a fixed row.
+        let (body, sources, _) = with_sources(
+            "<table>\n<thead><tr><th>Head</th></tr></thead>\n<tbody>\n<tr><td>Body</td></tr>\n</tbody></table>",
+        );
+        let fixed = pointers(&body["layout"], &|node| node["properties"]["fixed"] == true);
+
+        assert_eq!(fixed.len(), 1, "{body}");
+        assert_eq!(source(&sources, &fixed[0])["line"], 2);
+
+        // With row spans, the header rows are grouped into one fixed row the compiler makes,
+        // which takes the line of the thead it stands for.
+        let (body, sources, _) = with_sources(
+            "<table>\n<thead>\n<tr><th rowspan=2>A</th><th>B</th></tr>\n<tr><th>C</th></tr>\n</thead>\n<tbody><tr><td>1</td><td>2</td></tr></tbody>\n</table>",
+        );
+        let layout = &body["layout"];
+        let fixed = pointers(layout, &|node| node["properties"]["fixed"] == true);
+
+        assert_eq!(fixed.len(), 1, "{body}");
+        assert!(
+            layout.pointer(&fixed[0]).expect("a node")["properties"]["tableColumns"].is_array()
+        );
+        assert_eq!(source(&sources, &fixed[0]), json!({ "line": 2, "tag": "thead" }));
+
+        // The view that centres a cell's text is made for the cell, and takes its line.
+        let cells = pointers(layout, &|node| node["properties"]["role"] == "headerCell");
+        let lines: Vec<Value> = cells.iter().map(|cell| source(&sources, cell)).collect();
+
+        assert_eq!(
+            lines,
+            [3, 3, 4].map(|line| json!({ "line": line, "tag": "th" })).to_vec(),
+            "{body}"
+        );
+        for cell in &cells {
+            let text = format!("{cell}/children/0");
+
+            if layout.pointer(&text).is_some_and(|text| text["type"] == "text") {
+                assert_eq!(source(&sources, &text)["tag"], "th");
+            }
+        }
+    }
+
+    #[test]
+    fn compile_unchanged() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let families = FAMILIES.map(str::to_owned).to_vec();
+        let mut compared = 0;
+
+        for directory in ["docs/examples/files", "services/html"] {
+            let mut paths: Vec<_> = std::fs::read_dir(root.join(directory))
+                .expect("the directory")
+                .map(|entry| entry.expect("an entry").path())
+                .filter(|path| path.extension().is_some_and(|extension| extension == "html"))
+                .collect();
+
+            paths.sort();
+            for path in paths {
+                let html = std::fs::read_to_string(&path).expect("the file");
+                let request = json!({ "version": 1, "html": html });
+                let request = request.as_object().expect("an object");
+                let plain =
+                    super::compile_with_node_limit(request, &families, &HashMap::new(), 20_000);
+                let mapped =
+                    super::compile_with_sources(request, &families, &HashMap::new(), Some(20_000));
+
+                match (plain, mapped) {
+                    (Ok(plain), Ok((mapped, map))) => {
+                        assert!(plain.body == mapped.body, "{}", path.display());
+                        assert_eq!(plain.body.to_string(), mapped.body.to_string());
+                        assert!(
+                            map.nodes.iter().any(|node| node.element.is_some()),
+                            "{}",
+                            path.display()
+                        );
+                    }
+                    (plain, mapped) => panic!(
+                        "{}: {:?} and {:?}",
+                        path.display(),
+                        plain.err().map(|diagnostics| diagnostics.list),
+                        mapped.err().map(|diagnostics| diagnostics.list)
+                    ),
+                }
+                compared += 1;
+            }
+        }
+
+        assert!(compared >= 3, "compared {compared}");
+    }
+
+    #[test]
+    fn phases_named() {
+        let (_, _, phases) = with_sources("<p>Hello</p>");
+        let names: Vec<&str> = phases.iter().map(|(name, _)| *name).collect();
+
+        assert_eq!(names, ["htmlParse", "css", "htmlBuild"]);
+        assert!(phases.iter().all(|(_, ms)| ms.is_finite() && *ms >= 0.0), "{phases:?}");
     }
 }

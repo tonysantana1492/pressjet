@@ -17,6 +17,8 @@ pub enum Operation {
     SealSigning = 12,
     Signing = 14,
     Overlay = 15,
+    ValidateSignatures = 16,
+    Encrypt = 17,
 }
 
 /// The ten stateless envelope routes served under `/v1/signing/`.
@@ -34,7 +36,7 @@ pub const SIGNING_OPERATIONS: [&str; 10] = [
 ];
 
 impl Operation {
-    pub const ALL: [Operation; 12] = [
+    pub const ALL: [Operation; 14] = [
         Operation::Generate,
         Operation::Draw,
         Operation::Merge,
@@ -47,6 +49,8 @@ impl Operation {
         Operation::Verify,
         Operation::TemplateRender,
         Operation::Signing,
+        Operation::ValidateSignatures,
+        Operation::Encrypt,
     ];
 
     pub fn path(self) -> &'static str {
@@ -55,6 +59,8 @@ impl Operation {
             Operation::Draw => "/v1/draw",
             Operation::Merge => "/v1/merge",
             Operation::Overlay => "/v1/overlay",
+            Operation::ValidateSignatures => "/v1/validate-signatures",
+            Operation::Encrypt => "/v1/encrypt",
             Operation::Preview => "/v1/preview",
             Operation::Rasterize => "/v1/rasterize",
             Operation::Html => "/v1/html",
@@ -98,6 +104,7 @@ impl Operation {
             | Operation::Rasterize
             | Operation::Check
             | Operation::Verify
+            | Operation::ValidateSignatures
             | Operation::Signing => "application/json",
             _ => "application/pdf",
         }

@@ -24,8 +24,9 @@ cd "$stage"
 previous=$(sed -n 's/^version = "\([0-9A-Za-z.-]*\)"$/\1/p' Cargo.toml)
 test -n "$previous"
 sed -i -e "s/^version = \"$previous\"$/version = \"$version\"/" \
-  -e "/^pressjet-\(engine\|html\) = /s/version = \"$previous\"/version = \"$version\"/" Cargo.toml
-crates=(pressjet-engine pressjet-html pressjet)
+  -e "/^pressjet-\(engine\|html\|pades\) = /s/version = \"$previous\"/version = \"$version\"/" Cargo.toml
+# In dependency order: the engine depends on pressjet-pades.
+crates=(pressjet-pades pressjet-engine pressjet-html pressjet)
 package_args=()
 for package in "${crates[@]}"; do
   package_args+=(-p "$package")
@@ -53,7 +54,7 @@ printf '%s\n' "$commit" > "$output/SOURCE_COMMIT"
 if [[ ${3-} == --publish ]]; then
   registry_checksum() {
     local crate=$1 status
-    # All three crate names use the same path prefix in the sparse index.
+    # Every crate name here uses the same path prefix in the sparse index.
     status=$(curl --silent --show-error --location --retry 2 --max-time 15 --header 'Cache-Control: no-cache' \
       --output "$stage/crate-index" --write-out '%{http_code}' "https://index.crates.io/pr/es/$crate")
     case "$status" in
@@ -68,10 +69,28 @@ if [[ ${3-} == --publish ]]; then
     esac
   }
 
+  # Whether crates.io has any version of a crate. Trusted publishing (OIDC) is configured per
+  # existing crate, so a crate's first version needs a token.
+  registry_has_crate() {
+    local status
+    status=$(curl --silent --show-error --location --retry 2 --max-time 15 --header 'Cache-Control: no-cache' \
+      --output /dev/null --write-out '%{http_code}' "https://index.crates.io/pr/es/$1")
+    case "$status" in
+      200) return 0 ;;
+      404) return 1 ;;
+      *) echo "Cannot read the crates.io index for $1 (HTTP $status)." >&2; exit 1 ;;
+    esac
+  }
+
   pending=()
+  new=()
+  new_names=()
   for package in "${crates[@]}"; do
     checksum=$(registry_checksum "$package")
-    if [[ -z "$checksum" ]]; then
+    if [[ -z "$checksum" ]] && ! registry_has_crate "$package"; then
+      new+=(-p "$package")
+      new_names+=("$package")
+    elif [[ -z "$checksum" ]]; then
       pending+=(-p "$package")
     elif [[ "$checksum" != "$(sha256sum "$output/$package-$version.crate" | cut -d ' ' -f 1)" ]]; then
       echo "crates.io already has a different archive for $package@$version." >&2
@@ -80,6 +99,18 @@ if [[ ${3-} == --publish ]]; then
       echo "$package@$version is already published with the expected checksum."
     fi
   done
+  # Checked before anything is published, so a release never stops halfway for want of it.
+  if (( ${#new[@]} )) && [[ -z "${CRATES_IO_BOOTSTRAP_TOKEN:-}" ]]; then
+    echo "crates.io has no version yet of: ${new_names[*]}." >&2
+    echo "Its first version needs CRATES_IO_BOOTSTRAP_TOKEN; see "Creating a release" in CONTRIBUTING.md." >&2
+    exit 1
+  fi
+  if (( ${#new[@]} )); then
+    # New crates go first: the others may depend on them, and new ones depend only on crates
+    # already published. The token publishes these crates only, once.
+    CARGO_REGISTRY_TOKEN="$CRATES_IO_BOOTSTRAP_TOKEN" \
+      cargo publish --registry crates-io --locked --no-verify "${new[@]}"
+  fi
   if (( ${#pending[@]} )); then
     # Cargo publishes in dependency order. The preceding package step verified the archives.
     cargo publish --registry crates-io --locked --no-verify "${pending[@]}"

@@ -1,47 +1,53 @@
-//! PAdES baseline (B-B) signatures with a certificate held as PKCS#12.
+//! Signing for the engine's operations, built on `pressjet-pades`.
 //!
-//! The signature covers every byte of the file except its own placeholder, so any later edit
-//! shows as an invalid signature in a PDF reader. The CMS is
-//! SignedData version 1, SHA-256, RSA PKCS#1 v1.5, with the content type, message digest and ESS
-//! signing-certificate-v2 attributes. The signing time lives in the PDF's `/M` entry, as PAdES
-//! asks.
+//! - [`sign_pdf`], the `/v1/sign` operation: a PAdES signature in an incremental revision, so a
+//!   PDF can carry any number of signatures. It may be visible, certify the document (DocMDP),
+//!   lock fields (FieldMDP), and reserve room for the time-stamp that raises it to B-T and above
+//!   (added afterwards, without the key, by the server).
+//! - [`sign_document`]: the envelope's final certification, whose exact structure
+//!   `strip_pressjet_certification` recognises when an agreement is voided. Only its CMS comes
+//!   from `pressjet-pades`.
+//! - [`ApprovalChain`]: approvals into signature fields declared before the first signature.
+//!
+//! Every CMS is SignedData with signing-certificate-v2 and CMSAlgorithmProtection, built with the
+//! RustCrypto ASN.1 crates, and every signature is verified against its certificate before it is
+//! embedded.
 
 use std::time::{Duration, SystemTime};
 
-use lopdf::{Dictionary, IncrementalDocument, Object, ObjectId, StringFormat};
+use lopdf::{Dictionary, Object, ObjectId, StringFormat};
 use p12_keystore::{KeyStore, KeyStoreEntry, Pkcs12ImportPolicy};
-use rsa::pkcs8::{DecodePrivateKey, DecodePublicKey};
-use rsa::{Pkcs1v15Sign, PrivateKey, PublicKey};
+use pressjet_pades::algorithm::{
+    AlgorithmPolicy, DigestAlgorithm, SignatureAlgorithm, SignatureScheme,
+};
+use pressjet_pades::cms::{sign_attached, sign_detached};
+use pressjet_pades::key::PublicKey;
+use pressjet_pades::{
+    Appearance, DocMdpPermission, FieldLock, Level, SignatureOptions, SigningProvider, SoftwareKey,
+    VisibleSignature, prepare_signature,
+};
 use serde_json::Value;
-use sha2::{Digest, Sha256};
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
+use x509_cert::Certificate;
+use x509_cert::der::Decode;
 
 use crate::dates;
-use crate::der;
 use crate::{Limits, merge::load};
 
 pub(crate) const SUB_FILTER: &str = "ETSI.CAdES.detached";
-/// Bytes reserved for the CMS: a 4096-bit key with a three-certificate chain fits with room.
+/// Bytes reserved for the envelope's CMS: a 4096-bit key with a three-certificate chain fits.
 const RESERVED_BYTES: usize = 16_384;
 const MAXIMUM_TEXT_LENGTH: usize = 300;
 /// A byte range entry is written this wide, then overwritten with the real offset.
 const RANGE_PLACEHOLDER: i64 = 9_999_999_999;
-
-const OID_DATA: &str = "1.2.840.113549.1.7.1";
-const OID_SIGNED_DATA: &str = "1.2.840.113549.1.7.2";
-const OID_CONTENT_TYPE: &str = "1.2.840.113549.1.9.3";
-const OID_MESSAGE_DIGEST: &str = "1.2.840.113549.1.9.4";
-const OID_SIGNING_CERTIFICATE_V2: &str = "1.2.840.113549.1.9.16.2.47";
-const OID_SHA256: &str = "2.16.840.1.101.3.4.2.1";
-const OID_RSA_ENCRYPTION: &str = "1.2.840.113549.1.1.1";
 
 /// The signing key and the certificates that travel in the signature, all as DER.
 ///
 /// `key` is secret: a caller that holds an `Identity` should overwrite `key` (for example with
 /// `zeroize`) once it no longer signs. The type has no `Drop` because its fields are public.
 pub struct Identity {
-    /// The RSA private key as PKCS#8.
+    /// The private key as PKCS#8 (RSA, or ECDSA on P-256, P-384 or P-521).
     pub key: Vec<u8>,
     pub certificates: Vec<Vec<u8>>,
     /// The index of the certificate that belongs to the key.
@@ -55,52 +61,23 @@ pub struct Signer {
     pub contact: String,
 }
 
-/// The parts of an X.509 certificate the signature refers to.
-struct CertificateParts<'a> {
-    serial: &'a [u8],
-    issuer: &'a [u8],
-    public_key: &'a [u8],
-}
-
-fn certificate_parts(certificate: &[u8]) -> Option<CertificateParts<'_>> {
-    let (outer, _) = der::read(certificate)?;
-    let (body, _) = der::read(outer.content)?;
-    let (mut field, mut rest) = der::read(body.content)?;
-
-    // The version is optional and explicitly tagged.
-    if field.tag == der::CONTEXT_0 {
-        (field, rest) = der::read(rest)?;
-    }
-
-    let serial = field.content;
-    let (_signature_algorithm, rest) = der::read(rest)?;
-    let (issuer, rest) = der::read(rest)?;
-    let (_validity, rest) = der::read(rest)?;
-    let (_subject, rest) = der::read(rest)?;
-    let (public_key, _) = der::read(rest)?;
-
-    Some(CertificateParts { serial, issuer: issuer.whole, public_key: public_key.whole })
-}
-
 impl Identity {
-    /// Reads the key and its certificate; the rest of the chain travels in the signature.
+    /// Reads the key and its certificate; the rest of the chain travels in the signature. Keys
+    /// the default algorithm policy refuses, such as RSA below 2048 bits, are refused here.
     pub fn from_pkcs12(archive: &[u8], passphrase: &str) -> Result<Identity, String> {
         let store = KeyStore::from_pkcs12(archive, passphrase, Pkcs12ImportPolicy::Relaxed)
             .map_err(|_| "The signing certificate could not be read.")?;
         let mut key = None;
         let mut certificates: Vec<Vec<u8>> = Vec::new();
-
         let add = |certificate: &[u8], certificates: &mut Vec<Vec<u8>>| {
             if !certificates.iter().any(|known| known == certificate) {
                 certificates.push(certificate.to_vec());
             }
         };
-
         for (_, entry) in store.entries() {
             match entry {
                 KeyStoreEntry::PrivateKeyChain(chain) => {
                     key.get_or_insert_with(|| chain.key().as_der().to_vec());
-
                     for certificate in chain.certs() {
                         add(certificate.as_der(), &mut certificates);
                     }
@@ -111,22 +88,43 @@ impl Identity {
                 KeyStoreEntry::Secret(_) => {}
             }
         }
-
-        let key = key.ok_or("The signing certificate needs an RSA private key.")?;
-        let private_key = PrivateKey::from_pkcs8_der(&key)
-            .map_err(|_| "The signing certificate needs an RSA private key.")?;
-        let public_key = private_key.to_public_key();
-
-        let signer = certificates
-            .iter()
-            .position(|certificate| {
-                certificate_parts(certificate)
-                    .and_then(|parts| PublicKey::from_public_key_der(parts.public_key).ok())
-                    .is_some_and(|candidate| candidate == public_key)
+        let key = key.ok_or("The signing certificate needs an RSA or EC private key.")?;
+        let mut identity = Identity { key, certificates, signer: 0 };
+        identity.signer = (0..identity.certificates.len())
+            .find(|index| {
+                identity.signer = *index;
+                identity.provider().is_ok()
             })
             .ok_or("No certificate in the file matches its private key.")?;
+        let provider = identity.provider()?;
+        let kind = PublicKey::from_spki(
+            provider.certificate().tbs_certificate().subject_public_key_info(),
+        )
+        .map_err(|error| error.to_string())?
+        .kind();
+        AlgorithmPolicy::default()
+            .check(provider.algorithm(), kind)
+            .map_err(|error| format!("The signing certificate is refused: {error}"))?;
+        Ok(identity)
+    }
 
-        Ok(Identity { key, certificates, signer })
+    /// A signing provider over this identity.
+    pub fn provider(&self) -> Result<SoftwareKey, String> {
+        let unreadable = || "The signing certificate could not be read.".to_string();
+        let certificates = self
+            .certificates
+            .iter()
+            .map(|der| Certificate::from_der(der).map_err(|_| unreadable()))
+            .collect::<Result<Vec<_>, _>>()?;
+        let certificate = certificates.get(self.signer).cloned().ok_or_else(unreadable)?;
+        let chain = certificates
+            .into_iter()
+            .enumerate()
+            .filter(|(index, _)| *index != self.signer)
+            .map(|(_, certificate)| certificate)
+            .collect();
+        SoftwareKey::from_pkcs8(&self.key, certificate, chain)
+            .map_err(|_| "No certificate in the file matches its private key.".to_string())
     }
 }
 
@@ -137,7 +135,18 @@ pub struct SignatureDetails {
     certify: bool,
 }
 
-/// Certification is an opt-in policy of the same signing operation.
+fn text(fields: &serde_json::Map<String, Value>, name: &str) -> Result<String, String> {
+    fields
+        .get(name)
+        .and_then(Value::as_str)
+        .filter(|text| {
+            !text.trim().is_empty() && text.encode_utf16().count() <= MAXIMUM_TEXT_LENGTH
+        })
+        .map(str::to_owned)
+        .ok_or_else(|| "Invalid signature details".to_string())
+}
+
+/// The envelope's certification details: a name, a reason, a time and `certify`.
 pub fn read_signature_details(value: Option<&Value>) -> Result<SignatureDetails, String> {
     let invalid = || "Invalid signature details".to_string();
     let fields = value
@@ -152,27 +161,179 @@ pub fn read_signature_details(value: Option<&Value>) -> Result<SignatureDetails,
         None => false,
         Some(value) => value.as_bool().ok_or_else(invalid)?,
     };
-
-    let text = |name: &str| {
-        fields
-            .get(name)
-            .and_then(Value::as_str)
-            .filter(|text| {
-                !text.trim().is_empty() && text.encode_utf16().count() <= MAXIMUM_TEXT_LENGTH
-            })
-            .map(str::to_owned)
-            .ok_or_else(invalid)
-    };
-
     Ok(SignatureDetails {
         certify,
-        name: text("name")?,
-        reason: text("reason")?,
+        name: text(fields, "name")?,
+        reason: text(fields, "reason")?,
         signing_time: fields
             .get("signingTime")
             .and_then(Value::as_str)
             .and_then(dates::parse)
             .ok_or_else(invalid)?,
+    })
+}
+
+/// What `/v1/sign` was asked for, beyond the descriptive details.
+pub struct SignRequest {
+    pub options: SignatureOptions,
+    /// The PAdES level the caller wants. The engine signs at B-B with room for a time-stamp;
+    /// the server, which may reach the time-stamp authority, raises it.
+    pub level: Level,
+    pub digest: Option<DigestAlgorithm>,
+    pub rsa_pss: bool,
+}
+
+const SIGN_KEYS: [&str; 11] = [
+    "name",
+    "reason",
+    "signingTime",
+    "certify",
+    "level",
+    "field",
+    "visible",
+    "lock",
+    "digest",
+    "rsaPadding",
+    "location",
+];
+
+fn read_visible(
+    visible: &Value,
+    fields: &serde_json::Map<String, Value>,
+    signing_time: OffsetDateTime,
+) -> Result<VisibleSignature, String> {
+    let invalid = |what: &str| format!("Invalid signature details: {what}");
+    let visible = visible.as_object().ok_or_else(|| invalid("visible"))?;
+    if let Some(unknown) =
+        visible.keys().find(|key| !matches!(key.as_str(), "page" | "rect" | "lines"))
+    {
+        return Err(invalid(&format!("unknown field visible.{unknown}")));
+    }
+    let page = visible
+        .get("page")
+        .and_then(Value::as_u64)
+        .filter(|page| *page >= 1)
+        .ok_or_else(|| invalid("visible.page"))?;
+    let rect: Vec<f64> = visible
+        .get("rect")
+        .and_then(Value::as_array)
+        .map(|items| items.iter().filter_map(Value::as_f64).collect())
+        .filter(|items: &Vec<f64>| items.len() == 4)
+        .ok_or_else(|| invalid("visible.rect must be [left, bottom, right, top]"))?;
+    let lines = match visible.get("lines") {
+        None => vec![
+            format!("Digitally signed by {}", text(fields, "name")?),
+            format!("Date: {}", signing_time.format(&Rfc3339).unwrap_or_default()),
+        ],
+        Some(lines) => lines
+            .as_array()
+            .filter(|lines| lines.len() <= 12)
+            .and_then(|lines| {
+                lines
+                    .iter()
+                    .map(|line| line.as_str().map(str::to_owned))
+                    .collect::<Option<Vec<_>>>()
+            })
+            .filter(|lines| lines.iter().all(|line| line.chars().count() <= 200))
+            .ok_or_else(|| invalid("visible.lines"))?,
+    };
+    Ok(VisibleSignature {
+        page: usize::try_from(page).unwrap_or(usize::MAX),
+        rect: [rect[0], rect[1], rect[2], rect[3]],
+        appearance: Appearance::Text(lines),
+    })
+}
+
+fn read_lock(lock: &Value) -> Result<FieldLock, String> {
+    let invalid = |what: &str| format!("Invalid signature details: {what}");
+    let action =
+        lock.get("action").and_then(Value::as_str).ok_or_else(|| invalid("lock.action"))?;
+    let names = || -> Result<Vec<String>, String> {
+        lock.get("fields")
+            .and_then(Value::as_array)
+            .filter(|names| names.len() <= 256)
+            .and_then(|names| names.iter().map(|name| name.as_str().map(str::to_owned)).collect())
+            .ok_or_else(|| invalid("lock.fields"))
+    };
+    match action {
+        "all" => Ok(FieldLock::All),
+        "include" => Ok(FieldLock::Include(names()?)),
+        "exclude" => Ok(FieldLock::Exclude(names()?)),
+        _ => Err(invalid("lock.action must be all, include or exclude")),
+    }
+}
+
+/// Reads the `signature` object of a `/v1/sign` request.
+pub fn read_sign_request(value: Option<&Value>) -> Result<SignRequest, String> {
+    let invalid = |what: &str| format!("Invalid signature details: {what}");
+    let fields = value.and_then(Value::as_object).ok_or_else(|| invalid("expected an object"))?;
+    if let Some(unknown) = fields.keys().find(|key| !SIGN_KEYS.contains(&key.as_str())) {
+        return Err(invalid(&format!("unknown field {unknown}")));
+    }
+    let signing_time = fields
+        .get("signingTime")
+        .and_then(Value::as_str)
+        .and_then(dates::parse)
+        .ok_or_else(|| invalid("signingTime"))?;
+    let certify = match fields.get("certify") {
+        None | Some(Value::Bool(false)) => None,
+        Some(Value::Bool(true)) => Some(DocMdpPermission::NoChanges),
+        Some(value) => Some(
+            value
+                .as_i64()
+                .and_then(DocMdpPermission::from_level)
+                .ok_or_else(|| invalid("certify must be true, 1, 2 or 3"))?,
+        ),
+    };
+    let level = match fields.get("level") {
+        None => Level::BB,
+        Some(value) => value
+            .as_str()
+            .and_then(Level::parse)
+            .ok_or_else(|| invalid("level must be B-B, B-T, B-LT or B-LTA"))?,
+    };
+    let visible = fields
+        .get("visible")
+        .map(|visible| read_visible(visible, fields, signing_time))
+        .transpose()?;
+    let lock = fields.get("lock").map(read_lock).transpose()?;
+    let digest = match fields.get("digest") {
+        None => None,
+        Some(value) => Some(match value.as_str() {
+            Some("SHA-256") => DigestAlgorithm::Sha256,
+            Some("SHA-384") => DigestAlgorithm::Sha384,
+            Some("SHA-512") => DigestAlgorithm::Sha512,
+            _ => return Err(invalid("digest must be SHA-256, SHA-384 or SHA-512")),
+        }),
+    };
+    let rsa_pss = match fields.get("rsaPadding") {
+        None => false,
+        Some(value) => match value.as_str() {
+            Some("pkcs1") => false,
+            Some("pss") => true,
+            _ => return Err(invalid("rsaPadding must be pkcs1 or pss")),
+        },
+    };
+    let field = fields
+        .get("field")
+        .map(|name| name.as_str().map(str::to_owned).ok_or_else(|| invalid("field")))
+        .transpose()?;
+    let location = fields.get("location").map(|_| text(fields, "location")).transpose()?;
+    Ok(SignRequest {
+        options: SignatureOptions {
+            field,
+            name: Some(text(fields, "name")?),
+            reason: Some(text(fields, "reason")?),
+            location,
+            contact_info: None,
+            signing_time: Some(SystemTime::from(signing_time)),
+            visible,
+            certify,
+            lock,
+        },
+        level,
+        digest,
+        rsa_pss,
     })
 }
 
@@ -185,10 +346,8 @@ pub fn stamp_signing_time(
 ) -> Result<(), String> {
     let fields = signature.as_object_mut().ok_or("Invalid signature details")?;
     let now = OffsetDateTime::from(now);
-
     if let Some(given) = fields.get("signingTime") {
         let given = given.as_str().and_then(dates::parse).ok_or("Invalid signature details")?;
-
         if (given - now).unsigned_abs() > tolerance {
             return Err(format!(
                 "signingTime must be within {} seconds of the server's clock; omit it to sign \
@@ -197,17 +356,79 @@ pub fn stamp_signing_time(
             ));
         }
     }
-
     let stamp = now.format(&Rfc3339).map_err(|_| "The signing time could not be written")?;
-
     fields.insert("signingTime".into(), Value::String(stamp));
-
     Ok(())
 }
 
-/// Signs a PDF using the same signature details as a v1 sign request.
+fn provider_for(
+    signer: &Signer,
+    digest: Option<DigestAlgorithm>,
+    rsa_pss: bool,
+) -> Result<SoftwareKey, String> {
+    let key = signer.identity.provider()?;
+    let current = key.algorithm();
+    if digest.is_none() && !rsa_pss {
+        return Ok(key);
+    }
+    let scheme = match (current.scheme, rsa_pss) {
+        (SignatureScheme::Ecdsa, true) => return Err("rsaPadding applies to RSA keys only".into()),
+        (SignatureScheme::Ecdsa, false) => SignatureScheme::Ecdsa,
+        (_, true) => SignatureScheme::RsaPss,
+        (scheme, false) => scheme,
+    };
+    key.with_algorithm(SignatureAlgorithm::new(scheme, digest.unwrap_or(current.digest)))
+        .map_err(|error| error.to_string())
+}
+
+/// Signs a PDF for `/v1/sign`. The result is a B-B signature in an incremental revision; for
+/// B-T and above it has room for the signature time-stamp the caller adds with
+/// `pressjet_pades::extend`.
 pub fn sign_pdf(bytes: &[u8], details: Option<&Value>, signer: &Signer) -> Result<Vec<u8>, String> {
-    sign_document(bytes, &read_signature_details(details)?, signer)
+    let request = read_sign_request(details)?;
+    let document = load(bytes)?;
+    let mut options = request.options;
+    if options.location.is_none() && !signer.location.is_empty() {
+        options.location = Some(signer.location.clone());
+    }
+    if !signer.contact.is_empty() {
+        options.contact_info = Some(signer.contact.clone());
+    }
+    // A damaged but unsigned file is rewritten first, so the revision is appended to a file every
+    // reader parses the same way. A signed file is never rewritten.
+    let normalized;
+    let input = if document.xref_recovery.is_some()
+        && !crate::pdf_signature::protected_by_signature(&document)
+    {
+        let mut document = document;
+        let mut rewritten = Vec::with_capacity(bytes.len());
+        document
+            .save_to(&mut rewritten)
+            .map_err(|_| "The PDF could not be prepared for signing")?;
+        normalized = rewritten;
+        &normalized
+    } else {
+        bytes
+    };
+    let provider = provider_for(signer, request.digest, request.rsa_pss)?;
+    let tokens = usize::from(request.level >= Level::BT);
+    pressjet_pades::sign::sign_reserving(
+        input,
+        &options,
+        &provider,
+        tokens,
+        &AlgorithmPolicy::default(),
+    )
+    .map_err(|error| error.to_string())
+}
+
+/// The level a `/v1/sign` request asks for, for the server to finish after the worker signed.
+pub fn requested_level(details: Option<&Value>) -> Level {
+    details
+        .and_then(|details| details.get("level"))
+        .and_then(Value::as_str)
+        .and_then(Level::parse)
+        .unwrap_or(Level::BB)
 }
 
 /// A PDF text string: plain when ASCII, UTF-16 with a byte order mark otherwise.
@@ -215,13 +436,10 @@ fn text_string(text: &str) -> Object {
     if text.is_ascii() {
         return Object::String(text.as_bytes().to_vec(), StringFormat::Literal);
     }
-
     let mut bytes = vec![0xfe, 0xff];
-
     for unit in text.encode_utf16() {
         bytes.extend_from_slice(&unit.to_be_bytes());
     }
-
     Object::String(bytes, StringFormat::Hexadecimal)
 }
 
@@ -268,7 +486,6 @@ fn add_placeholder(
         document.get_dictionary_mut(catalog_id).map_err(|_| broken())?.set("Perms", permissions);
     }
     let mut widget = Dictionary::new();
-
     widget.set("Type", name("Annot"));
     widget.set("Subtype", name("Widget"));
     widget.set("FT", name("Sig"));
@@ -277,7 +494,6 @@ fn add_placeholder(
     widget.set("T", text_string("Signature1"));
     widget.set("F", 4);
     widget.set("P", first_page);
-
     let widget_id = document.add_object(widget);
 
     // The page's annotations and the form's fields may be written inline or as separate objects.
@@ -285,7 +501,6 @@ fn add_placeholder(
         |document: &mut lopdf::Document, owner: ObjectId, key: &[u8]| -> Result<(), String> {
             let existing =
                 document.get_dictionary(owner).map_err(|_| broken())?.get(key).ok().cloned();
-
             let mut items = match existing {
                 Some(Object::Reference(id)) => document
                     .get_object(id)
@@ -296,35 +511,27 @@ fn add_placeholder(
                 Some(Object::Array(items)) => items,
                 _ => Vec::new(),
             };
-
             items.push(Object::Reference(widget_id));
             document.get_dictionary_mut(owner).map_err(|_| broken())?.set(key, items);
-
             Ok(())
         };
-
     append(document, first_page, b"Annots")?;
-
     let form =
         document.get_dictionary(catalog_id).map_err(|_| broken())?.get(b"AcroForm").ok().cloned();
-
     let form_id = match form {
         Some(Object::Reference(id)) => id,
         Some(Object::Dictionary(form)) => document.add_object(form),
         _ => document.add_object(Dictionary::new()),
     };
-
     document.get_dictionary_mut(catalog_id).map_err(|_| broken())?.set("AcroForm", form_id);
     append(document, form_id, b"Fields")?;
     document.get_dictionary_mut(form_id).map_err(|_| broken())?.set("SigFlags", 3);
-
     Ok(())
 }
 
 fn signature_placeholder(details: &SignatureDetails, signing: &Signer) -> Dictionary {
     let range = Object::Integer(RANGE_PLACEHOLDER);
     let mut signature = Dictionary::new();
-
     signature.set("Type", name("Sig"));
     signature.set("Filter", name("Adobe.PPKLite"));
     signature.set("SubFilter", name(SUB_FILTER));
@@ -338,7 +545,6 @@ fn signature_placeholder(details: &SignatureDetails, signing: &Signer) -> Dictio
     signature.set("ContactInfo", text_string(&signing.contact));
     signature.set("Name", text_string(&details.name));
     signature.set("Location", text_string(&signing.location));
-
     if details.certify {
         let mut parameters = Dictionary::new();
         parameters.set("Type", name("TransformParams"));
@@ -361,84 +567,11 @@ fn find(haystack: &[u8], needle: &[u8], from: usize) -> Option<usize> {
         .map(|position| position + from)
 }
 
-fn algorithm(identifier: &str) -> Vec<u8> {
-    der::sequence(&[&der::oid(identifier), &der::item(der::NULL, &[])])
-}
-
-fn attribute(kind: &str, value: &[u8]) -> Vec<u8> {
-    der::sequence(&[&der::oid(kind), &der::item(der::SET, value)])
-}
-
-/// DER orders the members of a SET OF by their complete encodings.
-fn certificate_set(certificates: &[Vec<u8>]) -> Vec<u8> {
-    let mut members: Vec<_> = certificates.iter().map(Vec::as_slice).collect();
-    members.sort_unstable();
-    der::item(der::CONTEXT_0, &members.concat())
-}
-
-/// CMS SignedData over a hash, with attached content for the agreement evidence.
-fn cms_signature(
-    content_digest: &[u8],
-    identity: &Identity,
-    content: Option<&[u8]>,
-) -> Result<Vec<u8>, String> {
-    let failed = || "The document could not be signed".to_string();
-    let certificate = identity.certificates.get(identity.signer).ok_or_else(failed)?;
-    let parts = certificate_parts(certificate).ok_or_else(failed)?;
-    let certificate_digest = Sha256::digest(certificate);
-    let certificate_hash = der::item(der::OCTET_STRING, &certificate_digest);
-
-    let mut attributes = [
-        attribute(OID_CONTENT_TYPE, &der::oid(OID_DATA)),
-        attribute(OID_MESSAGE_DIGEST, &der::item(der::OCTET_STRING, content_digest)),
-        attribute(
-            OID_SIGNING_CERTIFICATE_V2,
-            &der::sequence(&[&der::sequence(&[&der::sequence(&[&certificate_hash])])]),
-        ),
-    ];
-
-    // DER orders the members of a SET by their encoding.
-    attributes.sort();
-
-    let attributes = attributes.concat();
-
-    // The signature covers the attributes encoded as a SET, not as the [0] they are stored under.
-    let signed_digest = Sha256::digest(der::item(der::SET, &attributes));
-    let key = PrivateKey::from_pkcs8_der(&identity.key).map_err(|_| failed())?;
-    let signature =
-        key.sign(Pkcs1v15Sign::new::<Sha256>(), &signed_digest).map_err(|_| failed())?;
-    let version = der::item(der::INTEGER, &[1]);
-
-    let signer_info = der::sequence(&[
-        &version,
-        &der::sequence(&[parts.issuer, &der::item(der::INTEGER, parts.serial)]),
-        &algorithm(OID_SHA256),
-        &der::item(der::CONTEXT_0, &attributes),
-        &algorithm(OID_RSA_ENCRYPTION),
-        &der::item(der::OCTET_STRING, &signature),
-    ]);
-
-    let data = der::oid(OID_DATA);
-    let encapsulated = match content {
-        Some(bytes) => der::sequence(&[
-            &data,
-            &der::item(der::CONTEXT_0, &der::item(der::OCTET_STRING, bytes)),
-        ]),
-        None => der::sequence(&[&data]),
-    };
-    let signed_data = der::sequence(&[
-        &version,
-        &der::item(der::SET, &algorithm(OID_SHA256)),
-        &encapsulated,
-        &certificate_set(&identity.certificates),
-        &der::item(der::SET, &signer_info),
-    ]);
-
-    Ok(der::sequence(&[&der::oid(OID_SIGNED_DATA), &der::item(der::CONTEXT_0, &signed_data)]))
-}
-
+/// Signs `bytes` as an attached CMS, as the agreement evidence uses.
 pub(crate) fn sign_evidence(bytes: &[u8], signer: &Signer) -> Result<Vec<u8>, String> {
-    cms_signature(&Sha256::digest(bytes), &signer.identity, Some(bytes))
+    let provider = signer.identity.provider()?;
+    sign_attached(bytes, &provider, &AlgorithmPolicy::default())
+        .map_err(|_| "The evidence could not be signed".into())
 }
 
 /// The serialized placeholders must identify exactly one location in the document.
@@ -447,75 +580,52 @@ fn unique_offset(bytes: &[u8], marker: &[u8]) -> Option<usize> {
     find(bytes, marker, start + 1).is_none().then_some(start)
 }
 
-/// Adds the signature dictionary, then signs the bytes around its placeholder.
+/// The envelope's certification: a single-revision PDF with one invisible certification
+/// signature, in the shape `strip_pressjet_certification` removes.
 pub fn sign_document(
     pdf: &[u8],
     details: &SignatureDetails,
     signing: &Signer,
 ) -> Result<Vec<u8>, String> {
-    sign_loaded(load(pdf)?, pdf.len(), details, signing)
-}
-
-pub(crate) fn sign_loaded(
-    mut document: lopdf::Document,
-    input_size: usize,
-    details: &SignatureDetails,
-    signing: &Signer,
-) -> Result<Vec<u8>, String> {
     let failed = || "The document could not be signed".to_string();
+    let mut document = load(pdf)?;
     add_placeholder(&mut document, details, signing)?;
-
-    let mut bytes = Vec::with_capacity(input_size + RESERVED_BYTES * 2 + 4096);
-
+    let mut bytes = Vec::with_capacity(pdf.len() + RESERVED_BYTES * 2 + 4096);
     document.save_to(&mut bytes).map_err(|_| failed())?;
-    seal_revision(&mut bytes, 0, signing)?;
-    Ok(bytes)
-}
 
-fn seal_revision(bytes: &mut [u8], start: usize, signing: &Signer) -> Result<(), String> {
-    let failed = || "The document could not be signed".to_string();
-    // Only this revision's serialized placeholders can match.
     let mut placeholder = vec![b'0'; RESERVED_BYTES * 2 + 2];
-
     placeholder[0] = b'<';
     placeholder[RESERVED_BYTES * 2 + 1] = b'>';
-
-    let contents_start = start + unique_offset(&bytes[start..], &placeholder).ok_or_else(failed)?;
+    let contents_start = unique_offset(&bytes, &placeholder).ok_or_else(failed)?;
     let contents_end = contents_start + placeholder.len();
     let range_marker = format!("{RANGE_PLACEHOLDER} {RANGE_PLACEHOLDER} {RANGE_PLACEHOLDER}");
-    let range_start =
-        start + unique_offset(&bytes[start..], range_marker.as_bytes()).ok_or_else(failed)?;
+    let range_start = unique_offset(&bytes, range_marker.as_bytes()).ok_or_else(failed)?;
     let range = format!("{} {} {}", contents_start, contents_end, bytes.len() - contents_end);
-
     if range.len() > range_marker.len() {
         return Err(failed());
     }
-
-    // The real offsets take the place of the placeholder numbers, padded to the same width.
     let padded = format!("{range:<width$}", width = range_marker.len());
-
     bytes[range_start..range_start + range_marker.len()].copy_from_slice(padded.as_bytes());
 
-    let digest = Sha256::new()
-        .chain_update(&bytes[..contents_start])
-        .chain_update(&bytes[contents_end..])
-        .finalize();
-    let signature = cms_signature(&digest, &signing.identity, None)?;
-
+    let provider = signing.identity.provider()?;
+    let digest = {
+        let mut hasher = provider.algorithm().digest.hasher();
+        hasher.update(&bytes[..contents_start]);
+        hasher.update(&bytes[contents_end..]);
+        hasher.finish()
+    };
+    let signature =
+        sign_detached(&digest, &provider, &AlgorithmPolicy::default()).map_err(|_| failed())?;
     if signature.len() > RESERVED_BYTES {
         return Err("The signature does not fit its reserved space".into());
     }
-
     const HEX: &[u8; 16] = b"0123456789abcdef";
-
     for (index, byte) in signature.iter().enumerate() {
         let position = contents_start + 1 + index * 2;
-
         bytes[position] = HEX[usize::from(byte >> 4)];
         bytes[position + 1] = HEX[usize::from(byte & 0x0f)];
     }
-
-    Ok(())
+    Ok(bytes)
 }
 
 /// In-memory sequence of approvals over fields declared before the first signature.
@@ -567,40 +677,38 @@ impl ApprovalChain {
             return Err("Sequential approvals do not certify the document".into());
         }
         let document = load(&self.bytes)?;
-        let (form, field, mut widget) = approval_widget(&document, field)?;
-        let update_form = if self.count == 0 {
-            let mut updated =
-                document.get_dictionary(form).map_err(|_| "Invalid approval form")?.clone();
-            let flags = updated.get(b"SigFlags").and_then(Object::as_i64).unwrap_or(0);
-            updated.set("SigFlags", flags | 3);
-            Some(updated)
-        } else {
-            None
+        approval_widget(&document, field)?;
+        let options = SignatureOptions {
+            field: Some(field.to_owned()),
+            name: Some(details.name),
+            reason: Some(details.reason),
+            location: Some(signer.location.clone()).filter(|location| !location.is_empty()),
+            contact_info: Some(signer.contact.clone()).filter(|contact| !contact.is_empty()),
+            signing_time: Some(SystemTime::from(details.signing_time)),
+            ..Default::default()
         };
-        let start = self.bytes.len();
-        let mut incremental = IncrementalDocument::create_from(self.bytes.clone(), document);
-        let signature =
-            incremental.new_document.add_object(signature_placeholder(&details, signer));
-        widget.set("V", signature);
-        incremental.new_document.set_object(field, widget);
-        if let Some(updated) = update_form {
-            incremental.new_document.set_object(form, updated);
-        }
-        let mut next = Vec::with_capacity(start + RESERVED_BYTES * 2 + 4096);
-        incremental.save_to(&mut next).map_err(|_| "Could not write the approval revision")?;
+        let provider = signer.identity.provider()?;
+        let policy = AlgorithmPolicy::default();
+        let reserve = pressjet_pades::sign::estimate(&provider, 0, &policy)
+            .map_err(|error| error.to_string())?;
+        let prepared =
+            prepare_signature(&self.bytes, &options, reserve).map_err(|error| error.to_string())?;
+        let digest = prepared.digest(provider.algorithm().digest);
+        let cms = sign_detached(&digest, &provider, &policy).map_err(|error| error.to_string())?;
+        let next = prepared.embed(&cms).map_err(|error| error.to_string())?;
         if next.len() > self.limits.maximum_response_bytes.min(32 * 1024 * 1024) {
             return Err("Approval PDF byte budget exceeded".into());
         }
         if !next.starts_with(&self.bytes) {
             return Err("Could not preserve previous PDF revisions".into());
         }
-        seal_revision(&mut next, start, signer)?;
         self.bytes = next;
         self.count += 1;
         Ok(())
     }
 }
 
+/// The approval field must be a unique, unlocked, empty signature widget on its page.
 fn approval_widget(
     document: &lopdf::Document,
     name: &str,
@@ -655,17 +763,12 @@ fn approval_widget(
 
 #[cfg(test)]
 mod tests {
-    use p12_keystore::{
-        Certificate, KeyStore, KeyStoreEntry, LocalKeyId, PrivateKey as StoredKey, PrivateKeyChain,
-    };
-    use rsa::pkcs8::{EncodePrivateKey, EncodePublicKey};
-    use rsa::{Pkcs1v15Sign, PrivateKey};
+    use pressjet_pades::testkit::{KeySpec, Profile, TestPki};
+    use pressjet_pades::{Indication, TrustStore, ValidationPolicy, validate};
     use serde_json::json;
-    use sha2::{Digest, Sha256};
+    use x509_cert::der::Encode;
 
-    use super::Signer;
-    use super::{Identity, RESERVED_BYTES, find, read_signature_details, sign_document};
-    use crate::der;
+    use super::{Identity, Signer, read_signature_details, sign_document, sign_pdf};
     use crate::flow::draw_flow;
     use crate::limits::Limits;
 
@@ -675,166 +778,143 @@ mod tests {
         maximum_nodes: 1_000,
         maximum_response_bytes: 1 << 24,
     };
-    const PASSPHRASE: &str = "test-passphrase";
 
-    /// A throwaway key with a self-signed certificate, packed as PKCS#12.
-    fn archive() -> (PrivateKey, Vec<u8>) {
-        let key = PrivateKey::new(&mut getrandom::SysRng, 2048).expect("a key");
-        let name = der::sequence(&[&der::item(
-            der::SET,
-            &der::sequence(&[&der::oid("2.5.4.3"), &der::item(0x0c, b"Pressjet Test Signer")]),
-        )]);
-        let algorithm =
-            der::sequence(&[&der::oid("1.2.840.113549.1.1.11"), &der::item(der::NULL, &[])]);
-        let validity = der::sequence(&[
-            &der::item(0x17, b"250101000000Z"),
-            &der::item(0x17, b"450101000000Z"),
-        ]);
-        let public_key = key.to_public_key().to_public_key_der().expect("a public key");
-
-        let body = der::sequence(&[
-            &der::item(der::CONTEXT_0, &der::item(der::INTEGER, &[2])),
-            &der::item(der::INTEGER, &[0x01, 0x23, 0x45]),
-            &algorithm,
-            &name,
-            &validity,
-            &name,
-            public_key.as_bytes(),
-        ]);
-
-        let signature =
-            key.sign(Pkcs1v15Sign::new::<Sha256>(), &Sha256::digest(&body)).expect("a signature");
-        let certificate = der::sequence(&[
-            &body,
-            &algorithm,
-            &der::item(0x03, &[&[0u8][..], &signature].concat()),
-        ]);
-        let stored_key = StoredKey::from_der(key.to_pkcs8_der().expect("a private key").as_bytes())
-            .expect("a stored key");
-        let chain = PrivateKeyChain::new(
-            LocalKeyId(vec![1]),
-            stored_key,
-            [Certificate::from_der(&certificate).expect("a certificate")],
-        );
-        let mut store = KeyStore::new();
-
-        store.add_entry("signer", KeyStoreEntry::PrivateKeyChain(chain));
-
-        (key, store.writer(PASSPHRASE).write().expect("an archive"))
+    fn signer(pki: &TestPki, key: KeySpec) -> Signer {
+        let issued = pki.issue_signer(&Profile::signer("Engine Signer", key, pki.now));
+        let mut certificates = vec![issued.certificate.to_der().unwrap()];
+        certificates.extend(pki.chain().iter().map(|certificate| certificate.to_der().unwrap()));
+        Signer {
+            identity: Identity { key: issued.key.pkcs8(), certificates, signer: 0 },
+            location: "Houston, TX".into(),
+            contact: "qa@example.invalid".into(),
+        }
     }
 
     fn document() -> Vec<u8> {
         let flow = json!({ "page": { "width": 200, "height": 300, "margin": 20 }, "defaults": { "size": 12, "gap": 18 }, "commands": [{ "type": "text", "text": "Signed" }] });
-
         draw_flow(Some(&flow), None, &LIMITS).expect("a drawn PDF")
     }
 
-    fn numbers_after(bytes: &[u8], marker: &[u8]) -> Vec<usize> {
-        let start = find(bytes, marker, 0).expect("the marker") + marker.len();
-        let end = find(bytes, b"]", start).expect("the end of the array");
-
-        String::from_utf8_lossy(&bytes[start..end])
-            .split_whitespace()
-            .filter_map(|number| number.parse().ok())
-            .collect()
-    }
-
-    /// The items of a DER sequence or set.
-    fn items(mut content: &[u8]) -> Vec<der::Item<'_>> {
-        let mut found = Vec::new();
-
-        while let Some((item, rest)) = der::read(content) {
-            found.push(item);
-            content = rest;
-        }
-
-        found
+    fn policy(pki: &TestPki) -> ValidationPolicy {
+        ValidationPolicy::new(TrustStore::new(vec![pki.root.certificate.clone()]))
     }
 
     #[test]
-    fn signs_every_byte_outside_the_placeholder_with_a_verifiable_signature() {
-        let (key, archive) = archive();
-        let identity = Identity::from_pkcs12(&archive, PASSPHRASE).expect("an identity");
-
-        assert!(Identity::from_pkcs12(&archive, "wrong").is_err());
-        assert!(Identity::from_pkcs12(b"not an archive", PASSPHRASE).is_err());
-
-        let signing = Signer {
-            identity,
-            location: "Houston, TX".into(),
-            contact: "qa@example.invalid".into(),
-        };
-        let details = read_signature_details(Some(&json!({ "name": "José García", "reason": "Delivery confirmed", "signingTime": "2026-11-03T12:00:00.000Z" }))).expect("details");
-        let signed = sign_document(&document(), &details, &signing).expect("a signed PDF");
-        assert_eq!(
-            sign_document(&signed, &details, &signing).unwrap_err(),
-            "Signing would invalidate an existing signature"
-        );
+    fn sign_pdf_adds_independent_signatures_in_incremental_revisions() {
+        let pki = TestPki::new();
+        let first = signer(&pki, KeySpec::Rsa(2048));
+        let second = signer(&pki, KeySpec::P256);
+        let details = json!({ "name": "José García", "reason": "Delivery confirmed", "signingTime": "2026-11-03T12:00:00.000Z" });
         let unsigned = document();
-        for inputs in [
-            &[signed.clone()][..],
-            &[signed.clone(), unsigned.clone()],
-            &[unsigned, signed.clone()],
-        ] {
+        let once = sign_pdf(&unsigned, Some(&details), &first).unwrap();
+        assert!(once.starts_with(&unsigned));
+        let countersign = json!({ "name": "Ana", "reason": "Countersigned", "signingTime": "2026-11-03T12:05:00Z", "digest": "SHA-384" });
+        let twice = sign_pdf(&once, Some(&countersign), &second).unwrap();
+        assert!(twice.starts_with(&once));
+        let report = validate(&twice, &policy(&pki), Some(&pki)).unwrap();
+        assert_eq!(report.signatures.len(), 2);
+        assert!(
+            report.signatures.iter().all(|signature| signature.indication == Indication::Passed),
+            "{report:#?}"
+        );
+        assert_eq!(report.signatures[1].algorithm.as_deref(), Some("ECDSA with SHA-384"));
+        let limits = crate::Limits { maximum_pages: 8, ..crate::Limits::default() };
+        for inputs in [&[twice.clone()][..], &[twice.clone(), unsigned.clone()]] {
             assert_eq!(
-                crate::merge::merge_documents(
-                    inputs,
-                    &crate::Limits { maximum_pages: 8, ..crate::Limits::default() }
-                )
-                .unwrap_err(),
+                crate::merge::merge_documents(inputs, &limits).unwrap_err(),
                 "Merging requires unsigned PDFs"
             );
         }
-        let range = numbers_after(&signed, b"/ByteRange[");
+    }
 
-        assert_eq!(range.len(), 4);
-        assert_eq!((range[0], range[2] + range[3]), (0, signed.len()));
-        assert_eq!(range[2] - range[1], RESERVED_BYTES * 2 + 2);
-        assert_eq!((signed[range[1]], signed[range[2] - 1]), (b'<', b'>'));
-        assert!(find(&signed, b"/SubFilter/ETSI.CAdES.detached", 0).is_some());
-        assert!(find(&signed, b"D:20261103120000Z", 0).is_some());
-        assert!(lopdf::Document::load_mem(&signed).is_ok());
+    #[test]
+    fn sign_pdf_reads_levels_certification_visibility_locks_and_padding() {
+        let pki = TestPki::new();
+        let rsa = signer(&pki, KeySpec::Rsa(2048));
+        let request = json!({
+            "name": "Ada", "reason": "Approval", "signingTime": "2026-11-03T12:00:00Z",
+            "level": "B-T", "certify": 2, "rsaPadding": "pss", "digest": "SHA-512",
+            "visible": { "page": 1, "rect": [20, 20, 180, 60] },
+            "lock": { "action": "include", "fields": ["Total"] }
+        });
+        let signed = sign_pdf(&document(), Some(&request), &rsa).unwrap();
+        assert_eq!(super::requested_level(Some(&request)), pressjet_pades::Level::BT);
+        let stamped = pressjet_pades::extend(
+            &signed,
+            pressjet_pades::Level::BT,
+            pressjet_pades::Services { timestamps: Some(&pki), revocation: None, trust: None },
+            &pressjet_pades::AlgorithmPolicy::default(),
+        )
+        .unwrap();
+        assert_eq!(stamped.len(), signed.len(), "the time-stamp fits the reserved space");
+        let report = validate(&stamped, &policy(&pki), Some(&pki)).unwrap();
+        let signature = &report.signatures[0];
+        assert_eq!(signature.indication, Indication::Passed, "{report:#?}");
+        assert_eq!(signature.level, Some(pressjet_pades::Level::BT));
+        assert_eq!(signature.algorithm.as_deref(), Some("RSA-PSS with SHA-512"));
+        assert_eq!(signature.certification, Some(pressjet_pades::DocMdpPermission::FormFilling));
 
-        let hex = &signed[range[1] + 1..range[2] - 1];
-        let cms: Vec<u8> = hex
-            .chunks(2)
-            .map(|pair| {
-                u8::from_str_radix(std::str::from_utf8(pair).expect("hex"), 16).expect("hex")
-            })
-            .collect();
-        let (content_info, _) = der::read(&cms).expect("content info");
-        let wrapper = &items(content_info.content)[1];
-        let signed_data = items(items(wrapper.content)[0].content);
-        let signer_info = items(items(signed_data[4].content)[0].content);
-        let attributes = &signer_info[3];
-        let digest = Sha256::new()
-            .chain_update(&signed[..range[1]])
-            .chain_update(&signed[range[2]..])
-            .finalize();
+        let base = || json!({ "name": "A", "reason": "B", "signingTime": "2026-11-03T12:00:00Z" });
+        let with = |key: &str, value: serde_json::Value| {
+            let mut request = base();
+            request[key] = value;
+            request
+        };
+        for bad in [
+            with("extra", json!(1)),
+            with("level", json!("B-X")),
+            with("certify", json!(4)),
+            with("digest", json!("SHA-1")),
+            with("visible", json!({ "page": 0, "rect": [0, 0, 1, 1] })),
+            with("lock", json!({ "action": "some" })),
+            with("name", json!(" ")),
+        ] {
+            assert!(sign_pdf(&document(), Some(&bad), &rsa).is_err(), "{bad}");
+        }
+        let ec = signer(&pki, KeySpec::P256);
+        assert!(sign_pdf(&document(), Some(&with("rsaPadding", json!("pss"))), &ec).is_err());
+    }
 
-        // The message digest attribute is the digest of the signed bytes.
-        assert!(find(attributes.content, &digest, 0).is_some());
-        assert_eq!(items(attributes.content).len(), 3);
-        assert_eq!(items(signed_data[3].content).len(), 1);
+    #[test]
+    fn the_envelope_certification_keeps_its_single_revision_shape() {
+        let pki = TestPki::new();
+        let signer = signer(&pki, KeySpec::Rsa(2048));
+        let details = read_signature_details(Some(&json!({
+            "name": "PressJet", "reason": "Final", "signingTime": "2026-11-03T12:00:00Z", "certify": true
+        })))
+        .unwrap();
+        let certified = sign_document(&document(), &details, &signer).unwrap();
+        let parsed = lopdf::Document::load_mem(&certified).unwrap();
+        assert_eq!(parsed.revision_count(), 1);
+        let permissions = parsed.catalog().unwrap().get(b"Perms").unwrap().as_dict().unwrap();
+        assert!(permissions.has(b"DocMDP"));
+        assert!(sign_document(&certified, &details, &signer).is_err());
+        let report = validate(&certified, &policy(&pki), Some(&pki)).unwrap();
+        assert!(report.valid, "{report:#?}");
+    }
 
-        let signed_attributes = Sha256::digest(der::item(der::SET, attributes.content));
-        let verified = key.to_public_key().verify(
-            Pkcs1v15Sign::new::<Sha256>(),
-            &signed_attributes,
-            signer_info[5].content,
+    #[test]
+    fn weak_keys_are_refused_when_the_archive_is_read() {
+        let pki = TestPki::new();
+        let weak = pki.issue_signer(&Profile::signer("Weak", KeySpec::Rsa(1024), pki.now));
+        let mut store = p12_keystore::KeyStore::new();
+        let chain = p12_keystore::PrivateKeyChain::new(
+            p12_keystore::LocalKeyId(vec![1]),
+            p12_keystore::PrivateKey::from_der(&weak.key.pkcs8()).unwrap(),
+            [p12_keystore::Certificate::from_der(&weak.certificate.to_der().unwrap()).unwrap()],
         );
-
-        assert!(verified.is_ok());
+        store.add_entry("weak", p12_keystore::KeyStoreEntry::PrivateKeyChain(chain));
+        let archive = store.writer("pass").write().unwrap();
+        let refused = Identity::from_pkcs12(&archive, "pass").err().unwrap();
+        assert!(refused.contains("refused"), "{refused}");
+        assert!(Identity::from_pkcs12(&archive, "wrong").is_err());
+        assert!(Identity::from_pkcs12(b"not an archive", "pass").is_err());
     }
 
     #[test]
     fn two_approval_revisions_keep_both_signed_byte_ranges() {
-        let (_, archive) = archive();
-        let signing = Signer {
-            identity: Identity::from_pkcs12(&archive, PASSPHRASE).unwrap(),
-            location: String::new(),
-            contact: String::new(),
-        };
+        let pki = TestPki::new();
+        let signing = signer(&pki, KeySpec::P256);
         let widget = |name: &str| {
             json!({
                 "type":"field","properties":{"kind":"signature","name":name,"label":name,
@@ -858,79 +938,13 @@ mod tests {
         assert_eq!(lopdf::Document::load_mem(&output).unwrap().revision_count(), 3);
         assert!(super::ApprovalChain::new(output.clone(), LIMITS).is_err());
         assert!(crate::merge::merge_pdf_slices(&[&output], &LIMITS).is_err());
-    }
-
-    #[test]
-    fn certificate_set_is_independent_of_chain_order() {
-        let a = vec![0x30, 0x01, 0x01];
-        let b = vec![0x30, 0x01, 0x02];
-        assert_eq!(super::certificate_set(&[b, a]), [0xa0, 6, 0x30, 1, 1, 0x30, 1, 2]);
-    }
-
-    #[test]
-    fn placeholder_offsets_must_be_unambiguous() {
-        assert_eq!(super::unique_offset(b"before marker after", b"marker"), Some(7));
-        assert_eq!(super::unique_offset(b"twice twice", b"twice"), None);
-        assert_eq!(super::unique_offset(b"absent", b"marker"), None);
-    }
-
-    #[test]
-    fn certification_marks_the_catalog_and_rejects_an_existing_signature() {
-        let (_, archive) = archive();
-        let signer = super::Signer {
-            identity: Identity::from_pkcs12(&archive, PASSPHRASE).expect("identity"),
-            location: String::new(),
-            contact: String::new(),
-        };
-        let details = read_signature_details(Some(&json!({
-            "name": "Test signer", "reason": "Final", "signingTime": "2026-11-03T12:00:00Z",
-            "certify": true
-        })))
-        .unwrap();
-        let certified = sign_document(&document(), &details, &signer).unwrap();
-        let parsed = lopdf::Document::load_mem(&certified).unwrap();
-        let permissions = parsed.catalog().unwrap().get(b"Perms").unwrap().as_dict().unwrap();
-        let reference = permissions.get(b"DocMDP").unwrap().as_reference().unwrap();
-        let signed = parsed.get_dictionary(reference).unwrap();
-        let entry = signed.get(b"Reference").unwrap().as_array().unwrap()[0].as_dict().unwrap();
-        assert_eq!(entry.get(b"TransformMethod").unwrap().as_name().unwrap(), b"DocMDP");
-        assert_eq!(
-            entry
-                .get(b"TransformParams")
-                .unwrap()
-                .as_dict()
-                .unwrap()
-                .get(b"P")
-                .unwrap()
-                .as_i64()
-                .unwrap(),
-            1
-        );
-        assert!(sign_document(&certified, &details, &signer).is_err());
-    }
-
-    #[test]
-    fn accepts_only_a_name_a_reason_and_a_time() {
-        let read = |value: serde_json::Value| read_signature_details(Some(&value)).is_ok();
-
-        assert!(read(json!({ "name": "A", "reason": "B", "signingTime": "2026-11-03T12:00:00Z" })));
-        assert!(!read(
-            json!({ "name": "A", "reason": "B", "signingTime": "2026-11-03T12:00:00Z", "extra": 1 })
-        ));
-        assert!(!read(
-            json!({ "name": " ", "reason": "B", "signingTime": "2026-11-03T12:00:00Z" })
-        ));
-        assert!(!read(
-            json!({ "name": "A".repeat(301), "reason": "B", "signingTime": "2026-11-03T12:00:00Z" })
-        ));
-        assert!(!read(json!({ "name": "A", "reason": "B", "signingTime": "yesterday" })));
-        assert!(!read(json!({ "name": "A", "reason": "B" })));
+        let report = validate(&output, &policy(&pki), Some(&pki)).unwrap();
+        assert!(report.valid, "{report:#?}");
     }
 
     #[test]
     fn a_stamped_signature_carries_the_given_clock() {
         use std::time::{Duration, SystemTime};
-
         // 2026-12-01T12:00:00Z
         let now = SystemTime::UNIX_EPOCH + Duration::from_secs(1_796_126_400);
         let tolerance = Duration::from_secs(300);
@@ -940,19 +954,16 @@ mod tests {
         let moment = |signature: &serde_json::Value| {
             read_signature_details(Some(signature)).expect("details").signing_time
         };
-
-        // Absent or near: the given clock is written.
         for signature in [
             json!({ "name": "A", "reason": "B" }),
             json!({ "name": "A", "reason": "B", "signingTime": "2026-12-01T11:55:00Z" }),
             json!({ "name": "A", "reason": "B", "signingTime": "2026-12-01T13:05:00+01:00" }),
         ] {
-            let stamped = stamp(signature).expect("stamped");
-
-            assert_eq!(moment(&stamped), time::OffsetDateTime::from(now));
+            assert_eq!(
+                moment(&stamp(signature).expect("stamped")),
+                time::OffsetDateTime::from(now)
+            );
         }
-
-        // Farther than the tolerance, or not a time at all: refused.
         for signature in [
             json!({ "name": "A", "reason": "B", "signingTime": "2026-12-01T11:54:59Z" }),
             json!({ "name": "A", "reason": "B", "signingTime": "2026-12-01T12:05:01Z" }),

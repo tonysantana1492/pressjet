@@ -360,12 +360,20 @@ paths:
   /v1/sign:
     post:
       operationId: sign
-      summary: Sign a PDF with the server's certificate (PAdES B-B)
+      summary: Sign a PDF with the server's certificate (PAdES B-B to B-LTA)
       description: |
-        Answers 501 `signing_not_configured` when the server has no certificate, and 403
-        `forbidden` to a key-file key whose `operations` do not list `sign`. The signature records
-        the server's clock: `signingTime` more than 300 seconds from it is refused with 400
-        `invalid_request`, and a value within that window is replaced by the server's time.
+        Adds a PAdES signature in an incremental revision, so a PDF may carry any number of
+        signatures and earlier ones stay valid. Answers 501 `signing_not_configured` when the
+        server has no certificate, and 403 `forbidden` to a key-file key whose `operations` do not
+        list `sign`. The signature records the server's clock: `signingTime` more than 300 seconds
+        from it is refused with 400 `invalid_request`, and a value within that window is replaced
+        by the server's time.
+
+        `level` above `B-B` needs a time-stamp authority (`PRESSJET_TSA_URL`): without one the
+        server answers 501 `timestamp_authority_not_configured` before signing. The worker signs
+        offline; the server then time-stamps the signature and, for `B-LT` and `B-LTA`, embeds
+        certificates and revocation data and adds a document time-stamp. A failure there answers
+        502 `timestamp_failed`, `revocation_failed` or `signature_completion_failed`.
       requestBody:
         required: true
         content:
@@ -384,14 +392,113 @@ paths:
                   properties:
                     name: { type: string, minLength: 1, maxLength: 300 }
                     reason: { type: string, minLength: 1, maxLength: 300 }
+                    location: { type: string, minLength: 1, maxLength: 300, description: Overrides the server's configured location. }
                     signingTime:
                       type: string
                       format: date-time
                       description: Optional. The server records its own clock; a value more than 300 seconds from it is refused.
-                    certify: { type: boolean, description: Mark the PDF final with a certification signature. }
+                    level: { type: string, enum: [B-B, B-T, B-LT, B-LTA], default: B-B, description: The PAdES baseline level (ETSI EN 319 142-1). }
+                    certify:
+                      description: "Make this a certification signature: true or 1 allows no changes, 2 allows form filling and signing, 3 also annotations. It must be the first signature."
+                      oneOf:
+                        - { type: boolean }
+                        - { type: integer, enum: [1, 2, 3] }
+                    field: { type: string, minLength: 1, maxLength: 255, description: Sign this empty signature field, or create a field with this name. }
+                    visible:
+                      type: object
+                      additionalProperties: false
+                      required: [page, rect]
+                      description: Show the signature on a page. Lines default to the signer's name and the time.
+                      properties:
+                        page: { type: integer, minimum: 1 }
+                        rect: { type: array, items: { type: number }, minItems: 4, maxItems: 4, description: "[left, bottom, right, top] in points, in the page's default user space." }
+                        lines: { type: array, maxItems: 12, items: { type: string, maxLength: 200 } }
+                    lock:
+                      type: object
+                      additionalProperties: false
+                      required: [action]
+                      description: Lock form fields once signed (FieldMDP).
+                      properties:
+                        action: { type: string, enum: [all, include, exclude] }
+                        fields: { type: array, maxItems: 256, items: { type: string } }
+                    digest: { type: string, enum: [SHA-256, SHA-384, SHA-512], description: Defaults to the key's natural digest (SHA-256 for RSA and P-256). }
+                    rsaPadding: { type: string, enum: [pkcs1, pss], default: pkcs1, description: RSA keys only. }
       responses:
         "200":
           description: The signed PDF.
+          content:
+            application/pdf:
+              schema: { type: string, format: binary }
+        default: { $ref: "#/components/responses/Problem" }
+  /v1/validate-signatures:
+    post:
+      operationId: validateSignatures
+      summary: Validate every signature and document time-stamp of a PDF
+      description: |
+        Checks integrity, the signer's certificate path to a trust anchor, revocation from the
+        PDF's own DSS, time-stamps, the PAdES level reached and what changed after each
+        signature (incremental saving and shadow attacks). The server does not fetch revocation
+        data for this route: a PDF's certificates choose those URLs. Anchors come from the request
+        or, when it has none, from `PRESSJET_TRUST_ANCHORS`. Each entry ends `PASSED`, `FAILED` or
+        `INDETERMINATE` (ETSI EN 319 102-1).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [version, pdf]
+              properties:
+                version: { $ref: "#/components/schemas/Version" }
+                pdf: { $ref: "#/components/schemas/Base64" }
+                trustAnchors:
+                  description: PEM certificates, one string or a list of at most 64.
+                  oneOf:
+                    - { type: string }
+                    - { type: array, maxItems: 64, items: { type: string } }
+                validationTime: { type: string, format: date-time, description: Validate as of this time instead of now. }
+                revocation: { type: string, enum: [require, bestEffort, off], default: require }
+      responses:
+        "200":
+          description: The validation report.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SignatureValidationReport" }
+        default: { $ref: "#/components/responses/Problem" }
+  /v1/encrypt:
+    post:
+      operationId: encrypt
+      summary: Protect an unsigned PDF with passwords (AES-256)
+      description: |
+        Encrypts with the PDF 2.0 standard security handler (V5, R6, AES-256) and a random file
+        key. Signed PDFs are refused, because encrypting rewrites every string and stream and so
+        invalidates their signatures; encrypted PDFs are refused too.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [version, pdf, encryption]
+              properties:
+                version: { $ref: "#/components/schemas/Version" }
+                pdf: { $ref: "#/components/schemas/Base64" }
+                encryption:
+                  type: object
+                  additionalProperties: false
+                  required: [ownerPassword]
+                  properties:
+                    ownerPassword: { type: string, minLength: 1, maxLength: 127, description: Opens the PDF with full rights. Must differ from userPassword. }
+                    userPassword: { type: string, maxLength: 127, description: Opens the PDF with the permissions below. Empty or absent opens it without a password. }
+                    permissions:
+                      type: array
+                      items: { type: string, enum: [print, printHighQuality, modify, copy, annotate, fillForms, accessibility, assemble] }
+                    encryptMetadata: { type: boolean, default: true }
+      responses:
+        "200":
+          description: The encrypted PDF.
           content:
             application/pdf:
               schema: { type: string, format: binary }
@@ -934,6 +1041,39 @@ components:
       description: Echoes a safe caller-provided id, or a new one. Present on every answer.
       schema: { type: string }
   schemas:
+    SignatureValidationReport:
+      type: object
+      required: [valid, validationTime, signatures]
+      properties:
+        valid: { type: boolean, description: Every signature and time-stamp PASSED. }
+        validationTime: { type: string, format: date-time }
+        signatures:
+          type: array
+          items:
+            type: object
+            required: [field, kind, indication, errors, warnings]
+            properties:
+              field: { type: string }
+              kind: { type: string, enum: [signature, documentTimestamp] }
+              indication: { type: string, enum: [PASSED, FAILED, INDETERMINATE] }
+              subFilter: { type: [string, "null"] }
+              level: { type: [string, "null"], enum: [B-B, B-T, B-LT, B-LTA, null] }
+              signer: { type: [object, "null"] }
+              algorithm: { type: [string, "null"] }
+              claimedTime: { type: [string, "null"] }
+              proofOfExistence: { type: [string, "null"], format: date-time }
+              timestamp: { type: [object, "null"] }
+              certificatePath: { type: array, items: { type: string } }
+              revocation: { type: array, items: { type: object } }
+              coversWholeDocument: { type: boolean }
+              modifications:
+                type: object
+                properties:
+                  level: { type: string, enum: [none, validationData, signatures, formFilling, annotations, other] }
+                  details: { type: array, items: { type: string } }
+              certification: { type: [string, "null"] }
+              errors: { type: array, items: { type: string } }
+              warnings: { type: array, items: { type: string } }
     Fonts:
       type: array
       maxItems: 32
@@ -1044,7 +1184,7 @@ components:
         protocolVersion: { type: integer }
         operations:
           type: array
-          items: { type: string, enum: [generate, draw, merge, overlay, preview, rasterize, sign, signing, html, check, verify, template-render] }
+          items: { type: string, enum: [generate, draw, merge, overlay, preview, rasterize, sign, signing, html, check, verify, template-render, validate-signatures, encrypt] }
         fonts: { type: array, items: { type: string } }
         verificationKey:
           type: [string, "null"]

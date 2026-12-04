@@ -24,8 +24,8 @@ const labels = {
 };
 
 export function updateCode(pre, source, language) {
-  let frame = pre.parentElement;
-  if (!frame.classList.contains("code-frame")) {
+  let frame = pre.closest(".code-frame");
+  if (!frame) {
     frame = document.createElement("div");
     frame.className = "code-frame";
     const toolbar = document.createElement("div");
@@ -54,8 +54,11 @@ export function updateCode(pre, source, language) {
       timer = setTimeout(() => (status.textContent = ""), 2500);
     };
     toolbar.append(label, status, copy);
+    const scroll = document.createElement("div");
+    scroll.className = "code-scroll";
     pre.before(frame);
-    frame.append(toolbar, pre);
+    frame.append(toolbar, scroll);
+    scroll.append(pre);
     pre.tabIndex = 0;
   }
   frame.querySelector(".code-language").textContent = labels[language];
@@ -64,6 +67,7 @@ export function updateCode(pre, source, language) {
   code.innerHTML = highlight.highlight(source, { language }).value;
   pre.replaceChildren(code);
   pre.scrollTo(0, 0);
+  pre.parentElement.scrollTop = 0;
 }
 
 for (const pre of document.querySelectorAll("pre[data-language]")) {
@@ -81,7 +85,7 @@ if (example) {
       template.content.querySelector("code").textContent,
     ]),
   ]);
-  selector.closest("label").hidden = false;
+  selector.closest(".example-language").hidden = false;
   selector.onchange = () =>
     updateCode(pre, choices.get(selector.value), selector.value);
 }

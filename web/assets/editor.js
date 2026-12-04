@@ -109,7 +109,7 @@ export async function createEditor(textarea, { language = "json", minimap = fals
     tabSize: 2,
     wordWrap: "on",
     stickyScroll: { enabled: true },
-    scrollbar: { verticalScrollbarSize: 10, horizontalScrollbarSize: 10, useShadows: false },
+    scrollbar: { horizontal: "hidden", verticalScrollbarSize: 10, useShadows: false },
     overviewRulerLanes: 0,
     ariaLabel: textarea.getAttribute("aria-label") ?? "Code editor",
   });

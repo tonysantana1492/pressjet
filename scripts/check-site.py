@@ -2,6 +2,7 @@
 from csv import DictReader
 from email.utils import parsedate_to_datetime
 from html.parser import HTMLParser
+from json import loads
 from pathlib import Path
 from urllib.parse import unquote, urljoin, urlsplit
 from urllib.robotparser import RobotFileParser
@@ -9,6 +10,8 @@ from xml.etree import ElementTree
 
 site = Path("web").resolve()
 public_url = "https://pressjet.dev/"
+docs_site = site / "docs"
+docs_built = (docs_site / "index.html").is_file()
 
 
 class Links(HTMLParser):
@@ -42,12 +45,11 @@ class Links(HTMLParser):
 pages = {}
 canonical_urls = set()
 for path in site.rglob("*.html"):
-    # MkDocs validates its generated documentation independently.
-    if path.is_relative_to(site / "docs"):
-        continue
     parser = Links()
     parser.feed(path.read_text())
     pages[path] = parser
+    if path.is_relative_to(docs_site):
+        continue
     url = public_url + path.relative_to(site).as_posix().removesuffix("index.html")
     canonical_urls.add(url)
     assert parser.canonical == [url], path
@@ -64,7 +66,7 @@ assert {entry.text for entry in entries} == canonical_urls, "Sitemap URLs must m
 
 robots = RobotFileParser()
 robots.parse((site / "robots.txt").read_text().splitlines())
-assert robots.site_maps() == [urljoin(public_url, "sitemap.xml")], "robots.txt must advertise the sitemap"
+assert set(robots.site_maps()) == {urljoin(public_url, path) for path in ("sitemap.xml", "docs/sitemap.xml")}, "robots.txt must advertise both sitemaps"
 assert all(robots.can_fetch("Googlebot", url) for url in canonical_urls), "robots.txt blocks a sitemap URL"
 
 blog_url = urljoin(public_url, "blog/")
@@ -85,20 +87,37 @@ for item in items:
 for page in (site / "index.html", site / "blog/index.html"):
     assert [urljoin(pages[page].canonical[0], href) for href in pages[page].feeds] == [feed_url], f"{page} must advertise the blog feed"
 
+def check_target(source, url):
+    parsed = urlsplit(url)
+    if parsed.scheme not in ("https", "http") or parsed.netloc != urlsplit(public_url).netloc:
+        return
+    target = (site / unquote(parsed.path).lstrip("/")).resolve()
+    if target.is_dir():
+        target /= "index.html"
+    if target.is_relative_to(docs_site) and not docs_built:
+        return
+    assert target.is_relative_to(site) and target.is_file(), f"{source}: {url}"
+    if parsed.fragment and target in pages:
+        assert unquote(parsed.fragment) in pages[target].ids, f"{source}: {url}"
+
+
 for path, page in pages.items():
+    source_url = public_url + path.relative_to(site).as_posix().removesuffix("index.html")
     for link in page.links:
-        url = urlsplit(link)
-        if url.scheme or url.netloc:
-            continue
-        target = (path.parent / unquote(url.path)).resolve() if url.path else path
-        if target.is_dir():
-            target /= "index.html"
-        # MkDocs builds web/docs after this check; link into it only once it exists.
-        if target.is_relative_to(site / "docs") and not (site / "docs").is_dir():
-            continue
-        assert target.is_relative_to(site) and target.is_file(), f"{path}: {link}"
-        if url.fragment and target in pages:
-            assert unquote(url.fragment) in pages[target].ids, f"{path}: {link}"
+        check_target(path, urljoin(source_url, link))
+
+if docs_built:
+    search_index = docs_site / "search/search_index.json"
+    indexed_pages = loads(search_index.read_text())["docs"]
+    for entry in indexed_pages:
+        url = urljoin(public_url + "docs/", entry["location"])
+        check_target(search_index, url)
+        assert not urlsplit(url).path.startswith("/docs/legal/"), f"Draft indexed: {url}"
+    doc_sitemap = docs_site / "sitemap.xml"
+    for entry in ElementTree.parse(doc_sitemap).findall("{*}url/{*}loc"):
+        check_target(doc_sitemap, entry.text)
+    assert not (docs_site / "legal").exists(), "Draft legal documents must stay out of the public build"
+
 benchmark_data = site / "assets/service-benchmark-summary.csv"
 with benchmark_data.open(newline="") as source:
     fallback = sorted(

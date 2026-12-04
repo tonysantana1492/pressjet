@@ -2,6 +2,7 @@
 
 use std::borrow::Cow;
 use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
 use std::rc::Rc;
 
 use html5ever::serialize::{SerializeOpts, TraversalScope, serialize};
@@ -27,6 +28,9 @@ pub struct Element {
     /// The previous sibling that is an element.
     pub previous: Option<usize>,
     pub children: Vec<Child>,
+    /// The line of the markup, from 1, where the parser made the element; 0 for the document,
+    /// and for every element when lines were not recorded.
+    pub line: u32,
 }
 
 impl Element {
@@ -107,8 +111,9 @@ enum Stop {
     Large,
 }
 
-/// Builds the tree with `RcDom`, measures how deep each node it attaches sits, and counts the
-/// nodes created, and reports when either guard trips so the caller can stop feeding the parser.
+/// Builds the tree with `RcDom`, notes the line each element was made on, measures how deep each
+/// node it attaches sits, and counts the nodes created, and reports when either guard trips so the
+/// caller can stop feeding the parser.
 /// Bounded this way: the depth of the tree the parser has built (to [`PARSER_DEPTH_GUARD`]) and
 /// the number of nodes it creates, whatever creates them (to [`node_budget`], and to
 /// the caller's [`element_limit`] whatever the size of the markup). Both are checked between
@@ -120,6 +125,12 @@ struct GuardedDom {
     created: Cell<usize>,
     budget: usize,
     limit: usize,
+    /// The line the parser is reading, as it last said.
+    line: Cell<u64>,
+    /// The line each element was made on, by the address of its node, when lines are recorded.
+    /// `RcDom` keeps no line, and a node lives as long as the tree, so its address names it
+    /// until the tree is listed.
+    lines: Option<RefCell<HashMap<usize, u32>>>,
 }
 
 impl GuardedDom {
@@ -161,11 +172,11 @@ impl GuardedDom {
 
 impl TreeSink for GuardedDom {
     type Handle = Handle;
-    type Output = RcDom;
+    type Output = Tree;
     type ElemName<'a> = ExpandedName<'a>;
 
-    fn finish(self) -> RcDom {
-        self.dom
+    fn finish(self) -> Tree {
+        Tree { dom: self.dom, lines: self.lines.map(RefCell::into_inner) }
     }
 
     fn parse_error(&self, message: Cow<'static, str>) {
@@ -182,7 +193,14 @@ impl TreeSink for GuardedDom {
 
     fn create_element(&self, name: QualName, attrs: Vec<Attribute>, flags: ElementFlags) -> Handle {
         self.created();
-        self.dom.create_element(name, attrs, flags)
+        let element = self.dom.create_element(name, attrs, flags);
+
+        if let Some(lines) = &self.lines {
+            let line = u32::try_from(self.line.get()).unwrap_or(u32::MAX);
+
+            lines.borrow_mut().insert(Rc::as_ptr(&element) as usize, line);
+        }
+        element
     }
 
     fn create_comment(&self, text: StrTendril) -> Handle {
@@ -290,6 +308,7 @@ impl TreeSink for GuardedDom {
     }
 
     fn set_current_line(&self, line_number: u64) {
+        self.line.set(line_number);
         self.dom.set_current_line(line_number);
     }
 
@@ -370,9 +389,16 @@ fn insert_before_sibling(sibling: &Handle, child: NodeOrText<Handle>) {
     parent.children.borrow_mut().insert(index, child);
 }
 
+/// The tree the parser built, and the line each of its elements was made on when recorded.
+struct Tree {
+    dom: RcDom,
+    lines: Option<HashMap<usize, u32>>,
+}
+
 /// Reads the markup in chunks and stops as soon as a guard trips, building at most `limit` nodes.
-/// Also returns how many bytes of the markup were fed to the parser.
-fn build_tree(html: &str, limit: usize) -> (Result<RcDom, Refusal>, usize) {
+/// With `lines`, notes the line each element was made on. Also returns how many bytes of the
+/// markup were fed to the parser.
+fn build_tree(html: &str, limit: usize, lines: bool) -> (Result<Tree, Refusal>, usize) {
     let stop = Rc::new(Cell::new(Stop::No));
     let mut parser = parse_document(
         GuardedDom {
@@ -381,6 +407,8 @@ fn build_tree(html: &str, limit: usize) -> (Result<RcDom, Refusal>, usize) {
             created: Cell::new(0),
             budget: node_budget(html.len()),
             limit,
+            line: Cell::new(1),
+            lines: lines.then(RefCell::default),
         },
         ParseOpts::default(),
     )
@@ -402,30 +430,35 @@ fn build_tree(html: &str, limit: usize) -> (Result<RcDom, Refusal>, usize) {
         }
     }
 
-    let dom = parser.finish();
+    let tree = parser.finish();
 
     match refusal(stop.get()) {
         Some(refusal) => (Err(refusal), fed),
-        None => (Ok(dom), fed),
+        None => (Ok(tree), fed),
     }
 }
 
 /// Parses HTML the way a browser does and lists its elements; element 0 is the document. The
-/// parser builds at most `limit` nodes (see [`element_limit`]).
-pub fn parse(html: &str, limit: usize) -> Result<(Vec<Element>, bool), Refusal> {
-    let dom = build_tree(html, limit).0?;
+/// parser builds at most `limit` nodes (see [`element_limit`]). With `lines`, each element
+/// carries the line it was made on; otherwise its line is 0.
+pub fn parse(html: &str, limit: usize, lines: bool) -> Result<(Vec<Element>, bool), Refusal> {
+    let Tree { dom, lines } = build_tree(html, limit, lines).0?;
     let mut elements = vec![Element::default()];
     let quirks = dom.quirks_mode.get() == Quirks;
     let children: Vec<Handle> = dom.document.children.borrow().clone();
 
-    visit_all(children, &mut elements)?;
+    visit_all(children, lines.as_ref(), &mut elements)?;
 
     Ok((elements, quirks))
 }
 
 /// Flattens the nodes in document order with an explicit stack, so the depth of the markup never
 /// reaches the call stack. Elements nested beyond [`MAXIMUM_DEPTH`] stop the walk.
-fn visit_all(roots: Vec<Handle>, elements: &mut Vec<Element>) -> Result<(), Refusal> {
+fn visit_all(
+    roots: Vec<Handle>,
+    lines: Option<&HashMap<usize, u32>>,
+    elements: &mut Vec<Element>,
+) -> Result<(), Refusal> {
     // Each entry is a node, the element that holds it and the level of that element's children.
     let mut pending: Vec<(Handle, usize, usize)> =
         roots.into_iter().rev().map(|handle| (handle, 0, 1)).collect();
@@ -466,6 +499,14 @@ fn visit_all(roots: Vec<Handle>, elements: &mut Vec<Element>) -> Result<(), Refu
                 {
                     attributes.push(("title".to_owned(), title));
                 }
+                // An element the tree builder copied without the sink takes its parent's line.
+                let line = lines.map_or(0, |lines| {
+                    lines
+                        .get(&(Rc::as_ptr(&handle) as usize))
+                        .copied()
+                        .unwrap_or(elements[parent].line)
+                });
+
                 elements.push(Element {
                     name: name.local.to_string().to_ascii_lowercase(),
                     attributes,
@@ -473,6 +514,7 @@ fn visit_all(roots: Vec<Handle>, elements: &mut Vec<Element>) -> Result<(), Refu
                     parent: Some(parent),
                     previous,
                     children: Vec::new(),
+                    line,
                 });
                 elements[parent].children.push(Child::Element(index));
 
@@ -582,16 +624,16 @@ mod tests {
             let html = sample.repeat(20);
             let reference =
                 parse_document(RcDom::default(), ParseOpts::default()).one(html.as_str());
-            let guarded = build_tree(&html, MAXIMUM_ELEMENTS).0.expect("parses");
+            let guarded = build_tree(&html, MAXIMUM_ELEMENTS, true).0.expect("parses");
 
-            assert_eq!(serialized(&guarded), serialized(&reference), "{sample}");
+            assert_eq!(serialized(&guarded.dom), serialized(&reference), "{sample}");
         }
     }
 
     #[test]
     fn deep_markup_stops_the_parser_long_before_the_end() {
         let html = "<div>".repeat(100_000);
-        let (result, fed) = build_tree(&html, MAXIMUM_ELEMENTS);
+        let (result, fed) = build_tree(&html, MAXIMUM_ELEMENTS, false);
 
         assert_eq!(result.err(), Some(Refusal::TooDeep));
         assert!(fed < html.len() / 100, "fed {fed} of {} bytes", html.len());
@@ -601,7 +643,7 @@ mod tests {
     fn markup_that_creates_too_many_nodes_stops_the_parser() {
         let setup: String = (0..500).map(|number| format!("<b x={number}>")).collect();
         let html = format!("<p>{setup}{}", "<p>x".repeat(20_000));
-        let (result, fed) = build_tree(&html, MAXIMUM_ELEMENTS);
+        let (result, fed) = build_tree(&html, MAXIMUM_ELEMENTS, false);
 
         assert_eq!(result.err(), Some(Refusal::TooManyElements));
         assert!(fed < html.len() / 2, "fed {fed} of {} bytes", html.len());
@@ -614,7 +656,7 @@ mod tests {
         // tree grows deeper with each repeat.
         let unit = "<b><i><div><span></b>";
         let html = unit.repeat(100_000);
-        let (result, fed) = build_tree(&html, MAXIMUM_ELEMENTS);
+        let (result, fed) = build_tree(&html, MAXIMUM_ELEMENTS, false);
 
         assert_eq!(result.err(), Some(Refusal::TooDeep), "{unit}");
         assert!(fed < html.len() / 100, "{unit}: fed {fed} of {} bytes", html.len());
@@ -626,7 +668,10 @@ mod tests {
         // fills with copies, so the node budget ends it.
         let html = "<table><b><i><div><span></b>".repeat(20_000);
 
-        assert_eq!(build_tree(&html, MAXIMUM_ELEMENTS).0.err(), Some(Refusal::TooManyElements));
+        assert_eq!(
+            build_tree(&html, MAXIMUM_ELEMENTS, false).0.err(),
+            Some(Refusal::TooManyElements)
+        );
     }
 
     #[test]
@@ -634,7 +679,7 @@ mod tests {
         // Plain siblings, dense enough for the size of the markup, but twelve times the elements
         // any document may hold.
         let html = "<p>".repeat(12 * MAXIMUM_ELEMENTS);
-        let (result, fed) = build_tree(&html, MAXIMUM_ELEMENTS);
+        let (result, fed) = build_tree(&html, MAXIMUM_ELEMENTS, false);
 
         assert_eq!(result.err(), Some(Refusal::PastElementLimit));
         assert!(fed < html.len() / 10, "fed {fed} of {} bytes", html.len());
@@ -649,9 +694,9 @@ mod tests {
         let html = "<p>x".repeat(30_000);
 
         assert_eq!(
-            build_tree(&html, element_limit(2_000)).0.err(),
+            build_tree(&html, element_limit(2_000), false).0.err(),
             Some(Refusal::PastElementLimit)
         );
-        assert!(build_tree(&html, element_limit(20_000)).0.is_ok());
+        assert!(build_tree(&html, element_limit(20_000), false).0.is_ok());
     }
 }

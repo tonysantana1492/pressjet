@@ -7,6 +7,7 @@ use serde_json::Value;
 use crate::error::Error;
 use crate::flow::draw_flow;
 use crate::images::decode_base64;
+use crate::inspect::{InspectOptions, Inspected};
 use crate::layout::{check, generate, generate_with_images_owned};
 use crate::limits::Limits;
 use crate::merge::{merge_documents, read_pdf_list};
@@ -15,7 +16,7 @@ use crate::overlay::overlay_pdf;
 use crate::raster::rasterize;
 use crate::sign::{Signer, sign_pdf};
 
-const REQUEST_KEYS: [&str; 14] = [
+const REQUEST_KEYS: [&str; 18] = [
     "version",
     "layout",
     "fonts",
@@ -30,6 +31,10 @@ const REQUEST_KEYS: [&str; 14] = [
     "code",
     "publicKey",
     "keyScope",
+    "encryption",
+    "trustAnchors",
+    "validationTime",
+    "revocation",
 ];
 
 const PROTOCOL_VERSION: f64 = 1.0;
@@ -109,6 +114,24 @@ pub fn generate_request(request: &Value, limits: &Limits) -> Result<Vec<u8>, Err
     generate(fields.get("layout"), fields.get("fonts"), limits).map_err(Error::from_reason)
 }
 
+/// Generates a PDF from a parsed versioned request, as [`generate_request`] does, and reports how
+/// the render went: its box tree, fonts, the checker's findings and phase timings. It refuses
+/// exactly what [`generate_request`] refuses and otherwise returns the same PDF bytes, even when
+/// the checker finds errors.
+pub fn inspect(
+    request: &Value,
+    limits: &Limits,
+    options: &InspectOptions,
+) -> Result<Inspected, Error> {
+    let (rendered, recording) = crate::inspect::record(|| {
+        let fields = request_fields(request)?;
+        crate::layout::generate_inspected(fields.get("layout"), fields.get("fonts"), limits)
+            .map_err(Error::from_reason)
+    });
+
+    Ok(crate::inspect::assemble(rendered?, recording, options))
+}
+
 fn request_fields(request: &Value) -> Result<&serde_json::Map<String, Value>, Error> {
     let fields =
         request.as_object().ok_or_else(|| Error::request("The request body must be an object"))?;
@@ -184,6 +207,11 @@ fn render(
                 .to_string()
                 .into_bytes())
         }
+        Operation::Encrypt => {
+            let pdf = decode_base64(fields.get("pdf"))?;
+            crate::encrypt::encrypt_pdf(&pdf, fields.get("encryption"))
+        }
+        Operation::ValidateSignatures => validate_signatures(fields),
     }
 }
 
@@ -203,6 +231,51 @@ fn render_template(body: &[u8], limits: &Limits) -> Result<Vec<u8>, Error> {
     // The template and its data are released before the expanded layout is laid out.
     drop((template, request));
     generate_with_images_owned(Some(layout), None, limits, None).map_err(Error::from_reason)
+}
+
+/// Validates every signature of `pdf` offline: against the PDF's own DSS and the trust anchors
+/// in the request (PEM text, one string or a list). The answer is the JSON validation report.
+fn validate_signatures(fields: &serde_json::Map<String, Value>) -> Result<Vec<u8>, String> {
+    use pressjet_pades::validate::RevocationMode;
+    use pressjet_pades::{TrustStore, ValidationPolicy, validate};
+
+    let pdf = decode_base64(fields.get("pdf"))?;
+    let anchors: Vec<&str> = match fields.get("trustAnchors") {
+        Some(Value::String(pem)) => vec![pem.as_str()],
+        Some(Value::Array(items)) => items
+            .iter()
+            .map(|item| item.as_str().ok_or("trustAnchors holds PEM certificates as text"))
+            .collect::<Result<_, _>>()?,
+        Some(_) => return Err("trustAnchors holds PEM certificates as text".into()),
+        None => Vec::new(),
+    };
+    if anchors.len() > 64 {
+        return Err("At most 64 trust anchors".into());
+    }
+    let mut trust = TrustStore::default();
+    for pem in anchors {
+        for certificate in pressjet_pades::provider::read_certificates(pem.as_bytes())
+            .map_err(|_| "A trust anchor is not a PEM certificate")?
+        {
+            trust.add(certificate);
+        }
+    }
+    let mut policy = ValidationPolicy::new(trust);
+    if let Some(time) = fields.get("validationTime") {
+        let time = time
+            .as_str()
+            .and_then(crate::dates::parse)
+            .ok_or("validationTime is an RFC 3339 time")?;
+        policy.time = Some(std::time::SystemTime::from(time));
+    }
+    policy.revocation = match fields.get("revocation").map(|mode| mode.as_str()) {
+        None | Some(Some("require")) => RevocationMode::Require,
+        Some(Some("bestEffort")) => RevocationMode::BestEffort,
+        Some(Some("off")) => RevocationMode::Off,
+        Some(_) => return Err("revocation is require, bestEffort or off".into()),
+    };
+    let report = validate(&pdf, &policy, None).map_err(|error| error.to_string())?;
+    serde_json::to_vec(&report).map_err(|_| "The report could not be written".into())
 }
 
 #[cfg(test)]

@@ -88,7 +88,8 @@ the navigation. Keep Markdown links relative so the docs also work on GitHub.
 ```sh
 python -m pip install -r tools/docs/requirements.txt
 python -m mkdocs serve
-python -m mkdocs build --strict
+python -m mkdocs build --strict --site-dir web/docs
+python3 scripts/check-site.py
 ```
 
 The Website workflow publishes [the documentation](https://pressjet.dev/docs/) from `main`.
@@ -100,7 +101,7 @@ artifact with `python3 -m http.server` to review the candidate guides.
 Use the draft release PR checklist to track the changes planned for the next version. Record
 landed changes under `Unreleased` in `CHANGELOG.md`. Before merging the release PR, set the
 workspace and SDK versions together (CI checks them against the workspace version on every PR), move the changelog entries into the new version section,
-and update the installation links and release notes. For a beta, use a SemVer version such as
+and update the installation links, the release notes and the published version in mkdocs.yml when the installation artifacts are available. For a beta, use a SemVer version such as
 `0.1.0-beta.1` and the corresponding Python version `0.1.0b1`. Run
 `python3 scripts/check-release.py v0.1.0-beta.1` with the intended tag, then merge the tested
 release commit.
@@ -118,9 +119,20 @@ Python SDK. The PHP mirror uses the optional `SPLIT_TOKEN` secret.
 
 Use `publish_crates` on `main` to publish the Rust packages of an existing GitHub release.
 Configure the `crates-io` environment, repository and `release.yml` workflow as a trusted
-publisher for `pressjet-engine`, `pressjet-html` and `pressjet` on crates.io. The release job
-checks the archive hashes before publishing and tests a registry installation on both Linux
-architectures. Use `verify_crates` to repeat the installation check separately.
+publisher for `pressjet-pades`, `pressjet-engine`, `pressjet-html` and `pressjet` on crates.io. The
+release job checks the archive hashes before publishing and tests a registry installation on both
+Linux architectures. Use `verify_crates` to repeat the installation check separately.
+
+crates.io lets a crate have a trusted publisher only once it exists, so a crate's first version
+is published with a token instead. Before the first release that includes a new crate:
+
+1. On crates.io, create an API token with only the `publish-new` scope, limited to that crate's
+   name, and a short expiry.
+2. Save it as the `CRATES_IO_BOOTSTRAP_TOKEN` secret of the `crates-io` environment.
+3. Run the release. The job refuses to start publishing when a new crate has no token, publishes
+   the new crates first with it, and the rest through OIDC.
+4. Add the trusted publisher on the new crate's settings page, then delete the secret and revoke
+   the token.
 
 To verify the OIDC exchange by itself, dispatch the workflow from `main` with
 `verify_crates_oidc`. This mode takes no tag and does not publish any packages.

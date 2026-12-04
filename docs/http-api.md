@@ -2,6 +2,8 @@
 
 The PressJet API runs on your own deployment. For the examples below, use the local server from the [quickstart](quickstart.md) at `http://127.0.0.1:8080`.
 
+For the published Beta 7 image, use the [Beta 7 OpenAPI contract](https://github.com/tonysantana1492/pressjet/blob/v0.1.0-beta.7/spec/openapi.yaml). The table below describes the current source tree and marks candidate-only routes.
+
 ## Authentication and request bodies
 
 Pass `Authorization: Bearer <key>` with requests to protected routes. JSON requests set `Content-Type: application/json` and include `"version":1`. The [OpenAPI contract](../spec/openapi.yaml) describes request fields, operations, response types, and authentication. See [API keys](self-hosting.md#api-keys) for permissions and rotation.
@@ -24,7 +26,7 @@ Pass `Authorization: Bearer <key>` with requests to protected routes. JSON reque
 | `POST /v1/preview` | Preview document pages as PNG |
 | `POST /v1/draw` | Render text that flows across pages |
 | `POST /v1/merge` | Combine PDFs |
-| `POST /v1/overlay` | Paint stamps, signature images or watermarks over PDF pages |
+| `POST /v1/overlay` | Paint stamps, signature images or watermarks over PDF pages (Beta 9 RC) |
 | `POST /v1/rasterize` | Render existing PDF pages as images |
 | `POST /v1/sign` | Sign a PDF with a deployment certificate |
 | `POST /v1/verify` | Verify a [PressJet page code](verification.md) |

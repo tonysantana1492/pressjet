@@ -22,7 +22,7 @@ mod acroform;
 mod barcode;
 mod cache_scope;
 mod dates;
-mod der;
+mod encrypt;
 #[cfg(test)]
 mod encrypted_input;
 pub mod envelope;
@@ -31,6 +31,7 @@ mod flow;
 mod fonts;
 mod form_flatten;
 mod images;
+mod inspect;
 mod job;
 mod layout;
 mod limits;
@@ -48,6 +49,7 @@ mod template;
 mod verification;
 
 pub use acroform::{FormError, export_form_values, import_form_values};
+pub use encrypt::encrypt_pdf;
 pub use envelope::job::run_job as run_signing;
 pub use envelope::valid_signing_name;
 #[doc(hidden)]
@@ -55,7 +57,8 @@ pub use envelope::{MAX_SIGNING_PARTICIPANTS, SigningField, SigningMark};
 pub use error::{Error, ErrorKind};
 pub use form_flatten::flatten_form;
 pub use images::ImageAssets;
-pub use job::{check_and_generate, generate_request, run};
+pub use inspect::{FontSource, FontUse, HtmlNode, HtmlSources, InspectOptions, Inspected};
+pub use job::{check_and_generate, generate_request, inspect, run};
 pub use layout::{
     check_layout, generate, generate_with_images, generate_with_images_owned,
     generate_with_resources,
@@ -71,7 +74,7 @@ pub use redact::{
     plan_redaction_with, preview_redaction, preview_redaction_with, redact_flattened,
     redact_flattened_with,
 };
-pub use sign::{ApprovalChain, Identity, Signer, sign_pdf, stamp_signing_time};
+pub use sign::{ApprovalChain, Identity, Signer, requested_level, sign_pdf, stamp_signing_time};
 pub use stamp::StampError;
 pub use template::{expand_template, template_text_fields, validate_template};
 

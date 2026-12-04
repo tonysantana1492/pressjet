@@ -211,6 +211,17 @@ impl Shaped {
             base += span.text.len();
         }
 
+        if crate::inspect::is_on() {
+            let mut last = None;
+
+            for run in &runs {
+                if last != Some(run.face) {
+                    fonts.note_use(run.face);
+                    last = Some(run.face);
+                }
+            }
+        }
+
         let breaks = find_breaks(&text, &glyphs);
         let paragraphs = bidi.map_or_else(Vec::new, |info| info.paragraphs);
 

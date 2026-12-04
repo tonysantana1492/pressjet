@@ -146,6 +146,19 @@ pub enum Kind {
     Barcode,
 }
 
+impl Kind {
+    /// The name reports give the kind.
+    pub fn name(self) -> &'static str {
+        match self {
+            Kind::Page => "page",
+            Kind::View => "view",
+            Kind::Text => "text",
+            Kind::Image => "image",
+            Kind::Barcode => "barcode",
+        }
+    }
+}
+
 /// A barcode node's symbol, and how to encode it again when its value names the page or carries
 /// a verification signature.
 #[derive(Clone, Debug)]
@@ -216,7 +229,14 @@ pub struct Frame {
     pub height: f32,
     pub padding: [f32; 4],
     pub border: [f32; 4],
-    pub margin_bottom: f32,
+    /// The resolved margins, `[top, right, bottom, left]`.
+    pub margin: [f32; 4],
+}
+
+impl Frame {
+    pub fn margin_bottom(&self) -> f32 {
+        self.margin[BOTTOM]
+    }
 }
 
 /// Lines broken at one width, with the size they take. The lines are shared with every node
@@ -943,10 +963,10 @@ struct Builder<'a> {
     vector_segments: usize,
     nodes: usize,
     pages: usize,
-    /// The JSON Pointer of the node being read, one segment per entry.
-    path: Vec<String>,
-    /// The JSON Pointer of every node read so far, by node id, when a report will need them.
-    pointers: Option<Vec<String>>,
+    /// The JSON Pointer of the node being read: the index in `children` at each level.
+    path: Vec<usize>,
+    /// Where every node read so far sits in the layout, by node id, when a report will need it.
+    paths: Option<NodePaths>,
     /// The logical structure by node id, collected only for a tagged document.
     structure: Option<Vec<Option<Structure>>>,
     ua2: bool,
@@ -973,7 +993,7 @@ impl<'a> Builder<'a> {
             nodes: 0,
             pages: 0,
             path: Vec::new(),
-            pointers: with_pointers.then(Vec::new),
+            paths: with_pointers.then(NodePaths::default),
             structure: None,
             ua2: false,
             anchors: std::collections::HashSet::new(),
@@ -1034,7 +1054,7 @@ impl<'a> Builder<'a> {
     }
 
     fn pointer(&self) -> String {
-        self.path.iter().map(|segment| format!("/{segment}")).collect()
+        self.path.iter().map(|index| format!("/children/{index}")).collect()
     }
 
     /// A refusal that names where in the layout it happened, as a JSON Pointer.
@@ -1044,7 +1064,7 @@ impl<'a> Builder<'a> {
 
     /// Runs `read` with the path pointing at child `index` of the current node.
     fn within<T>(&mut self, index: usize, read: impl FnOnce(&mut Self) -> T) -> T {
-        self.path.push(format!("children/{index}"));
+        self.path.push(index);
 
         let result = read(self);
 
@@ -1062,10 +1082,8 @@ impl<'a> Builder<'a> {
     ) -> Result<Inspected<'v>, String> {
         self.nodes += 1;
 
-        let pointer = self.pointers.is_some().then(|| self.pointer());
-
-        if let (Some(pointers), Some(pointer)) = (&mut self.pointers, pointer) {
-            pointers.push(pointer);
+        if let Some(paths) = &mut self.paths {
+            paths.read(&self.path);
         }
 
         if self.nodes > self.limits.maximum_nodes {
@@ -1801,11 +1819,11 @@ pub(crate) fn build_from(
     build_with(layout, limits, false, assets).map(|(document, _)| document)
 }
 
-/// Builds the tree as [`build`] does and also returns the JSON Pointer of every node, by node id.
+/// Builds the tree as [`build`] does and also returns where each node sits in the layout.
 pub fn build_with_pointers(
     layout: Option<&Value>,
     limits: &Limits,
-) -> Result<(Document, Vec<String>), String> {
+) -> Result<(Document, NodePaths), String> {
     build_with(layout.map(Cow::Borrowed), limits, true, None)
 }
 
@@ -1814,7 +1832,7 @@ fn build_with(
     limits: &Limits,
     with_pointers: bool,
     assets: Option<&ImageAssets>,
-) -> Result<(Document, Vec<String>), String> {
+) -> Result<(Document, NodePaths), String> {
     let mut builder = Builder::new(limits, assets, with_pointers);
     let root = layout.ok_or_else(|| format!("{INVALID}: the request has no layout"))?;
     // Tables become views first; everything after reads them as the views they are. A layout
@@ -1956,7 +1974,158 @@ fn build_with(
         structure: builder.structure.take().unwrap_or_default(),
     };
 
-    Ok((document, builder.pointers.unwrap_or_default()))
+    Ok((document, builder.paths.unwrap_or_default()))
+}
+
+/// No parent: the document, or a node whose parent was not read as a node.
+const NO_PARENT: u32 = u32::MAX;
+
+/// Where each node of a layout sits, by node id: its parent and its index in the parent's
+/// `children`. The JSON Pointer of a node is the chain of `/children/{index}` from the document,
+/// built only for the nodes that need one.
+#[derive(Clone, Debug, Default)]
+pub struct NodePaths {
+    /// `(parent, index)` by node id; the document has [`NO_PARENT`].
+    links: Vec<(u32, u32)>,
+    /// The id of the node read at each level of the path being read.
+    open: Vec<u32>,
+    /// The pointers of nodes whose parent is not a node, which the links cannot spell.
+    detached: Vec<(u32, String)>,
+}
+
+impl NodePaths {
+    /// Records the next node, read at `path`.
+    fn read(&mut self, path: &[usize]) {
+        let id = self.links.len() as u32;
+        let depth = path.len();
+
+        self.open.truncate(depth);
+
+        let parent = depth.checked_sub(1).and_then(|level| self.open.get(level));
+        let link = match (path.last(), parent.filter(|parent| **parent != NO_PARENT)) {
+            (None, _) => (NO_PARENT, 0),
+            (Some(index), Some(parent)) => (*parent, *index as u32),
+            (Some(index), None) => {
+                let pointer = path.iter().map(|index| format!("/children/{index}")).collect();
+
+                self.detached.push((id, pointer));
+                (NO_PARENT, *index as u32)
+            }
+        };
+
+        self.open.resize(depth, NO_PARENT);
+        self.open.push(id);
+        self.links.push(link);
+    }
+
+    /// The paths of nodes read at these paths, in this order.
+    #[cfg(test)]
+    pub(crate) fn reading(paths: &[&[usize]]) -> Self {
+        let mut read = Self::default();
+
+        for path in paths {
+            read.read(path);
+        }
+
+        read
+    }
+
+    /// How many nodes were read.
+    pub fn count(&self) -> usize {
+        self.links.len()
+    }
+
+    /// The parent of node `id` and its index in the parent's `children`, or `None` for the
+    /// document and for a node whose parent is not a node.
+    pub fn parent(&self, id: u32) -> Option<(u32, u32)> {
+        self.links.get(id as usize).copied().filter(|(parent, _)| *parent != NO_PARENT)
+    }
+
+    /// The pointer of a node whose parent is not a node, which its links cannot spell.
+    pub fn detached(&self, id: u32) -> Option<&str> {
+        self.detached.iter().find(|(seen, _)| *seen == id).map(|(_, pointer)| pointer.as_str())
+    }
+
+    /// The JSON Pointer of node `id`: `""` for the document and for an id never read.
+    pub fn pointer(&self, id: u32) -> String {
+        let mut indices = Vec::new();
+        let mut at = id;
+
+        while let Some((parent, index)) = self.parent(at) {
+            indices.push(index);
+            at = parent;
+        }
+
+        let mut pointer = self.detached(at).unwrap_or_default().to_owned();
+
+        for index in indices.iter().rev() {
+            pointer.push_str("/children/");
+            pointer.push_str(&index.to_string());
+        }
+
+        pointer
+    }
+}
+
+#[cfg(test)]
+mod node_paths {
+    use super::NodePaths;
+
+    #[test]
+    fn pointers_follow_the_parents() {
+        // The document, a page, its second child, that child's first, and the page's third child.
+        let paths = NodePaths::reading(&[&[], &[0], &[0, 1], &[0, 1, 0], &[0, 2]]);
+
+        assert_eq!(paths.count(), 5);
+        assert_eq!(paths.parent(0), None);
+        assert_eq!(paths.parent(3), Some((2, 0)));
+        assert_eq!(paths.parent(4), Some((1, 2)));
+        assert_eq!(paths.pointer(0), "");
+        assert_eq!(paths.pointer(3), "/children/0/children/1/children/0");
+        assert_eq!(paths.pointer(4), "/children/0/children/2");
+        assert_eq!(paths.pointer(9), "");
+    }
+
+    #[test]
+    fn a_node_without_a_parent_node_keeps_its_pointer() {
+        let paths = NodePaths::reading(&[&[], &[0, 3], &[0, 3, 1]]);
+
+        assert_eq!(paths.parent(1), None);
+        assert_eq!(paths.detached(1), Some("/children/0/children/3"));
+        assert_eq!(paths.parent(2), Some((1, 1)));
+        assert_eq!(paths.pointer(2), "/children/0/children/3/children/1");
+    }
+
+    #[test]
+    fn built_pointers_match_the_layout() {
+        let layout = serde_json::json!({
+            "type": "document", "properties": {}, "children": [{
+                "type": "page", "properties": {}, "children": [
+                    { "type": "text", "properties": {}, "children": ["a ", {
+                        "type": "text", "properties": {}, "children": ["b"] }] },
+                    { "type": "view", "properties": {}, "children": [] }
+                ]
+            }]
+        });
+        let (_, paths) =
+            super::build_with_pointers(Some(&layout), &crate::limits::Limits::default())
+                .expect("a document");
+        let pointers: Vec<String> = (0..paths.count() as u32).map(|id| paths.pointer(id)).collect();
+
+        assert_eq!(
+            pointers,
+            [
+                "",
+                "/children/0",
+                "/children/0/children/0",
+                "/children/0/children/0/children/1",
+                "/children/0/children/1"
+            ]
+        );
+        for pointer in &pointers {
+            assert!(layout.pointer(pointer).is_some(), "{pointer}");
+        }
+    }
 }
 
 #[cfg(test)]

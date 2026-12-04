@@ -360,6 +360,76 @@ describe("requests", () => {
     expect(parseBody(fake.requests[2]?.body ?? "{}")).not.toHaveProperty("appendPdfs");
   });
 
+  it("sends PAdES options, validates signatures and encrypts", async () => {
+    const report = {
+      valid: false,
+      validationTime: "2026-01-02T03:04:05Z",
+      signatures: [
+        {
+          field: "Signature1",
+          kind: "signature",
+          indication: "FAILED",
+          level: null,
+          errors: ["tampered"],
+          warnings: [],
+        },
+      ],
+    };
+    const fake = await serve(ok(PDF_BYTES), ok(report), ok(PDF_BYTES));
+    const pressjet = client(fake.url);
+    await pressjet.sign(new Uint8Array([1, 2, 3]), {
+      name: "Ada",
+      reason: "Approval",
+      signingTime: "2026-01-02T03:04:05Z",
+      certify: 2,
+      level: "B-LTA",
+      visible: { page: 1, rect: [72, 72, 272, 132] },
+      lock: { action: "all" },
+      digest: "SHA-384",
+    });
+    expect(await pressjet.validateSignatures(new Uint8Array([1]), { trustAnchors: ["PEM"] })).toEqual(report);
+    await pressjet.encrypt(new Uint8Array([1]), { ownerPassword: "owner", permissions: ["print"] });
+    expect(parseBody(fake.requests[0]?.body ?? "{}")).toEqual({
+      version: 1,
+      pdf: "AQID",
+      signature: {
+        name: "Ada",
+        reason: "Approval",
+        signingTime: "2026-01-02T03:04:05Z",
+        certify: 2,
+        level: "B-LTA",
+        visible: { page: 1, rect: [72, 72, 272, 132] },
+        lock: { action: "all" },
+        digest: "SHA-384",
+      },
+    });
+    expect(fake.requests[1]?.url).toBe("/v1/validate-signatures");
+    expect(parseBody(fake.requests[1]?.body ?? "{}")).toEqual({
+      version: 1,
+      pdf: "AQ==",
+      trustAnchors: ["PEM"],
+    });
+    expect(fake.requests[2]?.url).toBe("/v1/encrypt");
+    expect(parseBody(fake.requests[2]?.body ?? "{}")).toEqual({
+      version: 1,
+      pdf: "AQ==",
+      encryption: { ownerPassword: "owner", permissions: ["print"] },
+    });
+  });
+
+  it("refuses a malformed validation report", async () => {
+    const fake = await serve(
+      ok({
+        valid: true,
+        validationTime: "2026-01-02T03:04:05Z",
+        signatures: [{ field: "x", kind: "signature", indication: "MAYBE" }],
+      }),
+    );
+    await expect(client(fake.url).validateSignatures(new Uint8Array([1]))).rejects.toThrow(
+      /unknown kind, indication/,
+    );
+  });
+
   it("sends overlay marks with the PDF and the request fonts", async () => {
     const fake = await serve(ok(PDF_BYTES));
     const mark: OverlayMark = {

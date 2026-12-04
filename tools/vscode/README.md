@@ -1,7 +1,11 @@
 # PressJet Preview for VS Code
 
-Open a trusted local project with a PressJet candidate binary on PATH. Select a template in the
-editor and run **PressJet: Open Local Preview**. A matching `.data.json` file is selected
+Requires VS Code 1.95 or later and a local PressJet binary with the `pressjet dev` command. Install
+the binary and add it to PATH, or set `pressjet.binary` to its path. Prebuilt binaries are available
+for Linux x64 and ARM64. [PressJet releases](https://github.com/tonysantana1492/pressjet/releases)
+
+Open a trusted local project, select a template in the editor, and run
+**PressJet: Open Local Preview**. A matching `.data.json` file is selected
 automatically. The extension opens the local preview in the default browser and keeps the process
 alive while the source document is open.
 
@@ -23,4 +27,30 @@ user and extension directories.
 code --user-data-dir "$(mktemp -d)" --extensions-dir "$(mktemp -d)" \
   --extensionDevelopmentPath="$(pwd)/tools/vscode" \
   --extensionTestsPath="$(pwd)/tools/vscode/host.test.cjs"
+```
+
+## Publish to the Marketplace
+
+The **VS Code Marketplace** workflow attaches a tested VSIX to pull requests that change the
+extension or its packaging. Pushing a tag that matches the version in `tools/vscode/package.json`
+publishes the tested VSIX through Trusted Publishing.
+
+In the Marketplace, create or select the publisher `pressjet` and add a Trusted Publishing policy
+with these values. [Manage publishers](https://marketplace.visualstudio.com/manage) ·
+[Microsoft's Trusted Publishing guide](https://code.visualstudio.com/api/working-with-extensions/publishing-extension#publish-with-github-actions-and-trusted-publishing)
+
+| Field | Value |
+| --- | --- |
+| Repository owner | `tonysantana1492` |
+| Repository | `pressjet` |
+| Workflow | `vscode-marketplace.yml` |
+| Environment | `vscode-marketplace` |
+
+Once the workflow is merged and the policy is configured, tag the commit you want to publish.
+For version `0.1.0`, use the following commands. For subsequent releases, update the version in
+`tools/vscode/package.json` and `tools/vscode/package-lock.json` before tagging the merged commit.
+
+```sh
+git tag pressjet-preview-v0.1.0
+git push origin refs/tags/pressjet-preview-v0.1.0
 ```

@@ -23,6 +23,7 @@ publish = false
 pressjet = "=$version"
 pressjet-engine = "=$version"
 pressjet-html = "=$version"
+pressjet-pades = "=$version"
 serde_json = "1"
 EOF
 

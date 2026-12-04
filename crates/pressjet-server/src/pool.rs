@@ -57,7 +57,10 @@ impl Failure {
 /// Whether the answer to `operation` may be kept in the result cache. A signed PDF records the
 /// moment it was signed, so a later request always gets a new signature.
 fn cacheable(operation: Operation) -> bool {
-    !matches!(operation, Operation::Sign | Operation::SealSigning | Operation::Signing)
+    !matches!(
+        operation,
+        Operation::Sign | Operation::SealSigning | Operation::Signing | Operation::Encrypt
+    )
 }
 
 /// The layout engine an HTML request names in its `engine` field.
@@ -1403,6 +1406,7 @@ mod frame_tests {
             metrics_token: None,
             signer: None,
             signing_keys: None,
+            signatures: Default::default(),
             html_socket: None,
         }
     }

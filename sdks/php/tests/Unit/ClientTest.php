@@ -681,6 +681,63 @@ final class ClientTest extends TestCase
         ], $transport->body());
     }
 
+    public function testSignSendsPadesOptions(): void
+    {
+        $transport = new FakeTransport(self::pdf());
+        $time = new \DateTimeImmutable('2026-03-01T08:30:00Z');
+
+        self::client($transport)->sign(
+            self::PDF,
+            'Ada Lovelace',
+            'Approved',
+            $time,
+            certify: 2,
+            level: 'B-LTA',
+            visible: ['page' => 1, 'rect' => [72, 72, 272, 132]],
+            lock: ['action' => 'all'],
+            digest: 'SHA-384',
+        );
+
+        self::assertSame([
+            'name' => 'Ada Lovelace',
+            'reason' => 'Approved',
+            'signingTime' => '2026-03-01T08:30:00Z',
+            'certify' => 2,
+            'level' => 'B-LTA',
+            'visible' => ['page' => 1, 'rect' => [72, 72, 272, 132]],
+            'lock' => ['action' => 'all'],
+            'digest' => 'SHA-384',
+        ], $transport->body()['signature']);
+
+        $this->expectException(\InvalidArgumentException::class);
+        self::client($transport)->sign(self::PDF, 'A', 'B', $time, certify: 4);
+    }
+
+    public function testValidateSignaturesAndEncrypt(): void
+    {
+        $report = [
+            'valid' => false,
+            'validationTime' => '2026-03-01T08:30:00Z',
+            'signatures' => [['field' => 'Signature1', 'kind' => 'signature', 'indication' => 'FAILED', 'level' => null, 'errors' => ['tampered'], 'warnings' => []]],
+        ];
+        $transport = new FakeTransport(self::json($report), self::pdf());
+        $client = self::client($transport);
+
+        self::assertSame($report, $client->validateSignatures(self::PDF, ['PEM'], new \DateTimeImmutable('2026-03-01T08:30:00Z')));
+        self::assertSame(self::PDF, $client->encrypt(self::PDF, 'owner', permissions: ['print']));
+        self::assertSame('http://pressjet.test/v1/validate-signatures', $transport->requests[0]->url);
+        self::assertSame('http://pressjet.test/v1/encrypt', $transport->requests[1]->url);
+        self::assertSame(['ownerPassword' => 'owner', 'permissions' => ['print']], $transport->body(1)['encryption']);
+    }
+
+    public function testValidateSignaturesRefusesAMalformedReport(): void
+    {
+        $transport = new FakeTransport(self::json(['valid' => true, 'signatures' => 'none']));
+
+        $this->expectException(UnexpectedResponseException::class);
+        self::client($transport)->validateSignatures(self::PDF);
+    }
+
     public function testEnvironmentFallbacks(): void
     {
         putenv('PRESSJET_API_KEY=pj_sk_env');

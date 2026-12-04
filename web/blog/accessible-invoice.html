@@ -164,8 +164,8 @@
             <code>profile: "pdf-ua-1"</code>. Choose an HTTP example to save the
             tagged PDF.
           </p>
-          <label class="example-language" hidden
-            >Example language
+          <div class="example-language" hidden>
+            <label for="example-language">Example language</label>
             <select id="example-language" aria-controls="article-example">
               <option value="bash">Shell</option>
               <option value="javascript">JavaScript</option>
@@ -173,8 +173,8 @@
               <option value="python">Python</option>
               <option value="go">Go</option>
               <option value="php">PHP</option>
-            </select></label
-          >
+            </select>
+          </div>
           <div id="article-example" data-code-example>
             <pre
               tabindex="0"
@@ -285,7 +285,7 @@ file_put_contents('accessible-invoice.pdf', $client-&gt;html($html, ['profile' =
             >
             ·
             <a
-              href="../docs/self-hosting/#print-existing-html-invoices"
+              href="../docs/self-hosting/#print-existing-html"
               >PDF/UA profile and worker setup</a
             >
           </p>

@@ -1,0 +1,18 @@
+{
+  "labels": [
+    {
+      "package": "BOX 41",
+      "destination": "Studio Four",
+      "address": "28 Quay Road",
+      "city": "Marin, CA 94901",
+      "route": "NORTH DOCK / ROUTE 04"
+    },
+    {
+      "package": "BOX 42",
+      "destination": "Print Workshop",
+      "address": "19 Market Street",
+      "city": "Marin, CA 94901",
+      "route": "NORTH DOCK / ROUTE 09"
+    }
+  ]
+}
