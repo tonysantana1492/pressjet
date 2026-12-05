@@ -8,7 +8,9 @@ use pressjet_pades::{
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
-use crate::envelope::cloud_fields::{CloudField, FieldMark, FieldValue, fits_signature};
+use crate::envelope::cloud_fields::{
+    CloudField, FieldMark, FieldValue, SignatureDrawing, fits_signature,
+};
 use crate::envelope::{
     MAX_SIGNING_MARKS, MAX_SIGNING_PARTICIPANTS, SigningField, SigningMark, cloud_text,
     valid_signing_name,
@@ -47,9 +49,19 @@ pub(crate) fn prepare(body: &[u8], limits: &Limits) -> Result<Vec<u8>, Error> {
             .ok_or_else(|| Error::request("The preview page is missing"));
     }
     if let Ok(request) = serde_json::from_slice::<UploadedPdf>(body) {
-        let pdf = crate::images::decode_base64(Some(&request.pdf)).map_err(Error::from_reason)?;
-        let sizes = crate::stamp::source::page_sizes(&pdf, limits)
-            .map_err(|error| Error::from_reason(error.to_string()))?;
+        let mut pdf =
+            crate::images::decode_base64(Some(&request.pdf)).map_err(Error::from_reason)?;
+        let mut flattened = false;
+        let sizes = match crate::stamp::source::page_sizes(&pdf, limits) {
+            Err(crate::stamp::StampError::FormFields) => {
+                pdf = crate::form_flatten::flatten_saved_form(&pdf, limits)
+                    .map_err(|error| Error::from_reason(error.to_string()))?;
+                flattened = true;
+                crate::stamp::source::page_sizes(&pdf, limits)
+            }
+            ordinary => ordinary,
+        }
+        .map_err(|error| Error::from_reason(error.to_string()))?;
         let fields = request.fields;
         if fields.iter().any(|field| !field.valid_definition()) {
             return Err(Error::request("Invalid Cloud field definition"));
@@ -66,7 +78,7 @@ pub(crate) fn prepare(body: &[u8], limits: &Limits) -> Result<Vec<u8>, Error> {
             .into_iter()
             .map(|(width, height)| json!({"width": width, "height": height}))
             .collect();
-        let report = json!({"pages": pages, "fields": fields});
+        let report = json!({"pages": pages, "fields": fields, "formFlattened":flattened});
         return Ok(bundle(report.to_string().as_bytes(), &pdf));
     }
     let [template, request]: [Value; 2] =
@@ -198,7 +210,14 @@ pub(crate) fn seal(body: &[u8], signer: &Signer, limits: &Limits) -> Result<Vec<
     let [request, pdf]: [Value; 2] = serde_json::from_slice(body).map_err(|_| invalid())?;
     let mut evidence = request["evidence"].clone();
     if evidence["format"] == "pressjet-cloud-evidence-v1" {
-        return seal_cloud(evidence, pdf, request.get("personalPdf"), signer, limits);
+        return seal_cloud(
+            evidence,
+            pdf,
+            request.get("personalPdf"),
+            request.get("signatureDrawings"),
+            signer,
+            limits,
+        );
     }
     let pdf = crate::images::decode_base64(Some(&pdf))?;
     if request["evidence"]["originalPdfSha256"] != digest(&pdf) {
@@ -301,6 +320,7 @@ fn seal_cloud(
     mut evidence: Value,
     originals: Value,
     personal_pdf: Option<&Value>,
+    drawings: Option<&Value>,
     signer: &Signer,
     limits: &Limits,
 ) -> Result<Vec<u8>, String> {
@@ -358,7 +378,25 @@ fn seal_cloud(
                         && actor["action"] == "accept"
                 })
                 .ok_or_else(invalid)?;
-            if let Some(signature) = field.mark.signature() {
+            if field.mark == FieldMark::Signature
+                && let Some(expected) = actor.get("signatureDrawingSha256")
+            {
+                let wire =
+                    drawings.and_then(|drawings| drawings.get(&field.role)).ok_or_else(invalid)?;
+                if *expected != digest(wire.to_string().as_bytes()) {
+                    return Err(invalid());
+                }
+                let drawing: SignatureDrawing =
+                    serde_json::from_value(wire.clone()).map_err(|_| invalid())?;
+                marks.push(StampMark {
+                    page: field.page,
+                    x: field.x,
+                    y: field.y,
+                    width: field.width,
+                    height: field.height,
+                    content: StampContent::Ink(drawing),
+                });
+            } else if let Some(signature) = field.mark.signature() {
                 marks.push(mark(&field.geometry(signature), actor, true)?);
             } else if let Some(text) = filled_text(field, index + 1, actor, values)? {
                 marks.push(StampMark {

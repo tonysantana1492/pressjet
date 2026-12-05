@@ -35,12 +35,15 @@ pub(super) async fn issue(
 ) -> Result<(StatusCode, Json<Value>)> {
     let actor = editing_actor(&app, request.headers()).await?;
     let (_, input): (_, Create) = read_body_limited(&app, request, 4096).await?;
-    if !actor.workspace.embed_origins.contains(&input.origin) {
+    let connection = app.db.get().await?;
+    if !actor.workspace.embed_origins.contains(&input.origin) && connection.query_opt(
+        "SELECT 1 FROM signing_cloud_workspace_settings WHERE project = $1 AND $2 = ANY(embed_origins)",
+        &[&actor.workspace.project, &input.origin],
+    ).await?.is_none() {
         return Err(Failure::new(StatusCode::FORBIDDEN, "embed_origin_forbidden"));
     }
     let id = new_id()?;
     let token = format!("{PREFIX}{}", new_id()?);
-    let connection = app.db.get().await?;
     connection
         .execute(
             "DELETE FROM signing_cloud_embed_sessions WHERE expires_at <= clock_timestamp()",
@@ -90,8 +93,11 @@ pub(super) async fn page(State(app): State<Arc<App>>, Path(id): Path<String>) ->
         .get()
         .await?
         .query_opt(
-            "SELECT s.origin,s.expires_at > clock_timestamp()
+            "SELECT s.origin,s.expires_at > clock_timestamp(),e.project,
+                   COALESCE(s.origin = ANY(config.embed_origins),false)
          FROM signing_cloud_embed_sessions s JOIN signing_participants p ON p.id = s.participant_id
+         JOIN signing_envelopes e ON e.id = p.envelope_id
+         LEFT JOIN signing_cloud_workspace_settings config ON config.project = e.project
          WHERE s.id = $1 AND p.token_sha = s.invitation_sha",
             &[&id],
         )
@@ -101,6 +107,9 @@ pub(super) async fn page(State(app): State<Arc<App>>, Path(id): Path<String>) ->
         return Err(Failure::missing());
     }
     let origin: &str = row.get(0);
+    if !row.get::<_, bool>(3) && !managed_origin(&app, row.get(2), origin) {
+        return Err(Failure::missing());
+    }
     if self::origin(origin).is_none() {
         return Err(Failure::internal());
     }
@@ -132,14 +141,27 @@ async fn invitation(app: &App, token: &str, headers: &HeaderMap) -> Result<Heade
         return Err(Failure::missing());
     }
     let row = app.db.get().await?.query_opt(
-        "SELECT p.id,p.invitation_nonce,p.token_sha FROM signing_cloud_embed_sessions s
+        "SELECT p.id,p.invitation_nonce,p.token_sha,e.project,s.origin,
+                COALESCE(s.origin = ANY(config.embed_origins),false)
+         FROM signing_cloud_embed_sessions s
          JOIN signing_participants p ON p.id = s.participant_id
+         JOIN signing_envelopes e ON e.id = p.envelope_id
+         LEFT JOIN signing_cloud_workspace_settings config ON config.project = e.project
          WHERE s.token_sha = $1 AND s.expires_at > clock_timestamp() AND p.token_sha = s.invitation_sha",
         &[&digest(token.as_bytes())],
     ).await?.ok_or_else(Failure::missing)?;
+    if !row.get::<_, bool>(5) && !managed_origin(app, row.get(3), row.get(4)) {
+        return Err(Failure::missing());
+    }
     let raw = assigned_invitation(&app.link_secret, row.get(0), row.get(1));
     if digest(raw.as_bytes()) != row.get::<_, &str>(2) {
         return Err(Failure::missing());
     }
     HeaderValue::from_str(&format!("Bearer {raw}")).map_err(|_| Failure::internal())
+}
+
+fn managed_origin(app: &App, project: &str, origin: &str) -> bool {
+    app.projects.values().any(|grant| {
+        grant.project == project && grant.embed_origins.iter().any(|allowed| allowed == origin)
+    })
 }

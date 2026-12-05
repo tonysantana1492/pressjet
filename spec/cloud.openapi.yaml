@@ -116,9 +116,34 @@ paths:
       summary: Read a published envelope template
       responses:
         "200": {description: Immutable definition and version}
+  /envelope-templates/{id}/versions/{version}/preview:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+      - $ref: "#/components/parameters/Version"
+    post:
+      summary: Preview a published template without generating or sending an envelope
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [variables]
+              additionalProperties: false
+              properties:
+                variables: {type: object}
+      responses:
+        "200":
+          description: Preview PDF
+          content:
+            application/pdf:
+              schema: {type: string, format: binary}
+        "404": {description: Template unavailable in this workspace}
+        "422": {description: Invalid template layout or values}
   /documents:
     post:
       summary: Validate and store a revision of a PDF with its signing fields
+      description: Unsigned AcroForms with saved appearances are flattened before review. The result contains formFlattened when a form was flattened.
       parameters:
         - $ref: "#/components/parameters/Intent"
       requestBody:
@@ -324,6 +349,11 @@ paths:
       summary: Retry an operation for a failed batch row
       responses:
         "200": {description: Original operation identifier}
+  /workflows:
+    get:
+      summary: List workspace workflows and their latest versions
+      responses:
+        "200": {description: Latest workflow versions}
   /workflows/{id}/versions:
     parameters:
       - $ref: "#/components/parameters/Id"
@@ -786,6 +816,60 @@ paths:
         "403": {description: Panel origin required}
         "404": {description: Email access is disabled}
         "429": {description: A verification message was recently requested}
+  /workspace/settings:
+    get:
+      summary: Read workspace signing options
+      description: Requires a workspace administrator or service integration key.
+      responses:
+        "200": {description: Settings version and current workspace signing options}
+    put:
+      summary: Update branding, embed origins and public verification
+      description: Requires a workspace administrator or service integration key and the current settings version.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [version, brandName, accent, embedOrigins, publicVerification]
+              additionalProperties: false
+              properties:
+                version: {type: integer, minimum: 0}
+                brandName: {type: string, maxLength: 80}
+                accent: {type: string, enum: [orange, blue, green, violet]}
+                embedOrigins: {type: array, maxItems: 32, uniqueItems: true, items: {type: string}}
+                publicVerification: {type: boolean}
+                logoPng: {type: string, contentEncoding: base64, description: PNG logo up to 128 KiB}
+                removeLogo: {type: boolean}
+                artifactRetentionDays: {type: [integer, "null"], minimum: 7, maximum: 3650}
+      responses:
+        "200": {description: Updated settings version}
+        "409": {description: Settings version changed}
+  /verify:
+    post:
+      security: []
+      summary: Check if a SHA-256 fingerprint matches a published signed PDF
+      description: Requires a request from the signing panel origin. Applies to envelopes opened with public verification enabled while the workspace still permits it.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [sha256]
+              additionalProperties: false
+              properties:
+                sha256: {$ref: "#/components/schemas/Digest"}
+      responses:
+        "200":
+          description: Whether the supplied hash matched
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [verified]
+                properties:
+                  verified: {type: boolean}
   /workspaces:
     get:
       summary: List workspaces accessible to the current email session
@@ -1088,6 +1172,20 @@ paths:
                 consent: {type: boolean}
                 consentVersion: {type: [string, "null"]}
                 priorAcceptanceId: {type: [string, "null"]}
+                signatureDrawing:
+                  type: array
+                  minItems: 1
+                  maxItems: 32
+                  description: Optional signature strokes for ordinary Cloud signing, up to 1024 points in total.
+                  items:
+                    type: array
+                    minItems: 2
+                    maxItems: 1024
+                    items:
+                      type: array
+                      minItems: 2
+                      maxItems: 2
+                      items: {type: integer, minimum: 0, maximum: 1000}
                 certificateSignature:
                   type: object
                   additionalProperties: false
@@ -1379,8 +1477,23 @@ components:
     TemplateDefinition:
       type: object
       additionalProperties: false
-      required: [templateId, templateSha256, roles]
+      required: [roles]
+      oneOf:
+        - required: [templateId, templateSha256]
+          not: {anyOf: [{required: [document]}, {required: [primaryDocument]}]}
+        - required: [document]
+          not: {anyOf: [{required: [templateId]}, {required: [templateSha256]}, {required: [primaryDocument]}]}
+        - required: [primaryDocument]
+          not: {anyOf: [{required: [templateId]}, {required: [templateSha256]}, {required: [document]}]}
       properties:
+        document:
+          type: object
+          required: [title, body]
+          additionalProperties: false
+          properties:
+            title: {type: string, maxLength: 120}
+            body: {type: string, description: "Plain text with variable placeholders such as {{company}}"}
+        primaryDocument: {$ref: "#/components/schemas/Document"}
         templateId: {type: string}
         templateSha256: {$ref: "#/components/schemas/Digest"}
         additionalDocuments: {type: array, maxItems: 15, items: {$ref: "#/components/schemas/Document"}}
@@ -1546,6 +1659,7 @@ components:
           auth: {type: string, enum: [link, email_otp], default: link}
           delegationAllowed: {$ref: "#/components/schemas/DelegationAllowed"}
           certificateSha256: {$ref: "#/components/schemas/Digest"}
+          expectedName: {type: string, maxLength: 64, description: Name assigned by the sender for a signing step}
     ReminderDelay:
       type: integer
       minimum: 1

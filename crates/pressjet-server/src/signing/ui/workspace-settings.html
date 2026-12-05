@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Workspace settings · PressJet Cloud</title>
+<link rel="stylesheet" href="/signing.css">
+<script src="/cloud-workspace-settings.js" defer></script>
+</head>
+<body>
+<main class="app-main panel">
+<p><a href="/workspace">Workspace</a></p>
+<div class="page-title"><h1>Workspace settings</h1></div>
+<form id="workspace-settings" class="panel">
+<fieldset class="card form-fields">
+<legend>Signing page</legend>
+<label>Brand name <input name="brandName" maxlength="80" placeholder="PressJet Sign"></label>
+<label>Logo (PNG, up to 128 KB) <input name="logo" type="file" accept="image/png"></label>
+<img id="workspace-logo-preview" width="64" height="64" alt="Current logo" hidden>
+<label id="remove-logo-label" class="check" hidden><input type="checkbox" name="removeLogo"> Remove the current logo</label>
+<label>Accent color <select name="accent"><option value="orange">Orange</option><option value="blue">Blue</option><option value="green">Green</option><option value="violet">Violet</option></select></label>
+</fieldset>
+<fieldset class="card form-fields">
+<legend>Embedded signing</legend>
+<label>Allowed application origins, one per line <textarea name="embedOrigins" rows="4" maxlength="8160" placeholder="https://portal.example.com"></textarea></label>
+<p id="managed-origins" hidden></p>
+</fieldset>
+<fieldset class="card form-fields">
+<legend>Public document verification</legend>
+<label class="check"><input type="checkbox" name="publicVerification"> Allow people with a signed PDF to verify new agreements</label>
+<p>The verification page compares a fingerprint. It displays a match without showing the agreement or the signers.</p>
+<a href="/verify">Open document verification</a>
+</fieldset>
+<fieldset class="card form-fields">
+<legend>Signed file retention</legend>
+<label>Days to keep final PDFs and evidence <input name="artifactRetentionDays" type="number" min="7" max="3650" placeholder="Keep indefinitely"></label>
+<p>This setting applies to new agreements. Download files you need to retain before the deadline.</p>
+</fieldset>
+<div class="actions"><button type="submit" class="primary" disabled>Save settings</button></div>
+<p id="settings-status" class="notice-bar" role="status"></p>
+</form>
+</main>
+</body>
+</html>

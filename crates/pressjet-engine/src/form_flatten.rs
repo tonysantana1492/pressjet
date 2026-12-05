@@ -13,13 +13,27 @@ mod tags;
 /// Hidden widgets and widgets with neither a screen nor a print appearance are removed. Fails when a visible
 /// widget has no usable normal appearance.
 pub fn flatten_form(pdf: &[u8], limits: &Limits) -> Result<Vec<u8>> {
+    flatten(pdf, limits, false)
+}
+
+pub(super) fn flatten_saved_form(pdf: &[u8], limits: &Limits) -> Result<Vec<u8>> {
+    flatten(pdf, limits, true)
+}
+
+fn flatten(pdf: &[u8], limits: &Limits, require_saved_appearance: bool) -> Result<Vec<u8>> {
     let mut document = acroform::load(pdf, limits, true)?;
-    if acroform::form(&document)?.is_none() {
+    let Some(form) = acroform::form(&document)? else {
         return if pdf.len() <= limits.maximum_response_bytes {
             Ok(pdf.to_vec())
         } else {
             Err(FormError::LimitExceeded)
         };
+    };
+    if require_saved_appearance
+        && optional(&document, form, b"NeedAppearances")?
+            .is_some_and(|flag| flag != &Object::Boolean(false))
+    {
+        return Err(FormError::UnsupportedForm);
     }
     let root = document
         .trailer

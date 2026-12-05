@@ -92,8 +92,21 @@
 <section id="preview" class="split" hidden>
 <div class="panel">
 <div class="page-title"><h2 tabindex="-1" id="preview-heading">Who needs <em>to sign?</em></h2><p>Give signers the same stage to let them sign in parallel. Everyone in that stage must sign before the next stage opens.</p><p id="upload-field-help" hidden>Use Edit document fields to place a signature field for each signer before sending.</p></div>
+<details class="card" id="save-template-panel" hidden>
+<summary>Save this PDF as a template</summary>
+<div class="form-fields">
+<label>Template identifier <input id="save-template-id" maxlength="64" pattern="[A-Za-z0-9_:\-]+"></label>
+<button id="save-template" type="button" class="secondary">Publish PDF template</button>
+<p><a href="/workspace/templates">Open templates and forms</a></p>
+</div>
+</details>
 <form id="recipients-form" class="panel">
 <div id="recipients" class="recipients"></div>
+<details id="named-recipients">
+<summary>Names for signers who share an email address</summary>
+<p>Give each signer a different name and stage, and require email verification. This still verifies access to the shared inbox.</p>
+<div id="recipient-names" class="form-fields"></div>
+</details>
 <details class="more">
 <summary>Individual certificates</summary>
 <label class="check"><input type="checkbox" id="personal-certificates"> Require each signer to use their certificate</label>

@@ -56,6 +56,21 @@ struct Project {
     stripe_customer_id: Option<String>,
 }
 
+impl Project {
+    fn registered(project: String) -> Self {
+        Self {
+            project,
+            templates: Vec::new(),
+            signer_ui: None,
+            organization: None,
+            embed_origins: Vec::new(),
+            organization_admin: false,
+            team_admin: false,
+            stripe_customer_id: None,
+        }
+    }
+}
+
 #[derive(Clone, PartialEq, Eq)]
 struct SignerUi {
     url: Url,
@@ -266,6 +281,10 @@ fn panel_origin(local_port: u16) -> Result<(String, bool), String> {
 
 pub fn command(mode: &str) -> Result<(), String> {
     let mut config = config::read_signing(mode == "serve", mode == "worker")?;
+    let connections = config::integer("PRESSJET_SIGNING_DB_CONNECTIONS", 12, 4, 128)?;
+    let threads = config::integer("PRESSJET_SIGNING_RUNTIME_THREADS", 2, 1, 32)?;
+    let parallel =
+        config::integer("PRESSJET_CLOUD_COMMAND_SLOTS", 1, 1, config.workers.min(connections / 2))?;
     let mut database: tokio_postgres::Config =
         required("PRESSJET_SIGNING_DATABASE_URL")?
             .parse()
@@ -279,18 +298,18 @@ pub fn command(mode: &str) -> Result<(), String> {
         })
         || database.get_hostaddrs().iter().any(|address| !address.is_loopback())
     {
-        return Err("The signing pilot requires PostgreSQL on loopback or a Unix socket".into());
+        return Err("The signing service requires PostgreSQL on loopback or a Unix socket".into());
     }
     database.connect_timeout(std::time::Duration::from_secs(5));
     let db = Database::builder(Manager::new(database, NoTls))
-        .max_size(12)
+        .max_size(connections)
         // A request that cannot get a connection soon is answered 503 instead of queueing.
         .wait_timeout(Some(DATABASE_WAIT))
         .runtime(Runtime::Tokio1)
         .build()
         .map_err(|error| error.to_string())?;
     let runtime = tokio::runtime::Builder::new_multi_thread()
-        .worker_threads(2)
+        .worker_threads(threads)
         .enable_all()
         .build()
         .map_err(|error| error.to_string())?;
@@ -316,6 +335,7 @@ pub fn command(mode: &str) -> Result<(), String> {
             tokio::select! {
                 () = crate::stop_signal() => {}
                 () = database::close_pending(&db, &pool) => {}
+                () = database::maintain_retention(&db) => {}
             }
             pool.close();
             return Ok(());
@@ -453,7 +473,7 @@ pub fn command(mode: &str) -> Result<(), String> {
             // This listener's cuts are not reported anywhere.
             cuts: Arc::default(),
         };
-        let commands = tokio::spawn(http::cloud_commands::run(app.clone()));
+        let commands = tokio::spawn(http::cloud_commands::run(app.clone(), parallel));
         let webhooks = tokio::spawn(webhook_targets.run(app.db.clone()));
         let router = http::router(app);
         let result = crate::listener::serve(

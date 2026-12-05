@@ -148,6 +148,61 @@ An available operation references the envelope. A failed operation reports its e
 creates no invitations. Reuse the same key and request bytes to retrieve the same operation.
 Provide optional `sendAt` as an RFC 3339 instant to hold a command until its scheduled time.
 
+## Workspace templates, forms and bulk sends
+
+A workspace administrator can open **Templates and forms** immediately after registration.
+Write the agreement text, put a variable such as `{{customer}}` where a value should appear,
+and select each recipient's role, stage and email verification policy. Publishing keeps a
+versioned copy. You can preview a generated PDF with sample values before sending. Publish
+a new version for later agreements.
+
+To reuse an existing PDF, upload it from the signing panel, place its signing fields and
+select **Save this PDF as a template**. Publishing copies a private revision into a
+workspace-owned snapshot. Any draft that points to the private revision keeps that revision.
+PDF templates reuse their file and field positions. Text templates insert submitted variables
+into the generated document. Public forms need a signer role that verifies email.
+
+Administrators can publish and close forms in the same panel. Send one agreement from a
+published version, or run a CSV preview and queue valid rows. The workflow panel lets an
+administrator publish a conditional workflow, reopen a saved version and run it with inputs
+for the selected branch. The API continues to accept service credentials for automated
+integrations. The browser uses a scoped workspace session.
+
+### Uploaded forms and signing appearance
+
+Cloud upload preserves the saved appearances in an unsigned AcroForm when it converts the
+fields to static page content. Review the uploaded revision before sending. Documents with
+unsupported form structures or unsigned widgets that lack a saved appearance require an
+updated PDF. Authoritative signatures stay protected from this transformation.
+
+An ordinary signer can select a typed or drawn signature while keeping their name on the
+receipt. The signed PDF contains the drawing as vector strokes. The receipt records its
+fingerprint. The app discards the separate drawing after publication, cancellation or decline.
+
+For people who share a mailbox, assign each signer a distinct name and stage and require
+email verification. This is available for ordinary signing with delegation disabled. Each
+named signer has their own invitation and receipt. Email verification establishes access to
+the inbox shared by the two signers.
+
+### Workspace settings and public verification
+
+Workspace administrators can set a signing name, upload a PNG logo, select the accent color
+and edit the allowed origins for embedded signing. App URLs in the operator-managed grant
+also apply. The configured signing name appears on signing notification emails.
+
+Public verification is off by default. Enabling it applies to agreements sent while it is
+enabled. Turn it off to stop matching documents from the workspace. At `/verify`, the
+browser computes the PDF's SHA-256 digest and sends the digest for an exact match.
+The response contains a boolean. For trust-chain or evidence verification, use the
+independent verification flow below.
+
+Set a signed-file retention period from seven days to ten years, or leave it blank to
+keep files indefinitely. The policy is fixed when an agreement is sent and starts when
+the signed PDF is published. After the deadline the worker removes signed PDFs,
+completion evidence and intermediate certificate revisions. Reports and tracking keep
+the delivery status and fingerprints. Download records that need longer retention
+before the deadline.
+
 ## Templates, batches and workflows
 
 Publish an envelope template at `POST /cloud/v1/envelope-templates/{id}/versions`. A version
@@ -260,8 +315,8 @@ to a matching active destination, send
 
 ## Public agreement forms
 
-Use a workspace integration key to publish a specific envelope template version with
-`POST /cloud/v1/forms`. The form defines which variables a visitor can supply. The email field
+Use **Templates and forms**, or call `POST /cloud/v1/forms` with a workspace administrator
+session or integration key, to publish a specific envelope template version. The form defines which variables a visitor can supply. The email field
 must be required and assigned to a signer using `email_otp`. Set the other recipients when
 publishing. The server keeps fixed recipients and defaults private.
 
@@ -296,8 +351,8 @@ link by email.
 
 ## Embedded signing
 
-Set `embedOrigins` on the workspace's signing project grant to the exact HTTPS origins that can
-host its signing UI. Use HTTP with a loopback IP for local development. Your application's backend
+Set the exact HTTPS origins in **Workspace settings** or in `embedOrigins` on the signing
+project grant. These origins can host the signing UI. Use HTTP with a loopback IP for local development. Your application's backend
 should authorize the current user for the recipient role before calling
 `POST /cloud/v1/envelopes/{id}/embed-sessions` with `{"role":"cliente","origin":"https://app.example.com"}`.
 The response includes a recipient URL, session ID and remaining lifetime of at most 600 seconds.
@@ -676,3 +731,39 @@ two signers, and verify the final PDF and evidence offline. With a rate configur
 workspace's organization, compare the ledger and local subtotal with the Stripe test draft.
 Exercise a quota with concurrent sends and confirm that the completed agreements remain
 downloadable. Repeat after restarting the signing and sealing processes against the same database.
+
+## Production rollout and recovery
+
+Run the API, sealing worker and SMTP worker as separate services against the same PostgreSQL
+database. Replicas use PostgreSQL claims and durable intent keys for retry and recovery.
+Provide a loopback PostgreSQL endpoint or a Unix socket on each signing host. With a remote
+database, terminate the secured database connection at a local proxy and manage its
+credentials outside the application. Use a single consistent link secret and trusted
+HTTPS panel origin across replicas. Treat workers with access to the PKCS#12 key as
+signing infrastructure and scope access to that service separately.
+
+| Variable | Default | Effect |
+| --- | --- | --- |
+| `PRESSJET_SIGNING_DB_CONNECTIONS` | 12 | Maximum connections per API, mail or sealing process |
+| `PRESSJET_SIGNING_RUNTIME_THREADS` | 2 | Async runtime threads per process |
+| `PRESSJET_CLOUD_COMMAND_SLOTS` | 1 | Concurrent generation and batch jobs per API process, up to the configured render workers and half the connection budget |
+| `PRESSJET_WORKERS` | Available processors | Rendering and sealing worker subprocesses per process |
+
+Budget database connections across all replicas. Increase concurrency with a representative
+batch and watch oldest pending work, latency and error rate before changing worker capacity.
+Keep the application version, environment configuration and externally protected signing
+secrets associated with every encrypted database snapshot.
+
+Use PostgreSQL tools that match the installed server version. The helper creates a
+consistent database snapshot and restores it into a fresh database. Point
+`PRESSJET_SIGNING_DATABASE_URL` at the primary for backup and the empty target for restore.
+
+```sh
+scripts/pressjet-cloud-db backup pressjet-cloud.dump
+scripts/pressjet-cloud-db restore pressjet-cloud.dump
+```
+
+For a restore drill, use a private target with a test SMTP sink. Verify that the restored
+workspace can read a completed agreement, download and independently verify each PDF
+and evidence file, and finish a previously queued test envelope exactly once. Replace
+the running installation only after the drill passes and the former workers have stopped.

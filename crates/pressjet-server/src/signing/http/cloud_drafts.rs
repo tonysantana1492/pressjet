@@ -132,6 +132,7 @@ pub async fn duplicate(
             'kind',p.participant_kind,'stage',COALESCE(p.routing_stage, 0),'auth',p.recipient_auth)
             || CASE WHEN p.delegation_allowed THEN jsonb_build_object('delegationAllowed',true) ELSE '{}'::jsonb END
             || CASE WHEN p.certificate_sha IS NOT NULL THEN jsonb_build_object('certificateSha256',p.certificate_sha) ELSE '{}'::jsonb END
+            || CASE WHEN p.expected_name IS NOT NULL THEN jsonb_build_object('expectedName',p.expected_name) ELSE '{}'::jsonb END
             ORDER BY p.position)
           FROM signing_participants p WHERE p.envelope_id = e.id), e.reminder_after_minutes
          FROM signing_envelopes e WHERE e.id = $1 AND e.project = $2 AND e.review_sha IS NOT NULL",

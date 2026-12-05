@@ -266,6 +266,7 @@ pub async fn revoke(
             if changed == 0 {
                 return Err(Failure::conflict("envelope_expired"));
             }
+            database::discard_drawings(&tx, &id).await?;
             database::cloud_event(&tx, &id, "revoked", &json!({})).await?;
             database::cancel_reminders(&tx, &id).await?;
         }
@@ -284,11 +285,14 @@ pub async fn view(
     let connection = app.db.get().await?;
     let row = connection.query_opt(
         "SELECT e.status, e.revision_id, r.pdf_sha, r.fields, r.pages, p.signing_role, p.decision, turn.prior_decision
-                , e.id, e.review_sha, p.participant_kind, p.delegation_allowed, p.certificate_sha
+                , e.id, e.review_sha, p.participant_kind, p.delegation_allowed, p.certificate_sha,
+                  settings.brand_name, settings.accent, p.expected_name, settings.logo_sha, e.project,
+                  e.artifacts_purged_at IS NOT NULL
          FROM signing_participants p JOIN signing_envelopes e ON e.id = p.envelope_id
          JOIN signing_revisions r ON r.id = e.revision_id AND r.project = e.project
          JOIN signing_participant_turns turn ON turn.id = p.id
          LEFT JOIN signing_artifacts a ON a.envelope_id = e.id
+         LEFT JOIN signing_cloud_workspace_settings settings ON settings.project = e.project
          WHERE p.token_sha = $1 AND ($2::text IS NULL OR e.signer_origin = $2)
            AND (CASE WHEN e.status = 'available' THEN a.published_at + interval '7 days'
                      ELSE e.expires_at END) > clock_timestamp()
@@ -329,6 +333,21 @@ pub async fn view(
         response["revisionId"] = json!(id);
         response["pdfSha256"] = json!(review);
         response["kind"] = json!(kind);
+        if row.get::<_, bool>(18) {
+            response["artifactsExpired"] = json!(true);
+        }
+        if let Some(name) = row.get::<_, Option<&str>>(15) {
+            response["expectedName"] = json!(name);
+        }
+        let brand = row.get::<_, Option<&str>>(13).filter(|name| !name.is_empty());
+        let logo = row.get::<_, Option<&str>>(16);
+        if brand.is_some() || logo.is_some() {
+            response["brand"] = json!({"name":brand.unwrap_or("PressJet Sign"),"accent":row.get::<_, Option<&str>>(14)});
+            if let Some(hash) = logo {
+                response["brand"]["logoUrl"] =
+                    json!(super::workspace_settings::logo_url(row.get(17), hash));
+            }
+        }
         if let Some(certificate) = row.get::<_, Option<&str>>(12) {
             response["certificateSha256"] = json!(certificate);
         }
@@ -442,6 +461,14 @@ pub async fn decide(
     let (body, mut value): (_, Value) = read_body(&app, request).await?;
     let members = value.as_object_mut().ok_or_else(|| Failure::bad("invalid_json"))?;
     let reason = members.remove("reason");
+    let drawing = members
+        .remove("signatureDrawing")
+        .map(serde_json::from_value::<envelope::cloud_fields::SignatureDrawing>)
+        .transpose()
+        .map_err(|_| Failure::bad("invalid_signature_drawing"))?;
+    if drawing.as_ref().is_some_and(|drawing| !drawing.valid()) {
+        return Err(Failure::bad("invalid_signature_drawing"));
+    }
     let certificate = members
         .remove("certificateSignature")
         .map(serde_json::from_value::<super::personal::Submission>)
@@ -456,7 +483,7 @@ pub async fn decide(
         return Err(Failure::bad("invalid_field_values"));
     }
     let input: DecisionInput =
-        if reason.is_some() || submitted.is_some() || certificate.is_some() {
+        if reason.is_some() || submitted.is_some() || certificate.is_some() || drawing.is_some() {
             serde_json::from_value(value)
         } else {
             serde_json::from_slice(&body)
@@ -486,7 +513,7 @@ pub async fn decide(
             "SELECT p.id, turn.stage, p.email, p.decision, p.request_sha, p.signing_role,
                     CASE WHEN turn.unblocked THEN turn.prior_decision END, p.participant_kind, p.recipient_auth,
                     CASE WHEN c.verified_at + interval '20 minutes' > clock_timestamp() THEN c.nonce END,
-                    p.certificate_sha
+                    p.certificate_sha, p.expected_name
              FROM signing_participants p
              JOIN signing_participant_turns turn ON turn.id = p.id
              LEFT JOIN signing_otp_challenges c ON c.participant_id = p.id
@@ -526,9 +553,15 @@ pub async fn decide(
         .and_then(|decision| decision["receiptId"].as_str());
     let role: &str = participant.get(5);
     let stamps = matches!(kind, "signer" | "witness");
+    let pinned = participant.get::<_, Option<&str>>(10).is_some();
     let name = input.name.as_deref();
     let initials = input.initials.as_deref();
     let accept = input.action == Action::Accept;
+    if accept
+        && participant.get::<_, Option<&str>>(11).is_some_and(|expected| name != Some(expected))
+    {
+        return Err(Failure::invalid("recipient_name_mismatch", Value::Null));
+    }
     if submitted.is_some() && (!accept || !stamps) {
         return Err(Failure::invalid("unassigned_field_value", Value::Null));
     }
@@ -540,6 +573,20 @@ pub async fn decide(
     // Only an acceptance reads the fields. The stored-fields parse and the no-own-fields guard run
     // first on purpose: only data the pilot wrote can reach them, and a signer with none of
     // their own is the pilot's internal error, which the shared rules leave to the caller.
+    if drawing.is_some()
+        && (!accept
+            || !stamps
+            || review.is_none()
+            || pinned
+            || !cloud_fields.iter().any(|(_, field)| field.mark == FieldMark::Signature))
+    {
+        return Err(Failure::bad("unexpected_signature_drawing"));
+    }
+    let check_cloud_decision = if drawing.is_some() {
+        envelope::cloud_fields::check_drawn_cloud_decision
+    } else {
+        check_cloud_decision
+    };
     let fields = match (accept && stamps, review) {
         (true, Some(_)) => cloud_fields
             .iter()
@@ -601,7 +648,6 @@ pub async fn decide(
         name.unwrap_or_default(),
         accepted_at,
     )?;
-    let pinned = participant.get::<_, Option<&str>>(10).is_some();
     let signed = match (pinned && accept, certificate) {
         (true, Some(submission)) => Some(
             super::personal::complete(
@@ -648,9 +694,13 @@ pub async fn decide(
         receipt["ipAddressSource"] = json!(address.map_or("unavailable", |(_, source)| source));
         receipt["userAgent"] = json!(user_agent);
     }
+    let drawing = drawing.map(|drawing| json!(drawing));
+    if let Some(drawing) = &drawing {
+        receipt["signatureDrawingSha256"] = json!(digest(drawing.to_string().as_bytes()));
+    }
     tx.execute(
-        "UPDATE signing_participants SET decision = $1, request_sha = $2 WHERE id = $3",
-        &[&receipt, &body_sha, &existing],
+        "UPDATE signing_participants SET decision = $1, request_sha = $2, signature_drawing = $4 WHERE id = $3",
+        &[&receipt, &body_sha, &existing, &drawing],
     )
     .await?;
     if review.is_some() {
@@ -666,6 +716,7 @@ pub async fn decide(
     if !accept {
         tx.execute("UPDATE signing_envelopes SET status = 'declined' WHERE id = $1", &[&id])
             .await?;
+        database::discard_drawings(&tx, id).await?;
         database::cancel_reminders(&tx, id).await?;
     } else {
         // The envelope lock serializes decisions, advancing each stage and queuing the close once.

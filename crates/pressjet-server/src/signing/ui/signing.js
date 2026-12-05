@@ -8,6 +8,9 @@ let actionPending = false;
 const panelSession = "/v1/signing/panel-session";
 
 const messages = {
+  artifact_retention_elapsed: "This signed file has reached the workspace's retention limit.",
+  recipient_name_mismatch: "The name must match the name assigned by the sender.",
+  invalid_signature_drawing: "Clear the drawing and draw your signature again.",
   open: "Waiting for the next signature.",
   finalizing: "All signatures are recorded. The signed copy is being prepared.",
   available: "The signed agreement and signing evidence are ready.",
@@ -1150,9 +1153,23 @@ function sender() {
   const openPreview = async (revision, roles, fromUpload = false) => {
     await showPdf(revision.pdfUrl);
     element("upload-field-help").hidden = !fromUpload;
+    element("save-template-panel").hidden = readOnly;
     const recipients = element("recipients");
-    const previousEmails = new Map([...recipients.querySelectorAll("input")]
+    const previousEmails = new Map([...recipients.querySelectorAll('input[type="email"]')]
       .map((input) => [input.name, input.value]));
+    const named = element("recipient-names");
+    const previousNames = new Map([...named.querySelectorAll("input")].map(input => [input.name, input.value]));
+    named.replaceChildren(...roles.map(role => {
+      const label = document.createElement("label");
+      label.textContent = roleLabel(role) + " full name";
+      const input = document.createElement("input");
+      input.type = "text";
+      input.name = role;
+      input.maxLength = 64;
+      input.value = previousNames.get(role) ?? "";
+      label.append(input);
+      return label;
+    }));
     const previousStages = new Map([...recipients.querySelectorAll("select")]
       .map((select) => [select.name, select.value]));
     recipients.replaceChildren(...roles.map((role, index) => {
@@ -1247,6 +1264,7 @@ function sender() {
     }
     const roles = Array.from({length: count}, (_, index) => `signer-${index + 1}`);
     await openPreview(primaryUpload.revision, roles, true);
+    if (primaryUpload.revision.formFlattened) notice("The form values are now part of the PDF. Review them in the preview before sending.");
     primaryUpload.draft = draft;
   });
   bind(element("edit"), "click", () => show("compose"));
@@ -1266,7 +1284,11 @@ function sender() {
   };
   element("attachments").addEventListener("change", () => {
     const items = [...element("attachments").files].flatMap((file) => [
-      [`Preview ${file.name}`, () => previewPdf(file)],
+      [`Preview ${file.name}`, async () => {
+        const upload = await attach(file);
+        await showPdf(upload.document.pdfUrl);
+        if (upload.document.formFlattened) notice("Review the preserved form values before sending.");
+      }],
       [`Edit fields in ${file.name}`, async () => {
         const upload = await attach(file);
         await editDraftFields(upload.document, (revision) => { upload.document = revision; });
@@ -1282,9 +1304,24 @@ function sender() {
       return button;
     }));
   });
+
+  bind(element("save-template"), "click", async () => {
+    const id = element("save-template-id");
+    if (!id.value.trim() || !id.reportValidity()) throw new Error("Enter a template identifier.");
+    const stages = [...element("recipients").querySelectorAll(".signing-stage")].map(select => Number(select.value));
+    const roles = draft.roles.map((role, index) => ({role, kind:"signer", stage:stages[index],
+      ...(emailVerification.checked ? {auth:"email_otp"} : {})}));
+    const {revisionId, pdfSha256} = draft.revision;
+    const published = await json("/cloud/v1/envelope-templates/" + encodeURIComponent(id.value.trim()) + "/versions", {
+      method: "POST", body: JSON.stringify({primaryDocument:{revisionId,pdfSha256}, roles}),
+    });
+    notice("Template " + published.id + " version " + published.version + " published.");
+  }, error => { if (error) notice(error.message); });
   bind(element("recipients-form"), "submit", async () => {
     const {revision} = draft;
-    const recipients = [...element("recipients").querySelectorAll("input")]
+    const recipients = [...element("recipients").querySelectorAll('input[type="email"]')]
+      .map((input) => input.value.trim());
+    const names = [...element("recipient-names").querySelectorAll("input")]
       .map((input) => input.value.trim());
     const signingStages = [...element("recipients").querySelectorAll("select")]
       .map((select) => Number(select.value));
@@ -1304,9 +1341,25 @@ function sender() {
       const policy = kind === "approver" || kind === "witness" ? delegation : {};
       return [{role: draft.extraRoles[kind], email, kind, stage, auth, ...policy}];
     });
-    const addresses = [...recipients, ...extras.map(({email}) => email)];
-    if (new Set(addresses.map((email) => email.toLowerCase())).size !== addresses.length) {
-      throw new Error(messages.distinct_recipients_required);
+    const seen = new Map();
+    recipients.forEach((email, index) => {
+      const key = email.toLowerCase();
+      if (!seen.has(key)) seen.set(key, []);
+      seen.get(key).push(index);
+    });
+    for (const group of seen.values()) {
+      if (group.length === 1) continue;
+      if (auth !== "email_otp" || allowDelegation.checked || personalCertificates.checked
+        || group.some(index => !names[index])
+        || new Set(group.map(index => names[index].toLowerCase())).size !== group.length
+        || new Set(group.map(index => signingStages[index])).size !== group.length) {
+        throw new Error("For a shared mailbox, use different names and stages, require email verification, and turn off delegation.");
+      }
+    }
+    for (const recipient of extras) {
+      const email = recipient.email.toLowerCase();
+      if (seen.has(email)) throw new Error(messages.distinct_recipients_required);
+      seen.set(email, []);
     }
     const files = [...element("attachments").files];
     if (personalCertificates.checked && (files.length || extras.length || allowDelegation.checked
@@ -1323,6 +1376,7 @@ function sender() {
     }
     const people = draft.roles.map((role, index) => ({
       role, email: recipients[index], kind: "signer", stage: signingStages[index] + Number(!!approver), auth, ...delegation,
+      ...(names[index] ? {expectedName: names[index]} : {}),
     }));
     if (personalCertificates.checked) {
       const fingerprints = [...certificatePins.querySelectorAll("input")];
@@ -1448,6 +1502,64 @@ function eIdMessage(frame, origin, operation, send) {
   });
 }
 
+function signaturePad(canvas, changed) {
+  const context = canvas.getContext("2d");
+  context.strokeStyle = "#193352";
+  context.lineWidth = 2.4;
+  context.lineJoin = "round";
+  context.lineCap = "round";
+  const strokes = [];
+  let current;
+  let pointer;
+  let count = 0;
+  const point = event => {
+    const rect = canvas.getBoundingClientRect();
+    const coordinate = (position, edge, size) => Math.round(Math.max(0, Math.min(1, (position - edge) / size)) * 1000);
+    return [coordinate(event.clientX, rect.left, rect.width), coordinate(event.clientY, rect.top, rect.height)];
+  };
+  canvas.addEventListener("pointerdown", event => {
+    if (event.button !== 0 || pointer !== undefined || strokes.length >= 32 || count >= 1023) return;
+    canvas.setPointerCapture(event.pointerId);
+    pointer = event.pointerId;
+    current = [point(event)];
+    count++;
+  });
+  canvas.addEventListener("pointermove", event => {
+    if (event.pointerId !== pointer || count >= 1024) return;
+    const next = point(event);
+    const previous = current.at(-1);
+    if (previous[0] === next[0] && previous[1] === next[1]) return;
+    context.beginPath();
+    context.moveTo(previous[0] * canvas.width / 1000, previous[1] * canvas.height / 1000);
+    context.lineTo(next[0] * canvas.width / 1000, next[1] * canvas.height / 1000);
+    context.stroke();
+    current.push(next);
+    count++;
+  });
+  const complete = event => {
+    if (event.pointerId !== pointer) return;
+    if (current.length > 1) strokes.push(current);
+    else count--;
+    current = undefined;
+    pointer = undefined;
+    changed();
+  };
+  canvas.addEventListener("pointerup", complete);
+  canvas.addEventListener("pointercancel", complete);
+  canvas.addEventListener("lostpointercapture", complete);
+  return {
+    strokes,
+    clear() {
+      current = undefined;
+      pointer = undefined;
+      strokes.length = 0;
+      count = 0;
+      context.clearRect(0, 0, canvas.width, canvas.height);
+      changed();
+    },
+  };
+}
+
 async function recipient() {
   credential = location.hash.slice(1);
   const parentOrigin = element("recipient").dataset.embedOrigin;
@@ -1467,6 +1579,11 @@ async function recipient() {
   const widgetUrl = element("recipient").dataset.eidWidget;
   const eidFrame = element("eid-frame");
   element("eid-sign").hidden = !widgetUrl;
+  const drawStyle = element("signature-style");
+  const wantsDrawing = () => !element("signature-options").hidden && drawStyle.value === "draw";
+  const pad = signaturePad(element("signature-canvas"), () => updatePreview());
+  drawStyle.addEventListener("change", () => updatePreview());
+  element("clear-signature").addEventListener("click", () => pad.clear());
   const reviewed = new Set();
   const documentChoice = element("review-document");
   const currentPosition = () => Number(documentChoice.value) || 1;
@@ -1688,11 +1805,17 @@ async function recipient() {
     element("sheet-description").textContent = approver()
       ? "Your name is recorded on the approval receipt."
       : "Your typed name is placed on every marked page.";
-    element("signature-preview").hidden = approver();
+    element("signature-options").hidden = !view.documents || !!view.certificateSha256
+      || !fields.some(field => field.mark === "signature");
+    element("signature-preview").hidden = approver() || wantsDrawing();
     element("certificate-signing").hidden = !view.certificateSha256;
     if (view.certificateSha256) element("sheet-description").textContent = "Use the public certificate assigned to you and sign the digest in your signing tool.";
     element("decline-reason-field").hidden = !approver();
     const needsInitials = fields.some((field) => field.mark === "initials");
+    if (view.expectedName) {
+      element("name").value = view.expectedName;
+      element("name").readOnly = true;
+    }
     element("name").maxLength = view.documents ? 128 : 64;
     element("initials").maxLength = view.documents ? 24 : 12;
     element("initials-field").hidden = !needsInitials;
@@ -1706,11 +1829,15 @@ async function recipient() {
     if (!initialsEdited) element("initials").value = initialsOf(name);
     element("preview-name").textContent = name || "Your name";
     element("preview-initials").textContent = element("initials").value.trim() || "";
+    const drawn = wantsDrawing();
+    element("drawing-area").hidden = !drawn;
+    element("signature-preview").hidden = approver() || drawn;
     const signatureReady = !view.certificateSha256 || (certificateRequest && (cardSignature || element("certificate-signature").files.length));
-    const ready = name && element("consent").checked && signatureReady && !element("decision").querySelector(":invalid");
+    const drawingReady = !drawn || pad.strokes.length > 0;
+    const ready = name && element("consent").checked && signatureReady && drawingReady && !element("decision").querySelector(":invalid");
     element("adopt").textContent = ready ? (approver() ? "Approve agreement" : witness() ? "Sign as witness" : "Sign agreement")
       : !name ? "Type your name first" : !signatureReady ? "Upload your signature file"
-        : !element("consent").checked ? "Tick the box to continue" : "Complete the assigned fields";
+        : !drawingReady ? "Draw your signature first" : !element("consent").checked ? "Tick the box to continue" : "Complete the assigned fields";
     element("adopt").disabled = !ready;
   };
   const otherSigners = () => {
@@ -1720,6 +1847,12 @@ async function recipient() {
   };
   const render = async (data) => {
     view = data;
+    if (view.brand) {
+      element("sign-brand").textContent = view.brand.name;
+      document.body.dataset.brandAccent = view.brand.accent;
+      const logo = view.brand.logoUrl ?? "/pressjet-icon.svg";
+      if (element("sign-brand-logo").getAttribute("src") !== logo) element("sign-brand-logo").src = logo;
+    }
     element("refresh").hidden = true;
     notice("");
     const decision = view.decision;
@@ -1744,6 +1877,11 @@ async function recipient() {
       return false;
     }
     if (view.status === "available") {
+      if (view.artifactsExpired) {
+        outcome({art:"sealed", title:"Agreement", rest:"is complete.",
+          body:"The workspace's retention period for signed files has ended.", downloads:false});
+        return false;
+      }
       documentDownloads(view.documents, "/cloud/v1/invitation", !readOnly());
       outcome({art: "sealed", title: view.documents ? "Agreement" : "Everyone", rest: view.documents ? "is complete." : "has signed.",
         body: "The agreement is complete and sealed. This link now lets you download it.",
@@ -1903,6 +2041,7 @@ async function recipient() {
       consent: accept && element("consent").checked,
       reason,
       certificateSignature,
+      signatureDrawing: accept && wantsDrawing() ? pad.strokes : undefined,
       fieldValues: accept && values.length ? values.map(read => read()).filter(item => item.value !== "") : undefined,
     });
     closeDialogs();

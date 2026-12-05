@@ -78,6 +78,11 @@ pub use sign::{ApprovalChain, Identity, Signer, requested_level, sign_pdf, stamp
 pub use stamp::StampError;
 pub use template::{expand_template, template_text_fields, validate_template};
 
+/// Checks a small uploaded PNG before it can be served as signing artwork.
+pub fn validate_signing_png(bytes: &[u8]) -> Result<(), StampError> {
+    stamp::image::check_png(bytes)
+}
+
 /// The version of the request body format this engine reads (the `version` field).
 pub const PROTOCOL_VERSION: u32 = 1;
 

@@ -27,6 +27,36 @@ pub fn check_cloud_decision(
     super::rules::check_decision_with(context, input, &DecisionImages::default(), fits_signature)
 }
 
+/// A bounded signature sketch in a 1000 by 1000 coordinate space.
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
+#[serde(transparent)]
+pub struct SignatureDrawing(pub Vec<Vec<[u16; 2]>>);
+
+impl SignatureDrawing {
+    pub fn valid(&self) -> bool {
+        (1..=32).contains(&self.0.len())
+            && self.0.iter().map(Vec::len).sum::<usize>() <= 1024
+            && self.0.iter().all(|stroke| {
+                stroke.len() >= 2
+                    && stroke.iter().all(|point| point[0] <= 1000 && point[1] <= 1000)
+                    && stroke.windows(2).any(|pair| pair[0] != pair[1])
+            })
+    }
+}
+
+pub fn check_drawn_cloud_decision(
+    context: &DecisionContext<'_>,
+    input: &DecisionInput,
+) -> Result<(), EnvelopeError> {
+    super::rules::check_decision_with(context, input, &DecisionImages::default(), |field, text| {
+        if field.mark == SigningMark::Signature {
+            super::rules::drawn_name_valid(text)
+        } else {
+            fits_signature(field, text)
+        }
+    })
+}
+
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum FieldMark {

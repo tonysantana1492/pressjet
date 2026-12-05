@@ -12,7 +12,7 @@
 <body>
 <main id="recipient" class="signer-app" data-embed-origin="{{embed_origin}}" data-eid-widget="{{eid_widget}}">
 <header class="signer-top">
-<div class="brand"><img src="/pressjet-icon.svg" alt="" width="36" height="36"><span>PressJet Sign</span></div>
+<div class="brand"><img id="sign-brand-logo" src="/pressjet-icon.svg" alt="" width="36" height="36"><span id="sign-brand">PressJet Sign</span></div>
 <span class="meta"><svg class="pj-icon" viewBox="0 0 48 48" aria-hidden="true"><path class="bs" d="M15 22v-6a9 9 0 0 1 18 0v6" stroke-width="6"/><rect class="f" x="8" y="20" width="32" height="24" rx="9"/><circle class="w" cx="24" cy="30" r="3.5"/><rect class="w" x="22.5" y="31" width="3" height="7" rx="1.5"/></svg>Private link</span>
 </header>
 
@@ -81,6 +81,14 @@
 </div>
 <form id="decision">
 <div class="sig-preview" id="signature-preview" aria-hidden="true"><span class="x">×</span><div class="typed"><span class="name" id="preview-name">Your name</span><span class="ini" id="preview-initials" hidden></span></div><span class="note">Preview of the text added to the PDF</span></div>
+<fieldset id="signature-options" hidden>
+<legend>Signature style</legend>
+<label>Appearance <select id="signature-style"><option value="type">Type your signature</option><option value="draw">Draw your signature</option></select></label>
+<div id="drawing-area" hidden>
+<canvas id="signature-canvas" width="600" height="200" aria-label="Draw your signature here using a mouse or touch"></canvas>
+<button id="clear-signature" type="button" class="secondary">Clear drawing</button>
+</div>
+</fieldset>
 <label>Full name<input id="name" autocomplete="name" maxlength="64" required></label>
 <label id="initials-field" hidden>Initials<small>Placed on the pages marked for initials</small><input id="initials" maxlength="12" autocapitalize="characters"></label>
 <div id="decision-fields" class="decision-fields" hidden></div>

@@ -134,8 +134,11 @@ def run(binary, database, out):
         call(url, "", "POST", private_draft + "/send", {"version": 1}, 404, bob_headers)
         call(url, "", "POST", ENVELOPES, content, expected=404,
              headers=bob_headers | {"Idempotency-Key": "cross-editor"})
-        call(url, "", "POST", ENVELOPES + ":generate-and-send", {}, expected=403,
-             headers=alice_headers | {"Idempotency-Key": "automation"})
+        registered = call(url, owner, "GET", "/cloud/v1/templates")[0]
+        call(url, "", "POST", ENVELOPES + ":generate-and-send", {
+            "templateId": registered["id"], "templateSha256": registered["sha256"],
+            "data": {}, "recipients": content["recipients"],
+        }, expected=403, headers=alice_headers | {"Idempotency-Key": "registered-template"})
         opened = call(url, "", "POST", private_draft + "/send", {"version": 1}, 201, alice_headers)
         path = f"{ENVELOPES}/{opened['envelopeId']}"
         assert call(url, "", "GET", first["pdfUrl"], headers=bob_headers) == original

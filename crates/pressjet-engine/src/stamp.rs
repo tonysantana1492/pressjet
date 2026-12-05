@@ -26,6 +26,7 @@ pub(crate) enum StampContent {
     Image(usize),
     Text(String),
     Unicode(String),
+    Ink(crate::envelope::cloud_fields::SignatureDrawing),
 }
 
 /// One-based page; a box in points from the top-left of the page as `rasterize` draws it.
@@ -133,6 +134,9 @@ pub(crate) fn stamp_with(
                 paint::text_form(&mut document, mark.width, mark.height, text)
             }
             StampContent::Unicode(_) => unicode_forms.next().ok_or(StampError::InvalidMark)?,
+            StampContent::Ink(drawing) => {
+                paint::ink_form(&mut document, mark.width, mark.height, drawing)
+            }
         };
         forms[index].push((form, paint::placement(&pages[index], mark.x, mark.y, mark.height)));
     }
@@ -206,6 +210,9 @@ fn check_marks(request: &StampRequest<'_>, source: &source::Source) -> Result<()
                     && paint::text_fits(mark.width, text.chars().count())
             }
             StampContent::Unicode(_) => mark.width >= 44.0 && mark.height >= 20.0,
+            StampContent::Ink(drawing) => {
+                drawing.valid() && mark.width >= 44.0 && mark.height >= 20.0
+            }
         };
         if !inside || !content_fits {
             return Err(StampError::InvalidMark);

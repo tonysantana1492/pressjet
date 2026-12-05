@@ -365,7 +365,7 @@ pub(super) fn plain_text(text: &str) -> bool {
 }
 
 /// The name that goes with a drawn signature: not painted, so only its shape is checked.
-fn drawn_name_valid(name: &str) -> bool {
+pub(super) fn drawn_name_valid(name: &str) -> bool {
     name == name.trim() && !name.is_empty() && name.chars().count() <= 64 && plain_text(name)
 }
 

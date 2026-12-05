@@ -106,8 +106,11 @@ async fn prepare_upload(
     }
     let id = new_id()?;
     let sha = digest(&pdf);
-    let reply = json!({"revisionId": id, "pdfSha256": sha, "pdfUrl": format!("/cloud/v1/documents/{id}/pdf"),
+    let mut reply = json!({"revisionId": id, "pdfSha256": sha, "pdfUrl": format!("/cloud/v1/documents/{id}/pdf"),
         "pages": metadata["pages"], "fields": metadata["fields"]});
+    if metadata["formFlattened"] == true {
+        reply["formFlattened"] = json!(true);
+    }
     let mut connection = app.db.get().await?;
     let tx = connection.transaction().await?;
     lock_intent(&tx, &operation, scope, intent).await?;
@@ -251,7 +254,7 @@ impl Kind {
         matches!(self, Self::Signer | Self::Approver | Self::Witness)
     }
 
-    fn stamps(self) -> bool {
+    pub(super) fn stamps(self) -> bool {
         matches!(self, Self::Signer | Self::Witness)
     }
 }
@@ -286,6 +289,8 @@ pub(super) struct Recipient {
     pub delegation_allowed: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub certificate_sha256: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expected_name: Option<String>,
 }
 
 pub(super) fn omit_false(value: &bool) -> bool {
@@ -363,6 +368,46 @@ pub(super) async fn open_envelope(
     Ok(result)
 }
 
+fn check_cloud_recipients(recipients: &[Recipient], mail_enabled: bool) -> Result<()> {
+    use std::collections::HashMap;
+    let mut by_email: HashMap<String, Vec<&Recipient>> = HashMap::new();
+    for recipient in recipients {
+        if recipient.expected_name.as_deref().is_some_and(|name| {
+            name != name.trim()
+                || name.chars().count() > 64
+                || !pressjet_engine::envelope::cloud_fields::valid_cloud_name(name)
+        }) {
+            return Err(Failure::bad("invalid_recipient_name"));
+        }
+        by_email.entry(recipient.email.to_ascii_lowercase()).or_default().push(recipient);
+    }
+    let emails: Vec<_> = by_email.keys().cloned().collect();
+    check_recipients(&emails, emails.len()).map_err(shared)?;
+    if recipients.len() > pressjet_engine::envelope::MAX_SIGNING_PARTICIPANTS {
+        return Err(shared(pressjet_engine::envelope::EnvelopeError::SignerCountInvalid));
+    }
+    for people in by_email.values().filter(|people| people.len() > 1) {
+        let mut stages = HashSet::new();
+        let mut names = HashSet::new();
+        if !mail_enabled
+            || people.iter().any(|person| {
+                person.kind != Kind::Signer
+                    || person.auth != RecipientAuth::EmailOtp
+                    || person.delegation_allowed
+                    || person.certificate_sha256.is_some()
+                    || !stages.insert(person.stage)
+                    || !person
+                        .expected_name
+                        .as_ref()
+                        .is_some_and(|name| names.insert(name.to_lowercase()))
+            })
+        {
+            return Err(Failure::bad("distinct_recipients_required"));
+        }
+    }
+    Ok(())
+}
+
 pub(super) async fn open_in_transaction(
     app: &App,
     sender: &Project,
@@ -372,8 +417,7 @@ pub(super) async fn open_in_transaction(
     body_sha: &str,
     input: Open,
 ) -> Result<Value> {
-    let emails: Vec<_> = input.recipients.iter().map(|recipient| recipient.email.clone()).collect();
-    check_recipients(&emails, input.recipients.len()).map_err(shared)?;
+    check_cloud_recipients(&input.recipients, app.mail_mode.enabled())?;
     let mut roles = HashSet::new();
     if input
         .recipients
@@ -418,8 +462,8 @@ pub(super) async fn open_in_transaction(
             json!({"envelopeId": row.get::<_, &str>(0), "reviewSha256": row.get::<_, &str>(1)}),
         );
     }
-    for email in &emails {
-        app.mail_mode.check(email).map_err(Failure::bad)?;
+    for recipient in &input.recipients {
+        app.mail_mode.check(&recipient.email).map_err(Failure::bad)?;
     }
     validate_reminder(input.reminder_after_minutes)?;
     if !app.mail_mode.enabled()
@@ -492,8 +536,10 @@ pub(super) async fn open_in_transaction(
     let sha = digest(&review);
     tx.execute(
         "INSERT INTO signing_envelopes (id, project, revision_id, notify_by_email, signer_ui, signer_origin,
-                                        review_sha, cloud_intent, cloud_body_sha, smtp_delivery, reminder_after_minutes, sent_by_member_id)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)",
+                                        review_sha, cloud_intent, cloud_body_sha, smtp_delivery, reminder_after_minutes, sent_by_member_id, public_verification, artifact_retention_days)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,
+                 COALESCE((SELECT public_verification FROM signing_cloud_workspace_settings WHERE project = $2),false),
+                 (SELECT artifact_retention_days FROM signing_cloud_workspace_settings WHERE project = $2))",
         &[&id, &sender.project, &revision_ids[0], &app.mail_mode.enabled(),
           &sender.signer_ui.as_ref().map(|ui| ui.url.as_str()),
           &sender.signer_ui.as_ref().map(|ui| ui.origin.as_str()), &sha, &intent, &body_sha, &app.mail_mode.smtp(),
@@ -513,11 +559,11 @@ pub(super) async fn open_in_transaction(
         let stage = (recipient.kind != Kind::Cc).then_some(recipient.stage);
         tx.execute(
             "INSERT INTO signing_participants
-             (id, envelope_id, position, email, token_sha, signing_role, routing_stage, participant_kind, recipient_auth, delegation_allowed, certificate_sha)
-             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)",
+             (id, envelope_id, position, email, token_sha, signing_role, routing_stage, participant_kind, recipient_auth, delegation_allowed, certificate_sha, expected_name)
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)",
             &[&participant, &id, &(position as i32), &recipient.email, &token_sha,
               &recipient.role, &stage, &recipient.kind.name(), &recipient.auth.name(), &recipient.delegation_allowed,
-              &recipient.certificate_sha256],
+              &recipient.certificate_sha256, &recipient.expected_name],
         ).await?;
     }
     if let Some(owner) = owner {

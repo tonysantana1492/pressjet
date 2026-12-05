@@ -360,11 +360,13 @@ impl Mail {
         let generation: i32 = job.get(3);
         let audience = connection
             .query_opt(
-                "SELECT p.email, p.token_sha, e.signer_ui, p.invitation_nonce, challenge.nonce, p.participant_kind
+                "SELECT p.email, p.token_sha, e.signer_ui, p.invitation_nonce, challenge.nonce, p.participant_kind,
+                       p.expected_name, NULLIF(settings.brand_name, '')
              FROM signing_participants p JOIN signing_envelopes e ON e.id = p.envelope_id
              JOIN signing_participant_turns turn ON turn.id = p.id
              JOIN signing_notifications n ON n.participant_id = p.id AND n.kind = $2 AND n.generation = $3
              LEFT JOIN signing_artifacts a ON a.envelope_id = e.id
+             LEFT JOIN signing_cloud_workspace_settings settings ON settings.project = e.project
              LEFT JOIN signing_otp_challenges challenge ON challenge.participant_id = p.id
              LEFT JOIN signing_notifications invite ON invite.participant_id = p.id AND invite.kind = 'invitation'
              WHERE p.id = $1 AND e.notify_by_email AND (
@@ -409,7 +411,15 @@ impl Mail {
                 } else {
                     format!("{participant}.{generation}")
                 };
-                self.send(address, &message, kind, row.get(5), &link, attempt).await
+                self.send(
+                    address,
+                    &message,
+                    kind,
+                    (row.get(5), row.get(6), row.get(7)),
+                    &link,
+                    attempt,
+                )
+                .await
             }
         } else {
             "skipped"
@@ -452,10 +462,11 @@ impl Mail {
         address: &str,
         participant: &str,
         kind: &str,
-        role: &str,
+        identity: (&str, Option<&str>, Option<&str>),
         link: &str,
         attempt: i64,
     ) -> &'static str {
+        let (role, name, brand) = identity;
         let Ok(to) = address.parse::<Mailbox>() else { return "failed" };
         let (subject, action) = if kind == "invitation" {
             match role {
@@ -488,12 +499,15 @@ impl Mail {
             )
         };
         let domain = self.from.email.domain();
+        let greeting = name.map_or_else(String::new, |name| format!("Hello {name},\n\n"));
+        let sender =
+            brand.map_or_else(|| "PressJet".to_owned(), |name| format!("{name} via PressJet"));
         let Ok(message) = Message::builder()
             .from(self.from.clone())
             .to(to)
             .subject(subject)
             .message_id(Some(format!("<{participant}.{kind}@{domain}>")))
-            .body(format!("{action}:\n\n{link}\n\nPressJet\n"))
+            .body(format!("{greeting}{action}:\n\n{link}\n\n{sender}\n"))
         else {
             return "failed";
         };

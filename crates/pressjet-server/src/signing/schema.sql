@@ -174,6 +174,14 @@ CREATE INDEX IF NOT EXISTS signing_cloud_envelopes_created
     ON signing_envelopes (project, created_at DESC, id DESC) WHERE review_sha IS NOT NULL;
 ALTER TABLE signing_envelopes ADD COLUMN IF NOT EXISTS cloud_intent text;
 ALTER TABLE signing_envelopes ADD COLUMN IF NOT EXISTS cloud_body_sha text;
+ALTER TABLE signing_envelopes ADD COLUMN IF NOT EXISTS public_verification boolean NOT NULL DEFAULT false;
+ALTER TABLE signing_envelopes ADD COLUMN IF NOT EXISTS artifact_retention_days integer
+    CHECK (artifact_retention_days BETWEEN 7 AND 3650);
+ALTER TABLE signing_envelopes ADD COLUMN IF NOT EXISTS artifact_expires_at timestamptz;
+ALTER TABLE signing_envelopes ADD COLUMN IF NOT EXISTS artifacts_purged_at timestamptz;
+CREATE INDEX IF NOT EXISTS signing_cloud_artifact_expiry
+    ON signing_envelopes (artifact_expires_at, id)
+    WHERE artifact_expires_at IS NOT NULL AND artifacts_purged_at IS NULL;
 -- The pilot still deduplicates by revision. Cloud deduplicates by the sender's intent.
 CREATE UNIQUE INDEX IF NOT EXISTS signing_pilot_revision
     ON signing_envelopes (project, revision_id) WHERE review_sha IS NULL;
@@ -183,6 +191,8 @@ ALTER TABLE signing_envelopes DROP CONSTRAINT IF EXISTS signing_envelopes_projec
 CREATE UNIQUE INDEX IF NOT EXISTS signing_envelope_project ON signing_envelopes (project, id);
 
 ALTER TABLE signing_participants ADD COLUMN IF NOT EXISTS invitation_nonce text;
+ALTER TABLE signing_participants ADD COLUMN IF NOT EXISTS signature_drawing jsonb;
+ALTER TABLE signing_participants ADD COLUMN IF NOT EXISTS expected_name text;
 ALTER TABLE signing_participants ADD COLUMN IF NOT EXISTS recipient_auth text NOT NULL
     DEFAULT 'link' CHECK (recipient_auth IN ('link','email_otp'));
 ALTER TABLE signing_participants ADD COLUMN IF NOT EXISTS delegation_allowed boolean NOT NULL DEFAULT false
@@ -230,6 +240,8 @@ CREATE TABLE IF NOT EXISTS signing_document_artifacts (
     PRIMARY KEY (envelope_id, position),
     FOREIGN KEY (envelope_id, position) REFERENCES signing_envelope_documents (envelope_id, position)
 );
+
+CREATE INDEX IF NOT EXISTS signing_document_artifacts_sha ON signing_document_artifacts (pdf_sha);
 
 ALTER TABLE signing_artifacts ADD COLUMN IF NOT EXISTS certificate bytea;
 ALTER TABLE signing_artifacts ADD COLUMN IF NOT EXISTS certificate_sha text;
@@ -358,6 +370,20 @@ CREATE TABLE IF NOT EXISTS signing_cloud_workspaces (
     id text PRIMARY KEY,
     organization_id text NOT NULL REFERENCES signing_cloud_organizations (id)
 );
+
+CREATE TABLE IF NOT EXISTS signing_cloud_workspace_settings (
+    project text PRIMARY KEY REFERENCES signing_cloud_workspaces (id),
+    version bigint NOT NULL DEFAULT 0,
+    brand_name text NOT NULL DEFAULT '',
+    accent text NOT NULL DEFAULT 'orange' CHECK (accent IN ('orange','blue','green','violet')),
+    embed_origins text[] NOT NULL DEFAULT ARRAY[]::text[],
+    public_verification boolean NOT NULL DEFAULT false
+);
+
+ALTER TABLE signing_cloud_workspace_settings ADD COLUMN IF NOT EXISTS logo_png bytea;
+ALTER TABLE signing_cloud_workspace_settings ADD COLUMN IF NOT EXISTS logo_sha text;
+ALTER TABLE signing_cloud_workspace_settings ADD COLUMN IF NOT EXISTS artifact_retention_days integer
+    CHECK (artifact_retention_days BETWEEN 7 AND 3650);
 
 CREATE TABLE IF NOT EXISTS signing_cloud_members (
     workspace_id text NOT NULL REFERENCES signing_cloud_workspaces (id),

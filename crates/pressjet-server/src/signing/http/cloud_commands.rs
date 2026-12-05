@@ -13,7 +13,7 @@ use serde_json::{Value, json};
 use super::super::{App, Project, digest, new_id, unbundle, worker_job};
 use super::cloud::{Document, Open, Recipient, lock_intent, open_envelope, validate_reminder};
 use super::cloud_templates::{self, Definition};
-use super::{Failure, Result, idempotency_key, read_body, service_project, service_sender};
+use super::{Failure, Result, editing_actor, idempotency_key, read_body, runtime_project};
 
 #[derive(Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -21,6 +21,10 @@ struct Generate {
     template_id: String,
     template_sha256: String,
     data: serde_json::Map<String, Value>,
+    #[serde(default, skip_serializing_if = "super::cloud::omit_false")]
+    workspace_document: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    primary_document: Option<Document>,
     #[serde(default)]
     additional_documents: Vec<Document>,
     recipients: Vec<Recipient>,
@@ -65,9 +69,14 @@ pub async fn generate(
     State(app): State<Arc<App>>,
     request: Request,
 ) -> Result<(StatusCode, [(header::HeaderName, String); 1], Json<Value>)> {
-    let (sender, verification) = service_sender(&app, request.headers()).await?;
-    let intent = idempotency_key(request.headers())?;
+    let actor = editing_actor(&app, request.headers()).await?;
+    let sender = &actor.workspace;
+    let verification = actor.verification_codes;
+    let intent = actor.namespace(&idempotency_key(request.headers())?);
     let (body, submission): (_, Submission) = read_body(&app, request).await?;
+    if matches!(submission, Submission::Registered(_)) {
+        actor.service()?;
+    }
     let intent = format!("send:{intent}");
     let body_sha = digest(&body);
     let mut db = app.db.get().await?;
@@ -108,6 +117,9 @@ async fn normalize(
     }
     match submission {
         Submission::Registered(generate) => {
+            if generate.workspace_document || generate.primary_document.is_some() {
+                return Err(Failure::bad("invalid_generation_request"));
+            }
             validate_reminder(generate.reminder_after_minutes)?;
             let entry = app
                 .templates
@@ -127,7 +139,7 @@ async fn normalize(
                     .await?;
             let definition: Definition =
                 serde_json::from_value(definition).map_err(|_| Failure::internal())?;
-            if !sender.templates.contains(&definition.template_id) {
+            if !definition.visible_to(sender) {
                 return Err(Failure::missing());
             }
             let count = published.recipients.len();
@@ -151,16 +163,27 @@ async fn normalize(
                         auth: role.auth,
                         delegation_allowed: role.delegation_allowed,
                         certificate_sha256: None,
+                        expected_name: None,
                     })
                 })
                 .collect::<Result<Vec<_>>>()?;
-            let data = json!({"data": published.variables});
-            let job = format!("[{source},{data}]").into();
+            let data = if let Some(document) = &definition.document {
+                document.render_data(&published.variables)?
+            } else {
+                json!({"data": published.variables})
+            };
+            let job = if definition.primary_document.is_some() {
+                axum::body::Bytes::new()
+            } else {
+                format!("[{source},{data}]").into()
+            };
             Ok((
                 Generate {
                     template_id: definition.template_id,
                     template_sha256: definition.template_sha256,
                     data: published.variables,
+                    workspace_document: definition.document.is_some(),
+                    primary_document: definition.primary_document,
                     additional_documents: definition.additional_documents,
                     recipients,
                     send_at: published.send_at,
@@ -232,7 +255,8 @@ pub async fn status(
     Path(id): Path<String>,
     headers: HeaderMap,
 ) -> Result<Json<Value>> {
-    let sender = service_project(&app, &headers).await?;
+    let actor = editing_actor(&app, &headers).await?;
+    let sender = &actor.workspace;
     let row = app
         .db
         .get()
@@ -247,14 +271,25 @@ pub async fn status(
         "result": row.get::<_, Option<Value>>(1), "sendAt": row.get::<_, Option<&str>>(2)})))
 }
 
-pub(in crate::signing) async fn run(app: Arc<App>) {
-    let mut interval = tokio::time::interval(Duration::from_millis(250));
-    interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
-    loop {
-        interval.tick().await;
-        if let Err(error) = process_one(&app).await {
-            eprintln!("PressJet Cloud command worker: {}", error.1);
-            tokio::time::sleep(Duration::from_secs(2)).await;
+pub(in crate::signing) async fn run(app: Arc<App>, parallel: usize) {
+    let mut tasks = tokio::task::JoinSet::<()>::new();
+    for _ in 0..parallel {
+        let app = app.clone();
+        tasks.spawn(async move {
+            let mut interval = tokio::time::interval(Duration::from_millis(250));
+            interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+            loop {
+                interval.tick().await;
+                if let Err(error) = process_one(&app).await {
+                    eprintln!("PressJet Cloud command worker: {}", error.1);
+                    tokio::time::sleep(Duration::from_secs(2)).await;
+                }
+            }
+        });
+    }
+    while let Some(result) = tasks.join_next().await {
+        if let Err(error) = result {
+            eprintln!("PressJet Cloud command worker stopped: {error}");
         }
     }
 }
@@ -302,19 +337,20 @@ async fn process_one(app: &App) -> Result<()> {
 }
 
 async fn execute(app: &App, row: &tokio_postgres::Row, id: &str, workspace: &str) -> Result<Value> {
-    let sender = app
-        .projects
-        .values()
-        .find(|grant| grant.project == workspace)
-        .ok_or_else(Failure::missing)?;
     let request: Generate = serde_json::from_value(row.get(3)).map_err(|_| Failure::internal())?;
-    let doc = render(app, row, id, workspace, &request).await?;
+    let db = app.db.get().await?;
+    let sender = runtime_project(app, &db, workspace, None).await?;
+    drop(db);
+    let doc = match &request.primary_document {
+        Some(document) => document.clone(),
+        None => render(app, row, id, workspace, &request).await?,
+    };
     let mut documents = Vec::with_capacity(request.additional_documents.len() + 1);
     documents.push(doc);
     documents.extend(request.additional_documents);
     open_envelope(
         app,
-        sender,
+        &sender,
         None,
         &format!("generate:{id}"),
         row.get(2),
@@ -354,7 +390,7 @@ async fn render(
                 }
             })?;
     let (metadata, pdf) = unbundle(output).ok_or_else(Failure::internal)?;
-    let info: Value = serde_json::from_slice(&metadata).map_err(|_| Failure::internal())?;
+    let mut info: Value = serde_json::from_slice(&metadata).map_err(|_| Failure::internal())?;
     if !pdf.starts_with(b"%PDF-") {
         return Err(Failure::invalid("layout_invalid", info["diagnostics"].clone()));
     }
@@ -363,6 +399,17 @@ async fn render(
             "prepared_pdf_too_large",
             json!({"maxBytes": MAX_PREPARED_PDF_BYTES}),
         ));
+    }
+    if request.workspace_document {
+        let mut roles = request.recipients.iter().filter(|person| person.kind.stamps());
+        let fields = info["fields"].as_array_mut().ok_or_else(Failure::internal)?;
+        for field in fields {
+            let role = roles.next().ok_or_else(Failure::internal)?;
+            field["role"] = json!(role.role);
+        }
+        if roles.next().is_some() {
+            return Err(Failure::internal());
+        }
     }
     let sha = digest(&pdf);
     let db = app.db.get().await?;
@@ -494,7 +541,8 @@ fn problem(failure: Failure) -> Value {
 }
 
 pub async fn batch_preview(State(app): State<Arc<App>>, request: Request) -> Result<Json<Value>> {
-    let sender = service_project(&app, request.headers()).await?;
+    let actor = editing_actor(&app, request.headers()).await?;
+    let sender = &actor.workspace;
     let (_, batch): (_, BatchInput) = read_body(&app, request).await?;
     let records = batch.rows()?;
     batch_size(&records)?;
@@ -517,8 +565,10 @@ pub async fn batch_start(
     State(app): State<Arc<App>>,
     request: Request,
 ) -> Result<(StatusCode, Json<Value>)> {
-    let (sender, verification) = service_sender(&app, request.headers()).await?;
-    let intent = idempotency_key(request.headers())?;
+    let actor = editing_actor(&app, request.headers()).await?;
+    let sender = &actor.workspace;
+    let verification = actor.verification_codes;
+    let intent = actor.namespace(&idempotency_key(request.headers())?);
     let (body, batch): (_, BatchInput) = read_body(&app, request).await?;
     let records = batch.rows()?;
     batch_size(&records)?;
@@ -583,7 +633,8 @@ pub async fn batch_status(
     Path(id): Path<String>,
     headers: HeaderMap,
 ) -> Result<Json<Value>> {
-    let sender = service_project(&app, &headers).await?;
+    let actor = editing_actor(&app, &headers).await?;
+    let sender = &actor.workspace;
     let db = app.db.get().await?;
     let rows = db
         .query(
@@ -615,7 +666,8 @@ pub async fn batch_retry(
     Path((id, row)): Path<(String, i32)>,
     headers: HeaderMap,
 ) -> Result<Json<Value>> {
-    let sender = service_project(&app, &headers).await?;
+    let actor = editing_actor(&app, &headers).await?;
+    let sender = &actor.workspace;
     let db = app.db.get().await?;
     let selected = db.query_opt(
         "SELECT r.operation_id FROM signing_cloud_batches b JOIN signing_cloud_batch_rows r ON r.batch_id = b.id

@@ -12,7 +12,7 @@ use super::cloud::{Kind, RecipientAuth, identifier};
 use super::cloud_commands::{self, Assignment};
 use super::cloud_templates::{self, Definition};
 use super::{
-    Failure, Result, idempotency_key, read_body_limited, service_project, service_sender, sessions,
+    Failure, Result, idempotency_key, managing_actor, read_body_limited, runtime_project, sessions,
 };
 
 #[derive(Deserialize, Serialize)]
@@ -62,7 +62,9 @@ pub(super) async fn publish(
     State(app): State<Arc<App>>,
     request: Request,
 ) -> Result<(StatusCode, Json<Value>)> {
-    let (sender, verification) = service_sender(&app, request.headers()).await?;
+    let actor = managing_actor(&app, request.headers()).await?;
+    let sender = &actor.workspace;
+    let verification = actor.verification_codes;
     if !app.mail_mode.enabled() {
         return Err(Failure::conflict("email_delivery_disabled"));
     }
@@ -93,7 +95,7 @@ pub(super) async fn publish(
             .await?;
     let definition: Definition =
         serde_json::from_value(definition).map_err(|_| Failure::internal())?;
-    if !sender.templates.contains(&definition.template_id) {
+    if !definition.visible_to(sender) {
         return Err(Failure::missing());
     }
     let mut fixed = HashSet::new();
@@ -129,7 +131,8 @@ pub(super) async fn publish(
 }
 
 pub(super) async fn list(State(app): State<Arc<App>>, headers: HeaderMap) -> Result<Json<Value>> {
-    let sender = service_project(&app, &headers).await?;
+    let actor = managing_actor(&app, &headers).await?;
+    let sender = &actor.workspace;
     let rows = app
         .db
         .get()
@@ -154,7 +157,8 @@ pub(super) async fn revoke(
     Path(id): Path<String>,
     headers: HeaderMap,
 ) -> Result<StatusCode> {
-    let sender = service_project(&app, &headers).await?;
+    let actor = managing_actor(&app, &headers).await?;
+    let sender = &actor.workspace;
     let touched = app.db.get().await?.execute(
         "UPDATE signing_cloud_public_forms SET revoked_at = COALESCE(revoked_at,clock_timestamp())
          WHERE id = $1 AND project = $2", &[&id,&sender.project],
@@ -226,14 +230,14 @@ pub(super) async fn submit(
         cloud_templates::load(&tx, row.get(0), &form.template_id, form.template_version).await?.0,
     )
     .map_err(|_| Failure::internal())?;
-    let sender = app
-        .projects
-        .values()
-        .find(|project| {
-            project.project == row.get::<_, &str>(0)
-                && project.templates.contains(&definition.template_id)
-        })
-        .ok_or_else(Failure::missing)?;
+    let sender = runtime_project(
+        &app,
+        &tx,
+        row.get(0),
+        (definition.document.is_none() && definition.primary_document.is_none())
+            .then_some(definition.template_id.as_str()),
+    )
+    .await?;
     let mut values = form.defaults;
     let mut input = input.values;
     for field in form.fields {
@@ -280,7 +284,7 @@ pub(super) async fn submit(
     let submission = new_id()?;
     let operation = cloud_commands::enqueue_template(
         &app,
-        sender,
+        &sender,
         &tx,
         &format!("form:{submission}"),
         &body_sha,

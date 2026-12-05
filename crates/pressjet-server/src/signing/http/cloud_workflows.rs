@@ -11,7 +11,7 @@ use super::super::{App, digest, new_id};
 use super::cloud::{identifier, lock_intent};
 use super::cloud_commands::{Assignment, enqueue_template};
 use super::{
-    Failure, Result, cloud_templates, idempotency_key, read_body, service_project, service_sender,
+    Failure, Result, cloud_templates, editing_actor, idempotency_key, managing_actor, read_body,
 };
 
 #[derive(Deserialize, Serialize)]
@@ -143,7 +143,8 @@ pub async fn publish(
     Path(key): Path<String>,
     request: Request,
 ) -> Result<(StatusCode, Json<Value>)> {
-    let sender = service_project(&app, request.headers()).await?;
+    let actor = managing_actor(&app, request.headers()).await?;
+    let sender = &actor.workspace;
     let (_, graph): (_, Definition) = read_body(&app, request).await?;
     if !identifier(&key) {
         return Err(invalid());
@@ -170,12 +171,34 @@ pub async fn publish(
     Ok((StatusCode::CREATED, Json(json!({"id": key, "version": version, "definition": graph}))))
 }
 
+pub(super) async fn list(State(app): State<Arc<App>>, headers: HeaderMap) -> Result<Json<Value>> {
+    let actor = editing_actor(&app, &headers).await?;
+    let rows = app
+        .db
+        .get()
+        .await?
+        .query(
+            "SELECT workflow_key, max(version) FROM signing_cloud_workflows WHERE project = $1
+         GROUP BY workflow_key ORDER BY workflow_key LIMIT 128",
+            &[&actor.workspace.project],
+        )
+        .await?;
+    Ok(Json(json!(
+        rows.iter()
+            .map(|row| json!({
+                "id":row.get::<_, &str>(0),"version":row.get::<_, i32>(1)
+            }))
+            .collect::<Vec<_>>()
+    )))
+}
+
 pub async fn get(
     State(app): State<Arc<App>>,
     Path((key, version)): Path<(String, i32)>,
     headers: HeaderMap,
 ) -> Result<Json<Value>> {
-    let sender = service_project(&app, &headers).await?;
+    let actor = editing_actor(&app, &headers).await?;
+    let sender = &actor.workspace;
     let row = app.db.get().await?.query_opt(
         "SELECT definition FROM signing_cloud_workflows WHERE project = $1 AND workflow_key = $2 AND version = $3",
         &[&sender.project, &key, &version],
@@ -195,8 +218,10 @@ pub async fn start(
     Path((key, version)): Path<(String, i32)>,
     request: Request,
 ) -> Result<(StatusCode, Json<Value>)> {
-    let (sender, verification) = service_sender(&app, request.headers()).await?;
-    let intent = idempotency_key(request.headers())?;
+    let actor = editing_actor(&app, request.headers()).await?;
+    let sender = &actor.workspace;
+    let verification = actor.verification_codes;
+    let intent = actor.namespace(&idempotency_key(request.headers())?);
     let (body, wire): (_, Value) = read_body(&app, request).await?;
     let input: Run = serde_json::from_slice(&body).map_err(|_| Failure::bad("invalid_json"))?;
     let sha = digest(&body);
@@ -261,7 +286,8 @@ pub async fn run_status(
     Path(id): Path<String>,
     headers: HeaderMap,
 ) -> Result<Json<Value>> {
-    let sender = service_project(&app, &headers).await?;
+    let actor = editing_actor(&app, &headers).await?;
+    let sender = &actor.workspace;
     let row = app
         .db
         .get()

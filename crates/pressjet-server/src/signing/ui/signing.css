@@ -324,3 +324,11 @@ details.more[open] summary { margin-bottom: .8rem; }
   .actions > * { flex: 1 1 auto; }
   .actions .push { margin-left: 0; }
 }
+
+body[data-brand-accent="blue"] { --accent: #89bdfa; --accent-ink: #1d4f93; --accent-wash: #e5f0ff; }
+body[data-brand-accent="green"] { --accent: #75d5a5; --accent-ink: #186039; --accent-wash: #e0f5e8; }
+body[data-brand-accent="violet"] { --accent: #c6a7f2; --accent-ink: #5a3692; --accent-wash: #f1e8fc; }
+
+#signature-canvas { display: block; width: 100%; height: auto; margin: .5rem 0; border: 1px solid var(--muted); border-radius: .5rem; background: var(--surface); touch-action: none; }
+
+#template-preview { width: 100%; min-height: 26rem; border: 0; }

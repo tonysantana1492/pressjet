@@ -113,6 +113,66 @@ pub async fn close_pending(db: &Database, pool: &Pool) {
     }
 }
 
+pub(super) async fn maintain_retention(db: &Database) {
+    let mut tick = tokio::time::interval(Duration::from_secs(60));
+    tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+    loop {
+        tick.tick().await;
+        if let Err(error) = purge_expired_artifacts(db).await {
+            eprintln!("PressJet signing retention: {error}");
+        }
+    }
+}
+
+async fn purge_expired_artifacts(db: &Database) -> Result<(), Box<dyn std::error::Error>> {
+    let mut connection = db.get().await?;
+    let tx = connection.transaction().await?;
+    let ids: Vec<String> = tx
+        .query(
+            "WITH due AS (
+             SELECT id FROM signing_envelopes WHERE artifact_expires_at <= clock_timestamp()
+               AND artifacts_purged_at IS NULL ORDER BY artifact_expires_at,id
+               FOR UPDATE SKIP LOCKED LIMIT 32
+         )
+         UPDATE signing_envelopes e SET artifacts_purged_at = clock_timestamp()
+         FROM due WHERE e.id = due.id RETURNING e.id",
+            &[],
+        )
+        .await?
+        .into_iter()
+        .map(|row| row.get(0))
+        .collect();
+    if !ids.is_empty() {
+        tx.execute(
+            "UPDATE signing_document_artifacts SET pdf = ''::bytea WHERE envelope_id = ANY($1)",
+            &[&ids],
+        )
+        .await?;
+        tx.execute(
+            "UPDATE signing_artifacts SET pdf = ''::bytea, evidence = ''::bytea,
+                certificate = CASE WHEN certificate IS NOT NULL THEN ''::bytea END
+             WHERE envelope_id = ANY($1)",
+            &[&ids],
+        )
+        .await?;
+        tx.execute(
+            "UPDATE signing_personal_signatures s SET signed_pdf = NULL, prepared_pdf = ''::bytea
+             FROM signing_participants p WHERE p.id = s.participant_id AND p.envelope_id = ANY($1)",
+            &[&ids],
+        )
+        .await?;
+        tx.execute(
+            "UPDATE signing_notifications n SET status = 'skipped'
+             FROM signing_participants p WHERE p.id = n.participant_id
+               AND p.envelope_id = ANY($1) AND n.status = 'queued'",
+            &[&ids],
+        )
+        .await?;
+    }
+    tx.commit().await?;
+    Ok(())
+}
+
 async fn close_one(db: &Database, pool: &Pool) -> Result<(), Box<dyn std::error::Error>> {
     let connection = db.get().await?;
     let Some(job) = connection.query_opt(
@@ -177,11 +237,14 @@ async fn close_one(db: &Database, pool: &Pool) -> Result<(), Box<dyn std::error:
         .await?;
     }
     if tx.execute(
-        "UPDATE signing_envelopes SET status = 'available' WHERE id = $1 AND status = 'finalizing'",
+        "UPDATE signing_envelopes SET status = 'available',
+             artifact_expires_at = clock_timestamp() + make_interval(days => artifact_retention_days)
+         WHERE id = $1 AND status = 'finalizing'",
         &[&id],
     ).await? != 1 {
         return Err("the agreement was not ready for publication".into());
     }
+    discard_drawings(&tx, &id).await?;
     cloud_event(&tx, &id, "published", &json!({"evidenceSha256": digest(&evidence)})).await?;
     tx.execute(
         "INSERT INTO signing_notifications (participant_id, kind)
@@ -193,6 +256,17 @@ async fn close_one(db: &Database, pool: &Pool) -> Result<(), Box<dyn std::error:
     )
     .await?;
     tx.commit().await?;
+    Ok(())
+}
+
+pub(super) async fn discard_drawings(
+    tx: &deadpool_postgres::Transaction<'_>,
+    id: &str,
+) -> Result<(), tokio_postgres::Error> {
+    tx.execute(
+        "UPDATE signing_participants SET signature_drawing = NULL WHERE envelope_id = $1 AND signature_drawing IS NOT NULL",
+        &[&id],
+    ).await?;
     Ok(())
 }
 
@@ -256,6 +330,10 @@ async fn create_artifacts(
                 &[&id],
             )
             .await?;
+        let drawings: serde_json::Map<String, Value> = connection.query(
+            "SELECT signing_role, signature_drawing FROM signing_participants WHERE envelope_id = $1 AND signature_drawing IS NOT NULL",
+            &[&id],
+        ).await?.into_iter().map(|row| (row.get(0), row.get(1))).collect();
         drop(connection);
         let (docs, originals): (Vec<_>, Vec<_>) = documents
             .iter()
@@ -283,6 +361,9 @@ async fn create_artifacts(
             "acceptances": acceptances,
         });
         let mut request = json!({"evidence": metadata});
+        if !drawings.is_empty() {
+            request["signatureDrawings"] = json!(drawings);
+        }
         if let Some(pdf) = personal {
             request["personalPdf"] = json!(STANDARD.encode(pdf.get::<_, &[u8]>(0)));
         }

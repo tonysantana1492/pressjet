@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Verify a signed PDF · PressJet</title>
+<link rel="stylesheet" href="/signing.css">
+<script src="/cloud-verification.js" defer></script>
+</head>
+<body>
+<main class="app-main panel">
+<p><a href="/">PressJet Sign</a></p>
+<div class="page-title"><h1>Verify a signed PDF</h1></div>
+<p>PressJet compares your file's fingerprint with the signed agreements whose owners enabled public verification. Your file stays on this device.</p>
+<form id="verify-document" class="card form-fields">
+<label>Signed PDF <input name="pdf" required type="file" accept=".pdf,application/pdf"></label>
+<div class="actions"><button class="primary" type="submit">Verify PDF</button></div>
+</form>
+<p id="verify-status" class="notice-bar" role="status"></p>
+</main>
+</body>
+</html>
