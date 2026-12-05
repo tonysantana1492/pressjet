@@ -1,16 +1,16 @@
 use std::collections::HashMap;
 use std::future::Future;
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant};
 
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use deadpool_postgres::Pool;
-use hmac::{Hmac, KeyInit, Mac};
 use serde::Deserialize;
-use sha2::Sha256;
 use tokio::sync::{Notify, OwnedSemaphorePermit, Semaphore};
 use tokio::task::JoinHandle;
 use url::Url;
+
+use crate::webhook_transport;
 
 const MAX_ATTEMPTS: i32 = 5;
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(5);
@@ -56,16 +56,7 @@ impl Targets {
             serde_json::from_slice(&std::fs::read(path)?).map_err(|_| invalid())?;
         let mut targets = HashMap::new();
         for (project, entry) in config {
-            let url = Url::parse(&entry.url).map_err(|_| invalid())?;
-            let local = matches!(url.host_str(), Some("127.0.0.1" | "[::1]"));
-            if !(url.scheme() == "https" || url.scheme() == "http" && local)
-                || url.host().is_none()
-                || !url.username().is_empty()
-                || url.password().is_some()
-                || url.fragment().is_some()
-            {
-                return Err(invalid());
-            }
+            let url = webhook_transport::target(&entry.url).ok_or_else(invalid)?;
             let key = URL_SAFE_NO_PAD.decode(entry.secret).map_err(|_| invalid())?;
             if key.len() != 32 || !super::valid_token(&project, 64) {
                 return Err(invalid());
@@ -85,23 +76,12 @@ impl Targets {
 }
 
 fn send(agent: &ureq::Agent, target: &Target, id: &str, state: &str) -> bool {
-    let seconds = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs();
     let body = serde_json::json!({
         "type": format!("job.{state}"), "id": id,
         "status": state, "url": format!("/v1/jobs/{id}"),
     })
     .to_string();
-    let mut signature = Hmac::<Sha256>::new_from_slice(&target.key).expect("valid secret");
-    signature.update(format!("{seconds}.").as_bytes());
-    signature.update(body.as_bytes());
-    let signature = URL_SAFE_NO_PAD.encode(signature.finalize().into_bytes());
-    agent
-        .post(target.url.as_str())
-        .header("content-type", "application/json")
-        .header("pressjet-webhook-timestamp", seconds.to_string())
-        .header("pressjet-webhook-signature", format!("v1={signature}"))
-        .send(body.as_bytes())
-        .is_ok_and(|response| response.status().is_success())
+    webhook_transport::send(agent, &target.url, &target.key, body.as_bytes())
 }
 
 /// Sends completion notices: up to [`CONCURRENT_DELIVERIES`] at once, one at a time to each
@@ -151,12 +131,7 @@ impl Drop for Sending {
 
 impl Dispatcher {
     pub(super) fn new(targets: Targets) -> Arc<Dispatcher> {
-        let agent = ureq::Agent::config_builder()
-            .timeout_global(Some(REQUEST_TIMEOUT))
-            .max_redirects(0)
-            .proxy(None)
-            .build()
-            .into();
+        let agent = webhook_transport::agent(REQUEST_TIMEOUT);
 
         Arc::new(Dispatcher {
             targets,

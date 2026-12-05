@@ -39,6 +39,7 @@ mod signatures;
 mod signing;
 mod template;
 mod template_registry;
+mod webhook_transport;
 mod worker;
 
 use std::io::{Read, Write};

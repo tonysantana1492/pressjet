@@ -29,6 +29,8 @@
 
 mod canonical;
 mod chain;
+pub mod cloud_fields;
+pub(crate) mod cloud_text;
 mod documents;
 mod error;
 mod fields;

@@ -1011,6 +1011,22 @@ async fn finish_signature(
     level: pressjet_pades::Level,
     services: crate::config::SignatureServices,
 ) -> Result<axum::body::Bytes, Failure> {
+    complete_signature(bytes, level, services, Completion::Signature).await
+}
+
+#[derive(Clone, Copy)]
+pub(crate) enum Completion {
+    Signature,
+    CloudSeal,
+    PersonalArchive { verify_profile: bool },
+}
+
+pub(crate) async fn complete_signature(
+    bytes: axum::body::Bytes,
+    level: pressjet_pades::Level,
+    services: crate::config::SignatureServices,
+    completion: Completion,
+) -> Result<axum::body::Bytes, Failure> {
     use pressjet_pades::revocation::OnlineSource;
     use pressjet_pades::transport::{Destinations, HttpTransport, url_host};
     use pressjet_pades::tsp::HttpTimestampAuthority;
@@ -1038,12 +1054,58 @@ async fn finish_signature(
                 timeout,
             ),
         };
+        let trust = if !matches!(completion, Completion::Signature) {
+            services
+                .trust_anchors
+                .as_ref()
+                .map(|pem| {
+                    pressjet_pades::provider::read_certificates(pem.as_bytes())
+                        .map(pressjet_pades::TrustStore::new)
+                })
+                .transpose()?
+        } else {
+            None
+        };
         let services = pressjet_pades::Services {
             timestamps: Some(&authority),
             revocation: Some(&revocation),
-            trust: None,
+            trust: trust.as_ref(),
         };
-        pressjet_pades::finish(&bytes, level, services, &pressjet_pades::AlgorithmPolicy::default())
+        let policy = pressjet_pades::AlgorithmPolicy::default();
+        match completion {
+            Completion::PersonalArchive { verify_profile } => {
+                let archived =
+                    pressjet_pades::sign::archive_signed(&bytes, level, services, &policy)?;
+                if verify_profile {
+                    use pressjet_pades::pdf::inspect::EntryKind;
+                    let trust = trust.ok_or_else(|| {
+                        pressjet_pades::Error::Certificate(
+                            "approved archive trust is required".into(),
+                        )
+                    })?;
+                    let validation = pressjet_pades::validate(
+                        &archived,
+                        &pressjet_pades::ValidationPolicy::new(trust),
+                        None,
+                    )?;
+                    if !validation.valid
+                        || validation
+                            .signatures
+                            .iter()
+                            .filter(|item| item.kind == EntryKind::Signature)
+                            .any(|item| item.level.is_none_or(|actual| actual < level))
+                    {
+                        return Err(pressjet_pades::Error::Certificate(
+                            "the required archive profile did not validate".into(),
+                        ));
+                    }
+                }
+                Ok(archived)
+            }
+            Completion::Signature | Completion::CloudSeal => {
+                pressjet_pades::finish(&bytes, level, services, &policy)
+            }
+        }
     })
     .await
     .map_err(|_| Failure::new(500, "internal_error"))?;

@@ -416,6 +416,10 @@ impl KeyRing {
         self.keys.get(digest).map(Arc::as_ref)
     }
 
+    pub(crate) fn find_id(&self, id: &str) -> Option<&Key> {
+        self.keys.values().find(|key| key.id == id).map(Arc::as_ref)
+    }
+
     pub fn len(&self) -> usize {
         self.keys.len()
     }

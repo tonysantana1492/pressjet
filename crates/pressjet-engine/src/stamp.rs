@@ -6,6 +6,7 @@ mod paint;
 pub(crate) mod source;
 #[cfg(test)]
 pub(crate) mod tests;
+mod unicode;
 
 use std::fmt;
 
@@ -24,6 +25,8 @@ const MAX_WATERMARK_CHARS: usize = 24;
 pub(crate) enum StampContent {
     Image(usize),
     Text(String),
+    Unicode(String),
+    Ink(crate::envelope::cloud_fields::SignatureDrawing),
 }
 
 /// One-based page; a box in points from the top-left of the page as `rasterize` draws it.
@@ -88,10 +91,11 @@ pub(crate) fn stamp_with(
     pdf: &[u8],
     request: &StampRequest<'_>,
     limits: &Limits,
+    max_pdf_bytes: usize,
     max_images: usize,
     image_pixels: u64,
 ) -> Result<Vec<u8>, StampError> {
-    let source = source::load(pdf, limits)?;
+    let source = source::load(pdf, limits, max_pdf_bytes)?;
     if request.marks.is_empty() && request.watermark.is_none() {
         return Err(StampError::InvalidRequest);
     }
@@ -117,6 +121,7 @@ pub(crate) fn stamp_with(
             None
         });
     }
+    let mut unicode_forms = unicode::forms(&mut document, request.marks, limits)?.into_iter();
     let mut forms = vec![Vec::new(); pages.len()];
     for mark in request.marks {
         let index = mark.page - 1;
@@ -128,6 +133,10 @@ pub(crate) fn stamp_with(
             }
             StampContent::Text(text) => {
                 paint::text_form(&mut document, mark.width, mark.height, text)
+            }
+            StampContent::Unicode(_) => unicode_forms.next().ok_or(StampError::InvalidMark)?,
+            StampContent::Ink(drawing) => {
+                paint::ink_form(&mut document, mark.width, mark.height, drawing)
             }
         };
         forms[index].push((form, paint::placement(&pages[index], mark.x, mark.y, mark.height)));
@@ -200,6 +209,10 @@ fn check_marks(request: &StampRequest<'_>, source: &source::Source) -> Result<()
                     && mark.width >= 44.0
                     && mark.height >= 20.0
                     && paint::text_fits(mark.width, text.chars().count())
+            }
+            StampContent::Unicode(_) => mark.width >= 44.0 && mark.height >= 20.0,
+            StampContent::Ink(drawing) => {
+                drawing.valid() && mark.width >= 44.0 && mark.height >= 20.0
             }
         };
         if !inside || !content_fits {

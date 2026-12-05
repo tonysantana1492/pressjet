@@ -359,14 +359,13 @@ fn is_format_char(ch: char) -> bool {
     )
 }
 
-/// Free text the module stores but never paints (a drawn signature's name, a void reason): no
-/// control characters and no invisible format characters.
-fn plain_text(text: &str) -> bool {
+/// Names and other short free text exclude control and invisible format characters.
+pub(super) fn plain_text(text: &str) -> bool {
     !text.chars().any(|ch| ch.is_control() || is_format_char(ch))
 }
 
 /// The name that goes with a drawn signature: not painted, so only its shape is checked.
-fn drawn_name_valid(name: &str) -> bool {
+pub(super) fn drawn_name_valid(name: &str) -> bool {
     name == name.trim() && !name.is_empty() && name.chars().count() <= 64 && plain_text(name)
 }
 
@@ -377,18 +376,19 @@ fn check_acceptance(
     fields: &[&SigningField],
     input: &DecisionInput,
     images: &DecisionImages<'_>,
+    fits: fn(&SigningField, &str) -> bool,
 ) -> Result<(), EnvelopeError> {
     let name = input.name.as_deref();
     let initials = input.initials.as_deref();
     let name_fits = |field: &SigningField| match images.signature {
         Some(_) => name.is_some_and(drawn_name_valid),
-        None => name.is_some_and(|name| field.fits_text(name)),
+        None => name.is_some_and(|name| fits(field, name)),
     };
     let initials_fit = |field: &SigningField| match images.initials {
         Some(_) => initials.is_none_or(|text| {
             valid_signing_name(text) && text.chars().count() <= MAX_INITIALS_CHARS
         }),
-        None => initials.is_some_and(|text| field.fits_text(text)),
+        None => initials.is_some_and(|text| fits(field, text)),
     };
     for field in fields {
         match field.mark {
@@ -457,6 +457,15 @@ pub fn check_decision(
     input: &DecisionInput,
     images: &DecisionImages<'_>,
 ) -> Result<(), EnvelopeError> {
+    check_decision_with(context, input, images, SigningField::fits_text)
+}
+
+pub(super) fn check_decision_with(
+    context: &DecisionContext<'_>,
+    input: &DecisionInput,
+    images: &DecisionImages<'_>,
+    fits: fn(&SigningField, &str) -> bool,
+) -> Result<(), EnvelopeError> {
     if input.revision_id != context.revision_id || input.pdf_sha256 != context.pdf_sha256 {
         return Err(EnvelopeError::RevisionHashMismatch);
     }
@@ -469,7 +478,7 @@ pub fn check_decision(
     if input.action == Action::Accept {
         let fields: Vec<&SigningField> =
             context.fields.iter().filter(|f| f.role == context.role).collect();
-        check_acceptance(&fields, input, images)
+        check_acceptance(&fields, input, images, fits)
     } else if input.consent
         || input.consent_version.is_some()
         || input.name.is_some()

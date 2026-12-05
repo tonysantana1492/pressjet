@@ -19,7 +19,8 @@ use crate::merge::load;
 use crate::pdf_signature::protected_by_signature;
 use crate::sign::{SUB_FILTER, Signer, read_signature_details, sign_document, sign_evidence};
 use crate::stamp::{
-    MAX_STAMP_IMAGE_PIXELS, StampContent, StampError, StampMark, StampRequest, stamp_with,
+    MAX_STAMP_IMAGE_PIXELS, MAX_STAMP_PDF_BYTES, StampContent, StampError, StampMark, StampRequest,
+    stamp_with,
 };
 
 /// Up to 32 signers, each with a drawn signature and drawn initials.
@@ -125,6 +126,7 @@ pub fn seal(
         pdf,
         &request,
         limits,
+        MAX_STAMP_PDF_BYTES,
         MAX_SEAL_IMAGES,
         MAX_SEAL_IMAGES as u64 * MAX_STAMP_IMAGE_PIXELS,
     )
@@ -235,6 +237,7 @@ pub fn void_copy(
         &source,
         &request,
         limits,
+        MAX_STAMP_PDF_BYTES,
         MAX_SEAL_IMAGES,
         MAX_SEAL_IMAGES as u64 * MAX_STAMP_IMAGE_PIXELS,
     )

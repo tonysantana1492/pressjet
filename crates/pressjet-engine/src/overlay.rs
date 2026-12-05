@@ -107,7 +107,11 @@ pub fn overlay_pdf(
     }
 
     let stamps = render(&stamp_layout(&marks, archival.is_some())).map_err(point_at_marks)?;
-    let forms = carry_forms(&mut document, &stamps, &marks)?;
+    let bounds = marks.iter().map(|mark| {
+        let (_, height) = mark.sheet();
+        [0.0, height - mark.height, mark.width, height]
+    });
+    let forms = carry_forms(&mut document, &stamps, bounds)?;
     let mut placements: BTreeMap<u32, (Shown, Vec<Placement>)> = BTreeMap::new();
 
     for (mark, form) in marks.iter().zip(forms) {
@@ -377,10 +381,10 @@ fn rgb_output_intent(document: &Document) -> bool {
 
 /// Moves each page of the rendered `stamps` into `document` as a form XObject that shows its
 /// mark's box, and returns the forms in mark order.
-fn carry_forms(
+pub(crate) fn carry_forms(
     document: &mut Document,
     stamps: &[u8],
-    marks: &[Mark],
+    bounds: impl ExactSizeIterator<Item = [f64; 4]>,
 ) -> Result<Vec<ObjectId>, String> {
     let mut stamps = load(stamps)?;
 
@@ -388,15 +392,13 @@ fn carry_forms(
 
     let pages: Vec<ObjectId> = stamps.get_pages().into_values().collect();
 
-    if pages.len() != marks.len() {
+    if pages.len() != bounds.len() {
         return Err("Invalid mark: each mark's content must fit on one page".into());
     }
 
     let mut forms = Vec::with_capacity(pages.len());
 
-    for (page, mark) in pages.into_iter().zip(marks) {
-        let (_, sheet_height) = mark.sheet();
-        let bounds = [0.0, sheet_height - mark.height, mark.width, sheet_height];
+    for (page, bounds) in pages.into_iter().zip(bounds) {
         let resources =
             inherited(&stamps, page, b"Resources").unwrap_or(Object::Dictionary(Dictionary::new()));
         let mut form = dictionary! {

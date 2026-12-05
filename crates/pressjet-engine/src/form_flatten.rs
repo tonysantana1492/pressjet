@@ -13,13 +13,27 @@ mod tags;
 /// Hidden widgets and widgets with neither a screen nor a print appearance are removed. Fails when a visible
 /// widget has no usable normal appearance.
 pub fn flatten_form(pdf: &[u8], limits: &Limits) -> Result<Vec<u8>> {
+    flatten(pdf, limits, false)
+}
+
+pub(super) fn flatten_saved_form(pdf: &[u8], limits: &Limits) -> Result<Vec<u8>> {
+    flatten(pdf, limits, true)
+}
+
+fn flatten(pdf: &[u8], limits: &Limits, require_saved_appearance: bool) -> Result<Vec<u8>> {
     let mut document = acroform::load(pdf, limits, true)?;
-    if acroform::form(&document)?.is_none() {
+    let Some(form) = acroform::form(&document)? else {
         return if pdf.len() <= limits.maximum_response_bytes {
             Ok(pdf.to_vec())
         } else {
             Err(FormError::LimitExceeded)
         };
+    };
+    if require_saved_appearance
+        && optional(&document, form, b"NeedAppearances")?
+            .is_some_and(|flag| flag != &Object::Boolean(false))
+    {
+        return Err(FormError::UnsupportedForm);
     }
     let root = document
         .trailer
@@ -138,10 +152,27 @@ fn paint_widget(document: &Document, widget: &Dictionary) -> Result<Option<Paint
     };
     let (id, appearance) = document.dereference(normal).map_err(|_| FormError::InvalidForm)?;
     let appearance = appearance.as_stream().map_err(|_| FormError::UnsupportedForm)?;
-    let [x0, y0, x1, y1] = numbers(optional(document, &appearance.dict, b"BBox")?)?;
+    if optional(document, &appearance.dict, b"Subtype")?
+        .is_some_and(|value| value.as_name().ok() != Some(b"Form"))
+        || appearance.dict.has(b"Ref")
+    {
+        return Err(FormError::UnsupportedForm);
+    }
+    let bounding_box = optional(document, &appearance.dict, b"BBox")?;
+    let subtype_missing = !appearance.dict.has(b"Subtype");
     let [a, b, c, d, e, f] = match optional(document, &appearance.dict, b"Matrix")? {
         Some(value) => numbers(Some(value))?,
         None => [1.0, 0.0, 0.0, 1.0, 0.0, 0.0],
+    };
+    // Some producers omit the XObject metadata on otherwise saved appearances.
+    // Widget dimensions supply the local box when the producer used an identity transform.
+    let box_missing = bounding_box.is_none();
+    let [x0, y0, x1, y1] = match bounding_box {
+        Some(value) => numbers(Some(value))?,
+        None if [a, b, c, d, e, f] == [1.0, 0.0, 0.0, 1.0, 0.0, 0.0] => {
+            [0.0, 0.0, (right - left).abs(), (top - bottom).abs()]
+        }
+        None => return Err(FormError::UnsupportedForm),
     };
     let [mut min_x, mut min_y, mut max_x, mut max_y] =
         [f32::INFINITY, f32::INFINITY, f32::NEG_INFINITY, f32::NEG_INFINITY];
@@ -158,8 +189,20 @@ fn paint_widget(document: &Document, widget: &Dictionary) -> Result<Option<Paint
     if !matrix.into_iter().all(f32::is_finite) || sx <= 0.0 || sy <= 0.0 {
         return Err(FormError::UnsupportedForm);
     }
-    let appearance =
-        id.map(Object::Reference).unwrap_or_else(|| Object::Stream(appearance.clone()));
+    let appearance = if subtype_missing || box_missing {
+        let mut normalized = appearance.clone();
+        normalized.dict.set("Type", Object::Name(b"XObject".to_vec()));
+        normalized.dict.set("Subtype", Object::Name(b"Form".to_vec()));
+        if box_missing {
+            normalized.dict.set(
+                "BBox",
+                vec![x0, y0, x1, y1].into_iter().map(Object::Real).collect::<Vec<_>>(),
+            );
+        }
+        Object::Stream(normalized)
+    } else {
+        id.map(Object::Reference).unwrap_or_else(|| Object::Stream(appearance.clone()))
+    };
     Ok(Some(Paint { appearance, matrix, mark: None }))
 }
 
@@ -185,4 +228,32 @@ fn paint_page(document: &mut Document, page: ObjectId, appearances: Vec<Paint>) 
             PaintError::Write => FormError::WriteFailed,
         }
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use lopdf::{Stream, dictionary};
+
+    use super::*;
+
+    #[test]
+    fn normalizes_saved_appearance_with_missing_xobject_metadata() {
+        let mut document = Document::new();
+        let appearance =
+            document.add_object(Stream::new(dictionary! {}, b"0 0 60 20 re S".to_vec()));
+        let annotation = dictionary! {
+            "Rect" => vec![10.into(), 15.into(), 70.into(), 35.into()],
+            "AP" => dictionary! {"N" => appearance},
+        };
+        let painted = paint_widget(&document, &annotation).unwrap().unwrap();
+        assert_eq!(painted.matrix, [1.0, 0.0, 0.0, 1.0, 10.0, 15.0]);
+        let stream = painted.appearance.as_stream().unwrap();
+        assert_eq!(stream.dict.get(b"Subtype").unwrap().as_name().unwrap(), b"Form");
+        assert_eq!(
+            numbers(Some(stream.dict.get(b"BBox").unwrap())).unwrap(),
+            [0.0, 0.0, 60.0, 20.0]
+        );
+        assert_eq!(stream.content, b"0 0 60 20 re S");
+        assert!(!document.get_object(appearance).unwrap().as_stream().unwrap().dict.has(b"BBox"));
+    }
 }
