@@ -926,14 +926,14 @@ impl Style {
 
     /// The OpenType features text in this style is shaped with: `fontVariantNumeric` lowered to
     /// `tnum`, `onum` or `zero`, and `fontFeatureSettings` on top of it, so that when both name a
-    /// tag the settings win, as in CSS. Sorted by tag; empty (and allocation-free) when neither
-    /// is set.
-    pub fn features(&self) -> Rc<[Feature]> {
+    /// tag the settings win, as in CSS. Sorted by tag; `None` when the text has none, so that
+    /// spans without features hold, count and allocate nothing for them.
+    pub fn features(&self) -> Option<Rc<[Feature]>> {
         let numeric = self.font_variant_numeric.and_then(FontVariantNumeric::tag);
 
         match (&self.font_feature_settings, numeric) {
-            (None, None) => Feature::none(),
-            (Some(settings), None) => settings.clone(),
+            (None, None) => None,
+            (Some(settings), None) => (!settings.is_empty()).then(|| settings.clone()),
             (settings, Some(tag)) => {
                 let settings = settings.as_deref().unwrap_or_default();
                 let mut features = settings.to_vec();
@@ -943,7 +943,7 @@ impl Style {
                     features.sort_by_key(|feature| feature.tag);
                 }
 
-                features.into()
+                Some(features.into())
             }
         }
     }
@@ -1198,33 +1198,42 @@ mod tests {
         let feature = |tag: &[u8; 4], value| Feature { tag: *tag, value };
         let none = resolve(json!({}));
 
-        assert!(none.features().is_empty());
+        assert!(none.features().is_none());
         assert_eq!(
-            resolve(json!({ "fontVariantNumeric": "tabular-nums" })).features().as_ref(),
-            [feature(b"tnum", 1)]
+            resolve(json!({ "fontVariantNumeric": "tabular-nums" })).features().as_deref(),
+            Some(&[feature(b"tnum", 1)][..])
         );
-        assert!(resolve(json!({ "fontVariantNumeric": "normal" })).features().is_empty());
+        assert!(resolve(json!({ "fontVariantNumeric": "normal" })).features().is_none());
+        assert!(resolve(json!({ "fontFeatureSettings": {} })).features().is_none());
         assert_eq!(
-            resolve(json!({ "fontFeatureSettings": { "liga": 0, "ccmp": 1 } })).features().as_ref(),
-            [feature(b"ccmp", 1), feature(b"liga", 0)]
+            resolve(json!({ "fontFeatureSettings": { "liga": 0, "ccmp": 1 } }))
+                .features()
+                .as_deref(),
+            Some(&[feature(b"ccmp", 1), feature(b"liga", 0)][..])
         );
 
         let both = resolve(json!({
             "fontVariantNumeric": "slashed-zero",
             "fontFeatureSettings": { "zero": 0, "liga": 0 },
         }));
-        assert_eq!(both.features().as_ref(), [feature(b"liga", 0), feature(b"zero", 0)]);
+        assert_eq!(
+            both.features().as_deref(),
+            Some(&[feature(b"liga", 0), feature(b"zero", 0)][..])
+        );
 
         let mut child = resolve(json!({ "fontVariantNumeric": "oldstyle-nums" }));
         let mut parent = resolve(json!({ "fontFeatureSettings": { "liga": 0 } }));
         parent.font_variant_numeric = Some(super::FontVariantNumeric::TabularNums);
         child.inherit(&parent);
-        assert_eq!(child.features().as_ref(), [feature(b"liga", 0), feature(b"onum", 1)]);
+        assert_eq!(
+            child.features().as_deref(),
+            Some(&[feature(b"liga", 0), feature(b"onum", 1)][..])
+        );
 
         let mut reset =
             resolve(json!({ "fontVariantNumeric": "normal", "fontFeatureSettings": {} }));
         reset.inherit(&parent);
-        assert!(reset.features().is_empty());
+        assert!(reset.features().is_none());
     }
 
     #[test]

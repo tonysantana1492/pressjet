@@ -81,17 +81,6 @@ pub struct Feature {
     pub value: u16,
 }
 
-impl Feature {
-    /// The empty feature list every span without features shares: one allocation per thread.
-    pub fn none() -> Rc<[Feature]> {
-        thread_local! {
-            static NONE: Rc<[Feature]> = Rc::from([]);
-        }
-
-        NONE.with(Rc::clone)
-    }
-}
-
 /// What a plan is made for. Plans hold only what the font's tables and the features give these
 /// four, never text. Runs without features have an empty list, which allocates nothing.
 type PlanKey = (Direction, Script, Option<Language>, Vec<Feature>);

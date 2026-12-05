@@ -42,8 +42,8 @@ pub struct Span {
     /// The language and exceptions automatic hyphenation follows; absent when `hyphens` is
     /// manual or no language applies to the text.
     pub(crate) hyphenation: Option<Rc<Hyphenation>>,
-    /// OpenType features the span's text is shaped with, sorted by tag; empty for none.
-    pub features: Rc<[Feature]>,
+    /// OpenType features the span's text is shaped with, sorted by tag; `None` for none.
+    pub features: Option<Rc<[Feature]>>,
 }
 
 /// Lines drawn with the text, as CSS `text-decoration-line`.
@@ -846,7 +846,13 @@ fn shape_segment(
     glyphs: &mut Vec<Glyph>,
 ) {
     let face = fonts().face(face_id);
-    let shaped = fonts().shape_run(face_id, text, level.is_rtl(), context, &span.features);
+    let shaped = fonts().shape_run(
+        face_id,
+        text,
+        level.is_rtl(),
+        context,
+        span.features.as_deref().unwrap_or_default(),
+    );
     let scale = span.size / face.units_per_em;
     let infos = shaped.glyph_infos();
     let positions = shaped.glyph_positions();
@@ -954,7 +960,7 @@ pub(super) mod tests {
             lang: None,
             hyphens: Hyphens::Manual,
             hyphenation: None,
-            features: Feature::none(),
+            features: None,
         }
     }
 
@@ -1116,7 +1122,7 @@ pub(super) mod tests {
             lang: Rc::from("en"),
             exceptions: Rc::new(Exceptions::default()),
         });
-        let digits = |features: Rc<[Feature]>| {
+        let digits = |features: Option<Rc<[Feature]>>| {
             let shaped = Shaped::new(vec![Span {
                 hyphens: Hyphens::Auto,
                 hyphenation: Some(hyphenation.clone()),
@@ -1140,11 +1146,11 @@ pub(super) mod tests {
 
             (hyphens, advances)
         };
-        let (hyphens, advances) = digits(tnum);
+        let (hyphens, advances) = digits(Some(tnum));
 
         assert!(hyphens > 0, "the text was not hyphenated");
         assert!(advances.windows(2).all(|pair| pair[0] == pair[1]), "{advances:?}");
-        assert!(!digits(Feature::none()).1.windows(2).all(|pair| pair[0] == pair[1]));
+        assert!(!digits(None).1.windows(2).all(|pair| pair[0] == pair[1]));
     }
 
     #[test]
