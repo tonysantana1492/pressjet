@@ -332,3 +332,5 @@ body[data-brand-accent="violet"] { --accent: #c6a7f2; --accent-ink: #5a3692; --a
 #signature-canvas { display: block; width: 100%; height: auto; margin: .5rem 0; border: 1px solid var(--muted); border-radius: .5rem; background: var(--surface); touch-action: none; }
 
 #template-preview { width: 100%; min-height: 26rem; border: 0; }
+.agreement-thumbnail { object-fit: contain; flex: 0 0 auto; background: #fff; border-radius: .25rem; }
+#consent-text { white-space: pre-wrap; }

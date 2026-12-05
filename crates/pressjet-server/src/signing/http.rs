@@ -1,3 +1,4 @@
+mod agreement_policy;
 pub(super) mod assurance;
 mod audit;
 mod cloud;
@@ -14,6 +15,8 @@ pub(super) mod eid_identity;
 mod email_access;
 pub(super) mod embed;
 mod envelopes;
+pub(super) mod hosted_signature;
+mod integration_keys;
 mod mfa;
 mod oidc;
 mod personal;
@@ -21,6 +24,7 @@ pub(super) mod privacy;
 mod public_forms;
 mod registration;
 mod regulated;
+mod release_status;
 mod revisions;
 mod sessions;
 mod team_invites;
@@ -179,6 +183,9 @@ impl Actor<'_> {
 }
 
 async fn actor<'a>(app: &'a App, headers: &HeaderMap) -> Result<Actor<'a>> {
+    if let Some(token) = integration_keys::supplied(headers) {
+        return integration_keys::authenticate(app, token).await;
+    }
     if headers.contains_key(header::AUTHORIZATION) {
         let key = sessions::service_key(app, headers)?;
         Ok(Actor {
@@ -524,6 +531,8 @@ pub(super) fn router(app: Arc<App>) -> Router {
         .route("/cloud/v1/invitation/decision-authenticator", post(regulated::verify))
         .route("/cloud/v1/invitation/eid", post(eid_identity::start))
         .route("/cloud/v1/invitation/eid/{id}", get(eid_identity::result))
+        .route("/cloud/v1/invitation/certificate/hosted", post(hosted_signature::start))
+        .route("/cloud/v1/invitation/certificate/hosted/{id}", get(hosted_signature::result))
         .route(
             "/cloud/v1/invitation/delegate",
             post(cloud::delegate).options(|| async { StatusCode::NO_CONTENT }),
@@ -586,6 +595,7 @@ pub(super) fn router(app: Arc<App>) -> Router {
         .route("/cloud/v1/drafts/{id}/send", post(cloud_drafts::send))
         .route("/cloud/v1/envelopes/{envelope_id}", get(envelopes::status))
         .route("/cloud/v1/envelopes/{envelope_id}/duplicate", post(cloud_drafts::duplicate))
+        .route("/cloud/v1/envelopes/{envelope_id}/thumbnail", get(cloud::thumbnail))
         .route("/cloud/v1/envelopes/{envelope_id}/events", get(cloud::events))
         .route("/cloud/v1/envelopes/{envelope_id}/events/stream", get(cloud::event_stream))
         .route(
@@ -626,7 +636,20 @@ pub(super) fn router(app: Arc<App>) -> Router {
         .route("/cloud/v1/security/policy", post(mfa::policy))
         .route("/cloud/v1/security/events", get(mfa::events))
         .route("/cloud/v1/security/audit", get(audit::list))
+        .route(
+            "/cloud/v1/security/integration-keys",
+            get(integration_keys::list).post(integration_keys::create),
+        )
+        .route(
+            "/cloud/v1/security/integration-keys/{id}",
+            axum::routing::delete(integration_keys::revoke),
+        )
         .route("/cloud/v1/security/eid", get(eid_identity::availability))
+        .route(
+            "/cloud/v1/security/agreement-policy",
+            get(agreement_policy::get).put(agreement_policy::put),
+        )
+        .route("/cloud/v1/security/release", get(release_status::get))
         .route("/cloud/v1/certificate-policies", get(assurance::options))
         .route("/cloud/v1/security/regulated-signers", get(regulated::list).put(regulated::confirm))
         .route(
@@ -654,6 +677,7 @@ pub(super) fn router(app: Arc<App>) -> Router {
         .route("/cloud/csc/callback/{provider}", get(csc_authorization::callback))
         .route("/cloud/csc/return", get(|| async { page(include_str!("ui/csc-return.html")) }))
         .route("/cloud/eid/callback", get(eid_identity::callback))
+        .route("/cloud/eid-sign/callback", get(hosted_signature::callback))
         .route("/cloud/eid/return", get(|| async { page(include_str!("ui/eid-return.html")) }))
         .route("/cloud/brand/{project}/{hash}", get(workspace_settings::logo))
         .route("/cloud/v1/verify", post(workspace_settings::verify))
@@ -679,6 +703,7 @@ pub(super) fn router(app: Arc<App>) -> Router {
         .route("/workspace/workflows", get(workspace_workflows))
         .route("/workspace/templates", get(workspace_templates))
         .route("/workspace/settings", get(workspace_settings_page))
+        .route("/workspace/administration", get(workspace_administration))
         .route("/workspace/organization", get(workspace_organization))
         .route("/workspace/team", get(workspace_team))
         .route("/workspace/reports", get(workspace_reports))
@@ -779,6 +804,15 @@ pub(super) fn router(app: Arc<App>) -> Router {
             }),
         )
         .route(
+            "/cloud-workspace-administration.js",
+            get(|| async {
+                asset(
+                    include_str!("ui/cloud-workspace-administration.js"),
+                    "text/javascript; charset=utf-8",
+                )
+            }),
+        )
+        .route(
             "/cloud-workflows.js",
             get(|| async {
                 asset(include_str!("ui/cloud-workflows.js"), "text/javascript; charset=utf-8")
@@ -797,6 +831,7 @@ pub(super) fn router(app: Arc<App>) -> Router {
         .merge(sessions)
         .merge(sender)
         .merge(invitation)
+        .layer(middleware::from_fn(integration_keys::restrict))
         .layer(DefaultBodyLimit::max(MAX_BODY))
         .layer(middleware::map_response(|mut response: Response| async move {
             let headers = response.headers_mut();
@@ -828,6 +863,7 @@ async fn workspace(State(app): State<Arc<App>>, headers: HeaderMap) -> Response 
         let workflows = if actor.member.is_none() || actor.team_admin() {
             r#"<a class="button secondary" href="/workspace/templates">Templates and forms</a>
             <a class="button secondary" href="/workspace/workflows">Design a workflow</a>
+            <a class="button secondary" href="/workspace/administration">Workspace administration</a>
             <a class="button secondary" href="/workspace/settings">Workspace settings</a>"#
         } else {
             ""
@@ -876,6 +912,17 @@ async fn workspace_settings_page(State(app): State<Arc<App>>, headers: HeaderMap
     workspace_page(&app, &headers, "/?next=workspace", |actor| {
         if actor.member.is_none() || actor.team_admin() {
             page(include_str!("ui/workspace-settings.html"))
+        } else {
+            StatusCode::FORBIDDEN.into_response()
+        }
+    })
+    .await
+}
+
+async fn workspace_administration(State(app): State<Arc<App>>, headers: HeaderMap) -> Response {
+    workspace_page(&app, &headers, "/?next=workspace", |actor| {
+        if actor.team_admin() {
+            page(include_str!("ui/workspace-administration.html"))
         } else {
             StatusCode::FORBIDDEN.into_response()
         }

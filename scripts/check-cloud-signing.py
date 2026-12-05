@@ -186,7 +186,7 @@ def generate_and_send(url, sender, other, request):
 def check_events(url, sender, other, path):
     call(url, other, "GET", path + "/events", expected=404)
     feed = call(url, sender, "GET", path + "/events")
-    assert [event["type"] for event in feed["events"]] == ["sent", "accepted", "accepted", "accepted", "published"]
+    assert [event["type"] for event in feed["events"]] == ["sent", "viewed", "accepted", "viewed", "viewed", "accepted", "accepted", "published"]
     assert feed["after"] == feed["events"][-1]["cursor"]
     assert not call(url, sender, "GET", f"{path}/events?after={feed['after']}")["events"]
     client = HTTPConnection(*url, timeout=5)

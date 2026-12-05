@@ -144,6 +144,49 @@ pub(super) async fn maintain_retention(db: &Database) {
     }
 }
 
+pub(super) async fn publish_expirations(db: &Database) {
+    let mut tick = tokio::time::interval(Duration::from_secs(3));
+    tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+    loop {
+        tick.tick().await;
+        if let Err(error) = expire_envelopes(db).await {
+            eprintln!("PressJet Cloud deadline worker: {error}");
+        }
+    }
+}
+
+async fn expire_envelopes(db: &Database) -> Result<(), Box<dyn std::error::Error>> {
+    let mut connection = db.get().await?;
+    let tx = connection.transaction().await?;
+    let mut due=tx.query(
+        "WITH due AS (
+            SELECT id FROM signing_envelopes WHERE status='open' AND expires_at<=clock_timestamp()
+              AND review_sha IS NOT NULL ORDER BY expires_at,id FOR UPDATE SKIP LOCKED LIMIT 64
+         )
+         UPDATE signing_envelopes e SET status='expired' FROM due WHERE e.id=due.id
+         RETURNING e.id,e.project,to_char(e.expires_at AT TIME ZONE 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"')",
+        &[],
+    ).await?;
+    // Audit-chain heads are locked in workspace order when multiple workers drain a backlog.
+    due.sort_by(|left, right| left.get::<_, &str>(1).cmp(right.get::<_, &str>(1)));
+    for row in due {
+        let id: &str = row.get(0);
+        cancel_reminders(&tx, id).await?;
+        cloud_event(&tx, id, "expired", &json!({"expiresAt":row.get::<_,&str>(2)})).await?;
+    }
+    tx.commit().await?;
+    connection
+        .execute(
+            "DELETE FROM signing_cloud_hosted_signatures WHERE id IN
+           (SELECT id FROM signing_cloud_hosted_signatures WHERE expires_at<=clock_timestamp()
+             ORDER BY expires_at LIMIT 64 FOR UPDATE SKIP LOCKED)",
+            &[],
+        )
+        .await?;
+
+    Ok(())
+}
+
 async fn purge_expired_artifacts(db: &Database) -> Result<(), Box<dyn std::error::Error>> {
     let mut connection = db.get().await?;
     let tx = connection.transaction().await?;

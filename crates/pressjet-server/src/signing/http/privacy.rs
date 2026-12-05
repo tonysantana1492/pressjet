@@ -236,6 +236,7 @@ pub(in crate::signing) async fn erase_due(db: &super::super::Database) -> Result
                 "signing_notifications",
                 "signing_cloud_embed_sessions",
                 "signing_cloud_eid_attempts",
+                "signing_cloud_hosted_signatures",
             ] {
                 tx.execute(
                     &format!("DELETE FROM {table} WHERE participant_id=$1"),

@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Workspace administration · PressJet Cloud</title>
+<link rel="stylesheet" href="/signing.css">
+<script src="/cloud-workspace-administration.js" defer></script>
+</head>
+<body>
+<main class="app-main panel">
+<p><a href="/workspace">Workspace</a></p>
+<h1>Workspace administration</h1>
+<p id="administration-status" class="notice-bar" role="status"></p>
+<form id="agreement-policy" class="card form-fields">
+<h2>Agreement policy</h2>
+<label>Additional signer disclosure<textarea name="consent" maxlength="6000" rows="5"></textarea></label>
+<p>New agreements keep the exact disclosure present when they are sent.</p>
+<label class="check"><input name="regulated" type="checkbox"> Require confirmed accounts and regulated-record signing for new agreements</label>
+<button type="submit">Save agreement policy</button>
+</form>
+<section class="card">
+<h2>Integration keys</h2>
+<p>Verify your authenticator in <a href="/workspace/security">Account security</a> before managing keys.</p>
+<form id="integration-key-create" class="form-fields">
+<label>Key label<input name="label" type="text" maxlength="80" required></label>
+<label>Permissions<select name="scope"><option value="read">Read agreements</option><option value="send">Read and send agreements</option></select></label>
+<label>Expires in days<input name="expires" type="number" min="1" max="365" value="90" required></label>
+<button type="submit">Create key</button>
+</form>
+<div id="integration-key-secret" hidden>
+<p>Copy this key now. It will only be shown once.</p>
+<code id="integration-key-token"></code>
+<button id="integration-key-hide" type="button">Hide key</button>
+</div>
+<ul id="integration-keys"></ul>
+</section>
+<section class="card">
+<h2>Software releases</h2>
+<button type="button" id="release-check">Check installed version and latest release</button>
+<p id="release-result" role="status"></p>
+<a id="release-link" hidden>Release notes</a>
+</section>
+</main>
+</body>
+</html>

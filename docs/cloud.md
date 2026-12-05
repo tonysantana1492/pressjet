@@ -8,6 +8,49 @@ requests use the invitation token rather than a project credential.
 The [Cloud API specification](../spec/cloud.openapi.yaml) describes the request bodies, identifiers
 and authorization. Template IDs and digests are available from `GET /cloud/v1/templates`.
 
+## Guided self-hosted installation
+
+From a PressJet source checkout with a built or installed PressJet binary, initialize a local
+evaluation. The commands use a persistent PostgreSQL volume and bind the database to loopback.
+
+```sh
+python3 scripts/setup-signing-cloud.py init "$PWD/pressjet-local"
+docker run -d --name pressjet-cloud-db --env-file pressjet-local/postgres.env \
+  -p 127.0.0.1:55432:5432 -v pressjet-cloud-db:/var/lib/postgresql/data postgres:17-alpine
+docker exec pressjet-cloud-db pg_isready -U pressjet -d pressjet_cloud
+python3 scripts/setup-signing-cloud.py start "$PWD/pressjet-local" serve --binary ./pressjet
+```
+
+In a second terminal run `python3 scripts/setup-signing-cloud.py start "$PWD/pressjet-local" worker --binary ./pressjet`.
+Open `http://127.0.0.1:8091/` and use the bootstrap credential stored in `pressjet-local/owner.key`
+to enter the panel. Assign the workspace administrator a browser session, then enroll their
+authenticator. Keep the configuration directory outside the checkout for a long-lived deployment.
+
+For an HTTPS installation, set `PRESSJET_SIGNING_P12_PASSPHRASE` through your secret manager and initialize
+with `--origin https://your-cloud.example --signing-p12 /private/workspace-seal.p12`. Run the server and workers
+under a supervisor. Route the trusted HTTPS reverse proxy to the chosen application port.
+Follow [SMTP setup](#deliver-email-with-an-smtp-relay) to configure transactional email and start a separate
+`mail` process. Set [company registration](#public-company-registration) before making signup available.
+The workspace administration panel can show the installed version and look up the latest published release.
+Follow [rollout and recovery](#production-rollout-and-recovery) before upgrading either process.
+
+## Workspace integration keys and agreement policy
+
+In **Workspace administration**, enroll an authenticator and verify a current code. Create a
+time-limited **Read** key for agreement metadata, events, documents and reports, or **Read and send**
+for document preparation, agreement creation and deadline changes. Copy the bearer token during creation
+and store it in your application's secret manager. The panel displays the metadata on later visits.
+Revoke a key when retiring an integration. A key also stops working when it expires or its issuing
+admin's access changes. Use the workspace browser session for team, billing and security administration.
+
+The same panel lets administrators publish additional consent text and require regulated records for new
+agreements. Each new envelope stores the consent shown when it was sent. Its receipts include the text and
+its version, even after the workspace changes the text. Changes use a version check to prevent concurrent
+administrators from overwriting newer settings. Required regulated records apply to API sends, drafts,
+batches and public forms and require email delivery. Legacy sends from that workspace are blocked. Check your intake and templates before turning on the
+policy. Use the [deployment validation and evidence pack](cloud-validation.md) to record qualification and
+operating evidence.
+
 ## Prepare the documents and send
 
 1. Generate a primary PDF with `POST /cloud/v1/documents:render` or upload a PDF with
@@ -232,6 +275,12 @@ it took and the generation operation, if it sent an envelope.
 
 ## Events and reporting
 
+The agreement list and `GET /cloud/v1/envelopes/{id}/thumbnail` display a small PNG of the first
+page of the first document. The preview has the same workspace access rules as the agreement.
+After a recipient clears the configured access checks, their first active review records a
+`viewed` event. The signing worker records `expired` once for an overdue open agreement and stops
+pending reminders. Both events appear in history, SSE replay and configured webhook deliveries.
+
 Read a sender's events at `/cloud/v1/envelopes/{id}/events?after=0`, using the returned
 cursor on the next request. The streaming variant accepts `Last-Event-ID` to replay later
 events. Events record sending, recipient decisions, revocation and publication.
@@ -260,8 +309,8 @@ previous URL. To rotate only the key, update the receiving service to accept bot
 temporarily and restart the sending replicas with the new key.
 
 Each body contains `id`, `type`, `envelopeId`, `occurredAt` and the sender API path
-`url`. For example, `envelope.sent` follows sending and `envelope.published` follows
-publication of the final PDFs and evidence. The receiving service verifies the
+`url`. Use `envelope.viewed` to track the first authorized review and `envelope.expired`
+to track a missed deadline. `envelope.published` signals the final PDFs and evidence are ready. The receiving service verifies the
 `PressJet-Webhook-Signature` header using
 HMAC-SHA-256 over the exact bytes of `<timestamp>.<body>`. The timestamp is UNIX seconds
 from `PressJet-Webhook-Timestamp`. Compare the signature to `v1=` followed by the
@@ -739,6 +788,37 @@ verification method. Identity numbers, dates of birth and provider tokens are tr
 Keep names as they appear on the identity credential. This option is for the first-party
 signing page and verifies identity for the agreement; personal certificate signing has its own controls.
 See the [eID Easy hosted identity flow](https://docs.eideasy.com/authentication/eideasy-authentication-page-flow).
+
+### Hosted advanced and qualified signatures through eID Easy
+
+Create an eID Easy signing application and authorize the signing return URL
+`{panelOrigin}/cloud/eid-sign/callback`. Provision its client credentials and operator-approved
+issuer certificates in a private JSON file referenced by `PRESSJET_CLOUD_EIDEASY_SIGNING_FILE`.
+
+```json
+{
+  "origin": "https://test.eideasy.com",
+  "clientId": "",
+  "secret": "",
+  "workspaces": ["workspace-id"],
+  "assuranceAnchorsFile": "/private/eid-easy-issuers.pem"
+}
+```
+
+Set `PRESSJET_CLOUD_PERSONAL_ARCHIVE_LEVEL=B-LTA`, the timestamp service, the archive trust
+bundle and revocation access. Confirm that the signing methods enabled for the provider's app
+return detached CAdES signatures compatible with the approved issuers. Choose **eID Easy** and the
+advanced or qualified policy in the sender panel, or set `certificateProvider: "eid_easy"` and
+`certificatePolicy: "advanced"` or `"qualified"` on an API request. Send one PDF, list certificate
+signers in individual sequential stages, and specify their legal names. The provider issues or selects
+the certificate as part of the hosted session.
+
+PressJet prepares the PDF and supplies its signing digest and a generic filename to eID Easy.
+When the recipient returns to the original browser, PressJet verifies the returned signature and
+the certificate's name and chain. The qualified policy also checks the certificate's ETSI qualification
+and signing-device statements. The sealing worker verifies the archive before release.
+The existing direct certificate, CSC and card workflows remain available.
+[eID Easy detached PDF signing](https://docs.eideasy.com/electronic-signatures/api-flow-with-file-hashes-pdf.html)
 
 ### ID cards through eID Easy
 

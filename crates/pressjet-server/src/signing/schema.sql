@@ -928,3 +928,53 @@ WHERE p.recipient_auth='eid_easy' AND p.identity_erased_at IS NULL AND turn.unbl
   AND ((e.status IN ('open','finalizing') AND e.expires_at>clock_timestamp())
      OR (e.status='available' AND e.artifacts_purged_at IS NULL
              AND a.published_at+interval '7 days'>clock_timestamp()));
+
+CREATE TABLE IF NOT EXISTS signing_cloud_integration_keys (
+    id text PRIMARY KEY,
+    project text NOT NULL,
+    label text NOT NULL,
+    scope text NOT NULL CHECK (scope IN ('read','send')),
+    secret_sha text NOT NULL UNIQUE,
+    issued_by text NOT NULL,
+    issuer_version bigint NOT NULL,
+    expires_at timestamptz NOT NULL,
+    created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    revoked_at timestamptz,
+    FOREIGN KEY (project,issued_by) REFERENCES signing_cloud_members(workspace_id,id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS signing_cloud_integration_keys_workspace ON signing_cloud_integration_keys(project,created_at DESC,id);
+
+CREATE TABLE IF NOT EXISTS signing_cloud_agreement_policies (
+    project text PRIMARY KEY,
+    version bigint NOT NULL,
+    consent text,
+    require_regulated_records boolean NOT NULL DEFAULT false
+);
+ALTER TABLE signing_envelopes ADD COLUMN IF NOT EXISTS custom_consent text;
+ALTER TABLE signing_participants ADD COLUMN IF NOT EXISTS first_viewed_at timestamptz;
+CREATE INDEX IF NOT EXISTS signing_cloud_deadlines ON signing_envelopes(expires_at,id)
+    WHERE status='open' AND review_sha IS NOT NULL;
+
+CREATE TABLE IF NOT EXISTS signing_cloud_thumbnails (
+    revision_id text PRIMARY KEY REFERENCES signing_revisions(id) ON DELETE CASCADE,
+    png bytea NOT NULL CHECK (octet_length(png)<=262144)
+);
+
+CREATE TABLE IF NOT EXISTS signing_cloud_hosted_signatures (
+    participant_id text PRIMARY KEY REFERENCES signing_participants(id) ON DELETE CASCADE,
+    id text NOT NULL UNIQUE,
+    invitation_sha text NOT NULL,
+    browser_sha text NOT NULL,
+    state_sha text NOT NULL UNIQUE,
+    prepared_pdf bytea NOT NULL,
+    byte_range jsonb NOT NULL,
+    signing_digest text NOT NULL,
+    status text NOT NULL DEFAULT 'starting'
+        CHECK (status IN ('starting','waiting','returned','processing','ready','failed')),
+    doc_id text,
+    provider_url text,
+    certificate bytea,
+    next_check_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    expires_at timestamptz NOT NULL DEFAULT clock_timestamp()+interval '15 minutes'
+);
+CREATE INDEX IF NOT EXISTS signing_cloud_hosted_signatures_expiry ON signing_cloud_hosted_signatures(expires_at);

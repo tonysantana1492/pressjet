@@ -150,6 +150,10 @@ def check_receipts(signed, version):
     # The last role in document order anchors the next stage, regardless of when it signed.
     anchors = {stage: receipt["receiptId"] for stage, receipt in zip(stages, receipts, strict=True)}
     for stage, receipt in zip(stages, receipts, strict=True):
+        consent_version, disclosure = receipt["consentVersion"], receipt["consent"]
+        standard = consent.get(receipt["kind"])
+        custom = (standard and isinstance(disclosure,str) and disclosure.startswith(standard[1]+"\n\n")
+                  and consent_version == "workspace-sha256:" + hashlib.sha256(disclosure.encode()).hexdigest())
         prior = receipt.get("priorAcceptanceId") if version == 2 else receipt["priorAcceptanceId"]
         if prior != anchors.get(stage - 1):
             raise ValueError("The acceptance does not link to the preceding signing stage.")
@@ -265,7 +269,7 @@ def check_cloud_receipts(signed):
                 or receipt["pdfSha256"] != signed["reviewSha256"] or not valid_cloud_text(receipt["name"])
                 or receipt["accessMethod"] not in ("invitation-link", "invitation-link+email-otp", "invitation-link+external-code", "invitation-link+eid-easy",
                                                "invitation-link+confirmed-account+authenticator")
-                or (receipt["consentVersion"], receipt["consent"]) != consent.get(receipt["kind"])
+                or ((consent_version, disclosure) != standard and not custom)
                 or (receipt["role"] in initials and not valid_cloud_text(receipt.get("initials"), 12))):
             raise ValueError("A Cloud receipt does not match the recorded review.")
         if signed.get("regulatedRecords"):

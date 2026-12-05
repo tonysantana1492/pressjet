@@ -11,8 +11,8 @@ use pressjet_engine::envelope::cloud_fields::{
     CloudField, FieldMark, FieldValue, check_cloud_decision, valid_cloud_name,
 };
 use pressjet_engine::envelope::{
-    self, Action, CONSENT, CONSENT_VERSION, DecisionContext, DecisionImages, DecisionInput,
-    check_decision, check_recipients,
+    self, Action, CONSENT_VERSION, DecisionContext, DecisionImages, DecisionInput, check_decision,
+    check_recipients,
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -108,16 +108,17 @@ pub async fn open(
         }
         id
     } else {
+        let consent = super::agreement_policy::snapshot(&tx, &sender.project, false).await?;
         for address in &input.recipients {
             app.mail_mode.check(address).map_err(Failure::bad)?;
         }
         let envelope = new_id()?;
         tx.execute(
-                "INSERT INTO signing_envelopes (id, project, revision_id, notify_by_email, signer_ui, signer_origin, smtp_delivery)
-                 VALUES ($1,$2,$3,$4,$5,$6,$7)",
+                "INSERT INTO signing_envelopes (id, project, revision_id, notify_by_email, signer_ui, signer_origin, smtp_delivery, custom_consent)
+                 VALUES ($1,$2,$3,$4,$5,$6,$7,$8)",
                 &[&envelope, &sender.project, &input.revision_id, &app.mail_mode.enabled(),
                    &sender.signer_ui.as_ref().map(|ui| ui.url.as_str()),
-                   &sender.signer_ui.as_ref().map(|ui| ui.origin.as_str()), &app.mail_mode.smtp()],
+                   &sender.signer_ui.as_ref().map(|ui| ui.origin.as_str()), &app.mail_mode.smtp(), &consent],
             )
             .await?;
         for (index, ((email, role), stage)) in
@@ -176,6 +177,7 @@ pub async fn status(
         status = "expired";
     }
     let notify_by_email: bool = row.get(9);
+    let show_invitations = actor.can_edit() && !super::integration_keys::read_only(&headers);
     let mut invitations = Vec::new();
     let participants: Vec<_> = rows
         .iter()
@@ -188,7 +190,7 @@ pub async fn status(
             } else {
                 status == "open" && decision.is_none() && row.get::<_, bool>(13)
             };
-            if actor.can_edit() && !notify_by_email && active {
+            if show_invitations && !notify_by_email && active {
                 let participant: &str = row.get(3);
                 let token =
                     assigned_invitation(&app.link_secret, participant, row.get(17), row.get(21));
@@ -292,12 +294,13 @@ pub async fn view(
     headers: HeaderMap,
 ) -> Result<Json<Value>> {
     let hash = token_sha(&headers)?;
-    let connection = app.db.get().await?;
+    let mut connection = app.db.get().await?;
     let row = connection.query_opt(
         "SELECT e.status, e.revision_id, r.pdf_sha, r.fields, r.pages, p.signing_role, p.decision, turn.prior_decision
                 , e.id, e.review_sha, p.participant_kind, p.delegation_allowed, p.certificate_sha,
                   settings.brand_name, settings.accent, p.expected_name, settings.logo_sha, e.project,
-                  e.artifacts_purged_at IS NOT NULL, e.require_verified_decisions, p.regulated_meaning, e.certificate_policy, e.certificate_provider
+                  e.artifacts_purged_at IS NOT NULL, e.require_verified_decisions, p.regulated_meaning, e.certificate_policy, e.certificate_provider,
+                  e.custom_consent,p.id,p.first_viewed_at IS NULL
          FROM signing_participants p JOIN signing_envelopes e ON e.id = p.envelope_id
          JOIN signing_revisions r ON r.id = e.revision_id AND r.project = e.project
          JOIN signing_participant_turns turn ON turn.id = p.id
@@ -320,11 +323,12 @@ pub async fn view(
             "receiptId": value["receiptId"], "name": value["name"], "role": value["role"],
         })
     });
+    let (version, consent) = super::agreement_policy::consent(row.get(10), row.get(23));
     let mut response = json!({
         "status": state, "revisionId": row.get::<_, &str>(1), "pdfSha256": row.get::<_, &str>(2),
         "fields": row.get::<_, Value>(3), "pages": row.get::<_, Value>(4),
         "role": role, "decision": decision, "priorAcceptance": prior,
-        "consentVersion": CONSENT_VERSION, "consent": CONSENT,
+        "consentVersion": version, "consent": consent,
     });
     if let Some(review) = row.get::<_, Option<&str>>(9) {
         let id: &str = row.get(8);
@@ -349,6 +353,9 @@ pub async fn view(
         }
         if let Some(policy) = row.get::<_, Option<&str>>(21) {
             response["certificatePolicy"] = json!(policy);
+            if row.get::<_, Option<&str>>(22) == Some(super::hosted_signature::PROVIDER) {
+                response["hostedCertificate"] = json!(true);
+            }
         }
         if row.get::<_, bool>(19) && matches!(kind, "signer" | "approver" | "witness") {
             response["verifyDecision"] = json!(true);
@@ -383,10 +390,33 @@ pub async fn view(
             response["priorAcceptance"] = Value::Null;
             response["consentVersion"] = Value::Null;
             response["consent"] = Value::Null;
-        } else {
-            let (version, consent) = cloud::decision_consent(kind);
-            response["consentVersion"] = json!(version);
-            response["consent"] = json!(consent);
+        }
+        if state == "open" && row.get::<_, bool>(25) {
+            let tx = connection.transaction().await?;
+            let open=tx.query_opt(
+                "SELECT id FROM signing_envelopes WHERE id=$1 AND status='open' AND expires_at>clock_timestamp() FOR UPDATE",
+                &[&id],
+            ).await?.is_some();
+            let participant: &str = row.get(24);
+            if open
+                && tx
+                    .execute(
+                        "UPDATE signing_participants SET first_viewed_at=clock_timestamp()
+                  WHERE id=$1 AND token_sha=$2 AND first_viewed_at IS NULL",
+                        &[&participant, &hash],
+                    )
+                    .await?
+                    == 1
+            {
+                database::cloud_event(
+                    &tx,
+                    id,
+                    "viewed",
+                    &json!({"participantId":participant,"role":role}),
+                )
+                .await?;
+            }
+            tx.commit().await?;
         }
     }
     Ok(Json(response))
@@ -487,6 +517,7 @@ pub async fn decide(
         .ok()
         .map(|token| digest(token.as_bytes()));
     let eid_browser = super::eid_identity::browser(&app, request.headers()).ok();
+    let hosted_browser = super::hosted_signature::browser_for_decision(&app, request.headers());
     let (body, mut value): (_, Value) = read_body(&app, request).await?;
     let members = value.as_object_mut().ok_or_else(|| Failure::bad("invalid_json"))?;
     let reason = members.remove("reason");
@@ -501,6 +532,11 @@ pub async fn decide(
     let certificate = members
         .remove("certificateSignature")
         .map(serde_json::from_value::<super::personal::Submission>)
+        .transpose()
+        .map_err(|_| Failure::bad("invalid_certificate_signature"))?;
+    let hosted_id = members
+        .remove("hostedSignatureId")
+        .map(serde_json::from_value::<String>)
         .transpose()
         .map_err(|_| Failure::bad("invalid_certificate_signature"))?;
     let submitted = members
@@ -521,6 +557,7 @@ pub async fn decide(
         || certificate.is_some()
         || drawing.is_some()
         || meaning.is_some()
+        || hosted_id.is_some()
     {
         serde_json::from_value(value)
     } else {
@@ -532,7 +569,7 @@ pub async fn decide(
     let tx = connection.transaction().await?;
     let envelope = tx
         .query_opt(
-            "SELECT e.id, e.status, r.id, r.pdf_sha, r.fields, e.review_sha, e.project, e.require_verified_decisions, e.regulated_records
+            "SELECT e.id, e.status, r.id, r.pdf_sha, r.fields, e.review_sha, e.project, e.require_verified_decisions, e.regulated_records,e.custom_consent,e.certificate_provider
          FROM signing_envelopes e JOIN signing_participants p ON p.envelope_id = e.id
          JOIN signing_revisions r ON r.id = e.revision_id AND r.project = e.project
          WHERE p.token_sha = $1 AND ($2::text IS NULL OR e.signer_origin = $2)
@@ -602,6 +639,7 @@ pub async fn decide(
     let role: &str = participant.get(5);
     let stamps = matches!(kind, "signer" | "witness");
     let pinned = participant.get::<_, Option<&str>>(10).is_some();
+    let hosted = envelope.get::<_, Option<&str>>(10) == Some(super::hosted_signature::PROVIDER);
     let name = input.name.as_deref();
     let initials = input.initials.as_deref();
     let accept = input.action == Action::Accept;
@@ -664,6 +702,7 @@ pub async fn decide(
             || !stamps
             || review.is_none()
             || pinned
+            || hosted
             || !cloud_fields.iter().any(|(_, field)| field.mark == FieldMark::Signature))
     {
         return Err(Failure::bad("unexpected_signature_drawing"));
@@ -692,19 +731,23 @@ pub async fn decide(
         position: usize::try_from(stage - 1).map_err(|_| Failure::internal())?,
         prior_acceptance_id: prior,
     };
-    let (consent_version, consent) = cloud::decision_consent(kind);
-    if review.is_none() {
-        check_decision(&context, &input, &DecisionImages::default()).map_err(shared)?;
-    } else if accept && consent_version != CONSENT_VERSION {
-        let mut checked = input.clone();
-        checked.consent_version = (input.consent_version.as_deref() == Some(consent_version))
-            .then(|| CONSENT_VERSION.to_owned());
-        check_cloud_decision(&context, &checked).map_err(shared)?;
-        if !stamps && !name.is_some_and(valid_cloud_name) {
+    let (consent_version, consent) = super::agreement_policy::consent(kind, envelope.get(9));
+    let check = match (accept, consent_version.as_str()) {
+        (true, version) if version != CONSENT_VERSION => {
+            let mut decision = input.clone();
+            decision.consent_version = (input.consent_version.as_deref() == Some(version))
+                .then(|| CONSENT_VERSION.to_owned());
+            std::borrow::Cow::Owned(decision)
+        }
+        _ => std::borrow::Cow::Borrowed(&input),
+    };
+    if review.is_some() {
+        check_cloud_decision(&context, &check).map_err(shared)?;
+        if accept && !stamps && !name.is_some_and(valid_cloud_name) {
             return Err(shared(envelope::EnvelopeError::SignatureNameInvalid));
         }
     } else {
-        check_cloud_decision(&context, &input).map_err(shared)?;
+        check_decision(&context, &check, &DecisionImages::default()).map_err(shared)?;
     }
     let reason = match reason.as_ref() {
         Some(Value::String(text))
@@ -734,21 +777,42 @@ pub async fn decide(
         name.unwrap_or_default(),
         accepted_at,
     )?;
-    let signed = match (pinned && accept, certificate) {
-        (true, Some(submission)) => Some(
-            super::personal::complete(
-                &app,
+    if hosted_id.is_some() && !(hosted && accept && certificate.is_none()) {
+        return Err(Failure::bad("unexpected_certificate_signature"));
+    }
+    let signed = if hosted && accept {
+        let id = hosted_id
+            .as_deref()
+            .filter(|id| super::sessions::token_is_well_formed(id))
+            .ok_or_else(|| Failure::conflict("certificate_signature_required"))?;
+        let browser = hosted_browser.as_deref().ok_or_else(Failure::missing)?;
+        Some(
+            super::hosted_signature::complete(
                 &tx,
-                envelope.get(6),
                 existing,
+                id,
+                browser,
                 name.ok_or_else(Failure::internal)?,
-                submission,
             )
             .await?,
-        ),
-        (true, None) => return Err(Failure::conflict("certificate_signature_required")),
-        (false, Some(_)) => return Err(Failure::bad("unexpected_certificate_signature")),
-        (false, None) => None,
+        )
+    } else {
+        match (pinned && accept, certificate) {
+            (true, Some(submission)) => Some(
+                super::personal::complete(
+                    &app,
+                    &tx,
+                    envelope.get(6),
+                    existing,
+                    name.ok_or_else(Failure::internal)?,
+                    submission,
+                )
+                .await?,
+            ),
+            (true, None) => return Err(Failure::conflict("certificate_signature_required")),
+            (false, Some(_)) => return Err(Failure::bad("unexpected_certificate_signature")),
+            (false, None) => None,
+        }
     };
     let mut receipt = json!({
         "receiptId": new_id()?, "role": role, "action": if accept {"accept"} else {"decline"},

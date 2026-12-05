@@ -779,19 +779,22 @@ function sender() {
   const editFields = fieldEditor();
   const personalCertificates = element("personal-certificates");
   const certificatePins = element("certificate-pins");
+  const selectedPolicy = element("certificate-policy");
+  const certificateOption = () => selectedPolicy.value ? JSON.parse(selectedPolicy.value) : null;
   const refreshPins = () => {
-    certificatePins.hidden = !personalCertificates.checked;
-    for (const input of certificatePins.querySelectorAll("input")) input.required = personalCertificates.checked;
+    const required = personalCertificates.checked && !certificateOption()?.hosted;
+    certificatePins.hidden = !required;
+    for (const input of certificatePins.querySelectorAll("input")) input.required = required;
   };
   personalCertificates.addEventListener("change", refreshPins);
   element("recipients-form").addEventListener("reset", () => queueMicrotask(refreshPins));
   const regulated = element("regulated-records");
   const purposeRows = element("regulated-purposes");
-  const selectedPolicy = element("certificate-policy");
   const updateCertificatePins = () => {
-    const selected = selectedPolicy.value ? JSON.parse(selectedPolicy.value) : null;
+    const selected = certificateOption();
     element("approved-certificate-pins").replaceChildren(
       ...(selected?.fingerprints ?? []).map(pin => new Option(pin, pin)));
+    refreshPins();
   };
   selectedPolicy.addEventListener("change", updateCertificatePins);
   element("recipients-form").addEventListener("reset", () => queueMicrotask(updateCertificatePins));
@@ -1010,6 +1013,14 @@ function sender() {
   function agreementRow(agreement) {
     const item = document.createElement("li");
     item.className = "person";
+    const thumbnail = document.createElement("img");
+    thumbnail.className = "agreement-thumbnail";
+    thumbnail.alt = "";
+    thumbnail.loading = "lazy";
+    thumbnail.width = 48;
+    thumbnail.height = 64;
+    thumbnail.src = `/cloud/v1/envelopes/${encodeURIComponent(agreement.envelopeId)}/thumbnail`;
+    thumbnail.addEventListener("error", () => thumbnail.remove(), {once:true});
     const detail = document.createElement("div");
     detail.className = "who";
     const people = document.createElement("b");
@@ -1028,7 +1039,7 @@ function sender() {
     open.className = "secondary";
     open.textContent = "Open agreement";
     bind(open, "click", () => track(agreement.envelopeId), searchError);
-    item.append(detail, status, open);
+    item.append(thumbnail, detail, status, open);
     return item;
   }
 
@@ -1511,13 +1522,14 @@ function sender() {
       delete people[index].delegationAllowed;
       people[index].accessCodeSha256 = await sha256(code);
     }
-    if (personalCertificates.checked) {
+    const selected = personalCertificates.checked ? certificateOption() : null;
+    if (selected?.hosted && names.some(name => !name)) throw new Error("Enter the full legal name of each certificate signer.");
+    if (personalCertificates.checked && !selected?.hosted) {
       const fingerprints = [...certificatePins.querySelectorAll("input")];
       people.forEach((person, index) => { person.certificateSha256 = fingerprints[index].value.toLowerCase(); });
     }
     people.unshift(...extras.filter(({kind}) => kind === "approver"));
     people.push(...extras.filter(({kind}) => kind !== "approver"));
-    const selected = personalCertificates.checked && selectedPolicy.value ? JSON.parse(selectedPolicy.value) : null;
     if (regulated.checked) {
       if (personalCertificates.checked || people.some(person => !["signer","approver","witness"].includes(person.kind))) {
         throw new Error("Use confirmed signer, approver or witness accounts for regulated records.");
@@ -1727,6 +1739,8 @@ async function recipient() {
   let sealing = false;
   let initialsEdited = false;
   let certificateRequest;
+  let hostedSignatureId;
+  let hostedSignatureAttempt;
   let cardSignature;
   let remoteAuthorization;
   const remoteOpen = element("remote-open");
@@ -1959,16 +1973,18 @@ async function recipient() {
     element("sheet-description").textContent = approver()
       ? "Your name is recorded on the approval receipt."
       : "Your typed name is placed on every marked page.";
-    element("signature-options").hidden = !view.documents || !!view.certificateSha256
+    element("signature-options").hidden = !view.documents || !!view.certificateSha256 || !!view.hostedCertificate
       || !fields.some(field => field.mark === "signature");
     element("signature-preview").hidden = approver() || wantsDrawing();
-    element("certificate-signing").hidden = !view.certificateSha256;
+    element("certificate-signing").hidden = !view.certificateSha256 && !view.hostedCertificate;
+    element("hosted-signature").hidden = !view.hostedCertificate;
     element("remote-certificate").hidden = !view.remoteCertificates?.length;
     element("manual-certificate-signing").hidden = Boolean(view.certificatePolicy);
     if (view.remoteCertificates?.length && !element("remote-provider").options.length) {
       element("remote-provider").replaceChildren(...view.remoteCertificates.map(method => new Option(method.label, method.provider)));
     }
-    if (view.certificateSha256) element("sheet-description").textContent = "Use the public certificate assigned to you and sign the digest in your signing tool.";
+    if (view.hostedCertificate) element("sheet-description").textContent = "Review the agreement, then authorize its signature in eID Easy.";
+    else if (view.certificateSha256) element("sheet-description").textContent = "Use the public certificate assigned to you and sign the digest in your signing tool.";
     element("decline-reason-field").hidden = !approver();
     const needsInitials = fields.some((field) => field.mark === "initials");
     if (view.expectedName) {
@@ -1992,7 +2008,8 @@ async function recipient() {
     const drawn = wantsDrawing();
     element("drawing-area").hidden = !drawn;
     element("signature-preview").hidden = approver() || drawn;
-    const signatureReady = !view.certificateSha256 || (certificateRequest && (cardSignature || element("certificate-signature").files.length));
+    const signatureReady = view.hostedCertificate ? !!hostedSignatureId
+      : !view.certificateSha256 || (certificateRequest && (cardSignature || element("certificate-signature").files.length));
     const drawingReady = !drawn || pad.strokes.length > 0;
     const ready = name && element("consent").checked && signatureReady && drawingReady && !element("decision").querySelector(":invalid");
     element("adopt").textContent = ready ? (approver() ? "Approve agreement" : witness() ? "Sign as witness" : "Sign agreement")
@@ -2206,6 +2223,44 @@ async function recipient() {
   const followRemote = authorization => remoteResult(authorization).catch(error => {
     if (remoteAuthorization === authorization) element("certificate-note").textContent = error.message;
   });
+  const hostedRoot = "/cloud/v1/invitation/certificate/hosted";
+  async function hostedResult(id) {
+    for (let tries=0; tries<420 && hostedSignatureAttempt===id; tries++) {
+      const response=await json(`${hostedRoot}/${encodeURIComponent(id)}`);
+      if (hostedSignatureAttempt!==id) return;
+      if (response.status==="ready") {
+        hostedSignatureId=id;
+        element("certificate-note").textContent="The certificate signature is ready. Select Sign agreement to finish.";
+        element("hosted-signature-link").hidden=true;
+        updatePreview();
+        return;
+      }
+      if (response.status==="failed") throw new Error("The provider signature could not be verified. Start again or contact the sender.");
+      await new Promise(resolve=>setTimeout(resolve,2000));
+    }
+  }
+  bind(element("hosted-signature-start"),"click",async()=>{
+    if (!element("consent").checked) throw new Error("Review and accept the signing consent first.");
+    const page=window.open("about:blank","_blank");
+    if (page) page.opener=null;
+    let result;
+    try { result=await json(hostedRoot,{method:"POST"}); }
+    catch (error) { page?.close(); throw error; }
+    hostedSignatureAttempt=result.id;
+    hostedSignatureId=undefined;
+    const link=element("hosted-signature-link");
+    link.hidden=true;
+    if (result.url && result.status==="waiting") {
+      link.href=result.url;
+      link.hidden=Boolean(page);
+      if (page) page.location.replace(result.url);
+    } else page?.close();
+    element("certificate-note").textContent="Waiting for the signing provider.";
+    updatePreview();
+    hostedResult(result.id).catch(error=>{
+      if (hostedSignatureAttempt===result.id) element("certificate-note").textContent=error.message;
+    });
+  },error=>{ if (error) element("certificate-note").textContent=error.message; });
   bind(element("remote-prepare"), "click", async () => {
     const name = element("name").value.trim();
     if (!name) throw new Error("Enter your full name to use a remote certificate.");
@@ -2327,7 +2382,7 @@ async function recipient() {
       throw new Error(messages.invalid_decline_reason);
     }
     let certificateSignature;
-    if (accept && view.certificateSha256) {
+    if (accept && view.certificateSha256 && !view.hostedCertificate) {
       const file = element("certificate-signature").files[0];
       if (!certificateRequest || (!cardSignature && (!file || file.size > 3072))) throw new Error(messages.invalid_certificate_signature);
       certificateSignature = {requestId: certificateRequest.requestId, signature: cardSignature || await base64File(file)};
@@ -2344,6 +2399,7 @@ async function recipient() {
         : undefined,
       reason,
       certificateSignature,
+      hostedSignatureId: accept && view.hostedCertificate ? hostedSignatureId : undefined,
       signatureDrawing: accept && wantsDrawing() ? pad.strokes : undefined,
       fieldValues: accept && values.length ? values.map(read => read()).filter(item => item.value !== "") : undefined,
     });

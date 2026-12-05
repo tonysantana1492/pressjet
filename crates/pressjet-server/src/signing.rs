@@ -128,6 +128,7 @@ struct App {
     billing: billing::Billing,
     certificate_providers: certificate_providers::Providers,
     eid_identity: Option<http::eid_identity::Config>,
+    hosted_signature: Option<http::hosted_signature::Config>,
     personal_archive_level: pressjet_pades::Level,
     invoicing: invoicing::UsageBilling,
     plans: plans::Plans,
@@ -379,6 +380,7 @@ pub fn command(mode: &str) -> Result<(), String> {
                 () = crate::stop_signal() => {}
                 () = database::close_pending(&db, &pool, seal_level, personal_level, &signatures) => {}
                 () = database::maintain_retention(&db) => {}
+                () = database::publish_expirations(&db) => {}
             }
             pool.close();
             return Ok(());
@@ -464,6 +466,7 @@ pub fn command(mode: &str) -> Result<(), String> {
         let oidc = oidc::read(&panel_origin, &keys, &projects)?;
         let certificate_providers = certificate_providers::read(&panel_origin)?;
         let eid_identity = http::eid_identity::Config::read(&panel_origin)?;
+        let hosted_signature = http::hosted_signature::Config::read(&panel_origin)?;
         let personal_archive_level = cloud_signature_level("PRESSJET_CLOUD_PERSONAL_ARCHIVE_LEVEL", &config.signatures)?;
         if oidc::signup_providers(&oidc).any(|provider| provider.method.is_some())
             && !mail_mode.enabled()
@@ -495,6 +498,7 @@ pub fn command(mode: &str) -> Result<(), String> {
             billing,
             certificate_providers,
             eid_identity,
+            hosted_signature,
             personal_archive_level,
             invoicing,
             plans,
@@ -601,6 +605,7 @@ mod tests {
             billing: billing::Billing::default(),
             certificate_providers: certificate_providers::Providers::default(),
             eid_identity: None,
+            hosted_signature: None,
             personal_archive_level: pressjet_pades::Level::BB,
             invoicing: invoicing::UsageBilling::default(),
             plans: plans::Plans::default(),

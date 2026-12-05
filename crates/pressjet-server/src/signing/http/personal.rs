@@ -243,8 +243,16 @@ pub(super) async fn complete(
          WHERE participant_id = $1",
         &[&participant, &&pdf[..], &sha],
     ).await?;
-    // The latest revision is an exact incremental extension of its predecessor.
-    // Keep receipt hashes for every stage, while storing only the latest full PDF.
+    prune_previous(tx, participant).await?;
+    let mut receipt = json!({"sha256": digest(certificate), "signedPdfSha256": sha,
+              "digest": row.get::<_, &str>(4), "algorithm": "rsa-pkcs1-sha256"});
+    if let Some(proof) = authorization {
+        receipt["providerAuthorization"] = proof;
+    }
+    Ok(receipt)
+}
+
+pub(super) async fn prune_previous(tx: &Transaction<'_>, participant: &str) -> Result<()> {
     tx.execute(
         "UPDATE signing_personal_signatures s SET signed_pdf=NULL
          FROM signing_participants earlier, signing_participants current_signer
@@ -254,12 +262,7 @@ pub(super) async fn complete(
         &[&participant],
     )
     .await?;
-    let mut receipt = json!({"sha256": digest(certificate), "signedPdfSha256": sha,
-              "digest": row.get::<_, &str>(4), "algorithm": "rsa-pkcs1-sha256"});
-    if let Some(proof) = authorization {
-        receipt["providerAuthorization"] = proof;
-    }
-    Ok(receipt)
+    Ok(())
 }
 
 #[derive(Deserialize)]

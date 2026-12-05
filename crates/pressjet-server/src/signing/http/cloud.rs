@@ -209,6 +209,60 @@ pub async fn page(
     Ok(([("content-type", "image/png")], bytes).into_response())
 }
 
+pub(super) async fn thumbnail(
+    State(app): State<Arc<App>>,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+) -> Result<Response> {
+    use axum::response::IntoResponse;
+    let workspace = super::tracking_project(&app, &headers).await?;
+    let db = app.db.get().await?;
+    let row = db
+        .query_opt(
+            "SELECT d.revision_id,t.png FROM signing_envelopes e
+          JOIN signing_envelope_documents d ON d.envelope_id=e.id AND d.position=1
+          LEFT JOIN signing_cloud_thumbnails t ON t.revision_id=d.revision_id
+         WHERE e.id=$1 AND e.project=$2 AND e.artifacts_purged_at IS NULL",
+            &[&id, &workspace.project],
+        )
+        .await?
+        .ok_or_else(Failure::missing)?;
+    if let Some(png) = row.get::<_, Option<Vec<u8>>>(1) {
+        return Ok(([("content-type", "image/png")], png).into_response());
+    }
+    let revision: &str = row.get(0);
+    let source = db
+        .query_one(
+            "SELECT pdf,pages->0 FROM signing_revisions WHERE id=$1 AND project=$2",
+            &[&revision, &workspace.project],
+        )
+        .await?;
+    drop(db);
+    let dimensions: Value = source.get(1);
+    let side = dimensions["width"]
+        .as_f64()
+        .unwrap_or(1200.)
+        .max(dimensions["height"].as_f64().unwrap_or(1200.));
+    let job = json!({"pdf":STANDARD.encode(source.get::<_,&[u8]>(0)),"page":1,"scale":(220./side).min(1.)});
+    let png = worker_job(
+        &app.renderer,
+        Operation::PrepareSigning,
+        &workspace.project,
+        false,
+        job.to_string().into(),
+    )
+    .await
+    .map_err(|_| Failure::bad("thumbnail_unavailable"))?;
+    if png.len() > 262144 {
+        return Err(Failure::bad("thumbnail_unavailable"));
+    }
+    app.db.get().await?.execute(
+        "INSERT INTO signing_cloud_thumbnails(revision_id,png) VALUES ($1,$2) ON CONFLICT DO NOTHING",
+        &[&revision,&&png[..]],
+    ).await?;
+    Ok(([("content-type", "image/png")], png).into_response())
+}
+
 pub(super) async fn lock_intent(
     tx: &deadpool_postgres::Transaction<'_>,
     operation: &str,
@@ -565,7 +619,11 @@ pub(super) async fn open_in_transaction(
     {
         return Err(Failure::invalid("signer_fields_mismatch", Value::Null));
     }
-    if input.recipients.iter().any(|person| person.certificate_sha256.is_some()) {
+    let hosted_certificate =
+        input.certificate_provider.as_deref() == Some(super::hosted_signature::PROVIDER);
+    if hosted_certificate
+        || input.recipients.iter().any(|person| person.certificate_sha256.is_some())
+    {
         let certificates: HashSet<_> = input
             .recipients
             .iter()
@@ -574,7 +632,7 @@ pub(super) async fn open_in_transaction(
         let stages: HashSet<_> = input.recipients.iter().map(|person| person.stage).collect();
         if input.documents.len() != 1
             || total_bytes > MAX_CLOUD_PDF_BYTES
-            || certificates.len() != input.recipients.len()
+            || (!hosted_certificate && certificates.len() != input.recipients.len())
             || stages.len() != input.recipients.len()
             || all_fields.len() != input.recipients.len()
             || input.recipients.iter().any(|p| p.kind != Kind::Signer || p.delegation_allowed)
@@ -590,13 +648,8 @@ pub(super) async fn open_in_transaction(
     {
         return Err(Failure::conflict("eid_identity_unavailable"));
     }
-    // Shared locks allow concurrent sends, and serialize the first policy activation with
-    // the snapshot stored on each envelope even if there was no policy row before.
-    tx.query_one(
-        "SELECT pg_advisory_xact_lock_shared(hashtextextended($1, 7721))",
-        &[&sender.project],
-    )
-    .await?;
+    let custom_consent =
+        super::agreement_policy::snapshot(tx, &sender.project, input.regulated_records).await?;
     let reauthenticate: bool = tx.query_opt(
         "SELECT require_verified_decisions FROM signing_cloud_security_policies WHERE project=$1",
         &[&sender.project],
@@ -617,16 +670,16 @@ pub(super) async fn open_in_transaction(
     let sha = digest(&review);
     tx.execute(
         "INSERT INTO signing_envelopes (id, project, revision_id, notify_by_email, signer_ui, signer_origin,
-                                        review_sha, cloud_intent, cloud_body_sha, smtp_delivery, reminder_after_minutes, sent_by_member_id, public_verification, artifact_retention_days, require_verified_decisions, regulated_records, certificate_policy, certificate_provider, reminder_every_minutes, expires_at)
+                                        review_sha, cloud_intent, cloud_body_sha, smtp_delivery, reminder_after_minutes, sent_by_member_id, public_verification, artifact_retention_days, require_verified_decisions, regulated_records, certificate_policy, certificate_provider, reminder_every_minutes, expires_at, custom_consent)
          VALUES ($1,$2,$3,$4,CASE WHEN NOT ($14 OR $19) THEN $5::text END,CASE WHEN NOT ($14 OR $19) THEN $6::text END,$7,$8,$9,$10,$11,$12,
                  (NOT $14 AND COALESCE((SELECT public_verification FROM signing_cloud_workspace_settings WHERE project = $2),false)),
                  CASE WHEN NOT $14 THEN (SELECT artifact_retention_days FROM signing_cloud_workspace_settings WHERE project = $2) END,
-                 $13,$14,$15,$16,$17,clock_timestamp()+make_interval(hours => 24*COALESCE($18::int,7)))",
+                 $13,$14,$15,$16,$17,clock_timestamp()+make_interval(hours => 24*COALESCE($18::int,7)),$20)",
         &[&id, &sender.project, &revision_ids[0], &app.mail_mode.enabled(),
           &sender.signer_ui.as_ref().map(|ui| ui.url.as_str()),
           &sender.signer_ui.as_ref().map(|ui| ui.origin.as_str()), &sha, &intent, &body_sha, &app.mail_mode.smtp(),
           &input.reminder_after_minutes, &owner, &reauthenticate, &input.regulated_records,
-          &input.certificate_policy, &input.certificate_provider, &input.reminder_every_minutes, &input.expires_in_days, &eid_identity],
+          &input.certificate_policy, &input.certificate_provider, &input.reminder_every_minutes, &input.expires_in_days, &(eid_identity||hosted_certificate),&custom_consent],
     ).await?;
     for (position, revision) in revision_ids.into_iter().enumerate() {
         tx.execute(
@@ -1168,6 +1221,11 @@ async fn change_recipient(
         .await?;
     tx.execute("DELETE FROM signing_cloud_eid_attempts WHERE participant_id=$1", &[&participant])
         .await?;
+    tx.execute(
+        "DELETE FROM signing_cloud_hosted_signatures WHERE participant_id=$1",
+        &[&participant],
+    )
+    .await?;
     tx.execute(
         "UPDATE signing_notifications SET generation = generation + 1, status = 'skipped'
                 WHERE participant_id = $1 AND kind = 'otp'",

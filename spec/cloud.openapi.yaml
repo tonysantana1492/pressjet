@@ -496,12 +496,25 @@ paths:
       summary: Download the original or final PDF at a position
       responses:
         "200": {description: PDF bytes}
+  /envelopes/{id}/thumbnail:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    get:
+      summary: Fetch a small PNG preview of the first agreement document
+      responses:
+        "200":
+          description: First-page preview
+          content:
+            image/png:
+              schema: {type: string, format: binary}
+        "404": {description: Agreement unavailable in the workspace}
   /envelopes/{id}/events:
     parameters:
       - $ref: "#/components/parameters/Id"
       - $ref: "#/components/parameters/After"
     get:
       summary: Read durable envelope events
+      description: Includes first authorized recipient reviews as viewed and missed signing deadlines as expired.
       responses:
         "200": {description: Events and next cursor}
   /envelopes/{id}/events/stream:
@@ -888,6 +901,73 @@ paths:
                 requireVerifiedDecisions: {type: boolean}
       responses:
         "200": {description: Effective workspace security policy}
+  /security/integration-keys:
+    get:
+      summary: List workspace integration key metadata
+      security:
+        - workspaceSession: []
+      responses:
+        "200": {description: "Key labels, scope, expiration and active state"}
+        "403": {description: Workspace administrator and recent MFA required}
+    post:
+      summary: Issue an expiring workspace integration bearer key
+      description: The token is returned once. Read access excludes active invitation links.
+      security:
+        - workspaceSession: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [label, scope, expiresInDays]
+              properties:
+                label: {type: string, minLength: 1, maxLength: 80}
+                scope: {type: string, enum: [read, send]}
+                expiresInDays: {type: integer, minimum: 1, maximum: 365}
+      responses:
+        "201": {description: "Key ID, metadata and token"}
+        "403": {description: Workspace administrator and recent MFA required}
+        "409": {description: Too many active keys}
+  /security/integration-keys/{id}:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    delete:
+      summary: Revoke a workspace integration key
+      security:
+        - workspaceSession: []
+      responses:
+        "204": {description: The key is no longer active in the workspace}
+        "403": {description: Workspace administrator and recent MFA required}
+  /security/agreement-policy:
+    get:
+      summary: Read the workspace consent and regulated-record policy
+      responses:
+        "200": {description: "Current version, consent and regulated-record requirement"}
+    put:
+      summary: Publish a versioned consent and regulated-record policy
+      description: Updates apply to future envelopes. Workspace administrator sessions require recent MFA.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [version, requireRegulatedRecords]
+              properties:
+                version: {type: integer, minimum: 0}
+                consent: {type: [string, "null"], maxLength: 6000}
+                requireRegulatedRecords: {type: boolean}
+      responses:
+        "200": {description: New version}
+        "409": {description: Stale version or email delivery required}
+  /security/release:
+    get:
+      summary: Check the installed and latest published versions
+      responses:
+        "200": {description: Installed version and the latest published tag when available}
   /security/events:
     get:
       summary: List workspace security events
@@ -1379,6 +1459,9 @@ paths:
                       minItems: 2
                       maxItems: 2
                       items: {type: integer, minimum: 0, maximum: 1000}
+                hostedSignatureId:
+                  type: string
+                  description: Ready hosted signature from the same browser and invitation.
                 certificateSignature:
                   type: object
                   additionalProperties: false
@@ -1395,6 +1478,27 @@ paths:
       responses:
         "200": {description: Recorded decision receipt}
         "403": {description: Read-only recipient or verification required}
+  /invitation/certificate/hosted:
+    post:
+      summary: Start browser-bound eID Easy certificate signing
+      security:
+        - invitation: []
+      responses:
+        "200": {description: "Session ID, status, hosted URL and browser cookie"}
+        "403": {description: Panel origin required}
+        "404": {description: Hosted signing unavailable for this invitation}
+        "502": {description: Provider temporarily unavailable}
+  /invitation/certificate/hosted/{id}:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    get:
+      summary: Check a hosted signature after the signer returns
+      description: Supply the same invitation bearer and browser cookie. Submit the ID after the state becomes ready.
+      security:
+        - invitation: []
+      responses:
+        "200": {description: Signature session ID and state}
+        "404": {description: Session unavailable for this invitation and browser}
   /invitation/certificate/prepare:
     post:
       security:
@@ -2002,4 +2106,4 @@ components:
         expiresInDays: {$ref: "#/components/schemas/SigningDeadlineDays"}
         regulatedRecords: {type: boolean, description: Require independently confirmed accounts and a separate authenticator check for each decision}
         certificatePolicy: {type: string, enum: [advanced, qualified]}
-        certificateProvider: {type: string, description: Workspace-approved CSC provider for the selected assurance policy}
+        certificateProvider: {type: string, description: Workspace-approved CSC provider or eid_easy for hosted signing}
