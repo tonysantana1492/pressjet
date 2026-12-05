@@ -16,6 +16,8 @@ export const ErrorCode = {
   TicketExpired: "ticket_expired",
   /** The render ticket does not allow this route, template, body or origin. */
   TicketMismatch: "ticket_mismatch",
+  /** A single-use render ticket already got its answer. */
+  TicketUsed: "ticket_used",
   /** The server has no render ticket keys (`PRESSJET_TICKET_KEYS`). */
   TicketsNotConfigured: "tickets_not_configured",
   /** No such route. */

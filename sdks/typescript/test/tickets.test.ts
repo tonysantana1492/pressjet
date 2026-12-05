@@ -28,6 +28,7 @@ describe("render tickets", () => {
       body: { version: 1, data: { number: "604" } },
       origin: "https://app.example.com",
       expiresIn: 120,
+      singleUse: true,
     });
     expect(ticket).toEqual(TICKET);
     const [request] = server.requests;
@@ -40,6 +41,7 @@ describe("render tickets", () => {
       body: { version: 1, data: { number: "604" } },
       origin: "https://app.example.com",
       expiresIn: 120,
+      singleUse: true,
     });
   });
 
@@ -73,6 +75,28 @@ describe("render tickets", () => {
     expect(JSON.parse(server.requests[0]?.body ?? "")).toEqual({ version: 1, layout: { type: "document" } });
     await expect(browser.renderWithTicket(TICKET, { body: {} })).rejects.toThrow(TypeError);
     await expect(browser.renderWithTicket(open)).rejects.toThrow(TypeError);
+  });
+
+  it("a job ticket opens the stored PDF with GET and links resolve to full URLs", async () => {
+    server = await startFakeServer(ok("%PDF-1.7 fake"));
+    const browser = new Pressjet({ baseUrl: server.url });
+    const job: RenderTicket = {
+      ticket: "pj_tk_job.mac",
+      expiresAt: 1,
+      method: "GET",
+      path: "/v1/jobs/abc/pdf",
+      url: "/v1/jobs/abc/pdf?ticket=pj_tk_job.mac",
+      singleUse: true,
+    };
+    await browser.renderWithTicket(job);
+    const [request] = server.requests;
+    expect(request?.method).toBe("GET");
+    expect(request?.url).toBe("/v1/jobs/abc/pdf");
+    expect(request?.body).toBe("");
+    expect(request?.headers.authorization).toBe("Bearer pj_tk_job.mac");
+    expect(browser.ticketUrl(job)).toBe(`${server.url}/v1/jobs/abc/pdf?ticket=pj_tk_job.mac`);
+    expect(() => browser.ticketUrl(TICKET)).toThrow(TypeError);
+    await expect(browser.renderWithTicket(job, { body: {} })).rejects.toThrow(TypeError);
   });
 
   it("an expired ticket is a typed error", async () => {

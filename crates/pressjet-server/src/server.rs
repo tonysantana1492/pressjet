@@ -71,6 +71,9 @@ pub struct App {
     anonymous: Option<Arc<Key>>,
     /// The keys that sign and check render tickets; `None` makes `/v1/tickets` answer 501.
     tickets: Option<TicketKeys>,
+    /// Spent single-use tickets, kept in memory when the operator allows it for one replica and
+    /// no jobs database keeps them for all.
+    ticket_uses: Option<tickets::MemoryUses>,
 }
 
 /// Releases the admission slot when the request ends, however it ends.
@@ -130,6 +133,7 @@ fn title(code: &str) -> &'static str {
         "ticket_expired" => "The render ticket has expired",
         "ticket_mismatch" => "The render ticket does not allow this request",
         "tickets_not_configured" => "This server has no render ticket keys",
+        "ticket_used" => "This single-use render ticket was already used",
         "not_found" => "No such endpoint",
         "method_not_allowed" => "Method not allowed",
         "unsupported_media_type" => "Use a supported request content type",
@@ -395,12 +399,50 @@ impl App {
             admitted_per_key: Arc::default(),
             anonymous,
             tickets: None,
+            ticket_uses: None,
         }
     }
 
-    /// Installs the keys that sign and check render tickets.
-    pub fn set_tickets(&mut self, tickets: Option<TicketKeys>) {
+    /// Installs the keys that sign and check render tickets, and whether spent single-use
+    /// tickets may be remembered in this process's memory.
+    pub fn set_tickets(&mut self, tickets: Option<TicketKeys>, memory_uses: bool) {
         self.tickets = tickets;
+        self.ticket_uses = memory_uses.then(tickets::MemoryUses::default);
+    }
+
+    /// Whether single-use tickets can be honored: the jobs database or this process remembers
+    /// the spent ones.
+    fn single_use_available(&self) -> bool {
+        self.jobs.is_some() || self.ticket_uses.is_some()
+    }
+
+    /// Spends the request's single-use ticket, if it presented one; returns its id so a request
+    /// that does not get its answer can give it back.
+    async fn spend_ticket(&self, exchange: &Exchange) -> Result<Option<String>, Failure> {
+        let Some((id, expires)) =
+            exchange.ticket.as_ref().and_then(|claims| Some((claims.jti.clone()?, claims.exp)))
+        else {
+            return Ok(None);
+        };
+        let spent = if let Some(jobs) = &self.jobs {
+            jobs.claim_ticket(&id, expires).await?
+        } else if let Some(uses) = &self.ticket_uses {
+            uses.claim(&id, expires, now_seconds())
+        } else {
+            return Err(Failure::new(501, "tickets_not_configured"));
+        };
+
+        if spent { Ok(Some(id)) } else { Err(Failure::new(409, "ticket_used")) }
+    }
+
+    async fn give_back_ticket(&self, id: Option<&str>) {
+        let Some(id) = id else { return };
+
+        if let Some(jobs) = &self.jobs {
+            jobs.release_ticket(id).await;
+        } else if let Some(uses) = &self.ticket_uses {
+            uses.release(id);
+        }
     }
 
     pub async fn start_jobs(&mut self) -> std::io::Result<()> {
@@ -569,11 +611,19 @@ impl App {
             .and_then(|digest| ring.find_digest(&digest))
             .filter(|issuer| issuer.kind == Kind::Secret)
             .ok_or_else(unauthorized)?;
-        let operation = crate::keys::operation_from_name(&claims.op)
-            .filter(|operation| tickets::OPERATIONS.contains(operation))
-            .ok_or_else(unauthorized)?;
+        // A `job-pdf` ticket runs no operation: it opens one stored job's PDF, which the jobs
+        // route checks.
+        let operation = if claims.op == tickets::JOB_PDF {
+            None
+        } else {
+            Some(
+                crate::keys::operation_from_name(&claims.op)
+                    .filter(|operation| tickets::OPERATIONS.contains(operation))
+                    .ok_or_else(unauthorized)?,
+            )
+        };
 
-        if !issuer.allows(operation) {
+        if operation.is_some_and(|operation| !issuer.allows(operation)) {
             return Err(Failure::new(403, "forbidden"));
         }
 
@@ -581,7 +631,7 @@ impl App {
             cache_scope: issuer.cache_scope,
             id: issuer.id.clone(),
             kind: Kind::Secret,
-            operations: vec![operation],
+            operations: operation.into_iter().collect(),
             allowed_origins: claims.origin.iter().cloned().collect(),
             rate_limit: issuer.rate_limit,
             maximum_concurrent: issuer.maximum_concurrent,
@@ -778,7 +828,8 @@ impl App {
         });
         let queued = tokio::time::Instant::now();
         let tenant = crate::pool::Tenant::new(&key.id, self.running_share());
-        let (bytes, served) = self
+        let spent = self.spend_ticket(exchange).await?;
+        let submitted = self
             .pool
             .submit_served(
                 operation,
@@ -788,7 +839,11 @@ impl App {
                 payload,
                 (admission.clone(), multipart_slot),
             )
-            .await?;
+            .await;
+        if submitted.is_err() {
+            self.give_back_ticket(spent.as_deref()).await;
+        }
+        let (bytes, served) = submitted?;
 
         let bytes = if level > pressjet_pades::Level::BB {
             finish_signature(bytes, level, config.signatures.clone()).await?
@@ -1002,6 +1057,37 @@ impl App {
     }
 }
 
+/// The render ticket a request presents, in the `ticket` query parameter (a link) or as its
+/// bearer credential.
+fn presented_ticket(request: &Request) -> Option<String> {
+    let from_query = request.uri().query().and_then(|query| {
+        query.split('&').find_map(|pair| pair.strip_prefix("ticket=")).map(str::to_owned)
+    });
+
+    from_query.or_else(|| {
+        bearer(request.headers())
+            .filter(|secret| secret.starts_with(tickets::PREFIX))
+            .map(str::to_owned)
+    })
+}
+
+/// Headers for a PDF opened from a link: shown in the page (or saved under its name), never
+/// stored, and never leaking the link to the next site.
+fn link_headers(response: &mut Response, filename: Option<&str>) {
+    let headers = response.headers_mut();
+    let disposition = match filename {
+        Some(name) => format!("inline; filename=\"{name}\""),
+        None => "inline".to_owned(),
+    };
+
+    if let Ok(value) = HeaderValue::from_str(&disposition) {
+        headers.insert(axum::http::header::CONTENT_DISPOSITION, value);
+    }
+    headers.insert(CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    headers.insert(axum::http::header::REFERRER_POLICY, HeaderValue::from_static("no-referrer"));
+    headers.insert(axum::http::header::X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
+}
+
 /// The secret an `Authorization: Bearer` header presents.
 fn bearer(headers: &HeaderMap) -> Option<&str> {
     headers
@@ -1086,6 +1172,9 @@ async fn handle(State(app): State<Arc<App>>, request: Request) -> Response {
     let result = if path == "/v1/tickets" {
         exchange.allow = "POST, OPTIONS";
         app.issue_ticket(request, &mut exchange).await
+    } else if path.starts_with(ticket_http::LINKS) {
+        exchange.allow = "GET";
+        app.open_ticket_link(request, &mut exchange).await
     } else if jobs::matches(path) {
         app.jobs_response(request, &mut exchange).await
     } else {

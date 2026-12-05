@@ -20,6 +20,7 @@ const (
 	CodeOriginNotAllowed     ErrorCode = "origin_not_allowed"
 	CodeTicketExpired        ErrorCode = "ticket_expired"
 	CodeTicketMismatch       ErrorCode = "ticket_mismatch"
+	CodeTicketUsed           ErrorCode = "ticket_used"
 	CodeTicketsNotConfigured ErrorCode = "tickets_not_configured"
 	CodeNotFound             ErrorCode = "not_found"
 	CodeMethodNotAllowed     ErrorCode = "method_not_allowed"

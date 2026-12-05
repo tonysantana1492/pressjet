@@ -20,6 +20,7 @@ reports the variable name.
 | `PRESSJET_AUTH` | | `disabled` to run without keys. |
 | `PRESSJET_ALLOW_UNAUTHENTICATED_SIGNING` | `false` | `true` (or `1`) lets a server with `PRESSJET_AUTH=disabled` start with a signing certificate, so every caller may sign. Without it, that combination stops the start. |
 | `PRESSJET_TICKET_KEYS` | | Base64 keys of 32 bytes, comma-separated, that sign and check [render tickets](render-tickets.md): the first signs, every one is accepted. `pressjet keys ticket` makes one. Every replica needs the same list. Needs API keys. |
+| `PRESSJET_TICKET_SINGLE_USE` | | `memory` remembers spent single-use tickets in the process, which is right for one replica only. With the durable jobs database configured, the database remembers them for every replica, and this setting is not needed. |
 | `PRESSJET_RATE_LIMIT_PER_MINUTE` | `0` (none) | Rate limit for `PRESSJET_API_KEY` or a server without keys. |
 | `PRESSJET_RATE_LIMIT_BURST` | a sixth of the above | Burst for that limit. |
 

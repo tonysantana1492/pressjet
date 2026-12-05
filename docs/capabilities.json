@@ -551,9 +551,10 @@
         "crates/pressjet-server/tests/service.rs",
         "crates/pressjet-server/src/tickets.rs"
       ],
-      "notes": "Stateless HMAC tickets issued with a secret key; one operation, optionally one template, body and origin.",
+      "notes": "Stateless HMAC tickets issued with a secret key; one operation, optionally one template, body and origin; single-use, links and durable job PDFs.",
       "openapi": [
-        "/v1/tickets"
+        "/v1/tickets",
+        "/v1/tickets/{ticket}"
       ]
     },
     {

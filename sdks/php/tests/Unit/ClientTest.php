@@ -810,6 +810,23 @@ final class ClientTest extends TestCase
         );
     }
 
+    public function testCreateTicketSendsLinksAndSingleUse(): void
+    {
+        $answer = ['ticket' => 'pj_tk_a.b', 'expiresAt' => 1, 'method' => 'GET', 'path' => '/v1/tickets/x', 'url' => '/v1/tickets/pj_tk_a.b'];
+        $transport = new FakeTransport(self::json($answer));
+        self::client($transport)->createTicket('generate', [
+            'body' => ['version' => 1, 'layout' => ['type' => 'document']],
+            'link' => true,
+            'singleUse' => true,
+            'filename' => 'invoice.pdf',
+        ]);
+        self::assertSame(
+            '{"version":1,"operation":"generate","body":{"version":1,"layout":{"type":"document"}},"link":true,"singleUse":true,"filename":"invoice.pdf"}',
+            $transport->requests[0]->body,
+        );
+        self::assertSame('ticket_used', ErrorCode::TicketUsed->value);
+    }
+
     public function testCreateTicketRefusesWhatNoTicketCarries(): void
     {
         $transport = new FakeTransport();

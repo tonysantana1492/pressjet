@@ -4890,3 +4890,129 @@ fn ticket_keys_need_api_keys_and_without_them_tickets_are_not_offered() {
 
     assert!(!malformed.status.success());
 }
+
+#[test]
+fn single_use_tickets_and_links_open_once_and_as_plain_urls() {
+    let templates = concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/agents/examples");
+    let tickets = ticket_key();
+    let code = |reply: &Reply| {
+        (reply.status, reply.json()["code"].as_str().unwrap_or_default().to_owned())
+    };
+    let issue = |server: &Server, request: Value| server.post("/v1/tickets", &request);
+    let use_ticket = |server: &Server, path: &str, ticket: &str, body: &[u8]| {
+        server.request(
+            "POST",
+            path,
+            Some(body),
+            &[("authorization", &format!("Bearer {ticket}")), ("content-type", "application/json")],
+        )
+    };
+
+    // Without a jobs database or the memory setting, single use is refused, not ignored.
+    let plain =
+        Server::start(&[("PRESSJET_TEMPLATE_DIR", templates), ("PRESSJET_TICKET_KEYS", &tickets)]);
+    let refused = issue(&plain, json!({"version": 1, "operation": "generate", "singleUse": true}));
+    assert_eq!(code(&refused), (501, "tickets_not_configured".into()));
+    drop(plain);
+
+    let server = Server::start(&[
+        ("PRESSJET_TEMPLATE_DIR", templates),
+        ("PRESSJET_TICKET_KEYS", &tickets),
+        ("PRESSJET_TICKET_SINGLE_USE", "memory"),
+    ]);
+
+    // A single-use ticket gets one successful answer.
+    let once = issue(
+        &server,
+        json!({"version": 1, "operation": "generate", "body": generate_body("Once"), "singleUse": true}),
+    );
+    assert_eq!(once.status, 201);
+    let once = once.json();
+    assert_eq!(once["singleUse"], true);
+    let (ticket, body) = (once["ticket"].as_str().unwrap(), once["body"].as_str().unwrap());
+    assert_eq!(use_ticket(&server, "/v1/generate", ticket, body.as_bytes()).status, 200);
+    assert_eq!(
+        code(&use_ticket(&server, "/v1/generate", ticket, body.as_bytes())),
+        (409, "ticket_used".into())
+    );
+
+    // A request refused before its answer does not spend it.
+    let broken =
+        json!({"version": 1, "layout": {"type": "document", "children": [{"type": "nope"}]}});
+    let kept = issue(
+        &server,
+        json!({"version": 1, "operation": "generate", "body": broken, "singleUse": true}),
+    )
+    .json();
+    let (ticket, body) = (kept["ticket"].as_str().unwrap(), kept["body"].as_str().unwrap());
+    for _ in 0..2 {
+        assert_eq!(use_ticket(&server, "/v1/generate", ticket, body.as_bytes()).status, 422);
+    }
+
+    // A link carries its body and opens as a plain GET, inline under its file name.
+    let data: Value = serde_json::from_str(
+        &std::fs::read_to_string(format!("{templates}/invoice.data.json")).expect("data"),
+    )
+    .expect("JSON data");
+    let link = issue(
+        &server,
+        json!({
+            "version": 1, "operation": "template-render", "template": "invoice",
+            "body": {"version": 1, "data": data}, "link": true, "singleUse": true,
+            "filename": "invoice 604.pdf",
+        }),
+    );
+    assert_eq!(link.status, 201, "{}", String::from_utf8_lossy(&link.body));
+    let link = link.json();
+    let url = link["url"].as_str().expect("a url");
+    assert!(url.starts_with("/v1/tickets/pj_tk_") && link.get("body").is_none());
+    let opened = server.request("GET", url, None, &[]);
+    assert_eq!(opened.status, 200);
+    assert!(opened.body.starts_with(b"%PDF-"));
+    assert_eq!(opened.header("content-disposition"), "inline; filename=\"invoice 604.pdf\"");
+    assert_eq!(opened.header("cache-control"), "no-store");
+    assert_eq!(opened.header("referrer-policy"), "no-referrer");
+    assert_eq!(code(&server.request("GET", url, None, &[])), (409, "ticket_used".into()));
+
+    // A reusable link opens again; a ticket without a body is no link.
+    let again = issue(
+        &server,
+        json!({"version": 1, "operation": "generate", "body": generate_body("Again"), "link": true}),
+    )
+    .json();
+    for _ in 0..2 {
+        assert_eq!(server.request("GET", again["url"].as_str().unwrap(), None, &[]).status, 200);
+    }
+    let open = issue(&server, json!({"version": 1, "operation": "generate"})).json();
+    let not_a_link = format!("/v1/tickets/{}", open["ticket"].as_str().unwrap());
+    assert_eq!(
+        code(&server.request("GET", &not_a_link, None, &[])),
+        (403, "ticket_mismatch".into())
+    );
+    assert_eq!(server.request("POST", url, Some(b"{}"), &[]).status, 405);
+
+    // What a link may not be.
+    let big = json!({"version": 1, "layout": layout(&"x".repeat(5000))});
+    for request in [
+        json!({"version": 1, "operation": "generate", "link": true}),
+        json!({"version": 1, "operation": "check", "body": generate_body("A"), "link": true}),
+        json!({"version": 1, "operation": "generate", "body": big, "link": true}),
+        json!({"version": 1, "operation": "generate", "body": generate_body("A"), "link": true,
+               "origin": "https://app.example.com"}),
+        json!({"version": 1, "operation": "generate", "filename": "a.pdf"}),
+        json!({"version": 1, "operation": "generate", "body": generate_body("A"), "link": true,
+               "filename": "../a.pdf"}),
+        json!({"version": 1, "operation": "generate", "job": "abc"}),
+    ] {
+        assert_eq!(
+            code(&issue(&server, request.clone())),
+            (400, "invalid_request".into()),
+            "{request}"
+        );
+    }
+    // Without a jobs database there are no job tickets.
+    assert_eq!(
+        code(&issue(&server, json!({"version": 1, "operation": "job-pdf", "job": "abc"}))),
+        (404, "not_found".into())
+    );
+}

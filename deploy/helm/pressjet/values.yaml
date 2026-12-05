@@ -58,7 +58,9 @@ extraEnvFrom: []
 # Render tickets (docs/guides/render-tickets.md): a backend asks POST /v1/tickets for a
 # short-lived pj_tk_ ticket and a browser renders with it. The keys sign and check tickets: one or
 # more base64 secrets of 32 bytes, comma-separated, the first signing (`pressjet keys ticket`).
-# Every replica gets the same list, so tickets work on any pod. Needs API keys.
+# Every replica gets the same list, so tickets work on any pod. Needs API keys. Single-use
+# tickets need the durable jobs database (jobs.enabled); with one replica and no database, set
+# config.PRESSJET_TICKET_SINGLE_USE: memory instead.
 tickets:
   keys:
     existingSecret: ""

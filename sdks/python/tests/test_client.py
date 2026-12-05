@@ -779,6 +779,30 @@ def test_create_ticket_sends_the_request_and_returns_the_ticket(server: FakeServ
     }
 
 
+def test_create_ticket_sends_links_jobs_and_single_use(server: FakeServer) -> None:
+    answer = {
+        "ticket": "pj_tk_a.b",
+        "expiresAt": 1,
+        "method": "GET",
+        "path": "/v1/jobs/abc/pdf",
+        "url": "/v1/jobs/abc/pdf?ticket=pj_tk_a.b",
+        "singleUse": True,
+    }
+    server.reply(Reply(201, json.dumps(answer).encode(), {"Content-Type": "application/json"}))
+    with client_for(server) as client:
+        assert (
+            client.create_ticket("job-pdf", job="abc", single_use=True, filename="invoice.pdf")
+            == answer
+        )
+    assert server.received[0].json() == {
+        "version": 1,
+        "operation": "job-pdf",
+        "singleUse": True,
+        "job": "abc",
+        "filename": "invoice.pdf",
+    }
+
+
 def test_create_ticket_refuses_what_no_ticket_carries(server: FakeServer) -> None:
     with client_for(server) as client:
         with pytest.raises(ValueError):

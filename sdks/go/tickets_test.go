@@ -42,6 +42,30 @@ func TestCreateTicketSendsTheRequestAndReadsTheTicket(t *testing.T) {
 	}
 }
 
+func TestCreateTicketSendsLinksJobsAndSingleUse(t *testing.T) {
+	var got map[string]any
+	client := testClient(t, func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewDecoder(r.Body).Decode(&got)
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusCreated)
+		_, _ = w.Write([]byte(`{"ticket":"pj_tk_a.b","expiresAt":1,"method":"GET",` +
+			`"path":"/v1/jobs/abc/pdf","url":"/v1/jobs/abc/pdf?ticket=pj_tk_a.b","singleUse":true}`))
+	})
+	ticket, err := client.CreateTicket(context.Background(), TicketRequest{
+		Operation: "job-pdf", Job: "abc", SingleUse: true, Filename: "invoice.pdf",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ticket.URL != "/v1/jobs/abc/pdf?ticket=pj_tk_a.b" || !ticket.SingleUse || ticket.Method != "GET" {
+		t.Fatalf("unexpected ticket %+v", ticket)
+	}
+	if got["job"] != "abc" || got["singleUse"] != true || got["filename"] != "invoice.pdf" ||
+		got["link"] != nil {
+		t.Fatalf("unexpected request %v", got)
+	}
+}
+
 func TestCreateTicketRefusesWhatNoTicketCarries(t *testing.T) {
 	client := testClient(t, func(w http.ResponseWriter, r *http.Request) {
 		t.Error("nothing should be sent")

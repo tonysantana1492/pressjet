@@ -76,11 +76,15 @@ in Go and `$client->createTicket(...)` in PHP.
 
 | Field | Meaning |
 | --- | --- |
-| `operation` | `generate`, `html`, `preview`, `check` or `template-render`. A ticket never signs, merges, redacts, or reaches durable jobs or the signing API. The issuing key must allow the operation. |
+| `operation` | `generate`, `html`, `preview`, `check`, `template-render` or `job-pdf` (see [Open a durable job's PDF](#open-a-durable-jobs-pdf)). A ticket never signs, merges, redacts, or reaches the signing API. The issuing key must allow the operation. |
 | `template` | The template ID. `template-render` requires it, and every other operation refuses it. |
 | `body` | Optional. With it, the ticket accepts only this exact request, sent byte for byte as the answer's `body` text. Verification codes are then signed for the issuing key. Without it, the page may send any body for the operation, and its codes are unsigned. |
 | `origin` | Optional. With it, only requests from that `Origin` are accepted, and the answers carry CORS headers for it. A browser needs it. A native app, which sends no `Origin`, does not. |
 | `expiresIn` | 1 to 3600 seconds, default 300. |
+| `singleUse` | Optional. The first successful answer spends the ticket, and a second request gets `409 ticket_used`. See [Single-use tickets](#single-use-tickets). |
+| `link` | Optional. The ticket carries its `body` and opens as a plain URL. See [Open as a link](#open-as-a-link). |
+| `job` | The durable job a `job-pdf` ticket opens. |
+| `filename` | Optional, for a link or `job-pdf` ticket: the file name the PDF is shown under. |
 
 ## Use it in the page
 
@@ -124,8 +128,67 @@ replica with the same ticket keys gives the same answer.
 The request then counts against the issuing key's rate limit, its share of concurrent requests and
 in-flight bytes, and its cache scope. The access log shows the key's id with `"ticket": true`.
 
-A ticket works until it expires, as often as it is sent. It is not single-use, so keep
-`expiresIn` short and pin the body when the content matters.
+A ticket works until it expires, as often as it is sent, unless it is single-use. Keep
+`expiresIn` short, and pin the body when the content matters.
+
+## Single-use tickets
+
+Add `"singleUse": true` and the first successful answer spends the ticket. A request that fails
+before its answer, such as a refused document or a busy server, does not spend it, so the page
+may retry. Once spent, the ticket gets `409 ticket_used`.
+
+Spent tickets must be remembered by every replica:
+
+- With the [durable jobs](../durable-jobs.md) database configured, it remembers them for every
+  replica. Nothing else is needed.
+- Without it, set `PRESSJET_TICKET_SINGLE_USE=memory` on a deployment with **one** replica. The
+  process remembers spent tickets until they expire, and forgets them when it restarts.
+- With neither, the server refuses to issue a single-use ticket (`501 tickets_not_configured`)
+  rather than issue one it cannot hold to its word.
+
+## Open as a link
+
+An `<iframe>`, an `<a href>` or a download cannot send an `Authorization` header. A link ticket
+carries its request inside, so the ticket alone is the URL:
+
+```ts
+const ticket = await pressjet.createTicket({
+  operation: "template-render",
+  template: "invoice",
+  body: { version: 1, data: invoice.data },
+  link: true,
+  singleUse: true,
+  filename: "invoice-604.pdf",
+});
+// ticket.url is "/v1/tickets/pj_tk_…"
+```
+
+```html
+<iframe src="https://pdf.example.com/v1/tickets/pj_tk_…"></iframe>
+```
+
+In the page, `pressjet.ticketUrl(ticket)` gives the full URL. The answer is the PDF, shown inline
+under `filename`. It carries `Cache-Control: no-store` and `Referrer-Policy: no-referrer`.
+
+A link carries `generate`, `html` or `template-render` with a body of at most 4096 bytes, which
+keeps the URL under common proxy limits. A larger document belongs in a durable job. A link takes
+no `origin`, because a navigation sends none. The URL is the credential, and browsers keep it in
+their history, so keep links short-lived and single-use.
+
+## Open a durable job's PDF
+
+For large documents or batches, the backend queues a [durable job](../durable-jobs.md) with its key.
+It then issues a `job-pdf` ticket for that job:
+
+```ts
+const ticket = await pressjet.createTicket({ operation: "job-pdf", job: job.id, singleUse: true });
+// ticket.url is "/v1/jobs/<id>/pdf?ticket=pj_tk_…", for an iframe or a link;
+// ticket.path with the ticket as Authorization: Bearer works with fetch.
+```
+
+The ticket opens that one job's PDF, for the project of the key that issued it, and nothing else:
+not the job's status, not another job. A job that is still rendering answers `404 not_found`
+without spending a single-use ticket.
 
 [Errors](../errors.md#ticket-expired) · [HTTP contract](../../spec/openapi.yaml) ·
 [API keys](../self-hosting.md#api-keys)

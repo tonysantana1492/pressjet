@@ -8,6 +8,13 @@ All notable changes are listed here. The format follows
 
 ### Added
 
+- Single-use render tickets and links. `"singleUse": true` spends a ticket on its first successful
+  answer (`409 ticket_used` afterwards). The durable jobs database remembers spent tickets for every
+  replica; `PRESSJET_TICKET_SINGLE_USE=memory` remembers them in a single replica. `"link": true`
+  makes a ticket carry its body (4 KiB at most) and open as a plain URL,
+  `GET /v1/tickets/{ticket}`, for an `<iframe>`, a link or a download, with an optional
+  `filename`. A `job-pdf` ticket opens one durable job's PDF as
+  `/v1/jobs/{id}/pdf?ticket=…`. The SDKs take the new fields, and TypeScript adds `ticketUrl`.
 - Render tickets. A backend calls `POST /v1/tickets` with its secret key and gets a short-lived
   `pj_tk_` ticket. The ticket lets a browser render one operation (`generate`, `html`, `preview`,
   `check` or `template-render`) directly. It can also be limited to one template, one exact body

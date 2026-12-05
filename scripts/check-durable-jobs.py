@@ -50,7 +50,7 @@ def api(binary, environment):
 
 
 def request(host, path, key, value=None, token=None):
-    options = {"Authorization": f"Bearer {key}"}
+    options = {"Authorization": f"Bearer {key}"} if key else {}
     data = None
     if value is not None:
         data = json.dumps(value).encode()
@@ -109,7 +109,9 @@ def main():
                 "url": f"http://127.0.0.1:{receiver.server_port}/callback", "secret": b64(secret),
             }}))
             templates = Path(__file__).resolve().parents[1] / "docs/agents/examples"
+            ticket_key = base64.b64encode(secrets.token_bytes(32)).decode()
             env = {**os.environ, "PRESSJET_PORT": "0", "PRESSJET_HOST": "127.0.0.1",
+                   "PRESSJET_TICKET_KEYS": ticket_key,
                    "PRESSJET_API_KEYS_FILE": str(keys), "PRESSJET_JOBS_WEBHOOKS_FILE": str(webhooks),
                    "PRESSJET_TEMPLATE_DIR": str(templates), "PRESSJET_WORKERS": "1",
                    "PRESSJET_ACCESS_LOG": "false", "PRESSJET_TIMEOUT_MS": "5000"}
@@ -143,6 +145,42 @@ def main():
                 code, pdf = request(host, finished["pdf"], alpha)
                 assert code == 200 and pdf.startswith(b"%PDF-")
                 assert request(host, finished["pdf"], beta)[0] == 404
+
+                # A job-pdf ticket opens the issuing project's job as a plain link; a single-use
+                # one is spent in the database, for every replica.
+                code, link = request(host, "/v1/tickets", alpha, {
+                    "version": 1, "operation": "job-pdf", "job": job["id"], "singleUse": True,
+                    "filename": "invoice.pdf"})
+                assert code == 201 and link["method"] == "GET", link
+                assert link["url"].startswith(finished["pdf"] + "?ticket=pj_tk_"), link
+                code, pdf = request(host, link["url"], None)
+                assert code == 200 and pdf.startswith(b"%PDF-"), code
+                code, spent = request(host, link["url"], None)
+                assert code == 409 and spent["code"] == "ticket_used", spent
+                code, reusable = request(host, "/v1/tickets", alpha, {
+                    "version": 1, "operation": "job-pdf", "job": job["id"]})
+                assert code == 201
+                for _ in range(2):
+                    assert request(host, reusable["path"], reusable["ticket"])[0] == 200
+                # The ticket opens only its own job's PDF, not its status or another job.
+                assert request(host, finished["url"] + "?ticket=" + reusable["ticket"], None)[0] == 401
+                assert request(host, template_job["url"] + "/pdf?ticket=" + reusable["ticket"], None)[0] == 403
+                # Another project's job cannot be ticketed.
+                assert request(host, "/v1/tickets", beta, {
+                    "version": 1, "operation": "job-pdf", "job": job["id"]})[0] == 404
+                # Render tickets share the database's single-use memory.
+                code, once = request(host, "/v1/tickets", alpha, {
+                    "version": 1, "operation": "html", "singleUse": True,
+                    "body": {"version": 1, "html": "<p>Once</p>"}})
+                assert code == 201, once
+                def send_once():
+                    try:
+                        return urlopen(Request(host + "/v1/html", once["body"].encode(), {
+                            "Authorization": "Bearer " + once["ticket"],
+                            "Content-Type": "application/json"}), timeout=10).status
+                    except HTTPError as error:
+                        return error.code
+                assert [send_once(), send_once()] == [200, 409]
                 wait_for(lambda: done(template_job["url"], beta), "Stored template render was not completed")
                 assert len(calls) >= 2 and all(call == calls[0] for call in calls), calls
                 assert not invalid_signatures, invalid_signatures
@@ -157,7 +195,7 @@ def main():
 
                 rejection = wait_for(failed, "Invalid HTML did not reach a terminal state")
                 assert rejection["attempts"] == 1 and rejection["pdf"] is None, rejection
-            print("Concurrent idempotency, tenant separation, restart, templates, metering and signed webhook retry passed")
+            print("Concurrent idempotency, tenant separation, restart, templates, metering, signed webhook retry and job tickets passed")
         finally:
             receiver.shutdown()
             webhook.join()
