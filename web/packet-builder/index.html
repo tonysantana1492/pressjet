@@ -58,6 +58,7 @@
           <p class="packet-notice" id="form-notice" hidden>Interactive form fields may lose their behavior in the combined PDF. Save a flattened copy before adding a form that needs to retain its visible values.</p>
           <div class="packet-actions">
             <button class="btn ink" id="combine" type="button" disabled>Combine PDFs</button>
+            <button class="btn" id="organize-pages" type="button" disabled>Organize pages</button>
             <a class="btn accent" id="download" download="packet.pdf" hidden>Download packet</a>
           </div>
           <p id="packet-status" class="packet-status" role="status"></p>
@@ -78,6 +79,45 @@
         </section>
       </div>
     </main>
+    <dialog id="page-organizer" class="packet-organizer" aria-labelledby="organizer-title">
+      <div class="packet-bar">
+        <h2 id="organizer-title">Organize pages</h2>
+        <form method="dialog"><button class="btn xs">Close</button></form>
+      </div>
+      <p>Page editing creates a new PDF without document bookmarks, labels or metadata. Page editing requires PDFs without interactive forms, accessibility tags, layers, attachments, or declared output intents. Pages must be free of annotations.</p>
+      <div class="packet-actions">
+        <button class="btn xs" id="select-all-pages" type="button">Select all</button>
+        <button class="btn xs" id="clear-page-selection" type="button">Clear selection</button>
+        <button class="btn xs" id="rotate-pages" type="button">Rotate selected</button>
+        <button class="btn xs" id="remove-pages" type="button">Remove selected</button>
+        <button class="btn xs" id="undo-pages" type="button">Undo</button>
+      </div>
+      <form class="packet-actions organizer-insert" id="select-page-range">
+        <label>Pages <input id="page-range" type="text" inputmode="text" placeholder="1, 3-5" required></label>
+        <button class="btn xs" type="submit">Select range</button>
+      </form>
+      <form class="packet-actions organizer-insert" id="insert-source-page">
+        <label>Source PDF <select id="insert-page-document" data-native-select></select></label>
+        <label>Source page <input id="insert-page-number" type="number" min="1" value="1" required></label>
+        <button class="btn xs" type="submit">Insert page</button>
+      </form>
+      <p id="organizer-status" role="status"></p>
+      <div class="organizer-workspace">
+        <ol id="organizer-list" class="packet-list"></ol>
+        <div class="packet-panel">
+          <h3 id="organizer-preview-label" tabindex="-1">Page preview</h3>
+          <div id="organizer-preview" class="packet-page" hidden></div>
+          <div class="packet-actions" id="organizer-preview-pages"></div>
+        </div>
+      </div>
+      <div class="packet-actions">
+        <button class="btn ink" id="export-pages" type="button">Prepare PDF</button>
+        <button class="btn" id="extract-pages" type="button">Extract selected</button>
+        <button class="btn" id="split-pages" type="button">Split before selected</button>
+      </div>
+      <p id="page-export-status" role="status"></p>
+      <div class="packet-actions" id="page-downloads"></div>
+    </dialog>
     <!-- site-footer -->
     <footer class="site-footer">
       <div class="wrap">

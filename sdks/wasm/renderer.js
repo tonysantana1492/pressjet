@@ -123,6 +123,23 @@ export function createRenderer(module, { maxInputBytes = maxBytes } = {}) {
     }
     return { inspect: Boolean(inspect), fields: { inspectPages: { from, to } } };
   }
+  function packetBytes(pdfs, prefix = 0) {
+    if (!Array.isArray(pdfs) || !pdfs.length || pdfs.length > maxDocuments) {
+      throw new RangeError("Expected between 1 and 200 PDF documents");
+    }
+    const total = pdfs.reduce((sum, pdf) => sum + pdfBytes(pdf), 0);
+    if (total > maxPacketBytes) throw new RangeError("PDF input exceeds 16 MiB");
+    const packet = new Uint8Array(prefix + total + 4 * pdfs.length);
+    const header = new DataView(packet.buffer);
+    let offset = prefix;
+    for (const pdf of pdfs) {
+      header.setUint32(offset, pdf.byteLength, true);
+      packet.set(pdf, offset + 4);
+      offset += 4 + pdf.byteLength;
+    }
+    return packet;
+  }
+
   return {
     async inspectMergeInput(pdf) {
       const name = "pressjet_merge_preflight";
@@ -134,20 +151,31 @@ export function createRenderer(module, { maxInputBytes = maxBytes } = {}) {
     async mergePdfs(pdfs) {
       const name = "pressjet_merge";
       requireMergeExport(name);
-      if (!Array.isArray(pdfs) || !pdfs.length || pdfs.length > maxDocuments) {
-        throw new RangeError("Expected between 1 and 200 PDF documents");
+      const { bytes } = await invoke("merge", packetBytes(pdfs), (_, instance) => instance.exports[name]());
+      return bytes;
+    },
+    async assemblePages(pdfs, selection) {
+      const name = "pressjet_assemble_pages";
+      requireMergeExport(name);
+      if (!Array.isArray(selection) || !selection.length || selection.length > maxDocuments) {
+        throw new RangeError("Select between 1 and 200 pages.");
       }
-      const total = pdfs.reduce((sum, pdf) => sum + pdfBytes(pdf), 0);
-      if (total > maxPacketBytes) throw new RangeError("PDF input exceeds 16 MiB");
-      const packet = new Uint8Array(total + 4 * pdfs.length);
+      const packet = packetBytes(pdfs, 4 + selection.length * 12);
       const header = new DataView(packet.buffer);
-      let offset = 0;
-      for (const pdf of pdfs) {
-        header.setUint32(offset, pdf.byteLength, true);
-        packet.set(pdf, offset + 4);
-        offset += 4 + pdf.byteLength;
+      header.setUint32(0, selection.length, true);
+      for (const [index, page] of selection.entries()) {
+        const { document, page: number, turns = 0 } = page;
+        if (!Number.isInteger(document) || document < 1 || document > pdfs.length
+          || !Number.isInteger(number) || number < 1 || number > maxDocuments
+          || !Number.isInteger(turns) || turns < 0 || turns > 3) {
+          throw new RangeError("Invalid document, page or rotation.");
+        }
+        const offset = 4 + index * 12;
+        header.setUint32(offset, document, true);
+        header.setUint32(offset + 4, number, true);
+        header.setUint32(offset + 8, turns, true);
       }
-      const { bytes } = await invoke("merge", packet, (_, instance) => instance.exports[name]());
+      const { bytes } = await invoke("assemble", packet, (_, instance) => instance.exports[name]());
       return bytes;
     },
     async renderDocument(layout, options) {

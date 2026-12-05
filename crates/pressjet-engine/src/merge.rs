@@ -9,7 +9,10 @@ use serde_json::Value;
 use crate::images::decode_base64;
 use crate::limits::Limits;
 
+mod pages;
 mod tags;
+
+pub use pages::{PacketPage, assemble_pdf_pages};
 
 const PDF_MAGIC: &[u8] = b"%PDF-";
 /// The refusal of a damaged or unreadable PDF.

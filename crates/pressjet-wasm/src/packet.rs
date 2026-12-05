@@ -1,6 +1,6 @@
 use std::io::{self, Read, Write};
 
-use pressjet_engine::{Limits, merge_input_info, merge_pdf_slices};
+use pressjet_engine::{Limits, PacketPage, assemble_pdf_pages, merge_input_info, merge_pdf_slices};
 use serde_json::json;
 
 const MAX_PDF_BYTES: usize = 16 * 1024 * 1024;
@@ -37,6 +37,40 @@ pub fn merge() -> Result<(), Box<dyn std::error::Error>> {
     }
     output(&pdf)?;
     Ok(())
+}
+
+pub fn assemble() -> Result<(), Box<dyn std::error::Error>> {
+    let limits = Limits::default();
+    let bytes = input(MAX_PDF_BYTES + LENGTH_BYTES * (1 + 4 * limits.maximum_pages))?;
+    let (operations, documents) = page_packet(&bytes, limits.maximum_pages)?;
+    let sources = pdf_slices(documents, limits.maximum_pages)?;
+    output(&assemble_pdf_pages(&sources, &operations, &limits)?)?;
+    Ok(())
+}
+
+/// Count and triples of little-endian integers precede the usual merge framing.
+fn page_packet(bytes: &[u8], maximum: usize) -> Result<(Vec<PacketPage>, &[u8]), &'static str> {
+    let (count, bytes) = bytes.split_first_chunk::<LENGTH_BYTES>().ok_or("Invalid page packet")?;
+    let count = u32::from_le_bytes(*count) as usize;
+    if count == 0 || count > maximum {
+        return Err("Invalid page selection count");
+    }
+    let (selection, sources) =
+        bytes.split_at_checked(3 * LENGTH_BYTES * count).ok_or("Incomplete page packet")?;
+    let parse = |field: &[u8]| u32::from_le_bytes(field.try_into().expect("fixed packet word"));
+    let (entries, _) = selection.as_chunks::<{ 3 * LENGTH_BYTES }>();
+    let operations = entries
+        .iter()
+        .map(|entry| {
+            Ok(PacketPage {
+                document: parse(&entry[..LENGTH_BYTES]) as usize,
+                page: parse(&entry[LENGTH_BYTES..2 * LENGTH_BYTES]) as usize,
+                turns: u8::try_from(parse(&entry[2 * LENGTH_BYTES..]))
+                    .map_err(|_| "Invalid rotation")?,
+            })
+        })
+        .collect::<Result<Vec<_>, &'static str>>()?;
+    Ok((operations, sources))
 }
 
 /// Each input is a little-endian byte count followed by the original PDF bytes.

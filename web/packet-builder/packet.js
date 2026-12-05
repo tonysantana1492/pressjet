@@ -1,5 +1,6 @@
 import { renderOnDevice } from "../assets/render.js";
 import { openPagePreview } from "../assets/playground-preview.js";
+import { mountPageOrganizer } from "./organizer.js";
 
 const maxBytes = 16 * 1024 * 1024;
 const maxPages = 200;
@@ -153,6 +154,7 @@ function refresh() {
   byId("drop-copy").textContent = items.length ? "Drop more PDFs here." : "Drop PDFs here to start.";
   byId("form-notice").hidden = !items.some(({info}) => info?.hasForm);
   byId("combine").disabled = building || Boolean(outputUrl) || !compatible();
+  byId("organize-pages").disabled = building || !compatible();
 }
 
 function move(item, index) {
@@ -327,4 +329,5 @@ addEventListener("pagehide", (event) => {
     if (thumbnail) URL.revokeObjectURL(thumbnail);
   }
 });
+mountPageOrganizer(() => items.map(({file, info}) => ({file, pages: info.pages})));
 refresh();

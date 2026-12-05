@@ -90,6 +90,14 @@ The browser budget is 16 MiB of source PDF bytes and 200 pages per packet.
 Bookmark and interactive form preservation follow the
 [merge operation's documented limits](../../docs/pdf-operations.md).
 
+For page-level changes, `assemblePages(pdfs, [{ document: 1, page: 2, turns: 1 }])`
+accepts one-based document and page positions. `turns` adds clockwise quarter
+turns to the page's existing rotation. Repeat an entry to duplicate a page.
+The resulting file preserves page content and inherited resources, media box,
+crop box and rotation. Bookmarks, printed page labels and document metadata are
+omitted. Use unannotated pages from documents without interactive forms,
+accessibility tags, layers, attachments or declared output intents.
+
 ## Framework entry points
 
 Install the corresponding framework in the consuming application. The adapters use its server renderer to convert components to static HTML, then pass that HTML to the in-process Pressjet compiler. For scoped or external CSS, pass the compiled print stylesheet using `{ stylesheets: [css] }`. JavaScript event handlers and browser lifecycle hooks do not run during printing.

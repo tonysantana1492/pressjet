@@ -15,7 +15,7 @@
 //! layout checker's findings. On failure the call returns 1 and stderr carries the error. Earlier
 //! hosts pass 0 or 1, which keep their meaning.
 //!
-//! `pressjet_abi_version()` returns 3 for this ABI. Modules built before the inspect flag lack the
+//! `pressjet_abi_version()` returns 4 for this ABI. Modules built before the inspect flag lack the
 //! export and read any non-zero flags as HTML, so a host asks for an inspection only when it is
 //! there.
 mod packet;
@@ -63,9 +63,16 @@ pub extern "C" fn pressjet_merge() -> u32 {
     response_status(packet::merge())
 }
 
-/// ABI 3 adds merge and preflight exports. The render flags keep their ABI 2 meanings.
+/// Assemble individual page occurrences from a length-prefixed packet.
+#[allow(unsafe_code)]
+#[unsafe(no_mangle)]
+pub extern "C" fn pressjet_assemble_pages() -> u32 {
+    response_status(packet::assemble())
+}
+
+/// ABI 4 adds page assembly, retaining earlier render and merge exports.
 #[allow(unsafe_code)]
 #[unsafe(no_mangle)]
 pub extern "C" fn pressjet_abi_version() -> u32 {
-    3
+    4
 }
