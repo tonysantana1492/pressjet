@@ -136,6 +136,8 @@ const OVERFLOW: [&str; 3] = ["overflow", "overflow-x", "overflow-y"];
 /// these names.
 const MAX_LINES: &str = "-pressjet-max-lines";
 const TEXT_OVERFLOW: &str = "-pressjet-text-overflow";
+/// The declaration the clamp comes from, to name it when no text takes it.
+const CLAMP_SOURCE: &str = "-pressjet-clamp-source";
 
 /// Properties browsers apply that change nothing on a printed page.
 const HARMLESS: [&str; 21] = [
@@ -380,6 +382,7 @@ fn clamp_text(
         }
     };
     let mut lines: Option<u16> = None;
+    let mut source = String::new();
     let mut used_overflow = false;
 
     if let Some((name, value)) = ["line-clamp", "-webkit-line-clamp"]
@@ -389,6 +392,7 @@ fn clamp_text(
         match value.parse::<u16>() {
             Ok(count) if (1..=MAXIMUM_LINES).contains(&count) && !value.starts_with('+') => {
                 lines = Some(count);
+                source = format!("{name}: {value}");
             }
             _ if value.eq_ignore_ascii_case("none") => {}
             _ => report(name, value),
@@ -404,6 +408,7 @@ fn clamp_text(
                     && overflow_x(declared).is_some_and(|word| word.eq_ignore_ascii_case("hidden"))
                 {
                     lines = Some(1);
+                    source = format!("text-overflow: {value}");
                 } else {
                     report("text-overflow", value);
                 }
@@ -418,6 +423,8 @@ fn clamp_text(
 
         budget.charge(PROPERTY_COST + MAX_LINES.len() + count.len());
         budget.charge(PROPERTY_COST + TEXT_OVERFLOW.len() + "ellipsis".len());
+        budget.charge(PROPERTY_COST + CLAMP_SOURCE.len() + source.len());
+        values.insert(CLAMP_SOURCE.to_owned(), source);
         values.insert(MAX_LINES.to_owned(), count);
         values.insert(TEXT_OVERFLOW.to_owned(), "ellipsis".to_owned());
     }
@@ -904,6 +911,8 @@ pub struct Context<'a> {
     pub labels: HashMap<&'a str, String>,
     pub anchor_ids: HashMap<&'a str, usize>,
     pub placed_floats: HashSet<usize>,
+    /// The elements whose text clamp a native text took.
+    pub clamped: HashSet<usize>,
     /// The document's inline SVGs, each rasterised once.
     pub svg_rasters: crate::svg::Rasters<'a>,
     /// For each element, how many of its earlier siblings are list items; counted when the
@@ -1715,6 +1724,27 @@ impl<'a> Context<'a> {
         ]))
     }
 
+    /// Reports the text clamps no native text took: those of inline spans, of boxes that hold
+    /// other boxes, and of any other element, as one `ignored_css` warning each.
+    pub fn report_unclamped(&mut self) {
+        for (index, style) in self.computed.iter().enumerate() {
+            if style.get(MAX_LINES).is_some()
+                && style.display() != "none"
+                && !self.clamped.contains(&index)
+            {
+                self.diagnostics.warn(
+                    "ignored_css",
+                    format!(
+                        "the declaration {} has no effect here: a clamp counts the lines of a \
+                         paragraph, heading or list item that holds only text, and is ignored",
+                        style.get(CLAMP_SOURCE).unwrap_or_default()
+                    ),
+                    "Put the clamp on the block that holds the text.",
+                );
+            }
+        }
+    }
+
     /// A running element as it is placed in a page margin box.
     pub fn running_block(&mut self, index: usize) -> Option<Value> {
         let (mut block, _) = self.block(index)?;
@@ -2364,6 +2394,8 @@ impl<'a> Context<'a> {
                 "hyphens",
                 "fontFeatureSettings",
                 "fontVariantNumeric",
+                "maxLines",
+                "textOverflow",
             ]
             .into_iter()
             .any(|key| child["properties"]["style"].get(key).is_some());
@@ -2384,6 +2416,9 @@ impl<'a> Context<'a> {
             }
 
             style.remove("display");
+            if !clamp.is_empty() {
+                self.clamped.insert(index);
+            }
             style.extend(clamp);
 
             if let Some(object) = text["properties"].as_object_mut() {
@@ -2393,15 +2428,10 @@ impl<'a> Context<'a> {
             return Some((text, trailing_break));
         }
 
-        // The clamp counts the lines of one text; a box of boxes has no such lines.
-        if !clamp.is_empty() {
-            self.diagnostics.warn(
-                "ignored_css",
-                "the text clamp (line-clamp or text-overflow) on a box that holds other boxes \
-                 is ignored"
-                    .to_owned(),
-                "Put the clamp on the paragraph or heading that holds the text.",
-            );
+        // A box that holds other boxes has no lines to clamp, and an empty one has no text: the
+        // clamp is reported with the other elements that did not take it (see `unclamped`).
+        if children.is_empty() {
+            self.clamped.insert(index);
         }
 
         let has_spacing = is_in_flow(computed)
@@ -2556,6 +2586,19 @@ impl<'a> Context<'a> {
         style.insert("display".into(), json!("block"));
 
         let (mut body, _) = self.block_children(index);
+
+        // The item's text is the lines the clamp counts, when the body is one text.
+        if let [text] = body.as_mut_slice()
+            && text["type"] == "text"
+        {
+            let clamp = text_clamp(&computed);
+
+            if !clamp.is_empty() {
+                self.clamped.insert(index);
+                set_style(text, clamp);
+            }
+        }
+
         let kind = computed.get("list-style-type").unwrap_or("disc").to_owned();
         let number = self.item_number(index);
         let marker = list_marker(&kind).map(|marker| marker(number));

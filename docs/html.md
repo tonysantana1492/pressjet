@@ -64,8 +64,9 @@ The server admits up to one in-flight binary upload or render per worker.
   only). `line-clamp: N` and `-webkit-line-clamp: N` keep N lines of a text block with an
   ellipsis, as does `text-overflow: ellipsis` on a block with `white-space: nowrap` and
   `overflow: hidden` (one line). Every one of these is inherited except the clamp, which applies
-  to the block that sets it and only to a block of text: on a box that holds other boxes it is
-  reported as `ignored_css`. A declaration with a value outside this list, a malformed
+  to the block that sets it and only to a paragraph, heading or list item that holds only text:
+  on an inline element, a box that holds other boxes or any other element it is reported as
+  `ignored_css`, naming the declaration. A declaration with a value outside this list, a malformed
   `font-feature-settings`, or `text-overflow: ellipsis` without both `white-space: nowrap` and
   `overflow: hidden` is reported as `ignored_css`, naming the declaration, and left out.
 - **Lists.** Markers drawn outside as browsers draw them (disc, circle, square as shapes; decimal,

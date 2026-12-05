@@ -567,6 +567,7 @@ fn compile_within(
         labels: build::field_labels(&elements),
         anchor_ids,
         placed_floats: Default::default(),
+        clamped: Default::default(),
         svg_rasters: svg::Rasters::new(&elements),
         list_items_before: Default::default(),
         sources: recording.is_some(),
@@ -586,6 +587,7 @@ fn compile_within(
         return Err(diagnostics);
     }
     drop(built);
+    context.report_unclamped();
     if computed.iter().enumerate().any(|(index, style)| {
         style.get("float").is_some_and(|value| value != "none")
             && !context.placed_floats.contains(&index)
@@ -2771,6 +2773,68 @@ mod tests {
             all(&body, &|node| node["properties"]["style"].get("maxLines").is_some()).is_empty()
         );
         assert_eq!(ignored(&codes).len(), 1, "{codes:?}");
+        assert!(ignored(&codes)[0].contains("line-clamp: 2"), "{codes:?}");
+    }
+
+    #[test]
+    fn a_list_item_of_text_takes_the_clamp() {
+        let (body, codes) = compiled(
+            "<ul><li style=\"white-space:nowrap;overflow:hidden;text-overflow:ellipsis\">Item</li>\
+             <li style=\"line-clamp:2\">Second item</li></ul>",
+        );
+        let clamped = all(&body, &|node| node["properties"]["style"].get("maxLines").is_some());
+
+        assert_eq!(clamped.len(), 2, "{body}");
+        assert!(clamped.iter().all(|node| node["type"] == "text"));
+        assert_eq!(clamped[0]["properties"]["style"]["maxLines"], 1);
+        assert_eq!(clamped[1]["properties"]["style"]["maxLines"], 2);
+        assert_eq!(clamped[1]["properties"]["style"]["textOverflow"], "ellipsis");
+        assert!(ignored(&codes).is_empty(), "{codes:?}");
+    }
+
+    #[test]
+    fn a_clamp_on_an_inline_span_is_reported_once() {
+        let (body, codes) =
+            compiled("<p>Before <span style=\"line-clamp:2\">inside</span> after</p>");
+
+        assert!(
+            all(&body, &|node| node["properties"]["style"].get("maxLines").is_some()).is_empty()
+        );
+        assert_eq!(ignored(&codes).len(), 1, "{codes:?}");
+        assert!(ignored(&codes)[0].contains("line-clamp: 2"), "{codes:?}");
+    }
+
+    #[test]
+    fn a_clamp_on_a_fixed_float_row_is_reported() {
+        let (body, codes) = compiled(
+            "<div style=\"position:fixed;width:300pt;line-clamp:2\">\
+             <div style=\"float:right\">Title</div></div>",
+        );
+
+        assert!(
+            all(&body, &|node| node["properties"]["style"].get("maxLines").is_some()).is_empty()
+        );
+        assert_eq!(ignored(&codes).len(), 1, "{codes:?}");
+    }
+
+    #[test]
+    fn a_clamped_fixed_text_keeps_its_clamp_in_the_box_that_wraps_it() {
+        let (body, codes) = compiled(
+            "<div><p style='position:fixed;top:10pt;left:10pt;line-clamp:2'>Header text</p></div>",
+        );
+        let clamped = all(&body, &|node| node["properties"]["style"]["maxLines"] == 2);
+
+        assert_eq!(clamped.len(), 1, "{body}");
+        assert_eq!(clamped[0]["children"][0], "Header text");
+        assert_eq!(clamped[0]["properties"]["fixed"], true);
+        assert!(ignored(&codes).is_empty(), "{codes:?}");
+    }
+
+    #[test]
+    fn a_clamped_empty_paragraph_is_not_reported() {
+        let (_, codes) = compiled("<p style=\"line-clamp:2\"></p><p>Text</p>");
+
+        assert!(ignored(&codes).is_empty(), "{codes:?}");
     }
 
     #[test]
