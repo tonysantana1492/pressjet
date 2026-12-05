@@ -52,26 +52,33 @@ names it and its place (`invalid_document`, see [errors](errors.md)). Nothing is
   Use `href` to link the visible image to an HTTP(S) URL or a named destination. Linked
   images in PDF/UA use their alternative text to label the annotation.
 - **`svg`** takes SVG markup in `src`, up to 128 KB, and keeps it vector in the PDF. Use the SVG
-  namespace and supply a viewBox or dimensions. The native profile:
+  namespace and supply a viewBox or dimensions. Nothing outside the SVG is ever read: a
+  reference to anything but an element of the same SVG (`href="#id"`, `url(#id)`) is ignored and
+  paints nothing, so a fill that names an outside file falls back as an unknown paint does. The
+  native profile:
   - Shapes, paths and groups (`g`, `defs`, `title`, `desc`), with solid or gradient fills and
     strokes.
-  - `use` and `symbol`. A reference names an element of the same SVG (`href="#id"`,
-    `url(#id)`); a `use` that would contain itself is refused. Copies count: an svg holds at most
-    2,000 elements and 32 levels once every `use` is expanded, and its path segments, copies
-    included, count against the document's 20,000.
+  - `use` and `symbol`. A `use` that would contain itself is refused. Copies count: an svg holds
+    at most 2,000 elements and 32 levels once every `use` is expanded, and its path segments,
+    copies included, count against the document's 20,000.
   - `clipPath`, in user space or object bounding box units.
   - `linearGradient` and `radialGradient` with `stop`s (at most 64 each), gradient transforms and
-    `spreadMethod="pad"`; `reflect` and `repeat` are refused.
-  - `style` sheets with plain rules, without `@import` or other at-rules.
+    `spreadMethod="pad"`. `reflect` and `repeat` are refused: a PDF draws them with PostScript
+    functions, which PDF/A forbids.
+  - `style` sheets with plain rules. `@import` and other at-rules are refused; comments may hold
+    anything.
   - `text` and `tspan`, set as real text: it can be selected and searched, and its faces are
     embedded with the document's other text. One `x` and `y` per element, `font-size`,
-    `font-family`, `font-weight`, `font-style`, `fill`, `fill-opacity`, `opacity`, `text-anchor`,
-    `visibility` and `display`, from attributes, style sheets or `style`. `font-family` resolves
-    like a text node's `fontFamily`, against the built-in, installed and request fonts, and
-    falls back to Helvetica; the default size is 16. An svg sets at most 4 KB of text. Text on a
-    path, stroked text, per-character positions (`x="1 2 3"`, `dx`, `dy`, `rotate`),
-    `textLength`, letter and word spacing, baseline shifts, decorations, vertical writing and text
-    inside a clip path or a copied element are refused with `Unsupported SVG text feature`.
+    `font-family`, `font-weight`, `font-style` (and the `font` shorthand), `fill`,
+    `fill-opacity`, `opacity`, `text-anchor`, `visibility` and `display`, from attributes, style
+    sheets or `style`. `font-family` resolves like a text node's `fontFamily`, against the
+    built-in, installed and request fonts, and falls back to Helvetica. Text without a size is 16
+    units, CSS `medium`, as browsers draw it. An svg sets at most 4 KB of text.
+  - Refused with `Unsupported SVG text feature`, because the text would have to be placed or
+    painted in ways the engine does not set: text on a path (`textPath`); stroked text; a
+    gradient fill on text; per-character positions (`x="1 2 3"`, `dx`, `dy`, `rotate`) and
+    `textLength`; letter and word spacing; baseline shifts and alignment; decorations; vertical
+    writing; text inside a `clipPath`; and text inside an element a `use` copies.
   - Raster images, masks, patterns, filters, markers, scripts and foreign content are outside the
     profile.
 - **`barcode`** draws a QR, PDF417, Data Matrix or Code 128 symbol as vectors; `value` may hold

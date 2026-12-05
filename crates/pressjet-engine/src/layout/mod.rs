@@ -1194,6 +1194,22 @@ mod tests {
     }
 
     #[test]
+    fn svg_references_outside_the_svg_draw_as_before() {
+        // Accepted before the wider profile: usvg reads nothing outside the SVG, and the rectangle
+        // falls back to black. The expected content is the page main renders for this document.
+        let svg = "<svg xmlns='http://www.w3.org/2000/svg' width='40' height='40'><rect width='40' height='40' fill='url(https://example.org/p.svg#g)'/><path href='https://example.org/' d='M0 0 L9 9' stroke='red'/></svg>";
+        let graphic = node("svg", json!({ "src": svg }), vec![]);
+        let pdf = generate(Some(&document(vec![graphic])), None, &LIMITS).expect("a PDF");
+        let pdf = lopdf::Document::load_mem(&pdf).unwrap();
+        let content = pdf.get_page_content(pdf.get_pages()[&1]);
+
+        assert_eq!(
+            String::from_utf8(content).unwrap(),
+            "q 32 760 m 580 760 l 580 760 580 760 580 760 c 580 212 l 580 212 580 212 580 212 c 32 212 l 32 212 32 212 32 212 c 32 760 l 32 760 32 760 32 760 c\nh\nW\nn\nq 32 760 m 580 760 l 580 212 l 32 212 l\nh\nW\nn\nq 13.7 0 0 -13.7 32 760 cm 0 0 0 rg 0 0 m 40 0 l 40 40 l 0 40 l\nh\nf\nQ\nq 13.7 0 0 -13.7 32 760 cm 1 0 0 RG 4 M 0 0 m 9 9 l\nS\nQ\nQ\nQ\n"
+        );
+    }
+
+    #[test]
     fn svg_nodes_paint_vectors_and_refuse_embedded_images() {
         let graphic = |source: &str| node("svg", json!({ "src": source }), vec![]);
         let svg = "<svg xmlns='http://www.w3.org/2000/svg' width='96' height='40'>

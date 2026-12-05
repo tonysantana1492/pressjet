@@ -22,7 +22,7 @@ use krilla::surface::Surface;
 use krilla::text::{GlyphId, KrillaGlyph};
 use roxmltree::{Document, Node, NodeId};
 
-use super::{MAXIMUM_TEXT_BYTES, SVG_NAMESPACE, TEXT_ID, is, referenced};
+use super::{MAXIMUM_TEXT_BYTES, SVG_NAMESPACE, is, referenced};
 use crate::fonts::{Family, fonts};
 use crate::layout::paint::SYNTHETIC_SLANT;
 use crate::layout::style::{Color, Hyphens};
@@ -119,11 +119,12 @@ struct Pending {
 }
 
 /// The source with each `text` element replaced by an empty group that keeps its transform and
-/// clip path, and the texts in the order of the groups' ids.
+/// clip path, whose id is `text_id` and the text's index, and the texts in that order.
 pub(super) fn extract<'a, 'input>(
     xml: &'a Document<'input>,
     ids: &HashMap<&str, Node<'a, 'input>>,
     source: &str,
+    text_id: &str,
 ) -> Result<(String, Vec<Text>), &'static str> {
     let sheets: Vec<String> = xml
         .descendants()
@@ -142,7 +143,7 @@ pub(super) fn extract<'a, 'input>(
     let copied: HashSet<NodeId> = xml
         .descendants()
         .filter(|node| is(*node, "use"))
-        .filter_map(|node| referenced(node, ids).ok())
+        .filter_map(|node| referenced(node, ids))
         .map(|node| node.id())
         .collect();
     let mut cascade = Cascade { sheet, computed: HashMap::new() };
@@ -163,7 +164,7 @@ pub(super) fn extract<'a, 'input>(
         rewritten.push_str("<g xmlns=\"");
         rewritten.push_str(SVG_NAMESPACE);
         rewritten.push_str("\" id=\"");
-        rewritten.push_str(TEXT_ID);
+        rewritten.push_str(text_id);
         rewritten.push_str(&texts.len().to_string());
         rewritten.push('"');
         for name in ["transform", "clip-path"] {

@@ -2,11 +2,12 @@
 //!
 //! The SVG is checked against a closed profile before usvg reads it: shapes and paths, groups,
 //! `use` and `symbol`, clip paths, linear and radial gradients, style sheets without at-rules,
-//! and text. A reference may only name an element of the same SVG by `#id`. usvg copies what
-//! each `use` references, so the element budget is counted over that expansion first, without
-//! building it, and a `use` that would contain itself is refused. Text is set by the engine (see
-//! [`text`]): each `text` element stands in usvg's tree as an empty group that keeps its place
-//! and transform, and is painted there as selectable text.
+//! and text. Nothing outside the SVG is ever read: a reference to anything but an element of the
+//! same SVG (`#id`) is ignored, as usvg ignores it, and draws nothing. usvg copies what each `use`
+//! references, so the element budget is counted over that expansion first, without building it,
+//! and a `use` that would contain itself is refused. Text is set by the engine (see [`text`]):
+//! each `text` element stands in usvg's tree as an empty group that keeps its place and
+//! transform, and is painted there as selectable text.
 
 mod text;
 
@@ -67,19 +68,20 @@ const ELEMENTS: [&str; 21] = [
     "text",
     "tspan",
 ];
-/// The id of the group that stands for a text in usvg's tree, followed by the text's index.
+/// The start of the ids of the groups that stand for texts in usvg's tree, followed by the
+/// text's index. It is lengthened when an author id starts with it, so the two never meet.
 const TEXT_ID: &str = "pressjet-text-";
 
 const BUDGET: &str = "SVG element budget exceeded";
 const UNSUPPORTED: &str =
     "Unsupported SVG element; use shapes, paths, groups, use, clip paths, gradients and text";
-const REFERENCE: &str =
-    "SVG references must name an element of the same SVG, such as href=\"#id\" or url(#id)";
 const CYCLE: &str = "An SVG use must not refer to itself or to an element that contains it";
 
 pub(super) struct Vector {
     tree: usvg::Tree,
     texts: Vec<Text>,
+    /// The id prefix of the groups that stand for `texts`; empty without text.
+    text_id: String,
 }
 
 impl Vector {
@@ -99,9 +101,6 @@ impl Vector {
             }
             check_element(element)?;
             if let Some(id) = element.attribute("id") {
-                if id.starts_with(TEXT_ID) {
-                    return Err("Invalid SVG artwork");
-                }
                 // usvg keeps the first element of a repeated id.
                 ids.entry(id).or_insert(element);
             }
@@ -109,11 +108,12 @@ impl Vector {
         }
         Expansion::check(&xml, &ids)?;
 
-        let (source, texts) = if has_text {
-            let (rewritten, texts) = text::extract(&xml, &ids, source)?;
-            (Cow::Owned(rewritten), texts)
+        let (source, texts, text_id) = if has_text {
+            let text_id = text_id(&ids);
+            let (rewritten, texts) = text::extract(&xml, &ids, source, &text_id)?;
+            (Cow::Owned(rewritten), texts, text_id)
         } else {
-            (Cow::Borrowed(source), Vec::new())
+            (Cow::Borrowed(source), Vec::new(), String::new())
         };
         let options = usvg::Options {
             image_href_resolver: usvg::ImageHrefResolver {
@@ -124,7 +124,7 @@ impl Vector {
         };
         let tree = usvg::Tree::from_str(&source, &options).map_err(|_| "Invalid SVG artwork")?;
         validate(tree.root(), &mut Budget { segments: remaining, elements: 0 })?;
-        Ok(Self { tree, texts })
+        Ok(Self { tree, texts, text_id })
     }
 
     pub fn size(&self) -> (f32, f32) {
@@ -188,13 +188,26 @@ impl Vector {
 
     /// The text a group stands for.
     fn text(&self, group: &usvg::Group) -> Option<&Text> {
-        let index = group.id().strip_prefix(TEXT_ID)?.parse::<usize>().ok()?;
+        if self.texts.is_empty() {
+            return None;
+        }
+        let index = group.id().strip_prefix(self.text_id.as_str())?.parse::<usize>().ok()?;
 
         self.texts.get(index)
     }
 }
 
-/// Refuses an element outside the profile, or one that refers to anything outside the SVG.
+/// A prefix no author id starts with: [`TEXT_ID`], made longer than every author id that does.
+fn text_id(ids: &HashMap<&str, Node>) -> String {
+    let longest = ids.keys().filter(|id| id.starts_with(TEXT_ID)).map(|id| id.len()).max();
+
+    match longest {
+        Some(length) => format!("{TEXT_ID}{}-", "_".repeat(length + 1 - TEXT_ID.len())),
+        None => TEXT_ID.to_owned(),
+    }
+}
+
+/// Refuses an element outside the profile.
 fn check_element(element: Node) -> Result<(), &'static str> {
     let name = element.tag_name().name();
 
@@ -209,22 +222,8 @@ fn check_element(element: Node) -> Result<(), &'static str> {
     if !ELEMENTS.contains(&name) {
         return Err(UNSUPPORTED);
     }
-    for attribute in element.attributes() {
-        if (attribute.name() == "href" && !attribute.value().trim_start().starts_with('#'))
-            || !local_urls(attribute.value())
-        {
-            return Err(REFERENCE);
-        }
-    }
-    if name == "style" {
-        for sheet in element.children().filter_map(|child| child.text()) {
-            if sheet.contains('@') {
-                return Err("SVG style sheets take plain rules, without @import or other at-rules");
-            }
-            if !local_urls(sheet) {
-                return Err(REFERENCE);
-            }
-        }
+    if name == "style" && element.children().filter_map(|child| child.text()).any(at_rule) {
+        return Err("SVG style sheets take plain rules, without @import or other at-rules");
     }
     if matches!(name, "linearGradient" | "radialGradient")
         && element.children().filter(|child| is(*child, "stop")).count() > MAXIMUM_STOPS
@@ -238,21 +237,28 @@ fn is(node: Node, name: &str) -> bool {
     node.has_tag_name((SVG_NAMESPACE, name))
 }
 
-/// Whether every `url(…)` in a value names an element of the same SVG.
-fn local_urls(value: &str) -> bool {
-    let lower = value.to_ascii_lowercase();
+/// Whether a style sheet has an at-rule outside its comments.
+fn at_rule(sheet: &str) -> bool {
+    let mut rest = sheet;
 
-    lower.match_indices("url(").all(|(start, _)| {
-        lower[start + 4..].trim_start().trim_start_matches(['"', '\'']).starts_with('#')
-    })
+    loop {
+        let (code, after) = rest.split_once("/*").unwrap_or((rest, ""));
+        if code.contains('@') {
+            return true;
+        }
+        match after.split_once("*/") {
+            Some((_, next)) => rest = next,
+            None => return false,
+        }
+    }
 }
 
 /// The element a `use` refers to, found as usvg finds it: by `href`, else `xlink:href`, up to the
-/// first space after the `#`.
+/// first space after the `#`. usvg ignores a `use` that names nothing in the SVG.
 fn referenced<'a, 'input>(
     element: Node<'a, 'input>,
     ids: &HashMap<&str, Node<'a, 'input>>,
-) -> Result<Node<'a, 'input>, &'static str> {
+) -> Option<Node<'a, 'input>> {
     let href = |namespace| {
         element
             .attributes()
@@ -268,7 +274,6 @@ fn referenced<'a, 'input>(
             ids.get(id)
         })
         .copied()
-        .ok_or(REFERENCE)
 }
 
 /// Counts the SVG's elements as usvg builds them, with each `use` replaced by a copy of what it
@@ -319,7 +324,7 @@ impl Expansion {
         }
         self.counts[slot] = Some(None);
 
-        let copied = if is(element, "use") { Some(referenced(element, ids)?) } else { None };
+        let copied = if is(element, "use") { referenced(element, ids) } else { None };
         let (mut elements, mut height) = (1usize, 0);
         for child in element.children().filter(Node::is_element).chain(copied) {
             let (count, below) = self.count(child, ids, depth + 1)?;
@@ -690,13 +695,15 @@ mod tests {
     }
 
     #[test]
-    fn use_cycles_and_outside_references_are_refused() {
+    fn use_cycles_are_refused_and_outside_references_ignored() {
         let cycle = r##"<svg xmlns="http://www.w3.org/2000/svg"><defs><g id="a"><use href="#b"/></g><g id="b"><use href="#a"/></g></defs><use href="#a"/></svg>"##;
         assert!(refusal(cycle).contains("refer to itself"));
         let unused_cycle =
             r##"<svg xmlns="http://www.w3.org/2000/svg"><use id="a" href="#a"/></svg>"##;
         assert!(refusal(unused_cycle).contains("refer to itself"));
 
+        // As usvg does, and as before `use` was accepted: nothing outside the SVG is read, and a
+        // reference to it draws nothing.
         for svg in [
             r#"<svg xmlns="http://www.w3.org/2000/svg"><use href="other.svg#a"/></svg>"#,
             r##"<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"><use xlink:href="https://example.org/a.svg#a"/></svg>"##,
@@ -704,8 +711,11 @@ mod tests {
             r#"<svg xmlns="http://www.w3.org/2000/svg"><rect width="4" height="4" fill="url(https://example.org/g.svg#g)"/></svg>"#,
             r#"<svg xmlns="http://www.w3.org/2000/svg"><rect width="4" height="4" style="fill: url( 'x.svg#g' )"/></svg>"#,
             r#"<svg xmlns="http://www.w3.org/2000/svg"><style>rect { fill: url(x.svg#g) }</style><rect width="4" height="4"/></svg>"#,
+            r##"<svg xmlns="http://www.w3.org/2000/svg"><path href="https://example.org/" d="M0 0 L4 4" stroke="red"/></svg>"##,
         ] {
-            assert!(refusal(svg).starts_with("SVG references must"), "{svg}");
+            let vector =
+                Vector::parse(svg, &mut 20_000).unwrap_or_else(|reason| panic!("{reason}"));
+            assert!(vector.texts.is_empty(), "{svg}");
         }
         // The expansion follows the element usvg copies: the first of a repeated id, and `href`
         // over `xlink:href`.
@@ -725,6 +735,28 @@ mod tests {
 
         let import = r#"<svg xmlns="http://www.w3.org/2000/svg"><style>@import "x.css"; rect { fill: red }</style><rect width="4" height="4"/></svg>"#;
         assert!(refusal(import).contains("at-rules"));
+        let media = r#"<svg xmlns="http://www.w3.org/2000/svg"><style>/* a@b */ rect { fill: red } /* */@media print { }</style></svg>"#;
+        assert!(refusal(media).contains("at-rules"));
+        let commented = r#"<svg xmlns="http://www.w3.org/2000/svg"><style>/* by studio@example.org */ rect { fill: red } /* @import */</style><rect width="4" height="4"/></svg>"#;
+        assert!(Vector::parse(commented, &mut 20_000).is_ok());
+    }
+
+    #[test]
+    fn author_ids_never_meet_the_ids_that_stand_for_text() {
+        let svg = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 9 9">
+            <g id="pressjet-text-0"><rect width="4" height="4"/></g><text id="pressjet-text-" x="1" y="8">A</text>
+            <g id="pressjet-text-___"/></svg>"#;
+        let vector = Vector::parse(svg, &mut 20_000).expect("author ids are free");
+        let usvg::Node::Group(author) = &vector.tree.root().children()[0] else { panic!() };
+
+        assert_eq!(author.id(), "pressjet-text-0");
+        assert!(vector.text(author).is_none());
+        assert!(!"pressjet-text-___".starts_with(&vector.text_id));
+        let stand_in = vector.tree.root().children().iter().find_map(|node| match node {
+            usvg::Node::Group(group) => vector.text(group).map(|_| group.id().to_owned()),
+            _ => None,
+        });
+        assert_eq!(stand_in, Some(format!("{}0", vector.text_id)));
     }
 
     #[test]
