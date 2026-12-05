@@ -1,9 +1,16 @@
 // Run after building the site runtime. Each result records the exact module and source.
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { readFile } from "node:fs/promises";
-import { arch, platform, resourceUsage } from "node:process";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { arch, argv, platform, resourceUsage } from "node:process";
+import { join } from "node:path";
 import { createRenderer } from "../../web/assets/runtime/renderer.js";
+
+const [option, fixtureDir, ...extra] = argv.slice(2);
+if (option && (option !== "--fixture-dir" || !fixtureDir || extra.length)) {
+  throw new Error("Usage: node tools/site/measure-workspace.mjs [--fixture-dir DIRECTORY]");
+}
+if (fixtureDir) await mkdir(fixtureDir, { recursive: true });
 
 const asset = (name) => readFile(new URL("../../web/assets/" + name, import.meta.url));
 const digest = (value) => createHash("sha256").update(value).digest("hex");
@@ -36,10 +43,15 @@ for (const {name, html, pages, warning, acroForm} of cases) {
     const renderMs = performance.now() - started;
     const page = Math.max(1, Math.ceil(pages / 2));
     const beforeInspection = performance.now();
-    const selected = await instance.renderHtml(html, {inspect: true, inspectPages: {from: page, to: page}});
+    const selected = await instance.renderHtml(html, {inspect: true, pages: {from: page, to: page}});
     const pageInspectionMs = performance.now() - beforeInspection;
     assert.equal(full.inspection.pages.length, pages, name);
     assert.deepEqual(selected.pdf, full.pdf, name);
+    assert.deepEqual(selected.inspection.pages.map(({number}) => number), [page], name);
+    if (fixtureDir && mode === "reused") {
+      await writeFile(join(fixtureDir, name + ".pdf"), full.pdf, {flag: "wx"});
+      await writeFile(join(fixtureDir, name + ".html"), html, {flag: "wx"});
+    }
     assert(full.inspection.diagnostics.some(({code}) => code === "outside_page") === Boolean(warning), name);
     if (acroForm) assert.match(Buffer.from(full.pdf).toString("latin1"), /\/AcroForm\b/);
     results.push({
