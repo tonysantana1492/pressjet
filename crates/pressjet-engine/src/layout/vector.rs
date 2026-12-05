@@ -7,9 +7,11 @@
 //! references, so the element budget is counted over those copies first, without building them,
 //! and a `use` that would contain itself is refused. usvg also builds a clip path again for each
 //! element it clips; nothing inside a clip path may be clipped again, so each element costs at
-//! most one copy of the largest clip path, and that product is bounded before usvg runs. Text is set by the engine (see [`text`]):
-//! each `text` element stands in usvg's tree as an empty group that keeps its place and
-//! transform, and is painted there as selectable text.
+//! most one copy of the largest clip path, and that product is bounded before usvg runs. The
+//! style sheets are parsed once, each rule checked, and written again as one canonical sheet that
+//! usvg reads in place of the style elements, so usvg applies exactly the rules the engine
+//! checked. Text is set by the engine (see [`text`]): each `text` element stands in usvg's tree as
+//! an empty group that keeps its place and transform, and is painted there as selectable text.
 
 mod text;
 
@@ -44,11 +46,15 @@ const MAXIMUM_STOPS: usize = 64;
 /// one more than the elements of the largest clip path must stay within this multiple of the
 /// element budget.
 const MAXIMUM_CLIP_COPIES: usize = 16;
-/// usvg matches every style rule against every element it builds, copies included.
+/// usvg matches every style rule against every element it builds, copies included, and sets each
+/// declaration of a rule that matches. The rules times those elements, and the declarations times
+/// them, each stay within this.
 const MAXIMUM_STYLE_MATCHES: usize = 1_000_000;
 /// The text of an SVG's style sheets. The style sheet parser usvg uses can take time that grows
 /// with the square of a sheet's length.
 const MAXIMUM_STYLE_BYTES: usize = 16 * 1024;
+/// The canonical sheet the style sheets are written as, one rule per selector.
+const MAXIMUM_CANONICAL_STYLE_BYTES: usize = 2 * MAXIMUM_STYLE_BYTES;
 const STYLE_BUDGET: &str = "SVG style budget exceeded";
 /// The nodes of usvg's tree, clip paths counted each time they clip. usvg gives a shape that has
 /// a transform, an opacity or a clip a group of its own, so an SVG within the element budget can
@@ -98,6 +104,81 @@ const CYCLE: &str = "An SVG use must not refer to itself or to an element that c
 const CLIPPED_AGAIN: &str = "Nothing in an SVG clip path may have a clip-path of its own";
 const SELECTOR: &str =
     "Unsupported SVG style selector; use a type, class or id selector, *, or a comma list of them";
+const STYLE_CONTENT: &str = "SVG style elements hold text only, without comments or elements";
+const STYLE_VALUE: &str = "Unsupported SVG style value";
+/// The properties usvg takes from style sheets: its presentation attributes and the `font` and
+/// `marker` shorthands. Declarations of any other property are not handed to usvg, which would
+/// ignore them.
+const STYLE_PROPERTIES: [&str; 68] = [
+    "font",
+    "marker",
+    "alignment-baseline",
+    "baseline-shift",
+    "background-color",
+    "clip-path",
+    "clip-rule",
+    "color",
+    "color-interpolation",
+    "color-interpolation-filters",
+    "color-rendering",
+    "direction",
+    "display",
+    "dominant-baseline",
+    "fill",
+    "fill-opacity",
+    "fill-rule",
+    "filter",
+    "flood-color",
+    "flood-opacity",
+    "font-family",
+    "font-kerning",
+    "font-optical-sizing",
+    "font-size",
+    "font-size-adjust",
+    "font-stretch",
+    "font-style",
+    "font-variant",
+    "font-weight",
+    "font-variation-settings",
+    "glyph-orientation-horizontal",
+    "glyph-orientation-vertical",
+    "image-rendering",
+    "isolation",
+    "letter-spacing",
+    "lighting-color",
+    "marker-end",
+    "marker-mid",
+    "marker-start",
+    "mask",
+    "mask-type",
+    "mix-blend-mode",
+    "opacity",
+    "overflow",
+    "paint-order",
+    "shape-rendering",
+    "stop-color",
+    "stop-opacity",
+    "stroke",
+    "stroke-dasharray",
+    "stroke-dashoffset",
+    "stroke-linecap",
+    "stroke-linejoin",
+    "stroke-miterlimit",
+    "stroke-opacity",
+    "stroke-width",
+    "text-anchor",
+    "text-decoration",
+    "text-overflow",
+    "text-rendering",
+    "transform",
+    "transform-origin",
+    "unicode-bidi",
+    "vector-effect",
+    "visibility",
+    "white-space",
+    "word-spacing",
+    "writing-mode",
+];
 const NAMESPACED: &str = "SVG attributes in the svg, xlink or xml namespace are limited to xlink:href, xml:space and xml:lang";
 /// The properties the engine reads from the cascade: those of text, and the group properties of
 /// texts and of what clip paths hold. Style rules that set none of them are left to usvg alone.
@@ -147,8 +228,8 @@ impl Vector {
         let xml = Document::parse(source).map_err(|_| "Invalid SVG XML")?;
         let mut ids = HashMap::new();
         let mut bounding_clips = HashSet::new();
-        let mut sheets = Vec::new();
-        let mut selected_ids = Vec::new();
+        let mut sheets: Vec<String> = Vec::new();
+        let mut styles = Vec::new();
         let mut has_text = false;
         let mut namespaced = false;
         let mut widened = false;
@@ -172,14 +253,17 @@ impl Vector {
                 }
             }
             if is(element, "style") {
-                let sheet: String = element.children().filter_map(|child| child.text()).collect();
-                check_sheet(&sheet, &mut selected_ids)?;
+                // usvg reads the text of a style element and skips anything else in it.
+                if !element.children().all(|child| child.is_text()) {
+                    return Err(STYLE_CONTENT);
+                }
                 if element
                     .attribute("type")
                     .is_none_or(|kind| kind.is_empty() || kind.eq_ignore_ascii_case("text/css"))
                 {
-                    sheets.push(sheet);
+                    sheets.push(element.children().filter_map(|child| child.text()).collect());
                 }
+                styles.push(element);
             }
             has_text |= element.tag_name().name() == "text";
         }
@@ -189,27 +273,49 @@ impl Vector {
         if sheets.iter().map(String::len).sum::<usize>() > MAXIMUM_STYLE_BYTES {
             return Err(STYLE_BUDGET);
         }
-        let sheet = Sheet::new(&sheets);
+        let canonical = canonical_sheet(&sheets)?;
+        let sheet = Sheet::new(&canonical)?;
         let links = Links { uses: &ids, bounding_clips: &bounding_clips, sheet: &sheet };
         check_clips(&xml, &links)?;
         let elements = Expansion::check(&xml, &ids)?;
-        if sheet.rules.saturating_mul(elements) > MAXIMUM_STYLE_MATCHES {
+        if sheet.rules.max(sheet.declarations).saturating_mul(elements) > MAXIMUM_STYLE_MATCHES {
             return Err(STYLE_BUDGET);
         }
 
-        let (source, texts, text_id) = if has_text {
-            let text_id =
-                text_id(ids.keys().copied().chain(selected_ids.iter().map(String::as_str)));
-            let (rewritten, texts) = text::extract(&xml, &links, source, &text_id)?;
-            (Cow::Owned(rewritten), texts, text_id)
+        // usvg reads the canonical sheet in place of the style elements, which are left empty.
+        let mut edits: Vec<Edit> = styles
+            .iter()
+            .filter(|style| !style.ancestors().any(|above| is(above, "text")))
+            .map(|style| (style.range(), empty_style(*style)))
+            .collect();
+        let (texts, text_id) = if has_text {
+            let text_id = text_id(ids.keys().copied().chain(sheet.ids.iter().map(String::as_str)));
+            let (stand_ins, texts) = text::extract(&xml, &links, &text_id)?;
+            edits.extend(stand_ins);
+            (texts, text_id)
         } else {
-            (Cow::Borrowed(source), Vec::new(), String::new())
+            (Vec::new(), String::new())
+        };
+        let source = if edits.is_empty() {
+            Cow::Borrowed(source)
+        } else {
+            edits.sort_by_key(|(range, _)| range.start);
+            let mut rewritten = String::with_capacity(source.len());
+            let mut written = 0;
+            for (range, replacement) in edits {
+                rewritten.push_str(&source[written..range.start]);
+                rewritten.push_str(&replacement);
+                written = range.end;
+            }
+            rewritten.push_str(&source[written..]);
+            Cow::Owned(rewritten)
         };
         let options = usvg::Options {
             image_href_resolver: usvg::ImageHrefResolver {
                 resolve_data: Box::new(|_, _, _| None),
                 resolve_string: Box::new(|_, _| None),
             },
+            style_sheet: (!canonical.is_empty()).then_some(canonical.clone()),
             ..Default::default()
         };
         let tree = usvg::Tree::from_str(&source, &options).map_err(|_| "Invalid SVG artwork")?;
@@ -338,51 +444,91 @@ fn is(node: Node, name: &str) -> bool {
     node.has_tag_name((SVG_NAMESPACE, name))
 }
 
-/// Refuses a style sheet outside the profile: plain rules, without at-rules or nested blocks,
-/// whose selectors are each a type (other than `a`), class or id selector or `*`, alone or in a
-/// comma list. Such selectors match the element itself only, at a cost that does not grow with
-/// the document, and never the stand-ins of texts. Adds the ids `#id` selectors name to `named`.
-fn check_sheet(sheet: &str, named: &mut Vec<String>) -> Result<(), &'static str> {
-    let mut code = String::with_capacity(sheet.len());
-    let mut rest = sheet;
-    loop {
-        let (before, after) = rest.split_once("/*").unwrap_or((rest, ""));
-        code.push_str(before);
-        code.push(' ');
-        match after.split_once("*/") {
-            Some((_, next)) => rest = next,
-            None => break,
+/// The SVG's style sheets read as usvg reads them, with every rule checked against the profile
+/// and written again in one canonical sheet. That sheet replaces the style elements for usvg, and
+/// the engine's own checks and cascade read the same sheet, so the two never see different rules.
+/// No at-rule is taken, nor a comment or string that holds an `@`.
+fn canonical_sheet(sheets: &[String]) -> Result<String, &'static str> {
+    let mut parsed = simplecss::StyleSheet::new();
+    for text in sheets {
+        if text.contains('@') {
+            return Err("SVG style sheets take plain rules, without @import or other at-rules");
         }
-    }
-    if code.contains('@') {
-        return Err("SVG style sheets take plain rules, without @import or other at-rules");
+        parsed.parse_more(text);
     }
 
-    let mut rest = code.as_str();
-    while let Some((selectors, after)) = rest.split_once('{') {
-        let (body, next) = after.split_once('}').ok_or(SELECTOR)?;
-        if body.contains('{') {
-            return Err(SELECTOR);
-        }
-        for selector in selectors.split(',').map(str::trim) {
-            let name = selector.strip_prefix(['.', '#']).unwrap_or(selector);
-            let simple = selector == "*"
-                || (selector != "a"
-                    && name.starts_with(|first: char| {
-                        first.is_ascii_alphabetic() || first == '_' || first == '-'
-                    })
-                    && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-'));
-            if !simple {
-                return Err(SELECTOR);
-            }
-            if let Some(id) = selector.strip_prefix('#') {
-                named.push(id.to_owned());
-            }
-        }
-        rest = next;
-    }
-    if rest.trim().is_empty() { Ok(()) } else { Err(SELECTOR) }
+    Ok(write_rules(&parsed.rules)?.0)
 }
+
+/// Writes rules in the canonical form, one per line: the selector, then each declaration of a
+/// property usvg reads from style sheets, as `name:value;` or `name:value !important;`. A rule
+/// left without declarations is not written. Refuses a selector outside the profile and a value
+/// that could end a declaration or a rule early, and returns the ids `#id` selectors name.
+fn write_rules(rules: &[simplecss::Rule]) -> Result<(String, Vec<String>), &'static str> {
+    let mut written = String::new();
+    let mut ids = Vec::new();
+
+    for rule in rules {
+        let selector = simple_selector(&rule.selector).ok_or(SELECTOR)?;
+        let mut declarations = String::new();
+        for declaration in &rule.declarations {
+            if !STYLE_PROPERTIES.contains(&declaration.name) {
+                continue;
+            }
+            let value = declaration.value;
+            if ["{", "}", ";", "!", "\\", "/*", "*/"].iter().any(|text| value.contains(text)) {
+                return Err(STYLE_VALUE);
+            }
+            let important = if declaration.important { " !important" } else { "" };
+            declarations += &format!("{}:{value}{important};", declaration.name);
+        }
+        if declarations.is_empty() {
+            continue;
+        }
+        if let Some(id) = selector.strip_prefix('#') {
+            ids.push(id.to_owned());
+        }
+        written += &format!("{selector}{{{declarations}}}\n");
+        // A comma list repeats its declarations for each selector.
+        if written.len() > MAXIMUM_CANONICAL_STYLE_BYTES {
+            return Err(STYLE_BUDGET);
+        }
+    }
+    Ok((written, ids))
+}
+
+/// A selector of the profile in its canonical form: `*`, a type other than `a`, `.class` or
+/// `#id`. Such a selector matches the element itself only, at a cost that does not grow with the
+/// document, and never the stand-ins of texts. The parsed selector is read through its display
+/// form, which shows a class as `*[class~='name']` and an id as `*[id='name']`.
+fn simple_selector(selector: &simplecss::Selector) -> Option<String> {
+    let shown = selector.to_string();
+    let name = |name: &str| {
+        name.starts_with(|first: char| first.is_ascii_alphabetic() || first == '_' || first == '-')
+            && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+    };
+    let inside = |prefix: &str| shown.strip_prefix(prefix)?.strip_suffix("']").filter(|n| name(n));
+
+    if shown == "*" || (shown != "a" && name(&shown)) {
+        Some(shown.clone())
+    } else if let Some(class) = inside("*[class~='") {
+        Some(format!(".{class}"))
+    } else {
+        inside("*[id='").map(|id| format!("#{id}"))
+    }
+}
+
+/// An empty style element that keeps the id of the one it replaces, which a `use` may name.
+fn empty_style(style: Node) -> String {
+    let id = style.attribute("id").map_or(String::new(), |id| {
+        format!(" id=\"{}\"", id.replace('&', "&amp;").replace('<', "&lt;").replace('"', "&quot;"))
+    });
+
+    format!("<style xmlns=\"{SVG_NAMESPACE}\"{id}/>")
+}
+
+/// A part of the source and what usvg reads in its place.
+type Edit = (std::ops::Range<usize>, String);
 
 /// The element a `use` refers to, found as usvg finds it: by `href`, else `xlink:href`, up to the
 /// first space after the `#`. usvg ignores a `use` that names nothing in the SVG.
@@ -516,31 +662,39 @@ impl Expansion {
     }
 }
 
-/// The rules of an SVG's style sheets that set a property the engine reads ([`READ`]), matched
+/// The rules of the canonical style sheet that set a property the engine reads ([`READ`]), matched
 /// against the elements as usvg matches them.
 struct Sheet<'s> {
     read: Vec<simplecss::Rule<'s>>,
     /// All the rules, which usvg matches.
     rules: usize,
+    /// The declarations of all the rules.
+    declarations: usize,
+    /// The ids `#id` selectors name.
+    ids: Vec<String>,
 }
 
 /// An element's declared values, by property, in the order they were first set.
 pub(super) type Declared = Vec<(String, String)>;
 
 impl<'s> Sheet<'s> {
-    fn new(sheets: &'s [String]) -> Self {
-        let mut sheet = simplecss::StyleSheet::new();
-        for text in sheets {
-            sheet.parse_more(text);
+    /// Reads the canonical sheet as usvg will, and refuses it unless that reading writes it again
+    /// unchanged: what the engine checked is then exactly what usvg applies.
+    fn new(canonical: &'s str) -> Result<Self, &'static str> {
+        let sheet = simplecss::StyleSheet::parse(canonical);
+        let (written, ids) = write_rules(&sheet.rules)?;
+        if written != canonical {
+            return Err(STYLE_VALUE);
         }
         let rules = sheet.rules.len();
+        let declarations = sheet.rules.iter().map(|rule| rule.declarations.len()).sum();
         let mut read = sheet.rules;
         for rule in &mut read {
             rule.declarations.retain(|declaration| READ.contains(&declaration.name));
         }
         read.retain(|rule| !rule.declarations.is_empty());
 
-        Self { read, rules }
+        Ok(Self { read, rules, declarations, ids })
     }
 
     fn matching<'r>(&'r self, element: Node) -> impl Iterator<Item = &'r simplecss::Rule<'s>> {
@@ -1029,8 +1183,9 @@ mod tests {
         assert!(refusal(import).contains("at-rules"));
         let media = r#"<svg xmlns="http://www.w3.org/2000/svg"><style>/* a@b */ rect { fill: red } /* */@media print { }</style></svg>"#;
         assert!(refusal(media).contains("at-rules"));
-        let commented = r#"<svg xmlns="http://www.w3.org/2000/svg"><style>/* by studio@example.org */ rect { fill: red } /* @import */</style><rect width="4" height="4"/></svg>"#;
-        assert!(Vector::parse(commented, &mut 20_000).is_ok());
+        // No `@` is taken anywhere in a sheet, so no reading of comments decides what is a rule.
+        let commented = r#"<svg xmlns="http://www.w3.org/2000/svg"><style>/* by studio@example.org */ rect { fill: red }</style><rect width="4" height="4"/></svg>"#;
+        assert!(refusal(commented).contains("at-rules"));
     }
 
     /// A chain of `levels` clip paths in which each holds two shapes, written by `shape`, clipped
@@ -1090,12 +1245,37 @@ mod tests {
     #[test]
     fn style_sheets_are_bounded_by_the_matches_usvg_makes() {
         // 1,000 rules over 1,001 elements: a million matches and one.
-        let rules = "q { a: b } ".repeat(1_000);
+        let rules = "q { fill: red } ".repeat(1_000);
         let rects = "<rect/>".repeat(999);
         let svg =
             format!("<svg xmlns='http://www.w3.org/2000/svg'><style>{rules}</style>{rects}</svg>");
         assert_eq!(refusal(&svg), "SVG style budget exceeded");
         let svg = svg.replacen("<rect/>", "", 1);
+        assert!(Vector::parse(&svg, &mut 20_000).is_ok());
+
+        // A comma list is written as one rule per selector, with its declarations each time.
+        let selectors: Vec<String> = (0..1_000).map(|i| format!(".c{i}")).collect();
+        let svg = format!(
+            "<svg xmlns='http://www.w3.org/2000/svg'><style>{} {{ fill: red; stroke: blue; stroke-width: 2 }}</style><rect/></svg>",
+            selectors.join(",")
+        );
+        let started = std::time::Instant::now();
+        assert_eq!(refusal(&svg), "SVG style budget exceeded");
+        assert!(started.elapsed() < std::time::Duration::from_millis(500));
+        let svg = svg.replace(&selectors[100..].join(","), "#d");
+        assert!(Vector::parse(&svg, &mut 20_000).is_ok());
+
+        // Declarations are set on each element a rule matches: 2,000 of them over 1,000 elements
+        // (the root and the style element included), then 1,000.
+        let svg = format!(
+            "<svg xmlns='http://www.w3.org/2000/svg'><style>*, rect {{ {} }}</style>{}</svg>",
+            "fill: red; ".repeat(1_000),
+            "<rect/>".repeat(998)
+        );
+        let started = std::time::Instant::now();
+        assert_eq!(refusal(&svg), "SVG style budget exceeded");
+        assert!(started.elapsed() < std::time::Duration::from_millis(500));
+        let svg = svg.replacen("*, ", "", 1);
         assert!(Vector::parse(&svg, &mut 20_000).is_ok());
 
         // Rules without spaces between them, which the style sheet parser reads slowly.
@@ -1126,27 +1306,129 @@ mod tests {
             "[style] { opacity: 0.15 }",
             "a { opacity: 0.15 !important }",
             "rect:first-child { fill: red }",
-            "rect::before { fill: red }",
             "rect.x { fill: red }",
-            "*.x { fill: red }",
-            "{ fill: red }",
-            "rect { fill: red } stray",
-            ".x { fill: red ",
-            "rect, , .x { fill: red }",
-            "\\72 ect { fill: red }",
+            "rect[class~='x'] { fill: red }",
+            "*[class~='x y'] { fill: red }",
+            "rect, g rect { fill: red }",
         ] {
             let started = std::time::Instant::now();
             assert_eq!(refusal(&sheet(rules)), super::SELECTOR, "{rules}");
             assert!(started.elapsed() < std::time::Duration::from_millis(500));
         }
-        for rules in [
-            "rect { fill: red }",
-            ".x, #y, clipPath, linearGradient { fill: red } * { stroke: none }",
-            "/* text + rect */ .x{fill:red}.y{fill:blue}",
-            "",
+        // Accepted, each drawn as usvg reads the sheet: what its parser cannot read as a rule, or
+        // a declaration it does not take, is not handed to usvg at all.
+        for (rules, fill) in [
+            ("rect { fill: red }", "#ff0000"),
+            (".x, #y, clipPath, linearGradient { fill: red } * { stroke: none }", "#ff0000"),
+            ("/* text + rect */ .x{fill:red}.y{fill:blue}", "#ff0000"),
+            ("*.x { fill: red }", "#ff0000"),
+            ("[class~='x'] { fill: red }", "#ff0000"),
+            (".x { fill: red ", "#ff0000"),
+            ("rect, , .x { fill: red }", "#ff0000"),
+            ("rect { fill: red } stray", "#ff0000"),
+            (".x { fill: \"red\" }", "#000000"),
+            ("rect::before { fill: red }", "#000000"),
+            ("{ fill: red }", "#000000"),
+            ("\\72 ect { fill: red }", "#000000"),
+            ("rect { x: 5; fill-x: red }", "#000000"),
+            ("", "#000000"),
         ] {
-            assert!(Vector::parse(&sheet(rules), &mut 20_000).is_ok(), "{rules}");
+            assert_eq!(fills(&sheet(rules)), [fill], "{rules}");
         }
+    }
+
+    /// The fill colors of an accepted SVG's paths, as usvg built them.
+    fn fills(svg: &str) -> Vec<String> {
+        fn walk(group: &usvg::Group, fills: &mut Vec<String>) {
+            for child in group.children() {
+                match child {
+                    usvg::Node::Group(child) => walk(child, fills),
+                    usvg::Node::Path(path) => {
+                        fills.push(match path.fill().map(usvg::Fill::paint) {
+                            Some(usvg::Paint::Color(color)) => {
+                                format!("#{:02x}{:02x}{:02x}", color.red, color.green, color.blue)
+                            }
+                            Some(_) => "paint".to_owned(),
+                            None => "none".to_owned(),
+                        })
+                    }
+                    _ => {}
+                }
+            }
+        }
+        let vector = Vector::parse(svg, &mut 20_000).unwrap_or_else(|error| panic!("{error}"));
+        let mut fills = Vec::new();
+        walk(vector.tree.root(), &mut fills);
+        fills
+    }
+
+    #[test]
+    fn style_rules_reach_the_renderer_only_as_the_engine_read_them() {
+        let nested =
+            format!("{}<rect width='9' height='9'/>{}", "<g>".repeat(28), "</g>".repeat(28));
+        let svg = |sheet: &str| {
+            format!(
+                "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 9 9'><style>{sheet}</style>{nested}</svg>"
+            )
+        };
+        let deep = format!("q {}rect {{ fill: red }}", "g ".repeat(14));
+        let timed = |svg: &str| {
+            let started = std::time::Instant::now();
+            let refusal = refusal(svg);
+            assert!(started.elapsed() < std::time::Duration::from_millis(500), "{svg}");
+            refusal
+        };
+
+        // usvg reads only the text of a style element, so an XML comment or a child element
+        // would hide rules from a scan of the whole content.
+        for sheet in [
+            format!("<!--/*-->{deep}<!--*/-->"),
+            format!("<title>/*</title>{deep}<title>*/</title>"),
+            "<!--/*-->a { opacity: 0 !important }<!--*/-->".to_owned(),
+            "<!-- note -->rect { fill: red }".to_owned(),
+            "<?pi x?>rect { fill: red }".to_owned(),
+        ] {
+            assert_eq!(
+                timed(&svg(&sheet)),
+                "SVG style elements hold text only, without comments or elements",
+                "{sheet}"
+            );
+        }
+
+        // A comment opener inside a string or a url() is no comment: the rules after it are read.
+        for sheet in [
+            format!(".x{{fill:\"/*\"}} {deep} .y{{fill:\"*/\"}}"),
+            format!(".x{{fill:url(/*)}} {deep} .y{{fill:url(*/)}}"),
+            ".x{fill:\"/*\"} a { opacity: 0 !important } .y{fill:\"*/\"}".to_owned(),
+        ] {
+            assert_eq!(timed(&svg(&sheet)), super::SELECTOR, "{sheet}");
+        }
+        // The same openers in values on their own are refused as values.
+        for sheet in [".x{fill:\"/*\"}", ".x{fill:url(/*)}", ".x{fill:url(a;b)}", ".x{fill:\"}\"}"]
+        {
+            assert_eq!(timed(&svg(sheet)), "Unsupported SVG style value", "{sheet}");
+        }
+
+        // A chain of clip paths in object bounding box units whose sheet rules sit after a
+        // string holding a comment opener: the rules are read, so the clip chain is refused.
+        let mut chain = String::from("<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 9 9'>");
+        let mut rules = String::from("#k0{fill:'x'} ");
+        for level in 1..=14 {
+            chain += &format!(
+                "<clipPath id='k{level}' clipPathUnits='objectBoundingBox' class='p{level}'><rect width='1' height='1' class='r{level}'/><rect width='1' height='1' class='r{level}'/></clipPath>"
+            );
+            rules += &format!(".p{level},.r{level}{{clip-path:url(#k{})}}", level + 1);
+        }
+        chain += &format!(
+            "<clipPath id='k15'/><style>{rules}</style><rect width='9' height='9' clip-path='url(#k1)'/></svg>"
+        );
+        assert_eq!(timed(&chain), super::CLIPPED_AGAIN);
+        assert_eq!(timed(&chain.replace("<style>", "<style><!--/*-->")), {
+            "SVG style elements hold text only, without comments or elements"
+        });
+
+        // CDATA is text, as usvg reads it.
+        assert_eq!(fills(&svg("<![CDATA[rect { fill: #0000ff }]]>")), ["#0000ff"]);
     }
 
     #[test]

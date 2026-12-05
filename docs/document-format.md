@@ -73,9 +73,15 @@ names it and its place (`invalid_document`, see [errors](errors.md)). Nothing is
     or id (`#logo`) selector, or `*`, alone or in a comma list (`.a, .b`). Combinators
     (descendant, `>`, `+`, `~`), compound selectors (`rect.label`), attribute selectors,
     pseudo-classes and pseudo-elements, and the `a` type selector are refused with
-    `Unsupported SVG style selector`, as are `@import` and other at-rules; comments may hold
-    anything. An svg's style sheets hold at most 16 KB, and their rules times the elements,
-    copies included, stay within 1,000,000.
+    `Unsupported SVG style selector`. A `style` element holds text (CDATA included) only: an XML
+    comment or an element inside it is refused. An `@` anywhere in a sheet is refused, so
+    `@import` and other at-rules are too. A value that holds `{`, `}`, `;`, `!`, `\` or a
+    comment is refused with `Unsupported SVG style value`. The sheets are read once, and the rules
+    read are the rules the artwork is drawn with: a selector the CSS parser cannot read, and a
+    declaration of a property that is not an SVG presentation attribute (nor `font` or `marker`),
+    are ignored. An svg's style sheets hold at most 16 KB, and 32 KB once written as one rule
+    per selector of each comma list; their rules times the elements, copies included, and their
+    declarations times the elements, each stay within 1,000,000.
   - An svg that uses any element beyond shapes, paths, `g`, `defs`, `title` and `desc` (that is,
     `use`, `symbol`, `clipPath`, gradients, `stop`, `style`, `text` or `tspan`) may carry
     attributes in the SVG, XLink and XML namespaces only as `xlink:href`, `xml:space` and

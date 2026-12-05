@@ -28,7 +28,7 @@ use krilla::text::{GlyphId, KrillaGlyph};
 use roxmltree::{Document, Node, NodeId};
 
 use super::{
-    Declared, Links, MAXIMUM_TEXT_BYTES, SVG_NAMESPACE, Sheet, XML_NAMESPACE, is, referenced,
+    Declared, Edit, Links, MAXIMUM_TEXT_BYTES, SVG_NAMESPACE, Sheet, XML_NAMESPACE, is, referenced,
     url_id,
 };
 use crate::fonts::{Family, fonts};
@@ -132,14 +132,13 @@ struct Pending {
     pieces: Vec<Piece>,
 }
 
-/// The source with each `text` element replaced by an empty group, whose id is `text_id` and the
-/// text's index, and the texts in that order.
+/// The edits that replace each `text` element of the source by an empty group, whose id is
+/// `text_id` and the text's index, and the texts in that order.
 pub(super) fn extract<'a, 'input>(
     xml: &'a Document<'input>,
     links: &Links<'_, 'a, 'input>,
-    source: &str,
     text_id: &str,
-) -> Result<(String, Vec<Text>), &'static str> {
+) -> Result<(Vec<Edit>, Vec<Text>), &'static str> {
     let copied: HashSet<NodeId> = xml
         .descendants()
         .filter(|node| is(*node, "use"))
@@ -147,9 +146,8 @@ pub(super) fn extract<'a, 'input>(
         .map(|node| node.id())
         .collect();
     let mut cascade = Cascade { links, declared: HashMap::new(), computed: HashMap::new() };
-    let mut rewritten = String::with_capacity(source.len());
+    let mut stand_ins = Vec::new();
     let mut texts = Vec::new();
-    let mut written = 0;
     let mut budget = MAXIMUM_TEXT_BYTES;
 
     for element in xml.descendants().filter(|node| is(*node, "text")) {
@@ -178,18 +176,17 @@ pub(super) fn extract<'a, 'input>(
             value("clip-path", "none")?,
         );
 
-        let range = element.range();
-        rewritten.push_str(&source[written..range.start]);
-        rewritten.push_str(&format!(
-            "<{STAND_IN} xmlns=\"{SVG_NAMESPACE}\" id=\"{text_id}{}\" style=\"{style}\"/>",
-            texts.len()
+        stand_ins.push((
+            element.range(),
+            format!(
+                "<{STAND_IN} xmlns=\"{SVG_NAMESPACE}\" id=\"{text_id}{}\" style=\"{style}\"/>",
+                texts.len()
+            ),
         ));
-        written = range.end;
         texts.push(text);
     }
-    rewritten.push_str(&source[written..]);
 
-    Ok((rewritten, texts))
+    Ok((stand_ins, texts))
 }
 
 impl Text {
