@@ -11,6 +11,8 @@
     <link rel="icon" href="../pressjet-icon.svg" />
     <link rel="preload" href="../assets/fonts/Geist-Variable.woff2" as="font" type="font/woff2" crossorigin />
     <link rel="stylesheet" href="../assets/site.css" />
+    <link rel="stylesheet" href="../assets/press.css" />
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Caveat:wght@500;600;700&amp;family=Permanent+Marker&amp;display=swap" />
     <link rel="stylesheet" href="../assets/code.css" />
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="Pressjet" />
@@ -35,7 +37,7 @@
       }
     </script>
   </head>
-  <body data-nav="">
+  <body class="press" data-nav="">
     <!-- site-header -->
     <a class="skip" href="#main">Skip to content</a>
     <header class="site-header">
@@ -52,24 +54,38 @@
     </header>
     <!-- /site-header -->
     <main id="main" class="wrap">
+      <div class="press-head guide-head">
+        <nav class="masthead" aria-label="Breadcrumb">
+          <span class="crumbs"><a href="../">PressJet</a><i aria-hidden="true">/</i><b aria-current="page">Digital signatures</b></span>
+          <span class="news"><span>PAdES</span><span class="star" aria-hidden="true">✦</span><span>PKCS#12</span><span class="star" aria-hidden="true">✦</span><span>your own certificate</span></span>
+          <a class="log" href="../features/">All features →</a>
+        </nav>
+      </div>
       <section class="hero guide-hero">
         <div>
-          <nav class="guide-breadcrumb micro" aria-label="Breadcrumb">
-            <a href="../">Pressjet</a><span aria-hidden="true">/</span><span aria-current="page">Digital signatures</span>
-          </nav>
-          <h1>Digitally sign PDFs with <em>PAdES<span class="period">.</span></em></h1>
-          <p class="intro">Apply a PAdES B-B signature to a finished PDF with the self-hosted Pressjet API and your organization’s PKCS#12 certificate. The development branch adds B-T, B-LT, B-LTA, signature validation and AES-256 encryption. <a href="../docs/pdf-signatures/">See the signature and release guide</a>.</p>
+          <h1 class="pj-h1">Digitally sign PDFs with <em>PAdES<span class="pj-dot">.</span></em></h1>
+          <p class="pj-lede">Apply a PAdES B-B signature to a finished PDF with the self-hosted Pressjet API and your organization’s PKCS#12 certificate. The development branch adds B-T, B-LT, B-LTA, signature validation and AES-256 encryption. <a href="../docs/pdf-signatures/">See the signature and release guide</a>.</p>
           <div class="cta">
-            <a class="btn" href="#api">See the API example ↓</a>
-            <a class="btn alt" href="../blog/samples/signed-invoice.pdf" download>Download signed test PDF ↓</a>
+            <a class="pj-key" href="#api">See the API example <span class="key-arrow" aria-hidden="true">↓</span></a>
+            <a class="pj-btn" href="../blog/samples/signed-invoice.pdf" download>Download signed test PDF ↓</a>
           </div>
         </div>
-        <figure class="guide-proof">
+        <figure class="guide-proof guide-desk blueprint is-crop">
           <img src="../assets/features/signature.png" width="840" height="440" alt="Sample lease approval PDF with a signature line under the agreement text" />
+          <svg class="guide-stamp" aria-hidden="true" viewBox="0 0 180 180">
+            <defs><path id="sig-ring" d="M90 90m-64 0a64 64 0 1 1 128 0a64 64 0 1 1 -128 0" /></defs>
+            <circle cx="90" cy="90" r="84" fill="#fbfaf5" fill-opacity=".9" />
+            <circle cx="90" cy="90" r="82" fill="none" stroke="#ff6038" stroke-width="4" />
+            <circle cx="90" cy="90" r="50" fill="none" stroke="#ff6038" stroke-width="2" />
+            <text fill="#ff6038" font-family="Geist Mono, monospace" font-size="13" font-weight="700" letter-spacing="2.6"><textPath href="#sig-ring">SIGNED ✦ YOUR CERTIFICATE ✦ YOUR SERVER ✦</textPath></text>
+            <text x="90" y="97" text-anchor="middle" fill="#ff6038" font-family="Arial, Helvetica, sans-serif" font-size="26" font-weight="700" letter-spacing="-1">PAdES</text>
+            <text x="90" y="115" text-anchor="middle" fill="#ff6038" font-family="Geist Mono, monospace" font-size="10" letter-spacing="2">B-B</text>
+          </svg>
+          <div class="note-ink guide-note" aria-hidden="true"><span class="pj-ink">checked by any<br />PDF reader</span><svg width="46" height="34" viewBox="0 0 46 34" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4C8 20 22 28 42 28" /><path d="M33 21l9 7-10 4" /></svg></div>
         </figure>
       </section>
       <section class="section guide-section" id="api" aria-labelledby="api-title">
-        <div class="sectionhead"><h2 id="api-title">Sign the finished PDF</h2></div>
+        <div class="sectionhead"><h2 class="pj-h2" id="api-title">Sign the finished PDF</h2></div>
         <div class="benchgrid">
           <article class="panel">
             <h3>POST /v1/sign</h3>
@@ -106,7 +122,7 @@ await writeFile("signed-agreement.pdf", Buffer.from(await response.arrayBuffer()
         </div>
       </section>
       <section class="section guide-section" aria-labelledby="pilot-title">
-        <div class="sectionhead"><h2 id="pilot-title">Collect ordered acceptances</h2></div>
+        <div class="sectionhead"><h2 class="pj-h2" id="pilot-title">Collect ordered acceptances</h2></div>
         <p class="intro">The local signing pilot sends an agreement to up to 32 signers in order, then publishes the certified PDF and signed evidence. Build it from source with PostgreSQL and a signing worker.</p>
         <div class="cta">
           <a class="btn" href="../signing/">See the signing workflow</a>
