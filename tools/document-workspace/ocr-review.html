@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta http-equiv="Content-Security-Policy"
+        content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+  <title>Review OCR · PressJet</title>
+  <style>
+    :root { color-scheme: light; font: 16px system-ui; background: #f7f5ee; color: #172e25; }
+    body { width: min(74rem, calc(100% - 2rem)); margin: 2rem auto; }
+    h1 { margin-bottom: .4rem; }
+    button, input, select { font: inherit; }
+    button, select { padding: .45rem .7rem; background: white; border: 1px solid #a8bdb1; border-radius: 6px; }
+    button:disabled { opacity: .65; }
+    .toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: .65rem; }
+    main { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 24rem); gap: 1rem; align-items: start; }
+    figure { margin: 0; border: 1px solid #bac9c1; background: white; position: relative; }
+    img { display: block; width: 100%; }
+    #marked { position: absolute; border: 2px solid #995100; background: #ffce4477; box-sizing: border-box; }
+    #words { max-height: min(65vh, 52rem); overflow: auto; display: grid; gap: .4rem; }
+    .word { display: grid; grid-template-columns: minmax(0, 1fr) 7rem; align-items: center; gap: 8px; }
+    .word input { min-width: 0; padding: .4rem; border: 1px solid #a8bdb1; border-radius: 4px; }
+    .word small { font-size: .8rem; }
+    .word small[data-low] { font-weight: 700; color: #844a00; }
+    @media(max-width: 760px) { main { grid-template-columns: 1fr; } #words { max-height: none; } }
+  </style>
+</head>
+<body>
+  <h1>Review recognized text</h1>
+  <p>Correct the words against the scan. Leave a word empty to omit it from the text layer.</p>
+  <div class="toolbar">
+    <label>Page <select id="pages"></select></label>
+    <label><input type="checkbox" id="reviewed"> Checked this page</label>
+    <button id="save" type="button" disabled>Download reviewed JSON</button>
+    <output id="status" role="status"></output>
+  </div>
+  <main>
+    <figure><img id="preview" alt="Scanned page"><span id="marked" hidden aria-hidden="true"></span></figure>
+    <section aria-label="Recognized words">
+      <h2>Words</h2>
+      <div id="words"></div>
+    </section>
+  </main>
+  <script id="review-data" type="application/json">REVIEW_DATA_PLACEHOLDER</script>
+  <script>
+    const data = JSON.parse(document.getElementById("review-data").textContent);
+    const byId = id => document.getElementById(id);
+    const pages = byId("pages");
+    const reviewed = byId("reviewed");
+    const save = byId("save");
+    const mark = byId("marked");
+    let active;
+    pages.replaceChildren(...data.pages.map((entry, index) => new Option(entry.page, index)));
+
+    function update() {
+      const total = data.pages.filter(item => item.reviewed).length;
+      byId("status").textContent = `${total} of ${data.pages.length} pages checked`;
+      save.disabled = total !== data.pages.length;
+    }
+
+    function showPage() {
+      active = data.pages[Number(pages.value)];
+      const image = byId("preview");
+      image.src = "data:image/jpeg;base64," + active.image;
+      image.alt = `Scan of page ${active.page}`;
+      mark.hidden = true;
+      reviewed.checked = active.reviewed;
+      const words = byId("words");
+      words.replaceChildren(...active.words.map((word, index) => {
+        const label = document.createElement("label");
+        label.className = "word";
+        const input = document.createElement("input");
+        input.value = word.text;
+        input.maxLength = 200;
+        input.setAttribute("aria-label", `Word ${index + 1}`);
+        const confidence = document.createElement("small");
+        confidence.textContent = word.confidence >= 0 ? `${Math.round(word.confidence)}% confidence` : "Confidence unavailable";
+        confidence.toggleAttribute("data-low", word.confidence >= 0 && word.confidence < 70);
+        label.append(input, confidence);
+        input.addEventListener("focus", () => {
+          const [x, y, w, h] = word.box;
+          mark.style.left = `${x * 100 / active.width}%`;
+          mark.style.top = `${y * 100 / active.height}%`;
+          mark.style.width = `${w * 100 / active.width}%`;
+          mark.style.height = `${h * 100 / active.height}%`;
+          mark.hidden = false;
+        });
+        input.addEventListener("input", () => {
+          word.text = input.value;
+          active.reviewed = reviewed.checked = false;
+          update();
+        });
+        return label;
+      }));
+      if (!active.words.length) words.textContent = "No words were recognized on this page.";
+      update();
+    }
+
+    pages.addEventListener("change", showPage);
+    reviewed.addEventListener("change", () => {
+      active.reviewed = reviewed.checked;
+      update();
+    });
+    save.addEventListener("click", () => {
+      const records = data.pages.map(({image, ...entry}) => entry);
+      const url = URL.createObjectURL(new Blob([JSON.stringify({...data, pages: records})], {type: "application/json"}));
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = "pressjet-ocr-review.json";
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    });
+    showPage();
+  </script>
+</body>
+</html>
