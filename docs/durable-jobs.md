@@ -35,11 +35,15 @@ so the next deployment can activate a new revision while those jobs finish.
 
 `GET /v1/jobs/usage` returns UTC daily submission, success and failure counts. The pilot accepts
 up to 32 active and 1,000 daily jobs per project. Outputs up to 8 MiB are kept for
-`PRESSJET_ARTIFACT_RETENTION_DAYS` (30 by default; `0` keeps them). Job metadata and idempotency
-records expire 30 days after completion, or when the PDF does if it is kept longer. An in-flight
-job resumes after the claim expires if the rendering process stops. Only the current claim can
-commit a result. A render interrupted before commit can run again. Completion and webhook enqueue
-use one database update, and metering counts the submitted job once.
+`PRESSJET_ARTIFACT_RETENTION_DAYS` (seven days by default; `0` keeps them). Job metadata and
+idempotency records expire 30 days after completion, or when the PDF does if it is kept longer.
+An in-flight job resumes after the claim expires if the rendering process stops. Only the current
+claim can commit a result. A render interrupted before commit can run again. Completion and
+webhook enqueue use one database update, and metering counts the submitted job once. The local
+worker wakes immediately after enqueue. A short poll recovers ready work from other replicas and
+expired leases. Projects take turns: the next job comes from a project that has not been served
+yet, or else from the one served longest ago, so one project's backlog does not hold up the
+others' jobs.
 
 ## Where PDFs are kept
 
@@ -48,14 +52,15 @@ A succeeded job's PDF goes to the artifact store chosen with `PRESSJET_ARTIFACT_
 `PRESSJET_ARTIFACT_DIR` (`file`). See [server configuration](guides/server-configuration.md#durable-jobs).
 Each job has one key, `<project>/<yyyy>/<mm>/<job id>.pdf`. The worker stores the PDF first, then
 marks the job succeeded in the same database update that records the key, size and SHA-256, so a
-job is never succeeded without its PDF. When the store cannot be reached, the job goes back to the
-queue with a backoff, without spending an attempt, and stays `queued` until the store is back. A
-worker stopped between storing and committing leaves a key that nothing serves; the retry writes the
-same key again. Jobs finished before the artifact store keep their PDF in their row for seven days,
-as before, so an upgrade needs no data migration. The local worker wakes immediately
-after enqueue. A short poll recovers ready work from other replicas and expired leases.
-Projects take turns: the next job comes from a project that has not been served yet, or else
-from the one served longest ago, so one project's backlog does not hold up the others' jobs.
+job is never succeeded without its PDF.
+
+When the store cannot be reached, the job goes back to the queue with a backoff, without spending
+an attempt, and stays `queued` until the store is back. Each retry renders the job again before it
+reaches the store, so during an outage a job is rendered once per retry: the worker pauses two
+seconds after each failed upload, and the job's own wait grows with its age, up to a minute. A
+worker stopped between storing and committing leaves a key that nothing serves; the retry writes
+the same key again. Jobs finished before the artifact store keep their PDF in their row for seven
+days, as before, so an upgrade needs no data migration.
 
 ## Completion webhooks
 

@@ -87,7 +87,8 @@ impl Default for Settings {
     }
 }
 
-pub const DEFAULT_RETENTION_DAYS: u32 = 30;
+/// Seven days, as long as durable jobs kept their PDFs before the artifact store.
+pub const DEFAULT_RETENTION_DAYS: u32 = 7;
 
 /// Longest key a store accepts.
 const MAXIMUM_KEY_LENGTH: usize = 512;
@@ -137,6 +138,11 @@ mod tests {
         assert!(valid_key(&job_key("..", "2026/01", "x")));
         assert!(valid_key(&job_key(".", "2026/01", "x")));
         assert!(valid_key(&job_key(".hidden", "2026/01", "x")));
+    }
+
+    #[test]
+    fn artifact_settings_default_to_postgres_for_seven_days() {
+        assert_eq!(Settings::default(), Settings { backend: Backend::Postgres, retention_days: 7 });
     }
 
     #[test]
