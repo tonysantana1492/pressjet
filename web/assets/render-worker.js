@@ -18,8 +18,12 @@ self.onmessage = async ({ data: request }) => {
       renderer = createRenderer(module, { maxInputBytes });
       inputLimit = maxInputBytes;
     }
-    const { pdf, diagnostics } = typeof request.html === "string"
-      ? await renderer.renderHtml(request.html)
+    // Earlier modules can still generate the PDF while the inspection runtime is updated.
+    const inspect = request.inspect === true
+      && WebAssembly.Module.exports(module).some(({ name }) => name === "pressjet_abi_version");
+    const options = inspect ? { inspect } : undefined;
+    const { pdf, diagnostics, inspection } = typeof request.html === "string"
+      ? await renderer.renderHtml(request.html, options)
       : await renderer.renderDocument(
           request.layout ?? (request.invoiceBatch
             ? invoiceBatchLayout(
@@ -29,9 +33,10 @@ self.onmessage = async ({ data: request }) => {
                 expandTemplate,
               )
             : expandTemplate(request.template, request.data)),
+          options,
         );
     const elapsed = performance.now() - started;
-    self.postMessage({ pdf, elapsed, diagnostics }, [pdf.buffer]);
+    self.postMessage({ pdf, elapsed, diagnostics, ...(inspection && { inspection }) }, [pdf.buffer]);
   } catch (error) {
     self.postMessage({ error: String(error.message || error) });
   }

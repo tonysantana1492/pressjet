@@ -33,3 +33,12 @@ mkdir -p "$runtime/monaco"
 cp -r "$monaco/min/vs" "$runtime/monaco/vs"
 rm -f "$runtime"/monaco/vs/nls.messages.*.js
 cp "$monaco/LICENSE" "$runtime/licenses/monaco-editor.txt"
+
+# Stage the local PDF preview library. The Playground loads it after a render.
+pdfjs=tools/site/node_modules/pdfjs-dist
+mkdir -p "$runtime/pdfjs"
+for module in pdf pdf.worker; do
+  cp "$pdfjs/build/$module.min.mjs" "$runtime/pdfjs/$module.mjs"
+done
+cp -r "$pdfjs"/{cmaps,standard_fonts,wasm,iccs} "$runtime/pdfjs/"
+cp "$pdfjs/LICENSE" "$runtime/licenses/pdfjs.txt"

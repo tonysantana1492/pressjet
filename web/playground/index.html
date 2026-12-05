@@ -52,7 +52,6 @@
         <div class="pg-status" role="status">
           <span class="led" id="led" aria-hidden="true"></span>
           <span id="status-text">Sample preview · Press Render to generate the PDF on this device.</span>
-          <span id="status-diag"></span>
         </div>
         <div class="quick-actions" id="pdf-actions" hidden>
           <a class="btn sm" href="#playground-preview">View preview</a>
@@ -69,7 +68,22 @@
             <b id="preview-title">Preview</b><span id="page-info"></span>
             <a class="btn xs" id="open-pdf" target="_blank" rel="noopener" hidden>Open PDF in a new tab</a>
           </div>
+          <details class="pg-inspector" id="inspector" hidden>
+            <summary id="diagnostic-summary">Diagnostics</summary>
+            <div id="diagnostic-list"></div>
+          </details>
+          <div class="pg-page-controls" id="page-controls" aria-label="PDF page navigation" hidden>
+            <button class="btn xs" id="previous-page" type="button">Previous</button>
+            <form id="go-to-page">
+              <label for="page-number">Page</label>
+              <input id="page-number" type="number" min="1" step="1" required />
+              <button class="btn xs" type="submit">Go</button>
+            </form>
+            <button class="btn xs" id="next-page" type="button">Next</button>
+            <span id="current-page" role="status"></span>
+          </div>
           <div class="stage" id="stage">
+            <div class="pg-sheet" id="rendered-page" hidden></div>
             <img id="proof" alt="" />
             <div class="busy" id="busy" hidden><span>Rendering…</span></div>
           </div>
