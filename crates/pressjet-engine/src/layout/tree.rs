@@ -1564,9 +1564,14 @@ impl<'a> Builder<'a> {
                 }
             }
             Kind::Text => {
-                // Most texts are one string, one span each: no room is reserved for more, since
-                // the spans are kept for as long as the text.
-                let mut spans = Vec::with_capacity(children.len());
+                // Most texts are one string, one span each, and the spans are kept for as long as
+                // the text: room is reserved for the non-empty strings, each exactly one span. The
+                // children's count would over-reserve for empty strings and inline images.
+                let strings = children
+                    .iter()
+                    .filter(|child| child.as_str().is_some_and(|text| !text.is_empty()))
+                    .count();
+                let mut spans = Vec::with_capacity(strings);
 
                 let href = properties.get("href").and_then(Value::as_str).map(Rc::from);
                 self.spans(
@@ -2254,6 +2259,24 @@ mod node_paths {
 mod validation_properties {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn a_text_reserves_room_only_for_the_spans_it_keeps() {
+        let image = json!({"type":"image", "properties":{"src":"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="}, "children":[]});
+        let mut children = vec![json!(""); 10_000];
+        children.push(json!("kept"));
+        children.push(image);
+        let page = json!({"type":"page", "properties":{}, "children":[
+            {"type":"text", "properties":{}, "children":children}
+        ]});
+        let layout = json!({"type":"document","properties":{},"children":[page]});
+        let doc = build(Some(&layout), &Limits::default(), None).unwrap();
+        let block = doc.pages[0].node.children[0].text.as_ref().unwrap();
+        let spans = block.unshaped.borrow();
+
+        assert_eq!(spans.len(), 1);
+        assert!(spans.capacity() <= spans.len(), "reserved {}", spans.capacity());
+    }
 
     #[test]
     fn repeated_paragraphs_keep_their_appearance_links_and_line_breaks() {
