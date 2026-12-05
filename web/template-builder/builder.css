@@ -109,3 +109,58 @@ textarea { resize: vertical; }
   .outline, .properties { border: 0; }
   #preview { height: 70dvh; }
 }
+
+.preview-nav { margin: 6px 0 12px; font-size: 13px; }
+.preview-nav form { display: flex; align-items: center; gap: 6px; }
+.preview-nav input { width: 4.5em; }
+.preview-sheet {
+  width: 100%;
+  max-width: 820px;
+  margin: auto;
+  position: relative;
+  overflow: hidden;
+  background: white;
+  box-shadow: 0 4px 18px #18242321;
+}
+.preview-sheet canvas { display: block; width: 100%; height: auto; }
+.preview-sheet .highlight {
+  position: absolute;
+  outline: 2px solid #a64221;
+  background: #ff60382b;
+  pointer-events: none;
+}
+.render-inspector {
+  margin: 0 0 12px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--panel);
+  overflow-wrap: anywhere;
+}
+.render-inspector summary { cursor: pointer; font-weight: 650; }
+.render-inspector #diagnostic-list { max-height: 15rem; overflow: auto; }
+.render-inspector h3 { margin: 10px 0 3px; font-size: 14px; }
+.render-inspector ul, #data-values ul { list-style: none; margin: 0; padding: 0; }
+.render-inspector li { padding: 6px 0; border-bottom: 1px solid var(--line); }
+.render-inspector li:last-child { border-bottom: 0; }
+.render-inspector p { margin: 3px 0; font-size: 13px; }
+.render-inspector .pg-fix { color: var(--muted); }
+.render-inspector .pg-diagnostic-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+
+.data-tools { gap: 5px; }
+.data-tools button, #data-values button { font-size: 13px; padding: 5px 7px; }
+.data-tools [aria-pressed="true"] { background: #dfefea; border-color: #4d867c; }
+#data-status { margin: 6px 0; overflow-wrap: anywhere; font-size: 13px; }
+#data-status:empty { display: none; }
+#data-values { margin-top: 8px; font-size: 13px; }
+#data-values li { padding: 4px 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+#data-values li > span { font-weight: 620; display: block; margin-bottom: 3px; }
+#data-values details { padding-inline-start: 6px; }
+#data-values summary { margin-bottom: 2px; }
+#data-values form { display: flex; gap: 6px; margin-block: 6px; }
+#data-values form button { flex: none; }
+#data-values .data-table { overflow-x: auto; margin-block: 8px; }
+#data-values table { border-collapse: collapse; }
+#data-values :is(th, td) { border: 1px solid var(--line); padding: 4px; text-align: left; white-space: nowrap; }
+#data-values td input:not([type="checkbox"]) { min-width: 6em; }
+#data-values .data-selected > * { background: #e6f3ed; }

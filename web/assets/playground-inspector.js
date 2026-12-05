@@ -23,7 +23,7 @@ function makeAction(text, action) {
 }
 
 export function showDiagnostics(panel, summary, list, {
-  diagnostics, inspection, input, goToPage, goToLine,
+  diagnostics, inspection, input, goToPage, goToLine, originActions,
 }) {
   list.replaceChildren();
   const omitted = inspection?.omittedDiagnostics ?? 0;
@@ -71,6 +71,9 @@ export function showDiagnostics(panel, summary, list, {
       if (page) actions.append(makeAction(`Show page ${page}`, () => goToPage(page, box)));
       if (input === "html" && Number.isInteger(line)) {
         actions.append(makeAction(`Go to HTML line ${line}`, () => goToLine(line)));
+      }
+      for (const { label, run } of originActions?.(diagnostic.pointer) ?? []) {
+        actions.append(makeAction(label, run));
       }
       if (actions.childElementCount) entry.append(actions);
       entries.append(entry);
