@@ -65,15 +65,26 @@ async fn check(app: &App, headers: &HeaderMap) -> Result<()> {
         .get()
         .await?
         .query_opt(
-            "SELECT p.id, c.nonce, c.verified_at + interval '20 minutes' > clock_timestamp(), p.recipient_auth
-         FROM signing_participants p LEFT JOIN signing_otp_challenges c ON c.participant_id = p.id
-         WHERE p.token_sha = $1 AND p.recipient_auth <> 'link'",
+            "SELECT p.id, c.nonce, c.verified_at + interval '20 minutes' > clock_timestamp(), p.recipient_auth,
+                    e.project,p.regulated_member_id,
+                    COALESCE(s.access_version=p.regulated_access_version AND s.email=lower(p.email),false)
+         FROM signing_participants p JOIN signing_envelopes e ON e.id=p.envelope_id
+         LEFT JOIN signing_otp_challenges c ON c.participant_id = p.id
+         LEFT JOIN signing_cloud_regulated_signers s ON s.project=e.project AND s.member_id=p.regulated_member_id
+         WHERE p.token_sha = $1 AND (p.recipient_auth <> 'link' OR e.regulated_records)",
             &[&hash],
         )
         .await?;
     let Some(row) = row else {
         return Ok(());
     };
+    if let Some(member) = row.get::<_, Option<&str>>(5) {
+        if !row.get::<_, bool>(6) {
+            return Err(Failure::new(StatusCode::FORBIDDEN, "regulated_identity_revoked"));
+        }
+        super::regulated::account(app, headers, row.get(4), member).await?;
+        return Ok(());
+    }
     if row.get::<_, Option<bool>>(2) == Some(true)
         && proof_matches(app, row.get(0), row.get(1), access_proof(headers))
     {

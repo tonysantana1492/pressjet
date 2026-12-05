@@ -263,16 +263,32 @@ def check_cloud_receipts(signed):
         if (receipt["action"] != "accept" or receipt["priorAcceptanceId"] != anchors.get(stage - 1)
                 or receipt["envelopeId"] != signed["envelopeId"] or receipt["revisionId"] != signed["envelopeId"]
                 or receipt["pdfSha256"] != signed["reviewSha256"] or not valid_cloud_text(receipt["name"])
-                or receipt["accessMethod"] not in ("invitation-link", "invitation-link+email-otp", "invitation-link+external-code")
+                or receipt["accessMethod"] not in ("invitation-link", "invitation-link+email-otp", "invitation-link+external-code",
+                                               "invitation-link+confirmed-account+authenticator")
                 or (receipt["consentVersion"], receipt["consent"]) != consent.get(receipt["kind"])
                 or (receipt["role"] in initials and not valid_cloud_text(receipt.get("initials"), 12))):
             raise ValueError("A Cloud receipt does not match the recorded review.")
-        if "signatureMeaning" in receipt or "verifiedDecisionSha256" in receipt:
+        if signed.get("regulatedRecords"):
+            purposes = {"signer": {"signature", "authorship", "responsibility", "review"},
+                        "witness": {"witness"}, "approver": {"approval", "review"}}
+            if (receipt.get("regulatedRecords") is not True or not receipt.get("confirmedMemberId")
+                    or receipt["accessMethod"] != "invitation-link+confirmed-account+authenticator"
+                    or receipt.get("signatureMeaning") not in purposes.get(receipt["kind"], set())
+                    or not HEX64.fullmatch(receipt.get("verifiedDecisionSha256", ""))):
+                raise ValueError("A regulated receipt has inconsistent account or signature evidence.")
+        elif "signatureMeaning" in receipt or "verifiedDecisionSha256" in receipt:
             meaning = {"signer": "signature", "approver": "approval", "witness": "witness"}
             if (receipt.get("signatureMeaning") != meaning.get(receipt["kind"])
                     or receipt["accessMethod"] == "invitation-link"
                     or not HEX64.fullmatch(receipt.get("verifiedDecisionSha256", ""))):
                 raise ValueError("A verified decision has inconsistent signature evidence.")
+        if signed.get("certificatePolicy"):
+            provider = receipt.get("certificate", {}).get("providerAuthorization", {})
+            minimum = {"advanced": {"B-LT", "B-LTA"}, "qualified": {"B-LTA"}}
+            if (provider.get("policy") != signed["certificatePolicy"] or not provider.get("id")
+                    or provider.get("provider") != signed.get("certificateProvider")
+                    or signed.get("certificateArchiveProfile") not in minimum.get(provider.get("policy"), set())):
+                raise ValueError("The configured certificate policy and provider evidence do not match.")
         assigned = {key: field for key, field in placed if field["role"] == receipt["role"]
                     and field["mark"] in CLOUD_DATA_FIELDS}
         values = receipt.get("fieldValues", [])

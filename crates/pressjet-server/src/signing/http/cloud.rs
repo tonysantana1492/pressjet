@@ -20,6 +20,8 @@ use super::{
 };
 
 const MAX_DOCUMENTS: usize = 16;
+pub(super) const MAX_RECIPIENTS: usize = 128;
+const MAX_PACKET_BYTES: usize = 32 * 1024 * 1024;
 const MAX_UPLOAD_BODY: usize = MAX_PREPARED_PDF_BYTES.div_ceil(3) * 4 + 512 * 1024;
 pub(super) const APPROVAL_CONSENT: &str =
     "I have reviewed these documents and approve this agreement proceeding to the next stage.";
@@ -248,7 +250,7 @@ impl Kind {
         }
     }
 
-    fn decides(self) -> bool {
+    pub(super) fn decides(self) -> bool {
         matches!(self, Self::Signer | Self::Approver | Self::Witness)
     }
 
@@ -291,6 +293,10 @@ pub(super) struct Recipient {
     pub expected_name: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub access_code_sha256: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub member_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub signature_meaning: Option<String>,
 }
 
 pub(super) fn omit_false(value: &bool) -> bool {
@@ -327,6 +333,12 @@ pub(super) struct Open {
     pub recipients: Vec<Recipient>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reminder_after_minutes: Option<i32>,
+    #[serde(default, skip_serializing_if = "omit_false")]
+    pub regulated_records: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub certificate_policy: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub certificate_provider: Option<String>,
 }
 
 pub(super) fn validate_reminder(minutes: Option<i32>) -> Result<()> {
@@ -394,10 +406,11 @@ pub(super) fn check_cloud_recipients(recipients: &[Recipient], mail_enabled: boo
         }
         by_email.entry(recipient.email.to_ascii_lowercase()).or_default().push(recipient);
     }
-    let emails: Vec<_> = by_email.keys().cloned().collect();
-    check_recipients(&emails, emails.len()).map_err(shared)?;
-    if recipients.len() > pressjet_engine::envelope::MAX_SIGNING_PARTICIPANTS {
-        return Err(shared(pressjet_engine::envelope::EnvelopeError::SignerCountInvalid));
+    if !(1..=MAX_RECIPIENTS).contains(&recipients.len()) {
+        return Err(Failure::invalid("signer_count_invalid", json!({"max":MAX_RECIPIENTS})));
+    }
+    for email in by_email.keys() {
+        check_recipients(std::slice::from_ref(email), 1).map_err(shared)?;
     }
     for people in by_email.values().filter(|people| people.len() > 1) {
         let mut stages = HashSet::new();
@@ -506,11 +519,11 @@ pub(super) async fn open_in_transaction(
         all_fields.extend(fields);
         total_bytes += row.get::<_, i32>(2) as usize;
     }
-    if total_bytes > MAX_PREPARED_PDF_BYTES || all_fields.len() > MAX_SIGNING_MARKS {
+    if total_bytes > MAX_PACKET_BYTES || all_fields.len() > MAX_SIGNING_MARKS {
         return Err(Failure::invalid(
             "envelope_document_limit",
             json!({
-            "maxBytes": MAX_PREPARED_PDF_BYTES, "maxFields": MAX_SIGNING_MARKS}),
+            "maxBytes": MAX_PACKET_BYTES, "maxFields": MAX_SIGNING_MARKS}),
         ));
     }
     let signer_roles: HashSet<_> =
@@ -534,8 +547,7 @@ pub(super) async fn open_in_transaction(
             .collect();
         let stages: HashSet<_> = input.recipients.iter().map(|person| person.stage).collect();
         if input.documents.len() != 1
-            || total_bytes > 8 * 1024 * 1024
-            || input.recipients.len() > 8
+            || total_bytes > MAX_PREPARED_PDF_BYTES
             || certificates.len() != input.recipients.len()
             || stages.len() != input.recipients.len()
             || all_fields.len() != input.recipients.len()
@@ -545,6 +557,7 @@ pub(super) async fn open_in_transaction(
             return Err(Failure::invalid("unsupported_certificate_envelope", Value::Null));
         }
     }
+    super::assurance::validate(app, &sender.project, &input)?;
     // Shared locks allow concurrent sends, and serialize the first policy activation with
     // the snapshot stored on each envelope even if there was no policy row before.
     tx.query_one(
@@ -556,7 +569,10 @@ pub(super) async fn open_in_transaction(
         "SELECT require_verified_decisions FROM signing_cloud_security_policies WHERE project=$1",
         &[&sender.project],
     ).await?.is_some_and(|row| row.get(0));
+    let confirmations =
+        super::regulated::assignments(tx, &sender.project, &input, app.mail_mode.enabled()).await?;
     if reauthenticate
+        && !input.regulated_records
         && input
             .recipients
             .iter()
@@ -569,14 +585,16 @@ pub(super) async fn open_in_transaction(
     let sha = digest(&review);
     tx.execute(
         "INSERT INTO signing_envelopes (id, project, revision_id, notify_by_email, signer_ui, signer_origin,
-                                        review_sha, cloud_intent, cloud_body_sha, smtp_delivery, reminder_after_minutes, sent_by_member_id, public_verification, artifact_retention_days, require_verified_decisions)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,
-                 COALESCE((SELECT public_verification FROM signing_cloud_workspace_settings WHERE project = $2),false),
-                 (SELECT artifact_retention_days FROM signing_cloud_workspace_settings WHERE project = $2), $13)",
+                                        review_sha, cloud_intent, cloud_body_sha, smtp_delivery, reminder_after_minutes, sent_by_member_id, public_verification, artifact_retention_days, require_verified_decisions, regulated_records, certificate_policy, certificate_provider)
+         VALUES ($1,$2,$3,$4,CASE WHEN NOT $14 THEN $5::text END,CASE WHEN NOT $14 THEN $6::text END,$7,$8,$9,$10,$11,$12,
+                 (NOT $14 AND COALESCE((SELECT public_verification FROM signing_cloud_workspace_settings WHERE project = $2),false)),
+                 CASE WHEN NOT $14 THEN (SELECT artifact_retention_days FROM signing_cloud_workspace_settings WHERE project = $2) END,
+                 $13,$14,$15,$16)",
         &[&id, &sender.project, &revision_ids[0], &app.mail_mode.enabled(),
           &sender.signer_ui.as_ref().map(|ui| ui.url.as_str()),
           &sender.signer_ui.as_ref().map(|ui| ui.origin.as_str()), &sha, &intent, &body_sha, &app.mail_mode.smtp(),
-          &input.reminder_after_minutes, &owner, &reauthenticate],
+          &input.reminder_after_minutes, &owner, &reauthenticate, &input.regulated_records,
+          &input.certificate_policy, &input.certificate_provider],
     ).await?;
     for (position, revision) in revision_ids.into_iter().enumerate() {
         tx.execute(
@@ -588,11 +606,21 @@ pub(super) async fn open_in_transaction(
     }
     for (position, recipient) in input.recipients.iter().enumerate() {
         let participant = new_id()?;
-        let protected = reauthenticate || recipient.auth == RecipientAuth::ExternalCode;
+        let version = if input.regulated_records || input.certificate_policy.is_some() {
+            3
+        } else if reauthenticate || recipient.auth == RecipientAuth::ExternalCode {
+            2
+        } else {
+            1
+        };
         let token_sha = digest(
-            super::super::assigned_invitation(&app.link_secret, &participant, None, protected)
+            super::super::assigned_invitation(&app.link_secret, &participant, None, version)
                 .as_bytes(),
         );
+        let confirmation = recipient.member_id.as_ref().and_then(|id| confirmations.get(id));
+        let verified_version = confirmation.map(|item| item.0);
+        let expected_name =
+            confirmation.map(|item| item.1.as_str()).or(recipient.expected_name.as_deref());
         let stage = (recipient.kind != Kind::Cc).then_some(recipient.stage);
         let code = recipient
             .access_code_sha256
@@ -600,11 +628,13 @@ pub(super) async fn open_in_transaction(
             .map(|hash| cloud_access::external_code(&app.link_secret, &id, hash));
         tx.execute(
             "INSERT INTO signing_participants
-             (id, envelope_id, position, email, token_sha, signing_role, routing_stage, participant_kind, recipient_auth, delegation_allowed, certificate_sha, expected_name, external_code_sha)
-             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)",
+             (id, envelope_id, position, email, token_sha, signing_role, routing_stage, participant_kind, recipient_auth, delegation_allowed, certificate_sha, expected_name, external_code_sha,
+              regulated_member_id,regulated_access_version,regulated_meaning)
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)",
             &[&participant, &id, &(position as i32), &recipient.email, &token_sha,
               &recipient.role, &stage, &recipient.kind.name(), &recipient.auth.name(), &recipient.delegation_allowed,
-              &recipient.certificate_sha256, &recipient.expected_name, &code],
+              &recipient.certificate_sha256, &expected_name, &code, &recipient.member_id,
+              &verified_version, &recipient.signature_meaning],
         ).await?;
     }
     if let Some(owner) = owner {
@@ -1087,15 +1117,15 @@ async fn change_recipient(
     email: &str,
 ) -> Result<()> {
     let nonce = new_id()?;
-    let protected: bool = tx
+    let version: i32 = tx
         .query_one(
-            "SELECT e.require_verified_decisions OR p.recipient_auth='external_code'
+            "SELECT signing_cloud_invitation_version(e.regulated_records,e.certificate_policy,e.require_verified_decisions,p.recipient_auth)
          FROM signing_participants p JOIN signing_envelopes e ON e.id=p.envelope_id WHERE p.id=$1",
             &[&participant],
         )
         .await?
         .get(0);
-    let token = super::super::assigned_invitation(secret, participant, Some(&nonce), protected);
+    let token = super::super::assigned_invitation(secret, participant, Some(&nonce), version);
     tx.execute(
         "UPDATE signing_participants SET email = $1, invitation_nonce = $2, token_sha = $3 WHERE id = $4",
         &[&email, &nonce, &digest(token.as_bytes()), &participant],
@@ -1134,7 +1164,7 @@ pub async fn reassign(
     email_mode.check(&input.email).map_err(Failure::bad)?;
     let row = tx
         .query_opt(
-        "SELECT p.id, p.email, p.decision IS NULL, routes.unblocked AND p.participant_kind <> 'cc', p.certificate_sha IS NOT NULL,
+        "SELECT p.id, p.email, p.decision IS NULL, routes.unblocked AND p.participant_kind <> 'cc', p.certificate_sha IS NOT NULL OR p.regulated_member_id IS NOT NULL,
                 p.recipient_auth,p.expected_name,p.routing_stage,
                 p.participant_kind='signer' AND NOT p.delegation_allowed
                     AND (p.certificate_sha IS NULL OR p.recipient_auth='external_code')

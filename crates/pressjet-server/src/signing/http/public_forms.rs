@@ -58,6 +58,16 @@ fn public(form: &Form) -> Value {
     json!({"title": form.title, "fields": form.fields})
 }
 
+fn valid_addresses(emails: &[String]) -> bool {
+    let mut distinct = std::collections::HashSet::new();
+    emails.len() <= super::cloud::MAX_RECIPIENTS
+        && emails.iter().all(|email| {
+            distinct.insert(email.to_ascii_lowercase())
+                && pressjet_engine::envelope::check_recipients(std::slice::from_ref(email), 1)
+                    .is_ok()
+        })
+}
+
 pub(super) async fn publish(
     State(app): State<Arc<App>>,
     request: Request,
@@ -68,7 +78,7 @@ pub(super) async fn publish(
     if !app.mail_mode.enabled() {
         return Err(Failure::conflict("email_delivery_disabled"));
     }
-    let (_, form): (_, Form) = read_body_limited(&app, request, 32 * 1024).await?;
+    let (_, form): (_, Form) = read_body_limited(&app, request, 96 * 1024).await?;
     let mut names = HashSet::new();
     if !label(&form.title)
         || !identifier(&form.template_id)
@@ -113,8 +123,7 @@ pub(super) async fn publish(
                 || !definition.roles.iter().any(|role| role.role == item.role)
                 || app.mail_mode.check(&item.email).is_err()
         })
-        || (!emails.is_empty()
-            && pressjet_engine::envelope::check_recipients(&emails, emails.len()).is_err())
+        || (!emails.is_empty() && !valid_addresses(&emails))
     {
         return Err(Failure::bad("invalid_public_form_recipients"));
     }
@@ -287,7 +296,9 @@ pub(super) async fn submit(
         access_code_sha256: None,
     });
     let emails: Vec<_> = recipients.iter().map(|item| item.email.clone()).collect();
-    pressjet_engine::envelope::check_recipients(&emails, emails.len()).map_err(super::shared)?;
+    if !valid_addresses(&emails) {
+        return Err(Failure::bad("distinct_recipients_required"));
+    }
     let submission = new_id()?;
     let operation = cloud_commands::enqueue_template(
         &app,

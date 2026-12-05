@@ -1018,7 +1018,7 @@ async fn finish_signature(
 pub(crate) enum Completion {
     Signature,
     CloudSeal,
-    PersonalArchive,
+    PersonalArchive { verify_profile: bool },
 }
 
 pub(crate) async fn complete_signature(
@@ -1073,8 +1073,34 @@ pub(crate) async fn complete_signature(
         };
         let policy = pressjet_pades::AlgorithmPolicy::default();
         match completion {
-            Completion::PersonalArchive => {
-                pressjet_pades::sign::archive_signed(&bytes, level, services, &policy)
+            Completion::PersonalArchive { verify_profile } => {
+                let archived =
+                    pressjet_pades::sign::archive_signed(&bytes, level, services, &policy)?;
+                if verify_profile {
+                    use pressjet_pades::pdf::inspect::EntryKind;
+                    let trust = trust.ok_or_else(|| {
+                        pressjet_pades::Error::Certificate(
+                            "approved archive trust is required".into(),
+                        )
+                    })?;
+                    let validation = pressjet_pades::validate(
+                        &archived,
+                        &pressjet_pades::ValidationPolicy::new(trust),
+                        None,
+                    )?;
+                    if !validation.valid
+                        || validation
+                            .signatures
+                            .iter()
+                            .filter(|item| item.kind == EntryKind::Signature)
+                            .any(|item| item.level.is_none_or(|actual| actual < level))
+                    {
+                        return Err(pressjet_pades::Error::Certificate(
+                            "the required archive profile did not validate".into(),
+                        ));
+                    }
+                }
+                Ok(archived)
             }
             Completion::Signature | Completion::CloudSeal => {
                 pressjet_pades::finish(&bytes, level, services, &policy)

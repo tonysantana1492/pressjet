@@ -140,7 +140,7 @@ async fn purge_expired_artifacts(db: &Database) -> Result<(), Box<dyn std::error
         .query(
             "WITH due AS (
              SELECT id FROM signing_envelopes WHERE artifact_expires_at <= clock_timestamp()
-               AND artifacts_purged_at IS NULL AND NOT privacy_hold ORDER BY artifact_expires_at,id
+               AND artifacts_purged_at IS NULL AND NOT privacy_hold AND NOT regulated_records ORDER BY artifact_expires_at,id
                FOR UPDATE SKIP LOCKED LIMIT 32
          )
          UPDATE signing_envelopes e SET artifacts_purged_at = clock_timestamp()
@@ -209,8 +209,13 @@ async fn close_one(
             ORDER BY claim_until, envelope_id FOR UPDATE SKIP LOCKED LIMIT 1
          )
          UPDATE signing_close_jobs AS job
-         SET generation = job.generation + 1, claim_until = clock_timestamp() + make_interval(secs => $1::integer)
-         FROM next WHERE job.envelope_id = next.envelope_id
+         SET generation = job.generation + 1, claim_until = clock_timestamp() + make_interval(secs =>
+              CASE WHEN e.certificate_policy IS NOT NULL OR ($1::int > 90 AND EXISTS (
+                  SELECT 1 FROM signing_participants p WHERE p.envelope_id=e.id AND p.certificate_sha IS NOT NULL
+              )) THEN 360 + 3 * GREATEST(0, (SELECT count(*)::int FROM signing_participants p
+                  WHERE p.envelope_id=e.id AND p.certificate_sha IS NOT NULL)-1)
+              ELSE $1::int END)
+         FROM next JOIN signing_envelopes e ON e.id=next.envelope_id WHERE job.envelope_id = next.envelope_id
          RETURNING job.envelope_id, job.generation",
         &[&seconds],
     ).await? else {
@@ -328,7 +333,7 @@ async fn create_artifacts(
     let connection = db.get().await?;
     let row = connection.query_one(
         "SELECT e.project, r.id, r.template_id, r.template_sha, r.pdf_sha, r.pdf, r.pages, r.fields,
-                to_char(clock_timestamp() AT TIME ZONE 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"'), e.review_sha
+                to_char(clock_timestamp() AT TIME ZONE 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"'), e.review_sha,e.certificate_policy,e.certificate_provider,e.regulated_records
          FROM signing_envelopes e JOIN signing_revisions r
            ON r.project = e.project AND r.id = e.revision_id
          WHERE e.id = $1 AND e.status = 'finalizing'",
@@ -391,6 +396,23 @@ async fn create_artifacts(
             "acceptances": acceptances,
         });
         let mut request = json!({"evidence": metadata});
+        let personal_level = if let Some(policy) = row.get::<_, Option<&str>>(10) {
+            let minimum = super::http::assurance::minimum_level(policy)
+                .ok_or("Invalid certificate assurance policy")?;
+            if personal_level < minimum {
+                return Err(
+                    "The worker archive profile is below the agreement's required level".into()
+                );
+            }
+            request["evidence"]["certificatePolicy"] = json!(policy);
+            request["evidence"]["certificateProvider"] = json!(row.get::<_, Option<&str>>(11));
+            personal_level
+        } else {
+            personal_level
+        };
+        if row.get::<_, bool>(12) {
+            request["evidence"]["regulatedRecords"] = json!(true);
+        }
         let timestamped = personal.is_none() && level > pressjet_pades::Level::BB;
         if timestamped {
             request["sealLevel"] = json!(level);
@@ -403,12 +425,14 @@ async fn create_artifacts(
             let signed_revision_bytes = original.len();
             let archived = if personal_level > pressjet_pades::Level::BB {
                 let final_pdf = tokio::time::timeout(
-                    Duration::from_secs(210),
+                    Duration::from_secs(210 + 3 * (acceptances.len().saturating_sub(1) as u64)),
                     crate::server::complete_signature(
                         original.into(),
                         personal_level,
                         services.clone(),
-                        crate::server::Completion::PersonalArchive,
+                        crate::server::Completion::PersonalArchive {
+                            verify_profile: row.get::<_, Option<&str>>(10).is_some(),
+                        },
                     ),
                 )
                 .await?

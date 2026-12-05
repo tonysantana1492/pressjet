@@ -167,7 +167,7 @@ pub async fn publish(
     validate_reminder(definition.reminder_after_minutes)?;
     let mut roles = HashSet::new();
     if !identifier(&key)
-        || !(1..=32).contains(&definition.roles.len())
+        || !(1..=super::cloud::MAX_RECIPIENTS).contains(&definition.roles.len())
         || definition.additional_documents.len() > 15
         || definition.roles.iter().any(|role| !identifier(&role.role) || !roles.insert(&role.role))
         || !valid_routes(definition.roles.iter().map(|role| (role.kind, role.stage)))

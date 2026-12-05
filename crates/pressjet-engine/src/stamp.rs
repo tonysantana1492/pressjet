@@ -13,7 +13,7 @@ use std::fmt;
 use crate::envelope::valid_signing_name;
 use crate::limits::Limits;
 
-pub(crate) const MAX_STAMP_PDF_BYTES: usize = 16 * 1024 * 1024;
+pub(crate) const MAX_STAMP_PDF_BYTES: usize = 24 * 1024 * 1024;
 pub(crate) const MAX_STAMP_IMAGES: usize = 32;
 const MAX_STAMP_IMAGE_BYTES: usize = 128 * 1024;
 pub(crate) const MAX_STAMP_IMAGE_PIXELS: u64 = 1_000_000;

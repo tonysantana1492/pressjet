@@ -39,6 +39,12 @@ const messages = {
   delegation_not_allowed: "The sender has disabled delegation for this invitation.",
   delegation_same_recipient: "Enter a different email address to delegate this step.",
   invalid_recipient_access_code: "Use a different 32-character generated code for each protected recipient.",
+  regulated_signer_session_required: "Sign into the workspace with the account assigned to this agreement.",
+  regulated_identity_revoked: "The workspace withdrew this signer’s identity confirmation.",
+  invalid_authenticator_code: "Enter a fresh code from your authenticator app.",
+  authenticator_unavailable: "Wait five minutes before trying the authenticator again.",
+  approved_certificate_authorization_required: "Authorize this signature with the assigned provider.",
+  certificate_assurance_not_verified: "The certificate did not meet the selected provider requirements.",
   verified_recipient_required: "This workspace requires recipient verification for each decision.",
   invalid_verification_code: "This verification code is incorrect or expired.",
   invalid_field_value: "Check that the field value is valid and fits in its box.",
@@ -773,6 +779,18 @@ function sender() {
   };
   personalCertificates.addEventListener("change", refreshPins);
   element("recipients-form").addEventListener("reset", () => queueMicrotask(refreshPins));
+  const regulated = element("regulated-records");
+  const purposeRows = element("regulated-purposes");
+  const selectedPolicy = element("certificate-policy");
+  const updateCertificatePins = () => {
+    const selected = selectedPolicy.value ? JSON.parse(selectedPolicy.value) : null;
+    element("approved-certificate-pins").replaceChildren(
+      ...(selected?.fingerprints ?? []).map(pin => new Option(pin, pin)));
+  };
+  selectedPolicy.addEventListener("change", updateCertificatePins);
+  element("recipients-form").addEventListener("reset", () => queueMicrotask(updateCertificatePins));
+  let confirmedSigners = new Map();
+  regulated.addEventListener("change", () => { purposeRows.hidden = !regulated.checked; });
   const emailVerification = element("email-verification");
   const allowDelegation = element("allow-delegation");
   const refreshDelegation = () => {
@@ -1027,6 +1045,16 @@ function sender() {
     element("template").replaceChildren(...options);
     element("template-choice").hidden = templates.length === 1;
     const registered = Boolean(profile.organizationName);
+    const [signers, providers] = await Promise.all([
+      json("/cloud/v1/security/regulated-signers"), json("/cloud/v1/certificate-policies"),
+    ]);
+    confirmedSigners = new Map(signers.signers.map(item => [item.email.toLowerCase(), item]));
+    element("regulated-options").hidden = !signers.signers.length;
+    element("certificate-policy-row").hidden = !providers.options.length;
+    selectedPolicy.replaceChildren(new Option("Use the assigned certificate", ""),
+      ...providers.options.map(item => new Option(item.label + " · " + item.policy, JSON.stringify(item))));
+    updateCertificatePins();
+
     element("upload-primary").hidden = !registered;
     element("template-intro").hidden = !templates.length;
     element("prepare").hidden = !templates.length;
@@ -1204,6 +1232,15 @@ function sender() {
       label.append(input);
       return label;
     }));
+    purposeRows.replaceChildren(...roles.map(role => {
+      const label = document.createElement("label");
+      label.textContent = "Signature meaning for " + roleLabel(role);
+      const select = document.createElement("select");
+      select.name = role;
+      select.replaceChildren(...["signature", "authorship", "responsibility", "review"].map(value => new Option(value, value)));
+      label.append(select);
+      return label;
+    }));
     const previousStages = new Map([...recipients.querySelectorAll("select")]
       .map((select) => [select.name, select.value]));
     recipients.replaceChildren(...roles.map((role, index) => {
@@ -1253,6 +1290,7 @@ function sender() {
       input.name = role;
       input.pattern = "[0-9A-Fa-f]{64}";
       input.maxLength = 64;
+      input.setAttribute("list", "approved-certificate-pins");
       input.value = previousPins.get(role) ?? "";
       label.append(input);
       return label;
@@ -1273,7 +1311,7 @@ function sender() {
     await openPreview(revision, [...new Set(revision.fields.map((field) => field.role))]);
   });
   const uploadPdf = async (file, intent) => {
-    if (file.size > 16 * 1024 * 1024) throw new Error(messages.envelope_document_limit);
+    if (file.size > 24 * 1024 * 1024) throw new Error(messages.envelope_document_limit);
     return json("/cloud/v1/documents", {
       method: "POST", headers: {"Idempotency-Key": intent},
       body: JSON.stringify({pdf: await base64File(file), fields: []}),
@@ -1402,7 +1440,7 @@ function sender() {
       || new Set(signingStages).size !== signingStages.length)) {
       throw new Error(messages.unsupported_certificate_envelope);
     }
-    if (files.length >= 16 || files.reduce((size, file) => size + file.size, 0) > 16 * 1024 * 1024) {
+    if (files.length >= 16 || files.reduce((size, file) => size + file.size, 0) > 32 * 1024 * 1024) {
       throw new Error(messages.envelope_document_limit);
     }
     const reference = ({revisionId, pdfSha256}) => ({revisionId, pdfSha256});
@@ -1427,7 +1465,26 @@ function sender() {
     }
     people.unshift(...extras.filter(({kind}) => kind === "approver"));
     people.push(...extras.filter(({kind}) => kind !== "approver"));
-    const body = JSON.stringify({documents, recipients: people, ...reminders});
+    const selected = personalCertificates.checked && selectedPolicy.value ? JSON.parse(selectedPolicy.value) : null;
+    if (regulated.checked) {
+      if (personalCertificates.checked || people.some(person => !["signer","approver","witness"].includes(person.kind))) {
+        throw new Error("Use confirmed signer, approver or witness accounts for regulated records.");
+      }
+      const purposes = new Map([...purposeRows.querySelectorAll("select")].map(select => [select.name,select.value]));
+      for (const person of people) {
+        const confirmed = confirmedSigners.get(person.email.toLowerCase());
+        if (!confirmed) throw new Error("Confirm the workspace identity for " + person.email + " before sending.");
+        person.memberId = confirmed.id;
+        person.signatureMeaning = purposes.get(person.role) ?? (person.kind === "witness" ? "witness" : "approval");
+        person.auth = "link";
+        delete person.delegationAllowed;
+        delete person.accessCodeSha256;
+      }
+    }
+    const body = JSON.stringify({documents, recipients: people, ...reminders,
+      ...(regulated.checked ? {regulatedRecords:true} : {}),
+      ...(selected ? {certificatePolicy:selected.policy, certificateProvider:selected.provider} : {}),
+    });
     if (body !== draft.sentBody) {
       draft.sentBody = body;
       draft.sendIntent = crypto.randomUUID();
@@ -1855,6 +1912,7 @@ async function recipient() {
     element("signature-preview").hidden = approver() || wantsDrawing();
     element("certificate-signing").hidden = !view.certificateSha256;
     element("remote-certificate").hidden = !view.remoteCertificates?.length;
+    element("manual-certificate-signing").hidden = Boolean(view.certificatePolicy);
     if (view.remoteCertificates?.length && !element("remote-provider").options.length) {
       element("remote-provider").replaceChildren(...view.remoteCertificates.map(method => new Option(method.label, method.provider)));
     }
@@ -1870,7 +1928,8 @@ async function recipient() {
     element("initials-field").hidden = !needsInitials;
     element("initials").required = needsInitials;
     element("preview-initials").hidden = !needsInitials;
-    element("consent-text").textContent = view.consent;
+    element("consent-text").textContent = view.regulatedRecords
+      ? view.consent + " Signature meaning: " + view.signatureMeaning + "." : view.consent;
     fillDataFields();
   };
   const updatePreview = () => {
@@ -1968,21 +2027,33 @@ async function recipient() {
   let pendingDecision;
   function verifyView(method, decision = false) {
     const external = method === "external_code";
+    const authenticator = method === "authenticator";
+    element("regulated-login").hidden = true;
+    element("verify-form").hidden = false;
     element("verify-title").textContent = decision ? "Confirm your decision" : external ? "Enter your access code" : "Verify your email";
-    element("verify-instructions").textContent = external
+    element("verify-instructions").textContent = authenticator ? "Enter a fresh six-digit code from your authenticator app to confirm this decision." : external
       ? "Enter the code the sender shared with you privately."
       : decision ? "Enter the new code sent to your email to confirm this decision."
         : "The sender requires a verification code before you can open the agreement.";
     element("send-code").hidden = external || decision;
     const input = element("verification-code");
     input.inputMode = external ? "text" : "numeric";
-    input.pattern = external ? "(?:[A-Za-z0-9_]|-){32}" : "[0-9]{8}";
-    input.maxLength = external ? 32 : 8;
+    input.pattern = external ? "(?:[A-Za-z0-9_]|-){32}" : authenticator ? "[0-9]{6}" : "[0-9]{8}";
+    input.maxLength = external ? 32 : authenticator ? 6 : 8;
     showView("verify");
   }
   const failure = (error) => {
     if (sealing) showView(view?.status === "open" && !view.decision ? "review" : "outcome");
     sealing = false;
+    if (error.code === "regulated_signer_session_required") {
+      element("verify-title").textContent = "Sign into your workspace";
+      element("verify-instructions").textContent = messages.regulated_signer_session_required;
+      element("verify-form").hidden = true;
+      element("send-code").hidden = true;
+      element("regulated-login").hidden = false;
+      showView("verify");
+      return;
+    }
     if (error.code === "access_challenge_required") {
       accessProof = undefined;
       reviewed.clear();
@@ -2012,6 +2083,7 @@ async function recipient() {
     notice(error.message);
   };
   const follow = monitor(() => json(base), render, failure);
+  bind(element("regulated-resume"), "click", () => follow.start());
 
   async function remoteResult(authorization) {
     for (let attempt = 0; attempt < 300 && remoteAuthorization === authorization; attempt++) {
@@ -2129,11 +2201,13 @@ async function recipient() {
     element("verification-code").focus();
   });
   bind(element("verify-form"), "submit", async () => {
-    const proof = await json("/cloud/v1/invitation/challenge/verify", {
+    const regulated = pendingDecision?.authenticator;
+    const proof = await json(regulated ? "/cloud/v1/invitation/decision-authenticator"
+      : "/cloud/v1/invitation/challenge/verify", {
       method: "POST", body: JSON.stringify({code: element("verification-code").value.trim(),
         decisionSha256: pendingDecision?.sha256}),
     });
-    accessProof = proof.accessToken;
+    if (!regulated) accessProof = proof.accessToken;
     element("verification-code").value = "";
     if (pendingDecision) {
       const pending = pendingDecision;
@@ -2163,8 +2237,8 @@ async function recipient() {
       priorAcceptanceId: view.priorAcceptance?.receiptId ?? null,
       consentVersion: accept ? view.consentVersion : null,
       consent: accept && element("consent").checked,
-      signatureMeaning: view.verifyDecision
-        ? (!accept ? "decline" : approver() ? "approval" : witness() ? "witness" : "signature")
+      signatureMeaning: view.verifyDecision || view.regulatedRecords
+        ? (!accept ? "decline" : view.signatureMeaning ?? (approver() ? "approval" : witness() ? "witness" : "signature"))
         : undefined,
       reason,
       certificateSignature,
@@ -2181,6 +2255,12 @@ async function recipient() {
       await json(base, {method: "POST", body});
       embeddedEvent(accept ? "signed" : "declined");
     } catch (error) {
+      if (error.code === "regulated_authenticator_required") {
+        sealing = false;
+        pendingDecision = {sha256:error.details.decisionSha256, body, accept, authenticator:true};
+        verifyView("authenticator", true);
+        return;
+      }
       if (error.code === "decision_challenge_required") {
         const sha256 = error.details.decisionSha256;
         try {

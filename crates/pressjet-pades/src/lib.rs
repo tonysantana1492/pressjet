@@ -1,6 +1,7 @@
 //! Pressjet's PDF signature engine.
 
 pub mod algorithm;
+pub mod assurance;
 pub mod chain;
 mod clock;
 pub mod cms;

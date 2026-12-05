@@ -76,7 +76,7 @@
 <form id="upload-primary" class="card" hidden>
 <div class="form-fields">
 <label>PDF to sign <input id="primary-pdf" type="file" accept="application/pdf,.pdf" required></label>
-<label>Number of signers <input id="signer-count" type="number" min="1" max="32" step="1" value="1" required></label>
+<label>Number of signers <input id="signer-count" type="number" min="1" max="128" step="1" value="1" required></label>
 </div>
 <div class="actions"><button class="push">Continue with PDF</button></div>
 </form>
@@ -102,6 +102,10 @@
 </details>
 <form id="recipients-form" class="panel">
 <div id="recipients" class="recipients"></div>
+<section id="regulated-options" class="card form-fields" hidden>
+<label class="check"><input type="checkbox" id="regulated-records"> Require confirmed workspace accounts and preserve the signed record</label>
+<div id="regulated-purposes" hidden></div>
+</section>
 <details id="named-recipients">
 <summary>Names for signers who share an email address</summary>
 <p>Give each signer a different name and stage, and require email verification. This still verifies access to the shared inbox.</p>
@@ -116,6 +120,10 @@
 <summary>Individual certificates</summary>
 <label class="check"><input type="checkbox" id="personal-certificates"> Require each signer to use their certificate</label>
 <div id="certificate-pins" hidden></div>
+<datalist id="approved-certificate-pins"></datalist>
+<label id="certificate-policy-row" hidden>Approved signing provider
+<select id="certificate-policy"><option value="">Use the assigned certificate</option></select>
+</label>
 </details>
 <details class="more" id="cloud-options">
 <summary>Add recipients or attachments</summary>

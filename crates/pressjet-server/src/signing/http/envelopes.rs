@@ -157,7 +157,7 @@ pub async fn status(
                 e.review_sha, p.participant_kind, p.invitation_nonce,
                 CASE WHEN reminder.status = 'queued' AND reminder.attempt = 0 THEN 'scheduled' ELSE reminder.status END,
                 COALESCE(a.published_at + interval '7 days' > clock_timestamp(), false), e.sent_by_member_id,
-                e.require_verified_decisions OR p.recipient_auth='external_code'
+                signing_cloud_invitation_version(e.regulated_records,e.certificate_policy,e.require_verified_decisions,p.recipient_auth)
          FROM signing_envelopes e JOIN signing_participants p ON p.envelope_id = e.id
          JOIN signing_participant_turns turn ON turn.id = p.id
          LEFT JOIN signing_artifacts a ON a.envelope_id = e.id
@@ -289,7 +289,7 @@ pub async fn view(
         "SELECT e.status, e.revision_id, r.pdf_sha, r.fields, r.pages, p.signing_role, p.decision, turn.prior_decision
                 , e.id, e.review_sha, p.participant_kind, p.delegation_allowed, p.certificate_sha,
                   settings.brand_name, settings.accent, p.expected_name, settings.logo_sha, e.project,
-                  e.artifacts_purged_at IS NOT NULL, e.require_verified_decisions
+                  e.artifacts_purged_at IS NOT NULL, e.require_verified_decisions, p.regulated_meaning, e.certificate_policy, e.certificate_provider
          FROM signing_participants p JOIN signing_envelopes e ON e.id = p.envelope_id
          JOIN signing_revisions r ON r.id = e.revision_id AND r.project = e.project
          JOIN signing_participant_turns turn ON turn.id = p.id
@@ -335,6 +335,13 @@ pub async fn view(
         response["revisionId"] = json!(id);
         response["pdfSha256"] = json!(review);
         response["kind"] = json!(kind);
+        if let Some(purpose) = row.get::<_, Option<&str>>(20) {
+            response["regulatedRecords"] = json!(true);
+            response["signatureMeaning"] = json!(purpose);
+        }
+        if let Some(policy) = row.get::<_, Option<&str>>(21) {
+            response["certificatePolicy"] = json!(policy);
+        }
         if row.get::<_, bool>(19) && matches!(kind, "signer" | "approver" | "witness") {
             response["verifyDecision"] = json!(true);
         }
@@ -355,7 +362,8 @@ pub async fn view(
         }
         if let Some(certificate) = row.get::<_, Option<&str>>(12) {
             response["certificateSha256"] = json!(certificate);
-            let methods = super::csc_authorization::methods(&app, row.get(17), certificate);
+            let methods =
+                super::csc_authorization::methods(&app, row.get(17), certificate, row.get(22));
             if !methods.is_empty() {
                 response["remoteCertificates"] = json!(methods);
             }
@@ -467,6 +475,9 @@ pub async fn decide(
         .get("x-pressjet-access")
         .and_then(|value| value.to_str().ok())
         .map(str::to_owned);
+    let panel_session = super::sessions::session_token(&app, request.headers())
+        .ok()
+        .map(|token| digest(token.as_bytes()));
     let (body, mut value): (_, Value) = read_body(&app, request).await?;
     let members = value.as_object_mut().ok_or_else(|| Failure::bad("invalid_json"))?;
     let reason = members.remove("reason");
@@ -512,7 +523,7 @@ pub async fn decide(
     let tx = connection.transaction().await?;
     let envelope = tx
         .query_opt(
-            "SELECT e.id, e.status, r.id, r.pdf_sha, r.fields, e.review_sha, e.project, e.require_verified_decisions
+            "SELECT e.id, e.status, r.id, r.pdf_sha, r.fields, e.review_sha, e.project, e.require_verified_decisions, e.regulated_records
          FROM signing_envelopes e JOIN signing_participants p ON p.envelope_id = e.id
          JOIN signing_revisions r ON r.id = e.revision_id AND r.project = e.project
          WHERE p.token_sha = $1 AND ($2::text IS NULL OR e.signer_origin = $2)
@@ -532,7 +543,7 @@ pub async fn decide(
                     CASE WHEN turn.unblocked THEN turn.prior_decision END, p.participant_kind, p.recipient_auth,
                     CASE WHEN c.verified_at + interval '20 minutes' > clock_timestamp() THEN c.nonce END,
                     p.certificate_sha, p.expected_name,
-                    CASE WHEN c.verified_at + interval '5 minutes' > clock_timestamp() THEN c.decision_sha END
+                    CASE WHEN c.verified_at + interval '5 minutes' > clock_timestamp() THEN c.decision_sha END, p.regulated_meaning, p.regulated_member_id
              FROM signing_participants p
              JOIN signing_participant_turns turn ON turn.id = p.id
              LEFT JOIN signing_otp_challenges c ON c.participant_id = p.id
@@ -577,23 +588,36 @@ pub async fn decide(
     let name = input.name.as_deref();
     let initials = input.initials.as_deref();
     let accept = input.action == Action::Accept;
-    let expected_meaning = match (accept, kind) {
-        (false, _) => "decline",
-        (true, "approver") => "approval",
-        (true, "witness") => "witness",
-        (true, _) => "signature",
+    let regulated: bool = envelope.get(8);
+    let expected_meaning = match (accept, kind, participant.get::<_, Option<&str>>(13)) {
+        (false, _, _) => "decline",
+        (_, _, Some(purpose)) => purpose,
+        (true, "approver", _) => "approval",
+        (true, "witness", _) => "witness",
+        (true, _, _) => "signature",
     };
-    let verified_decision: bool = envelope.get(7);
+    let verified_decision = regulated || envelope.get::<_, bool>(7);
     if verified_decision && meaning.as_deref() != Some(expected_meaning) {
         return Err(Failure::bad("invalid_signature_meaning"));
     }
-    if verified_decision && participant.get::<_, Option<&str>>(12) != Some(&body_sha) {
+    if regulated {
+        let session = panel_session.as_deref().ok_or_else(|| {
+            Failure::new(StatusCode::FORBIDDEN, "regulated_signer_session_required")
+        })?;
+        if !super::regulated::proof(&tx, envelope.get(6), participant.get(0), session, &body_sha)
+            .await?
+        {
+            return Err(Failure(
+                StatusCode::FORBIDDEN,
+                "regulated_authenticator_required",
+                json!({"decisionSha256":body_sha}),
+            ));
+        }
+    } else if verified_decision && participant.get::<_, Option<&str>>(12) != Some(&body_sha) {
         return Err(Failure(
             StatusCode::FORBIDDEN,
             "decision_challenge_required",
-            json!({
-                "method":access_method, "decisionSha256":body_sha,
-            }),
+            json!({"method":access_method, "decisionSha256":body_sha}),
         ));
     }
     if accept
@@ -712,6 +736,16 @@ pub async fn decide(
         "consent": accept.then_some(consent),
         "priorAcceptanceId": prior, "acceptedAt": accepted_at,
     });
+    if regulated {
+        receipt["accessMethod"] = json!("invitation-link+confirmed-account+authenticator");
+        receipt["confirmedMemberId"] = json!(participant.get::<_, Option<&str>>(14));
+        receipt["regulatedRecords"] = json!(true);
+        tx.execute(
+            "DELETE FROM signing_cloud_regulated_proofs WHERE participant_id=$1",
+            &[&existing],
+        )
+        .await?;
+    }
     if verified_decision {
         receipt["signatureMeaning"] = json!(expected_meaning);
         receipt["verifiedDecisionSha256"] = json!(body_sha);

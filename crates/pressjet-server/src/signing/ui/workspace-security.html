@@ -35,6 +35,16 @@
 <button type="submit">Save policy</button>
 <p><a href="/workspace/privacy">Recipient privacy and retention holds</a></p>
 </form>
+<section id="regulated-admin" class="card" hidden>
+<h2>Confirmed signing identities</h2>
+<form id="regulated-confirm" class="form-fields">
+<label>Workspace member <select name="member" required></select></label>
+<label>Confirmed email <input type="email" name="email" required maxlength="254"></label>
+<label class="check"><input type="checkbox" required> I confirmed this member’s identity through our organization’s procedure.</label>
+<button type="submit">Confirm identity</button>
+</form>
+<ul id="regulated-accounts"></ul>
+</section>
 <button id="security-sign-out" type="button">Sign out</button>
 </main>
 </body>

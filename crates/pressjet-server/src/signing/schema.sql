@@ -760,3 +760,124 @@ SELECT g.* FROM signing_panel_scoped_grants g
 LEFT JOIN signing_cloud_authenticators a ON a.project=g.project AND a.member_id=g.member_id
 LEFT JOIN signing_cloud_security_policies p ON p.project=g.project AND g.member_id IS NOT NULL
 WHERE g.kind='ticket' OR NOT (COALESCE(a.enrolled,false) OR COALESCE(p.require_mfa,false));
+
+DO $signing_cloud_routing_capacity$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint
+        WHERE conrelid = 'signing_participants'::regclass AND conname = 'signing_participants_stage_range') THEN
+        ALTER TABLE signing_participants DROP CONSTRAINT IF EXISTS signing_participants_routing_stage_check;
+        ALTER TABLE signing_participants ADD CONSTRAINT signing_participants_stage_range
+            CHECK (routing_stage BETWEEN 1 AND 128);
+    END IF;
+END
+$signing_cloud_routing_capacity$;
+CREATE INDEX IF NOT EXISTS signing_participants_routing
+    ON signing_participants (envelope_id, routing_stage, position);
+
+-- Each workspace has its own sequence and lock. Entries contain identifiers and
+-- outcomes, leaving mutable recipient PII in the separate operational records.
+CREATE TABLE IF NOT EXISTS signing_cloud_audit_heads (
+    project text PRIMARY KEY,
+    position bigint NOT NULL DEFAULT 0,
+    head_sha text NOT NULL DEFAULT repeat('0',64)
+);
+CREATE TABLE IF NOT EXISTS signing_cloud_audit_entries (
+    project text NOT NULL REFERENCES signing_cloud_audit_heads (project),
+    position bigint NOT NULL,
+    previous_sha text NOT NULL,
+    entry_sha text NOT NULL,
+    canonical_entry text NOT NULL,
+    PRIMARY KEY (project,position)
+);
+CREATE OR REPLACE FUNCTION signing_cloud_append_audit(
+    workspace text, category text, event_kind text, principal text, subject text, context jsonb
+) RETURNS void LANGUAGE plpgsql AS $audit$
+DECLARE
+    next_position bigint;
+    previous text;
+    entry text;
+    current_sha text;
+BEGIN
+    INSERT INTO signing_cloud_audit_heads(project) VALUES(workspace) ON CONFLICT DO NOTHING;
+    SELECT position + 1, head_sha INTO STRICT next_position, previous
+        FROM signing_cloud_audit_heads WHERE project=workspace FOR UPDATE;
+    entry := jsonb_build_object(
+        'format','pressjet-cloud-audit-v1','project',workspace,'position',next_position,
+        'category',category,'event',event_kind,'actor',principal,'target',subject,'context',context,
+        'occurredAt',to_char(clock_timestamp() AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"')
+    )::text;
+    current_sha := encode(sha256(decode(previous,'hex') || convert_to(entry,'UTF8')),'hex');
+    INSERT INTO signing_cloud_audit_entries VALUES (workspace,next_position,previous,current_sha,entry);
+    UPDATE signing_cloud_audit_heads SET position=next_position,head_sha=current_sha WHERE project=workspace;
+END
+$audit$;
+
+CREATE OR REPLACE FUNCTION signing_cloud_audit_event() RETURNS trigger LANGUAGE plpgsql AS $audit$
+DECLARE
+    workspace text;
+BEGIN
+    CASE TG_TABLE_NAME
+    WHEN 'signing_cloud_security_events' THEN
+        PERFORM signing_cloud_append_audit(NEW.project,'security',NEW.kind,NEW.actor,NEW.target,NULL);
+    WHEN 'signing_cloud_member_events' THEN
+        PERFORM signing_cloud_append_audit(NEW.workspace_id,'membership',NEW.kind,NEW.actor,NEW.member_id,
+            jsonb_build_object('role',NEW.role,'active',NEW.active,'identityChanged',NEW.oidc_changed));
+    WHEN 'signing_cloud_events' THEN
+        SELECT project INTO STRICT workspace FROM signing_envelopes WHERE id=NEW.envelope_id;
+        PERFORM signing_cloud_append_audit(workspace,'envelope',NEW.kind,NULL,NEW.envelope_id,
+            jsonb_strip_nulls(jsonb_build_object(
+                'participantId',NEW.data->'participantId','receiptId',NEW.data->'receiptId',
+                'signatureMeaning',NEW.data->'signatureMeaning','evidenceSha256',NEW.data->'evidenceSha256'
+            )));
+    WHEN 'signing_panel_tokens' THEN
+        IF NEW.kind='session' THEN
+            PERFORM signing_cloud_append_audit(NEW.project,'session','opened',
+                CASE WHEN NEW.member_id IS NOT NULL THEN 'member:'||NEW.member_id END,NULL,
+                jsonb_build_object('oidc',NEW.oidc_binding IS NOT NULL,'email',NEW.email_access));
+        END IF;
+    END CASE;
+    RETURN NEW;
+END
+$audit$;
+
+CREATE OR REPLACE TRIGGER signing_audit_security AFTER INSERT ON signing_cloud_security_events
+    FOR EACH ROW EXECUTE FUNCTION signing_cloud_audit_event();
+CREATE OR REPLACE TRIGGER signing_audit_members AFTER INSERT ON signing_cloud_member_events
+    FOR EACH ROW EXECUTE FUNCTION signing_cloud_audit_event();
+CREATE OR REPLACE TRIGGER signing_audit_envelopes AFTER INSERT ON signing_cloud_events
+    FOR EACH ROW EXECUTE FUNCTION signing_cloud_audit_event();
+CREATE OR REPLACE TRIGGER signing_audit_session AFTER INSERT ON signing_panel_tokens
+    FOR EACH ROW EXECUTE FUNCTION signing_cloud_audit_event();
+
+ALTER TABLE signing_envelopes ADD COLUMN IF NOT EXISTS regulated_records boolean NOT NULL DEFAULT false;
+ALTER TABLE signing_envelopes ADD COLUMN IF NOT EXISTS certificate_policy text;
+ALTER TABLE signing_envelopes ADD COLUMN IF NOT EXISTS certificate_provider text;
+ALTER TABLE signing_participants ADD COLUMN IF NOT EXISTS regulated_member_id text;
+ALTER TABLE signing_participants ADD COLUMN IF NOT EXISTS regulated_access_version bigint;
+ALTER TABLE signing_participants ADD COLUMN IF NOT EXISTS regulated_meaning text;
+
+CREATE OR REPLACE FUNCTION signing_cloud_invitation_version(
+    regulated boolean, credential_policy text, verified boolean, method text
+) RETURNS integer LANGUAGE sql IMMUTABLE AS $fn$
+    SELECT CASE WHEN regulated OR credential_policy IS NOT NULL THEN 3
+                WHEN verified OR method='external_code' THEN 2 ELSE 1 END
+$fn$;
+
+CREATE TABLE IF NOT EXISTS signing_cloud_regulated_signers (
+    project text NOT NULL,
+    member_id text NOT NULL,
+    access_version bigint NOT NULL,
+    email text NOT NULL,
+    confirmed_by text NOT NULL,
+    confirmed_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    PRIMARY KEY (project,member_id),
+    UNIQUE (project,email),
+    FOREIGN KEY (project,member_id) REFERENCES signing_cloud_members (workspace_id,id)
+);
+
+CREATE TABLE IF NOT EXISTS signing_cloud_regulated_proofs (
+    participant_id text PRIMARY KEY REFERENCES signing_participants (id),
+    session_sha text NOT NULL,
+    decision_sha text NOT NULL,
+    verified_at timestamptz NOT NULL DEFAULT clock_timestamp()
+);

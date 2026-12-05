@@ -406,6 +406,8 @@ jobs:
           python3 scripts/check-cloud-agreement-tools.py --binary ./pressjet
           python3 scripts/check-cloud-self-service.py --binary ./pressjet
           python3 scripts/check-cloud-governance.py --binary ./pressjet
+          python3 scripts/check-cloud-enterprise.py --binary ./pressjet
+          python3 scripts/check-cloud-assurance.py --binary ./pressjet
           python3 scripts/check-cloud-fields.py --binary ./pressjet
           python3 scripts/check-cloud-unicode.py --binary ./pressjet --cjk-font /usr/share/fonts/truetype/droid/DroidSansFallbackFull.ttf
           python3 scripts/check-cloud-webhooks.py --binary ./pressjet

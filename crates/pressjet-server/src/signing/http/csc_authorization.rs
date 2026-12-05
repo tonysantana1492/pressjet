@@ -15,9 +15,14 @@ fn redirect(app: &App, provider: &str) -> String {
     format!("{}/cloud/csc/callback/{provider}", app.panel_origin)
 }
 
-pub(super) fn methods(app: &App, workspace: &str, fingerprint: &str) -> Vec<Value> {
+pub(super) fn methods(
+    app: &App,
+    workspace: &str,
+    fingerprint: &str,
+    selected: Option<&str>,
+) -> Vec<Value> {
     app.certificate_providers.csc.iter().filter_map(|(id, provider)| {
-        if !provider.workspaces.iter().any(|allowed| allowed == workspace) {
+        if selected.is_some_and(|selected|selected!=id) || !provider.workspaces.iter().any(|allowed| allowed == workspace) {
             return None;
         }
         let oauth = provider.oauth.as_ref()?;
@@ -46,7 +51,7 @@ pub(super) async fn start(
     let connection = app.db.get().await?;
     let row = connection
         .query_opt(
-            "SELECT e.project,p.certificate_sha,s.signing_digest
+            "SELECT e.project,p.certificate_sha,s.signing_digest,e.certificate_policy,e.certificate_provider
          FROM signing_personal_signatures s
          JOIN signing_participants p ON p.id = s.participant_id
          JOIN signing_envelopes e ON e.id = p.envelope_id
@@ -60,6 +65,15 @@ pub(super) async fn start(
         .ok_or_else(Failure::missing)?;
     if !provider.workspaces.iter().any(|allowed| allowed == row.get::<_, &str>(0)) {
         return Err(Failure::missing());
+    }
+    if let Some(policy) = row.get::<_, Option<&str>>(3) {
+        if row.get::<_, Option<&str>>(4) != Some(input.provider.as_str()) {
+            return Err(Failure::bad("certificate_provider_not_approved"));
+        }
+        let verified = super::assurance::provider(&app, row.get(0), &input.provider, policy)?;
+        if verified.verified_credential(row.get(1), policy == "qualified").is_none() {
+            return Err(Failure::bad("certificate_assurance_not_verified"));
+        }
     }
     let fingerprint: &str = row.get(1);
     let credential = oauth.credential(fingerprint).ok_or_else(Failure::missing)?;
@@ -84,7 +98,8 @@ pub(super) async fn start(
          ON CONFLICT (request_id,provider) DO UPDATE SET
            id=EXCLUDED.id, invitation_sha=EXCLUDED.invitation_sha, state_sha=EXCLUDED.state_sha,
            verifier=EXCLUDED.verifier, binding=EXCLUDED.binding, status='waiting', expires_at=EXCLUDED.expires_at
-         WHERE signing_cloud_csc_authorizations.status IN ('waiting','denied')",
+         WHERE signing_cloud_csc_authorizations.status IN ('waiting','denied')
+            OR signing_cloud_csc_authorizations.expires_at <= clock_timestamp()",
             &[
                 &id,
                 &input.request_id,

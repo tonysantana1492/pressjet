@@ -81,7 +81,7 @@ pub(super) fn principal(actor: &Actor<'_>) -> String {
     }
 }
 
-fn factor_secret(root: &[u8], salt: &str) -> zeroize::Zeroizing<[u8; 20]> {
+pub(super) fn factor_secret(root: &[u8], salt: &str) -> zeroize::Zeroizing<[u8; 20]> {
     let mut mac = Hmac::<Sha256>::new_from_slice(root).expect("valid HMAC key");
     mac.update(b"pressjet-cloud-authenticator-v1\0");
     mac.update(salt.as_bytes());
@@ -104,7 +104,7 @@ fn base32(bytes: &[u8; 20]) -> String {
         .collect()
 }
 
-fn totp(secret: &[u8], step: i64) -> String {
+pub(super) fn totp(secret: &[u8], step: i64) -> String {
     let mut mac = Hmac::<Sha1>::new_from_slice(secret).expect("valid HMAC key");
     mac.update(&step.to_be_bytes());
     let bytes = mac.finalize().into_bytes();

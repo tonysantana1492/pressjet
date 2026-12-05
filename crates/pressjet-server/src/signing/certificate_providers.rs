@@ -30,6 +30,10 @@ pub(super) struct Csc {
     sign_hash_url: String,
     pub workspaces: Vec<String>,
     pub oauth: Option<CscOAuth>,
+    #[serde(rename = "assuranceAnchorsFile")]
+    assurance_anchors_file: Option<String>,
+    #[serde(skip)]
+    assurance_trust: Option<pressjet_pades::TrustStore>,
 }
 
 #[derive(Clone, Deserialize)]
@@ -185,6 +189,23 @@ pub(super) fn read(panel_origin: &str) -> Result<Providers, String> {
         }
         providers.csc =
             serde_json::from_slice(&bytes).map_err(|_| format!("Invalid {CSC_FILE}"))?;
+        for provider in providers.csc.values_mut() {
+            if let Some(path) = &provider.assurance_anchors_file {
+                let mut pem = Vec::new();
+                std::fs::File::open(path)
+                    .and_then(|file| file.take(262145).read_to_end(&mut pem))
+                    .map_err(|_| {
+                        format!("Cannot read the approved signing anchors in {CSC_FILE}")
+                    })?;
+                if pem.len() > 262144 || provider.oauth.is_none() {
+                    return Err(format!("Invalid assurance settings in {CSC_FILE}"));
+                }
+                provider.assurance_trust = Some(
+                    pressjet_pades::TrustStore::from_bytes(&pem)
+                        .map_err(|_| format!("Invalid approved signing anchors in {CSC_FILE}"))?,
+                );
+            }
+        }
         if providers.csc.iter().any(|(id, provider)| {
             id.is_empty()
                 || id.len() > 64
@@ -223,6 +244,38 @@ struct SignatureResult {
 }
 
 impl Csc {
+    pub fn approved_pins(&self, qualified: bool) -> Vec<&str> {
+        self.oauth
+            .iter()
+            .flat_map(|oauth| oauth.credentials.keys())
+            .filter(|pin| self.verified_credential(pin, qualified).is_some())
+            .map(String::as_str)
+            .collect()
+    }
+
+    pub fn assurance_enabled(&self) -> bool {
+        self.assurance_trust.as_ref().is_some_and(|trust| !trust.is_empty())
+    }
+
+    pub fn verified_credential(
+        &self,
+        fingerprint: &str,
+        qualified: bool,
+    ) -> Option<&CscCredential> {
+        let trust = self.assurance_trust.as_ref()?;
+        let enrollment = self.oauth.as_ref()?.credential(fingerprint)?;
+        let leaf = STANDARD.decode(&enrollment.certificate).ok()?;
+        let chain = enrollment
+            .chain
+            .iter()
+            .map(|item| STANDARD.decode(item))
+            .collect::<Result<Vec<_>, _>>()
+            .ok()?;
+        pressjet_pades::assurance::verify_signing_credential(&leaf, &chain, trust, qualified)
+            .ok()?;
+        Some(enrollment)
+    }
+
     pub fn binding(&self, fingerprint: &str) -> Option<String> {
         let oauth = self.oauth.as_ref()?;
         let credential = oauth.credential(fingerprint)?;

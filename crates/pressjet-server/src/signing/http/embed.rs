@@ -56,7 +56,7 @@ pub(super) async fn issue(
          FROM signing_participants p JOIN signing_envelopes e ON e.id = p.envelope_id
          JOIN signing_participant_turns turn ON turn.id = p.id
          WHERE e.id = $4 AND e.project = $5 AND p.signing_role = $6 AND e.review_sha IS NOT NULL
-           AND p.decision IS NULL AND turn.unblocked AND p.participant_kind IN ('signer','witness','approver')
+           AND NOT e.regulated_records AND p.decision IS NULL AND turn.unblocked AND p.participant_kind IN ('signer','witness','approver')
            AND e.status = 'open' AND e.expires_at > clock_timestamp()
          RETURNING GREATEST(0, floor(extract(epoch FROM expires_at - statement_timestamp())))::integer",
         &[&id, &digest(token.as_bytes()), &input.origin, &envelope, &actor.workspace.project,
@@ -143,7 +143,7 @@ async fn invitation(app: &App, token: &str, headers: &HeaderMap) -> Result<Heade
     let row = app.db.get().await?.query_opt(
         "SELECT p.id,p.invitation_nonce,p.token_sha,e.project,s.origin,
                 COALESCE(s.origin = ANY(config.embed_origins),false),
-                e.require_verified_decisions OR p.recipient_auth='external_code' AS protected
+                signing_cloud_invitation_version(e.regulated_records,e.certificate_policy,e.require_verified_decisions,p.recipient_auth) AS invitation_version
          FROM signing_cloud_embed_sessions s
          JOIN signing_participants p ON p.id = s.participant_id
          JOIN signing_envelopes e ON e.id = p.envelope_id
@@ -154,7 +154,12 @@ async fn invitation(app: &App, token: &str, headers: &HeaderMap) -> Result<Heade
     if !row.get::<_, bool>(5) && !managed_origin(app, row.get(3), row.get(4)) {
         return Err(Failure::missing());
     }
-    let raw = assigned_invitation(&app.link_secret, row.get(0), row.get(1), row.get("protected"));
+    let raw = assigned_invitation(
+        &app.link_secret,
+        row.get(0),
+        row.get(1),
+        row.get("invitation_version"),
+    );
     if digest(raw.as_bytes()) != row.get::<_, &str>(2) {
         return Err(Failure::missing());
     }

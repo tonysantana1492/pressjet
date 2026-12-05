@@ -72,7 +72,8 @@ pub(super) async fn prepare(
         .query_opt(
             "SELECT e.id,e.project,e.review_sha,p.id,p.certificate_sha,p.signing_role,turn.stage,
                 p.recipient_auth,
-                CASE WHEN c.verified_at + interval '20 minutes' > clock_timestamp() THEN c.nonce END
+                CASE WHEN c.verified_at + interval '20 minutes' > clock_timestamp() THEN c.nonce END,
+                e.certificate_policy,e.certificate_provider
          FROM signing_participants p JOIN signing_envelopes e ON e.id = p.envelope_id
          JOIN signing_participant_turns turn ON turn.id = p.id
          LEFT JOIN signing_otp_challenges c ON c.participant_id = p.id
@@ -93,6 +94,15 @@ pub(super) async fn prepare(
     }
     if digest(&certificate) != pin || input.review_sha256 != row.get::<_, &str>(2) {
         return Err(Failure::conflict("certificate_or_review_mismatch"));
+    }
+    if let Some(policy) = row.get::<_, Option<&str>>(9) {
+        let provider = super::assurance::provider(&app, row.get(1), row.get(10), policy)?;
+        let credential = provider
+            .verified_credential(pin, policy == "qualified")
+            .ok_or_else(|| Failure::bad("certificate_assurance_not_verified"))?;
+        if chain != json!(credential.chain) {
+            return Err(Failure::conflict("certificate_or_review_mismatch"));
+        }
     }
     if let Some(prior) = tx.query_opt(
         "SELECT request_id, signing_digest, signer_name, chain FROM signing_personal_signatures WHERE participant_id = $1",
@@ -186,13 +196,40 @@ pub(super) async fn complete(
     }
     let row = tx
         .query_opt(
-            "SELECT certificate, chain, prepared_pdf, checkpoint, signing_digest
-         FROM signing_personal_signatures WHERE participant_id = $1 AND request_id = $2
-           AND signer_name = $3 AND signed_pdf IS NULL",
+            "SELECT s.certificate,s.chain,s.prepared_pdf,s.checkpoint,s.signing_digest,
+                e.certificate_policy,e.certificate_provider,p.certificate_sha
+         FROM signing_personal_signatures s
+         JOIN signing_participants p ON p.id=s.participant_id
+         JOIN signing_envelopes e ON e.id=p.envelope_id
+         WHERE s.participant_id=$1 AND s.request_id=$2 AND s.signer_name=$3 AND s.signed_pdf IS NULL",
             &[&participant, &input.request_id, &name],
         )
         .await?
         .ok_or_else(|| Failure::conflict("certificate_request_missing"))?;
+    let mut authorization = None;
+    if let Some(policy) = row.get::<_, Option<&str>>(5) {
+        let id: &str = row.get(6);
+        let pin: &str = row.get(7);
+        let provider = super::assurance::provider(app, project, id, policy)?;
+        let verified = provider
+            .verified_credential(pin, policy == "qualified")
+            .ok_or_else(|| Failure::bad("certificate_assurance_not_verified"))?;
+        if row.get::<_, Value>(1) != json!(verified.chain) {
+            return Err(Failure::conflict("certificate_configuration_changed"));
+        }
+        let binding = provider.binding(pin).ok_or_else(Failure::missing)?;
+        let found = tx
+            .query_opt(
+                "SELECT a.id FROM signing_cloud_csc_authorizations a
+             JOIN signing_participants p ON p.id=$1 AND p.token_sha=a.invitation_sha
+             WHERE a.request_id=$2 AND a.provider=$3 AND a.binding=$4 AND a.signature=$5
+               AND a.status='ready' AND a.expires_at>clock_timestamp()",
+                &[&participant, &input.request_id, &id, &binding, &input.signature],
+            )
+            .await?
+            .ok_or_else(|| Failure::conflict("approved_certificate_authorization_required"))?;
+        authorization = Some(json!({"id":found.get::<_,&str>(0),"provider":id,"policy":policy}));
+    }
     let certificate: &[u8] = row.get(0);
     let input = json!({
         "prepared_personal_pdf": STANDARD.encode(row.get::<_, &[u8]>(2)),
@@ -206,8 +243,23 @@ pub(super) async fn complete(
          WHERE participant_id = $1",
         &[&participant, &&pdf[..], &sha],
     ).await?;
-    Ok(json!({"sha256": digest(certificate), "signedPdfSha256": sha,
-              "digest": row.get::<_, &str>(4), "algorithm": "rsa-pkcs1-sha256"}))
+    // The latest revision is an exact incremental extension of its predecessor.
+    // Keep receipt hashes for every stage, while storing only the latest full PDF.
+    tx.execute(
+        "UPDATE signing_personal_signatures s SET signed_pdf=NULL
+         FROM signing_participants earlier, signing_participants current_signer
+         WHERE current_signer.id=$1 AND earlier.envelope_id=current_signer.envelope_id
+           AND earlier.routing_stage<current_signer.routing_stage AND s.participant_id=earlier.id
+           AND s.signed_pdf IS NOT NULL",
+        &[&participant],
+    )
+    .await?;
+    let mut receipt = json!({"sha256": digest(certificate), "signedPdfSha256": sha,
+              "digest": row.get::<_, &str>(4), "algorithm": "rsa-pkcs1-sha256"});
+    if let Some(proof) = authorization {
+        receipt["providerAuthorization"] = proof;
+    }
+    Ok(receipt)
 }
 
 #[derive(Deserialize)]

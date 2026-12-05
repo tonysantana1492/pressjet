@@ -557,8 +557,13 @@ fn completion_certificate(
             Some("witness") => "Witnessed",
             _ => "Signed",
         };
+        let label = if person["regulatedRecords"] == true {
+            format!("{action} ({})", field("signatureMeaning"))
+        } else {
+            action.to_owned()
+        };
         let mut entry =
-            line(format!("{}  ·  {}  ·  stage {}", field("name"), action, person["signingStage"]));
+            line(format!("{}  ·  {}  ·  stage {}", field("name"), label, person["signingStage"]));
         if !valid_signing_name(field("name")) {
             entry[1]["style"]["fontFamily"] =
                 json!(cloud_text::font(field("name")).ok_or("Unsupported participant name")?);

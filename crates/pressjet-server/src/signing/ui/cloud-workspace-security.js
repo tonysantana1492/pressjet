@@ -2,6 +2,9 @@
 
 const path = "/cloud/v1/security/authenticator";
 const messages = {
+  active_signer_authenticator_required: "This member needs an active account with an authenticator.",
+  independent_identity_confirmation_required: "Ask a different administrator to confirm your identity.",
+  regulated_email_already_confirmed: "That email is already bound to another member.",
   recent_authenticator_required: "Verify your authenticator again before changing the workspace policy.",
   invalid_authenticator_code: "Enter a new authenticator code or an unused recovery code.",
   authenticator_unavailable: "Wait five minutes before trying again. If setup expired, start it again.",
@@ -13,11 +16,59 @@ const add = document.getElementById("add-authenticator");
 const verify = document.getElementById("authenticator-verify");
 const proceed = document.getElementById("continue-workspace");
 const policy = document.getElementById("workspace-security-policy");
-function showPolicy(account) {
+const regulatedAdmin = document.getElementById("regulated-admin");
+const regulatedForm = document.getElementById("regulated-confirm");
+const identities = "/cloud/v1/security/regulated-signers";
+
+async function refreshIdentities() {
+  const {signers} = await api(identities);
+  const list = document.getElementById("regulated-accounts");
+  list.replaceChildren(...signers.map(signer => {
+    const row = document.createElement("li");
+    row.textContent = signer.name + " · " + signer.email + " ";
+    const revoke = document.createElement("button");
+    revoke.type = "button";
+    revoke.textContent = "Withdraw confirmation";
+    revoke.addEventListener("click", () => action(revoke, async () => {
+      await api(identities + "/" + encodeURIComponent(signer.id), "DELETE");
+      await refreshIdentities();
+    }));
+    row.append(revoke);
+    return row;
+  }));
+}
+
+regulatedForm.addEventListener("submit", event => {
+  event.preventDefault();
+  action(regulatedForm.querySelector("button"), async () => {
+    await api(identities, "PUT", {
+      memberId: regulatedForm.elements.member.value, email: regulatedForm.elements.email.value.trim(),
+    });
+    regulatedForm.reset();
+    await refreshIdentities();
+    status.textContent = "Signing identity confirmed.";
+  });
+});
+
+async function showPolicy(account) {
   if (account.workspaceDecisionVerification === null) return;
   policy.hidden = false;
   policy.elements.requireMfa.checked = account.required;
   policy.elements.requireVerifiedDecisions.checked = account.workspaceDecisionVerification;
+  if (regulatedAdmin.hidden) {
+    const members = [];
+    let cursor;
+    do {
+      const suffix = cursor ? "?after=" + encodeURIComponent(cursor) : "";
+      const page = await api("/cloud/v1/team/members" + suffix);
+      members.push(...page.members.filter(member => member.active));
+      cursor = page.after;
+    } while (cursor && members.length < 1000);
+    regulatedForm.elements.member.replaceChildren(new Option("Select a member", ""),
+      ...members.map(member => new Option(member.displayName,member.id)));
+    await refreshIdentities();
+    regulatedAdmin.hidden = false;
+  }
 }
 policy.addEventListener("submit", event => {
   event.preventDefault();
@@ -79,7 +130,7 @@ verify.addEventListener("submit", event => {
     add.hidden = true;
     proceed.hidden = false;
     status.textContent = "Account verified.";
-    showPolicy(await api(path));
+    await showPolicy(await api(path));
     if (result.recoveryCodes.length) {
       document.getElementById("codes").textContent = result.recoveryCodes.join("\n");
       document.getElementById("recovery-codes").hidden = false;
@@ -91,8 +142,8 @@ signOut.addEventListener("click", () => action(signOut, async () => {
   await api("/v1/signing/panel-session", "DELETE");
   location.replace("/?next=workspace");
 }));
-api(path).then(account => {
-  showPolicy(account);
+api(path).then(async account => {
+  await showPolicy(account);
   add.hidden = account.enrolled;
   // An enrolled member can also verify again before a sensitive workspace operation.
   verify.hidden = !account.enrolled;

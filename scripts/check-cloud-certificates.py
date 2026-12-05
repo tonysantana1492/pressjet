@@ -28,13 +28,20 @@ def openssl(out, *args, data=None):
     return subprocess.run(["openssl", *args], cwd=out, input=data, capture_output=True, check=True).stdout
 
 
-def identities(out):
+def identities(out, qualified=False, crl_url=None):
     openssl(out, "req", "-x509", "-newkey", "rsa:2048", "-noenc", "-days", "2",
             "-subj", "/CN=Certificate Signing Test Root", "-addext", "basicConstraints=critical,CA:TRUE",
             "-addext", "keyUsage=critical,keyCertSign,cRLSign", "-out", "people-ca.pem", "-keyout", "people-ca.key")
-    (out / "person-ext").write_text("basicConstraints=critical,CA:FALSE\nkeyUsage=critical,digitalSignature,nonRepudiation\n")
+    extensions = "basicConstraints=critical,CA:FALSE\nkeyUsage=critical,digitalSignature,nonRepudiation\n"
+    if crl_url:
+        extensions += "crlDistributionPoints=URI:" + crl_url + "\n"
     certificates = []
     for key, name in (("alice", "Alice Certificate"), ("bob", "Bob Certificate")):
+        values = extensions
+        if qualified and key == "alice":
+            # ETSI electronic-signature type, qualification, and QSCD statements in a DER SEQUENCE.
+            values += "1.3.6.1.5.5.7.1.3=DER:30293008060604008E4601013008060604008E4601043013060604008E4601063009060704008E46010601\n"
+        (out / "person-ext").write_text(values)
         openssl(out, "req", "-new", "-newkey", "rsa:2048", "-noenc", "-subj", f"/CN={name}",
                 "-out", f"{key}.csr", "-keyout", f"{key}.key")
         openssl(out, "x509", "-req", "-in", f"{key}.csr", "-CA", "people-ca.pem", "-CAkey", "people-ca.key",

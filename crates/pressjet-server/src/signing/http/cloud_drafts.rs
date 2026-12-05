@@ -35,7 +35,7 @@ async fn insert(app: &App, actor: &Actor<'_>, value: Value) -> Result<(StatusCod
 }
 
 async fn can_edit(app: &App, actor: &Actor<'_>, contents: &Open) -> Result<()> {
-    if contents.documents.len() > 16 || contents.recipients.len() > 32 {
+    if contents.documents.len() > 16 || contents.recipients.len() > super::cloud::MAX_RECIPIENTS {
         return Err(Failure::invalid("invalid_draft", Value::Null));
     }
     let ids: Vec<_> = contents.documents.iter().map(|doc| doc.revision_id.as_str()).collect();

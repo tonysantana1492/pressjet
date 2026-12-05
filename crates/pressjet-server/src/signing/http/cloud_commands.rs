@@ -169,6 +169,8 @@ async fn normalize(
                         certificate_sha256: None,
                         expected_name: assignment.expected_name,
                         access_code_sha256: assignment.access_code_sha256,
+                        member_id: None,
+                        signature_meaning: None,
                     })
                 })
                 .collect::<Result<Vec<_>>>()?;
@@ -364,6 +366,9 @@ async fn execute(app: &App, row: &tokio_postgres::Row, id: &str, workspace: &str
             documents,
             recipients: request.recipients,
             reminder_after_minutes: request.reminder_after_minutes,
+            regulated_records: false,
+            certificate_policy: None,
+            certificate_provider: None,
         },
     )
     .await

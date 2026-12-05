@@ -126,6 +126,7 @@ struct App {
     limiter: Limiter,
     billing: billing::Billing,
     certificate_providers: certificate_providers::Providers,
+    personal_archive_level: pressjet_pades::Level,
     invoicing: invoicing::UsageBilling,
     plans: plans::Plans,
     oidc: oidc::Providers,
@@ -229,14 +230,18 @@ fn invitation(secret: &[u8], id: &str) -> String {
     URL_SAFE_NO_PAD.encode(mac.finalize().into_bytes())
 }
 
-fn assigned_invitation(secret: &[u8], id: &str, nonce: Option<&str>, protected: bool) -> String {
+fn assigned_invitation(secret: &[u8], id: &str, nonce: Option<&str>, version: i32) -> String {
     let raw = match nonce {
         Some(nonce) => invitation(secret, &format!("{id}:{nonce}")),
         None => invitation(secret, id),
     };
     // Older servers recognize 43-character links only, so a rolling deployment
     // cannot let those servers process an invitation with a policy they lack.
-    if protected { format!("v2_{raw}") } else { raw }
+    match version {
+        3 => format!("v3_{raw}"),
+        2 => format!("v2_{raw}"),
+        _ => raw,
+    }
 }
 
 /// Runs a signing job for `project`. With `verification_codes`, the verification codes its
@@ -447,6 +452,7 @@ pub fn command(mode: &str) -> Result<(), String> {
         let (panel_origin, allow_panel_preview) = panel_origin(bound.port())?;
         let oidc = oidc::read(&panel_origin, &keys, &projects)?;
         let certificate_providers = certificate_providers::read(&panel_origin)?;
+        let personal_archive_level = cloud_signature_level("PRESSJET_CLOUD_PERSONAL_ARCHIVE_LEVEL", &config.signatures)?;
         if oidc::signup_providers(&oidc).any(|provider| provider.method.is_some())
             && !mail_mode.enabled()
         {
@@ -475,6 +481,7 @@ pub fn command(mode: &str) -> Result<(), String> {
             limiter: Limiter::default(),
             billing,
             certificate_providers,
+            personal_archive_level,
             invoicing,
             plans,
             oidc,
@@ -578,6 +585,7 @@ mod tests {
             limiter: Limiter::default(),
             billing: billing::Billing::default(),
             certificate_providers: certificate_providers::Providers::default(),
+            personal_archive_level: pressjet_pades::Level::BB,
             invoicing: invoicing::UsageBilling::default(),
             plans: plans::Plans::default(),
             oidc: oidc::Providers::new(),

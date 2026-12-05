@@ -37,7 +37,7 @@ pub async fn export(State(app): State<Arc<App>>, request: Request) -> Result<Jso
     let rows = tx.query(
         "SELECT p.id,e.id,e.status,p.signing_role,p.expected_name,p.email,p.decision,e.privacy_hold,
             ((e.status IN ('declined','expired','revoked') OR e.status='open' AND e.expires_at <= clock_timestamp()) OR e.status='available' AND e.artifacts_purged_at IS NOT NULL),
-            p.recipient_auth
+            p.recipient_auth,e.regulated_records
          FROM signing_participants p JOIN signing_envelopes e ON e.id=p.envelope_id
          WHERE e.project=$1 AND e.review_sha IS NOT NULL AND lower(p.email)=lower($2)
            AND p.identity_erased_at IS NULL AND ($3::text IS NULL OR p.id>$3)
@@ -56,7 +56,7 @@ pub async fn export(State(app): State<Arc<App>>, request: Request) -> Result<Jso
                 "status":row.get::<_,&str>(2),"role":row.get::<_,&str>(3),
                 "expectedName":row.get::<_,Option<&str>>(4),"email":row.get::<_,&str>(5),
                 "decision":row.get::<_,Option<Value>>(6),"privacyHold":row.get::<_,bool>(7),
-                "eligibleForErasure":row.get::<_,bool>(8) && !row.get::<_,bool>(7),
+                "eligibleForErasure":row.get::<_,bool>(8) && !row.get::<_,bool>(7) && !row.get::<_,bool>(10),
                 "accessMethod":row.get::<_,&str>(9),
             })
         })
@@ -115,7 +115,7 @@ pub async fn schedule(
     let tx = db.transaction().await?;
     let recipient = tx
         .query_opt(
-            "SELECT e.id, NOT e.privacy_hold AND ((e.status IN ('declined','expired','revoked') OR e.status='open' AND e.expires_at <= clock_timestamp())
+            "SELECT e.id, NOT e.privacy_hold AND NOT e.regulated_records AND ((e.status IN ('declined','expired','revoked') OR e.status='open' AND e.expires_at <= clock_timestamp())
             OR e.status='available' AND e.artifacts_purged_at IS NOT NULL)
          FROM signing_participants p JOIN signing_envelopes e ON e.id=p.envelope_id
          WHERE e.project=$1 AND p.id=$2 AND lower(p.email)=lower($3) AND e.review_sha IS NOT NULL
@@ -200,7 +200,7 @@ pub(in crate::signing) async fn erase_due(db: &super::super::Database) -> Result
     let tx = connection.transaction().await?;
     let rows = tx.query(
         "SELECT r.id,r.project,r.participant_id,e.id,
-            NOT e.privacy_hold AND ((e.status IN ('declined','expired','revoked') OR e.status='open' AND e.expires_at <= clock_timestamp())
+            NOT e.privacy_hold AND NOT e.regulated_records AND ((e.status IN ('declined','expired','revoked') OR e.status='open' AND e.expires_at <= clock_timestamp())
                 OR e.status='available' AND e.artifacts_purged_at IS NOT NULL)
          FROM signing_cloud_privacy_requests r JOIN signing_envelopes e ON e.id=r.envelope_id AND e.project=r.project
          WHERE r.status='pending' AND r.eligible_at <= clock_timestamp() ORDER BY r.eligible_at,r.id

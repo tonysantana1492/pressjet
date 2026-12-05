@@ -95,7 +95,7 @@ required checkbox must be checked. An optional unchecked checkbox can be omitted
 as `false`. Leave automatic name and signing date fields out of the request. The receipt and
 signed manifest record the values associated with each recipient.
 
-Envelopes support up to 16 PDFs, 16 MiB of source PDF bytes in total, 32 recipients and 256
+Ordinary Cloud envelopes support up to 16 PDFs, 24 MiB per PDF, 32 MiB of source PDF bytes in total, 128 recipients and 256
 fields. Positions and PDF pages start at 1. Field coordinates are in
 points from the upper-left of the displayed page. PDFs must be supported by the signing
 engine's page and stamping checks.
@@ -637,7 +637,7 @@ reconciling it. Use separate Stripe keys and databases for sandbox and productio
 ## Individual certificate signatures
 
 For certificate signing, send one PDF with one signature box and a separate stage per
-signer. The initial mode supports up to eight RSA signers and one PDF of up to 8 MiB.
+signer. Supports up to 128 RSA signers and one PDF of up to 24 MiB. Each stage keeps its signed revision hash and PressJet stores the latest cumulative PDF. Size the worker response budget and provider capacity for the final signed and archived document.
 In the sender panel, open **Individual certificates** and assign each signer the
 SHA-256 fingerprint of their public DER certificate. Through the API, set
 `certificateSha256` on every recipient. Assign the fingerprints before sending.
@@ -824,3 +824,32 @@ Install PostgreSQL client tools, `age`, GNU coreutils and `flock` on the backup 
 The job publishes one encrypted snapshot per UTC day per pair of destinations. It validates the checksums in both locations and retries a missing replica using the already-published primary. It needs separate filesystems and fails if they resolve to the same device. Give the backup process exclusive write access to its destinations. Apply retention through the storage service, retain multiple dated snapshots, and monitor replica freshness. Take the database connection, signing link secret, signing identity, and provider configuration into account when recovering the deployment.
 
 For a recovery drill, configure `PRESSJET_CLOUD_BACKUP_IDENTITY_FILE` on an isolated host and point `PRESSJET_SIGNING_DATABASE_URL` at a fresh database. Run `scripts/pressjet-cloud-backup restore /path/to/destination/YYYY-MM-DD` and verify agreement counts and document hashes before opening service traffic. Production directories, backup recipient, provider credentials and authority trust material are deployment settings.
+
+
+## Enterprise records and provider assurance
+
+### Audit chain and SIEM export
+
+The security, team, panel sign-in and Cloud agreement events written after this migration also enter a separate linked log for each workspace. Each row links the preceding digest to its canonical UTF-8 JSON. The log contains actor and target identifiers and event outcomes. Recipient email, names, credentials and field values remain in the operational records outside the audit chain. Pre-migration events are still available through their original feeds.
+
+Exchange an administrator credential for a scoped deployment service key for a log collector. Run `scripts/pressjet-cloud-audit.py --origin https://your-panel --workspace WORKSPACE_ID --checkpoint /var/lib/pressjet/audit.json` periodically with `PRESSJET_AUDIT_API_KEY` set. The script emits verified records as newline-delimited JSON, saves a checkpoint after printing, and resumes from that position. Deduplicate by workspace and position when delivering to a SIEM. Keep checkpoints in independent storage to spot missing history or a replaced chain. Collectors must treat database owners and restore operators as trusted until an external checkpoint commits the log prefix.
+
+### Regulated records
+
+1. Have each signer enroll a workspace account and its authenticator. An independent administrator confirms the member's identity and email from Account security using your documented procedure.
+2. Choose the regulated record option when sending. Enter each confirmed address and choose the meaning of the signature. The agreement uses the confirmed names. The recipient signs in with the assigned workspace account to review and enters a fresh authenticator code to confirm the exact decision. An approved decision publishes a receipt with its meaning, time, confirmed member and decision fingerprint.
+3. The record stays outside time-based signed-copy deletion and recipient erasure. Changing or withdrawing a confirmation blocks continued signing with that identity. Use the audit export and the downloaded PDF and manifest to inspect the record.
+4. Qualify the deployed authentication, SMTP, database, backup and signing services before using them for records subject to 21 CFR Part 11. Use the verification matrix below alongside your own identity-proofing, validation, training and operating procedures.
+
+| Control | Verification |
+| --- | --- |
+| Individual account bound to a confirmed signing identity | Confirm a second person's account. Exercise missing, foreign and revoked access with the invitation before review. |
+| Re-authentication for the exact decision | Attempt to record a decision before entering the authenticator code, then change a field after verification. Both requests are refused. Check the accepted digest against the original decision. |
+| Signature meaning, identity and record linkage | Compare the signed PDF, completion certificate and manifest. Verify the recorded decision digest, signer name, purpose and time. |
+| Record preservation and audit continuity | Attempt erasure for a completed regulated record. Export two audit pages, alter a record and verify the collector detects it. Restore a backup and compare an independently retained audit checkpoint. |
+
+### Advanced and qualified signing policies
+
+For each approved CSC configuration set `assuranceAnchorsFile` to a PEM bundle of the provider issuers that the deployment is authorized to trust. Use the provider's enrolled signer certificates and hosted authorization. Set `PRESSJET_CLOUD_PERSONAL_ARCHIVE_LEVEL` to at least `B-LT` for advanced signing or `B-LTA` for qualified signing on the HTTP service and signing workers. Configure the RFC 3161 authority, signing and time-stamp trust anchors, and the revocation host allowlist. Senders can select the policy and approved provider per agreement. The worker checks the final archive using its embedded trust and revocation evidence before publication.
+
+The qualified policy checks the signed ETSI statements for qualification, a qualified signature creation device, and electronic-signature certificate type. It requires trust from the approved issuer path plus a matching hosted CSC authorization for the invitation's document digest. Review issuer qualification against the applicable trusted list when approving providers and replacing anchors. The deployment operator confirms how the provider identifies signers. The example test uses a local provider, authority and revocation service.

@@ -46,6 +46,10 @@
 <h1 id="verify-title">Verify your email</h1>
 <p id="verify-instructions">The sender requires a verification code before you can open the agreement.</p>
 <div class="actions"><button type="button" id="send-code">Email my code</button></div>
+<div id="regulated-login" class="actions" hidden>
+<a class="button secondary" href="/?next=workspace" target="_blank" rel="noopener">Sign into your workspace</a>
+<button type="button" id="regulated-resume">Continue after signing in</button>
+</div>
 <form id="verify-form" class="card panel">
 <label>Verification code <input id="verification-code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{8}" maxlength="8" required></label>
 <button type="submit">Verify</button>
@@ -99,13 +103,15 @@
 <button type="button" class="secondary" id="remote-prepare">Prepare remote signature</button>
 <a id="remote-open" class="button secondary" target="_blank" rel="noopener noreferrer" hidden>Open signing provider</a>
 </div>
+<div id="manual-certificate-signing">
 <button type="button" class="secondary" id="eid-sign" hidden>Use an eID card</button>
 <iframe id="eid-frame" title="eID Easy certificate signing" width="100%" height="280" referrerpolicy="no-referrer" hidden></iframe>
 <label>Public certificate in DER format<input type="file" id="public-certificate" accept=".der,.cer"></label>
 <label>Intermediate certificates in DER format (optional)<input type="file" id="certificate-chain" accept=".der,.cer" multiple></label>
 <button type="button" class="secondary" id="prepare-certificate">Download digest</button>
-<p id="certificate-note" role="status">Sign the digest with the private key held by your signing tool.</p>
 <label>Signature file<input type="file" id="certificate-signature"></label>
+</div>
+<p id="certificate-note" role="status"></p>
 </fieldset>
 <label class="check"><input id="consent" type="checkbox"><span id="consent-text"></span></label>
 <button type="submit" class="primary wide" id="adopt">Sign agreement</button>

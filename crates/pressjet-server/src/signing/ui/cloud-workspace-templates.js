@@ -80,7 +80,7 @@ function row(container, children) {
 }
 
 function addRole(name = "", stage = "", otp = false) {
-  if (roleList.children.length >= 32) return;
+  if (roleList.children.length >= 128) return;
   const role = input("role", "text", name);
   role.required = true;
   role.pattern = "[A-Za-z0-9_:\\-]+";
@@ -88,7 +88,7 @@ function addRole(name = "", stage = "", otp = false) {
   const kind = select("kind", [["signer", "Signer"], ["approver", "Approver"], ["witness", "Witness"], ["reader", "Reader"], ["cc", "Copy"]]);
   const order = input("stage", "number", stage);
   order.min = 0;
-  order.max = 32;
+  order.max = 128;
   order.required = true;
   const verification = select("auth", [["link", "Invitation link"], ["email_otp", "Email verification code"], ["external_code", "Privately shared code"]]);
   verification.value = otp ? "email_otp" : "link";

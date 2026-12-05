@@ -19,7 +19,7 @@ call, process = TEAM["call"], TEAM["process"]
 
 
 @contextmanager
-def timestamp_authority(out):
+def timestamp_authority(out, crl_url=None):
     def openssl(*arguments):
         return subprocess.run(["openssl", *arguments], cwd=out, capture_output=True, check=True).stdout
 
@@ -27,7 +27,8 @@ def timestamp_authority(out):
             "-keyout", "tsa.key", "-out", "tsa.csr")
     (out / "tsa.ext").write_text("basicConstraints=critical,CA:FALSE\n"
                                  "keyUsage=critical,digitalSignature\n"
-                                 "extendedKeyUsage=critical,timeStamping\n")
+                                 "extendedKeyUsage=critical,timeStamping\n"
+                                 + (f"crlDistributionPoints=URI:{crl_url}\n" if crl_url else ""))
     openssl("x509", "-req", "-in", "tsa.csr", "-CA", "cert.pem", "-CAkey", "root.key", "-set_serial",
             "2", "-days", "1", "-sha256", "-extfile", "tsa.ext", "-out", "tsa.pem")
     (out / "tsaserial").write_text("01\n")

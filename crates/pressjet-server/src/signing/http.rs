@@ -1,3 +1,5 @@
+pub(super) mod assurance;
+mod audit;
 mod cloud;
 mod cloud_access;
 mod cloud_billing;
@@ -17,6 +19,7 @@ mod personal;
 pub(super) mod privacy;
 mod public_forms;
 mod registration;
+mod regulated;
 mod revisions;
 mod sessions;
 mod team_invites;
@@ -320,7 +323,11 @@ async fn rate_limit(
 
 fn token_sha(headers: &HeaderMap) -> Result<String> {
     let token = bearer(headers)?;
-    let raw = token.strip_prefix("v2_").filter(|_| token.len() == 46).unwrap_or(token);
+    let raw = token
+        .strip_prefix("v3_")
+        .or_else(|| token.strip_prefix("v2_"))
+        .filter(|_| token.len() == 46)
+        .unwrap_or(token);
     if raw.len() != 43 || !raw.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-' || c == b'_')
     {
         return Err(Failure::missing());
@@ -512,6 +519,7 @@ pub(super) fn router(app: Arc<App>) -> Router {
             "/cloud/v1/invitation/challenge/verify",
             post(cloud_access::verify).options(|| async { StatusCode::NO_CONTENT }),
         )
+        .route("/cloud/v1/invitation/decision-authenticator", post(regulated::verify))
         .route(
             "/cloud/v1/invitation/delegate",
             post(cloud::delegate).options(|| async { StatusCode::NO_CONTENT }),
@@ -612,6 +620,13 @@ pub(super) fn router(app: Arc<App>) -> Router {
         .route("/cloud/v1/team/events", get(cloud_team::events))
         .route("/cloud/v1/security/policy", post(mfa::policy))
         .route("/cloud/v1/security/events", get(mfa::events))
+        .route("/cloud/v1/security/audit", get(audit::list))
+        .route("/cloud/v1/certificate-policies", get(assurance::options))
+        .route("/cloud/v1/security/regulated-signers", get(regulated::list).put(regulated::confirm))
+        .route(
+            "/cloud/v1/security/regulated-signers/{id}",
+            axum::routing::delete(regulated::revoke),
+        )
         .route("/cloud/v1/privacy/subjects:export", post(privacy::export))
         .route("/cloud/v1/privacy/envelopes/{id}/hold", axum::routing::put(privacy::hold))
         .route("/cloud/v1/privacy/requests", get(privacy::list).post(privacy::schedule))
