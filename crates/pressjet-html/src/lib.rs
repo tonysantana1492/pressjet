@@ -3164,6 +3164,27 @@ mod tests {
     }
 
     #[test]
+    fn a_background_shorthand_without_a_gradient_resets_its_position_and_size() {
+        let (body, codes) = compiled(
+            "<style>.t { background: linear-gradient(red, blue) 0 0 / 10px 10px }\
+             .t.p { background: #eee; background-image: linear-gradient(green, yellow) }</style>\
+             <div class='t p' style='height:20pt'>x</div>",
+        );
+        let gradients =
+            all(&body, &|node| node["properties"]["style"].get("backgroundImage").is_some());
+
+        assert_eq!(gradients.len(), 1, "{body}");
+        let style = &gradients[0]["properties"]["style"];
+        assert_eq!(style["backgroundImage"], json!("linear-gradient(green,yellow)"));
+        assert_eq!(style["backgroundColor"], json!("#eee"));
+        assert!(ignored(&codes).is_empty(), "{codes:?}");
+
+        let longhands = expand("background", "#eee");
+        assert!(longhands.contains(&("background-position".to_owned(), "0% 0%".to_owned())));
+        assert!(longhands.contains(&("background-size".to_owned(), "auto".to_owned())));
+    }
+
+    #[test]
     fn paint_on_an_inline_block_element_names_it() {
         let (_, codes) = compiled(
             "<p>a <span style='display: inline-block; box-shadow: 0 0 2px red'>b</span> c</p>",

@@ -731,9 +731,10 @@ pub fn expand(name: &str, value: &str) -> Vec<(String, String)> {
             ));
             // A gradient's position and size, `<position> / <size>`, so a tile is not taken for
             // the whole box; repeat, attachment and box keywords do not change a gradient that
-            // fills its box.
-            if gradient {
-                let rest: Vec<&str> = parts
+            // fills its box. Without a gradient the shorthand resets both, as CSS does, so a
+            // later `background-image` is not placed by an earlier shorthand's tile.
+            let rest: Vec<&str> = if gradient {
+                parts
                     .iter()
                     .filter(|part| {
                         !paint::is_image(part)
@@ -741,21 +742,23 @@ pub fn expand(name: &str, value: &str) -> Vec<(String, String)> {
                             && !paint::is_repeat_keyword(part)
                     })
                     .map(String::as_str)
-                    .collect();
-                let rest = rest.join(" ");
-                let rest = rest.trim_end_matches(',').trim();
-                let (position, size) = rest.split_once('/').unwrap_or((rest, ""));
-                let (position, size) = (position.trim(), size.trim());
+                    .collect()
+            } else {
+                Vec::new()
+            };
+            let rest = rest.join(" ");
+            let rest = rest.trim_end_matches(',').trim();
+            let (position, size) = rest.split_once('/').unwrap_or((rest, ""));
+            let (position, size) = (position.trim(), size.trim());
 
-                longhands.push((
-                    "background-position".to_owned(),
-                    if position.is_empty() { "0% 0%" } else { position }.to_owned(),
-                ));
-                longhands.push((
-                    "background-size".to_owned(),
-                    if size.is_empty() { "auto" } else { size }.to_owned(),
-                ));
-            }
+            longhands.push((
+                "background-position".to_owned(),
+                if position.is_empty() { "0% 0%" } else { position }.to_owned(),
+            ));
+            longhands.push((
+                "background-size".to_owned(),
+                if size.is_empty() { "auto" } else { size }.to_owned(),
+            ));
 
             longhands
         }
