@@ -386,8 +386,9 @@ pub(crate) fn generate_inspected(
         let (mut document, paths) =
             crate::inspect::span(Phase::Build, || tree::build_with_pointers(layout, limits))?;
         let laid = lay_out(std::mem::take(&mut document.pages), limits)?;
-        let (diagnostics, omitted_diagnostics) =
-            crate::inspect::span(Phase::Check, || check::diagnostics(layout, &laid, &paths));
+        let (diagnostics, omitted_diagnostics) = crate::inspect::span(Phase::Check, || {
+            check::diagnostics(layout, &laid, &paths, document.blurred_shadows)
+        });
         let pdf = paint_document(document, &laid, limits)?;
 
         Ok(Rendered {
@@ -2095,6 +2096,23 @@ mod tests {
 
         // Within the budget nothing is reported.
         assert_eq!(shadows_left_out(&document(Vec::new())), Vec::new());
+    }
+
+    #[test]
+    fn only_a_document_with_a_blurred_shadow_is_searched_for_shadows_left_out() {
+        let blurred = |style: Value| {
+            let card = node("view", json!({ "style": style }), vec![]);
+            let nested = node("view", json!({}), vec![card]);
+
+            super::tree::build(Some(&document(vec![nested])), &LIMITS, None)
+                .expect("a valid layout")
+                .blurred_shadows
+        };
+
+        assert!(!blurred(json!({ "height": 20 })));
+        assert!(!blurred(json!({ "height": 20, "boxShadow": "none" })));
+        assert!(!blurred(json!({ "height": 20, "boxShadow": "2pt 2pt #000, 0 1pt 0 1pt red" })));
+        assert!(blurred(json!({ "height": 20, "boxShadow": "2pt 2pt #000, 0 1pt 3pt red" })));
     }
 
     #[test]

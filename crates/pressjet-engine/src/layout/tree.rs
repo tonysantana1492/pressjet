@@ -892,6 +892,8 @@ pub struct Document {
     pub created: Option<time::OffsetDateTime>,
     pub conformance: Conformance,
     pub has_fields: bool,
+    /// Whether any node has a blurred shadow, the only kind the shadow mask budget leaves out.
+    pub blurred_shadows: bool,
     pub(super) attachments: Vec<krilla::embed::EmbeddedFile>,
     pub(super) factur_x: Option<super::factur_x::Profile>,
     pub pages: Vec<PageSource>,
@@ -1092,6 +1094,8 @@ struct Builder<'a> {
     language: Option<Rc<str>>,
     /// The document's `hyphenationExceptions`.
     exceptions: Rc<Exceptions>,
+    /// Whether a node read so far has a blurred shadow.
+    blurred_shadows: bool,
 }
 
 const INVALID: &str = "Invalid visual layout";
@@ -1116,6 +1120,7 @@ impl<'a> Builder<'a> {
             minimum_shared_text_bytes: 24,
             language: None,
             exceptions: Rc::default(),
+            blurred_shadows: false,
             signed: crate::verification::current_identity(),
         }
     }
@@ -1474,6 +1479,7 @@ impl<'a> Builder<'a> {
             .and_then(|extras| extras.box_shadow.as_mut())
         {
             shadow.place = format!("{}/properties/style/boxShadow", self.pointer());
+            self.blurred_shadows |= shadow.shadows.iter().any(|shadow| !shadow.is_sharp());
         }
 
         style.inherit(parent_style);
@@ -2140,6 +2146,7 @@ fn build_with(
         factur_x,
         conformance: standards,
         has_fields: !builder.fields.is_empty(),
+        blurred_shadows: builder.blurred_shadows,
         pages,
         structure: builder.structure.take().unwrap_or_default(),
     };

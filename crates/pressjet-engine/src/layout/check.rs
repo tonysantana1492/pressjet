@@ -1303,11 +1303,13 @@ fn filled(page: &Node, height: f32) -> f32 {
     ((bottom - top) / area).clamp(0.0, 1.0)
 }
 
-/// Measures the laid-out pages and returns the summary of each.
+/// Measures the laid-out pages and returns the summary of each. Pages are searched for shadows
+/// left out only when the document has a blurred shadow.
 fn inspect(
     laid: &Laid,
     pointers: &tree::NodePaths,
     source: Option<&Value>,
+    blurred_shadows: bool,
     report: &mut Report,
 ) -> Vec<Value> {
     let mut inspector = Inspector {
@@ -1336,7 +1338,9 @@ fn inspect(
         inspector.sheet = Rect { left: 0.0, top: 0.0, right: page.width, bottom: page.height };
         inspector.visit(&page.node, (0.0, 0.0), None, [false; 4], false);
         inspector.covered_barcodes();
-        inspector.shadows_left_out(&page.node, &mut shadows);
+        if blurred_shadows {
+            inspector.shadows_left_out(&page.node, &mut shadows);
+        }
 
         if continued && !continues && used < SPARSE_PAGE {
             inspector.find(
@@ -1461,13 +1465,14 @@ pub(crate) fn diagnostics(
     layout: Option<&Value>,
     laid: &Laid,
     pointers: &tree::NodePaths,
+    blurred_shadows: bool,
 ) -> (Vec<Value>, usize) {
     let mut report = Report::default();
 
     if let Some(root) = layout {
         lint(root, &mut report);
     }
-    inspect(laid, pointers, None, &mut report);
+    inspect(laid, pointers, None, blurred_shadows, &mut report);
 
     (report.diagnostics, report.dropped)
 }
@@ -1505,7 +1510,7 @@ fn check_with_fonts<T>(
 
     match laid {
         Ok((document, laid, pointers)) => {
-            let pages = inspect(&laid, &pointers, source, &mut report);
+            let pages = inspect(&laid, &pointers, source, document.blurred_shadows, &mut report);
 
             report.anchors = super::anchors(&laid.pages)
                 .into_iter()
