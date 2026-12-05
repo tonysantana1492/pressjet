@@ -75,13 +75,18 @@ names it and its place (`invalid_document`, see [errors](errors.md)). Nothing is
     pseudo-classes and pseudo-elements, and the `a` type selector are refused with
     `Unsupported SVG style selector`. A `style` element holds text (CDATA included) only: an XML
     comment or an element inside it is refused. An `@` anywhere in a sheet is refused, so
-    `@import` and other at-rules are too. A value that holds `{`, `}`, `;`, `!`, `\` or a
-    comment is refused with `Unsupported SVG style value`. The sheets are read once, and the rules
-    read are the rules the artwork is drawn with: a selector the CSS parser cannot read, and a
-    declaration of a property that is not an SVG presentation attribute (nor `font` or `marker`),
-    are ignored. An svg's style sheets hold at most 16 KB, and 32 KB once written as one rule
-    per selector of each comma list; their rules times the elements, copies included, and their
-    declarations times the elements, each stay within 1,000,000.
+    `@import` and other at-rules are too. The sheets are read once, and the rules read are the
+    rules the artwork is drawn with: a selector the CSS parser cannot read is ignored, and so is
+    a declaration of a property that is not an SVG presentation attribute (nor `font` or
+    `marker`), whatever its value. A declaration that is kept and whose value holds `{`, `}`,
+    `;`, `!`, `\` or a comment is refused with `Unsupported SVG style value`. An svg's style
+    sheets hold at most 16 KB, and so do they once written as one rule per selector of each
+    comma list. Their declarations times the elements, copies included, stay within 250,000,
+    with a `font` counted as 18 declarations and a `marker` as 3 (the properties they set). The
+    svg nodes of a document share a style budget of 1,000,000: each svg with a style sheet takes
+    its rules and weighted declarations times its elements, plus 64 for each `:` in its sheets
+    and each weighted declaration, for reading them.
+    Past either bound the svg is refused with `SVG style budget exceeded`.
   - An svg that uses any element beyond shapes, paths, `g`, `defs`, `title` and `desc` (that is,
     `use`, `symbol`, `clipPath`, gradients, `stop`, `style`, `text` or `tspan`) may carry
     attributes in the SVG, XLink and XML namespaces only as `xlink:href`, `xml:space` and

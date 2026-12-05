@@ -647,12 +647,13 @@ fn opacity(value: &str) -> Result<f32, &'static str> {
 mod tests {
     use crate::fonts::{Family, fonts};
     use crate::layout::style::Color;
-    use crate::layout::vector::Vector;
+    use crate::layout::vector::{Allowance, Vector};
 
     fn vector(inner: &str) -> Vector {
         let svg =
             format!("<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 200 100'>{inner}</svg>");
-        Vector::parse(&svg, &mut 20_000).unwrap_or_else(|reason| panic!("{reason}: {inner}"))
+        Vector::parse(&svg, &mut Allowance::default())
+            .unwrap_or_else(|reason| panic!("{reason}: {inner}"))
     }
 
     /// Each chunk of the first text: its left end, baseline and the text of its spans.
@@ -790,7 +791,7 @@ mod tests {
             let svg = format!(
                 "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 9 9'><clipPath id='b' clipPathUnits='objectBoundingBox'><rect width='1' height='1'/></clipPath>{inner}</svg>"
             );
-            Vector::parse(&svg, &mut 20_000).err()
+            Vector::parse(&svg, &mut Allowance::default()).err()
         };
         for inner in [
             "<text filter='blur(1px)'>A</text>",
@@ -838,7 +839,7 @@ mod tests {
         for inner in [gradients, clips] {
             let svg =
                 format!("<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 9 9'>{inner}</svg>");
-            let _ = Vector::parse(&svg, &mut 20_000);
+            let _ = Vector::parse(&svg, &mut Allowance::default());
         }
     }
 }

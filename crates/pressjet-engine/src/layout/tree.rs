@@ -1069,7 +1069,7 @@ struct Builder<'a> {
     assets: Option<&'a ImageAssets>,
     budget: PixelBudget,
     pictures: HashMap<String, Arc<Picture>>,
-    vector_segments: usize,
+    vector_allowance: super::vector::Allowance,
     nodes: usize,
     pages: usize,
     /// The JSON Pointer of the node being read: the index in `children` at each level.
@@ -1103,7 +1103,7 @@ impl<'a> Builder<'a> {
             assets,
             budget: PixelBudget::new(limits.maximum_pixels),
             pictures: HashMap::new(),
-            vector_segments: super::vector::MAXIMUM_SEGMENTS,
+            vector_allowance: super::vector::Allowance::default(),
             nodes: 0,
             pages: 0,
             path: Vec::new(),
@@ -1577,7 +1577,7 @@ impl<'a> Builder<'a> {
             Kind::Image => {
                 if kind == "svg" {
                     let source = properties["src"].as_str().expect("validated SVG source");
-                    let vector = super::vector::Vector::parse(source, &mut self.vector_segments)
+                    let vector = super::vector::Vector::parse(source, &mut self.vector_allowance)
                         .map_err(|reason| self.at(reason, "/properties/src"))?;
                     node.vector = Some(Rc::new(vector));
                 } else {
