@@ -1219,6 +1219,20 @@ mod tests {
     }
 
     #[test]
+    fn namespaced_attributes_in_a_first_profile_svg_render_as_before() {
+        use sha2::{Digest, Sha256};
+
+        let svg = "<svg xmlns='http://www.w3.org/2000/svg' xmlns:xlink='http://www.w3.org/1999/xlink' xml:base='https://example.org/' width='40' height='40'><g xml:id='mark' xlink:title='Logo'><rect width='30' height='20' fill='#0ea5e9'/><circle cx='30' cy='30' r='8' fill='#be123c' xlink:title='Dot'/></g></svg>";
+        let graphic = node("svg", json!({ "src": svg }), vec![]);
+        let pdf = generate(Some(&document(vec![graphic])), None, &LIMITS).expect("a PDF");
+        let digest: String =
+            Sha256::digest(&pdf).iter().map(|byte| format!("{byte:02x}")).collect();
+
+        // The PDF main renders for this document.
+        assert_eq!(digest, "f684385b9ccc8cce3ecebcfaccf32cc123f08215ca36fa2503ed3892f03e0e69");
+    }
+
+    #[test]
     fn svg_references_outside_the_svg_draw_as_before() {
         // Accepted before the wider profile: usvg reads nothing outside the SVG, and the rectangle
         // falls back to black. The expected content is the page main renders for this document.

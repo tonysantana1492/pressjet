@@ -58,6 +58,12 @@ const MAXIMUM_NODES: usize = 2 * MAXIMUM_ELEMENTS + 1;
 const SVG_NAMESPACE: &str = "http://www.w3.org/2000/svg";
 const XLINK_NAMESPACE: &str = "http://www.w3.org/1999/xlink";
 const XML_NAMESPACE: &str = "http://www.w3.org/XML/1998/namespace";
+/// The elements an svg node took before the wider profile. An SVG made only of these keeps
+/// rendering as it did, whatever attributes it carries.
+const FIRST_PROFILE: [&str; 12] = [
+    "svg", "g", "defs", "path", "rect", "circle", "ellipse", "line", "polyline", "polygon",
+    "title", "desc",
+];
 const ELEMENTS: [&str; 21] = [
     "svg",
     "g",
@@ -144,6 +150,8 @@ impl Vector {
         let mut sheets = Vec::new();
         let mut selected_ids = Vec::new();
         let mut has_text = false;
+        let mut namespaced = false;
+        let mut widened = false;
         for (index, element) in xml.descendants().filter(Node::is_element).enumerate() {
             if index >= MAXIMUM_ELEMENTS
                 || element.ancestors().take(MAXIMUM_DEPTH + 1).count() > MAXIMUM_DEPTH
@@ -151,6 +159,8 @@ impl Vector {
                 return Err(BUDGET);
             }
             check_element(element)?;
+            namespaced |= has_namespaced_attribute(element);
+            widened |= !FIRST_PROFILE.contains(&element.tag_name().name());
             if let Some(id) = element.attribute("id") {
                 // A `use` takes the first element of a repeated id.
                 ids.entry(id).or_insert(element);
@@ -172,6 +182,9 @@ impl Vector {
                 }
             }
             has_text |= element.tag_name().name() == "text";
+        }
+        if namespaced && widened {
+            return Err(NAMESPACED);
         }
         if sheets.iter().map(String::len).sum::<usize>() > MAXIMUM_STYLE_BYTES {
             return Err(STYLE_BUDGET);
@@ -300,25 +313,25 @@ fn check_element(element: Node) -> Result<(), &'static str> {
     if !ELEMENTS.contains(&name) {
         return Err(UNSUPPORTED);
     }
-    // usvg reads presentation attributes in these namespaces too, which the engine's checks and
-    // cascade would not see.
-    for attribute in element.attributes() {
-        let allowed = match attribute.namespace() {
-            Some(SVG_NAMESPACE) => false,
-            Some(XLINK_NAMESPACE) => attribute.name() == "href",
-            Some(XML_NAMESPACE) => matches!(attribute.name(), "space" | "lang"),
-            _ => true,
-        };
-        if !allowed {
-            return Err(NAMESPACED);
-        }
-    }
     if matches!(name, "linearGradient" | "radialGradient")
         && element.children().filter(|child| is(*child, "stop")).count() > MAXIMUM_STOPS
     {
         return Err("SVG gradient stop budget exceeded");
     }
     Ok(())
+}
+
+/// Whether an element has an attribute in the SVG, XLink or XML namespace other than
+/// `xlink:href`, `xml:space` and `xml:lang`. usvg reads those as presentation attributes and ids,
+/// which the engine's checks and cascade would not see, so an SVG that uses any element beyond
+/// the first profile may not have one.
+fn has_namespaced_attribute(element: Node) -> bool {
+    element.attributes().any(|attribute| match attribute.namespace() {
+        Some(SVG_NAMESPACE) => true,
+        Some(XLINK_NAMESPACE) => attribute.name() != "href",
+        Some(XML_NAMESPACE) => !matches!(attribute.name(), "space" | "lang"),
+        _ => false,
+    })
 }
 
 fn is(node: Node, name: &str) -> bool {
@@ -1134,6 +1147,18 @@ mod tests {
         ] {
             assert!(Vector::parse(&sheet(rules), &mut 20_000).is_ok(), "{rules}");
         }
+    }
+
+    #[test]
+    fn svgs_of_the_first_profile_keep_any_attributes() {
+        let svg = "<svg xmlns='http://www.w3.org/2000/svg' xmlns:xlink='http://www.w3.org/1999/xlink' xml:base='https://example.org/' width='40' height='40'><g xml:id='mark' xlink:title='Logo'><rect width='30' height='20' fill='#0ea5e9'/><circle cx='30' cy='30' r='8' fill='#be123c' xlink:title='Dot'/></g></svg>";
+        assert!(Vector::parse(svg, &mut 20_000).is_ok());
+
+        let clipped = svg.replace(
+            "</svg>",
+            "<clipPath id='c'><rect width='4' height='4' xml:clip-path='url(#c)'/></clipPath></svg>",
+        );
+        assert_eq!(refusal(&clipped), super::NAMESPACED);
     }
 
     #[test]
