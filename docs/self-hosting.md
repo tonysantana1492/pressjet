@@ -182,6 +182,11 @@ answers carry `Access-Control-Allow-Origin`. Preflight requests all get the same
 reveal nothing about which origins have keys. Give them a modest rate limit, because
 anyone can copy a key from a page.
 
+**Render tickets.** To let a page render without holding any key, your backend asks for a
+short-lived `pj_tk_` ticket with its secret key (`POST /v1/tickets`). The ticket opens one operation,
+and can be limited to one template, one exact body and one origin. Set `PRESSJET_TICKET_KEYS` first.
+See [Render from the browser with tickets](guides/render-tickets.md).
+
 `PRESSJET_AUTH=disabled` turns authentication off entirely. Use it only on a private network that
 nothing untrusted can reach; the server warns at start. With a signing certificate configured it
 refuses to start, because every caller could sign with it, unless you also set

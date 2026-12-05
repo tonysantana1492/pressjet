@@ -4642,3 +4642,251 @@ fn signs_at_b_t_through_the_configured_time_stamp_authority() {
     assert!(report.valid, "{report:#?}");
     assert_eq!(report.signatures[0].level, Some(pressjet_pades::Level::BT));
 }
+
+fn ticket_key() -> String {
+    let output = Command::new(BINARY).args(["keys", "ticket"]).output().expect("keys ticket runs");
+    let text = String::from_utf8(output.stdout).expect("text");
+
+    text.lines().map(str::trim).next_back().expect("a key").to_owned()
+}
+
+#[test]
+fn render_tickets_let_a_browser_render_what_the_backend_approved() {
+    let directory = std::env::temp_dir().join(format!("pressjet-tickets-{}", std::process::id()));
+
+    std::fs::create_dir_all(&directory).expect("a directory");
+
+    let file = directory.join("keys.json");
+    let (backend, backend_entry) = new_key(&["--id", "backend"]);
+    let (browser, browser_entry) = new_key(&["--id", "browser", "--publishable"]);
+    let (narrow, mut narrow_entry) = new_key(&["--id", "narrow"]);
+
+    narrow_entry["operations"] = json!(["generate"]);
+    std::fs::write(
+        &file,
+        json!({ "keys": [&backend_entry, &browser_entry, &narrow_entry] }).to_string(),
+    )
+    .expect("the key file");
+
+    let templates = concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/agents/examples");
+    let (first, second) = (ticket_key(), ticket_key());
+    let server = Server::start(&[
+        ("PRESSJET_API_KEYS_FILE", file.to_str().expect("a path")),
+        ("PRESSJET_TEMPLATE_DIR", templates),
+        ("PRESSJET_TICKET_KEYS", &format!("{first},{second}")),
+    ]);
+    let code = |reply: &Reply| {
+        (reply.status, reply.json()["code"].as_str().unwrap_or_default().to_owned())
+    };
+    let origin = "https://app.example.com";
+    let from_app = [("origin", origin)];
+    let data: Value = serde_json::from_str(
+        &std::fs::read_to_string(format!("{templates}/invoice.data.json")).expect("data"),
+    )
+    .expect("JSON data");
+    let invoice = json!({ "version": 1, "data": data });
+
+    // The backend asks for a ticket that opens one template with one body, from one origin.
+    let issued = server.post_as(
+        &backend,
+        "/v1/tickets",
+        &json!({
+            "version": 1, "operation": "template-render", "template": "invoice",
+            "body": invoice, "origin": origin, "expiresIn": 120,
+        }),
+        &[],
+    );
+
+    assert_eq!(issued.status, 201, "{}", String::from_utf8_lossy(&issued.body));
+    assert_eq!(issued.header("cache-control"), "no-store");
+
+    let answer = issued.json();
+    let ticket = answer["ticket"].as_str().expect("a ticket").to_owned();
+    let body = answer["body"].as_str().expect("the body to send").to_owned();
+    let path = answer["path"].as_str().expect("a path").to_owned();
+    let authorization = format!("Bearer {ticket}");
+    let send = |path: &str, body: &[u8], extra: &[(&str, &str)]| {
+        let mut headers =
+            vec![("authorization", authorization.as_str()), ("content-type", "application/json")];
+
+        headers.extend_from_slice(extra);
+        server.request("POST", path, Some(body), &headers)
+    };
+
+    assert!(ticket.starts_with("pj_tk_"));
+    assert_eq!(path, "/v1/templates/invoice/render");
+    assert!(answer["expiresAt"].as_u64().is_some());
+
+    // The browser sends exactly that body and gets the PDF, with CORS for its origin.
+    let pdf = send(&path, body.as_bytes(), &from_app);
+
+    assert_eq!(pdf.status, 200, "{}", String::from_utf8_lossy(&pdf.body));
+    assert!(pdf.body.starts_with(b"%PDF-"));
+    assert_eq!(pdf.header("access-control-allow-origin"), origin);
+
+    // Nothing else: another origin, no origin, another body, operation or template.
+    assert_eq!(
+        code(&send(&path, body.as_bytes(), &[("origin", "https://evil.example.com")])),
+        (403, "origin_not_allowed".into())
+    );
+    assert_eq!(code(&send(&path, body.as_bytes(), &[])), (403, "origin_not_allowed".into()));
+    let changed = body.replacen("{", "{ ", 1);
+    assert_eq!(code(&send(&path, changed.as_bytes(), &from_app)), (403, "ticket_mismatch".into()));
+    let layout = generate_body("Not approved").to_string();
+    assert_eq!(
+        code(&send("/v1/generate", layout.as_bytes(), &from_app)),
+        (403, "ticket_mismatch".into())
+    );
+    assert_eq!(
+        code(&send("/v1/templates/dispatch/render", body.as_bytes(), &from_app)),
+        (403, "ticket_mismatch".into())
+    );
+
+    // A ticket is not a key: it opens neither the jobs, the ticket endpoint nor other routes.
+    assert_eq!(
+        code(&send("/v1/tickets", br#"{"version":1,"operation":"generate"}"#, &[])),
+        (401, "unauthorized".into())
+    );
+
+    // A tampered ticket is unknown.
+    let tampered = format!("{}x", &ticket[..ticket.len() - 1]);
+    let forged = server.request(
+        "POST",
+        &path,
+        Some(body.as_bytes()),
+        &[
+            ("authorization", &format!("Bearer {tampered}")),
+            ("content-type", "application/json"),
+            ("origin", origin),
+        ],
+    );
+    assert_eq!(code(&forged), (401, "unauthorized".into()));
+
+    // Without a pinned body or origin, a ticket opens its operation for any body, without CORS.
+    let open = server
+        .post_as(&backend, "/v1/tickets", &json!({"version": 1, "operation": "generate"}), &[])
+        .json();
+    assert!(open.get("body").is_none());
+    let any = server.request(
+        "POST",
+        "/v1/generate",
+        Some(generate_body("Preview").to_string().as_bytes()),
+        &[
+            ("authorization", &format!("Bearer {}", open["ticket"].as_str().unwrap())),
+            ("content-type", "application/json"),
+        ],
+    );
+    assert_eq!(any.status, 200);
+    assert_eq!(any.header("access-control-allow-origin"), "");
+
+    // An expired ticket says so, readably for the page that holds it.
+    let short = server
+        .post_as(
+            &backend,
+            "/v1/tickets",
+            &json!({"version": 1, "operation": "generate", "expiresIn": 1, "origin": origin}),
+            &[],
+        )
+        .json();
+    thread::sleep(Duration::from_millis(2100));
+    let late = server.request(
+        "POST",
+        "/v1/generate",
+        Some(generate_body("Late").to_string().as_bytes()),
+        &[
+            ("authorization", &format!("Bearer {}", short["ticket"].as_str().unwrap())),
+            ("content-type", "application/json"),
+            ("origin", origin),
+        ],
+    );
+    assert_eq!(code(&late), (401, "ticket_expired".into()));
+    assert_eq!(late.header("access-control-allow-origin"), origin);
+    assert_eq!(forged.header("access-control-allow-origin"), "");
+
+    // Issuing: secret keys only, for operations they have and tickets may carry.
+    let ask = |key: &str, request: Value| code(&server.post_as(key, "/v1/tickets", &request, &[]));
+    let generate = json!({"version": 1, "operation": "generate"});
+    assert_eq!(
+        code(&server.post_as(&browser, "/v1/tickets", &generate, &from_app)),
+        (403, "forbidden".into()),
+        "a publishable key cannot issue tickets"
+    );
+    assert_eq!(
+        ask(&narrow, json!({"version": 1, "operation": "preview"})),
+        (403, "forbidden".into())
+    );
+    assert_eq!(ask(&narrow, generate.clone()).0, 201);
+    for request in [
+        json!({"version": 1, "operation": "sign"}),
+        json!({"version": 1, "operation": "merge"}),
+        json!({"version": 1, "operation": "template-render"}),
+        json!({"version": 1, "operation": "generate", "template": "invoice"}),
+        json!({"version": 1, "operation": "generate", "origin": "https://a.com/"}),
+        json!({"version": 1, "operation": "generate", "expiresIn": 3601}),
+        json!({"version": 1, "operation": "generate", "expiresIn": 0}),
+        json!({"version": 2, "operation": "generate"}),
+        json!({"version": 1, "operation": "generate", "other": true}),
+    ] {
+        assert_eq!(ask(&backend, request.clone()), (400, "invalid_request".into()), "{request}");
+    }
+    assert_eq!(
+        ask(&backend, json!({"version": 1, "operation": "template-render", "template": "nope"})),
+        (404, "not_found".into())
+    );
+
+    // Disabling the issuer revokes its tickets.
+    let mut disabled = backend_entry.clone();
+    disabled["disabled"] = json!(true);
+    std::fs::write(
+        &file,
+        json!({ "keys": [&disabled, &browser_entry, &narrow_entry] }).to_string(),
+    )
+    .expect("the key file");
+    let deadline = Instant::now() + Duration::from_secs(15);
+    loop {
+        let reply = send(&path, body.as_bytes(), &from_app);
+        if reply.status == 401 {
+            assert_eq!(code(&reply), (401, "unauthorized".into()));
+            break;
+        }
+        assert!(Instant::now() < deadline, "the issuer's tickets still work");
+        thread::sleep(Duration::from_millis(200));
+    }
+
+    std::fs::remove_dir_all(directory).ok();
+}
+
+#[test]
+fn ticket_keys_need_api_keys_and_without_them_tickets_are_not_offered() {
+    let server = Server::start(&[]);
+    let reply = server.post("/v1/tickets", &json!({"version": 1, "operation": "generate"}));
+
+    assert_eq!(reply.status, 501);
+    assert_eq!(reply.json()["code"], "tickets_not_configured");
+
+    let key = ticket_key();
+    let started = Command::new(BINARY)
+        .arg("serve")
+        .env_clear()
+        .env("PRESSJET_AUTH", "disabled")
+        .env("PRESSJET_PORT", "0")
+        .env("PRESSJET_TICKET_KEYS", &key)
+        .output()
+        .expect("the server runs");
+
+    assert!(!started.status.success());
+    assert!(
+        String::from_utf8_lossy(&started.stderr).contains("PRESSJET_TICKET_KEYS needs API keys")
+    );
+
+    let malformed = Command::new(BINARY)
+        .arg("serve")
+        .env_clear()
+        .env("PRESSJET_API_KEY", KEY)
+        .env("PRESSJET_PORT", "0")
+        .env("PRESSJET_TICKET_KEYS", "short")
+        .output()
+        .expect("the server runs");
+
+    assert!(!malformed.status.success());
+}

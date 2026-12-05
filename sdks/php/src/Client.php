@@ -90,6 +90,10 @@ class Client
     public const DEFAULT_MAX_RESPONSE_BYTES = 128 * 1024 * 1024;
 
     private const PROTOCOL_VERSION = 1;
+
+    /** The operations a render ticket may carry. */
+
+    public const TICKET_OPERATIONS = ['generate', 'html', 'preview', 'check', 'template-render'];
     private const RETRYABLE_STATUSES = [429, 502, 503, 504];
     private const BACKOFF_BASE = 0.5;
     private const BACKOFF_CAP = 8.0;
@@ -586,6 +590,41 @@ class Client
         return new Signing(
             fn(string $path, string $body, ?RequestOptions $options): string => $this->send('POST', $path, $body, $options)->body,
         );
+    }
+
+    /**
+     * A render ticket (`POST /v1/tickets`), asked for with this client's secret key. `$operation`
+     * is `generate`, `html`, `preview`, `check` or `template-render`. `$settings` may hold
+     * `template` (for `template-render`), `body` (the exact request the browser will send: the
+     * ticket then accepts it only, and the answer's `body` is the text to send), `origin` (the
+     * browser origin, needed for CORS) and `expiresIn` (1 to 3600 seconds). Hand the whole answer
+     * (`ticket`, `expiresAt`, `method`, `path`, `body`) to the browser.
+     *
+     * @param array{template?: string, body?: mixed, origin?: string, expiresIn?: int} $settings
+     *
+     * @return array<string, mixed>
+     *
+     * @throws PressjetException
+     */
+    public function createTicket(string $operation, array $settings = [], ?RequestOptions $options = null): array
+    {
+        if (!in_array($operation, self::TICKET_OPERATIONS, true)) {
+            throw new \InvalidArgumentException(
+                'A ticket carries one of ' . implode(', ', self::TICKET_OPERATIONS),
+            );
+        }
+
+        $unknown = array_diff(array_keys($settings), ['template', 'body', 'origin', 'expiresIn']);
+        if ($unknown !== []) {
+            throw new \InvalidArgumentException('Unknown ticket setting: ' . implode(', ', $unknown));
+        }
+
+        $lifetime = $settings['expiresIn'] ?? null;
+        if ($lifetime !== null && (!is_int($lifetime) || $lifetime < 1 || $lifetime > 3600)) {
+            throw new \InvalidArgumentException('expiresIn is 1 to 3600 seconds');
+        }
+
+        return $this->json($this->post('/v1/tickets', ['operation' => $operation] + $settings, $options));
     }
 
     /**

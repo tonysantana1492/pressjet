@@ -43,6 +43,8 @@ export interface HttpRequest {
   path: string;
   accept: string;
   body?: unknown;
+  /** JSON text sent exactly as given, such as the body a render ticket pinned. */
+  raw?: string;
   form?: FormData;
 }
 
@@ -174,7 +176,8 @@ function sleep(milliseconds: number, signal: AbortSignal): Promise<void> {
 function buildHeaders(config: TransportConfig, request: HttpRequest, options: RequestOptions): Headers {
   try {
     const headers = new Headers({ accept: request.accept });
-    if (request.body !== undefined) headers.set("content-type", "application/json");
+    if (request.body !== undefined || request.raw !== undefined)
+      headers.set("content-type", "application/json");
     if (config.apiKey) headers.set("authorization", `Bearer ${config.apiKey}`);
     if (config.userAgent) headers.set("user-agent", config.userAgent);
     for (const [name, value] of Object.entries(config.headers)) headers.set(name, value);
@@ -205,7 +208,8 @@ export async function send(
   const userSignal = options.signal;
   userSignal?.throwIfAborted();
 
-  const body = request.form ?? (request.body === undefined ? undefined : JSON.stringify(request.body));
+  const body =
+    request.form ?? request.raw ?? (request.body === undefined ? undefined : JSON.stringify(request.body));
   const url = `${config.baseUrl}${request.path}`;
   const baseHeaders = buildHeaders(config, request, options);
 

@@ -15,6 +15,9 @@ enum ErrorCode: string
     case Unauthorized = 'unauthorized';
     case Forbidden = 'forbidden';
     case OriginNotAllowed = 'origin_not_allowed';
+    case TicketExpired = 'ticket_expired';
+    case TicketMismatch = 'ticket_mismatch';
+    case TicketsNotConfigured = 'tickets_not_configured';
     case NotFound = 'not_found';
     case MethodNotAllowed = 'method_not_allowed';
     case UnsupportedMediaType = 'unsupported_media_type';

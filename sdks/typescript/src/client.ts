@@ -18,6 +18,7 @@ import { toBase64Input } from "./base64.js";
 import type { PressjetElement } from "./components.js";
 import { type FetchLike, type HttpRequest, type RequestOptions, send, type TransportConfig } from "./http.js";
 import { isBrowser, readEnvironment } from "./runtime.js";
+import { readTicket, ticketBody, type RenderTicket, type TicketRequest } from "./tickets.js";
 import { Signing } from "./signing.js";
 import type {
   BinaryInput,
@@ -390,6 +391,47 @@ export class Pressjet {
   renderTemplate(id: string, data: Record<string, unknown>, options?: RequestOptions): Promise<Uint8Array> {
     if (!/^[a-z0-9][a-z0-9-]{0,63}$/.test(id)) throw new RangeError("Invalid template ID");
     return this.#bytes(`/v1/templates/${id}/render`, { version: PROTOCOL_VERSION, data }, options);
+  }
+
+  /**
+   * Asks for a render ticket (`POST /v1/tickets`) with this client's secret key. Hand the whole
+   * answer to the browser, which calls {@link Pressjet.renderWithTicket} with it.
+   */
+  async createTicket(request: TicketRequest, options?: RequestOptions): Promise<RenderTicket> {
+    const { value, requestId } = await this.#json(
+      { method: "POST", path: "/v1/tickets", accept: JSON_TYPE, body: ticketBody(request) },
+      options,
+    );
+    return readTicket(value, requestId);
+  }
+
+  /**
+   * Runs the request a ticket opens and returns the answer's bytes: a PDF, or the JSON of a
+   * check or preview. In a browser, create the client with only `baseUrl`. A ticket that pinned a
+   * body sends that exact text; otherwise pass `body`.
+   */
+  async renderWithTicket(
+    ticket: RenderTicket,
+    options: RequestOptions & { body?: unknown } = {},
+  ): Promise<Uint8Array> {
+    const { body, ...request } = options;
+    if (ticket.body !== undefined && body !== undefined) {
+      throw new TypeError("This ticket pinned its body; send it as issued");
+    }
+    if (ticket.body === undefined && body === undefined) {
+      throw new TypeError("This ticket pinned no body; pass one");
+    }
+    const answer = await send(
+      this.#config,
+      {
+        method: ticket.method,
+        path: ticket.path,
+        accept: "*/*",
+        ...(ticket.body === undefined ? { body } : { raw: ticket.body }),
+      },
+      { ...request, headers: { ...request.headers, authorization: `Bearer ${ticket.ticket}` } },
+    );
+    return answer.body;
   }
 
   /** What the server offers and its limits (`GET /v1/info`). */
