@@ -1,24 +1,32 @@
+// Load the site-pinned PDF.js assets once. Each preview owns its PDF worker.
+export async function pdfViewer() {
+  const { getDocument, GlobalWorkerOptions } = await import("./runtime/pdfjs/pdf.mjs");
+  const assets = new URL("./runtime/pdfjs/", import.meta.url).href;
+  GlobalWorkerOptions.workerSrc = assets + "pdf.worker.mjs";
+  return (url) => getDocument({
+    url,
+    cMapUrl: assets + "cmaps/",
+    standardFontDataUrl: assets + "standard_fonts/",
+    wasmUrl: assets + "wasm/",
+    iccUrl: assets + "iccs/",
+  });
+}
+
 // Render one page at a time. The browser's native viewer stays available as a fallback.
 export function openPagePreview(sheet, url, onReady = () => {}, { width = 1640, height = 2400 } = {}) {
   let loading;
   let drawing;
   let revision = 0;
   let closed = false;
-  const ready = import("./runtime/pdfjs/pdf.mjs").then(async ({ getDocument, GlobalWorkerOptions }) => {
+  const ready = pdfViewer().then((load) => {
     if (closed) return;
-    const assets = new URL("./runtime/pdfjs/", import.meta.url).href;
-    GlobalWorkerOptions.workerSrc = assets + "pdf.worker.mjs";
-    loading = getDocument({
-      url,
-      cMapUrl: assets + "cmaps/",
-      standardFontDataUrl: assets + "standard_fonts/",
-      wasmUrl: assets + "wasm/",
-      iccUrl: assets + "iccs/",
-    });
-    const document = await loading.promise;
-    if (!closed) onReady(document.numPages);
+    loading = load(url);
+    return loading.promise;
+  }).then(document => {
+    if (!closed && document) onReady?.(document.numPages);
     return document;
   });
+
 
   return {
     async show(number, highlight) {

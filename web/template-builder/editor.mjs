@@ -3,6 +3,7 @@ import {
   readImage, readTemplate, sizes, tableFromText, templateOrigin, unwrap, wrap,
 } from "./model.mjs";
 import { mountDataEditor } from "./data-editor.mjs";
+import { mountComparison } from "./comparison.mjs";
 import { openPagePreview } from "../assets/playground-preview.js";
 import { showDiagnostics } from "../assets/playground-inspector.js";
 import { inspectionPointer } from "../assets/runtime/renderer.js";
@@ -47,6 +48,7 @@ let physicalPage = 1;
 let pageCount;
 let pendingLayout;
 let inspected;
+const comparison = mountComparison(show);
 
 const dataEditor = mountDataEditor({
   panel: byId("data-panel"),
@@ -84,6 +86,7 @@ function updatePDF() {
   ready = undefined;
   download.hidden = true;
   openPreview.hidden = true;
+  comparison.setCurrent();
   inspected = undefined;
   byId("render-inspector").hidden = true;
   const link = byId("show-block-in-pdf");
@@ -105,7 +108,9 @@ function complete(message) {
       showError(pdfUrl ? `${message.error} · showing previous PDF.` : message.error);
     } else {
       const previous = pdfUrl;
-      pdfUrl = URL.createObjectURL(new Blob([message.pdf], { type: "application/pdf" }));
+      const pdf = new Blob([message.pdf], { type: "application/pdf" });
+      pdfUrl = URL.createObjectURL(pdf);
+      comparison.setCurrent({ pdf, data: data.value });
       preview.src = download.href = openPreview.href = pdfUrl;
       showPreview(message);
       const title = typeof template.root[1].title === "string" ? template.root[1].title : "document";
