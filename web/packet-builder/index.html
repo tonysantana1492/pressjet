@@ -17,9 +17,11 @@
     <link rel="canonical" href="https://pressjet.dev/packet-builder/">
     <link rel="icon" href="../pressjet-icon.svg">
     <link rel="stylesheet" href="../assets/site.css">
+    <link rel="stylesheet" href="../assets/press.css">
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Caveat:wght@500;600;700&amp;family=Permanent+Marker&amp;display=swap">
     <link rel="stylesheet" href="packet.css">
   </head>
-  <body>
+  <body class="press">
     <!-- site-header -->
     <a class="skip" href="#main">Skip to content</a>
     <header class="site-header">
@@ -36,9 +38,15 @@
     </header>
     <!-- /site-header -->
     <main id="main" class="wrap packet">
+      <nav class="masthead tool-mast" aria-label="Breadcrumb">
+        <span class="crumbs"><a href="../">PressJet</a><i aria-hidden="true">/</i><a href="../playground/">Playground</a><i aria-hidden="true">/</i><b aria-current="page">Packet builder</b></span>
+        <span class="news"><span>combine</span><span class="star" aria-hidden="true">✦</span><span>reorder</span><span class="star" aria-hidden="true">✦</span><span>runs on this device</span></span>
+        <a class="log" href="../redact-pdf/">Redact PDF →</a>
+      </nav>
+
       <div class="packet-heading">
         <div>
-          <h1>PDF packet builder</h1>
+          <h1 class="pj-h1">PDF packet <em>builder</em><span class="pj-dot">.</span></h1>
           <p>Put your documents in order and combine them into one PDF. Your files stay on this device.</p>
         </div>
         <button class="btn accent" id="add-pdfs" type="button">Add PDFs</button>

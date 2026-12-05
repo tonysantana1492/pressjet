@@ -17,10 +17,12 @@
     <link rel="canonical" href="https://pressjet.dev/redact-pdf/">
     <link rel="icon" href="../pressjet-icon.svg">
     <link rel="stylesheet" href="../assets/site.css">
+    <link rel="stylesheet" href="../assets/press.css">
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Caveat:wght@500;600;700&amp;family=Permanent+Marker&amp;display=swap">
     <link rel="stylesheet" href="../packet-builder/packet.css">
     <link rel="stylesheet" href="redact.css">
   </head>
-  <body>
+  <body class="press">
     <!-- site-header -->
     <a class="skip" href="#main">Skip to content</a>
     <header class="site-header">
@@ -37,9 +39,15 @@
     </header>
     <!-- /site-header -->
     <main id="main" class="wrap packet">
+      <nav class="masthead tool-mast" aria-label="Breadcrumb">
+        <span class="crumbs"><a href="../">PressJet</a><i aria-hidden="true">/</i><a href="../playground/">Playground</a><i aria-hidden="true">/</i><b aria-current="page">Redact PDF</b></span>
+        <span class="news"><span>mark</span><span class="star" aria-hidden="true">✦</span><span>review</span><span class="star" aria-hidden="true">✦</span><span>runs on this device</span></span>
+        <a class="log" href="../packet-builder/">Packet builder →</a>
+      </nav>
+
       <div class="packet-heading">
         <div>
-          <h1>Redact PDF</h1>
+          <h1 class="pj-h1">Redact <em>PDF</em><span class="pj-dot">.</span></h1>
           <p>Mark sensitive areas and review the masked pages. Your PDF stays on this device.</p>
         </div>
         <div class="packet-actions">
