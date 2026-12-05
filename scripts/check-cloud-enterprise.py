@@ -205,6 +205,9 @@ def run(binary, database, out):
             assert not entry["eligibleForErasure"]
             call(url,owner,"POST",BASE+"/privacy/requests",
                  {"participantId":entry["participantId"],"expectedEmail":entry["email"]},409)
+            duplicate = call(url,owner,"POST",BASE+"/envelopes/"+envelope+"/duplicate",expected=201)
+            copy = call(url,owner,"GET",BASE+"/drafts/"+duplicate["id"])["contents"]
+            assert copy["regulatedRecords"] and copy["recipients"][0]["signatureMeaning"] == "authorship"
             audit(url,owner,outsider,out)
 
 

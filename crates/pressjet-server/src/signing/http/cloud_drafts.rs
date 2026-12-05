@@ -132,9 +132,11 @@ pub async fn duplicate(
             'kind',p.participant_kind,'stage',COALESCE(p.routing_stage, 0),'auth',p.recipient_auth,'expectedName',p.expected_name)
             || CASE WHEN p.delegation_allowed THEN jsonb_build_object('delegationAllowed',true) ELSE '{}'::jsonb END
             || CASE WHEN p.certificate_sha IS NOT NULL THEN jsonb_build_object('certificateSha256',p.certificate_sha) ELSE '{}'::jsonb END
-            || CASE WHEN p.expected_name IS NOT NULL THEN jsonb_build_object('expectedName',p.expected_name) ELSE '{}'::jsonb END
+            || CASE WHEN p.regulated_member_id IS NOT NULL THEN jsonb_build_object(
+                'memberId',p.regulated_member_id,'signatureMeaning',p.regulated_meaning) ELSE '{}'::jsonb END
             ORDER BY p.position)
-          FROM signing_participants p WHERE p.envelope_id = e.id), e.reminder_after_minutes
+          FROM signing_participants p WHERE p.envelope_id = e.id), e.reminder_after_minutes,
+          e.regulated_records,e.certificate_policy,e.certificate_provider
          FROM signing_envelopes e WHERE e.id = $1 AND e.project = $2 AND e.review_sha IS NOT NULL",
         &[&id, &sender.project],
     ).await?.ok_or_else(Failure::missing)?;
@@ -154,6 +156,13 @@ pub async fn duplicate(
     let mut contents = json!({"documents": documents, "recipients": recipients});
     if let Some(minutes) = row.get::<_, Option<i32>>(2) {
         contents["reminderAfterMinutes"] = json!(minutes);
+    }
+    if row.get::<_, bool>(3) {
+        contents["regulatedRecords"] = json!(true);
+    }
+    if let Some(policy) = row.get::<_, Option<&str>>(4) {
+        contents["certificatePolicy"] = json!(policy);
+        contents["certificateProvider"] = json!(row.get::<_, &str>(5));
     }
     drop(db);
     insert(&app, &actor, contents).await
