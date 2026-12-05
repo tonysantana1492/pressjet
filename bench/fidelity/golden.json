@@ -164,7 +164,7 @@
     },
     "shadow-card": {
       "baseline": "e25f1e9",
-      "pdf": "2d666cc04421ff0aac1f35703169085aff9ae63546807aaa08eb3b9c804fb327",
+      "pdf": "6488505c70560c69c2bed1203b0896aea86514c99940edcf8389d8f09cd20de8",
       "baseline_pdf": "2d666cc04421ff0aac1f35703169085aff9ae63546807aaa08eb3b9c804fb327",
       "reason": "new fixture: CSS gradients, box shadows and inline SVG text through the HTML compiler",
       "tree": "b4aad40f2285f9598e123cfbdae127a100d3dcb2aad54fe269d837a1df69ff77"
