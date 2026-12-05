@@ -1011,6 +1011,15 @@ async fn finish_signature(
     level: pressjet_pades::Level,
     services: crate::config::SignatureServices,
 ) -> Result<axum::body::Bytes, Failure> {
+    finish_signature_with_trust(bytes, level, services, false).await
+}
+
+pub(crate) async fn finish_signature_with_trust(
+    bytes: axum::body::Bytes,
+    level: pressjet_pades::Level,
+    services: crate::config::SignatureServices,
+    configured_trust: bool,
+) -> Result<axum::body::Bytes, Failure> {
     use pressjet_pades::revocation::OnlineSource;
     use pressjet_pades::transport::{Destinations, HttpTransport, url_host};
     use pressjet_pades::tsp::HttpTimestampAuthority;
@@ -1038,10 +1047,22 @@ async fn finish_signature(
                 timeout,
             ),
         };
+        let trust = if configured_trust {
+            services
+                .trust_anchors
+                .as_ref()
+                .map(|pem| {
+                    pressjet_pades::provider::read_certificates(pem.as_bytes())
+                        .map(pressjet_pades::TrustStore::new)
+                })
+                .transpose()?
+        } else {
+            None
+        };
         let services = pressjet_pades::Services {
             timestamps: Some(&authority),
             revocation: Some(&revocation),
-            trust: None,
+            trust: trust.as_ref(),
         };
         pressjet_pades::finish(&bytes, level, services, &pressjet_pades::AlgorithmPolicy::default())
     })

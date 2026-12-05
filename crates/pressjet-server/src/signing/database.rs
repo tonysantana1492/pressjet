@@ -100,12 +100,17 @@ pub async fn cancel_reminders(
     Ok(())
 }
 
-pub async fn close_pending(db: &Database, pool: &Pool) {
+pub async fn close_pending(
+    db: &Database,
+    pool: &Pool,
+    level: pressjet_pades::Level,
+    services: &crate::config::SignatureServices,
+) {
     let mut tick = tokio::time::interval(Duration::from_millis(250));
     tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     loop {
         tick.tick().await;
-        if let Err(error) = close_one(db, pool).await {
+        if let Err(error) = close_one(db, pool, level, services).await {
             // Jobs and their history remain in PostgreSQL across process restarts.
             eprintln!("PressJet signing worker: {error}");
             tokio::time::sleep(Duration::from_secs(2)).await;
@@ -169,11 +174,28 @@ async fn purge_expired_artifacts(db: &Database) -> Result<(), Box<dyn std::error
         )
         .await?;
     }
+    tx.execute(
+        "WITH expired AS (
+             SELECT id FROM signing_cloud_csc_authorizations WHERE status = 'waiting'
+               AND expires_at <= clock_timestamp() ORDER BY expires_at,id
+               FOR UPDATE SKIP LOCKED LIMIT 32
+         )
+         UPDATE signing_cloud_csc_authorizations a SET verifier = NULL,status = 'denied'
+         FROM expired WHERE a.id = expired.id",
+        &[],
+    )
+    .await?;
     tx.commit().await?;
     Ok(())
 }
 
-async fn close_one(db: &Database, pool: &Pool) -> Result<(), Box<dyn std::error::Error>> {
+async fn close_one(
+    db: &Database,
+    pool: &Pool,
+    level: pressjet_pades::Level,
+    services: &crate::config::SignatureServices,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let seconds = if level > pressjet_pades::Level::BB { 360_i32 } else { 90 };
     let connection = db.get().await?;
     let Some(job) = connection.query_opt(
         "WITH next AS (
@@ -182,10 +204,10 @@ async fn close_one(db: &Database, pool: &Pool) -> Result<(), Box<dyn std::error:
             ORDER BY claim_until, envelope_id FOR UPDATE SKIP LOCKED LIMIT 1
          )
          UPDATE signing_close_jobs AS job
-         SET generation = job.generation + 1, claim_until = clock_timestamp() + interval '90 seconds'
+         SET generation = job.generation + 1, claim_until = clock_timestamp() + make_interval(secs => $1::integer)
          FROM next WHERE job.envelope_id = next.envelope_id
          RETURNING job.envelope_id, job.generation",
-        &[],
+        &[&seconds],
     ).await? else {
         return Ok(());
     };
@@ -193,7 +215,7 @@ async fn close_one(db: &Database, pool: &Pool) -> Result<(), Box<dyn std::error:
     let generation: i64 = job.get(1);
     drop(connection);
 
-    let result = create_artifacts(db, pool, &id).await;
+    let result = create_artifacts(db, pool, &id, level, services).await;
     let Some(Artifacts { evidence, pdf, documents, certificate }) = result.ok() else {
         db.get()
             .await?
@@ -294,6 +316,8 @@ async fn create_artifacts(
     db: &Database,
     pool: &Pool,
     id: &str,
+    level: pressjet_pades::Level,
+    services: &crate::config::SignatureServices,
 ) -> Result<Artifacts, Box<dyn std::error::Error>> {
     let connection = db.get().await?;
     let row = connection.query_one(
@@ -361,6 +385,10 @@ async fn create_artifacts(
             "acceptances": acceptances,
         });
         let mut request = json!({"evidence": metadata});
+        let timestamped = personal.is_none() && level > pressjet_pades::Level::BB;
+        if timestamped {
+            request["sealLevel"] = json!(level);
+        }
         if !drawings.is_empty() {
             request["signatureDrawings"] = json!(drawings);
         }
@@ -368,7 +396,13 @@ async fn create_artifacts(
             request["personalPdf"] = json!(STANDARD.encode(pdf.get::<_, &[u8]>(0)));
         }
         let body = serde_json::to_vec(&json!([request, originals]))?;
-        let (evidence, mut output) = run_seal(pool, row.get(0), body).await?;
+        let (evidence, output) = run_seal(pool, row.get(0), body).await?;
+        let (evidence, mut output) = if timestamped {
+            finish_timestamped_artifacts(pool, row.get(0), evidence, output, count, level, services)
+                .await?
+        } else {
+            (evidence, output)
+        };
         let mut documents = Vec::with_capacity(count);
         for _ in 0..count {
             documents.push(take_pdf(&mut output)?);
@@ -409,6 +443,37 @@ async fn create_artifacts(
         return Err("closing worker omitted an artifact".into());
     }
     Ok(Artifacts { evidence, pdf, documents: Vec::new(), certificate: None })
+}
+
+async fn finish_timestamped_artifacts(
+    pool: &Pool,
+    workspace: &str,
+    evidence: Bytes,
+    mut output: Bytes,
+    count: usize,
+    level: pressjet_pades::Level,
+    services: &crate::config::SignatureServices,
+) -> Result<(Bytes, Bytes), Box<dyn std::error::Error>> {
+    let mut metadata: Value = serde_json::from_slice(&evidence)?;
+    let mut pdfs = Vec::with_capacity(count);
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(210);
+    // Keep authority traffic bounded across large multi-document agreements.
+    for _ in 0..count {
+        let pdf = take_pdf(&mut output)?;
+        let finished = tokio::time::timeout_at(
+            deadline,
+            crate::server::finish_signature_with_trust(pdf, level, services.clone(), true),
+        )
+        .await?
+        .map_err(|failure| format!("Cloud seal profile failed ({})", failure.code))?;
+        pdfs.push(STANDARD.encode(finished));
+    }
+    if !output.is_empty() {
+        return Err("unexpected data in the prepared Cloud seals".into());
+    }
+    metadata["sealProfile"] = json!(level);
+    let request = json!({"evidence":metadata,"finishCloudArtifacts":true});
+    run_seal(pool, workspace, serde_json::to_vec(&json!([request, pdfs]))?).await
 }
 
 async fn run_seal(

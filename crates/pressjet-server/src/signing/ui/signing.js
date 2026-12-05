@@ -1576,6 +1576,8 @@ async function recipient() {
   let initialsEdited = false;
   let certificateRequest;
   let cardSignature;
+  let remoteAuthorization;
+  const remoteOpen = element("remote-open");
   const widgetUrl = element("recipient").dataset.eidWidget;
   const eidFrame = element("eid-frame");
   element("eid-sign").hidden = !widgetUrl;
@@ -1809,6 +1811,10 @@ async function recipient() {
       || !fields.some(field => field.mark === "signature");
     element("signature-preview").hidden = approver() || wantsDrawing();
     element("certificate-signing").hidden = !view.certificateSha256;
+    element("remote-certificate").hidden = !view.remoteCertificates?.length;
+    if (view.remoteCertificates?.length && !element("remote-provider").options.length) {
+      element("remote-provider").replaceChildren(...view.remoteCertificates.map(method => new Option(method.label, method.provider)));
+    }
     if (view.certificateSha256) element("sheet-description").textContent = "Use the public certificate assigned to you and sign the digest in your signing tool.";
     element("decline-reason-field").hidden = !approver();
     const needsInitials = fields.some((field) => field.mark === "initials");
@@ -1947,6 +1953,58 @@ async function recipient() {
     notice(error.message);
   };
   const follow = monitor(() => json(base), render, failure);
+
+  async function remoteResult(authorization) {
+    for (let attempt = 0; attempt < 300 && remoteAuthorization === authorization; attempt++) {
+      const result = await json("/cloud/v1/invitation/certificate/csc/authorizations/" + encodeURIComponent(authorization.id));
+      if (result.status === "ready") {
+        if (result.requestId !== certificateRequest?.requestId) throw new Error("Review the agreement to request a new authorization.");
+        cardSignature = result.signature;
+        remoteOpen.hidden = true;
+        element("certificate-note").textContent = "The provider signed the prepared agreement. Select Sign agreement to finish.";
+        updatePreview();
+        return;
+      }
+      if (result.status === "denied") throw new Error("The provider declined authorization. You can request a new authorization.");
+      if (result.status === "failed") throw new Error("The provider's signing result is unavailable. Contact the sender before requesting another signature.");
+      await new Promise(resolve => setTimeout(resolve, 2000));
+    }
+  }
+  const followRemote = authorization => remoteResult(authorization).catch(error => {
+    if (remoteAuthorization === authorization) element("certificate-note").textContent = error.message;
+  });
+  bind(element("remote-prepare"), "click", async () => {
+    const name = element("name").value.trim();
+    if (!name) throw new Error("Enter your full name to use a remote certificate.");
+    if (!element("consent").checked) throw new Error("Review and accept the electronic signing consent first.");
+    const method = view.remoteCertificates.find(item => item.provider === element("remote-provider").value);
+    remoteAuthorization = undefined;
+    remoteOpen.hidden = true;
+    certificateRequest = await json("/cloud/v1/invitation/certificate/prepare", {
+      method: "POST", body: JSON.stringify({name, reviewSha256:view.pdfSha256, certificate:method.certificate, chain:method.chain}),
+    });
+    cardSignature = undefined;
+    updatePreview();
+    const authorization = await json("/cloud/v1/invitation/certificate/csc/authorize", {
+      method: "POST", body: JSON.stringify({requestId:certificateRequest.requestId, provider:method.provider}),
+    });
+    remoteAuthorization = authorization;
+    element("name").readOnly = true;
+    if (authorization.url) {
+      remoteOpen.href = authorization.url;
+      remoteOpen.hidden = false;
+      element("certificate-note").textContent = "Open your provider in a new tab and authorize this signature there.";
+      remoteOpen.focus();
+    } else {
+      element("certificate-note").textContent = "Checking your signing authorization…";
+      followRemote(authorization);
+    }
+  }, error => { if (error) element("certificate-note").textContent = error.message; });
+  remoteOpen.addEventListener("click", () => {
+    if (!remoteAuthorization || remoteAuthorization.following) return;
+    remoteAuthorization.following = true;
+    followRemote(remoteAuthorization);
+  });
   bind(element("eid-sign"), "click", async () => {
     const name = element("name").value.trim();
     if (!name) throw new Error("Enter your full name to sign with your card.");

@@ -2,7 +2,7 @@
 
 use base64::{Engine, engine::general_purpose::STANDARD};
 use pressjet_pades::{
-    AlgorithmPolicy, Appearance, DigestAlgorithm, ExternalSignature, SignatureAlgorithm,
+    AlgorithmPolicy, Appearance, DigestAlgorithm, ExternalSignature, Level, SignatureAlgorithm,
     SignatureCheckpoint, SignatureOptions, SignatureScheme, VisibleSignature,
 };
 use serde_json::{Value, json};
@@ -210,11 +210,20 @@ pub(crate) fn seal(body: &[u8], signer: &Signer, limits: &Limits) -> Result<Vec<
     let [request, pdf]: [Value; 2] = serde_json::from_slice(body).map_err(|_| invalid())?;
     let mut evidence = request["evidence"].clone();
     if evidence["format"] == "pressjet-cloud-evidence-v1" {
+        if request["finishCloudArtifacts"] == true {
+            return finish_timestamped_cloud(evidence, &pdf, signer, limits);
+        }
+        let level = request
+            .get("sealLevel")
+            .and_then(Value::as_str)
+            .and_then(Level::parse)
+            .unwrap_or(Level::BB);
         return seal_cloud(
             evidence,
             pdf,
             request.get("personalPdf"),
             request.get("signatureDrawings"),
+            level,
             signer,
             limits,
         );
@@ -245,7 +254,7 @@ pub(crate) fn seal(body: &[u8], signer: &Signer, limits: &Limits) -> Result<Vec<
             marks.push(mark(field, actor, false)?);
         }
     }
-    let pdf = certify(&pdf, &marks, &evidence["sealedAt"], signer, limits)?;
+    let pdf = certify(&pdf, &marks, &evidence["sealedAt"], Level::BB, signer, limits)?;
     evidence["finalPdfSha256"] = json!(digest(&pdf));
     let signed = sign_evidence(evidence.to_string().as_bytes(), signer)?;
     Ok(bundle(&signed, &pdf))
@@ -289,6 +298,7 @@ fn certify(
     pdf: &[u8],
     marks: &[StampMark],
     sealed_at: &Value,
+    level: Level,
     signer: &Signer,
     limits: &Limits,
 ) -> Result<Vec<u8>, String> {
@@ -307,13 +317,18 @@ fn certify(
         .map_err(|error| error.to_string())?;
         &stamped
     };
-    let details = read_signature_details(Some(&json!({
+    let mut details = json!({
         "name": "PressJet",
         "reason": "Final document following the recorded acceptances",
         "signingTime": sealed_at,
         "certify": true,
-    })))?;
-    sign_document(pdf, &details, signer)
+    });
+    if level == Level::BB {
+        sign_document(pdf, &read_signature_details(Some(&details))?, signer)
+    } else {
+        details["level"] = json!(level);
+        crate::sign::sign_pdf(pdf, Some(&details), signer)
+    }
 }
 
 fn seal_cloud(
@@ -321,6 +336,7 @@ fn seal_cloud(
     originals: Value,
     personal_pdf: Option<&Value>,
     drawings: Option<&Value>,
+    level: Level,
     signer: &Signer,
     limits: &Limits,
 ) -> Result<Vec<u8>, String> {
@@ -409,10 +425,55 @@ fn seal_cloud(
                 });
             }
         }
-        let signed = certify(&pdf, &marks, &sealed_at, signer, limits)?;
+        let signed = certify(&pdf, &marks, &sealed_at, level, signer, limits)?;
         document["finalPdfSha256"] = json!(digest(&signed));
         append_pdf(&mut output, &signed)?;
     }
+    if level > Level::BB {
+        if personal_pdf.is_some() {
+            return Err(invalid());
+        }
+        return Ok(bundle(evidence.to_string().as_bytes(), &output));
+    }
+    complete_cloud_evidence(evidence, output, signer, limits)
+}
+
+fn finish_timestamped_cloud(
+    mut evidence: Value,
+    pdfs: &Value,
+    signer: &Signer,
+    limits: &Limits,
+) -> Result<Vec<u8>, String> {
+    let invalid = || "Invalid timestamped Cloud signing work item".to_owned();
+    let profile = evidence["sealProfile"]
+        .as_str()
+        .and_then(Level::parse)
+        .filter(|level| *level > Level::BB)
+        .ok_or_else(invalid)?;
+    let documents = evidence["documents"].as_array_mut().ok_or_else(invalid)?;
+    let pdfs = pdfs.as_array().ok_or_else(invalid)?;
+    if documents.is_empty() || documents.len() != pdfs.len() {
+        return Err(invalid());
+    }
+    let mut output = Vec::new();
+    for (document, input) in documents.iter_mut().zip(pdfs) {
+        let pdf = crate::images::decode_base64(Some(input))?;
+        if !pdf.starts_with(b"%PDF-") {
+            return Err(invalid());
+        }
+        document["finalPdfSha256"] = json!(digest(&pdf));
+        document["sealProfile"] = json!(profile);
+        append_pdf(&mut output, &pdf)?;
+    }
+    complete_cloud_evidence(evidence, output, signer, limits)
+}
+
+fn complete_cloud_evidence(
+    mut evidence: Value,
+    mut output: Vec<u8>,
+    signer: &Signer,
+    limits: &Limits,
+) -> Result<Vec<u8>, String> {
     let certificate = completion_certificate(&evidence, signer, limits)?;
     evidence["certificateSha256"] = json!(digest(&certificate));
     append_pdf(&mut output, &certificate)?;
@@ -500,5 +561,5 @@ fn completion_certificate(
     let template = json!({"v": 1, "root": ["document", {"title": "Certificate of completion", "lang": "en"}, page]});
     let layout = crate::expand_template(&template, &json!({}))?;
     let pdf = crate::layout::generate(Some(&layout), None, limits)?;
-    certify(&pdf, &[], &evidence["sealedAt"], signer, limits)
+    certify(&pdf, &[], &evidence["sealedAt"], Level::BB, signer, limits)
 }

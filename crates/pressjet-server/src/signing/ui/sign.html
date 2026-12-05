@@ -94,6 +94,11 @@
 <div id="decision-fields" class="decision-fields" hidden></div>
 <fieldset id="certificate-signing" hidden>
 <legend>Sign with your certificate</legend>
+<div id="remote-certificate" class="form-fields" hidden>
+<label>Remote signing provider <select id="remote-provider"></select></label>
+<button type="button" class="secondary" id="remote-prepare">Prepare remote signature</button>
+<a id="remote-open" class="button secondary" target="_blank" rel="noopener noreferrer" hidden>Open signing provider</a>
+</div>
 <button type="button" class="secondary" id="eid-sign" hidden>Use an eID card</button>
 <iframe id="eid-frame" title="eID Easy certificate signing" width="100%" height="280" referrerpolicy="no-referrer" hidden></iframe>
 <label>Public certificate in DER format<input type="file" id="public-certificate" accept=".der,.cer"></label>

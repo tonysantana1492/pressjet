@@ -649,3 +649,19 @@ CREATE TABLE IF NOT EXISTS signing_cloud_csc_requests (
     signature text,
     PRIMARY KEY (request_id,authorization_sha)
 );
+
+CREATE TABLE IF NOT EXISTS signing_cloud_csc_authorizations (
+    id text PRIMARY KEY,
+    request_id text NOT NULL REFERENCES signing_personal_signatures (request_id),
+    provider text NOT NULL,
+    invitation_sha text NOT NULL,
+    state_sha text NOT NULL UNIQUE,
+    verifier text,
+    status text NOT NULL CHECK (status IN ('waiting','processing','ready','denied','failed')),
+    expires_at timestamptz NOT NULL,
+    signature text,
+    UNIQUE (request_id,provider)
+);
+ALTER TABLE signing_cloud_csc_authorizations ADD COLUMN IF NOT EXISTS binding text;
+CREATE INDEX IF NOT EXISTS signing_cloud_csc_authorization_expiry
+    ON signing_cloud_csc_authorizations (expires_at,id) WHERE status = 'waiting';

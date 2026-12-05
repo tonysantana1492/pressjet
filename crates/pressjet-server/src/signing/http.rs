@@ -7,6 +7,7 @@ mod cloud_team;
 mod cloud_templates;
 mod cloud_webhooks;
 mod cloud_workflows;
+mod csc_authorization;
 mod email_access;
 pub(super) mod embed;
 mod envelopes;
@@ -398,6 +399,7 @@ async fn invitation_cors(
             | "/cloud/v1/invitation/delegate"
             | "/cloud/v1/invitation/certificate/prepare"
             | "/cloud/v1/invitation/certificate/csc"
+            | "/cloud/v1/invitation/certificate/csc/authorize"
     );
     let mut response = if preflight {
         let requested_method = request
@@ -520,6 +522,14 @@ pub(super) fn router(app: Arc<App>) -> Router {
             "/cloud/v1/invitation/certificate/csc",
             post(personal::csc_sign).options(|| async { StatusCode::NO_CONTENT }),
         )
+        .route(
+            "/cloud/v1/invitation/certificate/csc/authorize",
+            post(csc_authorization::start).options(|| async { StatusCode::NO_CONTENT }),
+        )
+        .route(
+            "/cloud/v1/invitation/certificate/csc/authorizations/{id}",
+            get(csc_authorization::result).options(|| async { StatusCode::NO_CONTENT }),
+        )
         .route_layer(middleware::from_fn_with_state(app.clone(), cloud_access::gate))
         .route_layer(middleware::from_fn_with_state(app.clone(), embed::authorize))
         .route_layer(limited.clone())
@@ -612,6 +622,8 @@ pub(super) fn router(app: Arc<App>) -> Router {
     let sessions = Router::new()
         .route("/register", get(registration_page))
         .route("/verify", get(|| async { page(include_str!("ui/verify.html")) }))
+        .route("/cloud/csc/callback/{provider}", get(csc_authorization::callback))
+        .route("/cloud/csc/return", get(|| async { page(include_str!("ui/csc-return.html")) }))
         .route("/cloud/brand/{project}/{hash}", get(workspace_settings::logo))
         .route("/cloud/v1/verify", post(workspace_settings::verify))
         .route("/forms/{id}", get(|| async { page(include_str!("ui/public-form.html")) }))

@@ -4,6 +4,7 @@ import argparse
 import base64
 from contextlib import contextmanager
 from hashlib import sha256
+from http.client import HTTPConnection
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
@@ -13,6 +14,7 @@ import subprocess
 import sys
 import tempfile
 from threading import Thread
+from urllib.parse import parse_qs, urlencode, urlsplit
 
 TEAM = runpy.run_path(str(Path(__file__).with_name("check-cloud-team.py")))
 CLOUD = TEAM["CLOUD"]
@@ -53,41 +55,81 @@ def sign(out, key, digest):
 
 
 @contextmanager
-def csc_provider(out, workspace):
+def csc_provider(out, workspace, alice):
     received = []
+    authorization = {}
+    exchanged = []
 
     class Provider(BaseHTTPRequestHandler):
+        def answer(self, payload):
+            data = json.dumps(payload).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+
+        def do_GET(self):
+            request = urlsplit(self.path)
+            assert request.path == "/oauth2/authorize"
+            params = {key: values[0] for key, values in parse_qs(request.query).items()}
+            assert params["client_id"] == "fixture-client" and params["scope"] == "credential"
+            assert params["response_type"] == "code" and params["code_challenge_method"] == "S256"
+            assert params["numSignatures"] == "1" and params["credentialID"] == "alice"
+            assert params["hashAlgorithmOID"] == "2.16.840.1.101.3.4.2.1"
+            authorization.update(params)
+            self.send_response(302)
+            self.send_header("Location", params["redirect_uri"] + "?" + urlencode({
+                "state": params["state"], "code": "fixture-provider-code",
+            }))
+            self.end_headers()
+
         def do_POST(self):
-            body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            payload = self.rfile.read(int(self.headers["Content-Length"]))
+            if self.path == "/oauth2/token":
+                params = {key: values[0] for key, values in parse_qs(payload.decode()).items()}
+                challenge = base64.urlsafe_b64encode(sha256(params["code_verifier"].encode()).digest()).decode().rstrip("=")
+                assert params["grant_type"] == "authorization_code" and params["code"] == "fixture-provider-code"
+                assert params["client_id"] == "fixture-client" and params["client_secret"] == "fixture-secret"
+                assert params["redirect_uri"] == authorization["redirect_uri"] and challenge == authorization["code_challenge"]
+                exchanged.append(authorization["hashes"])
+                self.answer({"access_token": "fixture-credential", "token_type": "Bearer", "scope": "credential"})
+                return
+            body = json.loads(payload)
             received.append(body)
             assert self.path == "/csc/v2/signatures/signHash"
-            assert self.headers["Authorization"] == "Bearer fixture-access"
+            bearer = self.headers["Authorization"]
             assert body["credentialID"] == "alice"
             assert body["operationMode"] == "S"
             assert body["hashAlgorithmOID"] == "2.16.840.1.101.3.4.2.1"
             assert body["signAlgo"] == "1.2.840.113549.1.1.1"
             digest, = body["hashes"]
             assert len(base64.b64decode(digest)) == 32
-            if body["SAD"] == "fixture-rejected":
-                self.send_response(400)
-                self.end_headers()
-                return
-            assert body["SAD"] == "fixture-authorized"
-            signed = json.dumps({"signatures": [sign(out, "alice", digest)]}).encode()
-            self.send_response(200)
-            self.send_header("Content-Type", "application/json")
-            self.send_header("Content-Length", str(len(signed)))
-            self.end_headers()
-            self.wfile.write(signed)
+            if bearer == "Bearer fixture-credential":
+                assert "SAD" not in body and exchanged == [authorization["hashes"]]
+                assert base64.urlsafe_b64encode(base64.b64decode(digest)).decode().rstrip("=") == authorization["hashes"]
+            else:
+                assert bearer == "Bearer fixture-access"
+                if body["SAD"] == "fixture-rejected":
+                    self.send_response(400)
+                    self.end_headers()
+                    return
+                assert body["SAD"] == "fixture-authorized"
+            self.answer({"signatures": [sign(out, "alice", digest)]})
 
         def log_message(self, *args):
             pass
 
     with ThreadingHTTPServer(("127.0.0.1", 0), Provider) as server:
-        endpoint = f"http://127.0.0.1:{server.server_port}/csc/v2/signatures/signHash"
+        base = f"http://127.0.0.1:{server.server_port}"
+        endpoint = base + "/csc/v2/signatures/signHash"
         config = out / "csc-providers.json"
         config.write_text(json.dumps({
-            "fixture": {"signHashUrl": endpoint, "workspaces": [workspace]},
+            "fixture": {"signHashUrl": endpoint, "workspaces": [workspace], "oauth": {
+                "label": "Fixture CSC", "authorizeUrl": base + "/oauth2/authorize",
+                "tokenUrl": base + "/oauth2/token", "clientId": "fixture-client", "clientSecret": "fixture-secret",
+                "credentials": {alice["pin"]: {"credentialId": "alice", "certificate": alice["der"]}},
+            }},
             "other": {"signHashUrl": endpoint, "workspaces": ["foreign-workspace"]},
         }))
         thread = Thread(target=server.serve_forever, daemon=True)
@@ -114,12 +156,42 @@ def remote_signature(url, token, request, received):
     return signature
 
 
+def oauth_signature(url, token, request, received):
+    payload = {"provider": "fixture", "requestId": request["requestId"]}
+    call(url, token, "POST", CSC + "/authorize", payload | {"provider": "other"}, 404)
+    started = call(url, token, "POST", CSC + "/authorize", payload)
+    result_path = CSC + "/authorizations/" + started["id"]
+    call(url, "wrong-invitation", "GET", result_path, expected=404)
+    assert call(url, token, "GET", result_path)["status"] == "waiting"
+    provider = urlsplit(started["url"])
+    connection = HTTPConnection(provider.hostname, provider.port, timeout=10)
+    connection.request("GET", provider.path + "?" + provider.query)
+    response = connection.getresponse()
+    assert response.status == 302
+    location = urlsplit(response.getheader("Location"))
+    connection.close()
+    assert (location.hostname, location.port) == url
+    callback = location.path + "?" + location.query
+    count = len(received)
+    call(url, "", "GET", location.path + "?code=wrong&state=" + "A" * 32, expected=404)
+    _, headers = call(url, "", "GET", callback, expected=303, with_headers=True)
+    assert headers["Location"] == "/cloud/csc/return"
+    assert b"Return to your agreement" in call(url, "", "GET", headers["Location"])
+    call(url, "", "GET", callback, expected=404)
+    assert len(received) == count + 1
+    assert call(url, token, "POST", CSC + "/authorize", payload) == {"id": started["id"], "url": None}
+    signature = call(url, token, "GET", result_path)
+    assert signature.pop("status") == "ready"
+    return signature
+
+
+
 def run(binary, database, out, verify_evidence=False):
     alice, bob = identities(out)
     env, owner, _, _, grants = TEAM["fixture"](out, database)
     p12 = CLOUD["identity"](out)
     worker = env | {"PRESSJET_SIGNING_P12_BASE64": p12, "PRESSJET_SIGNING_P12_PASSPHRASE": "local-fixture"}
-    with csc_provider(out, grants["first"]["project"]) as (config, received), process(
+    with csc_provider(out, grants["first"]["project"], alice) as (config, received), process(
         binary, "serve", env | {"PRESSJET_CLOUD_CSC_PROVIDERS_FILE": str(config)}, out,
     ) as url:
         contents = CLOUD["contents"](url, owner, 1)
@@ -145,7 +217,10 @@ def run(binary, database, out, verify_evidence=False):
             submission = {"requestId": request["requestId"], "signature": sign(out, wrong["key"], request["digest"])}
             call(url, token, "POST", INVITE, consent | {"certificateSignature": submission}, expected=422)
             if identity == alice:
-                submission = remote_signature(url, token, request, received)
+                assert view["remoteCertificates"][0]["certificate"] == alice["der"]
+                manual = remote_signature(url, token, request, received)
+                submission = oauth_signature(url, token, request, received)
+                assert manual == submission
             else:
                 submission["signature"] = sign(out, identity["key"], request["digest"])
             body = consent | {"certificateSignature": submission}
@@ -194,7 +269,7 @@ def run(binary, database, out, verify_evidence=False):
             offline_report = json.loads(subprocess.check_output([binary, "signatures", "validate", offline,
                                                                    "--trust", out / "people-ca.pem", "--revocation", "off", "--json"]))
             assert offline_report["valid"] and len(offline_report["signatures"]) == 2
-    print("Verified remote CSC and independent PAdES signatures, exact certificate pins, idempotent decisions and final artifacts.")
+    print("Verified CSC OAuth authorization, remote signatures and independent PAdES signatures, exact certificate pins, idempotent decisions and final artifacts.")
 
 
 if __name__ == "__main__":

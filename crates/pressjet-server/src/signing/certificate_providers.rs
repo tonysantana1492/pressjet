@@ -2,9 +2,13 @@ use std::collections::BTreeMap;
 use std::io::Read;
 use std::time::Duration;
 
-use base64::{Engine, engine::general_purpose::STANDARD};
+use base64::{
+    Engine,
+    engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD},
+};
 use serde::Deserialize;
 use serde_json::json;
+use sha2::{Digest, Sha256};
 use url::Url;
 use zeroize::Zeroizing;
 
@@ -25,6 +29,141 @@ pub(super) struct Csc {
     #[serde(rename = "signHashUrl")]
     sign_hash_url: String,
     pub workspaces: Vec<String>,
+    pub oauth: Option<CscOAuth>,
+}
+
+#[derive(Clone, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(super) struct CscOAuth {
+    pub label: String,
+    authorize_url: String,
+    token_url: String,
+    client_id: String,
+    client_secret: Option<String>,
+    credentials: BTreeMap<String, CscCredential>,
+}
+
+#[derive(Clone, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(super) struct CscCredential {
+    pub credential_id: String,
+    pub certificate: String,
+    #[serde(default)]
+    pub chain: Vec<String>,
+}
+
+impl CscOAuth {
+    fn valid(&self, local: bool) -> bool {
+        let length = |text: &str| {
+            !text.is_empty() && text.len() <= 4096 && !text.chars().any(char::is_control)
+        };
+        let certificate = |value: &str| {
+            value.len() <= 16384 && STANDARD.decode(value).is_ok_and(|der| !der.is_empty())
+        };
+        self.label.chars().count() <= 80
+            && length(&self.label)
+            && endpoint(&self.authorize_url, local).is_some()
+            && endpoint(&self.token_url, local).is_some()
+            && length(&self.client_id)
+            && self.client_secret.as_deref().is_none_or(length)
+            && !self.credentials.is_empty()
+            && self.credentials.iter().all(|(hash, item)| {
+                length(&item.credential_id)
+                    && certificate(&item.certificate)
+                    && STANDARD
+                        .decode(&item.certificate)
+                        .is_ok_and(|der| super::digest(&der) == *hash)
+                    && item.chain.len() <= 6
+                    && item.chain.iter().all(|value| certificate(value))
+            })
+    }
+
+    pub fn credential(&self, fingerprint: &str) -> Option<&CscCredential> {
+        self.credentials.get(fingerprint)
+    }
+
+    pub fn start(
+        &self,
+        callback: &str,
+        verifier: &str,
+        state: &str,
+        credential: &str,
+        digest: &str,
+    ) -> Option<Url> {
+        let mut url = Url::parse(&self.authorize_url).ok()?;
+        let digest = URL_SAFE_NO_PAD.encode(STANDARD.decode(digest).ok()?);
+        let challenge = URL_SAFE_NO_PAD.encode(Sha256::digest(verifier.as_bytes()));
+        url.query_pairs_mut().extend_pairs([
+            ("response_type", "code"),
+            ("client_id", &self.client_id),
+            ("redirect_uri", callback),
+            ("scope", "credential"),
+            ("code_challenge_method", "S256"),
+            ("code_challenge", &challenge),
+            ("state", state),
+            ("credentialID", credential),
+            ("numSignatures", "1"),
+            ("hashes", &digest),
+            ("hashAlgorithmOID", "2.16.840.1.101.3.4.2.1"),
+        ]);
+        Some(url)
+    }
+
+    pub fn exchange(
+        &self,
+        callback: &str,
+        code: &str,
+        verifier: &str,
+    ) -> Result<Zeroizing<String>, &'static str> {
+        let agent = crate::webhook_transport::agent(Duration::from_secs(8));
+        let mut body = vec![
+            ("grant_type", "authorization_code"),
+            ("client_id", self.client_id.as_str()),
+            ("redirect_uri", callback),
+            ("code", code),
+            ("code_verifier", verifier),
+        ];
+        if let Some(secret) = &self.client_secret {
+            body.push(("client_secret", secret));
+        }
+        let body = Zeroizing::new(
+            url::form_urlencoded::Serializer::new(String::new()).extend_pairs(body).finish(),
+        );
+        let mut response = agent
+            .post(&self.token_url)
+            .header("Content-Type", "application/x-www-form-urlencoded")
+            .send(body.as_bytes())
+            .map_err(|_| "csc_token_exchange_failed")?;
+        if response.status().as_u16() != 200 {
+            return Err("csc_token_exchange_failed");
+        }
+        #[derive(Deserialize)]
+        struct Token {
+            access_token: String,
+            token_type: String,
+            scope: Option<String>,
+        }
+        let bytes = Zeroizing::new(
+            response
+                .body_mut()
+                .with_config()
+                .limit(32768)
+                .read_to_vec()
+                .map_err(|_| "csc_token_exchange_failed")?,
+        );
+        let token: Token =
+            serde_json::from_slice(&bytes).map_err(|_| "csc_token_exchange_failed")?;
+        if !token.token_type.eq_ignore_ascii_case("bearer")
+            || token.scope.as_deref().is_some_and(|scope| {
+                !scope.split_ascii_whitespace().any(|word| word == "credential")
+            })
+            || !(1..=4096).contains(&token.access_token.len())
+            || !token.access_token.bytes().all(|byte| byte.is_ascii_graphic())
+        {
+            return Err("csc_token_exchange_failed");
+        }
+        Ok(Zeroizing::new(token.access_token))
+    }
 }
 
 fn endpoint(value: &str, local: bool) -> Option<Url> {
@@ -37,7 +176,7 @@ pub(super) fn read(panel_origin: &str) -> Result<Providers, String> {
     let local = panel_origin.starts_with("http://");
     let mut providers = Providers::default();
     if let Some(path) = optional(CSC_FILE)? {
-        let mut bytes = Vec::new();
+        let mut bytes = Zeroizing::new(Vec::new());
         std::fs::File::open(path)
             .and_then(|file| file.take(262145).read_to_end(&mut bytes))
             .map_err(|_| format!("Cannot read {CSC_FILE}"))?;
@@ -55,6 +194,7 @@ pub(super) fn read(panel_origin: &str) -> Result<Providers, String> {
                     .workspaces
                     .iter()
                     .any(|workspace| workspace.is_empty() || workspace.len() > 128)
+                || provider.oauth.as_ref().is_some_and(|oauth| !oauth.valid(local))
                 || !endpoint(&provider.sign_hash_url, local)
                     .is_some_and(|url| url.path().ends_with("/signatures/signHash"))
         }) {
@@ -83,22 +223,40 @@ struct SignatureResult {
 }
 
 impl Csc {
+    pub fn binding(&self, fingerprint: &str) -> Option<String> {
+        let oauth = self.oauth.as_ref()?;
+        let credential = oauth.credential(fingerprint)?;
+        Some(super::digest(
+            json!([
+                self.sign_hash_url,
+                oauth.authorize_url,
+                oauth.token_url,
+                oauth.client_id,
+                credential.credential_id,
+                fingerprint
+            ])
+            .to_string()
+            .as_bytes(),
+        ))
+    }
+
     pub fn sign(
         &self,
         access_token: Zeroizing<String>,
-        sad: Zeroizing<String>,
+        sad: Option<Zeroizing<String>>,
         credential: &str,
         digest: &str,
         request: &str,
     ) -> Result<String, &'static str> {
-        let body = Zeroizing::new(
-            json!({
-                "credentialID": credential, "SAD": &*sad, "hashes": [digest],
-                "hashAlgorithmOID": "2.16.840.1.101.3.4.2.1", "signAlgo": "1.2.840.113549.1.1.1",
-                "operationMode": "S", "clientData": request,
-            })
-            .to_string(),
-        );
+        let mut body = json!({
+            "credentialID": credential, "hashes": [digest],
+            "hashAlgorithmOID": "2.16.840.1.101.3.4.2.1", "signAlgo": "1.2.840.113549.1.1.1",
+            "operationMode": "S", "clientData": request,
+        });
+        if let Some(sad) = sad.as_ref() {
+            body["SAD"] = json!(&**sad);
+        }
+        let body = Zeroizing::new(body.to_string());
         let authorization = Zeroizing::new(format!("Bearer {}", *access_token));
         let agent = crate::webhook_transport::agent(Duration::from_secs(8));
         let response = agent

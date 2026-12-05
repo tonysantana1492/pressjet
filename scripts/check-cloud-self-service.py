@@ -3,6 +3,7 @@
 import argparse
 import base64
 import binascii
+from concurrent.futures import ThreadPoolExecutor
 from hashlib import sha256
 import json
 import os
@@ -15,6 +16,7 @@ import subprocess
 import struct
 import zlib
 import tempfile
+import time
 
 ROOT = Path(__file__).resolve().parents[1]
 TEAM_SUITE = runpy.run_path(str(ROOT / "scripts/check-cloud-team-invitations.py"))
@@ -68,7 +70,6 @@ def automation(url, owner, outsider, reference, scratch):
         "variables": {"amount": 120, "client": "Workflow Example"}, "recipients": recipients,
     }, 202, owner | {"Idempotency-Key": "workflow"})
     operations = TEAM["CLOUD"]["until_ready"]
-    import time
     for _ in range(120):
         result = call(url, "", "GET", run["location"], headers=owner)
         if result["status"] == "available":
@@ -221,7 +222,6 @@ def shared_signing(binary, url, owner, mailbox, document, settings, env, scratch
     accept(url, second, "Bob Example", mailbox)
     worker = env | {"PRESSJET_SIGNING_P12_BASE64": TEAM["CLOUD"]["identity"](scratch),
                     "PRESSJET_SIGNING_P12_PASSPHRASE": "local-fixture"}
-    import time
     with process(binary, "worker", worker, scratch):
         for _ in range(120):
             status = call(url, "", "GET", envelope, headers=owner)
@@ -255,7 +255,30 @@ def shared_signing(binary, url, owner, mailbox, document, settings, env, scratch
     assert call(url, "", "POST", BASE + "/verify", token, headers=headers) == {"verified": False}
 
 
-def run(binary, database, scratch, database_container):
+def load_batch(url, owner, reference, rows):
+    csv = ["recipient.customer,recipient.company,data.client"]
+    csv.extend(f"load-{index}@example.test,company@example.test,Request {index + 1}" for index in range(rows))
+    payload = {"envelopeTemplate": reference, "csv": "\r\n".join(csv)}
+    route = BASE + "/batches"
+    start = time.monotonic()
+    headers = owner | {"Idempotency-Key": "parallel-csv"}
+    with ThreadPoolExecutor(max_workers=2) as workers:
+        first, second = workers.map(lambda _: call(url, "", "POST", route, payload, 202, headers), range(2))
+    assert first == second
+    while time.monotonic() - start < 75:
+        status = call(url, "", "GET", route + "/" + first["batchId"], headers=owner)
+        assert all(record["status"] != "failed" for record in status["rows"]), status
+        if all(record["status"] == "available" for record in status["rows"]):
+            assert len({record["operationId"] for record in status["rows"]}) == rows
+            assert len({record["result"]["envelopeId"] for record in status["rows"]}) == rows
+            print(f"Generated {rows} distinct agreements in {time.monotonic() - start:.2f}s with two command slots and duplicate concurrent submissions.")
+            return
+        time.sleep(.15)
+    raise AssertionError("Parallel batch did not finish.")
+
+
+
+def run(binary, database, scratch, database_container, load_rows):
     sql = EMAIL["PILOT"]["make_sql"](database, database_container)
     env, *_ = TEAM["fixture"](scratch, database)
     with socket.socket() as reserved:
@@ -264,6 +287,8 @@ def run(binary, database, scratch, database_container):
     origin = f"http://127.0.0.1:{port}"
     env.update(PRESSJET_PORT=str(port), PRESSJET_SIGNING_PANEL_ORIGIN=origin,
                PRESSJET_SIGNING_ORIGIN=origin, PRESSJET_SIGNING_EMAIL="local", PRESSJET_CLOUD_EMAIL_ACCESS="signup")
+    if load_rows:
+        env.update(PRESSJET_WORKERS="2", PRESSJET_CLOUD_COMMAND_SLOTS="2")
     with NATIVE["inbox"]() as mailbox:
         env["PRESSJET_SIGNING_SMTP_PORT"] = str(mailbox.server_address[1])
         with process(binary, "serve", env, scratch) as url, process(binary, "mail", env, scratch):
@@ -276,13 +301,16 @@ def run(binary, database, scratch, database_container):
             document = upload_form(binary, url, owner, scratch)
             publish_pdf(url, owner, outsider, document)
             shared_signing(binary, url, owner, mailbox, document, settings, env, scratch, sql)
+            if load_rows:
+                load_batch(url, owner, reference, load_rows)
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--binary", type=Path, required=True)
     parser.add_argument("--database-container")
+    parser.add_argument("--load-rows", type=int, default=0, choices=range(201))
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="pressjet-cloud-self-service-") as out:
-        run(args.binary.resolve(), os.environ["PRESSJET_SIGNING_DATABASE_URL"], Path(out), args.database_container)
+        run(args.binary.resolve(), os.environ["PRESSJET_SIGNING_DATABASE_URL"], Path(out), args.database_container, args.load_rows)
     print("Verified self-service automation, filled form preservation, shared inbox signers, drawing and private verification.")

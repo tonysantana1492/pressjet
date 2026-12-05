@@ -294,7 +294,7 @@ pub(super) async fn csc_sign(
     let provider = provider.clone();
     let request_id = input.request_id.clone();
     let signature = tokio::task::spawn_blocking(move || {
-        provider.sign(access_token, sad, &input.credential_id, &signing_digest, &request_id)
+        provider.sign(access_token, Some(sad), &input.credential_id, &signing_digest, &request_id)
     })
     .await
     .map_err(|_| Failure::new(StatusCode::BAD_GATEWAY, "csc_result_unavailable"))?

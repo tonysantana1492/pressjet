@@ -418,6 +418,7 @@ jobs:
           python3 scripts/check-cloud-invoicing.py --binary ./pressjet
           python3 scripts/check-cloud-plans.py --binary ./pressjet
           python3 scripts/check-cloud-certificates.py --binary ./pressjet
+          python3 scripts/check-cloud-timestamped.py --binary ./pressjet
 
   factur-x:
     name: Factur-X PDF and XML validation

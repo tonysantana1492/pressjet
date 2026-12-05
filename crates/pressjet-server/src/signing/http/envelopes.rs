@@ -350,6 +350,10 @@ pub async fn view(
         }
         if let Some(certificate) = row.get::<_, Option<&str>>(12) {
             response["certificateSha256"] = json!(certificate);
+            let methods = super::csc_authorization::methods(&app, row.get(17), certificate);
+            if !methods.is_empty() {
+                response["remoteCertificates"] = json!(methods);
+            }
         }
         if state == "open" && response["decision"].is_null() && row.get::<_, bool>(11) {
             response["delegationAllowed"] = json!(true);

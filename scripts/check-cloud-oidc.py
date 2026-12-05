@@ -366,7 +366,11 @@ def registration(binary, database, out):
             }, 201, headers | {"Idempotency-Key": "signup-envelope"})
             assert call(url, "", "GET", ORGANIZATION + "/usage", headers=headers)["entries"][0]["documentsSent"] == 1
             call(url, owner, "GET", f"{TEAM['ENVELOPES']}/{envelope['envelopeId']}", expected=404)
-            call(url, "", "POST", TEAM["ENVELOPES"] + ":generate-and-send", {}, 403, headers | {"Idempotency-Key": "service-only"})
+            call(
+                url, "", "POST", TEAM["ENVELOPES"] + ":generate-and-send",
+                {"templateId": "registered-contract", "templateSha256": "0" * 64, "data": {}, "recipients": []},
+                403, headers | {"Idempotency-Key": "service-only"},
+            )
 
             idp.scenario = {"sub": second_subject}
             another = finish(*begin(url, signup=signup))

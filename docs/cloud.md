@@ -685,6 +685,21 @@ for that request. If the provider result is uncertain, obtain a fresh SAD before
 PressJet saves an authorization digest for idempotency and passes the access token and SAD
 to the provider on demand. See the [CSC API specification](https://cloudsignatureconsortium.org/wp-content/uploads/2025/11/csc-api.pdf).
 
+To let the invited signer authorize a CSC signature from the PressJet signing page, add
+an `oauth` entry to the provider configuration. It contains `label`, `authorizeUrl`,
+`tokenUrl`, `clientId`, optional `clientSecret` for a client using the token request body,
+and `credentials` keyed by the signer's public certificate SHA-256 fingerprint. Each
+credential contains `credentialId`, the base64 DER `certificate` and an optional DER
+`chain`. Register the exact callback `{panelOrigin}/cloud/csc/callback/{provider}`
+with the provider.
+
+The signer reviews the PDF, selects the provider, and authorizes one signature in a new
+tab. PressJet uses OAuth authorization code with PKCE and the CSC `credential` scope,
+bound to the digest of the prepared revision. The callback exchanges the code and uses
+the credential-scoped token as the bearer for `signHash`. The invitation session reads
+the signature result and submits the decision through the regular signing flow. An
+installation can leave this option off and continue to use the service-token and SAD API.
+
 ### ID cards through eID Easy
 
 Set `PRESSJET_CLOUD_EIDEASY_WIDGET_URL` to the configured eID Easy URL for your client and
@@ -698,6 +713,18 @@ sandbox before production. See the [embedded ID card documentation](https://docs
 The `pressjet signatures prepare` and `complete` commands also support offline signing.
 The request file contains the prepared PDF. Keep it under the caller's control between
 preparation and completion. Its `signingDigest` field is the base64 digest to sign.
+
+## Timestamped Cloud seals
+
+Set `PRESSJET_CLOUD_SEAL_LEVEL` on the sealing worker for ordinary envelopes to `B-B`
+(default), `B-T`, `B-LT` or `B-LTA`. Levels above B-B require
+`PRESSJET_TSA_URL` and can use `PRESSJET_TSA_AUTHORIZATION`. B-LT and B-LTA also
+require trusted PEM anchors in `PRESSJET_TRUST_ANCHORS` and an explicit
+`PRESSJET_REVOCATION_HOSTS` allowlist. Run sealing replicas with the same profile and
+trust configuration. The worker publishes the envelope only after it completes the
+selected profile for every PDF. The signed evidence records the final fingerprints
+and the applied profile. Individual certificate envelopes keep the signatures already
+applied by the signers.
 
 ## Verify a completed envelope independently
 

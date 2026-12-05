@@ -1259,6 +1259,56 @@ paths:
         "404": {description: Prepared request or provider unavailable for the invitation}
         "409": {description: Authorization already used with no reusable result}
         "502": {description: Provider rejected authorization or result unavailable}
+  /invitation/certificate/csc/authorize:
+    post:
+      security:
+        - invitation: []
+      summary: Start CSC credential authorization for the prepared recipient signature
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [provider, requestId]
+              additionalProperties: false
+              properties:
+                provider: {type: string}
+                requestId: {type: string}
+      responses:
+        "200":
+          description: Authorization identifier and optional provider URL
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [id, url]
+                properties:
+                  id: {type: string}
+                  url: {type: [string, "null"], format: uri}
+        "403": {description: Email verification required}
+        "404": {description: Provider or prepared signing request unavailable}
+        "409": {description: Authorization already consumed without a recoverable signature}
+  /invitation/certificate/csc/authorizations/{id}:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    get:
+      security:
+        - invitation: []
+      summary: Read the authorized recipient's CSC signing result
+      responses:
+        "200":
+          description: Provider authorization status and signature when ready
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [requestId, status, signature]
+                properties:
+                  requestId: {type: string}
+                  status: {type: string, enum: [waiting, processing, ready, denied, failed]}
+                  signature: {type: [string, "null"], contentEncoding: base64}
+        "404": {description: Authorization unavailable for this invitation}
   /invitation/challenge:
     post:
       security:

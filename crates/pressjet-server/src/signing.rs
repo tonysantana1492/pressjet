@@ -327,6 +327,21 @@ pub fn command(mode: &str) -> Result<(), String> {
             if config.signer.is_none() {
                 return Err("The signing worker requires a PKCS#12 identity".into());
             }
+            let level = match optional("PRESSJET_CLOUD_SEAL_LEVEL")? {
+                Some(value) => pressjet_pades::Level::parse(&value)
+                    .ok_or("Invalid PRESSJET_CLOUD_SEAL_LEVEL (expected B-B, B-T, B-LT or B-LTA)")?,
+                None => pressjet_pades::Level::BB,
+            };
+            if level > pressjet_pades::Level::BB && !config.signatures.timestamp_url.as_deref().is_some_and(|url| {
+                crate::webhook_transport::target(url).is_some()
+            }) {
+                return Err("Cloud time-stamped seals require a secure PRESSJET_TSA_URL".into());
+            }
+            if level >= pressjet_pades::Level::BLT && (config.signatures.trust_anchors.is_none()
+                || config.signatures.revocation_hosts.as_ref().is_none_or(Vec::is_empty)) {
+                return Err("Cloud B-LT and B-LTA require PRESSJET_TRUST_ANCHORS and PRESSJET_REVOCATION_HOSTS".into());
+            }
+            let signatures = config.signatures.clone();
             // Leave time to publish before the database lease expires.
             config.timeout = config.timeout.min(std::time::Duration::from_secs(60));
             config.cache_bytes = 0;
@@ -334,7 +349,7 @@ pub fn command(mode: &str) -> Result<(), String> {
             pool.warm().await;
             tokio::select! {
                 () = crate::stop_signal() => {}
-                () = database::close_pending(&db, &pool) => {}
+                () = database::close_pending(&db, &pool, level, &signatures) => {}
                 () = database::maintain_retention(&db) => {}
             }
             pool.close();
