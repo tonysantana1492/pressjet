@@ -134,6 +134,11 @@ allows the document to open without an entry prompt. Readers interpret permissio
 Metadata encryption is the default. Signing and the documented mutation paths require
 unencrypted input. [Implementation and tests](../crates/pressjet-engine/src/encrypt.rs)
 
+The [local signature pilot](../tools/document-workspace/README.md#protect-and-sign)
+can sign a password-protected copy incrementally. It also produces offline HTML and JSON reports
+with the file digest, byte integrity, certificate trust and coverage. The pilot runs separately
+from the signing endpoints and requires a supplied PKCS#12 identity and trust roots.
+
 ## SDKs
 
 | SDK | Sign with PAdES options | Validate | Encrypt |
