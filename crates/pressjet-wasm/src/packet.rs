@@ -58,8 +58,9 @@ fn page_packet(bytes: &[u8], maximum: usize) -> Result<(Vec<PacketPage>, &[u8]),
     let (selection, sources) =
         bytes.split_at_checked(3 * LENGTH_BYTES * count).ok_or("Incomplete page packet")?;
     let parse = |field: &[u8]| u32::from_le_bytes(field.try_into().expect("fixed packet word"));
-    let operations = selection
-        .chunks_exact(3 * LENGTH_BYTES)
+    let (entries, _) = selection.as_chunks::<{ 3 * LENGTH_BYTES }>();
+    let operations = entries
+        .iter()
         .map(|entry| {
             Ok(PacketPage {
                 document: parse(&entry[..LENGTH_BYTES]) as usize,
