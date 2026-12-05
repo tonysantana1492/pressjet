@@ -535,12 +535,14 @@ pub(super) async fn open_in_transaction(
         event["sentByMemberId"] = json!(owner);
     }
     database::cloud_event(tx, &id, "sent", &event).await?;
+    let organization = super::super::billing::organization(sender);
+    if app.invoicing.has_rate(organization) {
+        super::super::invoicing::lock_usage(tx, organization).await?;
+    }
     if let Some(limit) = app.plans.record(tx, sender, &id, input.documents.len() as i32).await? {
         return Err(Failure::invalid("usage_limit_reached", limit));
     }
-    if let Some(publisher) = &app.metering {
-        publisher.enqueue(tx, &id, super::super::billing::organization(sender)).await?;
-    }
+    app.invoicing.rate_send(tx, &id, organization).await?;
     Ok(json!({"envelopeId": id, "reviewSha256": sha}))
 }
 

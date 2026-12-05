@@ -11,8 +11,7 @@ import subprocess
 import sys
 import tempfile
 
-METERING = runpy.run_path(str(Path(__file__).with_name("check-cloud-metering.py")))
-TEAM = METERING["TEAM"]
+TEAM = runpy.run_path(str(Path(__file__).with_name("check-cloud-team.py")))
 CLOUD = TEAM["CLOUD"]
 call, process = TEAM["call"], TEAM["process"]
 INVITE = CLOUD["INVITE"]
@@ -55,7 +54,7 @@ def run(binary, database, out, verify_evidence=False):
     p12 = CLOUD["identity"](out)
     worker = env | {"PRESSJET_SIGNING_P12_BASE64": p12, "PRESSJET_SIGNING_P12_PASSPHRASE": "local-fixture"}
     with process(binary, "serve", env, out) as url:
-        contents = METERING["contents"](url, owner, 1)
+        contents = CLOUD["contents"](url, owner, 1)
         for recipient, identity in zip(contents["recipients"], (alice, bob)):
             recipient["certificateSha256"] = identity["pin"]
         try_parallel = json.loads(json.dumps(contents))

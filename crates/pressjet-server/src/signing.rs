@@ -3,8 +3,8 @@
 mod billing;
 mod database;
 mod http;
+mod invoicing;
 mod mail;
-mod metering;
 mod oidc;
 mod otp;
 mod plans;
@@ -105,7 +105,7 @@ struct App {
     request_limit: RateLimit,
     limiter: Limiter,
     billing: billing::Billing,
-    metering: Option<Arc<metering::Metering>>,
+    invoicing: invoicing::UsageBilling,
     plans: plans::Plans,
     oidc: oidc::Providers,
 }
@@ -320,7 +320,7 @@ pub fn command(mode: &str) -> Result<(), String> {
             serde_json::from_str(&required("PRESSJET_SIGNING_PROJECTS")?)
                 .map_err(|error| format!("Invalid PRESSJET_SIGNING_PROJECTS: {error}"))?;
         let billing = billing::Billing::from_environment()?;
-        let metering = metering::Metering::read(billing.live, projects.values())?.map(Arc::new);
+        let invoicing = invoicing::UsageBilling::read(billing.live, projects.values())?;
         let plans = plans::Plans::read(projects.values())?;
         billing::register_workspaces(&db, projects.values())
             .await
@@ -394,7 +394,7 @@ pub fn command(mode: &str) -> Result<(), String> {
             request_limit,
             limiter: Limiter::default(),
             billing,
-            metering: metering.clone(),
+            invoicing,
             plans,
             oidc,
         });
@@ -429,7 +429,6 @@ pub fn command(mode: &str) -> Result<(), String> {
         };
         let commands = tokio::spawn(http::cloud_commands::run(app.clone()));
         let webhooks = tokio::spawn(webhook_targets.run(app.db.clone()));
-        let usage = metering.map(|publisher| tokio::spawn(publisher.run(app.db.clone())));
         let router = http::router(app);
         let result = crate::listener::serve(
             listener,
@@ -440,9 +439,6 @@ pub fn command(mode: &str) -> Result<(), String> {
         .await;
         commands.abort();
         webhooks.abort();
-        if let Some(worker) = usage {
-            worker.abort();
-        }
         result.map_err(|error| error.to_string())?;
         renderer.close();
         Ok(())
@@ -499,7 +495,7 @@ mod tests {
             request_limit: limit,
             limiter: Limiter::default(),
             billing: billing::Billing::default(),
-            metering: None,
+            invoicing: invoicing::UsageBilling::default(),
             plans: plans::Plans::default(),
             oidc: oidc::Providers::new(),
         })

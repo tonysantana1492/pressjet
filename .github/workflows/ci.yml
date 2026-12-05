@@ -411,7 +411,7 @@ jobs:
           python3 scripts/check-cloud-reminders.py --binary ./pressjet
           python3 scripts/check-cloud-team.py --binary ./pressjet
           python3 scripts/check-cloud-oidc.py --binary ./pressjet
-          python3 scripts/check-cloud-metering.py --binary ./pressjet
+          python3 scripts/check-cloud-invoicing.py --binary ./pressjet
           python3 scripts/check-cloud-plans.py --binary ./pressjet
           python3 scripts/check-cloud-certificates.py --binary ./pressjet
 

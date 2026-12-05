@@ -604,7 +604,7 @@ paths:
         - {name: after, in: query, schema: {type: string}}
       responses:
         "200":
-          description: Sent-document usage, metering delivery status where configured and next cursor
+          description: Sent-document usage and next cursor
           content:
             application/json:
               schema:
@@ -624,26 +624,47 @@ paths:
                         workspaceId: {type: string}
                         documentsSent: {type: integer, minimum: 1, maximum: 16}
                         occurredAt: {type: string, format: date-time}
-                        metering:
-                          type: object
-                          required: [status, attempts, httpStatus, retryable, acceptedAt]
-                          properties:
-                            status: {type: string, enum: [pending, accepted, rejected, expired]}
-                            attempts: {type: integer, minimum: 0}
-                            httpStatus: {type: [integer, "null"]}
-                            retryable: {type: boolean}
-                            acceptedAt: {type: [string, "null"], format: date-time}
-  /organization/usage/{id}/retry:
+  /organization/usage/months/{month}:
     parameters:
-      - $ref: "#/components/parameters/Id"
-    post:
-      summary: Requeue a rejected metering event in the administered organization
+      - name: month
+        in: path
+        required: true
+        schema: {type: string, pattern: '^[0-9]{4}-(0[1-9]|1[0-2])$'}
+    get:
+      summary: Review a UTC month's locally calculated usage subtotal
       responses:
-        "200": {description: The original event was requeued with its existing transaction ID}
+        "200":
+          description: Rated usage and any saved draft for the organization and Stripe mode
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [month, closed, envelopes, documents, currency, unitAmount, amount, invoice]
+                properties:
+                  month: {type: string}
+                  closed: {type: boolean}
+                  envelopes: {type: integer, minimum: 0}
+                  documents: {type: integer, minimum: 0}
+                  currency: {type: [string, "null"]}
+                  unitAmount: {type: [integer, "null"]}
+                  amount: {type: integer, minimum: 0, description: Subtotal in currency minor units}
+                  invoice:
+                    oneOf:
+                      - $ref: "#/components/schemas/UsageInvoice"
+                      - type: "null"
         "403": {description: Organization administrator required}
-        "404": {description: Usage entry unavailable in this organization}
-        "409": {description: Delivery is ineligible for a retry}
-        "503": {description: The usage publisher is disabled}
+    post:
+      summary: Export a closed month's subtotal to one Stripe draft for the organization and mode
+      responses:
+        "200":
+          description: Saved Stripe draft with its usage item
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/UsageInvoice"}
+        "403": {description: Organization administrator required}
+        "409": {description: "Month or customer ineligible, or an earlier Stripe attempt requires reconciliation"}
+        "502": {description: Stripe could not complete the draft}
+        "503": {description: Stripe usage invoicing is disabled}
   /organization/checkout:
     post:
       summary: Initiate an organization subscription through Stripe Checkout
@@ -870,6 +891,16 @@ components:
         application/json:
           schema: {$ref: "#/components/schemas/EnvelopeInput"}
   schemas:
+    UsageInvoice:
+      type: object
+      required: [state, operationId, documents, amount, currency, stripeInvoiceId]
+      properties:
+        state: {type: string, enum: [pending, draft, reconciliation_required]}
+        operationId: {type: string}
+        documents: {type: integer, minimum: 1}
+        amount: {type: integer, minimum: 1, description: Subtotal in currency minor units}
+        currency: {type: string}
+        stripeInvoiceId: {type: [string, "null"]}
     TeamRole: {type: string, enum: [admin, sender, viewer]}
     OidcAccount:
       type: object

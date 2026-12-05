@@ -41,6 +41,24 @@ def reference(document):
     return {key: document[key] for key in ("revisionId", "pdfSha256")}
 
 
+def contents(url, key, documents):
+    template = call(url, key, "GET", "/cloud/v1/templates")[0]
+    prepared = [
+        send(url, key, "/cloud/v1/documents:render", {
+            "templateId": template["id"], "templateSha256": template["sha256"],
+            "data": {"clausulas": f"Test agreement {index}."},
+        }, f"fixture-render-{index}")
+        for index in range(documents)
+    ]
+    return {
+        "documents": [reference(doc) for doc in prepared],
+        "recipients": [
+            {"role": "cliente", "kind": "signer", "stage": 1, "email": "client@example.test"},
+            {"role": "empresa", "kind": "signer", "stage": 2, "email": "company@example.test"},
+        ],
+    }
+
+
 def active(url, key, path, expected):
     tracking = call(url, key, "GET", path)
     assert [p["role"] for p in tracking["participants"] if p["active"]] == expected

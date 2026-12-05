@@ -8,8 +8,7 @@ from pathlib import Path
 import runpy
 import tempfile
 
-METERING = runpy.run_path(str(Path(__file__).with_name("check-cloud-metering.py")))
-TEAM = METERING["TEAM"]
+TEAM = runpy.run_path(str(Path(__file__).with_name("check-cloud-team.py")))
 CLOUD = TEAM["CLOUD"]
 call, process = TEAM["call"], TEAM["process"]
 
@@ -27,8 +26,8 @@ def run(binary, database, out):
     env["PRESSJET_CLOUD_PLANS_FILE"] = str(plans)
     with process(binary, "serve", env, out) as url:
         assert call(url, owner, "GET", "/cloud/v1/organization")["plan"]["remainingDocuments"] == 3
-        documents = METERING["contents"](url, owner, 2)
-        different = METERING["contents"](url, other, 2)
+        documents = CLOUD["contents"](url, owner, 2)
+        different = CLOUD["contents"](url, other, 2)
 
         def send(item):
             key, body = item
@@ -50,7 +49,7 @@ def run(binary, database, out):
         CLOUD["send"](url, owner, TEAM["ENVELOPES"], one_document, "quota-last")
         CLOUD["send"](url, owner, TEAM["ENVELOPES"], one_document, "quota-over", status=422)
         assert call(url, owner, "GET", "/cloud/v1/organization")["plan"]["remainingDocuments"] == 0
-        assert len(call(url, owner, "GET", METERING["USAGE"])["entries"]) == 2
+        assert len(call(url, owner, "GET", "/cloud/v1/organization/usage")["entries"]) == 2
     print("Verified organization-wide monthly document limits, concurrent sends and idempotent retries.")
 
 

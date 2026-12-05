@@ -33,6 +33,15 @@
 <button type="button" class="secondary" id="organization-more" hidden>Load more</button>
 </div>
 </section>
+<section class="card panel" aria-labelledby="usage-invoice-heading">
+<h2 id="usage-invoice-heading">Usage invoices</h2>
+<form id="usage-month-form" class="actions">
+<label>Billing month (UTC) <input id="usage-month" type="month" required></label>
+<button type="submit" class="secondary" id="preview-usage-month">Review usage</button>
+</form>
+<p id="usage-invoice-status" role="status"></p>
+<button type="button" id="create-usage-invoice" hidden>Create Stripe draft</button>
+</section>
 </div>
 </main>
 </body>

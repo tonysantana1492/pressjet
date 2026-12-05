@@ -384,47 +384,42 @@ The organization admin creates hosted Checkout links through
 clearly older event cannot replace a newer subscription state. Simultaneous, conflicting
 events mark the subscription for reconciliation.
 
-### Metered document usage
+### Usage invoices
 
-PressJet can send the Cloud usage ledger to Metronome so a usage contract can rate
-documents and invoice through Stripe. Map each participating PressJet organization to
-an existing Metronome customer, linked to that organization's Stripe Customer in the
-billing provider. Configure a metric for the event `pressjet_documents_sent` that sums
-the `document_count` property, and attach the metric to the customer's usage contract.
-Keep the billing period and pricing in that contract.
-[Metronome usage events](https://docs.metronome.com/guides/events/send-usage-events) ·
-[Stripe invoicing](https://docs.metronome.com/integrations/invoice-integrations/stripe)
-
-Set `PRESSJET_CLOUD_METRONOME_FILE` to a JSON file that maps organization IDs to
-Metronome Customer UUIDs. Set `PRESSJET_CLOUD_METRONOME_TOKEN` in the server's secret
-configuration with access to ingest usage in the same Metronome environment. Use distinct
-environment IDs, credentials and databases for sandbox and production.
+PressJet calculates document usage from its own ledger. Set
+`PRESSJET_CLOUD_USAGE_RATES_FILE` to a JSON file that maps organization IDs to
+the price of each sent document. `unitAmount` uses the currency's minor unit.
+The first rated send of a UTC month fixes the price and currency for that
+organization until the following month. Sends recorded before pricing was
+enabled remain in the usage ledger.
 
 ```json
 {
-  "environment": "signing-sandbox",
-  "customers": {
-    "acme": "3c1174f9-d358-46df-a1bd-2b85b695c52e"
-  }
+  "acme": {"currency": "usd", "unitAmount": 25}
 }
 ```
 
-The publisher queues usage only for new Cloud envelopes from configured organizations.
-Each queued event keeps the billing customer, timestamp, document count and envelope-based
-transaction ID across retries and restarts. Pending events keep the environment and customer
-assigned at send time. Preserve the environment ID when rotating a token for that environment.
-Use a new ID if the destination environment changes. PostgreSQL records the envelope and the
-usage event together, and the publisher contacts Metronome after that transaction commits.
+An organization administrator can review a month in **Usage invoices** or call
+`GET /cloud/v1/organization/usage/months/{month}` with a `YYYY-MM` month. The
+preview shows the billable documents, rate and subtotal. Set
+`PRESSJET_CLOUD_STRIPE_INVOICING_KEY` to a restricted Stripe key with invoice and
+invoice-item access in the configured Stripe mode. The organization needs
+its own existing Stripe Customer.
 
-**Document usage** shows queued, accepted, rejected and expired deliveries. Accepted means
-Metronome acknowledged ingestion. Reconcile rated usage against the configured contract and
-its generated Stripe invoice before enabling production collection. For a rejected delivery,
-investigate the returned HTTP status before retrying through the organization panel or
-`POST /cloud/v1/organization/usage/{envelopeId}/retry`. Retries reuse the original event and
-stop 33 days after the send. Monitor delayed deliveries before the billing period closes.
+After the UTC month closes, an administrator can export a Stripe draft using
+**Create Stripe draft** or `POST` on the same path. The draft contains one item
+with the local subtotal. Review and finalize the invoice in Stripe when ready
+to collect payment. Set aside the applicable sales tax or VAT configuration
+during Stripe invoice review.
+[Stripe draft invoices](https://docs.stripe.com/api/invoices/create) ·
+[Stripe Tax on invoices](https://docs.stripe.com/tax/invoicing)
 
-The optional `testIngestUrl` accepts a loopback `/v1/ingest` fixture in Stripe test mode.
-Fixture delivery status is isolated from the Metronome sandbox and production queues.
+The organization, month and Stripe mode identify a single saved invoice. PressJet
+records the operation and reuses its Stripe idempotency keys after a timeout or
+restart. If one step stays unresolved for 23 hours, look up the operation ID
+shown in the panel under the `pressjet_usage` metadata in Stripe before
+reconciling it. Use separate Stripe keys and databases for sandbox and production.
+[Stripe idempotent requests](https://docs.stripe.com/api/idempotent_requests)
 
 ## Individual certificate signatures
 
@@ -481,11 +476,11 @@ Run the signing API and sealing worker with access to the same persistent Postgr
 database. Run the mail worker too when using SMTP. Serve the panel at a fixed HTTPS origin
 through the reverse proxy and set `PRESSJET_SIGNING_PANEL_ORIGIN` to that origin. Keep the
 signing link key, service certificate and provider credentials in the deployment's secret
-configuration. Keep the OIDC and metering settings unset until the corresponding provider
-accounts are ready.
+configuration. Keep OIDC and Stripe invoicing settings unset until the corresponding
+provider accounts are ready.
 
 Use a test workspace to sign in with the configured OIDC client, send an agreement to
-two signers, and verify the final PDF and evidence offline. With metering enabled for that
-workspace, match the ledger's document count to the rated events and the Stripe test invoice.
+two signers, and verify the final PDF and evidence offline. With a rate configured for that
+workspace's organization, compare the ledger and local subtotal with the Stripe test draft.
 Exercise a quota with concurrent sends and confirm that the completed agreements remain
 downloadable. Repeat after restarting the signing and sealing processes against the same database.

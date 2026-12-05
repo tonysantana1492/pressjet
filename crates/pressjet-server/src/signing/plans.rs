@@ -8,7 +8,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use tokio_postgres::Row;
 
-use super::{Project, billing, optional};
+use super::{Project, billing, invoicing, optional};
 
 const FILE: &str = "PRESSJET_CLOUD_PLANS_FILE";
 const MAX_BYTES: u64 = 512 * 1024;
@@ -91,11 +91,7 @@ impl Plans {
             ).await?;
             return Ok(None);
         };
-        tx.query_one(
-            "SELECT pg_advisory_xact_lock(hashtextextended($1, 4170284))",
-            &[&organization],
-        )
-        .await?;
+        invoicing::lock_usage(tx, organization).await?;
         let row = tx.query_one(
             "WITH month AS (
                  SELECT statement_timestamp() AS occurred,

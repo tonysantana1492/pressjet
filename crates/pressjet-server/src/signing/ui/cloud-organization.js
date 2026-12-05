@@ -54,34 +54,7 @@ async function usage() {
   element("organization-usage").append(...data.entries.map((entry) => {
     const count = entry.documentsSent;
     const label = `${count} ${count === 1 ? "document" : "documents"} · ${entry.workspaceId} · ${new Date(entry.occurredAt).toLocaleString()}`;
-    const row = Object.assign(item(label), {className: "person"});
-    const delivery = entry.metering;
-    if (!delivery) return row;
-    const states = {pending: "Usage queued", accepted: "Usage accepted", rejected: "Usage rejected", expired: "Usage window expired"};
-    const status = document.createElement("span");
-    status.className = "pill";
-    status.textContent = states[delivery.status];
-    row.append(status);
-    if (delivery.retryable) {
-      const retry = document.createElement("button");
-      retry.type = "button";
-      retry.className = "secondary";
-      retry.textContent = "Retry usage delivery";
-      retry.addEventListener("click", async () => {
-        retry.disabled = true;
-        notice("");
-        try {
-          await request(`${endpoint}/usage/${encodeURIComponent(entry.envelopeId)}/retry`, {method: "POST"});
-          retry.remove();
-          status.textContent = states.pending;
-        } catch (error) {
-          notice(error.message);
-          retry.disabled = false;
-        }
-      });
-      row.append(retry);
-    }
-    return row;
+    return Object.assign(item(label), {className: "person"});
   }));
   if (!data.entries.length && !cursor) element("organization-usage").append(item("No recorded usage."));
   cursor = data.after;
@@ -110,6 +83,55 @@ bind("organization-checkout", "click", "organization-checkout", async () => {
     method: "POST", headers: {"Idempotency-Key": checkoutIntent},
   });
   location.assign(checkout.url);
+});
+
+const billingMonth = element("usage-month");
+const invoiceButton = element("create-usage-invoice");
+const monthStatus = element("usage-invoice-status");
+const now = new Date();
+billingMonth.value = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, 1))
+  .toISOString().slice(0, 7);
+let reviewedMonth;
+
+function currencyAmount(amount, currency) {
+  const format = new Intl.NumberFormat(undefined, {style: "currency", currency});
+  // Stripe represents these zero-decimal invoice currencies in hundredths.
+  const places = ["isk", "ugx"].includes(currency) ? 2 : format.resolvedOptions().maximumFractionDigits;
+  return format.format(amount / 10 ** places);
+}
+
+async function reviewUsage(month) {
+  const summary = await request(`${endpoint}/usage/months/${encodeURIComponent(month)}`);
+  if (month !== billingMonth.value) return;
+  reviewedMonth = month;
+  const invoice = summary.invoice;
+  const total = summary.currency
+    ? `${summary.documents} billable documents · ${currencyAmount(summary.amount, summary.currency)} subtotal`
+    : "No billable documents in this month.";
+  const status = invoice?.state === "draft" ? `Stripe draft ${invoice.stripeInvoiceId}`
+    : invoice?.state === "reconciliation_required" ? `Review attempt ${invoice.operationId} in Stripe before proceeding`
+    : invoice?.state === "pending" ? "Draft creation pending"
+    : !summary.closed ? "Month in progress" : "";
+  monthStatus.textContent = [total, status].filter(Boolean).join(" · ");
+  invoiceButton.hidden = !organization?.usageInvoiceEnabled || !summary.closed || !summary.documents
+    || ["draft", "reconciliation_required"].includes(invoice?.state);
+}
+
+billingMonth.addEventListener("change", () => {
+  reviewedMonth = undefined;
+  invoiceButton.hidden = true;
+  monthStatus.textContent = "";
+});
+bind("usage-month-form", "submit", "preview-usage-month", () => reviewUsage(billingMonth.value));
+bind("create-usage-invoice", "click", "create-usage-invoice", async () => {
+  const month = reviewedMonth;
+  if (!month || month !== billingMonth.value) return;
+  try {
+    await request(`${endpoint}/usage/months/${encodeURIComponent(month)}`, {method: "POST"});
+  } finally {
+    // Show the saved draft or pending request when delivery has an uncertain result.
+    await reviewUsage(month);
+  }
 });
 
 request(endpoint).then((info) => {
