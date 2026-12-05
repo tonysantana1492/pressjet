@@ -55,6 +55,9 @@ refuses "it goes into a connection string" --set auth.apiKey.value=$key --set jo
   --set 'jobs.password.value=a b' --set replicaCount=1
 refuses "name it <id>.template.json" --set auth.apiKey.value=$key --set templates.enabled=true \
   --set 'templates.files.Invoice\.json=x'
+refuses "need API keys; with auth.disabled" --set auth.disabled=true --set tickets.keys.value=$(printf '%032d' 0 | base64)
+refuses "key 2 is not 32 bytes" --set auth.apiKey.value=$key \
+  --set "tickets.keys.value=$(printf '%032d' 0 | base64)\,c2hvcnQ="
 refuses "set metrics.token" --set auth.apiKey.value=$key --set metrics.enabled=true
 refuses "list the files in templates.fileNames" --set auth.apiKey.value=$key \
   --set templates.enabled=true --set templates.volume.configMap.name=mine
