@@ -1604,4 +1604,18 @@ mod tests {
             "{refusal}"
         );
     }
+
+    #[test]
+    fn a_fade_to_transparent_keeps_its_color_as_browsers_do() {
+        let image = painted_view(
+            json!({ "backgroundImage": "linear-gradient(90deg, #ff0000, transparent)" }),
+        );
+        let [red, green, blue] = image.get_pixel(32 + 100, 32 + 50).0;
+
+        // Half of red over the white page, not half of a red that darkens towards black.
+        assert!(
+            red > 240 && (115..=140).contains(&green) && (115..=140).contains(&blue),
+            "{red} {green} {blue}"
+        );
+    }
 }

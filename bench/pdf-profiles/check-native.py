@@ -47,7 +47,7 @@ def native():
 
 def gradients():
     """A PDF/A-2b and PDF/UA-1 page of gradient backgrounds: opaque, fading and radial stops in
-    rounded and bordered boxes."""
+    rounded and bordered boxes, one through a transparent stop."""
     def card(image, **style):
         return node("view", {"style": {"height": 72, "borderRadius": 12, "backgroundImage": image, **style}})
 
@@ -58,7 +58,8 @@ def gradients():
                      card("linear-gradient(90deg, #0ea5e9 0%, #6366f1 100%)"),
                      card("linear-gradient(to bottom right, rgba(14, 165, 233, 0.2), #6366f1 60%, red 60%)",
                           backgroundColor="#fef3c7", borderWidth="2 solid #1e293b"),
-                     card("radial-gradient(circle at 25% 75%, #ffffff, rgba(0, 0, 0, 0.5))", opacity=0.8),
+                     card("radial-gradient(circle at 25% 75%, #ffffff, transparent 50%, rgba(0, 0, 0, 0.5))",
+                          opacity=0.8),
                      node("text", {}, "Each band above is decoration.")))
 
 

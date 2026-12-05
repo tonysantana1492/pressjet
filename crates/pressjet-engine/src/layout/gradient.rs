@@ -25,9 +25,44 @@ const DIRECTION: &str = "A linear gradient's direction is an angle in deg, to a 
 /// Why a radial gradient's shape is refused.
 const SHAPE: &str = "A radial gradient is a circle or an ellipse at a position from 0% to 100% or keywords, such as circle at 25% 75%";
 
-/// Added to a corner's angle in a square box to mark a `to <corner>` direction, whose angle
-/// depends on the box's proportions; [`Gradient::line`] resolves it.
-const CORNER: f32 = 360.0;
+/// The corner a `to <corner>` gradient runs to. Its angle depends on the box's proportions.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Corner {
+    TopRight,
+    BottomRight,
+    BottomLeft,
+    TopLeft,
+}
+
+impl Corner {
+    /// The angle in a square box, in CSS degrees.
+    fn square_angle(self) -> f32 {
+        match self {
+            Corner::TopRight => 45.0,
+            Corner::BottomRight => 135.0,
+            Corner::BottomLeft => 225.0,
+            Corner::TopLeft => 315.0,
+        }
+    }
+
+    /// The angle in a box of this size, by CSS's "magic corners": the middle of the gradient
+    /// line runs through the two other corners, which makes it `atan2(height, width)` from the
+    /// vertical for the top right corner.
+    pub fn angle(self, width: f32, height: f32) -> f32 {
+        if width <= 0.0 || height <= 0.0 {
+            return self.square_angle();
+        }
+
+        let slant = height.atan2(width).to_degrees();
+
+        match self {
+            Corner::TopRight => slant,
+            Corner::BottomRight => 180.0 - slant,
+            Corner::BottomLeft => 180.0 + slant,
+            Corner::TopLeft => 360.0 - slant,
+        }
+    }
+}
 
 /// A color stop: the color at a fraction of the gradient's length.
 #[derive(Clone, Debug, PartialEq)]
@@ -39,10 +74,10 @@ pub struct Stop {
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Gradient {
-    /// `angle` is in CSS degrees from 0 up to 360: 0 points up, 90 right and 180 down. A
-    /// `to <corner>` direction is stored as 360 plus the corner's angle in a square box (405 for
-    /// the top right corner), since its angle depends on the box.
-    Linear { angle: f32, stops: Vec<Stop> },
+    /// `angle` is in CSS degrees from 0 to 360: 0 points up, 90 right and 180 down. A
+    /// `to <corner>` gradient also names its `corner`, which sets the angle for each box; its
+    /// `angle` is then the one it has in a square box.
+    Linear { angle: f32, corner: Option<Corner>, stops: Vec<Stop> },
     /// `center` is a fraction of the box's width and height. The ending shape reaches the corner
     /// farthest from the center: a circle, or an ellipse with the proportions of the distances
     /// to the farthest sides.
@@ -67,13 +102,14 @@ impl Gradient {
             let direction = match first.first() {
                 Some(word) if word.eq_ignore_ascii_case("to") => Some(side_or_corner(&first[1..])?),
                 Some(word) if first.len() == 1 && ends_with_ignoring_case(word, "deg") => {
-                    Some(angle(word)?)
+                    Some((angle(word)?, None))
                 }
                 _ => None,
             };
             let stops = stops(&arguments[usize::from(direction.is_some())..])?;
+            let (angle, corner) = direction.unwrap_or((180.0, None));
 
-            Ok(Gradient::Linear { angle: direction.unwrap_or(180.0), stops })
+            Ok(Gradient::Linear { angle, corner, stops })
         } else {
             let shape = first.first().is_some_and(|word| {
                 ["circle", "ellipse", "farthest-corner", "at"]
@@ -90,21 +126,10 @@ impl Gradient {
 
     /// Start and end points for a linear gradient inside a box, as CSS computes them: the line
     /// runs through the center at the angle, long enough that the corners it points away from
-    /// and towards take the first and last colors.
+    /// and towards take the first and last colors. A `to <corner>` gradient passes the angle
+    /// [`Corner::angle`] gives for the box.
     pub fn line(angle: f32, width: f32, height: f32) -> ([f32; 2], [f32; 2]) {
-        let (sin, cos) = if angle >= CORNER {
-            // CSS's "magic corners": the middle of the line runs through the two other corners.
-            let (sin, cos) = sin_cos(angle - CORNER);
-            let diagonal = width.hypot(height);
-
-            if diagonal > 0.0 {
-                (sin.signum() * height / diagonal, cos.signum() * width / diagonal)
-            } else {
-                (sin, cos)
-            }
-        } else {
-            sin_cos(angle)
-        };
+        let (sin, cos) = sin_cos(angle);
         let half = (width * sin.abs() + height * cos.abs()) / 2.0;
         let (reach_x, reach_y) = (sin * half, -cos * half);
         let (middle_x, middle_y) = (width / 2.0, height / 2.0);
@@ -116,8 +141,9 @@ impl Gradient {
     /// the box is drawn in. The width and height are positive.
     pub(super) fn paint(&self, x: f32, y: f32, width: f32, height: f32) -> Paint {
         match self {
-            Gradient::Linear { angle, stops } => {
-                let (start, end) = Gradient::line(*angle, width, height);
+            Gradient::Linear { angle, corner, stops } => {
+                let angle = corner.map_or(*angle, |corner| corner.angle(width, height));
+                let (start, end) = Gradient::line(angle, width, height);
 
                 LinearGradient {
                     x1: start[0],
@@ -171,16 +197,51 @@ impl Gradient {
 
 /// Krilla's stops for a gradient's stops: RGB colors, with the color's alpha as the stop's
 /// opacity.
+///
+/// A PDF blends a stop's color and its opacity apart, where CSS blends premultiplied colors, so
+/// a fade to `transparent` (black with no alpha) would darken on the way. A stop with no alpha
+/// therefore takes the color of the nearest visible stop on each side; when the two differ it
+/// becomes two stops at its offset, one with each color, so both halves fade to their own color.
 pub(super) fn krilla_stops(stops: &[Stop]) -> Vec<paint::Stop> {
-    stops
-        .iter()
-        .map(|stop| paint::Stop {
-            offset: NormalizedF32::new(stop.offset.clamp(0.0, 1.0)).unwrap_or(NormalizedF32::ZERO),
-            color: rgb::Color::new(stop.color.red, stop.color.green, stop.color.blue).into(),
-            opacity: NormalizedF32::new(stop.color.alpha.clamp(0.0, 1.0))
-                .unwrap_or(NormalizedF32::ONE),
-        })
-        .collect()
+    let visible = |stop: &&Stop| stop.color.alpha > 0.0;
+    let mut converted = Vec::with_capacity(stops.len());
+
+    for (index, stop) in stops.iter().enumerate() {
+        if visible(&stop) {
+            converted.push(krilla_stop(stop.offset, stop.color));
+
+            continue;
+        }
+
+        let before = stops[..index].iter().rev().find(visible).map(|stop| stop.color);
+        let after = stops[index + 1..].iter().find(visible).map(|stop| stop.color);
+        let clear = |color: Color| Color { alpha: 0.0, ..color };
+
+        match (before, after) {
+            (Some(before), Some(after)) if !same_rgb(before, after) => {
+                converted.push(krilla_stop(stop.offset, clear(before)));
+                converted.push(krilla_stop(stop.offset, clear(after)));
+            }
+            (Some(color), _) | (None, Some(color)) => {
+                converted.push(krilla_stop(stop.offset, clear(color)));
+            }
+            (None, None) => converted.push(krilla_stop(stop.offset, stop.color)),
+        }
+    }
+
+    converted
+}
+
+fn same_rgb(one: Color, other: Color) -> bool {
+    (one.red, one.green, one.blue) == (other.red, other.green, other.blue)
+}
+
+fn krilla_stop(offset: f32, color: Color) -> paint::Stop {
+    paint::Stop {
+        offset: NormalizedF32::new(offset.clamp(0.0, 1.0)).unwrap_or(NormalizedF32::ZERO),
+        color: rgb::Color::new(color.red, color.green, color.blue).into(),
+        opacity: NormalizedF32::new(color.alpha.clamp(0.0, 1.0)).unwrap_or(NormalizedF32::ONE),
+    }
 }
 
 /// The sine and cosine of an angle in degrees, exact at the quarter turns.
@@ -238,21 +299,19 @@ fn ends_with_ignoring_case(word: &str, suffix: &str) -> bool {
         && word[word.len() - suffix.len()..].eq_ignore_ascii_case(suffix)
 }
 
-/// An angle such as `90deg`, as degrees from 0 up to 360.
+/// An angle such as `90deg`, as degrees from 0 to 360.
 fn angle(word: &str) -> Result<f32, &'static str> {
-    let degrees = word[..word.len() - 3]
+    Ok(word[..word.len() - 3]
         .parse::<f32>()
         .ok()
         .filter(|degrees| degrees.is_finite())
         .ok_or(DIRECTION)?
-        .rem_euclid(360.0);
-
-    // A tiny negative angle rounds up to a whole turn.
-    Ok(if degrees >= 360.0 { 0.0 } else { degrees })
+        .rem_euclid(360.0))
 }
 
-/// The angle of `to <side>`, or the marked angle of `to <corner>`, in either order of its words.
-fn side_or_corner(words: &[&str]) -> Result<f32, &'static str> {
+/// The angle of `to <side>`, or the square-box angle and the corner of `to <corner>`, in either
+/// order of its words.
+fn side_or_corner(words: &[&str]) -> Result<(f32, Option<Corner>), &'static str> {
     let side = |word: &str| match word.to_ascii_lowercase().as_str() {
         "top" => Some((0, 1)),
         "right" => Some((1, 0)),
@@ -277,16 +336,18 @@ fn side_or_corner(words: &[&str]) -> Result<f32, &'static str> {
         _ => return Err(DIRECTION),
     };
 
-    Ok(match (horizontal, vertical) {
-        (0, 1) => 0.0,
-        (1, 0) => 90.0,
-        (0, _) => 180.0,
-        (_, 0) => 270.0,
-        (1, 1) => CORNER + 45.0,
-        (1, _) => CORNER + 135.0,
-        (_, -1) => CORNER + 225.0,
-        _ => CORNER + 315.0,
-    })
+    let corner = match (horizontal, vertical) {
+        (0, 1) => return Ok((0.0, None)),
+        (1, 0) => return Ok((90.0, None)),
+        (0, _) => return Ok((180.0, None)),
+        (_, 0) => return Ok((270.0, None)),
+        (1, 1) => Corner::TopRight,
+        (1, _) => Corner::BottomRight,
+        (_, -1) => Corner::BottomLeft,
+        _ => Corner::TopLeft,
+    };
+
+    Ok((corner.square_angle(), Some(corner)))
 }
 
 /// A percentage from 0% to 100%, as a fraction.
@@ -419,13 +480,13 @@ fn stops(arguments: &[&str]) -> Result<Vec<Stop>, &'static str> {
 
 #[cfg(test)]
 mod tests {
-    use super::Gradient;
+    use super::{Color, Corner, Gradient, Stop, krilla_stops};
 
     #[test]
     fn parses_css_linear_and_radial_gradients() {
         let linear = Gradient::parse("linear-gradient(90deg, #0ea5e9 0%, #6366f1 100%)").unwrap();
         assert!(
-            matches!(&linear, Gradient::Linear { angle, stops } if *angle == 90.0 && stops.len() == 2)
+            matches!(&linear, Gradient::Linear { angle, stops, .. } if *angle == 90.0 && stops.len() == 2)
         );
         assert!(matches!(
             Gradient::parse("linear-gradient(to bottom right, red, blue)").unwrap(),
@@ -473,12 +534,13 @@ mod tests {
 
     #[test]
     fn a_corner_direction_follows_the_proportions_of_the_box() {
-        let Gradient::Linear { angle, .. } =
+        let Gradient::Linear { angle, corner: Some(corner), .. } =
             Gradient::parse("linear-gradient(to right top, red, blue)").unwrap()
         else {
             panic!()
         };
-        let (start, end) = Gradient::line(angle, 200.0, 100.0);
+        assert_eq!((angle, corner), (45.0, Corner::TopRight));
+        let (start, end) = Gradient::line(corner.angle(200.0, 100.0), 200.0, 100.0);
         let close = |point: [f32; 2], expected: [f32; 2]| {
             (point[0] - expected[0]).abs() < 1e-3 && (point[1] - expected[1]).abs() < 1e-3
         };
@@ -561,6 +623,43 @@ mod tests {
         }
         assert!(
             Gradient::parse(&format!("linear-gradient({})", vec!["red"; 16].join(","))).is_ok()
+        );
+    }
+
+    #[test]
+    fn a_transparent_stop_fades_to_the_colors_beside_it() {
+        let stop = |offset: f32, text: &str| Stop { offset, color: Color::parse(text).unwrap() };
+        let colors = |stops: &[Stop]| {
+            krilla_stops(stops)
+                .into_iter()
+                .map(|stop| (stop.offset.get(), stop.color, stop.opacity.get()))
+                .collect::<Vec<_>>()
+        };
+        let rgb = |red, green, blue| krilla::color::rgb::Color::new(red, green, blue).into();
+
+        assert_eq!(
+            colors(&[stop(0.0, "red"), stop(1.0, "transparent")]),
+            [(0.0, rgb(255, 0, 0), 1.0), (1.0, rgb(255, 0, 0), 0.0)]
+        );
+        assert_eq!(
+            colors(&[
+                stop(0.0, "red"),
+                stop(0.5, "transparent"),
+                stop(0.5, "transparent"),
+                stop(1.0, "blue")
+            ]),
+            [
+                (0.0, rgb(255, 0, 0), 1.0),
+                (0.5, rgb(255, 0, 0), 0.0),
+                (0.5, rgb(0, 0, 255), 0.0),
+                (0.5, rgb(255, 0, 0), 0.0),
+                (0.5, rgb(0, 0, 255), 0.0),
+                (1.0, rgb(0, 0, 255), 1.0)
+            ]
+        );
+        assert_eq!(
+            colors(&[stop(0.0, "transparent"), stop(1.0, "rgba(0, 0, 0, 0)")]),
+            [(0.0, rgb(0, 0, 0), 0.0), (1.0, rgb(0, 0, 0), 0.0)]
         );
     }
 }
