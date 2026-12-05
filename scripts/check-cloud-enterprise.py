@@ -9,6 +9,7 @@ import os
 from pathlib import Path
 import re
 import runpy
+import secrets
 import socket
 import subprocess
 import sys
@@ -148,10 +149,14 @@ def protected_record(url, owner, outsider, mailbox, origin):
     return sent["envelopeId"]
 
 
-def audit(url, owner, outsider, out):
+def audit(url, owner, outsider, reader, out):
     exporter = runpy.run_path(str(SCRIPTS / "pressjet-cloud-audit.py"))
     verify = exporter["verified_entries"]
     first = call(url,owner,"GET",AUDIT)
+    scoped = call(url,reader,"GET",AUDIT)
+    assert scoped["project"] == first["project"] and scoped["entries"] == first["entries"]
+    call(url,reader,"GET",BASE+"/envelopes",expected=403)
+    call(url,reader,"GET",BASE+"/team/members",expected=403)
     unrelated = call(url,outsider,"GET",AUDIT)
     assert unrelated["project"] != first["project"]
     pos, sha, entries = verify(first,first["project"],0,exporter["GENESIS"])
@@ -175,7 +180,7 @@ def audit(url, owner, outsider, out):
     command = [sys.executable, SCRIPTS / "pressjet-cloud-audit.py",
                "--origin", f"http://{url[0]}:{url[1]}", "--workspace", first["project"],
                "--checkpoint", checkpoint]
-    environment = os.environ | {"PRESSJET_AUDIT_API_KEY": owner}
+    environment = os.environ | {"PRESSJET_AUDIT_API_KEY": reader}
     events = [json.loads(line) for line in subprocess.check_output(command, env=environment).splitlines()]
     assert len(events) == len(collected)
     assert json.loads(checkpoint.read_bytes())["sha256"] == sha
@@ -183,7 +188,14 @@ def audit(url, owner, outsider, out):
 
 
 def run(binary, database, out):
-    env, owner, outsider, *_ = TEAM["fixture"](out,database)
+    env, owner, outsider, _, grants = TEAM["fixture"](out,database)
+    reader = "pj_sk_" + secrets.token_urlsafe(32)
+    keys = Path(env["PRESSJET_API_KEYS_FILE"])
+    entries = json.loads(keys.read_bytes())
+    entries["keys"].append({"id":"siem", "operations":[],
+                            "hash":"sha256:" + hashlib.sha256(reader.encode()).hexdigest()})
+    keys.write_text(json.dumps(entries))
+    env["PRESSJET_CLOUD_AUDIT_READERS"] = json.dumps({"siem":grants["first"]["project"]})
     with process(binary,"serve",env,out) as url:
         large_packet(binary,url,owner,out,env)
     with socket.socket() as reserved:
@@ -208,7 +220,7 @@ def run(binary, database, out):
             duplicate = call(url,owner,"POST",BASE+"/envelopes/"+envelope+"/duplicate",expected=201)
             copy = call(url,owner,"GET",BASE+"/drafts/"+duplicate["draftId"])["contents"]
             assert copy["regulatedRecords"] and copy["recipients"][0]["signatureMeaning"] == "authorship"
-            audit(url,owner,outsider,out)
+            audit(url,owner,outsider,reader,out)
 
 
 if __name__=="__main__":

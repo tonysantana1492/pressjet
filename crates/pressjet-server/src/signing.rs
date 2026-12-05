@@ -111,6 +111,7 @@ struct App {
     db: Database,
     keys: KeyRing,
     projects: HashMap<String, Project>,
+    audit_readers: HashMap<String, String>,
     signer_origins: HashSet<String>,
     panel_origin: String,
     allow_panel_preview: bool,
@@ -385,6 +386,14 @@ pub fn command(mode: &str) -> Result<(), String> {
         let projects: HashMap<String, Project> =
             serde_json::from_str(&required("PRESSJET_SIGNING_PROJECTS")?)
                 .map_err(|error| format!("Invalid PRESSJET_SIGNING_PROJECTS: {error}"))?;
+        let audit_readers: HashMap<String, String> = optional("PRESSJET_CLOUD_AUDIT_READERS")?
+            .map(|value| serde_json::from_str(&value))
+            .transpose()
+            .map_err(|error| format!("Invalid PRESSJET_CLOUD_AUDIT_READERS: {error}"))?
+            .unwrap_or_default();
+        if audit_readers.iter().any(|(key, project)| project.is_empty() || projects.contains_key(key)) {
+            return Err("Audit reader keys must have a workspace and no signing project grant".into());
+        }
         if projects.values().any(|project| {
             project.embed_origins.len() > 32
                 || project.embed_origins.iter().any(|origin| http::embed::origin(origin).is_none())
@@ -467,6 +476,7 @@ pub fn command(mode: &str) -> Result<(), String> {
             db,
             keys,
             projects,
+            audit_readers,
             signer_origins,
             panel_origin,
             allow_panel_preview,
@@ -571,6 +581,7 @@ mod tests {
             db,
             keys: KeyRing::single("0123456789abcdef0123456789abcdef", None),
             projects: HashMap::new(),
+            audit_readers: HashMap::new(),
             signer_origins: HashSet::new(),
             panel_origin: "http://127.0.0.1".into(),
             allow_panel_preview: false,

@@ -944,7 +944,7 @@ paths:
   /security/audit:
     get:
       summary: Read a workspace's linked audit log and current checkpoint
-      description: Administrator access. Each entry carries its canonical JSON bytes as a string, previous SHA-256 and resulting SHA-256.
+      description: Workspace administrators and dedicated audit reader keys can access the feed. Each entry carries its canonical JSON bytes as a string, previous SHA-256 and resulting SHA-256.
       parameters:
         - $ref: "#/components/parameters/After"
       responses:

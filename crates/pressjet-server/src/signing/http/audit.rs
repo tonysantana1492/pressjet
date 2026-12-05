@@ -2,12 +2,12 @@ use std::sync::Arc;
 
 use axum::Json;
 use axum::extract::{Query, State};
-use axum::http::HeaderMap;
+use axum::http::{HeaderMap, header};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
 use super::super::App;
-use super::{Failure, Result, cloud_team, mfa};
+use super::{Failure, Kind, Result, bearer, cloud_team, mfa};
 
 #[derive(Deserialize)]
 pub(super) struct Cursor {
@@ -15,15 +15,29 @@ pub(super) struct Cursor {
     after: i64,
 }
 
+async fn workspace(app: &App, headers: &HeaderMap) -> Result<String> {
+    if headers.contains_key(header::AUTHORIZATION)
+        && let Some(key) = app.keys.find(bearer(headers)?)
+        && let Some(project) = app.audit_readers.get(&key.id)
+    {
+        if key.kind != Kind::Secret || !key.operations.is_empty() || key.sign_verification_codes {
+            return Err(Failure::bad("invalid_audit_reader"));
+        }
+        return Ok(project.clone());
+    }
+    let actor = cloud_team::admin(app, headers).await?;
+    if actor.owner().is_some() {
+        mfa::require_fresh(app, headers).await?;
+    }
+    Ok(actor.workspace.project.clone())
+}
+
 pub(super) async fn list(
     State(app): State<Arc<App>>,
     Query(cursor): Query<Cursor>,
     headers: HeaderMap,
 ) -> Result<Json<Value>> {
-    let actor = cloud_team::admin(&app, &headers).await?;
-    if actor.owner().is_some() {
-        mfa::require_fresh(&app, &headers).await?;
-    }
+    let project = workspace(&app, &headers).await?;
     if cursor.after < 0 {
         return Err(Failure::bad("invalid_audit_cursor"));
     }
@@ -35,11 +49,10 @@ pub(super) async fn list(
         .isolation_level(tokio_postgres::IsolationLevel::RepeatableRead)
         .start()
         .await?;
-    let project = &actor.workspace.project;
     let checkpoint = tx
         .query_opt(
             "SELECT position,head_sha FROM signing_cloud_audit_heads WHERE project=$1",
-            &[project],
+            &[&project],
         )
         .await?;
     let head = checkpoint.as_ref().map_or(0, |row| row.get::<_, i64>(0));
@@ -53,7 +66,7 @@ pub(super) async fn list(
             "SELECT position,previous_sha,entry_sha,canonical_entry
          FROM signing_cloud_audit_entries WHERE project=$1 AND position>$2
          ORDER BY position LIMIT 100",
-            &[project, &cursor.after],
+            &[&project, &cursor.after],
         )
         .await?;
     tx.commit().await?;
