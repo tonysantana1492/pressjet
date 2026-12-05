@@ -76,7 +76,8 @@ def wait_for(condition, timeout=15):
         result = condition()
         if result:
             return result
-        time.sleep(.08)
+        # Delivery retries span tens of seconds. Keep status polling below the API's request limit.
+        time.sleep(.5)
     raise AssertionError("Expected webhook status was not reached.")
 
 
