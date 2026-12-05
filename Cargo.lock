@@ -2425,6 +2425,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2",
+ "simplecss",
  "skrifa 0.50.0",
  "taffy",
  "time",

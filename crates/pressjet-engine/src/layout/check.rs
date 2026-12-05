@@ -589,7 +589,7 @@ impl Lint<'_> {
 
 /// The fix for a refusal the validator or the layout made.
 fn refusal_fix(reason: &str) -> &'static str {
-    const FIXES: [(&str, &str); 20] = [
+    const FIXES: [(&str, &str); 22] = [
         (
             "unknown font family",
             "Use Helvetica, Times-Roman, Courier or Archivo, a family installed on the server, or one sent in the request's fonts. A list such as \"Brand, Archivo, sans-serif\" takes the first it has.",
@@ -600,6 +600,14 @@ fn refusal_fix(reason: &str) -> &'static str {
             "Style values are numbers (points) or strings of at most 160 characters, within ±100000.",
         ),
         ("maxLines", "Write the most lines the text shows as a whole number, such as 2."),
+        (
+            "SVG gradient",
+            "In an svg node, give each gradient spreadMethod pad and at most 64 stops.",
+        ),
+        (
+            "SVG text",
+            "In an svg node, place text with one x and y per text or tspan, and style it with font-size, font-family, font-weight, font-style, fill and text-anchor. Draw text on a path, outlined or letter by letter as paths. An svg sets at most 4 KB of text.",
+        ),
         (
             "gradient",
             "Write linear-gradient(90deg, #0ea5e9, #6366f1) or radial-gradient(circle at 50% 50%, #ffffff, #e2e8f0): 2 to 16 CSS colors, each with an optional offset in percent.",

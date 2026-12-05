@@ -41,7 +41,7 @@ use crate::layout::tree::{Conformance, Kind, Node, Role, Structure};
 
 /// The control point distance that makes a cubic curve a quarter circle.
 /// The slant of synthesized italics: tan(14°), the oblique angle CSS uses by default.
-const SYNTHETIC_SLANT: f32 = 0.25;
+pub(super) const SYNTHETIC_SLANT: f32 = 0.25;
 const KAPPA: f32 = 4.0 * ((std::f32::consts::SQRT_2 - 1.0) / 3.0);
 
 #[derive(Clone, Copy)]

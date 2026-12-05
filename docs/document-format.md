@@ -51,9 +51,29 @@ names it and its place (`invalid_document`, see [errors](errors.md)). Nothing is
   the network. JPEG camera orientation is honored.
   Use `href` to link the visible image to an HTTP(S) URL or a named destination. Linked
   images in PDF/UA use their alternative text to label the annotation.
-- **`svg`** takes SVG markup in `src`. Basic shapes and outlined paths with solid fills and strokes
-  remain vector graphics in the PDF. Use the SVG namespace and supply a viewBox or dimensions.
-  Text, raster images, gradients, masks and filters are outside this native SVG profile.
+- **`svg`** takes SVG markup in `src`, up to 128 KB, and keeps it vector in the PDF. Use the SVG
+  namespace and supply a viewBox or dimensions. The native profile:
+  - Shapes, paths and groups (`g`, `defs`, `title`, `desc`), with solid or gradient fills and
+    strokes.
+  - `use` and `symbol`. A reference names an element of the same SVG (`href="#id"`,
+    `url(#id)`); a `use` that would contain itself is refused. Copies count: an svg holds at most
+    2,000 elements and 32 levels once every `use` is expanded, and its path segments, copies
+    included, count against the document's 20,000.
+  - `clipPath`, in user space or object bounding box units.
+  - `linearGradient` and `radialGradient` with `stop`s (at most 64 each), gradient transforms and
+    `spreadMethod="pad"`; `reflect` and `repeat` are refused.
+  - `style` sheets with plain rules, without `@import` or other at-rules.
+  - `text` and `tspan`, set as real text: it can be selected and searched, and its faces are
+    embedded with the document's other text. One `x` and `y` per element, `font-size`,
+    `font-family`, `font-weight`, `font-style`, `fill`, `fill-opacity`, `opacity`, `text-anchor`,
+    `visibility` and `display`, from attributes, style sheets or `style`. `font-family` resolves
+    like a text node's `fontFamily`, against the built-in, installed and request fonts, and
+    falls back to Helvetica; the default size is 16. An svg sets at most 4 KB of text. Text on a
+    path, stroked text, per-character positions (`x="1 2 3"`, `dx`, `dy`, `rotate`),
+    `textLength`, letter and word spacing, baseline shifts, decorations, vertical writing and text
+    inside a clip path or a copied element are refused with `Unsupported SVG text feature`.
+  - Raster images, masks, patterns, filters, markers, scripts and foreign content are outside the
+    profile.
 - **`barcode`** draws a QR, PDF417, Data Matrix or Code 128 symbol as vectors; `value` may hold
   `{pageNumber}` and `{totalPages}`. The document property **`verification`** stamps every page
   with a code that names the document, its source and the page. See

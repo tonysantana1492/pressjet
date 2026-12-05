@@ -1505,7 +1505,7 @@
             "src": {
               "type": "string",
               "maxLength": 131072,
-              "description": "Inline SVG markup with basic vector shapes and solid paints."
+              "description": "Inline SVG markup: shapes and paths, groups, use and symbol, clip paths, linear and radial gradients (pad), style sheets without at-rules, and text and tspan set as selectable text. References stay inside the SVG (#id). At most 2,000 elements and 32 levels once use is expanded, and 4 KB of text."
             },
             "href": {
               "type": "string",

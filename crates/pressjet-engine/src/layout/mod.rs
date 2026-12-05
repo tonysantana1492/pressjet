@@ -1216,6 +1216,152 @@ mod tests {
         assert!(generate(Some(&document(vec![graphic(external)])), None, &LIMITS).is_err());
     }
 
+    /// Page 1 of a document whose only child is an svg node with `src`, `width` by `height` points
+    /// at (32, 32), at 72 pixels per inch.
+    fn painted_svg(source: &str, width: f32, height: f32) -> image::RgbImage {
+        let svg = node(
+            "svg",
+            json!({ "src": source, "style": { "width": width, "height": height } }),
+            vec![],
+        );
+        let pdf = generate(Some(&document(vec![svg])), None, &LIMITS).expect("a PDF");
+        let preview = crate::preview_pdf_pages(&pdf, 1, 1, 1.0, &LIMITS).expect("a preview");
+
+        image::load_from_memory(&preview.pages[0].png).expect("a PNG").to_rgb8()
+    }
+
+    #[test]
+    fn svg_gradients_fill_through_clip_paths_and_styles() {
+        let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40">
+      <defs><linearGradient id="g"><stop offset="0" stop-color="#f00"/><stop offset="1" stop-color="#00f"/></linearGradient>
+      <clipPath id="c"><circle cx="20" cy="20" r="18"/></clipPath><rect id="r" width="40" height="40"/></defs>
+      <style>.a{fill:url(#g)}</style><use href="#r" class="a" clip-path="url(#c)"/></svg>"##;
+        // Three points to the unit: the circle is centered at (92, 92) with a radius of 54.
+        let image = painted_svg(svg, 120.0, 120.0);
+        let pixel = |x: u32, y: u32| image.get_pixel(x, y).0;
+
+        // Outside the circle, in the square's corners, the page stays white.
+        assert_eq!(pixel(36, 36), [255, 255, 255]);
+        assert_eq!(pixel(148, 148), [255, 255, 255]);
+        let [red, green, blue] = pixel(52, 92);
+        assert!(red > 190 && green < 40 && blue < 80, "{:?}", pixel(52, 92));
+        let [red, green, blue] = pixel(132, 92);
+        assert!(blue > 190 && green < 40 && red < 80, "{:?}", pixel(132, 92));
+        let [red, green, blue] = pixel(92, 92);
+        assert!((100..=160).contains(&red) && green < 40 && (100..=160).contains(&blue));
+
+        // A radial gradient in user space, under a group transform.
+        let radial = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40">
+      <radialGradient id="r" gradientUnits="userSpaceOnUse" cx="10" cy="10" r="10">
+      <stop offset="0.5" stop-color="#0f0"/><stop offset="0.5" stop-color="#000" stop-opacity="0"/></radialGradient>
+      <g transform="translate(10 10)"><rect width="20" height="20" fill="url(#r)"/></g></svg>"##;
+        let image = painted_svg(radial, 120.0, 120.0);
+        assert_eq!(image.get_pixel(92, 92).0, [0, 255, 0]);
+        assert_eq!(image.get_pixel(92 + 24, 92).0, [255, 255, 255]);
+    }
+
+    /// The text lopdf extracts from page 1.
+    fn page_text(pdf: &[u8]) -> String {
+        lopdf::Document::load_mem(pdf).expect("a readable PDF").extract_text(&[1]).expect("text")
+    }
+
+    #[test]
+    fn svg_text_is_set_by_the_engine_and_stays_text() {
+        let svg = r#"<svg xmlns="http://www.w3.org/2000/svg" width="100" height="40"><text x="10" y="20">Total 42</text></svg>"#;
+        let graphic = node("svg", json!({ "src": svg, "alt": "Total 42" }), vec![]);
+        let pdf = generate(Some(&document(vec![graphic.clone()])), None, &LIMITS).unwrap();
+
+        assert!(page_text(&pdf).contains("Total 42"), "{}", page_text(&pdf));
+        let parsed = lopdf::Document::load_mem(&pdf).unwrap();
+        let content = parsed.get_page_content(parsed.get_pages()[&1]);
+        let content = lopdf::content::Content::decode(&content).unwrap();
+        assert!(content.operations.iter().any(|op| op.operator == "TJ" || op.operator == "Tj"));
+
+        let heading = node("text", json!({ "role": "heading", "level": 1 }), vec![json!("Totals")]);
+        let mut layout = document(vec![heading, graphic]);
+        layout["properties"] =
+            json!({ "title": "Fixture", "lang": "en", "conformance": "pdf-ua-1" });
+        let pdf = generate(Some(&layout), None, &LIMITS).expect("an accessible PDF");
+        assert!(page_text(&pdf).contains("Total 42"));
+    }
+
+    #[test]
+    fn svg_text_follows_anchors_transforms_and_spans() {
+        // Red text centered on x = 50 inside a 100-unit-wide svg drawn 200 points wide.
+        let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 50">
+          <g transform="translate(0 10)"><text x="50" y="20" font-size="16" text-anchor="middle" fill="#f00">MMM<tspan fill="#00f">MMM</tspan></text></g></svg>"##;
+        let image = painted_svg(svg, 200.0, 100.0);
+        let columns = |wanted: fn([u8; 3]) -> bool| {
+            let mut columns = (u32::MAX, 0);
+            for (x, y, pixel) in image.enumerate_pixels() {
+                if (32..132).contains(&y) && wanted(pixel.0) {
+                    columns = (columns.0.min(x), columns.1.max(x));
+                    assert!((32 + 20..32 + 62).contains(&y), "ink at ({x}, {y})");
+                }
+            }
+            columns
+        };
+        let red = columns(|[red, green, blue]| red > 200 && green < 80 && blue < 80);
+        let blue = columns(|[red, green, blue]| blue > 200 && green < 80 && red < 80);
+        assert!(red.1 < blue.0, "{red:?} {blue:?}");
+        // The two spans together are centered on the anchor, at 32 + 100 points.
+        let middle = (red.0 + blue.1) / 2;
+        assert!((128..=136).contains(&middle), "{red:?} {blue:?}");
+    }
+
+    #[test]
+    fn svg_text_fonts_resolve_like_text_node_fonts() {
+        use base64::Engine;
+
+        let svg = |family: &str, weight: &str| {
+            let source = format!(
+                r#"<svg xmlns="http://www.w3.org/2000/svg" width="200" height="40"><text x="1" y="20" font-family="{family}" font-weight="{weight}">Mark</text></svg>"#
+            );
+            node("svg", json!({ "src": source }), vec![])
+        };
+        let fonts_of = |layout: &Value, fonts: Option<&Value>| {
+            let pdf = generate(Some(layout), fonts, &LIMITS).expect("a PDF");
+            let document = lopdf::Document::load_mem(&pdf).unwrap();
+            let mut names: Vec<String> = document
+                .objects
+                .values()
+                .filter_map(|object| {
+                    let dictionary = object.as_dict().ok()?;
+                    (dictionary.get(b"Type").ok()?.as_name().ok()? == b"FontDescriptor").then(
+                        || {
+                            let name = dictionary.get(b"FontName").unwrap().as_name().unwrap();
+                            let name = String::from_utf8_lossy(name);
+                            // Drop the subset tag.
+                            name.split_once('+').map_or(&*name, |(_, name)| name).to_owned()
+                        },
+                    )
+                })
+                .collect();
+            names.sort();
+            names
+        };
+
+        let layout = document(vec![
+            svg("'Courier New', monospace", "normal"),
+            svg("Georgia, serif", "bold"),
+            svg("Nowhere", "400"),
+        ]);
+        assert_eq!(
+            fonts_of(&layout, None),
+            ["LiberationMono", "LiberationSans", "LiberationSerif-Bold"]
+        );
+
+        // A request font is found by its family, and a face a text node also uses is embedded once.
+        let bold = base64::engine::general_purpose::STANDARD
+            .encode(include_bytes!("../../fonts/Archivo_700Bold.ttf"));
+        let fonts = json!([{ "family": "Brand", "src": bold }]);
+        let text =
+            node("text", json!({ "style": { "fontFamily": "Helvetica" } }), vec![json!("Mark")]);
+        let layout = document(vec![svg("Brand", "bold"), svg("Arial, sans-serif", "400"), text]);
+        let names = fonts_of(&layout, Some(&fonts));
+        assert_eq!(names, ["Archivo-Bold", "LiberationSans"]);
+    }
+
     #[test]
     fn image_links_include_annotation_labels_in_accessible_pdfs() {
         use base64::{Engine, engine::general_purpose::STANDARD};
