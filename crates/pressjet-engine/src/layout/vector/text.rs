@@ -16,6 +16,7 @@
 //! text otherwise (per-character positions, `dx`, `dy`, `rotate`, `textLength`, a text path,
 //! strokes, spacing, baseline shifts, vertical writing) is refused rather than drawn wrong.
 
+use std::collections::hash_map::Entry;
 use std::collections::{HashMap, HashSet};
 
 use krilla::color::rgb;
@@ -26,7 +27,7 @@ use krilla::surface::Surface;
 use krilla::text::{GlyphId, KrillaGlyph};
 use roxmltree::{Document, Node, NodeId};
 
-use super::{Links, MAXIMUM_TEXT_BYTES, SVG_NAMESPACE, Sheet, is, referenced};
+use super::{Declared, Links, MAXIMUM_TEXT_BYTES, SVG_NAMESPACE, Sheet, is, referenced, url_id};
 use crate::fonts::{Family, fonts};
 use crate::layout::paint::SYNTHETIC_SLANT;
 use crate::layout::style::{Color, Hyphens};
@@ -34,8 +35,9 @@ use crate::layout::text::{Decoration, Glyph, Shaped, Span};
 
 pub(super) const FEATURE: &str = "Unsupported SVG text feature";
 const CLIPPED: &str = "SVG text cannot be clipped by a clip path in object bounding box units";
-/// Stands after a text's stand-in group so that sibling selectors still meet a `text` element;
-/// usvg skips elements outside the SVG namespace.
+/// Stands after a text's stand-in so that sibling selectors still meet a `text` element; usvg
+/// skips elements outside the SVG namespace. The stand-in itself is an `a`, which usvg builds as
+/// a group and the profile never lets authors write, so no `g` rule reaches it.
 const SIBLING: &str = "<text xmlns=\"urn:x-pressjet:text\"/>";
 const XML_NAMESPACE: &str = "http://www.w3.org/XML/1998/namespace";
 /// The size of text that sets none, as CSS `medium`.
@@ -86,6 +88,8 @@ struct Properties {
     anchor: Anchor,
     visible: bool,
     displayed: bool,
+    /// Whether the element or one above it names a clip path in object bounding box units.
+    bounding_clipped: bool,
     opacity: f32,
     preserve_space: bool,
     /// A stroke, spacing, baseline shift or writing mode that the text would have to honor.
@@ -105,6 +109,7 @@ impl Default for Properties {
             anchor: Anchor::Start,
             visible: true,
             displayed: true,
+            bounding_clipped: false,
             opacity: 1.0,
             preserve_space: false,
             unsupported: false,
@@ -140,7 +145,7 @@ pub(super) fn extract<'a, 'input>(
         .filter_map(|node| referenced(node, links.uses))
         .map(|node| node.id())
         .collect();
-    let mut cascade = Cascade { sheet: links.sheet, computed: HashMap::new() };
+    let mut cascade = Cascade { links, declared: HashMap::new(), computed: HashMap::new() };
     let mut rewritten = String::with_capacity(source.len());
     let mut texts = Vec::new();
     let mut written = 0;
@@ -151,29 +156,31 @@ pub(super) fn extract<'a, 'input>(
         if element.ancestors().any(|above| copied.contains(&above.id()) || is(above, "clipPath")) {
             return Err(FEATURE);
         }
-        if element
-            .ancestors()
-            .filter(Node::is_element)
-            .any(|above| !links.clips_of(above).is_empty())
-        {
+        if cascade.properties(element)?.bounding_clipped {
             return Err(CLIPPED);
         }
         let text = Text::read(element, &mut cascade, &mut budget)?;
-        let sheet = links.sheet;
-        let opacity =
-            sheet.declared(element, "opacity").map_or(Ok(1.0), |value| opacity(&value))?;
-        let mut style = format!(
-            "opacity:{opacity};display:inline;mask:none;filter:none;mix-blend-mode:normal;\
+        let declared = cascade.declared(element)?;
+        let value = |name: &str, default: &'static str| {
+            let value = declared.iter().find(|(set, _)| set == name).map_or(default, |(_, v)| v);
+            // The value is written into a `style` attribute, so it must stay one value.
+            if [";", "/*", "!", "{", "}"].iter().any(|text| value.contains(text)) {
+                return Err(FEATURE);
+            }
+            Ok(value.replace('&', "&amp;").replace('<', "&lt;").replace('"', "&quot;"))
+        };
+        let style = format!(
+            "opacity:{};display:inline;mask:none;filter:none;mix-blend-mode:normal;\
              isolation:auto;transform-origin:0 0;transform:{};clip-path:{}",
-            sheet.declared(element, "transform").unwrap_or_else(|| "none".to_owned()),
-            sheet.declared(element, "clip-path").unwrap_or_else(|| "none".to_owned()),
+            opacity(&value("opacity", "1")?)?,
+            value("transform", "none")?,
+            value("clip-path", "none")?,
         );
-        style = style.replace('&', "&amp;").replace('<', "&lt;").replace('"', "&quot;");
 
         let range = element.range();
         rewritten.push_str(&source[written..range.start]);
         rewritten.push_str(&format!(
-            "<g xmlns=\"{SVG_NAMESPACE}\" id=\"{text_id}{}\" style=\"{style}\"/>{SIBLING}",
+            "<a xmlns=\"{SVG_NAMESPACE}\" id=\"{text_id}{}\" style=\"{style}\"/>{SIBLING}",
             texts.len()
         ));
         written = range.end;
@@ -320,16 +327,12 @@ fn collect(
     if PLACEMENT.iter().any(|name| element.has_attribute(*name)) {
         return Err(FEATURE);
     }
-    let mut grouped = false;
-    cascade.sheet.declarations(element, |name, value| {
-        grouped |= match name {
-            "filter" | "mask" => value.trim() != "none",
-            "mix-blend-mode" => value.trim() != "normal",
-            "transform-origin" => !matches!(value.trim(), "0 0" | "0px 0px"),
-            _ => false,
-        };
-        Ok(())
-    })?;
+    let grouped = cascade.declared(element)?.iter().any(|(name, value)| match name.as_str() {
+        "filter" | "mask" => value != "none",
+        "mix-blend-mode" => value != "normal",
+        "transform-origin" => !matches!(value.as_str(), "0 0" | "0px 0px"),
+        _ => false,
+    });
     if grouped {
         return Err(FEATURE);
     }
@@ -441,13 +444,23 @@ fn span(text: String, properties: &Properties) -> Span {
     }
 }
 
-/// Resolves text properties down the elements, keeping each element's result.
-struct Cascade<'s> {
-    sheet: &'s Sheet<'s>,
+/// Resolves text properties down the elements, keeping each element's declarations and result,
+/// so the style sheet is matched once per element.
+struct Cascade<'l, 'a, 'input> {
+    links: &'l Links<'l, 'a, 'input>,
+    declared: HashMap<NodeId, Declared>,
     computed: HashMap<NodeId, Properties>,
 }
 
-impl Cascade<'_> {
+impl Cascade<'_, '_, '_> {
+    fn declared(&mut self, element: Node) -> Result<&Declared, &'static str> {
+        let sheet: &Sheet = self.links.sheet;
+        Ok(match self.declared.entry(element.id()) {
+            Entry::Occupied(entry) => entry.into_mut(),
+            Entry::Vacant(entry) => entry.insert(sheet.declared(element)?),
+        })
+    }
+
     fn properties(&mut self, element: Node) -> Result<Properties, &'static str> {
         if let Some(properties) = self.computed.get(&element.id()) {
             return Ok(properties.clone());
@@ -458,8 +471,13 @@ impl Cascade<'_> {
         };
         let mut properties = parent.clone();
         properties.displayed = true;
-        self.sheet
-            .declarations(element, |name, value| apply(&mut properties, &parent, name, value))?;
+        let bounding_clips = self.links.bounding_clips;
+        for (name, value) in self.declared(element)? {
+            apply(&mut properties, &parent, name, value)?;
+            if name == "clip-path" && url_id(value).is_some_and(|id| bounding_clips.contains(id)) {
+                properties.bounding_clipped = true;
+            }
+        }
         // The opacity of a `text` and of the groups above it is a group's, which usvg applies.
         if !is(element, "tspan") {
             properties.opacity = 1.0;
@@ -489,7 +507,6 @@ fn apply(
         "font-family" => properties.family = family(value),
         "font-weight" => properties.weight = font_weight(value, parent.weight)?,
         "font-style" => properties.italic = font_style(value)?,
-        "font" => font(properties, parent, value)?,
         "fill" => {
             properties.fill = match value {
                 "none" => Ink::None,
@@ -585,38 +602,38 @@ fn font_style(value: &str) -> Result<bool, &'static str> {
     }
 }
 
-/// The `font` shorthand: optional style and weight, a size with an optional line height, then
-/// the family.
-fn font(properties: &mut Properties, parent: &Properties, value: &str) -> Result<(), &'static str> {
-    let mut rest = value;
-    let (mut italic, mut weight) = (false, 400.0);
+/// The longhands of the `font` shorthand: optional style and weight, a size with an optional
+/// line height, then the family. The style and weight it leaves out are reset to normal, as usvg
+/// does.
+pub(super) fn font_longhands(value: &str) -> Result<[(&'static str, String); 4], &'static str> {
+    let mut rest = value.trim();
+    let (mut style, mut weight) = ("normal", "normal");
 
     loop {
         let (word, after) = rest.split_once(char::is_whitespace).ok_or(FEATURE)?;
         match word {
             "normal" | "small-caps" => {}
-            "italic" | "oblique" => italic = true,
+            "italic" | "oblique" => style = word,
             // A size takes a unit, so a bare integer is a weight.
-            "bold" | "bolder" | "lighter" => weight = font_weight(word, parent.weight)?,
-            _ if word.bytes().all(|byte| byte.is_ascii_digit()) => {
-                weight = font_weight(word, parent.weight)?;
-            }
+            "bold" | "bolder" | "lighter" => weight = word,
+            _ if word.bytes().all(|byte| byte.is_ascii_digit()) => weight = word,
             _ => break,
         }
         rest = after.trim_start();
     }
-    let (size, family_list) = rest.split_once(char::is_whitespace).ok_or(FEATURE)?;
+    let (size, families) = rest.split_once(char::is_whitespace).ok_or(FEATURE)?;
     let size = size.split_once('/').map_or(size, |(size, _)| size);
-    let family_list = family_list.trim();
-    if family_list.is_empty() {
+    let families = families.trim();
+    if families.is_empty() {
         return Err(FEATURE);
     }
 
-    properties.size = font_size(size, parent.size)?;
-    properties.family = family(family_list);
-    properties.weight = weight;
-    properties.italic = italic;
-    Ok(())
+    Ok([
+        ("font-style", style.to_owned()),
+        ("font-weight", weight.to_owned()),
+        ("font-size", size.to_owned()),
+        ("font-family", families.to_owned()),
+    ])
 }
 
 fn opacity(value: &str) -> Result<f32, &'static str> {
@@ -749,7 +766,8 @@ mod tests {
     fn style_rules_meet_the_text_as_written() {
         // Rules for groups leave the stand-in alone, and sibling selectors still meet the text.
         let text = vector(
-            "<style>g { opacity: 0.3; transform: translate(5 5) } text + rect { fill: #f00 }</style>
+            "<style>g { opacity: 0.3 !important; transform: translate(5 5) !important }
+             text + rect { fill: #f00 }</style>
              <text x='0' y='9'>A</text><rect width='1' height='1'/>",
         );
         let group = stand_in(&text);
@@ -777,6 +795,10 @@ mod tests {
             "<text style='mask: url(#m)'>A</text>",
             "<style>text { mix-blend-mode: multiply }</style><text>A</text>",
             "<text><tspan transform-origin='center'>A</tspan></text>",
+            // Values written into the stand-in's style stay single values.
+            "<text transform='translate(1 0);fill:red'>A</text>",
+            "<text clip-path='url(#u)} rect {fill:red'>A</text>",
+            "<text transform='translate(1 0) /* x */'>A</text>",
         ] {
             assert_eq!(refusal(inner), Some(super::FEATURE), "{inner}");
         }
@@ -784,6 +806,9 @@ mod tests {
             "<text clip-path='url(#b)'>A</text>",
             "<g clip-path='url(#b)'><text>A</text></g>",
             "<style>.b { clip-path: url(#b) }</style><g class='b'><rect width='4' height='4'/><text>A</text></g>",
+            // usvg keeps the first important value.
+            "<g style='clip-path: url(#b) !important; clip-path: none !important'><text>A</text></g>",
+            "<g clip-path='url(#b)'><g clip-path='inherit'><text>A</text></g></g>",
         ] {
             assert_eq!(refusal(inner), Some(super::CLIPPED), "{inner}");
         }

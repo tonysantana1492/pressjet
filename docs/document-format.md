@@ -61,14 +61,17 @@ names it and its place (`invalid_document`, see [errors](errors.md)). Nothing is
   - `use` and `symbol`. A `use` that would contain itself is refused. Copies count: an svg holds
     at most 2,000 elements and 32 levels once every `use` is expanded, and its path segments,
     copies included, count against the document's 20,000.
-  - `clipPath`, in user space or object bounding box units. A clip path in object bounding box
-    units is copied for each element it clips, and those copies count against the 2,000 elements
-    too.
+  - `clipPath`, in user space or object bounding box units. A clip path is built again for each
+    element it clips, so the elements times one more than the elements of the largest clip path
+    must stay within 32,000. Nothing in a clip path may have a `clip-path` of its own, from any
+    source and with any value (`none` and `inherit` included), and neither may the clip path or
+    what a `use` inside it copies: `Nothing in an SVG clip path may have a clip-path of its own`.
   - `linearGradient` and `radialGradient` with `stop`s (at most 64 each), gradient transforms and
     `spreadMethod="pad"`. `reflect` and `repeat` are refused: a PDF draws them with PostScript
     functions, which PDF/A forbids.
   - `style` sheets with plain rules. `@import` and other at-rules are refused; comments may hold
-    anything.
+    anything. An svg's style sheets hold at most 16 KB, and their rules times the elements,
+    copies included, stay within 1,000,000.
   - `text` and `tspan`, set as real text: it can be selected and searched, and its faces are
     embedded with the document's other text. One `x` and `y` per element, `font-size`,
     `font-family`, `font-weight`, `font-style` (and the `font` shorthand), `fill`,
