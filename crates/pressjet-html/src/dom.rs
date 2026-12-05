@@ -18,13 +18,22 @@ pub enum Child {
     Text(String),
 }
 
+/// The markup of an inline SVG, and how it is drawn.
+#[derive(Clone, Debug)]
+pub enum Svg {
+    /// Shapes and paths, rasterised as they always were.
+    Raster(String),
+    /// Text, which the rasteriser has no fonts to draw: a native `svg` node sets it as real text.
+    Native(String),
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct Element {
     /// The tag name in lower case; empty for the document itself.
     pub name: String,
     pub attributes: Vec<(String, String)>,
     pub parent: Option<usize>,
-    pub svg: Option<Result<String, &'static str>>,
+    pub svg: Option<Result<Svg, &'static str>>,
     /// The previous sibling that is an element.
     pub previous: Option<usize>,
     pub children: Vec<Child>,
@@ -534,18 +543,47 @@ fn visit_all(
     Ok(())
 }
 
-fn inline_svg(handle: &Handle, attributes: &[(String, String)]) -> Result<String, &'static str> {
+/// The elements of the native `svg` node's profile, which an inline SVG with text is drawn with.
+const NATIVE_SVG: [&str; 21] = [
+    "svg",
+    "g",
+    "defs",
+    "path",
+    "rect",
+    "circle",
+    "ellipse",
+    "line",
+    "polyline",
+    "polygon",
+    "title",
+    "desc",
+    "use",
+    "symbol",
+    "clipPath",
+    "linearGradient",
+    "radialGradient",
+    "stop",
+    "style",
+    "text",
+    "tspan",
+];
+
+fn inline_svg(handle: &Handle, attributes: &[(String, String)]) -> Result<Svg, &'static str> {
     let mut pending = vec![(handle.clone(), 0)];
     let mut visited = 0;
+    let mut text = false;
+    let mut beyond_native = false;
     while let Some((node, depth)) = pending.pop() {
         visited += 1;
         if visited > 512 || depth > 24 {
             return Err("Inline SVG is too complex");
         }
         if let NodeData::Element { name, attrs, .. } = &node.data {
-            if matches!(name.local.as_ref(), "image" | "text" | "foreignObject" | "script") {
+            if matches!(name.local.as_ref(), "image" | "foreignObject" | "script") {
                 return Err("Inline SVG supports self-contained shapes and paths");
             }
+            text |= &*name.local == "text";
+            beyond_native |= !NATIVE_SVG.contains(&name.local.as_ref());
             if attrs
                 .borrow()
                 .iter()
@@ -555,6 +593,12 @@ fn inline_svg(handle: &Handle, attributes: &[(String, String)]) -> Result<String
             }
         }
         pending.extend(node.children.borrow().iter().cloned().map(|child| (child, depth + 1)));
+    }
+    // Text is set by the native node, which draws a narrower profile than the rasteriser.
+    if text && beyond_native {
+        return Err(
+            "Inline SVG text is drawn with shapes, paths, groups, use, clip paths, gradients and styles only",
+        );
     }
     let mut bytes = Vec::new();
     serialize(
@@ -570,7 +614,7 @@ fn inline_svg(handle: &Handle, attributes: &[(String, String)]) -> Result<String
     if !attributes.iter().any(|(name, _)| name == "xmlns") {
         markup.insert_str(4, r#" xmlns="http://www.w3.org/2000/svg""#);
     }
-    Ok(markup)
+    Ok(if text { Svg::Native(markup) } else { Svg::Raster(markup) })
 }
 
 fn svg_title(handle: &Handle) -> Option<String> {

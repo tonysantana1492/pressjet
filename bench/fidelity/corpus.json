@@ -223,6 +223,20 @@
       "path": "bench/fidelity/fixtures/html/borders-radius-backgrounds.html",
       "data": null,
       "chromium": true
+    },
+    {
+      "id": "gradient-card",
+      "kind": "html",
+      "path": "bench/fidelity/fixtures/html/gradient-card.html",
+      "data": null,
+      "chromium": true
+    },
+    {
+      "id": "shadow-card",
+      "kind": "html",
+      "path": "bench/fidelity/fixtures/html/shadow-card.html",
+      "data": null,
+      "chromium": true
     }
   ]
 }

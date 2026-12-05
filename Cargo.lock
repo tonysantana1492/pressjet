@@ -2442,6 +2442,7 @@ name = "pressjet-html"
 version = "0.1.0-beta.9"
 dependencies = [
  "base64 0.23.1",
+ "csscolorparser",
  "html5ever",
  "markup5ever_rcdom",
  "resvg",

@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Shadow card</title>
+<style>
+@page { size: A4; margin: 20mm 18mm; }
+body { font-family: Archivo, sans-serif; font-size: 10pt; color: #1e293b; }
+.grid { display: flex; flex-wrap: wrap; gap: 24pt; margin: 12pt; }
+.card { width: 150pt; height: 90pt; padding: 10pt; box-sizing: border-box; border-radius: 8pt; background: #fff; }
+.soft { box-shadow: 0 4px 12px rgba(0, 0, 0, 0.25); }
+.layered { box-shadow: 0 1px 2px rgba(15, 23, 42, 0.3), 0 8px 24px rgba(79, 70, 229, 0.35); }
+.sharp { box-shadow: 6px 6px 0 #0f172a; border: 1pt solid #0f172a; border-radius: 0; }
+.ring { box-shadow: 0 0 0 4px #bfdbfe, 0 0 16px 4px rgba(37, 99, 235, 0.4); }
+.current { color: #b91c1c; box-shadow: 0 2px 10px; }
+.relative { box-shadow: 0 0.5em 1em -0.25em rgba(0, 0, 0, 0.4); }
+.row { margin: 0 12pt 10pt; padding: 8pt 10pt; border-radius: 4pt; background: #f8fafc; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.2); }
+</style></head><body>
+<div class="grid">
+<div class="card soft">Soft shadow</div><div class="card layered">Two layers</div><div class="card sharp">Offset, no blur</div>
+<div class="card ring">Spread ring and glow</div><div class="card current">Current colour</div><div class="card relative">Lengths in em</div>
+</div>
+<div class="row">Line item one</div><div class="row">Line item two</div><div class="row">Line item three</div>
+</body></html>

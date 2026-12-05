@@ -9,6 +9,7 @@ use std::rc::Rc;
 use simplecss::{Declaration, Element, Rule, Selector, StyleSheet};
 
 use crate::diagnostics::Diagnostics;
+use crate::paint;
 
 /// What a browser applies before any author rule, as far as print templates rely on it.
 pub const USER_AGENT: &str = "
@@ -702,11 +703,20 @@ pub fn expand(name: &str, value: &str) -> Vec<(String, String)> {
             ]
         }
         "background" => {
-            let color = parts.iter().rev().find(|part| !part.contains("url(") && !is_length(part));
+            let color = parts
+                .iter()
+                .rev()
+                .find(|part| !part.contains("url(") && !is_length(part) && !paint::is_image(part));
+            // The shorthand sets the image too, to `none` when it names none.
+            let images: Vec<&str> =
+                parts.iter().filter(|part| paint::is_image(part)).map(String::as_str).collect();
+            let image = if images.is_empty() { "none".to_owned() } else { images.join(" ") };
 
             color
-                .map(|color| vec![("background-color".to_owned(), color.clone())])
-                .unwrap_or_default()
+                .map(|color| ("background-color".to_owned(), color.clone()))
+                .into_iter()
+                .chain([("background-image".to_owned(), image)])
+                .collect()
         }
         "font" => font_shorthand(value),
         "flex" => {

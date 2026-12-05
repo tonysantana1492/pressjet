@@ -1381,6 +1381,75 @@ mod tests {
     }
 
     #[test]
+    fn html_gradients_shadows_and_inline_svg_text_render_through_the_engine() {
+        let chart = "<svg width='120' height='40'><style>.v { font-weight: bold }</style>\
+            <rect width='120' height='40' fill='#eef'/>\
+            <text x='4' y='24' font-size='12' class='v'>Total 42</text></svg>";
+        let html = format!(
+            "<div style='background: linear-gradient(to right, #0ea5e9 0, #6366f1 100%) #fff;\
+             box-shadow: 0 4px 12px rgba(0,0,0,.25), 0 1px 2px; padding: 8px'>{chart}</div>\
+             <p style='background-image: radial-gradient(circle at 25% 75%, #fff, currentcolor)'>\
+             Sales {chart} this year</p>"
+        );
+        let request = json!({ "version": 1, "html": html });
+        let compiled =
+            pressjet_html::compile(request.as_object().unwrap(), &crate::font_families())
+                .expect("compiled HTML");
+        let body = compiled.body.to_string();
+
+        assert!(compiled.diagnostics.list.is_empty(), "{:?}", compiled.diagnostics.list);
+        assert_eq!(body.matches("\"type\":\"svg\"").count(), 2, "{body}");
+        let pdf = generate(Some(&compiled.body["layout"]), None, &LIMITS).expect("a PDF");
+
+        assert_eq!(page_text(&pdf).matches("Total 42").count(), 2, "{}", page_text(&pdf));
+    }
+
+    /// Whatever paint values the HTML compiler writes, the native style takes: a value it cannot
+    /// write is reported as ignored, and the document still renders.
+    #[test]
+    fn html_paint_values_at_the_edges_never_stop_a_document() {
+        let declarations = [
+            "background-image: linear-gradient(-90deg, red, blue)",
+            "background-image: linear-gradient(1e3deg, red, blue)",
+            "background-image: linear-gradient(1e39deg, red, blue)",
+            "background-image: linear-gradient(-0.75turn, red, blue)",
+            "background-image: linear-gradient(TO LEFT TOP, red, blue)",
+            "background-image: linear-gradient(to left left, red, blue)",
+            "background-image: radial-gradient(ellipse farthest-corner at right 30%, red, blue)",
+            "background-image: radial-gradient(at center top, red 0, blue)",
+            "background-image: radial-gradient(at 30% left, red, blue)",
+            "background-image: linear-gradient(rgb(0 0 0 / 50%), hsl(120 50% 50%) 100%)",
+            "background-image: linear-gradient(red +50%, blue 1e1%)",
+            "background-image: linear-gradient(red 0%, blue 100.5%)",
+            "background-image: linear-gradient(red , , blue)",
+            "background-image: linear-gradient(red, blue",
+            "background-image: linear-gradient(red, blue))",
+            "color: notacolor; background-image: linear-gradient(currentcolor, blue)",
+            "box-shadow: 0 0 64pt red",
+            "box-shadow: 1000pt -1000pt",
+            "box-shadow: 0 0 0 0 transparent",
+            "box-shadow: currentcolor 1px 1px",
+            "box-shadow: 1px 1px 1em",
+            "box-shadow: -.5px +.5px 0.5rem 1px rgb(0 0 0 / 50%)",
+            "box-shadow: 1px 1px 1px 1px 1px",
+            "box-shadow: 1px red 1px",
+            "box-shadow: 1px 1px auto",
+            "color: notacolor; box-shadow: 1px 1px",
+        ];
+
+        for declaration in declarations {
+            let html = format!("<div style='height: 20pt; {declaration}'>x</div>");
+            let request = json!({ "version": 1, "html": html });
+            let compiled =
+                pressjet_html::compile(request.as_object().unwrap(), &crate::font_families())
+                    .expect("compiled HTML");
+
+            generate(Some(&compiled.body["layout"]), None, &LIMITS)
+                .unwrap_or_else(|error| panic!("{declaration}: {error:?}"));
+        }
+    }
+
+    #[test]
     fn svg_text_follows_anchors_transforms_and_spans() {
         // Red text centered on x = 50 inside a 100-unit-wide svg drawn 200 points wide.
         let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 50">

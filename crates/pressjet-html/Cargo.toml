@@ -14,6 +14,8 @@ categories.workspace = true
 
 [dependencies]
 base64.workspace = true
+# The color parser the native style reads colors with, so the compiler writes only colors it reads.
+csscolorparser = "0.9"
 html5ever = "0.40"
 markup5ever_rcdom = "0.40"
 resvg = { version = "0.50", default-features = false }
