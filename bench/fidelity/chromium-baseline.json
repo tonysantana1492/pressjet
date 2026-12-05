@@ -526,15 +526,15 @@
         1
       ],
       "text": false,
-      "strict": 0.05209648,
-      "tolerant": 0.04206429,
+      "strict": 0.05110678,
+      "tolerant": 0.04122516,
       "tolerant_pages": [
-        0.04206429
+        0.04122516
       ],
       "word_delta_pt": "inf",
       "words_close": 0,
       "word_mean_pages": [
-        100.7987
+        88.1637
       ]
     },
     "rtl-arabic-hebrew": {

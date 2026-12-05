@@ -775,6 +775,52 @@ pub fn css_wide_keyword(value: &str) -> Option<&'static str> {
         .find(|keyword| value.eq_ignore_ascii_case(keyword))
 }
 
+/// The most OpenType feature tags a style may set; the native style allows the same.
+const MAXIMUM_FEATURES: usize = 16;
+
+/// The tags and values of a `font-feature-settings` value, or `None` when the declaration is not
+/// one the native style can hold: a tag that is not four lowercase letters or digits, a value
+/// other than a whole number from 0 to 99, `on` or `off`, or more than 16 distinct tags. A tag
+/// without a value is on, and a tag set twice keeps its last value. `normal` sets none.
+pub fn font_feature_settings(value: &str) -> Option<Vec<(String, u8)>> {
+    let value = value.trim();
+
+    if value.eq_ignore_ascii_case("normal") {
+        return Some(Vec::new());
+    }
+
+    let mut settings: Vec<(String, u8)> = Vec::new();
+
+    for item in value.split(',') {
+        let item = item.trim();
+        let quote = item.chars().next().filter(|quote| matches!(quote, '"' | '\''))?;
+        let (tag, setting) = item[1..].split_once(quote)?;
+        let setting = setting.trim();
+        let number = if setting.is_empty() || setting.eq_ignore_ascii_case("on") {
+            1
+        } else if setting.eq_ignore_ascii_case("off") {
+            0
+        } else if setting.bytes().all(|byte| byte.is_ascii_digit()) {
+            setting.parse::<u8>().ok().filter(|number| *number <= 99)?
+        } else {
+            return None;
+        };
+
+        if tag.len() != 4
+            || !tag.bytes().all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit())
+        {
+            return None;
+        }
+
+        match settings.iter_mut().find(|(known, _)| known == tag) {
+            Some(known) => known.1 = number,
+            None => settings.push((tag.to_owned(), number)),
+        }
+    }
+
+    (settings.len() <= MAXIMUM_FEATURES).then_some(settings)
+}
+
 fn font_shorthand(value: &str) -> Vec<(String, String)> {
     let value = value.trim();
     let values = if let Some(keyword) = css_wide_keyword(value) {

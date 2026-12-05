@@ -75,6 +75,7 @@ def document(
     title: str | None = None,
     author: str | None = None,
     lang: str | None = None,
+    hyphenation_exceptions: Sequence[str] | None = None,
     created: str | None = None,
     conformance: Conformance | Sequence[Conformance] | None = None,
     verification: VerificationSettings | None = None,
@@ -86,7 +87,8 @@ def document(
     ``lang`` is a language tag such as ``"en"`` or ``"es-MX"`` (needed for PDF/UA-1),
     ``created`` an ISO 8601 date-time (needed for PDF/A-2b), and ``conformance`` one standard or
     a sequence of them, sent as a list. ``verification`` stamps every page with a code that
-    ``verify`` reads back, such as ``{"id": "OH-2026-0417"}``.
+    ``verify`` reads back, such as ``{"id": "OH-2026-0417"}``. ``hyphenation_exceptions`` lists
+    words ``hyphens: "auto"`` breaks only where a ``-`` marks them, such as ``"Press-jet"``.
     """
     properties: DocumentProperties = {}
     if title is not None:
@@ -95,6 +97,8 @@ def document(
         properties["author"] = author
     if lang is not None:
         properties["lang"] = lang
+    if hyphenation_exceptions is not None:
+        properties["hyphenationExceptions"] = list(hyphenation_exceptions)
     if created is not None:
         properties["created"] = created
     if conformance is not None:
@@ -165,6 +169,7 @@ def view(
     keep_with_next: bool | None = None,
     role: Role | None = None,
     level: int | None = None,
+    lang: str | None = None,
     alt: str | None = None,
     id: str | None = None,
 ) -> ViewNode:
@@ -174,7 +179,8 @@ def view(
     the first of them, as for a running header from page 2 on), ``wrap=False`` keeps it on one
     page and ``break_=True`` starts it on a new page (``break`` is a Python keyword).
     ``keep_with_next=True`` allows no page break before the next node. ``role``, ``level`` (of a
-    heading, 1 to 6) and ``alt`` tag it for PDF/UA; ``id`` names it in the layout report's
+    heading, 1 to 6) and ``alt`` tag it for PDF/UA; ``lang`` is the language of its text, which
+    ``hyphens: "auto"`` divides words by; ``id`` names it in the layout report's
     anchors and as a named destination in the PDF.
     """
     properties: ViewProperties = {}
@@ -182,6 +188,8 @@ def view(
         properties["keepTogether"] = keep_together
     if level is not None:
         properties["level"] = level
+    if lang is not None:
+        properties["lang"] = lang
     _set_block_properties(
         properties, style, fixed, hide_on_first_page, wrap, break_, keep_with_next, role, alt, id
     )
@@ -199,6 +207,7 @@ def text(
     keep_with_next: bool | None = None,
     role: Role | None = None,
     level: int | None = None,
+    lang: str | None = None,
     alt: str | None = None,
     id: str | None = None,
     href: str | None = None,
@@ -215,6 +224,8 @@ def text(
         properties["keepTogether"] = keep_together
     if level is not None:
         properties["level"] = level
+    if lang is not None:
+        properties["lang"] = lang
     _set_block_properties(
         properties, style, fixed, hide_on_first_page, wrap, break_, keep_with_next, role, alt, id
     )

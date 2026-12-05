@@ -10,6 +10,7 @@ from pressjet import (
     BarcodeProperties,
     DiagnosticCode,
     DocumentNode,
+    Style,
     VerificationSettings,
     barcode,
     document,
@@ -158,3 +159,87 @@ def test_barcode_and_verification_keys_match_the_document_schema() -> None:
     ):
         assert typed.__required_keys__ == frozenset(keys["required"])
         assert typed.__required_keys__ | typed.__optional_keys__ == frozenset(keys["properties"])
+
+
+def build_typography() -> DocumentNode:
+    justified: Style = {
+        "width": 262,
+        "textAlign": "justify",
+        "textWrap": "pretty",
+        "hyphens": "auto",
+    }
+
+    def row(label: str, amount: str, weight: Style | None = None) -> Any:
+        extra = weight or {}
+        return view(
+            text(label, style={"flex": 1, **extra}),
+            text(amount, style={"width": 80, "textAlign": "right", **extra}),
+            style={"flexDirection": "row"},
+        )
+
+    return document(
+        page(
+            text(
+                "Typographic composition for long documents and short headings alike",
+                style={
+                    "width": 262,
+                    "fontSize": 16,
+                    "fontWeight": "bold",
+                    "textWrap": "balance",
+                    "marginBottom": 12,
+                },
+            ),
+            text(
+                "Typographic composition decides where every line ends. Pressjet chooses the "
+                "breaks of a whole paragraph together, so no line is left much looser than the "
+                "others, and it divides long words at their syllables when the language is "
+                "known.",
+                role="paragraph",
+                style={**justified, "marginBottom": 14},
+            ),
+            text(
+                "La composición tipográfica decide dónde termina cada línea. Pressjet elige los "
+                "cortes de todo el párrafo a la vez, de modo que ninguna línea queda mucho más "
+                "abierta que las demás, y separa las palabras largas por sílabas cuando conoce "
+                "el idioma.",
+                role="paragraph",
+                lang="es",
+                style={**justified, "marginBottom": 18},
+            ),
+            view(
+                row("Design work", "$1,111.11"),
+                row("Print production", "$8,880.88"),
+                row("Total", "$9,991.99", {"fontWeight": "bold"}),
+                style={"width": 262, "fontVariantNumeric": "tabular-nums", "marginBottom": 18},
+            ),
+            text(
+                "Reference 0042-0420, set without ligatures and with a slashed zero.",
+                style={
+                    "width": 262,
+                    "fontFeatureSettings": {"liga": 0, "zero": 1},
+                    "marginBottom": 18,
+                },
+            ),
+            text(
+                "A long product description that would run to many lines in a card of this "
+                "width is cut after the second line and ends with an ellipsis, so every card in "
+                "a grid keeps the same height whatever its text.",
+                style={"width": 262, "maxLines": 2, "textOverflow": "ellipsis"},
+            ),
+            size="LETTER",
+            style={
+                "padding": 54,
+                "fontFamily": "Archivo",
+                "fontSize": 10.5,
+                "lineHeight": 1.4,
+                "color": "#111827",
+            },
+        ),
+        title="Typography fixture",
+        lang="en-US",
+        hyphenation_exceptions=["Press-jet"],
+    )
+
+
+def test_typography_matches_the_fixture_as_json() -> None:
+    assert json.loads(json.dumps(build_typography())) == load_fixture("typography.document.json")

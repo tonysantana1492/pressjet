@@ -233,6 +233,40 @@ export interface Style {
   lineHeight?: NumberOrShorthand;
   /** Horizontal alignment of text lines. */
   textAlign?: "left" | "right" | "center" | "justify";
+  /**
+   * How text breaks into lines. `"wrap"` (the default) fills each line in turn, `"pretty"` chooses
+   * the breaks of a whole paragraph together so no line is left much looser than the others, and
+   * `"balance"` evens out the lines of a short text such as a heading. Inherited.
+   */
+  textWrap?: "wrap" | "pretty" | "balance";
+  /**
+   * Where words may break across lines. `"manual"` (the default) only at the soft hyphens
+   * (U+00AD) the text holds, `"auto"` also at the syllables of the text's language (its own
+   * `lang`, the nearest view's, or the document's). Inherited.
+   */
+  hyphens?: "manual" | "auto";
+  /**
+   * OpenType features to switch on or set, by four-character tag: `{ tnum: 1 }` turns tabular
+   * figures on, `{ liga: 0 }` turns ligatures off. At most 16 tags, each from 0 to 99. When
+   * `fontVariantNumeric` names the same tag, this wins. Inherited.
+   */
+  fontFeatureSettings?: Record<string, number>;
+  /**
+   * How digits are drawn: `"tabular-nums"` gives every digit the same width so columns of figures
+   * line up, `"oldstyle-nums"` sits them on and below the baseline, `"slashed-zero"` strikes the
+   * zero, `"normal"` resets what an ancestor set. Needs a face that has the feature. Inherited.
+   */
+  fontVariantNumeric?: "normal" | "tabular-nums" | "oldstyle-nums" | "slashed-zero";
+  /**
+   * The most lines a text node shows, from 1 to 1000; the lines past them are left out. Not
+   * inherited.
+   */
+  maxLines?: number;
+  /**
+   * What marks text that `maxLines` cut short: `"clip"` (the default) leaves the lines out,
+   * `"ellipsis"` ends the last line kept with an ellipsis. Not inherited.
+   */
+  textOverflow?: "clip" | "ellipsis";
   /** `none`, `underline`, `line-through`, or both lines. Nested text inherits them. */
   textDecoration?: TextDecoration;
   /** The fewest lines of a paragraph left at the bottom of a page, from 1 to 1000. Defaults to 2. Inherited. */
@@ -318,6 +352,11 @@ export interface DocumentProperties {
   conformance?: PdfStandard | PdfStandard[];
   /** Factur-X CrossIndustryInvoice XML for PDF/A-3b. */
   facturX?: string;
+  /**
+   * Words `hyphens: "auto"` breaks only where a `-` marks them, such as `Press-jet`; a word without
+   * one is never broken. Up to 256 words of letters, each once.
+   */
+  hyphenationExceptions?: string[];
   associatedFiles?: AssociatedFile[];
   /** A verification code in the margin of every page. */
   verification?: VerificationOptions;
@@ -743,6 +782,10 @@ export const DiagnosticCode = {
   CrampedLines: "cramped_lines",
   /** A column is so narrow that words are split between letters. */
   WordBroken: "word_broken",
+  /** A justified line whose spaces each widen by more than twice their own advance, so over three times their natural width. */
+  LooseLine: "loose_line",
+  /** `hyphens: "auto"` on text that has no language, so no word can be divided. */
+  HyphensWithoutLanguage: "hyphens_without_language",
   /** The last page is nearly empty. */
   SparseLastPage: "sparse_last_page",
   /** A heading sits at the bottom of a page, apart from its content. */
@@ -796,7 +839,7 @@ export interface Diagnostic {
   count?: number;
   /** `outside_page`, `overflows_parent`: how far past each edge. */
   overflow?: Overflow;
-  /** `word_broken`: lines that end inside a word. */
+  /** `word_broken`: lines that end inside a word. `loose_line`: justified lines whose spaces stretch too far. */
   lines?: number;
   /** `word_broken`: the width of the text, in points. */
   width?: number;

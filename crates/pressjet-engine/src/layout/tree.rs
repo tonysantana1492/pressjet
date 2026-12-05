@@ -20,7 +20,11 @@ use crate::barcode::{Format, Spec, Symbol, encode};
 use crate::fonts::{Family, fonts};
 use crate::images::{ImageAssets, Picture, PixelBudget, decode_base64};
 use crate::layout::engine::ChildScan;
-use crate::layout::style::{BOTTOM, Color, Container, DEFAULT_FONT_SIZE, Length, Style, TextAlign};
+use crate::layout::hyphenate::{Exceptions, Hyphenation};
+use crate::layout::style::{
+    BOTTOM, Color, Container, DEFAULT_FONT_SIZE, Hyphens, Length, LineClamp, Style, TextAlign,
+    TextWrap, feature_settings, max_lines,
+};
 use crate::layout::text::{Line, Shaped, Span};
 use crate::limits::Limits;
 
@@ -62,6 +66,12 @@ pub(crate) const STYLE_KEYS: &[&str] = &[
     "letterSpacing",
     "lineHeight",
     "textAlign",
+    "textWrap",
+    "hyphens",
+    "fontFeatureSettings",
+    "fontVariantNumeric",
+    "maxLines",
+    "textOverflow",
     "color",
     "backgroundColor",
     "position",
@@ -244,6 +254,8 @@ impl Frame {
 struct Broken {
     width: u32,
     align: TextAlign,
+    wrap: TextWrap,
+    clamp: Option<LineClamp>,
     lines: Rc<[Line]>,
     natural_width: f32,
     natural_height: f32,
@@ -314,49 +326,81 @@ impl TextBlock {
     }
 
     /// Runs `read` on the lines at this width, breaking them the first time.
-    fn with_broken<T>(&self, width: f32, align: TextAlign, read: impl FnOnce(&Broken) -> T) -> T {
+    fn with_broken<T>(
+        &self,
+        width: f32,
+        align: TextAlign,
+        wrap: TextWrap,
+        clamp: Option<LineClamp>,
+        read: impl FnOnce(&Broken) -> T,
+    ) -> T {
         let key = width.to_bits();
         let mut broken = self.broken.borrow_mut();
-        let found = broken.iter().position(|entry| entry.width == key && entry.align == align);
+        let found = broken.iter().position(|entry| {
+            entry.width == key && entry.align == align && entry.wrap == wrap && entry.clamp == clamp
+        });
 
         let index = found.unwrap_or_else(|| {
-            let lines: Rc<[Line]> = if self.float.is_some() {
-                self.shaped().lines_with_float(width, align, self.float)
-            } else {
-                self.shaped().lines(width, align)
+            let inset = |line: &Line| {
+                self.float
+                    .filter(|float| width.is_finite() && line.y < float.height)
+                    .map_or(0.0, |float| float.width)
+            };
+            let mut lines = self.shaped().lines_wrapped(width, align, wrap, self.float);
+            if let Some(LineClamp { max, overflow }) = clamp {
+                // The ellipsis fits in the room the last line kept had beside a float.
+                let limit = lines
+                    .get(usize::from(max).saturating_sub(1))
+                    .map_or(width, |line| width - inset(line));
+                lines = self.shaped().clamp(lines, max, overflow, limit);
             }
-            .into();
-            let natural_width = lines
-                .iter()
-                .map(|line| {
-                    let inset = self
-                        .float
-                        .filter(|float| width.is_finite() && line.y < float.height)
-                        .map_or(0.0, |float| float.width);
-                    line.width + inset
-                })
-                .fold(0.0, f32::max);
+            let lines: Rc<[Line]> = lines.into();
+            let natural_width =
+                lines.iter().map(|line| line.width + inset(line)).fold(0.0, f32::max);
             let natural_height = lines.last().map_or(0.0, |line| line.y + line.height);
 
             // A shared paragraph can appear in many columns of different widths.
             if broken.len() == 8 {
                 broken.remove(0);
             }
-            broken.push(Broken { width: key, align, lines, natural_width, natural_height });
+            broken.push(Broken {
+                width: key,
+                align,
+                wrap,
+                clamp,
+                lines,
+                natural_width,
+                natural_height,
+            });
             broken.len() - 1
         });
 
         read(&broken[index])
     }
 
-    /// The lines at this width, shared with the other nodes that show them.
-    pub fn lines(&self, width: f32, align: TextAlign) -> Rc<[Line]> {
-        self.with_broken(width, align, |broken| broken.lines.clone())
+    /// The lines at this width, shared with the other nodes that show them; with a `clamp`, only
+    /// the lines it keeps.
+    pub fn lines(
+        &self,
+        width: f32,
+        align: TextAlign,
+        wrap: TextWrap,
+        clamp: Option<LineClamp>,
+    ) -> Rc<[Line]> {
+        self.with_broken(width, align, wrap, clamp, |broken| broken.lines.clone())
     }
 
-    /// The widest line and the total height at this width.
-    pub fn natural_size(&self, width: f32, align: TextAlign) -> (f32, f32) {
-        self.with_broken(width, align, |broken| (broken.natural_width, broken.natural_height))
+    /// The widest line and the total height at this width, of the lines a `clamp` keeps.
+    pub fn natural_size(
+        &self,
+        width: f32,
+        align: TextAlign,
+        wrap: TextWrap,
+        clamp: Option<LineClamp>,
+    ) -> (f32, f32) {
+        self.with_broken(width, align, wrap, clamp, |broken| {
+            (broken.natural_width, broken.natural_height)
+        })
     }
 
     /// Whether `other` takes exactly the room this text takes at every width (see
@@ -373,6 +417,7 @@ pub(crate) fn properties_of(kind: &str) -> Option<&'static [&'static str]> {
             "title",
             "author",
             "lang",
+            "hyphenationExceptions",
             "created",
             "conformance",
             "verification",
@@ -658,6 +703,15 @@ impl Node {
         self.style.text_align.unwrap_or(TextAlign::Left)
     }
 
+    pub fn text_wrap(&self) -> TextWrap {
+        self.style.text_wrap.unwrap_or_default()
+    }
+
+    /// The lines the node's text keeps, from `maxLines` and `textOverflow`.
+    pub fn line_clamp(&self) -> Option<LineClamp> {
+        self.style.line_clamp()
+    }
+
     /// Fills in the page numbers of this node and its descendants, and reports whether any
     /// text changed. With `windowed` set, only the children the current pass lays out are
     /// visited; the others are filled in when a later pass reaches them.
@@ -694,10 +748,15 @@ impl Node {
         changed
     }
 
+    /// What automatic hyphenation the node's text follows, kept when page numbers fill it in.
+    fn hyphenation(&self) -> Option<Rc<Hyphenation>> {
+        self.text.as_ref()?.spans().first()?.hyphenation.clone()
+    }
+
     /// Shows `text` as the node's page-number text. Returns false, keeping the text with its
     /// shaping and lines, when the node already shows exactly this text.
     pub fn set_page_number_text(&mut self, text: &str) -> bool {
-        let new = span(&self.style, text.to_owned(), None, None, None);
+        let new = span(&self.style, text.to_owned(), None, None, None, self.hyphenation());
         let shown =
             self.text.as_ref().is_some_and(|block| *block.spans() == *std::slice::from_ref(&new));
 
@@ -746,8 +805,12 @@ impl Node {
                 // width, or, for a box whose width is set, the same height at that width.
                 let keeps_frame = previous.is_some_and(|previous| {
                     let width = super::engine::text_width(self);
-                    let height =
-                        |text: &TextBlock| text.natural_size(width, self.text_align()).1.to_bits();
+                    let height = |text: &TextBlock| {
+                        let (align, wrap, clamp) =
+                            (self.text_align(), self.text_wrap(), self.line_clamp());
+
+                        text.natural_size(width, align, wrap, clamp).1.to_bits()
+                    };
 
                     previous.lays_out_like(current)
                         || (super::engine::out_of_flow_with_set_width(self)
@@ -789,7 +852,9 @@ impl Node {
                 .replace("{pageNumber}", &page_number.to_string())
                 .replace("{totalPages}", &total_pages.to_string());
 
-            self.text = Some(TextBlock::new(vec![span(&self.style, text, None, None, None)]));
+            let hyphenation = self.hyphenation();
+            self.text =
+                Some(TextBlock::new(vec![span(&self.style, text, None, None, None, hyphenation)]));
             self.lines = no_lines();
             self.lines_kept = false;
             changed = true;
@@ -843,6 +908,14 @@ fn style_problem(style: &Map<String, Value>) -> Option<(String, &'static str)> {
             let known = value.as_str().is_some_and(|name| Family::from_name(name).is_some());
 
             return (!known).then(|| (key.clone(), "unknown font family"));
+        }
+
+        if key == "fontFeatureSettings" {
+            return feature_settings(value).err().map(|reason| (key.clone(), reason));
+        }
+
+        if key == "maxLines" {
+            return max_lines(value).err().map(|reason| (key.clone(), reason));
         }
 
         let valid = match value {
@@ -922,6 +995,7 @@ fn span(
     background: Option<Color>,
     href: Option<&Rc<str>>,
     lang: Option<&Rc<str>>,
+    hyphenation: Option<Rc<Hyphenation>>,
 ) -> Span {
     let family = style.font_family.unwrap_or(Family::HELVETICA);
     let weight = style.font_weight.unwrap_or(400.0);
@@ -942,6 +1016,9 @@ fn span(
         background,
         href: href.cloned(),
         lang: lang.cloned(),
+        hyphens: style.hyphens.unwrap_or_default(),
+        hyphenation,
+        features: style.features(),
     }
 }
 
@@ -978,6 +1055,11 @@ struct Builder<'a> {
     /// Single-span texts by [`Builder::paragraph_key`].
     paragraphs: HashMap<u64, Rc<TextBlock>>,
     minimum_shared_text_bytes: usize,
+    /// The language of the node being read: its own `lang`, or the nearest ancestor's, or the
+    /// document's.
+    language: Option<Rc<str>>,
+    /// The document's `hyphenationExceptions`.
+    exceptions: Rc<Exceptions>,
 }
 
 const INVALID: &str = "Invalid visual layout";
@@ -1000,6 +1082,8 @@ impl<'a> Builder<'a> {
             fields: super::fields::Roster::default(),
             paragraphs: HashMap::new(),
             minimum_shared_text_bytes: 24,
+            language: None,
+            exceptions: Rc::default(),
             signed: crate::verification::current_identity(),
         }
     }
@@ -1008,6 +1092,17 @@ impl<'a> Builder<'a> {
     /// the text. Two texts can have one hash; [`Builder::text_block`] compares before it shares.
     fn paragraph_key(&self, text: &str) -> u64 {
         self.paragraphs.hasher().hash_one(text)
+    }
+
+    /// What automatic hyphenation follows in text of this style, in `lang` or else the language
+    /// of the node being read; nothing when the text's hyphens are manual or no language applies.
+    fn hyphenation(&self, style: &Style, lang: Option<&Rc<str>>) -> Option<Rc<Hyphenation>> {
+        if style.hyphens != Some(Hyphens::Auto) {
+            return None;
+        }
+        let lang = lang.or(self.language.as_ref())?.clone();
+
+        Some(Rc::new(Hyphenation { lang, exceptions: self.exceptions.clone() }))
     }
 
     fn text_block(&mut self, spans: Vec<Span>) -> Rc<TextBlock> {
@@ -1311,6 +1406,10 @@ impl<'a> Builder<'a> {
     ) -> Result<Node, String> {
         let (kind, properties, children) = self.inspect(value, Some(parent), depth)?;
         let id = (self.nodes - 1) as u32;
+        let outer_language = properties
+            .get("lang")
+            .and_then(Value::as_str)
+            .map(|lang| self.language.replace(Rc::from(lang)));
         let field = if kind == "field" {
             if !children.is_empty() {
                 return Err(self.at("fields must be empty", ""));
@@ -1458,14 +1557,21 @@ impl<'a> Builder<'a> {
                 if flag("inlineBaseline") == Some(true)
                     && let Length::Points(margin) = node.style.margin[BOTTOM]
                 {
-                    let font = span(parent_style, String::new(), None, None, None);
+                    let font = span(parent_style, String::new(), None, None, None, None);
                     let descent =
                         fonts().face(font.face).inline_descent(font.size, font.line_height);
                     node.style.margin[BOTTOM] = Length::Points(margin + descent);
                 }
             }
             Kind::Text => {
-                let mut spans = Vec::new();
+                // Most texts are one string, one span each, and the spans are kept for as long as
+                // the text: room is reserved for the non-empty strings, each exactly one span. The
+                // children's count would over-reserve for empty strings and inline images.
+                let strings = children
+                    .iter()
+                    .filter(|child| child.as_str().is_some_and(|text| !text.is_empty()))
+                    .count();
+                let mut spans = Vec::with_capacity(strings);
 
                 let href = properties.get("href").and_then(Value::as_str).map(Rc::from);
                 self.spans(
@@ -1526,6 +1632,8 @@ impl<'a> Builder<'a> {
                 });
             }
             Kind::Page | Kind::View => {
+                // Each child is one node: room for exactly those, kept as long as the tree.
+                node.children.reserve_exact(children.len());
                 for (index, child) in children.iter().enumerate() {
                     let style = &node.style;
                     let child = self.within(index, |builder| {
@@ -1610,6 +1718,9 @@ impl<'a> Builder<'a> {
             };
 
             record(structure, id, entry);
+        }
+        if let Some(outer) = outer_language {
+            self.language = outer;
         }
 
         Ok(node)
@@ -1727,6 +1838,7 @@ impl<'a> Builder<'a> {
                     style.background,
                     style.href,
                     style.lang,
+                    self.hyphenation(style.style, style.lang),
                 ));
             }
 
@@ -1860,6 +1972,21 @@ fn build_with(
     }
 
     let text = |name: &str| properties.get(name).and_then(Value::as_str).map(str::to_owned);
+    builder.language = text("lang").map(Rc::from);
+    if let Some(list) = properties.get("hyphenationExceptions") {
+        let words = list
+            .as_array()
+            .and_then(|words| {
+                words
+                    .iter()
+                    .map(|word| word.as_str().map(str::to_owned))
+                    .collect::<Option<Vec<_>>>()
+            })
+            .ok_or_else(|| "hyphenationExceptions is a list of words".to_owned())
+            .and_then(|words| Exceptions::parse(&words))
+            .map_err(|reason| builder.at(reason, "/properties/hyphenationExceptions"))?;
+        builder.exceptions = Rc::new(words);
+    }
     if standards.ua2 {
         for key in ["title", "lang"] {
             if text(key).is_none_or(|value| value.trim().is_empty()) {
@@ -2134,6 +2261,24 @@ mod validation_properties {
     use serde_json::json;
 
     #[test]
+    fn a_text_reserves_room_only_for_the_spans_it_keeps() {
+        let image = json!({"type":"image", "properties":{"src":"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="}, "children":[]});
+        let mut children = vec![json!(""); 10_000];
+        children.push(json!("kept"));
+        children.push(image);
+        let page = json!({"type":"page", "properties":{}, "children":[
+            {"type":"text", "properties":{}, "children":children}
+        ]});
+        let layout = json!({"type":"document","properties":{},"children":[page]});
+        let doc = build(Some(&layout), &Limits::default(), None).unwrap();
+        let block = doc.pages[0].node.children[0].text.as_ref().unwrap();
+        let spans = block.unshaped.borrow();
+
+        assert_eq!(spans.len(), 1);
+        assert!(spans.capacity() <= spans.len(), "reserved {}", spans.capacity());
+    }
+
+    #[test]
     fn repeated_paragraphs_keep_their_appearance_links_and_line_breaks() {
         let content =
             "Repeated words in a paragraph with enough text to wrap across several lines.";
@@ -2151,20 +2296,26 @@ mod validation_properties {
         assert!(!Rc::ptr_eq(block(0), block(2)));
         assert!(!Rc::ptr_eq(block(0), block(3)));
 
-        let align = TextAlign::Left;
-        let narrow = block(0).natural_size(72.0, align);
-        assert!(narrow.1 > block(1).natural_size(250.0, align).1);
+        let (align, wrap) = (TextAlign::Left, TextWrap::Wrap);
+        let narrow = block(0).natural_size(72.0, align, wrap, None);
+        assert!(narrow.1 > block(1).natural_size(250.0, align, wrap, None).1);
         for width in 100..120 {
-            block(1).natural_size(width as f32, TextAlign::Right);
+            block(1).natural_size(width as f32, TextAlign::Right, wrap, None);
         }
-        assert_eq!(narrow, block(0).natural_size(72.0, align));
+        assert_eq!(narrow, block(0).natural_size(72.0, align, wrap, None));
     }
 
     #[test]
     fn a_block_shapes_while_its_unshaped_spans_are_held() {
         let style = Style::default();
-        let block =
-            TextBlock::new(vec![span(&style, "Held while shaped".to_owned(), None, None, None)]);
+        let block = TextBlock::new(vec![span(
+            &style,
+            "Held while shaped".to_owned(),
+            None,
+            None,
+            None,
+            None,
+        )]);
         let held = block.spans();
         assert!(matches!(held, Spans::Unshaped(_)));
 
@@ -2180,7 +2331,7 @@ mod validation_properties {
         let limits = Limits::default();
         let mut builder = Builder::new(&limits, None, false);
         let style = Style::default();
-        let spans = |text: &str| vec![span(&style, text.to_owned(), None, None, None)];
+        let spans = |text: &str| vec![span(&style, text.to_owned(), None, None, None, None)];
         let wanted = spans("The paragraph this node asks for, long enough to share.");
         let different = spans("A different paragraph that happens to hash the same.");
 

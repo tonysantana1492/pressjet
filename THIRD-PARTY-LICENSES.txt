@@ -6089,6 +6089,7 @@ Used by:
   - hayro-postscript 0.2.0 <https://github.com/LaurenzV/hayro>
   - hayro-syntax 0.9.0 <https://github.com/LaurenzV/hayro>
   - hayro 0.9.0 <https://github.com/LaurenzV/hayro>
+  - hypher 0.1.8 <https://github.com/typst/hypher>
   - image-webp 0.2.4 <https://github.com/image-rs/image-webp>
   - image 0.25.10 <https://github.com/image-rs/image>
   - itoa 1.0.19 <https://github.com/dtolnay/itoa>
