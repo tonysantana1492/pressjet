@@ -10,10 +10,19 @@ const MAX_INTERVALS: f64 = 8.0;
 const MAX_TICKS: usize = 1001;
 /// The most decimals a label shows.
 const MAX_DECIMALS: i32 = 15;
-/// Decimal exponents of a step stay inside this range, so a power of ten is always finite and
-/// non-zero.
-const EXPONENT_LIMIT: i32 = 300;
-/// How far a quotient may be from a whole number and still count as one (binary noise).
+/// The decimal exponents of a step stay in this range, so a power of ten is finite and non-zero
+/// and `5 * 10^307` still fits a float.
+const EXPONENT_RANGE: (i32, i32) = (-300, 307);
+/// The narrowest span a scale covers. Data closer together than this (down to a single
+/// subnormal) is shown on a span of this size, so a step of `1`, `2` or `5` times a power of ten
+/// stays representable.
+const MINIMUM_SPAN: f64 = 1e-290;
+/// The narrowest span a scale covers relative to its largest bound. Data closer together than
+/// this, far from zero, is shown on a span of this size: below it a step would be finer than the
+/// floats around the data, and its multiples could not be told apart.
+const MINIMUM_RELATIVE_SPAN: f64 = 1e-13;
+/// How far a quotient of a label's decimals may be from a whole number and still count as one
+/// (binary noise).
 const NOISE: f64 = 1e-9;
 /// The mantissas of a step, smallest first: `m * 10^n`.
 const MANTISSAS: [f64; 3] = [1.0, 2.0, 5.0];
@@ -26,15 +35,19 @@ pub(crate) struct Scale {
 }
 
 impl Scale {
-    /// A scale that contains `[low, high]` and zero when `include_zero`, with at most 8 intervals
-    /// of `1`, `2` or `5` times a power of ten.
+    /// A scale that contains `[low, high]` and zero when `include_zero`, with 4 to 9 ticks (at most
+    /// 8 intervals) at `1`, `2` or `5` times a power of ten, for every finite input.
     ///
     /// The step is the smallest such number whose rounded-out bounds are at most 8 intervals
-    /// apart. Flat data (`low == high`) is widened by half of its magnitude on each side, or to
-    /// `[0, 1]` when it is zero. The bounds contain the data to within a billionth of a step (a
-    /// quotient that close to a whole number counts as one, so `0.3` starts a `0.1` scale at
-    /// `0.30000000000000004`, not at `0.2`). Non-finite input is the caller's to refuse. Bounds that would
-    /// pass `f64::MAX` stop there.
+    /// apart; `minimum <= low` and `maximum >= high` always hold. The bounds are the exact
+    /// multiples of the step around the data (`0.3` on a `0.1` step starts at `0.2`, because
+    /// `3 * 0.1` is a hair above `0.3`). Where the data sits so far from zero that a multiple of
+    /// the step cannot be told from its neighbours, the bound is the data itself.
+    ///
+    /// Flat data (`low == high`) is widened by half of its magnitude on each side, or to `[0, 1]`
+    /// when it is zero, and a span under `1e-290`, or under `1e-13` of the largest bound, is
+    /// widened to that size. Bounds stop at
+    /// `f64::MAX`. Non-finite input is the caller's to refuse.
     pub(crate) fn nice(low: f64, high: f64, include_zero: bool) -> Scale {
         let (mut low, mut high) = if low <= high { (low, high) } else { (high, low) };
         if include_zero {
@@ -46,75 +59,103 @@ impl Scale {
                 high = 1.0;
             } else {
                 let pad = low.abs() * 0.5;
-                low -= pad;
-                high += pad;
+                low = (low - pad).max(-f64::MAX);
+                high = (high + pad).min(f64::MAX);
             }
         }
-        let span = high - low;
-        let exponent = (span / MAX_INTERVALS).log10().floor() as i32;
-        let mut step = span;
+        let narrowest = MINIMUM_SPAN.max(MINIMUM_RELATIVE_SPAN * low.abs().max(high.abs()));
+        if high - low < narrowest {
+            if low + narrowest <= f64::MAX {
+                high = low + narrowest;
+            } else {
+                low = high - narrowest;
+            }
+        }
+        // Half the span, which cannot overflow where the span itself can.
+        let half_span = high * 0.5 - low * 0.5;
+        let (lowest, highest) = EXPONENT_RANGE;
+        let exponent =
+            (half_span / 4.0).log10().floor().clamp(f64::from(lowest), f64::from(highest)) as i32;
+        let mut step = (half_span * 2.0).min(f64::MAX);
         'search: for exponent in exponent - 1..=exponent + 3 {
             for mantissa in MANTISSAS {
                 let candidate = mantissa * power_of_ten(exponent);
-                let first = floor_multiple(low / candidate);
-                let last = ceil_multiple(high / candidate);
-                if last - first <= MAX_INTERVALS {
+                if ceil_index(high, candidate) - floor_index(low, candidate) <= MAX_INTERVALS {
                     step = candidate;
                     break 'search;
                 }
             }
         }
-        let minimum = (floor_multiple(low / step) * step).max(-f64::MAX);
-        let maximum = (ceil_multiple(high / step) * step).min(f64::MAX);
+        let mut minimum = (floor_index(low, step) * step).max(-f64::MAX);
+        let mut maximum = (ceil_index(high, step) * step).min(f64::MAX);
+        if minimum > low {
+            minimum = low;
+        }
+        if maximum < high {
+            maximum = high;
+        }
         // `+ 0.0` turns a negative zero into a positive one.
         Scale { minimum: minimum + 0.0, maximum: maximum + 0.0, step }
     }
 
-    /// The tick values from `minimum` to `maximum`, each a whole number of steps from `minimum`.
+    /// The tick values from `minimum` to `maximum`, each a whole number of steps from the first,
+    /// which stop at `f64::MAX`.
     pub(crate) fn ticks(&self) -> Vec<f64> {
-        let intervals = (self.maximum - self.minimum) / self.step;
+        let intervals = self.maximum / self.step - self.minimum / self.step;
         if intervals.is_nan() || intervals < 1.0 {
             return vec![self.minimum];
         }
         let count = (intervals.round() as usize).saturating_add(1).min(MAX_TICKS);
-        (0..count).map(|index| self.minimum + index as f64 * self.step).collect()
+        (0..count)
+            .map(|index| (self.minimum + index as f64 * self.step).clamp(-f64::MAX, f64::MAX))
+            .collect()
     }
 
     /// `0.0` at `minimum` and `1.0` at `maximum`; a value outside the scale lands outside that
-    /// range.
+    /// range. Never `NaN`, even with bounds at `f64::MAX`.
     pub(crate) fn position(&self, value: f64) -> f32 {
-        let span = self.maximum - self.minimum;
+        // Halves cannot overflow where the differences can.
+        let span = self.maximum * 0.5 - self.minimum * 0.5;
         if span.is_nan() || span <= 0.0 {
             return 0.0;
         }
-        ((value - self.minimum) / span) as f32
+        let position = (value * 0.5 - self.minimum * 0.5) / span;
+        if position.is_nan() { 0.0 } else { position as f32 }
     }
 }
 
-/// Ten to the power `exponent`, with the exponent kept in `[-300, 300]`.
+/// Ten to the power `exponent`, with the exponent kept in `EXPONENT_RANGE`.
 fn power_of_ten(exponent: i32) -> f64 {
-    10f64.powi(exponent.clamp(-EXPONENT_LIMIT, EXPONENT_LIMIT))
+    10f64.powi(exponent.clamp(EXPONENT_RANGE.0, EXPONENT_RANGE.1))
 }
 
-/// The whole number at or below `quotient`, counting one within binary noise of it as itself
-/// (`0.3 / 0.1` is `2.9999999999999996` and means 3).
-fn floor_multiple(quotient: f64) -> f64 {
-    let nearest = quotient.round();
-    if (quotient - nearest).abs() <= NOISE * nearest.abs().max(1.0) {
-        nearest
-    } else {
-        quotient.floor()
+/// The index of the greatest multiple of `step` that is not above `value`. A quotient is not
+/// trusted: it is checked against the product, so `0.3 / 0.1` (`2.9999999999999996`) is 2, as
+/// `3 * 0.1` is above `0.3`.
+fn floor_index(value: f64, step: f64) -> f64 {
+    let mut index = (value / step).floor();
+    for _ in 0..2 {
+        if index * step > value {
+            index -= 1.0;
+        } else if (index + 1.0) * step <= value {
+            index += 1.0;
+        }
     }
+    index
 }
 
-/// The whole number at or above `quotient`, with the same noise rule.
-fn ceil_multiple(quotient: f64) -> f64 {
-    let nearest = quotient.round();
-    if (quotient - nearest).abs() <= NOISE * nearest.abs().max(1.0) {
-        nearest
-    } else {
-        quotient.ceil()
+/// The index of the least multiple of `step` that is not below `value`, checked like
+/// `floor_index`.
+fn ceil_index(value: f64, step: f64) -> f64 {
+    let mut index = (value / step).ceil();
+    for _ in 0..2 {
+        if index * step < value {
+            index += 1.0;
+        } else if (index - 1.0) * step >= value {
+            index -= 1.0;
+        }
     }
+    index
 }
 
 /// The decimals a label shows: the fewest that represent `step` (0.1 gives 1, 0.25 gives 2, 20
@@ -209,13 +250,84 @@ mod tests {
     #[test]
     fn extreme_magnitudes_terminate_with_a_usable_scale() {
         for (low, high) in [(0.0, 1e300), (-1e300, 1e300), (0.0, 1e-300), (1e-300, 2e-300)] {
-            let scale = Scale::nice(low, high, false);
-            assert!(scale.step > 0.0 && scale.step.is_finite());
-            let slack = scale.step * 1e-9;
-            assert!(scale.minimum <= low + slack && scale.maximum >= high - slack);
-            assert!(scale.ticks().len() <= 1001);
-            let _ = label(high, scale.step);
-            let _ = scale.position(high);
+            assert_usable(low, high, false);
         }
+    }
+
+    #[test]
+    fn the_limits_of_the_float_range_give_a_scale() {
+        let tiny = 5e-324;
+        for (low, high) in [
+            (-1e308, 1e308),
+            (f64::MAX, f64::MAX),
+            (-f64::MAX, f64::MAX),
+            (tiny, tiny),
+            (0.0, tiny),
+            (-f64::MAX, -f64::MAX),
+            (-tiny, tiny),
+        ] {
+            assert_usable(low, high, false);
+            assert_usable(low, high, true);
+        }
+    }
+
+    #[test]
+    fn huge_spans_keep_four_to_nine_ticks() {
+        for high in [1e301, 1e302, 1e305, 1e307, 1e308, f64::MAX] {
+            assert_usable(0.0, high, true);
+            assert_usable(-high, high, false);
+        }
+    }
+
+    #[test]
+    fn the_scale_contains_data_far_from_zero() {
+        for (low, high) in [
+            (999_999_999.6, 1_000_000_007.0),
+            (1e12 + 0.4, 1e12 + 7.4),
+            (1e15 + 0.5, 1e15 + 8.0),
+            (0.3, 0.9),
+        ] {
+            let scale = assert_usable(low, high, false);
+            assert!(scale.position(low) >= 0.0 && scale.position(high) <= 1.0);
+        }
+    }
+
+    #[test]
+    fn random_inputs_are_contained_and_have_four_to_nine_ticks() {
+        let mut state = 0x2545_f491_4f6c_dd1d_u64;
+        let mut random = move || {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            (state >> 11) as f64 / (1u64 << 53) as f64
+        };
+        for round in 0..20_000 {
+            let offset = [0.0, 1e3, 1e9, 1e12, 1e15][round % 5] * (random() * 2.0 - 1.0);
+            let width = 10f64.powf(random() * 30.0 - 12.0);
+            let low = offset + width * random();
+            let high = low + width * random();
+            assert_usable(low, high, round % 2 == 0);
+        }
+    }
+
+    /// Checks the scale contract for finite input and returns the scale.
+    fn assert_usable(low: f64, high: f64, include_zero: bool) -> Scale {
+        let scale = Scale::nice(low, high, include_zero);
+        let context = format!(
+            "nice({low:e}, {high:e}, {include_zero}) = {:e}..{:e} by {:e}",
+            scale.minimum, scale.maximum, scale.step
+        );
+        assert!(scale.step > 0.0 && scale.step.is_finite(), "{context}");
+        assert!(scale.minimum.is_finite() && scale.maximum.is_finite(), "{context}");
+        assert!(scale.minimum <= low && scale.maximum >= high, "{context}");
+        let ticks = scale.ticks();
+        assert!((4..=9).contains(&ticks.len()), "{context}: {} ticks", ticks.len());
+        assert!(ticks.iter().all(|tick| tick.is_finite()), "{context}");
+        let _ = label(high, scale.step);
+        for value in [low, high] {
+            let position = scale.position(value);
+            assert!((0.0..=1.0).contains(&position), "{context}: position {position}");
+        }
+        scale
     }
 }
