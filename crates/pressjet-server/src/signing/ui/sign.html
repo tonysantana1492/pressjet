@@ -70,7 +70,25 @@
 </div>
 <p class="prior" id="prior" hidden></p>
 <label id="document-choice" hidden>Document <select id="review-document"></select></label>
-<div class="doc-frame"><iframe title="Agreement to review" id="pdf"></iframe></div>
+<div class="field-guide" id="field-guide" hidden>
+<div class="actions">
+<label>Assigned field <select id="review-field"></select></label>
+<button type="button" class="secondary" id="invitation-next-field">Next field</button>
+<button type="button" class="secondary" id="fill-review-field" aria-haspopup="dialog" hidden>Complete field</button>
+</div>
+<p class="field-guide-status" id="invitation-field-status" role="status"></p>
+</div>
+<div class="actions guided-pages" id="guided-pages" hidden>
+<button type="button" class="secondary" id="previous-document-page">Previous page</button>
+<button type="button" class="secondary" id="next-document-page">Next page</button>
+<span id="document-page-status" role="status"></span>
+<a class="button secondary" id="open-original-pdf" target="_blank" rel="noopener" hidden>Open full PDF</a>
+</div>
+<div class="doc-frame" id="native-document"><iframe title="Agreement to review" id="pdf"></iframe></div>
+<figure class="guided-page" id="guided-page" hidden>
+<img id="guided-page-image" alt="">
+<span id="guided-field-box" aria-hidden="true" hidden></span>
+</figure>
 <div id="signature-places">
 <p class="kicker">Where your name goes</p>
 <ol class="places" id="places"></ol>

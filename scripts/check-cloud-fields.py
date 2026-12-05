@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import runpy
 import shutil
+import struct
 import subprocess
 import tempfile
 
@@ -28,7 +29,7 @@ def value(document, anchor, content):
     return {"document": document, "anchorId": anchor, "value": content}
 
 
-def prepare(url, key):
+def prepare(url, key, other_project_key):
     template = call(url, key, "GET", BASE + "/templates")[0]
     output = []
     originals = []
@@ -58,6 +59,15 @@ def prepare(url, key):
         path = f"{BASE}/documents/{original['revisionId']}/fields"
         extended = original["fields"] + added
         if position == 1:
+            page = f"{BASE}/documents/{original['revisionId']}/pages/1"
+            png = call(url, key, "GET", page)
+            thumbnail = call(url, key, "GET", page + "?thumbnail=true")
+            assert png.startswith(b"\x89PNG\r\n\x1a\n")
+            assert thumbnail.startswith(b"\x89PNG\r\n\x1a\n")
+            assert max(struct.unpack(">II", thumbnail[16:24])) <= 161
+            assert len(thumbnail) < len(png)
+            call(url, key, "GET", page.removesuffix("1") + "0?thumbnail=true", expected=404)
+            call(url, other_project_key, "GET", page + "?thumbnail=true", expected=404)
             send(url, key, path, {"fields": extended + [field("bad", "radio", 45, 450, options=["Same", "Same"])]},
                  "invalid-definition", 400)
             send(url, key, path, {"fields": extended + [field("overlap", "text", 50, 265)]},
@@ -83,6 +93,11 @@ def sign(url, key, documents):
     tokens.update(CLOUD["active"](url, key, path, ["cliente", "empresa"]))
     client = tokens["cliente"]
     view = call(url, client, "GET", INVITE)
+    original = INVITE + "/documents/2/original"
+    preview, response_headers = call(url, client, "GET", original + "?page=1", with_headers=True)
+    assert preview.startswith(b"\x89PNG\r\n\x1a\n") and response_headers["Cache-Control"] == "no-store"
+    call(url, client, "GET", original + "?page=0", expected=404)
+    call(url, None, "GET", original + "?page=1", expected=401)
     assert all(field["role"] == "cliente" for doc in view["documents"] for field in doc["fields"])
     input = CLOUD["decision"](url, client)
     expected = [
@@ -126,10 +141,10 @@ def run(binary, out):
     templates = out / "templates"
     templates.mkdir()
     shutil.copyfile(ROOT / "examples/signing/servicio.template.json", templates / "servicio.template.json")
-    env, key, _ = CLOUD["environment"](out, os.environ["PRESSJET_SIGNING_DATABASE_URL"])
+    env, key, other_project_key = CLOUD["environment"](out, os.environ["PRESSJET_SIGNING_DATABASE_URL"])
     certificate = CLOUD["identity"](out)
     with process(binary, "serve", env, out) as url:
-        documents, originals = prepare(url, key)
+        documents, originals = prepare(url, key, other_project_key)
         path, tokens, receipts = sign(url, key, documents)
     worker = env | {"PRESSJET_SIGNING_P12_BASE64": certificate, "PRESSJET_SIGNING_P12_PASSPHRASE": "local-fixture"}
     with process(binary, "serve", env, out) as url, process(binary, "worker", worker, out):

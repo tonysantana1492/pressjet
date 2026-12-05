@@ -166,12 +166,18 @@ pub async fn fields(
     prepare_upload(&app, &actor, &format!("fields:{id}:{intent}"), &digest(&body), job).await
 }
 
+#[derive(Deserialize)]
+pub struct PagePreview {
+    #[serde(default)]
+    thumbnail: bool,
+}
+
 pub async fn page(
     State(app): State<Arc<App>>,
     Path((id, page)): Path<(String, usize)>,
+    Query(preview): Query<PagePreview>,
     headers: HeaderMap,
 ) -> Result<Response> {
-    use axum::response::IntoResponse;
     let actor = editing_actor(&app, &headers).await?;
     let row = app
         .db
@@ -184,28 +190,41 @@ pub async fn page(
         )
         .await?
         .ok_or_else(Failure::missing)?;
-    let pages: Value = row.get(1);
+    raster_revision_page(
+        &app,
+        &actor.workspace.project,
+        row.get(0),
+        row.get(1),
+        page,
+        if preview.thumbnail { 160.0 } else { 1400.0 },
+    )
+    .await
+}
+
+async fn raster_revision_page(
+    app: &App,
+    scope: &str,
+    pdf: &[u8],
+    pages: Value,
+    page: usize,
+    longest_side: f64,
+) -> Result<Response> {
+    use axum::response::IntoResponse;
     let size =
         page.checked_sub(1).and_then(|index| pages.get(index)).ok_or_else(Failure::missing)?;
     let dimension =
         size["width"].as_f64().unwrap_or(1200.0).max(size["height"].as_f64().unwrap_or(1200.0));
-    let job = json!({"pdf": STANDARD.encode(row.get::<_, &[u8]>(0)), "page": page,
-        "scale": (1400.0 / dimension).min(1.5)})
+    let job = json!({"pdf": STANDARD.encode(pdf), "page": page,
+        "scale": (longest_side / dimension).min(1.5)})
     .to_string();
-    let bytes = worker_job(
-        &app.renderer,
-        Operation::PrepareSigning,
-        &actor.workspace.project,
-        false,
-        job.into(),
-    )
-    .await
-    .map_err(|failure| {
-        Failure::new(
-            StatusCode::from_u16(failure.status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR),
-            failure.code,
-        )
-    })?;
+    let bytes = worker_job(&app.renderer, Operation::PrepareSigning, scope, false, job.into())
+        .await
+        .map_err(|failure| {
+            Failure::new(
+                StatusCode::from_u16(failure.status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR),
+                failure.code,
+            )
+        })?;
     Ok(([("content-type", "image/png")], bytes).into_response())
 }
 
@@ -876,13 +895,22 @@ pub async fn sender_artifact(
     attachment(row.get(0), &row.get::<_, String>(1), filename, "application/pdf")
 }
 
+#[derive(Deserialize)]
+pub struct ParticipantDocument {
+    page: Option<usize>,
+}
+
 pub async fn participant_artifact(
     State(app): State<Arc<App>>,
     Path((position, kind)): Path<(i32, String)>,
     Extension(InvitationOrigin(origin)): Extension<InvitationOrigin>,
+    Query(document): Query<ParticipantDocument>,
     headers: HeaderMap,
 ) -> Result<Response> {
     let token = token_sha(&headers)?;
+    if document.page.is_some() && kind != "original" {
+        return Err(Failure::missing());
+    }
     let (columns, condition, filename) = artifact(&kind)?;
     let permissions = if kind == "pdf" {
         "AND (p.decision->>'action' = 'accept' OR p.participant_kind IN ('reader', 'cc'))"
@@ -890,7 +918,7 @@ pub async fn participant_artifact(
         "AND p.participant_kind <> 'cc'"
     };
     let sql = format!(
-        "SELECT {columns} FROM signing_participants p
+        "SELECT {columns}, r.pages, e.project FROM signing_participants p
          JOIN signing_participant_turns turns ON turns.id = p.id
          JOIN signing_envelopes e ON e.id = p.envelope_id
          JOIN signing_envelope_documents d ON d.envelope_id = e.id AND d.project = e.project
@@ -909,6 +937,9 @@ pub async fn participant_artifact(
         .query_opt(&sql, &[&token, &origin, &position])
         .await?
         .ok_or_else(Failure::missing)?;
+    if let Some(page) = document.page {
+        return raster_revision_page(&app, row.get(3), row.get(0), row.get(2), page, 1400.0).await;
+    }
     attachment(row.get(0), &row.get::<_, String>(1), filename, "application/pdf")
 }
 
