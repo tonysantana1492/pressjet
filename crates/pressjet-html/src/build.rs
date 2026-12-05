@@ -2433,7 +2433,7 @@ impl<'a> Context<'a> {
         let merge = only_text && {
             let child = &children[0];
             // A child text block with its own typography needs its own inheritance boundary.
-            let child_has_typography = {
+            let child_has_typography = || {
                 [
                     "fontFamily",
                     "fontSize",
@@ -2451,9 +2451,9 @@ impl<'a> Context<'a> {
                 .into_iter()
                 .any(|key| child["properties"]["style"].get(key).is_some())
             };
-            let takes_place = child["properties"]["fixed"] == true || self.is_running(index);
+            let takes_place = || child["properties"]["fixed"] == true || self.is_running(index);
 
-            adds_nothing(child) || (takes_place && !child_has_typography)
+            adds_nothing(child) || (takes_place() && !child_has_typography())
         };
 
         if merge {
