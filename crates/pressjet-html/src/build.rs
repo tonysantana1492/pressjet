@@ -11,7 +11,8 @@ use crate::css::{
     self, Declared, Length, PROPERTY_COST, StyleBudget, Variables, list_marker, tokens,
 };
 use crate::diagnostics::Diagnostics;
-use crate::dom::{Child, Element};
+use crate::dom::{Child, Element, Svg};
+use crate::paint;
 
 /// Properties every element takes from its parent unless it sets its own, with [`TYPOGRAPHY`].
 const INHERITED: [&str; 16] = [
@@ -65,7 +66,7 @@ fn group(name: &str) -> Group {
 }
 
 /// Properties the compiler reads; any other is reported once as ignored.
-const KNOWN: [&str; 88] = [
+const KNOWN: [&str; 93] = [
     "display",
     "float",
     "clear",
@@ -106,6 +107,11 @@ const KNOWN: [&str; 88] = [
     "border-bottom-right-radius",
     "border-bottom-left-radius",
     "background-color",
+    "background-image",
+    "background-position",
+    "background-size",
+    "background-repeat",
+    "box-shadow",
     "color",
     "opacity",
     "font-family",
@@ -230,6 +236,7 @@ pub fn compute(
     let mut computed: Vec<Computed> = Vec::with_capacity(elements.len());
     let mut ignored: Vec<String> = Vec::new();
     let mut ignored_values: Vec<String> = Vec::new();
+    let mut ignored_paint: Vec<String> = Vec::new();
     let mut environments: Vec<Variables<'_>> = Vec::with_capacity(elements.len());
     let mut resolutions = css::Resolutions::default();
     // Each computed property is charged as it is set.
@@ -250,9 +257,11 @@ pub fn compute(
             .unwrap_or_default()
             .with(&declared[index]);
 
-        // Whether the element may hold a typography property, or declares a text clamp.
+        // Whether the element may hold a typography property, declares a text clamp, or a
+        // gradient or shadow.
         let mut typography = false;
         let mut clamp_declared = false;
+        let mut paint = false;
 
         if let Some(parent) = parent {
             let typography_inherited = if parent.typography { &TYPOGRAPHY[..] } else { &[] };
@@ -290,6 +299,7 @@ pub fn compute(
             {
                 typography |= group(name) == Group::Typography;
                 clamp_declared |= group(name) == Group::Clamp;
+                paint |= PAINT.contains(&name.as_str());
                 budget.charge(cost(name, value));
                 values.insert(name.clone(), value.clone());
                 continue;
@@ -320,6 +330,13 @@ pub fn compute(
                 continue;
             }
 
+            // `none` is no image, and writes nothing: the `background` shorthand sets it on every
+            // element that has one.
+            if name == "background-image" && value.eq_ignore_ascii_case("none") {
+                values.remove(name);
+                continue;
+            }
+
             if unsupported_value(name, value) {
                 let declaration = format!("{name}: {value}");
 
@@ -340,6 +357,7 @@ pub fn compute(
                 Group::Clamp => clamp_declared = true,
                 Group::Other => {}
             }
+            paint |= PAINT.contains(&name.as_str());
             budget.charge(cost(name, value));
             values.insert(name.clone(), value.to_owned());
         }
@@ -370,6 +388,10 @@ pub fn compute(
             }),
             None => parent_size,
         };
+
+        if paint {
+            native_paint(&mut values, font_size, root_size, &mut ignored_paint);
+        }
 
         let font_size_value = format!("{font_size}pt");
 
@@ -405,7 +427,93 @@ pub fn compute(
         );
     }
 
+    for declaration in ignored_paint {
+        let message = if declaration.contains("; ") {
+            format!("the declarations {declaration} are not supported in print and are ignored")
+        } else {
+            format!("the declaration {declaration} is not supported in print and is ignored")
+        };
+
+        diagnostics.warn(
+            "ignored_css",
+            message,
+            "Use one linear or radial gradient, or outer shadows: see the HTML documentation's \
+             gradients and shadows.",
+        );
+    }
+
     computed
+}
+
+/// The paint properties: their values are written as the native style takes them, once the
+/// element's font size and color are known.
+const PAINT: [&str; 2] = ["background-image", "box-shadow"];
+
+/// Writes an element's gradient and shadows as the native style takes them (see [`paint`]),
+/// in place of the CSS values. A value the native style would refuse is left out and its
+/// declaration reported as ignored.
+fn native_paint(
+    values: &mut HashMap<String, String>,
+    font_size: f32,
+    root_size: f32,
+    ignored: &mut Vec<String>,
+) {
+    let color = match values.get("color").map(String::as_str) {
+        None => "#000000",
+        Some(color) if color.eq_ignore_ascii_case("currentcolor") => "#000000",
+        Some(color) => color,
+    }
+    .to_owned();
+
+    for name in PAINT {
+        let Some(value) = values.get(name) else { continue };
+        // A gradient fills the box: one placed as a tile or moved by a length is left out with
+        // the declarations that place it. A repeat changes nothing once it fills the box.
+        let placed: Vec<String> = if name == "background-image" {
+            [
+                ("background-size", paint::fills_the_box as fn(&str) -> bool),
+                ("background-position", paint::stays_in_place),
+            ]
+            .into_iter()
+            .filter_map(|(property, fits)| {
+                values
+                    .get(property)
+                    .filter(|value| !fits(value))
+                    .map(|value| format!("{property}: {value}"))
+            })
+            .collect()
+        } else {
+            Vec::new()
+        };
+        let native = if name == "box-shadow" {
+            if value.eq_ignore_ascii_case("none") {
+                values.remove(name);
+                continue;
+            }
+            paint::box_shadow(value, font_size, root_size, &color)
+        } else if placed.is_empty() {
+            paint::gradient(value, &color)
+        } else {
+            None
+        };
+
+        match native {
+            Some(native) => {
+                values.insert(name.to_owned(), native);
+            }
+            None => {
+                let declaration = [format!("{name}: {}", values.remove(name).unwrap_or_default())]
+                    .into_iter()
+                    .chain(placed)
+                    .collect::<Vec<_>>()
+                    .join("; ");
+
+                if !ignored.contains(&declaration) {
+                    ignored.push(declaration);
+                }
+            }
+        }
+    }
 }
 
 /// Whether a declaration of a typography property holds a value the native style cannot take.
@@ -640,6 +748,13 @@ fn box_style(computed: &Computed, root: f32, parent: Option<&Computed>) -> Map<S
 
     if let Some(color) = computed.get("background-color").filter(|color| *color != "transparent") {
         native.set("backgroundColor", Value::String(color_of(color, computed)));
+    }
+
+    // Written as the native style takes them by `compute`.
+    for (css, key) in [("background-image", "backgroundImage"), ("box-shadow", "boxShadow")] {
+        if let Some(value) = computed.get(css) {
+            native.set(key, json!(value));
+        }
     }
 
     if let Some(opacity) = computed.get("opacity").and_then(|value| value.parse::<f32>().ok()) {
@@ -1883,6 +1998,22 @@ impl<'a> Context<'a> {
             native.set("backgroundColor", Value::String(color_of(color, computed)));
         }
 
+        // A span of text has no box of its own to paint them on; an inline-block element is set
+        // as one too.
+        let element = if computed.display() == "inline-block" {
+            "an inline-block element, which is set as a span of text,"
+        } else {
+            "an inline element"
+        };
+
+        for name in PAINT.into_iter().filter(|name| computed.get(name).is_some()) {
+            self.diagnostics.warn(
+                "ignored_css",
+                format!("the property {name} has no effect on {element} and is ignored"),
+                "Put it on a block, such as a div or a paragraph.",
+            );
+        }
+
         let mut style = native.style;
 
         if computed.get("visibility") == Some("hidden") {
@@ -2082,11 +2213,14 @@ impl<'a> Context<'a> {
 
     fn image(&mut self, index: usize) -> Option<Value> {
         let element: &'a Element = &self.elements[index];
-        let svg = if let Some(markup) = &element.svg {
-            let rendered = markup
-                .as_deref()
-                .map_err(|reason| *reason)
-                .and_then(|value| self.svg_rasters.place(value));
+        // An SVG with text is a native svg node, which sets the text; any other is a raster.
+        let native = matches!(element.svg, Some(Ok(Svg::Native(_))));
+        let svg = if let Some(svg) = &element.svg {
+            let rendered = match svg {
+                Ok(Svg::Raster(markup)) => self.svg_rasters.place(markup),
+                Ok(Svg::Native(markup)) => self.svg_rasters.native(markup),
+                Err(reason) => Err(*reason),
+            };
             match rendered {
                 Ok(image) => Some(image),
                 Err(message) => {
@@ -2177,7 +2311,7 @@ impl<'a> Context<'a> {
             None => {}
         }
 
-        Some(node("image", properties, Vec::new()))
+        Some(node(if native { "svg" } else { "image" }, properties, Vec::new()))
     }
 
     fn inline_image(&mut self, index: usize) -> Option<Value> {
@@ -2185,7 +2319,8 @@ impl<'a> Context<'a> {
         let baseline =
             matches!(style.get("vertical-align"), None | Some("baseline")) && is_in_flow(style);
         let mut image = self.image(index)?;
-        if baseline {
+        // A native svg node keeps to the bottom of its line.
+        if baseline && image["type"] == "image" {
             set_property(&mut image, "inlineBaseline", json!(true));
         }
         self.mark(index, &mut image);
@@ -3315,6 +3450,8 @@ fn is_box_key(key: &str) -> bool {
         || matches!(
             key,
             "backgroundColor"
+                | "backgroundImage"
+                | "boxShadow"
                 | "width"
                 | "height"
                 | "minWidth"
@@ -3461,6 +3598,8 @@ fn has_paint(style: &Map<String, Value>) -> bool {
     style.keys().any(|key| {
         key.starts_with("border")
             || key == "backgroundColor"
+            || key == "backgroundImage"
+            || key == "boxShadow"
             || key == "height"
             || key == "minHeight"
     })

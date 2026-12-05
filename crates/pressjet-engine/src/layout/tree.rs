@@ -20,7 +20,9 @@ use crate::barcode::{Format, Spec, Symbol, encode};
 use crate::fonts::{Family, fonts};
 use crate::images::{ImageAssets, Picture, PixelBudget, decode_base64};
 use crate::layout::engine::ChildScan;
+use crate::layout::gradient::Gradient;
 use crate::layout::hyphenate::{Exceptions, Hyphenation};
+use crate::layout::shadow::Shadow;
 use crate::layout::style::{
     BOTTOM, Color, Container, DEFAULT_FONT_SIZE, Hyphens, Length, LineClamp, Style, TextAlign,
     TextWrap, feature_settings, max_lines,
@@ -74,6 +76,8 @@ pub(crate) const STYLE_KEYS: &[&str] = &[
     "textOverflow",
     "color",
     "backgroundColor",
+    "backgroundImage",
+    "boxShadow",
     "position",
     "top",
     "bottom",
@@ -114,6 +118,14 @@ pub(crate) const STYLE_KEYS: &[&str] = &[
 
 const MAXIMUM_DEPTH: usize = 32;
 const MAXIMUM_STYLE_TEXT: usize = 160;
+/// The longest `backgroundImage`, in UTF-16 code units.
+const MAXIMUM_GRADIENT_TEXT: usize = 1024;
+/// Why a `backgroundImage` that is not a short enough string is refused.
+pub(super) const GRADIENT_TEXT: &str = "backgroundImage is a gradient of at most 1024 characters";
+/// The longest `boxShadow`, in UTF-16 code units.
+const MAXIMUM_SHADOW_TEXT: usize = 512;
+/// Why a `boxShadow` that is not a short enough string is refused.
+pub(super) const SHADOW_TEXT: &str = "boxShadow is a list of shadows of at most 512 characters";
 const MAXIMUM_NUMBER: f64 = 100_000.0;
 const MAXIMUM_TEXT: usize = 100_000;
 
@@ -880,6 +892,8 @@ pub struct Document {
     pub created: Option<time::OffsetDateTime>,
     pub conformance: Conformance,
     pub has_fields: bool,
+    /// Whether any node has a blurred shadow, the only kind the shadow mask budget leaves out.
+    pub blurred_shadows: bool,
     pub(super) attachments: Vec<krilla::embed::EmbeddedFile>,
     pub(super) factur_x: Option<super::factur_x::Profile>,
     pub pages: Vec<PageSource>,
@@ -916,6 +930,26 @@ fn style_problem(style: &Map<String, Value>) -> Option<(String, &'static str)> {
 
         if key == "maxLines" {
             return max_lines(value).err().map(|reason| (key.clone(), reason));
+        }
+
+        if key == "backgroundImage" {
+            return value
+                .as_str()
+                .filter(|text| utf16_length(text) <= MAXIMUM_GRADIENT_TEXT)
+                .ok_or(GRADIENT_TEXT)
+                .and_then(Gradient::parse)
+                .err()
+                .map(|reason| (key.clone(), reason));
+        }
+
+        if key == "boxShadow" {
+            return value
+                .as_str()
+                .filter(|text| utf16_length(text) <= MAXIMUM_SHADOW_TEXT)
+                .ok_or(SHADOW_TEXT)
+                .and_then(Shadow::parse_list)
+                .err()
+                .map(|reason| (key.clone(), reason));
         }
 
         let valid = match value {
@@ -1037,7 +1071,7 @@ struct Builder<'a> {
     assets: Option<&'a ImageAssets>,
     budget: PixelBudget,
     pictures: HashMap<String, Arc<Picture>>,
-    vector_segments: usize,
+    vector_allowance: super::vector::Allowance,
     nodes: usize,
     pages: usize,
     /// The JSON Pointer of the node being read: the index in `children` at each level.
@@ -1060,6 +1094,8 @@ struct Builder<'a> {
     language: Option<Rc<str>>,
     /// The document's `hyphenationExceptions`.
     exceptions: Rc<Exceptions>,
+    /// Whether a node read so far has a blurred shadow.
+    blurred_shadows: bool,
 }
 
 const INVALID: &str = "Invalid visual layout";
@@ -1071,7 +1107,7 @@ impl<'a> Builder<'a> {
             assets,
             budget: PixelBudget::new(limits.maximum_pixels),
             pictures: HashMap::new(),
-            vector_segments: super::vector::MAXIMUM_SEGMENTS,
+            vector_allowance: super::vector::Allowance::default(),
             nodes: 0,
             pages: 0,
             path: Vec::new(),
@@ -1084,6 +1120,7 @@ impl<'a> Builder<'a> {
             minimum_shared_text_bytes: 24,
             language: None,
             exceptions: Rc::default(),
+            blurred_shadows: false,
             signed: crate::verification::current_identity(),
         }
     }
@@ -1433,6 +1470,18 @@ impl<'a> Builder<'a> {
             Style::resolve(properties.get("style").and_then(Value::as_object), container)
                 .map_err(|reason| self.at(reason, "/properties/style"))?;
 
+        // A shadow whose mask cannot be made is refused, and `check` reports one left out, at the
+        // property.
+        if let Some(shadow) = style
+            .extras
+            .as_mut()
+            .and_then(Rc::get_mut)
+            .and_then(|extras| extras.box_shadow.as_mut())
+        {
+            shadow.place = format!("{}/properties/style/boxShadow", self.pointer());
+            self.blurred_shadows |= shadow.shadows.iter().any(|shadow| !shadow.is_sharp());
+        }
+
         style.inherit(parent_style);
 
         let flag = |name: &str| properties.get(name).and_then(Value::as_bool);
@@ -1535,7 +1584,7 @@ impl<'a> Builder<'a> {
             Kind::Image => {
                 if kind == "svg" {
                     let source = properties["src"].as_str().expect("validated SVG source");
-                    let vector = super::vector::Vector::parse(source, &mut self.vector_segments)
+                    let vector = super::vector::Vector::parse(source, &mut self.vector_allowance)
                         .map_err(|reason| self.at(reason, "/properties/src"))?;
                     node.vector = Some(Rc::new(vector));
                 } else {
@@ -2097,6 +2146,7 @@ fn build_with(
         factur_x,
         conformance: standards,
         has_fields: !builder.fields.is_empty(),
+        blurred_shadows: builder.blurred_shadows,
         pages,
         structure: builder.structure.take().unwrap_or_default(),
     };

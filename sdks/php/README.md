@@ -40,7 +40,7 @@ A complete example is in [`examples/invoice.php`](examples/invoice.php).
 ## Builders
 
 ```php
-use function Pressjet\{document, page, view, text, image, barcode, pageNumber};
+use function Pressjet\{document, page, view, text, image, barcode, svg, pageNumber};
 ```
 
 | Builder | Properties | Children |
@@ -51,6 +51,7 @@ use function Pressjet\{document, page, view, text, image, barcode, pageNumber};
 | `text(array $properties, ...$children)` | `style`, `fixed`, `hideOnFirstPage`, `wrap`, `break`, `pageNumberText`, `keepWithNext`, `keepTogether`, `role`, `level`, `alt`, `id` | strings, numbers, text, images |
 | `image(src: ..., bytes: ..., style: ..., fixed: ..., hideOnFirstPage: ..., wrap: ..., break: ..., keepWithNext: ..., role: ..., alt: ..., id: ...)` | named arguments | none |
 | `barcode(string $format, string $value, errorCorrection: ..., columns: ..., style: ..., fixed: ..., hideOnFirstPage: ..., wrap: ..., break: ..., keepWithNext: ..., role: ..., alt: ..., id: ...)` | named arguments | none |
+| `svg(string $src, style: ..., fixed: ..., hideOnFirstPage: ..., wrap: ..., break: ..., keepWithNext: ..., role: ..., alt: ..., id: ..., href: ...)` | named arguments | none |
 | `table(array $columns, ?iterable $rows, style: ..., headerStyle: ..., rowStyle: ..., repeatHeader: ..., keepWithNext: ..., break: ..., id: ...)` | named arguments | none; cells are strings, numbers, null or nodes |
 | `pageNumber(string $template = '{pageNumber} / {totalPages}', style: ..., fixed: true, hideOnFirstPage: ...)` | named arguments | none |
 
@@ -121,7 +122,9 @@ final class Theme
 available wins. The built-in families are `Helvetica`, `Times-Roman`, `Courier` and `Archivo`;
 others are installed on the server or sent with the request's `fonts` (see [Fonts](#fonts)).
 Side borders (`borderTop`, `borderRight`, `borderBottom`, `borderLeft`) take a width or the
-shorthand `'1 solid #ddd'`.
+shorthand `'1 solid #ddd'`. `backgroundImage` takes a CSS linear or radial gradient and
+`boxShadow` up to 4 outer shadows in points (`'0 4pt 12pt rgba(0, 0, 0, 0.25)'`); a blurred shadow
+past the document's mask budget is left out and reported as `shadow_budget`.
 
 ### Images and binary input
 
@@ -139,6 +142,21 @@ to send it unchanged:
 use Pressjet\Base64;
 
 $pressjet->merge([$pdfBytes, new Base64($pdfAsBase64)]);
+```
+
+### SVG artwork
+
+`svg()` keeps inline SVG markup (up to 128 KB, in the SVG namespace with a viewBox or dimensions)
+as vectors, anywhere an image goes. The engine draws a closed profile: shapes, paths and groups,
+`use` and `symbol`, clip paths, linear and radial gradients with `spreadMethod="pad"`, style
+sheets of simple selectors, and `text` and `tspan` set as selectable text. It refuses what lies
+outside it (raster images, masks, patterns, filters, markers, scripts, reflected or repeated
+gradients, text on a path, a `use` that contains itself) and SVGs past its element, style and text
+budgets; nothing outside the SVG is read. The
+[document format](../../docs/document-format.md) lists the profile.
+
+```php
+svg('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48"><circle cx="24" cy="24" r="20" fill="#0ea5e9"/></svg>', style: ['width' => 36, 'height' => 36], alt: 'Logo');
 ```
 
 ### Barcodes and verification codes

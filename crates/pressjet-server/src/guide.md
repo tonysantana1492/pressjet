@@ -132,6 +132,8 @@ Border   borderWidth ("1 solid #dddddd") borderColor borderStyle (solid, dashed,
          borderTop borderRight borderBottom borderLeft (same shorthand), their Width/Color/Style
          borderRadius
 Paint    backgroundColor opacity
+         backgroundImage ("linear-gradient(90deg, #0ea5e9, #6366f1)", radial-gradient(...))
+         boxShadow ("0 4pt 12pt rgba(0, 0, 0, 0.25)", up to 4, blur 0 to 64, no inset)
 Text     fontFamily fontSize fontWeight fontStyle textDecoration color letterSpacing lineHeight
          textAlign (left, right, center, justify) orphans widows
          textWrap (wrap, pretty, balance) hyphens (manual, auto)
@@ -213,6 +215,7 @@ and the `fixed` header repeats on each page the table reaches.
 | `sparse_last_page` | The last page is nearly empty. |
 | `stranded_heading` | A heading sits at the bottom of a page, apart from its content. |
 | `low_resolution_image` | An image is drawn larger than its pixels allow. |
+| `shadow_budget` | Blurred shadows are left out: the document's shadow masks are past their budget even at a lower resolution; reported once, with their `count`; use fewer shadow sizes. |
 | `barcode_too_small` | A barcode's modules are too fine to scan; make it larger. |
 | `barcode_covered` | Text or an image is drawn over a barcode. |
 | `ignored_value` | A style value that is not one of the allowed keywords or a color. |

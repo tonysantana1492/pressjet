@@ -13,6 +13,7 @@ mod build;
 mod css;
 mod diagnostics;
 mod dom;
+mod paint;
 mod selectors;
 mod svg;
 
@@ -1335,7 +1336,7 @@ mod tests {
             "<html lang='en'><head><title>Lease</title><style>
                @page { size: A4; margin: 20mm; @bottom-right { content: 'Page ' counter(page) ' of ' counter(pages) } }
                h2 { break-after: avoid } .att { break-before: page } p { orphans: 3; text-align: justify }
-               .box { box-shadow: 0 0 1px red }
+               .box { mix-blend-mode: multiply }
              </style></head><body>
              <h1>Lease</h1><h2>1. Parties</h2><p>The <b>Tenant</b> pays.</p>
              <ul><li>Rent</li><li>Fee</li></ul>
@@ -1367,7 +1368,9 @@ mod tests {
             1
         );
         assert!(all(&body, &|node| node["properties"]["style"]["orphans"] == 3).len() == 1);
-        assert!(codes.iter().any(|code| code.starts_with("ignored_css: the property box-shadow")));
+        assert!(
+            codes.iter().any(|code| code.starts_with("ignored_css: the property mix-blend-mode"))
+        );
     }
 
     #[test]
@@ -2937,5 +2940,331 @@ mod tests {
         // The box that holds the paragraphs takes no clamp of its own.
         assert_eq!(ignored(&codes).len(), 1, "{codes:?}");
         assert!(ignored(&codes)[0].contains("line-clamp: 2 has no effect here"), "{codes:?}");
+    }
+
+    /// The native style value `key` of the one node of a styled `div` that has it, if any, and
+    /// the compiler's `ignored_css` warnings.
+    fn painted(css: &str, key: &str) -> (Option<Value>, Vec<String>) {
+        let (body, codes) = compiled(&format!("<div style=\"height:20pt;{css}\">x</div>"));
+        let found = all(&body, &|node| node["properties"]["style"].get(key).is_some());
+
+        assert!(found.len() <= 1, "{body}");
+        (
+            found.first().map(|node| node["properties"]["style"][key].clone()),
+            ignored(&codes).into_iter().cloned().collect(),
+        )
+    }
+
+    #[test]
+    fn gradients_and_box_shadows_reach_the_native_style() {
+        let (body, codes) = compiled(
+            "<div style=\"background:linear-gradient(90deg,#f00,#00f);\
+             box-shadow:0 4px 12px rgba(0,0,0,.25)\">x</div>",
+        );
+        let painted =
+            all(&body, &|node| node["properties"]["style"].get("backgroundImage").is_some());
+
+        assert_eq!(painted.len(), 1, "{body}");
+        let style = &painted[0]["properties"]["style"];
+        assert_eq!(style["backgroundImage"], json!("linear-gradient(90deg,#f00,#00f)"));
+        assert_eq!(style["boxShadow"], json!("0 3pt 9pt rgba(0,0,0,.25)"));
+        // The gradient is the shorthand's image, not its color.
+        assert_eq!(style.get("backgroundColor"), None, "{body}");
+        assert!(ignored(&codes).is_empty(), "{codes:?}");
+    }
+
+    #[test]
+    fn gradients_map_angles_to_degrees_and_pass_keywords_and_percentages_through() {
+        for (css, expected) in [
+            (
+                "background-image: linear-gradient(45deg, red, blue)",
+                "linear-gradient(45deg,red,blue)",
+            ),
+            (
+                "background-image: linear-gradient(0.25turn, red, blue)",
+                "linear-gradient(90deg,red,blue)",
+            ),
+            (
+                "background-image: linear-gradient(100grad, red, blue)",
+                "linear-gradient(90deg,red,blue)",
+            ),
+            (
+                "background-image: linear-gradient(3.14159265rad, red, blue)",
+                "linear-gradient(180deg,red,blue)",
+            ),
+            (
+                "background-image: linear-gradient(to bottom right, #fff 10%, #36c 90%)",
+                "linear-gradient(to bottom right,#fff 10%,#36c 90%)",
+            ),
+            (
+                "background-image: radial-gradient(circle at 25% 75%, #fff, rgba(0, 0, 255, 0.5))",
+                "radial-gradient(circle at 25% 75%,#fff,rgba(0, 0, 255, 0.5))",
+            ),
+            ("background-image: radial-gradient(#fff, #000)", "radial-gradient(#fff,#000)"),
+            // A stop at a bare 0 is at 0%.
+            (
+                "background-image: linear-gradient(#fff 0, #fff 50%, #ccc 50%)",
+                "linear-gradient(#fff 0%,#fff 50%,#ccc 50%)",
+            ),
+            // currentcolor is the element's color, as browsers compute it.
+            (
+                "color: #123456; background-image: linear-gradient(currentcolor, transparent)",
+                "linear-gradient(#123456,transparent)",
+            ),
+            ("background: linear-gradient(red, blue) #eee", "linear-gradient(red,blue)"),
+            // One gradient layer over the final layer's color.
+            ("background: linear-gradient(red, blue), #eee", "linear-gradient(red,blue)"),
+            // A size, position or repeat that leaves the gradient filling its box.
+            (
+                "background: linear-gradient(red, blue) center / cover no-repeat",
+                "linear-gradient(red,blue)",
+            ),
+            (
+                "background: linear-gradient(red, blue) 0 0 / 100% 100% repeat",
+                "linear-gradient(red,blue)",
+            ),
+            (
+                "background-image: linear-gradient(red, blue); background-size: auto 100%; \
+                 background-position: right 0% top 0px; background-repeat: no-repeat",
+                "linear-gradient(red,blue)",
+            ),
+        ] {
+            let (image, ignored) = painted(css, "backgroundImage");
+
+            assert_eq!(image, Some(json!(expected)), "{css}");
+            assert!(ignored.is_empty(), "{css}: {ignored:?}");
+        }
+
+        // The shorthand keeps its color as before.
+        for css in [
+            "background: linear-gradient(red, blue) #eee",
+            "background: linear-gradient(red, blue), #eee",
+            "background: linear-gradient(red, blue) center / cover no-repeat #eee",
+        ] {
+            let (color, _) = painted(css, "backgroundColor");
+            assert_eq!(color, Some(json!("#eee")), "{css}");
+        }
+    }
+
+    #[test]
+    fn box_shadows_take_their_lengths_in_points_and_the_current_color_by_default() {
+        for (css, expected) in [
+            ("box-shadow: 0 4px 12px rgba(0,0,0,.25)", "0 3pt 9pt rgba(0,0,0,.25)"),
+            ("box-shadow: 1pt 2pt #000, 0 0 2px 1px red", "1pt 2pt #000, 0 0 1.5pt 0.75pt red"),
+            ("box-shadow: #333 0.5em 0 0", "6pt 0 0 #333"),
+            ("box-shadow: -3px -3px 0 -1px blue", "-2.25pt -2.25pt 0 -0.75pt blue"),
+            ("color: #123456; box-shadow: 0 0 4pt", "0 0 4pt #123456"),
+        ] {
+            let (shadow, ignored) = painted(css, "boxShadow");
+
+            assert_eq!(shadow, Some(json!(expected)), "{css}");
+            assert!(ignored.is_empty(), "{css}: {ignored:?}");
+        }
+
+        assert_eq!(painted("box-shadow: none", "boxShadow"), (None, Vec::new()));
+    }
+
+    #[test]
+    fn paint_values_the_native_style_refuses_are_ignored_by_declaration() {
+        let stops = format!("linear-gradient({}blue)", "red, ".repeat(16));
+        let refused = [
+            ("background-image", "conic-gradient(red, blue)".to_owned()),
+            ("background-image", "repeating-linear-gradient(red, blue 10%)".to_owned()),
+            ("background-image", "url(photo.png)".to_owned()),
+            (
+                "background-image",
+                "linear-gradient(red, blue), linear-gradient(green, white)".to_owned(),
+            ),
+            ("background-image", "linear-gradient(red 10px, blue)".to_owned()),
+            ("background-image", "linear-gradient(red, 50%, blue)".to_owned()),
+            ("background-image", "linear-gradient(red 120%, blue)".to_owned()),
+            ("background-image", "linear-gradient(red, notacolor)".to_owned()),
+            ("background-image", "radial-gradient(closest-side, red, blue)".to_owned()),
+            ("background-image", "radial-gradient(circle at 10px 20px, red, blue)".to_owned()),
+            ("background-image", stops),
+            ("box-shadow", "inset 0 0 4px #000".to_owned()),
+            ("box-shadow", "0 0 100px #000".to_owned()),
+            ("box-shadow", "0 0 -2px #000".to_owned()),
+            ("box-shadow", "2000px 0 #000".to_owned()),
+            ("box-shadow", ["0 0 1px red"; 5].join(", ")),
+            ("box-shadow", "10% 0 #000".to_owned()),
+            ("box-shadow", "0 0 1px red blue".to_owned()),
+            ("box-shadow", "0 #000".to_owned()),
+        ];
+
+        for (name, value) in refused {
+            let key = if name == "box-shadow" { "boxShadow" } else { "backgroundImage" };
+            let (found, ignored) = painted(&format!("{name}: {value}"), key);
+
+            assert_eq!(found, None, "{name}: {value}");
+            assert_eq!(ignored.len(), 1, "{name}: {value}: {ignored:?}");
+            assert!(
+                ignored[0].contains(&format!("the declaration {name}: {value} ")),
+                "{ignored:?}"
+            );
+        }
+
+        // A gradient placed as a tile or moved by a length is left out with what places it.
+        for (css, named) in [
+            (
+                "background: linear-gradient(45deg,#000 25%,transparent 25%) 0 0 / 10px 10px repeat",
+                "the declarations background-image: linear-gradient(45deg,#000 25%,transparent 25%); \
+                 background-size: 10px 10px are not supported",
+            ),
+            (
+                "background-image: linear-gradient(red, blue); background-size: 50% auto",
+                "background-image: linear-gradient(red, blue); background-size: 50% auto",
+            ),
+            (
+                "background-image: linear-gradient(red, blue); background-position: 10px 0",
+                "background-image: linear-gradient(red, blue); background-position: 10px 0",
+            ),
+        ] {
+            let (body, codes) = compiled(&format!("<div style=\"height:20pt;{css}\">x</div>"));
+            let ignored = ignored(&codes);
+
+            assert!(
+                all(&body, &|node| node["properties"]["style"].get("backgroundImage").is_some())
+                    .is_empty(),
+                "{css}"
+            );
+            // The tile's repeat keyword is not taken for a color.
+            assert!(
+                all(&body, &|node| node["properties"]["style"].get("backgroundColor").is_some())
+                    .is_empty(),
+                "{css}"
+            );
+            assert_eq!(ignored.len(), 1, "{css}: {ignored:?}");
+            assert!(ignored[0].contains(named), "{ignored:?}");
+        }
+
+        // A layer's comma is not part of the image a message names.
+        let (_, ignored) = painted("background: url(photo.png), #fff", "backgroundImage");
+        assert_eq!(ignored.len(), 1, "{ignored:?}");
+        assert!(ignored[0].contains("background-image: url(photo.png) is"), "{ignored:?}");
+
+        // A shorthand's url() image is reported; its color is kept.
+        let (color, ignored) = painted("background: url(photo.png) #fff", "backgroundColor");
+        assert_eq!(color, Some(json!("#fff")));
+        assert_eq!(ignored.len(), 1, "{ignored:?}");
+        assert!(ignored[0].contains("background-image: url(photo.png)"), "{ignored:?}");
+    }
+
+    #[test]
+    fn a_background_shorthand_without_an_image_clears_an_earlier_gradient() {
+        let (body, codes) = compiled(
+            "<style>.a { background: linear-gradient(red, blue) } .a.b { background: #eee }</style>\
+             <div class='a b' style='height:20pt'>x</div><div class='a' style='height:20pt'>y</div>",
+        );
+        let gradients =
+            all(&body, &|node| node["properties"]["style"].get("backgroundImage").is_some());
+
+        assert_eq!(gradients.len(), 1, "{body}");
+        assert!(ignored(&codes).is_empty(), "{codes:?}");
+    }
+
+    #[test]
+    fn a_background_shorthand_without_a_gradient_resets_its_position_and_size() {
+        let (body, codes) = compiled(
+            "<style>.t { background: linear-gradient(red, blue) 0 0 / 10px 10px }\
+             .t.p { background: #eee; background-image: linear-gradient(green, yellow) }</style>\
+             <div class='t p' style='height:20pt'>x</div>",
+        );
+        let gradients =
+            all(&body, &|node| node["properties"]["style"].get("backgroundImage").is_some());
+
+        assert_eq!(gradients.len(), 1, "{body}");
+        let style = &gradients[0]["properties"]["style"];
+        assert_eq!(style["backgroundImage"], json!("linear-gradient(green,yellow)"));
+        assert_eq!(style["backgroundColor"], json!("#eee"));
+        assert!(ignored(&codes).is_empty(), "{codes:?}");
+
+        let longhands = expand("background", "#eee");
+        assert!(longhands.contains(&("background-position".to_owned(), "0% 0%".to_owned())));
+        assert!(longhands.contains(&("background-size".to_owned(), "auto".to_owned())));
+    }
+
+    #[test]
+    fn paint_on_an_inline_block_element_names_it() {
+        let (_, codes) = compiled(
+            "<p>a <span style='display: inline-block; box-shadow: 0 0 2px red'>b</span> c</p>",
+        );
+
+        assert_eq!(ignored(&codes).len(), 1, "{codes:?}");
+        assert!(
+            ignored(&codes)[0].contains("box-shadow has no effect on an inline-block"),
+            "{codes:?}"
+        );
+    }
+
+    #[test]
+    fn paint_on_an_inline_element_is_ignored() {
+        let (body, codes) =
+            compiled("<p>a <span style='box-shadow: 0 0 2px red'>shadowed</span> word</p>");
+
+        assert!(
+            all(&body, &|node| node["properties"]["style"].get("boxShadow").is_some()).is_empty()
+        );
+        assert_eq!(ignored(&codes).len(), 1, "{codes:?}");
+        assert!(ignored(&codes)[0].contains("box-shadow"), "{codes:?}");
+    }
+
+    const TEXT_SVG: &str = "<svg width='80' height='40' viewBox='0 0 80 40'><title>Total</title>\
+        <rect width='80' height='40' fill='#eef'/><text x='4' y='24' font-size='12'>Total 42</text></svg>";
+
+    #[test]
+    fn inline_svg_with_text_becomes_a_native_svg_node() {
+        for html in [format!("<div>{TEXT_SVG}</div>"), format!("<p>Sales {TEXT_SVG} this year</p>")]
+        {
+            let body = compiled_or_errors(&html).expect("compiles");
+            let vectors = all(&body, &|node| node["type"] == "svg");
+
+            assert_eq!(vectors.len(), 1, "{body}");
+            assert!(image_sources(&body).is_empty(), "{body}");
+            let properties = &vectors[0]["properties"];
+            let source = properties["src"].as_str().expect("markup");
+            assert!(source.starts_with("<svg xmlns=\"http://www.w3.org/2000/svg\""), "{source}");
+            assert!(source.contains(">Total 42</text>"), "{source}");
+            assert_eq!(properties["style"]["width"], json!(60.0));
+            assert_eq!(properties["style"]["height"], json!(30.0));
+            assert_eq!(properties["alt"], json!("Total"));
+            // The native svg node has no inline baseline.
+            assert_eq!(properties.get("inlineBaseline"), None);
+        }
+
+        // An SVG without text is still drawn as before.
+        let shapes =
+            "<svg width='24' height='24'><circle cx='12' cy='12' r='9' fill='#c33'/></svg>";
+        let body = compiled_or_errors(&format!("<div>{shapes}</div>")).expect("compiles");
+        assert_eq!(image_sources(&body).len(), 1);
+        assert!(all(&body, &|node| node["type"] == "svg").is_empty());
+    }
+
+    #[test]
+    fn a_no_break_space_in_inline_svg_text_is_written_as_xml_reads_it() {
+        let body = compiled_or_errors(
+            "<div><svg width='80' height='20'><text x='0' y='15'>Total&nbsp;42</text></svg></div>",
+        )
+        .expect("compiles");
+        let vectors = all(&body, &|node| node["type"] == "svg");
+
+        assert_eq!(vectors.len(), 1, "{body}");
+        let source = vectors[0]["properties"]["src"].as_str().expect("markup");
+        assert!(source.contains(">Total&#160;42</text>"), "{source}");
+    }
+
+    #[test]
+    fn inline_svg_text_beside_elements_the_native_profile_lacks_is_refused_as_before() {
+        for markup in [
+            "<svg width='10' height='10'><filter id='f'/><text x='1' y='5' filter='url(#f)'>A</text></svg>",
+            "<svg width='10' height='10'><path id='p' d='M0 5H10'/><text><textPath href='#p'>A</textPath></text></svg>",
+            "<svg width='10' height='10'><image href='x.png'/><text x='1' y='5'>A</text></svg>",
+            "<svg width='10' height='10'><text x='1' y='5'>A</text><foreignObject/></svg>",
+        ] {
+            let errors = compiled_or_errors(&format!("<div>{markup}</div>")).expect_err(markup);
+
+            assert_eq!(errors.len(), 1, "{errors:?}");
+            assert!(errors[0].starts_with("unsupported_svg: "), "{errors:?}");
+        }
     }
 }

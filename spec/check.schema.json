@@ -74,7 +74,7 @@
     "dropped": {
       "type": "integer",
       "minimum": 1,
-      "description": "Diagnostics found beyond the 50 listed."
+      "description": "Diagnostics found beyond the 50 listed. An error is listed in place of a warning, so no error is left out while a warning is listed."
     }
   },
   "$defs": {
@@ -155,6 +155,7 @@
             "sparse_last_page",
             "stranded_heading",
             "low_resolution_image",
+            "shadow_budget",
             "barcode_too_small",
             "barcode_covered",
             "font_substituted",
@@ -200,7 +201,7 @@
         "count": {
           "type": "integer",
           "minimum": 1,
-          "description": "missing_glyph, unsupported_script: how many characters."
+          "description": "missing_glyph, unsupported_script: how many characters. shadow_budget: how many shadows are left out."
         },
         "overflow": {
           "$ref": "#/$defs/overflow"

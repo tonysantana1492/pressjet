@@ -185,6 +185,9 @@ class DiagnosticCode(StrEnum):
     """A heading sits at the bottom of a page, apart from its content."""
     LOW_RESOLUTION_IMAGE = "low_resolution_image"
     """An image is drawn larger than its pixels allow."""
+    SHADOW_BUDGET = "shadow_budget"
+    """Blurred shadows are left out: their masks would pass the document's shadow mask budget even
+    at a lower resolution. One finding per document, at the first, with their ``count``."""
     BARCODE_TOO_SMALL = "barcode_too_small"
     """A barcode's modules are too small to scan reliably."""
     BARCODE_COVERED = "barcode_covered"
@@ -221,7 +224,8 @@ class Diagnostic:
     characters: list[str] | None = None
     """``missing_glyph``: the first distinct code points without a glyph, as ``U+XXXX``."""
     count: int | None = None
-    """``missing_glyph``, ``unsupported_script``: how many characters."""
+    """``missing_glyph``, ``unsupported_script``: how many characters. ``shadow_budget``: how many
+    shadows are left out."""
     overflow: dict[str, float] | None = None
     """``outside_page``, ``overflows_parent``: points past each edge, keyed by side."""
     lines: int | None = None

@@ -18,6 +18,8 @@ use std::collections::HashSet;
 use serde_json::{Map, Value, json};
 
 use crate::fonts::fonts;
+use crate::layout::paint::shadows_left_out;
+use crate::layout::shadow::{MAXIMUM_SHADOW_PIXELS, ShadowBudget};
 use crate::layout::style::{BOTTOM, Color, Hyphens, LEFT, RIGHT, TOP};
 use crate::layout::tree::{self, Kind, Node, STYLE_KEYS};
 use crate::layout::{Laid, lay_out};
@@ -81,6 +83,8 @@ struct Finding<'a> {
 
 impl Report {
     /// Records a finding once per code and place: a node repeated on every page reports once.
+    /// Past [`MAXIMUM_DIAGNOSTICS`] an error takes the place of the last warning listed, so a
+    /// report never hides an error to show a warning.
     fn add(&mut self, finding: Finding) {
         if !self.seen.insert((finding.code, finding.pointer.to_owned())) {
             return;
@@ -93,7 +97,15 @@ impl Report {
         if self.diagnostics.len() >= MAXIMUM_DIAGNOSTICS {
             self.dropped += 1;
 
-            return;
+            let warning =
+                self.diagnostics.iter().rposition(|entry| entry["severity"] == json!("warning"));
+
+            match warning {
+                Some(index) if finding.severity == Severity::Error => {
+                    self.diagnostics.remove(index);
+                }
+                _ => return,
+            }
         }
 
         let mut entry = Map::new();
@@ -212,7 +224,9 @@ fn style_advice(key: &str) -> String {
             "Use flex: \"grow shrink basis\"; flex: 1 grows and shrinks from a basis of 0."
         }
         "rowGap" | "columnGap" => "Use gap: \"row column\".",
-        "background" | "backgroundColour" | "bgColor" => "Use backgroundColor.",
+        "background" | "backgroundColour" | "bgColor" => {
+            "Use backgroundColor, and backgroundImage for a gradient."
+        }
         "fontStyle" => "Italic faces are not embedded. Use fontWeight or color for emphasis.",
         "textDecoration" | "textDecorationLine" => {
             "Underlines are not drawn. Wrap the text in a view with borderBottomWidth."
@@ -230,9 +244,8 @@ fn style_advice(key: &str) -> String {
         "whiteSpace" | "wordBreak" | "wordWrap" => {
             "Line breaking is not configurable. Use \"\\n\" in a string for a forced break."
         }
-        "boxShadow" | "aspectRatio" | "filter" | "backgroundImage" => {
-            "The format has no such style. Remove it."
-        }
+        "shadow" | "dropShadow" => "Use boxShadow: \"0 4pt 12pt rgba(0, 0, 0, 0.25)\".",
+        "aspectRatio" | "filter" => "The format has no such style. Remove it.",
         "fixed" | "hideOnFirstPage" | "wrap" | "break" | "keepTogether" | "keepWithNext"
         | "pageNumberText" | "src" => {
             "It is a property, not a style: move it out of \"style\", beside it in \"properties\"."
@@ -586,9 +599,36 @@ impl Lint<'_> {
     }
 }
 
-/// The fix for a refusal the validator or the layout made.
+const GRADIENT_FIX: &str = "Write linear-gradient(90deg, #0ea5e9, #6366f1) or radial-gradient(circle at 50% 50%, #ffffff, #e2e8f0): 2 to 16 CSS colors, each with an optional offset in percent.";
+const SHADOW_FIX: &str = "Write up to 4 outer shadows such as 0 4pt 12pt rgba(0, 0, 0, 0.25): x and y offsets, an optional blur from 0 to 64 and spread, in points, and a CSS color.";
+const SVG_ELEMENT_FIX: &str = "An svg node draws shapes, paths, groups, use and symbol, clip paths, linear and radial gradients with spreadMethod pad, and text, in solid colors or gradients. Convert other elements (image, filter, mask, pattern, marker) and blend modes to paths, or send the artwork as a PNG in an image node.";
+const SVG_GRADIENT_FIX: &str =
+    "In an svg node, give each gradient spreadMethod pad and at most 64 stops.";
+const SVG_TEXT_FIX: &str = "In an svg node, place text with one x and y per text or tspan, and style it with font-size, font-family, font-weight, font-style, fill and text-anchor. Draw text on a path, outlined or letter by letter as paths. An svg sets at most 4 KB of text.";
+const BUDGET_FIX: &str = "Split the document, or raise the limit on your server.";
+const GUIDE_FIX: &str = "See the format guide: `pressjet guide`.";
+
+/// The fix for a refusal the validator or the layout made. The refusals of gradients, shadows
+/// and the svg node's profile are known by how their reason opens, so a reason that only
+/// mentions a gradient or a shadow is not taken for one; the others by a phrase they hold.
 fn refusal_fix(reason: &str) -> &'static str {
-    const FIXES: [(&str, &str); 17] = [
+    const OPENINGS: [(&str, &str); 14] = [
+        ("Use linear-gradient or radial-gradient", GRADIENT_FIX),
+        ("A gradient has", GRADIENT_FIX),
+        ("A linear gradient's direction", GRADIENT_FIX),
+        ("A radial gradient is", GRADIENT_FIX),
+        ("backgroundImage is a gradient", GRADIENT_FIX),
+        ("A shadow is", SHADOW_FIX),
+        ("A shadow's", SHADOW_FIX),
+        ("Inset shadows", SHADOW_FIX),
+        ("A node has at most 4 shadows", SHADOW_FIX),
+        ("boxShadow is a list of shadows", SHADOW_FIX),
+        ("Unsupported SVG element", SVG_ELEMENT_FIX),
+        ("SVG masks, filters and blend modes", SVG_ELEMENT_FIX),
+        ("Use SVG shapes and text without raster images", SVG_ELEMENT_FIX),
+        ("Use solid colors and gradients for native SVG", SVG_ELEMENT_FIX),
+    ];
+    const FIXES: [(&str, &str); 19] = [
         (
             "unknown font family",
             "Use Helvetica, Times-Roman, Courier or Archivo, a family installed on the server, or one sent in the request's fonts. A list such as \"Brand, Archivo, sans-serif\" takes the first it has.",
@@ -599,6 +639,8 @@ fn refusal_fix(reason: &str) -> &'static str {
             "Style values are numbers (points) or strings of at most 160 characters, within ±100000.",
         ),
         ("maxLines", "Write the most lines the text shows as a whole number, such as 2."),
+        ("SVG gradient", SVG_GRADIENT_FIX),
+        ("SVG text", SVG_TEXT_FIX),
         (
             "fontFeatureSettings",
             "Write an object of OpenType tags and integer values, such as { \"tnum\": 1, \"liga\": 0 }.",
@@ -619,14 +661,15 @@ fn refusal_fix(reason: &str) -> &'static str {
             "Image pixel budget exceeded",
             "Shrink the images, split the document, or raise PRESSJET_MAX_PIXELS for the CLI or server.",
         ),
-        ("budget exceeded", "Split the document, or raise the limit on your server."),
+        ("budget exceeded", BUDGET_FIX),
         ("needs at least one page", "Add a page node to the document's children."),
     ];
 
-    FIXES
-        .iter()
-        .find(|(needle, _)| reason.contains(needle))
-        .map_or("See the format guide: `pressjet guide`.", |(_, fix)| fix)
+    let opening = OPENINGS.iter().find(|(opening, _)| reason.starts_with(opening));
+
+    opening
+        .or_else(|| FIXES.iter().find(|(needle, _)| reason.contains(needle)))
+        .map_or(GUIDE_FIX, |(_, fix)| fix)
 }
 
 /// Turns a refusal such as `Invalid visual layout: reason at /pointer` into a finding.
@@ -718,6 +761,14 @@ fn invisible(character: char) -> bool {
         )
 }
 
+/// The blurred shadows the painter leaves out of a document: how many, and the `boxShadow` and
+/// page of the first.
+#[derive(Default)]
+struct LeftOut {
+    count: usize,
+    first: Option<(String, usize)>,
+}
+
 struct Inspector<'a> {
     report: &'a mut Report,
     pointers: &'a tree::NodePaths,
@@ -800,6 +851,48 @@ impl Inspector<'_> {
             message,
             fix: fix.to_owned(),
             details,
+        });
+    }
+
+    /// Counts the shadows the painter leaves out on this page into `left_out`, and names the
+    /// first of the document: a blurred shadow whose new mask would pass the document's mask
+    /// budget even at its lowest resolution is not painted, and the document still renders.
+    fn shadows_left_out(&mut self, page: &Node, budget: &mut ShadowBudget, left_out: &mut LeftOut) {
+        let mut nodes = Vec::new();
+
+        shadows_left_out(page, (0.0, 0.0), budget, &mut nodes);
+
+        for (node, count) in nodes {
+            left_out.count += count;
+            if left_out.first.is_none() {
+                let pointer = format!("{}/properties/style/boxShadow", self.pointer(node));
+
+                left_out.first = Some((pointer, self.page));
+            }
+        }
+    }
+
+    /// Reports the shadows left out, once for the document, at the first of them.
+    fn shadow_budget(&mut self, left_out: LeftOut) {
+        let Some((pointer, page)) = left_out.first else { return };
+        let past = format!("past {MAXIMUM_SHADOW_PIXELS} pixels");
+        let message = match left_out.count {
+            1 => format!(
+                "a blurred shadow is left out: its mask would take the document's shadow masks {past} even at its lowest resolution"
+            ),
+            count => format!(
+                "{count} blurred shadows are left out, the first here: their masks would take the document's shadow masks {past} even at their lowest resolution"
+            ),
+        };
+
+        self.report.add(Finding {
+            code: "shadow_budget",
+            severity: Severity::Warning,
+            pointer: &pointer,
+            page: Some(page),
+            message,
+            fix: "Use fewer distinct shadow sizes or wider blurs, which need fewer mask pixels: every box of one size and shadow shares a mask.".to_owned(),
+            details: vec![("count", json!(left_out.count))],
         });
     }
 
@@ -1260,11 +1353,13 @@ fn filled(page: &Node, height: f32) -> f32 {
     ((bottom - top) / area).clamp(0.0, 1.0)
 }
 
-/// Measures the laid-out pages and returns the summary of each.
+/// Measures the laid-out pages and returns the summary of each. Pages are searched for shadows
+/// left out only when the document has a blurred shadow.
 fn inspect(
     laid: &Laid,
     pointers: &tree::NodePaths,
     source: Option<&Value>,
+    blurred_shadows: bool,
     report: &mut Report,
 ) -> Vec<Value> {
     let mut inspector = Inspector {
@@ -1279,6 +1374,10 @@ fn inspect(
         marks: Vec::new(),
     };
     let mut summaries = Vec::new();
+    // The shadow masks of the pages so far, as the painter counts them, and the shadows it leaves
+    // out.
+    let mut shadows = ShadowBudget::default();
+    let mut left_out = LeftOut::default();
 
     for (index, page) in laid.pages.iter().enumerate() {
         let number = index + 1;
@@ -1291,6 +1390,9 @@ fn inspect(
         inspector.sheet = Rect { left: 0.0, top: 0.0, right: page.width, bottom: page.height };
         inspector.visit(&page.node, (0.0, 0.0), None, [false; 4], false);
         inspector.covered_barcodes();
+        if blurred_shadows {
+            inspector.shadows_left_out(&page.node, &mut shadows, &mut left_out);
+        }
 
         if continued && !continues && used < SPARSE_PAGE {
             inspector.find(
@@ -1328,6 +1430,7 @@ fn inspect(
             "filled": (f64::from(used) * 100.0).round() / 100.0,
         }));
     }
+    inspector.shadow_budget(left_out);
 
     summaries
 }
@@ -1415,13 +1518,14 @@ pub(crate) fn diagnostics(
     layout: Option<&Value>,
     laid: &Laid,
     pointers: &tree::NodePaths,
+    blurred_shadows: bool,
 ) -> (Vec<Value>, usize) {
     let mut report = Report::default();
 
     if let Some(root) = layout {
         lint(root, &mut report);
     }
-    inspect(laid, pointers, None, &mut report);
+    inspect(laid, pointers, None, blurred_shadows, &mut report);
 
     (report.diagnostics, report.dropped)
 }
@@ -1459,7 +1563,7 @@ fn check_with_fonts<T>(
 
     match laid {
         Ok((document, laid, pointers)) => {
-            let pages = inspect(&laid, &pointers, source, &mut report);
+            let pages = inspect(&laid, &pointers, source, document.blurred_shadows, &mut report);
 
             report.anchors = super::anchors(&laid.pages)
                 .into_iter()
@@ -1890,6 +1994,84 @@ mod tests {
     }
 
     #[test]
+    fn background_images_are_gradients_checked_like_other_closed_values() {
+        let view = |image: Value| {
+            node("view", json!({ "style": { "height": 40, "backgroundImage": image } }), vec![])
+        };
+
+        for sound in [
+            "linear-gradient(90deg, #0ea5e9 0%, #6366f1 100%)",
+            "linear-gradient(to bottom right, red, rgba(0, 0, 255, 0.5))",
+            "radial-gradient(circle at 25% 75%, #fff, #000)",
+        ] {
+            assert_eq!(
+                report(&document(vec![view(json!(sound))]))["diagnostics"],
+                json!([]),
+                "{sound}"
+            );
+        }
+
+        let long = format!("linear-gradient(red, {}blue)", " ".repeat(1024));
+        for wrong in [
+            json!("conic-gradient(red, blue)"),
+            json!("linear-gradient(red)"),
+            json!("url(photo.png)"),
+            json!(long),
+            json!(1),
+        ] {
+            let refused = report(&document(vec![view(wrong.clone())]));
+
+            assert_eq!(
+                findings(&refused),
+                [(
+                    "invalid_document".to_owned(),
+                    "/children/0/children/0/properties/style/backgroundImage".to_owned()
+                )],
+                "{wrong}"
+            );
+            assert!(
+                refused["diagnostics"][0]["fix"].as_str().unwrap().contains("linear-gradient(")
+            );
+        }
+    }
+
+    #[test]
+    fn box_shadows_are_checked_like_other_closed_values() {
+        let view = |shadow: Value| {
+            node("view", json!({ "style": { "height": 40, "boxShadow": shadow } }), vec![])
+        };
+
+        for sound in ["0 4pt 12pt rgba(0, 0, 0, 0.25)", "0 1pt 2pt 1pt #0003, 2 2 #000", "none"] {
+            assert_eq!(
+                report(&document(vec![view(json!(sound))]))["diagnostics"],
+                json!([]),
+                "{sound}"
+            );
+        }
+
+        let long = format!("0 0 {}#000", " ".repeat(512));
+        for wrong in [
+            json!("inset 0 0 4pt #000"),
+            json!("0 0 65pt #000"),
+            json!("1px 1px #000"),
+            json!(long),
+            json!(1),
+        ] {
+            let refused = report(&document(vec![view(wrong.clone())]));
+
+            assert_eq!(
+                findings(&refused),
+                [(
+                    "invalid_document".to_owned(),
+                    "/children/0/children/0/properties/style/boxShadow".to_owned()
+                )],
+                "{wrong}"
+            );
+            assert!(refused["diagnostics"][0]["fix"].as_str().unwrap().contains("0 4pt 12pt"));
+        }
+    }
+
+    #[test]
     fn numeric_variants_take_their_keywords_and_feature_settings_are_validated() {
         for variant in ["normal", "tabular-nums", "oldstyle-nums", "slashed-zero"] {
             let sound =
@@ -2068,6 +2250,99 @@ mod tests {
         );
         assert_eq!(entry["page"], json!(1));
         assert_eq!(entry["overflow"], json!({ "right": 124.0 }));
+    }
+
+    #[test]
+    fn every_gradient_shadow_and_svg_refusal_gets_its_own_fix() {
+        use super::super::{gradient, shadow, tree, vector};
+        use super::{
+            BUDGET_FIX, GRADIENT_FIX, GUIDE_FIX, SHADOW_FIX, SVG_ELEMENT_FIX, SVG_GRADIENT_FIX,
+            SVG_TEXT_FIX, refusal_fix,
+        };
+
+        let svg = vector::REFUSALS;
+        let groups: [(&[&str], &str); 8] = [
+            (&gradient::REFUSALS, GRADIENT_FIX),
+            (&[tree::GRADIENT_TEXT], GRADIENT_FIX),
+            (&shadow::REFUSALS, SHADOW_FIX),
+            (&[tree::SHADOW_TEXT], SHADOW_FIX),
+            (svg.elements, SVG_ELEMENT_FIX),
+            (svg.gradients, SVG_GRADIENT_FIX),
+            (svg.text, SVG_TEXT_FIX),
+            (svg.budgets, BUDGET_FIX),
+        ];
+
+        for (reasons, fix) in groups {
+            for reason in reasons {
+                assert_eq!(refusal_fix(reason), fix, "{reason}");
+            }
+        }
+        for reason in svg.others {
+            assert_eq!(refusal_fix(reason), GUIDE_FIX, "{reason}");
+        }
+
+        // The svg node's refusal for an element outside its profile, end to end.
+        let image = r#"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><image href="x.png" width="10" height="10"/></svg>"#;
+        let refused = report(&document(vec![node("svg", json!({ "src": image }), vec![])]));
+
+        assert_eq!(refused["diagnostics"][0]["fix"], json!(SVG_ELEMENT_FIX), "{refused}");
+    }
+
+    #[test]
+    fn an_error_found_after_50_warnings_takes_the_place_of_one() {
+        let mut children: Vec<Value> =
+            (0..60).map(|_| text(json!({ "hyphens": "auto" }), "word")).collect();
+
+        children.push(node("view", json!({ "style": { "width": 700, "height": 10 } }), vec![]));
+
+        let report = report(&document(children));
+        let codes = codes(&report);
+
+        assert_eq!(report["ok"], json!(false));
+        assert_eq!(codes.len(), 50);
+        assert_eq!(codes.iter().filter(|code| *code == "hyphens_without_language").count(), 49);
+        assert_eq!(codes.last().map(String::as_str), Some("outside_page"));
+        assert_eq!(report["dropped"], json!(11));
+    }
+
+    #[test]
+    fn shadows_left_out_are_one_warning_and_never_hide_an_error() {
+        // 80 boxes of distinct sizes with 1pt blurs: masks of up to 504 by 504 pixels, past the
+        // document's budget even when made coarser, then a box past the page's edge.
+        let mut children: Vec<Value> = (0..80)
+            .map(|index| {
+                node(
+                    "view",
+                    json!({ "style": { "position": "absolute", "width": 250 + index,
+                                       "height": 250, "boxShadow": "0 0 1pt #0004" } }),
+                    vec![],
+                )
+            })
+            .collect();
+
+        children.push(node("view", json!({ "style": { "width": 700, "height": 10 } }), vec![]));
+
+        let report = report(&document(children));
+        let budget: Vec<&Value> = report["diagnostics"]
+            .as_array()
+            .expect("diagnostics")
+            .iter()
+            .filter(|entry| entry["code"] == "shadow_budget")
+            .collect();
+
+        assert_eq!(report["ok"], json!(false));
+        assert!(codes(&report).contains(&"outside_page".to_owned()), "{report}");
+        assert_eq!(budget.len(), 1, "{report}");
+        assert_eq!(budget[0]["severity"], json!("warning"));
+        assert_eq!(budget[0]["page"], json!(1));
+        let count = budget[0]["count"].as_u64().expect("a count");
+        assert!((40..80).contains(&count), "{count}");
+        let first = 80 - count;
+        assert_eq!(
+            budget[0]["pointer"],
+            json!(format!("/children/0/children/{first}/properties/style/boxShadow"))
+        );
+        assert!(budget[0]["message"].as_str().unwrap().starts_with(&format!("{count} blurred")));
     }
 
     #[test]

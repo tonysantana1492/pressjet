@@ -404,6 +404,16 @@
         "backgroundColor": {
           "$ref": "#/$defs/color"
         },
+        "backgroundImage": {
+          "type": "string",
+          "maxLength": 1024,
+          "description": "A CSS gradient painted over backgroundColor, inside the same rounded box: linear-gradient with an angle in deg, to a side or to a corner (\"linear-gradient(90deg, #0ea5e9, #6366f1)\"), or radial-gradient with circle or ellipse at a position in percentages or keywords (\"radial-gradient(circle at 25% 75%, #ffffff, #e2e8f0)\"). 2 to 16 stops, each a CSS color with an optional offset from 0% to 100%; a color's alpha fades its stop, and a transparent stop fades to the colors beside it. The gradient covers the border box; a view split across pages starts it again on each page's part. Any other value is refused. Not inherited."
+        },
+        "boxShadow": {
+          "type": "string",
+          "maxLength": 512,
+          "description": "Up to 4 outer shadows, as CSS box-shadow, the first on top: \"0 4pt 12pt rgba(0, 0, 0, 0.25), 0 1pt 2pt #0000001a\". Each is an x and a y offset, an optional blur from 0 to 64 and an optional spread, in points (a number or a number with pt), and a CSS color before or after them (black when omitted). The shadow follows the box's corner radii, grown by the spread, and is never painted under the box itself. A box split across pages paints a whole shadow around each part. Blurred shadows are mask images shared by every shadow of the same size, with fewer pixels per point the wider the blur; a document's masks share 4,000,000 pixels: a new mask that would pass them is made at a lower resolution, and a blurred shadow whose mask passes them even then is left out and reported by check as shadow_budget (the document still renders). none is no shadow; inset and other units are refused. Not inherited."
+        },
         "position": {
           "type": "string",
           "enum": [
@@ -1495,7 +1505,7 @@
             "src": {
               "type": "string",
               "maxLength": 131072,
-              "description": "Inline SVG markup with basic vector shapes and solid paints."
+              "description": "Inline SVG markup: shapes and paths, groups, use and symbol, clip paths, linear and radial gradients (pad), style sheets without at-rules, and text and tspan set as selectable text. Nothing outside the SVG is read; references to anything but #id are ignored. At most 2,000 elements and 32 levels once use is expanded, and 4 KB of text."
             },
             "href": {
               "type": "string",

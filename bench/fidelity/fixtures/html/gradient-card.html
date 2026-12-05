@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Gradient card</title>
+<style>
+@page { size: A4; margin: 20mm 18mm; }
+body { font-family: Archivo, sans-serif; font-size: 10pt; color: #1e293b; }
+.card { width: 360pt; border-radius: 10pt; background: #f1f5f9; margin-bottom: 16pt; }
+.head { background: linear-gradient(90deg, #0ea5e9, #6366f1); color: #fff; padding: 14pt 16pt; border-radius: 10pt 10pt 0 0; font-size: 16pt; font-weight: bold; }
+.body { padding: 12pt 16pt; }
+.tiles { display: flex; gap: 10pt; margin-bottom: 16pt; }
+.tile { width: 100pt; height: 70pt; padding: 6pt; box-sizing: border-box; border-radius: 6pt; }
+.diagonal { background-image: linear-gradient(to bottom right, #fde68a, #f97316); }
+.stops { background-image: linear-gradient(0.25turn, #22c55e 0%, #22c55e 40%, #14532d 40%, #14532d 100%); color: #fff; }
+.radial { background-image: radial-gradient(circle at 25% 75%, #ffffff, #a5b4fc); }
+.fade { background: linear-gradient(180deg, rgba(99, 102, 241, 0.7), transparent) #fff; }
+svg { display: block; }
+</style></head><body>
+<div class="card"><div class="head">Invoice 2026-0042</div><div class="body">A header painted with a horizontal gradient over a light card.</div></div>
+<div class="tiles"><div class="tile diagonal">to bottom right</div><div class="tile stops">hard stops</div><div class="tile radial">radial</div><div class="tile fade">fade</div></div>
+<svg width="200" height="48" viewBox="0 0 200 48"><defs><linearGradient id="badge" x1="0" x2="1"><stop offset="0" stop-color="#0ea5e9"/><stop offset="1" stop-color="#6366f1"/></linearGradient></defs><rect width="200" height="48" rx="8" fill="url(#badge)"/><text x="16" y="31" font-family="Archivo" font-size="18" fill="#ffffff">Paid in full</text></svg>
+</body></html>

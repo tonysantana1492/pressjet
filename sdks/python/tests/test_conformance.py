@@ -11,12 +11,14 @@ from pressjet import (
     DiagnosticCode,
     DocumentNode,
     Style,
+    SvgProperties,
     VerificationSettings,
     barcode,
     document,
     image,
     page,
     page_number,
+    svg,
     text,
     view,
 )
@@ -243,3 +245,90 @@ def build_typography() -> DocumentNode:
 
 def test_typography_matches_the_fixture_as_json() -> None:
     assert json.loads(json.dumps(build_typography())) == load_fixture("typography.document.json")
+
+
+PAINT_LOGO = (
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48">'
+    '<defs><linearGradient id="mark" x1="0" y1="0" x2="1" y2="1">'
+    '<stop offset="0" stop-color="#f59e0b"/><stop offset="1" stop-color="#ef4444"/>'
+    "</linearGradient></defs>"
+    '<rect width="48" height="48" rx="12" fill="url(#mark)"/>'
+    '<path d="M16 36V12h10a8 8 0 0 1 0 16h-4v8z" fill="#ffffff"/>'
+    "</svg>"
+)
+
+
+def build_paint() -> DocumentNode:
+    return document(
+        page(
+            view(
+                view(
+                    svg(PAINT_LOGO, alt="Pressjet logo", style={"width": 36, "height": 36}),
+                    text(
+                        "Paint and vector",
+                        role="heading",
+                        level=1,
+                        style={"fontSize": 16, "fontWeight": "bold", "color": "#ffffff"},
+                    ),
+                    style={
+                        "flexDirection": "row",
+                        "alignItems": "center",
+                        "gap": 12,
+                        "padding": 18,
+                        "borderTopLeftRadius": 12,
+                        "borderTopRightRadius": 12,
+                        "backgroundImage": "linear-gradient(135deg, #0ea5e9, #6366f1)",
+                    },
+                ),
+                view(
+                    text(
+                        "The header is a linear gradient, the card casts a blurred shadow that "
+                        "follows its rounded corners, and the logo is SVG artwork with a gradient "
+                        "fill, kept as vectors.",
+                        role="paragraph",
+                    ),
+                    view(
+                        style={
+                            "height": 48,
+                            "borderRadius": 8,
+                            "backgroundColor": "#e2e8f0",
+                            "backgroundImage": "radial-gradient(circle at 25% 75%, #ffffff, "
+                            "rgba(99, 102, 241, 0.35))",
+                        },
+                    ),
+                    style={"padding": 18, "gap": 10},
+                ),
+                style={
+                    "width": 300,
+                    "borderRadius": 12,
+                    "backgroundColor": "#ffffff",
+                    "boxShadow": "0 6pt 18pt rgba(15, 23, 42, 0.18), 0 1pt 2pt #0f172a1f",
+                },
+            ),
+            size="LETTER",
+            style={
+                "padding": 54,
+                "fontFamily": "Archivo",
+                "fontSize": 10.5,
+                "lineHeight": 1.4,
+                "color": "#0f172a",
+                "backgroundColor": "#f1f5f9",
+            },
+        ),
+        title="Paint fixture",
+        lang="en-US",
+    )
+
+
+def test_paint_matches_the_fixture_as_json() -> None:
+    assert json.loads(json.dumps(build_paint())) == load_fixture("paint.document.json")
+
+
+def test_svg_and_style_keys_match_the_document_schema() -> None:
+    schema = json.loads((SPEC / "document.schema.json").read_text(encoding="utf-8"))
+    svg_schema = schema["$defs"]["svg"]["properties"]["properties"]
+    assert SvgProperties.__required_keys__ == frozenset(svg_schema["required"])
+    assert SvgProperties.__required_keys__ | SvgProperties.__optional_keys__ == frozenset(
+        svg_schema["properties"]
+    )
+    assert Style.__optional_keys__ == frozenset(schema["$defs"]["style"]["properties"])

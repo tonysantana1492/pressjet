@@ -266,10 +266,21 @@ const pdf = await new Pressjet().generate(
 );
 ```
 
-The components are `Document`, `Page`, `View`, `Text`, `Image`, `Barcode` and `PageNumber`. Your own function
+The components are `Document`, `Page`, `View`, `Text`, `Image`, `Barcode`, `Svg` and `PageNumber`. Your own function
 components, fragments (`<>…</>`), arrays and conditional children work as in React. Props are
 type-checked; a JSX element is the same plain node the builders make. A component throws a
 `TypeError` when a child cannot sit where it is placed, such as text directly inside a `<Page>`.
+
+`<Svg src={markup} />` (or `svg({ src })`) keeps inline SVG artwork as vectors. The engine draws a
+closed profile: shapes, paths and groups, `use` and `symbol`, clip paths, linear and radial
+gradients with `spreadMethod="pad"`, style sheets of simple selectors, and `text` and `tspan` set
+as selectable text. It refuses what lies outside it (raster images, masks, patterns, filters,
+markers, scripts, reflected or repeated gradients, text on a path, a `use` that contains itself)
+and SVGs past its element, style and text budgets; nothing outside the SVG is read. The
+[document format](https://github.com/tonysantana1492/pressjet/blob/main/docs/document-format.md) lists the profile. Styles take
+`backgroundImage` (a CSS linear or radial gradient) and `boxShadow` (up to 4 outer shadows in
+points); a blurred shadow past the document's mask budget is left out and reported as
+`shadow_budget`.
 
 ## In the browser
 

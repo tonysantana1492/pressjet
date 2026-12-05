@@ -111,6 +111,8 @@ Image(ImageProps{Src, Style, Fixed, Wrap, Break, KeepWithNext, Role, Alt, ID})
 Barcode(BarcodeProps{Format, Value, ErrorCorrection, Columns, Style, Fixed, Wrap, Break,
                      KeepWithNext, Role, Alt, ID})
                                                   QR, PDF417, Data Matrix or Code 128, as vectors
+SVG(SVGProps{Src, Href, Style, Fixed, Wrap, Break, KeepWithNext, Role, Alt, ID})
+                                                  inline SVG markup, kept as vectors
 Table(TableProps{Columns, Rows, Style, HeaderStyle, RowStyle, RepeatHeader, KeepWithNext,
                  Break, ID})
                                                   header row repeats on every page; rows never split
@@ -141,6 +143,14 @@ PageNumber(template, PageNumberProps{Style, Fixed, HideOnFirstPage})
   ...) or a PDF417 level from `pressjet.PDF417Level(0)` to `PDF417Level(8)`; `Columns` (1 to 30)
   is for PDF417. Style `Color` sets the dark modules; without a width or height the code takes one
   point per module.
+- `SVG` is a block too. `Src` is SVG markup, up to 128 KB, in the SVG namespace with a viewBox or
+  dimensions. The engine draws a closed profile: shapes, paths and groups, `use` and `symbol`,
+  clip paths, linear and radial gradients with `spreadMethod="pad"`, style sheets of simple
+  selectors, and `text` and `tspan` set as selectable text. It refuses what lies outside it
+  (raster images, masks, patterns, filters, markers, scripts, reflected or repeated gradients,
+  text on a path, a `use` that contains itself) and SVGs past its element, style and text budgets;
+  nothing outside the SVG is read. The
+  [document format](https://github.com/tonysantana1492/pressjet/blob/main/docs/document-format.md) lists the profile.
 - `PageProps.Size` is a `PageSize` string: `pressjet.A4`, `pressjet.Letter`, `pressjet.Legal`,
   `pressjet.A5`, optionally followed by `landscape` or `portrait` (`"A4 landscape"`), or a width
   and height with units (`"210mm 297mm"`).
@@ -152,7 +162,10 @@ PageNumber(template, PageNumberProps{Style, Fixed, HideOnFirstPage})
   width or the shorthand `pressjet.Len("1 solid #ddd")`; `Orphans` and `Widows` are line counts.
   Lengths use `*Length`: `pressjet.Pt(10)`, `pressjet.Num(1)` (bare numbers such as flex),
   `pressjet.Pct(50)`, `pressjet.Len("2cm")` or `pressjet.Auto`. Numeric font weights use
-  `pressjet.Weight(600)`; opacity uses `pressjet.Float(0.5)`.
+  `pressjet.Weight(600)`; opacity uses `pressjet.Float(0.5)`. `BackgroundImage` takes a CSS
+  linear or radial gradient and `BoxShadow` up to 4 outer shadows in points
+  (`"0 4pt 12pt rgba(0, 0, 0, 0.25)"`); a blurred shadow past the document's mask budget is left
+  out and reported as `pressjet.DiagnosticShadowBudget`.
 
 For long plain text (terms, logs), `Flow` describes commands drawn on fixed pages:
 

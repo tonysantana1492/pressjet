@@ -153,7 +153,21 @@
     "borders-radius-backgrounds": {
       "baseline": "7ed026a",
       "pdf": "c49058282ac2d79b295ae0bdc421fe9a4b388ea3597e40139cd9c5d0f82bd0d0",
-      "tree": "a1bbe0f7227fed85e4935b06b0013d4b8ca20f6fe223e0bd451ab32ef6b8e864"
+      "tree": "f48f7dbe86ce1cd067cc6ef39cb9eb3dad48cc92527bedbf5f041c3958f4adf0"
+    },
+    "gradient-card": {
+      "baseline": "e25f1e9",
+      "pdf": "7fb00289824fdfedcbb18c086f1f62b270e37e75b6b5e76b63905ec63ac1182d",
+      "baseline_pdf": "7fb00289824fdfedcbb18c086f1f62b270e37e75b6b5e76b63905ec63ac1182d",
+      "reason": "new fixture: CSS gradients, box shadows and inline SVG text through the HTML compiler",
+      "tree": "67b6d2684e5068d9d820e06d396b0babb87f4f09ab34b352a9999743e4d5b9fb"
+    },
+    "shadow-card": {
+      "baseline": "e25f1e9",
+      "pdf": "6488505c70560c69c2bed1203b0896aea86514c99940edcf8389d8f09cd20de8",
+      "baseline_pdf": "2d666cc04421ff0aac1f35703169085aff9ae63546807aaa08eb3b9c804fb327",
+      "reason": "new fixture: CSS gradients, box shadows and inline SVG text through the HTML compiler",
+      "tree": "b4aad40f2285f9598e123cfbdae127a100d3dcb2aad54fe269d837a1df69ff77"
     }
   }
 }

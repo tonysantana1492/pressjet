@@ -23,6 +23,8 @@ import type {
   PageNode,
   PageProperties,
   Style,
+  SvgNode,
+  SvgProperties,
   TableNode,
   TableProperties,
   TextNode,
@@ -81,6 +83,14 @@ export interface BarcodeOptions extends BoxOptions {
   errorCorrection?: BarcodeErrorCorrection | undefined;
   /** PDF417 data columns, from 1 to 30. */
   columns?: number | undefined;
+}
+
+/** Options of {@link svg}. */
+export interface SvgOptions extends BoxOptions {
+  /** HTTP(S) URL or a named destination starting with `#`. */
+  href?: string | undefined;
+  /** SVG markup, up to 128 KB, in the SVG namespace with a viewBox or dimensions. */
+  src: string;
 }
 
 /** Options of {@link table}. */
@@ -229,6 +239,16 @@ export function barcode(options: BarcodeOptions): BarcodeNode {
   if (options.errorCorrection !== undefined) properties.errorCorrection = options.errorCorrection;
   if (options.columns !== undefined) properties.columns = options.columns;
   return { type: "barcode", properties: { ...properties, ...boxProperties(options) }, children: [] };
+}
+
+/**
+ * Builds inline SVG artwork, kept as vectors in the PDF. The engine draws the profile
+ * {@link SvgNode} describes and refuses what lies outside it.
+ */
+export function svg(options: SvgOptions): SvgNode {
+  const properties: SvgProperties = { src: options.src, ...boxProperties(options) };
+  if (options.href !== undefined) properties.href = options.href;
+  return { type: "svg", properties, children: [] };
 }
 
 /**

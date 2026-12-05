@@ -10,7 +10,7 @@ the 80-row table from `bench/leases`, and the synthetic `invoice-1/100/500/6600`
 `report-240` mirroring `crates/pressjet-engine/examples/speed.rs`); other paths are relative to
 the repository root. `build_corpus.load(outdir)` returns the list with absolute paths.
 
-The twelve fixtures in `fixtures/html` each exercise one feature, use only the bundled fonts
+The fourteen fixtures in `fixtures/html` each exercise one feature, use only the bundled fonts
 (Archivo, Liberation, DejaVu) and embed any image as a `data:` URI. Every HTML fixture has a
 Chromium reference (`chromium: true`).
 
@@ -333,7 +333,7 @@ Without margin fields a fixture's `@page` margins apply, and a fixture without t
 default follows. (Forcing margins `0` drew those two from the page edge: `simple-invoice` then
 measured `word_delta_pt` 40.1 instead of 12.4.)
 
-The twelve fixtures in `fixtures/html` use only faces the engine bundles (DejaVu Sans in its regular
+The fourteen fixtures in `fixtures/html` use only faces the engine bundles (DejaVu Sans in its regular
 face only: `rtl-arabic-hebrew` sets its table headers in normal weight). One existing repository
 fixture does not, a known divergence that stays in its score: `intake` (`examples/forms/intake.html`)
 has a generic `monospace` run that Chromium draws in DejaVu Sans Mono from the Gotenberg image's

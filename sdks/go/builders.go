@@ -20,6 +20,7 @@ const (
 	NodeText     NodeType = "text"
 	NodeImage    NodeType = "image"
 	NodeBarcode  NodeType = "barcode"
+	NodeSVG      NodeType = "svg"
 	NodeTable    NodeType = "table"
 )
 
@@ -252,7 +253,7 @@ type Properties struct {
 	PageNumberText string `json:"pageNumberText,omitempty"`
 	// Href links text or an image to an HTTP(S) URL or a named destination starting with #.
 	Href string `json:"href,omitempty"`
-	// Src is an image's PNG or JPEG bytes as base64, or a data: URL.
+	// Src is an image's PNG or JPEG bytes as base64, or a data: URL, or an svg's markup.
 	Src string `json:"src,omitempty"`
 	// InlineBaseline reserves the parent font's descent after an inline image.
 	InlineBaseline *bool `json:"inlineBaseline,omitempty"`
@@ -477,6 +478,24 @@ type BarcodeProps struct {
 	ID           string
 }
 
+// SVGProps are the properties of [SVG].
+type SVGProps struct {
+	// Src is the SVG markup, up to 128 KB, in the SVG namespace with a viewBox or dimensions.
+	Src string
+	// Href links the artwork to an HTTP(S) URL or a named destination starting with #.
+	Href            string
+	Style           *Style
+	Fixed           *bool
+	HideOnFirstPage *bool
+	Wrap            *bool
+	Break           *bool
+	// KeepWithNext, Role, Alt and ID are described at [Properties].
+	KeepWithNext *bool
+	Role         Role
+	Alt          string
+	ID           string
+}
+
 // PageNumberProps are the properties of [PageNumber]. Fixed defaults to true; HideOnFirstPage
 // leaves the number off the first page.
 type PageNumberProps struct {
@@ -597,6 +616,24 @@ func Barcode(props BarcodeProps) *Node {
 			Style: props.Style, Fixed: props.Fixed, HideOnFirstPage: props.HideOnFirstPage,
 			Wrap: props.Wrap, Break: props.Break,
 			KeepWithNext: props.KeepWithNext, Role: props.Role, Alt: props.Alt, ID: props.ID,
+		},
+		Children: []any{},
+	}
+}
+
+// SVG makes vector artwork from inline SVG markup, kept as vectors in the PDF. It is a block, so it
+// may stand wherever a view may, but not inside text. The engine draws a closed profile (shapes,
+// paths, groups, use and symbol, clip paths, pad gradients, simple style sheets, and text set as
+// selectable text) and refuses the rest; docs/document-format.md lists it.
+func SVG(props SVGProps) *Node {
+	return &Node{
+		Type: NodeSVG,
+		Properties: Properties{
+			Src:   props.Src,
+			Style: props.Style, Fixed: props.Fixed, HideOnFirstPage: props.HideOnFirstPage,
+			Wrap: props.Wrap, Break: props.Break,
+			KeepWithNext: props.KeepWithNext, Role: props.Role, Alt: props.Alt, ID: props.ID,
+			Href: props.Href,
 		},
 		Children: []any{},
 	}
