@@ -60,11 +60,11 @@ names it and its place (`invalid_document`, see [errors](errors.md)). Nothing is
     strokes.
   - `use` and `symbol`. A `use` that would contain itself is refused. Copies count: an svg holds
     at most 2,000 elements and 32 levels once every `use` is expanded, and its path segments,
-    copies included, count against the document's 20,000. Each copy is also charged 1 for every
-    16 bytes of the attributes it copies (names and values, of every element in it), which are
-    read again for the copy; this work shares the bounds of style work below, and past them the
-    svg is refused with `SVG element budget exceeded` (or `SVG element budget exceeded for the
-    document`).
+    copies included, count against the document's 20,000. Each copy is also charged for what is
+    read again for it: 1 for every 16 bytes of the attributes it copies (names and values, of
+    every element in it), and ⌈n² / 4,096⌉ for each `style` attribute of `n` bytes among them,
+    whose parser takes time that grows with the square of its length. This work shares the
+    250,000 of one svg and the document's 1,000,000 with style work (below).
   - `clipPath`, in user space or object bounding box units. A clip path is built again for each
     element it clips, so the elements times one more than the elements of the largest clip path
     must stay within 32,000. Nothing in a clip path may have a `clip-path` of its own, from any
@@ -96,12 +96,14 @@ names it and its place (`invalid_document`, see [errors](errors.md)). Nothing is
     - Trying: every rule is tried on every element, copies included, for 1 each; a class or id
       rule costs 1 more for every 16 attributes and bytes of class list the element has.
 
-    Reading, setting and the copies of `use` stay within 250,000 for one svg, and trying within
-    1,000,000; past either the svg is refused with `SVG style budget exceeded`. The svg nodes of
-    a document share a budget of 1,000,000 for all of it, tries included; past it the svg is
-    refused with `SVG style budget exceeded for the document`. Since tries count there too, a
-    single svg whose rules are tried close to 1,000,000 times meets the document's budget before
-    its own.
+    Reading, setting and the copies of `use` share 250,000 for one svg, and trying stays within
+    1,000,000 for one svg. The svg nodes of a document share 1,000,000 for all of it, tries
+    included. The refusal names the charge that crosses a bound first: style work (reading,
+    setting or trying) is refused with `SVG style budget exceeded`, or `SVG style budget
+    exceeded for the document`, and the copies of `use` with `SVG element budget exceeded`, or
+    `SVG element budget exceeded for the document`. Since tries count in the document's budget
+    too, a single svg whose rules are tried close to 1,000,000 times meets the document's budget
+    before its own.
   - An svg that uses any element beyond shapes, paths, `g`, `defs`, `title` and `desc` (that is,
     `use`, `symbol`, `clipPath`, gradients, `stop`, `style`, `text` or `tspan`) may carry
     attributes in the SVG, XLink and XML namespaces only as `xlink:href`, `xml:space` and

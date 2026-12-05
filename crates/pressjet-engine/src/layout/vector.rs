@@ -630,8 +630,11 @@ struct Built {
     scan: usize,
     /// The bytes of their attributes, names and values.
     bytes: usize,
-    /// For each `use` among them, copies included, one for every [`VALUE_BYTES`] of the
-    /// attributes it copies, which usvg parses again for the copy.
+    /// The work of reading their `style` attributes ([`read_work`]).
+    styles: usize,
+    /// For each `use` among them, copies included, what usvg reads again for the copy: one for
+    /// every [`VALUE_BYTES`] of the attributes it copies, and the work of reading the `style`
+    /// attributes it copies.
     copies: usize,
 }
 
@@ -641,6 +644,7 @@ impl Built {
         self.sets = self.sets.saturating_add(below.sets);
         self.scan = self.scan.saturating_add(below.scan);
         self.bytes = self.bytes.saturating_add(below.bytes);
+        self.styles = self.styles.saturating_add(below.styles);
         self.copies = self.copies.saturating_add(below.copies);
     }
 }
@@ -697,6 +701,7 @@ impl<'e> Expansion<'e> {
                 .attributes()
                 .map(|attribute| attribute.name().len() + attribute.value().len())
                 .sum(),
+            styles: element.attribute("style").map_or(0, |style| read_work(style.len())),
             copies: 0,
         };
         let mut height = 0;
@@ -706,7 +711,8 @@ impl<'e> Expansion<'e> {
 
             built.add(below);
             if is_copy {
-                built.copies = built.copies.saturating_add(below.bytes / VALUE_BYTES);
+                let copied = (below.bytes / VALUE_BYTES).saturating_add(below.styles);
+                built.copies = built.copies.saturating_add(copied);
             }
             height = height.max(below_height);
             if built.elements > MAXIMUM_ELEMENTS {
@@ -936,10 +942,10 @@ impl Default for Allowance {
     }
 }
 
-/// The work of reading a style sheet of `length` bytes. The style sheet parser measures a text
-/// position from the start of the sheet at every term and at every declaration it cannot read,
-/// so reading takes time that grows with the square of the length: one for every 4,096 square
-/// bytes.
+/// The work of reading a style sheet or `style` attribute of `length` bytes. The parser measures
+/// a text position from the start of the text at every term and at every declaration it cannot
+/// read, so reading takes time that grows with the square of the length: one for every 4,096
+/// square bytes.
 fn read_work(length: usize) -> usize {
     length.saturating_mul(length).div_ceil(4_096)
 }
@@ -1623,6 +1629,68 @@ mod tests {
         // The line itself, without copies, costs nothing.
         let mut document = Allowance { segments: super::MAXIMUM_SEGMENTS, work: 0 };
         assert!(Vector::parse(&svg(0), &mut document).is_ok());
+    }
+
+    #[test]
+    fn use_copies_weigh_the_style_attributes_they_copy() {
+        // usvg reads a `style` attribute again for each copy, in time that grows with the square
+        // of its length: each copy of a 15,005-byte one is charged ⌈15,005² / 4,096⌉ = 54,969,
+        // besides its 15,019 bytes of attributes (938), so four copies fit, 260 are refused at
+        // once, a 100 KB one is refused at its first copy, and the original costs nothing.
+        let svg = |length: usize, copies: usize| {
+            format!(
+                "<svg xmlns='http://www.w3.org/2000/svg'><defs><g id='g' style='stroke:red;stroke-dasharray:{}'><line x2='9' y2='9'/></g></defs>{}</svg>",
+                vec!["1"; length / 2].join(" "),
+                "<use href='#g'/>".repeat(copies)
+            )
+        };
+        for (length, copies) in [(14_978, 260), (100_000, 1)] {
+            let started = std::time::Instant::now();
+            assert_eq!(refusal(&svg(length, copies)), super::BUDGET, "{length} × {copies}");
+            assert!(started.elapsed() < std::time::Duration::from_millis(500));
+        }
+        let mut document = Allowance::default();
+        assert!(Vector::parse(&svg(14_978, 0), &mut document).is_ok());
+        assert_eq!(document.work, 1_000_000);
+        let mut document = Allowance::default();
+        assert!(Vector::parse(&svg(14_978, 4), &mut document).is_ok());
+        assert_eq!(document.work, 1_000_000 - 4 * (54_969 + 938));
+        assert_eq!(refusal(&svg(14_978, 5)), super::BUDGET);
+    }
+
+    /// An icon sprite: 20 symbols of a 55-point path, used 100 times, three times in a document.
+    #[test]
+    fn a_sprite_of_symbols_renders() {
+        let path = |seed: usize| {
+            let points: String = (0..55)
+                .map(|point| {
+                    format!("L{} {}", (seed * 7 + point * 13) % 24, (seed + point * 5) % 24)
+                })
+                .collect();
+            format!("<path style='fill:#333;stroke:none' d='M12 2{points}Z'/>")
+        };
+        let symbols: String = (0..20)
+            .map(|symbol| {
+                format!("<symbol id='i{symbol}' viewBox='0 0 24 24'>{}</symbol>", path(symbol))
+            })
+            .collect();
+        let uses: String = (0..100)
+            .map(|copy| {
+                format!(
+                    "<use href='#i{}' x='{}' y='{}' width='8' height='8'/>",
+                    copy % 20,
+                    copy % 10 * 10,
+                    copy / 10 * 5
+                )
+            })
+            .collect();
+        let svg = format!(
+            "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 50'><defs>{symbols}</defs>{uses}</svg>"
+        );
+        let mut document = Allowance::default();
+        for _ in 0..3 {
+            assert!(Vector::parse(&svg, &mut document).is_ok());
+        }
     }
 
     #[test]
