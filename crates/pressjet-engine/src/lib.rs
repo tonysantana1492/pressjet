@@ -75,6 +75,7 @@ pub use redact::{
     redact_flattened_with,
 };
 pub use sign::{ApprovalChain, Identity, Signer, requested_level, sign_pdf, stamp_signing_time};
+pub use signing_flow::MAX_CLOUD_PDF_BYTES;
 pub use stamp::StampError;
 pub use template::{expand_template, template_text_fields, validate_template};
 

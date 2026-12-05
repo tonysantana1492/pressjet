@@ -18,7 +18,10 @@ use crate::envelope::{
 use crate::error::Error;
 use crate::limits::Limits;
 use crate::sign::{Signer, read_signature_details, sign_document, sign_evidence};
-use crate::stamp::{MAX_STAMP_IMAGES, StampContent, StampMark, StampRequest};
+use crate::stamp::{MAX_STAMP_IMAGES, MAX_STAMP_PDF_BYTES, StampContent, StampMark, StampRequest};
+
+/// The maximum PDF size for an individual document in a Cloud agreement.
+pub const MAX_CLOUD_PDF_BYTES: usize = 24 * 1024 * 1024;
 
 fn bundle(metadata: &[u8], pdf: &[u8]) -> Vec<u8> {
     let size = u32::try_from(metadata.len()).expect("bounded signing metadata");
@@ -52,12 +55,12 @@ pub(crate) fn prepare(body: &[u8], limits: &Limits) -> Result<Vec<u8>, Error> {
         let mut pdf =
             crate::images::decode_base64(Some(&request.pdf)).map_err(Error::from_reason)?;
         let mut flattened = false;
-        let sizes = match crate::stamp::source::page_sizes(&pdf, limits) {
+        let sizes = match crate::stamp::source::page_sizes(&pdf, limits, MAX_CLOUD_PDF_BYTES) {
             Err(crate::stamp::StampError::FormFields) => {
                 pdf = crate::form_flatten::flatten_saved_form(&pdf, limits)
                     .map_err(|error| Error::from_reason(error.to_string()))?;
                 flattened = true;
-                crate::stamp::source::page_sizes(&pdf, limits)
+                crate::stamp::source::page_sizes(&pdf, limits, MAX_CLOUD_PDF_BYTES)
             }
             ordinary => ordinary,
         }
@@ -254,7 +257,15 @@ pub(crate) fn seal(body: &[u8], signer: &Signer, limits: &Limits) -> Result<Vec<
             marks.push(mark(field, actor, false)?);
         }
     }
-    let pdf = certify(&pdf, &marks, &evidence["sealedAt"], Level::BB, signer, limits)?;
+    let pdf = certify(
+        &pdf,
+        &marks,
+        &evidence["sealedAt"],
+        Level::BB,
+        signer,
+        limits,
+        MAX_STAMP_PDF_BYTES,
+    )?;
     evidence["finalPdfSha256"] = json!(digest(&pdf));
     let signed = sign_evidence(evidence.to_string().as_bytes(), signer)?;
     Ok(bundle(&signed, &pdf))
@@ -301,6 +312,7 @@ fn certify(
     level: Level,
     signer: &Signer,
     limits: &Limits,
+    max_pdf_bytes: usize,
 ) -> Result<Vec<u8>, String> {
     let request_stamp = StampRequest { images: &[], marks, watermark: None };
     let stamped;
@@ -311,6 +323,7 @@ fn certify(
             pdf,
             &request_stamp,
             limits,
+            max_pdf_bytes,
             MAX_STAMP_IMAGES,
             limits.maximum_pixels,
         )
@@ -433,7 +446,7 @@ fn seal_cloud(
                 });
             }
         }
-        let signed = certify(&pdf, &marks, &sealed_at, level, signer, limits)?;
+        let signed = certify(&pdf, &marks, &sealed_at, level, signer, limits, MAX_CLOUD_PDF_BYTES)?;
         document["finalPdfSha256"] = json!(digest(&signed));
         append_pdf(&mut output, &signed)?;
     }
@@ -574,5 +587,5 @@ fn completion_certificate(
     let template = json!({"v": 1, "root": ["document", {"title": "Certificate of completion", "lang": "en"}, page]});
     let layout = crate::expand_template(&template, &json!({}))?;
     let pdf = crate::layout::generate(Some(&layout), None, limits)?;
-    certify(&pdf, &[], &evidence["sealedAt"], Level::BB, signer, limits)
+    certify(&pdf, &[], &evidence["sealedAt"], Level::BB, signer, limits, MAX_CLOUD_PDF_BYTES)
 }

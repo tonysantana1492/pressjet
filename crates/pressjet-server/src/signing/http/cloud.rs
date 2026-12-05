@@ -7,9 +7,10 @@ use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::Response;
 use base64::{Engine, engine::general_purpose::STANDARD};
 use deadpool_postgres::GenericClient;
+use pressjet_engine::MAX_CLOUD_PDF_BYTES;
 use pressjet_engine::Operation;
 use pressjet_engine::envelope::cloud_fields::{CloudField, FieldMark};
-use pressjet_engine::envelope::{MAX_PREPARED_PDF_BYTES, MAX_SIGNING_MARKS, check_recipients};
+use pressjet_engine::envelope::{MAX_SIGNING_MARKS, check_recipients};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -22,7 +23,7 @@ use super::{
 const MAX_DOCUMENTS: usize = 16;
 pub(super) const MAX_RECIPIENTS: usize = 128;
 const MAX_PACKET_BYTES: usize = 32 * 1024 * 1024;
-const MAX_UPLOAD_BODY: usize = MAX_PREPARED_PDF_BYTES.div_ceil(3) * 4 + 512 * 1024;
+const MAX_UPLOAD_BODY: usize = MAX_CLOUD_PDF_BYTES.div_ceil(3) * 4 + 512 * 1024;
 pub(super) const APPROVAL_CONSENT: &str =
     "I have reviewed these documents and approve this agreement proceeding to the next stage.";
 pub(super) const APPROVAL_CONSENT_VERSION: &str = "pressjet-approval-en-v1";
@@ -101,7 +102,7 @@ async fn prepare_upload(
         })?;
     let (metadata, pdf) = unbundle(output).ok_or_else(Failure::internal)?;
     let metadata: Value = serde_json::from_slice(&metadata).map_err(|_| Failure::internal())?;
-    if !pdf.starts_with(b"%PDF-") || pdf.len() > MAX_PREPARED_PDF_BYTES {
+    if !pdf.starts_with(b"%PDF-") || pdf.len() > MAX_CLOUD_PDF_BYTES {
         return Err(Failure::invalid("invalid_signing_pdf", Value::Null));
     }
     let id = new_id()?;
@@ -547,7 +548,7 @@ pub(super) async fn open_in_transaction(
             .collect();
         let stages: HashSet<_> = input.recipients.iter().map(|person| person.stage).collect();
         if input.documents.len() != 1
-            || total_bytes > MAX_PREPARED_PDF_BYTES
+            || total_bytes > MAX_CLOUD_PDF_BYTES
             || certificates.len() != input.recipients.len()
             || stages.len() != input.recipients.len()
             || all_fields.len() != input.recipients.len()

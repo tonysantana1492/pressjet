@@ -13,7 +13,7 @@ use std::fmt;
 use crate::envelope::valid_signing_name;
 use crate::limits::Limits;
 
-pub(crate) const MAX_STAMP_PDF_BYTES: usize = 24 * 1024 * 1024;
+pub(crate) const MAX_STAMP_PDF_BYTES: usize = 16 * 1024 * 1024;
 pub(crate) const MAX_STAMP_IMAGES: usize = 32;
 const MAX_STAMP_IMAGE_BYTES: usize = 128 * 1024;
 pub(crate) const MAX_STAMP_IMAGE_PIXELS: u64 = 1_000_000;
@@ -91,10 +91,11 @@ pub(crate) fn stamp_with(
     pdf: &[u8],
     request: &StampRequest<'_>,
     limits: &Limits,
+    max_pdf_bytes: usize,
     max_images: usize,
     image_pixels: u64,
 ) -> Result<Vec<u8>, StampError> {
-    let source = source::load(pdf, limits)?;
+    let source = source::load(pdf, limits, max_pdf_bytes)?;
     if request.marks.is_empty() && request.watermark.is_none() {
         return Err(StampError::InvalidRequest);
     }

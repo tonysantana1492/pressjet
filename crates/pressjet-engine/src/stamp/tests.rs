@@ -10,7 +10,7 @@ const LIMITS: Limits = Limits {
 };
 
 fn stamp(pdf: &[u8], request: &StampRequest<'_>, limits: &Limits) -> Result<Vec<u8>, StampError> {
-    stamp_with(pdf, request, limits, MAX_STAMP_IMAGES, limits.maximum_pixels)
+    stamp_with(pdf, request, limits, MAX_STAMP_PDF_BYTES, MAX_STAMP_IMAGES, limits.maximum_pixels)
 }
 
 pub(crate) fn build(

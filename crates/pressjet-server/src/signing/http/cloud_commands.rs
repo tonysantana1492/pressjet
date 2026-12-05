@@ -5,8 +5,8 @@ use std::time::Duration;
 use axum::Json;
 use axum::extract::{Path, Request, State};
 use axum::http::{HeaderMap, StatusCode, header};
+use pressjet_engine::MAX_CLOUD_PDF_BYTES;
 use pressjet_engine::Operation;
-use pressjet_engine::envelope::MAX_PREPARED_PDF_BYTES;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -405,10 +405,10 @@ async fn render(
     if !pdf.starts_with(b"%PDF-") {
         return Err(Failure::invalid("layout_invalid", info["diagnostics"].clone()));
     }
-    if pdf.len() > MAX_PREPARED_PDF_BYTES {
+    if pdf.len() > MAX_CLOUD_PDF_BYTES {
         return Err(Failure::invalid(
             "prepared_pdf_too_large",
-            json!({"maxBytes": MAX_PREPARED_PDF_BYTES}),
+            json!({"maxBytes": MAX_CLOUD_PDF_BYTES}),
         ));
     }
     if request.workspace_document {

@@ -163,7 +163,7 @@ fn slot_of(role: &str) -> Option<(usize, String)> {
 }
 
 fn pages(pdf: &[u8], limits: &Limits) -> Result<Vec<PageSize>, EnvelopeError> {
-    Ok(page_sizes(pdf, limits)
+    Ok(page_sizes(pdf, limits, MAX_PREPARED_PDF_BYTES)
         .map_err(EnvelopeError::Document)?
         .into_iter()
         .map(|(width, height)| PageSize { width, height })
