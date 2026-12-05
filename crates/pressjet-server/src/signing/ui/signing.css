@@ -256,6 +256,21 @@ dialog.sheet::backdrop { background: rgba(21, 39, 34, .38); backdrop-filter: blu
 .field-editor canvas { display: block; max-width: 100%; max-height: 55svh; margin-inline: auto; cursor: crosshair; touch-action: none; }
 .field-editor li { margin-block: .4rem; }
 .field-editor li button { margin-inline-start: .6rem; }
+.field-thumbnails { display: flex; gap: .5rem; overflow-x: auto; padding: .25rem; }
+.field-thumbnails button { flex: 0 0 5.25rem; display: grid; gap: .3rem; place-items: center; padding: .3rem; }
+.field-thumbnails button[aria-current="page"] { outline: 2px solid var(--accent-ink); }
+.field-thumbnails img { width: 100%; height: 5rem; object-fit: contain; }
+.field-thumbnails span, .field-guide-status { font-size: .85rem; color: var(--muted); }
+.field-editor[data-review] canvas { cursor: default; touch-action: auto; }
+.field-guide .actions label { min-width: 0; flex: 1 1 15rem; }
+.field-guide .actions select { width: 100%; }
+.field-guide-status:empty { display: none; }
+.guided-pages { gap: .4rem; }
+.guided-pages button, .guided-pages .button, .guided-pages span { font-size: .85rem; }
+.guided-pages span { color: var(--muted); }
+.guided-page { position: relative; margin: 0; overflow: hidden; border-radius: .6rem; background: white; }
+.guided-page img { display: block; width: 100%; height: auto; }
+.guided-page span { position: absolute; pointer-events: none; outline: 2px solid #075747; background: #a9e2d155; }
 .decision-fields { display: grid; gap: .8rem; }
 .decision-fields fieldset { margin: 0; padding: .7rem .9rem; border: 1px solid var(--paper-deep); border-radius: .45rem; min-width: 0; }
 .decision-fields label { display: block; margin-block: .45rem; }

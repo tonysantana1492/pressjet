@@ -149,6 +149,7 @@
 <button class="secondary" type="button" id="edit">Back</button>
 <button class="secondary" type="button" id="original">Download preview</button>
 <button class="secondary" type="button" id="edit-fields">Edit document fields</button>
+<button class="secondary" type="button" id="review-fields">Review fields by recipient</button>
 <button type="submit" class="primary push" id="send">Send for signature</button>
 </div>
 </form>
@@ -222,7 +223,14 @@
 <dialog class="sheet field-editor" id="field-editor" aria-labelledby="field-editor-title">
 <div class="sheet-head"><h2 id="field-editor-title">Document fields</h2><button type="button" id="close-field-editor" class="secondary">Close</button></div>
 <div class="actions">
+<label id="field-document-label" hidden>Document <select id="field-document"></select></label>
+<label>Show fields for <select id="field-filter"></select></label>
 <label>Page <select id="field-page"></select></label>
+<button type="button" id="next-review-field" class="secondary">Next field</button>
+</div>
+<div id="field-thumbnails" class="field-thumbnails" role="group" aria-label="Page thumbnails"></div>
+<p class="field-guide-status" id="field-guide-status" role="status"></p>
+<div class="actions" id="field-types">
 <label>Signer <select id="field-signer"></select></label>
 <label>Type <select id="field-type">
 <option value="signature">Signature</option>
@@ -243,9 +251,9 @@
 <label class="check" id="field-required-option"><input id="field-required" type="checkbox" checked> Required</label>
 <label id="field-options-label" hidden>Choices, one per line <textarea id="field-options" rows="3"></textarea></label>
 </div>
-<p>Click the page to add a field. Drag existing fields to move them.</p>
-<canvas id="field-preview" aria-label="Field positions on the PDF"></canvas>
-<div class="actions">
+<p id="field-edit-hint">Click the page to add a field. Drag existing fields to move them.</p>
+<canvas id="field-preview" role="img" aria-label="Field positions on the PDF"></canvas>
+<div class="actions" id="field-coordinates">
 <label>Left (pt) <input id="field-left" type="number" min="0" step="1" value="30"></label>
 <label>Top (pt) <input id="field-top" type="number" min="0" step="1" value="30"></label>
 <label>Width (pt) <input id="field-width" type="number" min="44" step="1" value="185"></label>
@@ -254,7 +262,7 @@
 </div>
 <ol id="field-list"></ol>
 <p class="notice-bar" role="status" id="field-feedback"></p>
-<div class="actions">
+<div class="actions" id="field-edit-actions">
 <button type="button" id="field-undo" class="secondary">Undo</button>
 <button type="button" id="field-redo" class="secondary">Redo</button>
 <button type="button" id="save-fields" class="primary push">Save fields</button>

@@ -203,6 +203,11 @@ paths:
       - {name: page, in: path, required: true, schema: {type: integer, minimum: 1}}
     get:
       summary: Rasterize one source page for the field editor
+      parameters:
+        - name: thumbnail
+          in: query
+          description: Limit the preview to about 160 pixels on its longest side.
+          schema: {type: boolean, default: false}
       responses:
         "200": {description: PNG image}
   /drafts:
@@ -1737,8 +1742,19 @@ paths:
       security:
         - invitation: []
       summary: Read an authorized original or final PDF at a position
+      parameters:
+        - name: page
+          in: query
+          description: With the original artifact, request a one-based page as a PNG.
+          schema: {type: integer, minimum: 1}
       responses:
-        "200": {description: PDF bytes}
+        "200":
+          description: PDF bytes, or a PNG for an original page preview
+          content:
+            application/pdf:
+              schema: {type: string, format: binary}
+            image/png:
+              schema: {type: string, format: binary}
 webhooks:
   envelopeEvent:
     post:

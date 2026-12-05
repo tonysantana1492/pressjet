@@ -162,10 +162,10 @@ async function showPdf(path) {
   const bytes = await (await request(path)).blob();
   previewPdf(bytes);
 }
-function previewPdf(bytes) {
+function previewPdf(bytes, page = 1) {
   clearPreview();
   previewUrl = URL.createObjectURL(bytes);
-  element("pdf").src = previewUrl;
+  element("pdf").src = page === 1 ? previewUrl : `${previewUrl}#page=${page}`;
 }
 function documentDownloads(documents, base, canDownloadProof = true) {
   const group = element("document-downloads");
@@ -286,10 +286,13 @@ const signatureField = (mark = "signature") => mark === "signature" || mark === 
 const automaticField = (mark) => mark === "signerName" || mark === "signedDate";
 const choiceField = (mark) => mark === "dropdown" || mark === "radio";
 const fieldLabel = (field) => field.label || fieldNames[field.mark ?? "signature"];
+const fieldOrder = (a, b) => a.page - b.page || a.y - b.y || a.x - b.x;
 
 function fieldEditor() {
   const dialog = element("field-editor");
   const page = element("field-page");
+  const documentPicker = element("field-document");
+  const filter = element("field-filter");
   const canvas = element("field-preview");
   const surface = canvas.getContext("2d");
   const type = element("field-type");
@@ -311,11 +314,24 @@ function fieldEditor() {
   let movement;
   let lastSave;
   let editing;
+  let documents;
+  let witness;
+  let reviewing;
+  let highlighted;
+  let pageFetch;
+  let thumbnailFetch;
+  const thumbnails = new Map();
+  const documentIndex = () => Number(documentPicker.value);
+  const assignee = (role) => roleLabel(role, role === witness ? "witness" : undefined);
+  const shown = (item) => !filter.value || item.role === filter.value;
+  const ordered = () => documents.flatMap(({source: pdf}, index) =>
+    (index === documentIndex() ? fields : pdf.fields).filter(shown).sort(fieldOrder)
+      .map((field) => ({index, field})));
   const number = () => Number(page.value);
   const size = () => source.pages[number() - 1];
   const clamp = (value, max) => Math.min(Math.max(value, 0), max);
   const configureType = () => {
-    element("field-settings").hidden = signatureField(type.value);
+    element("field-settings").hidden = reviewing || signatureField(type.value);
     element("field-required-option").hidden = automaticField(type.value);
     element("field-options-label").hidden = !choiceField(type.value);
   };
@@ -346,24 +362,31 @@ function fieldEditor() {
     const xf = canvas.width / width, yf = canvas.height / height;
     surface.lineWidth = 2;
     surface.font = "15px system-ui";
-    for (const field of items.filter((field) => field.page === number())) {
+    for (const field of items.filter((field) => field.page === number() && shown(field))) {
       const x = field.x * xf, y = field.y * yf;
       const width = field.width * xf, height = field.height * yf;
-      surface.fillStyle = "#ffddabbb";
-      surface.strokeStyle = "#98480d";
+      surface.fillStyle = field === highlighted ? "#a9e2d1dd" : "#ffddabbb";
+      surface.strokeStyle = field === highlighted ? "#075747" : "#98480d";
       surface.fillRect(x, y, width, height);
       surface.strokeRect(x, y, width, height);
       surface.fillStyle = "#592b08";
-      surface.fillText(`${roleLabel(field.role)} · ${fieldLabel(field)}`, x + 6, y + Math.min(height - 3, 18), width - 12);
+      surface.fillText(`${assignee(field.role)} · ${fieldLabel(field)}`, x + 6, y + Math.min(height - 3, 18), width - 12);
     }
   };
   const refresh = () => {
     paint();
     element("field-undo").disabled = !backup.length;
     element("field-redo").disabled = !redo.length;
-    element("field-list").replaceChildren(...fields.filter((field) => field.page === number()).map((field) => {
+    const matching = fields.filter((field) => field.page === number() && shown(field));
+    const count = ordered().length;
+    element("next-review-field").disabled = !count;
+    element("field-guide-status").textContent = highlighted
+      ? `${assignee(highlighted.role)} · ${fieldLabel(highlighted)} · Page ${highlighted.page}`
+      : `${matching.length} ${matching.length === 1 ? "field" : "fields"} on page ${number()} · ${count} in ${reviewing ? "this review" : "this document"}`;
+    element("field-list").replaceChildren(...matching.map((field) => {
       const entry = document.createElement("li");
-      entry.textContent = `${roleLabel(field.role)} · ${fieldLabel(field)}`;
+      entry.textContent = `${assignee(field.role)} · ${fieldLabel(field)}${field.required === false ? " · Optional" : ""}`;
+      if (reviewing) return entry;
       const editButton = document.createElement("button");
       editButton.type = "button";
       editButton.className = "secondary";
@@ -387,18 +410,117 @@ function fieldEditor() {
     backup.push(fields);
     redo = [];
     fields = next;
+    highlighted = undefined;
     refresh();
+  };
+  const showThumbnails = async () => {
+    thumbnailFetch?.abort();
+    const controller = new AbortController();
+    thumbnailFetch = controller;
+    const id = source.revisionId;
+    const total = source.pages.length;
+    const first = Math.max(1, Math.min(number() - 2, total - 4));
+    const group = element("field-thumbnails");
+    const entries = Array.from({length: Math.min(5, total)}, (_, index) => {
+      const target = first + index;
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "secondary";
+      button.setAttribute("aria-label", `Preview page ${target}`);
+      if (target === number()) button.setAttribute("aria-current", "page");
+      const img = document.createElement("img");
+      img.alt = "";
+      img.hidden = true;
+      const caption = document.createElement("span");
+      caption.textContent = `Page ${target}`;
+      button.append(img, caption);
+      button.addEventListener("click", () => {
+        highlighted = undefined;
+        page.value = target;
+        navigate();
+        page.focus();
+      });
+      return {target, button, img};
+    });
+    group.replaceChildren(...entries.map(({button}) => button));
+    for (const {target, img} of entries) {
+      if (controller.signal.aborted) break;
+      const key = `${id}:${target}`;
+      try {
+        let url = thumbnails.get(key);
+        if (url) thumbnails.delete(key);
+        else {
+          const response = await request(`/cloud/v1/documents/${id}/pages/${target}?thumbnail=true`,
+            {signal: controller.signal});
+          const blob = await response.blob();
+          if (controller.signal.aborted) break;
+          url = URL.createObjectURL(blob);
+        }
+        thumbnails.set(key, url);
+        if (thumbnails.size > 20) {
+          const old = thumbnails.keys().next().value;
+          URL.revokeObjectURL(thumbnails.get(old));
+          thumbnails.delete(old);
+        }
+        img.src = url;
+        img.hidden = false;
+      } catch {
+        // Keep the numbered control available when its image cannot be loaded.
+      }
+    }
   };
   const loadPage = async () => {
     resetEdit();
+    movement = undefined;
+    pageFetch?.abort();
+    thumbnailFetch?.abort();
+    const controller = new AbortController();
+    pageFetch = controller;
+    const id = source.revisionId;
+    const current = number();
     image?.close();
     image = undefined;
-    const response = await request(`/cloud/v1/documents/${source.revisionId}/pages/${number()}`);
-    image = await createImageBitmap(await response.blob());
-    canvas.width = image.width;
-    canvas.height = image.height;
+    canvas.hidden = true;
+    element("field-thumbnails").replaceChildren();
     refresh();
+    feedback();
+    try {
+      const response = await request(`/cloud/v1/documents/${id}/pages/${current}`, {signal: controller.signal});
+      const bitmap = await createImageBitmap(await response.blob());
+      if (controller.signal.aborted) {
+        bitmap.close();
+        return;
+      }
+      image = bitmap;
+      canvas.width = image.width;
+      canvas.height = image.height;
+      canvas.hidden = false;
+      canvas.setAttribute("aria-label", `Field positions on page ${current}`);
+      refresh();
+      void showThumbnails();
+    } catch (error) {
+      if (!controller.signal.aborted) feedback(error);
+    }
   };
+  const navigate = () => void loadPage();
+  const chooseDocument = (index) => {
+    documentPicker.value = index;
+    source = documents[index].source;
+    if (reviewing) fields = source.fields;
+    page.replaceChildren(...source.pages.map((_, index) => new Option(String(index + 1), index + 1)));
+  };
+  element("next-review-field").addEventListener("click", () => {
+    const items = ordered();
+    if (!items.length) return;
+    const at = items.findIndex(({index, field}) => index === documentIndex() && field === highlighted);
+    const next = items[(at + 1) % items.length];
+    const samePage = next.index === documentIndex() && next.field.page === number();
+    if (next.index !== documentIndex()) chooseDocument(next.index);
+    highlighted = next.field;
+    page.value = next.field.page;
+    if (samePage && image) refresh();
+    else navigate();
+  });
   const move = (field, x, y) => ({
     ...field, x: clamp(x, Math.max(0, size().width - field.width)),
     y: clamp(y, Math.max(0, size().height - field.height)),
@@ -433,9 +555,9 @@ function fieldEditor() {
       (event.clientY - rect.top) / rect.height * size().height];
   };
   canvas.addEventListener("pointerdown", (event) => {
-    if (!image || event.button !== 0) return;
+    if (reviewing || !image || event.button !== 0) return;
     const [x, y] = pointer(event);
-    const field = fields.find((item) => item.page === number()
+    const field = fields.find((item) => item.page === number() && shown(item)
       && item.x <= x && x <= item.x + item.width && item.y <= y && y <= item.y + item.height);
     movement = {field, x, y};
     canvas.setPointerCapture(event.pointerId);
@@ -458,17 +580,32 @@ function fieldEditor() {
     }
   });
   canvas.addEventListener("pointercancel", () => { movement = undefined; refresh(); });
-  bind(page, "change", loadPage, feedback);
+  page.addEventListener("change", () => {
+    highlighted = undefined;
+    navigate();
+  });
+  documentPicker.addEventListener("change", () => {
+    highlighted = undefined;
+    chooseDocument(documentIndex());
+    navigate();
+  });
+  filter.addEventListener("change", () => {
+    highlighted = undefined;
+    if (filter.value && !reviewing) element("field-signer").value = filter.value;
+    refresh();
+  });
   element("field-undo").addEventListener("click", () => {
     if (!backup.length) return;
     redo.push(fields);
     fields = backup.pop();
+    highlighted = undefined;
     refresh();
   });
   element("field-redo").addEventListener("click", () => {
     if (!redo.length) return;
     backup.push(fields);
     fields = redo.pop();
+    highlighted = undefined;
     refresh();
   });
   addButton.addEventListener("click", () => place(Number(left.value), Number(top.value)));
@@ -478,7 +615,15 @@ function fieldEditor() {
     configureType();
   });
   element("close-field-editor").addEventListener("click", () => dialog.close());
-  dialog.addEventListener("close", () => { image?.close(); image = undefined; });
+  dialog.addEventListener("close", () => {
+    pageFetch?.abort();
+    thumbnailFetch?.abort();
+    for (const url of thumbnails.values()) URL.revokeObjectURL(url);
+    thumbnails.clear();
+    element("field-thumbnails").replaceChildren();
+    image?.close();
+    image = undefined;
+  });
   bind(element("save-fields"), "click", async () => {
     const body = JSON.stringify({fields});
     if (lastSave?.body !== body) lastSave = {body, intent: crypto.randomUUID()};
@@ -488,10 +633,21 @@ function fieldEditor() {
     save(revision);
     dialog.close();
   }, feedback);
-  return async (document, roles, onSave, witnessRole) => {
-    source = document;
+  return async (entries, roles, onSave, witnessRole) => {
+    documents = entries;
     save = onSave;
-    fields = document.fields;
+    witness = witnessRole;
+    reviewing = !onSave;
+    highlighted = undefined;
+    dialog.toggleAttribute("data-review", reviewing);
+    element("field-editor-title").textContent = reviewing ? "Review fields by recipient" : "Document fields";
+    for (const id of ["field-types", "field-edit-hint", "field-coordinates", "field-edit-actions"]) {
+      element(id).hidden = reviewing;
+    }
+    documentPicker.replaceChildren(...entries.map(({label}, index) => new Option(label, index)));
+    element("field-document-label").hidden = entries.length < 2;
+    chooseDocument(0);
+    fields = source.fields;
     backup = [];
     redo = [];
     lastSave = undefined;
@@ -502,11 +658,11 @@ function fieldEditor() {
     options.value = "";
     configureType();
     feedback();
-    page.replaceChildren(...source.pages.map((_, index) => new Option(String(index + 1), index + 1)));
-    element("field-signer").replaceChildren(...roles.map((role) =>
-      new Option(roleLabel(role, role === witnessRole ? "witness" : undefined), role)));
+    const roleOption = (role) => new Option(assignee(role), role);
+    filter.replaceChildren(new Option("All recipients", ""), ...roles.map(roleOption));
+    element("field-signer").replaceChildren(...roles.map(roleOption));
     dialog.showModal();
-    try { await loadPage(); } catch (error) { feedback(error); }
+    await loadPage();
   };
 }
 async function download(path, file) {
@@ -1394,7 +1550,7 @@ function sender() {
   bind(element("original"), "click", () => download(draft.revision.pdfUrl, "agreement.pdf"));
   const editDraftFields = (document, onSave) => {
     const role = draft.extraRoles.witness;
-    return editFields(document, [...draft.roles, role], onSave, role);
+    return editFields([{source: document, label: "PDF"}], [...draft.roles, role], onSave, role);
   };
   bind(element("edit-fields"), "click", () => editDraftFields(draft.revision, (revision) => {
     draft.revision = revision;
@@ -1426,6 +1582,19 @@ function sender() {
       bind(button, "click", action);
       return button;
     }));
+  });
+
+  bind(element("review-fields"), "click", async () => {
+    const files = [...element("attachments").files];
+    const current = draft;
+    const entries = [{source: draft.revision, label: "Main PDF"}];
+    for (const file of files) {
+      const upload = await attach(file);
+      if (draft !== current || ![...element("attachments").files].includes(file)) return;
+      entries.push({source: upload.document, label: file.name});
+    }
+    const witness = element("witness-email").value.trim() ? [draft.extraRoles.witness] : [];
+    await editFields(entries, [...draft.roles, ...witness], undefined, draft.extraRoles.witness);
   });
 
   const signingSchedule = () => {
@@ -1753,6 +1922,27 @@ async function recipient() {
   drawStyle.addEventListener("change", () => updatePreview());
   element("clear-signature").addEventListener("click", () => pad.clear());
   const reviewed = new Set();
+  const fieldChoice = element("review-field");
+  const fieldStatus = element("invitation-field-status");
+  const fillField = element("fill-review-field");
+  const formTargets = new Map();
+  let fieldCursor = "";
+  let pdfPosition;
+  let pdfRevision;
+  let pdfFetch;
+  let shownPage = 1;
+  let raster;
+  const clearRaster = () => {
+    if (raster) URL.revokeObjectURL(raster.url);
+    raster = undefined;
+    element("guided-page-image").removeAttribute("src");
+    element("guided-page").hidden = true;
+  };
+  addEventListener("pagehide", () => {
+    pdfFetch?.abort();
+    clearRaster();
+  });
+  const fieldKey = (position, field) => `${position}/${field.anchorId}`;
   const documentChoice = element("review-document");
   const currentPosition = () => Number(documentChoice.value) || 1;
   const originalPath = () => view.documents
@@ -1760,13 +1950,90 @@ async function recipient() {
   const approver = () => view.kind === "approver";
   const witness = () => view.kind === "witness";
   const readOnly = () => view.kind === "reader" || view.kind === "cc";
-  const openPdf = async () => {
+  const openPdf = async (page = 1) => {
     const position = currentPosition();
-    await showPdf(originalPath());
-    reviewed.add(position);
-    pdfReady = true;
-    fillReview();
+    const revision = view.pdfSha256;
+    const selected = view.documents?.find(doc => doc.position === position);
+    const geometry = selected?.pages[page - 1];
+    const pageStatus = element("document-page-status");
+    const native = element("native-document");
+    const full = element("open-original-pdf");
+    const current = () => !controller.signal.aborted && revision === view.pdfSha256 && position === currentPosition();
+    pdfFetch?.abort();
+    const controller = new AbortController();
+    pdfFetch = controller;
+    element("guided-pages").hidden = !selected;
+    if (selected) {
+      shownPage = page;
+      element("previous-document-page").disabled = page <= 1;
+      element("next-document-page").disabled = page >= selected.pages.length;
+      pageStatus.textContent = `Loading page ${page}…`;
+      native.hidden = true;
+      full.hidden = true;
+      if (raster?.position !== position || raster.page !== page || raster.revision !== revision) {
+        element("guided-page").hidden = true;
+      }
+    }
+    try {
+      if (!previewUrl || pdfPosition !== position || pdfRevision !== revision) {
+        const bytes = await (await request(originalPath(), {signal: controller.signal})).blob();
+        if (!current()) return;
+        clearPreview();
+        previewUrl = URL.createObjectURL(bytes);
+        pdfPosition = position;
+        pdfRevision = revision;
+      }
+
+      if (selected) {
+        full.href = previewUrl;
+        full.hidden = false;
+      }
+      if (geometry) {
+        try {
+          if (raster?.position !== position || raster.page !== page || raster.revision !== revision) {
+            const response = await request(`${originalPath()}?page=${page}`, {signal: controller.signal});
+            const blob = await response.blob();
+            if (!current()) return;
+            clearRaster();
+            raster = {position, revision, page, url: URL.createObjectURL(blob)};
+          }
+          const image = element("guided-page-image");
+          image.alt = `PDF ${position}, page ${page} of ${selected.pages.length}`;
+          image.src = raster.url;
+          const entry = fieldEntries().find(item => item.key === fieldCursor && item.position === position && item.field.page === page);
+          const box = element("guided-field-box");
+          box.hidden = !entry;
+          if (entry) {
+            const {x, y, width, height} = entry.field;
+            Object.assign(box.style, {
+              left: `${x / geometry.width * 100}%`, top: `${y / geometry.height * 100}%`,
+              width: `${width / geometry.width * 100}%`, height: `${height / geometry.height * 100}%`,
+            });
+          }
+          element("guided-page").hidden = false;
+          pageStatus.textContent = `Page ${page} of ${selected.pages.length}`;
+        } catch {
+          if (!current()) return;
+          pageStatus.textContent = `Page ${page} · Using the PDF viewer`;
+          native.hidden = false;
+        }
+      } else native.hidden = false;
+      if (!native.hidden) {
+        const target = page === 1 ? previewUrl : `${previewUrl}#page=${page}`;
+        if (element("pdf").getAttribute("src") !== target) element("pdf").src = target;
+      }
+      reviewed.add(position);
+      pdfReady = true;
+      fillReview();
+    } catch (error) {
+      if (current()) throw error;
+    }
   };
+  addEventListener("pageshow", (event) => {
+    if (event.persisted && document.body.dataset.view === "review") {
+      openPdf(shownPage).catch(failure);
+    }
+  });
   const screens = ["loading", "intro", "review", "sealing", "outcome", "verify"];
   const showView = (name) => {
     for (const screen of screens) element(screen).hidden = screen !== name;
@@ -1798,6 +2065,43 @@ async function recipient() {
   const own = (fields) => fields.filter((field) => field.role === view.role);
   const mine = () => own(view.documents?.flatMap((doc) => doc.fields) ?? view.fields);
   const currentFields = () => own(view.documents?.find((doc) => doc.position === currentPosition())?.fields ?? view.fields);
+  const fieldEntries = () => (view.documents ?? [{position: 1, fields: view.fields}])
+    .flatMap(({position, fields}) => own(fields).sort(fieldOrder)
+      .map((field) => ({position, field, key: fieldKey(position, field)})));
+  const fieldCaption = ({position, field}) => `${fieldLabel(field)} · ${view.documents?.length > 1 ? `PDF ${position} · ` : ""}Page ${field.page}`;
+  const pendingField = ({key, field}) => {
+    if (field.required === false || automaticField(field.mark)) return false;
+    return !formTargets.get(key)?.complete();
+  };
+  const updateFieldGuide = () => {
+    const entries = fieldEntries();
+    element("field-guide").hidden = readOnly() || approver() || !entries.length;
+    const options = entries.map(entry => ({
+      value: entry.key,
+      label: `${fieldCaption(entry)}${entry.field.required === false ? " · Optional" : ""}`,
+    }));
+    if (options.length + 1 !== fieldChoice.options.length || options.some(({value, label}, index) =>
+      fieldChoice.options[index + 1]?.value !== value || fieldChoice.options[index + 1]?.text !== label)) {
+      const placeholder = new Option("Choose a field", "");
+      placeholder.disabled = true;
+      fieldChoice.replaceChildren(placeholder, ...options.map(({value, label}) => new Option(label, value)));
+    }
+    fieldChoice.value = fieldCursor;
+    const entry = entries.find(item => item.key === fieldCursor);
+    fillField.hidden = !entry || automaticField(entry.field.mark);
+    const count = entries.filter(pendingField).length;
+    element("invitation-next-field").disabled = !count;
+    fieldStatus.textContent = entry
+      ? `${fieldCaption(entry)} · ${count} required ${count === 1 ? "field" : "fields"} pending`
+      : `${count} required ${count === 1 ? "field" : "fields"} pending`;
+  };
+  const goToInvitationField = async (entry) => {
+    if (!entry) return;
+    fieldCursor = entry.key;
+    if (view.documents) documentChoice.value = entry.position;
+    updateFieldGuide();
+    await openPdf(entry.field.page);
+  };
   const groups = () => Object.keys(fieldNames).map((mark) => ({
     mark,
     pages: [...new Set(currentFields().filter((field) => (field.mark ?? "signature") === mark).map((field) => field.page))]
@@ -1870,12 +2174,18 @@ async function recipient() {
       getValue = () => mark === "checkbox" ? input.checked : input.value.trim();
     }
     values.push(() => ({document: position, anchorId: field.anchorId, value: getValue()}));
+    const inputs = [...control.querySelectorAll("input, select")];
+    formTargets.set(fieldKey(position, field), {
+      focus: () => (inputs.find(input => input.checked) ?? inputs[0]).focus(),
+      complete: () => Boolean(getValue()) && inputs.every(input => input.validity.valid),
+    });
     return control;
   };
   const fillDataFields = () => {
     if (formRevision === view.revisionId) return;
     formRevision = view.revisionId;
     values.length = 0;
+    formTargets.clear();
     const groups = (view.documents ?? []).flatMap(doc => {
       const fields = own(doc.fields).filter(field => !signatureField(field.mark));
       if (!fields.length) return [];
@@ -1999,6 +2309,7 @@ async function recipient() {
     element("consent-text").textContent = view.regulatedRecords
       ? view.consent + " Signature meaning: " + view.signatureMeaning + "." : view.consent;
     fillDataFields();
+    updateFieldGuide();
   };
   const updatePreview = () => {
     const name = element("name").value.trim();
@@ -2129,6 +2440,9 @@ async function recipient() {
     if (error.code === "access_challenge_required") {
       accessProof = undefined;
       reviewed.clear();
+      fieldCursor = "";
+      pdfFetch?.abort();
+      clearRaster();
       pdfReady = false;
       clearPreview();
       closeDialogs();
@@ -2452,7 +2766,42 @@ async function recipient() {
       } catch (error) { failure(error); }
     }
   });
-  bind(documentChoice, "change", openPdf, (error) => { if (error) failure(error); });
+  bind(documentChoice, "change", async () => {
+    fieldCursor = "";
+    updateFieldGuide();
+    await openPdf();
+  }, (error) => { if (error) failure(error); });
+  for (const [id, offset] of [["previous-document-page", -1], ["next-document-page", 1]]) {
+    element(id).addEventListener("click", async () => {
+      fieldCursor = "";
+      updateFieldGuide();
+      try { await openPdf(shownPage + offset); } catch (error) { failure(error); }
+    });
+  }
+  bind(fieldChoice, "change", () => goToInvitationField(fieldEntries().find(entry => entry.key === fieldChoice.value)),
+    (error) => { if (error) failure(error); });
+  element("invitation-next-field").addEventListener("click", async () => {
+    const entries = fieldEntries();
+    const index = entries.findIndex(entry => entry.key === fieldCursor);
+    const next = [...entries.slice(index + 1), ...entries.slice(0, index + 1)].find(pendingField);
+    try { await goToInvitationField(next); } catch (error) { failure(error); }
+  });
+  element("decision-fields").addEventListener("input", updateFieldGuide);
+  element("decision-fields").addEventListener("change", updateFieldGuide);
+  fillField.addEventListener("click", () => {
+    if (!pdfReady || element("open-sheet").disabled) {
+      fieldStatus.textContent = "Open every document before completing your fields.";
+      documentChoice.focus();
+      return;
+    }
+    const entry = fieldEntries().find(item => item.key === fieldCursor);
+    if (!entry) return;
+    updatePreview();
+    sheet.showModal();
+    const target = formTargets.get(entry.key);
+    if (target) target.focus();
+    else element(entry.field.mark === "initials" ? "initials" : "name").focus();
+  });
   element("open-sheet").addEventListener("click", () => {
     updatePreview();
     sheet.showModal();
