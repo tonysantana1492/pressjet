@@ -38,8 +38,31 @@ const INHERITED: [&str; 16] = [
 const TYPOGRAPHY: [&str; 4] =
     ["text-wrap", "hyphens", "font-feature-settings", "font-variant-numeric"];
 
-/// The properties a text clamp is read from; none is inherited.
+/// The properties a text clamp is read from; none is inherited. [`group`] names them in its
+/// match, which is what the compiler reads; a test keeps the two equal.
+#[cfg(test)]
 const CLAMP: [&str; 3] = ["line-clamp", "-webkit-line-clamp", "text-overflow"];
+
+/// Which of [`TYPOGRAPHY`] and the clamp properties (`CLAMP`, kept for the test) a property
+/// belongs to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Group {
+    Typography,
+    Clamp,
+    Other,
+}
+
+/// The group of a property, by one match rather than a search of both lists; a test keeps the
+/// match equal to the lists, which the skipped lookups of [`compute`] rely on.
+fn group(name: &str) -> Group {
+    match name {
+        "text-wrap" | "hyphens" | "font-feature-settings" | "font-variant-numeric" => {
+            Group::Typography
+        }
+        "line-clamp" | "-webkit-line-clamp" | "text-overflow" => Group::Clamp,
+        _ => Group::Other,
+    }
+}
 
 /// Properties the compiler reads; any other is reported once as ignored.
 const KNOWN: [&str; 88] = [
@@ -254,8 +277,7 @@ pub fn compute(
             let value = value.as_deref().unwrap_or("unset").trim();
             let keyword = match css::css_wide_keyword(value) {
                 Some("unset")
-                    if INHERITED.contains(&name.as_str())
-                        || TYPOGRAPHY.contains(&name.as_str()) =>
+                    if INHERITED.contains(&name.as_str()) || group(name) == Group::Typography =>
                 {
                     Some("inherit")
                 }
@@ -266,8 +288,8 @@ pub fn compute(
             if keyword == Some("inherit")
                 && let Some(value) = parent.and_then(|parent| parent.values.get(name))
             {
-                typography |= TYPOGRAPHY.contains(&name.as_str());
-                clamp_declared |= CLAMP.contains(&name.as_str());
+                typography |= group(name) == Group::Typography;
+                clamp_declared |= group(name) == Group::Clamp;
                 budget.charge(cost(name, value));
                 values.insert(name.clone(), value.clone());
                 continue;
@@ -311,11 +333,12 @@ pub fn compute(
             match name.as_str() {
                 "line-height" => line_height_source = index,
                 "letter-spacing" => letter_spacing_source = index,
-                "text-wrap" | "hyphens" | "font-feature-settings" | "font-variant-numeric" => {
-                    typography = true
-                }
-                "line-clamp" | "-webkit-line-clamp" | "text-overflow" => clamp_declared = true,
                 _ => {}
+            }
+            match group(name) {
+                Group::Typography => typography = true,
+                Group::Clamp => clamp_declared = true,
+                Group::Other => {}
             }
             budget.charge(cost(name, value));
             values.insert(name.clone(), value.to_owned());
@@ -2480,8 +2503,9 @@ impl<'a> Context<'a> {
             return Some((text, trailing_break));
         }
 
-        // A box that holds other boxes has no lines to clamp, and an empty one has no text: the
-        // clamp is reported with the other elements that did not take it (see `unclamped`).
+        // A box that holds other boxes has no lines to clamp: its clamp is reported with the
+        // other elements that did not take it (see `report_unclamped`). An empty box has no text
+        // to clamp either, and its clamp is not reported.
         if children.is_empty() && !clamp.is_empty() {
             self.clamped.insert(index);
         }
@@ -3666,8 +3690,32 @@ fn has_visible_text(value: &Value) -> bool {
 mod tests {
     use serde_json::{Map, Value};
 
-    use super::{Computed, list_items_before, list_items_before_quadratic, node};
+    use super::{
+        CLAMP, Computed, Group, HARMLESS, INHERITED, KNOWN, OVERFLOW, TYPOGRAPHY, group,
+        list_items_before, list_items_before_quadratic, node,
+    };
     use crate::dom::{MAXIMUM_ELEMENTS, parse};
+
+    /// The flags `compute` sets from `group` decide which lookups it skips, so the match must
+    /// name exactly the properties of the two lists, and every one of them must be read.
+    #[test]
+    fn the_property_groups_match_the_typography_and_clamp_lists() {
+        for name in TYPOGRAPHY.into_iter().chain(CLAMP) {
+            assert!(KNOWN.contains(&name), "{name} is not read");
+        }
+
+        for name in KNOWN.into_iter().chain(INHERITED).chain(HARMLESS).chain(OVERFLOW) {
+            let expected = if TYPOGRAPHY.contains(&name) {
+                Group::Typography
+            } else if CLAMP.contains(&name) {
+                Group::Clamp
+            } else {
+                Group::Other
+            };
+
+            assert_eq!(group(name), expected, "{name}");
+        }
+    }
 
     #[test]
     fn node_preserves_key_order() {

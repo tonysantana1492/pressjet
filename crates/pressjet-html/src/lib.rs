@@ -2890,4 +2890,52 @@ mod tests {
         assert_eq!(names, ["htmlParse", "css", "htmlBuild"]);
         assert!(phases.iter().all(|(_, ms)| ms.is_finite() && *ms >= 0.0), "{phases:?}");
     }
+
+    /// The elements that set no typography property skip its lookups: the values reach the
+    /// native styles as they did when every element looked them up, through an element that
+    /// declares nothing, `inherit`, `unset`, and a clamp property taken with `inherit`.
+    #[test]
+    fn typography_and_clamps_inherit_through_elements_that_set_none() {
+        let (body, codes) = compiled(
+            "<div style=\"hyphens:auto\"><div><p>Deep paragraph</p></div></div>\
+             <div style=\"text-wrap:balance;font-variant-numeric:tabular-nums\">\
+               <p style=\"text-wrap:inherit\">Inherited wrap</p>\
+               <p style=\"text-wrap:unset;font-variant-numeric:unset\">Unset wrap</p>\
+               <p style=\"hyphens:inherit\">Inherit with none</p>\
+             </div>\
+             <p style=\"hyphens:unset\">Unset alone</p>\
+             <div style=\"line-clamp:2;text-overflow:ellipsis\">\
+               <p style=\"line-clamp:inherit\">Clamp inherited</p>\
+               <p style=\"text-overflow:inherit;white-space:nowrap;overflow:hidden\">\
+                 Overflow inherited</p>\
+             </div>",
+        );
+        let style_of = |label: &str| text_with(&body, label)["properties"]["style"].clone();
+        let margins = json!({ "marginTop": 12.0, "marginBottom": 12.0 });
+        let hyphenated = all(&body, &|node| node["properties"]["style"]["hyphens"] == "auto");
+        let balanced = all(&body, &|node| node["properties"]["style"]["textWrap"] == "balance");
+
+        // Written once, on the element that sets them, and inherited by the native tree below.
+        assert_eq!(hyphenated.len(), 1, "{body}");
+        assert_eq!(hyphenated[0]["children"][0]["children"][0], "Deep paragraph");
+        assert_eq!(style_of("Deep paragraph"), json!({ "marginBottom": 12.0 }));
+        assert_eq!(balanced.len(), 1, "{body}");
+        assert_eq!(balanced[0]["properties"]["style"]["fontVariantNumeric"], "tabular-nums");
+        for label in ["Inherited wrap", "Unset wrap", "Inherit with none", "Unset alone"] {
+            assert_eq!(style_of(label), margins, "{label}");
+        }
+
+        let clamp = |lines: u16| {
+            json!({
+                "marginTop": 12.0, "marginBottom": 12.0, "maxLines": lines,
+                "textOverflow": "ellipsis",
+            })
+        };
+
+        assert_eq!(style_of("Clamp inherited"), clamp(2));
+        assert_eq!(style_of("Overflow inherited"), clamp(1));
+        // The box that holds the paragraphs takes no clamp of its own.
+        assert_eq!(ignored(&codes).len(), 1, "{codes:?}");
+        assert!(ignored(&codes)[0].contains("line-clamp: 2 has no effect here"), "{codes:?}");
+    }
 }
