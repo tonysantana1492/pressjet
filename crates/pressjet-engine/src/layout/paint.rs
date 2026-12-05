@@ -193,7 +193,8 @@ fn shadow_shapes<'a>(
 }
 
 /// The nodes of a page some of whose blurred shadows the painter leaves out, because their new
-/// masks would pass the document's mask budget, in the order [`paint_node`] paints them.
+/// masks would pass the document's mask budget even at their lowest resolution, in the order
+/// [`paint_node`] paints them.
 /// `budget` holds the masks of the pages before, as the painter's cache does.
 pub(super) fn shadows_left_out<'a>(
     node: &'a Node,
@@ -244,7 +245,8 @@ pub(super) fn shadows_left_out<'a>(
 /// Paints the node's shadows outside its box, the first on top, as CSS outer shadows: each is the
 /// rounded box moved, grown by its spread and blurred, and none is painted under the box itself.
 /// A blurred shadow is its color drawn through a mask image the document shares with every
-/// shadow of the same size; one whose new mask would pass the document's budget is left out.
+/// shadow of the same size; a new mask that would pass the document's budget is made coarser,
+/// and a shadow whose mask passes it even then is left out.
 /// Kept out of line: few nodes have shadows.
 #[cold]
 #[inline(never)]

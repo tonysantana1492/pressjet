@@ -221,10 +221,12 @@ the first on top: an x and a y offset, an optional blur from 0 to 64 and an opti
 points, and a color before or after them (black when omitted), as in
 `"0 4pt 12pt rgba(0, 0, 0, 0.25), 0 1pt 2pt #0000001a"`. A shadow follows the box's corner radii,
 grown by its spread, is never painted under the box, and is painted whole around each part of a
-box split across pages. Blurred shadows are mask images shared by every shadow of the same size;
-a document's masks share 4,000,000 pixels, and a blurred shadow whose new mask would pass them is
-left out, the document still rendering, and reported by `check` as `shadow_budget`. Use fewer
-distinct shadow sizes to stay within it. `none` is no shadow; `inset`, other units and other
+box split across pages. Blurred shadows are mask images shared by every shadow of the same size,
+with fewer pixels per point the wider the blur (2 at most, a quarter at least). A document's masks
+share 4,000,000 pixels: a new mask that would pass them is made at half or a quarter of its
+resolution, and a blurred shadow whose mask passes them even then is left out, the document still
+rendering, and reported by `check` as `shadow_budget`. Use fewer distinct shadow sizes to stay
+within it. `none` is no shadow; `inset`, other units and other
 images (`url()`, `conic-gradient()`, `repeating-*`) are refused. Neither is inherited, and a
 document that sets neither renders as before.
 [`spec/fixtures/paint.document.json`](../spec/fixtures/paint.document.json) shows a card with a
