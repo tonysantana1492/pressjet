@@ -403,6 +403,7 @@ jobs:
           python3 scripts/check-native-signing.py --binary ./pressjet --staged --email --custom-ui
           python3 scripts/check-pilot-scenarios.py --binary ./pressjet --check
           python3 scripts/check-cloud-signing.py --binary ./pressjet
+          python3 scripts/check-cloud-agreement-tools.py --binary ./pressjet
           python3 scripts/check-cloud-fields.py --binary ./pressjet
           python3 scripts/check-cloud-unicode.py --binary ./pressjet --cjk-font /usr/share/fonts/truetype/droid/DroidSansFallbackFull.ttf
           python3 scripts/check-cloud-webhooks.py --binary ./pressjet

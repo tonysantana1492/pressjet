@@ -54,7 +54,7 @@ struct TemplateVersion {
     version: i32,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Assignment {
     pub role: String,
@@ -195,11 +195,11 @@ async fn enqueue(
 }
 
 #[allow(clippy::too_many_arguments)]
-pub(super) async fn enqueue_workflow(
+pub(super) async fn enqueue_template(
     app: &App,
     sender: &Project,
     tx: &deadpool_postgres::Transaction<'_>,
-    workflow_run: &str,
+    intent: &str,
     body_sha: &str,
     template: (String, i32),
     variables: serde_json::Map<String, Value>,
@@ -214,17 +214,7 @@ pub(super) async fn enqueue_workflow(
         send_at: None,
     });
     let (generate, job) = normalize(app, sender, tx, submission).await?;
-    enqueue(
-        tx,
-        &id,
-        &sender.project,
-        &format!("workflow:{workflow_run}"),
-        body_sha,
-        &generate,
-        &job,
-        verification,
-    )
-    .await?;
+    enqueue(tx, &id, &sender.project, intent, body_sha, &generate, &job, verification).await?;
     Ok(id)
 }
 

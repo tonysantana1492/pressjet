@@ -17,7 +17,7 @@ use super::super::{
     App, Project, database, digest, invitation, mail, new_id, unbundle, worker_job,
 };
 use super::{
-    Actor, Failure, InvitationOrigin, Result, attachment, cloud_access, editing_actor,
+    Actor, Failure, InvitationOrigin, Result, actor, attachment, cloud_access, editing_actor,
     idempotency_key, project, read_body, read_body_limited, shared, token_sha, tracking_project,
 };
 
@@ -822,6 +822,8 @@ pub(super) struct Report {
     to: Option<String>,
     template: Option<String>,
     format: Option<String>,
+    scope: Option<String>,
+    workspace: Option<String>,
 }
 
 pub async fn report(
@@ -832,7 +834,31 @@ pub async fn report(
     use axum::response::IntoResponse;
     use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 
-    let sender = tracking_project(&app, &headers).await?;
+    let actor = actor(&app, &headers).await?;
+    let organization = match filter.scope.as_deref() {
+        None | Some("workspace") => None,
+        Some("organization") => {
+            if !actor.organization_admin() {
+                return Err(Failure::new(StatusCode::FORBIDDEN, "organization_admin_required"));
+            }
+            Some(super::super::billing::organization(&actor.workspace))
+        }
+        _ => return Err(Failure::bad("invalid_report_scope")),
+    };
+    if let Some(workspace) = filter.workspace.as_deref() {
+        let allowed =
+            if let Some(id) = organization {
+                app.db.get().await?.query_opt(
+                "SELECT 1 FROM signing_cloud_workspaces WHERE id = $1 AND organization_id = $2",
+                &[&workspace, &id],
+            ).await?.is_some()
+            } else {
+                workspace == actor.workspace.project
+            };
+        if !allowed {
+            return Err(Failure::missing());
+        }
+    }
     let date = |value: Option<String>| -> Result<Option<String>> {
         value
             .map(|value| {
@@ -844,6 +870,13 @@ pub async fn report(
     };
     let from = date(filter.from)?;
     let to = date(filter.to)?;
+    if let (Some(from), Some(to)) = (&from, &to) {
+        let start = OffsetDateTime::parse(from, &Rfc3339).map_err(|_| Failure::internal())?;
+        let end = OffsetDateTime::parse(to, &Rfc3339).map_err(|_| Failure::internal())?;
+        if start >= end {
+            return Err(Failure::bad("invalid_report_date_range"));
+        }
+    }
     let format = filter.format.as_deref().unwrap_or("json");
     if !matches!(format, "json" | "csv") {
         return Err(Failure::bad("invalid_report_format"));
@@ -856,14 +889,22 @@ pub async fn report(
                 count(*) FILTER (WHERE e.status = 'open' AND e.expires_at <= now()),
                 count(*) FILTER (WHERE e.status = 'finalizing'),
                 avg(extract(epoch FROM a.published_at - e.created_at))::double precision,
-                COALESCE(sum((SELECT count(*) FROM signing_envelope_documents WHERE envelope_id = e.id)), 0)::bigint
+                COALESCE(sum(d.documents), 0)::bigint,
+                COALESCE(sum(d.documents) FILTER (WHERE e.status = 'available'), 0)::bigint,
+                COALESCE(sum(p.pending) FILTER (WHERE e.status = 'open' AND e.expires_at > now()), 0)::bigint
          FROM signing_envelopes e JOIN signing_revisions r ON r.id = e.revision_id AND r.project = e.project
          LEFT JOIN signing_artifacts a ON a.envelope_id = e.id
-         WHERE e.project = $1 AND e.review_sha IS NOT NULL
+         JOIN signing_cloud_workspaces w ON w.id = e.project
+         CROSS JOIN LATERAL (SELECT count(*) AS documents FROM signing_envelope_documents WHERE envelope_id = e.id) d
+         CROSS JOIN LATERAL (SELECT count(*) AS pending FROM signing_participants
+             WHERE envelope_id = e.id AND participant_kind IN ('signer','witness') AND decision IS NULL) p
+         WHERE e.review_sha IS NOT NULL AND
+           (($5::text IS NULL AND e.project = $1) OR w.organization_id = $5)
+           AND ($6::text IS NULL OR e.project = $6)
            AND ($2::text IS NULL OR e.created_at >= $2::text::timestamptz)
            AND ($3::text IS NULL OR e.created_at < $3::text::timestamptz)
            AND ($4::text IS NULL OR r.template_id = $4)",
-        &[&sender.project, &from, &to, &filter.template],
+        &[&actor.workspace.project, &from, &to, &filter.template, &organization, &filter.workspace],
     ).await?;
     let names = [
         "sent",
@@ -876,13 +917,21 @@ pub async fn report(
         "meanCompletionSeconds",
         "documentsSent",
         "completionRate",
+        "documentsCompleted",
+        "pendingSignatures",
     ];
     let sent: i64 = row.get(0);
     let completed: i64 = row.get(1);
     let rate = (sent != 0).then(|| completed as f64 / sent as f64);
     let values: Vec<_> = (0..7)
         .map(|column| json!(row.get::<_, i64>(column)))
-        .chain([json!(row.get::<_, Option<f64>>(7)), json!(row.get::<_, i64>(8)), json!(rate)])
+        .chain([
+            json!(row.get::<_, Option<f64>>(7)),
+            json!(row.get::<_, i64>(8)),
+            json!(rate),
+            json!(row.get::<_, i64>(9)),
+            json!(row.get::<_, i64>(10)),
+        ])
         .collect();
     if format == "csv" {
         let fields: Vec<_> = values
@@ -899,7 +948,8 @@ pub async fn report(
             .into_response());
     }
     let metrics: serde_json::Map<_, _> = names.into_iter().map(str::to_owned).zip(values).collect();
-    Ok(Json(json!({"from": from, "to": to, "template": filter.template, "metrics": metrics}))
+    Ok(Json(json!({"from": from, "to": to, "template": filter.template,
+            "workspace": filter.workspace, "scope": filter.scope.as_deref().unwrap_or("workspace"), "metrics": metrics}))
         .into_response())
 }
 

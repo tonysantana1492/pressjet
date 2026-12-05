@@ -258,10 +258,80 @@ Pass the returned `after` cursor to read the next page. To retry a failed delive
 to a matching active destination, send
 `POST /cloud/v1/envelopes/{id}/webhook-deliveries/{event}/{target}/retry`.
 
-`GET /cloud/v1/reports/envelopes` summarizes a workspace's delivery and completion counts,
-mean completion time, number of documents sent and completion rate. Filters `from` and `to`
-bound the send cohort in RFC 3339, with the upper bound excluded. Use `template` to filter
-by the primary document's template. The same metrics are available with `format=csv`.
+## Public agreement forms
+
+Use a workspace integration key to publish a specific envelope template version with
+`POST /cloud/v1/forms`. The form defines which variables a visitor can supply. The email field
+must be required and assigned to a signer using `email_otp`. Set the other recipients when
+publishing. The server keeps fixed recipients and defaults private.
+
+```json
+{
+  "title": "Request a service agreement",
+  "templateId": "service-agreement",
+  "templateVersion": 1,
+  "fields": [
+    {"key": "email", "label": "Your work email", "kind": "email", "required": true},
+    {"key": "clausulas", "label": "Service details", "kind": "text", "required": true}
+  ],
+  "visitorRole": "cliente",
+  "emailField": "email",
+  "recipients": [{"role": "empresa", "email": "agreements@example.com"}],
+  "expiresInHours": 168,
+  "maxSubmissions": 100
+}
+```
+
+Share the returned `url`. The hosted form queues an agreement for each accepted submission and
+shows its progress. The normal signing sequence sends the invitation when the visitor's stage is
+active. Set up the existing signing mail transport and run the agreement and mail workers.
+`GET /cloud/v1/forms` lists the current workspace's forms. `DELETE /cloud/v1/forms/{id}` closes
+the form to new submissions. Earlier submissions continue through the normal signing workflow.
+
+The hosted page reads `GET /cloud/v1/public-forms/{id}` and posts `{"values": {...}}` to the same
+path with the panel origin and an `Idempotency-Key`. Reusing the same key and body returns the
+same receipt. Poll the returned `location` for `queued`, `running`, `available`, or `failed`
+according to the command's progress. Keep the receipt URL private. A visitor gets the signing
+link by email.
+
+## Embedded signing
+
+Set `embedOrigins` on the workspace's signing project grant to the exact HTTPS origins that can
+host its signing UI. Use HTTP with a loopback IP for local development. Your application's backend
+should authorize the current user for the recipient role before calling
+`POST /cloud/v1/envelopes/{id}/embed-sessions` with `{"role":"cliente","origin":"https://app.example.com"}`.
+The response includes a recipient URL, session ID and remaining lifetime of at most 600 seconds.
+Pass the URL to that recipient's browser and use it as the iframe's `src`. The fragment carries
+the session credential. Keep the URL out of logs and restrict it to the intended recipient.
+
+```javascript
+const signingFrame = document.querySelector("#agreement-signing");
+window.addEventListener("message", event => {
+  if (event.origin !== "https://sign.example.com" ||
+      event.source !== signingFrame.contentWindow ||
+      event.data?.type !== "pressjet.signing") return;
+  if (event.data.status === "signed" || event.data.status === "declined") refreshAgreement();
+});
+signingFrame.src = session.url;
+```
+
+Use an iframe with a descriptive title. The signing page sends `ready`, `signed` and `declined`
+messages. Use the authenticated envelope endpoint or webhook for your application's durable
+record, including when later signers are still pending. Email verification applies inside the
+iframe when the agreement requires it. Revoke an outstanding session with
+`DELETE /cloud/v1/embed-sessions/{id}`.
+
+## Exportable agreement reports
+
+Open **Reports** from the workspace and select a date range and, optionally, a primary document
+template. Export the displayed figures as CSV or JSON. Organization administrators can export
+an aggregate across workspaces or filter it to one workspace. Figures include agreements by
+status, documents sent and completed, pending signatures, completion rate and mean completion
+time in seconds. The report counts pending signers and witnesses, including later signing stages.
+
+Use `GET /cloud/v1/reports/envelopes` with RFC 3339 `from` and `to` timestamps to filter by send
+date. The upper bound is exclusive. Pass `template`, `scope=organization` and `workspace` as
+needed, and use `format=csv` to download the CSV response directly.
 
 ## Workspace members and permissions
 
@@ -533,8 +603,42 @@ base64 raw signature as `certificateSignature` on the normal invitation decision
 checks the signature on the exact prepared bytes before advancing the envelope. Each new
 signature adds a PDF revision, preserving the preceding signatures. The completion
 certificate and signed evidence identify the resulting PDF. Validate the individual
-signatures with the applicable issuing trust anchors. Certificate access through a remote
-CSC or eID Easy account requires a provider integration.
+signatures with the applicable issuing trust anchors.
+
+### Remote certificates through CSC
+
+Configure `PRESSJET_CLOUD_CSC_PROVIDERS_FILE` with an operator-owned JSON file. Each entry
+specifies the exact HTTPS `signHash` endpoint and the workspaces that can use it.
+
+```json
+{
+  "issuer": {
+    "signHashUrl": "https://issuer.example.com/csc/v2/signatures/signHash",
+    "workspaces": ["workspace-id"]
+  }
+}
+```
+
+The integrating application obtains the public certificate and completes the provider's
+credential authorization for the prepared digest. With the same invitation and any required
+email verification proof, send `provider`, `requestId`, `credentialId`, `accessToken` and `sad`
+to `POST /cloud/v1/invitation/certificate/csc`. Submit its response as `certificateSignature` on
+the invitation decision. The adapter uses synchronous RSA PKCS#1 v1.5 and SHA-256
+`signHash`. PressJet verifies the returned signature against the pinned certificate before
+finalizing the PDF. An already returned signature can be retrieved with the same authorization
+for that request. If the provider result is uncertain, obtain a fresh SAD before retrying.
+The access token and SAD are passed to the provider on demand and are excluded from saved
+requests. See the [CSC API specification](https://cloudsignatureconsortium.org/wp-content/uploads/2025/11/csc-api.pdf).
+
+### ID cards through eID Easy
+
+Set `PRESSJET_CLOUD_EIDEASY_WIDGET_URL` to the configured eID Easy URL for your client and
+RSA-compatible method, in the form `https://id.eideasy.com/signatures/integration/{client_id}/{method}`.
+A certificate signer can then select **Use an eID card** after reviewing the PDF and consenting.
+The widget reads the public certificate and signs the prepared digest using the signer's device.
+The recipient submits the decision to PressJet, which verifies the certificate pin and signature.
+Use your eID Easy account's domain and method settings and confirm the supported device in its
+sandbox before production. See the [embedded ID card documentation](https://docs.eideasy.com/embedded-id-card-signatures/).
 
 The `pressjet signatures prepare` and `complete` commands also support offline signing.
 The request file contains the prepared PDF. Keep it under the caller's control between

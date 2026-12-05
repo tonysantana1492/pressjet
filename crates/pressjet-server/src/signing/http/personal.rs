@@ -209,3 +209,99 @@ pub(super) async fn complete(
     Ok(json!({"sha256": digest(certificate), "signedPdfSha256": sha,
               "digest": row.get::<_, &str>(4), "algorithm": "rsa-pkcs1-sha256"}))
 }
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct CscSign {
+    provider: String,
+    request_id: String,
+    credential_id: String,
+    access_token: String,
+    sad: String,
+}
+
+pub(super) async fn csc_sign(
+    State(app): State<Arc<App>>,
+    Extension(InvitationOrigin(origin)): Extension<InvitationOrigin>,
+    request: Request,
+) -> Result<Json<Value>> {
+    use zeroize::Zeroizing;
+
+    let hash = token_sha(request.headers())?;
+    let access = cloud_access::access_proof(request.headers()).map(str::to_owned);
+    let (_, input): (_, CscSign) = super::read_body_limited(&app, request, 16 * 1024).await?;
+    if [&input.access_token, &input.sad, &input.credential_id].iter().any(|value| {
+        value.is_empty() || value.len() > 4096 || !value.bytes().all(|byte| byte.is_ascii_graphic())
+    }) {
+        return Err(Failure::bad("invalid_csc_request"));
+    }
+    let provider =
+        app.certificate_providers.csc.get(&input.provider).ok_or_else(Failure::missing)?;
+    let connection = app.db.get().await?;
+    let row = connection
+        .query_opt(
+            "SELECT e.project,p.id,p.recipient_auth,s.signing_digest,
+                CASE WHEN c.verified_at + interval '20 minutes' > clock_timestamp() THEN c.nonce END
+         FROM signing_personal_signatures s
+         JOIN signing_participants p ON p.id = s.participant_id
+         JOIN signing_envelopes e ON e.id = p.envelope_id
+         JOIN signing_participant_turns turn ON turn.id = p.id
+         LEFT JOIN signing_otp_challenges c ON c.participant_id = p.id
+         WHERE s.request_id = $1 AND p.token_sha = $2 AND ($3::text IS NULL OR e.signer_origin = $3)
+           AND p.decision IS NULL AND s.signed_pdf IS NULL AND turn.unblocked
+           AND e.status = 'open' AND e.expires_at > clock_timestamp()",
+            &[&input.request_id, &hash, &origin],
+        )
+        .await?
+        .ok_or_else(Failure::missing)?;
+    let workspace: &str = row.get(0);
+    if !provider.workspaces.iter().any(|allowed| allowed == workspace) {
+        return Err(Failure::missing());
+    }
+    if row.get::<_, &str>(2) == "email_otp"
+        && !cloud_access::proof_matches(&app, row.get(1), row.get(4), access.as_deref())
+    {
+        return Err(Failure::new(StatusCode::FORBIDDEN, "access_challenge_required"));
+    }
+    let sad = Zeroizing::new(input.sad);
+    let access_token = Zeroizing::new(input.access_token);
+    let authorization = digest(sad.as_bytes());
+    let credential = digest(input.credential_id.as_bytes());
+    let reserved = connection.execute(
+        "INSERT INTO signing_cloud_csc_requests (request_id,authorization_sha,provider,credential_sha)
+         VALUES ($1,$2,$3,$4) ON CONFLICT DO NOTHING",
+        &[&input.request_id,&authorization,&input.provider,&credential],
+    ).await?;
+    if reserved == 0 {
+        let existing = connection
+            .query_one(
+                "SELECT provider,credential_sha,signature FROM signing_cloud_csc_requests
+             WHERE request_id = $1 AND authorization_sha = $2",
+                &[&input.request_id, &authorization],
+            )
+            .await?;
+        if existing.get::<_, &str>(0) != input.provider || existing.get::<_, &str>(1) != credential
+        {
+            return Err(Failure::conflict("csc_authorization_already_used"));
+        }
+        let signature: Option<&str> = existing.get(2);
+        return signature
+            .map(|signature| Json(json!({"requestId":input.request_id,"signature":signature})))
+            .ok_or_else(|| Failure::conflict("csc_authorization_already_used"));
+    }
+    drop(connection);
+    let signing_digest: String = row.get(3);
+    let provider = provider.clone();
+    let request_id = input.request_id.clone();
+    let signature = tokio::task::spawn_blocking(move || {
+        provider.sign(access_token, sad, &input.credential_id, &signing_digest, &request_id)
+    })
+    .await
+    .map_err(|_| Failure::new(StatusCode::BAD_GATEWAY, "csc_result_unavailable"))?
+    .map_err(|code| Failure::new(StatusCode::BAD_GATEWAY, code))?;
+    app.db.get().await?.execute(
+        "UPDATE signing_cloud_csc_requests SET signature = $3 WHERE request_id = $1 AND authorization_sha = $2",
+        &[&input.request_id,&authorization,&signature],
+    ).await?;
+    Ok(Json(json!({"requestId":input.request_id,"signature":signature})))
+}

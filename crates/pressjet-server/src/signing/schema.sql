@@ -262,6 +262,30 @@ CREATE TABLE IF NOT EXISTS signing_cloud_templates (
     PRIMARY KEY (project, template_key, version)
 );
 
+CREATE TABLE IF NOT EXISTS signing_cloud_public_forms (
+    id text PRIMARY KEY,
+    project text NOT NULL,
+    definition jsonb NOT NULL,
+    verification_codes boolean NOT NULL,
+    created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    expires_at timestamptz NOT NULL,
+    revoked_at timestamptz,
+    submissions integer NOT NULL DEFAULT 0,
+    max_submissions integer NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS signing_cloud_public_forms_scope
+    ON signing_cloud_public_forms (project, created_at DESC, id);
+
+CREATE TABLE IF NOT EXISTS signing_cloud_form_submissions (
+    id text PRIMARY KEY,
+    form_id text NOT NULL REFERENCES signing_cloud_public_forms (id),
+    intent text NOT NULL,
+    body_sha text NOT NULL,
+    operation_id text NOT NULL REFERENCES signing_cloud_operations (id),
+    UNIQUE (form_id,intent)
+);
+
 CREATE TABLE IF NOT EXISTS signing_cloud_batches (
     id text PRIMARY KEY,
     project text NOT NULL,
@@ -501,6 +525,17 @@ CREATE TABLE IF NOT EXISTS signing_cloud_checkout (
     PRIMARY KEY (organization_id, live)
 );
 
+CREATE TABLE IF NOT EXISTS signing_cloud_embed_sessions (
+    id text PRIMARY KEY,
+    token_sha text NOT NULL UNIQUE,
+    participant_id text NOT NULL REFERENCES signing_participants (id),
+    invitation_sha text NOT NULL,
+    origin text NOT NULL,
+    expires_at timestamptz NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS signing_cloud_embed_expiry ON signing_cloud_embed_sessions (expires_at);
+
 CREATE TABLE IF NOT EXISTS signing_panel_tokens (
     token_sha text PRIMARY KEY,
     key_digest bytea NOT NULL CHECK (octet_length(key_digest) = 32),
@@ -578,4 +613,13 @@ CREATE TABLE IF NOT EXISTS signing_personal_signatures (
     signing_digest text NOT NULL,
     signed_pdf bytea,
     signed_sha text
+);
+
+CREATE TABLE IF NOT EXISTS signing_cloud_csc_requests (
+    request_id text NOT NULL REFERENCES signing_personal_signatures (request_id),
+    authorization_sha text NOT NULL,
+    provider text NOT NULL,
+    credential_sha text NOT NULL,
+    signature text,
+    PRIMARY KEY (request_id,authorization_sha)
 );

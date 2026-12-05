@@ -1417,8 +1417,45 @@ function pageList(pages) {
   return `pages ${pages.slice(0, -1).join(", ")} and ${pages[pages.length - 1]}`;
 }
 
+function eIdBytes(value) {
+  if (typeof value !== "string" || value.length > 36_000) throw new Error("The card provider returned invalid data.");
+  const encoded = value.replace(/-----BEGIN CERTIFICATE-----|-----END CERTIFICATE-----|\s/g, "");
+  if (/^(?:[0-9a-f]{2})+$/i.test(encoded)) {
+    return btoa(encoded.match(/../g).map(byte => String.fromCharCode(parseInt(byte, 16))).join(""));
+  }
+  return btoa(atob(encoded));
+}
+
+function eIdMessage(frame, origin, operation, send) {
+  return new Promise((resolve, reject) => {
+    const cleanup = () => {
+      clearTimeout(timer);
+      window.removeEventListener("message", receive);
+    };
+    const receive = event => {
+      if (event.origin !== origin || event.source !== frame.contentWindow || event.data?.operation !== operation) return;
+      cleanup();
+      const status = event.data.status;
+      if (status === "OK" || (operation !== "ready" && status == null)) resolve(event.data);
+      else reject(new Error("The card provider could not complete the request."));
+    };
+    const timer = setTimeout(() => {
+      cleanup();
+      reject(new Error("The card provider did not respond. Try again."));
+    }, 120_000);
+    window.addEventListener("message", receive);
+    send();
+  });
+}
+
 async function recipient() {
   credential = location.hash.slice(1);
+  const parentOrigin = element("recipient").dataset.embedOrigin;
+  const embeddedEvent = status => {
+    if (parentOrigin && window.parent !== window) {
+      window.parent.postMessage({type: "pressjet.signing", status}, parentOrigin);
+    }
+  };
   const base = "/v1/signing/invitation";
   let view;
   let pdfReady = false;
@@ -1426,6 +1463,10 @@ async function recipient() {
   let sealing = false;
   let initialsEdited = false;
   let certificateRequest;
+  let cardSignature;
+  const widgetUrl = element("recipient").dataset.eidWidget;
+  const eidFrame = element("eid-frame");
+  element("eid-sign").hidden = !widgetUrl;
   const reviewed = new Set();
   const documentChoice = element("review-document");
   const currentPosition = () => Number(documentChoice.value) || 1;
@@ -1665,7 +1706,7 @@ async function recipient() {
     if (!initialsEdited) element("initials").value = initialsOf(name);
     element("preview-name").textContent = name || "Your name";
     element("preview-initials").textContent = element("initials").value.trim() || "";
-    const signatureReady = !view.certificateSha256 || (certificateRequest && element("certificate-signature").files.length);
+    const signatureReady = !view.certificateSha256 || (certificateRequest && (cardSignature || element("certificate-signature").files.length));
     const ready = name && element("consent").checked && signatureReady && !element("decision").querySelector(":invalid");
     element("adopt").textContent = ready ? (approver() ? "Approve agreement" : witness() ? "Sign as witness" : "Sign agreement")
       : !name ? "Type your name first" : !signatureReady ? "Upload your signature file"
@@ -1768,6 +1809,37 @@ async function recipient() {
     notice(error.message);
   };
   const follow = monitor(() => json(base), render, failure);
+  bind(element("eid-sign"), "click", async () => {
+    const name = element("name").value.trim();
+    if (!name) throw new Error("Enter your full name to sign with your card.");
+    if (certificateRequest && !cardSignature) throw new Error("Finish the prepared signature or reload the agreement to switch methods.");
+    if (!element("consent").checked) throw new Error("Review and accept the electronic signing consent first.");
+    const origin = new URL(widgetUrl).origin;
+    cardSignature = undefined;
+    updatePreview();
+    eidFrame.hidden = false;
+    try {
+      await eIdMessage(eidFrame, origin, "ready", () => { eidFrame.src = widgetUrl; });
+      const cardOperation = (operation, args = {}) => eIdMessage(eidFrame, origin, operation, () => {
+        eidFrame.contentWindow.postMessage({operation, ...args}, origin);
+      });
+      const card = await cardOperation("getCertificate");
+      const certificate = card.certificate?.value ?? card.certificate ?? card.certificate_value ?? card.cert;
+      const request = await json("/cloud/v1/invitation/certificate/prepare", {
+        method: "POST", body: JSON.stringify({name, reviewSha256: view.pdfSha256, certificate: eIdBytes(certificate)}),
+      });
+      const hexDigest = Array.from(atob(request.digest), byte => byte.charCodeAt(0).toString(16).padStart(2, "0")).join("");
+      const signed = await cardOperation("getSignature", {hexDigest});
+      cardSignature = eIdBytes(signed.signature_value);
+      certificateRequest = request;
+      element("name").readOnly = true;
+      element("certificate-note").textContent = "Your card signed the prepared agreement. Select Sign agreement to finish.";
+      updatePreview();
+    } finally {
+      eidFrame.removeAttribute("src");
+      eidFrame.hidden = true;
+    }
+  }, error => { if (error) element("certificate-note").textContent = error.message; });
   bind(element("prepare-certificate"), "click", async () => {
     const certificate = element("public-certificate").files[0];
     const chain = [...element("certificate-chain").files];
@@ -1781,6 +1853,7 @@ async function recipient() {
         chain: await Promise.all(chain.map(base64File)),
       }),
     });
+    cardSignature = undefined;
     element("name").readOnly = true;
     element("public-certificate").disabled = true;
     element("certificate-chain").disabled = true;
@@ -1818,8 +1891,8 @@ async function recipient() {
     let certificateSignature;
     if (accept && view.certificateSha256) {
       const file = element("certificate-signature").files[0];
-      if (!certificateRequest || !file || file.size > 3072) throw new Error(messages.invalid_certificate_signature);
-      certificateSignature = {requestId: certificateRequest.requestId, signature: await base64File(file)};
+      if (!certificateRequest || (!cardSignature && (!file || file.size > 3072))) throw new Error(messages.invalid_certificate_signature);
+      certificateSignature = {requestId: certificateRequest.requestId, signature: cardSignature || await base64File(file)};
     }
     const body = JSON.stringify({
       revisionId: view.revisionId, pdfSha256: view.pdfSha256, action,
@@ -1837,6 +1910,7 @@ async function recipient() {
     showView("sealing");
     try {
       await json(base, {method: "POST", body});
+      embeddedEvent(accept ? "signed" : "declined");
     } catch (error) {
       failure(error);
       return;
@@ -1910,6 +1984,7 @@ async function recipient() {
   bind(element("refresh"), "click", () => follow.start());
   bind(element("original"), "click", () => download(originalPath(), "agreement.pdf"));
   downloads(() => base);
+  embeddedEvent("ready");
   await follow.start();
 }
 

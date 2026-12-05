@@ -9,7 +9,7 @@ use serde_json::{Map, Value, json};
 
 use super::super::{App, digest, new_id};
 use super::cloud::{identifier, lock_intent};
-use super::cloud_commands::{Assignment, enqueue_workflow};
+use super::cloud_commands::{Assignment, enqueue_template};
 use super::{
     Failure, Result, cloud_templates, idempotency_key, read_body, service_project, service_sender,
 };
@@ -222,11 +222,11 @@ pub async fn start(
     let id = new_id()?;
     let operation = if let Some(template) = template {
         Some(
-            enqueue_workflow(
+            enqueue_template(
                 &app,
                 sender,
                 &tx,
-                &id,
+                &format!("workflow:{id}"),
                 &sha,
                 (template.id.clone(), template.version),
                 input.variables,

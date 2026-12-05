@@ -149,6 +149,7 @@ fn public_actor(row: &tokio_postgres::Row) -> Result<Actor<'static>> {
             templates: Vec::new(),
             signer_ui: None,
             organization: None,
+            embed_origins: Vec::new(),
             organization_admin: is_owner,
             team_admin: false,
             stripe_customer_id: None,

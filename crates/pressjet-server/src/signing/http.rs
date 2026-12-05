@@ -8,9 +8,11 @@ mod cloud_templates;
 mod cloud_webhooks;
 mod cloud_workflows;
 mod email_access;
+pub(super) mod embed;
 mod envelopes;
 mod oidc;
 mod personal;
+mod public_forms;
 mod registration;
 mod revisions;
 mod sessions;
@@ -357,6 +359,7 @@ async fn invitation_cors(
             | "/cloud/v1/invitation/challenge/verify"
             | "/cloud/v1/invitation/delegate"
             | "/cloud/v1/invitation/certificate/prepare"
+            | "/cloud/v1/invitation/certificate/csc"
     );
     let mut response = if preflight {
         let requested_method = request
@@ -475,7 +478,12 @@ pub(super) fn router(app: Arc<App>) -> Router {
             "/cloud/v1/invitation/certificate/prepare",
             post(personal::prepare).options(|| async { StatusCode::NO_CONTENT }),
         )
+        .route(
+            "/cloud/v1/invitation/certificate/csc",
+            post(personal::csc_sign).options(|| async { StatusCode::NO_CONTENT }),
+        )
         .route_layer(middleware::from_fn_with_state(app.clone(), cloud_access::gate))
+        .route_layer(middleware::from_fn_with_state(app.clone(), embed::authorize))
         .route_layer(limited.clone())
         .route_layer(middleware::from_fn_with_state(app.clone(), invitation_cors));
     let sender = Router::new()
@@ -533,6 +541,10 @@ pub(super) fn router(app: Arc<App>) -> Router {
             get(cloud::sender_artifact),
         )
         .route("/cloud/v1/reports/envelopes", get(cloud::report))
+        .route("/cloud/v1/forms", get(public_forms::list).post(public_forms::publish))
+        .route("/cloud/v1/forms/{id}", axum::routing::delete(public_forms::revoke))
+        .route("/cloud/v1/envelopes/{id}/embed-sessions", post(embed::issue))
+        .route("/cloud/v1/embed-sessions/{id}", axum::routing::delete(embed::revoke))
         .route("/cloud/v1/organization", get(cloud_billing::get).put(cloud_billing::edit))
         .route("/cloud/v1/organization/usage", get(cloud_billing::usage))
         .route(
@@ -552,6 +564,10 @@ pub(super) fn router(app: Arc<App>) -> Router {
         .route_layer(middleware::from_fn_with_state(app.clone(), sender_origin));
     let sessions = Router::new()
         .route("/register", get(registration_page))
+        .route("/forms/{id}", get(|| async { page(include_str!("ui/public-form.html")) }))
+        .route("/cloud/v1/public-forms/{id}", get(public_forms::get).post(public_forms::submit))
+        .route("/cloud/v1/public-forms/{id}/submissions/{submission}", get(public_forms::status))
+        .route("/embed/sign/{id}", get(embed::page))
         .route("/email-access", get(email_access_page))
         .route("/team-invitation", get(team_invitation_page))
         .route("/cloud/v1/team/invitations/verify", post(team_invites::verify))
@@ -563,6 +579,7 @@ pub(super) fn router(app: Arc<App>) -> Router {
         .route("/workspace/workflows", get(workspace_workflows))
         .route("/workspace/organization", get(workspace_organization))
         .route("/workspace/team", get(workspace_team))
+        .route("/workspace/reports", get(workspace_reports))
         .route("/v1/signing/panel-links", post(sessions::issue))
         .route("/v1/signing/panel-links/inspect", post(sessions::inspect))
         .route("/v1/signing/oidc/{provider}/start", get(oidc::start))
@@ -575,18 +592,64 @@ pub(super) fn router(app: Arc<App>) -> Router {
     Router::new()
         .route("/cloud/v1/billing/stripe/webhook", post(cloud_billing::webhook))
         .route("/", get(|State(app): State<Arc<App>>| async move { sender_page(&app) }))
-        .route("/pressjet-icon.svg", get(|| async {
-            asset(include_str!("ui/pressjet-icon.svg"), "image/svg+xml")
-        }))
+        .route(
+            "/pressjet-icon.svg",
+            get(|| async { asset(include_str!("ui/pressjet-icon.svg"), "image/svg+xml") }),
+        )
         .route("/sign", get(signing_page))
         .route("/firmar", get(signing_page))
-        .route("/signing.js", get(|| async { asset(include_str!("ui/signing.js"), "text/javascript; charset=utf-8") }))
-        .route("/cloud-email-access.js", get(|| async { asset(include_str!("ui/cloud-email-access.js"), "text/javascript; charset=utf-8") }))
-        .route("/cloud-team-invitation.js", get(|| async { asset(include_str!("ui/cloud-team-invitation.js"), "text/javascript; charset=utf-8") }))
-        .route("/cloud-registration.js", get(|| async { asset(include_str!("ui/cloud-registration.js"), "text/javascript; charset=utf-8") }))
-        .route("/cloud-workflows.js", get(|| async { asset(include_str!("ui/cloud-workflows.js"), "text/javascript; charset=utf-8") }))
-        .route("/cloud-organization.js", get(|| async { asset(include_str!("ui/cloud-organization.js"), "text/javascript; charset=utf-8") }))
-        .route("/signing.css", get(|| async { asset(include_str!("ui/signing.css"), "text/css; charset=utf-8") }))
+        .route(
+            "/signing.js",
+            get(|| async {
+                asset(include_str!("ui/signing.js"), "text/javascript; charset=utf-8")
+            }),
+        )
+        .route(
+            "/cloud-email-access.js",
+            get(|| async {
+                asset(include_str!("ui/cloud-email-access.js"), "text/javascript; charset=utf-8")
+            }),
+        )
+        .route(
+            "/cloud-team-invitation.js",
+            get(|| async {
+                asset(include_str!("ui/cloud-team-invitation.js"), "text/javascript; charset=utf-8")
+            }),
+        )
+        .route(
+            "/cloud-public-form.js",
+            get(|| async {
+                asset(include_str!("ui/cloud-public-form.js"), "text/javascript; charset=utf-8")
+            }),
+        )
+        .route(
+            "/cloud-reports.js",
+            get(|| async {
+                asset(include_str!("ui/cloud-reports.js"), "text/javascript; charset=utf-8")
+            }),
+        )
+        .route(
+            "/cloud-registration.js",
+            get(|| async {
+                asset(include_str!("ui/cloud-registration.js"), "text/javascript; charset=utf-8")
+            }),
+        )
+        .route(
+            "/cloud-workflows.js",
+            get(|| async {
+                asset(include_str!("ui/cloud-workflows.js"), "text/javascript; charset=utf-8")
+            }),
+        )
+        .route(
+            "/cloud-organization.js",
+            get(|| async {
+                asset(include_str!("ui/cloud-organization.js"), "text/javascript; charset=utf-8")
+            }),
+        )
+        .route(
+            "/signing.css",
+            get(|| async { asset(include_str!("ui/signing.css"), "text/css; charset=utf-8") }),
+        )
         .merge(sessions)
         .merge(sender)
         .merge(invitation)
@@ -596,8 +659,9 @@ pub(super) fn router(app: Arc<App>) -> Router {
             headers.insert(header::CACHE_CONTROL, "no-store".parse().unwrap());
             headers.insert(header::REFERRER_POLICY, "no-referrer".parse().unwrap());
             headers.insert(header::X_CONTENT_TYPE_OPTIONS, "nosniff".parse().unwrap());
-            headers.insert(header::CONTENT_SECURITY_POLICY,
-                "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob:; connect-src 'self'; frame-src blob:; base-uri 'none'; frame-ancestors 'none'; form-action 'none'".parse().unwrap());
+            headers
+                .entry(header::CONTENT_SECURITY_POLICY)
+                .or_insert_with(|| signing_policy("'none'", ""));
             response
         }))
         .with_state(app)
@@ -659,6 +723,19 @@ async fn workspace_organization(State(app): State<Arc<App>>, headers: HeaderMap)
     .await
 }
 
+async fn workspace_reports(State(app): State<Arc<App>>, headers: HeaderMap) -> Response {
+    workspace_page(&app, &headers, "/?next=workspace", |actor| {
+        let scope = if actor.organization_admin() {
+            "<option value=\"organization\">Organization</option>"
+        } else {
+            ""
+        };
+        Html(include_str!("ui/reports.html").replace("{{organization_scope}}", scope))
+            .into_response()
+    })
+    .await
+}
+
 async fn workspace_team(State(app): State<Arc<App>>, headers: HeaderMap) -> Response {
     workspace_page(&app, &headers, "/?next=workspace", |actor| {
         if actor.team_admin() {
@@ -704,8 +781,28 @@ async fn workspace_page(
     }
 }
 
-async fn signing_page() -> Response {
-    page(include_str!("ui/sign.html"))
+async fn signing_page(State(app): State<Arc<App>>) -> Response {
+    signing_view(&app, None)
+}
+
+fn signing_policy(ancestor: &str, frame_origin: &str) -> HeaderValue {
+    HeaderValue::from_str(&format!(
+        "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob:; connect-src 'self'; frame-src blob: {frame_origin}; base-uri 'none'; frame-ancestors {ancestor}; form-action 'none'"
+    )).expect("signing origins are validated")
+}
+
+fn signing_view(app: &App, ancestor: Option<&str>) -> Response {
+    let widget = app.certificate_providers.eid_widget.as_ref();
+    let widget_origin = widget.map(|url| url.origin().ascii_serialization());
+    let html = include_str!("ui/sign.html")
+        .replace("{{embed_origin}}", ancestor.unwrap_or_default())
+        .replace("{{eid_widget}}", widget.map_or("", |url| url.as_str()));
+    let mut response = Html(html).into_response();
+    response.headers_mut().insert(
+        header::CONTENT_SECURITY_POLICY,
+        signing_policy(ancestor.unwrap_or("'none'"), widget_origin.as_deref().unwrap_or_default()),
+    );
+    response
 }
 
 fn html_text(value: &str) -> String {

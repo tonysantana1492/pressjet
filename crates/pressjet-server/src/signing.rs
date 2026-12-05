@@ -1,6 +1,7 @@
 //! The first-party signing pilot. Authenticated senders and invitees use distinct routes.
 
 mod billing;
+mod certificate_providers;
 mod database;
 mod email_access;
 mod http;
@@ -45,6 +46,8 @@ struct Project {
     #[serde(default, rename = "signerUi", deserialize_with = "read_signer_ui")]
     signer_ui: Option<SignerUi>,
     organization: Option<String>,
+    #[serde(default, rename = "embedOrigins")]
+    embed_origins: Vec<String>,
     #[serde(default, rename = "organizationAdmin")]
     organization_admin: bool,
     #[serde(default, rename = "teamAdmin")]
@@ -107,6 +110,7 @@ struct App {
     request_limit: RateLimit,
     limiter: Limiter,
     billing: billing::Billing,
+    certificate_providers: certificate_providers::Providers,
     invoicing: invoicing::UsageBilling,
     plans: plans::Plans,
     oidc: oidc::Providers,
@@ -321,6 +325,12 @@ pub fn command(mode: &str) -> Result<(), String> {
         let projects: HashMap<String, Project> =
             serde_json::from_str(&required("PRESSJET_SIGNING_PROJECTS")?)
                 .map_err(|error| format!("Invalid PRESSJET_SIGNING_PROJECTS: {error}"))?;
+        if projects.values().any(|project| {
+            project.embed_origins.len() > 32
+                || project.embed_origins.iter().any(|origin| http::embed::origin(origin).is_none())
+        }) {
+            return Err("embedOrigins must contain exact HTTPS or loopback HTTP origins".into());
+        }
         let billing = billing::Billing::from_environment()?;
         let invoicing = invoicing::UsageBilling::read(billing.live, projects.values())?;
         let plans = plans::Plans::read(projects.values())?;
@@ -381,6 +391,7 @@ pub fn command(mode: &str) -> Result<(), String> {
         let bound = listener.local_addr().map_err(|error| error.to_string())?;
         let (panel_origin, allow_panel_preview) = panel_origin(bound.port())?;
         let oidc = oidc::read(&panel_origin, &keys, &projects)?;
+        let certificate_providers = certificate_providers::read(&panel_origin)?;
         if oidc::signup_providers(&oidc).any(|provider| provider.method.is_some())
             && !mail_mode.enabled()
         {
@@ -408,6 +419,7 @@ pub fn command(mode: &str) -> Result<(), String> {
             request_limit,
             limiter: Limiter::default(),
             billing,
+            certificate_providers,
             invoicing,
             plans,
             oidc,
@@ -510,6 +522,7 @@ mod tests {
             request_limit: limit,
             limiter: Limiter::default(),
             billing: billing::Billing::default(),
+            certificate_providers: certificate_providers::Providers::default(),
             invoicing: invoicing::UsageBilling::default(),
             plans: plans::Plans::default(),
             oidc: oidc::Providers::new(),

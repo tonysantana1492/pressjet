@@ -519,14 +519,182 @@ paths:
         "409": {description: The delivery has no matching active destination or is still pending or delivered}
   /reports/envelopes:
     get:
-      summary: Summarize a workspace's envelope activity by send date
+      summary: Summarize and export workspace or organization envelope activity by send date
       parameters:
         - {name: from, in: query, schema: {type: string, format: date-time}}
         - {name: to, in: query, schema: {type: string, format: date-time}}
         - {name: template, in: query, schema: {type: string}}
         - {name: format, in: query, schema: {type: string, enum: [json, csv]}}
+        - {name: scope, in: query, schema: {type: string, enum: [workspace, organization], default: workspace}}
+        - {name: workspace, in: query, schema: {type: string}}
       responses:
-        "200": {description: "Workspace report, in JSON or CSV"}
+        "200": {description: Agreement counts, documents sent and completed, pending signatures, completion rate and mean completion time, in JSON or CSV}
+        "400": {description: Invalid report filters or date range}
+        "403": {description: Organization administrator required for organization reports}
+        "404": {description: Requested workspace unavailable}
+  /envelopes/{id}/embed-sessions:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    post:
+      summary: Start an embedded signing session for one active recipient
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [role, origin]
+              properties:
+                role: {type: string}
+                origin: {type: string, description: Exact origin in the workspace integration grant}
+      responses:
+        "201":
+          description: Recipient URL for the authorized iframe origin
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [id, url, expiresIn, origin]
+                properties:
+                  id: {type: string}
+                  url: {type: string, format: uri}
+                  expiresIn: {type: integer, minimum: 0, maximum: 600}
+                  origin: {type: string}
+        "403": {description: Workspace edit access or configured embed origin required}
+        "404": {description: Recipient unavailable or not active}
+  /embed-sessions/{id}:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    delete:
+      summary: Revoke an embedded signing session in the workspace
+      responses:
+        "204": {description: Session revoked}
+        "404": {description: Session unavailable in the workspace}
+  /forms:
+    get:
+      security:
+        - sender: []
+      summary: List public agreement forms in the workspace
+      responses:
+        "200": {description: Up to 100 recent forms with their status and submission limits}
+    post:
+      security:
+        - sender: []
+      summary: Publish a public agreement form tied to an envelope template version
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [title, templateId, templateVersion, fields, emailField, visitorRole, expiresInHours, maxSubmissions]
+              properties:
+                title: {type: string, minLength: 1, maxLength: 120}
+                templateId: {type: string, description: Published envelope template ID}
+                templateVersion: {type: integer, minimum: 1}
+                fields:
+                  type: array
+                  minItems: 1
+                  maxItems: 32
+                  items: {$ref: "#/components/schemas/PublicFormField"}
+                emailField: {type: string, description: Key of a required email field}
+                visitorRole: {type: string, description: Template signer role that uses email_otp}
+                defaults: {type: object, additionalProperties: true}
+                recipients: {$ref: "#/components/schemas/Assignments"}
+                expiresInHours: {type: integer, minimum: 1, maximum: 720}
+                maxSubmissions: {type: integer, minimum: 1, maximum: 1000}
+      responses:
+        "201":
+          description: Published form ID and hosted URL
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [id, url]
+                properties:
+                  id: {type: string}
+                  url: {type: string, format: uri}
+        "404": {description: Template version unavailable in the workspace}
+        "409": {description: Signing email delivery is disabled}
+  /forms/{id}:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    delete:
+      security:
+        - sender: []
+      summary: Close a public form to new submissions
+      responses:
+        "204": {description: Form closed}
+        "404": {description: Form unavailable in the workspace}
+  /public-forms/{id}:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    get:
+      security: []
+      summary: Read the title and fields for a public agreement form
+      responses:
+        "200":
+          description: Public form field definitions
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [title, fields]
+                properties:
+                  title: {type: string}
+                  fields: {type: array, items: {$ref: "#/components/schemas/PublicFormField"}}
+        "404": {description: Form unavailable}
+    post:
+      security: []
+      summary: Submit values from the hosted form to generate and send an agreement
+      description: Requires the browser panel origin. Reuse the same idempotency key and body to recover the original receipt.
+      parameters:
+        - $ref: "#/components/parameters/Intent"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [values]
+              additionalProperties: false
+              properties:
+                values:
+                  type: object
+                  additionalProperties: {type: [string, number, boolean]}
+      responses:
+        "202":
+          description: Private submission receipt and polling location
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [submissionId, location]
+                properties:
+                  submissionId: {type: string}
+                  location: {type: string}
+        "404": {description: Form unavailable}
+        "409": {description: Form limit reached, delivery disabled or idempotency conflict}
+  /public-forms/{id}/submissions/{submission}:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+      - {name: submission, in: path, required: true, schema: {type: string}}
+    get:
+      security: []
+      summary: Read progress using the private submission receipt
+      responses:
+        "200":
+          description: Submission progress
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status]
+                properties:
+                  status: {type: string, enum: [queued, running, available, failed]}
+        "404": {description: Receipt unavailable for this form}
   /team/invitations:
     get:
       summary: List pending invitations for a publicly registered workspace
@@ -944,6 +1112,40 @@ paths:
         "403": {description: Invitation verification required}
         "404": {description: Invitation unavailable or signing stage not yet active}
         "409": {description: "Certificate, review hash or prepared request does not match"}
+  /invitation/certificate/csc:
+    post:
+      security:
+        - invitation: []
+      summary: Obtain an authorized CSC signature over this recipient's prepared digest
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [provider, requestId, credentialId, accessToken, sad]
+              properties:
+                provider: {type: string, description: Configured provider ID}
+                requestId: {type: string, description: ID provided by certificate preparation}
+                credentialId: {type: string, maxLength: 4096}
+                accessToken: {type: string, maxLength: 4096, writeOnly: true}
+                sad: {type: string, maxLength: 4096, writeOnly: true}
+      responses:
+        "200":
+          description: Raw signature to submit as certificateSignature with the invitation decision
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [requestId, signature]
+                properties:
+                  requestId: {type: string}
+                  signature: {type: string, contentEncoding: base64, maxLength: 4096}
+        "403": {description: Invitation verification required}
+        "404": {description: Prepared request or provider unavailable for the invitation}
+        "409": {description: Authorization already used with no reusable result}
+        "502": {description: Provider rejected authorization or result unavailable}
   /invitation/challenge:
     post:
       security:
@@ -1105,6 +1307,15 @@ components:
       properties:
         provider: {type: string, minLength: 1, maxLength: 64, pattern: '^[a-z0-9-]+$'}
         subject: {type: string, minLength: 1, maxLength: 255, pattern: '^[!-~]+$'}
+    PublicFormField:
+      type: object
+      required: [key, label, kind, required]
+      additionalProperties: false
+      properties:
+        key: {type: string}
+        label: {type: string, minLength: 1, maxLength: 120}
+        kind: {type: string, enum: [text, email, number, checkbox]}
+        required: {type: boolean}
     TeamInvitation:
       type: object
       required: [id, email, displayName, role, expiresAt, delivery]
