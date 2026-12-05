@@ -28,6 +28,7 @@ V1 = "pressjet-signing-evidence-v1"
 V2 = "pressjet-signing-evidence-v2"
 V3 = "pressjet-signing-evidence-v3"
 CLOUD = "pressjet-cloud-evidence-v1"
+MAX_CLOUD_RECEIPTS = 128
 V2_KEYS = ["format", "custody", "envelopeId", "revisionId", "source", "templateId", "templateSha256",
            "originalPdfSha256", "sealedAt", "chainHead", "fields", "acceptances", "finalPdfSha256"]
 HEX64 = re.compile(r"[0-9a-f]{64}")
@@ -226,7 +227,7 @@ def check_form_value(field, value, receipt):
 
 def check_cloud_receipts(signed):
     receipts = signed["acceptances"]
-    if not isinstance(receipts, list) or not 1 <= len(receipts) <= 32:
+    if not isinstance(receipts, list) or not 1 <= len(receipts) <= MAX_CLOUD_RECEIPTS:
         raise ValueError("Invalid number of Cloud receipts.")
     for key in ("role", "participantId", "receiptId"):
         values = [receipt[key] for receipt in receipts]

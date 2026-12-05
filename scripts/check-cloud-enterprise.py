@@ -45,7 +45,7 @@ def pdf_with_padding(size):
     return data
 
 
-def large_packet(binary, url, owner, out, env):
+def large_packet(binary, url, owner, out, env, verify_evidence):
     pdf = pdf_with_padding(21 * 1024 * 1024)
     roles = [f"signer-{index:03d}" for index in range(128)]
     receipt = call(url, owner, "POST", BASE + "/documents",
@@ -86,7 +86,20 @@ def large_packet(binary, url, owner, out, env):
             time.sleep(.1)
         else:
             raise AssertionError("Large sequential envelope did not publish")
-        assert call(url,owner,"GET",route+"/documents/1/pdf").startswith(b"%PDF-")
+        signed_pdf = call(url, owner, "GET", route + "/documents/1/pdf")
+        assert signed_pdf.startswith(b"%PDF-")
+        if verify_evidence:
+            signed = out / "large-signed.pdf"
+            evidence = out / "large-evidence.p7m"
+            original = out / "large-original.pdf"
+            signed.write_bytes(signed_pdf)
+            evidence.write_bytes(call(url, owner, "GET", route + "/evidence"))
+            original.write_bytes(pdf)
+            proof = subprocess.check_output([
+                sys.executable, SCRIPTS / "verify_signing_agreement.py", signed, evidence,
+                "--trust-anchor", out / "cert.pem", "--original", original,
+            ])
+            assert json.loads(proof)["accepted"]
 
 
 def totp(seed, step):
@@ -187,7 +200,7 @@ def audit(url, owner, outsider, reader, out):
     assert subprocess.check_output(command, env=environment) == b""
 
 
-def run(binary, database, out):
+def run(binary, database, out, verify_evidence):
     env, owner, outsider, _, grants = TEAM["fixture"](out,database)
     reader = "pj_sk_" + secrets.token_urlsafe(32)
     keys = Path(env["PRESSJET_API_KEYS_FILE"])
@@ -197,7 +210,7 @@ def run(binary, database, out):
     keys.write_text(json.dumps(entries))
     env["PRESSJET_CLOUD_AUDIT_READERS"] = json.dumps({"siem":grants["first"]["project"]})
     with process(binary,"serve",env,out) as url:
-        large_packet(binary,url,owner,out,env)
+        large_packet(binary, url, owner, out, env, verify_evidence)
     with socket.socket() as reserved:
         reserved.bind(("127.0.0.1",0))
         port=reserved.getsockname()[1]
@@ -226,7 +239,8 @@ def run(binary, database, out):
 if __name__=="__main__":
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--binary",required=True,type=Path)
+    parser.add_argument("--verify-evidence", action="store_true", help="Check all receipts with pyHanko")
     args=parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="pressjet-enterprise-") as directory:
-        run(args.binary.resolve(),os.environ["PRESSJET_SIGNING_DATABASE_URL"],Path(directory))
+        run(args.binary.resolve(), os.environ["PRESSJET_SIGNING_DATABASE_URL"], Path(directory), args.verify_evidence)
     print("Verified 128 sequential recipients, a PDF larger than 20 MiB, regulated record protection and the audit chain.")

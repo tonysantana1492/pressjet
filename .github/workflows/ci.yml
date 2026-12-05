@@ -441,9 +441,9 @@ jobs:
           python3 scripts/check-cloud-agreement-tools.py --binary ./pressjet
           python3 scripts/check-cloud-self-service.py --binary ./pressjet
           python3 scripts/check-cloud-governance.py --binary ./pressjet
-          python3 scripts/check-cloud-enterprise.py --binary ./pressjet
           python3 -m venv "$RUNNER_TEMP/cloud-evidence"
           "$RUNNER_TEMP/cloud-evidence/bin/pip" install pyhanko==0.38.2
+          "$RUNNER_TEMP/cloud-evidence/bin/python" scripts/check-cloud-enterprise.py --binary ./pressjet --verify-evidence
           "$RUNNER_TEMP/cloud-evidence/bin/python" scripts/check-cloud-assurance.py --binary ./pressjet --verify-evidence
           python3 scripts/check-cloud-fields.py --binary ./pressjet
           python3 scripts/check-cloud-unicode.py --binary ./pressjet --cjk-font /usr/share/fonts/truetype/droid/DroidSansFallbackFull.ttf
