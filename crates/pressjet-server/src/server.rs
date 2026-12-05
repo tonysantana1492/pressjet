@@ -6,6 +6,7 @@
 
 mod admitted;
 mod artifacts;
+mod documents;
 mod jobs;
 mod mcp_http;
 mod ticket_http;
@@ -61,6 +62,8 @@ pub struct App {
     artifacts: Mutex<artifacts::Store>,
     templates: Option<crate::template_registry::Registry>,
     jobs: Option<jobs::Jobs>,
+    /// Saved documents, in the jobs database; `None` answers `store` with 409.
+    documents: Option<documents::Documents>,
     admitted: Arc<AtomicUsize>,
     /// Bytes of rendered answers waiting for their clients.
     response_bytes: ByteBudget,
@@ -147,6 +150,7 @@ fn title(code: &str) -> &'static str {
         "invalid_idempotency_key" => "Supply an Idempotency-Key header",
         "idempotency_conflict" => "This idempotency key already identifies a different request",
         "job_quota" => "This project has reached its asynchronous rendering quota",
+        "storage_unavailable" => "This server has no database to keep documents in",
         "invalid_request" => "The request is malformed",
         "invalid_document" => "The document cannot be rendered",
         "pdf_already_signed" => "The PDF is already signed",
@@ -390,6 +394,7 @@ impl App {
             artifacts: Mutex::default(),
             templates,
             jobs: None,
+            documents: None,
             pool,
             keys: RwLock::new(Arc::new(keys)),
             limiter: Limiter::default(),
@@ -453,6 +458,7 @@ impl App {
             &self.config.artifacts,
         )
         .await?;
+        self.documents = self.jobs.as_ref().map(jobs::Jobs::documents);
         Ok(())
     }
 
@@ -793,6 +799,20 @@ impl App {
             return Err(Failure::new(403, "ticket_mismatch"));
         }
 
+        // `store` keeps the PDF as a document of the key's project instead of answering it.
+        let storage = if matches!(
+            operation,
+            Operation::Generate | Operation::Html | Operation::TemplateRender
+        ) {
+            documents::take_storage(&mut payload.body)?
+        } else {
+            None
+        };
+        let documents = match storage {
+            Some(_) => Some(self.documents_for(&key, exchange)?),
+            None => None,
+        };
+
         if let Some(template) = template {
             payload.body = template.job(&payload.body);
         }
@@ -859,13 +879,22 @@ impl App {
 
         // A signing answer is the worker's JSON unwrapped, or a problem document; either way it
         // counts against the byte budget and keeps the request admitted until it is written.
+        let mut location = None;
         let (status, content_type, bytes) = if signing.is_some() {
             signing_answer(&bytes, &exchange.request_id)
+        } else if let (Some(documents), Some(storage)) = (documents, storage) {
+            let (id, document) = self.store_render(documents, &key.id, bytes, storage).await?;
+            exchange.bytes_out = Some(document.len());
+            location = Some(format!("/v1/documents/{id}"));
+            (StatusCode::CREATED, JSON, document)
         } else {
             (StatusCode::OK, operation.content_type(), bytes)
         };
         let body = self.admitted_answer(&key, admission, bytes, queued + config.timeout).await?;
         let mut response = with_body(status, content_type, body);
+        if let Some(location) = location.and_then(|path| HeaderValue::from_str(&path).ok()) {
+            response.headers_mut().insert(axum::http::header::LOCATION, location);
+        }
         if let Some(template) = template {
             response.headers_mut().insert("pressjet-template-digest", template.digest.clone());
         }
@@ -1179,6 +1208,8 @@ async fn handle(State(app): State<Arc<App>>, request: Request) -> Response {
     } else if path.starts_with(ticket_http::LINKS) {
         exchange.allow = "GET";
         app.open_ticket_link(request, &mut exchange).await
+    } else if documents::matches(path) {
+        app.documents_response(request, &mut exchange).await
     } else if jobs::matches(path) {
         app.jobs_response(request, &mut exchange).await
     } else {

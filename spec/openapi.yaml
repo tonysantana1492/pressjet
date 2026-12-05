@@ -102,6 +102,8 @@ paths:
                 version: { $ref: "#/components/schemas/Version" }
                 layout: { $ref: "./document.schema.json" }
                 fonts: { $ref: "#/components/schemas/Fonts" }
+                store: { $ref: "#/components/schemas/Store" }
+                metadata: { $ref: "#/components/schemas/DocumentMetadata" }
       responses:
         "200":
           description: The PDF.
@@ -110,6 +112,7 @@ paths:
           content:
             application/pdf:
               schema: { type: string, format: binary }
+        "201": { $ref: "#/components/responses/StoredDocument" }
         default: { $ref: "#/components/responses/Problem" }
   /v1/html:
     post:
@@ -158,6 +161,8 @@ paths:
                 verification:
                   description: Adds a verification code to every page, as the document property of the same name in document.schema.json. The native engine only.
                   type: object
+                store: { $ref: "#/components/schemas/Store" }
+                metadata: { $ref: "#/components/schemas/DocumentMetadata" }
           multipart/form-data:
             schema:
               type: object
@@ -180,6 +185,7 @@ paths:
           content:
             application/pdf:
               schema: { type: string, format: binary }
+        "201": { $ref: "#/components/responses/StoredDocument" }
         default: { $ref: "#/components/responses/Problem" }
   /v1/preview:
     post:
@@ -893,6 +899,8 @@ paths:
               properties:
                 version: { const: 1 }
                 data: { type: object }
+                store: { $ref: "#/components/schemas/Store" }
+                metadata: { $ref: "#/components/schemas/DocumentMetadata" }
       responses:
         '200':
           description: Rendered PDF
@@ -903,6 +911,7 @@ paths:
           content:
             application/pdf:
               schema: { type: string, format: binary }
+        '201': { $ref: "#/components/responses/StoredDocument" }
         default:
           description: Request refused by the renderer
           content:
@@ -1100,6 +1109,83 @@ paths:
                   failed: { type: integer }
                   submissionLimit: { type: integer }
                   activeLimit: { type: integer }
+        default: { $ref: "#/components/responses/Problem" }
+  /v1/documents:
+    get:
+      operationId: listDocuments
+      summary: List the project's saved documents
+      description: |
+        Documents of the key's project that have not expired, ordered by id. Pass the answer's
+        `next` as `after` for the following page; `next` is null on the last one. Needs a secret
+        key and the durable jobs database; without it 409 `storage_unavailable`.
+      parameters:
+        - name: after
+          in: query
+          required: false
+          schema: { $ref: "#/components/schemas/DocumentId" }
+        - name: limit
+          in: query
+          required: false
+          schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+      responses:
+        "200":
+          description: One page of documents
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [documents, next]
+                properties:
+                  documents: { type: array, items: { $ref: "#/components/schemas/Document" } }
+                  next:
+                    oneOf:
+                      - { $ref: "#/components/schemas/DocumentId" }
+                      - { type: "null" }
+        default: { $ref: "#/components/responses/Problem" }
+  /v1/documents/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { $ref: "#/components/schemas/DocumentId" } }
+    get:
+      operationId: getDocument
+      summary: Get a saved document
+      description: Another project's document, or one that expired, answers 404 `not_found`.
+      responses:
+        "200":
+          description: The document
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Document" }
+        default: { $ref: "#/components/responses/Problem" }
+    delete:
+      operationId: deleteDocument
+      summary: Delete a saved document and its PDF
+      description: |
+        Removes the PDF from the artifact store, then the document. When the store cannot be
+        reached the document is kept and the answer is 503 `server_busy`; ask again.
+      responses:
+        "204": { description: Deleted }
+        default: { $ref: "#/components/responses/Problem" }
+  /v1/documents/{id}/pdf:
+    parameters:
+      - { name: id, in: path, required: true, schema: { $ref: "#/components/schemas/DocumentId" } }
+    get:
+      operationId: downloadDocument
+      summary: Download a saved document's PDF
+      description: |
+        With `PRESSJET_ARTIFACT_REDIRECT=true` and an S3-compatible store, answered with `302` to a
+        presigned URL of the bucket, valid for one hour, as job PDFs are.
+      responses:
+        "200":
+          description: The PDF, the same bytes the document's `sha256` names
+          content:
+            application/pdf:
+              schema: { type: string, format: binary }
+        "302":
+          description: The PDF is at the presigned URL in `Location`, for one hour
+          headers:
+            Location:
+              schema: { type: string, format: uri }
         default: { $ref: "#/components/responses/Problem" }
 components:
   parameters:
@@ -1614,6 +1700,39 @@ components:
           type: string
           description: For a link or `job-pdf` ticket, the path to open, ticket included.
         singleUse: { type: boolean }
+    Store:
+      type: boolean
+      default: false
+      description: |
+        `true` keeps the PDF as a saved document of the key's project and answers `201` with the
+        document instead of the PDF. Needs a secret key (not a render ticket) and the durable jobs
+        database (`PRESSJET_JOBS_DATABASE_URL`); without it 409 `storage_unavailable`. The PDF is
+        kept for `PRESSJET_ARTIFACT_RETENTION_DAYS` (7 by default; 0 keeps it until deleted).
+    DocumentMetadata:
+      type: object
+      maxProperties: 16
+      propertyNames: { minLength: 1, maxLength: 64 }
+      additionalProperties: { type: string, maxLength: 256 }
+      description: 'Your own labels for a saved document, kept and answered as given. Only with `"store": true`.'
+    DocumentId:
+      type: string
+      pattern: '^doc_[0-9a-f]{32}$'
+    Document:
+      type: object
+      additionalProperties: false
+      required: [id, bytes, sha256, pages, url, createdAt, expiresAt, metadata]
+      properties:
+        id: { $ref: "#/components/schemas/DocumentId" }
+        bytes: { type: integer, minimum: 0, description: The PDF's length. }
+        sha256: { type: string, pattern: '^[0-9a-f]{64}$', description: The PDF's SHA-256, in lowercase hexadecimal. }
+        pages: { type: integer, minimum: 1 }
+        url: { type: string, description: "The PDF's path: /v1/documents/{id}/pdf." }
+        createdAt: { type: string, format: date-time }
+        expiresAt:
+          type: [string, "null"]
+          format: date-time
+          description: When the document and its PDF are removed; null keeps them until deleted.
+        metadata: { $ref: "#/components/schemas/DocumentMetadata" }
     Problem:
       type: object
       required: [type, title, status, code, requestId]
@@ -1647,6 +1766,7 @@ components:
             - invalid_idempotency_key
             - idempotency_conflict
             - job_quota
+            - storage_unavailable
             - invalid_document
             - limit_exceeded
             - render_timeout
@@ -1692,6 +1812,15 @@ components:
         diagnostics: { type: array, items: { type: object }, description: "`layout_invalid`: the template's layout errors." }
         requestId: { type: string }
   responses:
+    StoredDocument:
+      description: 'With `"store": true`, the saved document instead of the PDF.'
+      headers:
+        Location:
+          description: The document's path, /v1/documents/{id}.
+          schema: { type: string }
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Document" }
     Transition:
       description: The transition to store and perform.
       headers:

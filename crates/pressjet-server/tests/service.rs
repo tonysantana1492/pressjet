@@ -5016,3 +5016,248 @@ fn single_use_tickets_and_links_open_once_and_as_plain_urls() {
         (404, "not_found".into())
     );
 }
+
+/// A server with the durable jobs database from `PRESSJET_TEST_DATABASE_URL`, and one secret key
+/// per project in `projects`, each project named uniquely for this run; `None` when the variable
+/// is unset, so the saved-document tests are skipped.
+fn documents_server(projects: usize, variables: &[(&str, &str)]) -> Option<(Server, Vec<String>)> {
+    static SERVERS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let database = std::env::var("PRESSJET_TEST_DATABASE_URL").ok()?;
+    let started = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .expect("a clock after 1970")
+        .as_nanos();
+    let run = format!("{started}-{}", SERVERS.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
+    let directory = std::env::temp_dir().join(format!("pressjet-documents-{run}"));
+    std::fs::create_dir_all(&directory).expect("a directory");
+    let file = directory.join("keys.json");
+    let (secrets, entries): (Vec<String>, Vec<Value>) =
+        (0..projects).map(|index| new_key(&["--id", &format!("docs-{run}-{index}")])).unzip();
+    std::fs::write(&file, json!({ "keys": entries }).to_string()).expect("the key file");
+
+    let mut variables = variables.to_vec();
+    variables.push(("PRESSJET_API_KEYS_FILE", file.to_str().expect("a path")));
+    variables.push(("PRESSJET_JOBS_DATABASE_URL", &database));
+
+    Some((Server::start(&variables), secrets))
+}
+
+impl Server {
+    fn get_as(&self, key: &str, path: &str) -> Reply {
+        self.request("GET", path, None, &[("authorization", &format!("Bearer {key}"))])
+    }
+
+    fn delete_as(&self, key: &str, path: &str) -> Reply {
+        self.request("DELETE", path, None, &[("authorization", &format!("Bearer {key}"))])
+    }
+}
+
+fn sha256_hex(bytes: &[u8]) -> String {
+    use sha2::{Digest, Sha256};
+
+    Sha256::digest(bytes).iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+fn stored_body(text: &str, metadata: Value) -> Value {
+    json!({ "version": 1, "layout": layout(text), "store": true, "metadata": metadata })
+}
+
+#[test]
+fn a_stored_render_returns_a_document_and_serves_the_same_bytes() {
+    let templates = concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/agents/examples");
+    let Some((server, keys)) = documents_server(1, &[("PRESSJET_TEMPLATE_DIR", templates)]) else {
+        return;
+    };
+    let key = &keys[0];
+    let pdf = server.post_as(key, "/v1/generate", &generate_body("Stored"), &[]);
+    assert_eq!(pdf.status, 200);
+
+    let stored = server.post_as(
+        key,
+        "/v1/generate",
+        &stored_body("Stored", json!({ "customer": "acme", "order": "A-1" })),
+        &[],
+    );
+    assert_eq!(stored.status, 201, "{}", String::from_utf8_lossy(&stored.body));
+    assert_eq!(stored.header("content-type"), "application/json");
+    let document = stored.json();
+    let id = document["id"].as_str().expect("an id").to_owned();
+    assert!(id.starts_with("doc_") && id.len() == 36, "{id}");
+    assert_eq!(stored.header("location"), format!("/v1/documents/{id}"));
+    assert_eq!(document["bytes"], pdf.body.len());
+    assert_eq!(document["sha256"], sha256_hex(&pdf.body));
+    assert_eq!(document["pages"], 1);
+    assert_eq!(document["url"], format!("/v1/documents/{id}/pdf"));
+    assert_eq!(document["metadata"], json!({ "customer": "acme", "order": "A-1" }));
+    assert!(document["expiresAt"].as_str().is_some_and(|at| at.ends_with('Z')), "{document}");
+
+    // The document, its PDF byte for byte, and the project's list.
+    let read = server.get_as(key, &format!("/v1/documents/{id}"));
+    assert_eq!((read.status, read.json()), (200, document.clone()));
+    let bytes = server.get_as(key, &format!("/v1/documents/{id}/pdf"));
+    assert_eq!(bytes.status, 200);
+    assert_eq!(bytes.header("content-type"), "application/pdf");
+    assert_eq!(bytes.body, pdf.body);
+
+    let second = server.post_as(key, "/v1/generate", &stored_body("Second", json!({})), &[]);
+    assert_eq!(second.status, 201);
+    let second = second.json()["id"].as_str().expect("an id").to_owned();
+    let mut ids = [id.clone(), second.clone()];
+    ids.sort();
+    let first_page = server.get_as(key, "/v1/documents?limit=1").json();
+    assert_eq!(first_page["documents"].as_array().map(Vec::len), Some(1));
+    assert_eq!(first_page["documents"][0]["id"], ids[0]);
+    assert_eq!(first_page["next"], ids[0]);
+    let last_page = server.get_as(key, &format!("/v1/documents?after={}&limit=1", ids[0])).json();
+    assert_eq!(last_page["documents"][0]["id"], ids[1]);
+    assert_eq!(last_page["next"], Value::Null);
+    let all = server.get_as(key, "/v1/documents").json();
+    assert_eq!(all["documents"].as_array().map(Vec::len), Some(2));
+
+    // A template render and an HTML render store the same way.
+    let html = json!({ "version": 1, "html": "<p>Stored HTML</p>", "store": true });
+    let html = server.post_as(key, "/v1/html", &html, &[]);
+    assert_eq!(html.status, 201, "{}", String::from_utf8_lossy(&html.body));
+    assert_eq!(html.json()["metadata"], json!({}));
+    let data: Value = serde_json::from_str(
+        &std::fs::read_to_string(format!("{templates}/invoice.data.json")).expect("data"),
+    )
+    .expect("data JSON");
+    let plain = server.post_as(
+        key,
+        "/v1/templates/invoice/render",
+        &json!({ "version": 1, "data": data.clone() }),
+        &[],
+    );
+    let template = server.post_as(
+        key,
+        "/v1/templates/invoice/render",
+        &json!({ "version": 1, "data": data, "store": true, "metadata": { "kind": "invoice" } }),
+        &[],
+    );
+    assert_eq!(template.status, 201, "{}", String::from_utf8_lossy(&template.body));
+    assert_eq!(template.json()["sha256"], sha256_hex(&plain.body));
+    assert_eq!(template.json()["metadata"], json!({ "kind": "invoice" }));
+
+    // Refused before anything is rendered or stored.
+    let too_many: serde_json::Map<String, Value> =
+        (0..17).map(|index| (format!("k{index}"), json!("v"))).collect();
+    for (body, detail) in [
+        (stored_body("x", Value::Object(too_many)), "at most 16"),
+        (stored_body("x", json!({ "k": 1 })), "string"),
+        (stored_body("x", json!({ "k": "v".repeat(257) })), "256"),
+        (stored_body("x", json!({ "k".repeat(65): "v" })), "64"),
+        (stored_body("x", json!([])), "object"),
+        (json!({ "version": 1, "layout": layout("x"), "store": "yes" }), "store"),
+        (json!({ "version": 1, "layout": layout("x"), "store": false, "metadata": {} }), "store"),
+    ] {
+        let refused = server.post_as(key, "/v1/generate", &body, &[]);
+        assert_eq!(refused.status, 400, "{body}");
+        assert_eq!(refused.json()["code"], "invalid_request");
+        assert!(refused.json()["detail"].as_str().is_some_and(|text| text.contains(detail)));
+    }
+    for query in ["limit=0", "limit=101", "limit=x", "after=nope"] {
+        let refused = server.get_as(key, &format!("/v1/documents?{query}"));
+        assert_eq!(
+            (refused.status, refused.json()["code"].clone()),
+            (400, json!("invalid_request"))
+        );
+    }
+    assert_eq!(
+        server.get_as(key, "/v1/documents").json()["documents"].as_array().map(Vec::len),
+        Some(4)
+    );
+}
+
+#[test]
+fn documents_are_invisible_to_other_projects() {
+    let Some((server, keys)) = documents_server(2, &[]) else { return };
+    let (owner, other) = (&keys[0], &keys[1]);
+    let stored = server.post_as(owner, "/v1/generate", &stored_body("Mine", json!({})), &[]);
+    assert_eq!(stored.status, 201);
+    let id = stored.json()["id"].as_str().expect("an id").to_owned();
+
+    for path in [format!("/v1/documents/{id}"), format!("/v1/documents/{id}/pdf")] {
+        let refused = server.get_as(other, &path);
+        assert_eq!((refused.status, refused.json()["code"].clone()), (404, json!("not_found")));
+    }
+    let refused = server.delete_as(other, &format!("/v1/documents/{id}"));
+    assert_eq!((refused.status, refused.json()["code"].clone()), (404, json!("not_found")));
+    assert_eq!(server.get_as(other, "/v1/documents").json()["documents"], json!([]));
+
+    // Still there for its own project.
+    assert_eq!(server.get_as(owner, &format!("/v1/documents/{id}")).status, 200);
+    assert_eq!(server.get_as(owner, &format!("/v1/documents/{id}/pdf")).status, 200);
+    // An id of the right shape that no project has answers the same way.
+    let unknown = format!("doc_{}", "0".repeat(32));
+    assert_eq!(server.get_as(owner, &format!("/v1/documents/{unknown}")).status, 404);
+}
+
+#[test]
+fn a_deleted_document_is_gone_from_the_store() {
+    let directory =
+        std::env::temp_dir().join(format!("pressjet-documents-store-{}", std::process::id()));
+    std::fs::create_dir_all(&directory).expect("a directory");
+    let directory_text = directory.to_str().expect("a path").to_owned();
+    let Some((server, keys)) = documents_server(
+        1,
+        &[("PRESSJET_ARTIFACT_STORE", "file"), ("PRESSJET_ARTIFACT_DIR", &directory_text)],
+    ) else {
+        return;
+    };
+    let key = &keys[0];
+    let stored = server.post_as(key, "/v1/generate", &stored_body("Gone", json!({})), &[]);
+    assert_eq!(stored.status, 201);
+    let id = stored.json()["id"].as_str().expect("an id").to_owned();
+
+    fn files_named(directory: &std::path::Path, name: &str) -> Vec<PathBuf> {
+        let mut found = Vec::new();
+        for entry in std::fs::read_dir(directory).into_iter().flatten().flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                found.extend(files_named(&path, name));
+            } else if path.file_name().is_some_and(|file| file == name) {
+                found.push(path);
+            }
+        }
+        found
+    }
+    let files = files_named(&directory, &format!("{id}.pdf"));
+    assert_eq!(files.len(), 1, "the PDF is kept under the project's month");
+    let relative = files[0].strip_prefix(&directory).expect("inside the store");
+    let parts: Vec<&str> =
+        relative.iter().map(|part| part.to_str().expect("a UTF-8 path")).collect();
+    assert_eq!(parts.len(), 4, "<project>/<yyyy>/<mm>/<id>.pdf: {relative:?}");
+    assert!(parts[0].starts_with("docs-") && parts[0].ends_with("-0"), "{relative:?}");
+    assert!(parts[1].len() == 4 && parts[2].len() == 2, "{relative:?}");
+
+    let deleted = server.delete_as(key, &format!("/v1/documents/{id}"));
+    assert_eq!(deleted.status, 204);
+    assert!(deleted.body.is_empty());
+    assert!(!files[0].exists(), "the store no longer holds the PDF");
+    assert_eq!(server.get_as(key, &format!("/v1/documents/{id}")).status, 404);
+    assert_eq!(server.get_as(key, &format!("/v1/documents/{id}/pdf")).status, 404);
+    assert_eq!(server.delete_as(key, &format!("/v1/documents/{id}")).status, 404);
+    assert_eq!(server.get_as(key, "/v1/documents").json()["documents"], json!([]));
+}
+
+#[test]
+fn store_without_a_database_is_a_clear_error() {
+    let server = Server::start(&[]);
+    let refused = server.post("/v1/generate", &stored_body("Nowhere", json!({})));
+    assert_eq!(refused.status, 409);
+    assert_eq!(refused.json()["code"], "storage_unavailable");
+    for path in ["/v1/documents", "/v1/documents/doc_00000000000000000000000000000000"] {
+        let refused =
+            server.request("GET", path, None, &[("authorization", &format!("Bearer {KEY}"))]);
+        assert_eq!(
+            (refused.status, refused.json()["code"].clone()),
+            (409, json!("storage_unavailable"))
+        );
+    }
+    // Requests without `store` render as before, and `store: false` is a plain render.
+    assert_eq!(server.post("/v1/generate", &generate_body("Plain")).status, 200);
+    let plain = json!({ "version": 1, "layout": layout("Plain"), "store": false });
+    let reply = server.post("/v1/generate", &plain);
+    assert_eq!((reply.status, reply.header("content-type")), (200, "application/pdf"));
+}

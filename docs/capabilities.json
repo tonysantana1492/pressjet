@@ -535,6 +535,28 @@
       ]
     },
     {
+      "id": "saved-documents",
+      "name": "Saved documents",
+      "surfaces": [
+        "HTTP",
+        "HTTP SDKs"
+      ],
+      "published": {},
+      "source": [
+        "crates/pressjet-server/src/server/documents.rs",
+        "crates/pressjet-server/src/server/documents/schema.sql"
+      ],
+      "checks": [
+        "crates/pressjet-server/tests/service.rs"
+      ],
+      "notes": "Needs the durable jobs database; PDFs in the artifact store, scoped to the key's project.",
+      "openapi": [
+        "/v1/documents",
+        "/v1/documents/{id}",
+        "/v1/documents/{id}/pdf"
+      ]
+    },
+    {
       "id": "render-tickets",
       "name": "Render tickets for browsers",
       "surfaces": [

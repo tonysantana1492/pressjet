@@ -24,6 +24,14 @@ All notable changes are listed here. The format follows
   only read from a file. `PRESSJET_ARTIFACT_REDIRECT=true` answers an API-key download of a job's
   PDF with a `302` to a presigned URL valid for one hour. `deploy/storage.compose.yml` runs
   Pressjet with PostgreSQL and MinIO.
+- Saved documents. `"store": true` on `/v1/generate`, `/v1/html` and
+  `/v1/templates/{id}/render` keeps the PDF in the artifact store and answers `201` with a
+  document (`id`, `bytes`, `sha256`, `pages`, `url`, `createdAt`, `expiresAt` and the caller's
+  `metadata`, at most 16 string keys of 64 characters with values of 256).
+  `GET /v1/documents`, `GET`/`DELETE /v1/documents/{id}` and `GET /v1/documents/{id}/pdf` list,
+  read, delete and download them, for the key's project only. Documents expire with
+  `PRESSJET_ARTIFACT_RETENTION_DAYS`. Without the durable jobs database `store` answers
+  `409 storage_unavailable`; requests without it are unchanged.
 - Single-use render tickets and links. `"singleUse": true` spends a ticket on its first successful
   answer (`409 ticket_used` afterwards). The durable jobs database remembers spent tickets for every
   replica; `PRESSJET_TICKET_SINGLE_USE=memory` remembers them in a single replica. `"link": true`
