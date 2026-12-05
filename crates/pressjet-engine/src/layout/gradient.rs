@@ -5,6 +5,11 @@
 //! farthest-corner size at a position in percentages or keywords. Stops are CSS colors with an
 //! optional offset in percent. Anything else is refused with a reason.
 
+use krilla::color::rgb;
+use krilla::geom::Transform;
+use krilla::num::NormalizedF32;
+use krilla::paint::{self, LinearGradient, Paint, RadialGradient, SpreadMethod};
+
 use crate::layout::style::Color;
 
 /// The most color stops a gradient may have.
@@ -106,6 +111,76 @@ impl Gradient {
 
         ([middle_x - reach_x, middle_y - reach_y], [middle_x + reach_x, middle_y + reach_y])
     }
+
+    /// The paint of the gradient over a box at (`x`, `y`) of the given size, in the user space
+    /// the box is drawn in. The width and height are positive.
+    pub(super) fn paint(&self, x: f32, y: f32, width: f32, height: f32) -> Paint {
+        match self {
+            Gradient::Linear { angle, stops } => {
+                let (start, end) = Gradient::line(*angle, width, height);
+
+                LinearGradient {
+                    x1: start[0],
+                    y1: start[1],
+                    x2: end[0],
+                    y2: end[1],
+                    transform: Transform::from_translate(x, y),
+                    spread_method: SpreadMethod::Pad,
+                    stops: krilla_stops(stops),
+                    anti_alias: false,
+                }
+                .into()
+            }
+            Gradient::Radial { center, circle, stops } => {
+                let (center_x, center_y) = (center[0] * width, center[1] * height);
+                let far_x = center_x.max(width - center_x);
+                let far_y = center_y.max(height - center_y);
+                let (radius_x, radius_y) = if *circle {
+                    let radius = far_x.hypot(far_y);
+
+                    (radius, radius)
+                } else {
+                    (far_x * std::f32::consts::SQRT_2, far_y * std::f32::consts::SQRT_2)
+                };
+
+                // A circle about the origin, stretched to the ellipse and moved to the center.
+                RadialGradient {
+                    fx: 0.0,
+                    fy: 0.0,
+                    fr: 0.0,
+                    cx: 0.0,
+                    cy: 0.0,
+                    cr: radius_x,
+                    transform: Transform::from_row(
+                        1.0,
+                        0.0,
+                        0.0,
+                        radius_y / radius_x,
+                        x + center_x,
+                        y + center_y,
+                    ),
+                    spread_method: SpreadMethod::Pad,
+                    stops: krilla_stops(stops),
+                    anti_alias: false,
+                }
+                .into()
+            }
+        }
+    }
+}
+
+/// Krilla's stops for a gradient's stops: RGB colors, with the color's alpha as the stop's
+/// opacity.
+pub(super) fn krilla_stops(stops: &[Stop]) -> Vec<paint::Stop> {
+    stops
+        .iter()
+        .map(|stop| paint::Stop {
+            offset: NormalizedF32::new(stop.offset.clamp(0.0, 1.0)).unwrap_or(NormalizedF32::ZERO),
+            color: rgb::Color::new(stop.color.red, stop.color.green, stop.color.blue).into(),
+            opacity: NormalizedF32::new(stop.color.alpha.clamp(0.0, 1.0))
+                .unwrap_or(NormalizedF32::ONE),
+        })
+        .collect()
 }
 
 /// The sine and cosine of an angle in degrees, exact at the quarter turns.
@@ -327,8 +402,8 @@ fn stops(arguments: &[&str]) -> Result<Vec<Stop>, &'static str> {
             let start = offsets[before].unwrap_or(0.0);
             let steps = (index - before) as f32;
 
-            for missing in before + 1..index {
-                offsets[missing] = Some(start + (end - start) * (missing - before) as f32 / steps);
+            for (step, missing) in offsets[before + 1..index].iter_mut().enumerate() {
+                *missing = Some(start + (end - start) * (step + 1) as f32 / steps);
             }
 
             before = index;

@@ -125,13 +125,34 @@ fn polygon(points: &[(f32, f32)]) -> Option<Path> {
     builder.finish()
 }
 
+/// Paints the background color, then the gradient over it, both filling the rounded box.
 fn paint_background(surface: &mut Surface, node: &Node, bounds: Bounds) {
-    let Some(color) = node.style.background else { return };
+    let (color, gradient) = (node.style.background, node.style.background_image.as_deref());
+
+    if color.is_none() && gradient.is_none() {
+        return;
+    }
+
     let Some(path) = rounded_path(bounds, corner_radii(node, bounds)) else { return };
 
     surface.set_stroke(None);
-    surface.set_fill(Some(fill(color, paint_opacity(color, node))));
-    surface.draw_path(&path);
+
+    if let Some(color) = color {
+        surface.set_fill(Some(fill(color, paint_opacity(color, node))));
+        surface.draw_path(&path);
+    }
+
+    if let Some(gradient) = gradient {
+        // Each stop carries its color's alpha; the node's opacity applies to the whole paint.
+        let opacity = node.style.opacity.unwrap_or(1.0).clamp(0.0, 1.0);
+
+        surface.set_fill(Some(Fill {
+            paint: gradient.paint(bounds.x, bounds.y, bounds.width, bounds.height),
+            opacity: NormalizedF32::new(opacity).unwrap_or(NormalizedF32::ONE),
+            rule: FillRule::NonZero,
+        }));
+        surface.draw_path(&path);
+    }
 }
 
 /// The band between the outer edge of the box and the inner edge of its borders.
@@ -1015,8 +1036,9 @@ fn paint_node(
         surface.push_transform(transform);
     }
 
-    let decorated =
-        node.style.background.is_some() || node.frame.border.iter().any(|width| *width > 0.0);
+    let decorated = node.style.background.is_some()
+        || node.style.background_image.is_some()
+        || node.frame.border.iter().any(|width| *width > 0.0);
 
     if bounds.width > 0.0 && bounds.height > 0.0 && decorated {
         if marking {

@@ -5,6 +5,7 @@ use std::rc::Rc;
 use serde_json::{Map, Value};
 
 use crate::fonts::{Family, Feature};
+use crate::layout::gradient::Gradient;
 use crate::layout::text::Decoration;
 
 /// Default font size in points.
@@ -291,6 +292,9 @@ pub struct Style {
     pub border_style: [BorderStyle; 4],
     pub radius: [Length; 4],
     pub background: Option<Color>,
+    /// A gradient painted over `background`, inside the same rounded box. Behind a pointer so a
+    /// style without one stays small.
+    pub background_image: Option<Rc<Gradient>>,
     pub object_fit: ObjectFit,
     /// Applied when painting, about `transform_origin`; layout ignores it, as CSS does.
     pub transform: Vec<TransformStep>,
@@ -359,6 +363,7 @@ impl Default for Style {
             border_style: [BorderStyle::Solid; 4],
             radius: [Length::ZERO; 4],
             background: None,
+            background_image: None,
             object_fit: ObjectFit::Fill,
             transform: Vec::new(),
             transform_origin: [Length::Fraction(0.5); 2],
@@ -731,6 +736,9 @@ impl Style {
             }
             "color" => self.color = text.and_then(Color::parse),
             "backgroundColor" => self.background = text.and_then(Color::parse),
+            "backgroundImage" => {
+                self.background_image = Some(Rc::new(Gradient::parse(text.unwrap_or_default())?));
+            }
             "position" => self.absolute = text == Some("absolute"),
             "top" | "right" | "bottom" | "left" => {
                 self.inset[side_of(key)] = length(value, container)

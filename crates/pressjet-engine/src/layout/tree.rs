@@ -20,6 +20,7 @@ use crate::barcode::{Format, Spec, Symbol, encode};
 use crate::fonts::{Family, fonts};
 use crate::images::{ImageAssets, Picture, PixelBudget, decode_base64};
 use crate::layout::engine::ChildScan;
+use crate::layout::gradient::Gradient;
 use crate::layout::hyphenate::{Exceptions, Hyphenation};
 use crate::layout::style::{
     BOTTOM, Color, Container, DEFAULT_FONT_SIZE, Hyphens, Length, LineClamp, Style, TextAlign,
@@ -74,6 +75,7 @@ pub(crate) const STYLE_KEYS: &[&str] = &[
     "textOverflow",
     "color",
     "backgroundColor",
+    "backgroundImage",
     "position",
     "top",
     "bottom",
@@ -114,6 +116,10 @@ pub(crate) const STYLE_KEYS: &[&str] = &[
 
 const MAXIMUM_DEPTH: usize = 32;
 const MAXIMUM_STYLE_TEXT: usize = 160;
+/// The longest `backgroundImage`, in UTF-16 code units.
+const MAXIMUM_GRADIENT_TEXT: usize = 1024;
+/// Why a `backgroundImage` that is not a short enough string is refused.
+const GRADIENT_TEXT: &str = "backgroundImage is a gradient of at most 1024 characters";
 const MAXIMUM_NUMBER: f64 = 100_000.0;
 const MAXIMUM_TEXT: usize = 100_000;
 
@@ -916,6 +922,16 @@ fn style_problem(style: &Map<String, Value>) -> Option<(String, &'static str)> {
 
         if key == "maxLines" {
             return max_lines(value).err().map(|reason| (key.clone(), reason));
+        }
+
+        if key == "backgroundImage" {
+            return value
+                .as_str()
+                .filter(|text| utf16_length(text) <= MAXIMUM_GRADIENT_TEXT)
+                .ok_or(GRADIENT_TEXT)
+                .and_then(Gradient::parse)
+                .err()
+                .map(|reason| (key.clone(), reason));
         }
 
         let valid = match value {

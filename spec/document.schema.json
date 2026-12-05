@@ -404,6 +404,11 @@
         "backgroundColor": {
           "$ref": "#/$defs/color"
         },
+        "backgroundImage": {
+          "type": "string",
+          "maxLength": 1024,
+          "description": "A CSS gradient painted over backgroundColor, inside the same rounded box: linear-gradient with an angle in deg, to a side or to a corner (\"linear-gradient(90deg, #0ea5e9, #6366f1)\"), or radial-gradient with circle or ellipse at a position in percentages or keywords (\"radial-gradient(circle at 25% 75%, #ffffff, #e2e8f0)\"). 2 to 16 stops, each a CSS color with an optional offset from 0% to 100%; a color's alpha fades its stop. Any other value is refused. Not inherited."
+        },
         "position": {
           "type": "string",
           "enum": [

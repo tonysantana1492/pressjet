@@ -45,6 +45,23 @@ def native():
                      node("text", {"href": "#inventory"}, "Return to the inventory.")))
 
 
+def gradients():
+    """A PDF/A-2b and PDF/UA-1 page of gradient backgrounds: opaque, fading and radial stops in
+    rounded and bordered boxes."""
+    def card(image, **style):
+        return node("view", {"style": {"height": 72, "borderRadius": 12, "backgroundImage": image, **style}})
+
+    return node("document", {"conformance": ["pdf-a-2b", "pdf-ua-1"], "title": "Gradient fixture",
+                             "lang": "en", "created": "2026-01-01T00:00:00Z"},
+                node("page", {"style": {"padding": 32, "gap": 12}},
+                     node("text", {"role": "heading", "level": 1}, "Gradients"),
+                     card("linear-gradient(90deg, #0ea5e9 0%, #6366f1 100%)"),
+                     card("linear-gradient(to bottom right, rgba(14, 165, 233, 0.2), #6366f1 60%, red 60%)",
+                          backgroundColor="#fef3c7", borderWidth="2 solid #1e293b"),
+                     card("radial-gradient(circle at 25% 75%, #ffffff, rgba(0, 0, 0, 0.5))", opacity=0.8),
+                     node("text", {}, "Each band above is decoration.")))
+
+
 def html():
     return {"version": 1, "profile": "pdf-ua-2", "created": "2026-01-01T00:00:00Z", "html": f"""<!doctype html>
 <html lang=en><head><title>Accessible inventory</title></head><body>
@@ -380,6 +397,9 @@ def main():
         check_profile("ua2", [*outputs, *combined, with_file])
         check_profile("4", combined)
         check_profile("4f", [with_file])
+        painted = render(binary, directory, "gradients", gradients())
+        check_profile("2b", [painted])
+        check_profile("ua1", [painted])
         unresolved = widget_fixture("pdf-ua-2")
         unresolved["html"] = unresolved["html"].replace('headers="medical status"', 'headers="missing"')
         refused(binary, directory, "unresolved-table", unresolved, "header reference must resolve")

@@ -1537,4 +1537,71 @@ mod tests {
 
         assert_eq!(page_count(&generate(Some(&layout), None, &LIMITS).expect("a PDF")), 1);
     }
+
+    /// Page 1 of a document whose only child is a 200 by 100 view at (32, 32) with `style`, at
+    /// 72 pixels per inch.
+    fn painted_view(style: Value) -> image::RgbImage {
+        let mut style = style;
+        style["width"] = json!(200);
+        style["height"] = json!(100);
+        let pdf = generate(
+            Some(&document(vec![node("view", json!({ "style": style }), vec![])])),
+            None,
+            &LIMITS,
+        )
+        .expect("a PDF");
+        let preview = crate::preview_pdf_pages(&pdf, 1, 1, 1.0, &LIMITS).expect("a preview");
+
+        image::load_from_memory(&preview.pages[0].png).expect("a PNG").to_rgb8()
+    }
+
+    #[test]
+    fn a_linear_gradient_paints_the_background_from_its_first_color_to_its_last() {
+        let image =
+            painted_view(json!({ "backgroundImage": "linear-gradient(90deg, #ff0000, #0000ff)" }));
+        let pixel = |x: u32| image.get_pixel(32 + x, 32 + 50).0;
+        let [red, _, blue] = pixel(10);
+        assert!(red > 200 && blue < 60, "{:?}", pixel(10));
+        let [red, _, blue] = pixel(190);
+        assert!(blue > 200 && red < 60, "{:?}", pixel(190));
+        let [red, _, blue] = pixel(100);
+        assert!((100..=160).contains(&red) && (100..=160).contains(&blue), "{:?}", pixel(100));
+    }
+
+    #[test]
+    fn a_gradient_keeps_hard_edges_and_the_rounded_box_and_paints_over_the_background_color() {
+        let image = painted_view(json!({
+            "backgroundColor": "#00ff00",
+            "backgroundImage": "linear-gradient(to right, #ff0000 50%, rgba(0, 0, 255, 0) 50%)",
+            "borderRadius": 30,
+        }));
+        let pixel = |x: u32, y: u32| image.get_pixel(32 + x, 32 + y).0;
+
+        assert_eq!(pixel(96, 50), [255, 0, 0]);
+        // Past the edge the gradient is transparent, so the background color shows.
+        assert_eq!(pixel(104, 50), [0, 255, 0]);
+        // Outside the rounded corner the page stays white.
+        assert_eq!(pixel(2, 2), [255, 255, 255]);
+
+        let image = painted_view(
+            json!({ "backgroundImage": "radial-gradient(circle at 25% 50%, #0000ff 20%, #ffffff 20%)" }),
+        );
+        assert_eq!(image.get_pixel(32 + 50, 32 + 50).0, [0, 0, 255]);
+        assert_eq!(image.get_pixel(32 + 150, 32 + 50).0, [255, 255, 255]);
+    }
+
+    #[test]
+    fn an_invalid_gradient_is_refused_with_its_reason_and_place() {
+        let view = node(
+            "view",
+            json!({ "style": { "backgroundImage": "conic-gradient(red, blue)" } }),
+            vec![],
+        );
+        let refusal = generate(Some(&document(vec![view])), None, &LIMITS).unwrap_err();
+
+        assert!(
+            refusal.contains("Use linear-gradient or radial-gradient at /children/0/children/0/properties/style/backgroundImage"),
+            "{refusal}"
+        );
+    }
 }

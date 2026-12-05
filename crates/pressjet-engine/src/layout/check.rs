@@ -212,7 +212,9 @@ fn style_advice(key: &str) -> String {
             "Use flex: \"grow shrink basis\"; flex: 1 grows and shrinks from a basis of 0."
         }
         "rowGap" | "columnGap" => "Use gap: \"row column\".",
-        "background" | "backgroundColour" | "bgColor" => "Use backgroundColor.",
+        "background" | "backgroundColour" | "bgColor" => {
+            "Use backgroundColor, and backgroundImage for a gradient."
+        }
         "fontStyle" => "Italic faces are not embedded. Use fontWeight or color for emphasis.",
         "textDecoration" | "textDecorationLine" => {
             "Underlines are not drawn. Wrap the text in a view with borderBottomWidth."
@@ -588,7 +590,7 @@ impl Lint<'_> {
 
 /// The fix for a refusal the validator or the layout made.
 fn refusal_fix(reason: &str) -> &'static str {
-    const FIXES: [(&str, &str); 17] = [
+    const FIXES: [(&str, &str); 18] = [
         (
             "unknown font family",
             "Use Helvetica, Times-Roman, Courier or Archivo, a family installed on the server, or one sent in the request's fonts. A list such as \"Brand, Archivo, sans-serif\" takes the first it has.",
@@ -599,6 +601,10 @@ fn refusal_fix(reason: &str) -> &'static str {
             "Style values are numbers (points) or strings of at most 160 characters, within ±100000.",
         ),
         ("maxLines", "Write the most lines the text shows as a whole number, such as 2."),
+        (
+            "gradient",
+            "Write linear-gradient(90deg, #0ea5e9, #6366f1) or radial-gradient(circle at 50% 50%, #ffffff, #e2e8f0): 2 to 16 CSS colors, each with an optional offset in percent.",
+        ),
         (
             "fontFeatureSettings",
             "Write an object of OpenType tags and integer values, such as { \"tnum\": 1, \"liga\": 0 }.",
@@ -1885,6 +1891,48 @@ mod tests {
                     "/children/0/children/0/properties/style/maxLines".to_owned()
                 )],
                 "{wrong}"
+            );
+        }
+    }
+
+    #[test]
+    fn background_images_are_gradients_checked_like_other_closed_values() {
+        let view = |image: Value| {
+            node("view", json!({ "style": { "height": 40, "backgroundImage": image } }), vec![])
+        };
+
+        for sound in [
+            "linear-gradient(90deg, #0ea5e9 0%, #6366f1 100%)",
+            "linear-gradient(to bottom right, red, rgba(0, 0, 255, 0.5))",
+            "radial-gradient(circle at 25% 75%, #fff, #000)",
+        ] {
+            assert_eq!(
+                report(&document(vec![view(json!(sound))]))["diagnostics"],
+                json!([]),
+                "{sound}"
+            );
+        }
+
+        let long = format!("linear-gradient(red, {}blue)", " ".repeat(1024));
+        for wrong in [
+            json!("conic-gradient(red, blue)"),
+            json!("linear-gradient(red)"),
+            json!("url(photo.png)"),
+            json!(long),
+            json!(1),
+        ] {
+            let refused = report(&document(vec![view(wrong.clone())]));
+
+            assert_eq!(
+                findings(&refused),
+                [(
+                    "invalid_document".to_owned(),
+                    "/children/0/children/0/properties/style/backgroundImage".to_owned()
+                )],
+                "{wrong}"
+            );
+            assert!(
+                refused["diagnostics"][0]["fix"].as_str().unwrap().contains("linear-gradient(")
             );
         }
     }
