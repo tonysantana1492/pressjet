@@ -306,8 +306,9 @@ pub struct Style {
     /// style without them stays small. Not inherited.
     pub extras: Option<Rc<PaintExtras>>,
     pub object_fit: ObjectFit,
-    /// Applied when painting, about `transform_origin`; layout ignores it, as CSS does.
-    pub transform: Vec<TransformStep>,
+    /// Applied when painting, about `transform_origin`; layout ignores it, as CSS does. A boxed
+    /// slice, not a `Vec`: it is never grown, and the word saved keeps every node smaller.
+    pub transform: Box<[TransformStep]>,
     pub transform_origin: [Length; 2],
     pub object_position: [Option<Length>; 2],
     // Inherited by descendants when they do not set their own.
@@ -375,7 +376,7 @@ impl Default for Style {
             background: None,
             extras: None,
             object_fit: ObjectFit::Fill,
-            transform: Vec::new(),
+            transform: Box::default(),
             transform_origin: [Length::Fraction(0.5); 2],
             object_position: [None; 2],
             color: None,
@@ -820,6 +821,7 @@ impl Style {
             "transform" => {
                 self.transform = transform(text.unwrap_or_default(), container)
                     .ok_or("transform is a list of rotate, scale, translate and skew functions")?
+                    .into_boxed_slice()
             }
             "transformOrigin" => {
                 let parts = parts(value);
