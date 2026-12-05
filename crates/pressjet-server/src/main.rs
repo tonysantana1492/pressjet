@@ -39,6 +39,7 @@ mod signatures;
 mod signing;
 mod template;
 mod template_registry;
+mod tickets;
 mod webhook_transport;
 mod worker;
 
@@ -107,6 +108,7 @@ Usage:
   pressjet guide [topic]            Print the document format guide, or one section of it
   pressjet keys new [options]       Make an API key and the line for the key file
   pressjet keys verification        Make a key that signs verification codes
+  pressjet keys ticket              Make a key that signs render tickets (PRESSJET_TICKET_KEYS)
   pressjet verify <code> [options]  Read a scanned verification code; exit 1 when it does not hold
       --document <file>             The source document, to check it is the one the code names
       --key <public key>            The public key to check the signature with
@@ -210,6 +212,11 @@ fn main() {
         },
         ["keys", "new", rest @ ..] => report(new_key(rest)),
         ["keys", "verification"] => report(new_verification_key()),
+        ["keys", "ticket"] => report(tickets::new_key().map(|key| {
+            println!(
+                "Ticket key (keep it secret; put it first in PRESSJET_TICKET_KEYS on every replica):\n  {key}"
+            );
+        })),
         ["verify", rest @ ..] => match verify(rest) {
             Ok(valid) => i32::from(!valid),
             Err(reason) => {
@@ -1027,7 +1034,15 @@ async fn serve(config: Arc<Config>, keys: KeyRing) -> std::io::Result<()> {
     let listener = tokio::net::TcpListener::bind((config.host.as_str(), config.port)).await?;
     let key_count = keys.len();
     let cuts = Arc::new(listener::Cuts::default());
+    let tickets = tickets::TicketKeys::from_environment().map_err(std::io::Error::other)?;
+    if tickets.is_some() && matches!(config.authentication, Authentication::Disabled { .. }) {
+        return Err(std::io::Error::other(format!(
+            "{} needs API keys: with PRESSJET_AUTH=disabled every caller may already render",
+            tickets::VARIABLE
+        )));
+    }
     let mut app = server::App::new(config.clone(), pool.clone(), keys, templates, cuts.clone());
+    app.set_tickets(tickets);
     app.start_jobs().await?;
     let app = Arc::new(app);
 

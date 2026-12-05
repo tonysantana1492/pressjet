@@ -12,6 +12,12 @@ export const ErrorCode = {
   Forbidden: "forbidden",
   /** A publishable key was used from an origin it does not list. */
   OriginNotAllowed: "origin_not_allowed",
+  /** The render ticket has expired; ask your backend for a new one. */
+  TicketExpired: "ticket_expired",
+  /** The render ticket does not allow this route, template, body or origin. */
+  TicketMismatch: "ticket_mismatch",
+  /** The server has no render ticket keys (`PRESSJET_TICKET_KEYS`). */
+  TicketsNotConfigured: "tickets_not_configured",
   /** No such route. */
   NotFound: "not_found",
   /** The route does not accept this method. */

@@ -8,6 +8,16 @@ All notable changes are listed here. The format follows
 
 ### Added
 
+- Render tickets. A backend calls `POST /v1/tickets` with its secret key and gets a short-lived
+  `pj_tk_` ticket. The ticket lets a browser render one operation (`generate`, `html`, `preview`,
+  `check` or `template-render`) directly. It can also be limited to one template, one exact body
+  and one origin, and expires in 5 minutes by default (1 hour at most). The PDF no longer has to
+  pass through the backend, and a copied ticket opens nothing else. Tickets are stateless HMAC
+  tokens under `PRESSJET_TICKET_KEYS` (`pressjet keys ticket`), checked by every replica, and
+  revoked by disabling the issuing key. New codes: `ticket_expired`, `ticket_mismatch` and
+  `tickets_not_configured`. The TypeScript, Python, Go and PHP SDKs add `createTicket`
+  (`create_ticket`, `CreateTicket`), and TypeScript adds `renderWithTicket` for the page. See
+  `docs/guides/render-tickets.md`.
 - A Helm chart in `deploy/helm/pressjet` for Kubernetes 1.29 or later. Its values turn on API
   keys from a Secret (re-read without a restart), any server setting, durable jobs (PostgreSQL in
   the pod, or yours behind a loopback proxy sidecar), stored templates, fonts, signing, the

@@ -910,6 +910,43 @@ paths:
               schema:
                 $ref: '#/components/schemas/Problem'
 
+  /v1/tickets:
+    post:
+      summary: Issue a render ticket for a browser
+      description: |
+        A backend, with a secret key, obtains a short-lived ticket that lets a browser run one
+        rendering operation directly: optionally one template, one exact body and one origin. The
+        browser sends `Authorization: Bearer <ticket>` to `path`, with `body` byte for byte when
+        the ticket pinned one. Tickets are stateless and checked by every replica sharing
+        `PRESSJET_TICKET_KEYS`; disabling the issuing key revokes them. See
+        docs/guides/render-tickets.md.
+      operationId: createTicket
+      security:
+        - apiKey: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TicketRequest'
+      responses:
+        '201':
+          description: The ticket and how to use it
+          headers:
+            Cache-Control:
+              description: Always `no-store`, because the answer is a credential.
+              schema: { type: string, const: no-store }
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RenderTicket'
+        default:
+          description: Request refused
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+
   /v1/info:
     get:
       operationId: info
@@ -1032,7 +1069,9 @@ components:
       description: |
         `pj_sk_…` secret keys for servers; `pj_pk_…` publishable keys for browsers, accepted only
         from the origins the key lists. A server configured with `PRESSJET_API_KEY` accepts that
-        one key as given.
+        one key as given. `pj_tk_…` render tickets from `POST /v1/tickets` are accepted on
+        `/v1/generate`, `/v1/html`, `/v1/preview`, `/v1/check` and `/v1/templates/{id}/render`,
+        for the one operation, template, body and origin they name.
   headers:
     NoStore:
       description: Always `private, no-store`, because signing results carry invitation tokens and a fresh clock value.
@@ -1467,6 +1506,44 @@ components:
       properties:
         revision: { $ref: "#/components/schemas/Revision" }
         pdf: { $ref: "#/components/schemas/Base64", description: Present for a template. Keep it; every later step and the seal need the same bytes. }
+    TicketRequest:
+      type: object
+      additionalProperties: false
+      required: [version, operation]
+      properties:
+        version: { const: 1 }
+        operation:
+          type: string
+          enum: [generate, html, preview, check, template-render]
+        template:
+          type: string
+          pattern: '^[a-z0-9][a-z0-9-]{0,63}$'
+          description: Required for `template-render`, refused for every other operation.
+        body:
+          description: >-
+            The exact request the browser will send. The ticket then accepts only its SHA-256, and
+            the answer returns it as the text to send.
+        origin:
+          type: string
+          description: The only `Origin` the ticket accepts, and the one its answers allow in CORS.
+          examples: ["https://app.example.com"]
+        expiresIn:
+          type: integer
+          minimum: 1
+          maximum: 3600
+          default: 300
+    RenderTicket:
+      type: object
+      additionalProperties: false
+      required: [ticket, expiresAt, method, path]
+      properties:
+        ticket: { type: string, pattern: '^pj_tk_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$' }
+        expiresAt: { type: integer, description: Unix seconds }
+        method: { const: POST }
+        path: { type: string, examples: [/v1/templates/invoice/render] }
+        body:
+          type: string
+          description: The JSON text to send unchanged, when the ticket pinned a body.
     Problem:
       type: object
       required: [type, title, status, code, requestId]
@@ -1480,6 +1557,9 @@ components:
             - unauthorized
             - forbidden
             - origin_not_allowed
+            - ticket_expired
+            - ticket_mismatch
+            - tickets_not_configured
             - not_found
             - method_not_allowed
             - unsupported_media_type

@@ -66,6 +66,7 @@ nav:
       - Permanently redact a PDF: guides/redaction.md
       - Native Rust SDK: guides/rust.md
       - Browser and edge: guides/browser.md
+      - Render from the browser with tickets: guides/render-tickets.md
       - AI agents and MCP: agents/README.md
   - Deploy and operate:
       - Architecture: architecture.md

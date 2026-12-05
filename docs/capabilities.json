@@ -532,6 +532,28 @@
       ]
     },
     {
+      "id": "render-tickets",
+      "name": "Render tickets for browsers",
+      "surfaces": [
+        "HTTP",
+        "HTTP SDKs",
+        "CLI"
+      ],
+      "published": {},
+      "source": [
+        "crates/pressjet-server/src/tickets.rs",
+        "crates/pressjet-server/src/server/ticket_http.rs"
+      ],
+      "checks": [
+        "crates/pressjet-server/tests/service.rs",
+        "crates/pressjet-server/src/tickets.rs"
+      ],
+      "notes": "Stateless HMAC tickets issued with a secret key; one operation, optionally one template, body and origin.",
+      "openapi": [
+        "/v1/tickets"
+      ]
+    },
+    {
       "id": "react-pdf",
       "name": "react-pdf component compatibility",
       "surfaces": [
