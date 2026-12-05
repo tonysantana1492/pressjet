@@ -277,6 +277,19 @@ export interface Style {
   color?: Color;
   /** The background color. */
   backgroundColor?: Color;
+  /**
+   * A CSS `linear-gradient()` or `radial-gradient()`, up to 1024 characters, painted over
+   * `backgroundColor` inside the same rounded box: `"linear-gradient(90deg, #0ea5e9, #6366f1)"`.
+   * It covers the border box. Not inherited.
+   */
+  backgroundImage?: string;
+  /**
+   * Up to 4 outer shadows as CSS `box-shadow`, up to 512 characters, lengths in points:
+   * `"0 4pt 12pt rgba(0, 0, 0, 0.25)"`. Blurs run from 0 to 64; `inset` is refused. A blurred
+   * shadow past the document's mask budget is left out and reported as `shadow_budget`. Not
+   * inherited.
+   */
+  boxShadow?: string;
   /** `"absolute"` takes the node out of the flow and places it with `top`, `right`, `bottom` and `left`. */
   position?: "relative" | "absolute";
   /** Corner radius. */
@@ -440,6 +453,14 @@ export interface ImageProperties extends BoxProperties {
   src: string;
 }
 
+/** Properties of an {@link SvgNode}. */
+export interface SvgProperties extends BoxProperties {
+  /** HTTP(S) URL or a named destination starting with `#`. */
+  href?: string;
+  /** SVG markup, up to 128 KB, in the SVG namespace with a viewBox or dimensions. */
+  src: string;
+}
+
 /** Properties of a {@link BarcodeNode}. */
 export interface BarcodeProperties extends BoxProperties {
   /** The symbology. */
@@ -576,6 +597,23 @@ export interface BarcodeNode {
 }
 
 /**
+ * Inline SVG artwork, kept as vectors. The engine draws a closed profile: shapes, paths and groups,
+ * `use` and `symbol`, clip paths, linear and radial gradients with `spreadMethod="pad"`, style
+ * sheets of simple selectors, and `text` and `tspan` set as selectable text. What lies outside it
+ * (raster images, masks, patterns, filters, markers, scripts, reflected or repeated gradients, text
+ * on a path) is refused; the document format lists the profile and its budgets. Nothing outside the
+ * SVG is read.
+ */
+export interface SvgNode {
+  /** The node kind. */
+  type: "svg";
+  /** The markup and the style. */
+  properties: SvgProperties;
+  /** Always empty: the artwork is in `src`. */
+  children: [];
+}
+
+/**
  * A table from columns and rows. The engine expands it into a view: a header row that repeats on
  * every page the table reaches, and one row per row that is never split.
  */
@@ -589,7 +627,7 @@ export interface TableNode {
 }
 
 /** A node that can sit inside a page or a view. */
-export type BlockNode = ViewNode | TextNode | ImageNode | BarcodeNode | TableNode;
+export type BlockNode = ViewNode | TextNode | ImageNode | BarcodeNode | SvgNode | TableNode;
 
 /** A mark for `overlay`: content in a box, painted over the chosen pages of a PDF. */
 export interface OverlayMark {
@@ -614,7 +652,7 @@ export type InlineNode = string | TextNode | ImageNode;
 
 /** Any node of the document tree. */
 export type PressjetNode =
-  DocumentNode | PageNode | ViewNode | TextNode | ImageNode | BarcodeNode | TableNode | FieldNode;
+  DocumentNode | PageNode | ViewNode | TextNode | ImageNode | BarcodeNode | SvgNode | TableNode | FieldNode;
 
 /** Binary input: bytes, or a string that is already base64 or a `data:` URL (sent unchanged). */
 export type BinaryInput = Uint8Array | ArrayBuffer | string;

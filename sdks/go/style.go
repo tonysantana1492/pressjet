@@ -387,6 +387,15 @@ type Style struct {
 	Widows          int    `json:"widows,omitempty"`
 	Color           string `json:"color,omitempty"`
 	BackgroundColor string `json:"backgroundColor,omitempty"`
+	// BackgroundImage is a CSS linear-gradient or radial-gradient, up to 1024 characters, painted
+	// over BackgroundColor inside the same rounded box: "linear-gradient(90deg, #0ea5e9, #6366f1)".
+	// It covers the border box. It is not inherited.
+	BackgroundImage string `json:"backgroundImage,omitempty"`
+	// BoxShadow is up to 4 outer shadows as CSS box-shadow, up to 512 characters, lengths in
+	// points: "0 4pt 12pt rgba(0, 0, 0, 0.25)". Blurs run from 0 to 64; inset is refused. A
+	// blurred shadow past the document's mask budget is left out and reported as
+	// [DiagnosticShadowBudget]. It is not inherited.
+	BoxShadow string `json:"boxShadow,omitempty"`
 
 	Position Position `json:"position,omitempty"`
 

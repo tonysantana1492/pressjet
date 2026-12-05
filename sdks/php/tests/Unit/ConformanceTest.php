@@ -34,6 +34,13 @@ final class ConformanceTest extends TestCase
         self::assertEquals(Fixtures::json('typography.document.json'), $built);
     }
 
+    public function testPaintBuildsTheFixture(): void
+    {
+        $built = json_decode(Fixtures::paint()->toJson(), false, 512, JSON_THROW_ON_ERROR);
+
+        self::assertEquals(Fixtures::json('paint.document.json'), $built);
+    }
+
     public function testTermsFlowBuildsTheFixture(): void
     {
         $built = json_decode(json_encode(Fixtures::terms(), JSON_THROW_ON_ERROR), false, 512, JSON_THROW_ON_ERROR);

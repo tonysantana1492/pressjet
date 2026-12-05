@@ -30,6 +30,7 @@ FIXTURES = {
     "lease.document.json": "document.schema.json",
     "verified.document.json": "document.schema.json",
     "typography.document.json": "document.schema.json",
+    "paint.document.json": "document.schema.json",
     "terms.flow.json": "flow.schema.json",
     "defects.report.json": "check.schema.json",
 }

@@ -1,8 +1,9 @@
 /** Deterministic expansion of a compact JSON template into the native Pressjet document. */
 import type { DocumentNode, PressjetNode, Style } from "./types.js";
 
-// Tables are not part of the template grammar: write them as views, or build the native node.
-type Kind = Exclude<PressjetNode["type"], "table" | "field">;
+// Tables and SVG artwork are not part of the template grammar: write tables as views, or build
+// the native node.
+type Kind = Exclude<PressjetNode["type"], "table" | "svg" | "field">;
 type RecordValue = Record<string, unknown>;
 type ExpandedNode = { type: Kind; properties: RecordValue; children: Child[] };
 type Child = string | ExpandedNode;
@@ -121,6 +122,8 @@ const STYLE_KEYS: ReadonlySet<string> = new Set<keyof Style>([
   "widows",
   "color",
   "backgroundColor",
+  "backgroundImage",
+  "boxShadow",
   "position",
   "top",
   "bottom",

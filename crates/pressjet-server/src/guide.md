@@ -132,6 +132,8 @@ Border   borderWidth ("1 solid #dddddd") borderColor borderStyle (solid, dashed,
          borderTop borderRight borderBottom borderLeft (same shorthand), their Width/Color/Style
          borderRadius
 Paint    backgroundColor opacity
+         backgroundImage ("linear-gradient(90deg, #0ea5e9, #6366f1)", radial-gradient(...))
+         boxShadow ("0 4pt 12pt rgba(0, 0, 0, 0.25)", up to 4, blur 0 to 64, no inset)
 Text     fontFamily fontSize fontWeight fontStyle textDecoration color letterSpacing lineHeight
          textAlign (left, right, center, justify) orphans widows
          textWrap (wrap, pretty, balance) hyphens (manual, auto)

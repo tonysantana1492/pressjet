@@ -49,6 +49,39 @@ All notable changes are listed here. The format follows
   that sets one changes its output (a paragraph with `hyphens: auto` and a `lang` now hyphenates,
   as a browser prints it). Values outside the supported set are still reported as `ignored_css`,
   now naming the declaration.
+- Gradients, shadows and a wider SVG profile. Native styles `backgroundImage` (one CSS
+  `linear-gradient()` or `radial-gradient()` with 2 to 16 stops, painted over `backgroundColor`
+  inside the same rounded box) and `boxShadow` (up to 4 outer shadows in points with a blur from 0
+  to 64, following the box's corner radii; `inset` is refused). Blurred shadows are mask images
+  shared by every shadow of one size, within 4,000,000 mask pixels per document: a blurred shadow
+  past that budget is left out, the document still renders, and `check` reports it with the new
+  warning code `shadow_budget`. The `svg` node now draws `use` and `symbol`, `clipPath`, linear and
+  radial gradients (`spreadMethod="pad"`), `style` sheets of simple selectors, and `text` and
+  `tspan` set as selectable text with the document's fonts; the rest stays outside the profile.
+  HTML: `background-image`, the image of the `background` shorthand and `box-shadow` are mapped
+  to those native styles (lengths in points), and an inline SVG with `text` becomes a native `svg`
+  node with selectable text instead of being refused. They were reported as `ignored_css` before,
+  so an HTML document that sets a gradient or a shadow changes its output, as a browser prints it.
+  The TypeScript, Go, PHP and Python SDKs type `backgroundImage`, `boxShadow` and `shadow_budget`,
+  add an `svg` builder (`Svg` in JSX), and build the new conformance fixture
+  `spec/fixtures/paint.document.json`. A native document that sets neither style and whose SVGs
+  use only the earlier profile (shapes, paths and groups with solid paints) renders the same bytes
+  as before; SVG references outside the artwork are still ignored rather than refused. New SVG
+  refusals, all for features the earlier profile refused outright: a `use` that refers to itself
+  or to an element that contains it; more than 2,000 elements or 32 levels once `use` copies are
+  expanded (`SVG element budget exceeded`, and `… for the document` past 1,000,000 units shared by
+  a document's SVGs); style sheets with at-rules, comments or elements inside `style`, selectors
+  other than one type, class or id selector, `*` or a comma list of them, values holding `{`, `}`,
+  `;`, `!`, `\` or a comment, more than 16 KB of sheets, or past the style work budget (`SVG style
+  budget exceeded`, per SVG and for the document); a `clip-path` on anything inside a `clipPath`;
+  attributes in the SVG, XLink or XML namespaces other than `xlink:href`, `xml:space` and
+  `xml:lang` in an SVG that uses the new elements; gradients with more than 64 stops, or spread
+  with `reflect` or `repeat` (PDF/A forbids the functions they need); text on a path, stroked or
+  gradient-filled text, per-character positions, `textLength`, letter and word spacing, baseline
+  shifts, decorations, vertical writing, effects on text, text inside a `clipPath` or a `use`
+  copy (`Unsupported SVG text feature`), more than 4 KB of text (`SVG text budget exceeded`), and
+  a clip path in object bounding box units around text. Masks, patterns, filters, markers, raster images, scripts and
+  foreign content stay refused.
 - Release binaries for macOS 12 and later on Apple silicon (`aarch64-apple-darwin`) and Intel
   (`x86_64-apple-darwin`). CI builds and smoke-tests both on every pull request.
 - macOS packages for the SDKs: npm `pressjet-darwin-arm64` and `pressjet-darwin-x64`, which

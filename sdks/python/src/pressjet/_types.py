@@ -181,6 +181,15 @@ class Style(TypedDict, total=False):
     2). Inherited."""
     color: Color
     backgroundColor: Color
+    backgroundImage: str
+    """A CSS ``linear-gradient`` or ``radial-gradient``, up to 1024 characters, painted over
+    ``backgroundColor`` inside the same rounded box: ``"linear-gradient(90deg, #0ea5e9, #6366f1)"``.
+    It covers the border box. Not inherited."""
+    boxShadow: str
+    """Up to 4 outer shadows as CSS ``box-shadow``, up to 512 characters, lengths in points:
+    ``"0 4pt 12pt rgba(0, 0, 0, 0.25)"``. Blurs run from 0 to 64; ``inset`` is refused. A blurred
+    shadow past the document's mask budget is left out and reported as ``shadow_budget``. Not
+    inherited."""
     position: Literal["relative", "absolute"]
     borderRadius: Length
     borderBottomLeftRadius: Length
@@ -361,6 +370,22 @@ class BarcodeNode(TypedDict):
     """Always empty: barcodes hold no children."""
 
 
+class _SvgSource(TypedDict):
+    src: str
+    """SVG markup, up to 128 KB, in the SVG namespace with a viewBox or dimensions."""
+
+
+class SvgProperties(_SvgSource, BlockProperties, total=False):
+    href: str
+
+
+class SvgNode(TypedDict):
+    type: Literal["svg"]
+    properties: SvgProperties
+    children: list[object]
+    """Always empty: the artwork is in ``src``."""
+
+
 class TextNode(TypedDict):
     type: Literal["text"]
     properties: TextProperties
@@ -415,7 +440,7 @@ class TableNode(TypedDict):
     """Always empty: the content is in the rows."""
 
 
-BlockNode: TypeAlias = ViewNode | TextNode | ImageNode | BarcodeNode | TableNode
+BlockNode: TypeAlias = ViewNode | TextNode | ImageNode | BarcodeNode | SvgNode | TableNode
 """What a page or a view holds."""
 
 

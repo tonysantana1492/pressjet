@@ -57,7 +57,7 @@ python examples/signatures.py --style box --watermark diagonal "Ana López" "Jor
 ## Builders
 
 ```python
-from pressjet import document, page, view, text, image, barcode, table, page_number
+from pressjet import document, page, view, text, image, barcode, svg, table, page_number
 ```
 
 | Builder | Children | Keyword properties |
@@ -68,6 +68,7 @@ from pressjet import document, page, view, text, image, barcode, table, page_num
 | `text(*children, style=None, fixed=None, hide_on_first_page=None, wrap=None, break_=None, keep_together=None, keep_with_next=None, role=None, level=None, alt=None, id=None)` | strings, numbers, text, images | |
 | `image(src, style=None, fixed=None, hide_on_first_page=None, wrap=None, break_=None, keep_with_next=None, role=None, alt=None, id=None)` | none | `src`: bytes, base64 or a `data:` URL |
 | `barcode(format, value, error_correction=None, columns=None, style=None, fixed=None, hide_on_first_page=None, wrap=None, break_=None, keep_with_next=None, role=None, alt=None, id=None)` | none | `format`: `"qr"`, `"pdf417"`, `"datamatrix"` or `"code128"` |
+| `svg(src, style=None, fixed=None, hide_on_first_page=None, wrap=None, break_=None, keep_with_next=None, role=None, alt=None, id=None, href=None)` | none | `src`: SVG markup, up to 128 KB |
 | `table(columns, rows=None, style=None, header_style=None, row_style=None, repeat_header=None, keep_with_next=None, break_=None, id=None)` | none | `columns`: header strings or `{"header", "width", "align", "style"}`; each row holds one cell per column: a string, a number, `None` or a node |
 | `page_number(template="{pageNumber} / {totalPages}", style=None, fixed=True, hide_on_first_page=None)` | none | |
 
@@ -90,6 +91,13 @@ from pressjet import document, page, view, text, image, barcode, table, page_num
   `{totalPages}` replaced on each page. `error_correction` is `"L"`, `"M"`, `"Q"` or `"H"` for QR
   and 0 to 8 for PDF417, and `columns` (1 to 30) sets PDF417's data columns. Without a width or
   height a code takes one point per module; `style={"color": ...}` sets the dark modules.
+- `svg` keeps inline SVG artwork as vectors, wherever a view goes. The engine draws a closed
+  profile: shapes, paths and groups, `use` and `symbol`, clip paths, linear and radial gradients
+  with `spreadMethod="pad"`, style sheets of simple selectors, and `text` and `tspan` set as
+  selectable text. It refuses what lies outside it (raster images, masks, patterns, filters,
+  markers, scripts, reflected or repeated gradients, text on a path, a `use` that contains
+  itself) and SVGs past its element, style and text budgets; nothing outside the SVG is read. The
+  [document format](https://github.com/tonysantana1492/pressjet/blob/main/docs/document-format.md) lists the profile.
 - `document(verification=...)` stamps every page's margin with a code that names the document, a
   digest of its source, the page number and total and, when the server holds a verification key,
   an Ed25519 signature. `id` is required (up to 64 of `A-Z a-z 0-9 _ . : / -`); `url` (an
@@ -122,7 +130,10 @@ from pressjet import document, page, view, text, image, barcode, table, page_num
   It includes `display` (`"flex"` or `"block"`), `boxSizing`, `marginVertical`,
   `marginHorizontal`, `fontStyle`, `textDecoration`, `orphans`, `widows`, the line breaking and
   figure properties `textWrap`, `hyphens`, `fontFeatureSettings`, `fontVariantNumeric`, `maxLines`
-  and `textOverflow`, `transform`, `transformOrigin`, the per-side borders (`borderTop`, or `borderLeftWidth`, `borderLeftColor`,
+  and `textOverflow`, the gradient and shadow properties `backgroundImage` (a CSS linear or radial
+  gradient) and `boxShadow` (up to 4 outer shadows in points; a blurred one past the document's
+  mask budget is left out and reported as `shadow_budget`), `transform`, `transformOrigin`, the
+  per-side borders (`borderTop`, or `borderLeftWidth`, `borderLeftColor`,
   `borderLeftStyle` and so on) and `borderStyle` with `"none"` and `"hidden"`.
 - `fontFamily` and `size` are open strings: `FontFamily` suggests the built-in families
   (`BuiltInFontFamily`) but takes a CSS-style list such as `"Brand, Archivo, sans-serif"`, and

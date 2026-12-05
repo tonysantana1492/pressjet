@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { readFixtureJson } from "./fixtures.js";
 import { buildInvoice } from "./invoice.js";
+import { buildPaint } from "./paint.js";
 import { buildTypography } from "./typography.js";
 import { buildVerified } from "./verified.js";
 
@@ -25,5 +26,11 @@ describe("conformance", () => {
     const typography = readFixtureJson("typography.document.json");
     expect(buildTypography()).toStrictEqual(typography);
     expect(JSON.stringify(buildTypography())).toBe(JSON.stringify(typography));
+  });
+
+  it("builds the paint fixture, with gradients, a blurred shadow and SVG artwork, with the builders", () => {
+    const paint = readFixtureJson("paint.document.json");
+    expect(buildPaint()).toStrictEqual(paint);
+    expect(JSON.stringify(buildPaint())).toBe(JSON.stringify(paint));
   });
 });

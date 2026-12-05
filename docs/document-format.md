@@ -210,6 +210,26 @@ is a draft watermark on every page.
 `borderTopLeftRadius`; `backgroundColor`; `opacity` (0–1). A side
 without a border paints nothing.
 
+**Gradients and shadows.** `backgroundImage` paints one CSS gradient over `backgroundColor`,
+inside the same rounded box: `linear-gradient()` with an angle in `deg`, `to` a side or a corner
+(`"linear-gradient(90deg, #0ea5e9, #6366f1)"`), or `radial-gradient()` with `circle` or `ellipse`
+`at` a position in percentages or keywords (`"radial-gradient(circle at 25% 75%, #ffffff,
+#e2e8f0)"`). It holds 2 to 16 stops, each a CSS color with an optional offset from `0%` to `100%`;
+a color's alpha fades its stop. The gradient covers the border box, and a view split across pages
+starts it again on each part. `boxShadow` takes up to 4 outer shadows written as CSS `box-shadow`,
+the first on top: an x and a y offset, an optional blur from 0 to 64 and an optional spread, in
+points, and a color before or after them (black when omitted), as in
+`"0 4pt 12pt rgba(0, 0, 0, 0.25), 0 1pt 2pt #0000001a"`. A shadow follows the box's corner radii,
+grown by its spread, is never painted under the box, and is painted whole around each part of a
+box split across pages. Blurred shadows are mask images shared by every shadow of the same size;
+a document's masks share 4,000,000 pixels, and a blurred shadow whose new mask would pass them is
+left out, the document still rendering, and reported by `check` as `shadow_budget`. Use fewer
+distinct shadow sizes to stay within it. `none` is no shadow; `inset`, other units and other
+images (`url()`, `conic-gradient()`, `repeating-*`) are refused. Neither is inherited, and a
+document that sets neither renders as before.
+[`spec/fixtures/paint.document.json`](../spec/fixtures/paint.document.json) shows a card with a
+gradient header, a blurred shadow and an SVG logo with a gradient fill.
+
 **Text.** `fontFamily`, `fontSize`, `fontWeight` (100–900 or `normal`, `bold`, `semibold` …),
 `fontStyle` (`normal`, `italic`), `textDecoration` (`underline`, `line-through`), `color`,
 `letterSpacing`, `lineHeight` (a bare number or a percentage is a multiple of the font size and is

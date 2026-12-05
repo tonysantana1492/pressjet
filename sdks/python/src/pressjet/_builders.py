@@ -34,6 +34,8 @@ from ._types import (
     QrErrorCorrection,
     Role,
     Style,
+    SvgNode,
+    SvgProperties,
     TableCell,
     TableColumn,
     TableNode,
@@ -53,7 +55,7 @@ PageChild: TypeAlias = PageNode | bool | Sequence["PageChild"] | None
 """A page, a skipped value (``None``/``False``), or a nested sequence of them."""
 
 BlockChild: TypeAlias = BlockNode | bool | Sequence["BlockChild"] | None
-"""A view, text, image, barcode or table, a skipped value (``None``/``False``), or a nested
+"""A view, text, image, barcode, svg or table, a skipped value (``None``/``False``), or a nested
 sequence of them."""
 
 PageContent: TypeAlias = BlockNode | FieldNode | bool | Sequence["PageContent"] | None
@@ -66,7 +68,7 @@ nested sequence of them."""
 
 DEFAULT_PAGE_NUMBER_TEMPLATE = "{pageNumber} / {totalPages}"
 
-_BLOCK_TYPES = frozenset({"view", "text", "image", "barcode", "table"})
+_BLOCK_TYPES = frozenset({"view", "text", "image", "barcode", "svg", "table"})
 _TEXT_NODE_TYPES = frozenset({"text", "image"})
 
 
@@ -297,6 +299,38 @@ def barcode(
         properties, style, fixed, hide_on_first_page, wrap, break_, keep_with_next, role, alt, id
     )
     return {"type": "barcode", "properties": properties, "children": []}
+
+
+def svg(
+    src: str,
+    *,
+    style: Style | None = None,
+    fixed: bool | None = None,
+    hide_on_first_page: bool | None = None,
+    wrap: bool | None = None,
+    break_: bool | None = None,
+    keep_with_next: bool | None = None,
+    role: Role | None = None,
+    alt: str | None = None,
+    id: str | None = None,
+    href: str | None = None,
+) -> SvgNode:
+    """Inline SVG markup, kept as vectors in the PDF.
+
+    The engine draws a closed profile: shapes, paths and groups, ``use`` and ``symbol``, clip
+    paths, linear and radial gradients with ``spreadMethod="pad"``, style sheets of simple
+    selectors, and ``text`` and ``tspan`` set as selectable text. What lies outside it (raster
+    images, masks, patterns, filters, markers, scripts, reflected or repeated gradients, text on a
+    path) is refused; the document format lists the profile and its budgets. Nothing outside the
+    SVG is read. ``alt`` is its alternative text; the other properties are as for ``view``.
+    """
+    properties: SvgProperties = {"src": src}
+    if href is not None:
+        properties["href"] = href
+    _set_block_properties(
+        properties, style, fixed, hide_on_first_page, wrap, break_, keep_with_next, role, alt, id
+    )
+    return {"type": "svg", "properties": properties, "children": []}
 
 
 def table(

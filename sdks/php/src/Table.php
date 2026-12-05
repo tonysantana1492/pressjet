@@ -24,14 +24,15 @@ final class Table extends Node
 
     public const COLUMN_PROPERTIES = ['header', 'width', 'align', 'style'];
 
-    private const CELL_NODES = [View::class, Text::class, Image::class, Barcode::class, Table::class];
+    private const CELL_NODES = [View::class, Text::class, Image::class, Barcode::class, Svg::class, Table::class];
 
     /**
      * @param array<mixed> $columns 1 to 50 columns, left to right: a header string, or an array
      *                              of `header`, `width`, `align` and `style`.
      * @param iterable<mixed>|null $rows Each row lists one cell per column: a string, a number,
      *                                   null for an empty cell, or a {@see View}, {@see Text},
-     *                                   {@see Image}, {@see Barcode} or {@see Table} node.
+     *                                   {@see Image}, {@see Barcode}, {@see Svg} or {@see Table}
+     *                                   node.
      * @param array<mixed>|null $style Styles of the table's view.
      * @param array<mixed>|null $headerStyle Styles of the header row, over its defaults.
      * @param array<mixed>|null $rowStyle Styles of each body row, over its defaults.
