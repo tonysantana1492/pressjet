@@ -1,0 +1,21 @@
+{{- $p := .Values.jobs.bundled.persistence }}
+{{- if and .Values.jobs.enabled (eq .Values.jobs.mode "bundled") $p.enabled (not $p.existingClaim) }}
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ include "pressjet.fullname" . }}-jobs
+  labels:
+    {{- include "pressjet.labels" . | nindent 4 }}
+  annotations:
+    # The jobs database outlives `helm uninstall`; delete the claim yourself to drop it.
+    helm.sh/resource-policy: keep
+spec:
+  accessModes:
+    {{- toYaml $p.accessModes | nindent 4 }}
+  {{- with $p.storageClass }}
+  storageClassName: {{ . }}
+  {{- end }}
+  resources:
+    requests:
+      storage: {{ $p.size }}
+{{- end }}
