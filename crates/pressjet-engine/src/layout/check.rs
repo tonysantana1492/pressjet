@@ -599,9 +599,36 @@ impl Lint<'_> {
     }
 }
 
-/// The fix for a refusal the validator or the layout made.
+const GRADIENT_FIX: &str = "Write linear-gradient(90deg, #0ea5e9, #6366f1) or radial-gradient(circle at 50% 50%, #ffffff, #e2e8f0): 2 to 16 CSS colors, each with an optional offset in percent.";
+const SHADOW_FIX: &str = "Write up to 4 outer shadows such as 0 4pt 12pt rgba(0, 0, 0, 0.25): x and y offsets, an optional blur from 0 to 64 and spread, in points, and a CSS color.";
+const SVG_ELEMENT_FIX: &str = "An svg node draws shapes, paths, groups, use and symbol, clip paths, linear and radial gradients with spreadMethod pad, and text, in solid colors or gradients. Convert other elements (image, filter, mask, pattern, marker) and blend modes to paths, or send the artwork as a PNG in an image node.";
+const SVG_GRADIENT_FIX: &str =
+    "In an svg node, give each gradient spreadMethod pad and at most 64 stops.";
+const SVG_TEXT_FIX: &str = "In an svg node, place text with one x and y per text or tspan, and style it with font-size, font-family, font-weight, font-style, fill and text-anchor. Draw text on a path, outlined or letter by letter as paths. An svg sets at most 4 KB of text.";
+const BUDGET_FIX: &str = "Split the document, or raise the limit on your server.";
+const GUIDE_FIX: &str = "See the format guide: `pressjet guide`.";
+
+/// The fix for a refusal the validator or the layout made. The refusals of gradients, shadows
+/// and the svg node's profile are known by how their reason opens, so a reason that only
+/// mentions a gradient or a shadow is not taken for one; the others by a phrase they hold.
 fn refusal_fix(reason: &str) -> &'static str {
-    const FIXES: [(&str, &str); 21] = [
+    const OPENINGS: [(&str, &str); 14] = [
+        ("Use linear-gradient or radial-gradient", GRADIENT_FIX),
+        ("A gradient has", GRADIENT_FIX),
+        ("A linear gradient's direction", GRADIENT_FIX),
+        ("A radial gradient is", GRADIENT_FIX),
+        ("backgroundImage is a gradient", GRADIENT_FIX),
+        ("A shadow is", SHADOW_FIX),
+        ("A shadow's", SHADOW_FIX),
+        ("Inset shadows", SHADOW_FIX),
+        ("A node has at most 4 shadows", SHADOW_FIX),
+        ("boxShadow is a list of shadows", SHADOW_FIX),
+        ("Unsupported SVG element", SVG_ELEMENT_FIX),
+        ("SVG masks, filters and blend modes", SVG_ELEMENT_FIX),
+        ("Use SVG shapes and text without raster images", SVG_ELEMENT_FIX),
+        ("Use solid colors and gradients for native SVG", SVG_ELEMENT_FIX),
+    ];
+    const FIXES: [(&str, &str); 19] = [
         (
             "unknown font family",
             "Use Helvetica, Times-Roman, Courier or Archivo, a family installed on the server, or one sent in the request's fonts. A list such as \"Brand, Archivo, sans-serif\" takes the first it has.",
@@ -612,22 +639,8 @@ fn refusal_fix(reason: &str) -> &'static str {
             "Style values are numbers (points) or strings of at most 160 characters, within ±100000.",
         ),
         ("maxLines", "Write the most lines the text shows as a whole number, such as 2."),
-        (
-            "SVG gradient",
-            "In an svg node, give each gradient spreadMethod pad and at most 64 stops.",
-        ),
-        (
-            "SVG text",
-            "In an svg node, place text with one x and y per text or tspan, and style it with font-size, font-family, font-weight, font-style, fill and text-anchor. Draw text on a path, outlined or letter by letter as paths. An svg sets at most 4 KB of text.",
-        ),
-        (
-            "gradient",
-            "Write linear-gradient(90deg, #0ea5e9, #6366f1) or radial-gradient(circle at 50% 50%, #ffffff, #e2e8f0): 2 to 16 CSS colors, each with an optional offset in percent.",
-        ),
-        (
-            "shadow",
-            "Write up to 4 outer shadows such as 0 4pt 12pt rgba(0, 0, 0, 0.25): x and y offsets, an optional blur from 0 to 64 and spread, in points, and a CSS color.",
-        ),
+        ("SVG gradient", SVG_GRADIENT_FIX),
+        ("SVG text", SVG_TEXT_FIX),
         (
             "fontFeatureSettings",
             "Write an object of OpenType tags and integer values, such as { \"tnum\": 1, \"liga\": 0 }.",
@@ -648,14 +661,15 @@ fn refusal_fix(reason: &str) -> &'static str {
             "Image pixel budget exceeded",
             "Shrink the images, split the document, or raise PRESSJET_MAX_PIXELS for the CLI or server.",
         ),
-        ("budget exceeded", "Split the document, or raise the limit on your server."),
+        ("budget exceeded", BUDGET_FIX),
         ("needs at least one page", "Add a page node to the document's children."),
     ];
 
-    FIXES
-        .iter()
-        .find(|(needle, _)| reason.contains(needle))
-        .map_or("See the format guide: `pressjet guide`.", |(_, fix)| fix)
+    let opening = OPENINGS.iter().find(|(opening, _)| reason.starts_with(opening));
+
+    opening
+        .or_else(|| FIXES.iter().find(|(needle, _)| reason.contains(needle)))
+        .map_or(GUIDE_FIX, |(_, fix)| fix)
 }
 
 /// Turns a refusal such as `Invalid visual layout: reason at /pointer` into a finding.
@@ -2236,6 +2250,42 @@ mod tests {
         );
         assert_eq!(entry["page"], json!(1));
         assert_eq!(entry["overflow"], json!({ "right": 124.0 }));
+    }
+
+    #[test]
+    fn every_gradient_shadow_and_svg_refusal_gets_its_own_fix() {
+        use super::super::{gradient, shadow, tree, vector};
+        use super::{
+            BUDGET_FIX, GRADIENT_FIX, GUIDE_FIX, SHADOW_FIX, SVG_ELEMENT_FIX, SVG_GRADIENT_FIX,
+            SVG_TEXT_FIX, refusal_fix,
+        };
+
+        let svg = vector::REFUSALS;
+        let groups: [(&[&str], &str); 8] = [
+            (&gradient::REFUSALS, GRADIENT_FIX),
+            (&[tree::GRADIENT_TEXT], GRADIENT_FIX),
+            (&shadow::REFUSALS, SHADOW_FIX),
+            (&[tree::SHADOW_TEXT], SHADOW_FIX),
+            (svg.elements, SVG_ELEMENT_FIX),
+            (svg.gradients, SVG_GRADIENT_FIX),
+            (svg.text, SVG_TEXT_FIX),
+            (svg.budgets, BUDGET_FIX),
+        ];
+
+        for (reasons, fix) in groups {
+            for reason in reasons {
+                assert_eq!(refusal_fix(reason), fix, "{reason}");
+            }
+        }
+        for reason in svg.others {
+            assert_eq!(refusal_fix(reason), GUIDE_FIX, "{reason}");
+        }
+
+        // The svg node's refusal for an element outside its profile, end to end.
+        let image = r#"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><image href="x.png" width="10" height="10"/></svg>"#;
+        let refused = report(&document(vec![node("svg", json!({ "src": image }), vec![])]));
+
+        assert_eq!(refused["diagnostics"][0]["fix"], json!(SVG_ELEMENT_FIX), "{refused}");
     }
 
     #[test]

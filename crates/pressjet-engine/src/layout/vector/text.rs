@@ -37,7 +37,9 @@ use crate::layout::style::{Color, Hyphens};
 use crate::layout::text::{Decoration, Glyph, Shaped, Span};
 
 pub(super) const FEATURE: &str = "Unsupported SVG text feature";
-const CLIPPED: &str = "SVG text cannot be clipped by a clip path in object bounding box units";
+pub(super) const CLIPPED: &str =
+    "SVG text cannot be clipped by a clip path in object bounding box units";
+pub(super) const BUDGET: &str = "SVG text budget exceeded";
 /// The element that stands for a text in usvg's tree: an `a`, which usvg builds as a group and
 /// which neither authors nor style selectors may name in the profile.
 const STAND_IN: &str = "a";
@@ -198,8 +200,7 @@ impl Text {
     ) -> Result<Text, &'static str> {
         let mut pending = Vec::new();
         collect(element, cascade, &mut pending)?;
-        *budget =
-            budget.checked_sub(collapse_space(&mut pending)).ok_or("SVG text budget exceeded")?;
+        *budget = budget.checked_sub(collapse_space(&mut pending)).ok_or(BUDGET)?;
         let (mut pen_x, mut pen_y) = (0.0, 0.0);
         let mut chunks = Vec::with_capacity(pending.len());
 

@@ -115,6 +115,56 @@ const SELECTOR: &str =
 const STYLE_CONTENT: &str = "SVG style elements hold text only, without comments or elements";
 const STYLE_VALUE: &str = "Unsupported SVG style value";
 const STYLE_UNREAD: &str = "SVG style sheet reads back differently once rewritten";
+const AT_RULE: &str = "SVG style sheets take plain rules, without @import or other at-rules";
+const BYTE_BUDGET: &str = "SVG byte budget exceeded";
+const PATH_BUDGET: &str = "SVG path budget exceeded";
+const STOP_BUDGET: &str = "SVG gradient stop budget exceeded";
+const XML: &str = "Invalid SVG XML";
+const ARTWORK: &str = "Invalid SVG artwork";
+/// Why what usvg built is outside the profile: an effect, a raster image or a pattern paint.
+const EFFECTS: &str = "SVG masks, filters and blend modes are unsupported";
+const RASTER: &str = "Use SVG shapes and text without raster images";
+const PATTERN: &str = "Use solid colors and gradients for native SVG";
+const SPREAD: &str = "SVG gradients spread with pad only; reflect and repeat are unsupported";
+
+/// The svg node's refusals, grouped by the fix `check` gives them.
+#[cfg(test)]
+pub(super) struct Refusals {
+    /// Elements and paints outside the profile.
+    pub elements: &'static [&'static str],
+    pub gradients: &'static [&'static str],
+    pub text: &'static [&'static str],
+    pub budgets: &'static [&'static str],
+    /// The rest, which the format guide covers.
+    pub others: &'static [&'static str],
+}
+
+#[cfg(test)]
+pub(super) const REFUSALS: Refusals = Refusals {
+    elements: &[UNSUPPORTED, EFFECTS, RASTER, PATTERN],
+    gradients: &[STOP_BUDGET, SPREAD],
+    text: &[text::FEATURE, text::CLIPPED, text::BUDGET],
+    budgets: &[
+        BUDGET,
+        BYTE_BUDGET,
+        PATH_BUDGET,
+        STYLE_BUDGET,
+        DOCUMENT_STYLE_BUDGET,
+        DOCUMENT_COPY_BUDGET,
+    ],
+    others: &[
+        XML,
+        ARTWORK,
+        CYCLE,
+        CLIPPED_AGAIN,
+        SELECTOR,
+        STYLE_CONTENT,
+        STYLE_VALUE,
+        STYLE_UNREAD,
+        NAMESPACED,
+        AT_RULE,
+    ],
+};
 /// The properties usvg takes from style sheets: its presentation attributes and the `font` and
 /// `marker` shorthands. Declarations of any other property are not handed to usvg, which would
 /// ignore them.
@@ -231,10 +281,10 @@ pub(super) struct Vector {
 impl Vector {
     pub fn parse(source: &str, remaining: &mut Allowance) -> Result<Self, &'static str> {
         if source.len() > MAXIMUM_BYTES {
-            return Err("SVG byte budget exceeded");
+            return Err(BYTE_BUDGET);
         }
 
-        let xml = Document::parse(source).map_err(|_| "Invalid SVG XML")?;
+        let xml = Document::parse(source).map_err(|_| XML)?;
         let mut ids = HashMap::new();
         let mut bounding_clips = HashSet::new();
         let mut sheets: Vec<String> = Vec::new();
@@ -335,7 +385,7 @@ impl Vector {
             style_sheet: (!canonical.is_empty()).then_some(canonical.clone()),
             ..Default::default()
         };
-        let tree = usvg::Tree::from_str(&source, &options).map_err(|_| "Invalid SVG artwork")?;
+        let tree = usvg::Tree::from_str(&source, &options).map_err(|_| ARTWORK)?;
         validate(tree.root(), &mut Budget { segments: &mut remaining.segments, nodes: 0 })?;
         Ok(Self { tree, texts, text_id })
     }
@@ -439,7 +489,7 @@ fn check_element(element: Node) -> Result<(), &'static str> {
     if matches!(name, "linearGradient" | "radialGradient")
         && element.children().filter(|child| is(*child, "stop")).count() > MAXIMUM_STOPS
     {
-        return Err("SVG gradient stop budget exceeded");
+        return Err(STOP_BUDGET);
     }
     Ok(())
 }
@@ -469,7 +519,7 @@ fn canonical_sheet(sheets: &[String]) -> Result<String, &'static str> {
     let mut parsed = simplecss::StyleSheet::new();
     for text in sheets {
         if text.contains('@') {
-            return Err("SVG style sheets take plain rules, without @import or other at-rules");
+            return Err(AT_RULE);
         }
         parsed.parse_more(text);
     }
@@ -996,10 +1046,8 @@ struct Budget<'a> {
 
 impl Budget<'_> {
     fn charge(&mut self, path: &usvg::Path) -> Result<(), &'static str> {
-        *self.segments = self
-            .segments
-            .checked_sub(path.data().segments().count())
-            .ok_or("SVG path budget exceeded")?;
+        *self.segments =
+            self.segments.checked_sub(path.data().segments().count()).ok_or(PATH_BUDGET)?;
 
         Ok(())
     }
@@ -1010,7 +1058,7 @@ fn validate(group: &usvg::Group, budget: &mut Budget) -> Result<(), &'static str
         || !group.filters().is_empty()
         || group.blend_mode() != usvg::BlendMode::Normal
     {
-        return Err("SVG masks, filters and blend modes are unsupported");
+        return Err(EFFECTS);
     }
     if let Some(clip) = group.clip_path() {
         validate_clip(clip, budget)?;
@@ -1033,7 +1081,7 @@ fn validate(group: &usvg::Group, budget: &mut Budget) -> Result<(), &'static str
                 }
                 budget.charge(path)?;
             }
-            _ => return Err("Use SVG shapes and text without raster images"),
+            _ => return Err(RASTER),
         }
     }
     Ok(())
@@ -1052,14 +1100,10 @@ fn check_paint(paint: &usvg::Paint) -> Result<(), &'static str> {
         usvg::Paint::Color(_) => return Ok(()),
         usvg::Paint::LinearGradient(gradient) => gradient.spread_method(),
         usvg::Paint::RadialGradient(gradient) => gradient.spread_method(),
-        usvg::Paint::Pattern(_) => return Err("Use solid colors and gradients for native SVG"),
+        usvg::Paint::Pattern(_) => return Err(PATTERN),
     };
 
-    if spread == usvg::SpreadMethod::Pad {
-        Ok(())
-    } else {
-        Err("SVG gradients spread with pad only; reflect and repeat are unsupported")
-    }
+    if spread == usvg::SpreadMethod::Pad { Ok(()) } else { Err(SPREAD) }
 }
 
 fn transform(t: usvg::Transform) -> Transform {

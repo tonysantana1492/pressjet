@@ -121,11 +121,11 @@ const MAXIMUM_STYLE_TEXT: usize = 160;
 /// The longest `backgroundImage`, in UTF-16 code units.
 const MAXIMUM_GRADIENT_TEXT: usize = 1024;
 /// Why a `backgroundImage` that is not a short enough string is refused.
-const GRADIENT_TEXT: &str = "backgroundImage is a gradient of at most 1024 characters";
+pub(super) const GRADIENT_TEXT: &str = "backgroundImage is a gradient of at most 1024 characters";
 /// The longest `boxShadow`, in UTF-16 code units.
 const MAXIMUM_SHADOW_TEXT: usize = 512;
 /// Why a `boxShadow` that is not a short enough string is refused.
-const SHADOW_TEXT: &str = "boxShadow is a list of shadows of at most 512 characters";
+pub(super) const SHADOW_TEXT: &str = "boxShadow is a list of shadows of at most 512 characters";
 const MAXIMUM_NUMBER: f64 = 100_000.0;
 const MAXIMUM_TEXT: usize = 100_000;
 

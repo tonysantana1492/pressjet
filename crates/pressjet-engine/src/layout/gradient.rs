@@ -24,6 +24,9 @@ const STOPS: &str =
 const DIRECTION: &str = "A linear gradient's direction is an angle in deg, to a side or to a corner, such as to bottom right";
 /// Why a radial gradient's shape is refused.
 const SHAPE: &str = "A radial gradient is a circle or an ellipse at a position from 0% to 100% or keywords, such as circle at 25% 75%";
+/// Every refusal of a gradient, as `check` maps them to their fix.
+#[cfg(test)]
+pub(super) const REFUSALS: [&str; 4] = [KIND, STOPS, DIRECTION, SHAPE];
 
 /// The corner a `to <corner>` gradient runs to. Its angle depends on the box's proportions.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

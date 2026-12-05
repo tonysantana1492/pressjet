@@ -51,6 +51,9 @@ const INSET: &str = "Inset shadows are not available";
 const COUNT: &str = "A node has at most 4 shadows";
 const BLUR: &str = "A shadow's blur is from 0 to 64pt";
 const OFFSET: &str = "A shadow's offsets and spread are within 1000pt";
+/// Every refusal of a shadow's value, as `check` maps them to their fix.
+#[cfg(test)]
+pub(super) const REFUSALS: [&str; 5] = [SHADOW, INSET, COUNT, BLUR, OFFSET];
 
 /// One outer shadow, in points: the box's shape moved by `x` and `y`, grown by `spread` on every
 /// side and blurred by `blur`, as CSS draws it.
