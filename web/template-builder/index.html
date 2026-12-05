@@ -23,6 +23,8 @@
         <input type="file" id="import" aria-label="Import template" accept=".json,application/json" class="visually-hidden">
       </label>
       <button id="save" type="button">Save template</button>
+      <button id="keep-revision" type="button" disabled>Keep for comparison</button>
+      <button id="compare-revision" type="button" disabled>Compare revisions</button>
       <a class="primary button" id="download" download="document.pdf" hidden>Download PDF</a>
     </div>
   </header>
@@ -93,6 +95,37 @@
       </aside>
     </div>
   </main>
+  <dialog id="comparison" class="comparison" aria-labelledby="compare-title">
+    <div class="section-title">
+      <h2 id="compare-title">Compare revisions</h2>
+      <form method="dialog"><button>Close</button></form>
+    </div>
+    <p id="compare-status" role="status"></p>
+    <div class="row-actions compare-actions" id="compare-actions" hidden>
+      <label>Page pair <select id="compare-pair"></select></label>
+      <label>Zoom <select id="compare-zoom"><option value="1">Fit</option><option value="1.5">150%</option><option value="2">200%</option></select></label>
+      <button id="compare-report" type="button">Download JSON report</button>
+    </div>
+    <div class="compare-pages" id="compare-pages" hidden>
+      <section><h3>Kept revision</h3><div id="compare-before" class="compare-page"></div></section>
+      <section><h3>Current revision</h3><div id="compare-after" class="compare-page"></div></section>
+    </div>
+    <p id="compare-visual" role="status"></p>
+    <details id="compare-text" hidden>
+      <summary id="compare-text-summary">Text changes</summary>
+      <ol id="compare-changes"></ol>
+    </details>
+    <details id="compare-notes" hidden>
+      <summary>Comments</summary>
+      <form id="compare-note-form" class="compare-note">
+        <label>Revision <select id="compare-note-side"><option value="after">Current revision</option><option value="before">Kept revision</option></select></label>
+        <label>Author <input id="compare-author" maxlength="80" required></label>
+        <label>Comment <textarea id="compare-comment" maxlength="2000" rows="2" required></textarea></label>
+        <button type="submit">Add comment to page</button>
+      </form>
+      <ul id="compare-note-list"></ul>
+    </details>
+  </dialog>
   <script type="module" src="editor.mjs"></script>
 </body>
 </html>

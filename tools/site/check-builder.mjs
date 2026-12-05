@@ -88,3 +88,15 @@ assert.equal(response.error, undefined);
 assert.deepEqual(Buffer.from(response.pdf), Buffer.from(pdf));
 
 console.log("Visual templates validate legacy import, conditional and repeated data, forms, limits, and identical WASM preview bytes.");
+
+
+const { comparePageText } = await import("../../web/template-builder/compare-model.mjs");
+const repaginated = comparePageText(
+  ["Invoice total 30", "Chair Desk", "Terms"],
+  ["Invoice total 30 Lamp", "Chair", "Desk", "Terms"],
+);
+assert.deepEqual(repaginated.changes, [{ before: "", after: "Lamp", beforePages: [], afterPages: [1] }]);
+assert.deepEqual(repaginated.pairs.at(-1), { before: 3, after: 4 });
+assert.deepEqual(comparePageText(["Name Ana, email A"], ["Name Bea, email B"]).changes.map(change => change.after), ["Bea,", "B"]);
+assert.equal(comparePageText([""], [""]).textAvailable, false);
+assert.throws(() => comparePageText(Array(201).fill(""), [""]), /200 pages/);
