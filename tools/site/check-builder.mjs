@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import { expandVisualTemplate, makePage, makeTemplate, parseFile, readTemplate, tableFromText } from "../../web/template-builder/model.mjs";
+import { expandVisualTemplate, makePage, makeTemplate, parseFile, readTemplate, tableFromText, templateOrigin } from "../../web/template-builder/model.mjs";
 
 const seed = makeTemplate();
 const first = seed.root[2];
@@ -32,6 +32,26 @@ const legacy = { version: 1, root: ["document", ["page", ["text", ["field", "cre
 assert.deepEqual(expandVisualTemplate(legacy, { credit: 24 }).children[0].children[0].children, ["24"]);
 assert.throws(() => expandVisualTemplate(legacy, {}), /Missing JSON/);
 assert.throws(() => expandVisualTemplate({ version: 1, root: ["document", ["page", ["when", "ok", ["unknown"]]]] }, { ok: false }), /Invalid/);
+
+// A conditional can disappear and a repeating block can emit several layout nodes.
+const originsTemplate = makeTemplate();
+originsTemplate.root[2].splice(2, Infinity,
+  ["when", "skip", ["text", {}, "Hidden"]],
+  ["each", "rows", ["view", {},
+    ["each", "items", ["text", {}, ["field", "name"]]],
+    ["field", { kind: "text", name: "note", label: "Note", visibleLabel: true }],
+  ]],
+);
+const originData = { skip: false, rows: [{ items: [{ name: "A" }] }, { items: [{ name: "B" }, { name: "C" }] }] };
+const origins = new WeakMap();
+const originLayout = expandVisualTemplate(originsTemplate, originData, { origins });
+assert.deepEqual(originLayout, expandVisualTemplate(originsTemplate, originData));
+assert.deepEqual(templateOrigin(originLayout, origins, "/children/0"), { pageIndex: 0, blockIndex: -1, dataPath: [] });
+assert.deepEqual(templateOrigin(originLayout, origins, "/children/0/children/1/children/1/children/0"),
+  { pageIndex: 0, blockIndex: 1, dataPath: ["rows", 1, "items", 1] });
+assert.deepEqual(templateOrigin(originLayout, origins, "/children/0/children/1/children/2/children/0"),
+  { pageIndex: 0, blockIndex: 1, dataPath: ["rows", 1] });
+assert.equal(templateOrigin(originLayout, origins, ""), undefined);
 
 // Public examples use the compact v1 envelope. The editor still saves its own format.
 const readExample = async (name) => JSON.parse(await readFile(new URL("../../docs/examples/files/" + name, import.meta.url)));
