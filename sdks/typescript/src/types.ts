@@ -782,7 +782,7 @@ export const DiagnosticCode = {
   CrampedLines: "cramped_lines",
   /** A column is so narrow that words are split between letters. */
   WordBroken: "word_broken",
-  /** A justified line whose spaces stretch more than twice their natural width. */
+  /** A justified line whose spaces each widen by more than twice their own advance, so over three times their natural width. */
   LooseLine: "loose_line",
   /** `hyphens: "auto"` on text that has no language, so no word can be divided. */
   HyphensWithoutLanguage: "hyphens_without_language",

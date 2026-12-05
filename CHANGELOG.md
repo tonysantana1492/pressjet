@@ -13,7 +13,7 @@ All notable changes are listed here. The format follows
   document property `hyphenationExceptions` for words broken only where a `-` marks them),
   `fontFeatureSettings` and `fontVariantNumeric` (OpenType features such as tabular figures),
   `maxLines` and `textOverflow` (a line clamp with an ellipsis). `check` reports two new codes,
-  `loose_line` (a justified line whose spaces stretch more than twice their natural width) and
+  `loose_line` (a justified line whose spaces each widen by more than twice their own advance) and
   `hyphens_without_language`. The TypeScript, Go, PHP and Python SDKs type the new properties and
   codes, take `hyphenationExceptions` and a `lang` on views and text, and build the new
   conformance fixture `spec/fixtures/typography.document.json`. A document that sets none of

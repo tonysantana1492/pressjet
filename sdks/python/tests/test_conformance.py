@@ -180,6 +180,16 @@ def build_typography() -> DocumentNode:
     return document(
         page(
             text(
+                "Typographic composition for long documents and short headings alike",
+                style={
+                    "width": 262,
+                    "fontSize": 16,
+                    "fontWeight": "bold",
+                    "textWrap": "balance",
+                    "marginBottom": 12,
+                },
+            ),
+            text(
                 "Typographic composition decides where every line ends. Pressjet chooses the "
                 "breaks of a whole paragraph together, so no line is left much looser than the "
                 "others, and it divides long words at their syllables when the language is "
@@ -201,6 +211,14 @@ def build_typography() -> DocumentNode:
                 row("Print production", "$8,880.88"),
                 row("Total", "$9,991.99", {"fontWeight": "bold"}),
                 style={"width": 262, "fontVariantNumeric": "tabular-nums", "marginBottom": 18},
+            ),
+            text(
+                "Reference 0042-0420, set without ligatures and with a slashed zero.",
+                style={
+                    "width": 262,
+                    "fontFeatureSettings": {"liga": 0, "zero": 1},
+                    "marginBottom": 18,
+                },
             ),
             text(
                 "A long product description that would run to many lines in a card of this "

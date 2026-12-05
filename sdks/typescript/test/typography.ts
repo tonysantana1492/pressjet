@@ -22,6 +22,10 @@ export function buildTypography(): DocumentNode {
         style: { padding: 54, fontFamily: "Archivo", fontSize: 10.5, lineHeight: 1.4, color: "#111827" },
       },
       text(
+        { style: { width: 262, fontSize: 16, fontWeight: "bold", textWrap: "balance", marginBottom: 12 } },
+        "Typographic composition for long documents and short headings alike",
+      ),
+      text(
         { role: "paragraph", style: { ...justified, marginBottom: 14 } },
         "Typographic composition decides where every line ends. Pressjet chooses the breaks of a whole paragraph together, so no line is left much looser than the others, and it divides long words at their syllables when the language is known.",
       ),
@@ -34,6 +38,10 @@ export function buildTypography(): DocumentNode {
         row("Design work", "$1,111.11"),
         row("Print production", "$8,880.88"),
         row("Total", "$9,991.99", { fontWeight: "bold" }),
+      ),
+      text(
+        { style: { width: 262, fontFeatureSettings: { liga: 0, zero: 1 }, marginBottom: 18 } },
+        "Reference 0042-0420, set without ligatures and with a slashed zero.",
       ),
       text(
         { style: { width: 262, maxLines: 2, textOverflow: "ellipsis" } },

@@ -26,6 +26,21 @@
           "properties": {
             "style": {
               "width": 262,
+              "fontSize": 16,
+              "fontWeight": "bold",
+              "textWrap": "balance",
+              "marginBottom": 12
+            }
+          },
+          "children": [
+            "Typographic composition for long documents and short headings alike"
+          ]
+        },
+        {
+          "type": "text",
+          "properties": {
+            "style": {
+              "width": 262,
               "textAlign": "justify",
               "textWrap": "pretty",
               "hyphens": "auto",
@@ -165,6 +180,22 @@
                 }
               ]
             }
+          ]
+        },
+        {
+          "type": "text",
+          "properties": {
+            "style": {
+              "width": 262,
+              "fontFeatureSettings": {
+                "liga": 0,
+                "zero": 1
+              },
+              "marginBottom": 18
+            }
+          },
+          "children": [
+            "Reference 0042-0420, set without ligatures and with a slashed zero."
           ]
         },
         {

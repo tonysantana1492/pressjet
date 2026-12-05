@@ -205,8 +205,8 @@ const (
 	DiagnosticCrampedLines = "cramped_lines"
 	// DiagnosticWordBroken is words split between letters by a narrow column.
 	DiagnosticWordBroken = "word_broken"
-	// DiagnosticLooseLine is a justified line whose spaces stretch more than twice their natural
-	// width.
+	// DiagnosticLooseLine is a justified line whose spaces each widen by more than twice their own
+	// advance, so over three times their natural width.
 	DiagnosticLooseLine = "loose_line"
 	// DiagnosticHyphensWithoutLanguage is hyphens: "auto" on text that has no language, so no
 	// word can be divided.

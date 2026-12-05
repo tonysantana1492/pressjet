@@ -158,8 +158,10 @@ has `tnum`, `onum` and `zero`. `maxLines` (1 to 1000) keeps only that many lines
 the box is only as tall as the lines it keeps; `textOverflow` (`clip`, the default, or `ellipsis`)
 ends the last line kept with an ellipsis when text was cut. All of these are inherited except
 `maxLines` and `textOverflow`. A tagged PDF keeps the whole text of a clamped paragraph.
-[`spec/fixtures/typography.document.json`](../spec/fixtures/typography.document.json) shows each
-of them.
+[`spec/fixtures/typography.document.json`](../spec/fixtures/typography.document.json) shows
+`textWrap` (`pretty` and `balance`), `hyphens: "auto"` with `lang` and `hyphenationExceptions`,
+`fontVariantNumeric: "tabular-nums"`, `fontFeatureSettings`, `maxLines` and
+`textOverflow: "ellipsis"`.
 
 **Images.** `objectFit` (`fill`, `contain`, `cover`, `none`, `scale-down`), `objectPosition`
 (`"left top"`, `"center"`, lengths). The image property `inlineBaseline` reserves

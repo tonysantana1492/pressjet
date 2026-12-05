@@ -175,7 +175,8 @@ class DiagnosticCode(StrEnum):
     WORD_BROKEN = "word_broken"
     """A column is so narrow that words are split between letters."""
     LOOSE_LINE = "loose_line"
-    """A justified line whose spaces stretch more than twice their natural width."""
+    """A justified line whose spaces each widen by more than twice their own advance, so over three
+    times their natural width."""
     HYPHENS_WITHOUT_LANGUAGE = "hyphens_without_language"
     """``hyphens: "auto"`` on text that has no language, so no word can be divided."""
     SPARSE_LAST_PAGE = "sparse_last_page"

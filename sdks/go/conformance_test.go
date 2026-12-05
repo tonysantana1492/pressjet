@@ -242,6 +242,10 @@ func typographyDocument() *pressjet.Node {
 			Padding: pressjet.Pt(54), FontFamily: pressjet.FontArchivo, FontSize: pressjet.Pt(10.5),
 			LineHeight: pressjet.Num(1.4), Color: "#111827",
 		}},
+			pressjet.Text(pressjet.TextProps{Style: &pressjet.Style{
+				Width: pressjet.Pt(262), FontSize: pressjet.Pt(16), FontWeight: pressjet.FontWeightBold,
+				TextWrap: pressjet.TextWrapBalance, MarginBottom: pressjet.Pt(12),
+			}}, "Typographic composition for long documents and short headings alike"),
 			pressjet.Text(pressjet.TextProps{Role: pressjet.RoleParagraph, Style: justified(14)},
 				"Typographic composition decides where every line ends. Pressjet chooses the breaks of a whole paragraph together, so no line is left much looser than the others, and it divides long words at their syllables when the language is known."),
 			pressjet.Text(pressjet.TextProps{Role: pressjet.RoleParagraph, Lang: "es", Style: justified(18)},
@@ -254,6 +258,10 @@ func typographyDocument() *pressjet.Node {
 				row("Print production", "$8,880.88", ""),
 				row("Total", "$9,991.99", pressjet.FontWeightBold),
 			),
+			pressjet.Text(pressjet.TextProps{Style: &pressjet.Style{
+				Width: pressjet.Pt(262), MarginBottom: pressjet.Pt(18),
+				FontFeatureSettings: map[string]int{"liga": 0, "zero": 1},
+			}}, "Reference 0042-0420, set without ligatures and with a slashed zero."),
 			pressjet.Text(pressjet.TextProps{Style: &pressjet.Style{
 				Width: pressjet.Pt(262), MaxLines: 2, TextOverflow: pressjet.TextOverflowEllipsis,
 			}},
