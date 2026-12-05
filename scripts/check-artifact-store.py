@@ -222,6 +222,10 @@ def main():
             # The secret is taken from a file only, and a redirect needs a store with direct links.
             refused_start(binary, {**env, "PRESSJET_S3_SECRET_ACCESS_KEY": s3_secret},
                           "PRESSJET_S3_SECRET_ACCESS_KEY_FILE", s3_secret)
+            oversized = temp / "oversized-secret"
+            oversized.write_text(s3_secret * 100_000)
+            refused_start(binary, {**env, "PRESSJET_S3_SECRET_ACCESS_KEY_FILE": str(oversized)},
+                          "up to 1024 visible ASCII characters", s3_secret)
             refused_start(binary, {**env, "PRESSJET_ARTIFACT_STORE": "postgres"},
                           "PRESSJET_S3_ENDPOINT needs PRESSJET_ARTIFACT_STORE=s3", s3_secret)
             refused_start(binary, {**{name: value for name, value in env.items()

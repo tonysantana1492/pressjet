@@ -657,9 +657,16 @@ fn s3() -> Result<artifact::S3Settings, String> {
             .into());
     }
     let path = required("PRESSJET_S3_SECRET_ACCESS_KEY_FILE")?;
-    let bytes = Zeroizing::new(std::fs::read(&path).map_err(|error| {
-        format!("{} ({})", invalid("PRESSJET_S3_SECRET_ACCESS_KEY_FILE"), error.kind())
-    })?);
+    // At most one byte more than a valid secret and its line ending, so a wrong path such as a
+    // device or a large file is not read whole.
+    let mut bytes = Zeroizing::new(Vec::new());
+    std::fs::File::open(&path)
+        .and_then(|file| {
+            std::io::Read::read_to_end(&mut std::io::Read::take(file, 1027), &mut bytes)
+        })
+        .map_err(|error| {
+            format!("{} ({})", invalid("PRESSJET_S3_SECRET_ACCESS_KEY_FILE"), error.kind())
+        })?;
     let secret = std::str::from_utf8(&bytes)
         .ok()
         .map(|text| text.trim_end_matches(['\n', '\r']))

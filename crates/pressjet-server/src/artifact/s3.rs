@@ -153,23 +153,31 @@ fn transport(error: &ureq::Error) -> &'static str {
     }
 }
 
-/// The error for an answer that is not a success: `5xx`, `408` and `429` may pass, other `4xx`
-/// will not. The store's error code, such as `AccessDenied`, is kept when it reads as one.
-fn refusal(method: &str, mut response: ureq::http::Response<ureq::Body>) -> StoreError {
-    let status = response.status().as_u16();
+/// The store's error code in an error answer, such as `AccessDenied`, when it reads as one.
+fn error_code(response: &mut ureq::http::Response<ureq::Body>) -> Option<String> {
     let text = response
         .body_mut()
         .with_config()
         .limit(MAXIMUM_ERROR_BYTES)
         .read_to_string()
         .unwrap_or_default();
-    let code = text
-        .split_once("<Code>")
+    text.split_once("<Code>")
         .and_then(|(_, rest)| rest.split_once("</Code>"))
         .map(|(code, _)| code)
         .filter(|code| {
             !code.is_empty() && code.len() <= 64 && code.bytes().all(|c| c.is_ascii_alphanumeric())
-        });
+        })
+        .map(str::to_owned)
+}
+
+/// The error for an answer that is not a success: `5xx`, `408` and `429` may pass, other `4xx`
+/// will not. The store's error code is kept in the reason when there is one.
+fn refusal(method: &str, mut response: ureq::http::Response<ureq::Body>) -> StoreError {
+    let code = error_code(&mut response);
+    failure(method, response.status().as_u16(), code.as_deref())
+}
+
+fn failure(method: &str, status: u16, code: Option<&str>) -> StoreError {
     let reason = match code {
         Some(code) => format!("{method} answered {status} ({code})"),
         None => format!("{method} answered {status}"),
@@ -235,7 +243,11 @@ impl ArtifactStore for S3Store {
                                 StoreError::Unavailable(format!("GET body {}", transport(&error)))
                             }
                         }),
-                    404 => Ok(None),
+                    // A missing key is nothing stored; a missing bucket is a store set up wrong.
+                    404 => match error_code(&mut response).as_deref() {
+                        None | Some("NoSuchKey") => Ok(None),
+                        code => Err(failure("GET", 404, code)),
+                    },
                     _ => Err(refusal("GET", response)),
                 }
             })
@@ -428,6 +440,8 @@ mod tests {
             (403, denied),
             (400, "<Error><Code>a code that is not one</Code></Error>"),
             (404, "<Error><Code>NoSuchKey</Code></Error>"),
+            (404, ""),
+            (404, "<Error><Code>NoSuchBucket</Code></Error>"),
             (500, ""),
             (404, "<Error><Code>NoSuchKey</Code></Error>"),
             (404, "<Error><Code>NoSuchBucket</Code></Error>"),
@@ -446,7 +460,13 @@ mod tests {
             store.put(KEY, b"%PDF").await,
             Err(StoreError::Refused("PUT answered 400".into()))
         );
+        // Only a missing key is nothing stored; a missing bucket is an error.
         assert_eq!(store.get(KEY).await, Ok(None));
+        assert_eq!(store.get(KEY).await, Ok(None));
+        assert_eq!(
+            store.get(KEY).await,
+            Err(StoreError::Refused("GET answered 404 (NoSuchBucket)".into()))
+        );
         assert_eq!(store.get(KEY).await, Err(StoreError::Unavailable("GET answered 500".into())));
         assert_eq!(store.delete(KEY).await, Ok(()));
         // A missing bucket answers 404 too; a put there is refused.

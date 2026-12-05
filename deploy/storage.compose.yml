@@ -1,5 +1,8 @@
 # Durable jobs with their PDFs in an S3-compatible bucket: Pressjet, PostgreSQL and MinIO.
 #
+# For evaluation and CI only. The MinIO image is a frozen archive that receives no security
+# updates; in production, use a maintained object store.
+#
 #   PRESSJET_JOBS_POSTGRES_PASSWORD=... PRESSJET_PILOT_KEYS_FILE=./keys.json \
 #   PRESSJET_S3_SECRET_FILE=./s3-secret docker compose -f deploy/storage.compose.yml up -d
 #

@@ -79,7 +79,7 @@ reports the variable name.
 | `PRESSJET_S3_ENDPOINT` | | Base URL of the S3-compatible service, `http` or `https` with no path, such as `https://s3.eu-west-1.amazonaws.com` or `http://127.0.0.1:9000`. Required for `s3`. |
 | `PRESSJET_S3_BUCKET` | | The bucket, which must exist. Required for `s3`. Objects use the job keys, `<project>/<yyyy>/<mm>/<job id>.pdf`. |
 | `PRESSJET_S3_REGION` | `us-east-1` | The region requests are signed for. |
-| `PRESSJET_S3_ACCESS_KEY_ID` | | The access key. Required for `s3`; it needs `PutObject`, `GetObject` and `DeleteObject` on the bucket. |
+| `PRESSJET_S3_ACCESS_KEY_ID` | | The access key. Required for `s3`; it needs `s3:PutObject`, `s3:GetObject` and `s3:DeleteObject` on the bucket's objects and `s3:ListBucket` on the bucket. Without `s3:ListBucket`, AWS answers `403` instead of `404` for a missing key, and the server treats that as an error rather than as a PDF that is not there. |
 | `PRESSJET_S3_SECRET_ACCESS_KEY_FILE` | | Path of a file holding the secret access key on one line, read once at start. Required for `s3`. The key is never taken from the environment (`PRESSJET_S3_SECRET_ACCESS_KEY` stops the start) and never logged. |
 | `PRESSJET_S3_PATH_STYLE` | `true` | Address objects as `<endpoint>/<bucket>/<key>`, as MinIO and most self-hosted services expect. `false` puts the bucket in the host name, `<bucket>.<endpoint host>/<key>`. |
 

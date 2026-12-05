@@ -588,7 +588,12 @@ PRESSJET_PILOT_KEYS_FILE="$PWD/keys.json" PRESSJET_S3_SECRET_FILE="$PWD/secrets/
 ```
 
 MinIO creates the bucket `pressjet-artifacts` at its first start. With AWS S3, create the bucket
-yourself and give the key `PutObject`, `GetObject` and `DeleteObject` on it.
+yourself and give the key `s3:PutObject`, `s3:GetObject` and `s3:DeleteObject` on its objects and
+`s3:ListBucket` on the bucket. Without `s3:ListBucket`, AWS answers `403` instead of `404` for a
+missing key, and the server treats that as an error rather than as a PDF that is not there.
+
+`deploy/storage.compose.yml` is for evaluation and CI only: its MinIO image is a frozen archive
+that receives no security updates. In production, use a maintained object store.
 
 `PRESSJET_ARTIFACT_REDIRECT=true` answers an API-key download with a `302` to a presigned URL
 that works for an hour, so the PDF does not pass through Pressjet. The URL is signed for
