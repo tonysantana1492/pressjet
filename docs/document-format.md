@@ -173,7 +173,7 @@ Your own fonts, in two ways:
   digest, so a font sent with every request is read once. The CLI also accepts a file path as
   `src`. A request takes at most 32 faces and 24 MiB of font files, and its faces may together
   need at most 64 MiB of shaping data (`fonts need more than 64 MiB of shaping data`); the
-  largest Noto faces need under 3 MiB each. Fonts installed per server do not count.
+  largest Noto faces need under 2 MiB each. Fonts installed per server do not count.
 
 Fonts whose license forbids embedding are refused. The Liberation faces have the metrics of the
 PDF standard fonts. Text covers Latin, Greek and Cyrillic; characters a face lacks fall back to

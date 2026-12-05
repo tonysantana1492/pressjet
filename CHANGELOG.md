@@ -148,19 +148,19 @@ All notable changes are listed here. The format follows
   request without being cached. Output is unchanged.
 - **Breaking:** A font is refused, with a message naming what to fix, when its layout tables
   would make the shaper build more than 16 MiB of data ("the font's layout tables are too large"),
-  when it has more than 256 `kern`, `kerx` or `morx` subtables, when its features list more than
-  16 384 lookup indices together, or when GSUB or GPOS has more than 4 096 feature variation
-  records. Real fonts, including the Noto families, use under a fifth of each limit (the largest
-  of 405 Noto faces measured, Noto Serif Tibetan, 2.96 MiB of the 16 MiB), and reading a
-  font's tables is bounded by them. The request-font cache charges each face its file size plus
+  when it has more than 256 `kern`, `kerx`, `morx` or `mort` subtables, when its features list
+  more than 16 384 lookup indices together, or when GSUB or GPOS has more than 4 096 feature
+  variation or lookup variation records. Real fonts, including the Noto families, use under a
+  fifth of each limit (the largest of 302 Noto faces measured, Noto Serif Tibetan, 1.63 MiB of
+  the 16 MiB), and reading a font's tables is bounded by them. The request-font cache charges each face its file size plus
   the same bound.
 - Each face keeps up to 8 shape plans for right-to-left and non-Latin text besides its Latin
-  ones, and the shaping data charged to a face counts them (Noto Sans CJK 1.36 MiB, Noto Serif
-  Tibetan 2.96 MiB). Output is unchanged.
+  ones, and the shaping data charged to a face counts them (Noto Sans CJK 1.31 MiB, Noto Serif
+  Tibetan 1.63 MiB). Output is unchanged.
 - **Breaking:** The fonts of one request, together with those of a `FontCatalog` it renders
   with, may need at most 64 MiB of shaping data by the same bound; more is refused with "fonts
   need more than 64 MiB of shaping data" (`invalid_document`, HTTP 422). The largest real faces,
-  Noto Serif Tibetan, need under 3 MiB each, and any 32 different Noto faces fit together.
+  Noto Serif Tibetan, need under 2 MiB each, and any 32 different Noto faces fit together.
   Installed fonts do not count.
 - A document with 100 or more warnings and an error lost the error from its diagnostics and was
   rendered; it is now refused with that error.

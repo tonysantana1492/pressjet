@@ -19,10 +19,7 @@ use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
-use harfrust::{
-    Direction, FontRef, GlyphBuffer, Language, Script, ShapeOptions, ShapePlan, Shaper, ShaperData,
-    UnicodeBuffer, script,
-};
+use harfrust::{Buffer, Direction, Language, Script, ShapeOptions, ShapePlan, ShaperFont};
 use krilla::text::{Font, GlyphId, KrillaGlyph};
 
 use serde_json::Value;
@@ -46,16 +43,10 @@ impl AsRef<[u8]> for FontBytes {
     }
 }
 
-/// A font file and the shaping data HarfRust keeps for it, which the face's shaper borrows.
-struct ShapingSource {
-    bytes: FontBytes,
-    data: ShaperData,
-}
-
 self_cell::self_cell!(
-    /// A shaping face over font bytes and shaping data it owns.
+    /// The tables of a face, read from font bytes it owns.
     struct FontFaces {
-        owner: ShapingSource,
+        owner: FontBytes,
 
         #[covariant]
         dependent: ShapingFace,
@@ -65,8 +56,6 @@ self_cell::self_cell!(
 struct ShapingFace<'a> {
     metrics: skrifa::FontRef<'a>,
     charmap: Charmap<'a>,
-    /// Built once, when the face loads: it only reads the font's tables and shaping data.
-    shaper: Shaper<'a>,
 }
 
 /// The most shape plans a face keeps besides its Latin and neutral ones: for other scripts, for
@@ -74,7 +63,7 @@ struct ShapingFace<'a> {
 const CACHED_PLANS: usize = 8;
 
 /// What a plan is made for. Plans hold only what the font's tables give these three, never text.
-type PlanKey = (Direction, Script, Option<Language>);
+type PlanKey = (Direction, Option<Script>, Option<Language>);
 
 /// The plans a face keeps for the scripts, directions and languages it shaped most recently,
 /// oldest first.
@@ -120,30 +109,30 @@ const KEPT_BUFFER_GLYPHS: usize = 1024;
 
 thread_local! {
     /// The empty buffer the next short run on this thread is shaped in.
-    static SPARE_BUFFER: Cell<Option<UnicodeBuffer>> = const { Cell::new(None) };
+    static SPARE_BUFFER: Cell<Option<Buffer>> = const { Cell::new(None) };
 }
 
 /// A shaped run. Dropping it, however the caller leaves, empties its buffer and gives it back to
 /// the thread for the next run when the run was short and shaped to few glyphs.
 pub struct ShapedRun {
-    glyphs: Option<GlyphBuffer>,
+    glyphs: Option<Buffer>,
     direction: Direction,
     reuse: bool,
 }
 
 impl Deref for ShapedRun {
-    type Target = GlyphBuffer;
+    type Target = Buffer;
 
-    fn deref(&self) -> &GlyphBuffer {
+    fn deref(&self) -> &Buffer {
         self.glyphs.as_ref().expect("a shaped run holds its glyphs until it is dropped")
     }
 }
 
 impl Drop for ShapedRun {
     fn drop(&mut self) {
-        let kept = |glyphs: &GlyphBuffer| self.reuse && glyphs.len() <= KEPT_BUFFER_GLYPHS;
-        if let Some(glyphs) = self.glyphs.take().filter(kept) {
-            let buffer = glyphs.clear();
+        let kept = |glyphs: &Buffer| self.reuse && glyphs.len() <= KEPT_BUFFER_GLYPHS;
+        if let Some(mut buffer) = self.glyphs.take().filter(kept) {
+            buffer.clear();
             let _ = SPARE_BUFFER.try_with(|spare| spare.set(Some(buffer)));
         }
     }
@@ -184,6 +173,9 @@ impl Family {
 
 pub struct Face {
     faces: FontFaces,
+    /// The face as HarfRust reads it. It owns a handle to the same bytes and keeps the shaping
+    /// data HarfRust builds for them, filled lazily as runs need it.
+    shaping: harfrust::Font,
     // Immutable OpenType plans for our two most frequent left-to-right segments.
     latin_plan: OnceLock<ShapePlan>,
     neutral_plan: OnceLock<ShapePlan>,
@@ -208,8 +200,9 @@ pub struct Face {
 }
 
 impl Face {
-    fn shaper(&self) -> &Shaper<'_> {
-        &self.faces.borrow_dependent().shaper
+    /// A shaper over the face. Making one only borrows what the face already holds.
+    fn shaper(&self) -> ShaperFont<'_, 'static> {
+        ShaperFont::new(&self.shaping)
     }
 
     fn charmap(&self) -> &Charmap<'_> {
@@ -241,27 +234,31 @@ impl Face {
         }
         buffer.guess_segment_properties();
 
-        let shaper = self.shaper();
         let direction = buffer.direction();
         let script = buffer.script();
-        let language = buffer.language();
+        let language = buffer.language().cloned();
         // Plans are made as HarfRust makes them when it is given none.
-        let build = || {
-            let plan_script = (script != script::UNKNOWN).then_some(script);
-            ShapePlan::new(shaper, direction, plan_script, language.as_ref(), &[])
-        };
+        let build = || ShapePlan::new(&self.shaping, direction, script, language.as_ref(), &[]);
         let plan;
         let plan = match (direction, script, &language) {
-            (Direction::LeftToRight, script::LATIN, None) => self.latin_plan.get_or_init(build),
-            (Direction::LeftToRight, script::UNKNOWN, None) => self.neutral_plan.get_or_init(build),
+            (Direction::LeftToRight, Some(Script::LATIN), None) => {
+                self.latin_plan.get_or_init(build)
+            }
+            (Direction::LeftToRight, None, None) => self.neutral_plan.get_or_init(build),
             _ => {
                 plan = self.plans.get((direction, script, language.clone()), build);
                 &*plan
             }
         };
-        let glyphs = shaper.shape(buffer, ShapeOptions::new().plan(Some(plan)));
+        let shaper = self.shaper();
+        // The plan was made for this buffer's direction, script and language, so HarfRust takes
+        // it. Without one it makes the same plan again.
+        if harfrust::shape(&shaper, &mut buffer, ShapeOptions::new().plan(Some(plan))).is_err() {
+            debug_assert!(false, "a plan made for the run's own properties was refused");
+            let _ = harfrust::shape(&shaper, &mut buffer, ShapeOptions::new());
+        }
 
-        ShapedRun { glyphs: Some(glyphs), direction, reuse }
+        ShapedRun { glyphs: Some(buffer), direction, reuse }
     }
 
     /// Replaces the contents of `glyphs` with the shaped `text`.
@@ -332,14 +329,10 @@ impl Face {
         italic: bool,
         standard_metrics: Option<(f32, f32)>,
     ) -> Option<Face> {
-        let shaping = ShaperData::new(&FontRef::new(data.as_ref()).ok()?);
-        let source = ShapingSource { bytes: data.clone(), data: shaping };
-        let faces = FontFaces::try_new(source, |source| {
-            let bytes = source.bytes.as_ref();
-            let metrics = skrifa::FontRef::new(bytes).map_err(|_| ())?;
+        let faces = FontFaces::try_new(data.clone(), |bytes| {
+            let metrics = skrifa::FontRef::new(bytes.as_ref()).map_err(|_| ())?;
             let charmap = metrics.charmap();
-            let shaper = source.data.shaper(&FontRef::new(bytes).map_err(|_| ())?).build();
-            Ok::<_, ()>(ShapingFace { metrics, charmap, shaper })
+            Ok::<_, ()>(ShapingFace { metrics, charmap })
         })
         .ok()?;
         let face = faces.borrow_dependent();
@@ -374,12 +367,14 @@ impl Face {
         let ascii = std::array::from_fn(|code| {
             face.charmap.map(code as u32).is_some_and(|id| id.to_u32() != 0)
         });
-        // The PDF font reads the same bytes as the shaper.
+        // The shaper and the PDF font read the same bytes.
         let bytes: Arc<dyn AsRef<[u8]> + Send + Sync> = Arc::new(data);
+        let shaping = harfrust::Font::new(bytes.clone(), 0)?;
         let font = Font::new(bytes.into(), 0)?;
 
         Some(Face {
             faces,
+            shaping,
             latin_plan: OnceLock::new(),
             neutral_plan: OnceLock::new(),
             plans: Plans::default(),
@@ -890,8 +885,8 @@ const MAXIMUM_FACE_BYTES: usize = 8 * 1024 * 1024;
 const MAXIMUM_REQUEST_FONT_BYTES: usize = 24 * 1024 * 1024;
 /// The most shaping data one render's own faces may build together, summing each face's
 /// [`layout_bound`]: the request's faces and those of a [`FontCatalog`] it renders with. Installed
-/// faces do not count. The largest real faces measured, Noto Serif Tibetan, need under 3 MiB each
-/// (2.96 MiB); of the 405 faces of the Noto families measured (CJK collections included), the 59
+/// faces do not count. The largest real faces measured, Noto Serif Tibetan, need under 2 MiB each
+/// (1.63 MiB); of the 302 faces of the Noto families measured (CJK collections included), the 108
 /// largest fit together, so any 32 of them, the most a request may send, do.
 const MAXIMUM_REQUEST_LAYOUT_BYTES: usize = 64 << 20;
 const CACHED_FACES: usize = 64;
@@ -911,81 +906,160 @@ fn face_cost(data: &[u8], layout_bytes: usize) -> usize {
     data.len().saturating_add(layout_bytes)
 }
 
-// The sizes below are those of HarfRust 0.12's lazily built shaping data (`LookupCache` slots,
-// `LookupInfo`, `SubtableInfo` with its inline external cache, and the boxed `PairPosFormat2Cache`
-// of 3 x 512 bytes given to each of a lookup's first 8 subtables), rounded up to allow for the
-// allocator. They are tied to that version: `layout_bound_covers_what_the_shaper_builds` measures
-// the real allocations and fails when an upgrade makes them too small.
+// What HarfRust 0.16.2 builds for a face and keeps for the face's life, from the sizes of its
+// types (`size_of` on 64-bit targets) and from how it builds them. It builds the data as runs need
+// it; the bound assumes all of it is built. Every allocation is also charged `ALLOCATION_BYTES`,
+// the most a glibc or dlmalloc chunk adds to a request (an 8-byte header, 16-byte alignment and a
+// 32-byte minimum). The sizes are tied to that version: `layout_bound_covers_what_the_shaper_builds`
+// measures the real allocations and fails when an upgrade makes them too small.
+const ALLOCATION_BYTES: usize = 32;
+// What any face keeps for shaping whatever its tables: HarfRust's view of the font (2 280 bytes),
+// its layout cache (2 056 bytes, with its character map and glyph class caches), the allocation
+// budget it shares between GSUB, GPOS and GDEF, and the boxed caches of the four AAT tables with
+// their four vectors each. Measured at 4.6 to 5.3 KiB before lookups, charged at 8 KiB.
+const FACE_LAYOUT_BYTES: usize = 8 << 10;
+// GSUB and GPOS keep a 16-byte slot for every lookup of their lookup lists and, for each lookup
+// built, its 120-byte parsed form and a vector of 224 bytes per subtable its header counts.
 const LOOKUP_SLOT_BYTES: usize = 16;
-const LOOKUP_INFO_BYTES: usize = 96;
-const SUBTABLE_INFO_BYTES: usize = 384;
-const SUBTABLE_CACHE_BYTES: usize = 1568;
+const LOOKUP_BYTES: usize = 120;
+const SUBTABLE_BYTES: usize = 224;
+// Pair class, mark attachment and class context subtables box their data, of 144 bytes at most.
+const BOXED_SUBTABLE_BYTES: usize = 144;
+// The first `CACHED_SUBTABLES` subtables of a lookup get a 512-byte glyph cache for their
+// coverage, and pair class and class context subtables two more for glyph classes.
 const CACHED_SUBTABLES: usize = 8;
-const MARK_SET_DIGEST_BYTES: usize = 24;
-// `ShaperData::new` builds one cache per subtable of `kern`, `kerx` and `morx` when a face loads:
-// the subtable's struct, a 512 byte class cache and up to two glyph sets. The glyph ids a set
-// holds reach 131 069 (a first glyph plus an index, both 16-bit), which takes at most 256 pages
-// of 72 bytes and an 8 byte index entry, about 20.5 KiB, rounded up to 21 KiB.
-const AAT_SUBTABLE_BYTES: usize = 128 + 512 + 2 * 21 * 1024;
+const GLYPH_CACHE_BYTES: usize = 512;
+// Per entry of the arrays a subtable keeps: a 24-byte digest per pair set, an 8-byte digest per
+// class rule set and a 24-byte coverage per position of a context up to `CACHED_CONTEXT` long
+// (longer ones are read in place).
+const PAIR_SET_BYTES: usize = 24;
+const RULE_SET_BYTES: usize = 8;
+const CONTEXT_COVERAGE_BYTES: usize = 24;
+const CACHED_CONTEXT: usize = 64;
+// The most allocations one subtable makes: a class context boxes its data and allocates its rule
+// set digests, its class caches and a coverage cache, and a coverage context allocates three
+// arrays of coverages and a coverage cache. Past the first `CACHED_SUBTABLES`, one fewer.
+const SUBTABLE_ALLOCATIONS: usize = 4;
+// GDEF keeps 96 bytes per mark glyph set.
+const MARK_SET_BYTES: usize = 96;
+// HarfRust charges the GSUB, GPOS and GDEF data it builds to a budget of 256 bytes per byte of
+// those tables, at least 4 MiB and at most 128 MiB, and builds no lookup past it.
+const LAYOUT_BUDGET_PER_BYTE: usize = 256;
+const MINIMUM_LAYOUT_BUDGET: usize = 4 << 20;
+const MAXIMUM_LAYOUT_BUDGET: usize = 128 << 20;
+// `kern`, `kerx`, `morx` and `mort` keep per subtable its cache (808 bytes at most, a `morx` one)
+// and a 12-byte descriptor in vectors that may hold twice as many, a boxed 512-byte class cache, a
+// boxed 512-byte pair filter, and two glyph sets. The glyph ids a set holds reach 131 070 (a first
+// glyph plus an index, both 16-bit), which takes at most 256 pages of 72 bytes and 256 page index
+// entries of 8 bytes (see `safe_to_break_bytes` for the rest).
+const AAT_SUBTABLE_BYTES: usize =
+    2 * (808 + 12) + 2 * (512 + ALLOCATION_BYTES) + 2 * (256 * (72 + 8) + 2 * ALLOCATION_BYTES);
 // A shape plan keeps one entry (12 bytes, up to twice that while its vector grows) for every
 // lookup index its features list, and the required feature of a language system is added again
 // when the feature tags found it too, so an index may be kept twice. It keeps a list of flags for
-// each morx chain, an entry for each feature its script's shaper asks for and the font has (a few
-// dozen of 48 bytes at most), its stages and its shaper's data: about 1.4 KiB for real fonts,
-// charged at 8 KiB. A face keeps two plans and up to `CACHED_PLANS` more.
+// each `morx` or `mort` chain (24 bytes in a vector that may hold twice as many, and ranges of
+// 12 bytes allocated for four), an entry for each feature its script's shaper asks for and the
+// font has (a few dozen of 48 bytes at most), its stages and its shaper's data, which for Arabic
+// text in a font without Arabic features holds the fallback lookups HarfRust makes up. Measured
+// at 5.4 KiB for those (DejaVu Sans without its GSUB) and at most 3.2 KiB otherwise (the Noto
+// families, 26 scripts in both directions), charged at 16 KiB with the entries counted apart. A
+// face keeps two plans and up to `CACHED_PLANS` more.
 const PLAN_ENTRY_BYTES: usize = 2 * 2 * 12;
-// A chain's flags are a vector (24 bytes) of at least one range of 12 bytes, allocated for four.
-const PLAN_CHAIN_BYTES: usize = 72;
-const PLAN_BYTES: usize = 8 << 10;
+const PLAN_CHAIN_BYTES: usize = 2 * 24 + 4 * 12 + ALLOCATION_BYTES;
+const PLAN_BYTES: usize = 16 << 10;
 const FACE_PLANS: usize = 2 + CACHED_PLANS;
 
-/// The most subtables (and morx chains) of `kern`, `kerx` and `morx` a font may have.
+/// The most subtables (and chains) of `kern`, `kerx`, `morx` and `mort` a font may have.
 const MAXIMUM_AAT_SUBTABLES: usize = 256;
 /// The most lookup indices all the features of a font may list together, which also bounds the
-/// work of building a shape plan. Every feature record, variation record and substitution counts
-/// for at least one, so walking them is bounded too.
+/// work of building a shape plan. Every feature record, variation record, substitution and lookup
+/// condition counts for at least one, so walking them is bounded too.
 const MAXIMUM_FEATURE_LOOKUPS: usize = 16_384;
-/// The most feature variation records one of GSUB and GPOS may have.
+/// The most feature variation records, or lookup variation records, one of GSUB and GPOS may have.
 const MAXIMUM_FEATURE_VARIATIONS: usize = 4_096;
 
-/// What a font's layout tables ask the shaper to build: the subtables (and chains) of the AAT
-/// tables, and the lookup indices listed by all GSUB and GPOS features, shared feature tables
-/// and feature variations included. Counting stops at the first limit passed, so the work is
-/// bounded however the tables point at each other.
-fn layout_counts(font: &skrifa::FontRef) -> Result<(usize, usize), String> {
+/// The safe-to-break data of a state machine subtable, which its table keeps in two vectors that
+/// may hold twice as much: 4 bytes per class and a bit per state past the 64th.
+fn safe_to_break_bytes(classes: usize, states: usize) -> usize {
+    2 * (4 * classes + 8 * states.min(1 << 16).saturating_sub(64).div_ceil(64))
+}
+
+/// What a font's layout tables ask the shaper to build besides its lookups.
+struct LayoutCounts {
+    /// The subtables and chains of the AAT tables.
+    aat: usize,
+    /// The bytes their caches may take.
+    aat_bytes: usize,
+    /// The chains of `morx` and `mort`, each with flags in every plan.
+    chains: usize,
+    /// The lookup indices listed by all GSUB and GPOS features, shared feature tables, feature
+    /// variations and lookup variations included.
+    entries: usize,
+}
+
+/// Counts what a font's layout tables ask the shaper to build besides its lookups. Counting stops
+/// at the first limit passed, so the work is bounded however the tables point at each other.
+fn layout_counts(font: &skrifa::FontRef) -> Result<LayoutCounts, String> {
     use skrifa::raw::{FontData, Offset, TableProvider};
 
-    let mut aat = 0usize;
-    let mut subtable = |table: &str| {
-        aat += 1;
+    let mut counts = LayoutCounts { aat: 0, aat_bytes: 0, chains: 0, entries: 0 };
+    let subtable = |counts: &mut LayoutCounts, table: &str, bytes: usize| {
+        counts.aat += 1;
+        counts.aat_bytes = counts.aat_bytes.saturating_add(bytes);
 
-        if aat > MAXIMUM_AAT_SUBTABLES {
+        if counts.aat > MAXIMUM_AAT_SUBTABLES {
             Err(format!("the font's {table} table has more than {MAXIMUM_AAT_SUBTABLES} subtables"))
         } else {
             Ok(())
         }
     };
 
+    // A legacy state machine has at most 256 classes; how many states the cells of a `kern` one
+    // hold is not bounded by its subtable, so it is charged the most.
+    let legacy = AAT_SUBTABLE_BYTES + safe_to_break_bytes(256, 1 << 16);
+
     if let Ok(kern) = font.kern() {
         for _ in kern.subtables() {
-            subtable("kern")?;
+            subtable(&mut counts, "kern", legacy)?;
         }
     }
 
+    // An extended state machine has at most a class and a state per two bytes of its subtable.
+    let extended =
+        |len: usize| AAT_SUBTABLE_BYTES + safe_to_break_bytes((len / 2).clamp(2, 1 << 16), len / 2);
+
     if let Ok(kerx) = font.kerx() {
-        for _ in kerx.subtables().iter() {
-            subtable("kerx")?;
+        for table in kerx.subtables().iter() {
+            let len = table.map_or(0, |table| table.offset_data().len());
+            subtable(&mut counts, "kerx", extended(len))?;
         }
     }
 
     if let Ok(morx) = font.morx() {
         for chain in morx.chains().iter() {
-            subtable("morx")?;
+            subtable(&mut counts, "morx", 0)?;
+            counts.chains += 1;
 
             let Ok(chain) = chain else { continue };
 
-            for _ in chain.subtables().iter() {
-                subtable("morx")?;
+            for table in chain.subtables().iter() {
+                let len = table.map_or(0, |table| table.offset_data().len());
+                subtable(&mut counts, "morx", extended(len))?;
+            }
+        }
+    }
+
+    if let Ok(mort) = font.mort() {
+        for chain in mort.chains().iter() {
+            subtable(&mut counts, "mort", 0)?;
+            counts.chains += 1;
+
+            let Ok(chain) = chain else { continue };
+
+            for table in chain.subtables().iter() {
+                // A legacy state machine whose cells are bytes of its subtable.
+                let len = table.map_or(0, |table| table.offset_data().len());
+                subtable(&mut counts, "mort", AAT_SUBTABLE_BYTES + safe_to_break_bytes(256, len))?;
             }
         }
     }
@@ -998,7 +1072,6 @@ fn layout_counts(font: &skrifa::FontRef) -> Result<(usize, usize), String> {
             .and_then(|feature| feature.read_at::<u16>(2).ok())
             .map_or(0, usize::from)
     };
-    let mut entries = 0usize;
 
     macro_rules! features {
         ($table:expr, $name:literal) => {
@@ -1010,12 +1083,20 @@ fn layout_counts(font: &skrifa::FontRef) -> Result<(usize, usize), String> {
                         $name
                     )
                 };
+                let too_many_variations = || {
+                    format!(
+                        "the font's {} FeatureVariations table has more than \
+                         {MAXIMUM_FEATURE_VARIATIONS} records",
+                        $name
+                    )
+                };
 
                 if let Ok(list) = table.feature_list() {
                     for record in list.feature_records() {
-                        entries += indices(list.offset_data(), record.feature_offset().to_usize());
+                        counts.entries +=
+                            indices(list.offset_data(), record.feature_offset().to_usize());
 
-                        if entries > MAXIMUM_FEATURE_LOOKUPS {
+                        if counts.entries > MAXIMUM_FEATURE_LOOKUPS {
                             return Err(too_many());
                         }
                     }
@@ -1025,15 +1106,11 @@ fn layout_counts(font: &skrifa::FontRef) -> Result<(usize, usize), String> {
                     if variations.feature_variation_record_count() as usize
                         > MAXIMUM_FEATURE_VARIATIONS
                     {
-                        return Err(format!(
-                            "the font's {} FeatureVariations table has more than \
-                             {MAXIMUM_FEATURE_VARIATIONS} records",
-                            $name
-                        ));
+                        return Err(too_many_variations());
                     }
 
                     for record in variations.feature_variation_records() {
-                        entries += 1;
+                        counts.entries += 1;
 
                         let Some(Ok(substitution)) =
                             record.feature_table_substitution(variations.offset_data())
@@ -1042,17 +1119,47 @@ fn layout_counts(font: &skrifa::FontRef) -> Result<(usize, usize), String> {
                         };
 
                         for alternate in substitution.substitutions() {
-                            entries += indices(
+                            counts.entries += indices(
                                 substitution.offset_data(),
                                 alternate.alternate_feature_offset().to_usize(),
                             );
 
-                            if entries > MAXIMUM_FEATURE_LOOKUPS {
+                            if counts.entries > MAXIMUM_FEATURE_LOOKUPS {
                                 return Err(too_many());
                             }
                         }
 
-                        if entries > MAXIMUM_FEATURE_LOOKUPS {
+                        if counts.entries > MAXIMUM_FEATURE_LOOKUPS {
+                            return Err(too_many());
+                        }
+                    }
+
+                    // Lookup variations add the lookups of their condition records to a
+                    // feature's.
+                    let records = variations.lookup_variation_records().unwrap_or_default();
+
+                    if records.len() > MAXIMUM_FEATURE_VARIATIONS {
+                        return Err(too_many_variations());
+                    }
+
+                    for record in records {
+                        counts.entries += 1;
+
+                        let Ok(lookups) = record.feature_lookups(variations.offset_data()) else {
+                            continue;
+                        };
+
+                        for condition in lookups.lookup_condition_records() {
+                            counts.entries += 1 + condition
+                                .lookup_index_list(lookups.offset_data())
+                                .map_or(0, |list| usize::from(list.lookup_index_count()));
+
+                            if counts.entries > MAXIMUM_FEATURE_LOOKUPS {
+                                return Err(too_many());
+                            }
+                        }
+
+                        if counts.entries > MAXIMUM_FEATURE_LOOKUPS {
                             return Err(too_many());
                         }
                     }
@@ -1064,88 +1171,285 @@ fn layout_counts(font: &skrifa::FontRef) -> Result<(usize, usize), String> {
     features!(font.gsub(), "GSUB");
     features!(font.gpos(), "GPOS");
 
-    Ok((aat, entries))
+    Ok(counts)
 }
 
 /// The largest layout tables whose shaping data a font may make the shaper build, in bytes. Real
-/// fonts use under a fifth of it: of 405 Noto faces, the largest bounds are Noto Serif Tibetan
-/// 2.96 MiB, Noto Serif Devanagari 2.61 MiB, Noto Sans Syriac 2.10 MiB and Noto Sans and Serif
-/// CJK 1.36 MiB (2 193 listed lookup indices), with the plans of `FACE_PLANS` charged.
+/// fonts use under a ninth of it: of 302 Noto faces (CJK collections included), the largest bounds
+/// are Noto Serif Tibetan 1.63 MiB, Noto Sans and Serif CJK 1.31 MiB, Noto Sans Syriac 1.16 MiB
+/// and Noto Serif Devanagari 1.09 MiB, with the plans of `FACE_PLANS` charged
+/// (`layout_bounds_of_real_fonts` measures them).
 const MAXIMUM_LAYOUT_BYTES: usize = 16 << 20;
 
-/// An upper bound on the heap the shaper builds for a font's GSUB and GPOS lookups and GDEF mark
-/// sets. It is built lazily, one entry per lookup in the lookup list however many bytes the
-/// lookup takes, so the bound counts entries and subtable offsets rather than the bytes they point
-/// at. Refuses a font that passes a limit, naming what to fix.
-fn layout_bound(font: &skrifa::FontRef) -> Result<usize, String> {
-    let (aat, entries) = layout_counts(font)?;
+const LAYOUT_TOO_LARGE: &str = "the font's layout tables are too large";
 
-    use skrifa::raw::tables::gpos::PositionLookup;
-    use skrifa::raw::tables::gsub::SubstitutionLookup;
+/// What HarfRust allocates for a face's GSUB, GPOS and GDEF data: the bytes it charges to its
+/// budget, and how many allocations hold them.
+#[derive(Default)]
+struct LayoutHeap {
+    bytes: usize,
+    allocations: usize,
+    /// HarfRust's budget for the face.
+    budget: usize,
+}
 
-    // What the shaper builds for a lookup with `subtables` subtables.
-    fn lookup(subtables: usize) -> usize {
-        LOOKUP_SLOT_BYTES
-            + LOOKUP_INFO_BYTES
-            + subtables * SUBTABLE_INFO_BYTES
-            + subtables.min(CACHED_SUBTABLES) * SUBTABLE_CACHE_BYTES
+impl LayoutHeap {
+    fn alloc(&mut self, bytes: usize) {
+        if bytes > 0 {
+            self.bytes = self.bytes.saturating_add(bytes);
+            self.allocations = self.allocations.saturating_add(1);
+        }
     }
 
-    let mut total = 0usize;
+    /// At most what the allocations take: no more bytes than the budget lets HarfRust build, and
+    /// what the allocator adds to each.
+    fn total(&self) -> usize {
+        self.bytes
+            .min(self.budget)
+            .saturating_add(self.allocations.saturating_mul(ALLOCATION_BYTES))
+    }
+
+    fn check(&self) -> Result<(), String> {
+        if self.total() > MAXIMUM_LAYOUT_BYTES { Err(LAYOUT_TOO_LARGE.into()) } else { Ok(()) }
+    }
+
+    /// Adds what HarfRust builds for every lookup of a GSUB (`is_subst`) or GPOS lookup list, each
+    /// as often as the list names it.
+    fn lookups<'a, T: skrifa::raw::FontRead<'a, Args = ()> + 'a>(
+        &mut self,
+        list: &skrifa::raw::tables::layout::SelectedLookupList<'a, T>,
+        is_subst: bool,
+    ) -> Result<(), String> {
+        use skrifa::raw::tables::layout::SelectedLookupList;
+
+        let data = list.offset_data();
+        self.alloc(usize::from(list.lookup_count()) * LOOKUP_SLOT_BYTES);
+
+        match list {
+            SelectedLookupList::Original(list) => {
+                for offset in list.lookup_offsets() {
+                    self.lookup(data, offset.get().to_u32() as usize, is_subst)?;
+                }
+            }
+            SelectedLookupList::Extended(list) => {
+                for offset in list.lookup_offsets() {
+                    self.lookup(data, offset.get().to_u32() as usize, is_subst)?;
+                }
+            }
+        }
+
+        self.check()
+    }
+
+    /// Adds what HarfRust builds for the lookup `offset` bytes into `data`, read as it reads it:
+    /// with a subtable slot for every offset of its header, whatever its type.
+    fn lookup(
+        &mut self,
+        data: skrifa::raw::FontData,
+        offset: usize,
+        is_subst: bool,
+    ) -> Result<(), String> {
+        use skrifa::raw::FontRead;
+        use skrifa::raw::tables::layout::Lookup;
+
+        let Some(Ok(lookup)) = data.split_off(offset).map(Lookup::<()>::read) else {
+            return Ok(());
+        };
+        let count = usize::from(lookup.sub_table_count());
+        self.alloc(LOOKUP_BYTES);
+        self.alloc(count * SUBTABLE_BYTES);
+
+        // Past the budget only the allocations add to the bound, so the subtables need not be
+        // read: the most a subtable of the lookup's type makes.
+        if self.bytes >= self.budget {
+            let (first, rest) = match (is_subst, lookup.lookup_type()) {
+                (true, 1..=3) | (false, 1 | 3) => (0, 0),
+                (true, 4) => (1, 0),
+                (true, 8) | (false, 4..=6) => (2, 2),
+                (false, 2) => (3, 1),
+                (true, 5..=7) | (false, 7..=9) => (SUBTABLE_ALLOCATIONS, SUBTABLE_ALLOCATIONS - 1),
+                _ => (0, 0),
+            };
+            let cached = count.min(CACHED_SUBTABLES);
+            let allocations = cached * first + (count - cached) * rest;
+            self.allocations = self.allocations.saturating_add(allocations);
+            return self.check();
+        }
+
+        for (index, subtable) in lookup.subtable_offsets().iter().enumerate() {
+            let Some(at) = offset.checked_add(subtable.get().to_u32() as usize) else {
+                continue;
+            };
+            self.subtable(data, at, is_subst, lookup.lookup_type(), index < CACHED_SUBTABLES, true);
+            self.check()?;
+        }
+
+        Ok(())
+    }
+
+    /// Adds what HarfRust builds for a subtable of a lookup of `kind`, `at` bytes into `data`,
+    /// following an extension once. `cached` subtables get glyph caches.
+    fn subtable(
+        &mut self,
+        data: skrifa::raw::FontData,
+        at: usize,
+        is_subst: bool,
+        kind: u16,
+        cached: bool,
+        extension: bool,
+    ) {
+        use skrifa::raw::FontRead;
+        use skrifa::raw::tables::gpos::PairPos;
+        use skrifa::raw::tables::gsub::ReverseChainSingleSubst;
+        use skrifa::raw::tables::layout::{ChainedSequenceContext, SequenceContext};
+
+        let Some(table) = data.split_off(at) else { return };
+        let caches = |heap: &mut Self, bytes: usize| {
+            if cached {
+                heap.alloc(bytes);
+            }
+        };
+        // A coverage per context position, kept for contexts up to `CACHED_CONTEXT` long.
+        let contexts = |heap: &mut Self, lengths: &[u16]| {
+            for &length in lengths {
+                heap.alloc(usize::from(length).min(CACHED_CONTEXT) * CONTEXT_COVERAGE_BYTES);
+            }
+        };
+        // Its data, a digest per rule set, two class caches and a coverage cache.
+        let classes = |heap: &mut Self, sets: usize| {
+            heap.alloc(BOXED_SUBTABLE_BYTES);
+            heap.alloc(sets.saturating_mul(RULE_SET_BYTES));
+            caches(heap, 2 * GLYPH_CACHE_BYTES);
+            caches(heap, GLYPH_CACHE_BYTES);
+        };
+
+        match (is_subst, kind) {
+            (true, 7) | (false, 9) if extension => {
+                let (Ok(kind), Ok(offset)) = (table.read_at::<u16>(2), table.read_at::<u32>(4))
+                else {
+                    return;
+                };
+                if let Some(at) = at.checked_add(offset as usize) {
+                    self.subtable(data, at, is_subst, kind, cached, false);
+                }
+            }
+            (true, 4) => caches(self, GLYPH_CACHE_BYTES),
+            (true, 8) => match ReverseChainSingleSubst::read(table) {
+                Ok(ReverseChainSingleSubst::Format1(table)) => {
+                    contexts(self, &[table.backtrack_glyph_count(), table.lookahead_glyph_count()]);
+                }
+                Ok(ReverseChainSingleSubst::Format2(table)) => {
+                    contexts(self, &[table.backtrack_glyph_count(), table.lookahead_glyph_count()]);
+                }
+                Err(_) => {}
+            },
+            (false, 2) => match PairPos::read(table) {
+                Ok(PairPos::Format1(table)) => {
+                    self.alloc(usize::from(table.pair_set_count()) * PAIR_SET_BYTES);
+                    caches(self, GLYPH_CACHE_BYTES);
+                }
+                Ok(PairPos::Format3(table)) => {
+                    self.alloc((table.pair_set_count().to_u32() as usize) * PAIR_SET_BYTES);
+                    caches(self, GLYPH_CACHE_BYTES);
+                }
+                Ok(PairPos::Format2(_) | PairPos::Format4(_)) => {
+                    self.alloc(BOXED_SUBTABLE_BYTES);
+                    caches(self, 2 * GLYPH_CACHE_BYTES);
+                    caches(self, GLYPH_CACHE_BYTES);
+                }
+                Err(_) => {}
+            },
+            (false, 4..=6) => self.alloc(BOXED_SUBTABLE_BYTES),
+            (true, 5) | (false, 7) => match SequenceContext::read(table) {
+                Ok(SequenceContext::Format2(table)) => {
+                    classes(self, usize::from(table.class_seq_rule_set_count()));
+                }
+                Ok(SequenceContext::Format5(table)) => {
+                    classes(self, table.class_seq_rule_set_count().to_u32() as usize);
+                }
+                Ok(SequenceContext::Format3(table)) => contexts(self, &[table.glyph_count()]),
+                Ok(SequenceContext::Format6(table)) => contexts(self, &[table.glyph_count()]),
+                _ => {}
+            },
+            (true, 6) | (false, 8) => match ChainedSequenceContext::read(table) {
+                Ok(ChainedSequenceContext::Format2(table)) => {
+                    classes(self, usize::from(table.chained_class_seq_rule_set_count()));
+                }
+                Ok(ChainedSequenceContext::Format5(table)) => {
+                    classes(self, usize::from(table.chained_class_seq_rule_set_count()));
+                }
+                Ok(ChainedSequenceContext::Format3(table)) => {
+                    contexts(
+                        self,
+                        &[
+                            table.backtrack_glyph_count(),
+                            table.input_glyph_count(),
+                            table.lookahead_glyph_count(),
+                        ],
+                    );
+                    caches(self, GLYPH_CACHE_BYTES);
+                }
+                _ => {}
+            },
+            _ => {}
+        }
+    }
+}
+
+/// An upper bound on the heap the shaper builds for a font's layout tables: its GSUB and GPOS
+/// lookups, GDEF mark sets, AAT subtables and shape plans. Lookups are built lazily, one for
+/// every entry of a lookup list however many bytes the lookup takes, so the bound walks the
+/// entries and the subtables each points at rather than the bytes. Refuses a font that passes a
+/// limit, naming what to fix.
+fn layout_bound(font: &skrifa::FontRef) -> Result<usize, String> {
+    use skrifa::raw::TableProvider;
+    use skrifa::raw::types::Tag;
+
+    // HarfRust also reads a table that starts at the font's first byte, which `font` ignores.
+    const LAYOUT_TABLES: [&[u8; 4]; 7] =
+        [b"GSUB", b"GPOS", b"GDEF", b"kern", b"kerx", b"morx", b"mort"];
+    let tables = font.table_directory.table_records();
+    if tables
+        .iter()
+        .any(|record| record.offset() == 0 && LAYOUT_TABLES.contains(&&record.tag().to_be_bytes()))
+    {
+        return Err("a font could not be read".into());
+    }
+
+    let counts = layout_counts(font)?;
+    let table_bytes: usize = [b"GSUB", b"GPOS", b"GDEF"]
+        .into_iter()
+        .map(|tag| font.table_data(Tag::new(tag)).map_or(0, |data| data.len()))
+        .sum();
+    let mut heap = LayoutHeap {
+        budget: table_bytes
+            .saturating_mul(LAYOUT_BUDGET_PER_BYTE)
+            .clamp(MINIMUM_LAYOUT_BUDGET, MAXIMUM_LAYOUT_BUDGET),
+        ..LayoutHeap::default()
+    };
+
+    if let Some(Ok(sets)) = font.gdef().ok().and_then(|table| table.mark_glyph_sets_def()) {
+        heap.alloc(usize::from(sets.mark_glyph_set_count()) * MARK_SET_BYTES);
+    }
 
     if let Some(list) = font.gsub().ok().and_then(|table| table.lookup_list().ok()) {
-        for entry in list.lookups().iter() {
-            let subtables = entry.map_or(0, |entry| {
-                usize::from(match entry {
-                    SubstitutionLookup::Single(l) => l.sub_table_count(),
-                    SubstitutionLookup::Multiple(l) => l.sub_table_count(),
-                    SubstitutionLookup::Alternate(l) => l.sub_table_count(),
-                    SubstitutionLookup::Ligature(l) => l.sub_table_count(),
-                    SubstitutionLookup::Contextual(l) => l.sub_table_count(),
-                    SubstitutionLookup::ChainContextual(l) => l.sub_table_count(),
-                    SubstitutionLookup::Extension(l) => l.sub_table_count(),
-                    SubstitutionLookup::Reverse(l) => l.sub_table_count(),
-                })
-            });
-
-            total = total.saturating_add(lookup(subtables));
-        }
+        heap.lookups(&list, true)?;
     }
 
     if let Some(list) = font.gpos().ok().and_then(|table| table.lookup_list().ok()) {
-        for entry in list.lookups().iter() {
-            let subtables = entry.map_or(0, |entry| {
-                usize::from(match entry {
-                    PositionLookup::Single(l) => l.sub_table_count(),
-                    PositionLookup::Pair(l) => l.sub_table_count(),
-                    PositionLookup::Cursive(l) => l.sub_table_count(),
-                    PositionLookup::MarkToBase(l) => l.sub_table_count(),
-                    PositionLookup::MarkToLig(l) => l.sub_table_count(),
-                    PositionLookup::MarkToMark(l) => l.sub_table_count(),
-                    PositionLookup::Contextual(l) => l.sub_table_count(),
-                    PositionLookup::ChainContextual(l) => l.sub_table_count(),
-                    PositionLookup::Extension(l) => l.sub_table_count(),
-                })
-            });
-
-            total = total.saturating_add(lookup(subtables));
-        }
-    }
-
-    if let Some(Ok(sets)) = font.gdef().ok().and_then(|table| table.mark_glyph_sets_def()) {
-        total =
-            total.saturating_add(usize::from(sets.mark_glyph_set_count()) * MARK_SET_DIGEST_BYTES);
+        heap.lookups(&list, false)?;
     }
 
     let plan = PLAN_BYTES
-        .saturating_add(entries.saturating_mul(PLAN_ENTRY_BYTES))
-        .saturating_add(aat.saturating_mul(PLAN_CHAIN_BYTES));
-    let total = total
-        .saturating_add(aat.saturating_mul(AAT_SUBTABLE_BYTES))
+        .saturating_add(counts.entries.saturating_mul(PLAN_ENTRY_BYTES))
+        .saturating_add(counts.chains.saturating_mul(PLAN_CHAIN_BYTES));
+    let total = FACE_LAYOUT_BYTES
+        .saturating_add(heap.total())
+        .saturating_add(counts.aat_bytes)
         .saturating_add(plan.saturating_mul(FACE_PLANS));
 
     if total > MAXIMUM_LAYOUT_BYTES {
-        return Err("the font's layout tables are too large".into());
+        return Err(LAYOUT_TOO_LARGE.into());
     }
 
     Ok(total)
@@ -1508,6 +1812,11 @@ mod tests {
 
     /// Replaces or adds a font's table, rebuilding the table directory.
     fn with_table(font: &[u8], replaced: [u8; 4], table: &[u8]) -> Vec<u8> {
+        with_tables(font, &[replaced], &[(replaced, table)])
+    }
+
+    /// Removes the `removed` tables of a font and adds `added`, rebuilding the table directory.
+    fn with_tables(font: &[u8], removed: &[[u8; 4]], added: &[([u8; 4], &[u8])]) -> Vec<u8> {
         let count = usize::from(u16::from_be_bytes([font[4], font[5]]));
         let mut tables: Vec<([u8; 4], Vec<u8>)> = (0..count)
             .map(|i| {
@@ -1516,9 +1825,9 @@ mod tests {
                 let length = u32::from_be_bytes(record[12..16].try_into().unwrap()) as usize;
                 (record[..4].try_into().unwrap(), font[offset..offset + length].to_vec())
             })
-            .filter(|(tag, _)| *tag != replaced)
+            .filter(|(tag, _)| !removed.contains(tag))
             .collect();
-        tables.push((replaced, table.to_vec()));
+        tables.extend(added.iter().map(|(tag, table)| (*tag, table.to_vec())));
         tables.sort_by_key(|(tag, _)| *tag);
 
         let mut out = font[..4].to_vec();
@@ -1539,11 +1848,15 @@ mod tests {
         out
     }
 
-    /// A GPOS table whose `kern` feature lists `lookups` lookups that all point at one pair
-    /// lookup of eight subtables that all point at one class pair table: a few bytes of file for
+    /// A GPOS table whose `kern` feature lists `lookups` lookups that all point at one lookup of
+    /// `lookup_type` whose `subtables` subtables all point at `subtable`: a few bytes of file for
     /// each lookup, and a lot of shaping data.
-    fn repeated_lookups(lookups: usize) -> Vec<u8> {
-        let be = |values: &[u16]| values.iter().flat_map(|v| v.to_be_bytes()).collect::<Vec<u8>>();
+    fn aliased_gpos(
+        lookups: usize,
+        lookup_type: u16,
+        subtables: usize,
+        subtable: &[u8],
+    ) -> Vec<u8> {
         let n = lookups as u16;
         let script = [be(&[1]), b"DFLT".to_vec(), be(&[8, 4, 0, 0, 0xFFFF, 1, 0])].concat();
         let mut feature = [be(&[1]), b"kern".to_vec(), be(&[8, 0, n])].concat();
@@ -1551,11 +1864,58 @@ mod tests {
         let list_at = 10 + script.len() + feature.len();
         let mut list = be(&[n]);
         list.extend((0..n).flat_map(|_| (2 + 2 * n).to_be_bytes()));
-        list.extend(be(&[2, 0, 8]));
-        list.extend((0..8).flat_map(|_| 22u16.to_be_bytes()));
-        list.extend(be(&[2, 18, 4, 0, 24, 24, 1, 1, 0, 1, 1, 36, 2, 0]));
+        list.extend(be(&[lookup_type, 0, subtables as u16]));
+        list.extend((0..subtables).flat_map(|_| (6 + 2 * subtables as u16).to_be_bytes()));
+        list.extend(subtable);
         [be(&[1, 0, 10, (10 + script.len()) as u16, list_at as u16]), script, feature, list]
             .concat()
+    }
+
+    /// `aliased_gpos` with lookups of eight subtables that all point at one class pair table.
+    fn repeated_lookups(lookups: usize) -> Vec<u8> {
+        aliased_gpos(lookups, 2, 8, &be(&[2, 18, 4, 0, 24, 24, 1, 1, 0, 1, 1, 36, 2, 0]))
+    }
+
+    /// `table` followed by `padding` bytes, which raise the budget HarfRust gives the font's
+    /// layout data (256 bytes per byte of GSUB, GPOS and GDEF) without changing what it builds.
+    fn padded(mut table: Vec<u8>, padding: usize) -> Vec<u8> {
+        table.resize(table.len() + padding, 0);
+        table
+    }
+
+    /// A kerning pair table of `sets` pair sets that all point at one set of one pair.
+    fn pair_sets(sets: usize) -> Vec<u8> {
+        let (count, set) = (sets as u16, 10 + 2 * sets as u16);
+        let mut table = be(&[1, set + 6, 4, 0, count]);
+        table.extend((0..count).flat_map(|_| set.to_be_bytes()));
+        [table, be(&[1, 37, 0, 1, 1, 36])].concat()
+    }
+
+    /// A chained class context of `sets` empty rule sets.
+    fn class_rule_sets(sets: usize) -> Vec<u8> {
+        let count = sets as u16;
+        let mut table = be(&[2, 12 + 2 * count, 0, 0, 0, count]);
+        table.extend((0..count).flat_map(|_| 0u16.to_be_bytes()));
+        [table, be(&[1, 1, 36])].concat()
+    }
+
+    /// A chained coverage context of `length` backtrack and lookahead positions and one input,
+    /// all with one coverage.
+    fn coverage_context(length: usize) -> Vec<u8> {
+        let (n, at) = (length as u16, 12 + 4 * length as u16);
+        let mut table = be(&[3, n]);
+        table.extend((0..n).flat_map(|_| at.to_be_bytes()));
+        table.extend(be(&[1, at, n]));
+        table.extend((0..n).flat_map(|_| at.to_be_bytes()));
+        [table, be(&[0, 1, 1, 36])].concat()
+    }
+
+    /// A GDEF 1.2 table of `sets` mark glyph sets that all point at one coverage.
+    fn mark_sets(sets: usize) -> Vec<u8> {
+        let coverage = 4 + 4 * sets as u32;
+        let mut table = be(&[1, 2, 0, 0, 0, 0, 14, 1, sets as u16]);
+        table.extend((0..sets).flat_map(|_| coverage.to_be_bytes()));
+        [table, be(&[1, 1, 36])].concat()
     }
 
     fn be(values: &[u16]) -> Vec<u8> {
@@ -1587,6 +1947,37 @@ mod tests {
             be(&[2, 0]),
             be32(&[1, 1, 16 + 12 * n as u32, 0, n as u32]),
             (0..n).flat_map(|_| be32(&[12, 0, 1])).collect(),
+        ]
+        .concat()
+    }
+
+    /// A `mort` table of one chain of `n` header-only subtables.
+    fn mort(n: usize) -> Vec<u8> {
+        [
+            be(&[1, 0]),
+            be32(&[1, 1, 12 + 8 * n as u32]),
+            be(&[0, n as u16]),
+            (0..n).flat_map(|_| [be(&[8, 0]), be32(&[1])].concat()).collect(),
+        ]
+        .concat()
+    }
+
+    /// A `morx` table of one chain of a rearrangement subtable whose state machine has `classes`
+    /// classes and one state, all going nowhere.
+    fn morx_classes(classes: usize) -> Vec<u8> {
+        let cells = 2 * classes as u32;
+        let data = [
+            be32(&[classes as u32, 16, 28, 28 + cells]),
+            be(&[2, 6, 0, 0, 0, 0]),
+            vec![0; cells as usize],
+            be(&[0, 0]),
+        ]
+        .concat();
+        [
+            be(&[2, 0]),
+            be32(&[1, 1, 16 + 12 + data.len() as u32, 0, 1]),
+            be32(&[12 + data.len() as u32, 0x2000_0000, 1]),
+            data,
         ]
         .concat()
     }
@@ -1642,6 +2033,7 @@ mod tests {
             ("kern", with_table(archivo, *b"kern", &kern_apple(300))),
             ("kerx", with_table(archivo, *b"kerx", &kerx(300))),
             ("morx", with_table(archivo, *b"morx", &morx(300))),
+            ("mort", with_table(archivo, *b"mort", &mort(300))),
         ] {
             assert_eq!(
                 refusal(font),
@@ -1660,11 +2052,24 @@ mod tests {
             with_table(archivo, *b"kern", &kern_apple(200)),
             with_table(archivo, *b"kerx", &kerx(200)),
             with_table(archivo, *b"morx", &morx(200)),
+            with_table(archivo, *b"mort", &mort(200)),
             with_gpos(archivo, &shared_features(1_000)),
             with_table(archivo, *b"GSUB", &shared_substitutions(1, 1)),
         ] {
             assert!(refusal(font).is_none());
         }
+    }
+
+    /// HarfRust reads a table that starts at a font's first byte, which the bound would not see.
+    #[test]
+    fn a_layout_table_at_the_start_of_the_font_is_refused() {
+        let mut font = include_bytes!("../fonts/Archivo_400Regular.ttf").to_vec();
+        let count = usize::from(u16::from_be_bytes([font[4], font[5]]));
+        let record = (0..count).map(|i| 12 + 16 * i).find(|&at| &font[at..at + 4] == b"GPOS");
+        let at = record.unwrap() + 8;
+        font[at..at + 4].copy_from_slice(&[0; 4]);
+
+        assert_eq!(refusal(font).as_deref(), Some("a font could not be read"));
     }
 
     /// Each feature variation record and substitution counts toward the limits by itself, so the
@@ -1689,27 +2094,35 @@ mod tests {
     #[test]
     fn a_font_whose_lookups_would_build_oversized_shaping_data_is_refused() {
         let archivo = include_bytes!("../fonts/Archivo_400Regular.ttf");
-        let crafted = with_gpos(archivo, &repeated_lookups(2_000));
+        let crafted = with_gpos(archivo, &padded(repeated_lookups(2_000), 128 << 10));
 
-        assert!(crafted.len() < 300_000);
+        assert!(crafted.len() < 400_000);
         assert_eq!(refusal(crafted).as_deref(), Some("the font's layout tables are too large"));
         assert!(super::read_added(archivo.to_vec(), None, None, None).is_ok());
+
+        // HarfRust builds no more of a font's lookups than its budget for the size of the font's
+        // layout tables lets it (4 MiB for small tables), so the same lookups in a small table
+        // are read.
+        assert!(refusal(with_gpos(archivo, &repeated_lookups(2_000))).is_none());
     }
 
     const SHAPING_CAP: usize = 64 << 20;
     const TOO_MUCH_SHAPING_DATA: &str = "fonts need more than 64 MiB of shaping data";
 
+    /// A font whose lookups HarfRust may build in full: its GPOS table is large enough for the
+    /// budget not to stop it.
     fn crafted(lookups: usize) -> Vec<u8> {
-        with_gpos(include_bytes!("../fonts/Archivo_400Regular.ttf"), &repeated_lookups(lookups))
+        let gpos = padded(repeated_lookups(lookups), 64 << 10);
+        with_gpos(include_bytes!("../fonts/Archivo_400Regular.ttf"), &gpos)
     }
 
     /// Five faces whose shaping data come to just over the per-request cap when `over`, and just
     /// under it otherwise: four large faces and a smaller one, one lookup longer when `over`.
     fn faces_totalling(over: bool) -> Vec<Vec<u8>> {
-        let large = crafted(1_000);
+        let large = crafted(900);
         let four = 4 * charged(&large);
         let fits = |lookups| four + charged(&crafted(lookups)) <= SHAPING_CAP;
-        let (mut low, mut high) = (0, 1_000);
+        let (mut low, mut high) = (0, 900);
 
         while high - low > 1 {
             let middle = (low + high) / 2;
@@ -1719,11 +2132,11 @@ mod tests {
         let last = crafted(if over { high } else { low });
         let total = four + charged(&last);
 
-        // Within one lookup's shaping data (under 16 KiB) of the cap.
+        // Within one lookup's shaping data (under 32 KiB) of the cap.
         if over {
-            assert!(total > SHAPING_CAP && total <= SHAPING_CAP + (16 << 10), "{total}");
+            assert!(total > SHAPING_CAP && total <= SHAPING_CAP + (32 << 10), "{total}");
         } else {
-            assert!(total <= SHAPING_CAP && total > SHAPING_CAP - (16 << 10), "{total}");
+            assert!(total <= SHAPING_CAP && total > SHAPING_CAP - (32 << 10), "{total}");
         }
 
         vec![large.clone(), large.clone(), large.clone(), large, last]
@@ -1884,25 +2297,39 @@ mod tests {
         held
     }
 
-    /// The constants of `layout_bound` are those of HarfRust 0.12: when an upgrade makes the
+    /// The constants of `layout_bound` are those of HarfRust 0.16: when an upgrade makes the
     /// shaper retain more than the bound says, this fails and they must be revised.
     #[test]
     fn layout_bound_covers_what_the_shaper_builds() {
         let archivo = include_bytes!("../fonts/Archivo_400Regular.ttf");
-        let crafted: Arc<[u8]> = Arc::from(with_gpos(archivo, &repeated_lookups(1_000)));
-        let bound = charged(&crafted);
-        let held = retained_after_shaping(&crafted);
 
-        assert!(held <= bound, "{held} > {bound}");
-        // And the bound is not wildly above it, which would refuse fonts for nothing.
-        assert!(held * 2 >= bound, "{held} * 2 < {bound}");
+        // Lookups HarfRust builds in full, and lookups its budget stops at 4 MiB. The bound is not
+        // wildly above what is held in either case, which would refuse fonts for nothing.
+        for gpos in [padded(repeated_lookups(300), 64 << 10), repeated_lookups(1_000)] {
+            let font: Arc<[u8]> = Arc::from(with_gpos(archivo, &gpos));
+            let bound = charged(&font);
+            let held = retained_after_shaping(&font);
 
-        // Legacy kerning subtables and shape plans built from shared feature tables.
+            assert!(held <= bound, "{held} > {bound}");
+            assert!(held * 2 >= bound, "{held} * 2 < {bound}");
+        }
+
+        // The other data HarfRust builds: digests of pair sets and class rule sets, the
+        // coverages of contexts, subtables of a lookup type it does not know, mark glyph sets,
+        // legacy kerning subtables, AAT subtables and their state machines, and shape plans built
+        // from shared feature tables.
         for font in [
+            with_gpos(archivo, &aliased_gpos(200, 2, 8, &pair_sets(2_000))),
+            with_gpos(archivo, &aliased_gpos(200, 8, 8, &class_rule_sets(2_000))),
+            with_gpos(archivo, &aliased_gpos(200, 8, 8, &coverage_context(64))),
+            with_gpos(archivo, &aliased_gpos(200, 10, 2_000, &[])),
+            with_table(archivo, *b"GDEF", &mark_sets(5_000)),
             with_table(archivo, *b"kern", &kern_v0(200)),
             with_table(archivo, *b"kern", &kern_apple(200)),
             with_table(archivo, *b"kerx", &kerx(200)),
             with_table(archivo, *b"morx", &morx(200)),
+            with_table(archivo, *b"mort", &mort(200)),
+            with_table(archivo, *b"morx", &morx_classes(1 << 16)),
             with_gpos(archivo, &shared_features(2_000)),
         ] {
             let font: Arc<[u8]> = Arc::from(font);
@@ -1924,20 +2351,74 @@ mod tests {
         }
     }
 
+    /// The bounds of real fonts, to check the limits against: set `PRESSJET_LAYOUT_FONTS` to
+    /// font files or folders of them (collections are read face by face) and run with
+    /// `--ignored --nocapture`.
+    #[test]
+    #[ignore = "set PRESSJET_LAYOUT_FONTS to font files or folders"]
+    fn layout_bounds_of_real_fonts() {
+        fn collect(path: &std::path::Path, files: &mut Vec<std::path::PathBuf>) {
+            if path.is_dir() {
+                for entry in std::fs::read_dir(path).unwrap() {
+                    collect(&entry.unwrap().path(), files);
+                }
+            } else if path.extension().is_some_and(|extension| {
+                ["ttf", "otf", "ttc", "otc"].contains(&&*extension.to_string_lossy())
+            }) {
+                files.push(path.to_owned());
+            }
+        }
+
+        let paths = std::env::var_os("PRESSJET_LAYOUT_FONTS").expect("PRESSJET_LAYOUT_FONTS");
+        let mut files = Vec::new();
+        for path in std::env::split_paths(&paths) {
+            collect(&path, &mut files);
+        }
+        files.sort();
+
+        let mut bounds = Vec::new();
+        for path in files {
+            let data = std::fs::read(&path).unwrap();
+            let file = skrifa::raw::FileRef::new(&data).unwrap();
+            for (index, font) in file.fonts().enumerate() {
+                let name = format!("{} #{index}", path.file_name().unwrap().to_string_lossy());
+                match super::layout_bound(&font.unwrap()) {
+                    Ok(bound) => bounds.push((bound, name)),
+                    Err(error) => panic!("{name}: {error}"),
+                }
+            }
+        }
+
+        bounds.sort_by(|a, b| b.cmp(a));
+        let mib = |bytes: usize| bytes as f64 / f64::from(1 << 20);
+        for (bound, name) in bounds.iter().take(16) {
+            println!("{:.3} MiB  {name}", mib(*bound));
+        }
+        let mut total = 0;
+        let fit = bounds.iter().take_while(|(bound, _)| {
+            total += bound;
+            total <= super::MAXIMUM_REQUEST_LAYOUT_BYTES
+        });
+        println!("{} faces; the {} largest fit in the per-render total", bounds.len(), fit.count());
+        let sixteen: usize = bounds.iter().take(16).map(|(bound, _)| bound).sum();
+        println!("16 largest together: {:.2} MiB", mib(sixteen));
+    }
+
     #[test]
     fn repeated_shapes_match_fresh_plans_across_faces_and_scripts() {
         let catalog = fonts();
         for family in [Family::HELVETICA, Family::from_name("Archivo").unwrap()] {
             let (id, _) = catalog.resolve(family, 400.0, false);
             for text in ["Page 12", "€ 1.234", "Ελλάδα", "office naïve", "", "42"] {
-                let mut buffer = harfrust::UnicodeBuffer::new();
-                buffer.push_str(text);
-                buffer.set_direction(harfrust::Direction::LeftToRight);
-                buffer.guess_segment_properties();
-                let expected =
-                    catalog.face(id).shaper().shape(buffer, harfrust::ShapeOptions::new());
+                let mut expected = harfrust::Buffer::new();
+                expected.push_str(text);
+                expected.set_direction(harfrust::Direction::LeftToRight);
+                expected.guess_segment_properties();
+                let face = catalog.face(id);
+                let shaper = face.shaper();
+                harfrust::shape(&shaper, &mut expected, harfrust::ShapeOptions::new()).unwrap();
                 let actual = catalog.shape(id, text);
-                let glyphs = |b: &harfrust::GlyphBuffer| {
+                let glyphs = |b: &harfrust::Buffer| {
                     b.glyph_infos()
                         .iter()
                         .zip(b.glyph_positions())
@@ -1961,7 +2442,7 @@ mod tests {
     /// Every field of a shaped run: glyph ids, clusters, glyph flags, advances and offsets.
     type ShapedFields = Vec<(u32, u32, [bool; 3], [i32; 4])>;
 
-    fn shaped_fields(glyphs: &harfrust::GlyphBuffer) -> ShapedFields {
+    fn shaped_fields(glyphs: &harfrust::Buffer) -> ShapedFields {
         glyphs
             .glyph_infos()
             .iter()
@@ -2081,24 +2562,23 @@ mod tests {
         let mut compared = 0;
 
         for face in &faces {
-            let bytes = bytes_of(face);
-            let font = harfrust::FontRef::new(bytes).unwrap();
-            let data = harfrust::ShaperData::new(&font);
+            let bytes: Arc<dyn AsRef<[u8]> + Send + Sync> = Arc::new(bytes_of(face).to_vec());
+            let font = harfrust::Font::new(bytes, 0).unwrap();
+            let shaper = harfrust::ShaperFont::new(&font);
 
             for (text, direction, context) in &texts {
                 let context = context.as_ref().map(|(before, after)| (&before[..], &after[..]));
-                let mut buffer = harfrust::UnicodeBuffer::new();
-                buffer.push_str(text);
+                let mut expected = harfrust::Buffer::new();
+                expected.push_str(text);
                 if let Some((before, after)) = context {
-                    buffer.set_pre_context(before);
-                    buffer.set_post_context(after);
+                    expected.set_pre_context(before);
+                    expected.set_post_context(after);
                 }
                 if let Some(direction) = direction {
-                    buffer.set_direction(*direction);
+                    expected.set_direction(*direction);
                 }
-                buffer.guess_segment_properties();
-                let expected =
-                    data.shaper(&font).build().shape(buffer, harfrust::ShapeOptions::new());
+                expected.guess_segment_properties();
+                harfrust::shape(&shaper, &mut expected, harfrust::ShapeOptions::new()).unwrap();
                 let actual = face.shape_text(text, *direction, context);
 
                 assert_eq!(
@@ -2200,7 +2680,7 @@ mod tests {
 
     /// The font file a face reads.
     fn bytes_of(face: &super::Face) -> &[u8] {
-        face.faces.borrow_owner().bytes.as_ref()
+        face.faces.borrow_owner().as_ref()
     }
 
     #[test]
