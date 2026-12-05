@@ -27,6 +27,12 @@ self.onmessage = async ({ data: request }) => {
       self.postMessage({ pdf }, [pdf.buffer]);
       return;
     }
+    if (request.assemblePages) {
+      const { pdfs, selection } = request.assemblePages;
+      const pdf = await renderer.assemblePages(pdfs, selection);
+      self.postMessage({ pdf }, [pdf.buffer]);
+      return;
+    }
     // Earlier modules can still generate the PDF while the inspection runtime is updated.
     const inspect = request.inspect === true
       && WebAssembly.Module.exports(module).some(({ name }) => name === "pressjet_abi_version");

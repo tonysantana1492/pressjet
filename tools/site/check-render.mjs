@@ -145,3 +145,13 @@ await assert.rejects(() => renderer.inspectMergeInput(new Uint8Array([0])), /Inv
 await assert.rejects(() => renderer.mergePdfs([]), /at least|between 1/);
 await assert.rejects(() => renderer.mergePdfs([new Uint8Array(16 * 1024 * 1024 + 1)]), /16 MiB/);
 console.log("The packet worker validates source documents and merges them in order.");
+
+
+const selectedPages = [{document: 2, page: 2, turns: 1}, {document: 1, page: 1}, {document: 2, page: 2}];
+const assembled = await renderer.assemblePages([cover, attachment], selectedPages);
+assert.equal((await renderer.inspectMergeInput(assembled)).pages, 3);
+assert.match(Buffer.from(assembled).toString("latin1"), /\/Rotate\s+90\b/);
+await self.onmessage({ data: { assemblePages: {pdfs: [cover, attachment], selection: selectedPages} } });
+assert.deepEqual(inspected.pdf, assembled);
+await assert.rejects(() => renderer.assemblePages([cover], [{document: 1, page: 2}]), /outside its source/);
+await assert.rejects(() => renderer.assemblePages([signed], [{document: 1, page: 1}]), /unsigned PDFs/);

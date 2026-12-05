@@ -21,7 +21,7 @@ export function openPagePreview(sheet, url, onReady = () => {}, { width = 1640, 
   });
 
   return {
-    async show(number, highlight) {
+    async show(number, highlight, turns = 0) {
       const current = ++revision;
       drawing?.cancel();
       try {
@@ -29,9 +29,10 @@ export function openPagePreview(sheet, url, onReady = () => {}, { width = 1640, 
         if (closed || current !== revision) return false;
         const page = await pdf.getPage(number);
         if (closed || current !== revision) return false;
-        const original = page.getViewport({ scale: 1 });
+        const rotation = (page.rotate + 90 * turns) % 360;
+        const original = page.getViewport({ scale: 1, rotation });
         const scale = Math.min(width / original.width, height / original.height);
-        const viewport = page.getViewport({ scale });
+        const viewport = page.getViewport({ scale, rotation });
         const canvas = document.createElement("canvas");
         canvas.width = Math.max(1, Math.ceil(viewport.width));
         canvas.height = Math.max(1, Math.ceil(viewport.height));
@@ -41,7 +42,7 @@ export function openPagePreview(sheet, url, onReady = () => {}, { width = 1640, 
         await drawing.promise;
         if (closed || current !== revision) return false;
         sheet.replaceChildren(canvas);
-        if (highlight && page.rotate === 0) {
+        if (highlight && rotation === 0) {
           const marker = document.createElement("span");
           marker.className = "highlight";
           marker.setAttribute("aria-hidden", "true");
