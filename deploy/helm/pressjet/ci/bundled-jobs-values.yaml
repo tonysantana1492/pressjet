@@ -14,6 +14,9 @@ templates:
   enabled: true
   files:
     invoice.template.json: '{"version": 1}'
+tickets:
+  keys:
+    value: "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=,ICEiIyQlJicoKSorLC0uLzAxMjM0NTY3ODk6Ozw9Pj8="
 metrics:
   enabled: true
   token:

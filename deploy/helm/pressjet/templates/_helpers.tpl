@@ -93,6 +93,7 @@ PRESSJET_SIGNING_P12_PASSPHRASE: signing.certificate
 PRESSJET_TSA_URL: signing.tsa.url
 PRESSJET_TSA_AUTHORIZATION: signing.tsa.authorization
 PRESSJET_VERIFICATION_KEY: signing.verificationKey
+PRESSJET_TICKET_KEYS: tickets.keys
 PRESSJET_SIGNING_KEYS: signing.envelopeKeys
 PRESSJET_SIGNING_KEYS_FILE: signing.envelopeKeys
 PRESSJET_SIGNING_PROXY_SECRET: extraEnv (from a Secret)
@@ -132,6 +133,15 @@ PRESSJET_JOBS_WEBHOOKS_FILE: jobs.webhooks
 {{- end }}
 {{- if and $v.auth.apiKey.value (lt (len $v.auth.apiKey.value) 32) }}
 {{- fail "auth.apiKey.value: a key needs at least 32 characters" }}
+{{- end }}
+{{- $tickets := or $v.tickets.keys.existingSecret $v.tickets.keys.value }}
+{{- if and $tickets $v.auth.disabled }}
+{{- fail "tickets.keys: render tickets need API keys; with auth.disabled every caller may already render" }}
+{{- end }}
+{{- range $index, $key := splitList "," $v.tickets.keys.value }}
+{{- if and $v.tickets.keys.value (ne (len (b64dec (trim $key))) 32) }}
+{{- fail (printf "tickets.keys.value: key %d is not 32 bytes in base64 (pressjet keys ticket makes one)" (add1 $index)) }}
+{{- end }}
 {{- end }}
 {{- if $v.metrics.enabled }}
 {{- if not (or $v.metrics.token.existingSecret $v.metrics.token.value) }}

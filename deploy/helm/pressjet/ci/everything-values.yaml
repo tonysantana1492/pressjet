@@ -6,6 +6,9 @@ config:
   PRESSJET_WORKERS: "4"
   PRESSJET_PROXY_ADDRESSES: "10.0.0.0/8"
   PRESSJET_MAX_PAGES: 400
+tickets:
+  keys:
+    existingSecret: pressjet-tickets
 metrics:
   enabled: true
   token:

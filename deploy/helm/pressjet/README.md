@@ -10,6 +10,7 @@ values:
 | Durable jobs | `jobs` | `/v1/jobs` with PostgreSQL in the pod (`bundled`) or yours behind a proxy sidecar (`external`). |
 | Stored templates | `templates` | `/v1/templates/{id}/render` from a ConfigMap or any volume. |
 | Fonts | `fonts` | Your `.ttf`/`.otf` files for every document. |
+| Render tickets | `tickets.keys` | `POST /v1/tickets`, so a browser renders with a short-lived ticket your backend asked for. Same keys on every replica. See [render tickets](../../../docs/guides/render-tickets.md). |
 | Signing | `signing` | `/v1/sign` certificate, time-stamp authority, verification key, envelope key ring, trust anchors. |
 | Reference HTML | `htmlReference` | The WeasyPrint service for `"engine": "reference"`, as a sidecar on a private socket. |
 | Edge | `ingress`, `service` | An Ingress (terminate TLS there) and the Service. |

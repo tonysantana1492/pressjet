@@ -200,6 +200,7 @@ spec:
             {{- end }}
             {{- include "pressjet.secretEnv" (list "PRESSJET_TSA_AUTHORIZATION" . $v.signing.tsa.authorization "value" "tsa-authorization") | nindent 12 }}
             {{- include "pressjet.secretEnv" (list "PRESSJET_VERIFICATION_KEY" . $v.signing.verificationKey "value" "verification-key") | nindent 12 }}
+            {{- include "pressjet.secretEnv" (list "PRESSJET_TICKET_KEYS" . $v.tickets.keys "value" "ticket-keys") | nindent 12 }}
             {{- if $envelope }}
             - name: PRESSJET_SIGNING_KEYS_FILE
               value: /etc/pressjet/signing/signing-keys.json
