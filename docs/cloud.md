@@ -627,8 +627,8 @@ the invitation decision. The adapter uses synchronous RSA PKCS#1 v1.5 and SHA-25
 `signHash`. PressJet verifies the returned signature against the pinned certificate before
 finalizing the PDF. An already returned signature can be retrieved with the same authorization
 for that request. If the provider result is uncertain, obtain a fresh SAD before retrying.
-The access token and SAD are passed to the provider on demand and are excluded from saved
-requests. See the [CSC API specification](https://cloudsignatureconsortium.org/wp-content/uploads/2025/11/csc-api.pdf).
+PressJet saves an authorization digest for idempotency and passes the access token and SAD
+to the provider on demand. See the [CSC API specification](https://cloudsignatureconsortium.org/wp-content/uploads/2025/11/csc-api.pdf).
 
 ### ID cards through eID Easy
 

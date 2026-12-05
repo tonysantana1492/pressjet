@@ -83,7 +83,7 @@ paths:
                 token: {type: string}
       responses:
         "204": {description: Browser panel session opened}
-        "401": {description: Link is invalid, expired, used or belongs to another browser}
+        "401": {description: "Link is invalid, expired, used or belongs to another browser"}
         "403": {description: Panel origin required}
         "404": {description: Email access is disabled}
   /templates:
@@ -528,7 +528,22 @@ paths:
         - {name: scope, in: query, schema: {type: string, enum: [workspace, organization], default: workspace}}
         - {name: workspace, in: query, schema: {type: string}}
       responses:
-        "200": {description: Agreement counts, documents sent and completed, pending signatures, completion rate and mean completion time, in JSON or CSV}
+        "200":
+          description: Filtered agreement activity report
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [from, to, template, workspace, scope, metrics]
+                properties:
+                  from: {type: [string, "null"], format: date-time}
+                  to: {type: [string, "null"], format: date-time}
+                  template: {type: [string, "null"]}
+                  workspace: {type: [string, "null"]}
+                  scope: {type: string, enum: [workspace, organization]}
+                  metrics: {$ref: "#/components/schemas/AgreementMetrics"}
+            text/csv:
+              schema: {type: string}
         "400": {description: Invalid report filters or date range}
         "403": {description: Organization administrator required for organization reports}
         "404": {description: Requested workspace unavailable}
@@ -676,7 +691,7 @@ paths:
                   submissionId: {type: string}
                   location: {type: string}
         "404": {description: Form unavailable}
-        "409": {description: Form limit reached, delivery disabled or idempotency conflict}
+        "409": {description: "Form limit reached, delivery disabled or idempotency conflict"}
   /public-forms/{id}/submissions/{submission}:
     parameters:
       - $ref: "#/components/parameters/Id"
@@ -767,7 +782,7 @@ paths:
                 token: {type: string}
       responses:
         "202": {description: Verification email queued and browser confirmation cookie issued}
-        "401": {description: Invitation is invalid, revoked, used or expired}
+        "401": {description: "Invitation is invalid, revoked, used or expired"}
         "403": {description: Panel origin required}
         "404": {description: Email access is disabled}
         "429": {description: A verification message was recently requested}
@@ -889,7 +904,7 @@ paths:
               schema: {$ref: "#/components/schemas/TeamMember"}
         "403": {description: Team administrator required}
         "404": {description: Member unavailable in this workspace}
-        "409": {description: Member version changed, the OIDC account is already linked, or workspace owner access is protected}
+        "409": {description: "Member version changed, the OIDC account is already linked, or workspace owner access is protected"}
   /team/members/{id}/panel-links:
     parameters:
       - $ref: "#/components/parameters/Id"
@@ -1307,6 +1322,22 @@ components:
       properties:
         provider: {type: string, minLength: 1, maxLength: 64, pattern: '^[a-z0-9-]+$'}
         subject: {type: string, minLength: 1, maxLength: 255, pattern: '^[!-~]+$'}
+    AgreementMetrics:
+      type: object
+      required: [sent, completed, open, declined, revoked, expired, finalizing, meanCompletionSeconds, documentsSent, completionRate, documentsCompleted, pendingSignatures]
+      properties:
+        sent: {type: integer, minimum: 0}
+        completed: {type: integer, minimum: 0}
+        open: {type: integer, minimum: 0}
+        declined: {type: integer, minimum: 0}
+        revoked: {type: integer, minimum: 0}
+        expired: {type: integer, minimum: 0}
+        finalizing: {type: integer, minimum: 0}
+        meanCompletionSeconds: {type: [number, "null"]}
+        documentsSent: {type: integer, minimum: 0}
+        completionRate: {type: [number, "null"], minimum: 0, maximum: 1}
+        documentsCompleted: {type: integer, minimum: 0}
+        pendingSignatures: {type: integer, minimum: 0}
     PublicFormField:
       type: object
       required: [key, label, kind, required]
