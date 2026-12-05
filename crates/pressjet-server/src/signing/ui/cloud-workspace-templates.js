@@ -158,7 +158,7 @@ function fillRecipients(container, omitted) {
     const code = input("code", "text");
     code.required = true;
     code.maxLength = 32;
-    code.pattern = "[A-Za-z0-9_-]{32}";
+    code.pattern = "(?:[A-Za-z0-9_]|-){32}";
     code.autocomplete = "off";
     const generate = document.createElement("button");
     generate.type = "button";

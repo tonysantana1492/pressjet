@@ -94,8 +94,7 @@ pub(super) async fn page(State(app): State<Arc<App>>, Path(id): Path<String>) ->
         .await?
         .query_opt(
             "SELECT s.origin,s.expires_at > clock_timestamp(),e.project,
-                   COALESCE(s.origin = ANY(config.embed_origins),false),
-                e.require_verified_decisions OR p.recipient_auth='external_code'
+                   COALESCE(s.origin = ANY(config.embed_origins),false)
          FROM signing_cloud_embed_sessions s JOIN signing_participants p ON p.id = s.participant_id
          JOIN signing_envelopes e ON e.id = p.envelope_id
          LEFT JOIN signing_cloud_workspace_settings config ON config.project = e.project
@@ -143,7 +142,8 @@ async fn invitation(app: &App, token: &str, headers: &HeaderMap) -> Result<Heade
     }
     let row = app.db.get().await?.query_opt(
         "SELECT p.id,p.invitation_nonce,p.token_sha,e.project,s.origin,
-                COALESCE(s.origin = ANY(config.embed_origins),false)
+                COALESCE(s.origin = ANY(config.embed_origins),false),
+                e.require_verified_decisions OR p.recipient_auth='external_code' AS protected
          FROM signing_cloud_embed_sessions s
          JOIN signing_participants p ON p.id = s.participant_id
          JOIN signing_envelopes e ON e.id = p.envelope_id
@@ -154,7 +154,7 @@ async fn invitation(app: &App, token: &str, headers: &HeaderMap) -> Result<Heade
     if !row.get::<_, bool>(5) && !managed_origin(app, row.get(3), row.get(4)) {
         return Err(Failure::missing());
     }
-    let raw = assigned_invitation(&app.link_secret, row.get(0), row.get(1), row.get(6));
+    let raw = assigned_invitation(&app.link_secret, row.get(0), row.get(1), row.get("protected"));
     if digest(raw.as_bytes()) != row.get::<_, &str>(2) {
         return Err(Failure::missing());
     }

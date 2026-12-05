@@ -12,6 +12,7 @@ import secrets
 import socket
 import tempfile
 import time
+from urllib.parse import urlsplit
 
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURE = runpy.run_path(str(ROOT / "scripts/check-cloud-self-service.py"))
@@ -205,8 +206,18 @@ def run(binary, database, container, scratch):
             call(url, tokens[names[1]], "GET", INVITATION, expected=404)
             tokens.update(corrected)
             codes[1] = corrected_code
-            for index, name in enumerate(names):
-                decide(url, tokens[name], codes[index], codes[1-index], name)
+            settings_path = BASE + "/workspace/settings"
+            settings = call(url, "", "GET", settings_path, headers=returning)
+            call(url, "", "PUT", settings_path,
+                 {"version": settings["version"], "brandName": "", "accent": "orange",
+                  "embedOrigins": [FIXTURE["ORIGIN"]], "publicVerification": False}, headers=returning)
+            embedded = call(url, "", "POST", ENVELOPES + "/" + identifier + "/embed-sessions",
+                            {"role": "primary", "origin": FIXTURE["ORIGIN"]}, 201, returning)
+            iframe = urlsplit(embedded["url"])
+            assert b"data-embed-origin" in call(url, "", "GET", iframe.path)
+            # One parallel signer uses a restricted iframe session, and the other opens the direct link.
+            decide(url, iframe.fragment, codes[0], codes[1], names[0])
+            decide(url, tokens[names[1]], codes[1], codes[0], names[1])
             check_erasure(binary, url, returning, outsider, env, scratch, sql, identifier, shared)
 
 

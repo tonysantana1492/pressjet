@@ -1180,7 +1180,7 @@ function sender() {
       input.value = previousCodes.get(role) ?? "";
       input.autocomplete = "off";
       input.maxLength = 32;
-      input.pattern = "[A-Za-z0-9_-]{32}";
+      input.pattern = "(?:[A-Za-z0-9_]|-){32}";
       const generate = document.createElement("button");
       generate.type = "button";
       generate.textContent = "Generate code";
@@ -1976,7 +1976,7 @@ async function recipient() {
     element("send-code").hidden = external || decision;
     const input = element("verification-code");
     input.inputMode = external ? "text" : "numeric";
-    input.pattern = external ? "[A-Za-z0-9_-]{32}" : "[0-9]{8}";
+    input.pattern = external ? "(?:[A-Za-z0-9_]|-){32}" : "[0-9]{8}";
     input.maxLength = external ? 32 : 8;
     showView("verify");
   }
