@@ -2,6 +2,17 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { expandVisualTemplate, makePage, makeTemplate, parseFile, readTemplate, tableFromText, templateOrigin } from "../../web/template-builder/model.mjs";
 
+import { readRecords } from "../../web/template-builder/records.mjs";
+
+const recordSet = {
+  kind: "pressjet-preview-records", version: 1, selected: 1,
+  records: [{ name: "Default", json: "{}" }, { name: "Large", json: '{"id":9007199254740999}' }],
+};
+assert.deepEqual(readRecords(JSON.stringify(recordSet)), { records: recordSet.records, selected: 1 });
+assert.throws(() => readRecords(JSON.stringify({ ...recordSet, selected: 2 })), /records file/);
+assert.throws(() => readRecords(JSON.stringify({ ...recordSet, records: [null, null] })), /Invalid preview record/);
+assert.throws(() => readRecords(JSON.stringify({ ...recordSet, records: Array(2).fill(recordSet.records[0]) })), /unique/);
+
 const seed = makeTemplate();
 const first = seed.root[2];
 first.push(["text", { fixed: true, style: { position: "absolute", top: 10, left: 44, fontSize: 8 } }, "Agreement"]);
