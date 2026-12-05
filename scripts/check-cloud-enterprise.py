@@ -192,7 +192,7 @@ def run(binary, database, out):
     reader = "pj_sk_" + secrets.token_urlsafe(32)
     keys = Path(env["PRESSJET_API_KEYS_FILE"])
     entries = json.loads(keys.read_bytes())
-    entries["keys"].append({"id":"siem", "operations":[],
+    entries["keys"].append({"id":"siem", "operations":[], "signVerificationCodes":False,
                             "hash":"sha256:" + hashlib.sha256(reader.encode()).hexdigest()})
     keys.write_text(json.dumps(entries))
     env["PRESSJET_CLOUD_AUDIT_READERS"] = json.dumps({"siem":grants["first"]["project"]})
