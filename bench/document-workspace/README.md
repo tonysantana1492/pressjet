@@ -5,7 +5,7 @@ Run from the repository root after building the website runtime with
 revision under review.
 
 ```sh
-node tools/site/measure-workspace.mjs > workspace-metrics.json
+node tools/site/measure-workspace.mjs --fixture-dir workspace-fixtures > workspace-metrics.json
 ```
 
 The report records the Node version, WASM and font digests, source and output digests, byte
@@ -20,10 +20,11 @@ sample.
 | Service agreement with 0, 19 or 199 annexes | 1, 20 or 200 pages. Every annex starts on its own page. A one-page inspection yields the same PDF as inspection of every page. |
 | Intake form with one named field | One page with an AcroForm. Use a test copy rotated 90 degrees to check field appearance and displayed coordinates. The [form reader harness](../../scripts/check-pdf-readers.py) also exercises named fields and their appearance in two readers. |
 
-To prepare a rotated form for reader testing, generate a PDF from the intake form HTML in
-[the baseline runner](../../tools/site/measure-workspace.mjs). Open a test copy with PyMuPDF and
-set page 1 rotation to 90 before saving it. Reopen the test copy and check the `applicant`
-widget and its `Ada` value. Measure guided signing separately against an agreement plus a rotated
+To prepare the rotated reader fixture from the baseline, use PyMuPDF to open
+`workspace-fixtures/intake-form.pdf`, set page 1 rotation to 90, and save it as a test copy.
+The expected page rotation, field name and widget value are `90`, `applicant` and `Ada`.
+Use the [document processing inspector](../../tools/document-workspace/processing.md) to record
+the rotated page and its form value, and render it with Poppler for a visual check. Measure guided signing separately against an agreement plus a rotated
 annex using the [signing harness](../../scripts/check-native-signing.py), which tracks the
 revision and digest accepted by each participant.
 
