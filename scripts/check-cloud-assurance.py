@@ -108,6 +108,11 @@ def run(binary, database, out):
                 assert error["error"]["code"] == "certificate_assurance_not_verified"
                 sent = CLOUD["send"](url, owner, BASE + "/envelopes", packet, "qualified-envelope")
                 path = BASE + "/envelopes/" + sent["envelopeId"]
+                duplicate = call(url, owner, "POST", path + "/duplicate", expected=201)
+                contents = call(url, owner, "GET", BASE + "/drafts/" + duplicate["draftId"])["contents"]
+                assert contents["certificatePolicy"] == "qualified"
+                assert contents["certificateProvider"] == provider
+                assert contents["recipients"][0]["certificateSha256"] == alice["pin"]
                 token = CLOUD["active"](url,owner,path,["cliente"])["cliente"]
                 assert token.startswith("v3_")
                 view = call(url, token, "GET", BASE + "/invitation")
