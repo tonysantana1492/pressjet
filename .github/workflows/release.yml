@@ -245,7 +245,7 @@ jobs:
     runs-on: ${{ matrix.runner }}
     strategy:
       matrix:
-        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+        runner: [ubuntu-24.04, ubuntu-24.04-arm, macos-15, macos-15-intel]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -260,7 +260,10 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
         with:
           python-version: '3.11'
-      - run: sudo apt-get update && sudo apt-get install -y poppler-utils
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y poppler-utils
+      - if: runner.os == 'macOS'
+        run: brew install --quiet poppler
       - run: scripts/check-sdk-install.sh npm "$RELEASE_TAG" "$PWD/assets"
       - run: scripts/check-sdk-install.sh pip "$RELEASE_TAG" "$PWD/assets"
 
@@ -462,7 +465,8 @@ jobs:
             --pattern "pressjet*-$version.tgz" --pattern SHA256SUMS
           cd assets
           files=( "pressjet-linux-x64-$version.tgz" "pressjet-linux-arm64-$version.tgz"
-            "pressjet-linux-x64-musl-$version.tgz" "pressjet-linux-arm64-musl-$version.tgz" "pressjet-$version.tgz" )
+            "pressjet-linux-x64-musl-$version.tgz" "pressjet-linux-arm64-musl-$version.tgz"
+            "pressjet-darwin-x64-$version.tgz" "pressjet-darwin-arm64-$version.tgz" "pressjet-$version.tgz" )
           for file in "${files[@]}"; do
             awk -v name="$file" '$2 == name { print; n++ } END { if (n != 1) exit 1 }' SHA256SUMS |
               sha256sum --check
@@ -473,7 +477,8 @@ jobs:
           version=${RELEASE_TAG#v}
           dist_tag=latest
           if [[ "$version" == *-* ]]; then dist_tag=beta; fi
-          for package in pressjet-linux-x64 pressjet-linux-arm64 pressjet-linux-x64-musl pressjet-linux-arm64-musl pressjet; do
+          for package in pressjet-linux-x64 pressjet-linux-arm64 pressjet-linux-x64-musl pressjet-linux-arm64-musl \
+              pressjet-darwin-x64 pressjet-darwin-arm64 pressjet; do
             file="./assets/$package-$version.tgz"
             if integrity=$(npm view "$package@$version" dist.integrity --prefer-online) && [[ -n "$integrity" ]]; then
               expected="sha512-$(openssl dgst -sha512 -binary "$file" | openssl base64 -A)"

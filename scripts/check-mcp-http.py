@@ -136,7 +136,8 @@ def verify(url, folder, modern):
 
 
 with tempfile.TemporaryDirectory() as temp:
-    folder = Path(temp)
+    # Resolved, because on macOS the temporary folder /var/... is a link to /private/var/...
+    folder = Path(temp).resolve()
     keyfile = folder / "keys.json"
     # A key-file key signs only when its operations list `sign`.
     every = ["generate","draw","merge","preview","rasterize","sign","html","check","verify","template-render"]
