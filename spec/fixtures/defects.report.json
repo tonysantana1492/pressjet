@@ -6,7 +6,7 @@
             "number": 1,
             "width": 612.0,
             "height": 792.0,
-            "filled": 0.13
+            "filled": 0.21
         }
     ],
     "diagnostics": [
@@ -60,6 +60,23 @@
             "overflow": {
                 "bottom": 24.0
             }
+        },
+        {
+            "code": "hyphens_without_language",
+            "severity": "warning",
+            "pointer": "/children/0/children/6",
+            "page": 1,
+            "message": "the text asks for hyphens: \"auto\" but has no language, so no word is hyphenated",
+            "fix": "Set lang on the document, or on the text or a view that holds it."
+        },
+        {
+            "code": "loose_line",
+            "severity": "warning",
+            "pointer": "/children/0/children/7",
+            "page": 1,
+            "message": "1 justified line(s) widen their spaces by more than 200% of a space",
+            "fix": "Set textWrap: \"pretty\" or hyphens: \"auto\".",
+            "lines": 1
         }
     ]
 }

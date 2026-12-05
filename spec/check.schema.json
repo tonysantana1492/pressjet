@@ -150,6 +150,8 @@
             "overflows_parent",
             "cramped_lines",
             "word_broken",
+            "loose_line",
+            "hyphens_without_language",
             "sparse_last_page",
             "stranded_heading",
             "low_resolution_image",
@@ -206,7 +208,7 @@
         "lines": {
           "type": "integer",
           "minimum": 1,
-          "description": "word_broken: lines that end inside a word."
+          "description": "word_broken: lines that end inside a word. loose_line: justified lines whose spaces stretch too far."
         },
         "width": {
           "type": "number",

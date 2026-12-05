@@ -23,7 +23,8 @@ final class Diagnostic
      * @param int|null $count `missing_glyph`, `unsupported_script`: how many characters.
      * @param array<string, float> $overflow `outside_page`, `overflows_parent`: points past each
      *                                       edge, keyed by side.
-     * @param int|null $lines `word_broken`: lines that end inside a word.
+     * @param int|null $lines `word_broken`: lines that end inside a word; `loose_line`: justified
+     *                        lines whose spaces stretch too far.
      * @param float|null $width `word_broken`: the width of the text, in points.
      * @param float|null $filled `sparse_last_page`: the share of the page used.
      * @param float|null $dpi `low_resolution_image`: pixels per inch as drawn.

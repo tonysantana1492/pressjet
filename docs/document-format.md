@@ -28,7 +28,7 @@ names it and its place (`invalid_document`, see [errors](errors.md)). Nothing is
 
 | Node | Properties | Children |
 | --- | --- | --- |
-| `document` | `title`, `author`, `lang`, `created`, `conformance`, `verification` | one or more `page` |
+| `document` | `title`, `author`, `lang`, `hyphenationExceptions`, `created`, `conformance`, `verification` | one or more `page` |
 | `page` | `size`, `style` | `view`, `text`, `image`, `svg`, `barcode`, `table` |
 | `view` | `style`, `fixed`, `hideOnFirstPage`, `wrap`, `break`, `keepTogether`, `keepWithNext`, `role`, `level`, `alt`, `id` | `view`, `text`, `image`, `svg`, `barcode`, `table` |
 | `text` | `style`, `fixed`, `hideOnFirstPage`, `wrap`, `break`, `keepTogether`, `keepWithNext`, `pageNumberText`, `role`, `level`, `alt`, `id` | strings, `text`, `image` |
@@ -42,7 +42,8 @@ names it and its place (`invalid_document`, see [errors](errors.md)). Nothing is
   optionally followed by `landscape`, or a width and a height (`"210mm 297mm"`).
 - **`text`** children are strings, or nested `text` nodes that act as spans with their own style
   (bold words in a sentence). Text inherits `color`, `fontFamily`, `fontSize`, `fontWeight`,
-  `letterSpacing`, `lineHeight`, `textAlign` and `opacity` from its ancestors. An `image` inside a
+  `letterSpacing`, `lineHeight`, `textAlign`, `textWrap`, `hyphens`, `fontFeatureSettings`,
+  `fontVariantNumeric` and `opacity` from its ancestors. An `image` inside a
   `text` node is accepted and checked, but not drawn yet; put images in a `view`.
   An optional `floatExclusion` names a rectangular exclusion with `side`, `width` and `height`.
   The dimensions are in points. Position the float separately from the text node.
@@ -141,6 +142,27 @@ inherited as a multiple, as in CSS; a length such as `14pt` is absolute; the ext
 shared above and below the glyphs), `textAlign` (`left`, `right`, `center`, `justify`),
 `orphans`, `widows`.
 
+**Typography.** `textWrap` (`wrap`, the default, fills each line in turn; `pretty` chooses the
+breaks of a whole paragraph together so no line is left much looser than the others; `balance`
+evens out the lines of a short text such as a heading) and `hyphens` (`manual`, the default, breaks
+words only at the soft hyphens U+00AD the text holds; `auto` also breaks them at the syllables of
+the text's language, taken from its own `lang`, the nearest view's or the document's, so set one
+of them). Words of fewer than 5 letters, or holding anything but letters, stay whole. The
+document's `hyphenationExceptions` lists words that `auto` breaks only where a `-` marks them
+(`["Press-jet"]`; letters only, up to 256 words of 64 characters, each once, compared without
+regard to case). `fontVariantNumeric` (`normal`, `tabular-nums` so that columns of figures line
+up, `oldstyle-nums`, `slashed-zero`) and `fontFeatureSettings` (OpenType features by
+four-character tag, such as `{ "tnum": 1, "liga": 0 }`; up to 16 tags with integer values 0 to 99;
+it wins over `fontVariantNumeric` for a tag both name) need a face that has the feature; Archivo
+has `tnum`, `onum` and `zero`. `maxLines` (1 to 1000) keeps only that many lines of a text, and
+the box is only as tall as the lines it keeps; `textOverflow` (`clip`, the default, or `ellipsis`)
+ends the last line kept with an ellipsis when text was cut. All of these are inherited except
+`maxLines` and `textOverflow`. A tagged PDF keeps the whole text of a clamped paragraph.
+[`spec/fixtures/typography.document.json`](../spec/fixtures/typography.document.json) shows
+`textWrap` (`pretty` and `balance`), `hyphens: "auto"` with `lang` and `hyphenationExceptions`,
+`fontVariantNumeric: "tabular-nums"`, `fontFeatureSettings`, `maxLines` and
+`textOverflow: "ellipsis"`.
+
 **Images.** `objectFit` (`fill`, `contain`, `cover`, `none`, `scale-down`), `objectPosition`
 (`"left top"`, `"center"`, lengths). The image property `inlineBaseline` reserves
 the space below the parent font's baseline for an image in a bottom-aligned row.
@@ -229,9 +251,16 @@ same engine. See [HTML](html.md) for what the compiler reads.
 
 ## Text layout
 
-First Fit uses Unicode line-break opportunities. A wider token can break at a shaping cluster
-boundary. U+00AD provides a discretionary hyphen and `justify` spreads eligible spaces on
-non-final lines. See [shaping, bidi and composition](typography.md).
+Lines break at Unicode line-break opportunities. By default each line is filled in turn
+(`textWrap: "wrap"`, First Fit); `textWrap: "pretty"` plans a whole paragraph at once to even out
+the spaces, and `"balance"` narrows a short text so its lines come out about equally long.
+Words break at the U+00AD soft hyphens in the text, and with `hyphens: "auto"` also at the
+syllables of the text's language (English and Spanish among 51 languages; a language without
+patterns breaks nowhere new). A wider token can break at a shaping cluster boundary, and `justify`
+spreads eligible spaces on non-final lines. `check` reports `loose_line` where a justified line's
+spaces stretch too far and `hyphens_without_language` where `auto` has no language to use. A
+document that sets none of these properties breaks and renders as before. See
+[shaping, bidi and composition](typography.md).
 
 ## Limits
 
@@ -245,8 +274,9 @@ The native format uses familiar document, page, view and text nodes. The develop
 [react-pdf adapter](guides/browser.md#render-framework-components) maps a supported subset.
 When migrating, check these differences:
 
-- Line breaking uses First Fit without dictionary hyphenation (react-pdf uses Knuth–Plass with English
-  hyphenation), so a paragraph can break at different words.
+- Line breaking fills each line in turn by default (react-pdf uses Knuth–Plass with English
+  hyphenation), so a paragraph can break at different words. Set `textWrap: "pretty"` and
+  `hyphens: "auto"` (with a `lang`) to plan the whole paragraph and divide words at syllables.
 - Rows stay whole across page breaks when they fit on the next page; react-pdf splits them.
 - Standard fonts are embedded (with the same metrics), so PDFs are slightly larger and look the
   same everywhere.

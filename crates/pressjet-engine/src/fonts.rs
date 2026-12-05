@@ -19,7 +19,7 @@ use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
-use harfrust::{Buffer, Direction, Language, Script, ShapeOptions, ShapePlan, ShaperFont};
+use harfrust::{Buffer, Direction, Language, Script, ShapeOptions, ShapePlan, ShaperFont, Tag};
 use krilla::text::{Font, GlyphId, KrillaGlyph};
 
 use serde_json::Value;
@@ -62,8 +62,17 @@ struct ShapingFace<'a> {
 /// right-to-left text and for languages. [`layout_bound`] charges them to the face.
 const CACHED_PLANS: usize = 8;
 
-/// What a plan is made for. Plans hold only what the font's tables give these three, never text.
-type PlanKey = (Direction, Option<Script>, Option<Language>);
+/// An OpenType feature switched on, or to a value, for a whole run: `tnum` 1 is tabular figures,
+/// `liga` 0 turns ligatures off.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct Feature {
+    pub tag: [u8; 4],
+    pub value: u16,
+}
+
+/// What a plan is made for. Plans hold only what the font's tables and the features give these
+/// four, never text. Runs without features have an empty list, which allocates nothing.
+type PlanKey = (Direction, Option<Script>, Option<Language>, Vec<Feature>);
 
 /// The plans a face keeps for the scripts, directions and languages it shaped most recently,
 /// oldest first.
@@ -221,6 +230,19 @@ impl Face {
         direction: Option<Direction>,
         context: Option<(&str, &str)>,
     ) -> ShapedRun {
+        self.shape_text_with(text, direction, context, &[])
+    }
+
+    /// As [`Face::shape_text`], with the OpenType `features` switched on for the whole text. Only
+    /// a run with features builds (and keeps, a few per face) a plan of its own; one without
+    /// takes the shared plans.
+    fn shape_text_with(
+        &self,
+        text: &str,
+        direction: Option<Direction>,
+        context: Option<(&str, &str)>,
+        features: &[Feature],
+    ) -> ShapedRun {
         let reuse = text.len() <= REUSED_BUFFER_TEXT;
         let spare = if reuse { SPARE_BUFFER.try_with(Cell::take).ok().flatten() } else { None };
         let mut buffer = spare.unwrap_or_default();
@@ -238,15 +260,26 @@ impl Face {
         let script = buffer.script();
         let language = buffer.language().cloned();
         // Plans are made as HarfRust makes them when it is given none.
-        let build = || ShapePlan::new(&self.shaping, direction, script, language.as_ref(), &[]);
+        let build = || {
+            let user: Vec<harfrust::Feature> = features
+                .iter()
+                .map(|feature| {
+                    harfrust::Feature::new(Tag::new(&feature.tag), u32::from(feature.value), ..)
+                })
+                .collect();
+            ShapePlan::new(&self.shaping, direction, script, language.as_ref(), &user)
+        };
         let plan;
         let plan = match (direction, script, &language) {
-            (Direction::LeftToRight, Some(Script::LATIN), None) => {
+            (Direction::LeftToRight, Some(Script::LATIN), None) if features.is_empty() => {
                 self.latin_plan.get_or_init(build)
             }
-            (Direction::LeftToRight, None, None) => self.neutral_plan.get_or_init(build),
+            (Direction::LeftToRight, None, None) if features.is_empty() => {
+                self.neutral_plan.get_or_init(build)
+            }
             _ => {
-                plan = self.plans.get((direction, script, language.clone()), build);
+                let key = (direction, script, language.clone(), features.to_vec());
+                plan = self.plans.get(key, build);
                 &*plan
             }
         };
@@ -815,7 +848,12 @@ impl Fonts {
 
     /// Shapes left-to-right text in one face.
     pub fn shape(&self, face_id: FaceId, text: &str) -> ShapedRun {
-        self.shape_run(face_id, text, false, None)
+        self.shape_with(face_id, text, &[])
+    }
+
+    /// Shapes left-to-right text in one face with OpenType `features` switched on.
+    pub fn shape_with(&self, face_id: FaceId, text: &str, features: &[Feature]) -> ShapedRun {
+        self.shape_run(face_id, text, false, None, features)
     }
 
     pub fn shape_run(
@@ -824,9 +862,10 @@ impl Fonts {
         text: &str,
         rtl: bool,
         context: Option<(&str, &str)>,
+        features: &[Feature],
     ) -> ShapedRun {
         let direction = if rtl { Direction::RightToLeft } else { Direction::LeftToRight };
-        self.loaded(face_id).shape_text(text, Some(direction), context)
+        self.loaded(face_id).shape_text_with(text, Some(direction), context, features)
     }
 
     /// Selects a face as CSS font matching does: the style first (an italic face, else an
@@ -1682,7 +1721,8 @@ mod tests {
     use sha2::Digest;
 
     use super::{
-        CACHE, CACHED_FACE_BYTES, FaceKey, Family, cached_face, choose_weight, face_cost, fonts,
+        ARCHIVO_REGULAR, CACHE, CACHED_FACE_BYTES, FaceKey, Family, Feature, cached_face,
+        choose_weight, face_cost, fonts,
     };
 
     /// Serialises the tests that share the process-wide font cache.
@@ -1742,6 +1782,55 @@ mod tests {
         // Only this font's own entry is checked: other tests may share the cache.
         assert!(!is_cached(&data, Family(7)));
         assert_ne!(face.space_glyph(), u32::MAX);
+    }
+
+    /// Archivo (400) has `tnum`: its digits are proportional until the feature asks for tabular ones.
+    #[test]
+    fn tabular_figures_share_one_advance() {
+        let tnum = [Feature { tag: *b"tnum", value: 1 }];
+        let advance =
+            |text| fonts().shape_with(ARCHIVO_REGULAR, text, &tnum).glyph_positions()[0].x_advance;
+        assert_eq!(advance("1"), advance("8"));
+        let proportional =
+            |text| fonts().shape(ARCHIVO_REGULAR, text).glyph_positions()[0].x_advance;
+        assert_ne!(proportional("1"), proportional("8"));
+    }
+
+    #[test]
+    fn features_take_a_plan_of_their_own_and_an_empty_list_takes_none() {
+        // A face of its own, so that no other test adds plans to the one counted.
+        let face = super::Face::load(
+            super::FontBytes::Shared(Arc::from(
+                &include_bytes!("../fonts/Archivo_400Regular.ttf")[..],
+            )),
+            Family(7),
+            400.0,
+            false,
+            None,
+        )
+        .unwrap();
+        let advances = |features: &[Feature]| {
+            let shaped = face.shape_text_with("11:08", None, None, features);
+            shaped.glyph_positions().iter().map(|position| position.x_advance).collect::<Vec<_>>()
+        };
+        let kept = || face.plans.0.lock().unwrap().len();
+        let none = advances(&[]);
+
+        assert_eq!(kept(), 0, "an empty list built a plan");
+
+        let tnum = [Feature { tag: *b"tnum", value: 1 }];
+        let tabular = advances(&tnum);
+
+        assert_ne!(tabular, none);
+        assert_eq!(advances(&tnum), tabular);
+        assert_eq!(kept(), 1, "the same features share one plan");
+
+        let zero = [Feature { tag: *b"zero", value: 1 }];
+
+        assert_eq!(advances(&zero).len(), none.len());
+        assert_eq!(kept(), 2);
+        assert_eq!(advances(&[]), none);
+        assert_eq!(kept(), 2);
     }
 
     /// Identity of the output rests on the golden gate; this checks that a cache hit hands back

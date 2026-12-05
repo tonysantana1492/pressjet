@@ -320,6 +320,64 @@
             "justify"
           ]
         },
+        "textWrap": {
+          "type": "string",
+          "enum": [
+            "wrap",
+            "pretty",
+            "balance"
+          ],
+          "default": "wrap",
+          "description": "How text breaks into lines: wrap fills each line in turn, pretty chooses the breaks of a whole paragraph together so no line is left much looser than the others, and balance evens out the lines of a short text such as a heading. Inherited."
+        },
+        "hyphens": {
+          "type": "string",
+          "enum": [
+            "manual",
+            "auto"
+          ],
+          "default": "manual",
+          "description": "Where words may break across lines: manual only at the soft hyphens (U+00AD) the text holds, auto also at the syllables of the text's language (its own lang, the nearest view's, or the document's). Words of fewer than 5 letters, or holding anything but letters, stay whole. Inherited."
+        },
+        "fontFeatureSettings": {
+          "type": "object",
+          "maxProperties": 16,
+          "propertyNames": {
+            "pattern": "^[a-z0-9]{4}$"
+          },
+          "additionalProperties": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 99
+          },
+          "description": "OpenType features to switch on or set for the text, by four-character tag: { \"tnum\": 1 } turns tabular figures on, { \"liga\": 0 } turns ligatures off. At most 16 tags, each with an integer value from 0 to 99. When fontVariantNumeric names the same tag, this wins. Inherited."
+        },
+        "fontVariantNumeric": {
+          "type": "string",
+          "enum": [
+            "normal",
+            "tabular-nums",
+            "oldstyle-nums",
+            "slashed-zero"
+          ],
+          "default": "normal",
+          "description": "How digits are drawn: tabular-nums gives every digit the same width so columns of figures line up (tnum), oldstyle-nums sits them on and below the baseline (onum), slashed-zero strikes the zero (zero), normal resets what an ancestor set. Needs a face that has the feature; Archivo has all three. Inherited."
+        },
+        "maxLines": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1000,
+          "description": "The most lines a text node shows; the lines past them are left out, and the box is only as tall as the lines it keeps. Text split across pages keeps the same lines. Tagged output keeps the whole text as ActualText, so it is read and extracted whole. Not inherited."
+        },
+        "textOverflow": {
+          "type": "string",
+          "enum": [
+            "clip",
+            "ellipsis"
+          ],
+          "default": "clip",
+          "description": "What marks text that maxLines cut short: clip leaves the lines out with no mark, ellipsis ends the last line kept with an ellipsis (U+2026, or three periods in a face without it), dropping whole characters from its end so it fits; the ellipsis takes the direction of the paragraph, so it sits at the end of the line even after text in the other direction. Text that fits whole gets no ellipsis. Needs maxLines. Not inherited."
+        },
         "textDecoration": {
           "type": "string",
           "maxLength": 160,
@@ -565,6 +623,18 @@
               "pattern": "^[A-Za-z0-9]+(-[A-Za-z0-9]+)*$",
               "maxLength": 35,
               "description": "The document's language, such as en or es-MX. Needed for PDF/UA-1."
+            },
+            "hyphenationExceptions": {
+              "type": "array",
+              "maxItems": 256,
+              "uniqueItems": true,
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64,
+                "pattern": "^[^-]+(-[^-]+)*$"
+              },
+              "description": "Words that hyphens: \"auto\" breaks only where a - marks them, such as Press-jet; a word without one is never broken. Letters only, compared without regard to case; each word once."
             },
             "created": {
               "type": "string",

@@ -18,7 +18,7 @@ use std::collections::HashSet;
 use serde_json::{Map, Value, json};
 
 use crate::fonts::fonts;
-use crate::layout::style::{BOTTOM, Color, LEFT, RIGHT, TOP};
+use crate::layout::style::{BOTTOM, Color, Hyphens, LEFT, RIGHT, TOP};
 use crate::layout::tree::{self, Kind, Node, STYLE_KEYS};
 use crate::layout::{Laid, lay_out};
 use crate::limits::Limits;
@@ -35,6 +35,11 @@ const MINIMUM_IMAGE_DPI: f32 = 100.0;
 const LISTED_CHARACTERS: usize = 8;
 /// Lines closer together than this share of the font size are reported as overlapping.
 const CRAMPED_LINES: f32 = 0.85;
+/// A justified line whose spaces grow by more than this share of a space, so each space is over
+/// three times its natural width, is reported as loose. Ordinary justified columns stretch their
+/// spaces well past half a space (the lease fixture reaches 1.8); beyond 2 the gaps read as holes
+/// in the column, which `textWrap: "pretty"` or `hyphens: "auto"` close.
+const LOOSE_SPACE: f32 = 2.0;
 /// How deep the first reading follows children; validation refuses trees deeper than 32.
 const MAXIMUM_LINT_DEPTH: usize = 40;
 const SIDES: [(usize, &str); 4] =
@@ -214,13 +219,15 @@ fn style_advice(key: &str) -> String {
         }
         "textTransform" => "Write the text in the case you need.",
         "visibility" => "To hide a node, leave it out.",
-        "overflow" | "textOverflow" => "Nothing is clipped. Size the content so it fits.",
+        "overflow" => {
+            "Nothing is clipped. Size the content so it fits, or cut text short with maxLines."
+        }
         "zIndex" => "Nodes are painted in the order written; write the one on top last.",
         "verticalAlign" | "textAlignVertical" => {
             "Use justifyContent or alignItems on the parent view."
         }
         "alignContent" => "Use alignItems on the view, or alignSelf on a child.",
-        "whiteSpace" | "wordBreak" | "wordWrap" | "hyphens" => {
+        "whiteSpace" | "wordBreak" | "wordWrap" => {
             "Line breaking is not configurable. Use \"\\n\" in a string for a forced break."
         }
         "boxShadow" | "aspectRatio" | "filter" | "backgroundImage" => {
@@ -346,6 +353,10 @@ fn keywords(key: &str) -> Option<&'static [&'static str]> {
         }
         "alignItems" | "alignSelf" => &["flex-start", "flex-end", "center", "stretch", "baseline"],
         "textAlign" => &["left", "right", "center", "justify"],
+        "textWrap" => &["wrap", "pretty", "balance"],
+        "hyphens" => &["manual", "auto"],
+        "textOverflow" => &["clip", "ellipsis"],
+        "fontVariantNumeric" => &["normal", "tabular-nums", "oldstyle-nums", "slashed-zero"],
         "position" => &["relative", "absolute"],
         "borderStyle" | "borderTopStyle" | "borderRightStyle" | "borderBottomStyle"
         | "borderLeftStyle" => &["solid", "dashed", "dotted", "none", "hidden"],
@@ -577,7 +588,7 @@ impl Lint<'_> {
 
 /// The fix for a refusal the validator or the layout made.
 fn refusal_fix(reason: &str) -> &'static str {
-    const FIXES: [(&str, &str); 15] = [
+    const FIXES: [(&str, &str); 17] = [
         (
             "unknown font family",
             "Use Helvetica, Times-Roman, Courier or Archivo, a family installed on the server, or one sent in the request's fonts. A list such as \"Brand, Archivo, sans-serif\" takes the first it has.",
@@ -586,6 +597,11 @@ fn refusal_fix(reason: &str) -> &'static str {
         (
             "invalid style value",
             "Style values are numbers (points) or strings of at most 160 characters, within ±100000.",
+        ),
+        ("maxLines", "Write the most lines the text shows as a whole number, such as 2."),
+        (
+            "fontFeatureSettings",
+            "Write an object of OpenType tags and integer values, such as { \"tnum\": 1, \"liga\": 0 }.",
         ),
         ("unknown page size", "Use LETTER, A4, LEGAL or A5."),
         ("the root node must be a document", "Wrap the pages in { \"type\": \"document\" }."),
@@ -901,6 +917,66 @@ impl Inspector<'_> {
         );
     }
 
+    /// Justified lines whose spaces stretch far beyond their width read as rivers of white.
+    fn loose_lines(&mut self, node: &Node) {
+        let Some(text) = node.text.as_ref() else { return };
+        let shaped = text.shaped();
+        let loose = node
+            .lines
+            .iter()
+            .filter(|line| {
+                // Only justified lines that do not end a paragraph have a stretch.
+                if line.space_stretch <= 0.0 {
+                    return false;
+                }
+                let (glyphs, _, range) = line.content(shaped);
+                let spaces: Vec<f32> = glyphs[range]
+                    .iter()
+                    .filter(|glyph| glyph.whitespace && glyph.advance > 0.0)
+                    .map(|glyph| glyph.advance)
+                    .collect();
+                let space = spaces.iter().sum::<f32>() / spaces.len().max(1) as f32;
+
+                !spaces.is_empty() && line.space_stretch > LOOSE_SPACE * space
+            })
+            .count();
+
+        if loose > 0 {
+            self.find(
+                "loose_line",
+                Severity::Warning,
+                node,
+                format!(
+                    "{loose} justified line(s) widen their spaces by more than {:.0}% of a space",
+                    LOOSE_SPACE * 100.0
+                ),
+                "Set textWrap: \"pretty\" or hyphens: \"auto\".",
+                vec![("lines", json!(loose))],
+            );
+        }
+    }
+
+    /// Text that asks for automatic hyphens but has no language breaks only at spaces.
+    fn hyphens_without_language(&mut self, node: &Node) {
+        let Some(text) = node.text.as_ref() else { return };
+        let unknown = text
+            .spans()
+            .iter()
+            .any(|span| span.hyphens == Hyphens::Auto && span.hyphenation.is_none());
+
+        if unknown {
+            self.find(
+                "hyphens_without_language",
+                Severity::Warning,
+                node,
+                "the text asks for hyphens: \"auto\" but has no language, so no word is hyphenated"
+                    .to_owned(),
+                "Set lang on the document, or on the text or a view that holds it.",
+                Vec::new(),
+            );
+        }
+    }
+
     fn resolution(&mut self, node: &Node) {
         let Some(picture) = node.picture.as_ref() else { return };
         let frame = &node.frame;
@@ -1048,6 +1124,8 @@ impl Inspector<'_> {
                 self.glyphs(node);
                 self.broken_words(node);
                 self.cramped_lines(node);
+                self.loose_lines(node);
+                self.hyphens_without_language(node);
 
                 let frame = &node.frame;
                 let (left, top) = (
@@ -1452,12 +1530,20 @@ fn collect_lines(node: &Node, origin: (f32, f32), pieces: &mut Vec<Piece>) {
 
         for line in node.lines.iter() {
             let glyphs = &shaped.glyphs[line.glyphs.clone()];
-            let (Some(first), Some(last)) = (glyphs.first(), glyphs.last()) else { continue };
-            let words: String = shaped.text[first.start as usize..last.end as usize]
-                .chars()
-                .map(|character| if character.is_control() { ' ' } else { character })
-                .collect();
-            let words = words.split_whitespace().collect::<Vec<_>>().join(" ");
+            let words: String = match (glyphs.first(), glyphs.last()) {
+                (Some(first), Some(last)) => shaped.text[first.start as usize..last.end as usize]
+                    .chars()
+                    .map(|character| if character.is_control() { ' ' } else { character })
+                    .collect(),
+                // A line cut back to its ellipsis alone.
+                _ => String::new(),
+            };
+            let mut words = words.split_whitespace().collect::<Vec<_>>().join(" ");
+
+            // What a reader sees at the end of text cut short.
+            if let Some(ellipsis) = line.ellipsis_text() {
+                words.push_str(ellipsis);
+            }
 
             if !words.is_empty() {
                 pieces.push(Piece { top: inner_y + line.y, left: inner_x + line.x, text: words });
@@ -1495,7 +1581,7 @@ fn join_rows(mut pieces: Vec<Piece>) -> Vec<String> {
 
 #[cfg(test)]
 mod tests {
-    use serde_json::{Value, json};
+    use serde_json::{Map, Value, json};
 
     use super::check;
     use crate::limits::Limits;
@@ -1745,6 +1831,174 @@ mod tests {
 
         assert_eq!(report["ok"], json!(true));
         assert_eq!(codes(&report), ["ignored_value", "ignored_value"]);
+    }
+
+    #[test]
+    fn text_wrap_takes_its_three_keywords_and_reports_any_other_as_ignored() {
+        for wrap in ["wrap", "pretty", "balance"] {
+            let sound = report(&document(vec![text(json!({ "textWrap": wrap }), "Wrapped")]));
+
+            assert_eq!(sound["diagnostics"], json!([]), "{wrap}");
+        }
+
+        let ignored = report(&document(vec![text(json!({ "textWrap": "nowrap" }), "Wrapped")]));
+
+        assert_eq!(
+            findings(&ignored),
+            [(
+                "ignored_value".to_owned(),
+                "/children/0/children/0/properties/style/textWrap".to_owned()
+            )]
+        );
+    }
+
+    #[test]
+    fn max_lines_and_text_overflow_are_styles_with_closed_values() {
+        for style in [
+            json!({ "maxLines": 1, "textOverflow": "ellipsis" }),
+            json!({ "maxLines": 1000, "textOverflow": "clip" }),
+            json!({ "maxLines": 3 }),
+            json!({ "textOverflow": "ellipsis" }),
+        ] {
+            let sound = report(&document(vec![text(style.clone(), "A clamped description")]));
+
+            assert_eq!(sound["diagnostics"], json!([]), "{style}");
+        }
+
+        let ignored = report(&document(vec![text(json!({ "textOverflow": "fade" }), "Text")]));
+
+        assert_eq!(
+            findings(&ignored),
+            [(
+                "ignored_value".to_owned(),
+                "/children/0/children/0/properties/style/textOverflow".to_owned()
+            )]
+        );
+
+        for wrong in [json!(0), json!(1001), json!(2.5), json!(-1), json!("2"), json!(true)] {
+            let refused = report(&document(vec![text(json!({ "maxLines": wrong.clone() }), "T")]));
+
+            assert_eq!(
+                findings(&refused),
+                [(
+                    "invalid_document".to_owned(),
+                    "/children/0/children/0/properties/style/maxLines".to_owned()
+                )],
+                "{wrong}"
+            );
+        }
+    }
+
+    #[test]
+    fn numeric_variants_take_their_keywords_and_feature_settings_are_validated() {
+        for variant in ["normal", "tabular-nums", "oldstyle-nums", "slashed-zero"] {
+            let sound =
+                report(&document(vec![text(json!({ "fontVariantNumeric": variant }), "1,234")]));
+
+            assert_eq!(sound["diagnostics"], json!([]), "{variant}");
+        }
+
+        let ignored =
+            report(&document(vec![text(json!({ "fontVariantNumeric": "lining-nums" }), "1")]));
+
+        assert_eq!(
+            findings(&ignored),
+            [(
+                "ignored_value".to_owned(),
+                "/children/0/children/0/properties/style/fontVariantNumeric".to_owned()
+            )]
+        );
+
+        let sound = json!({ "tnum": 1, "liga": 0, "ss01": 99 });
+        assert_eq!(
+            report(&document(vec![text(json!({ "fontFeatureSettings": sound }), "1")]))["diagnostics"],
+            json!([])
+        );
+
+        let seventeen: Map<String, Value> =
+            (0..17).map(|index| (format!("ss{index:02}"), json!(1))).collect();
+        for wrong in [
+            json!("tnum"),
+            json!({ "tnu": 1 }),
+            json!({ "tnums": 1 }),
+            json!({ "TNUM": 1 }),
+            json!({ "tnum": 100 }),
+            json!({ "tnum": -1 }),
+            json!({ "tnum": 1.5 }),
+            json!({ "tnum": true }),
+            Value::Object(seventeen),
+        ] {
+            let layout = document(vec![text(json!({ "fontFeatureSettings": wrong.clone() }), "1")]);
+
+            assert_eq!(
+                findings(&report(&layout)),
+                [(
+                    "invalid_document".to_owned(),
+                    "/children/0/children/0/properties/style/fontFeatureSettings".to_owned()
+                )],
+                "{wrong}"
+            );
+        }
+    }
+
+    #[test]
+    fn automatic_hyphens_need_a_language() {
+        let auto = || text(json!({ "hyphens": "auto" }), "Hyphenation");
+        let bare = report(&document(vec![auto()]));
+
+        assert_eq!(
+            findings(&bare),
+            [("hyphens_without_language".to_owned(), "/children/0/children/0".to_owned())]
+        );
+        assert_eq!(bare["diagnostics"][0]["severity"], json!("warning"));
+
+        let mut tagged = document(vec![auto()]);
+        tagged["properties"]["lang"] = json!("en");
+        assert_eq!(report(&tagged)["diagnostics"], json!([]));
+
+        let local = node("view", json!({ "lang": "es" }), vec![auto()]);
+        assert_eq!(report(&document(vec![local]))["diagnostics"], json!([]));
+
+        let ignored = report(&document(vec![text(json!({ "hyphens": "none" }), "Hyphenation")]));
+        assert_eq!(codes(&ignored), ["ignored_value"]);
+    }
+
+    #[test]
+    fn hyphenation_exceptions_are_validated_at_their_property() {
+        for wrong in [
+            json!("Press-jet"),
+            json!(["Press--jet"]),
+            json!([42]),
+            Value::from(vec!["abcde"; 257]),
+        ] {
+            let mut layout = document(vec![text(json!({}), "Pressjet")]);
+            layout["properties"]["hyphenationExceptions"] = wrong.clone();
+
+            assert_eq!(
+                findings(&report(&layout)),
+                [("invalid_document".to_owned(), "/properties/hyphenationExceptions".to_owned())],
+                "{wrong}"
+            );
+        }
+
+        let mut sound = document(vec![text(json!({}), "Pressjet")]);
+        sound["properties"]["hyphenationExceptions"] = json!(["Press-jet", "table"]);
+        assert_eq!(report(&sound)["diagnostics"], json!([]));
+    }
+
+    #[test]
+    fn justified_lines_with_stretched_spaces_are_reported_as_loose() {
+        let words = "An incomprehensibility of characteristically interdisciplinary \
+                     responsibilities overwhelmed the administration.";
+        let column = |align: &str| text(json!({ "width": 150, "textAlign": align }), words);
+        let loose = report(&document(vec![column("justify")]));
+
+        assert_eq!(codes(&loose), ["loose_line"]);
+        assert_eq!(
+            loose["diagnostics"][0]["fix"],
+            json!("Set textWrap: \"pretty\" or hyphens: \"auto\".")
+        );
+        assert_eq!(report(&document(vec![column("left")]))["diagnostics"], json!([]));
     }
 
     #[test]

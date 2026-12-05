@@ -28,11 +28,13 @@ use Pressjet\Internal\Time;
  */
 final class Document extends Node
 {
-    public const PROPERTIES = ['title', 'author', 'lang', 'created', 'conformance', 'verification', 'facturX', 'associatedFiles'];
+    public const PROPERTIES = ['title', 'author', 'lang', 'hyphenationExceptions', 'created', 'conformance', 'verification', 'facturX', 'associatedFiles'];
     public const VERIFICATION_KEYS = ['id', 'url', 'format', 'position', 'size', 'caption', 'inset'];
 
     /**
      * @param array<mixed> $properties `title`, `author`, `lang` (a language tag such as `en`),
+     *                                 `hyphenationExceptions` (words `hyphens: "auto"` breaks
+     *                                 only where a `-` marks them, such as `Press-jet`),
      *                                 `created` (ISO 8601, or a {@see \DateTimeInterface} sent as
      *                                 RFC 3339 in UTC), `conformance`, `associatedFiles` (for
      *                                 PDF/A-3b or PDF/A-4f) and `verification` (a code on every

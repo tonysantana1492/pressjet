@@ -1,8 +1,10 @@
 //! Resolves document styles into typed values for layout and painting.
 
+use std::rc::Rc;
+
 use serde_json::{Map, Value};
 
-use crate::fonts::Family;
+use crate::fonts::{Family, Feature};
 use crate::layout::text::Decoration;
 
 /// Default font size in points.
@@ -96,6 +98,117 @@ pub enum TextAlign {
     Center,
     Right,
     Justify,
+}
+
+/// How text breaks into lines, as CSS `text-wrap`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum TextWrap {
+    /// First fit: each line takes as many words as fit.
+    #[default]
+    Wrap,
+    /// The breaks of a whole paragraph are chosen together, so no line is left much looser
+    /// than the others.
+    Pretty,
+    /// The lines of a short text come out of nearly even length, as headings want.
+    Balance,
+}
+
+/// Where words may break, as CSS `hyphens`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Hyphens {
+    /// Only at the soft hyphens (U+00AD) the text holds.
+    #[default]
+    Manual,
+    /// Also at the syllables of the text's language.
+    Auto,
+}
+
+/// What marks the end of text cut short by `maxLines`, as CSS `text-overflow`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum TextOverflow {
+    /// The lines past the last are left out with no mark.
+    #[default]
+    Clip,
+    /// The last line kept ends with an ellipsis (U+2026).
+    Ellipsis,
+}
+
+/// The most lines `maxLines` may keep.
+pub const MAXIMUM_LINES: u16 = 1000;
+
+/// Why `maxLines` is refused.
+const MAX_LINES: &str = "maxLines is a whole number of lines from 1 to 1000";
+
+/// Reads `maxLines`: a whole number from 1 to [`MAXIMUM_LINES`].
+pub fn max_lines(value: &Value) -> Result<u16, &'static str> {
+    value
+        .as_f64()
+        .filter(|count| count.fract() == 0.0 && (1.0..=f64::from(MAXIMUM_LINES)).contains(count))
+        .map(|count| count as u16)
+        .ok_or(MAX_LINES)
+}
+
+/// How many lines a text shows and what marks the cut, from `maxLines` and `textOverflow`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LineClamp {
+    pub max: u16,
+    pub overflow: TextOverflow,
+}
+
+/// How digits are drawn, as CSS `font-variant-numeric`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum FontVariantNumeric {
+    /// The font's default digits; resets what an ancestor asked for.
+    #[default]
+    Normal,
+    /// Every digit as wide as the others, so columns of figures line up (`tnum`).
+    TabularNums,
+    /// Digits that sit on and below the baseline like lowercase letters (`onum`).
+    OldstyleNums,
+    /// A zero with a slash through it (`zero`).
+    SlashedZero,
+}
+
+impl FontVariantNumeric {
+    /// The OpenType feature this variant switches on.
+    fn tag(self) -> Option<[u8; 4]> {
+        match self {
+            FontVariantNumeric::Normal => None,
+            FontVariantNumeric::TabularNums => Some(*b"tnum"),
+            FontVariantNumeric::OldstyleNums => Some(*b"onum"),
+            FontVariantNumeric::SlashedZero => Some(*b"zero"),
+        }
+    }
+}
+
+/// The most features `fontFeatureSettings` may name.
+pub const MAXIMUM_FEATURES: usize = 16;
+/// The largest value of a feature in `fontFeatureSettings`.
+pub const MAXIMUM_FEATURE_VALUE: u64 = 99;
+/// Why `fontFeatureSettings` is refused.
+const FEATURE_SETTINGS: &str = "fontFeatureSettings is an object of at most 16 four-character lowercase tags with integer values 0 to 99";
+
+/// Reads the `fontFeatureSettings` object: OpenType feature tags (four lowercase letters or
+/// digits) with integer values from 0 to 99, in tag order so equal settings compare equal.
+pub fn feature_settings(value: &Value) -> Result<Rc<[Feature]>, &'static str> {
+    let settings = value.as_object().filter(|settings| settings.len() <= MAXIMUM_FEATURES);
+    let mut features = Vec::new();
+
+    for (tag, value) in settings.ok_or(FEATURE_SETTINGS)? {
+        let tag: [u8; 4] = tag.as_bytes().try_into().map_err(|_| FEATURE_SETTINGS)?;
+        let value = value
+            .as_u64()
+            .filter(|value| *value <= MAXIMUM_FEATURE_VALUE)
+            .ok_or(FEATURE_SETTINGS)?;
+
+        if !tag.iter().all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit()) {
+            return Err(FEATURE_SETTINGS);
+        }
+        features.push(Feature { tag, value: value as u16 });
+    }
+    features.sort_by_key(|feature| feature.tag);
+
+    Ok(features.into())
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -198,6 +311,17 @@ pub struct Style {
     /// as in CSS, so each text resolves it against its own font size.
     pub line_height: Option<LineHeight>,
     pub text_align: Option<TextAlign>,
+    pub text_wrap: Option<TextWrap>,
+    pub hyphens: Option<Hyphens>,
+    /// OpenType features switched on for text, by tag; inherited.
+    pub font_feature_settings: Option<Rc<[Feature]>>,
+    /// How digits are drawn; inherited. See [`Style::features`] for how it combines with
+    /// `font_feature_settings`.
+    pub font_variant_numeric: Option<FontVariantNumeric>,
+    /// The most lines a text shows; the rest are left out. Not inherited.
+    pub max_lines: Option<u16>,
+    /// What marks text cut short by `max_lines`. Not inherited.
+    pub text_overflow: Option<TextOverflow>,
     pub opacity: Option<f32>,
     /// The fewest lines of a paragraph left at the bottom of a page and carried to the top of
     /// the next; inherited, 2 when no ancestor sets them.
@@ -248,6 +372,12 @@ impl Default for Style {
             letter_spacing: None,
             line_height: None,
             text_align: None,
+            text_wrap: None,
+            hyphens: None,
+            font_feature_settings: None,
+            font_variant_numeric: None,
+            max_lines: None,
+            text_overflow: None,
             opacity: None,
             orphans: None,
             widows: None,
@@ -524,6 +654,7 @@ impl Style {
                     self.widows = Some(count as u16);
                 }
             }
+            "maxLines" => self.max_lines = Some(max_lines(value)?),
             "marginTop" | "marginRight" | "marginBottom" | "marginLeft" => {
                 if let Some(sides) = box_sides(value, container, true, 1) {
                     self.margin[side_of(key)] = sides[0];
@@ -563,6 +694,38 @@ impl Style {
                     Some("center") => Some(TextAlign::Center),
                     Some("right") => Some(TextAlign::Right),
                     Some("justify") => Some(TextAlign::Justify),
+                    _ => None,
+                }
+            }
+            "textWrap" => {
+                self.text_wrap = match text {
+                    Some("wrap") => Some(TextWrap::Wrap),
+                    Some("pretty") => Some(TextWrap::Pretty),
+                    Some("balance") => Some(TextWrap::Balance),
+                    _ => None,
+                }
+            }
+            "hyphens" => {
+                self.hyphens = match text {
+                    Some("manual") => Some(Hyphens::Manual),
+                    Some("auto") => Some(Hyphens::Auto),
+                    _ => None,
+                }
+            }
+            "textOverflow" => {
+                self.text_overflow = match text {
+                    Some("clip") => Some(TextOverflow::Clip),
+                    Some("ellipsis") => Some(TextOverflow::Ellipsis),
+                    _ => None,
+                }
+            }
+            "fontFeatureSettings" => self.font_feature_settings = Some(feature_settings(value)?),
+            "fontVariantNumeric" => {
+                self.font_variant_numeric = match text {
+                    Some("normal") => Some(FontVariantNumeric::Normal),
+                    Some("tabular-nums") => Some(FontVariantNumeric::TabularNums),
+                    Some("oldstyle-nums") => Some(FontVariantNumeric::OldstyleNums),
+                    Some("slashed-zero") => Some(FontVariantNumeric::SlashedZero),
                     _ => None,
                 }
             }
@@ -744,9 +907,45 @@ impl Style {
         self.letter_spacing = self.letter_spacing.or(parent.letter_spacing);
         self.line_height = self.line_height.or(parent.line_height);
         self.text_align = self.text_align.or(parent.text_align);
+        self.text_wrap = self.text_wrap.or(parent.text_wrap);
+        self.hyphens = self.hyphens.or(parent.hyphens);
+        self.font_feature_settings =
+            self.font_feature_settings.take().or_else(|| parent.font_feature_settings.clone());
+        self.font_variant_numeric = self.font_variant_numeric.or(parent.font_variant_numeric);
         self.opacity = self.opacity.or(parent.opacity);
         self.orphans = self.orphans.or(parent.orphans);
         self.widows = self.widows.or(parent.widows);
+    }
+
+    /// The lines a text in this style keeps; `None` when `maxLines` is not set, whatever
+    /// `textOverflow` says.
+    pub fn line_clamp(&self) -> Option<LineClamp> {
+        self.max_lines
+            .map(|max| LineClamp { max, overflow: self.text_overflow.unwrap_or_default() })
+    }
+
+    /// The OpenType features text in this style is shaped with: `fontVariantNumeric` lowered to
+    /// `tnum`, `onum` or `zero`, and `fontFeatureSettings` on top of it, so that when both name a
+    /// tag the settings win, as in CSS. Sorted by tag; `None` when the text has none, so that
+    /// spans without features hold, count and allocate nothing for them.
+    pub fn features(&self) -> Option<Rc<[Feature]>> {
+        let numeric = self.font_variant_numeric.and_then(FontVariantNumeric::tag);
+
+        match (&self.font_feature_settings, numeric) {
+            (None, None) => None,
+            (Some(settings), None) => (!settings.is_empty()).then(|| settings.clone()),
+            (settings, Some(tag)) => {
+                let settings = settings.as_deref().unwrap_or_default();
+                let mut features = settings.to_vec();
+
+                if !settings.iter().any(|feature| feature.tag == tag) {
+                    features.push(Feature { tag, value: 1 });
+                    features.sort_by_key(|feature| feature.tag);
+                }
+
+                Some(features.into())
+            }
+        }
     }
 
     /// The `transform` as one matrix `[a, b, c, d, e, f]` (x' = a·x + c·y + e,
@@ -959,6 +1158,82 @@ mod tests {
     fn resolves_css_color_space_syntax() {
         let red = Color::parse("#ff0000").unwrap();
         assert_eq!(Color::parse("color(srgb 1 0 0)"), Some(red));
+    }
+
+    #[test]
+    fn max_lines_and_text_overflow_clamp_only_the_text_that_sets_them() {
+        use super::{LineClamp, TextOverflow};
+
+        let clamp = |max, overflow| Some(LineClamp { max, overflow });
+
+        assert_eq!(resolve(json!({ "maxLines": 2 })).line_clamp(), clamp(2, TextOverflow::Clip));
+        assert_eq!(
+            resolve(json!({ "maxLines": 1000.0, "textOverflow": "ellipsis" })).line_clamp(),
+            clamp(1000, TextOverflow::Ellipsis)
+        );
+        assert_eq!(resolve(json!({ "textOverflow": "ellipsis" })).line_clamp(), None);
+        assert_eq!(resolve(json!({ "maxLines": 1, "textOverflow": "fade" })).line_clamp(), {
+            clamp(1, TextOverflow::Clip)
+        });
+
+        let mut child = resolve(json!({}));
+        child.inherit(&resolve(json!({ "maxLines": 1, "textOverflow": "ellipsis" })));
+        assert_eq!(child.line_clamp(), None);
+        assert_eq!(child.text_overflow, None);
+
+        for wrong in [json!(0), json!(1001), json!(1.5), json!("2")] {
+            let refused = Style::resolve(
+                json!({ "maxLines": wrong }).as_object(),
+                Container { width: 600.0, height: 800.0 },
+            );
+
+            assert!(refused.is_err());
+        }
+    }
+
+    #[test]
+    fn features_inherit_and_the_settings_win_over_the_numeric_variant() {
+        use crate::fonts::Feature;
+
+        let feature = |tag: &[u8; 4], value| Feature { tag: *tag, value };
+        let none = resolve(json!({}));
+
+        assert!(none.features().is_none());
+        assert_eq!(
+            resolve(json!({ "fontVariantNumeric": "tabular-nums" })).features().as_deref(),
+            Some(&[feature(b"tnum", 1)][..])
+        );
+        assert!(resolve(json!({ "fontVariantNumeric": "normal" })).features().is_none());
+        assert!(resolve(json!({ "fontFeatureSettings": {} })).features().is_none());
+        assert_eq!(
+            resolve(json!({ "fontFeatureSettings": { "liga": 0, "ccmp": 1 } }))
+                .features()
+                .as_deref(),
+            Some(&[feature(b"ccmp", 1), feature(b"liga", 0)][..])
+        );
+
+        let both = resolve(json!({
+            "fontVariantNumeric": "slashed-zero",
+            "fontFeatureSettings": { "zero": 0, "liga": 0 },
+        }));
+        assert_eq!(
+            both.features().as_deref(),
+            Some(&[feature(b"liga", 0), feature(b"zero", 0)][..])
+        );
+
+        let mut child = resolve(json!({ "fontVariantNumeric": "oldstyle-nums" }));
+        let mut parent = resolve(json!({ "fontFeatureSettings": { "liga": 0 } }));
+        parent.font_variant_numeric = Some(super::FontVariantNumeric::TabularNums);
+        child.inherit(&parent);
+        assert_eq!(
+            child.features().as_deref(),
+            Some(&[feature(b"liga", 0), feature(b"onum", 1)][..])
+        );
+
+        let mut reset =
+            resolve(json!({ "fontVariantNumeric": "normal", "fontFeatureSettings": {} }));
+        reset.inherit(&parent);
+        assert!(reset.features().is_none());
     }
 
     #[test]

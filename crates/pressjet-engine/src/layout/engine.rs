@@ -568,7 +568,9 @@ fn text_lines(node: &Node, width: f32) -> Rc<[Line]> {
         return node.lines.clone();
     }
 
-    node.text.as_ref().map_or_else(no_lines, |text| text.lines(width, node.text_align()))
+    node.text.as_ref().map_or_else(no_lines, |text| {
+        text.lines(width, node.text_align(), node.text_wrap(), node.line_clamp())
+    })
 }
 
 fn measure_text(
@@ -587,7 +589,9 @@ fn measure_text(
 
         (widest, node.lines.last().map_or(0.0, |line| line.y + line.height))
     } else {
-        node.text.as_ref().map_or((0.0, 0.0), |text| text.natural_size(width, node.text_align()))
+        node.text.as_ref().map_or((0.0, 0.0), |text| {
+            text.natural_size(width, node.text_align(), node.text_wrap(), node.line_clamp())
+        })
     };
 
     Size {

@@ -1,18 +1,23 @@
 //! Text shaping and line breaking.
 //!
 //! A text block is shaped once with HarfRust; breaking it into lines for a given width is then a
-//! walk over the shaped glyphs. Lines break at Unicode line-break opportunities, first fit, and a
-//! word wider than the line breaks between its characters. The tallest run sets the line
-//! height, and the baseline sits half the leading and one ascent below the top, as in CSS.
+//! walk over the shaped glyphs. Lines break at Unicode line-break opportunities and soft hyphens,
+//! and with `hyphens: "auto"` also at syllables; first fit unless `textWrap` asks for total-fit or
+//! balanced lines, and a word wider than the line breaks between its characters. The tallest run
+//! sets the line height, and the baseline sits half the leading and one ascent below the top, as
+//! in CSS.
 
+use std::borrow::Cow;
 use std::ops::Range;
 use std::rc::Rc;
 
 use unicode_bidi::{BidiClass, BidiInfo, Level, bidi_class};
 use unicode_linebreak::{BreakOpportunity, linebreaks};
 
-use crate::fonts::{FaceId, fonts};
-use crate::layout::style::{Color, TextAlign};
+use crate::fonts::{FaceId, Feature, fonts};
+use crate::layout::hyphenate::{self, Hyphenation};
+use crate::layout::linebreak::{Chosen, Opportunity, greedy, optimal};
+use crate::layout::style::{Color, Hyphens, TextAlign, TextOverflow, TextWrap};
 
 /// A stretch of text with one appearance.
 #[derive(Clone, Debug, PartialEq)]
@@ -33,6 +38,12 @@ pub struct Span {
     pub decoration: Decoration,
     pub href: Option<Rc<str>>,
     pub lang: Option<Rc<str>>,
+    pub hyphens: Hyphens,
+    /// The language and exceptions automatic hyphenation follows; absent when `hyphens` is
+    /// manual or no language applies to the text.
+    pub(crate) hyphenation: Option<Rc<Hyphenation>>,
+    /// OpenType features the span's text is shaped with, sorted by tag; `None` for none.
+    pub features: Option<Rc<[Feature]>>,
 }
 
 /// Lines drawn with the text, as CSS `text-decoration-line`.
@@ -71,20 +82,12 @@ pub struct Run {
     pub level: Level,
 }
 
-/// A place where a line may end: after glyph `glyph`, always or only when the line is full.
-#[derive(Clone, Copy, Debug)]
-struct Break {
-    glyph: usize,
-    mandatory: bool,
-    hyphen: bool,
-}
-
 pub struct Shaped {
     pub text: String,
     pub spans: Vec<Span>,
     pub glyphs: Vec<Glyph>,
     pub runs: Vec<Run>,
-    breaks: Vec<Break>,
+    breaks: Vec<Opportunity>,
     paragraphs: Vec<unicode_bidi::ParagraphInfo>,
 }
 
@@ -112,12 +115,22 @@ pub struct Line {
     /// Whether the line ends inside a word because the word alone is wider than the line.
     pub broken_word: bool,
     pub hyphen: bool,
+    /// Whether the line is the last one kept of a text cut short by `maxLines`, so it stands
+    /// for the text left out as well.
+    pub clamped: bool,
+    /// Whether the line ends with the ellipsis of a text cut short by `maxLines`.
+    pub ellipsis: bool,
+    /// The alignment `x` includes, so a line given an ellipsis can be aligned again.
+    align: TextAlign,
 }
 
 #[derive(Debug)]
 struct LineShape {
     glyphs: Vec<Glyph>,
     runs: Vec<Run>,
+    /// The text the glyphs of the last run stand for when that run is an ellipsis: its glyphs'
+    /// byte ranges index this text, not the paragraph's.
+    ellipsis: Option<&'static str>,
 }
 
 impl Line {
@@ -130,24 +143,104 @@ impl Line {
             |shape| (shape.glyphs.as_slice(), shape.runs.as_slice(), 0..shape.glyphs.len()),
         )
     }
+
+    /// The text the ellipsis that ends the line draws: U+2026, or three periods in a face
+    /// without it. Its glyphs are those of the last run of [`Line::content`].
+    pub(super) fn ellipsis_text(&self) -> Option<&'static str> {
+        self.reshaped.as_ref().and_then(|shape| shape.ellipsis)
+    }
 }
 
 impl Shaped {
     pub fn new(spans: Vec<Span>) -> Shaped {
+        let shaped = Self::shape(spans, &[]);
+        let hyphens = shaped.automatic_hyphens();
+
+        if hyphens.is_empty() {
+            return shaped;
+        }
+
+        // Every break is safe to shape across, so shaping again with a soft hyphen at each gives
+        // the same glyphs and adds the hyphen a line may end with.
+        Self::shape(shaped.spans, &hyphens)
+    }
+
+    /// Where automatic hyphenation may break the words of the spans with `hyphens: "auto"`: the
+    /// byte offsets of the text that start a cluster the shaper marks safe to break before.
+    fn automatic_hyphens(&self) -> Vec<usize> {
+        let mut offsets = Vec::new();
+        let mut base = 0;
+
+        for span in &self.spans {
+            if let (Hyphens::Auto, Some(hyphenation)) = (span.hyphens, &span.hyphenation) {
+                let points =
+                    hyphenate::text_points(&span.text, &hyphenation.lang, &hyphenation.exceptions);
+
+                for offset in points.into_iter().map(|point| base + point) {
+                    let glyph =
+                        self.glyphs.partition_point(|glyph| (glyph.start as usize) < offset);
+
+                    if self.glyphs.get(glyph).is_some_and(|glyph| glyph.start as usize == offset)
+                        && !self.unsafe_boundary(glyph)
+                    {
+                        offsets.push(offset);
+                    }
+                }
+            }
+            base += span.text.len();
+        }
+
+        offsets
+    }
+
+    /// Shapes the spans with a soft hyphen added at each of the `hyphens` byte offsets of their
+    /// text, which are in increasing order.
+    fn shape(spans: Vec<Span>, hyphens: &[usize]) -> Shaped {
         let fonts = fonts();
         let mut text = String::new();
         let mut glyphs = Vec::new();
         let mut runs = Vec::new();
         let mut base = 0usize;
+        let mut written = 0usize;
+        let mut pending = hyphens.iter().peekable();
+        // The text of each span with its soft hyphens added; none (and no allocation) when
+        // there are no hyphens to add, the common case, and the spans' own text is read.
+        let hyphenated: Vec<Cow<'_, str>> = if hyphens.is_empty() {
+            Vec::new()
+        } else {
+            spans
+                .iter()
+                .map(|span| {
+                    let start = written;
+                    written += span.text.len();
+                    if pending.peek().is_none_or(|&&offset| offset >= written) {
+                        return Cow::Borrowed(span.text.as_str());
+                    }
+                    let mut hyphenated = String::with_capacity(span.text.len() + 8);
+                    let mut copied = 0;
+                    while let Some(offset) = pending.next_if(|&&offset| offset < written) {
+                        hyphenated.push_str(&span.text[copied..offset - start]);
+                        hyphenated.push('\u{00ad}');
+                        copied = offset - start;
+                    }
+                    hyphenated.push_str(&span.text[copied..]);
+                    Cow::Owned(hyphenated)
+                })
+                .collect()
+        };
+        let source_of = |index: usize| {
+            hyphenated.get(index).map_or(spans[index].text.as_str(), |text| text.as_ref())
+        };
 
-        for span in &spans {
-            text.push_str(&span.text);
+        for index in 0..spans.len() {
+            text.push_str(source_of(index));
         }
         let bidi =
             (!text.is_ascii() && text.chars().any(needs_bidi)).then(|| BidiInfo::new(&text, None));
         let default = Level::ltr();
 
         for (index, span) in spans.iter().enumerate() {
+            let source = source_of(index);
             let mut segment_start = 0;
             let mut current = None;
             let flush = |range: Range<usize>,
@@ -160,7 +253,7 @@ impl Shaped {
 
                 let first = glyphs.len();
                 shape_segment(
-                    &span.text[range.clone()],
+                    &source[range.clone()],
                     base + range.start,
                     face,
                     span,
@@ -173,7 +266,7 @@ impl Shaped {
                 runs.push(Run { span: index, face, glyphs: first..glyphs.len(), level });
             };
 
-            for (offset, character) in span.text.char_indices() {
+            for (offset, character) in source.char_indices() {
                 let level = bidi.as_ref().map_or(default, |info| info.levels[base + offset]);
 
                 if character == '\u{00ad}' {
@@ -206,9 +299,9 @@ impl Shaped {
             }
 
             if let Some(segment) = current {
-                flush(segment_start..span.text.len(), segment, &mut glyphs, &mut runs);
+                flush(segment_start..source.len(), segment, &mut glyphs, &mut runs);
             }
-            base += span.text.len();
+            base += source.len();
         }
 
         if crate::inspect::is_on() {
@@ -262,8 +355,43 @@ impl Shaped {
     }
 
     /// Breaks the text into lines no wider than `width` and positions them.
+    #[cfg(test)]
     pub fn lines(&self, width: f32, align: TextAlign) -> Vec<Line> {
         self.lines_with_float(width, align, None)
+    }
+
+    /// Breaks the text as `wrap` asks. Breaking around a float, or without a finite width,
+    /// is always first fit.
+    pub(super) fn lines_wrapped(
+        &self,
+        width: f32,
+        align: TextAlign,
+        wrap: TextWrap,
+        float: Option<FloatExclusion>,
+    ) -> Vec<Line> {
+        let measured = width.is_finite() && width > 0.0 && float.is_none();
+
+        match wrap {
+            TextWrap::Pretty if measured => {
+                let mut planner = optimal::Planner::new(align == TextAlign::Justify);
+
+                self.break_lines(width, align, None, |start, limit, next_break| {
+                    planner.next(&self.glyphs, &self.breaks, start, limit, next_break)
+                })
+            }
+            TextWrap::Balance if measured => {
+                let mut narrowed = None;
+
+                self.break_lines(width, align, None, |start, limit, next_break| {
+                    let limit = *narrowed.get_or_insert_with(|| {
+                        optimal::balanced(&self.glyphs, &self.breaks, limit)
+                    });
+
+                    greedy::next(&self.glyphs, &self.breaks, start, limit, next_break)
+                })
+            }
+            _ => self.lines_with_float(width, align, float),
+        }
     }
 
     pub(super) fn lines_with_float(
@@ -271,6 +399,21 @@ impl Shaped {
         width: f32,
         align: TextAlign,
         float: Option<FloatExclusion>,
+    ) -> Vec<Line> {
+        self.break_lines(width, align, float, |start, limit, next_break| {
+            greedy::next(&self.glyphs, &self.breaks, start, limit, next_break)
+        })
+    }
+
+    /// Breaks the text into lines and positions them, asking `choose` where each line that
+    /// starts at a glyph ends within a limit; `choose` keeps the index of the next break
+    /// opportunity, as [`greedy::next`] does.
+    fn break_lines(
+        &self,
+        width: f32,
+        align: TextAlign,
+        float: Option<FloatExclusion>,
+        mut choose: impl FnMut(usize, f32, &mut usize) -> Chosen,
     ) -> Vec<Line> {
         if self.runs.is_empty() {
             return Vec::new();
@@ -285,8 +428,8 @@ impl Shaped {
         while start < self.glyphs.len() {
             let inset = float.filter(|float| y < float.height).map_or(0.0, |float| float.width);
             let limit = width - inset + 0.01;
-            let (mut end, mut inked, mut broken_word, mut hyphen) =
-                self.choose_break(start, limit, &mut next_break);
+            let Chosen { mut end, mut inked, mut broken_word, mut hyphen } =
+                choose(start, limit, &mut next_break);
             let mut reshaped = self.reshape_at_breaks(start..end);
             while let Some(shape) = &reshaped {
                 let width = line_width(&shape.glyphs, hyphen);
@@ -341,6 +484,9 @@ impl Shaped {
                 space_stretch: 0.0,
                 broken_word,
                 hyphen,
+                clamped: false,
+                ellipsis: false,
+                align,
             });
             y += height;
             start = end;
@@ -376,46 +522,133 @@ impl Shaped {
         lines
     }
 
-    fn choose_break(
+    /// Keeps the first `max` lines. When lines are left out and `overflow` asks for it, the last
+    /// line kept ends with an ellipsis: whole clusters leave its end until its text and the
+    /// ellipsis fit in `limit`, the width that line had to fit in.
+    pub(super) fn clamp(
         &self,
-        start: usize,
+        mut lines: Vec<Line>,
+        max: u16,
+        overflow: TextOverflow,
         limit: f32,
-        next_break: &mut usize,
-    ) -> (usize, f32, bool, bool) {
-        let mut advance = 0.0;
-        let mut inked = 0.0;
-        let mut last_break = None;
-        for (cursor, glyph) in self.glyphs.iter().enumerate().skip(start) {
-            let next_advance = advance + if glyph.discretionary { 0.0 } else { glyph.advance };
-            let next_inked =
-                if glyph.whitespace || glyph.discretionary { inked } else { next_advance };
-            if next_inked > limit && cursor > start && self.glyphs[cursor - 1].start != glyph.start
-            {
-                if let Some((end, width, hyphen, resume)) = last_break {
-                    *next_break = resume;
-                    return (end, width, false, hyphen);
-                }
-                return (cursor, inked, true, false);
-            }
-            advance = next_advance;
-            inked = next_inked;
+    ) -> Vec<Line> {
+        if lines.len() <= usize::from(max) {
+            return lines;
+        }
 
-            let end = cursor + 1;
-            while self.breaks.get(*next_break).is_some_and(|opportunity| opportunity.glyph < end) {
-                *next_break += 1;
-            }
-            if let Some(opportunity) = self.breaks.get(*next_break).filter(|b| b.glyph == end) {
-                if opportunity.mandatory {
-                    *next_break += 1;
-                    return (end, inked, false, false);
-                }
-                let width = if opportunity.hyphen { advance + glyph.advance } else { inked };
-                if width <= limit && (!opportunity.hyphen || inked > 0.0) {
-                    last_break = Some((end, width, opportunity.hyphen, *next_break + 1));
-                }
+        lines.truncate(usize::from(max));
+
+        if let Some(last) = lines.last_mut() {
+            last.clamped = true;
+
+            if overflow == TextOverflow::Ellipsis {
+                self.ellipsize(last, limit);
             }
         }
-        (self.glyphs.len(), inked, false, false)
+
+        lines
+    }
+
+    /// Ends the line with an ellipsis set in the span and face of the last run it keeps. As in
+    /// CSS, the ellipsis belongs to the paragraph rather than to that run: it takes the
+    /// paragraph's direction, so it ends the line at the paragraph's end edge.
+    fn ellipsize(&self, line: &mut Line, limit: f32) {
+        let start = line.glyphs.start;
+        let mut end = line.glyphs.end;
+        let level = self.base_level(self.glyphs[start].start as usize);
+        let mut ellipsis: Option<(usize, &'static str, Vec<Glyph>)> = None;
+
+        let (kept, inked) = loop {
+            // Neither the spaces nor the hyphen that ended the line stay before the ellipsis.
+            while end > start
+                && (self.glyphs[end - 1].whitespace || self.glyphs[end - 1].discretionary)
+            {
+                end -= 1;
+            }
+
+            // The run of the last glyph kept, or of the line's first when none is.
+            let last = end.max(start + 1) - 1;
+            let run = self.runs.partition_point(|run| run.glyphs.end <= last);
+            let run = run.min(self.runs.len() - 1);
+            if ellipsis.as_ref().is_none_or(|(shaped_for, _, _)| *shaped_for != run) {
+                let (text, glyphs) = self.ellipsis(&self.runs[run], level);
+                ellipsis = Some((run, text, glyphs));
+            }
+            let mark: f32 = ellipsis
+                .as_ref()
+                .map_or(0.0, |(_, _, glyphs)| glyphs.iter().map(|glyph| glyph.advance).sum());
+            let kept = (end > start).then(|| self.reshape_at_breaks(start..end)).flatten();
+            let inked = match &kept {
+                Some(shape) => line_width(&shape.glyphs, false),
+                None => line_width(&self.glyphs[start..end], false),
+            };
+
+            if end == start || inked + mark <= limit + 0.01 {
+                break (kept, inked + mark);
+            }
+
+            let cluster = self.glyphs[end - 1].start;
+            while end > start && self.glyphs[end - 1].start == cluster {
+                end -= 1;
+            }
+        };
+
+        let (run, text, glyphs) =
+            ellipsis.expect("the ellipsis is shaped before the cut is chosen");
+        let mut shape = kept.unwrap_or_else(|| LineShape {
+            glyphs: self.glyphs[start..end].to_vec(),
+            runs: self
+                .runs
+                .iter()
+                .filter(|run| run.glyphs.start < end && run.glyphs.end > start)
+                .map(|run| Run {
+                    glyphs: run.glyphs.start.max(start) - start..run.glyphs.end.min(end) - start,
+                    ..run.clone()
+                })
+                .collect(),
+            ellipsis: None,
+        });
+        let first = shape.glyphs.len();
+
+        shape.glyphs.extend(glyphs);
+        shape.runs.push(Run { glyphs: first..shape.glyphs.len(), level, ..self.runs[run].clone() });
+        shape.ellipsis = Some(text);
+
+        // The free room grows by what the line lost, and the alignment shares it out again.
+        let share = match line.align {
+            TextAlign::Center => 0.5,
+            TextAlign::Right => 1.0,
+            TextAlign::Left | TextAlign::Justify => 0.0,
+        };
+        if share > 0.0 && limit.is_finite() {
+            line.x += share * ((limit - inked).max(0.0) - (limit - line.width).max(0.0));
+        }
+
+        line.glyphs = start..end;
+        line.reshaped = Some(Rc::new(shape));
+        line.width = inked;
+        line.space_stretch = 0.0;
+        line.hyphen = false;
+        line.ellipsis = true;
+    }
+
+    /// The ellipsis shaped in the span and face of `run` at the paragraph's `level`: U+2026, or
+    /// three periods when the face has no glyph for it.
+    fn ellipsis(&self, run: &Run, level: Level) -> (&'static str, Vec<Glyph>) {
+        let text = if fonts().face(run.face).covers('\u{2026}') { "\u{2026}" } else { "..." };
+        let mut glyphs = Vec::new();
+
+        shape_segment(text, 0, run.face, &self.spans[run.span], level, None, &mut glyphs);
+
+        (text, glyphs)
+    }
+
+    /// The base embedding level of the paragraph holding the byte `offset` of the text:
+    /// left to right when the text needs no bidi analysis.
+    fn base_level(&self, offset: usize) -> Level {
+        let index = self.paragraphs.partition_point(|paragraph| paragraph.range.end <= offset);
+
+        self.paragraphs.get(index).map_or_else(Level::ltr, |paragraph| paragraph.level)
     }
 
     fn unsafe_boundary(&self, index: usize) -> bool {
@@ -446,7 +679,7 @@ impl Shaped {
         let left = self.glyphs[range.start].start as usize;
         let right = self.glyphs[range.end - 1].end as usize;
         let first = self.runs.partition_point(|run| run.glyphs.end <= range.start);
-        let mut shape = LineShape { glyphs: Vec::new(), runs: Vec::new() };
+        let mut shape = LineShape { glyphs: Vec::new(), runs: Vec::new(), ellipsis: None };
         for run in &self.runs[first..] {
             let start = range.start.max(run.glyphs.start);
             let end = range.end.min(run.glyphs.end);
@@ -551,7 +784,9 @@ impl Shaped {
     }
 }
 
-fn line_width(glyphs: &[Glyph], hyphen: bool) -> f32 {
+/// The width of a line holding these glyphs: without the whitespace that ends it, and with the
+/// soft hyphen it ends at when `hyphen` is set.
+pub(super) fn line_width(glyphs: &[Glyph], hyphen: bool) -> f32 {
     let end = if hyphen {
         glyphs.len()
     } else {
@@ -611,7 +846,13 @@ fn shape_segment(
     glyphs: &mut Vec<Glyph>,
 ) {
     let face = fonts().face(face_id);
-    let shaped = fonts().shape_run(face_id, text, level.is_rtl(), context);
+    let shaped = fonts().shape_run(
+        face_id,
+        text,
+        level.is_rtl(),
+        context,
+        span.features.as_deref().unwrap_or_default(),
+    );
     let scale = span.size / face.units_per_em;
     let infos = shaped.glyph_infos();
     let positions = shaped.glyph_positions();
@@ -656,7 +897,7 @@ fn shape_segment(
 }
 
 /// Maps the Unicode break opportunities of the text onto glyph positions.
-fn find_breaks(text: &str, glyphs: &[Glyph]) -> Vec<Break> {
+fn find_breaks(text: &str, glyphs: &[Glyph]) -> Vec<Opportunity> {
     let mut breaks = Vec::new();
     let mut glyph = 0usize;
 
@@ -673,7 +914,7 @@ fn find_breaks(text: &str, glyphs: &[Glyph]) -> Vec<Break> {
 
         if glyph > 0 && (glyph < glyphs.len() || mandatory) {
             let hyphen = text[..offset].ends_with('\u{00ad}');
-            breaks.push(Break { glyph, mandatory, hyphen });
+            breaks.push(Opportunity { glyph, mandatory, hyphen });
         }
     }
 
@@ -690,13 +931,20 @@ pub fn measure(text: &str, face_id: FaceId, size: f32) -> f32 {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::{Decoration, Shaped, Span};
-    use crate::fonts::ARCHIVO_REGULAR;
-    use crate::layout::style::{Color, TextAlign};
+pub(super) mod tests {
+    use std::rc::Rc;
 
-    fn shaped(text: &str) -> Shaped {
-        Shaped::new(vec![Span {
+    use super::{Decoration, Shaped, Span};
+    use crate::fonts::{ARCHIVO_REGULAR, Feature};
+    use crate::layout::hyphenate::{Exceptions, Hyphenation};
+    use crate::layout::style::{Color, Hyphens, TextAlign, TextOverflow, TextWrap};
+
+    pub(in crate::layout) fn shaped(text: &str) -> Shaped {
+        Shaped::new(vec![span(text)])
+    }
+
+    fn span(text: &str) -> Span {
+        Span {
             text: text.to_owned(),
             face: ARCHIVO_REGULAR,
             slanted: false,
@@ -710,7 +958,21 @@ mod tests {
             background: None,
             href: None,
             lang: None,
-        }])
+            hyphens: Hyphens::Manual,
+            hyphenation: None,
+            features: None,
+        }
+    }
+
+    fn shaped_hyphens(text: &str, lang: &str, hyphens: Hyphens) -> Shaped {
+        let hyphenation =
+            Hyphenation { lang: Rc::from(lang), exceptions: Rc::new(Exceptions::default()) };
+
+        Shaped::new(vec![Span { hyphens, hyphenation: Some(Rc::new(hyphenation)), ..span(text) }])
+    }
+
+    fn shaped_auto(text: &str, lang: &str) -> Shaped {
+        shaped_hyphens(text, lang, Hyphens::Auto)
     }
 
     fn texts(shaped: &Shaped, width: f32) -> Vec<String> {
@@ -814,6 +1076,84 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "hyphenation"), ignore = "needs the hyphenation patterns")]
+    fn automatic_hyphens_break_words_at_syllables_only_when_asked() {
+        let text = "extraordinary circumstances";
+        let auto = shaped_auto(text, "en");
+        let lines = auto.lines(55.0, TextAlign::Left);
+
+        assert!(lines[0].hyphen);
+        assert!(lines.iter().all(|line| line.width <= 55.01));
+        assert!(
+            shaped_hyphens(text, "en", Hyphens::Manual)
+                .lines(55.0, TextAlign::Left)
+                .iter()
+                .all(|line| !line.hyphen)
+        );
+        // An unbroken line draws the same glyphs with and without the possible breaks.
+        let drawn = |shaped: &Shaped| {
+            let line = &shaped.lines(f32::INFINITY, TextAlign::Left)[0];
+            (line.width, shaped.glyphs.iter().filter(|glyph| !glyph.discretionary).count())
+        };
+        assert_eq!(drawn(&auto), drawn(&shaped(text)));
+        assert!(auto.glyphs.iter().any(|glyph| glyph.discretionary));
+        assert_eq!(auto.spans[0].text, text);
+        // A word the author hyphenated keeps only the author's soft hyphen.
+        let manual = shaped_auto("extra\u{ad}ordinary", "en");
+        let discretionary: Vec<u32> = manual
+            .glyphs
+            .iter()
+            .filter(|glyph| glyph.discretionary)
+            .map(|glyph| glyph.start)
+            .collect();
+        assert_eq!(discretionary, [5]);
+        // A language without patterns breaks nothing and keeps Arabic joined.
+        let arabic = "مرحبا بالعالم الجميل";
+        let unbroken = shaped_auto(arabic, "ar");
+        assert!(unbroken.glyphs.iter().all(|glyph| !glyph.discretionary));
+        assert_eq!(drawn(&unbroken), drawn(&shaped(arabic)));
+    }
+
+    #[test]
+    #[cfg_attr(not(feature = "hyphenation"), ignore = "needs the hyphenation patterns")]
+    fn features_reach_the_shaping_that_adds_automatic_hyphens() {
+        let tnum: Rc<[Feature]> = Rc::from([Feature { tag: *b"tnum", value: 1 }]);
+        let hyphenation = Rc::new(Hyphenation {
+            lang: Rc::from("en"),
+            exceptions: Rc::new(Exceptions::default()),
+        });
+        let digits = |features: Option<Rc<[Feature]>>| {
+            let shaped = Shaped::new(vec![Span {
+                hyphens: Hyphens::Auto,
+                hyphenation: Some(hyphenation.clone()),
+                features,
+                ..span("hyphenation 18 81")
+            }]);
+            let hyphens = shaped.glyphs.iter().filter(|glyph| glyph.discretionary).count();
+            let advances: Vec<f32> = shaped
+                .text
+                .char_indices()
+                .filter(|(_, character)| character.is_ascii_digit())
+                .map(|(offset, _)| {
+                    shaped
+                        .glyphs
+                        .iter()
+                        .find(|glyph| glyph.start as usize == offset)
+                        .unwrap()
+                        .advance
+                })
+                .collect();
+
+            (hyphens, advances)
+        };
+        let (hyphens, advances) = digits(Some(tnum));
+
+        assert!(hyphens > 0, "the text was not hyphenated");
+        assert!(advances.windows(2).all(|pair| pair[0] == pair[1]), "{advances:?}");
+        assert!(!digits(None).1.windows(2).all(|pair| pair[0] == pair[1]));
+    }
+
+    #[test]
     fn revisits_a_discretionary_boundary_after_wrapping_earlier() {
         let mut span = shaped("mm abcdefghijkl\u{00ad}imnopqrstuvwxyz").spans[0].clone();
         span.face = crate::fonts::fonts().resolve(crate::fonts::Family::HELVETICA, 400.0, false).0;
@@ -866,6 +1206,115 @@ mod tests {
 
         assert!(lines.len() > 2);
         assert!(lines.iter().all(|line| line.width <= 60.01));
+    }
+
+    #[test]
+    fn the_last_kept_line_ends_with_an_ellipsis_that_fits() {
+        let paragraph = shaped("A long description that needs three lines at this width");
+        let all = paragraph.lines(80.0, TextAlign::Left);
+        let kept = paragraph.clamp(all.clone(), 2, TextOverflow::Ellipsis, 80.0);
+        assert_eq!(kept.len(), 2);
+        assert!(kept[1].width <= 80.01);
+        assert!(kept[1].ellipsis);
+        assert_eq!(kept[0].glyphs, all[0].glyphs);
+    }
+
+    #[test]
+    fn text_that_fits_gets_no_ellipsis() {
+        let paragraph = shaped("Short");
+        let kept = paragraph.clamp(
+            paragraph.lines(80.0, TextAlign::Left),
+            1,
+            TextOverflow::Ellipsis,
+            80.0,
+        );
+        assert!(!kept[0].ellipsis);
+    }
+
+    #[test]
+    fn the_ellipsis_is_one_glyph_of_the_last_runs_span_after_the_last_word() {
+        let mut bold = span(" second part that runs on and on");
+        bold.face = crate::fonts::ARCHIVO_SEMIBOLD;
+        bold.size = 12.0;
+        let paragraph = Shaped::new(vec![span("First part"), bold]);
+        let all = paragraph.lines(90.0, TextAlign::Right);
+        let kept = paragraph.clamp(all.clone(), 2, TextOverflow::Ellipsis, 90.0);
+        let (glyphs, runs, range) = kept[1].content(&paragraph);
+        let last = runs.last().expect("an ellipsis run");
+        let ellipsis = &glyphs[last.glyphs.clone()];
+        let face = crate::fonts::fonts().face(crate::fonts::ARCHIVO_SEMIBOLD);
+
+        assert!(all.len() > 2);
+        assert_eq!((last.span, last.face), (1, crate::fonts::ARCHIVO_SEMIBOLD));
+        assert_eq!(kept[1].ellipsis_text(), Some("\u{2026}"));
+        assert_eq!(ellipsis.len(), 1);
+        assert!(face.covers('\u{2026}') && ellipsis[0].advance > 0.0);
+        assert_eq!(last.glyphs.end, range.end);
+        // No space is left between the last word and the ellipsis, and the line is aligned anew.
+        assert!(!glyphs[last.glyphs.start - 1].whitespace);
+        assert!((kept[1].x + kept[1].width - 90.0).abs() < 0.01);
+        let inked: f32 = glyphs[range].iter().map(|glyph| glyph.advance).sum();
+        assert!((inked - kept[1].width).abs() < 0.01);
+        assert!(!kept[1].hyphen && kept[1].space_stretch == 0.0);
+    }
+
+    #[test]
+    fn the_ellipsis_ends_the_line_at_the_paragraphs_end_edge() {
+        // A left-to-right paragraph cut in Hebrew, and a right-to-left one cut in Latin.
+        let hebrew = "\u{5e9}\u{5dc}\u{5d5}\u{5dd} \u{5e2}\u{5d5}\u{5dc}\u{5dd} \u{5d2}\u{5d3}\u{5d5}\u{5dc}";
+        for (text, rtl) in [
+            (format!("Hello {hebrew} {hebrew} {hebrew}"), false),
+            (format!("{} Hello world again and more words", &hebrew[..8]), true),
+        ] {
+            let paragraph = shaped(&text);
+            let all = paragraph.lines(80.0, TextAlign::Left);
+            let kept = paragraph.clamp(all.clone(), 1, TextOverflow::Ellipsis, 80.0);
+            let (glyphs, runs, range) = kept[0].content(&paragraph);
+            let ellipsis = runs.len() - 1;
+            let order = paragraph.reorder_runs(glyphs, runs, &range).expect("a mixed line");
+            let edge = if rtl { order.first() } else { order.last() };
+
+            assert!(all.len() > 1 && kept[0].ellipsis, "{text}");
+            assert_eq!(
+                runs[ellipsis - 1].level.is_rtl(),
+                !rtl,
+                "{text} is cut in the other direction"
+            );
+            assert_eq!(runs[ellipsis].level.is_rtl(), rtl, "{text}");
+            assert_eq!(edge, Some(&ellipsis), "{text}: {order:?}");
+        }
+    }
+
+    #[test]
+    fn clipping_drops_the_lines_past_the_last_without_an_ellipsis() {
+        let paragraph = shaped("A long description that needs three lines at this width");
+        let all = paragraph.lines(80.0, TextAlign::Left);
+        let kept = paragraph.clamp(all.clone(), 2, TextOverflow::Clip, 80.0);
+
+        assert_eq!(kept.len(), 2);
+        assert!(kept.iter().all(|line| !line.ellipsis && line.ellipsis_text().is_none()));
+        assert!(kept[1].clamped && !kept[0].clamped);
+        assert!(all.iter().all(|line| !line.clamped));
+        assert_eq!(kept[1].glyphs, all[1].glyphs);
+        assert_eq!(kept[1].width, all[1].width);
+        assert_eq!(
+            paragraph.clamp(all.clone(), 1000, TextOverflow::Ellipsis, 80.0).len(),
+            all.len()
+        );
+    }
+
+    #[test]
+    fn a_hyphen_at_the_cut_gives_way_to_the_ellipsis() {
+        let paragraph = shaped("mm abcdefghijkl\u{00ad}imnopqrstuvwxyz and more words");
+        let all = paragraph.lines(80.0, TextAlign::Left);
+        let at = all.iter().position(|line| line.hyphen).expect("a hyphenated line");
+        let kept = paragraph.clamp(all.clone(), at as u16 + 1, TextOverflow::Ellipsis, 80.0);
+        let last = &kept[at];
+        let (glyphs, runs, _) = last.content(&paragraph);
+        let before = runs.last().expect("an ellipsis run").glyphs.start - 1;
+
+        assert!(last.ellipsis && !last.hyphen && last.width <= 80.01);
+        assert!(!glyphs[before].discretionary && !glyphs[before].whitespace);
     }
 
     #[test]
@@ -980,6 +1429,7 @@ mod tests {
         };
         let mut checked = 0usize;
         let mut controls = 0usize;
+        let wraps = [TextWrap::Wrap, TextWrap::Pretty, TextWrap::Balance];
         for text in &corpus {
             let shaped = shaped(text);
             for glyph in &shaped.glyphs {
@@ -992,8 +1442,21 @@ mod tests {
                 checked += 1;
                 controls += usize::from(glyph.control);
             }
-            for width in [f32::INFINITY, 200.0, 60.0, 15.0] {
-                for line in shaped.lines(width, TextAlign::Justify) {
+            for (width, wrap) in [f32::INFINITY, 200.0, 60.0, 15.0]
+                .into_iter()
+                .flat_map(|width| wraps.map(|wrap| (width, wrap)))
+            {
+                let lines = shaped.lines_wrapped(width, TextAlign::Justify, wrap, None);
+                let mut end = 0;
+                for line in &lines {
+                    assert!(
+                        line.glyphs.start == end && !line.glyphs.is_empty(),
+                        "{text:?} breaks {wrap:?} into lines that skip or repeat glyphs"
+                    );
+                    end = line.glyphs.end;
+                }
+                assert_eq!(end, shaped.glyphs.len(), "{text:?} loses glyphs at {width} {wrap:?}");
+                for line in lines {
                     let (glyphs, _, range) = line.content(&shaped);
                     for glyph in &glyphs[range] {
                         assert_eq!(

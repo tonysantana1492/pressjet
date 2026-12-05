@@ -51,7 +51,7 @@ empty. Unknown keys are refused, never ignored.
 
 | Node | Properties | Children |
 | --- | --- | --- |
-| `document` | `title`, `author`, `lang`, `created`, `conformance`, `verification` | `page` |
+| `document` | `title`, `author`, `lang`, `hyphenationExceptions`, `created`, `conformance`, `verification` | `page` |
 | `page` | `size` (`LETTER` default, `A4`, `LEGAL`, `A5`, `A4 landscape`, `"210mm 297mm"`), `style` | `view`, `text`, `image`, `barcode`, `table` |
 | `view` | `style`, `fixed`, `hideOnFirstPage`, `wrap`, `break`, `keepTogether`, `keepWithNext`, `role`, `id` | `view`, `text`, `image`, `barcode`, `table` |
 | `text` | `style`, `fixed`, `hideOnFirstPage`, `wrap`, `break`, `keepTogether`, `keepWithNext`, `pageNumberText`, `role`, `level`, `id` | strings and nested `text` (spans) |
@@ -83,6 +83,16 @@ padding. Use the page's `padding` as the margins.
   "underline"`. Your own faces go in the request's `fonts` (`[{ "family", "src" }]`, `src` a
   .ttf path or base64). No links or vector drawing. Latin, Greek, Cyrillic, arrows, math and
   technical symbols and check marks are covered; emoji, CJK, Arabic and Hebrew are not.
+- Justified or narrow text: `textWrap: "pretty"` plans the breaks of a whole paragraph so no line
+  is left loose, and `"balance"` evens out a heading. `hyphens: "auto"` divides long words at
+  syllables, but only with a `lang` on the text, a view or the document; a word to protect or
+  place by hand goes in the document's `hyphenationExceptions` (`["Press-jet"]`). Both are
+  inherited, so set them once on the page.
+- Columns of amounts: `fontVariantNumeric: "tabular-nums"` gives every digit one width so the
+  figures line up (also `oldstyle-nums`, `slashed-zero`); `fontFeatureSettings: { "liga": 0 }`
+  sets other OpenType features. The face must have the feature; Archivo does.
+- Cards of equal height: `maxLines: 2` with `textOverflow: "ellipsis"` cuts a text after two
+  lines and ends it with an ellipsis. They are not inherited; set them on the text itself.
 - Draw a rule as a view: `{ "height": 1, "backgroundColor": "#cccccc" }`.
 
 ## Pagination
@@ -124,6 +134,10 @@ Border   borderWidth ("1 solid #dddddd") borderColor borderStyle (solid, dashed,
 Paint    backgroundColor opacity
 Text     fontFamily fontSize fontWeight fontStyle textDecoration color letterSpacing lineHeight
          textAlign (left, right, center, justify) orphans widows
+         textWrap (wrap, pretty, balance) hyphens (manual, auto)
+         fontVariantNumeric (normal, tabular-nums, oldstyle-nums, slashed-zero)
+         fontFeatureSettings ({ "tnum": 1 }, up to 16 four-letter tags, values 0 to 99)
+         maxLines (1 to 1000) textOverflow (clip, ellipsis)
 Image    objectFit (fill, contain, cover, none, scale-down) objectPosition
 ```
 
@@ -194,6 +208,8 @@ and the `fixed` header repeats on each page the table reaches.
 | `overflows_parent` | A node is larger than the view that holds it and may cover what follows. |
 | `cramped_lines` | Lines are closer together than the text is tall and overlap. |
 | `word_broken` | A column is so narrow that words are split between letters. |
+| `loose_line` | Justified lines whose spaces stretch too far; use `textWrap: "pretty"` or `hyphens: "auto"`. |
+| `hyphens_without_language` | `hyphens: "auto"` on text with no `lang`, so no word is hyphenated. |
 | `sparse_last_page` | The last page is nearly empty. |
 | `stranded_heading` | A heading sits at the bottom of a page, apart from its content. |
 | `low_resolution_image` | An image is drawn larger than its pixels allow. |

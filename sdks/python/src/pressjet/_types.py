@@ -147,6 +147,29 @@ class Style(TypedDict, total=False):
     lineHeight: float | str
     """A factor, an absolute length, or ``normal`` for the font's natural line height."""
     textAlign: Literal["left", "right", "center", "justify"]
+    textWrap: Literal["wrap", "pretty", "balance"]
+    """How text breaks into lines: ``wrap`` (the default) fills each line in turn, ``pretty``
+    chooses the breaks of a whole paragraph together so no line is left much looser than the
+    others, and ``balance`` evens out the lines of a short text such as a heading. Inherited."""
+    hyphens: Literal["manual", "auto"]
+    """Where words may break across lines: ``manual`` (the default) only at the soft hyphens
+    (U+00AD) the text holds, ``auto`` also at the syllables of the text's language (its own
+    ``lang``, the nearest view's, or the document's). Inherited."""
+    fontFeatureSettings: dict[str, int]
+    """OpenType features to switch on or set, by four-character tag: ``{"tnum": 1}`` turns
+    tabular figures on, ``{"liga": 0}`` turns ligatures off. At most 16 tags, each from 0 to 99.
+    When ``fontVariantNumeric`` names the same tag, this wins. Inherited."""
+    fontVariantNumeric: Literal["normal", "tabular-nums", "oldstyle-nums", "slashed-zero"]
+    """How digits are drawn: ``tabular-nums`` gives every digit the same width so columns of
+    figures line up, ``oldstyle-nums`` sits them on and below the baseline, ``slashed-zero``
+    strikes the zero, ``normal`` resets what an ancestor set. Needs a face that has the feature.
+    Inherited."""
+    maxLines: int
+    """The most lines a text node shows, 1 to 1000; the lines past them are left out. Not
+    inherited."""
+    textOverflow: Literal["clip", "ellipsis"]
+    """What marks text that ``maxLines`` cut short: ``clip`` (the default) leaves the lines out,
+    ``ellipsis`` ends the last line kept with an ellipsis. Not inherited."""
     textDecoration: str
     """``none``, ``underline``, ``line-through`` or ``underline line-through``; nested text
     inherits it."""
@@ -240,6 +263,9 @@ class DocumentProperties(TypedDict, total=False):
     author: str
     lang: str
     """The document's language, such as ``en`` or ``es-MX``. Needed for PDF/UA-1."""
+    hyphenationExceptions: list[str]
+    """Words ``hyphens: "auto"`` breaks only where a ``-`` marks them, such as ``Press-jet``; a
+    word without one is never broken. Up to 256 words of letters, each once."""
     created: str
     """When the document was made, ISO 8601. Needed for PDF/A-2b; the engine reads no clock."""
     conformance: Conformance | list[Conformance]
@@ -282,6 +308,8 @@ class ViewProperties(BlockProperties, total=False):
     keepTogether: bool
     level: int
     """A heading's level, 1 to 6."""
+    lang: str
+    """The language of the view's text, such as ``es``; ``hyphens: "auto"`` divides words by it."""
 
 
 class TextProperties(BlockProperties, total=False):
@@ -291,6 +319,8 @@ class TextProperties(BlockProperties, total=False):
     """Keep the paragraph on one page when it fits; taller ones still break."""
     level: int
     """A heading's level, 1 to 6."""
+    lang: str
+    """The language of the text, such as ``es``; ``hyphens: "auto"`` divides words by it."""
 
 
 class _ImageSource(TypedDict):
