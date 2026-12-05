@@ -1,0 +1,390 @@
+{{- include "pressjet.validate" . }}
+{{- $v := .Values }}
+{{- $fullname := include "pressjet.fullname" . }}
+{{- $bundled := and $v.jobs.enabled (eq $v.jobs.mode "bundled") }}
+{{- $external := and $v.jobs.enabled (eq $v.jobs.mode "external") }}
+{{- $keysSecret := "" }}
+{{- if and (not $v.auth.disabled) (or $v.auth.keysFile.existingSecret $v.auth.keysFile.content) }}
+{{- $keysSecret = default (printf "%s-keys" $fullname) $v.auth.keysFile.existingSecret }}
+{{- end }}
+{{- $keysFileName := ternary (default "keys.json" $v.auth.keysFile.key) "keys.json" (not (empty $v.auth.keysFile.existingSecret)) }}
+{{- $envelope := include "pressjet.secretSource" (list . $v.signing.envelopeKeys "content" "signing-keys.json") }}
+{{- $webhooks := "" }}
+{{- if $v.jobs.enabled }}
+{{- $webhooks = include "pressjet.secretSource" (list . $v.jobs.webhooks "content" "webhooks.json") }}
+{{- end }}
+{{- $trustAnchors := "" }}
+{{- if $v.signing.trustAnchors.existingConfigMap }}
+{{- $trustAnchors = printf "%s %s" $v.signing.trustAnchors.existingConfigMap (default "trust-anchors.pem" $v.signing.trustAnchors.key) }}
+{{- else if $v.signing.trustAnchors.content }}
+{{- $trustAnchors = printf "%s-trust-anchors trust-anchors.pem" $fullname }}
+{{- end }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $fullname }}
+  labels:
+    {{- include "pressjet.labels" . | nindent 4 }}
+spec:
+  {{- if not $v.autoscaling.enabled }}
+  replicas: {{ $v.replicaCount }}
+  {{- end }}
+  {{- if $bundled }}
+  # The database volume belongs to one pod at a time.
+  strategy:
+    type: Recreate
+  {{- end }}
+  selector:
+    matchLabels:
+      {{- include "pressjet.selectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      annotations:
+        # Settings changes roll the pods; key file changes do not (the server re-reads it).
+        checksum/config: {{ include (print $.Template.BasePath "/configmap.yaml") . | sha256sum }}
+        checksum/secrets: {{ include (print $.Template.BasePath "/secret.yaml") . | sha256sum }}
+        {{- with $v.podAnnotations }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      labels:
+        {{- include "pressjet.selectorLabels" . | nindent 8 }}
+        {{- with $v.podLabels }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+    spec:
+      serviceAccountName: {{ include "pressjet.serviceAccountName" . }}
+      # The server never talks to the Kubernetes API.
+      automountServiceAccountToken: false
+      {{- with $v.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- $podSecurity := deepCopy $v.podSecurityContext }}
+      {{- if and $bundled (not (hasKey $podSecurity "fsGroup")) }}
+      {{- /* The postgres user of the Alpine image, so the data volume is writable. */}}
+      {{- $_ := set $podSecurity "fsGroup" 70 }}
+      {{- end }}
+      securityContext:
+        {{- toYaml $podSecurity | nindent 8 }}
+      terminationGracePeriodSeconds: {{ $v.terminationGracePeriodSeconds }}
+      {{- with $v.priorityClassName }}
+      priorityClassName: {{ . }}
+      {{- end }}
+      {{- if or $bundled $external $v.htmlReference.enabled $v.initContainers }}
+      # Sidecars start, and pass their startup probe, before the server.
+      initContainers:
+        {{- with $v.initContainers }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+        {{- if $bundled }}
+        - name: postgres
+          image: {{ $v.jobs.bundled.image }}
+          restartPolicy: Always
+          args: ["postgres", "-c", "listen_addresses="]
+          env:
+            - name: POSTGRES_USER
+              value: {{ $v.jobs.user | quote }}
+            - name: POSTGRES_DB
+              value: {{ $v.jobs.database | quote }}
+            {{- include "pressjet.secretEnv" (list "POSTGRES_PASSWORD" . $v.jobs.password "value" "jobs-password") | nindent 12 }}
+            - name: POSTGRES_INITDB_ARGS
+              value: --auth-local=scram-sha-256
+            - name: PGDATA
+              value: /var/lib/postgresql/data/pgdata
+          securityContext:
+            runAsUser: 70
+            runAsGroup: 70
+            runAsNonRoot: true
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities: { drop: ["ALL"] }
+          startupProbe:
+            exec:
+              command: ["pg_isready", "-h", "/var/run/postgresql", "-U", {{ $v.jobs.user | quote }}, "-d", {{ $v.jobs.database | quote }}]
+            periodSeconds: 2
+            failureThreshold: 60
+          readinessProbe:
+            exec:
+              command: ["pg_isready", "-h", "/var/run/postgresql", "-U", {{ $v.jobs.user | quote }}, "-d", {{ $v.jobs.database | quote }}]
+            periodSeconds: 10
+          resources:
+            {{- toYaml $v.jobs.bundled.resources | nindent 12 }}
+          volumeMounts:
+            - name: jobs-data
+              mountPath: /var/lib/postgresql/data
+            - name: jobs-socket
+              mountPath: /var/run/postgresql
+            - name: jobs-tmp
+              mountPath: /tmp
+        {{- end }}
+        {{- if $external }}
+        - {{- toYaml (merge (dict "restartPolicy" "Always") $v.jobs.external.proxy) | nindent 10 }}
+        {{- end }}
+        {{- if $v.htmlReference.enabled }}
+        - name: html-reference
+          image: {{ include "pressjet.image" (list $v.htmlReference.image .) }}
+          imagePullPolicy: {{ $v.htmlReference.image.pullPolicy }}
+          restartPolicy: Always
+          {{- if $v.htmlReference.config }}
+          envFrom:
+            - configMapRef:
+                name: {{ $fullname }}-html
+          {{- end }}
+          securityContext:
+            runAsUser: 65532
+            runAsGroup: 65532
+            runAsNonRoot: true
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities: { drop: ["ALL"] }
+          {{- $socketCheck := "import socket; s=socket.socket(socket.AF_UNIX); s.settimeout(2); s.connect('/run/pressjet-html/layout.sock'); assert s.recv(1)==bytes([2])" }}
+          startupProbe:
+            exec: { command: ["python", "-c", {{ $socketCheck | quote }}] }
+            periodSeconds: 2
+            timeoutSeconds: 3
+            failureThreshold: 60
+          readinessProbe:
+            exec: { command: ["python", "-c", {{ $socketCheck | quote }}] }
+            periodSeconds: 10
+            timeoutSeconds: 3
+          resources:
+            {{- toYaml $v.htmlReference.resources | nindent 12 }}
+          volumeMounts:
+            - name: html-socket
+              mountPath: /run/pressjet-html
+            - name: html-tmp
+              mountPath: /tmp
+        {{- end }}
+      {{- end }}
+      containers:
+        - name: pressjet
+          image: {{ include "pressjet.image" (list $v.image .) }}
+          imagePullPolicy: {{ $v.image.pullPolicy }}
+          args: ["serve"]
+          ports:
+            - name: http
+              containerPort: 8080
+              protocol: TCP
+          envFrom:
+            - configMapRef:
+                name: {{ $fullname }}
+            {{- with $v.extraEnvFrom }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          env:
+            {{- if $keysSecret }}
+            - name: PRESSJET_API_KEYS_FILE
+              value: /etc/pressjet/keys/{{ $keysFileName }}
+            {{- end }}
+            {{- if not $v.auth.disabled }}
+            {{- include "pressjet.secretEnv" (list "PRESSJET_API_KEY" . $v.auth.apiKey "value" "api-key") | nindent 12 }}
+            {{- end }}
+            {{- if $v.metrics.enabled }}
+            {{- include "pressjet.secretEnv" (list "PRESSJET_METRICS_TOKEN" . $v.metrics.token "value" "metrics-token") | nindent 12 }}
+            {{- end }}
+            {{- with $v.signing.certificate }}
+            {{- if .existingSecret }}
+            - name: PRESSJET_SIGNING_P12_BASE64
+              valueFrom: { secretKeyRef: { name: {{ .existingSecret }}, key: {{ .p12Key }} } }
+            - name: PRESSJET_SIGNING_P12_PASSPHRASE
+              valueFrom: { secretKeyRef: { name: {{ .existingSecret }}, key: {{ .passphraseKey }} } }
+            {{- else if .p12Base64 }}
+            - name: PRESSJET_SIGNING_P12_BASE64
+              valueFrom: { secretKeyRef: { name: {{ include "pressjet.secretName" $ }}, key: p12-base64 } }
+            - name: PRESSJET_SIGNING_P12_PASSPHRASE
+              valueFrom: { secretKeyRef: { name: {{ include "pressjet.secretName" $ }}, key: passphrase } }
+            {{- end }}
+            {{- end }}
+            {{- include "pressjet.secretEnv" (list "PRESSJET_TSA_AUTHORIZATION" . $v.signing.tsa.authorization "value" "tsa-authorization") | nindent 12 }}
+            {{- include "pressjet.secretEnv" (list "PRESSJET_VERIFICATION_KEY" . $v.signing.verificationKey "value" "verification-key") | nindent 12 }}
+            {{- if $envelope }}
+            - name: PRESSJET_SIGNING_KEYS_FILE
+              value: /etc/pressjet/signing/signing-keys.json
+            {{- end }}
+            {{- if $trustAnchors }}
+            - name: PRESSJET_TRUST_ANCHORS
+              value: /etc/pressjet/trust/trust-anchors.pem
+            {{- end }}
+            {{- if $v.templates.enabled }}
+            - name: PRESSJET_TEMPLATE_DIR
+              value: /srv/templates
+            {{- end }}
+            {{- if $v.fonts.enabled }}
+            - name: PRESSJET_FONTS_DIR
+              value: /srv/fonts
+            {{- end }}
+            {{- if $v.htmlReference.enabled }}
+            - name: PRESSJET_HTML_SOCKET
+              value: /run/pressjet-html/layout.sock
+            {{- end }}
+            {{- if $v.jobs.enabled }}
+            {{- include "pressjet.secretEnv" (list "PRESSJET_JOBS_POSTGRES_PASSWORD" . $v.jobs.password "value" "jobs-password") | nindent 12 }}
+            - name: PRESSJET_JOBS_DATABASE_URL
+              {{- if $bundled }}
+              value: "host=/var/run/postgresql user={{ $v.jobs.user }} dbname={{ $v.jobs.database }} password=$(PRESSJET_JOBS_POSTGRES_PASSWORD)"
+              {{- else }}
+              value: "host=127.0.0.1 port={{ $v.jobs.external.port }} user={{ $v.jobs.user }} dbname={{ $v.jobs.database }} password=$(PRESSJET_JOBS_POSTGRES_PASSWORD)"
+              {{- end }}
+            {{- if $webhooks }}
+            - name: PRESSJET_JOBS_WEBHOOKS_FILE
+              value: /etc/pressjet/webhooks/webhooks.json
+            {{- end }}
+            {{- end }}
+            {{- with $v.extraEnv }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          readinessProbe:
+            exec: { command: ["/usr/local/bin/pressjet", "healthcheck"] }
+            {{- toYaml $v.readinessProbe | nindent 12 }}
+          livenessProbe:
+            exec: { command: ["/usr/local/bin/pressjet", "healthcheck"] }
+            {{- toYaml $v.livenessProbe | nindent 12 }}
+          resources:
+            {{- toYaml $v.resources | nindent 12 }}
+          securityContext:
+            {{- toYaml $v.securityContext | nindent 12 }}
+          volumeMounts:
+            {{- if $keysSecret }}
+            - name: keys
+              mountPath: /etc/pressjet/keys
+              readOnly: true
+            {{- end }}
+            {{- if $envelope }}
+            - name: envelope-keys
+              mountPath: /etc/pressjet/signing
+              readOnly: true
+            {{- end }}
+            {{- if $trustAnchors }}
+            - name: trust-anchors
+              mountPath: /etc/pressjet/trust
+              readOnly: true
+            {{- end }}
+            {{- if $v.templates.enabled }}
+            {{- $names := $v.templates.fileNames }}
+            {{- if $v.templates.files }}
+            {{- $names = keys $v.templates.files | sortAlpha }}
+            {{- end }}
+            {{- if $names }}
+            {{- /* One file per mount: a ConfigMap or Secret volume holds symbolic links, which the
+                   server refuses to follow in the template directory. */}}
+            {{- range $names }}
+            - name: templates
+              mountPath: /srv/templates/{{ . }}
+              subPath: {{ . }}
+              readOnly: true
+            {{- end }}
+            {{- else }}
+            - name: templates
+              mountPath: /srv/templates
+              readOnly: true
+            {{- end }}
+            {{- end }}
+            {{- if $v.fonts.enabled }}
+            - name: fonts
+              mountPath: /srv/fonts
+              readOnly: true
+            {{- end }}
+            {{- if $v.htmlReference.enabled }}
+            - name: html-socket
+              mountPath: /run/pressjet-html
+              readOnly: true
+            {{- end }}
+            {{- if $bundled }}
+            - name: jobs-socket
+              mountPath: /var/run/postgresql
+            {{- end }}
+            {{- if $webhooks }}
+            - name: webhooks
+              mountPath: /etc/pressjet/webhooks
+              readOnly: true
+            {{- end }}
+            {{- with $v.extraVolumeMounts }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+        {{- with $v.extraContainers }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      volumes:
+        {{- if $keysSecret }}
+        - name: keys
+          secret:
+            secretName: {{ $keysSecret }}
+        {{- end }}
+        {{- if $envelope }}
+        {{- $parts := splitList " " $envelope }}
+        - name: envelope-keys
+          secret:
+            secretName: {{ index $parts 0 }}
+            items:
+              - key: {{ index $parts 1 }}
+                path: signing-keys.json
+        {{- end }}
+        {{- if $trustAnchors }}
+        {{- $parts := splitList " " $trustAnchors }}
+        - name: trust-anchors
+          configMap:
+            name: {{ index $parts 0 }}
+            items:
+              - key: {{ index $parts 1 }}
+                path: trust-anchors.pem
+        {{- end }}
+        {{- if $v.templates.enabled }}
+        - name: templates
+          {{- if $v.templates.files }}
+          configMap:
+            name: {{ $fullname }}-templates
+          {{- else }}
+          {{- toYaml $v.templates.volume | nindent 10 }}
+          {{- end }}
+        {{- end }}
+        {{- if $v.fonts.enabled }}
+        - name: fonts
+          {{- toYaml $v.fonts.volume | nindent 10 }}
+        {{- end }}
+        {{- if $v.htmlReference.enabled }}
+        - name: html-socket
+          emptyDir: { medium: Memory, sizeLimit: 1Mi }
+        - name: html-tmp
+          emptyDir: { sizeLimit: 64Mi }
+        {{- end }}
+        {{- if $bundled }}
+        - name: jobs-socket
+          emptyDir: { medium: Memory, sizeLimit: 1Mi }
+        - name: jobs-tmp
+          emptyDir: { sizeLimit: 64Mi }
+        - name: jobs-data
+          {{- if $v.jobs.bundled.persistence.enabled }}
+          persistentVolumeClaim:
+            claimName: {{ default (printf "%s-jobs" $fullname) $v.jobs.bundled.persistence.existingClaim }}
+          {{- else }}
+          emptyDir: {}
+          {{- end }}
+        {{- end }}
+        {{- if $webhooks }}
+        {{- $parts := splitList " " $webhooks }}
+        - name: webhooks
+          secret:
+            secretName: {{ index $parts 0 }}
+            items:
+              - key: {{ index $parts 1 }}
+                path: webhooks.json
+        {{- end }}
+        {{- with $v.extraVolumes }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      {{- with $v.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with $v.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with $v.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with $v.topologySpreadConstraints }}
+      topologySpreadConstraints:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}

@@ -91,6 +91,25 @@ jobs:
       - run: pip install jsonschema openapi-spec-validator
       - run: python scripts/check-spec.py
 
+  helm:
+    name: Helm chart
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Helm, kind and kubectl come with the runner image.
+      - run: scripts/check-helm-chart.sh
+      - name: Install the chart in kind
+        run: |
+          kind create cluster --wait 120s
+          helm install pressjet deploy/helm/pressjet -f deploy/helm/pressjet/ci/keys-file-values.yaml \
+            --set htmlReference.enabled=true --set networkPolicy.enabled=true --wait --timeout 5m
+          helm test pressjet
+      - name: Show the pods
+        if: failure()
+        run: kubectl describe pods; kubectl logs -l app.kubernetes.io/name=pressjet --all-containers --tail 50
+
   binary:
     name: Test server binary
     runs-on: ubuntu-24.04

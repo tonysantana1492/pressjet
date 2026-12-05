@@ -8,6 +8,12 @@ All notable changes are listed here. The format follows
 
 ### Added
 
+- A Helm chart in `deploy/helm/pressjet` for Kubernetes 1.29 or later. Its values turn on API
+  keys from a Secret (re-read without a restart), any server setting, durable jobs (PostgreSQL in
+  the pod, or yours behind a loopback proxy sidecar), stored templates, fonts, signing, the
+  reference HTML service as a sidecar, an ingress, autoscaling, a disruption budget, metrics with a
+  `ServiceMonitor` and a network policy. It refuses at render time the combinations the server would
+  refuse at start. CI lints it, renders every example and installs it in kind.
 - Typography. Native styles `textWrap` (`wrap`, `pretty`, `balance`: optimal and balanced line
   breaking), `hyphens` (`manual`, `auto`: automatic hyphenation by the text's `lang`, with the
   document property `hyphenationExceptions` for words broken only where a `-` marks them),
