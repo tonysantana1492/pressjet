@@ -1465,7 +1465,8 @@ impl<'a> Builder<'a> {
             Style::resolve(properties.get("style").and_then(Value::as_object), container)
                 .map_err(|reason| self.at(reason, "/properties/style"))?;
 
-        // A request whose shadows pass the document's mask budget is refused at the property.
+        // A shadow whose mask cannot be made is refused, and `check` reports one left out, at the
+        // property.
         if let Some(shadow) = style
             .extras
             .as_mut()

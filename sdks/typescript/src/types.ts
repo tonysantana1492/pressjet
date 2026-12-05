@@ -792,6 +792,8 @@ export const DiagnosticCode = {
   StrandedHeading: "stranded_heading",
   /** An image is drawn larger than its pixels allow. */
   LowResolutionImage: "low_resolution_image",
+  /** A blurred shadow is left out: its mask would pass the document's shadow mask budget. */
+  ShadowBudget: "shadow_budget",
   /** A barcode's modules are drawn too small to scan reliably. */
   BarcodeTooSmall: "barcode_too_small",
   /** Content is drawn over a barcode. */

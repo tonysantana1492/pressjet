@@ -32,7 +32,7 @@ use krilla::text::{GlyphId, KrillaGlyph};
 use crate::fonts::fonts;
 use crate::layout::anchors;
 use crate::layout::paginate::LaidPage;
-use crate::layout::shadow::{BoxShadow, ShadowCache};
+use crate::layout::shadow::{BUDGET, BoxShadow, Shadow, ShadowBudget, ShadowCache};
 use crate::layout::style::{
     BOTTOM, BOTTOM_LEFT, BOTTOM_RIGHT, BorderStyle, Color, LEFT, Length, ObjectFit, RIGHT, Style,
     TOP, TOP_LEFT, TOP_RIGHT,
@@ -158,23 +158,18 @@ fn paint_background(surface: &mut Surface, node: &Node, bounds: Bounds) {
     }
 }
 
-/// Paints the node's shadows outside its box, the first on top, as CSS outer shadows: each is the
-/// rounded box moved, grown by its spread and blurred, and none is painted under the box itself.
-/// A blurred shadow is its color drawn through a mask image the document shares with every
-/// shadow of the same size. Kept out of line: few nodes have shadows.
-#[cold]
-#[inline(never)]
-fn paint_shadows(
-    surface: &mut Surface,
-    node: &Node,
+/// A node's shadows in the order they are painted, the last first, each with the rounded box it
+/// fills or blurs (the node's box moved and grown by the spread), that box's corner radii and the
+/// shadow's opacity. Shadows that paint nothing are left out.
+fn shadow_shapes<'a>(
+    node: &'a Node,
     bounds: Bounds,
-    box_shadow: &BoxShadow,
-    tags: &mut Tags,
-) {
+    box_shadow: &'a BoxShadow,
+) -> impl Iterator<Item = (&'a Shadow, Bounds, [f32; 4], f32)> + 'a {
     let radii = corner_radii(node, bounds);
     let opacity = node.style.opacity.unwrap_or(1.0).clamp(0.0, 1.0);
 
-    for shadow in box_shadow.shadows.iter().rev() {
+    box_shadow.shadows.iter().rev().filter_map(move |shadow| {
         let spread = shadow.spread;
         let shape = Bounds {
             x: bounds.x + shadow.x - spread,
@@ -185,18 +180,91 @@ fn paint_shadows(
         let alpha = shadow.color.alpha * opacity;
 
         if shape.width <= 0.0 || shape.height <= 0.0 || alpha <= 0.0 {
-            continue;
+            return None;
         }
 
         // A rounded corner grows and shrinks with the spread; a square one stays square.
         let limit = 0.5 * shape.width.min(shape.height);
         let shape_radii = radii
             .map(|radius| if radius > 0.0 { (radius + spread).clamp(0.0, limit) } else { 0.0 });
+
+        Some((shadow, shape, shape_radii, alpha))
+    })
+}
+
+/// The nodes of a page some of whose blurred shadows the painter leaves out, because their new
+/// masks would pass the document's mask budget, in the order [`paint_node`] paints them.
+/// `budget` holds the masks of the pages before, as the painter's cache does.
+pub(super) fn shadows_left_out<'a>(
+    node: &'a Node,
+    parent: (f32, f32),
+    budget: &mut ShadowBudget,
+    left_out: &mut Vec<&'a Node>,
+) {
+    let bounds = Bounds {
+        x: parent.0 + node.frame.left,
+        y: parent.1 + node.frame.top,
+        width: node.frame.width,
+        height: node.frame.height,
+    };
+
+    if bounds.width > 0.0
+        && bounds.height > 0.0
+        && let Some(box_shadow) =
+            node.style.extras.as_deref().and_then(|extras| extras.box_shadow.as_ref())
+    {
+        let mut missing = false;
+
+        for (shadow, shape, radii, _) in shadow_shapes(node, bounds, box_shadow) {
+            missing |=
+                !shadow.is_sharp() && !budget.admits(shape.width, shape.height, radii, shadow.blur);
+        }
+        if missing {
+            left_out.push(node);
+        }
+    }
+
+    if matches!(node.kind, Kind::Page | Kind::View) {
+        // Children are painted in the order they were written; most are already in it.
+        if node.children.iter().is_sorted_by_key(|child| child.paint_index) {
+            for child in &node.children {
+                shadows_left_out(child, (bounds.x, bounds.y), budget, left_out);
+            }
+        } else {
+            let mut children: Vec<&Node> = node.children.iter().collect();
+
+            children.sort_by_key(|child| child.paint_index);
+            for child in children {
+                shadows_left_out(child, (bounds.x, bounds.y), budget, left_out);
+            }
+        }
+    }
+}
+
+/// Paints the node's shadows outside its box, the first on top, as CSS outer shadows: each is the
+/// rounded box moved, grown by its spread and blurred, and none is painted under the box itself.
+/// A blurred shadow is its color drawn through a mask image the document shares with every
+/// shadow of the same size; one whose new mask would pass the document's budget is left out.
+/// Kept out of line: few nodes have shadows.
+#[cold]
+#[inline(never)]
+fn paint_shadows(
+    surface: &mut Surface,
+    node: &Node,
+    bounds: Bounds,
+    box_shadow: &BoxShadow,
+    tags: &mut Tags,
+) {
+    let radii = corner_radii(node, bounds);
+
+    for (shadow, shape, shape_radii, alpha) in shadow_shapes(node, bounds, box_shadow) {
         let painted = if shadow.is_sharp() {
             None
         } else {
             match tags.shadows.image(shape.width, shape.height, shape_radii, shadow.blur) {
                 Ok(painted) => Some(painted),
+                // Past the document's mask budget the shadow is left out; `check` reports it.
+                Err(BUDGET) => continue,
                 Err(reason) => {
                     tags.refusal.get_or_insert_with(|| format!("{reason} at {}", box_shadow.place));
                     return;
@@ -1047,7 +1115,7 @@ pub struct Tags {
     glyphs: Vec<KrillaGlyph>,
     /// The shadow masks drawn so far, shared by every page.
     shadows: ShadowCache,
-    /// Why painting cannot finish: the first shadow past the document's mask budget.
+    /// Why painting cannot finish: the first shadow whose mask the image library refused.
     refusal: Option<String>,
 }
 

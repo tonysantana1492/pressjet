@@ -412,7 +412,7 @@
         "boxShadow": {
           "type": "string",
           "maxLength": 512,
-          "description": "Up to 4 outer shadows, as CSS box-shadow, the first on top: \"0 4pt 12pt rgba(0, 0, 0, 0.25), 0 1pt 2pt #0000001a\". Each is an x and a y offset, an optional blur from 0 to 64 and an optional spread, in points (a number or a number with pt), and a CSS color before or after them (black when omitted). The shadow follows the box's corner radii, grown by the spread, and is never painted under the box itself. A box split across pages paints a whole shadow around each part. Blurred shadows are mask images shared by every shadow of the same size; a document may make at most 4,000,000 mask pixels. none is no shadow; inset and other units are refused. Not inherited."
+          "description": "Up to 4 outer shadows, as CSS box-shadow, the first on top: \"0 4pt 12pt rgba(0, 0, 0, 0.25), 0 1pt 2pt #0000001a\". Each is an x and a y offset, an optional blur from 0 to 64 and an optional spread, in points (a number or a number with pt), and a CSS color before or after them (black when omitted). The shadow follows the box's corner radii, grown by the spread, and is never painted under the box itself. A box split across pages paints a whole shadow around each part. Blurred shadows are mask images shared by every shadow of the same size; a document's masks share 4,000,000 pixels, and a blurred shadow whose new mask would pass them is left out and reported by check as shadow_budget (the document still renders). none is no shadow; inset and other units are refused. Not inherited."
         },
         "position": {
           "type": "string",

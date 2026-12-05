@@ -40,6 +40,8 @@ enum DiagnosticCode: string
     case StrandedHeading = 'stranded_heading';
     /** An image is drawn larger than its pixels allow. */
     case LowResolutionImage = 'low_resolution_image';
+    /** A blurred shadow is left out: its mask would pass the document's shadow mask budget. */
+    case ShadowBudget = 'shadow_budget';
     /** A barcode's modules are narrower than 0.25 mm and may not scan. */
     case BarcodeTooSmall = 'barcode_too_small';
     /** Something is drawn over a barcode, so it may not scan. */

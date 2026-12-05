@@ -5,7 +5,7 @@
 //! each an x and a y offset, an optional blur and spread, all in points, and a CSS color written
 //! before or after the lengths. `none` is no shadow; `inset` and other units are refused.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use krilla::image::{BitsPerComponent, CustomImage, Image, ImageColorspace};
@@ -18,7 +18,8 @@ pub const MAXIMUM_SHADOWS: usize = 4;
 pub const MAXIMUM_BLUR: f32 = 64.0;
 /// The mask pixels a document may make, counting each distinct mask once.
 pub const MAXIMUM_SHADOW_PIXELS: u64 = 4_000_000;
-/// Why a document whose masks pass [`MAXIMUM_SHADOW_PIXELS`] is refused.
+/// Why a blurred shadow whose new mask would pass [`MAXIMUM_SHADOW_PIXELS`] is left out. The
+/// document still renders: the shadow is not painted, and `check` reports `shadow_budget` at it.
 pub const BUDGET: &str = "Shadow budget exceeded";
 /// Why a mask the image library cannot take is refused; it takes every mask this module makes.
 const MASK: &str = "A shadow mask could not be made";
@@ -382,6 +383,41 @@ struct Key {
     blur: u32,
 }
 
+impl Key {
+    /// The key of a `width` by `height` shape with corner `radius`, blurred by `blur`: its sizes
+    /// rounded to quarter points.
+    fn new(width: f32, height: f32, radius: [f32; 4], blur: f32) -> Key {
+        Key {
+            width: steps(width),
+            height: steps(height),
+            radius: radius.map(steps),
+            blur: steps(blur),
+        }
+    }
+
+    /// The shape's width and height and the blur in points, as the mask is made from them, the
+    /// mask's pixels per point and its size in pixels. The mask is made from the rounded sizes,
+    /// so the first shadow of a key does not decide how the others look.
+    fn mask(self) -> (f32, f32, f32, f32, (u32, u32)) {
+        let points = |steps: u32| steps as f32 / STEPS_PER_POINT;
+        let (width, height, blur) = (points(self.width), points(self.height), points(self.blur));
+        let scale = MASK_SCALE.min(MAXIMUM_MASK_SIDE / (width.max(height) + 2.0 * blur));
+
+        (width, height, blur, scale, mask_size(width, height, blur, scale))
+    }
+}
+
+/// Adds a new mask's pixels to those a document has made, unless that would pass
+/// [`MAXIMUM_SHADOW_PIXELS`]; the count is then left as it was, so a smaller mask may still fit.
+fn charge(pixels: &mut u64, (width, height): (u32, u32)) -> Result<(), &'static str> {
+    *pixels = pixels
+        .checked_add(u64::from(width) * u64::from(height))
+        .filter(|pixels| *pixels <= MAXIMUM_SHADOW_PIXELS)
+        .ok_or(BUDGET)?;
+
+    Ok(())
+}
+
 /// The masks a document has drawn, by their shape and blur rounded to quarter points: the same
 /// shadow on 500 rows, in any color or opacity, is one image. Each distinct mask counts against
 /// [`MAXIMUM_SHADOW_PIXELS`]; drawing it again is free.
@@ -393,7 +429,7 @@ pub struct ShadowCache {
 
 impl ShadowCache {
     /// The mask of a `width` by `height` shape with corner `radius`, blurred by `blur`, made once
-    /// per document.
+    /// per document. A new mask past the budget is [`BUDGET`]: its shadow is left out.
     pub fn image(
         &mut self,
         width: f32,
@@ -401,31 +437,23 @@ impl ShadowCache {
         radius: [f32; 4],
         blur: f32,
     ) -> Result<Painted, &'static str> {
-        let key = Key {
-            width: steps(width),
-            height: steps(height),
-            radius: radius.map(steps),
-            blur: steps(blur),
-        };
+        let key = Key::new(width, height, radius, blur);
 
         if let Some(painted) = self.images.get(&key) {
             return Ok(painted.clone());
         }
 
-        // The mask is made from the rounded sizes, so the first shadow of a key does not decide
-        // how the others look.
-        let points = |steps: u32| steps as f32 / STEPS_PER_POINT;
-        let (width, height, blur) = (points(key.width), points(key.height), points(key.blur));
-        let scale = MASK_SCALE.min(MAXIMUM_MASK_SIDE / (width.max(height) + 2.0 * blur));
-        let (mask_width, mask_height) = mask_size(width, height, blur, scale);
+        let (width, height, blur, scale, size) = key.mask();
 
-        self.pixels = self
-            .pixels
-            .checked_add(u64::from(mask_width) * u64::from(mask_height))
-            .filter(|pixels| *pixels <= MAXIMUM_SHADOW_PIXELS)
-            .ok_or(BUDGET)?;
+        charge(&mut self.pixels, size)?;
 
-        let mask = mask(width, height, key.radius.map(points), blur, scale);
+        let mask = mask(
+            width,
+            height,
+            key.radius.map(|steps| steps as f32 / STEPS_PER_POINT),
+            blur,
+            scale,
+        );
         let size = (mask.width, mask.height);
         let gray = vec![0; mask.alpha.len()].into();
         let image = AlphaImage { gray, alpha: mask.alpha.into(), size };
@@ -441,9 +469,35 @@ impl ShadowCache {
     }
 }
 
+/// The masks a document would make, counted as [`ShadowCache`] counts them but without making
+/// them: `check` follows the shadows the painter will leave out.
+#[derive(Default)]
+pub struct ShadowBudget {
+    keys: HashSet<Key>,
+    pixels: u64,
+}
+
+impl ShadowBudget {
+    /// Whether [`ShadowCache::image`] makes or finds the mask of this shape and blur, at this
+    /// point of the document: it is counted as the cache counts it.
+    pub fn admits(&mut self, width: f32, height: f32, radius: [f32; 4], blur: f32) -> bool {
+        let key = Key::new(width, height, radius, blur);
+
+        if self.keys.contains(&key) {
+            return true;
+        }
+        if charge(&mut self.pixels, key.mask().4).is_err() {
+            return false;
+        }
+        self.keys.insert(key);
+
+        true
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{BUDGET, Color, MAXIMUM_SHADOW_PIXELS, Shadow, ShadowCache, mask};
+    use super::{BUDGET, Color, MAXIMUM_SHADOW_PIXELS, Shadow, ShadowBudget, ShadowCache, mask};
 
     #[test]
     fn parses_css_shadows_and_refuses_inset() {
@@ -574,5 +628,25 @@ mod tests {
         }
         assert_eq!(refusal, Err(BUDGET));
         assert!(cache.pixels <= MAXIMUM_SHADOW_PIXELS);
+    }
+
+    #[test]
+    fn the_budget_leaves_out_the_shadows_the_cache_refuses() {
+        let mut cache = ShadowCache::default();
+        let mut budget = ShadowBudget::default();
+        let mut refused = 0;
+
+        // Growing shapes until the budget is past, then a repeat and a small new one that fit.
+        for width in (1..=60).chain([1, 0]) {
+            let (width, height) =
+                if width == 0 { (10.0, 10.0) } else { (300.0 + width as f32, 500.0) };
+            let made = cache.image(width, height, [2.0; 4], 16.0).is_ok();
+
+            assert_eq!(budget.admits(width, height, [2.0; 4], 16.0), made, "{width}");
+            refused += usize::from(!made);
+        }
+        assert!(refused > 0);
+        assert!(cache.image(301.0, 500.0, [2.0; 4], 16.0).is_ok(), "a mask made is kept");
+        assert!(cache.image(10.0, 10.0, [2.0; 4], 16.0).is_ok(), "a small new mask still fits");
     }
 }

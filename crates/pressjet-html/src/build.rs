@@ -66,7 +66,7 @@ fn group(name: &str) -> Group {
 }
 
 /// Properties the compiler reads; any other is reported once as ignored.
-const KNOWN: [&str; 90] = [
+const KNOWN: [&str; 93] = [
     "display",
     "float",
     "clear",
@@ -108,6 +108,9 @@ const KNOWN: [&str; 90] = [
     "border-bottom-left-radius",
     "background-color",
     "background-image",
+    "background-position",
+    "background-size",
+    "background-repeat",
     "box-shadow",
     "color",
     "opacity",
@@ -425,9 +428,15 @@ pub fn compute(
     }
 
     for declaration in ignored_paint {
+        let message = if declaration.contains("; ") {
+            format!("the declarations {declaration} are not supported in print and are ignored")
+        } else {
+            format!("the declaration {declaration} is not supported in print and is ignored")
+        };
+
         diagnostics.warn(
             "ignored_css",
-            format!("the declaration {declaration} is not supported in print and is ignored"),
+            message,
             "Use one linear or radial gradient, or outer shadows: see the HTML documentation's \
              gradients and shadows.",
         );
@@ -458,14 +467,34 @@ fn native_paint(
 
     for name in PAINT {
         let Some(value) = values.get(name) else { continue };
+        // A gradient fills the box: one placed as a tile or moved by a length is left out with
+        // the declarations that place it. A repeat changes nothing once it fills the box.
+        let placed: Vec<String> = if name == "background-image" {
+            [
+                ("background-size", paint::fills_the_box as fn(&str) -> bool),
+                ("background-position", paint::stays_in_place),
+            ]
+            .into_iter()
+            .filter_map(|(property, fits)| {
+                values
+                    .get(property)
+                    .filter(|value| !fits(value))
+                    .map(|value| format!("{property}: {value}"))
+            })
+            .collect()
+        } else {
+            Vec::new()
+        };
         let native = if name == "box-shadow" {
             if value.eq_ignore_ascii_case("none") {
                 values.remove(name);
                 continue;
             }
             paint::box_shadow(value, font_size, root_size, &color)
-        } else {
+        } else if placed.is_empty() {
             paint::gradient(value, &color)
+        } else {
+            None
         };
 
         match native {
@@ -473,7 +502,11 @@ fn native_paint(
                 values.insert(name.to_owned(), native);
             }
             None => {
-                let declaration = format!("{name}: {}", values.remove(name).unwrap_or_default());
+                let declaration = [format!("{name}: {}", values.remove(name).unwrap_or_default())]
+                    .into_iter()
+                    .chain(placed)
+                    .collect::<Vec<_>>()
+                    .join("; ");
 
                 if !ignored.contains(&declaration) {
                     ignored.push(declaration);
@@ -1965,11 +1998,18 @@ impl<'a> Context<'a> {
             native.set("backgroundColor", Value::String(color_of(color, computed)));
         }
 
-        // A span of text has no box of its own to paint them on.
+        // A span of text has no box of its own to paint them on; an inline-block element is set
+        // as one too.
+        let element = if computed.display() == "inline-block" {
+            "an inline-block element, which is set as a span of text,"
+        } else {
+            "an inline element"
+        };
+
         for name in PAINT.into_iter().filter(|name| computed.get(name).is_some()) {
             self.diagnostics.warn(
                 "ignored_css",
-                format!("the property {name} has no effect on an inline element and is ignored"),
+                format!("the property {name} has no effect on {element} and is ignored"),
                 "Put it on a block, such as a div or a paragraph.",
             );
         }

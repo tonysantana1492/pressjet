@@ -155,6 +155,7 @@
             "sparse_last_page",
             "stranded_heading",
             "low_resolution_image",
+            "shadow_budget",
             "barcode_too_small",
             "barcode_covered",
             "font_substituted",

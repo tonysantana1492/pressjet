@@ -213,6 +213,7 @@ and the `fixed` header repeats on each page the table reaches.
 | `sparse_last_page` | The last page is nearly empty. |
 | `stranded_heading` | A heading sits at the bottom of a page, apart from its content. |
 | `low_resolution_image` | An image is drawn larger than its pixels allow. |
+| `shadow_budget` | A blurred shadow is left out: the document's shadow masks are past their budget; use fewer shadow sizes. |
 | `barcode_too_small` | A barcode's modules are too fine to scan; make it larger. |
 | `barcode_covered` | Text or an image is drawn over a barcode. |
 | `ignored_value` | A style value that is not one of the allowed keywords or a color. |

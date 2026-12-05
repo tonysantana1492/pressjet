@@ -62,10 +62,17 @@ The server admits up to one in-flight binary upload or render per worker.
   to 4 outer shadows, written as the native `boxShadow` with their lengths in points
   (`0 4px 12px rgba(0,0,0,.25)` is `0 3pt 9pt rgba(0,0,0,.25)`); a shadow without a colour takes
   the element's colour, as browsers draw it. The blur is at most 64 pt and offsets and spread
-  within 1000 pt. Anything else (`url()` images, `conic-gradient()`, `repeating-*-gradient()`,
-  several images, offsets in lengths, colour hints, `inset` shadows, values past those bounds) is
-  reported as `ignored_css`, naming the declaration, and left out. Both paint the element's box,
-  so on an inline element (a `span` in a line of text) they are reported as `ignored_css` too.
+  within 1000 pt. A gradient fills the element's border box: with a `background-size` other than
+  `auto`, `100%`, `cover` or `contain` (one or two values), or a `background-position` that moves
+  it by a length other than 0 (keywords and percentages leave a filling gradient in place), from
+  the shorthand or the longhands, the gradient is left out and the declarations that place it are
+  named. `background-repeat` changes nothing once the gradient fills the box. In the shorthand,
+  one gradient layer followed by a final layer with a colour (`linear-gradient(…), #eee`) is the
+  gradient over that colour. Anything else (`url()` images, `conic-gradient()`,
+  `repeating-*-gradient()`, several images, offsets in lengths, colour hints, `inset` shadows,
+  values past those bounds) is reported as `ignored_css`, naming the declaration, and left out.
+  Both paint the element's box, so on an inline element (a `span` in a line of text, or an
+  `inline-block` element, which is set as one) they are reported as `ignored_css` too.
 - **Text.** Font family lists, sizes (keywords, `em`, `rem`, `%`), weights, `italic`,
   `text-decoration`, `text-transform`, `letter-spacing`, `line-height`, `text-align: justify`,
   `orphans`, `widows`, `white-space: pre`.

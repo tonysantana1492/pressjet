@@ -3012,6 +3012,22 @@ mod tests {
                 "linear-gradient(#123456,transparent)",
             ),
             ("background: linear-gradient(red, blue) #eee", "linear-gradient(red,blue)"),
+            // One gradient layer over the final layer's color.
+            ("background: linear-gradient(red, blue), #eee", "linear-gradient(red,blue)"),
+            // A size, position or repeat that leaves the gradient filling its box.
+            (
+                "background: linear-gradient(red, blue) center / cover no-repeat",
+                "linear-gradient(red,blue)",
+            ),
+            (
+                "background: linear-gradient(red, blue) 0 0 / 100% 100% repeat",
+                "linear-gradient(red,blue)",
+            ),
+            (
+                "background-image: linear-gradient(red, blue); background-size: auto 100%; \
+                 background-position: right 0% top 0px; background-repeat: no-repeat",
+                "linear-gradient(red,blue)",
+            ),
         ] {
             let (image, ignored) = painted(css, "backgroundImage");
 
@@ -3020,8 +3036,14 @@ mod tests {
         }
 
         // The shorthand keeps its color as before.
-        let (color, _) = painted("background: linear-gradient(red, blue) #eee", "backgroundColor");
-        assert_eq!(color, Some(json!("#eee")));
+        for css in [
+            "background: linear-gradient(red, blue) #eee",
+            "background: linear-gradient(red, blue), #eee",
+            "background: linear-gradient(red, blue) center / cover no-repeat #eee",
+        ] {
+            let (color, _) = painted(css, "backgroundColor");
+            assert_eq!(color, Some(json!("#eee")), "{css}");
+        }
     }
 
     #[test]
@@ -3082,6 +3104,45 @@ mod tests {
             );
         }
 
+        // A gradient placed as a tile or moved by a length is left out with what places it.
+        for (css, named) in [
+            (
+                "background: linear-gradient(45deg,#000 25%,transparent 25%) 0 0 / 10px 10px repeat",
+                "the declarations background-image: linear-gradient(45deg,#000 25%,transparent 25%); \
+                 background-size: 10px 10px are not supported",
+            ),
+            (
+                "background-image: linear-gradient(red, blue); background-size: 50% auto",
+                "background-image: linear-gradient(red, blue); background-size: 50% auto",
+            ),
+            (
+                "background-image: linear-gradient(red, blue); background-position: 10px 0",
+                "background-image: linear-gradient(red, blue); background-position: 10px 0",
+            ),
+        ] {
+            let (body, codes) = compiled(&format!("<div style=\"height:20pt;{css}\">x</div>"));
+            let ignored = ignored(&codes);
+
+            assert!(
+                all(&body, &|node| node["properties"]["style"].get("backgroundImage").is_some())
+                    .is_empty(),
+                "{css}"
+            );
+            // The tile's repeat keyword is not taken for a color.
+            assert!(
+                all(&body, &|node| node["properties"]["style"].get("backgroundColor").is_some())
+                    .is_empty(),
+                "{css}"
+            );
+            assert_eq!(ignored.len(), 1, "{css}: {ignored:?}");
+            assert!(ignored[0].contains(named), "{ignored:?}");
+        }
+
+        // A layer's comma is not part of the image a message names.
+        let (_, ignored) = painted("background: url(photo.png), #fff", "backgroundImage");
+        assert_eq!(ignored.len(), 1, "{ignored:?}");
+        assert!(ignored[0].contains("background-image: url(photo.png) is"), "{ignored:?}");
+
         // A shorthand's url() image is reported; its color is kept.
         let (color, ignored) = painted("background: url(photo.png) #fff", "backgroundColor");
         assert_eq!(color, Some(json!("#fff")));
@@ -3100,6 +3161,19 @@ mod tests {
 
         assert_eq!(gradients.len(), 1, "{body}");
         assert!(ignored(&codes).is_empty(), "{codes:?}");
+    }
+
+    #[test]
+    fn paint_on_an_inline_block_element_names_it() {
+        let (_, codes) = compiled(
+            "<p>a <span style='display: inline-block; box-shadow: 0 0 2px red'>b</span> c</p>",
+        );
+
+        assert_eq!(ignored(&codes).len(), 1, "{codes:?}");
+        assert!(
+            ignored(&codes)[0].contains("box-shadow has no effect on an inline-block"),
+            "{codes:?}"
+        );
     }
 
     #[test]
@@ -3143,6 +3217,19 @@ mod tests {
         let body = compiled_or_errors(&format!("<div>{shapes}</div>")).expect("compiles");
         assert_eq!(image_sources(&body).len(), 1);
         assert!(all(&body, &|node| node["type"] == "svg").is_empty());
+    }
+
+    #[test]
+    fn a_no_break_space_in_inline_svg_text_is_written_as_xml_reads_it() {
+        let body = compiled_or_errors(
+            "<div><svg width='80' height='20'><text x='0' y='15'>Total&nbsp;42</text></svg></div>",
+        )
+        .expect("compiles");
+        let vectors = all(&body, &|node| node["type"] == "svg");
+
+        assert_eq!(vectors.len(), 1, "{body}");
+        let source = vectors[0]["properties"]["src"].as_str().expect("markup");
+        assert!(source.contains(">Total&#160;42</text>"), "{source}");
     }
 
     #[test]

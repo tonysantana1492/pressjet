@@ -217,6 +217,9 @@ const (
 	DiagnosticStrandedHeading = "stranded_heading"
 	// DiagnosticLowResolutionImage is an image drawn larger than its pixels allow.
 	DiagnosticLowResolutionImage = "low_resolution_image"
+	// DiagnosticShadowBudget is a blurred shadow left out because its mask would pass the
+	// document's shadow mask budget.
+	DiagnosticShadowBudget = "shadow_budget"
 	// DiagnosticBarcodeTooSmall is a barcode whose modules are drawn too narrow to scan reliably.
 	DiagnosticBarcodeTooSmall = "barcode_too_small"
 	// DiagnosticBarcodeCovered is a barcode that other content paints over.

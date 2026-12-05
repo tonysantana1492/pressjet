@@ -33,6 +33,77 @@ pub fn is_image(part: &str) -> bool {
         || matches!(name.as_str(), "image" | "cross-fade" | "element" | "paint")
 }
 
+/// Whether a part of a `background` shorthand is a gradient.
+pub fn is_gradient(part: &str) -> bool {
+    part.split_once('(')
+        .is_some_and(|(name, _)| name.trim().to_ascii_lowercase().ends_with("gradient"))
+}
+
+/// The keywords of a background layer's repeat, attachment and boxes: none of them changes a
+/// gradient that fills its box.
+const REPEAT_KEYWORDS: [&str; 13] = [
+    "repeat",
+    "repeat-x",
+    "repeat-y",
+    "no-repeat",
+    "space",
+    "round",
+    "scroll",
+    "fixed",
+    "local",
+    "border-box",
+    "padding-box",
+    "content-box",
+    "text",
+];
+/// The keywords of a background layer's position and size.
+const PLACE_KEYWORDS: [&str; 8] =
+    ["left", "right", "top", "bottom", "center", "auto", "cover", "contain"];
+
+/// Whether a part of a `background` shorthand is a repeat, attachment or box keyword.
+pub fn is_repeat_keyword(part: &str) -> bool {
+    REPEAT_KEYWORDS.iter().any(|keyword| part.trim_end_matches(',').eq_ignore_ascii_case(keyword))
+}
+
+/// Whether a part of a `background` shorthand is a keyword of the layer, never its color.
+pub fn is_layer_keyword(part: &str) -> bool {
+    is_repeat_keyword(part)
+        || PLACE_KEYWORDS
+            .iter()
+            .any(|keyword| part.trim_end_matches(',').eq_ignore_ascii_case(keyword))
+}
+
+/// Whether a `background-size` lets a gradient fill its box, as the native style paints it: a
+/// gradient has no size of its own, so `auto`, `100%`, `cover` and `contain` all do.
+pub fn fills_the_box(size: &str) -> bool {
+    let words = css::tokens(size);
+    let full = |word: &String| word.eq_ignore_ascii_case("auto") || word == "100%";
+
+    match words.as_slice() {
+        [one] => {
+            full(one) || one.eq_ignore_ascii_case("cover") || one.eq_ignore_ascii_case("contain")
+        }
+        [width, height] => full(width) && full(height),
+        _ => false,
+    }
+}
+
+/// Whether a `background-position` leaves a gradient that fills its box where it is: keywords,
+/// percentages and zero lengths do, in any of the one- to four-value forms; another length moves
+/// it, and the native style cannot.
+pub fn stays_in_place(position: &str) -> bool {
+    let words = css::tokens(position);
+    let still = |word: &String| {
+        ["left", "right", "top", "bottom", "center"]
+            .iter()
+            .any(|keyword| word.eq_ignore_ascii_case(keyword))
+            || word.strip_suffix('%').is_some_and(|number| number.parse::<f32>().is_ok())
+            || css::length(word, 12.0, 12.0) == Some(Length::Points(0.0))
+    };
+
+    (1..=4).contains(&words.len()) && words.iter().all(still)
+}
+
 /// A `background-image` value as a native `backgroundImage`: one linear or radial gradient.
 /// `color` is the element's color, which `currentcolor` names.
 pub fn gradient(value: &str, color: &str) -> Option<String> {

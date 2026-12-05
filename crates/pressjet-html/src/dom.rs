@@ -607,10 +607,15 @@ fn inline_svg(handle: &Handle, attributes: &[(String, String)]) -> Result<Svg, &
         SerializeOpts { traversal_scope: TraversalScope::IncludeNode, ..Default::default() },
     )
     .map_err(|_| "Could not read the inline SVG")?;
-    if bytes.len() > 128 * 1024 {
+    let mut markup = String::from_utf8(bytes).map_err(|_| "Could not read the inline SVG")?;
+    // The HTML serializer writes a no-break space as `&nbsp;`, which XML does not define; the
+    // other references it writes (`&amp;`, `&lt;`, `&gt;`, `&quot;`) are XML's own.
+    if markup.contains("&nbsp;") {
+        markup = markup.replace("&nbsp;", "&#160;");
+    }
+    if markup.len() > 128 * 1024 {
         return Err("Inline SVG exceeds 128 KiB");
     }
-    let mut markup = String::from_utf8(bytes).map_err(|_| "Could not read the inline SVG")?;
     if !attributes.iter().any(|(name, _)| name == "xmlns") {
         markup.insert_str(4, r#" xmlns="http://www.w3.org/2000/svg""#);
     }

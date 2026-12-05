@@ -18,6 +18,8 @@ use std::collections::HashSet;
 use serde_json::{Map, Value, json};
 
 use crate::fonts::fonts;
+use crate::layout::paint::shadows_left_out;
+use crate::layout::shadow::{MAXIMUM_SHADOW_PIXELS, ShadowBudget};
 use crate::layout::style::{BOTTOM, Color, Hyphens, LEFT, RIGHT, TOP};
 use crate::layout::tree::{self, Kind, Node, STYLE_KEYS};
 use crate::layout::{Laid, lay_out};
@@ -589,7 +591,7 @@ impl Lint<'_> {
 
 /// The fix for a refusal the validator or the layout made.
 fn refusal_fix(reason: &str) -> &'static str {
-    const FIXES: [(&str, &str); 22] = [
+    const FIXES: [(&str, &str); 21] = [
         (
             "unknown font family",
             "Use Helvetica, Times-Roman, Courier or Archivo, a family installed on the server, or one sent in the request's fonts. A list such as \"Brand, Archivo, sans-serif\" takes the first it has.",
@@ -611,10 +613,6 @@ fn refusal_fix(reason: &str) -> &'static str {
         (
             "gradient",
             "Write linear-gradient(90deg, #0ea5e9, #6366f1) or radial-gradient(circle at 50% 50%, #ffffff, #e2e8f0): 2 to 16 CSS colors, each with an optional offset in percent.",
-        ),
-        (
-            "Shadow budget exceeded",
-            "Use fewer distinct shadow sizes or smaller blurs: every box of one size and shadow shares a mask.",
         ),
         (
             "shadow",
@@ -822,6 +820,30 @@ impl Inspector<'_> {
             fix: fix.to_owned(),
             details,
         });
+    }
+
+    /// Reports the shadows the painter leaves out on this page: a blurred shadow whose new mask
+    /// would pass the document's mask budget is not painted, and the document still renders.
+    fn shadows_left_out(&mut self, page: &Node, budget: &mut ShadowBudget) {
+        let mut left_out = Vec::new();
+
+        shadows_left_out(page, (0.0, 0.0), budget, &mut left_out);
+
+        for node in left_out {
+            let pointer = format!("{}/properties/style/boxShadow", self.pointer(node));
+
+            self.report.add(Finding {
+                code: "shadow_budget",
+                severity: Severity::Warning,
+                pointer: &pointer,
+                page: Some(self.page),
+                message: format!(
+                    "a blurred shadow is left out: its mask would take the document's shadow masks past {MAXIMUM_SHADOW_PIXELS} pixels"
+                ),
+                fix: "Use fewer distinct shadow sizes or smaller blurs: every box of one size and shadow shares a mask.".to_owned(),
+                details: Vec::new(),
+            });
+        }
     }
 
     fn glyphs(&mut self, node: &Node) {
@@ -1300,6 +1322,8 @@ fn inspect(
         marks: Vec::new(),
     };
     let mut summaries = Vec::new();
+    // The shadow masks of the pages so far, as the painter counts them.
+    let mut shadows = ShadowBudget::default();
 
     for (index, page) in laid.pages.iter().enumerate() {
         let number = index + 1;
@@ -1312,6 +1336,7 @@ fn inspect(
         inspector.sheet = Rect { left: 0.0, top: 0.0, right: page.width, bottom: page.height };
         inspector.visit(&page.node, (0.0, 0.0), None, [false; 4], false);
         inspector.covered_barcodes();
+        inspector.shadows_left_out(&page.node, &mut shadows);
 
         if continued && !continues && used < SPARSE_PAGE {
             inspector.find(

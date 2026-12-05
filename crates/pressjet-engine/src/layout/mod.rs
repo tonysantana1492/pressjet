@@ -2038,8 +2038,27 @@ mod tests {
         }
     }
 
+    /// The pointers and severities of the `shadow_budget` findings `check` reports for `layout`.
+    fn shadows_left_out(layout: &Value) -> Vec<(String, String)> {
+        let report = super::check::check_layout(Some(layout), None, &LIMITS);
+
+        assert_eq!(report["ok"], json!(true), "{report}");
+        report["diagnostics"]
+            .as_array()
+            .expect("diagnostics")
+            .iter()
+            .filter(|finding| finding["code"] == "shadow_budget")
+            .map(|finding| {
+                (
+                    finding["pointer"].as_str().unwrap().to_owned(),
+                    finding["severity"].as_str().unwrap().to_owned(),
+                )
+            })
+            .collect()
+    }
+
     #[test]
-    fn shadows_past_the_documents_pixel_budget_are_refused_at_their_node() {
+    fn shadows_past_the_documents_pixel_budget_are_left_out_and_reported() {
         let views: Vec<Value> = (0..24)
             .map(|index| {
                 node(
@@ -2050,13 +2069,50 @@ mod tests {
                 )
             })
             .collect();
-        let refusal = generate(Some(&document(views)), None, &LIMITS).unwrap_err();
+        let layout = document(views);
+        let pdf = generate(Some(&layout), None, &LIMITS).expect("a PDF past the shadow budget");
+        let kept = masked_images(&pdf);
+        let left_out = shadows_left_out(&layout);
 
-        assert!(
-            refusal.starts_with("Shadow budget exceeded at /children/0/children/"),
-            "{refusal}"
-        );
-        assert!(refusal.ends_with("/properties/style/boxShadow"), "{refusal}");
+        // The first shadows keep their masks; each one left out is reported at its property.
+        assert!(kept > 0 && kept < 24, "{kept}");
+        assert_eq!(left_out.len(), 24 - kept, "{left_out:?}");
+        for (offset, (pointer, severity)) in left_out.iter().enumerate() {
+            assert_eq!(
+                pointer,
+                &format!("/children/0/children/{}/properties/style/boxShadow", kept + offset)
+            );
+            assert_eq!(severity, "warning");
+        }
+
+        // Within the budget nothing is reported.
+        assert_eq!(shadows_left_out(&document(Vec::new())), Vec::new());
+    }
+
+    #[test]
+    fn html_cards_whose_shadows_pass_the_budget_still_render() {
+        // Cards of 80 widths, each a new mask: about 6,000,000 mask pixels, past the budget.
+        let cards: String = (0..80)
+            .map(|index| {
+                format!(
+                    "<div style=\"width:{:.1}pt;height:30pt;margin:8pt;\
+                     box-shadow:0 4px 24px rgba(0,0,0,.3)\">Card {index}</div>",
+                    200.0 + 1.5 * index as f32
+                )
+            })
+            .collect();
+        let request = json!({ "version": 1, "html": format!("<!doctype html><html><body><div style='display:flex;flex-wrap:wrap'>{cards}</div></body></html>") });
+        let compiled =
+            pressjet_html::compile(request.as_object().unwrap(), &crate::font_families())
+                .expect("compiled HTML");
+        let layout = &compiled.body["layout"];
+        let pdf = generate(Some(layout), None, &LIMITS).expect("a PDF");
+        let kept = masked_images(&pdf);
+        let left_out = shadows_left_out(layout);
+
+        assert!(kept > 0 && kept < 80, "{kept}");
+        assert_eq!(left_out.len(), 80 - kept, "{left_out:?}");
+        assert!(page_text(&pdf).contains("Card 0"));
     }
 
     #[test]
