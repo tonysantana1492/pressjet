@@ -142,5 +142,5 @@ if __name__ == "__main__":
     parser.add_argument("--binary",required=True,type=Path)
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="pressjet-qualified-") as scratch:
-        run(args.binary,os.environ["PRESSJET_SIGNING_DATABASE_URL"],Path(scratch))
+        run(args.binary.resolve(),os.environ["PRESSJET_SIGNING_DATABASE_URL"],Path(scratch))
     print("Verified qualified certificate statements, approved remote authorization, and a B-LTA archive with local revocation evidence.")
