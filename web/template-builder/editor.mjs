@@ -1,7 +1,11 @@
 import {
   MAX_BYTES, blockType, expandVisualTemplate, makePage, makeTemplate, parseFile, properties,
-  readImage, readTemplate, sizes, tableFromText, unwrap, wrap,
+  readImage, readTemplate, sizes, tableFromText, templateOrigin, unwrap, wrap,
 } from "./model.mjs";
+import { mountDataEditor } from "./data-editor.mjs";
+import { openPagePreview } from "../assets/playground-preview.js";
+import { showDiagnostics } from "../assets/playground-inspector.js";
+import { inspectionPointer } from "../assets/runtime/renderer.js";
 
 const byId = (id) => document.getElementById(id);
 const status = byId("status");
@@ -38,6 +42,23 @@ let worker;
 let pdfUrl;
 let importId = 0;
 let dragging;
+let viewer;
+let physicalPage = 1;
+let pageCount;
+let pendingLayout;
+let inspected;
+
+const dataEditor = mountDataEditor({
+  panel: byId("data-panel"),
+  textarea: data,
+  visual: byId("data-values"),
+  status: byId("data-status"),
+  onChange: () => {
+    const suggestions = byId("binding-keys");
+    if (suggestions) fillBindingKeys(suggestions);
+    updatePDF();
+  },
+});
 
 function showPanel(panel, focus = false) {
   workspace.dataset.panel = panel;
@@ -63,8 +84,12 @@ function updatePDF() {
   ready = undefined;
   download.hidden = true;
   openPreview.hidden = true;
+  inspected = undefined;
+  byId("render-inspector").hidden = true;
+  const link = byId("show-block-in-pdf");
+  if (link) link.disabled = true;
   clearTimeout(timer);
-  show("Updating preview…");
+  show(pdfUrl ? "Updating · showing previous PDF…" : "Updating preview…");
   timer = setTimeout(() => {
     ready = current;
     pump();
@@ -77,11 +102,12 @@ function complete(message) {
   clearTimeout(timeout);
   if (current === revision) {
     if (message.error) {
-      showError(message.error);
+      showError(pdfUrl ? `${message.error} · showing previous PDF.` : message.error);
     } else {
       const previous = pdfUrl;
       pdfUrl = URL.createObjectURL(new Blob([message.pdf], { type: "application/pdf" }));
       preview.src = download.href = openPreview.href = pdfUrl;
+      showPreview(message);
       const title = typeof template.root[1].title === "string" ? template.root[1].title : "document";
       download.download = `${title.replace(/[^\p{L}\p{N} _-]/gu, "").slice(0, 80) || "document"}.pdf`;
       download.hidden = false;
@@ -104,18 +130,119 @@ function pump() {
   busy = ready;
   ready = undefined;
   try {
-    const layout = expandVisualTemplate(template, parseFile(data.value));
+    const origins = new WeakMap();
+    const layout = expandVisualTemplate(template, parseFile(data.value), { origins });
+    pendingLayout = { layout, origins };
     if (!worker) {
       worker = new Worker(new URL("../assets/render-worker.js", import.meta.url), { type: "module" });
       worker.onmessage = ({ data }) => complete(data);
       worker.onerror = () => resetWorker("The PDF renderer could not start.");
     }
-    worker.postMessage({ layout });
+    worker.postMessage({ layout, inspect: true });
     timeout = setTimeout(() => resetWorker("The PDF renderer exceeded 30 seconds."), 30_000);
   } catch (error) {
     complete({ error });
   }
 }
+
+function goToBlock(origin) {
+  pageIndex = origin.pageIndex;
+  selectBlock(origin.blockIndex);
+  showPanel("properties", true);
+  byId("inspector-title").focus();
+}
+
+function showPreview({ diagnostics = [], inspection }) {
+  viewer?.close();
+  preview.hidden = false;
+  function setCount(count) {
+    pageCount = count;
+    byId("preview-nav").hidden = !count;
+    byId("pdf-page").max = count ?? "";
+    byId("page-next").disabled = physicalPage === count;
+  }
+  setCount(inspection?.pages.length);
+  viewer = openPagePreview(byId("rendered-page"), pdfUrl, setCount);
+  showPhysicalPage(pageCount ? Math.min(physicalPage, pageCount) : 1);
+  inspected = inspection && { ...pendingLayout, inspection };
+  showDiagnostics(byId("render-inspector"), byId("diagnostic-summary"), byId("diagnostic-list"), {
+    diagnostics, inspection,
+    goToPage: (number, box) => showPhysicalPage(number, box, true),
+    originActions: (pointer) => {
+      if (!inspected) return [];
+      const origin = templateOrigin(inspected.layout, inspected.origins, pointer);
+      if (!origin) return [];
+      const actions = [{
+        label: origin.blockIndex < 0 ? "Edit template page" : "Edit template block",
+        run: () => goToBlock(origin),
+      }];
+      if (origin.dataPath.length) actions.push({ label: "Show preview record", run: () => {
+        showPanel("properties");
+        dataEditor.reveal(origin.dataPath);
+      } });
+      return actions;
+    },
+  });
+  const link = byId("show-block-in-pdf");
+  if (link) link.disabled = !inspected;
+}
+
+async function showPhysicalPage(number, box, focus = false) {
+  if (!viewer || !Number.isInteger(number) || number < 1 || number > (pageCount ?? Infinity)) return;
+  const previewSession = viewer;
+  physicalPage = number;
+  byId("pdf-page").value = number;
+  byId("page-prev").disabled = number === 1;
+  byId("page-next").disabled = number === pageCount;
+  const pageStatus = byId("preview-page-status");
+  pageStatus.textContent = `Loading PDF page ${number}…`;
+  if (focus) {
+    showPanel("preview");
+    byId("pdf-page").focus();
+  }
+  try {
+    if (await previewSession.show(number, box) && viewer === previewSession) {
+      preview.hidden = true;
+      byId("rendered-page").hidden = false;
+      pageStatus.textContent = `PDF page ${number} of ${pageCount}`;
+    }
+  } catch {
+    if (viewer !== previewSession) return;
+    byId("rendered-page").hidden = true;
+    preview.hidden = false;
+    preview.src = `${pdfUrl}#page=${number}`;
+    pageStatus.textContent = "Using the browser PDF preview.";
+  }
+}
+
+function showSelectedBlock() {
+  if (!inspected) return;
+  const { layout, origins, inspection } = inspected;
+  const pages = inspection.pages;
+  for (const page of pages) {
+    const queue = [...page.boxes].reverse();
+    while (queue.length) {
+      const box = queue.pop();
+      const pointer = inspectionPointer(inspection, box.id);
+      const origin = templateOrigin(layout, origins, pointer);
+      if (origin?.pageIndex === pageIndex && origin.blockIndex === blockIndex) {
+        showPhysicalPage(page.number, box, true);
+        return;
+      }
+      if (box.children) {
+        for (let index = box.children.length - 1; index >= 0; index--) queue.push(box.children[index]);
+      }
+    }
+  }
+  show("The current PDF has no inspected box for this block.");
+}
+
+byId("page-prev").addEventListener("click", () => showPhysicalPage(physicalPage - 1));
+byId("page-next").addEventListener("click", () => showPhysicalPage(physicalPage + 1));
+byId("page-form").addEventListener("submit", (event) => {
+  event.preventDefault();
+  showPhysicalPage(byId("pdf-page").valueAsNumber);
+});
 
 function button(text, action) {
   const result = document.createElement("button");
@@ -190,7 +317,7 @@ function renderOutline() {
   const pages = byId("pages");
   pages.replaceChildren();
   for (let index = 0; index < pageList().length; index++) {
-    const page = button(`Page ${index + 1}`, () => {
+    const page = button(`Template page ${index + 1}`, () => {
       pageIndex = index;
       selectBlock(-1);
     });
@@ -278,6 +405,37 @@ function refreshBlocks() {
   renderOutline();
 }
 
+function fillBindingKeys(list) {
+  list.replaceChildren();
+  try {
+    let records = [parseFile(data.value)];
+    const directives = [...unwrap(pageList()[pageIndex]).directives, ...selected().directives];
+    for (const [kind, key] of directives) {
+      if (kind === "each") {
+        records = records.flatMap((record) => Array.isArray(record?.[key]) ? record[key].slice(0, 20) : []).slice(0, 20);
+      }
+    }
+    const keys = new Set();
+    for (const record of records) {
+      for (const [key, value] of Object.entries(record ?? {})) {
+        if (typeof value === "string" || (!list.hasAttribute("data-strings-only") && Number.isFinite(value))) keys.add(key);
+      }
+    }
+    for (const key of keys) list.append(new Option(key, key));
+  } catch {
+    // Manual binding is available while the preview data is being edited.
+  }
+}
+
+function suggestBindings(control, stringsOnly = false) {
+  const suggestions = document.createElement("datalist");
+  suggestions.id = "binding-keys";
+  suggestions.toggleAttribute("data-strings-only", stringsOnly);
+  fillBindingKeys(suggestions);
+  control.setAttribute("list", suggestions.id);
+  inspector.append(suggestions);
+}
+
 function editText(block, props) {
   const text = block.slice(2).filter((child) => typeof child === "string").join("");
   const binding = block.length === 3 && Array.isArray(block[2]) && block[2][0] === "field" ? block[2][1] : "";
@@ -286,12 +444,13 @@ function editText(block, props) {
       block.splice(2, Infinity, value);
       refreshBlocks();
     });
-    field("Text from JSON key", { value: binding }, (value) => {
+    const bindingInput = field("Text from JSON key", { value: binding }, (value) => {
       if (value.trim()) block.splice(2, Infinity, ["field", value.trim()]);
       else if (binding) block.splice(2, Infinity, "");
       renderInspector();
       refreshBlocks();
     });
+    suggestBindings(bindingInput);
   }
   const style = props.style ||= {};
   field("Font size (pt)", { type: "number", min: 4, max: 144, value: style.fontSize ?? 12 }, (value) => {
@@ -345,6 +504,23 @@ function editImage(block, props) {
   }
 }
 
+function editBarcode(props) {
+  const formats = [["qr", "QR"], ["pdf417", "PDF417"], ["datamatrix", "Data Matrix"], ["code128", "Code 128"]];
+  field("Barcode format", { choices: formats, value: props.format }, (value) => { props.format = value; });
+  const binding = Array.isArray(props.value) ? props.value[1] : "";
+  field("Barcode value", { value: binding ? "" : props.value }, (value) => {
+    if (!value.length) throw new Error("Enter a barcode value.");
+    props.value = value;
+    renderInspector();
+  });
+  suggestBindings(field("Barcode value from JSON key", { value: binding }, (value) => {
+    const key = value.trim();
+    if (key) props.value = ["field", key];
+    else if (binding) props.value = "PressJet";
+    renderInspector();
+  }), true);
+}
+
 function editTable(block) {
   const rows = block.slice(2);
   if (!rows.every((row) => Array.isArray(row) && row[1]?.role === "row" &&
@@ -370,6 +546,7 @@ function renderInspector() {
   if (["text", "header", "footer"].includes(type)) editText(block, props);
   else if (type === "image") editImage(block, props);
   else if (type === "table") editTable(block);
+  else if (type === "barcode") editBarcode(props);
   else if (type === "field" || type === "signature") editForm(props, type === "signature");
 
   const condition = directives.find(([kind]) => kind === "when")?.[1];
@@ -410,7 +587,10 @@ function renderInspector() {
   up.disabled = blockIndex === 0;
   const down = button("Move down", () => moveBlock(blockIndex, blockIndex + 1));
   down.disabled = blockIndex === currentPage().length - 3;
-  actions.append(up, down, button("Remove", () => {
+  const showBlock = button("Show block in PDF", showSelectedBlock);
+  showBlock.id = "show-block-in-pdf";
+  showBlock.disabled = !inspected;
+  actions.append(showBlock, up, down, button("Remove", () => {
     currentPage().splice(blockIndex + 2, 1);
     selectBlock(-1);
     updatePDF();
@@ -419,6 +599,8 @@ function renderInspector() {
 }
 
 function newBlock(type) {
+  if (type === "view") return ["view", {}, ["text", {}, "New section"]];
+  if (type === "barcode") return ["barcode", { format: "qr", value: "PressJet", style: { width: 90, height: 90 } }];
   if (type === "table") return tableFromText("Item\tAmount\nSample\t0.00");
   if (type === "header" || type === "footer") {
     const key = type === "header" ? "top" : "bottom";
@@ -446,6 +628,17 @@ byId("insert").addEventListener("click", (event) => {
   if (!type) return;
   const page = currentPage();
   const number = pageIndex;
+  const anchor = blockIndex < 0 ? undefined : page[blockIndex + 2];
+  function insert(block) {
+    const index = anchor ? page.indexOf(anchor, 2) : -1;
+    const position = index < 0 ? page.length : index + 1;
+    page.splice(position, 0, block);
+    if (pageIndex === number) {
+      selectBlock(position - 2);
+      if (compact.matches) showPanel("properties", true);
+    }
+    updatePDF();
+  }
   if (type === "image") {
     const choose = document.createElement("input");
     choose.type = "file";
@@ -455,22 +648,14 @@ byId("insert").addEventListener("click", (event) => {
         if (!choose.files[0]) return;
         const src = await readImage(choose.files[0]);
         if (pageList()[number] && unwrap(pageList()[number]).block === page) {
-          page.push(["image", { src, alt: "", style: { width: 140, height: 100, objectFit: "contain" } }]);
-          if (pageIndex === number) {
-            selectBlock(page.length - 3);
-            if (compact.matches) showPanel("properties", true);
-          }
-          updatePDF();
+          insert(["image", { src, alt: "", style: { width: 140, height: 100, objectFit: "contain" } }]);
         }
       } catch (error) { showError(error); }
     });
     choose.click();
     return;
   }
-  page.push(newBlock(type));
-  selectBlock(page.length - 3);
-  if (compact.matches) showPanel("properties", true);
-  updatePDF();
+  insert(newBlock(type));
 });
 
 byId("add-page").addEventListener("click", () => {
@@ -508,10 +693,10 @@ byId("save").addEventListener("click", () => {
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   } catch (error) { showError(error); }
 });
-data.addEventListener("input", updatePDF);
 addEventListener("pagehide", () => {
   worker?.terminate();
   worker = undefined;
+  viewer?.close();
   if (pdfUrl) URL.revokeObjectURL(pdfUrl);
 });
 selectBlock(-1);

@@ -47,6 +47,7 @@
           <button data-insert="table">Table</button><button data-insert="header">Header</button>
           <button data-insert="footer">Footer</button><button data-insert="field">Form field</button>
           <button data-insert="signature">Signature field</button>
+          <button data-insert="view">Container</button><button data-insert="barcode">Barcode</button>
         </fieldset>
       </aside>
       <section class="preview-region" id="preview-panel" aria-labelledby="preview-title">
@@ -54,15 +55,40 @@
           <h2 id="preview-title">PDF preview</h2>
           <a class="button" id="open-preview" target="_blank" rel="noopener" hidden>Open PDF in a new tab</a>
         </div>
+        <details id="render-inspector" class="render-inspector" hidden>
+          <summary id="diagnostic-summary">Diagnostics</summary>
+          <div id="diagnostic-list"></div>
+        </details>
+        <div id="preview-nav" class="row-actions preview-nav" hidden>
+          <button type="button" id="page-prev">Previous</button>
+          <form id="page-form">
+            <label for="pdf-page">PDF page</label>
+            <input id="pdf-page" type="number" min="1" step="1" required />
+            <button type="submit">Go</button>
+          </form>
+          <button type="button" id="page-next">Next</button>
+          <span id="preview-page-status" role="status"></span>
+        </div>
+        <div class="preview-sheet" id="rendered-page" hidden></div>
         <iframe id="preview" title="Current PDF preview"></iframe>
       </section>
       <aside class="properties" id="properties" aria-label="Editing properties">
         <div class="section-title"><h2 id="inspector-title" tabindex="-1">Document</h2></div>
         <div id="inspector"></div>
-        <details class="variables">
-          <summary>JSON variables</summary>
-          <label for="data">Preview data</label>
-          <textarea id="data" spellcheck="false" rows="8">{}</textarea>
+        <details class="variables" id="data-panel">
+          <summary>Preview data</summary>
+          <div class="row-actions data-tools">
+            <button id="data-visual" type="button" aria-pressed="true">Visual</button>
+            <button id="data-raw" type="button" aria-pressed="false">JSON</button>
+            <button id="data-undo" type="button">Undo data</button>
+            <button id="data-redo" type="button">Redo data</button>
+          </div>
+          <p id="data-status" role="status"></p>
+          <div id="data-values"></div>
+          <div id="data-source" hidden>
+            <label for="data">Preview data (JSON)</label>
+            <textarea id="data" spellcheck="false" rows="8">{}</textarea>
+          </div>
         </details>
       </aside>
     </div>
