@@ -53,10 +53,13 @@ unicode-normalization = "0.1"
 usvg = { version = "0.50", default-features = false }
 
 [features]
-default = ["hyphenation"]
+default = ["hyphenation", "charts"]
 # Breaks words at syllables for text with hyphens: "auto". Without it such text breaks only at
 # spaces and soft hyphens.
 hyphenation = ["dep:hypher"]
+# Native `chart` nodes, lowered to ordinary nodes before layout. Without it a `chart` node is
+# refused like any unknown node.
+charts = []
 # Makes dhat the global allocator of the `speed` example, which then writes dhat-heap.json. The
 # library itself never uses it.
 dhat-heap = ["dep:dhat"]

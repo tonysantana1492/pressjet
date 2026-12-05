@@ -1,6 +1,10 @@
 //! Document generation from a layout tree: validate, lay out, paginate, paint.
 
 mod attachments;
+// Unused until the chart lowering lands (plan 03, task 2); drop the allow then.
+#[cfg(feature = "charts")]
+#[allow(dead_code)]
+mod chart;
 mod check;
 mod engine;
 mod factur_x;
