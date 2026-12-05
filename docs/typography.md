@@ -2,7 +2,9 @@
 
 Pressjet composes a paragraph from shaped glyphs, inline objects and Unicode break opportunities.
 The development engine uses **HarfRust 0.12**. Beta 7 used Rustybuzz and already supported
-OpenType shaping, bidirectional text, First Fit and discretionary soft hyphens.
+OpenType shaping, bidirectional text, First Fit and discretionary soft hyphens. The properties that
+tune composition, `textWrap`, `hyphens`, `fontFeatureSettings`, `fontVariantNumeric`, `maxLines`
+and `textOverflow`, are described in the [document format](document-format.md#styles).
 [Engine dependencies](../crates/pressjet-engine/Cargo.toml) ·
 [Beta 7 text implementation](https://github.com/tonysantana1492/pressjet/blob/v0.1.0-beta.7/crates/pressjet-engine/src/layout/text.rs)
 
@@ -12,8 +14,10 @@ Styled text becomes logical runs segmented by direction, style, font coverage an
 HarfRust shapes each run into glyph IDs, clusters, advances and offsets. OpenType **GSUB**
 handles substitutions such as contextual forms and ligatures. **GPOS** handles positioning
 such as mark placement and kerning. **GDEF** supplies glyph classes and related lookups.
-The shaper follows the face's tables and default features. Pressjet does not expose general
-per-run OpenType feature toggles or variable-font axes. Skrifa reads character maps and metrics,
+The shaper follows the face's tables and default features. `fontVariantNumeric` and
+`fontFeatureSettings` switch named OpenType features on or off for a text and its descendants
+(`tnum`, `onum`, `zero`, `liga` and so on; the face must have them). Pressjet does not expose
+variable-font axes. Skrifa reads character maps and metrics,
 and Krilla embeds font subsets when writing the PDF. Source cluster mappings let the painter
 associate glyphs with original text.
 [Font and shaping code](../crates/pressjet-engine/src/fonts.rs) ·
@@ -34,13 +38,22 @@ browser-equivalent `dir` or `unicode-bidi` styling are outside the documented su
 ## Compose lines and pages
 
 Paragraph composition measures shaped clusters and inline image dimensions. The
-`unicode-linebreak` iterator supplies Unicode line-break opportunities. First Fit greedily
-packs clusters up to the available width and breaks at the last eligible boundary. Explicit
-newlines are respected. Trailing spaces do not contribute to the line width, an overlong token
-can break at a shaping cluster boundary, and U+00AD displays a hyphen only at a chosen break.
-Justification expands eligible spaces on non-final lines. There is no dictionary hyphenation,
-paragraph-wide Knuth–Plass optimization, or Arabic-specific justification. The separate
-`draw` flow uses a simpler whitespace wrapper.
+`unicode-linebreak` iterator supplies Unicode line-break opportunities. By default First Fit
+greedily packs clusters up to the available width and breaks at the last eligible boundary.
+`textWrap: "pretty"` instead chooses all the breaks of a paragraph together with a total-fit
+search that minimizes how far each justified or ragged line departs from its natural width, and
+`textWrap: "balance"` narrows the line width of a short text, to at most ten lines, to the least
+that keeps its line count. Both fall back to First Fit where a paragraph has too many break
+opportunities or a float is beside it. `hyphens: "auto"` adds break opportunities inside words
+from the hyphenation patterns of the text's language, with at least 2 letters before and 3 after
+a break and only in words of 5 letters or more; words with digits or author soft hyphens stay
+whole, and the document's `hyphenationExceptions` override the patterns. Explicit newlines are
+respected. Trailing spaces do not contribute to the line width, an overlong token can break at a
+shaping cluster boundary, and U+00AD displays a hyphen only at a chosen break. Justification
+expands eligible spaces on non-final lines. `maxLines` keeps the first lines of a paragraph, and
+`textOverflow: "ellipsis"` ends the last kept line with U+2026 (three periods in a face without
+it). There is no Arabic-specific justification. The separate `draw` flow uses a simpler
+whitespace wrapper.
 [Line-breaking and justification tests](../crates/pressjet-engine/src/layout/text.rs) ·
 [Flow writer](../crates/pressjet-engine/src/flow.rs) · [Unicode line breaking](https://www.unicode.org/reports/tr14/)
 

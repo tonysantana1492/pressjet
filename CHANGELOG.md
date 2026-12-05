@@ -8,14 +8,23 @@ All notable changes are listed here. The format follows
 
 ### Added
 
-- HTML: `text-wrap`, `hyphens`, `font-feature-settings`, `font-variant-numeric`, `line-clamp`,
+- Typography. Native styles `textWrap` (`wrap`, `pretty`, `balance`: optimal and balanced line
+  breaking), `hyphens` (`manual`, `auto`: automatic hyphenation by the text's `lang`, with the
+  document property `hyphenationExceptions` for words broken only where a `-` marks them),
+  `fontFeatureSettings` and `fontVariantNumeric` (OpenType features such as tabular figures),
+  `maxLines` and `textOverflow` (a line clamp with an ellipsis). `check` reports two new codes,
+  `loose_line` (a justified line whose spaces stretch more than twice their natural width) and
+  `hyphens_without_language`. The TypeScript, Go, PHP and Python SDKs type the new properties and
+  codes, take `hyphenationExceptions` and a `lang` on views and text, and build the new
+  conformance fixture `spec/fixtures/typography.document.json`. A document that sets none of
+  these properties renders the same bytes as before.
+  HTML: `text-wrap`, `hyphens`, `font-feature-settings`, `font-variant-numeric`, `line-clamp`,
   `-webkit-line-clamp` and `text-overflow: ellipsis` (on a `white-space: nowrap` box that hides its
-  overflow) are read and mapped to the native `textWrap`, `hyphens`, `fontFeatureSettings`,
-  `fontVariantNumeric`, `maxLines` and `textOverflow`; `hyphens: none` also removes the soft
-  hyphens from the element's text. They were reported as `ignored_css` before, so a document that
-  sets one changes its output (a paragraph with `hyphens: auto` and a `lang` now hyphenates, as a
-  browser prints it). Values outside the supported set are still reported as `ignored_css`, now
-  naming the declaration.
+  overflow) are read and mapped to those native styles; `hyphens: none` also removes the soft
+  hyphens from the element's text. They were reported as `ignored_css` before, so an HTML document
+  that sets one changes its output (a paragraph with `hyphens: auto` and a `lang` now hyphenates,
+  as a browser prints it). Values outside the supported set are still reported as `ignored_css`,
+  now naming the declaration.
 - Release binaries for macOS 12 and later on Apple silicon (`aarch64-apple-darwin`) and Intel
   (`x86_64-apple-darwin`). CI builds and smoke-tests both on every pull request.
 - `https://pressjet.dev/install.sh` installs `pressjet` on Linux and macOS without sudo, checks

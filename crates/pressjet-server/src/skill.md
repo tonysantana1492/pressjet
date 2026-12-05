@@ -69,6 +69,9 @@ repeats its header row on every page and never splits a row. A column is a heade
   page 2.
 - Letters, contracts and reports: `"display": "block"` on the page stacks children as in HTML;
   `textAlign: "justify"` justifies.
+- Justified text: `textWrap: "pretty"`, and `hyphens: "auto"` with a `lang` for long words.
+  Amount columns: `fontVariantNumeric: "tabular-nums"`. Equal-height cards: `maxLines` with
+  `textOverflow: "ellipsis"`.
 - Numbers are points; strings may use `mm`, `cm`, `in`, `%`. Colors are CSS colors.
 - Fonts: Helvetica (default), Times-Roman, Courier, Archivo, with bold and italic. Latin, Greek,
   Cyrillic, arrows, math and technical symbols are covered; emoji, CJK, Arabic and Hebrew are not.
