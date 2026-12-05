@@ -56,6 +56,12 @@ pub(crate) enum Limit {
 pub(crate) fn limit(limit: Limit) -> io::Result<()> {
     let (resource, soft, hard) = match limit {
         Limit::Memory(megabytes) => {
+            // macOS counts the address space its allocator reserves at startup against
+            // RLIMIT_DATA, so a cap of a few hundred megabytes stops the worker before its first
+            // job. There the page, pixel and node limits bound a job's memory instead.
+            if cfg!(not(target_os = "linux")) {
+                return Ok(());
+            }
             let bytes = (megabytes as libc::rlim_t).saturating_mul(1024 * 1024);
             (libc::RLIMIT_DATA, bytes, bytes)
         }

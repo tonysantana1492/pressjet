@@ -13,7 +13,8 @@ All notable changes are listed here. The format follows
 - macOS packages for the SDKs: npm `pressjet-darwin-arm64` and `pressjet-darwin-x64`, which
   `pressjet` lists as optional dependencies and finds on macOS, and Python wheels tagged
   `macosx_12_0_arm64` and `macosx_12_0_x86_64` that install the `pressjet` command. CI installs
-  both from local packages on each macOS architecture.
+  both from local packages on each macOS architecture. On macOS, workers run without the
+  `PRESSJET_WORKER_HEAP_MB` cap, which the system's allocator reservation would trip at startup.
 - `https://pressjet.dev/install.sh` installs `pressjet` on Linux and macOS without sudo, checks
   the release's SHA-256, and adds the MCP server and the `pressjet-pdf` skill to Claude Code,
   Codex and Cursor when they are installed. `https://pressjet.dev/get-started.md` is the setup
