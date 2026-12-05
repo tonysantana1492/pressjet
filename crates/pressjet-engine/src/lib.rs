@@ -64,7 +64,7 @@ pub use layout::{
     generate_with_resources,
 };
 pub use limits::Limits;
-pub use merge::{merge_documents, merge_pdf_slices};
+pub use merge::{merge_documents, merge_input_info, merge_pdf_slices};
 pub use operation::Operation;
 pub use overlay::overlay_pdf;
 pub use raster::{PageImage, Preview, preview_pdf_pages};

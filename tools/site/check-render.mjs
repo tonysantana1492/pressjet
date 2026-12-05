@@ -117,3 +117,31 @@ try {
 } finally {
   WebAssembly.instantiate = instantiate;
 }
+
+
+// The packet builder uses the same site worker and the native merge implementation.
+globalThis.postMessage = (message) => { inspected = message; };
+const cover = (await renderer.renderHtml("<p>Packet cover</p>")).pdf;
+const attachment = (await renderer.renderHtml(
+  '<p>Attachment</p><p style="break-before:page">Attachment continued</p>',
+)).pdf;
+assert.deepEqual(await renderer.inspectMergeInput(cover), { pages: 1, hasForm: false });
+assert.deepEqual(await renderer.inspectMergeInput(attachment), { pages: 2, hasForm: false });
+await self.onmessage({ data: { mergeInput: cover } });
+assert.deepEqual(inspected.input, { pages: 1, hasForm: false });
+await self.onmessage({ data: { mergePdfs: [attachment, cover] } });
+const merged = await renderer.mergePdfs([attachment, cover]);
+assert.deepEqual(inspected.pdf, merged);
+assert.equal((await renderer.inspectMergeInput(merged)).pages, 3);
+assert.notDeepEqual(await renderer.mergePdfs([cover, attachment]), merged);
+
+const signed = await readFile(new URL("../../web/blog/samples/signed-invoice.pdf", import.meta.url));
+await assert.rejects(() => renderer.inspectMergeInput(signed), /unsigned PDFs/);
+await assert.rejects(() => renderer.mergePdfs([cover, signed]), /unsigned PDFs/);
+const encrypted = await readFile(new URL("../../spec/fixtures/stamp/empty-password.pdf", import.meta.url));
+await assert.rejects(() => renderer.inspectMergeInput(encrypted), /Encrypted PDFs/);
+await assert.rejects(() => renderer.mergePdfs([cover, encrypted]), /Encrypted PDFs/);
+await assert.rejects(() => renderer.inspectMergeInput(new Uint8Array([0])), /Invalid PDF/);
+await assert.rejects(() => renderer.mergePdfs([]), /at least|between 1/);
+await assert.rejects(() => renderer.mergePdfs([new Uint8Array(16 * 1024 * 1024 + 1)]), /16 MiB/);
+console.log("The packet worker validates source documents and merges them in order.");

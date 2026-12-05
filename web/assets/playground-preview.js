@@ -1,5 +1,5 @@
 // Render one page at a time. The browser's native viewer stays available as a fallback.
-export function openPagePreview(sheet, url, onReady) {
+export function openPagePreview(sheet, url, onReady = () => {}, { width = 1640, height = 2400 } = {}) {
   let loading;
   let drawing;
   let revision = 0;
@@ -30,7 +30,7 @@ export function openPagePreview(sheet, url, onReady) {
         const page = await pdf.getPage(number);
         if (closed || current !== revision) return false;
         const original = page.getViewport({ scale: 1 });
-        const scale = Math.min(1640 / original.width, 2400 / original.height);
+        const scale = Math.min(width / original.width, height / original.height);
         const viewport = page.getViewport({ scale });
         const canvas = document.createElement("canvas");
         canvas.width = Math.max(1, Math.ceil(viewport.width));

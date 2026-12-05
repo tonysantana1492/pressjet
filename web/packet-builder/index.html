@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <meta name="theme-color" content="#f7f5ee">
+    <title>PDF packet builder · PressJet</title>
+    <meta name="description" content="Review and reorder PDF documents, then combine them into one PDF locally with PressJet.">
+    <meta property="og:type" content="website">
+    <meta property="og:title" content="PDF packet builder · PressJet">
+    <meta property="og:description" content="Review and reorder PDF documents, then combine them into one PDF locally with PressJet.">
+    <meta property="og:url" content="https://pressjet.dev/packet-builder/">
+    <meta property="og:image" content="https://pressjet.dev/assets/pressjet-social-invoice-batch.jpg">
+    <meta property="og:site_name" content="PressJet">
+    <meta name="twitter:card" content="summary_large_image">
+    <meta name="twitter:image" content="https://pressjet.dev/assets/pressjet-social-invoice-batch.jpg">
+    <link rel="canonical" href="https://pressjet.dev/packet-builder/">
+    <link rel="icon" href="../pressjet-icon.svg">
+    <link rel="stylesheet" href="../assets/site.css">
+    <link rel="stylesheet" href="packet.css">
+  </head>
+  <body>
+    <!-- site-header -->
+    <a class="skip" href="#main">Skip to content</a>
+    <header class="site-header">
+      <div class="bar">
+        <a class="brand" href="../"><img src="../pressjet-icon.svg" alt="" width="34" height="34" />PressJet</a>
+        <nav class="site-nav" aria-label="Main"><a href="../benchmarks/">Benchmarks</a><a href="../use-cases/">Use cases</a><a href="../features/">Features</a><a href="../signing/">Signing</a><a href="../playground/">Playground</a><a href="../docs/">Docs</a><a href="../blog/">Blog</a></nav>
+        <div class="header-actions">
+          <a class="gh" href="https://github.com/tonysantana1492/pressjet">GitHub<span class="ext" aria-hidden="true"></span></a>
+          <a class="btn ink sm" href="../get-started/">Get started</a>
+          <button class="menu-toggle" type="button" aria-expanded="false" aria-controls="mobile-menu" aria-label="Open menu"><svg class="open" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg><svg class="close" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+        </div>
+      </div>
+      <nav class="mobile-menu" id="mobile-menu" aria-label="Main menu" hidden><a class="item" href="../benchmarks/">Benchmarks</a><a class="item" href="../use-cases/">Use cases</a><a class="item" href="../features/">Features</a><a class="item" href="../signing/">Signing</a><a class="item" href="../playground/">Playground</a><a class="item" href="../docs/">Docs</a><a class="item" href="../blog/">Blog</a><div class="row"><a class="btn sm" href="https://github.com/tonysantana1492/pressjet">GitHub<span class="ext" aria-hidden="true"></span></a><a class="btn sm" href="../beta.html">Install beta</a></div></nav>
+    </header>
+    <!-- /site-header -->
+    <main id="main" class="wrap packet">
+      <div class="packet-heading">
+        <div>
+          <h1>PDF packet builder</h1>
+          <p>Put your documents in order and combine them into one PDF. Your files stay on this device.</p>
+        </div>
+        <button class="btn accent" id="add-pdfs" type="button">Add PDFs</button>
+        <input id="select-pdfs" type="file" accept=".pdf,application/pdf" multiple hidden>
+      </div>
+      <div class="packet-workspace">
+        <section class="packet-panel" id="packet-files" aria-labelledby="file-heading">
+          <div class="packet-bar">
+            <h2 id="file-heading">Documents</h2>
+            <span id="packet-total"></span>
+          </div>
+          <div class="packet-drop" id="packet-drop">
+            <p id="drop-copy">Drop PDFs here to start.</p>
+            <p>Unsigned, unencrypted PDFs · Up to 16 MiB and 200 pages per packet.</p>
+          </div>
+          <ol class="packet-list" id="file-list"></ol>
+          <p class="packet-notice" id="form-notice" hidden>Interactive form fields may lose their behavior in the combined PDF. Save a flattened copy before adding a form that needs to retain its visible values.</p>
+          <div class="packet-actions">
+            <button class="btn ink" id="combine" type="button" disabled>Combine PDFs</button>
+            <a class="btn accent" id="download" download="packet.pdf" hidden>Download packet</a>
+          </div>
+          <p id="packet-status" class="packet-status" role="status"></p>
+        </section>
+        <section class="packet-panel packet-preview" aria-labelledby="packet-preview-label">
+          <div class="packet-bar">
+            <h2 id="packet-preview-label" tabindex="-1">Preview</h2>
+            <a class="btn xs" id="open-pdf" target="_blank" rel="noopener" hidden>Open PDF</a>
+          </div>
+          <p class="packet-preview-name" id="preview-name">Select a document to preview it here.</p>
+          <div class="packet-page-controls" id="preview-controls" hidden>
+            <button class="btn xs" id="page-back" type="button">Previous</button>
+            <button class="btn xs" id="page-next" type="button">Next</button>
+            <span id="page-status" role="status"></span>
+          </div>
+          <div class="packet-page" id="preview-page" hidden></div>
+          <iframe id="native-preview" title="PDF preview" hidden></iframe>
+        </section>
+      </div>
+    </main>
+    <!-- site-footer -->
+    <footer class="site-footer">
+      <div class="wrap">
+        <div class="footer-cols">
+          <div class="footer-about">
+            <a class="brand" href="../"><img src="../pressjet-icon.svg" alt="" width="30" height="30" />PressJet</a>
+            <span>A self-hosted engine that turns JSON and HTML into signed, accessible PDFs.</span>
+          </div>
+          <nav aria-label="Product"><b>Product</b><a href="../features/">Features</a><a href="../signing/">Signing</a><a href="../benchmarks/">Benchmarks</a><a href="../playground/">Playground</a><a href="../template-builder/">Template builder</a></nav>
+          <nav aria-label="Developers"><b>Developers</b><a href="../get-started/">Get started</a><a href="../beta.html">Install beta</a><a href="../docs/">Docs</a><a href="../html-to-pdf/">HTML to PDF</a><a href="https://github.com/tonysantana1492/pressjet">GitHub</a></nav>
+          <nav aria-label="Learn"><b>Learn</b><a href="../use-cases/">Use cases</a><a href="../digital-signatures/">Digital signatures</a><a href="../blog/">Blog</a><a href="https://github.com/sponsors/tonysantana1492">Sponsor</a></nav>
+        </div>
+        <div class="footer-base"><span>© 2026 Tony Santana. PressJet is a project by <a href="https://tonysantana.dev" rel="author">Tony Santana</a>.</span><a href="../assets/NOTICES.txt">Logo and font notices</a></div>
+      </div>
+    </footer>
+    <!-- /site-footer -->
+    <script type="module" src="../assets/common.js"></script>
+    <script type="module" src="packet.js"></script>
+  </body>
+</html>
