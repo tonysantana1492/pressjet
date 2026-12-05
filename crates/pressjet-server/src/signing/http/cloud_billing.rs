@@ -9,12 +9,12 @@ use serde_json::{Value, json};
 use super::super::{App, billing, digest};
 use super::{Failure, Result, actor, idempotency_key, read_body};
 
-pub(super) async fn admin<'a>(app: &'a App, headers: &HeaderMap) -> Result<&'a str> {
+pub(super) async fn admin(app: &App, headers: &HeaderMap) -> Result<String> {
     let actor = actor(app, headers).await?;
     if !actor.organization_admin() {
         return Err(Failure::new(StatusCode::FORBIDDEN, "organization_admin_required"));
     }
-    Ok(billing::organization(actor.workspace))
+    Ok(billing::organization(&actor.workspace).to_owned())
 }
 
 pub async fn get(State(app): State<Arc<App>>, headers: HeaderMap) -> Result<Json<Value>> {
@@ -43,8 +43,8 @@ pub async fn get(State(app): State<Arc<App>>, headers: HeaderMap) -> Result<Json
         "version": row.get::<_, i64>(1), "workspaces": workspaces, "subscriptions": subscriptions,
         "checkoutEnabled": row.get::<_, bool>(2) && app.billing.checkout_enabled(),
         "usageInvoiceEnabled": row.get::<_, bool>(2) && app.invoicing.stripe.is_some(),
-        "usagePricingEnabled": app.invoicing.has_rate(id),
-        "plan": app.plans.summary(&db, id).await?})))
+        "usagePricingEnabled": app.invoicing.has_rate(&id),
+        "plan": app.plans.summary(&db, &id).await?})))
 }
 
 #[derive(Deserialize)]

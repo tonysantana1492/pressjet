@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#f6f3ec">
+<title>Create a company workspace · PressJet Cloud</title>
+<link rel="icon" href="/pressjet-icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/signing.css">
+<script src="/cloud-registration.js" defer></script>
+</head>
+<body>
+<main class="signin">
+<aside class="signin-art">
+<div class="brand"><img src="/pressjet-icon.svg" alt="" width="44" height="44"><span>PressJet Cloud</span></div>
+<h2>Send and track agreements<em>from one workspace.</em></h2>
+</aside>
+<section class="signin-main" aria-labelledby="registration-title">
+<h1 id="registration-title">Create a company workspace</h1>
+<p>Enter your company name and verify your account to start sending documents for signature.</p>
+<form id="registration">
+<label>Company name <input name="companyName" autocomplete="organization" maxlength="120" required></label>
+<label>Your name <input name="displayName" autocomplete="name" maxlength="120" required></label>
+<button class="primary" type="submit">Continue with {{provider}}</button>
+</form>
+<p id="registration-error" class="feedback" role="alert" hidden></p>
+<p>Already have a workspace? <a href="/">Sign in</a></p>
+</section>
+</main>
+</body>
+</html>

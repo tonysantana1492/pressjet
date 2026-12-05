@@ -352,6 +352,13 @@ ALTER TABLE signing_cloud_members ADD COLUMN IF NOT EXISTS oidc_identity text;
 CREATE UNIQUE INDEX IF NOT EXISTS signing_cloud_member_oidc_scope
     ON signing_cloud_members (workspace_id, oidc_identity) WHERE oidc_identity IS NOT NULL;
 
+CREATE TABLE IF NOT EXISTS signing_cloud_registrations (
+    identity text PRIMARY KEY,
+    workspace_id text NOT NULL UNIQUE,
+    owner_id text NOT NULL,
+    FOREIGN KEY (workspace_id, owner_id) REFERENCES signing_cloud_members (workspace_id, id)
+);
+
 CREATE TABLE IF NOT EXISTS signing_cloud_member_events (
     cursor bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     workspace_id text NOT NULL,
@@ -494,6 +501,9 @@ CREATE TABLE IF NOT EXISTS signing_oidc_attempts (
     previous_session_sha text,
     expires_at timestamptz NOT NULL
 );
+
+ALTER TABLE signing_oidc_attempts ADD COLUMN IF NOT EXISTS signup_company text;
+ALTER TABLE signing_oidc_attempts ADD COLUMN IF NOT EXISTS signup_name text;
 
 CREATE INDEX IF NOT EXISTS signing_oidc_attempts_expiry ON signing_oidc_attempts (expires_at);
 CREATE INDEX IF NOT EXISTS signing_oidc_attempts_browser ON signing_oidc_attempts (browser_sha);

@@ -21,6 +21,8 @@ from urllib.parse import parse_qs, urlencode, urlsplit
 
 TEAM = runpy.run_path(str(Path(__file__).with_name("check-cloud-team.py")))
 ROUTES = "/v1/signing/oidc"
+REGISTRATION = "/cloud/v1/registration"
+ORGANIZATION = "/cloud/v1/organization"
 MEMBERS, SESSION, call, process = (TEAM[name] for name in ("MEMBERS", "SESSION", "call", "process"))
 IDP_SECRET = "local-client-fixture"
 
@@ -60,7 +62,7 @@ class Provider(BaseHTTPRequestHandler):
         if url.path != "/authorize":
             return self.response(404)
         authorization = {name: value[0] for name, value in parse_qs(url.query).items()}
-        assert authorization["scope"] == "openid"
+        assert authorization["scope"] == ("openid email" if authorization["client_id"] == "public-client" else "openid")
         assert authorization["response_type"] == "code"
         assert authorization["code_challenge_method"] == "S256"
         code = secrets.token_urlsafe(32)
@@ -97,6 +99,9 @@ class Provider(BaseHTTPRequestHandler):
             "exp": now + 300, "nonce": authorization["nonce"],
             "at_hash": encoded(sha256(access_token.encode()).digest()[:16]),
         } | {name: authorization[name] for name in ("sub", "iss", "aud", "nonce", "exp") if name in authorization}
+        if client == "public-client":
+            claims["email"] = authorization.get("email", "verified@example.test")
+            claims["email_verified"] = authorization.get("email_verified", True)
         key = authorization.get("signing_key", self.server.key)
         self.response(200, {
             "id_token": signed_token(key, claims), "access_token": access_token, "token_type": "Bearer",
@@ -166,10 +171,15 @@ def get(url, cookie=None):
         with_http.close()
 
 
-def begin(url, workspace="first"):
+def begin(url, workspace="first", signup=None):
     base = f"http://{url[0]}:{url[1]}"
-    status, authorization, cookies = get(f"{base}{ROUTES}/{workspace}/start")
-    assert status == 303 and "HttpOnly; SameSite=Lax" in cookies[0] and "Max-Age=300" in cookies[0]
+    if signup is None:
+        status, authorization, cookies = get(f"{base}{ROUTES}/{workspace}/start")
+        assert status == 303
+    else:
+        reply, headers = call(url, "", "POST", REGISTRATION, signup, headers=TEAM["panel_origin"](url), with_headers=True)
+        authorization, cookies = reply["authorizationUrl"], [headers["Set-Cookie"]]
+    assert "HttpOnly; SameSite=Lax" in cookies[0] and "Max-Age=300" in cookies[0]
     status, callback, _ = get(authorization)
     assert status == 303
     return callback, cookies[0].split(";", 1)[0]
@@ -277,9 +287,104 @@ def run(binary, database, out):
     print("Verified OIDC code flow with PKCE, ID token validation, workspace roles, linking and session revocation.")
 
 
+def registration(binary, database, out):
+    with provider(out) as idp:
+        env, owner, _, grants = configuration(out, idp, database)
+        settings = Path(env["PRESSJET_SIGNING_OIDC_FILE"])
+        providers = json.loads(settings.read_text())
+        definitions = dict(providers["second"])
+        definitions.pop("projectKeyId")
+        providers["public"] = definitions | {"label": "Verified accounts", "clientId": "public-client", "publicSignup": True}
+        settings.write_text(json.dumps(providers))
+        signup = {"companyName": "  Río Norte & Co.  ", "displayName": "  María  "}
+        # Each fixture run creates new registrations, including when CI reuses a database.
+        first_subject = secrets.token_urlsafe()
+        second_subject = secrets.token_urlsafe()
+        idp.scenario = {"sub": first_subject}
+        with process(binary, "serve", env, out) as url:
+            assert get(f"http://{url[0]}:{url[1]}/register")[0] == 200
+            call(url, "", "POST", REGISTRATION, signup, expected=403)
+            call(url, "", "POST", REGISTRATION, signup, expected=403, headers={"Origin": "https://elsewhere.example.test"})
+            call(url, "", "POST", REGISTRATION, signup | {"companyName": " "}, expected=400, headers=TEAM["panel_origin"](url))
+            finish(*begin(url, "public"), "oidc_registration_required")
+
+            idp.scenario = {"sub": first_subject, "email_verified": False}
+            finish(*begin(url, signup=signup), "oidc_email_unverified")
+            idp.scenario = {"sub": first_subject}
+            finish(*begin(url, "public"), "oidc_registration_required")
+            first, second = begin(url, signup=signup), begin(url, signup=signup)
+            finish(first[0], second[1], "oidc_sign_in_failed")
+            with ThreadPoolExecutor(max_workers=2) as executor:
+                sessions = list(executor.map(lambda pair: finish(*pair), (first, second)))
+            profiles = [call(url, "", "GET", SESSION, headers=headers) for headers in sessions]
+            profile = profiles[0]
+            assert profile == profiles[1]
+            assert profile["project"] not in [grant["project"] for grant in grants.values()]
+            assert profile["organizationName"] == "Río Norte & Co."
+            assert profile["member"]["displayName"] == "María" and profile["member"]["role"] == "admin"
+            finish(*first, "oidc_sign_in_failed")
+
+            headers = sessions[0] | TEAM["panel_origin"](url)
+            org = call(url, "", "GET", ORGANIZATION, headers=headers)
+            assert org["workspaces"] == [profile["project"]] and org["organizationId"] == profile["project"]
+            assert not org["checkoutEnabled"] and not org["usagePricingEnabled"]
+            renamed = call(url, "", "PUT", ORGANIZATION, {
+                "displayName": "Río Norte Legal", "version": org["version"],
+            }, headers=headers)
+            assert renamed["displayName"] == "Río Norte Legal"
+
+            cloud = TEAM["CLOUD"]
+            template = call(url, owner, "GET", "/cloud/v1/templates")[0]
+            seed = cloud["send"](url, owner, "/cloud/v1/documents:render", {
+                "templateId": template["id"], "templateSha256": template["sha256"],
+                "data": {"clausulas": "Agreement for a company created through the public registration."},
+            }, "signup-fixture-pdf")
+            pdf = call(url, owner, "GET", seed["pdfUrl"])
+            uploaded = call(url, "", "POST", "/cloud/v1/documents", {
+                "pdf": base64.b64encode(pdf).decode(), "fields": seed["fields"],
+            }, 201, headers | {"Idempotency-Key": "signup-document"})
+            envelope = call(url, "", "POST", TEAM["ENVELOPES"], {
+                "documents": [cloud["reference"](uploaded)],
+                "recipients": [
+                    {"role": "cliente", "kind": "signer", "stage": 1, "email": "client@example.test"},
+                    {"role": "empresa", "kind": "signer", "stage": 2, "email": "company@example.test"},
+                ],
+            }, 201, headers | {"Idempotency-Key": "signup-envelope"})
+            assert call(url, "", "GET", ORGANIZATION + "/usage", headers=headers)["entries"][0]["documentsSent"] == 1
+            call(url, owner, "GET", f"{TEAM['ENVELOPES']}/{envelope['envelopeId']}", expected=404)
+            call(url, "", "POST", TEAM["ENVELOPES"] + ":generate-and-send", {}, 403, headers | {"Idempotency-Key": "service-only"})
+
+            idp.scenario = {"sub": second_subject}
+            another = finish(*begin(url, signup=signup))
+            assert call(url, "", "GET", SESSION, headers=another)["project"] != profile["project"]
+            assert not call(url, "", "GET", ORGANIZATION + "/usage", headers=another)["entries"]
+            call(url, "", "GET", f"{TEAM['ENVELOPES']}/{envelope['envelopeId']}", expected=404, headers=another)
+            call(url, "", "GET", uploaded["pdfUrl"], expected=404, headers=another)
+
+            idp.scenario = {"sub": first_subject}
+            login = finish(*begin(url, "public"))
+            assert call(url, "", "GET", SESSION, headers=login)["organizationName"] == "Río Norte Legal"
+            idp.scenario = {"sub": secrets.token_urlsafe()}
+            before_shutdown = begin(url, signup={"companyName": "Third Company", "displayName": "Third"})
+        providers["public"]["publicSignup"] = False
+        settings.write_text(json.dumps(providers))
+        with process(binary, "serve", env, out) as url:
+            assert get(f"http://{url[0]}:{url[1]}/register")[0] == 404
+            call(url, "", "POST", REGISTRATION, signup, expected=404)
+            assert call(url, "", "GET", SESSION, headers=login)["project"] == profile["project"]
+            finish(*before_shutdown, "oidc_registration_required")
+            idp.scenario = {"sub": first_subject}
+            assert call(url, "", "GET", SESSION, headers=finish(*begin(url, "public")))["project"] == profile["project"]
+            idp.scenario = {"sub": secrets.token_urlsafe()}
+            finish(*begin(url, "public"), "oidc_registration_required")
+    print("Verified public company registration, concurrent enrollment, tenant isolation, agreement sending and sign-in after restart.")
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--binary", type=Path, required=True)
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="pressjet-oidc-") as scratch:
         run(args.binary.resolve(), os.environ["PRESSJET_SIGNING_DATABASE_URL"], Path(scratch))
+    with tempfile.TemporaryDirectory(prefix="pressjet-registration-") as scratch:
+        registration(args.binary.resolve(), os.environ["PRESSJET_SIGNING_DATABASE_URL"], Path(scratch))

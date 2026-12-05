@@ -36,7 +36,7 @@ use crate::template_registry::{self, Registry};
 /// How long a request may wait for a free database connection.
 const DATABASE_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
 
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Project {
     project: String,
@@ -52,7 +52,7 @@ struct Project {
     stripe_customer_id: Option<String>,
 }
 
-#[derive(PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 struct SignerUi {
     url: Url,
     origin: String,
@@ -378,6 +378,9 @@ pub fn command(mode: &str) -> Result<(), String> {
         let bound = listener.local_addr().map_err(|error| error.to_string())?;
         let (panel_origin, allow_panel_preview) = panel_origin(bound.port())?;
         let oidc = oidc::read(&panel_origin, &keys, &projects)?;
+        if allow_panel_preview && oidc::signup_provider(&oidc).is_some() {
+            return Err("Public Cloud registration requires PRESSJET_SIGNING_PANEL_ORIGIN".into());
+        }
         let app = Arc::new(App {
             db,
             keys,

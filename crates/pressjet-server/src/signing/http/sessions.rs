@@ -1,5 +1,6 @@
 //! Single-use access links issued by the customer's backend and browser-only panel sessions.
 
+use std::borrow::Cow;
 use std::sync::Arc;
 
 use axum::Json;
@@ -11,7 +12,7 @@ use serde_json::{Value, json};
 
 use crate::keys::{Digest32, Key};
 
-use super::super::{App, digest, new_id};
+use super::super::{App, Project, digest, new_id, oidc::Scope};
 use super::cloud_team::{Member, Role};
 use super::{Actor, Failure, Result, bearer, grant, read_body};
 
@@ -91,11 +92,15 @@ fn stored_actor<'a>(app: &'a App, row: &tokio_postgres::Row) -> Result<(Actor<'a
     let bytes: &[u8] = row.get(0);
     let digest = bytes.try_into().map_err(|_| Failure::internal())?;
     let key_digest = if let Some(binding) = row.get::<_, Option<&str>>(6) {
-        app.oidc
+        let provider = app
+            .oidc
             .values()
             .find(|provider| provider.binding == binding && provider.session_key() == digest)
-            .ok_or_else(|| unauthorized(LOGIN_NEEDED))?
-            .key
+            .ok_or_else(|| unauthorized(LOGIN_NEEDED))?;
+        match provider.scope {
+            Scope::Workspace { key, .. } => key,
+            Scope::Public { .. } => return public_actor(row).map(|actor| (actor, digest)),
+        }
     } else {
         digest
     };
@@ -120,7 +125,8 @@ fn stored_actor<'a>(app: &'a App, row: &tokio_postgres::Row) -> Result<(Actor<'a
     };
     Ok((
         Actor {
-            workspace,
+            workspace: Cow::Borrowed(workspace),
+            organization_name: None,
             key_id: key.id.clone(),
             verification_codes: member.is_none() && key.sign_verification_codes,
             member,
@@ -129,8 +135,37 @@ fn stored_actor<'a>(app: &'a App, row: &tokio_postgres::Row) -> Result<(Actor<'a
     ))
 }
 
+fn public_actor(row: &tokio_postgres::Row) -> Result<Actor<'static>> {
+    let name: String = row.get::<_, Option<_>>(7).ok_or_else(|| unauthorized(LOGIN_NEEDED))?;
+    let id: String = row.get(2);
+    let project: String = row.get(1);
+    Ok(Actor {
+        workspace: Cow::Owned(Project {
+            project,
+            templates: Vec::new(),
+            signer_ui: None,
+            organization: None,
+            organization_admin: true,
+            team_admin: false,
+            stripe_customer_id: None,
+        }),
+        organization_name: Some(name),
+        key_id: id.clone(),
+        verification_codes: false,
+        member: Some(Member {
+            id,
+            display_name: row.get(4),
+            role: Role::Admin,
+            access_version: row.get(3),
+        }),
+    })
+}
+
 fn profile(actor: &Actor<'_>) -> Value {
     let mut profile = json!({"project": actor.workspace.project});
+    if let Some(name) = &actor.organization_name {
+        profile["organizationName"] = json!(name);
+    }
     if let Some(member) = &actor.member {
         profile["member"] =
             json!({"id": member.id, "displayName": member.display_name, "role": member.role});
@@ -152,8 +187,11 @@ pub(super) async fn current_actor<'a>(app: &'a App, headers: &HeaderMap) -> Resu
         .get()
         .await?
         .query_opt(
-            "SELECT g.key_digest, g.project, g.member_id, g.member_access_version, g.display_name, g.role, t.oidc_binding
+            "SELECT g.key_digest, g.project, g.member_id, g.member_access_version, g.display_name,
+                    g.role, t.oidc_binding, o.display_name
          FROM signing_panel_grants g JOIN signing_panel_tokens t USING (token_sha)
+         LEFT JOIN signing_cloud_registrations r ON r.workspace_id = g.project AND r.owner_id = g.member_id
+         LEFT JOIN signing_cloud_organizations o ON o.id = r.workspace_id AND g.role = 'admin'
          WHERE g.token_sha = $1 AND g.kind = 'session' AND g.expires_at > clock_timestamp()",
             &[&digest(token.as_bytes())],
         )
@@ -265,7 +303,8 @@ pub(super) async fn open(State(app): State<Arc<App>>, request: Request) -> Resul
     let (actor, key_digest) = if let Some(key) = key {
         (
             Actor {
-                workspace: grant(&app, &key)?,
+                workspace: Cow::Borrowed(grant(&app, &key)?),
+                organization_name: None,
                 key_id: key.id.clone(),
                 verification_codes: key.sign_verification_codes,
                 member: None,

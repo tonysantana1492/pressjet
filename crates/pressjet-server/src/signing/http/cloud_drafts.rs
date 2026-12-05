@@ -125,7 +125,7 @@ pub async fn duplicate(
     headers: HeaderMap,
 ) -> Result<(StatusCode, Json<Value>)> {
     let actor = editing_actor(&app, &headers).await?;
-    let sender = actor.workspace;
+    let sender = &actor.workspace;
     let db = app.db.get().await?;
     let row = db.query_opt(
         "SELECT e.id, (SELECT jsonb_agg(jsonb_build_object('role', p.signing_role,'email',p.email,
@@ -170,7 +170,7 @@ pub async fn send(
     request: Request,
 ) -> Result<(StatusCode, Json<Value>)> {
     let actor = editing_actor(&app, request.headers()).await?;
-    let sender = actor.workspace;
+    let sender = &actor.workspace;
     let (_, input): (_, Send) = read_body(&app, request).await?;
     let mut connection = app.db.get().await?;
     let tx = connection.transaction().await?;

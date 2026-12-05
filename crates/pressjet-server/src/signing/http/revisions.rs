@@ -44,7 +44,7 @@ pub async fn prepare(
     request: Request,
 ) -> Result<(StatusCode, Json<Value>)> {
     let actor = editing_actor(&app, request.headers()).await?;
-    let sender = actor.workspace;
+    let sender = &actor.workspace;
     let operation = actor.namespace("prepare");
     let intent = request
         .headers()

@@ -87,6 +87,8 @@ const signInProblems = {
   oidc_sign_in_failed: ["Single sign-on could not finish.", "Start a new sign-in from this browser tab."],
   oidc_provider_unavailable: ["Your sign-in provider is unavailable.", "Try again in a moment."],
   oidc_token_rejected: ["Your sign-in could not be verified.", "Try again or contact your workspace administrator."],
+  oidc_registration_required: ["This account does not have a company workspace yet.", "Choose Create a company workspace to register."],
+  oidc_email_unverified: ["Verify your email address with your sign-in provider.", "Once your email is verified, return to PressJet and try again."],
   oidc_membership_required: ["This account cannot open the workspace.", "Ask your workspace administrator to link your sign-in account."],
 };
 function roleLabel(role, kind) {
@@ -699,6 +701,7 @@ function sender() {
   let intent;
   let previous;
   let template;
+  let primaryUpload;
   let templates = [];
   let id;
   let loginTicket;
@@ -938,10 +941,13 @@ function sender() {
     ));
     element("template").replaceChildren(...options);
     element("template-choice").hidden = templates.length === 1;
+    const registered = Boolean(profile.organizationName);
+    element("upload-primary").hidden = !registered;
+    element("template-intro").hidden = !templates.length;
     element("prepare").hidden = !templates.length;
     useTemplate();
     show("compose");
-    if (!templates.length) notice("This project has no signing templates yet.");
+    if (!registered && !templates.length) notice("This project has no signing templates yet.");
   };
   const signInFeedback = (error) => {
     element("sign-in-feedback").hidden = !error;
@@ -1051,6 +1057,8 @@ function sender() {
     draft = undefined;
     previous = undefined;
     element("prepare").reset();
+    element("upload-primary").reset();
+    primaryUpload = undefined;
     element("recipients").replaceChildren();
     element("recipients-form").reset();
     element("attachment-previews").replaceChildren();
@@ -1063,16 +1071,9 @@ function sender() {
     show("access");
     element("login-link").focus();
   });
-  bind(element("prepare"), "submit", async () => {
-    const data = Array.isArray(template.textFields)
-      ? Object.fromEntries([...element("template-fields").querySelectorAll("textarea")].map((input) => [input.name, input.value.trim()]))
-      : JSON.parse(element("data").value);
-    const body = JSON.stringify({templateId: template.id, templateSha256: template.sha256, data});
-    if (body !== previous) intent = crypto.randomUUID();
-    previous = body;
-    const revision = await json("/v1/signing/revisions", {method: "POST", headers: {"Idempotency-Key": intent}, body});
+  const openPreview = async (revision, roles, fromUpload = false) => {
     await showPdf(revision.pdfUrl);
-    const roles = [...new Set(revision.fields.map((field) => field.role))];
+    element("upload-field-help").hidden = !fromUpload;
     const recipients = element("recipients");
     const previousEmails = new Map([...recipients.querySelectorAll("input")]
       .map((input) => [input.name, input.value]));
@@ -1133,6 +1134,44 @@ function sender() {
     draft = {revision, roles, extraRoles, uploads: new Map()};
     show("preview");
     element("preview-heading").focus();
+  };
+  bind(element("prepare"), "submit", async () => {
+    const data = Array.isArray(template.textFields)
+      ? Object.fromEntries([...element("template-fields").querySelectorAll("textarea")].map((input) => [input.name, input.value.trim()]))
+      : JSON.parse(element("data").value);
+    const body = JSON.stringify({templateId: template.id, templateSha256: template.sha256, data});
+    if (body !== previous) intent = crypto.randomUUID();
+    previous = body;
+    const revision = await json("/v1/signing/revisions", {method: "POST", headers: {"Idempotency-Key": intent}, body});
+    await openPreview(revision, [...new Set(revision.fields.map((field) => field.role))]);
+  });
+  const uploadPdf = async (file, intent) => {
+    if (file.size > 16 * 1024 * 1024) throw new Error(messages.envelope_document_limit);
+    return json("/cloud/v1/documents", {
+      method: "POST", headers: {"Idempotency-Key": intent},
+      body: JSON.stringify({pdf: await base64File(file), fields: []}),
+    });
+  };
+  bind(element("upload-primary"), "submit", async () => {
+    const file = element("primary-pdf").files[0];
+    const count = element("signer-count").valueAsNumber;
+    if (file !== primaryUpload?.file) {
+      primaryUpload = {file, intent: crypto.randomUUID()};
+      element("recipients").replaceChildren();
+      certificatePins.replaceChildren();
+      element("recipients-form").reset();
+      element("attachment-previews").replaceChildren();
+    }
+    primaryUpload.revision ??= await uploadPdf(file, primaryUpload.intent);
+    if (draft && primaryUpload.draft === draft && draft.roles.length === count) {
+      await showPdf(draft.revision.pdfUrl);
+      show("preview");
+      element("preview-heading").focus();
+      return;
+    }
+    const roles = Array.from({length: count}, (_, index) => `signer-${index + 1}`);
+    await openPreview(primaryUpload.revision, roles, true);
+    primaryUpload.draft = draft;
   });
   bind(element("edit"), "click", () => show("compose"));
   bind(element("original"), "click", () => download(draft.revision.pdfUrl, "agreement.pdf"));
@@ -1144,13 +1183,9 @@ function sender() {
     draft.revision = revision;
   }));
   const attach = async (file) => {
-    if (file.size > 16 * 1024 * 1024) throw new Error(messages.envelope_document_limit);
     if (!draft.uploads.has(file)) draft.uploads.set(file, {intent: crypto.randomUUID()});
     const upload = draft.uploads.get(file);
-    upload.document ??= await json("/cloud/v1/documents", {
-      method: "POST", headers: {"Idempotency-Key": upload.intent},
-      body: JSON.stringify({pdf: await base64File(file), fields: []}),
-    });
+    upload.document ??= await uploadPdf(file, upload.intent);
     return upload;
   };
   element("attachments").addEventListener("change", () => {
@@ -1241,6 +1276,8 @@ function sender() {
     draft = undefined;
     previous = undefined;
     element("prepare").reset();
+    element("upload-primary").reset();
+    primaryUpload = undefined;
     element("recipients-form").reset();
     element("attachment-previews").replaceChildren();
     element("recipients").replaceChildren();

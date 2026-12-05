@@ -343,6 +343,31 @@ the current connection. `externalId` may be omitted when creating a member with 
 the audit feed. Removing the connection from the service configuration invalidates its
 outstanding authorization attempts and OIDC sessions after restart.
 
+## Public company registration
+
+Add one public connection to `PRESSJET_SIGNING_OIDC_FILE`. Use the same issuer,
+endpoints, confidential client and token authentication settings as the workspace
+example above. Replace `projectKeyId` with `"publicSignup": true` and register the
+callback for this connection ID. For an ID of `public`, use
+`https://sign.example.test/v1/signing/oidc/public/callback` with your configured
+`PRESSJET_SIGNING_PANEL_ORIGIN`. Use a provider that supports customer sign-in and
+includes `email` and a boolean `email_verified` in its RS256 ID tokens for
+`openid email`. PressJet uses the issuer, client and subject as the account identity
+and requires a verified email for access.
+[OpenID Connect claims](https://openid.net/specs/openid-connect-core-1_0.html#StandardClaims)
+
+The sign-in page links to `/register`. The company enters its name and the administrator's
+name before continuing to the identity provider. After verification, PressJet creates
+a private organization and workspace for the account and opens the dashboard. A repeated
+registration with the same account reopens that workspace. Use `"publicSignup": false`
+to pause new registrations while continuing to accept existing public accounts.
+
+The administrator can upload a PDF from **Send for signature**, choose how many people
+must sign, assign their signature fields, send the agreement and view organization usage.
+Public registration grants access to the initial administrator. Additional team account
+onboarding is available for workspaces set up through the team configuration described
+above. Configure Stripe customers and usage rates separately.
+
 ## Organization administration and subscription billing
 
 Set `organization` on the signing grants for workspaces that belong together. An existing

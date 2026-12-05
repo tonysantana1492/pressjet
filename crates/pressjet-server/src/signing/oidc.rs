@@ -37,7 +37,8 @@ enum TokenAuth {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Settings {
     label: String,
-    project_key_id: String,
+    project_key_id: Option<String>,
+    public_signup: Option<bool>,
     issuer: String,
     authorization_endpoint: String,
     token_endpoint: String,
@@ -49,8 +50,7 @@ struct Settings {
 
 pub(super) struct Provider {
     pub label: String,
-    pub workspace: String,
-    pub key: Digest32,
+    pub scope: Scope,
     pub binding: String,
     pub issuer: String,
     authorization_endpoint: Url,
@@ -60,6 +60,17 @@ pub(super) struct Provider {
     client_id: String,
     client_secret: Zeroizing<String>,
     token_auth: TokenAuth,
+}
+
+pub(super) enum Scope {
+    Workspace { id: String, key: Digest32 },
+    Public { signup: bool },
+}
+
+pub(super) fn signup_provider(providers: &Providers) -> Option<(&str, &Provider)> {
+    providers.iter().find_map(|(id, provider)| {
+        matches!(provider.scope, Scope::Public { signup: true }).then_some((id.as_str(), provider))
+    })
 }
 
 fn bounded_ascii(value: &str, max: usize) -> bool {
@@ -96,16 +107,29 @@ pub(super) fn read(
             return Err(format!("Invalid provider ID in {SETTINGS}"));
         }
         let invalid = |reason| format!("Invalid {SETTINGS} provider {id}: {reason}");
-        let key = keys
-            .find_id(&settings.project_key_id)
-            .filter(|key| key.kind == Kind::Secret)
-            .ok_or_else(|| invalid("projectKeyId must name an enabled secret key"))?;
-        let project = projects
-            .get(&key.id)
-            .filter(|grant| grant.team_admin || grant.organization_admin)
-            .ok_or_else(|| {
-                invalid("projectKeyId must have team administration for its workspace")
-            })?;
+        let scope = match (&settings.project_key_id, settings.public_signup) {
+            (Some(id), None) => {
+                let key = keys
+                    .find_id(id)
+                    .filter(|key| key.kind == Kind::Secret)
+                    .ok_or_else(|| invalid("projectKeyId must name an enabled secret key"))?;
+                let project = projects
+                    .get(id)
+                    .filter(|grant| grant.team_admin || grant.organization_admin)
+                    .ok_or_else(|| {
+                        invalid("projectKeyId must have team administration for its workspace")
+                    })?;
+                Scope::Workspace { id: project.project.clone(), key: key.cache_scope }
+            }
+            (None, Some(signup)) => {
+                if providers.values().any(|provider| matches!(provider.scope, Scope::Public { .. }))
+                {
+                    return Err(invalid("only one public provider can be configured"));
+                }
+                Scope::Public { signup }
+            }
+            _ => return Err(invalid("specify either projectKeyId or publicSignup")),
+        };
         let label = settings.label.trim();
         if label.is_empty() || label.chars().count() > 80 || label.chars().any(char::is_control) {
             return Err(invalid("label must contain 1 to 80 display characters"));
@@ -127,8 +151,11 @@ pub(super) fn read(
         let redirect_uri = format!("{panel_origin}/v1/signing/oidc/{id}/callback");
         let binding = fingerprint(&[
             &id,
-            &project.project,
-            &settings.project_key_id,
+            match &scope {
+                Scope::Workspace { id, .. } => id,
+                Scope::Public { .. } => "",
+            },
+            settings.project_key_id.as_deref().unwrap_or(""),
             &settings.issuer,
             &settings.client_id,
             authorization_endpoint.as_str(),
@@ -140,8 +167,7 @@ pub(super) fn read(
             id,
             Provider {
                 label: label.to_owned(),
-                workspace: project.project.clone(),
-                key: key.cache_scope,
+                scope,
                 binding,
                 issuer: settings.issuer,
                 authorization_endpoint,
@@ -166,9 +192,23 @@ pub(super) fn valid_subject(value: &str) -> bool {
 }
 
 impl Provider {
+    pub fn workspace(&self) -> Option<&str> {
+        match &self.scope {
+            Scope::Workspace { id, .. } => Some(id),
+            Scope::Public { .. } => None,
+        }
+    }
+
     // Sessions from OIDC cannot be mistaken for service-issued sessions by older servers.
     pub fn session_key(&self) -> Digest32 {
-        crate::keys::digest(&format!("oidc:{}:{}", self.binding, URL_SAFE_NO_PAD.encode(self.key)))
+        match &self.scope {
+            Scope::Workspace { key, .. } => crate::keys::digest(&format!(
+                "oidc:{}:{}",
+                self.binding,
+                URL_SAFE_NO_PAD.encode(key)
+            )),
+            Scope::Public { .. } => crate::keys::digest(&format!("oidc-public:{}", self.binding)),
+        }
     }
 
     pub fn external_id(&self, subject: &str) -> String {
@@ -182,7 +222,10 @@ impl Provider {
             ("client_id", self.client_id.as_str()),
             ("redirect_uri", self.redirect_uri.as_str()),
             ("response_type", "code"),
-            ("scope", "openid"),
+            (
+                "scope",
+                if matches!(self.scope, Scope::Public { .. }) { "openid email" } else { "openid" },
+            ),
             ("state", state),
             ("nonce", nonce),
             ("code_challenge", &challenge),
@@ -264,7 +307,7 @@ impl Provider {
         validation.set_required_spec_claims(&["iss", "aud", "exp", "sub"]);
         validation.validate_nbf = true;
         validation.leeway = 30;
-        let Claims { sub, iat, nonce: actual_nonce, aud, azp, at_hash } =
+        let Claims { sub, iat, nonce: actual_nonce, aud, azp, at_hash, email, email_verified } =
             decode::<Claims>(&token.id_token, &key, &validation)
                 .map_err(|_| TOKEN_REJECTED)?
                 .claims;
@@ -279,6 +322,19 @@ impl Provider {
             })
         {
             return Err(TOKEN_REJECTED);
+        }
+        if matches!(self.scope, Scope::Public { .. })
+            && !(email_verified == Some(Value::Bool(true))
+                && email.as_ref().and_then(Value::as_str).is_some_and(|email| {
+                    email.len() <= 320
+                        && email.split_once('@').is_some_and(|(name, host)| {
+                            !name.is_empty()
+                                && !host.is_empty()
+                                && !email.chars().any(char::is_whitespace)
+                        })
+                }))
+        {
+            return Err("oidc_email_unverified");
         }
         Ok(sub)
     }
@@ -316,6 +372,8 @@ struct Claims {
     azp: Option<String>,
     nonce: String,
     at_hash: Option<String>,
+    email: Option<Value>,
+    email_verified: Option<Value>,
 }
 
 #[derive(Deserialize)]

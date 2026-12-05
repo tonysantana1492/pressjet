@@ -338,7 +338,7 @@ pub async fn open(
     let (body, input): (_, Open) = read_body(&app, request).await?;
     let reply = open_envelope(
         &app,
-        actor.workspace,
+        &actor.workspace,
         actor.owner(),
         &format!("{}:{intent}", actor.namespace("send")),
         &digest(&body),

@@ -113,7 +113,7 @@ fn oidc_identity(app: &App, workspace: &str, account: OidcAccount) -> Result<Str
     let provider = app
         .oidc
         .get(&account.provider)
-        .filter(|provider| provider.workspace == workspace)
+        .filter(|provider| provider.workspace() == Some(workspace))
         .ok_or_else(|| Failure::bad("invalid_oidc_provider"))?;
     if !oidc::valid_subject(&account.subject) {
         return Err(Failure::bad("invalid_oidc_subject"));

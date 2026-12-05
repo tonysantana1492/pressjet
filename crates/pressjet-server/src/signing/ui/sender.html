@@ -43,6 +43,7 @@
 </div>
 <div id="sign-in-options" class="panel" hidden>
 {{oidc_links}}
+{{signup_link}}
 <p>Use the sign-in link from your account or project admin. Each link works once and expires in 5 minutes.</p>
 <form id="link-form">
 <label>Sign-in link or code
@@ -71,7 +72,14 @@
 <p role="status" id="notice" class="notice-bar"></p>
 
 <section id="compose" class="panel" hidden>
-<div class="page-title"><h2>Prepare agreement</h2><p>Pick the template and fill in the terms. You'll see the PDF before anything is sent.</p></div>
+<div class="page-title"><h2>Prepare agreement</h2><p id="template-intro">Pick the template and fill in the terms. You'll see the PDF before anything is sent.</p></div>
+<form id="upload-primary" class="card" hidden>
+<div class="form-fields">
+<label>PDF to sign <input id="primary-pdf" type="file" accept="application/pdf,.pdf" required></label>
+<label>Number of signers <input id="signer-count" type="number" min="1" max="32" step="1" value="1" required></label>
+</div>
+<div class="actions"><button class="push">Continue with PDF</button></div>
+</form>
 <form id="prepare" class="card">
 <label id="template-choice">Template <select id="template" required></select></label>
 <div id="template-fields" class="form-fields"></div>
@@ -83,7 +91,7 @@
 
 <section id="preview" class="split" hidden>
 <div class="panel">
-<div class="page-title"><h2 tabindex="-1" id="preview-heading">Who needs <em>to sign?</em></h2><p>Give signers the same stage to let them sign in parallel. Everyone in that stage must sign before the next stage opens.</p></div>
+<div class="page-title"><h2 tabindex="-1" id="preview-heading">Who needs <em>to sign?</em></h2><p>Give signers the same stage to let them sign in parallel. Everyone in that stage must sign before the next stage opens.</p><p id="upload-field-help" hidden>Use Edit document fields to place a signature field for each signer before sending.</p></div>
 <form id="recipients-form" class="panel">
 <div id="recipients" class="recipients"></div>
 <details class="more">

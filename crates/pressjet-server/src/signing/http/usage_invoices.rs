@@ -85,7 +85,7 @@ pub(super) async fn preview(
     Path(month): Path<String>,
     headers: HeaderMap,
 ) -> Result<Json<Value>> {
-    let organization = cloud_billing::admin(&app, &headers).await?;
+    let organization = &cloud_billing::admin(&app, &headers).await?;
     let month = month_param(&month)?;
     let db = app.db.get().await?;
     let mut preview = totals(&db, organization, month).await?;
@@ -139,7 +139,7 @@ pub(super) async fn draft(
     Path(month): Path<String>,
     headers: HeaderMap,
 ) -> Result<Json<Value>> {
-    let organization = cloud_billing::admin(&app, &headers).await?;
+    let organization = &cloud_billing::admin(&app, &headers).await?;
     let month = month_param(&month)?;
     let stripe = app.invoicing.stripe.as_ref().ok_or_else(|| {
         Failure::new(StatusCode::SERVICE_UNAVAILABLE, "stripe_usage_invoicing_disabled")

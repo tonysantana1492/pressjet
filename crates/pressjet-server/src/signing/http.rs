@@ -14,6 +14,7 @@ mod revisions;
 mod sessions;
 mod usage_invoices;
 
+use std::borrow::Cow;
 use std::net::SocketAddr;
 use std::sync::Arc;
 
@@ -117,12 +118,13 @@ fn grant<'a>(app: &'a App, key: &crate::keys::Key) -> Result<&'a Project> {
         .ok_or_else(|| Failure::new(StatusCode::FORBIDDEN, "signing_permission_required"))
 }
 
-async fn project<'a>(app: &'a App, headers: &HeaderMap) -> Result<&'a Project> {
+async fn project<'a>(app: &'a App, headers: &HeaderMap) -> Result<Cow<'a, Project>> {
     editing_actor(app, headers).await.map(|actor| actor.workspace)
 }
 
 struct Actor<'a> {
-    workspace: &'a Project,
+    workspace: Cow<'a, Project>,
+    organization_name: Option<String>,
     key_id: String,
     verification_codes: bool,
     member: Option<Member>,
@@ -134,15 +136,18 @@ impl Actor<'_> {
     }
 
     fn team_admin(&self) -> bool {
-        self.member
-            .as_ref()
-            .map_or(self.workspace.team_admin || self.workspace.organization_admin, |member| {
-                member.role == Role::Admin
-            })
+        self.organization_name.is_none()
+            && self
+                .member
+                .as_ref()
+                .map_or(self.workspace.team_admin || self.workspace.organization_admin, |member| {
+                    member.role == Role::Admin
+                })
     }
 
     fn organization_admin(&self) -> bool {
-        self.member.is_none() && self.workspace.organization_admin
+        self.workspace.organization_admin
+            && (self.member.is_none() || self.organization_name.is_some())
     }
 
     fn owner(&self) -> Option<&str> {
@@ -165,7 +170,8 @@ async fn actor<'a>(app: &'a App, headers: &HeaderMap) -> Result<Actor<'a>> {
     if headers.contains_key(header::AUTHORIZATION) {
         let key = sessions::service_key(app, headers)?;
         Ok(Actor {
-            workspace: grant(app, &key)?,
+            workspace: Cow::Borrowed(grant(app, &key)?),
+            organization_name: None,
             key_id: key.id.clone(),
             verification_codes: key.sign_verification_codes,
             member: None,
@@ -183,7 +189,7 @@ async fn editing_actor<'a>(app: &'a App, headers: &HeaderMap) -> Result<Actor<'a
     Ok(actor)
 }
 
-async fn tracking_project<'a>(app: &'a App, headers: &HeaderMap) -> Result<&'a Project> {
+async fn tracking_project<'a>(app: &'a App, headers: &HeaderMap) -> Result<Cow<'a, Project>> {
     actor(app, headers).await.map(|actor| actor.workspace)
 }
 
@@ -194,7 +200,8 @@ async fn service_project<'a>(app: &'a App, headers: &HeaderMap) -> Result<&'a Pr
 async fn service_sender<'a>(app: &'a App, headers: &HeaderMap) -> Result<(&'a Project, bool)> {
     let actor = actor(app, headers).await?;
     actor.service()?;
-    Ok((actor.workspace, actor.verification_codes))
+    let Cow::Borrowed(workspace) = actor.workspace else { return Err(Failure::internal()) };
+    Ok((workspace, actor.verification_codes))
 }
 
 async fn sender_origin(State(app): State<Arc<App>>, request: Request, next: Next) -> Response {
@@ -537,6 +544,8 @@ pub(super) fn router(app: Arc<App>) -> Router {
         .route_layer(limited.clone())
         .route_layer(middleware::from_fn_with_state(app.clone(), sender_origin));
     let sessions = Router::new()
+        .route("/register", get(registration_page))
+        .route("/cloud/v1/registration", post(oidc::register))
         .route("/workspace", get(workspace))
         .route("/workspace/signing", get(workspace_signing))
         .route("/workspace/workflows", get(workspace_workflows))
@@ -560,6 +569,7 @@ pub(super) fn router(app: Arc<App>) -> Router {
         .route("/sign", get(signing_page))
         .route("/firmar", get(signing_page))
         .route("/signing.js", get(|| async { asset(include_str!("ui/signing.js"), "text/javascript; charset=utf-8") }))
+        .route("/cloud-registration.js", get(|| async { asset(include_str!("ui/cloud-registration.js"), "text/javascript; charset=utf-8") }))
         .route("/cloud-workflows.js", get(|| async { asset(include_str!("ui/cloud-workflows.js"), "text/javascript; charset=utf-8") }))
         .route("/cloud-organization.js", get(|| async { asset(include_str!("ui/cloud-organization.js"), "text/javascript; charset=utf-8") }))
         .route("/signing.css", get(|| async { asset(include_str!("ui/signing.css"), "text/css; charset=utf-8") }))
@@ -581,8 +591,7 @@ pub(super) fn router(app: Arc<App>) -> Router {
 
 async fn workspace(State(app): State<Arc<App>>, headers: HeaderMap) -> Response {
     workspace_page(&app, &headers, "/?next=workspace", |actor| {
-        // The configured project name is inserted into an HTML text node.
-        let name = actor.workspace.project.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;");
+        let name = html_text(actor.organization_name.as_deref().unwrap_or(&actor.workspace.project));
         let organization = if actor.organization_admin() {
             r#"<a class="button secondary" href="/workspace/organization">Organization and billing</a>"#
         } else {
@@ -641,7 +650,9 @@ async fn workspace_team(State(app): State<Arc<App>>, headers: HeaderMap) -> Resp
             let choices: String = app
                 .oidc
                 .iter()
-                .filter(|(_, provider)| provider.workspace == actor.workspace.project)
+                .filter(|(_, provider)| {
+                    provider.workspace() == Some(actor.workspace.project.as_str())
+                })
                 .map(|(id, provider)| {
                     format!("<option value=\"{id}\">{}</option>", html_text(&provider.label))
                 })
@@ -694,7 +705,27 @@ fn sender_page(app: &App) -> Response {
     } else {
         format!("<div class=\"actions\">{links}</div>")
     };
-    Html(include_str!("ui/sender.html").replace("{{oidc_links}}", &options)).into_response()
+    let signup = if super::oidc::signup_provider(&app.oidc).is_some() {
+        r#"<p>New to PressJet Cloud? <a href="/register">Create a company workspace</a></p>"#
+    } else {
+        ""
+    };
+    Html(
+        include_str!("ui/sender.html")
+            .replace("{{signup_link}}", signup)
+            .replace("{{oidc_links}}", &options),
+    )
+    .into_response()
+}
+
+async fn registration_page(State(app): State<Arc<App>>) -> Response {
+    match super::oidc::signup_provider(&app.oidc) {
+        Some((_, provider)) => Html(
+            include_str!("ui/register.html").replace("{{provider}}", &html_text(&provider.label)),
+        )
+        .into_response(),
+        None => Failure::missing().into_response(),
+    }
 }
 
 fn page(html: &'static str) -> Response {

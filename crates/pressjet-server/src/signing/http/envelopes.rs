@@ -146,7 +146,7 @@ pub async fn status(
     headers: HeaderMap,
 ) -> Result<Json<Value>> {
     let actor = actor(&app, &headers).await?;
-    let sender = actor.workspace;
+    let sender = &actor.workspace;
     let connection = app.db.get().await?;
     // One SQL snapshot keeps the envelope, decisions and active invitations coherent.
     let rows = connection
