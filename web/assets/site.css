@@ -2542,6 +2542,34 @@ a.card:hover {
   background: var(--paper);
   color: var(--ink);
 }
+.pg-thumbnails { padding: 8px 16px 0; font-size: 13px; }
+.pg-thumbnails summary { width: fit-content; cursor: pointer; }
+.pg-thumbnail-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding-block: 8px;
+}
+.pg-thumbnail-list button {
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 5px;
+  border: 1px solid var(--line);
+  background: var(--paper);
+  color: var(--ink);
+  cursor: pointer;
+}
+.pg-thumbnail-list button[aria-current="page"] { border-color: var(--ink); font-weight: 700; }
+.pg-thumb {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 58px;
+  background: white;
+}
+.pg-thumb canvas { display: block; max-width: 100%; max-height: 100%; }
 .pg-sheet {
   position: relative;
   width: 100%;

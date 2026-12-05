@@ -6,6 +6,7 @@ import { prepareInvoiceData } from "./invoice-data.js";
 import { renderOnDevice } from "./render.js";
 import { createEditor } from "./editor.js";
 import { openPagePreview } from "./playground-preview.js";
+import { mountThumbnails } from "./playground-thumbnails.js";
 import { showDiagnostics } from "./playground-inspector.js";
 
 const $ = (selector) => document.querySelector(selector);
@@ -32,6 +33,7 @@ let totalPages;
 let selectedPage;
 let revision = 0;
 let uploadId = 0;
+const thumbnails = mountThumbnails($("#page-thumbnails"), $("#thumbnail-list"), (number) => showPage(number));
 
 const exampleList = $("#examples");
 for (const [index, item] of examples.entries()) {
@@ -92,6 +94,7 @@ function clearResult() {
   $("#open-pdf").hidden = true;
   $("#download").removeAttribute("href");
   $("#open-pdf").removeAttribute("href");
+  thumbnails.update(undefined, undefined, undefined);
   if (pdfUrl) URL.revokeObjectURL(pdfUrl);
   pdfUrl = undefined;
 }
@@ -114,6 +117,7 @@ async function showPage(number, box, focus = false) {
   const current = revision;
   if (!pdfUrl || !Number.isInteger(number) || number < 1 || number > (totalPages ?? Infinity)) return;
   selectedPage = number;
+  thumbnails.update(pdfUrl, totalPages, selectedPage);
   $("#page-number").value = number;
   $("#previous-page").disabled = number === 1;
   $("#next-page").disabled = number === totalPages;
@@ -184,6 +188,7 @@ async function render() {
     const size = (pdf.byteLength / 1024).toFixed(1) + " KiB";
     function showPageCount(pages) {
       totalPages = pages;
+      thumbnails.update(pdfUrl, pages, selectedPage);
       $("#page-number").max = pages ?? "";
       $("#page-info").textContent = pages ? `${pages} ${pages === 1 ? "page" : "pages"} · ${size}` : size;
       $("#page-controls").hidden = !pages;
