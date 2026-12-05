@@ -203,34 +203,44 @@ impl Shaped {
         let mut base = 0usize;
         let mut written = 0usize;
         let mut pending = hyphens.iter().peekable();
-        let texts: Vec<Cow<'_, str>> = spans
-            .iter()
-            .map(|span| {
-                let start = written;
-                written += span.text.len();
-                if pending.peek().is_none_or(|&&offset| offset >= written) {
-                    return Cow::Borrowed(span.text.as_str());
-                }
-                let mut hyphenated = String::with_capacity(span.text.len() + 8);
-                let mut copied = 0;
-                while let Some(offset) = pending.next_if(|&&offset| offset < written) {
-                    hyphenated.push_str(&span.text[copied..offset - start]);
-                    hyphenated.push('\u{00ad}');
-                    copied = offset - start;
-                }
-                hyphenated.push_str(&span.text[copied..]);
-                Cow::Owned(hyphenated)
-            })
-            .collect();
+        // The text of each span with its soft hyphens added; none (and no allocation) when
+        // there are no hyphens to add, the common case, and the spans' own text is read.
+        let hyphenated: Vec<Cow<'_, str>> = if hyphens.is_empty() {
+            Vec::new()
+        } else {
+            spans
+                .iter()
+                .map(|span| {
+                    let start = written;
+                    written += span.text.len();
+                    if pending.peek().is_none_or(|&&offset| offset >= written) {
+                        return Cow::Borrowed(span.text.as_str());
+                    }
+                    let mut hyphenated = String::with_capacity(span.text.len() + 8);
+                    let mut copied = 0;
+                    while let Some(offset) = pending.next_if(|&&offset| offset < written) {
+                        hyphenated.push_str(&span.text[copied..offset - start]);
+                        hyphenated.push('\u{00ad}');
+                        copied = offset - start;
+                    }
+                    hyphenated.push_str(&span.text[copied..]);
+                    Cow::Owned(hyphenated)
+                })
+                .collect()
+        };
+        let source_of = |index: usize| {
+            hyphenated.get(index).map_or(spans[index].text.as_str(), |text| text.as_ref())
+        };
 
-        for source in &texts {
-            text.push_str(source);
+        for index in 0..spans.len() {
+            text.push_str(source_of(index));
         }
         let bidi =
             (!text.is_ascii() && text.chars().any(needs_bidi)).then(|| BidiInfo::new(&text, None));
         let default = Level::ltr();
 
-        for (index, (span, source)) in spans.iter().zip(&texts).enumerate() {
+        for (index, span) in spans.iter().enumerate() {
+            let source = source_of(index);
             let mut segment_start = 0;
             let mut current = None;
             let flush = |range: Range<usize>,
