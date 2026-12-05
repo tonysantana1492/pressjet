@@ -48,7 +48,7 @@ on the backend.
    the contract data. Reuse the same `Idempotency-Key` and request bytes on a retry.
 2. Fetch the returned `pdfUrl` through your backend for the sender to review. Show the returned
    `fields` on the preview if your UI displays field positions.
-3. Create the envelope with the returned `revisionId` and `pdfSha256`, plus one recipient for each distinct role in `fields`, in the returned order.
+3. Create the envelope with the returned `revisionId` and `pdfSha256`, plus one recipient for each distinct role in `fields`, in the returned order. Set [signing stages](signing-api.md#signing-stages) to group or reorder recipients.
    The envelope status gives you the current turn, email status and final digests. For manual
    delivery, use `invitation.url` for a custom page and the API-relative `invitation.path` for
    the built-in page.

@@ -6,7 +6,7 @@ use hayro::hayro_interpret::TransformExt;
 use hayro::hayro_syntax::Pdf;
 use lopdf::{Document, Object, ObjectId};
 
-use super::{MAX_STAMP_PDF_BYTES, StampError};
+use super::StampError;
 use crate::limits::Limits;
 
 const MIN_PAGE_SIDE: f64 = 1.0;
@@ -28,8 +28,12 @@ pub(super) struct Source {
     pub pages: Vec<Page>,
 }
 
-pub(super) fn load(pdf: &[u8], limits: &Limits) -> Result<Source, StampError> {
-    if pdf.len() > MAX_STAMP_PDF_BYTES {
+pub(super) fn load(
+    pdf: &[u8],
+    limits: &Limits,
+    max_pdf_bytes: usize,
+) -> Result<Source, StampError> {
+    if pdf.len() > max_pdf_bytes {
         return Err(StampError::LimitExceeded);
     }
     let document = crate::merge::load(pdf).map_err(|_| StampError::InvalidPdf)?;
@@ -111,6 +115,14 @@ fn has_form(document: &Document) -> Result<bool, StampError> {
 
 /// The width and height of every page in points, as `rasterize` shows it. The same refusals as
 /// `load` apply.
-pub(crate) fn page_sizes(pdf: &[u8], limits: &Limits) -> Result<Vec<(f32, f32)>, StampError> {
-    Ok(load(pdf, limits)?.pages.iter().map(|page| (page.width, page.height)).collect())
+pub(crate) fn page_sizes(
+    pdf: &[u8],
+    limits: &Limits,
+    max_pdf_bytes: usize,
+) -> Result<Vec<(f32, f32)>, StampError> {
+    Ok(load(pdf, limits, max_pdf_bytes)?
+        .pages
+        .iter()
+        .map(|page| (page.width, page.height))
+        .collect())
 }

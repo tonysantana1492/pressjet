@@ -188,14 +188,14 @@ fn signing_boxes(pages: &[LaidPage]) -> Result<Vec<SigningField>, String> {
 /// The rules every set of signing boxes meets, whether a template placed them or an integrator
 /// sent them with its own PDF. `pages` holds the width and height of each page, and a field's
 /// `page` is one-based. Each field comes with the number of its signer.
-pub(crate) fn validate_signing_fields(
-    mut fields: Vec<(usize, SigningField)>,
+pub(crate) fn validate_signing_geometry(
+    fields: &mut [(usize, SigningField)],
     pages: &[(f32, f32)],
-) -> Result<Vec<SigningField>, String> {
+) -> Result<(), String> {
     if fields.len() > MAX_SIGNING_MARKS {
         return Err("Too many signing boxes".into());
     }
-    for (_, field) in &mut fields {
+    for (_, field) in fields.iter_mut() {
         // Stores read `-0` back as `0`; keep the sealed value the one they return.
         for value in [&mut field.x, &mut field.y, &mut field.width, &mut field.height] {
             *value = positive_zero(*value);
@@ -216,9 +216,6 @@ pub(crate) fn validate_signing_fields(
             return Err(format!("Incompatible signing box {}", field.anchor_id));
         }
     }
-    if fields.is_empty() {
-        return Err("The template has no signing boxes".into());
-    }
     let mut seen = HashSet::new();
     for (index, (_, field)) in fields.iter().enumerate() {
         if !seen.insert(&field.anchor_id) {
@@ -237,6 +234,17 @@ pub(crate) fn validate_signing_fields(
                 ));
             }
         }
+    }
+    Ok(())
+}
+
+pub(crate) fn validate_signing_fields(
+    mut fields: Vec<(usize, SigningField)>,
+    pages: &[(f32, f32)],
+) -> Result<Vec<SigningField>, String> {
+    validate_signing_geometry(&mut fields, pages)?;
+    if fields.is_empty() {
+        return Err("The template has no signing boxes".into());
     }
     fields.sort_by_key(|(slot, _)| *slot);
     if fields[0].1.role == "cliente" && fields.last().is_some_and(|(slot, _)| *slot == 1) {

@@ -1,0 +1,81 @@
+#!/usr/bin/env bash
+# Schedule with a systemd timer or a scheduler that displays nonzero exits.
+set -euo pipefail
+umask 077
+
+fail() { printf '%s\n' "$*" >&2; exit 1; }
+db_tool="$(dirname -- "$0")/pressjet-cloud-db"
+
+validate() {
+    (
+        cd -- "$1"
+        test -f snapshot.dump.age && test -f SHA256SUMS
+        [[ $(sha256sum -- snapshot.dump.age) == "$(cat -- SHA256SUMS)" ]]
+    )
+}
+
+case "${1:-}" in
+    daily)
+        [[ $# == 1 ]] || fail 'Usage: pressjet-cloud-backup daily'
+        source_dir=${PRESSJET_CLOUD_BACKUP_PRIMARY:?Set the primary backup directory}
+        secondary_dir=${PRESSJET_CLOUD_BACKUP_SECONDARY:?Set the mounted secondary backup directory}
+        recipient=${PRESSJET_CLOUD_BACKUP_RECIPIENT:?Set the age public recipient}
+        [[ -d "$source_dir" && -d "$secondary_dir" ]] || fail 'Both backup directories must be available.'
+        source_dir=$(realpath -- "$source_dir")
+        secondary_dir=$(realpath -- "$secondary_dir")
+        [[ $(stat -c %d -- "$source_dir") != "$(stat -c %d -- "$secondary_dir")" ]] ||
+            fail 'The backup destinations must be on separate filesystems.'
+        day=$(date -u +%F)
+        primary="$source_dir/$day"
+        secondary="$secondary_dir/$day"
+        exec 9>"$source_dir/.daily.lock"
+        flock -x 9
+        exec 8>"$secondary_dir/.daily.lock"
+        flock -x 8
+        primary_stage=''
+        secondary_stage=''
+        cleanup() {
+            [[ -z "$primary_stage" ]] || rm -rf -- "$primary_stage"
+            [[ -z "$secondary_stage" ]] || rm -rf -- "$secondary_stage"
+        }
+        trap cleanup EXIT
+        trap 'exit 1' HUP INT TERM
+        if [[ ! -e "$primary" ]]; then
+            primary_stage=$(mktemp -d -- "$source_dir/.building.XXXXXXXX")
+            # PostgreSQL custom dumps are encrypted before any bytes reach backup storage.
+            pg_dump --format=custom --no-owner --no-privileges --dbname="${PRESSJET_SIGNING_DATABASE_URL:?Set the Cloud database connection string}" |
+                age --encrypt --recipient "$recipient" --output "$primary_stage/snapshot.dump.age"
+            (cd -- "$primary_stage"; sha256sum -- snapshot.dump.age > SHA256SUMS)
+            sync -f -- "$primary_stage"
+            mv -T -- "$primary_stage" "$primary"
+            primary_stage=''
+            sync -f -- "$source_dir"
+        fi
+        validate "$primary" || fail 'Primary backup integrity check failed.'
+        if [[ ! -e "$secondary" ]]; then
+            secondary_stage=$(mktemp -d -- "$secondary_dir/.replicating.XXXXXXXX")
+            cp -- "$primary/snapshot.dump.age" "$primary/SHA256SUMS" "$secondary_stage/"
+            validate "$secondary_stage" || fail 'Secondary copy integrity check failed.'
+            sync -f -- "$secondary_stage"
+            mv -T -- "$secondary_stage" "$secondary"
+            secondary_stage=''
+            sync -f -- "$secondary_dir"
+        fi
+        validate "$secondary" && cmp -s -- "$primary/SHA256SUMS" "$secondary/SHA256SUMS" ||
+            fail 'Secondary backup integrity check failed.'
+        printf 'Cloud backup available in both destinations for %s UTC.\n' "$day"
+        ;;
+    restore)
+        [[ $# == 2 ]] || fail 'Usage: pressjet-cloud-backup restore <dated-backup-directory>'
+        key=${PRESSJET_CLOUD_BACKUP_IDENTITY_FILE:?Set the path to the recovery identity}
+        validate "$2" || fail 'Backup integrity check failed.'
+        # Use a private temporary directory on the restore machine. The existing restore
+        # command verifies the PostgreSQL archive and uses a single transaction.
+        work=$(mktemp -d)
+        trap 'rm -rf -- "$work"' EXIT
+        trap 'exit 1' HUP INT TERM
+        age --decrypt --identity "$key" --output "$work/snapshot.dump" -- "$2/snapshot.dump.age"
+        "$db_tool" restore "$work/snapshot.dump"
+        ;;
+    *) fail 'Usage: pressjet-cloud-backup daily | restore <dated-backup-directory>' ;;
+esac

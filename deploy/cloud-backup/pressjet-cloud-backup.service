@@ -1,0 +1,14 @@
+[Unit]
+Description=Encrypted PressJet Cloud database backup
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=pressjet-backup
+Group=pressjet-backup
+EnvironmentFile=/etc/pressjet/cloud-backup.env
+ExecStart=/bin/bash /opt/pressjet/scripts/pressjet-cloud-backup daily
+UMask=0077
+PrivateTmp=true
+NoNewPrivileges=true

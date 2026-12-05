@@ -13,9 +13,9 @@ use pressjet_pades::provider::SigningProvider;
 use pressjet_pades::testkit::{DAY, KeySpec, Profile, TestPki, sample_pdf};
 use pressjet_pades::validate::{RevocationMode, SignatureReport};
 use pressjet_pades::{
-    AlgorithmPolicy, Appearance, DocMdpPermission, Error, FieldLock, Indication, Level, Services,
-    SignatureOptions, SoftwareKey, TrustStore, ValidationPolicy, VisibleSignature, extend,
-    prepare_signature, sign, validate,
+    AlgorithmPolicy, Appearance, DocMdpPermission, Error, ExternalSignature, FieldLock, Indication,
+    Level, Services, SignatureOptions, SoftwareKey, TrustStore, ValidationPolicy, VisibleSignature,
+    extend, prepare_signature, sign, validate,
 };
 
 fn pki() -> &'static TestPki {
@@ -411,6 +411,53 @@ fn an_external_signer_signs_the_prepared_digest() {
 }
 
 #[test]
+fn individual_signers_resume_requests_and_preserve_previous_signatures() {
+    let pki = pki();
+    let algorithms = AlgorithmPolicy::default();
+    let first = rsa_signer();
+    let second = pki.signer(KeySpec::P256);
+    let original = sample_pdf(1);
+    let mut pdf = original.clone();
+    for (name, signer) in [("First", first), ("Second", &second)] {
+        let prepare = ExternalSignature::prepare(
+            &pdf,
+            &options(name),
+            signer.certificate().clone(),
+            signer.chain().to_vec(),
+            signer.algorithm(),
+            &algorithms,
+        )
+        .unwrap();
+        let stored = serde_json::to_vec(&prepare.checkpoint()).unwrap();
+        let prepared = prepare.prepared_pdf().to_vec();
+        let digest = prepare.digest().to_vec();
+        let checkpoint = serde_json::from_slice(&stored).unwrap();
+        let resume = |bytes| {
+            ExternalSignature::resume(
+                bytes,
+                &checkpoint,
+                signer.certificate().clone(),
+                signer.chain().to_vec(),
+                signer.algorithm(),
+                &algorithms,
+            )
+        };
+        let mut altered = prepared.clone();
+        altered[0] ^= 1;
+        assert!(resume(altered).is_err());
+        assert!(resume(prepared.clone()).unwrap().embed(b"invalid", &algorithms).is_err());
+        let verified = resume(prepared).unwrap();
+        assert_eq!(verified.digest(), digest);
+        let signed = verified.embed(&signer.sign_digest(&digest).unwrap(), &algorithms).unwrap();
+        assert!(signed.starts_with(&pdf));
+        pdf = signed;
+    }
+    let report = validate(&pdf, &policy(pki), Some(pki)).unwrap();
+    assert!(report.valid, "{report:#?}");
+    assert_eq!(report.signatures.len(), 2);
+}
+
+#[test]
 fn revoked_expired_untrusted_and_malformed_certificates_do_not_pass() {
     let pki = pki();
     let algorithms = AlgorithmPolicy::default();
@@ -605,4 +652,46 @@ fn shadow_attacks_that_redefine_signed_content_fail() {
         Indication::Failed,
         "annotations exceed what an approval allows by default"
     );
+}
+
+#[test]
+fn archives_all_signers_without_changing_their_committed_revisions() {
+    use pressjet_pades::pdf::inspect::EntryKind;
+    use pressjet_pades::sign::archive_signed;
+
+    let pki = pki();
+    let algorithms = AlgorithmPolicy::default();
+    let first = sign(
+        &sample_pdf(1),
+        &options("First signer"),
+        Level::BB,
+        rsa_signer(),
+        Services::default(),
+        &algorithms,
+    )
+    .unwrap();
+    let second = sign(
+        &first,
+        &options("Second signer"),
+        Level::BB,
+        &pki.signer(KeySpec::P256),
+        Services::default(),
+        &algorithms,
+    )
+    .unwrap();
+    for level in [Level::BT, Level::BLT, Level::BLTA] {
+        let archived = archive_signed(&second, level, services(pki), &algorithms).unwrap();
+        assert!(archived.starts_with(&second));
+        let entries = signatures(&archived).unwrap();
+        assert_eq!(entries[0].revision_end, first.len());
+        assert_eq!(entries[1].revision_end, second.len());
+        let online = (level == Level::BT)
+            .then_some(pki as &dyn pressjet_pades::revocation::RevocationSource);
+        let report = validate(&archived, &policy(pki), online).unwrap();
+        assert!(report.valid, "{level:?}: {report:#?}");
+        let signers: Vec<_> =
+            report.signatures.iter().filter(|entry| entry.kind == EntryKind::Signature).collect();
+        assert_eq!(signers.len(), 2);
+        assert!(signers.iter().all(|signer| signer.level == Some(level)), "{level:?}: {report:#?}");
+    }
 }

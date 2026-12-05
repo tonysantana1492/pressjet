@@ -50,6 +50,8 @@ nav:
   - Signing:
       - Electronic signing workflows: signing-workflows.md
       - Native signing: signing.md
+      - PressJet Cloud: cloud.md
+      - Cloud deployment validation: cloud-validation.md
       - Signing with your own database: signing-library.md
       - Sender and signer pages: signing-pages.md
       - Signing API: signing-api.md

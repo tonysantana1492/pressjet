@@ -11,8 +11,8 @@ Sender routes accept a configured project key or a browser panel session. Recipi
 | `GET /v1/signing/templates` | List template IDs, SHA-256 digests and `textFields` for simple text bindings. A null field list indicates structured data. |
 | `POST /v1/signing/revisions` | Prepare from `templateId`, `templateSha256` and `data`. Send an `Idempotency-Key`. The response includes `revisionId`, `pdfSha256`, dimensions and field positions. |
 | `GET /v1/signing/revisions/{revisionId}/pdf` | Download the exact review bytes. |
-| `POST /v1/signing/envelopes` | Open an envelope with `revisionId`, `pdfSha256` and one email in `recipients` for each template signer, in order. |
-| `GET /v1/signing/envelopes/{envelopeId}` | Read agreement and mail status, the manual invitation when configured, and final digests. |
+| `POST /v1/signing/envelopes` | Open an envelope with `revisionId`, `pdfSha256` and one email in `recipients` for each template role in field order. Use `signingStages` to group or reorder signers. |
+| `GET /v1/signing/envelopes/{envelopeId}` | Read agreement and mail status, active manual invitations when configured, and final digests. |
 | `POST /v1/signing/envelopes/{envelopeId}/revoke` | Revoke an open request. |
 | `GET /v1/signing/envelopes/{envelopeId}/{pdf,evidence}` | Download either published artifact as the sender. |
 | `GET /v1/signing/invitation` | Retrieve the review metadata, consent and prior acceptance, if applicable. |
@@ -20,6 +20,14 @@ Sender routes accept a configured project key or a browser panel session. Recipi
 | `GET /v1/signing/invitation/{original,pdf,evidence}` | Download the original review, final PDF or CMS evidence as the recipient. |
 
 The pilot stores PDFs and evidence in PostgreSQL. The final acceptance and closing job are committed together. Workers may retry the seal after a failed attempt. Only the worker with the current lease can publish, and publication commits the PDF, evidence and status together.
+
+## Signing stages
+
+The optional `signingStages` array has one integer per recipient, in the same order as `recipients`. Stages start at 1 and cannot have gaps. For example, `[1, 2, 2]` lets the last two recipients sign in parallel after the first signs. Use `[1, 1, 1]` to invite all three together. Omit the array to give each recipient their own stage in field order. A different recipient or stage assignment for an already sent revision returns `409 revision_already_sent`.
+
+Everyone in a stage must accept before the next stage opens. Any active signer can decline and close the request. For a route that differs from the sequential default, each participant in the sender response has `signingStage` and `active`. Manual delivery returns all active links in `invitations`, with the first also available in `invitation`. Automatic delivery queues the whole stage and returns no links to the sender.
+
+For a decision, echo the invitation view's `priorAcceptance.receiptId` as `priorAcceptanceId`, or send null in the first stage. Every signer in a later stage receives the same reference, taken from the last role of the preceding stage in document order. The signed `pressjet-signing-evidence-v3` records all receipts in document order and their `signingStages`. The offline verifier also accepts the sequential pilot's v1 evidence and the integrator's v2 evidence.
 
 ## Browser panel sessions
 

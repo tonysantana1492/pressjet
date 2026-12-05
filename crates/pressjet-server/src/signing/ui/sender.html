@@ -42,6 +42,8 @@
 <button type="button" class="ghost" id="different-link">Use a different link</button>
 </div>
 <div id="sign-in-options" class="panel" hidden>
+{{oidc_links}}
+{{signup_link}}
 <p>Use the sign-in link from your account or project admin. Each link works once and expires in 5 minutes.</p>
 <form id="link-form">
 <label>Sign-in link or code
@@ -70,7 +72,14 @@
 <p role="status" id="notice" class="notice-bar"></p>
 
 <section id="compose" class="panel" hidden>
-<div class="page-title"><h2>Prepare agreement</h2><p>Pick the template and fill in the terms. You'll see the PDF before anything is sent.</p></div>
+<div class="page-title"><h2>Prepare agreement</h2><p id="template-intro">Pick the template and fill in the terms. You'll see the PDF before anything is sent.</p></div>
+<form id="upload-primary" class="card" hidden>
+<div class="form-fields">
+<label>PDF to sign <input id="primary-pdf" type="file" accept="application/pdf,.pdf" required></label>
+<label>Number of signers <input id="signer-count" type="number" min="1" max="128" step="1" value="1" required></label>
+</div>
+<div class="actions"><button class="push">Continue with PDF</button></div>
+</form>
 <form id="prepare" class="card">
 <label id="template-choice">Template <select id="template" required></select></label>
 <div id="template-fields" class="form-fields"></div>
@@ -82,12 +91,64 @@
 
 <section id="preview" class="split" hidden>
 <div class="panel">
-<div class="page-title"><h2 tabindex="-1" id="preview-heading">Who needs <em>to sign?</em></h2><p>Each signer gets their own link, one after another, in this order.</p></div>
+<div class="page-title"><h2 tabindex="-1" id="preview-heading">Who needs <em>to sign?</em></h2><p>Give signers the same stage to let them sign in parallel. Everyone in that stage must sign before the next stage opens.</p><p id="upload-field-help" hidden>Use Edit document fields to place a signature field for each signer before sending.</p></div>
+<details class="card" id="save-template-panel" hidden>
+<summary>Save this PDF as a template</summary>
+<div class="form-fields">
+<label>Template identifier <input id="save-template-id" maxlength="64" pattern="[A-Za-z0-9_:\-]+"></label>
+<button id="save-template" type="button" class="secondary">Publish PDF template</button>
+<p><a href="/workspace/templates">Open templates and forms</a></p>
+</div>
+</details>
 <form id="recipients-form" class="panel">
 <div id="recipients" class="recipients"></div>
+<section id="regulated-options" class="card form-fields" hidden>
+<label class="check"><input type="checkbox" id="regulated-records"> Require confirmed workspace accounts and preserve the signed record</label>
+<div id="regulated-purposes" hidden></div>
+</section>
+<details id="named-recipients">
+<summary>Names for signers who share an email address</summary>
+<p>Give each signer a different name and stage, and require email verification. This still verifies access to the shared inbox.</p>
+<div id="recipient-names" class="form-fields"></div>
+<details>
+<summary>Codes to share privately with signers</summary>
+<p>Give each signer a different code in person or through a separate channel. Save the codes before sending.</p>
+<div id="recipient-access-codes" class="form-fields"></div>
+</details>
+</details>
+<details class="more">
+<summary>Individual certificates</summary>
+<label class="check"><input type="checkbox" id="personal-certificates"> Require each signer to use their certificate</label>
+<div id="certificate-pins" hidden></div>
+<datalist id="approved-certificate-pins"></datalist>
+<label id="certificate-policy-row" hidden>Approved signing provider
+<select id="certificate-policy"><option value="">Use the assigned certificate</option></select>
+</label>
+</details>
+<details class="more" id="cloud-options">
+<summary>Add recipients or attachments</summary>
+<label>Approver email <input type="email" id="approver-email" maxlength="254" placeholder="reviewer@company.com"></label>
+<p>The approver reviews the documents before the first signing stage.</p>
+<label>Witness email <input type="email" id="witness-email" maxlength="254" placeholder="witness@company.com"></label>
+<p>Assign a signature field to the witness. Their stage opens after the signers finish.</p>
+<label>Reader email <input type="email" id="reader-email" maxlength="254" placeholder="reader@company.com"></label>
+<p>The reader can view the documents from the first stage.</p>
+<label>Final copy email <input type="email" id="cc-email" maxlength="254" placeholder="records@company.com"></label>
+<p>This recipient gets the final PDFs when the agreement is complete.</p>
+<label><input type="checkbox" id="email-verification"> Require a verification code by email</label>
+<label id="eid-setting" hidden><input type="checkbox" id="eid-verification"> Verify signers' legal names with eID Easy</label>
+<label><input type="checkbox" id="allow-delegation" disabled> Let decision makers delegate after email verification</label>
+<label>Automatic reminder delay in minutes <input type="number" id="reminder-after" min="1" max="10080" step="1" inputmode="numeric"></label>
+<label>Repeat every (minutes) <input type="number" id="reminder-every" min="60" max="10080" step="1" inputmode="numeric"></label>
+<p>Set a first reminder delay to enable reminders. Leave the repeat interval empty for a single reminder.</p>
+<label>Signing deadline in days <input type="number" id="deadline-days" min="1" max="90" step="1" placeholder="7"></label>
+<label>PDF attachments <input type="file" id="attachments" accept="application/pdf,.pdf" multiple></label>
+<div class="actions" id="attachment-previews"></div>
+</details>
 <div class="actions">
 <button class="secondary" type="button" id="edit">Back</button>
 <button class="secondary" type="button" id="original">Download preview</button>
+<button class="secondary" type="button" id="edit-fields">Edit document fields</button>
 <button type="submit" class="primary push" id="send">Send for signature</button>
 </div>
 </form>
@@ -96,30 +157,109 @@
 </section>
 
 <section id="tracking" class="panel" hidden>
-<div class="sent" id="sent-banner"><svg class="pj-icon green" width="40" height="40" viewBox="0 0 48 48" aria-hidden="true"><circle class="b" cx="28" cy="28" r="17"/><circle class="f" cx="21" cy="21" r="17"/><path class="ws" d="M13 21.5l5.5 5.5 10-10.5" stroke-width="4.5"/></svg><div><b>Sent.</b><span>We email each signer when it's their turn.</span></div></div>
+<div class="sent" id="sent-banner"><svg class="pj-icon green" width="40" height="40" viewBox="0 0 48 48" aria-hidden="true"><circle class="b" cx="28" cy="28" r="17"/><circle class="f" cx="21" cy="21" r="17"/><path class="ws" d="M13 21.5l5.5 5.5 10-10.5" stroke-width="4.5"/></svg><div><b id="sent-title"></b><span id="sent-detail"></span></div></div>
 <div class="page-title"><h2 tabindex="-1" id="tracking-heading">Track signatures</h2>
 <div class="progress" id="progress" hidden><span class="bar"><i id="progress-bar"></i></span><span id="progress-text"></span></div>
 <p id="state" role="status"></p></div>
 <ul id="mail-status" class="people"></ul>
-<a id="invitation" class="button secondary" target="_blank" rel="noopener" hidden></a>
+<div id="invitation" class="actions" hidden></div>
 <div id="downloads" class="actions" hidden>
 <button type="button" class="primary" data-download="pdf">Download signed agreement</button>
+<div class="actions" id="document-downloads"></div>
 <button class="secondary" type="button" data-download="evidence">Download signing evidence</button>
 </div>
+<details id="webhook-history" class="more" hidden>
+<summary>Webhook deliveries</summary>
+<p id="webhook-feedback" class="notice-bar" role="status"></p>
+<ul id="webhook-deliveries" class="people"></ul>
+<div class="actions">
+<button class="secondary" type="button" id="webhook-refresh">Refresh deliveries</button>
+<button class="secondary" type="button" id="webhook-more" hidden>Load more deliveries</button>
+</div>
+</details>
 <div class="actions">
 <button type="button" id="new">New agreement</button>
 <button class="secondary" type="button" id="refresh" hidden>Try again</button>
 <button class="ghost push" type="button" id="revoke" hidden>Cancel request</button>
 </div>
+<p id="agreement-deadline" hidden></p>
+<details id="deadline-action" hidden>
+<summary>Change signing deadline</summary>
+<form id="deadline-form">
+<label>Deadline (local time) <input id="deadline-input" type="datetime-local" required></label>
+<button class="secondary" type="submit">Save deadline</button>
+<p id="deadline-feedback" role="status"></p>
+</form>
+</details>
 </section>
 
 <details id="resume-tools" class="more" hidden>
 <summary>Find another agreement</summary>
+<form id="agreement-search" class="actions">
+<label>Envelope ID or recipient email <input id="agreement-query" type="search" maxlength="254" autocomplete="off"></label>
+<label>Status <select id="agreement-status">
+<option value="">All statuses</option>
+<option value="open">Waiting for signatures</option>
+<option value="finalizing">Finalizing</option>
+<option value="available">Completed</option>
+<option value="declined">Declined</option>
+<option value="revoked">Canceled</option>
+<option value="expired">Expired</option>
+</select></label>
+<button class="secondary">Search</button>
+</form>
+<p class="notice-bar" id="agreement-search-feedback" role="status"></p>
+<ul id="agreement-results" class="people"></ul>
+<button type="button" class="secondary" id="agreement-more" hidden>Load more agreements</button>
+<details class="more">
+<summary>Open by envelope ID</summary>
 <form id="resume" class="find">
 <label class="find">Envelope ID <input id="envelope" required></label>
 <button class="secondary">Find</button>
 </form>
 </details>
+</details>
+<dialog class="sheet field-editor" id="field-editor" aria-labelledby="field-editor-title">
+<div class="sheet-head"><h2 id="field-editor-title">Document fields</h2><button type="button" id="close-field-editor" class="secondary">Close</button></div>
+<div class="actions">
+<label>Page <select id="field-page"></select></label>
+<label>Signer <select id="field-signer"></select></label>
+<label>Type <select id="field-type">
+<option value="signature">Signature</option>
+<option value="initials">Initials</option>
+<option value="signerName">Signer's name</option>
+<option value="signedDate">Date signed</option>
+<option value="date">Date</option>
+<option value="text">Text</option>
+<option value="number">Number</option>
+<option value="email">Email</option>
+<option value="checkbox">Checkbox</option>
+<option value="dropdown">Dropdown</option>
+<option value="radio">Radio buttons</option>
+</select></label>
+</div>
+<div class="actions" id="field-settings" hidden>
+<label>Label <input id="field-label" maxlength="80"></label>
+<label class="check" id="field-required-option"><input id="field-required" type="checkbox" checked> Required</label>
+<label id="field-options-label" hidden>Choices, one per line <textarea id="field-options" rows="3"></textarea></label>
+</div>
+<p>Click the page to add a field. Drag existing fields to move them.</p>
+<canvas id="field-preview" aria-label="Field positions on the PDF"></canvas>
+<div class="actions">
+<label>Left (pt) <input id="field-left" type="number" min="0" step="1" value="30"></label>
+<label>Top (pt) <input id="field-top" type="number" min="0" step="1" value="30"></label>
+<label>Width (pt) <input id="field-width" type="number" min="44" step="1" value="185"></label>
+<button type="button" id="field-add" class="secondary">Add field</button>
+<button type="button" id="field-cancel-edit" class="secondary" hidden>Cancel edit</button>
+</div>
+<ol id="field-list"></ol>
+<p class="notice-bar" role="status" id="field-feedback"></p>
+<div class="actions">
+<button type="button" id="field-undo" class="secondary">Undo</button>
+<button type="button" id="field-redo" class="secondary">Redo</button>
+<button type="button" id="save-fields" class="primary push">Save fields</button>
+</div>
+</dialog>
 </div>
 </main>
 </body>
