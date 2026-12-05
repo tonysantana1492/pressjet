@@ -165,6 +165,34 @@ def check_erasure(binary, url, owner, outsider, env, scratch, sql, envelope, sha
                                               call(url, "", "GET", SECURITY + "/events", headers=owner)["events"]}
 
 
+def check_private_batch(url, owner, document):
+    template = "/cloud/v1/envelope-templates/private-batch/versions"
+    call(url, "", "POST", template, {"primaryDocument": document, "roles": [
+        {"role": role, "kind": "signer", "stage": 1, "auth": "external_code"}
+        for role in ("primary", "secondary")
+    ]}, 201, owner)
+    codes = [hashlib.sha256(secrets.token_urlsafe(24).encode()).hexdigest() for _ in range(2)]
+    columns = ",".join(f"{column}.{role}" for role in ("primary", "secondary")
+                       for column in ("recipient", "recipientName", "recipientCodeSha256"))
+    shared = "batch-shared@example.test"
+    assignment = ",".join((shared, "Ada Batch", codes[0], shared, "Lin Batch", codes[1]))
+    payload = {"envelopeTemplate": {"id": "private-batch", "version": 1}, "csv": columns + "\n" + assignment}
+    route = "/cloud/v1/batches"
+    preview = call(url, "", "POST", route + ":preview", payload, headers=owner)
+    assert preview["rows"][0]["valid"] and preview["rows"][0]["recipients"] == 2, preview
+    duplicated = payload | {"csv": payload["csv"].replace(codes[1], codes[0])}
+    assert not call(url, "", "POST", route + ":preview", duplicated, headers=owner)["rows"][0]["valid"]
+    started = call(url, "", "POST", route, payload, 202, owner | {"Idempotency-Key":"private-batch"})
+    for _ in range(120):
+        row, = call(url, "", "GET", route + "/" + started["batchId"], headers=owner)["rows"]
+        assert row["status"] != "failed", row
+        if row["status"] == "available":
+            assert row["result"]["envelopeId"]
+            return
+        time.sleep(.1)
+    raise AssertionError("Private-code batch did not dispatch.")
+
+
 def run(binary, database, container, scratch):
     sql = EMAIL["PILOT"]["make_sql"](database, container)
     env, *_ = TEAM["fixture"](scratch, database)
@@ -219,6 +247,7 @@ def run(binary, database, container, scratch):
             decide(url, iframe.fragment, codes[0], codes[1], names[0])
             decide(url, tokens[names[1]], codes[1], codes[0], names[1])
             check_erasure(binary, url, returning, outsider, env, scratch, sql, identifier, shared)
+            check_private_batch(url, returning, document)
 
 
 if __name__ == "__main__":

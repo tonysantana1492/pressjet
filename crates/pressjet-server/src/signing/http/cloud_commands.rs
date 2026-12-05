@@ -549,10 +549,7 @@ async fn normalize_row(
     let request =
         serde_json::from_value(row).map_err(|_| Failure::bad("invalid_generation_request"))?;
     let (generate, job) = normalize(app, sender, tx, request).await?;
-    let emails: Vec<_> =
-        generate.recipients.iter().map(|recipient| recipient.email.clone()).collect();
-    pressjet_engine::envelope::check_recipients(&emails, generate.recipients.len())
-        .map_err(super::shared)?;
+    super::cloud::check_cloud_recipients(&generate.recipients, app.mail_mode.enabled())?;
     if generate.additional_documents.len() > 15 {
         return Err(Failure::invalid("invalid_envelope_documents", Value::Null));
     }
