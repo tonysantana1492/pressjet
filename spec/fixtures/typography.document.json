@@ -1,0 +1,186 @@
+{
+  "type": "document",
+  "properties": {
+    "title": "Typography fixture",
+    "lang": "en-US",
+    "hyphenationExceptions": [
+      "Press-jet"
+    ]
+  },
+  "children": [
+    {
+      "type": "page",
+      "properties": {
+        "size": "LETTER",
+        "style": {
+          "padding": 54,
+          "fontFamily": "Archivo",
+          "fontSize": 10.5,
+          "lineHeight": 1.4,
+          "color": "#111827"
+        }
+      },
+      "children": [
+        {
+          "type": "text",
+          "properties": {
+            "style": {
+              "width": 262,
+              "textAlign": "justify",
+              "textWrap": "pretty",
+              "hyphens": "auto",
+              "marginBottom": 14
+            },
+            "role": "paragraph"
+          },
+          "children": [
+            "Typographic composition decides where every line ends. Pressjet chooses the breaks of a whole paragraph together, so no line is left much looser than the others, and it divides long words at their syllables when the language is known."
+          ]
+        },
+        {
+          "type": "text",
+          "properties": {
+            "style": {
+              "width": 262,
+              "textAlign": "justify",
+              "textWrap": "pretty",
+              "hyphens": "auto",
+              "marginBottom": 18
+            },
+            "role": "paragraph",
+            "lang": "es"
+          },
+          "children": [
+            "La composición tipográfica decide dónde termina cada línea. Pressjet elige los cortes de todo el párrafo a la vez, de modo que ninguna línea queda mucho más abierta que las demás, y separa las palabras largas por sílabas cuando conoce el idioma."
+          ]
+        },
+        {
+          "type": "view",
+          "properties": {
+            "style": {
+              "width": 262,
+              "fontVariantNumeric": "tabular-nums",
+              "marginBottom": 18
+            }
+          },
+          "children": [
+            {
+              "type": "view",
+              "properties": {
+                "style": {
+                  "flexDirection": "row"
+                }
+              },
+              "children": [
+                {
+                  "type": "text",
+                  "properties": {
+                    "style": {
+                      "flex": 1
+                    }
+                  },
+                  "children": [
+                    "Design work"
+                  ]
+                },
+                {
+                  "type": "text",
+                  "properties": {
+                    "style": {
+                      "width": 80,
+                      "textAlign": "right"
+                    }
+                  },
+                  "children": [
+                    "$1,111.11"
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "view",
+              "properties": {
+                "style": {
+                  "flexDirection": "row"
+                }
+              },
+              "children": [
+                {
+                  "type": "text",
+                  "properties": {
+                    "style": {
+                      "flex": 1
+                    }
+                  },
+                  "children": [
+                    "Print production"
+                  ]
+                },
+                {
+                  "type": "text",
+                  "properties": {
+                    "style": {
+                      "width": 80,
+                      "textAlign": "right"
+                    }
+                  },
+                  "children": [
+                    "$8,880.88"
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "view",
+              "properties": {
+                "style": {
+                  "flexDirection": "row"
+                }
+              },
+              "children": [
+                {
+                  "type": "text",
+                  "properties": {
+                    "style": {
+                      "flex": 1,
+                      "fontWeight": "bold"
+                    }
+                  },
+                  "children": [
+                    "Total"
+                  ]
+                },
+                {
+                  "type": "text",
+                  "properties": {
+                    "style": {
+                      "width": 80,
+                      "textAlign": "right",
+                      "fontWeight": "bold"
+                    }
+                  },
+                  "children": [
+                    "$9,991.99"
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "properties": {
+            "style": {
+              "width": 262,
+              "maxLines": 2,
+              "textOverflow": "ellipsis"
+            }
+          },
+          "children": [
+            "A long product description that would run to many lines in a card of this width is cut after the second line and ends with an ellipsis, so every card in a grid keeps the same height whatever its text."
+          ]
+        }
+      ]
+    }
+  ]
+}

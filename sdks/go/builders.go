@@ -212,8 +212,13 @@ type Properties struct {
 	// Title and Author apply to the document.
 	Title  string `json:"title,omitempty"`
 	Author string `json:"author,omitempty"`
-	// Lang is the document's language, such as en or es-MX. PDF/UA-1 needs it.
+	// Lang is the document's language, such as en or es-MX, or the language of a view or text
+	// ([ViewProps.Lang], [TextProps.Lang]). PDF/UA-1 needs the document's.
 	Lang string `json:"lang,omitempty"`
+	// HyphenationExceptions are words Style.Hyphens "auto" breaks only where a "-" marks them,
+	// such as "Press-jet"; a word without one is never broken. Up to 256 words of letters, each
+	// once.
+	HyphenationExceptions []string `json:"hyphenationExceptions,omitempty"`
 	// Created is when the document was made, ISO 8601 such as "2026-11-01T09:00:00Z".
 	// PDF/A-2b needs it; the engine reads no clock.
 	Created string `json:"created,omitempty"`
@@ -371,6 +376,10 @@ type DocumentProps struct {
 	Author string
 	// Lang is the document's language, such as en or es-MX. PDF/UA-1 needs it.
 	Lang string
+	// HyphenationExceptions are words Style.Hyphens "auto" breaks only where a "-" marks them,
+	// such as "Press-jet"; a word without one is never broken. Up to 256 words of letters, each
+	// once.
+	HyphenationExceptions []string
 	// Created is when the document was made, ISO 8601; PDF/A-2b needs it. A [time.Time]
 	// formatted with [time.RFC3339] fits.
 	Created     string
@@ -399,8 +408,11 @@ type ViewProps struct {
 	KeepWithNext    *bool
 	Role            Role
 	Level           int
-	Alt             string
-	ID              string
+	// Lang is the language of this view's text, such as es; Style.Hyphens "auto" divides words by
+	// it.
+	Lang string
+	Alt  string
+	ID   string
 }
 
 // TextProps are the properties of [Text]. Use [Bool] for Fixed, Wrap, Break, KeepTogether and
@@ -415,9 +427,11 @@ type TextProps struct {
 	KeepWithNext    *bool
 	Role            Role
 	Level           int
-	Alt             string
-	ID              string
-	Href            string
+	// Lang is the language of this text, such as es; Style.Hyphens "auto" divides words by it.
+	Lang string
+	Alt  string
+	ID   string
+	Href string
 }
 
 // ImageProps are the properties of [Image].
@@ -498,6 +512,7 @@ func Document(props DocumentProps, pages ...any) *Node {
 			Title: props.Title, Author: props.Author, Lang: props.Lang, Created: props.Created,
 			Conformance: props.Conformance, Verification: props.Verification,
 			AssociatedFiles: props.AssociatedFiles, FacturX: props.FacturX,
+			HyphenationExceptions: props.HyphenationExceptions,
 		},
 		Children: children(pages),
 	}
@@ -532,7 +547,7 @@ func View(props ViewProps, nodes ...any) *Node {
 			Style: props.Style, Fixed: props.Fixed, HideOnFirstPage: props.HideOnFirstPage,
 			Wrap: props.Wrap, Break: props.Break,
 			KeepTogether: props.KeepTogether, KeepWithNext: props.KeepWithNext,
-			Role: props.Role, Level: props.Level, Alt: props.Alt, ID: props.ID,
+			Role: props.Role, Level: props.Level, Lang: props.Lang, Alt: props.Alt, ID: props.ID,
 		},
 		Children: children(nodes),
 	}
@@ -547,7 +562,7 @@ func Text(props TextProps, content ...any) *Node {
 			Style: props.Style, Fixed: props.Fixed, HideOnFirstPage: props.HideOnFirstPage,
 			Wrap: props.Wrap, Break: props.Break,
 			KeepTogether: props.KeepTogether, KeepWithNext: props.KeepWithNext,
-			Role: props.Role, Level: props.Level, Alt: props.Alt, ID: props.ID,
+			Role: props.Role, Level: props.Level, Lang: props.Lang, Alt: props.Alt, ID: props.ID,
 			Href: props.Href,
 		},
 		Children: children(content),

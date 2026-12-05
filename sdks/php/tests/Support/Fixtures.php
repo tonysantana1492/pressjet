@@ -6,6 +6,7 @@ namespace Pressjet\Tests\Support;
 
 use Pressjet\Document;
 use Pressjet\Flow;
+use Pressjet\View;
 
 use function Pressjet\document;
 use function Pressjet\image;
@@ -67,6 +68,47 @@ final class Fixtures
                     'Page {pageNumber} of {totalPages}',
                     style: ['position' => 'absolute', 'bottom' => 20, 'right' => 40, 'fontSize' => 8],
                 ),
+            ),
+        );
+    }
+
+    public static function typography(): Document
+    {
+        $justified = ['width' => 262, 'textAlign' => 'justify', 'textWrap' => 'pretty', 'hyphens' => 'auto'];
+        return document(
+            ['title' => 'Typography fixture', 'lang' => 'en-US', 'hyphenationExceptions' => ['Press-jet']],
+            page(
+                ['size' => 'LETTER', 'style' => ['padding' => 54, 'fontFamily' => 'Archivo', 'fontSize' => 10.5, 'lineHeight' => 1.4, 'color' => '#111827']],
+                text(
+                    ['role' => 'paragraph', 'style' => $justified + ['marginBottom' => 14]],
+                    'Typographic composition decides where every line ends. Pressjet chooses the breaks of a whole paragraph together, so no line is left much looser than the others, and it divides long words at their syllables when the language is known.',
+                ),
+                text(
+                    ['role' => 'paragraph', 'lang' => 'es', 'style' => $justified + ['marginBottom' => 18]],
+                    'La composición tipográfica decide dónde termina cada línea. Pressjet elige los cortes de todo el párrafo a la vez, de modo que ninguna línea queda mucho más abierta que las demás, y separa las palabras largas por sílabas cuando conoce el idioma.',
+                ),
+                view(
+                    ['style' => ['width' => 262, 'fontVariantNumeric' => 'tabular-nums', 'marginBottom' => 18]],
+                    self::amountRow('Design work', '$1,111.11', false),
+                    self::amountRow('Print production', '$8,880.88', false),
+                    self::amountRow('Total', '$9,991.99', true),
+                ),
+                text(
+                    ['style' => ['width' => 262, 'maxLines' => 2, 'textOverflow' => 'ellipsis']],
+                    'A long product description that would run to many lines in a card of this width is cut after the second line and ends with an ellipsis, so every card in a grid keeps the same height whatever its text.',
+                ),
+            ),
+        );
+    }
+
+    private static function amountRow(string $label, string $amount, bool $bold): View
+    {
+        return view(
+            ['style' => ['flexDirection' => 'row']],
+            text(['style' => $bold ? ['flex' => 1, 'fontWeight' => 'bold'] : ['flex' => 1]], $label),
+            text(
+                ['style' => $bold ? ['width' => 80, 'textAlign' => 'right', 'fontWeight' => 'bold'] : ['width' => 80, 'textAlign' => 'right']],
+                $amount,
             ),
         );
     }

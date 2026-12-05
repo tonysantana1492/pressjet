@@ -205,6 +205,12 @@ const (
 	DiagnosticCrampedLines = "cramped_lines"
 	// DiagnosticWordBroken is words split between letters by a narrow column.
 	DiagnosticWordBroken = "word_broken"
+	// DiagnosticLooseLine is a justified line whose spaces stretch more than twice their natural
+	// width.
+	DiagnosticLooseLine = "loose_line"
+	// DiagnosticHyphensWithoutLanguage is hyphens: "auto" on text that has no language, so no
+	// word can be divided.
+	DiagnosticHyphensWithoutLanguage = "hyphens_without_language"
 	// DiagnosticSparseLastPage is a nearly empty last page.
 	DiagnosticSparseLastPage = "sparse_last_page"
 	// DiagnosticStrandedHeading is a heading at the foot of a page, apart from its content.
@@ -253,7 +259,8 @@ type Diagnostic struct {
 	Count int `json:"count,omitempty"`
 	// Overflow is, for outside_page and overflows_parent, the points past each edge by side.
 	Overflow map[string]float64 `json:"overflow,omitempty"`
-	// Lines is, for word_broken, the lines that end inside a word.
+	// Lines is, for word_broken, the lines that end inside a word and, for loose_line, the
+	// justified lines whose spaces stretch too far.
 	Lines int `json:"lines,omitempty"`
 	// Width is, for word_broken, the width of the text in points.
 	Width float64 `json:"width,omitempty"`

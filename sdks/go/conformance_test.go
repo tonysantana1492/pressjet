@@ -7,6 +7,8 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"sort"
+	"strings"
 	"testing"
 
 	pressjet "github.com/tonysantana1492/pressjet/sdks/go"
@@ -210,4 +212,89 @@ func TestConformanceVerifiedDocument(t *testing.T) {
 	fixture := readFixture(t, "verified.document.json")
 	assertSameJSON(t, verifiedDocument(), fixture)
 	assertSameJSON(t, decodeNode(t, fixture), fixture)
+}
+
+// typographyDocument builds spec/fixtures/typography.document.json with the builders.
+func typographyDocument() *pressjet.Node {
+	justified := func(marginBottom float64) *pressjet.Style {
+		return &pressjet.Style{
+			Width: pressjet.Pt(262), TextAlign: pressjet.TextAlignJustify,
+			TextWrap: pressjet.TextWrapPretty, Hyphens: pressjet.HyphensAuto,
+			MarginBottom: pressjet.Pt(marginBottom),
+		}
+	}
+	row := func(label, amount string, weight pressjet.FontWeight) *pressjet.Node {
+		return pressjet.View(pressjet.ViewProps{Style: &pressjet.Style{
+			FlexDirection: pressjet.FlexDirectionRow,
+		}},
+			pressjet.Text(pressjet.TextProps{Style: &pressjet.Style{
+				Flex: pressjet.Num(1), FontWeight: weight,
+			}}, label),
+			pressjet.Text(pressjet.TextProps{Style: &pressjet.Style{
+				Width: pressjet.Pt(80), TextAlign: pressjet.TextAlignRight, FontWeight: weight,
+			}}, amount),
+		)
+	}
+	return pressjet.Document(pressjet.DocumentProps{
+		Title: "Typography fixture", Lang: "en-US", HyphenationExceptions: []string{"Press-jet"},
+	},
+		pressjet.Page(pressjet.PageProps{Size: pressjet.Letter, Style: &pressjet.Style{
+			Padding: pressjet.Pt(54), FontFamily: pressjet.FontArchivo, FontSize: pressjet.Pt(10.5),
+			LineHeight: pressjet.Num(1.4), Color: "#111827",
+		}},
+			pressjet.Text(pressjet.TextProps{Role: pressjet.RoleParagraph, Style: justified(14)},
+				"Typographic composition decides where every line ends. Pressjet chooses the breaks of a whole paragraph together, so no line is left much looser than the others, and it divides long words at their syllables when the language is known."),
+			pressjet.Text(pressjet.TextProps{Role: pressjet.RoleParagraph, Lang: "es", Style: justified(18)},
+				"La composición tipográfica decide dónde termina cada línea. Pressjet elige los cortes de todo el párrafo a la vez, de modo que ninguna línea queda mucho más abierta que las demás, y separa las palabras largas por sílabas cuando conoce el idioma."),
+			pressjet.View(pressjet.ViewProps{Style: &pressjet.Style{
+				Width: pressjet.Pt(262), FontVariantNumeric: pressjet.FontVariantNumericTabular,
+				MarginBottom: pressjet.Pt(18),
+			}},
+				row("Design work", "$1,111.11", ""),
+				row("Print production", "$8,880.88", ""),
+				row("Total", "$9,991.99", pressjet.FontWeightBold),
+			),
+			pressjet.Text(pressjet.TextProps{Style: &pressjet.Style{
+				Width: pressjet.Pt(262), MaxLines: 2, TextOverflow: pressjet.TextOverflowEllipsis,
+			}},
+				"A long product description that would run to many lines in a card of this width is cut after the second line and ends with an ellipsis, so every card in a grid keeps the same height whatever its text."),
+		),
+	)
+}
+
+// TestConformanceTypographyDocument builds spec/fixtures/typography.document.json, which uses
+// the line breaking, numeric and line clamp properties, and reads it into typed nodes and back.
+func TestConformanceTypographyDocument(t *testing.T) {
+	fixture := readFixture(t, "typography.document.json")
+	assertSameJSON(t, typographyDocument(), fixture)
+	assertSameJSON(t, decodeNode(t, fixture), fixture)
+}
+
+// TestStyleFieldsMatchTheSchema keeps Style in step with the style properties of
+// spec/document.schema.json: every schema key has a field, and every field a schema key.
+func TestStyleFieldsMatchTheSchema(t *testing.T) {
+	var schema struct {
+		Defs struct {
+			Style struct {
+				Properties map[string]json.RawMessage `json:"properties"`
+			} `json:"style"`
+		} `json:"$defs"`
+	}
+	if err := json.Unmarshal(readFixture(t, "../document.schema.json"), &schema); err != nil {
+		t.Fatal(err)
+	}
+	var want []string
+	for key := range schema.Defs.Style.Properties {
+		want = append(want, key)
+	}
+	var got []string
+	styleType := reflect.TypeOf(pressjet.Style{})
+	for i := range styleType.NumField() {
+		got = append(got, strings.Split(styleType.Field(i).Tag.Get("json"), ",")[0])
+	}
+	sort.Strings(want)
+	sort.Strings(got)
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("Style fields %v differ from the schema's style properties %v", got, want)
+	}
 }

@@ -174,6 +174,10 @@ class DiagnosticCode(StrEnum):
     """Lines are closer together than the text is tall and print over one another."""
     WORD_BROKEN = "word_broken"
     """A column is so narrow that words are split between letters."""
+    LOOSE_LINE = "loose_line"
+    """A justified line whose spaces stretch more than twice their natural width."""
+    HYPHENS_WITHOUT_LANGUAGE = "hyphens_without_language"
+    """``hyphens: "auto"`` on text that has no language, so no word can be divided."""
     SPARSE_LAST_PAGE = "sparse_last_page"
     """The last page is nearly empty."""
     STRANDED_HEADING = "stranded_heading"
@@ -220,7 +224,8 @@ class Diagnostic:
     overflow: dict[str, float] | None = None
     """``outside_page``, ``overflows_parent``: points past each edge, keyed by side."""
     lines: int | None = None
-    """``word_broken``: lines that end inside a word."""
+    """``word_broken``: lines that end inside a word. ``loose_line``: justified lines whose spaces
+    stretch too far."""
     width: float | None = None
     """``word_broken``: the width of the text, in points."""
     filled: float | None = None

@@ -30,6 +30,10 @@ enum DiagnosticCode: string
     case CrampedLines = 'cramped_lines';
     /** A column is so narrow that words are split between letters. */
     case WordBroken = 'word_broken';
+    /** A justified line whose spaces stretch more than twice their natural width. */
+    case LooseLine = 'loose_line';
+    /** `hyphens: "auto"` on text that has no language, so no word can be divided. */
+    case HyphensWithoutLanguage = 'hyphens_without_language';
     /** The last page is nearly empty. */
     case SparseLastPage = 'sparse_last_page';
     /** A heading sits at the bottom of a page, apart from its content. */
