@@ -1564,7 +1564,9 @@ impl<'a> Builder<'a> {
                 }
             }
             Kind::Text => {
-                let mut spans = Vec::new();
+                // Most texts are one string, one span each: no room is reserved for more, since
+                // the spans are kept for as long as the text.
+                let mut spans = Vec::with_capacity(children.len());
 
                 let href = properties.get("href").and_then(Value::as_str).map(Rc::from);
                 self.spans(
@@ -1625,6 +1627,8 @@ impl<'a> Builder<'a> {
                 });
             }
             Kind::Page | Kind::View => {
+                // Each child is one node: room for exactly those, kept as long as the tree.
+                node.children.reserve_exact(children.len());
                 for (index, child) in children.iter().enumerate() {
                     let style = &node.style;
                     let child = self.within(index, |builder| {
