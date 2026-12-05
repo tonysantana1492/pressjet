@@ -147,6 +147,16 @@ textarea { resize: vertical; }
 .render-inspector .pg-fix { color: var(--muted); }
 .render-inspector .pg-diagnostic-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
 
+.preview-records {
+  display: grid;
+  gap: 6px;
+  padding-block: 8px;
+}
+.preview-records > p:empty { display: none; }
+.preview-records > label { font-size: 13px; }
+.preview-records .row-actions { gap: 5px; }
+.preview-records .row-actions :is(button, .button) { font-size: 13px; padding: 5px 7px; }
+#template-undo, #template-redo { font-size: 13px; padding: 5px 7px; }
 .data-tools { gap: 5px; }
 .data-tools button, #data-values button { font-size: 13px; padding: 5px 7px; }
 .data-tools [aria-pressed="true"] { background: #dfefea; border-color: #4d867c; }

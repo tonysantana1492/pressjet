@@ -40,6 +40,10 @@
     <div class="workspace">
       <aside class="outline" id="outline" aria-label="Document structure">
         <div class="section-title"><h2>Pages</h2><button id="add-page" aria-label="Add page" type="button">+</button></div>
+        <div class="row-actions">
+          <button id="template-undo" type="button" disabled>Undo template edit</button>
+          <button id="template-redo" type="button" disabled>Redo template edit</button>
+        </div>
         <nav id="pages" aria-label="Page selection"></nav>
         <div class="section-title"><h2>Blocks</h2></div>
         <div id="blocks"></div>
@@ -79,6 +83,25 @@
         <div id="inspector"></div>
         <details class="variables" id="data-panel">
           <summary>Preview data</summary>
+          <div class="preview-records" id="preview-records">
+            <label for="record-select">Record</label>
+            <select id="record-select" data-native-select></select>
+            <label for="record-name">Record name</label>
+            <input id="record-name" type="text" maxlength="80" required />
+            <div class="row-actions">
+              <button id="record-copy" type="button">Duplicate record</button>
+              <button id="record-remove" type="button">Remove record</button>
+              <button id="record-restore" type="button">Restore removed record</button>
+            </div>
+            <div class="row-actions">
+              <label class="button import" for="record-open">Open records
+                <input id="record-open" class="visually-hidden" type="file" aria-label="Open preview records" accept=".json,application/json" />
+              </label>
+              <button id="record-save" type="button">Save records</button>
+              <button id="record-data" type="button">Download active JSON</button>
+            </div>
+            <p id="record-status" role="status"></p>
+          </div>
           <div class="row-actions data-tools">
             <button id="data-visual" type="button" aria-pressed="true">Visual</button>
             <button id="data-raw" type="button" aria-pressed="false">JSON</button>

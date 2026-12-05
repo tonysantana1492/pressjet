@@ -3,6 +3,7 @@ import {
   readImage, readTemplate, sizes, tableFromText, templateOrigin, unwrap, wrap,
 } from "./model.mjs";
 import { mountDataEditor } from "./data-editor.mjs";
+import { mountRecords } from "./records.mjs";
 import { mountComparison } from "./comparison.mjs";
 import { openPagePreview } from "../assets/playground-preview.js";
 import { showDiagnostics } from "../assets/playground-inspector.js";
@@ -61,6 +62,58 @@ const dataEditor = mountDataEditor({
     updatePDF();
   },
 });
+
+mountRecords(byId("preview-records"), data, (text) => dataEditor.replace(text));
+
+const templateUndo = byId("template-undo");
+const templateRedo = byId("template-redo");
+const previousTemplates = [];
+const nextTemplates = [];
+let templateSnapshot;
+let editGroup;
+
+function snapshotTemplate() {
+  return { json: JSON.stringify(template), page: pageIndex, block: blockIndex };
+}
+
+function pushTemplate(history, snapshot) {
+  history.push(snapshot);
+  let chars = history.reduce((sum, entry) => sum + entry.json.length, 0);
+  while (history.length > 20 || chars > MAX_BYTES * 2) chars -= history.shift().json.length;
+}
+
+function updateTemplateHistory() {
+  templateUndo.disabled = !previousTemplates.length;
+  templateRedo.disabled = !nextTemplates.length;
+}
+
+function templateChanged(group) {
+  const next = snapshotTemplate();
+  if (templateSnapshot && next.json !== templateSnapshot.json) {
+    if (!group || group !== editGroup) pushTemplate(previousTemplates, templateSnapshot);
+    nextTemplates.length = 0;
+  }
+  templateSnapshot = next;
+  editGroup = group;
+  updateTemplateHistory();
+  updatePDF();
+}
+
+function restoreTemplate(from, to) {
+  const entry = from.pop();
+  if (!entry) return;
+  pushTemplate(to, snapshotTemplate());
+  template = JSON.parse(entry.json);
+  pageIndex = entry.page;
+  templateSnapshot = entry;
+  editGroup = undefined;
+  selectBlock(entry.block);
+  updateTemplateHistory();
+  updatePDF();
+}
+
+templateUndo.addEventListener("click", () => restoreTemplate(previousTemplates, nextTemplates));
+templateRedo.addEventListener("click", () => restoreTemplate(nextTemplates, previousTemplates));
 
 function showPanel(panel, focus = false) {
   workspace.dataset.panel = panel;
@@ -281,10 +334,13 @@ function field(text, options, action) {
       const value = options.accept ? control.files[0] : options.type === "checkbox" ? control.checked : control.value;
       if (options.accept) await action(value);
       else action(value);
-      updatePDF();
+      templateChanged(options.event === "input" ? control : undefined);
     } catch (error) {
       showError(error);
     }
+  });
+  control.addEventListener("blur", () => {
+    if (editGroup === control) editGroup = undefined;
   });
   label.append(control);
   inspector.append(label);
@@ -308,7 +364,7 @@ function moveBlock(from, to) {
   const [block] = page.splice(from + 2, 1);
   page.splice(to + 2, 0, block);
   selectBlock(to);
-  updatePDF();
+  templateChanged();
 }
 
 function blockLabel(tuple) {
@@ -393,7 +449,7 @@ function editPage() {
       template.root.splice(pageIndex + 2, 1);
       pageIndex = Math.min(pageIndex, pageList().length - 1);
       selectBlock(-1);
-      updatePDF();
+      templateChanged();
     }));
   }
 }
@@ -598,7 +654,7 @@ function renderInspector() {
   actions.append(showBlock, up, down, button("Remove", () => {
     currentPage().splice(blockIndex + 2, 1);
     selectBlock(-1);
-    updatePDF();
+    templateChanged();
   }));
   inspector.append(actions);
 }
@@ -642,7 +698,7 @@ byId("insert").addEventListener("click", (event) => {
       selectBlock(position - 2);
       if (compact.matches) showPanel("properties", true);
     }
-    updatePDF();
+    templateChanged();
   }
   if (type === "image") {
     const choose = document.createElement("input");
@@ -667,7 +723,7 @@ byId("add-page").addEventListener("click", () => {
   template.root.push(makePage());
   pageIndex = pageList().length - 1;
   selectBlock(-1);
-  updatePDF();
+  templateChanged();
 });
 byId("import").addEventListener("change", async (event) => {
   const current = ++importId;
@@ -684,7 +740,7 @@ byId("import").addEventListener("change", async (event) => {
     pageIndex = 0;
     if (compact.matches) showPanel("outline");
     selectBlock(-1);
-    updatePDF();
+    templateChanged();
   } catch (error) { if (current === importId) showError(error); }
 });
 byId("save").addEventListener("click", () => {
@@ -705,4 +761,4 @@ addEventListener("pagehide", () => {
   if (pdfUrl) URL.revokeObjectURL(pdfUrl);
 });
 selectBlock(-1);
-updatePDF();
+templateChanged();

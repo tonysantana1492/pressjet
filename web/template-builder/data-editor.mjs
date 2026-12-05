@@ -286,6 +286,14 @@ export function mountDataEditor({ panel, textarea, visual, status, onChange }) {
   updateButtons();
 
   return {
+    replace(text) {
+      textarea.value = recorded = text;
+      past.length = future.length = 0;
+      offsets.clear();
+      updateButtons();
+      refresh();
+      onChange();
+    },
     reveal(path) {
       choose("visual");
       panel.open = true;
