@@ -161,6 +161,6 @@ textarea { resize: vertical; }
 #data-values form button { flex: none; }
 #data-values .data-table { overflow-x: auto; margin-block: 8px; }
 #data-values table { border-collapse: collapse; }
-#data-values :is(th, td) { border: 1px solid var(--line); padding: 4px; text-align: left; }
+#data-values :is(th, td) { border: 1px solid var(--line); padding: 4px; text-align: left; white-space: nowrap; }
 #data-values td input:not([type="checkbox"]) { min-width: 6em; }
 #data-values .data-selected > * { background: #e6f3ed; }
