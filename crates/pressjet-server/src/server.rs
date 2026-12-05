@@ -446,9 +446,13 @@ impl App {
     }
 
     pub async fn start_jobs(&mut self) -> std::io::Result<()> {
-        self.jobs =
-            jobs::configure(&self.config.authentication, self.pool.clone(), self.config.timeout)
-                .await?;
+        self.jobs = jobs::configure(
+            &self.config.authentication,
+            self.pool.clone(),
+            self.config.timeout,
+            &self.config.artifacts,
+        )
+        .await?;
         Ok(())
     }
 

@@ -66,6 +66,16 @@ reports the variable name.
 | `PRESSJET_CACHE_TTL_MS` | `60000` | How long a cached result is kept. |
 | `PRESSJET_FONTS_DIR` | | A folder of `.ttf` and `.otf` files (64 at most) installed for every document at startup, in the server, its workers and the CLI. `/v1/info` lists their families. Fonts whose license forbids embedding stop the start. |
 
+## Durable jobs
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `PRESSJET_JOBS_DATABASE_URL` | | PostgreSQL DSN on a Unix socket or loopback that turns on [durable jobs](../durable-jobs.md). Needs API keys. |
+| `PRESSJET_JOBS_WEBHOOKS_FILE` | | Path of the JSON file that maps projects to their completion webhooks. |
+| `PRESSJET_ARTIFACT_STORE` | `postgres` | Where succeeded jobs keep their PDFs: `postgres` (the table `pressjet_artifacts` in the jobs database) or `file` (under `PRESSJET_ARTIFACT_DIR`). Changing it does not move PDFs already stored; they stay readable only from the store that holds them. |
+| `PRESSJET_ARTIFACT_DIR` | | Directory of the `file` store, created at start when missing. Each PDF is `<project>/<yyyy>/<mm>/<job id>.pdf`, written under a temporary name and renamed, so a reader never sees part of one. Every replica needs the same directory. |
+| `PRESSJET_ARTIFACT_RETENTION_DAYS` | `30` | Days a job's PDF is kept after it succeeds (0 to 36,500); `0` keeps it as long as its job. A job's row stays at least 30 days after it finishes, and as long as its PDF. |
+
 ## Logs and metrics
 
 | Variable | Default | Meaning |

@@ -1407,6 +1407,7 @@ mod frame_tests {
             signer: None,
             signing_keys: None,
             signatures: Default::default(),
+            artifacts: Default::default(),
             html_socket: None,
         }
     }

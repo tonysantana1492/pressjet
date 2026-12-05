@@ -71,6 +71,8 @@ def request(host, path, key, value=None, token=None):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("binary", type=Path)
+    parser.add_argument("--store", choices=("postgres", "file"), default="postgres",
+                        help="the artifact store the jobs keep their PDFs in (default: postgres)")
     args = parser.parse_args()
     secret = secrets.token_bytes(32)
     calls = []
@@ -116,6 +118,11 @@ def main():
                    "PRESSJET_TEMPLATE_DIR": str(templates), "PRESSJET_WORKERS": "1",
                    "PRESSJET_ACCESS_LOG": "false", "PRESSJET_TIMEOUT_MS": "5000"}
             env.pop("PRESSJET_API_KEY", None)
+            for name in ("PRESSJET_ARTIFACT_STORE", "PRESSJET_ARTIFACT_DIR"):
+                env.pop(name, None)
+            artifacts = temp / "artifacts"
+            if args.store == "file":
+                env.update(PRESSJET_ARTIFACT_STORE="file", PRESSJET_ARTIFACT_DIR=str(artifacts))
             with api(args.binary.resolve(), env) as host:
                 payload = {"version": 1, "html": "<h1>Asynchronous invoice</h1>"}
                 assert request(host, "/v1/jobs", alpha, payload)[0] == 400
@@ -145,6 +152,10 @@ def main():
                 code, pdf = request(host, finished["pdf"], alpha)
                 assert code == 200 and pdf.startswith(b"%PDF-")
                 assert request(host, finished["pdf"], beta)[0] == 404
+                if args.store == "file":
+                    # The PDF is the file under the job's key, <project>/<yyyy>/<mm>/<job id>.pdf.
+                    stored = list((artifacts / project).glob(f"*/*/{job['id']}.pdf"))
+                    assert len(stored) == 1 and stored[0].read_bytes() == pdf, stored
 
                 # A job-pdf ticket opens the issuing project's job as a plain link; a single-use
                 # one is spent in the database, for every replica.
@@ -195,7 +206,32 @@ def main():
 
                 rejection = wait_for(failed, "Invalid HTML did not reach a terminal state")
                 assert rejection["attempts"] == 1 and rejection["pdf"] is None, rejection
-            print("Concurrent idempotency, tenant separation, restart, templates, metering, signed webhook retry and job tickets passed")
+
+                if args.store == "file" and os.geteuid() != 0:
+                    # A store that cannot write keeps a finished render queued, spending no
+                    # attempt, and the job succeeds once the store is back.
+                    directories = [artifacts, *(path for path in artifacts.rglob("*") if path.is_dir())]
+                    for directory in directories:
+                        directory.chmod(0o555)
+                    try:
+                        code, stalled = request(host, "/v1/jobs", alpha,
+                                                {"version": 1, "html": "<p>Stalled</p>"}, "stalled")
+                        assert code == 202, stalled
+                        until = monotonic() + 4
+                        while monotonic() < until:
+                            _, value = request(host, stalled["url"], alpha)
+                            assert value["status"] in ("queued", "running"), value
+                            assert value["attempts"] <= 1, value
+                            sleep(0.2)
+                    finally:
+                        for directory in directories:
+                            directory.chmod(0o755)
+                    wait_for(lambda: done(stalled["url"], alpha), "The job did not succeed once the store was back",
+                             timeout=30)
+                    assert request(host, stalled["url"] + "/pdf", alpha)[0] == 200
+                elif args.store == "file":
+                    print("Skipped the unwritable store case: permissions do not bind root")
+            print(f"Concurrent idempotency, tenant separation, restart, templates, metering, signed webhook retry and job tickets passed with the {args.store} store")
         finally:
             receiver.shutdown()
             webhook.join()

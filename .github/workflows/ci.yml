@@ -447,6 +447,7 @@ jobs:
         run: |
           chmod +x pressjet
           python3 scripts/check-durable-jobs.py ./pressjet
+          python3 scripts/check-durable-jobs.py ./pressjet --store file
       - name: Verify legacy and multi-signer envelopes
         env:
           PRESSJET_SIGNING_DATABASE_URL: host=127.0.0.1 port=${{ job.services.postgres.ports['5432'] }} user=pressjet dbname=pressjet_jobs

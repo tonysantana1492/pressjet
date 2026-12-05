@@ -12,6 +12,7 @@ use base64::Engine;
 use pressjet_engine::{Identity, Limits, Signer};
 use zeroize::Zeroizing;
 
+use crate::artifact;
 use crate::keys::RateLimit;
 use crate::listener::Network;
 
@@ -87,6 +88,8 @@ pub struct Config {
     pub signing_keys: Option<Arc<Vec<u8>>>,
     pub html_socket: Option<PathBuf>,
     pub signatures: SignatureServices,
+    /// Where durable jobs keep their PDFs, and for how long.
+    pub artifacts: artifact::Settings,
 }
 
 /// What signatures above PAdES B-B and signature validation need from the deployment.
@@ -391,6 +394,7 @@ pub(crate) fn signing_keys() -> Result<Option<Arc<Vec<u8>>>, String> {
 pub fn read() -> Result<Config, String> {
     let mut config = read_modes(true, true)?;
     config.signing_keys = signing_keys()?;
+    config.artifacts = artifacts()?;
     let allowed = flag("PRESSJET_ALLOW_UNAUTHENTICATED_SIGNING", false)?;
 
     if config.unauthenticated_signing() && !allowed {
@@ -519,5 +523,37 @@ fn read_modes(authenticated: bool, signs: bool) -> Result<Config, String> {
         signing_keys: None,
         html_socket: env::var_os("PRESSJET_HTML_SOCKET").map(PathBuf::from),
         signatures: signature_services()?,
+        artifacts: artifact::Settings::default(),
     })
+}
+
+/// The durable jobs' artifact store: `PRESSJET_ARTIFACT_STORE` (`postgres` or `file`, with
+/// `PRESSJET_ARTIFACT_DIR`) and `PRESSJET_ARTIFACT_RETENTION_DAYS`.
+fn artifacts() -> Result<artifact::Settings, String> {
+    let directory = env::var_os("PRESSJET_ARTIFACT_DIR").filter(|path| !path.is_empty());
+    let backend = match env::var("PRESSJET_ARTIFACT_STORE").as_deref() {
+        Err(_) | Ok("postgres") => {
+            if directory.is_some() {
+                return Err("PRESSJET_ARTIFACT_DIR needs PRESSJET_ARTIFACT_STORE=file".into());
+            }
+            artifact::Backend::Postgres
+        }
+        Ok("file") => artifact::Backend::File(PathBuf::from(
+            directory.ok_or("PRESSJET_ARTIFACT_STORE=file needs PRESSJET_ARTIFACT_DIR")?,
+        )),
+        Ok(_) => {
+            return Err(format!(
+                "{} (expected postgres or file)",
+                invalid("PRESSJET_ARTIFACT_STORE")
+            ));
+        }
+    };
+    let retention_days = integer(
+        "PRESSJET_ARTIFACT_RETENTION_DAYS",
+        artifact::DEFAULT_RETENTION_DAYS as usize,
+        0,
+        36_500,
+    )? as u32;
+
+    Ok(artifact::Settings { backend, retention_days })
 }

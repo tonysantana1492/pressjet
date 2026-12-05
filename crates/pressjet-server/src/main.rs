@@ -20,6 +20,7 @@
 #[global_allocator]
 static ALLOCATOR: dlmalloc::GlobalDlmalloc = dlmalloc::GlobalDlmalloc;
 
+mod artifact;
 mod config;
 mod dev;
 mod fonts;
