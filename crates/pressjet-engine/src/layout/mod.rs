@@ -6,6 +6,7 @@ mod engine;
 mod factur_x;
 mod fields;
 pub(crate) mod form_appearance;
+mod gradient;
 mod hyphenate;
 mod linebreak;
 mod paginate;
