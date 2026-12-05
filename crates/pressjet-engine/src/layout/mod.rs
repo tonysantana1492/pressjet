@@ -2047,8 +2047,9 @@ mod tests {
         }
     }
 
-    /// The pointers and severities of the `shadow_budget` findings `check` reports for `layout`.
-    fn shadows_left_out(layout: &Value) -> Vec<(String, String)> {
+    /// The pointer, severity and count of each `shadow_budget` finding `check` reports for
+    /// `layout`.
+    fn shadows_left_out(layout: &Value) -> Vec<(String, String, u64)> {
         let limits = Limits { maximum_pages: 40, ..LIMITS };
         let report = super::check::check_layout(Some(layout), None, &limits);
 
@@ -2062,6 +2063,7 @@ mod tests {
                 (
                     finding["pointer"].as_str().unwrap().to_owned(),
                     finding["severity"].as_str().unwrap().to_owned(),
+                    finding["count"].as_u64().unwrap(),
                 )
             })
             .collect()
@@ -2102,17 +2104,17 @@ mod tests {
         let kept = masked_images(&pdf);
         let left_out = shadows_left_out(&layout);
 
-        // The first shadows keep their masks; each one left out is reported at its property.
+        // The first shadows keep their masks; those left out are one warning, at the first.
         assert!(kept > 15 && kept < 40, "{kept}");
         assert!(mask_pixels(&pdf) <= super::shadow::MAXIMUM_SHADOW_PIXELS as i64);
-        assert_eq!(left_out.len(), 40 - kept, "{left_out:?}");
-        for (offset, (pointer, severity)) in left_out.iter().enumerate() {
-            assert_eq!(
-                pointer,
-                &format!("/children/0/children/{}/properties/style/boxShadow", kept + offset)
-            );
-            assert_eq!(severity, "warning");
-        }
+        assert_eq!(
+            left_out,
+            [(
+                format!("/children/0/children/{kept}/properties/style/boxShadow"),
+                "warning".to_owned(),
+                40 - kept as u64
+            )]
+        );
 
         // Within the budget nothing is reported.
         assert_eq!(shadows_left_out(&document(Vec::new())), Vec::new());

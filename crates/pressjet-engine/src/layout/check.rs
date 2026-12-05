@@ -83,6 +83,8 @@ struct Finding<'a> {
 
 impl Report {
     /// Records a finding once per code and place: a node repeated on every page reports once.
+    /// Past [`MAXIMUM_DIAGNOSTICS`] an error takes the place of the last warning listed, so a
+    /// report never hides an error to show a warning.
     fn add(&mut self, finding: Finding) {
         if !self.seen.insert((finding.code, finding.pointer.to_owned())) {
             return;
@@ -95,7 +97,15 @@ impl Report {
         if self.diagnostics.len() >= MAXIMUM_DIAGNOSTICS {
             self.dropped += 1;
 
-            return;
+            let warning =
+                self.diagnostics.iter().rposition(|entry| entry["severity"] == json!("warning"));
+
+            match warning {
+                Some(index) if finding.severity == Severity::Error => {
+                    self.diagnostics.remove(index);
+                }
+                _ => return,
+            }
         }
 
         let mut entry = Map::new();
@@ -737,6 +747,14 @@ fn invisible(character: char) -> bool {
         )
 }
 
+/// The blurred shadows the painter leaves out of a document: how many, and the `boxShadow` and
+/// page of the first.
+#[derive(Default)]
+struct LeftOut {
+    count: usize,
+    first: Option<(String, usize)>,
+}
+
 struct Inspector<'a> {
     report: &'a mut Report,
     pointers: &'a tree::NodePaths,
@@ -822,28 +840,46 @@ impl Inspector<'_> {
         });
     }
 
-    /// Reports the shadows the painter leaves out on this page: a blurred shadow whose new mask
-    /// would pass the document's mask budget is not painted, and the document still renders.
-    fn shadows_left_out(&mut self, page: &Node, budget: &mut ShadowBudget) {
-        let mut left_out = Vec::new();
+    /// Counts the shadows the painter leaves out on this page into `left_out`, and names the
+    /// first of the document: a blurred shadow whose new mask would pass the document's mask
+    /// budget even at its lowest resolution is not painted, and the document still renders.
+    fn shadows_left_out(&mut self, page: &Node, budget: &mut ShadowBudget, left_out: &mut LeftOut) {
+        let mut nodes = Vec::new();
 
-        shadows_left_out(page, (0.0, 0.0), budget, &mut left_out);
+        shadows_left_out(page, (0.0, 0.0), budget, &mut nodes);
 
-        for node in left_out {
-            let pointer = format!("{}/properties/style/boxShadow", self.pointer(node));
+        for (node, count) in nodes {
+            left_out.count += count;
+            if left_out.first.is_none() {
+                let pointer = format!("{}/properties/style/boxShadow", self.pointer(node));
 
-            self.report.add(Finding {
-                code: "shadow_budget",
-                severity: Severity::Warning,
-                pointer: &pointer,
-                page: Some(self.page),
-                message: format!(
-                    "a blurred shadow is left out: its mask would take the document's shadow masks past {MAXIMUM_SHADOW_PIXELS} pixels"
-                ),
-                fix: "Use fewer distinct shadow sizes or smaller blurs: every box of one size and shadow shares a mask.".to_owned(),
-                details: Vec::new(),
-            });
+                left_out.first = Some((pointer, self.page));
+            }
         }
+    }
+
+    /// Reports the shadows left out, once for the document, at the first of them.
+    fn shadow_budget(&mut self, left_out: LeftOut) {
+        let Some((pointer, page)) = left_out.first else { return };
+        let past = format!("past {MAXIMUM_SHADOW_PIXELS} pixels");
+        let message = match left_out.count {
+            1 => format!(
+                "a blurred shadow is left out: its mask would take the document's shadow masks {past} even at its lowest resolution"
+            ),
+            count => format!(
+                "{count} blurred shadows are left out, the first here: their masks would take the document's shadow masks {past} even at their lowest resolution"
+            ),
+        };
+
+        self.report.add(Finding {
+            code: "shadow_budget",
+            severity: Severity::Warning,
+            pointer: &pointer,
+            page: Some(page),
+            message,
+            fix: "Use fewer distinct shadow sizes or wider blurs, which need fewer mask pixels: every box of one size and shadow shares a mask.".to_owned(),
+            details: vec![("count", json!(left_out.count))],
+        });
     }
 
     fn glyphs(&mut self, node: &Node) {
@@ -1324,8 +1360,10 @@ fn inspect(
         marks: Vec::new(),
     };
     let mut summaries = Vec::new();
-    // The shadow masks of the pages so far, as the painter counts them.
+    // The shadow masks of the pages so far, as the painter counts them, and the shadows it leaves
+    // out.
     let mut shadows = ShadowBudget::default();
+    let mut left_out = LeftOut::default();
 
     for (index, page) in laid.pages.iter().enumerate() {
         let number = index + 1;
@@ -1339,7 +1377,7 @@ fn inspect(
         inspector.visit(&page.node, (0.0, 0.0), None, [false; 4], false);
         inspector.covered_barcodes();
         if blurred_shadows {
-            inspector.shadows_left_out(&page.node, &mut shadows);
+            inspector.shadows_left_out(&page.node, &mut shadows, &mut left_out);
         }
 
         if continued && !continues && used < SPARSE_PAGE {
@@ -1378,6 +1416,7 @@ fn inspect(
             "filled": (f64::from(used) * 100.0).round() / 100.0,
         }));
     }
+    inspector.shadow_budget(left_out);
 
     summaries
 }
@@ -2197,6 +2236,63 @@ mod tests {
         );
         assert_eq!(entry["page"], json!(1));
         assert_eq!(entry["overflow"], json!({ "right": 124.0 }));
+    }
+
+    #[test]
+    fn an_error_found_after_50_warnings_takes_the_place_of_one() {
+        let mut children: Vec<Value> =
+            (0..60).map(|_| text(json!({ "hyphens": "auto" }), "word")).collect();
+
+        children.push(node("view", json!({ "style": { "width": 700, "height": 10 } }), vec![]));
+
+        let report = report(&document(children));
+        let codes = codes(&report);
+
+        assert_eq!(report["ok"], json!(false));
+        assert_eq!(codes.len(), 50);
+        assert_eq!(codes.iter().filter(|code| *code == "hyphens_without_language").count(), 49);
+        assert_eq!(codes.last().map(String::as_str), Some("outside_page"));
+        assert_eq!(report["dropped"], json!(11));
+    }
+
+    #[test]
+    fn shadows_left_out_are_one_warning_and_never_hide_an_error() {
+        // 80 boxes of distinct sizes with 1pt blurs: masks of up to 504 by 504 pixels, past the
+        // document's budget even when made coarser, then a box past the page's edge.
+        let mut children: Vec<Value> = (0..80)
+            .map(|index| {
+                node(
+                    "view",
+                    json!({ "style": { "position": "absolute", "width": 250 + index,
+                                       "height": 250, "boxShadow": "0 0 1pt #0004" } }),
+                    vec![],
+                )
+            })
+            .collect();
+
+        children.push(node("view", json!({ "style": { "width": 700, "height": 10 } }), vec![]));
+
+        let report = report(&document(children));
+        let budget: Vec<&Value> = report["diagnostics"]
+            .as_array()
+            .expect("diagnostics")
+            .iter()
+            .filter(|entry| entry["code"] == "shadow_budget")
+            .collect();
+
+        assert_eq!(report["ok"], json!(false));
+        assert!(codes(&report).contains(&"outside_page".to_owned()), "{report}");
+        assert_eq!(budget.len(), 1, "{report}");
+        assert_eq!(budget[0]["severity"], json!("warning"));
+        assert_eq!(budget[0]["page"], json!(1));
+        let count = budget[0]["count"].as_u64().expect("a count");
+        assert!((40..80).contains(&count), "{count}");
+        let first = 80 - count;
+        assert_eq!(
+            budget[0]["pointer"],
+            json!(format!("/children/0/children/{first}/properties/style/boxShadow"))
+        );
+        assert!(budget[0]["message"].as_str().unwrap().starts_with(&format!("{count} blurred")));
     }
 
     #[test]

@@ -194,13 +194,13 @@ fn shadow_shapes<'a>(
 
 /// The nodes of a page some of whose blurred shadows the painter leaves out, because their new
 /// masks would pass the document's mask budget even at their lowest resolution, in the order
-/// [`paint_node`] paints them.
+/// [`paint_node`] paints them, each with how many of its shadows are left out.
 /// `budget` holds the masks of the pages before, as the painter's cache does.
 pub(super) fn shadows_left_out<'a>(
     node: &'a Node,
     parent: (f32, f32),
     budget: &mut ShadowBudget,
-    left_out: &mut Vec<&'a Node>,
+    left_out: &mut Vec<(&'a Node, usize)>,
 ) {
     let bounds = Bounds {
         x: parent.0 + node.frame.left,
@@ -214,14 +214,15 @@ pub(super) fn shadows_left_out<'a>(
         && let Some(box_shadow) =
             node.style.extras.as_deref().and_then(|extras| extras.box_shadow.as_ref())
     {
-        let mut missing = false;
+        let mut missing = 0;
 
         for (shadow, shape, radii, _) in shadow_shapes(node, bounds, box_shadow) {
-            missing |=
-                !shadow.is_sharp() && !budget.admits(shape.width, shape.height, radii, shadow.blur);
+            missing += usize::from(
+                !shadow.is_sharp() && !budget.admits(shape.width, shape.height, radii, shadow.blur),
+            );
         }
-        if missing {
-            left_out.push(node);
+        if missing > 0 {
+            left_out.push((node, missing));
         }
     }
 
