@@ -1,0 +1,72 @@
+# Every optional part on, with secrets you manage and an external jobs database.
+auth:
+  keysFile:
+    existingSecret: pressjet-keys
+config:
+  PRESSJET_WORKERS: "4"
+  PRESSJET_PROXY_ADDRESSES: "10.0.0.0/8"
+  PRESSJET_MAX_PAGES: 400
+metrics:
+  enabled: true
+  token:
+    existingSecret: pressjet-metrics
+  serviceMonitor:
+    enabled: true
+    labels: { release: prometheus }
+signing:
+  certificate:
+    existingSecret: pressjet-signing
+  tsa:
+    url: https://tsa.example.com
+    authorization:
+      existingSecret: pressjet-tsa
+  verificationKey:
+    existingSecret: pressjet-verification
+  envelopeKeys:
+    existingSecret: pressjet-envelope
+    key: ring.json
+  trustAnchors:
+    existingConfigMap: pressjet-trust
+templates:
+  enabled: true
+  volume:
+    configMap:
+      name: pressjet-templates
+  fileNames: [invoice.template.json, dispatch.template.json]
+fonts:
+  enabled: true
+  volume:
+    secret:
+      secretName: brand-fonts
+jobs:
+  enabled: true
+  mode: external
+  password:
+    existingSecret: pressjet-jobs
+  webhooks:
+    existingSecret: pressjet-webhooks
+  external:
+    proxy:
+      name: cloud-sql-proxy
+      image: gcr.io/cloud-sql-connectors/cloud-sql-proxy:2.14.3
+      args: ["--port=5432", "--address=127.0.0.1", "project:region:instance"]
+htmlReference:
+  enabled: true
+ingress:
+  enabled: true
+  className: nginx
+  hosts:
+    - host: pdf.example.com
+      paths: [{ path: /, pathType: Prefix }]
+  tls:
+    - secretName: pdf-example-com-tls
+      hosts: [pdf.example.com]
+autoscaling:
+  enabled: true
+networkPolicy:
+  enabled: true
+  ingressFrom:
+    - namespaceSelector:
+        matchLabels: { kubernetes.io/metadata.name: ingress-nginx }
+  extraEgress:
+    - ports: [{ port: 443, protocol: TCP }]
