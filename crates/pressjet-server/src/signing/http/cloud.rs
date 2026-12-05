@@ -13,9 +13,7 @@ use pressjet_engine::envelope::{MAX_PREPARED_PDF_BYTES, MAX_SIGNING_MARKS, check
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use super::super::{
-    App, Project, database, digest, mail, new_id, unbundle, worker_job,
-};
+use super::super::{App, Project, database, digest, mail, new_id, unbundle, worker_job};
 use super::{
     Actor, Failure, InvitationOrigin, Result, actor, attachment, cloud_access, editing_actor,
     idempotency_key, project, read_body, read_body_limited, shared, token_sha, tracking_project,
@@ -549,7 +547,11 @@ pub(super) async fn open_in_transaction(
     }
     // Shared locks allow concurrent sends, and serialize the first policy activation with
     // the snapshot stored on each envelope even if there was no policy row before.
-    tx.query_one("SELECT pg_advisory_xact_lock_shared(hashtextextended($1, 7721))", &[&sender.project]).await?;
+    tx.query_one(
+        "SELECT pg_advisory_xact_lock_shared(hashtextextended($1, 7721))",
+        &[&sender.project],
+    )
+    .await?;
     let reauthenticate: bool = tx.query_opt(
         "SELECT require_verified_decisions FROM signing_cloud_security_policies WHERE project=$1",
         &[&sender.project],
@@ -587,7 +589,10 @@ pub(super) async fn open_in_transaction(
     for (position, recipient) in input.recipients.iter().enumerate() {
         let participant = new_id()?;
         let protected = reauthenticate || recipient.auth == RecipientAuth::ExternalCode;
-        let token_sha = digest(super::super::assigned_invitation(&app.link_secret, &participant, None, protected).as_bytes());
+        let token_sha = digest(
+            super::super::assigned_invitation(&app.link_secret, &participant, None, protected)
+                .as_bytes(),
+        );
         let stage = (recipient.kind != Kind::Cc).then_some(recipient.stage);
         let code = recipient
             .access_code_sha256
@@ -1082,11 +1087,14 @@ async fn change_recipient(
     email: &str,
 ) -> Result<()> {
     let nonce = new_id()?;
-    let protected: bool = tx.query_one(
-        "SELECT e.require_verified_decisions OR p.recipient_auth='external_code'
+    let protected: bool = tx
+        .query_one(
+            "SELECT e.require_verified_decisions OR p.recipient_auth='external_code'
          FROM signing_participants p JOIN signing_envelopes e ON e.id=p.envelope_id WHERE p.id=$1",
-        &[&participant],
-    ).await?.get(0);
+            &[&participant],
+        )
+        .await?
+        .get(0);
     let token = super::super::assigned_invitation(secret, participant, Some(&nonce), protected);
     tx.execute(
         "UPDATE signing_participants SET email = $1, invitation_nonce = $2, token_sha = $3 WHERE id = $4",

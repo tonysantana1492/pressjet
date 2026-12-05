@@ -321,8 +321,7 @@ async fn rate_limit(
 fn token_sha(headers: &HeaderMap) -> Result<String> {
     let token = bearer(headers)?;
     let raw = token.strip_prefix("v2_").filter(|_| token.len() == 46).unwrap_or(token);
-    if raw.len() != 43
-        || !raw.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-' || c == b'_')
+    if raw.len() != 43 || !raw.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-' || c == b'_')
     {
         return Err(Failure::missing());
     }

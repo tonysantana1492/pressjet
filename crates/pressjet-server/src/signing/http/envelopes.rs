@@ -188,7 +188,8 @@ pub async fn status(
             };
             if actor.can_edit() && !notify_by_email && active {
                 let participant: &str = row.get(3);
-                let token = assigned_invitation(&app.link_secret, participant, row.get(17), row.get(21));
+                let token =
+                    assigned_invitation(&app.link_secret, participant, row.get(17), row.get(21));
                 invitations.push(match row.get::<_, Option<&str>>(12) {
                     Some(ui) => json!({"role": role, "url": format!("{ui}#{token}")}),
                     None => json!({"role": role, "path": format!("/sign#{token}")}),

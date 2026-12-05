@@ -668,7 +668,8 @@ fn archives_all_signers_without_changing_their_committed_revisions() {
         rsa_signer(),
         Services::default(),
         &algorithms,
-    ).unwrap();
+    )
+    .unwrap();
     let second = sign(
         &first,
         &options("Second signer"),
@@ -676,7 +677,8 @@ fn archives_all_signers_without_changing_their_committed_revisions() {
         &pki.signer(KeySpec::P256),
         Services::default(),
         &algorithms,
-    ).unwrap();
+    )
+    .unwrap();
     for level in [Level::BT, Level::BLT, Level::BLTA] {
         let archived = archive_signed(&second, level, services(pki), &algorithms).unwrap();
         assert!(archived.starts_with(&second));
@@ -687,7 +689,8 @@ fn archives_all_signers_without_changing_their_committed_revisions() {
             .then_some(pki as &dyn pressjet_pades::revocation::RevocationSource);
         let report = validate(&archived, &policy(pki), online).unwrap();
         assert!(report.valid, "{level:?}: {report:#?}");
-        let signers: Vec<_> = report.signatures.iter().filter(|entry| entry.kind == EntryKind::Signature).collect();
+        let signers: Vec<_> =
+            report.signatures.iter().filter(|entry| entry.kind == EntryKind::Signature).collect();
         assert_eq!(signers.len(), 2);
         assert!(signers.iter().all(|signer| signer.level == Some(level)), "{level:?}: {report:#?}");
     }
