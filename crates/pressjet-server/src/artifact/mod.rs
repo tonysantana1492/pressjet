@@ -37,9 +37,9 @@ impl fmt::Display for StoreError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             StoreError::Unavailable(reason) => {
-                write!(formatter, "artifact store unavailable: {reason}")
+                write!(formatter, "unavailable: {reason}")
             }
-            StoreError::Refused(reason) => write!(formatter, "artifact store refused: {reason}"),
+            StoreError::Refused(reason) => write!(formatter, "refused: {reason}"),
         }
     }
 }

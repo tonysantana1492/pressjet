@@ -35,8 +35,10 @@ so the next deployment can activate a new revision while those jobs finish.
 
 `GET /v1/jobs/usage` returns UTC daily submission, success and failure counts. The pilot accepts
 up to 32 active and 1,000 daily jobs per project. Outputs up to 8 MiB are kept for
-`PRESSJET_ARTIFACT_RETENTION_DAYS` (seven days by default; `0` keeps them). Job metadata and
-idempotency records expire 30 days after completion, or when the PDF does if it is kept longer.
+`PRESSJET_ARTIFACT_RETENTION_DAYS` (seven days by default). Job metadata and idempotency records
+expire 30 days after completion, or when the PDF does if it is kept longer, so `0` keeps both the
+PDFs and their jobs for ever. A job's expiry is fixed when it succeeds; changing the setting
+applies to jobs that succeed afterwards.
 An in-flight job resumes after the claim expires if the rendering process stops. Only the current
 claim can commit a result. A render interrupted before commit can run again. Completion and
 webhook enqueue use one database update, and metering counts the submitted job once. The local
@@ -59,8 +61,12 @@ an attempt, and stays `queued` until the store is back. Each retry renders the j
 reaches the store, so during an outage a job is rendered once per retry: the worker pauses two
 seconds after each failed upload, and the job's own wait grows with its age, up to a minute. A
 worker stopped between storing and committing leaves a key that nothing serves; the retry writes
-the same key again. Jobs finished before the artifact store keep their PDF in their row for seven
-days, as before, so an upgrade needs no data migration.
+the same key again. The claim's lease is renewed before the upload, so a slow store does not let
+another replica render the job again; an upload that takes longer than the render timeout counts
+as a store that is down. An expired PDF the store will not delete is logged and tried again at the
+next cleanup, while the other expired PDFs, rows and tickets are still removed. Jobs finished
+before the artifact store keep their PDF in their row for seven days, as before, so an upgrade
+needs no data migration.
 
 ## Completion webhooks
 

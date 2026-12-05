@@ -18,6 +18,10 @@ impl FileStore {
     /// Opens the store at `root`, creating the directory when it is missing.
     pub(crate) fn open(root: PathBuf) -> std::io::Result<FileStore> {
         std::fs::create_dir_all(&root)?;
+        // The root's own entry reaches the disk before any write is committed in it.
+        for directory in root.ancestors().take(2).filter(|path| !path.as_os_str().is_empty()) {
+            std::fs::File::open(directory)?.sync_all()?;
+        }
         Ok(FileStore { root: root.into() })
     }
 
@@ -40,7 +44,7 @@ async fn blocking<T: Send + 'static>(
         .map_err(|error| StoreError::Unavailable(error.kind().to_string()))
 }
 
-fn write_atomically(path: &Path, pdf: &[u8]) -> std::io::Result<()> {
+fn write_atomically(root: &Path, path: &Path, pdf: &[u8]) -> std::io::Result<()> {
     let directory = path.parent().ok_or(ErrorKind::InvalidInput)?;
     std::fs::create_dir_all(directory)?;
     let mut random = [0_u8; 8];
@@ -58,17 +62,25 @@ fn write_atomically(path: &Path, pdf: &[u8]) -> std::io::Result<()> {
         let _ = std::fs::remove_file(&temporary);
     }
     written?;
-    // The rename itself reaches the disk with its directory.
-    std::fs::File::open(directory)?.sync_all()
+    // The rename reaches the disk with its directory, and directories the write created with
+    // theirs, up to the root, so a job committed as succeeded cannot lose its file on power loss.
+    for directory in directory.ancestors() {
+        std::fs::File::open(directory)?.sync_all()?;
+        if directory == root {
+            break;
+        }
+    }
+    Ok(())
 }
 
 impl ArtifactStore for FileStore {
     fn put<'a>(&'a self, key: &'a str, pdf: &'a [u8]) -> StoreFuture<'a, Stored> {
         Box::pin(async move {
             let path = self.path(key)?;
+            let root = self.root.clone();
             let bytes = pdf.to_vec();
             let result = stored(key, &bytes);
-            blocking(move || write_atomically(&path, &bytes)).await?;
+            blocking(move || write_atomically(&root, &path, &bytes)).await?;
             Ok(result)
         })
     }

@@ -74,7 +74,7 @@ reports the variable name.
 | `PRESSJET_JOBS_WEBHOOKS_FILE` | | Path of the JSON file that maps projects to their completion webhooks. |
 | `PRESSJET_ARTIFACT_STORE` | `postgres` | Where succeeded jobs keep their PDFs: `postgres` (the table `pressjet_artifacts` in the jobs database) or `file` (under `PRESSJET_ARTIFACT_DIR`). Changing it does not move PDFs already stored; they stay readable only from the store that holds them. |
 | `PRESSJET_ARTIFACT_DIR` | | Directory of the `file` store, created at start when missing. Each PDF is `<project>/<yyyy>/<mm>/<job id>.pdf`, written under a temporary name and renamed, so a reader never sees part of one. Every replica needs the same directory. |
-| `PRESSJET_ARTIFACT_RETENTION_DAYS` | `7` | Days a job's PDF is kept after it succeeds (0 to 36,500); `0` keeps it as long as its job. A job's row stays at least 30 days after it finishes, and as long as its PDF. |
+| `PRESSJET_ARTIFACT_RETENTION_DAYS` | `7` | Days a job's PDF is kept after it succeeds (0 to 36,500). A job's row stays at least 30 days after it finishes, and as long as its PDF, so `0` keeps both the PDF and its job for ever. Each job's expiry is fixed when it succeeds: a new value applies to jobs that succeed afterwards, not to those already stored. |
 
 ## Logs and metrics
 

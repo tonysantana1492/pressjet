@@ -33,6 +33,10 @@ const MAX_PDF: usize = 8 * 1024 * 1024;
 /// Expired artifacts removed per batch, and batches per cleanup.
 const CLEANUP_BATCH: i64 = 100;
 const CLEANUP_BATCHES: usize = 10;
+/// What a claim's lease adds to the render timeout. The lease is renewed for as long again before
+/// the upload, which may take up to the render timeout, so a stopped worker's job is claimed again
+/// as soon as it was before.
+const LEASE_MARGIN: Duration = Duration::from_secs(5);
 
 type Error = Box<dyn std::error::Error + Send + Sync>;
 
@@ -103,8 +107,9 @@ pub(crate) async fn configure(
         database: database.clone(),
         store: store.clone(),
         retention_days: artifacts.retention_days,
+        lease: render_timeout + LEASE_MARGIN,
     };
-    tokio::spawn(render_loop(worker, pool, render_timeout, queue.clone(), outbox.clone()));
+    tokio::spawn(render_loop(worker, pool, queue.clone(), outbox.clone()));
     if !webhooks.is_empty() {
         tokio::spawn(webhook::deliver(database.clone(), webhooks.clone(), outbox));
     }
@@ -113,6 +118,11 @@ pub(crate) async fn configure(
 
 fn unavailable(error: impl std::fmt::Display) -> Failure {
     eprintln!("PressJet jobs database: {}", error);
+    Failure::new(503, "server_busy")
+}
+
+fn store_unavailable(error: impl std::fmt::Display) -> Failure {
+    eprintln!("PressJet artifact store: {}", error);
     Failure::new(503, "server_busy")
 }
 
@@ -479,7 +489,7 @@ async fn read_pdf(
     store
         .get(key)
         .await
-        .map_err(unavailable)?
+        .map_err(store_unavailable)?
         .map(Bytes::from)
         .ok_or(Failure::new(404, "not_found"))
 }
@@ -525,15 +535,11 @@ struct Worker {
     store: Arc<dyn ArtifactStore>,
     /// Days a PDF is kept after its job succeeds; zero keeps it as long as the job.
     retention_days: u32,
+    /// How long a claim holds its job: the render timeout and [`LEASE_MARGIN`].
+    lease: Duration,
 }
 
-async fn render_loop(
-    worker: Worker,
-    pool: Pool,
-    timeout: Duration,
-    queue: Arc<Notify>,
-    outbox: Arc<Notify>,
-) {
+async fn render_loop(worker: Worker, pool: Pool, queue: Arc<Notify>, outbox: Arc<Notify>) {
     let mut last_cleanup = None;
     let mut rotation = Rotation::default();
     loop {
@@ -545,7 +551,7 @@ async fn render_loop(
             }
             last_cleanup = Some(tokio::time::Instant::now());
         }
-        match render_one(&worker, &pool, timeout, &outbox, &mut rotation).await {
+        match render_one(&worker, &pool, &outbox, &mut rotation).await {
             Ok(true) => {}
             Ok(false) => {
                 tokio::select! {
@@ -554,7 +560,11 @@ async fn render_loop(
                 }
             }
             Err(error) => {
-                let _ = unavailable(error);
+                if error.is::<StoreError>() {
+                    let _ = store_unavailable(error);
+                } else {
+                    let _ = unavailable(error);
+                }
                 tokio::time::sleep(Duration::from_secs(2)).await;
             }
         }
@@ -563,32 +573,10 @@ async fn render_loop(
 
 /// Removes expired artifacts, then the rows that no longer hold one. A row whose PDF is kept for
 /// longer than 30 days (or for good) stays until its PDF goes. Rows written before the artifact
-/// store keep their PDF in the row for seven days, as they did.
+/// store keep their PDF in the row for seven days, as they did. The rows expire even when the
+/// artifacts could not all be removed, so one key the store keeps refusing holds up nothing else.
 async fn cleanup(worker: &Worker) -> Result<(), Error> {
-    for _ in 0..CLEANUP_BATCHES {
-        let mut client = worker.database.get().await?;
-        let tx = client.transaction().await?;
-        // Claimed so that replicas cleaning at once take different rows.
-        let expired = tx
-            .query(
-                "SELECT id, artifact_key FROM pressjet_jobs
-                 WHERE artifact_key IS NOT NULL AND expires_at < clock_timestamp()
-                 ORDER BY expires_at LIMIT $1 FOR UPDATE SKIP LOCKED",
-                &[&CLEANUP_BATCH],
-            )
-            .await?;
-        let mut removed = Vec::with_capacity(expired.len());
-        for row in &expired {
-            worker.store.delete(row.get("artifact_key")).await?;
-            removed.push(row.get::<_, &str>("id"));
-        }
-        tx.execute("UPDATE pressjet_jobs SET artifact_key = NULL WHERE id = ANY($1)", &[&removed])
-            .await?;
-        tx.commit().await?;
-        if (expired.len() as i64) < CLEANUP_BATCH {
-            break;
-        }
-    }
+    let artifacts = remove_expired_artifacts(worker).await;
     let client = worker.database.get().await?;
     client
         .batch_execute(
@@ -599,6 +587,47 @@ async fn cleanup(worker: &Worker) -> Result<(), Error> {
          DELETE FROM pressjet_ticket_uses WHERE expires_at < now();",
         )
         .await?;
+    artifacts
+}
+
+/// Deletes the artifacts past their `expires_at`, then forgets their keys. A key the store does
+/// not delete is logged and stays recorded, to be tried at the next cleanup; it is skipped for
+/// the rest of this one. A batch in which every deletion failed ends the pass: the store is
+/// likely down.
+async fn remove_expired_artifacts(worker: &Worker) -> Result<(), Error> {
+    let mut failed: Vec<String> = Vec::new();
+    for _ in 0..CLEANUP_BATCHES {
+        let mut client = worker.database.get().await?;
+        let tx = client.transaction().await?;
+        // Claimed so that replicas cleaning at once take different rows.
+        let expired = tx
+            .query(
+                "SELECT id, artifact_key FROM pressjet_jobs
+                 WHERE artifact_key IS NOT NULL AND expires_at < clock_timestamp()
+                   AND NOT (id = ANY($2))
+                 ORDER BY expires_at LIMIT $1 FOR UPDATE SKIP LOCKED",
+                &[&CLEANUP_BATCH, &failed],
+            )
+            .await?;
+        let mut removed = Vec::with_capacity(expired.len());
+        for row in &expired {
+            let id: &str = row.get("id");
+            let key: &str = row.get("artifact_key");
+            match worker.store.delete(key).await {
+                Ok(()) => removed.push(id),
+                Err(error) => {
+                    eprintln!("PressJet artifact store: expired key {key} not deleted: {error}");
+                    failed.push(id.to_owned());
+                }
+            }
+        }
+        tx.execute("UPDATE pressjet_jobs SET artifact_key = NULL WHERE id = ANY($1)", &[&removed])
+            .await?;
+        tx.commit().await?;
+        if (expired.len() as i64) < CLEANUP_BATCH || (removed.is_empty() && !expired.is_empty()) {
+            break;
+        }
+    }
     Ok(())
 }
 
@@ -633,12 +662,11 @@ impl Claimed {
 async fn render_one(
     worker: &Worker,
     pool: &Pool,
-    timeout: Duration,
     outbox: &Notify,
     rotation: &mut Rotation,
 ) -> Result<bool, Error> {
     let client = worker.database.get().await?;
-    let lease = timeout.as_secs_f64() + 5.0;
+    let lease = worker.lease.as_secs_f64();
     let order = rotation.order();
     let Some(job) = client
         .query_opt(
@@ -712,8 +740,29 @@ async fn finish(
     let result =
         match result {
             Ok(pdf) => {
+                // The claim is extended for the upload, so a slow store does not let the lease
+                // run out and another replica render the job again; a claim already taken over
+                // stores nothing.
+                let client = worker.database.get().await?;
+                let held = client
+                    .execute(
+                        "UPDATE pressjet_jobs
+                         SET ready_at = clock_timestamp() + make_interval(secs => $3)
+                         WHERE id = $1 AND attempts = $2 AND state = 'running'",
+                        &[&job.id, &job.attempts, &worker.lease.as_secs_f64()],
+                    )
+                    .await?;
+                drop(client);
+                if held == 0 {
+                    return Ok(());
+                }
                 let key = artifact::job_key(&job.project, &job.month, &job.id);
-                match worker.store.put(&key, &pdf).await {
+                let upload = worker.store.put(&key, &pdf);
+                let allowance = worker.lease.saturating_sub(LEASE_MARGIN);
+                let stored = tokio::time::timeout(allowance, upload).await.unwrap_or_else(|_| {
+                    Err(StoreError::Unavailable("the upload did not finish in time".into()))
+                });
+                match stored {
                     Ok(stored) => Ok(stored),
                     Err(StoreError::Unavailable(reason)) => {
                         let delay = (job.age / 2.0).clamp(2.0, 60.0) + job.jitter();
@@ -727,7 +776,7 @@ async fn finish(
                         return Err(StoreError::Unavailable(reason).into());
                     }
                     Err(refused) => {
-                        let _ = unavailable(&refused);
+                        let _ = store_unavailable(&refused);
                         Err(Failure::new(500, "internal_error"))
                     }
                 }
@@ -829,6 +878,36 @@ mod tests {
             }
         }
 
+        /// A store that fails to delete one key and passes everything else to another store.
+        struct KeepsKey {
+            inner: Arc<dyn ArtifactStore>,
+            key: String,
+        }
+
+        impl ArtifactStore for KeepsKey {
+            fn put<'a>(&'a self, key: &'a str, pdf: &'a [u8]) -> StoreFuture<'a, Stored> {
+                self.inner.put(key, pdf)
+            }
+
+            fn get<'a>(&'a self, key: &'a str) -> StoreFuture<'a, Option<Vec<u8>>> {
+                self.inner.get(key)
+            }
+
+            fn delete<'a>(&'a self, key: &'a str) -> StoreFuture<'a, ()> {
+                if key == self.key {
+                    return Box::pin(async { Err(StoreError::Refused("access denied".into())) });
+                }
+                self.inner.delete(key)
+            }
+
+            fn download_url(&self, _key: &str, _expires_in: Duration) -> Option<String> {
+                None
+            }
+        }
+
+        /// Cleanup acts on every expired row, so the tests that run it take turns.
+        static CLEANUP: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
         async fn database() -> Option<Database> {
             let url = std::env::var("PRESSJET_TEST_DATABASE_URL").ok()?;
             let config: tokio_postgres::Config = url.parse().expect("PRESSJET_TEST_DATABASE_URL");
@@ -848,7 +927,12 @@ mod tests {
         }
 
         fn worker(database: &Database, store: Arc<dyn ArtifactStore>, days: u32) -> Worker {
-            Worker { database: database.clone(), store, retention_days: days }
+            Worker {
+                database: database.clone(),
+                store,
+                retention_days: days,
+                lease: Duration::from_secs(30) + LEASE_MARGIN,
+            }
         }
 
         /// A job of its own project as a claim leaves it: running, on its first attempt.
@@ -982,8 +1066,149 @@ mod tests {
         }
 
         #[tokio::test]
+        async fn a_claim_taken_over_before_its_upload_stores_nothing() {
+            let Some(database) = database().await else { return };
+            let store: Arc<dyn ArtifactStore> = Arc::new(PostgresStore::new(database.clone()));
+            let worker = worker(&database, store.clone(), 7);
+            let job = running_job(&database).await;
+            // Its lease ran out while it rendered, and another replica claimed the job.
+            let client = database.get().await.expect("client");
+            client
+                .execute("UPDATE pressjet_jobs SET attempts = 2 WHERE id = $1", &[&job.id])
+                .await
+                .expect("second claim");
+
+            finish(&worker, &job, Ok(Bytes::from_static(b"%PDF-1.7"))).await.expect("finish");
+
+            let key = artifact::job_key(&job.project, &job.month, &job.id);
+            assert_eq!(store.get(&key).await.expect("get"), None);
+            let row = row(&database, &job.id).await.expect("job row");
+            assert_eq!(row.get::<_, &str>("state"), "running");
+            assert_eq!(row.get::<_, i32>("attempts"), 2);
+        }
+
+        #[tokio::test]
+        async fn the_upload_extends_the_lease_of_its_claim() {
+            let Some(database) = database().await else { return };
+            let job = running_job(&database).await;
+            let client = database.get().await.expect("client");
+            // The render took the whole lease.
+            client
+                .execute(
+                    "UPDATE pressjet_jobs SET ready_at = clock_timestamp() WHERE id = $1",
+                    &[&job.id],
+                )
+                .await
+                .expect("lease spent");
+            struct Watching {
+                database: Database,
+                id: String,
+                lease: std::sync::Mutex<Option<f64>>,
+            }
+            impl ArtifactStore for Watching {
+                fn put<'a>(&'a self, _key: &'a str, _pdf: &'a [u8]) -> StoreFuture<'a, Stored> {
+                    Box::pin(async move {
+                        let client = self.database.get().await.expect("client");
+                        let row = client
+                            .query_one(
+                                "SELECT extract(epoch FROM ready_at - clock_timestamp())::float8
+                                 FROM pressjet_jobs WHERE id = $1",
+                                &[&self.id],
+                            )
+                            .await
+                            .expect("lease");
+                        *self.lease.lock().expect("lease") = Some(row.get(0));
+                        Err(StoreError::Unavailable("watched".into()))
+                    })
+                }
+
+                fn get<'a>(&'a self, _key: &'a str) -> StoreFuture<'a, Option<Vec<u8>>> {
+                    Box::pin(async { Ok(None) })
+                }
+
+                fn delete<'a>(&'a self, _key: &'a str) -> StoreFuture<'a, ()> {
+                    Box::pin(async { Ok(()) })
+                }
+
+                fn download_url(&self, _key: &str, _expires_in: Duration) -> Option<String> {
+                    None
+                }
+            }
+            let watching = Arc::new(Watching {
+                database: database.clone(),
+                id: job.id.clone(),
+                lease: std::sync::Mutex::new(None),
+            });
+
+            let outcome = finish(
+                &worker(&database, watching.clone(), 7),
+                &job,
+                Ok(Bytes::from_static(b"%PDF")),
+            )
+            .await;
+
+            assert!(outcome.is_err());
+            let lease = watching.lease.lock().expect("lease").expect("the upload ran");
+            assert!(lease > 30.0, "lease left: {lease}");
+        }
+
+        #[tokio::test]
+        async fn a_key_the_store_will_not_delete_holds_up_no_other_cleanup() {
+            let Some(database) = database().await else { return };
+            let _turn = CLEANUP.lock().await;
+            let store: Arc<dyn ArtifactStore> = Arc::new(PostgresStore::new(database.clone()));
+            let stuck = running_job(&database).await;
+            let other = running_job(&database).await;
+            for job in [&stuck, &other] {
+                finish(&worker(&database, store.clone(), 7), job, Ok(Bytes::from_static(b"%PDF")))
+                    .await
+                    .expect("finish");
+            }
+            let stuck_key = artifact::job_key(&stuck.project, &stuck.month, &stuck.id);
+            let other_key = artifact::job_key(&other.project, &other.month, &other.id);
+            let ticket = random();
+            let client = database.get().await.expect("client");
+            // The stuck key expired first, so it leads every batch.
+            client
+                .execute(
+                    "UPDATE pressjet_jobs SET finished_at = now() - interval '31 days',
+                         expires_at = now() - (CASE WHEN id = $1 THEN interval '2 days'
+                             ELSE interval '1 day' END)
+                     WHERE id = ANY($2)",
+                    &[&stuck.id, &vec![stuck.id.as_str(), other.id.as_str()]],
+                )
+                .await
+                .expect("age the jobs");
+            client
+                .execute(
+                    "INSERT INTO pressjet_ticket_uses (jti, expires_at)
+                     VALUES ($1, now() - interval '1 second')",
+                    &[&ticket],
+                )
+                .await
+                .expect("spent ticket");
+            let keeps = Arc::new(KeepsKey { inner: store.clone(), key: stuck_key.clone() });
+
+            cleanup(&worker(&database, keeps, 7)).await.expect("cleanup");
+
+            // The stuck key stays recorded and stored, to be tried again.
+            let stuck_row = row(&database, &stuck.id).await.expect("stuck row");
+            assert_eq!(stuck_row.get::<_, Option<&str>>("artifact_key"), Some(stuck_key.as_str()));
+            assert!(store.get(&stuck_key).await.expect("get").is_some());
+            // Everything after it went on.
+            assert_eq!(store.get(&other_key).await.expect("get"), None);
+            assert!(row(&database, &other.id).await.is_none());
+            let tickets = client
+                .query_one("SELECT count(*) FROM pressjet_ticket_uses WHERE jti = $1", &[&ticket])
+                .await
+                .expect("tickets");
+            assert_eq!(tickets.get::<_, i64>(0), 0);
+        }
+
+        #[tokio::test]
         async fn cleanup_deletes_expired_artifacts_before_their_rows() {
             let Some(database) = database().await else { return };
+            let _turn = CLEANUP.lock().await;
             let store: Arc<dyn ArtifactStore> = Arc::new(PostgresStore::new(database.clone()));
             let expiring = running_job(&database).await;
             let kept = running_job(&database).await;

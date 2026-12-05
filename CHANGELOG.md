@@ -13,8 +13,9 @@ All notable changes are listed here. The format follows
   `PRESSJET_ARTIFACT_DIR` (`file`), one key per job, `<project>/<yyyy>/<mm>/<job id>.pdf`. A job
   is marked succeeded only after its PDF is stored, in the update that records its key, size and
   SHA-256; while the store is unreachable the job stays queued without spending attempts.
-  `PRESSJET_ARTIFACT_RETENTION_DAYS` keeps PDFs seven days by default, as before, and `0` keeps
-  them as long as their job. Rows written before keep their PDF in the row for seven days, so no
+  `PRESSJET_ARTIFACT_RETENTION_DAYS` keeps PDFs seven days by default, as before; `0` keeps the
+  PDFs and their jobs for ever. Each job's expiry is fixed when it succeeds, so a new value
+  applies to later jobs only. Rows written before keep their PDF in the row for seven days, so no
   data migration is needed. See `docs/durable-jobs.md`.
 - Single-use render tickets and links. `"singleUse": true` spends a ticket on its first successful
   answer (`409 ticket_used` afterwards). The durable jobs database remembers spent tickets for every

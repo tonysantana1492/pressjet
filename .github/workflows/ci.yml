@@ -21,6 +21,19 @@ jobs:
   rust:
     name: Engine and server
     runs-on: ubuntu-24.04
+    # The durable-job storage tests run against it; without PRESSJET_TEST_DATABASE_URL they skip.
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: pressjet
+          POSTGRES_DB: pressjet_jobs
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+          - 5432/tcp
+        options: >-
+          --health-cmd "pg_isready -U pressjet -d pressjet_jobs"
+          --health-interval 2s --health-timeout 2s --health-retries 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -37,6 +50,7 @@ jobs:
         env:
           # The engine tests keep every inspection report they render here, for check-spec.py.
           PRESSJET_INSPECTION_REPORTS: ${{ runner.temp }}/inspection-reports
+          PRESSJET_TEST_DATABASE_URL: host=127.0.0.1 port=${{ job.services.postgres.ports['5432'] }} user=pressjet dbname=pressjet_jobs
       - name: Build and verify the Rust SDK packages
         if: hashFiles('crates/pressjet/Cargo.toml') != ''
         run: |
