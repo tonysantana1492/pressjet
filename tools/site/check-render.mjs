@@ -51,6 +51,25 @@ console.log(
   "The browser engine rendered the edited invoice and the invoice batch at 1 and 200 pages.",
 );
 
+// The playground asks for inspection on the same request that produces the download.
+const inspectionSample = `<style>
+@page { size: A5 }
+p { unknown-property: 1; }
+.next { break-before: page; width: 1500pt; }
+</style>
+<h1>Invoice</h1>
+<p class="next">Terms</p>`;
+let inspected;
+globalThis.postMessage = (message) => { inspected = message; };
+await self.onmessage({ data: { html: inspectionSample, inspect: true } });
+assert.equal(inspected.error, undefined);
+assert.deepEqual(inspected.inspection.pages.map(({ number }) => number), [1, 2]);
+assert.equal(inspected.inspection.diagnostics.filter(({ code }) => code === "ignored_css").length, 1);
+assert(inspected.inspection.diagnostics.some(({ code, page }) => code === "outside_page" && page === 2));
+assert(Object.values(inspected.inspection.nodes).some(({ line, tag }) => line === 7 && tag === "p"));
+const plainPdf = await render({ html: inspectionSample }, 2);
+assert.equal(Buffer.from(inspected.pdf).toString("latin1"), plainPdf);
+
 const { createRenderer } = await import("../../web/assets/runtime/renderer.js");
 const engine = await WebAssembly.compile(await readFile(new URL("../../web/assets/runtime/pressjet.wasm", import.meta.url)));
 const renderer = createRenderer(engine);

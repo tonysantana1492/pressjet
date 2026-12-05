@@ -5,6 +5,8 @@ import { readAsset } from "./bench.js";
 import { prepareInvoiceData } from "./invoice-data.js";
 import { renderOnDevice } from "./render.js";
 import { createEditor } from "./editor.js";
+import { openPagePreview } from "./playground-preview.js";
+import { showDiagnostics } from "./playground-inspector.js";
 
 const $ = (selector) => document.querySelector(selector);
 const [examples, invoices] = await Promise.all([readAsset("examples.json"), readAsset("invoices.json")]);
@@ -25,6 +27,9 @@ let example = examples[0];
 let input = "json";
 const drafts = new Map();
 let pdfUrl;
+let pdfPreview;
+let totalPages;
+let selectedPage;
 let revision = 0;
 let uploadId = 0;
 
@@ -74,6 +79,14 @@ function choose(item, mode) {
 }
 function clearResult() {
   revision++;
+  pdfPreview?.close();
+  pdfPreview = undefined;
+  totalPages = undefined;
+  selectedPage = undefined;
+  $("#page-controls").hidden = true;
+  $("#current-page").textContent = "";
+  $("#inspector").hidden = true;
+  $("#diagnostic-list").replaceChildren();
   $("#stage").querySelector("iframe")?.remove();
   $("#pdf-actions").hidden = true;
   $("#open-pdf").hidden = true;
@@ -92,11 +105,54 @@ function showSample() {
   $("#page-info").textContent = "Sample · first page";
   setStatus("", "Sample preview · Press Render to generate the PDF on this device.");
 }
-function setStatus(state, text, diagnostics = "") {
+function setStatus(state, text) {
   $("#led").className = "led " + state;
   $("#status-text").textContent = text;
-  $("#status-diag").textContent = diagnostics;
 }
+
+async function showPage(number, box, focus = false) {
+  const current = revision;
+  if (!pdfUrl || !Number.isInteger(number) || number < 1 || number > (totalPages ?? Infinity)) return;
+  selectedPage = number;
+  $("#page-number").value = number;
+  $("#previous-page").disabled = number === 1;
+  $("#next-page").disabled = number === totalPages;
+  const status = $("#current-page");
+  status.textContent = `Loading page ${number}…`;
+  if (focus) $("#playground-preview").focus();
+  try {
+    if (await pdfPreview.show(number, box) && current === revision) {
+      $("#rendered-page").hidden = false;
+      $("#stage iframe").hidden = true;
+      status.textContent = `Page ${number} of ${totalPages}`;
+    }
+  } catch {
+    if (current !== revision) return;
+    $("#rendered-page").hidden = true;
+    $("#stage iframe").hidden = false;
+    $("#stage iframe").src = `${pdfUrl}#page=${number}`;
+    status.textContent = "Using the browser PDF preview.";
+  }
+}
+
+function showSourceLine(line) {
+  if (monaco) {
+    monaco.revealLine(line);
+    return;
+  }
+  const lines = textarea.value.split("\n");
+  const offset = lines.slice(0, line - 1).reduce((length, text) => length + text.length + 1, 0);
+  textarea.focus();
+  textarea.setSelectionRange(offset, offset + (lines[line - 1]?.length ?? 0));
+  textarea.scrollTop = (line - 1) * parseFloat(getComputedStyle(textarea).lineHeight);
+}
+
+$("#previous-page").addEventListener("click", () => showPage(selectedPage - 1));
+$("#next-page").addEventListener("click", () => showPage(selectedPage + 1));
+$("#go-to-page").addEventListener("submit", (event) => {
+  event.preventDefault();
+  showPage($("#page-number").valueAsNumber);
+});
 
 async function render() {
   const button = $("#render");
@@ -113,11 +169,8 @@ async function render() {
       const data = JSON.parse(source.value);
       request = { template: example.template, data: example.kind === "invoice" ? prepareInvoiceData(data) : data };
     }
-    const { pdf, elapsed, diagnostics = [] } = await renderOnDevice(request);
+    const { pdf, elapsed, diagnostics = [], inspection } = await renderOnDevice({ ...request, inspect: true });
     if (current !== revision) return;
-    const text = new TextDecoder("latin1").decode(pdf);
-    const counts = [...text.matchAll(/\/Count\s+(\d+)/g)].map((match) => Number(match[1]));
-    const pages = counts.length ? Math.max(...counts) : undefined;
     pdfUrl = URL.createObjectURL(new Blob([pdf], { type: "application/pdf" }));
     $("#proof").hidden = true;
     const frame = document.createElement("iframe");
@@ -129,8 +182,22 @@ async function render() {
     $("#pdf-actions").hidden = false;
     $("#open-pdf").hidden = false;
     const size = (pdf.byteLength / 1024).toFixed(1) + " KiB";
-    $("#page-info").textContent = pages ? (pages === 1 ? "1 page" : pages + " pages") + " · " + size : size;
-    setStatus("", "PDF ready · " + elapsed.toFixed(1) + " ms", diagnostics[0]?.message);
+    function showPageCount(pages) {
+      totalPages = pages;
+      $("#page-number").max = pages ?? "";
+      $("#page-info").textContent = pages ? `${pages} ${pages === 1 ? "page" : "pages"} · ${size}` : size;
+      $("#page-controls").hidden = !pages;
+      $("#next-page").disabled = selectedPage === pages;
+    }
+    showPageCount(inspection?.pages.length);
+    pdfPreview = openPagePreview($("#rendered-page"), pdfUrl, showPageCount);
+    showPage(1);
+    showDiagnostics($("#inspector"), $("#diagnostic-summary"), $("#diagnostic-list"), {
+      diagnostics, inspection, input,
+      goToPage: (page, box) => showPage(page, box, true),
+      goToLine: showSourceLine,
+    });
+    setStatus("", "PDF ready · " + elapsed.toFixed(1) + " ms");
   } catch (error) {
     if (current === revision) {
       setStatus("err", error instanceof SyntaxError ? "Fix the JSON and render again. " + error.message : error.message);

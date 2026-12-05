@@ -134,6 +134,11 @@ export async function createEditor(textarea, { language = "json", minimap = fals
     set language(id) {
       monaco.editor.setModelLanguage(model, id);
     },
+    revealLine(line) {
+      editor.setPosition({ lineNumber: line, column: 1 });
+      editor.revealLineInCenter(line);
+      editor.focus();
+    },
     onRun(run) {
       keys.push(editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.Enter, run));
     },
