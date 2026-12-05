@@ -197,13 +197,18 @@ pub async fn verify(
         "SELECT p.id, c.nonce, p.external_code_sha, e.id FROM signing_otp_challenges c JOIN signing_participants p ON p.id = c.participant_id
          JOIN signing_envelopes e ON e.id = p.envelope_id
          WHERE p.token_sha = $1 AND p.recipient_auth <> 'link' AND ($2::text IS NULL OR e.signer_origin = $2)
-           AND c.expires_at > clock_timestamp() AND c.verified_at IS NULL AND c.attempts < 5
-           AND c.decision_sha IS NOT DISTINCT FROM $3::text FOR UPDATE OF c",
+           AND c.attempts < 5
+           AND (c.expires_at > clock_timestamp() OR (p.external_code_sha IS NOT NULL
+                AND $3::text IS NULL AND c.verified_at + interval '20 minutes' > clock_timestamp()))
+           AND ((c.verified_at IS NULL AND c.decision_sha IS NOT DISTINCT FROM $3)
+                OR (p.external_code_sha IS NOT NULL AND $3 IS NULL))
+         FOR UPDATE OF c",
         &[&hash, &origin, &submitted.decision_sha256],
     ).await?.ok_or_else(invalid)?;
     let id: &str = row.get(0);
     let nonce: &str = row.get(1);
-    let matched = match row.get::<_, Option<&str>>(2) {
+    let external: Option<&str> = row.get(2);
+    let matched = match external {
         Some(expected) => {
             super::sessions::token_is_well_formed(&submitted.code)
                 && crate::server::same_bytes(
@@ -217,14 +222,22 @@ pub async fn verify(
             submitted.code.as_bytes(),
         ),
     };
+    let rotated = if matched && external.is_some() { Some(new_id()?) } else { None };
     tx.execute(
-        "UPDATE signing_otp_challenges SET attempts = attempts + 1,
-            verified_at = CASE WHEN $1 THEN clock_timestamp() ELSE NULL END WHERE participant_id = $2",
-        &[&matched, &id],
-    ).await?;
+        "UPDATE signing_otp_challenges SET
+            attempts = CASE WHEN $1 THEN 0 ELSE attempts + 1 END,
+            verified_at = CASE WHEN $1 THEN clock_timestamp() ELSE verified_at END,
+            nonce = COALESCE($3,nonce),
+            decision_sha = CASE WHEN $1 THEN $4 ELSE decision_sha END
+         WHERE participant_id = $2",
+        &[&matched, &id, &rotated, &submitted.decision_sha256],
+    )
+    .await?;
     tx.commit().await?;
     if !matched {
         return Err(invalid());
     }
-    Ok(Json(json!({"accessToken": otp::proof(&app.link_secret, id, nonce)})))
+    Ok(Json(
+        json!({"accessToken": otp::proof(&app.link_secret, id, rotated.as_deref().unwrap_or(nonce))}),
+    ))
 }

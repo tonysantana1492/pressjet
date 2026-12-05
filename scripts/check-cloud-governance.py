@@ -79,6 +79,11 @@ def decide(url, token, code, wrong_code, name):
     call(url, token, "POST", INVITATION + "/challenge/verify", {"code": wrong_code}, 403)
     proof = call(url, token, "POST", INVITATION + "/challenge/verify", {"code": code})
     headers = {"X-PressJet-Access": proof["accessToken"]}
+    # A tab reload can verify the privately shared code again. The older proof is revoked.
+    resumed = call(url, token, "POST", INVITATION + "/challenge/verify", {"code": code})
+    assert resumed["accessToken"] != proof["accessToken"]
+    call(url, token, "GET", INVITATION, expected=403, headers=headers)
+    headers = {"X-PressJet-Access": resumed["accessToken"]}
     view = call(url, token, "GET", INVITATION, headers=headers)
     assert view["verifyDecision"] and view["expectedName"] == name
     body = {"revisionId": view["revisionId"], "pdfSha256": view["pdfSha256"], "action": "accept",
