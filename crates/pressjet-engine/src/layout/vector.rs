@@ -46,20 +46,24 @@ const MAXIMUM_STOPS: usize = 64;
 /// one more than the elements of the largest clip path must stay within this multiple of the
 /// element budget.
 const MAXIMUM_CLIP_COPIES: usize = 16;
-/// The style work of one svg: reading its style sheets ([`read_work`]), and the declarations usvg
-/// sets on the elements it builds, copies included, for the rules that match them, a `font`
-/// weighted as 18 properties and a `marker` as 3 ([`Sheet::sets`]).
-const MAXIMUM_STYLE_SETS: usize = 250_000;
+/// The work of one svg: reading its style sheets ([`read_work`]); the declarations usvg sets on
+/// the elements it builds, copies included, for the rules that match them ([`Sheet::sets`]); and
+/// the attributes each `use` copies ([`Built::copies`]).
+const MAXIMUM_WORK: usize = 250_000;
 /// usvg tries every rule on every element it builds, copies included ([`Sheet::scan`]).
 const MAXIMUM_STYLE_SCAN: usize = 1_000_000;
-/// The style work of every svg node of a document together: for each, its style work and its
-/// rule tries (see [`Allowance`]).
-pub(super) const MAXIMUM_DOCUMENT_STYLE: usize = 1_000_000;
+/// The work of every svg node of a document together: for each, its work and its rule tries
+/// (see [`Allowance`]).
+pub(super) const MAXIMUM_DOCUMENT_WORK: usize = 1_000_000;
+/// usvg parses a declaration's value, and the attributes a `use` copies, again for each element
+/// it builds: they cost one more for every this many bytes.
+const VALUE_BYTES: usize = 16;
 /// The text of an SVG's style sheets, and the canonical sheet they are written as, one rule per
 /// selector.
 const MAXIMUM_STYLE_BYTES: usize = 16 * 1024;
 const STYLE_BUDGET: &str = "SVG style budget exceeded";
-const DOCUMENT_STYLE_BUDGET: &str = "SVG style budget for the document exceeded";
+const DOCUMENT_STYLE_BUDGET: &str = "SVG style budget exceeded for the document";
+const DOCUMENT_COPY_BUDGET: &str = "SVG element budget exceeded for the document";
 /// The nodes of usvg's tree, clip paths counted each time they clip. usvg gives a shape that has
 /// a transform, an opacity or a clip a group of its own, so an SVG within the element budget can
 /// have up to twice as many nodes.
@@ -279,18 +283,19 @@ impl Vector {
             return Err(STYLE_BUDGET);
         }
         // Each sheet is read here, and the canonical sheet twice: by `Sheet::new` and by usvg.
-        let mut style = StyleWork { left: MAXIMUM_STYLE_SETS, document: &mut remaining.style };
-        style.charge(sheets.iter().map(|text| read_work(text.len())).sum())?;
+        let mut work = Work { left: MAXIMUM_WORK, document: &mut remaining.work };
+        work.charge_style(sheets.iter().map(|text| read_work(text.len())).sum())?;
         let canonical = canonical_sheet(&sheets)?;
-        style.charge(2 * read_work(canonical.len()))?;
+        work.charge_style(2 * read_work(canonical.len()))?;
         let sheet = Sheet::new(&canonical)?;
         // Bounded before the engine matches rules itself, as it does on what clip paths hold.
         let built = Expansion::check(&xml, &ids, &sheet)?;
         if built.scan > MAXIMUM_STYLE_SCAN {
             return Err(STYLE_BUDGET);
         }
-        style.charge(built.sets)?;
-        style.charge_document(built.scan)?;
+        work.charge_style(built.sets)?;
+        work.charge_copies(built.copies)?;
+        work.charge_document(built.scan)?;
         let links = Links { uses: &ids, bounding_clips: &bounding_clips, sheet: &sheet };
         check_clips(&xml, &links)?;
 
@@ -623,6 +628,21 @@ struct Built {
     sets: usize,
     /// The work of trying each rule on each of them ([`Sheet::scan`]).
     scan: usize,
+    /// The bytes of their attributes, names and values.
+    bytes: usize,
+    /// For each `use` among them, copies included, one for every [`VALUE_BYTES`] of the
+    /// attributes it copies, which usvg parses again for the copy.
+    copies: usize,
+}
+
+impl Built {
+    fn add(&mut self, below: Self) {
+        self.elements = self.elements.saturating_add(below.elements);
+        self.sets = self.sets.saturating_add(below.sets);
+        self.scan = self.scan.saturating_add(below.scan);
+        self.bytes = self.bytes.saturating_add(below.bytes);
+        self.copies = self.copies.saturating_add(below.copies);
+    }
 }
 
 impl<'e> Expansion<'e> {
@@ -669,15 +689,25 @@ impl<'e> Expansion<'e> {
         self.counts[slot] = Some(None);
 
         let copied = if is(element, "use") { referenced(element, ids) } else { None };
-        let mut built =
-            Built { elements: 1, sets: self.sheet.sets(element), scan: self.sheet.scan(element) };
+        let mut built = Built {
+            elements: 1,
+            sets: self.sheet.sets(element),
+            scan: self.sheet.scan(element),
+            bytes: element
+                .attributes()
+                .map(|attribute| attribute.name().len() + attribute.value().len())
+                .sum(),
+            copies: 0,
+        };
         let mut height = 0;
-        for child in element.children().filter(Node::is_element).chain(copied) {
+        let children = element.children().filter(Node::is_element).map(|child| (child, false));
+        for (child, is_copy) in children.chain(copied.map(|copy| (copy, true))) {
             let (below, below_height) = self.count(child, ids, depth + 1)?;
 
-            built.elements = built.elements.saturating_add(below.elements);
-            built.sets = built.sets.saturating_add(below.sets);
-            built.scan = built.scan.saturating_add(below.scan);
+            built.add(below);
+            if is_copy {
+                built.copies = built.copies.saturating_add(below.bytes / VALUE_BYTES);
+            }
             height = height.max(below_height);
             if built.elements > MAXIMUM_ELEMENTS {
                 return Err(BUDGET);
@@ -726,28 +756,24 @@ impl<'s> Sheet<'s> {
             ids: HashMap::new(),
         };
         for rule in &sheet.rules {
-            let weight = rule
-                .declarations
-                .iter()
-                .map(|declaration| match declaration.name {
-                    "font" => 18,
-                    "marker" => 3,
-                    _ => 1,
-                })
-                .sum::<usize>();
+            let weight = rule.declarations.iter().fold(0usize, |weight, declaration| {
+                weight.saturating_add(declaration_weight(declaration))
+            });
             let selector = simple_selector(&rule.selector).ok_or(SELECTOR)?;
             let (names, name) = if selector == "*" {
-                weighed.everything += weight;
+                weighed.everything = weighed.everything.saturating_add(weight);
                 continue;
             } else if let Some(class) = selector.strip_prefix('.') {
                 (&mut weighed.classes, class)
             } else if let Some(id) = selector.strip_prefix('#') {
                 (&mut weighed.ids, id)
             } else {
-                *weighed.types.entry(selector).or_default() += weight;
+                let entry = weighed.types.entry(selector).or_default();
+                *entry = entry.saturating_add(weight);
                 continue;
             };
-            *names.entry(name.to_owned()).or_default() += weight;
+            let entry = names.entry(name.to_owned()).or_default();
+            *entry = entry.saturating_add(weight);
             weighed.attribute_rules += 1;
         }
         let mut read = sheet.rules;
@@ -769,13 +795,15 @@ impl<'s> Sheet<'s> {
         let weight = |names: &HashMap<String, usize>, name| names.get(name).copied().unwrap_or(0);
         let classes = element.attribute("class").map_or(0, |list| {
             let classes: HashSet<&str> = list.split(' ').collect();
-            classes.into_iter().map(|class| weight(&self.classes, class)).sum()
+            classes
+                .into_iter()
+                .fold(0usize, |sum, class| sum.saturating_add(weight(&self.classes, class)))
         });
 
         self.everything
-            + weight(&self.types, element.tag_name().name())
-            + element.attribute("id").map_or(0, |id| weight(&self.ids, id))
-            + classes
+            .saturating_add(weight(&self.types, element.tag_name().name()))
+            .saturating_add(element.attribute("id").map_or(0, |id| weight(&self.ids, id)))
+            .saturating_add(classes)
     }
 
     /// The work of trying every rule on an element: one for each rule, and for each class or id
@@ -788,7 +816,7 @@ impl<'s> Sheet<'s> {
         let looked_through =
             element.attributes().len() + element.attribute("class").map_or(0, str::len);
 
-        self.rules + self.attribute_rules * (looked_through / 16)
+        self.rules.saturating_add(self.attribute_rules.saturating_mul(looked_through / 16))
     }
 
     fn matching<'r>(&'r self, element: Node) -> impl Iterator<Item = &'r simplecss::Rule<'s>> {
@@ -854,6 +882,19 @@ impl<'s> Sheet<'s> {
     }
 }
 
+/// What usvg sets for a declaration on each element it matches: one property, or 18 for a
+/// `font` and 3 for a `marker` (the properties they set), each one more for every
+/// [`VALUE_BYTES`] of the value, which usvg parses again for each element.
+fn declaration_weight(declaration: &simplecss::Declaration) -> usize {
+    let properties: usize = match declaration.name {
+        "font" => 18,
+        "marker" => 3,
+        _ => 1,
+    };
+
+    properties.saturating_mul(1 + declaration.value.len() / VALUE_BYTES)
+}
+
 /// An element as CSS selectors see it, the same way usvg matches them.
 struct Element<'a, 'input>(Node<'a, 'input>);
 
@@ -884,13 +925,14 @@ impl simplecss::Element for Element<'_, '_> {
 pub(super) struct Allowance {
     /// Path segments, copies included.
     pub segments: usize,
-    /// Style work: for each svg, reading its sheets, the declarations set and the rule tries.
-    pub style: usize,
+    /// Work: for each svg, reading its sheets, the declarations set, the attributes copied and
+    /// the rule tries.
+    pub work: usize,
 }
 
 impl Default for Allowance {
     fn default() -> Self {
-        Self { segments: MAXIMUM_SEGMENTS, style: MAXIMUM_DOCUMENT_STYLE }
+        Self { segments: MAXIMUM_SEGMENTS, work: MAXIMUM_DOCUMENT_WORK }
     }
 }
 
@@ -902,22 +944,38 @@ fn read_work(length: usize) -> usize {
     length.saturating_mul(length).div_ceil(4_096)
 }
 
-/// The style work one svg may still do, and its document.
-struct StyleWork<'a> {
+/// The work one svg may still do, and its document.
+struct Work<'a> {
     left: usize,
     document: &'a mut usize,
 }
 
-impl StyleWork<'_> {
-    /// Charges work to the svg and to its document.
-    fn charge(&mut self, work: usize) -> Result<(), &'static str> {
-        self.left = self.left.checked_sub(work).ok_or(STYLE_BUDGET)?;
-
-        self.charge_document(work)
+impl Work<'_> {
+    /// Charges reading style sheets and setting their declarations to the svg and its document.
+    fn charge_style(&mut self, work: usize) -> Result<(), &'static str> {
+        self.charge(work, STYLE_BUDGET, DOCUMENT_STYLE_BUDGET)
     }
 
+    /// Charges the attributes `use` copies to the svg and its document.
+    fn charge_copies(&mut self, work: usize) -> Result<(), &'static str> {
+        self.charge(work, BUDGET, DOCUMENT_COPY_BUDGET)
+    }
+
+    /// Charges rule tries to the document only; the svg bounds them on its own.
     fn charge_document(&mut self, work: usize) -> Result<(), &'static str> {
         *self.document = self.document.checked_sub(work).ok_or(DOCUMENT_STYLE_BUDGET)?;
+
+        Ok(())
+    }
+
+    fn charge(
+        &mut self,
+        work: usize,
+        svg: &'static str,
+        document: &'static str,
+    ) -> Result<(), &'static str> {
+        self.left = self.left.checked_sub(work).ok_or(svg)?;
+        *self.document = self.document.checked_sub(work).ok_or(document)?;
 
         Ok(())
     }
@@ -1406,7 +1464,7 @@ mod tests {
                 "<rect class='x'/>".repeat(1_998)
             )
         };
-        let unbounded = || Allowance { segments: super::MAXIMUM_SEGMENTS, style: usize::MAX };
+        let unbounded = || Allowance { segments: super::MAXIMUM_SEGMENTS, work: usize::MAX };
         assert!(Vector::parse(&svg(500), &mut unbounded()).is_ok());
         assert_eq!(Vector::parse(&svg(501), &mut unbounded()).err(), Some(super::STYLE_BUDGET));
 
@@ -1480,15 +1538,15 @@ mod tests {
         for _ in 0..4 {
             assert!(Vector::parse(&svg, &mut document).is_ok());
         }
-        assert_eq!(document.style, 1_000_000 - 4 * 202_598);
-        assert_eq!(
-            Vector::parse(&svg, &mut document).err(),
-            Some("SVG style budget for the document exceeded")
-        );
+        assert_eq!(document.work, 1_000_000 - 4 * 202_598);
+        let reason = Vector::parse(&svg, &mut document).err().expect("a refusal");
+        assert_eq!(reason, "SVG style budget exceeded for the document");
+        // Refused as a limit, like the svg's own style budget.
+        assert_eq!(crate::Error::from_reason(reason.to_owned()).kind, crate::ErrorKind::Limit);
         assert!(Vector::parse(&svg, &mut Allowance::default()).is_ok());
 
         // An svg without a style element uses none of it.
-        let mut document = Allowance { segments: super::MAXIMUM_SEGMENTS, style: 0 };
+        let mut document = Allowance { segments: super::MAXIMUM_SEGMENTS, work: 0 };
         let plain = "<svg xmlns='http://www.w3.org/2000/svg'><rect width='4' height='4'/></svg>";
         assert!(Vector::parse(plain, &mut document).is_ok());
     }
@@ -1507,10 +1565,10 @@ mod tests {
         for _ in 0..15 {
             assert!(Vector::parse(&svg, &mut document).is_ok());
         }
-        assert_eq!(document.style, 1_000_000 - 15 * 65_536);
+        assert_eq!(document.work, 1_000_000 - 15 * 65_536);
         assert_eq!(
             Vector::parse(&svg, &mut document).err(),
-            Some("SVG style budget for the document exceeded")
+            Some("SVG style budget exceeded for the document")
         );
 
         // The canonical sheet is read twice more, by the engine and by usvg. A rule of 1,600
@@ -1522,7 +1580,78 @@ mod tests {
         );
         let mut document = Allowance::default();
         assert!(Vector::parse(&svg, &mut document).is_ok());
-        assert_eq!(document.style, 1_000_000 - (50_647 + 2 * 62_540 + 3));
+        assert_eq!(document.work, 1_000_000 - (50_647 + 2 * 62_540 + 3));
+    }
+
+    #[test]
+    fn style_declarations_weigh_their_values() {
+        // usvg parses a value again for each element it sets it on: a 5,999-byte dash array
+        // weighs 1 + 5,999 / 16 = 375, and with the stroke 376 for each line.
+        let svg = |lines: usize| {
+            format!(
+                "<svg xmlns='http://www.w3.org/2000/svg'><style>line{{stroke:red;stroke-dasharray:{}}}</style>{}</svg>",
+                vec!["1"; 3_000].join(" "),
+                "<line x2='9' y2='9'/>".repeat(lines)
+            )
+        };
+        assert_eq!(refusal(&svg(1_990)), "SVG style budget exceeded");
+        assert!(Vector::parse(&svg(500), &mut Allowance::default()).is_ok());
+    }
+
+    #[test]
+    fn use_copies_weigh_the_attributes_they_copy() {
+        // Each copy of a line with a 14,999-byte dash array copies 15,033 bytes of attributes,
+        // which usvg parses again: 939 each. 300 copies are past 250,000 for one svg; 200 fit,
+        // five times in a document.
+        let svg = |copies: usize| {
+            format!(
+                "<svg xmlns='http://www.w3.org/2000/svg'><defs><line id='l' x2='9' y2='9' stroke='red' stroke-dasharray='{}'/></defs>{}</svg>",
+                vec!["1"; 7_500].join(" "),
+                "<use href='#l'/>".repeat(copies)
+            )
+        };
+        assert_eq!(refusal(&svg(300)), super::BUDGET);
+        let mut document = Allowance::default();
+        for _ in 0..5 {
+            assert!(Vector::parse(&svg(200), &mut document).is_ok());
+        }
+        assert_eq!(document.work, 1_000_000 - 5 * 200 * 939);
+        let reason = Vector::parse(&svg(200), &mut document).err().expect("a refusal");
+        assert_eq!(reason, "SVG element budget exceeded for the document");
+        assert_eq!(crate::Error::from_reason(reason.to_owned()).kind, crate::ErrorKind::Limit);
+
+        // The line itself, without copies, costs nothing.
+        let mut document = Allowance { segments: super::MAXIMUM_SEGMENTS, work: 0 };
+        assert!(Vector::parse(&svg(0), &mut document).is_ok());
+    }
+
+    #[test]
+    fn an_element_takes_the_declarations_of_every_rule_that_names_it() {
+        let rules =
+            "*{fill:red}rect{stroke:blue}.a{opacity:.5}.b{stroke-width:2}#i{fill-opacity:.5}";
+        let canonical = super::canonical_sheet(&[format!("{rules}.c{{fill:red}}")]).unwrap();
+        let sheet = super::Sheet::new(&canonical).unwrap();
+        let xml = roxmltree::Document::parse(
+            "<svg xmlns='http://www.w3.org/2000/svg'><rect id='i' class='a b a  b'/><circle class='c'/></svg>",
+        )
+        .unwrap();
+        let sets: Vec<usize> = xml
+            .descendants()
+            .filter(|node| node.is_element())
+            .map(|element| sheet.sets(element))
+            .collect();
+        // `*`, its type, its id and each of its classes once, however often the list names it.
+        assert_eq!(sets, [1, 5, 2]);
+
+        // The whole svg: reading the 79-byte sheet (2) and the 99-byte canonical sheet twice (3
+        // each), the 7 declarations set on the root, the style element and the rect, and the 5
+        // rules tried on each of the three.
+        let svg = format!(
+            "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 50' width='40' height='20'><style>{rules}</style><rect id='i' class='a b a  b' width='9' height='9'/></svg>"
+        );
+        let mut document = Allowance::default();
+        assert!(Vector::parse(&svg, &mut document).is_ok());
+        assert_eq!(document.work, 1_000_000 - (2 + 2 * 3 + 7 + 15));
     }
 
     #[test]
