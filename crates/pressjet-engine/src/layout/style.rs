@@ -925,7 +925,6 @@ impl Style {
         self.object_position = [resolve(horizontal), resolve(vertical)];
     }
 
-    /// Fills the inheritable properties this style left unset from its parent.
     /// Changes the style's rarer paints, and drops them when none is left.
     fn set_extras(&mut self, change: impl FnOnce(&mut PaintExtras)) {
         let mut extras = self.extras.take().map(Rc::unwrap_or_clone).unwrap_or_default();
@@ -937,6 +936,7 @@ impl Style {
         }
     }
 
+    /// Fills the inheritable properties this style left unset from its parent.
     pub fn inherit(&mut self, parent: &Style) {
         self.color = self.color.or(parent.color);
         self.font_family = self.font_family.or(parent.font_family);
