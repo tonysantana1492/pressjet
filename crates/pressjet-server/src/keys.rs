@@ -135,7 +135,7 @@ pub fn operation_name(operation: Operation) -> &'static str {
     }
 }
 
-fn operation_from_name(name: &str) -> Option<Operation> {
+pub(crate) fn operation_from_name(name: &str) -> Option<Operation> {
     Operation::ALL.into_iter().find(|operation| operation_name(*operation) == name)
 }
 
@@ -194,7 +194,7 @@ fn strings(value: Option<&Value>, at: &str, name: &str) -> Result<Option<Vec<Str
         .map(Some)
 }
 
-fn valid_origin(origin: &str) -> bool {
+pub(crate) fn valid_origin(origin: &str) -> bool {
     let rest = origin.strip_prefix("https://").or_else(|| origin.strip_prefix("http://"));
 
     rest.is_some_and(|host| {

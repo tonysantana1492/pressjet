@@ -41,6 +41,7 @@ export {
   type RenderOptions,
   type VerifyOptions,
 } from "./client.js";
+export { type RenderTicket, type TicketOperation, type TicketRequest } from "./tickets.js";
 export {
   Barcode,
   Document,
