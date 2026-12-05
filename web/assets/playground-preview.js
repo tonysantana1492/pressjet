@@ -1,0 +1,68 @@
+// Render one page at a time. The browser's native viewer stays available as a fallback.
+export function openPagePreview(sheet, url, onReady) {
+  let loading;
+  let drawing;
+  let revision = 0;
+  let closed = false;
+  const ready = import("./runtime/pdfjs/pdf.mjs").then(async ({ getDocument, GlobalWorkerOptions }) => {
+    if (closed) return;
+    const assets = new URL("./runtime/pdfjs/", import.meta.url).href;
+    GlobalWorkerOptions.workerSrc = assets + "pdf.worker.mjs";
+    loading = getDocument({
+      url,
+      cMapUrl: assets + "cmaps/",
+      standardFontDataUrl: assets + "standard_fonts/",
+      wasmUrl: assets + "wasm/",
+      iccUrl: assets + "iccs/",
+    });
+    const document = await loading.promise;
+    if (!closed) onReady(document.numPages);
+    return document;
+  });
+
+  return {
+    async show(number, highlight) {
+      const current = ++revision;
+      drawing?.cancel();
+      try {
+        const pdf = await ready;
+        if (closed || current !== revision) return false;
+        const page = await pdf.getPage(number);
+        if (closed || current !== revision) return false;
+        const original = page.getViewport({ scale: 1 });
+        const scale = Math.min(1640 / original.width, 2400 / original.height);
+        const viewport = page.getViewport({ scale });
+        const canvas = document.createElement("canvas");
+        canvas.width = Math.max(1, Math.ceil(viewport.width));
+        canvas.height = Math.max(1, Math.ceil(viewport.height));
+        canvas.setAttribute("role", "img");
+        canvas.setAttribute("aria-label", `PDF page ${number} of ${pdf.numPages}`);
+        drawing = page.render({ canvas, viewport });
+        await drawing.promise;
+        if (closed || current !== revision) return false;
+        sheet.replaceChildren(canvas);
+        if (highlight && page.rotate === 0) {
+          const marker = document.createElement("span");
+          marker.className = "highlight";
+          marker.setAttribute("aria-hidden", "true");
+          marker.style.left = `${100 * highlight.x / original.width}%`;
+          marker.style.top = `${100 * highlight.y / original.height}%`;
+          marker.style.width = `${100 * highlight.width / original.width}%`;
+          marker.style.height = `${100 * highlight.height / original.height}%`;
+          sheet.append(marker);
+        }
+        return true;
+      } catch (error) {
+        if (closed || current !== revision || error.name === "RenderingCancelledException") return false;
+        throw error;
+      }
+    },
+    close() {
+      closed = true;
+      drawing?.cancel();
+      loading?.destroy().catch(() => {});
+      sheet.replaceChildren();
+      sheet.hidden = true;
+    },
+  };
+}
