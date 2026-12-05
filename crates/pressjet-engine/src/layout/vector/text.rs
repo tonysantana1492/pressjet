@@ -4,7 +4,11 @@
 //! `font-weight`, `font-style` (and the `font` shorthand), `fill`, `fill-opacity`, `color`,
 //! `text-anchor`, `visibility`, `display` and `opacity` are resolved as CSS does, from
 //! presentation attributes, style sheets and `style` attributes, down the elements. usvg applies
-//! what the groups above a text set; the opacity of a `text` or `tspan` multiplies its fill's. `font-family` names a family of
+//! what the groups above a text set. The stand-in group of a `text` takes the transform, clip
+//! path and opacity the cascade gives the `text` element, whatever their source, and resets every
+//! other group property, so style rules act on the text as written; the opacity of a `tspan`
+//! multiplies its fill's. A filter, mask, blend mode or transform origin on text is refused, as is
+//! a clip path in object bounding box units around text, which usvg measures without the text. `font-family` names a family of
 //! the document's catalog as a text node's `fontFamily` does, falling back to the default family.
 //! `x` and `y` take one coordinate each; an element that sets one starts a new chunk, which its
 //! `text-anchor` aligns. Each chunk is shaped once, as one line, and painted as text, so it can be
@@ -22,13 +26,17 @@ use krilla::surface::Surface;
 use krilla::text::{GlyphId, KrillaGlyph};
 use roxmltree::{Document, Node, NodeId};
 
-use super::{MAXIMUM_TEXT_BYTES, SVG_NAMESPACE, is, referenced};
+use super::{Links, MAXIMUM_TEXT_BYTES, SVG_NAMESPACE, Sheet, is, referenced};
 use crate::fonts::{Family, fonts};
 use crate::layout::paint::SYNTHETIC_SLANT;
 use crate::layout::style::{Color, Hyphens};
 use crate::layout::text::{Decoration, Glyph, Shaped, Span};
 
 pub(super) const FEATURE: &str = "Unsupported SVG text feature";
+const CLIPPED: &str = "SVG text cannot be clipped by a clip path in object bounding box units";
+/// Stands after a text's stand-in group so that sibling selectors still meet a `text` element;
+/// usvg skips elements outside the SVG namespace.
+const SIBLING: &str = "<text xmlns=\"urn:x-pressjet:text\"/>";
 const XML_NAMESPACE: &str = "http://www.w3.org/XML/1998/namespace";
 /// The size of text that sets none, as CSS `medium`.
 const DEFAULT_SIZE: f32 = 16.0;
@@ -65,7 +73,7 @@ enum Ink {
 }
 
 /// The computed text properties of an element. All but `displayed` are inherited; `opacity`
-/// is the product of the opacities from the `text` element down.
+/// is the product of the opacities of the `tspan` elements down to the element.
 #[derive(Clone)]
 struct Properties {
     size: f32,
@@ -118,35 +126,21 @@ struct Pending {
     pieces: Vec<Piece>,
 }
 
-/// The source with each `text` element replaced by an empty group that keeps its transform and
-/// clip path, whose id is `text_id` and the text's index, and the texts in that order.
+/// The source with each `text` element replaced by an empty group, whose id is `text_id` and the
+/// text's index, and the texts in that order.
 pub(super) fn extract<'a, 'input>(
     xml: &'a Document<'input>,
-    ids: &HashMap<&str, Node<'a, 'input>>,
+    links: &Links<'_, 'a, 'input>,
     source: &str,
     text_id: &str,
 ) -> Result<(String, Vec<Text>), &'static str> {
-    let sheets: Vec<String> = xml
-        .descendants()
-        .filter(|node| {
-            is(*node, "style")
-                && node
-                    .attribute("type")
-                    .is_none_or(|kind| kind.is_empty() || kind.eq_ignore_ascii_case("text/css"))
-        })
-        .map(|style| style.children().filter_map(|child| child.text()).collect())
-        .collect();
-    let mut sheet = simplecss::StyleSheet::new();
-    for text in &sheets {
-        sheet.parse_more(text);
-    }
     let copied: HashSet<NodeId> = xml
         .descendants()
         .filter(|node| is(*node, "use"))
-        .filter_map(|node| referenced(node, ids))
+        .filter_map(|node| referenced(node, links.uses))
         .map(|node| node.id())
         .collect();
-    let mut cascade = Cascade { sheet, computed: HashMap::new() };
+    let mut cascade = Cascade { sheet: links.sheet, computed: HashMap::new() };
     let mut rewritten = String::with_capacity(source.len());
     let mut texts = Vec::new();
     let mut written = 0;
@@ -157,33 +151,31 @@ pub(super) fn extract<'a, 'input>(
         if element.ancestors().any(|above| copied.contains(&above.id()) || is(above, "clipPath")) {
             return Err(FEATURE);
         }
+        if element
+            .ancestors()
+            .filter(Node::is_element)
+            .any(|above| !links.clips_of(above).is_empty())
+        {
+            return Err(CLIPPED);
+        }
         let text = Text::read(element, &mut cascade, &mut budget)?;
+        let sheet = links.sheet;
+        let opacity =
+            sheet.declared(element, "opacity").map_or(Ok(1.0), |value| opacity(&value))?;
+        let mut style = format!(
+            "opacity:{opacity};display:inline;mask:none;filter:none;mix-blend-mode:normal;\
+             isolation:auto;transform-origin:0 0;transform:{};clip-path:{}",
+            sheet.declared(element, "transform").unwrap_or_else(|| "none".to_owned()),
+            sheet.declared(element, "clip-path").unwrap_or_else(|| "none".to_owned()),
+        );
+        style = style.replace('&', "&amp;").replace('<', "&lt;").replace('"', "&quot;");
 
         let range = element.range();
         rewritten.push_str(&source[written..range.start]);
-        rewritten.push_str("<g xmlns=\"");
-        rewritten.push_str(SVG_NAMESPACE);
-        rewritten.push_str("\" id=\"");
-        rewritten.push_str(text_id);
-        rewritten.push_str(&texts.len().to_string());
-        rewritten.push('"');
-        for name in ["transform", "clip-path"] {
-            if let Some(value) = element.attribute(name) {
-                rewritten.push(' ');
-                rewritten.push_str(name);
-                rewritten.push_str("=\"");
-                for character in value.chars() {
-                    match character {
-                        '&' => rewritten.push_str("&amp;"),
-                        '<' => rewritten.push_str("&lt;"),
-                        '"' => rewritten.push_str("&quot;"),
-                        other => rewritten.push(other),
-                    }
-                }
-                rewritten.push('"');
-            }
-        }
-        rewritten.push_str("/>");
+        rewritten.push_str(&format!(
+            "<g xmlns=\"{SVG_NAMESPACE}\" id=\"{text_id}{}\" style=\"{style}\"/>{SIBLING}",
+            texts.len()
+        ));
         written = range.end;
         texts.push(text);
     }
@@ -328,6 +320,19 @@ fn collect(
     if PLACEMENT.iter().any(|name| element.has_attribute(*name)) {
         return Err(FEATURE);
     }
+    let mut grouped = false;
+    cascade.sheet.declarations(element, |name, value| {
+        grouped |= match name {
+            "filter" | "mask" => value.trim() != "none",
+            "mix-blend-mode" => value.trim() != "normal",
+            "transform-origin" => !matches!(value.trim(), "0 0" | "0px 0px"),
+            _ => false,
+        };
+        Ok(())
+    })?;
+    if grouped {
+        return Err(FEATURE);
+    }
     let properties = cascade.properties(element)?;
     if !properties.displayed {
         return Ok(());
@@ -438,7 +443,7 @@ fn span(text: String, properties: &Properties) -> Span {
 
 /// Resolves text properties down the elements, keeping each element's result.
 struct Cascade<'s> {
-    sheet: simplecss::StyleSheet<'s>,
+    sheet: &'s Sheet<'s>,
     computed: HashMap<NodeId, Properties>,
 }
 
@@ -453,30 +458,10 @@ impl Cascade<'_> {
         };
         let mut properties = parent.clone();
         properties.displayed = true;
-        let style = element.attribute("style").unwrap_or("");
-        let inline = || simplecss::DeclarationTokenizer::from(style);
-        let matching =
-            || self.sheet.rules.iter().filter(|rule| rule.selector.matches(&Element(element)));
-
-        // Presentation attributes, then style sheet rules from the least specific, then the
-        // `style` attribute; important declarations come last, those of the sheet first.
-        for attribute in element.attributes().filter(|attribute| attribute.namespace().is_none()) {
-            if attribute.name() != "font" {
-                apply(&mut properties, &parent, attribute.name(), attribute.value())?;
-            }
-        }
-        for important in [false, true] {
-            for rule in matching() {
-                for declaration in rule.declarations.iter().filter(|d| d.important == important) {
-                    apply(&mut properties, &parent, declaration.name, declaration.value)?;
-                }
-            }
-            for declaration in inline().filter(|declaration| declaration.important == important) {
-                apply(&mut properties, &parent, declaration.name, declaration.value)?;
-            }
-        }
-        // Above the text, opacity is a group's, which usvg applies.
-        if !is(element, "text") && !is(element, "tspan") {
+        self.sheet
+            .declarations(element, |name, value| apply(&mut properties, &parent, name, value))?;
+        // The opacity of a `text` and of the groups above it is a group's, which usvg applies.
+        if !is(element, "tspan") {
             properties.opacity = 1.0;
         }
         if let Some(space) = element.attribute((XML_NAMESPACE, "space")) {
@@ -643,32 +628,6 @@ fn opacity(value: &str) -> Result<f32, &'static str> {
     number.filter(|number| number.is_finite()).map(|number| number.clamp(0.0, 1.0)).ok_or(FEATURE)
 }
 
-/// An element as CSS selectors see it, the same way usvg matches them.
-struct Element<'a, 'input>(Node<'a, 'input>);
-
-impl simplecss::Element for Element<'_, '_> {
-    fn parent_element(&self) -> Option<Self> {
-        self.0.parent_element().map(Element)
-    }
-
-    fn prev_sibling_element(&self) -> Option<Self> {
-        self.0.prev_sibling_element().map(Element)
-    }
-
-    fn has_local_name(&self, name: &str) -> bool {
-        self.0.tag_name().name() == name
-    }
-
-    fn attribute_matches(&self, name: &str, operator: simplecss::AttributeOperator) -> bool {
-        self.0.attribute(name).is_some_and(|value| operator.matches(value))
-    }
-
-    fn pseudo_class_matches(&self, class: simplecss::PseudoClass) -> bool {
-        matches!(class, simplecss::PseudoClass::FirstChild)
-            && self.0.prev_sibling_element().is_none()
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use crate::fonts::{Family, fonts};
@@ -747,11 +706,89 @@ mod tests {
              <g opacity='0.5'><text x='0' y='9'>a<tspan opacity='0.5'>b</tspan><tspan class='gone'>c</tspan></text></g>",
         );
         let spans = &text.texts[0].chunks[0].shaped.spans;
-        // The group's opacity is usvg's to apply.
+        // The text's opacity is its stand-in's, the group's usvg's; a tspan's multiplies its fill.
         assert_eq!(
             spans.iter().map(|span| span.opacity).collect::<Vec<_>>(),
-            [Some(0.5), Some(0.25)]
+            [Some(1.0), Some(0.5)]
         );
+        assert_eq!(stand_in(&text).opacity().get(), 0.5);
+    }
+
+    /// The group that stands for the first text.
+    fn stand_in(vector: &Vector) -> &usvg::Group {
+        fn find<'g>(group: &'g usvg::Group, vector: &Vector) -> Option<&'g usvg::Group> {
+            group.children().iter().find_map(|node| match node {
+                usvg::Node::Group(child) if vector.text(child).is_some() => Some(child.as_ref()),
+                usvg::Node::Group(child) => find(child, vector),
+                _ => None,
+            })
+        }
+
+        find(vector.tree.root(), vector).expect("a stand-in group")
+    }
+
+    #[test]
+    fn the_text_keeps_its_transform_clip_and_opacity_from_any_source() {
+        let clip = "<clipPath id='c'><rect width='5' height='5'/></clipPath>";
+        for inner in [
+            "<text transform='translate(10 0)' clip-path='url(#c)' opacity='0.5'>A</text>",
+            "<text style='transform: translate(10 0); clip-path: url(#c); opacity: 0.5'>A</text>",
+            "<style>.r { transform: translate(10 0) } text.c { clip-path: url(#c) }
+             svg > text { opacity: 0.5 }</style><text class='r c'>A</text>",
+        ] {
+            let text = vector(&format!("{clip}{inner}"));
+            let group = stand_in(&text);
+
+            assert_eq!(group.transform().tx, 10.0, "{inner}");
+            assert!(group.clip_path().is_some(), "{inner}");
+            assert_eq!(group.opacity().get(), 0.5, "{inner}");
+        }
+    }
+
+    #[test]
+    fn style_rules_meet_the_text_as_written() {
+        // Rules for groups leave the stand-in alone, and sibling selectors still meet the text.
+        let text = vector(
+            "<style>g { opacity: 0.3; transform: translate(5 5) } text + rect { fill: #f00 }</style>
+             <text x='0' y='9'>A</text><rect width='1' height='1'/>",
+        );
+        let group = stand_in(&text);
+        assert_eq!((group.opacity().get(), group.transform().tx), (1.0, 0.0));
+        let rect = text.tree.root().children().iter().find_map(|node| match node {
+            usvg::Node::Path(path) => Some(path),
+            _ => None,
+        });
+        let fill = rect.and_then(|path| path.fill()).map(|fill| fill.paint().clone());
+        assert!(
+            matches!(fill, Some(usvg::Paint::Color(color)) if color.red == 255 && color.green == 0)
+        );
+    }
+
+    #[test]
+    fn group_effects_on_text_are_refused() {
+        let refusal = |inner: &str| {
+            let svg = format!(
+                "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 9 9'><clipPath id='b' clipPathUnits='objectBoundingBox'><rect width='1' height='1'/></clipPath>{inner}</svg>"
+            );
+            Vector::parse(&svg, &mut 20_000).err()
+        };
+        for inner in [
+            "<text filter='blur(1px)'>A</text>",
+            "<text style='mask: url(#m)'>A</text>",
+            "<style>text { mix-blend-mode: multiply }</style><text>A</text>",
+            "<text><tspan transform-origin='center'>A</tspan></text>",
+        ] {
+            assert_eq!(refusal(inner), Some(super::FEATURE), "{inner}");
+        }
+        for inner in [
+            "<text clip-path='url(#b)'>A</text>",
+            "<g clip-path='url(#b)'><text>A</text></g>",
+            "<style>.b { clip-path: url(#b) }</style><g class='b'><rect width='4' height='4'/><text>A</text></g>",
+        ] {
+            assert_eq!(refusal(inner), Some(super::CLIPPED), "{inner}");
+        }
+        // Without text, the same clip path is fine.
+        assert_eq!(refusal("<g clip-path='url(#b)'><rect width='4' height='4'/></g>"), None);
     }
 
     #[test]

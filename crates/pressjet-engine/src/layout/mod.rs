@@ -1194,6 +1194,31 @@ mod tests {
     }
 
     #[test]
+    fn many_translucent_svg_shapes_render_the_bytes_they_did_before() {
+        use sha2::{Digest, Sha256};
+
+        let circles: String = (0..1_100)
+            .map(|i| {
+                format!(
+                    "<circle cx='{}' cy='{}' r='4' opacity='0.7' fill='#2563eb'/>",
+                    i * 37 % 400,
+                    i * 53 % 300
+                )
+            })
+            .collect();
+        let svg = format!(
+            "<svg xmlns='http://www.w3.org/2000/svg' width='400' height='300'>{circles}</svg>"
+        );
+        let graphic = node("svg", json!({ "src": svg }), vec![]);
+        let pdf = generate(Some(&document(vec![graphic])), None, &LIMITS).expect("a PDF");
+        let digest: String =
+            Sha256::digest(&pdf).iter().map(|byte| format!("{byte:02x}")).collect();
+
+        // The PDF main renders for this document.
+        assert_eq!(digest, "5d8742617c5f73ca981f1e661075cd2129cef78c7de68f6afff38f83045acb6b");
+    }
+
+    #[test]
     fn svg_references_outside_the_svg_draw_as_before() {
         // Accepted before the wider profile: usvg reads nothing outside the SVG, and the rectangle
         // falls back to black. The expected content is the page main renders for this document.

@@ -61,7 +61,9 @@ names it and its place (`invalid_document`, see [errors](errors.md)). Nothing is
   - `use` and `symbol`. A `use` that would contain itself is refused. Copies count: an svg holds
     at most 2,000 elements and 32 levels once every `use` is expanded, and its path segments,
     copies included, count against the document's 20,000.
-  - `clipPath`, in user space or object bounding box units.
+  - `clipPath`, in user space or object bounding box units. A clip path in object bounding box
+    units is copied for each element it clips, and those copies count against the 2,000 elements
+    too.
   - `linearGradient` and `radialGradient` with `stop`s (at most 64 each), gradient transforms and
     `spreadMethod="pad"`. `reflect` and `repeat` are refused: a PDF draws them with PostScript
     functions, which PDF/A forbids.
@@ -78,7 +80,12 @@ names it and its place (`invalid_document`, see [errors](errors.md)). Nothing is
     painted in ways the engine does not set: text on a path (`textPath`); stroked text; a
     gradient fill on text; per-character positions (`x="1 2 3"`, `dx`, `dy`, `rotate`) and
     `textLength`; letter and word spacing; baseline shifts and alignment; decorations; vertical
-    writing; text inside a `clipPath`; and text inside an element a `use` copies.
+    writing; a filter, mask, blend mode or transform origin on text; text inside a `clipPath`; and
+    text inside an element a `use` copies. A text's `transform`, `clip-path` and `opacity` apply
+    from attributes, style sheets or `style` alike.
+  - A clip path in object bounding box units around text, on the text or on a group that holds
+    it, is refused with `SVG text cannot be clipped by a clip path in object bounding box units`:
+    the box would be measured without the text.
   - Raster images, masks, patterns, filters, markers, scripts and foreign content are outside the
     profile.
 - **`barcode`** draws a QR, PDF417, Data Matrix or Code 128 symbol as vectors; `value` may hold

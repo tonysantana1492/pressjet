@@ -4,8 +4,9 @@
 //! `use` and `symbol`, clip paths, linear and radial gradients, style sheets without at-rules,
 //! and text. Nothing outside the SVG is ever read: a reference to anything but an element of the
 //! same SVG (`#id`) is ignored, as usvg ignores it, and draws nothing. usvg copies what each `use`
-//! references, so the element budget is counted over that expansion first, without building it,
-//! and a `use` that would contain itself is refused. Text is set by the engine (see [`text`]):
+//! references, and a clip path in object bounding box units for each element it clips, so the
+//! element budget is counted over those copies first, without building them, and a `use` or clip
+//! path that would contain itself is refused. Text is set by the engine (see [`text`]):
 //! each `text` element stands in usvg's tree as an empty group that keeps its place and
 //! transform, and is painted there as selectable text.
 
@@ -38,10 +39,10 @@ pub(super) const MAXIMUM_SEGMENTS: usize = 20_000;
 pub(super) const MAXIMUM_TEXT_BYTES: usize = 4 * 1024;
 /// The stops of one gradient element.
 const MAXIMUM_STOPS: usize = 64;
-/// usvg copies a clip path in object bounding box units for each element it clips. Before usvg
-/// runs, the elements times the elements of such clip paths must stay within this multiple of
-/// the element budget.
-const MAXIMUM_CLIP_COPIES: usize = 16;
+/// The nodes of usvg's tree, clip paths counted each time they clip. usvg gives a shape that has
+/// a transform, an opacity or a clip a group of its own, so an SVG within the element budget can
+/// have up to twice as many nodes.
+const MAXIMUM_NODES: usize = 2 * MAXIMUM_ELEMENTS + 1;
 
 const SVG_NAMESPACE: &str = "http://www.w3.org/2000/svg";
 const XLINK_NAMESPACE: &str = "http://www.w3.org/1999/xlink";
@@ -75,7 +76,8 @@ const TEXT_ID: &str = "pressjet-text-";
 const BUDGET: &str = "SVG element budget exceeded";
 const UNSUPPORTED: &str =
     "Unsupported SVG element; use shapes, paths, groups, use, clip paths, gradients and text";
-const CYCLE: &str = "An SVG use must not refer to itself or to an element that contains it";
+const CYCLE: &str =
+    "An SVG use or clip path must not refer to itself or to an element that contains it";
 
 pub(super) struct Vector {
     tree: usvg::Tree,
@@ -92,6 +94,8 @@ impl Vector {
 
         let xml = Document::parse(source).map_err(|_| "Invalid SVG XML")?;
         let mut ids = HashMap::new();
+        let mut clips: HashMap<&str, Vec<Node>> = HashMap::new();
+        let mut sheets = Vec::new();
         let mut has_text = false;
         for (index, element) in xml.descendants().filter(Node::is_element).enumerate() {
             if index >= MAXIMUM_ELEMENTS
@@ -101,16 +105,32 @@ impl Vector {
             }
             check_element(element)?;
             if let Some(id) = element.attribute("id") {
-                // usvg keeps the first element of a repeated id.
+                // A `use` takes the first element of a repeated id.
                 ids.entry(id).or_insert(element);
+                if is(element, "clipPath")
+                    && element.attribute("clipPathUnits").map(str::trim)
+                        == Some("objectBoundingBox")
+                {
+                    clips.entry(id).or_default().push(element);
+                }
+            }
+            if is(element, "style")
+                && element
+                    .attribute("type")
+                    .is_none_or(|kind| kind.is_empty() || kind.eq_ignore_ascii_case("text/css"))
+            {
+                sheets
+                    .push(element.children().filter_map(|child| child.text()).collect::<String>());
             }
             has_text |= element.tag_name().name() == "text";
         }
-        Expansion::check(&xml, &ids)?;
+        let sheet = Sheet::new(&sheets);
+        let links = Links { uses: &ids, clips: &clips, sheet: &sheet };
+        Expansion::check(&xml, &links)?;
 
         let (source, texts, text_id) = if has_text {
             let text_id = text_id(&ids);
-            let (rewritten, texts) = text::extract(&xml, &ids, source, &text_id)?;
+            let (rewritten, texts) = text::extract(&xml, &links, source, &text_id)?;
             (Cow::Owned(rewritten), texts, text_id)
         } else {
             (Cow::Borrowed(source), Vec::new(), String::new())
@@ -123,7 +143,7 @@ impl Vector {
             ..Default::default()
         };
         let tree = usvg::Tree::from_str(&source, &options).map_err(|_| "Invalid SVG artwork")?;
-        validate(tree.root(), &mut Budget { segments: remaining, elements: 0 })?;
+        validate(tree.root(), &mut Budget { segments: remaining, nodes: 0 })?;
         Ok(Self { tree, texts, text_id })
     }
 
@@ -276,9 +296,47 @@ fn referenced<'a, 'input>(
         .copied()
 }
 
+/// What usvg copies: the element each `use` refers to, and the clip path in object bounding box
+/// units each element names, which usvg converts again for every element it clips.
+struct Links<'l, 'a, 'input> {
+    uses: &'l HashMap<&'a str, Node<'a, 'input>>,
+    /// Clip paths in object bounding box units, by id; all of an id's, since a `url(#id)` takes
+    /// the last element of a repeated id and a `use` the first.
+    clips: &'l HashMap<&'a str, Vec<Node<'a, 'input>>>,
+    sheet: &'l Sheet<'l>,
+}
+
+impl<'a, 'input> Links<'_, 'a, 'input> {
+    /// The clip paths in object bounding box units an element's `clip-path` may name.
+    fn clips_of(&self, element: Node<'a, 'input>) -> &[Node<'a, 'input>] {
+        if self.clips.is_empty() {
+            return &[];
+        }
+        self.sheet
+            .declared(element, "clip-path")
+            .and_then(|value| self.clips.get(url_id(&value)?).map(Vec::as_slice))
+            .unwrap_or(&[])
+    }
+}
+
+/// The id a `url(#id)` names, read as usvg reads it.
+fn url_id(value: &str) -> Option<&str> {
+    let rest = value.trim_start().strip_prefix("url(")?.trim_start();
+    let id = match rest.chars().next()? {
+        quote @ ('"' | '\'') => {
+            rest[1..].trim_start().strip_prefix('#')?.split(quote).next()?.trim_end()
+        }
+        _ => rest.strip_prefix('#')?.split([' ', ')']).next()?,
+    };
+
+    (!id.is_empty()).then_some(id)
+}
+
 /// Counts the SVG's elements as usvg builds them, with each `use` replaced by a copy of what it
-/// refers to. Each element's count is kept, so shared copies are counted without being walked
-/// again and the count stops as soon as it passes the budget.
+/// refers to and each element that names a clip path in object bounding box units charged a copy
+/// of it. Each element's count is kept, so shared copies are counted without being walked again
+/// and the count stops as soon as it passes the budget: a chain of clip paths that would double
+/// at each step is refused after a few steps.
 struct Expansion {
     /// By node id: the element count and height of the element's expansion once known, and
     /// `None` while it is being counted.
@@ -286,29 +344,16 @@ struct Expansion {
 }
 
 impl Expansion {
-    fn check<'a, 'input>(
-        xml: &'a Document<'input>,
-        ids: &HashMap<&str, Node<'a, 'input>>,
-    ) -> Result<(), &'static str> {
+    fn check(xml: &Document, links: &Links) -> Result<(), &'static str> {
         let mut expansion = Self { counts: vec![None; xml.descendants().count()] };
-        let (elements, _) = expansion.count(xml.root_element(), ids, 1)?;
-        let mut clipped = 0usize;
 
-        for clip in xml.descendants().filter(|node| is(*node, "clipPath")) {
-            if clip.attribute("clipPathUnits") == Some("objectBoundingBox") {
-                clipped = clipped.saturating_add(expansion.count(clip, ids, 1)?.0);
-            }
-        }
-        if elements.saturating_mul(clipped + 1) > MAXIMUM_ELEMENTS * MAXIMUM_CLIP_COPIES {
-            return Err(BUDGET);
-        }
-        Ok(())
+        expansion.count(xml.root_element(), links, 1).map(|_| ())
     }
 
     fn count<'a, 'input>(
         &mut self,
         element: Node<'a, 'input>,
-        ids: &HashMap<&str, Node<'a, 'input>>,
+        links: &Links<'_, 'a, 'input>,
         depth: usize,
     ) -> Result<(usize, usize), &'static str> {
         let slot = element.id().get_usize();
@@ -324,10 +369,10 @@ impl Expansion {
         }
         self.counts[slot] = Some(None);
 
-        let copied = if is(element, "use") { referenced(element, ids) } else { None };
+        let copied = if is(element, "use") { referenced(element, links.uses) } else { None };
         let (mut elements, mut height) = (1usize, 0);
         for child in element.children().filter(Node::is_element).chain(copied) {
-            let (count, below) = self.count(child, ids, depth + 1)?;
+            let (count, below) = self.count(child, links, depth + 1)?;
 
             elements = elements.saturating_add(count);
             height = height.max(below);
@@ -335,8 +380,100 @@ impl Expansion {
                 return Err(BUDGET);
             }
         }
+        // A clip path is a tree of its own, so it adds elements but not height.
+        let mut clip = 0;
+        for &target in links.clips_of(element) {
+            clip = clip.max(self.count(target, links, depth + 1)?.0);
+        }
+        elements = elements.saturating_add(clip);
+        if elements > MAXIMUM_ELEMENTS {
+            return Err(BUDGET);
+        }
         self.counts[slot] = Some(Some((elements, height + 1)));
         Ok((elements, height + 1))
+    }
+}
+
+/// The rules of an SVG's style sheets, matched against the elements as usvg matches them.
+struct Sheet<'s>(simplecss::StyleSheet<'s>);
+
+impl<'s> Sheet<'s> {
+    fn new(sheets: &'s [String]) -> Self {
+        let mut sheet = simplecss::StyleSheet::new();
+        for text in sheets {
+            sheet.parse_more(text);
+        }
+        Self(sheet)
+    }
+
+    /// Passes an element's declarations to `apply` in the order usvg applies them, the last
+    /// winning: presentation attributes, then style sheet rules from the least specific, then the
+    /// `style` attribute; important declarations come last, those of the sheet first.
+    fn declarations(
+        &self,
+        element: Node,
+        mut apply: impl FnMut(&str, &str) -> Result<(), &'static str>,
+    ) -> Result<(), &'static str> {
+        for attribute in element.attributes().filter(|attribute| attribute.namespace().is_none()) {
+            if attribute.name() != "font" {
+                apply(attribute.name(), attribute.value())?;
+            }
+        }
+        let style = element.attribute("style").unwrap_or("");
+        let rules: Vec<_> =
+            self.0.rules.iter().filter(|rule| rule.selector.matches(&Element(element))).collect();
+        for important in [false, true] {
+            for rule in &rules {
+                for declaration in rule.declarations.iter().filter(|d| d.important == important) {
+                    apply(declaration.name, declaration.value)?;
+                }
+            }
+            for declaration in simplecss::DeclarationTokenizer::from(style)
+                .filter(|declaration| declaration.important == important)
+            {
+                apply(declaration.name, declaration.value)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// The value an element declares for a property that is not inherited.
+    fn declared(&self, element: Node, name: &str) -> Option<String> {
+        let mut found = None;
+        let _ = self.declarations(element, |declared, value| {
+            if declared == name {
+                found = Some(value.trim().to_owned());
+            }
+            Ok(())
+        });
+
+        found
+    }
+}
+
+/// An element as CSS selectors see it, the same way usvg matches them.
+struct Element<'a, 'input>(Node<'a, 'input>);
+
+impl simplecss::Element for Element<'_, '_> {
+    fn parent_element(&self) -> Option<Self> {
+        self.0.parent_element().map(Element)
+    }
+
+    fn prev_sibling_element(&self) -> Option<Self> {
+        self.0.prev_sibling_element().map(Element)
+    }
+
+    fn has_local_name(&self, name: &str) -> bool {
+        self.0.tag_name().name() == name
+    }
+
+    fn attribute_matches(&self, name: &str, operator: simplecss::AttributeOperator) -> bool {
+        self.0.attribute(name).is_some_and(|value| operator.matches(value))
+    }
+
+    fn pseudo_class_matches(&self, class: simplecss::PseudoClass) -> bool {
+        matches!(class, simplecss::PseudoClass::FirstChild)
+            && self.0.prev_sibling_element().is_none()
     }
 }
 
@@ -344,7 +481,7 @@ impl Expansion {
 struct Budget<'a> {
     /// Path segments left for the whole document.
     segments: &'a mut usize,
-    elements: usize,
+    nodes: usize,
 }
 
 impl Budget<'_> {
@@ -369,8 +506,8 @@ fn validate(group: &usvg::Group, budget: &mut Budget) -> Result<(), &'static str
         validate_clip(clip, budget)?;
     }
     for child in group.children() {
-        budget.elements += 1;
-        if budget.elements > MAXIMUM_ELEMENTS {
+        budget.nodes += 1;
+        if budget.nodes > MAXIMUM_NODES {
             return Err(BUDGET);
         }
         match child {
@@ -739,6 +876,59 @@ mod tests {
         assert!(refusal(media).contains("at-rules"));
         let commented = r#"<svg xmlns="http://www.w3.org/2000/svg"><style>/* by studio@example.org */ rect { fill: red } /* @import */</style><rect width="4" height="4"/></svg>"#;
         assert!(Vector::parse(commented, &mut 20_000).is_ok());
+    }
+
+    #[test]
+    fn nested_clip_paths_in_bounding_box_units_are_counted_before_usvg_copies_them() {
+        // Each clip path holds two shapes clipped by the next: 2^40 conversions in usvg.
+        let mut svg = String::from("<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 9 9'>");
+        for level in 1..=40 {
+            let next = format!("url(#k{})", level + 1);
+            svg += &format!("<clipPath id='k{level}' clipPathUnits='objectBoundingBox'>");
+            svg += &format!("<rect width='1' height='1' clip-path='{next}'/>").repeat(2);
+            svg += "</clipPath>";
+        }
+        svg += "<clipPath id='k41' clipPathUnits='objectBoundingBox'><rect width='1' height='1'/></clipPath>";
+        svg += "<rect width='9' height='9' clip-path='url(#k1)'/></svg>";
+        let started = std::time::Instant::now();
+        assert_eq!(refusal(&svg), "SVG element budget exceeded");
+        assert!(started.elapsed() < std::time::Duration::from_secs(5));
+
+        // The same chain through a style sheet.
+        let styled = svg.replace("clip-path='url(#k", "class='to-k").replace(")'/>", "'/>");
+        let rules: String =
+            (2..=41).map(|level| format!(".to-k{level} {{ clip-path: url(#k{level}) }}")).collect();
+        let styled = styled.replacen(
+            "viewBox='0 0 9 9'>",
+            &format!("viewBox='0 0 9 9'><style>{rules}</style>"),
+            1,
+        );
+        assert_eq!(refusal(&styled), "SVG element budget exceeded");
+
+        // A clip path in user space is converted once, however often it clips.
+        let mut shared = String::from(
+            "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 9 9'><clipPath id='u'>",
+        );
+        shared += &"<rect width='1' height='1'/>".repeat(100);
+        shared += "</clipPath>";
+        shared += &"<rect width='9' height='9' clip-path='url(#u)'/>".repeat(30);
+        shared += "</svg>";
+        assert!(Vector::parse(&shared, &mut 20_000).is_ok());
+    }
+
+    #[test]
+    fn shapes_usvg_wraps_in_groups_fit_the_node_budget() {
+        // 1,100 shapes with an opacity each are 2,200 usvg nodes, accepted before the wider
+        // profile.
+        let circles: String = (0..1_100)
+            .map(|i| {
+                format!("<circle cx='{}' cy='{}' r='4' opacity='0.7'/>", i * 37 % 400, i * 53 % 300)
+            })
+            .collect();
+        let svg = format!(
+            "<svg xmlns='http://www.w3.org/2000/svg' width='400' height='300'>{circles}</svg>"
+        );
+        assert!(Vector::parse(&svg, &mut 20_000).is_ok());
     }
 
     #[test]
