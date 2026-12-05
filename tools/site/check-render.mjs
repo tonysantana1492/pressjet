@@ -155,3 +155,15 @@ await self.onmessage({ data: { assemblePages: {pdfs: [cover, attachment], select
 assert.deepEqual(inspected.pdf, assembled);
 await assert.rejects(() => renderer.assemblePages([cover], [{document: 1, page: 2}]), /outside its source/);
 await assert.rejects(() => renderer.assemblePages([signed], [{document: 1, page: 1}]), /unsigned PDFs/);
+
+const sensitive = await renderer.renderHtml("<p>Private account number</p>");
+const redactionRequest = {
+  source: sensitive.pdf,
+  rectangles: [{page: 1, x: 0, y: 0, width: .5, height: .3}],
+};
+const masked = await render({ visualRedaction: redactionRequest }, 1);
+assert.match(masked, /\/Subtype\s*\/Image\b/);
+assert.doesNotMatch(masked, /\/Font\b/);
+globalThis.postMessage = (message) => { inspected = message; };
+await self.onmessage({ data: { visualRedaction: { ...redactionRequest, rectangles: [] } } });
+assert.match(inspected.error, /redaction rectangle/i);

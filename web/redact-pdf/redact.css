@@ -1,0 +1,23 @@
+.packet-heading label.btn { cursor: pointer; }
+.packet-heading label.btn:focus-within { outline: 2px solid var(--ink); outline-offset: 3px; }
+.redact-workspace { grid-template-columns: minmax(0, 7fr) minmax(0, 4fr); margin-top: 14px; }
+.redact-pages { margin-bottom: 10px; }
+.redact-pages input, .redact-coordinates input {
+  width: 4.5em;
+  padding: 5px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--paper);
+  color: var(--ink);
+}
+.redact-surface { position: relative; }
+.redact-surface[data-draw] { cursor: crosshair; touch-action: none; }
+.redact-masks { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+.redact-mask { position: absolute; border: 2px solid #7d251b; background: #b4403b66; }
+.redact-coordinates { display: flex; flex-wrap: wrap; gap: 8px; margin-block: 8px; }
+.redact-coordinates label { display: flex; align-items: center; gap: 4px; }
+.redact-accept { display: flex; align-items: baseline; gap: 6px; margin: 12px 0; }
+@media (max-width: 760px) {
+  .redact-workspace { grid-template-columns: minmax(0, 1fr); }
+}
+.redact-surface .packet-page { border: 0; outline: 1px solid var(--line); }

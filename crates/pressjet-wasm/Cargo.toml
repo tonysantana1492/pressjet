@@ -10,9 +10,14 @@ publish.workspace = true
 [lib]
 crate-type = ["cdylib"]
 
+[features]
+default = ["document-rendering"]
+document-rendering = ["dep:pressjet-html"]
+visual-redaction = []
+
 [dependencies]
 pressjet-engine.workspace = true
-pressjet-html.workspace = true
+pressjet-html = { workspace = true, optional = true }
 serde_json.workspace = true
 
 [lints]
