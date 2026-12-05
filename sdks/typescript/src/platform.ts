@@ -6,10 +6,13 @@ const GLIBC_FLOOR = [2, 28] as const;
  * `pressjet-linux-<arch>` holds the glibc build (glibc 2.28 and later) and
  * `pressjet-linux-<arch>-musl` the static build, which runs on any Linux. `glibc` is the glibc
  * version this process runs on, or undefined where the C library is not glibc (musl, Alpine).
- * On musl and on a glibc older than 2.28 only the static build can run.
+ * On musl and on a glibc older than 2.28 only the static build can run. On macOS,
+ * `pressjet-darwin-<arch>` holds the build for macOS 12 and later.
  */
 export function rendererPackages(platform: string, arch: string, glibc: string | undefined): string[] {
-  if (platform !== "linux" || (arch !== "x64" && arch !== "arm64")) return [];
+  if (arch !== "x64" && arch !== "arm64") return [];
+  if (platform === "darwin") return [`pressjet-darwin-${arch}`];
+  if (platform !== "linux") return [];
   const musl = `pressjet-linux-${arch}-musl`;
   return glibc !== undefined && meetsGlibcFloor(glibc) ? [`pressjet-linux-${arch}`, musl] : [musl];
 }

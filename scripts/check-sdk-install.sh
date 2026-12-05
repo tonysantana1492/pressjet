@@ -14,9 +14,9 @@ unset PRESSJET_BINARY
 case "$source_kind" in
   npm)
     if [[ -n "$assets" ]]; then
-      arch=$(node -p 'process.arch')
+      renderer=$(node -p 'process.platform + "-" + process.arch')
       npm install --offline --no-audit --no-fund --cache "$work/cache" \
-        "$assets/pressjet-$version.tgz" "$assets/pressjet-linux-$arch-$version.tgz"
+        "$assets/pressjet-$version.tgz" "$assets/pressjet-$renderer-$version.tgz"
     else
       npm install --no-audit --no-fund --cache "$work/cache" --registry https://registry.npmjs.org \
         "pressjet@$version"

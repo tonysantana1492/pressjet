@@ -6,7 +6,7 @@ try {
   const binary = process.env.PRESSJET_BINARY || (await packagedBinary());
   if (!binary) {
     throw new Error(
-      "Install the Pressjet platform package for Linux x64 or ARM64, or set PRESSJET_BINARY to an executable path.",
+      "Install the Pressjet platform package for Linux or macOS (x64 or ARM64), or set PRESSJET_BINARY to an executable path.",
     );
   }
   const child = spawn(binary, process.argv.slice(2), { stdio: "inherit" });

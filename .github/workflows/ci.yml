@@ -164,6 +164,41 @@ jobs:
         run: |
           brew install --quiet poppler
           python3 scripts/check-mcp-stdio.py target/${{ matrix.target }}/release/pressjet
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: 12
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: sdks/typescript/pnpm-lock.yaml
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.14'
+      # The same packages the release builds from this binary: pressjet-darwin-<arch> for npm and
+      # the macosx_12_0 wheel, each installed offline and checked like a release.
+      - name: Install the npm and pip packages
+        timeout-minutes: 10
+        run: |
+          case "${{ matrix.target }}" in
+            aarch64-*) arch=arm64 target=aarch64 ;;
+            x86_64-*) arch=x64 target=x86_64 ;;
+          esac
+          version=$(node -p "require('./sdks/typescript/package.json').version")
+          binary="$PWD/target/${{ matrix.target }}/release/pressjet"
+          assets="$RUNNER_TEMP/assets"
+          mkdir -p "$assets"
+          node sdks/typescript/scripts/stage-renderer.mjs "$arch" darwin "$version" "$binary" "$RUNNER_TEMP/renderer"
+          (cd "$RUNNER_TEMP/renderer" && npm pack --ignore-scripts --pack-destination "$assets")
+          (cd sdks/typescript && pnpm install --frozen-lockfile && pnpm build && npm pack --ignore-scripts --pack-destination "$assets")
+          python -m pip install build wheel
+          python -m build --outdir "$assets" sdks/python
+          py_version=${version/-beta./b}
+          python scripts/package-python-wheel.py "$assets/pressjet-$py_version-py3-none-any.whl" "$target" darwin "$binary" "$assets"
+          ls "$assets"
+          test -f "$assets/pressjet-darwin-$arch-$version.tgz"
+          scripts/check-sdk-install.sh npm "v$version" "$assets"
+          scripts/check-sdk-install.sh pip "v$version" "$assets"
 
   binary-musl:
     name: Test static musl binary
