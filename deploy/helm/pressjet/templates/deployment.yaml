@@ -55,6 +55,9 @@ spec:
       serviceAccountName: {{ include "pressjet.serviceAccountName" . }}
       # The server never talks to the Kubernetes API.
       automountServiceAccountToken: false
+      # Service links would set PRESSJET_PORT=tcp://… for a Service named "pressjet", which the
+      # server reads as its own port and refuses.
+      enableServiceLinks: false
       {{- with $v.imagePullSecrets }}
       imagePullSecrets:
         {{- toYaml . | nindent 8 }}
