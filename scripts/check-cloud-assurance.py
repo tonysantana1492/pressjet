@@ -10,6 +10,7 @@ from pathlib import Path
 import runpy
 import socket
 import subprocess
+import sys
 import tempfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from threading import Thread
@@ -203,7 +204,7 @@ def hosted_envelope(url, owner, packet, name, documents, succeeds):
     return path
 
 
-def run(binary, database, out):
+def run(binary, database, out, verify_evidence):
     env, owner, outsider, _, grants = TEAM["fixture"](out, database)
     p12 = CLOUD["identity"](out)
     with revocation(out) as revocations:
@@ -272,6 +273,10 @@ def run(binary, database, out):
                 assert receipt["certificate"]["providerAuthorization"]["policy"] == "qualified"
                 worker = configured | {"PRESSJET_SIGNING_P12_BASE64":p12,
                                        "PRESSJET_SIGNING_P12_PASSPHRASE":"local-fixture"}
+                call(url, owner, "PUT", BASE + "/security/agreement-policy", {
+                    "version": 0, "consent": "Retain the signed agreement with this workspace.",
+                    "requireRegulatedRecords": False,
+                })
                 hosted_path = hosted_envelope(url, owner, packet, alice["name"], documents, True)
                 hosted_envelope(url, owner, packet, bob["name"], documents, False)
                 with process(binary,"worker",worker,out):
@@ -282,6 +287,14 @@ def run(binary, database, out):
                 hosted_report = json.loads(subprocess.check_output(
                     [binary, "signatures", "validate", hosted_pdf, "--trust", trust, "--json"]))
                 assert hosted_report["valid"] and hosted_report["signatures"][0]["level"] == "B-LTA", hosted_report
+                if verify_evidence:
+                    evidence = out / "hosted.p7m"
+                    evidence.write_bytes(call(url, owner, "GET", hosted_path + "/evidence"))
+                    proof = subprocess.check_output([
+                        sys.executable, ROOT / "verify_signing_agreement.py", hosted_pdf, evidence,
+                        "--trust-anchor", out / "cert.pem", "--signer-trust-anchor", out / "people-ca.pem",
+                    ])
+                    assert json.loads(proof)["accepted"]
                 output = out / "qualified.pdf"
                 output.write_bytes(call(url,owner,"GET",path+"/documents/1/pdf"))
                 report = json.loads(subprocess.check_output([binary,"signatures","validate",output,
@@ -292,7 +305,8 @@ def run(binary, database, out):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--binary",required=True,type=Path)
+    parser.add_argument("--verify-evidence", action="store_true", help="Check the hosted archive and consent with pyHanko")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="pressjet-qualified-") as scratch:
-        run(args.binary.resolve(),os.environ["PRESSJET_SIGNING_DATABASE_URL"],Path(scratch))
+        run(args.binary.resolve(), os.environ["PRESSJET_SIGNING_DATABASE_URL"], Path(scratch), args.verify_evidence)
     print("Verified hosted and CSC qualification, signer-name binding, and B-LTA archives with local revocation evidence.")
