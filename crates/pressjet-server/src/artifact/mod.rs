@@ -1,11 +1,14 @@
 //! Where durable-job output is kept: an [`ArtifactStore`] holds each PDF under a key the job row
-//! records, so the row stays small and the bytes can live in PostgreSQL or on a filesystem.
+//! records, so the row stays small and the bytes can live in PostgreSQL, on a filesystem or in an
+//! S3-compatible bucket.
 //!
 //! A job is marked succeeded only after its artifact is stored, and a retried job writes the same
 //! key again, so an interrupted attempt leaves nothing that a client can be served.
 
 mod file;
 mod postgres;
+mod s3;
+mod sigv4;
 
 use std::fmt;
 use std::future::Future;
@@ -15,6 +18,9 @@ use std::time::Duration;
 
 pub(crate) use file::FileStore;
 pub(crate) use postgres::PostgresStore;
+pub(crate) use s3::S3Store;
+pub use s3::Settings as S3Settings;
+pub use sigv4::Credentials;
 
 /// What a store kept: the key, its length and its SHA-256.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -59,7 +65,6 @@ pub trait ArtifactStore: Send + Sync {
     /// Removes `key`; removing a key that holds nothing succeeds.
     fn delete<'a>(&'a self, key: &'a str) -> StoreFuture<'a, ()>;
     /// A time-limited URL the client can download from directly, when the backend has one.
-    #[allow(dead_code, reason = "neither backend here has direct links; an object store will")]
     fn download_url(&self, key: &str, expires_in: Duration) -> Option<String>;
 }
 
@@ -71,6 +76,8 @@ pub enum Backend {
     Postgres,
     /// Files under `PRESSJET_ARTIFACT_DIR`.
     File(PathBuf),
+    /// Objects in an S3-compatible bucket, from the `PRESSJET_S3_` variables.
+    S3(S3Settings),
 }
 
 /// The artifact settings read from the environment at start.
@@ -79,13 +86,23 @@ pub struct Settings {
     pub backend: Backend,
     /// Days a job's PDF is kept after it succeeds; zero keeps it as long as the job.
     pub retention_days: u32,
+    /// Whether `GET /v1/jobs/{id}/pdf` with an API key answers with a redirect to a
+    /// [`ArtifactStore::download_url`] instead of the bytes.
+    pub redirect: bool,
 }
 
 impl Default for Settings {
     fn default() -> Settings {
-        Settings { backend: Backend::Postgres, retention_days: DEFAULT_RETENTION_DAYS }
+        Settings {
+            backend: Backend::Postgres,
+            retention_days: DEFAULT_RETENTION_DAYS,
+            redirect: false,
+        }
     }
 }
+
+/// How long a redirect's presigned URL works.
+pub const REDIRECT_SECONDS: u64 = 3_600;
 
 /// Seven days, as long as durable jobs kept their PDFs before the artifact store.
 pub const DEFAULT_RETENTION_DAYS: u32 = 7;
@@ -142,7 +159,10 @@ mod tests {
 
     #[test]
     fn artifact_settings_default_to_postgres_for_seven_days() {
-        assert_eq!(Settings::default(), Settings { backend: Backend::Postgres, retention_days: 7 });
+        assert_eq!(
+            Settings::default(),
+            Settings { backend: Backend::Postgres, retention_days: 7, redirect: false }
+        );
     }
 
     #[test]

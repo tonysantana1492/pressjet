@@ -1060,7 +1060,10 @@ paths:
       summary: Download a completed project's PDF
       description: |
         With the project's key, or with a `job-pdf` render ticket for this job, as the bearer
-        credential or in the `ticket` query parameter (a plain link).
+        credential or in the `ticket` query parameter (a plain link). A server whose PDFs are in
+        an S3-compatible bucket, with `PRESSJET_ARTIFACT_REDIRECT=true`, answers a request with
+        the project's key with `302` to a presigned URL of the bucket, valid for one hour; follow
+        it without the key. A ticket is always answered with the PDF.
       parameters:
         - name: ticket
           in: query
@@ -1072,6 +1075,11 @@ paths:
           content:
             application/pdf:
               schema: { type: string, format: binary }
+        "302":
+          description: The PDF is at the presigned URL in `Location`, for one hour
+          headers:
+            Location:
+              schema: { type: string, format: uri }
         default: { $ref: "#/components/responses/Problem" }
   /v1/jobs/usage:
     get:

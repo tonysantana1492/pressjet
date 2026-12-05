@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use axum::body::{Bytes, to_bytes};
 use axum::extract::Request;
-use axum::http::{Method, StatusCode};
+use axum::http::{HeaderValue, Method, StatusCode, header};
 use axum::response::Response;
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use deadpool_postgres::{Manager, Pool as Database, Runtime};
@@ -43,6 +43,8 @@ type Error = Box<dyn std::error::Error + Send + Sync>;
 pub(super) struct Jobs {
     database: Database,
     store: Arc<dyn ArtifactStore>,
+    /// Whether a PDF asked for with an API key is answered with a redirect to the store.
+    redirect: bool,
     webhooks: webhook::Targets,
     queue: Arc<Notify>,
 }
@@ -99,6 +101,7 @@ pub(crate) async fn configure(
                 std::io::Error::other(format!("PRESSJET_ARTIFACT_DIR is not usable ({error})"))
             })?)
         }
+        artifact::Backend::S3(settings) => Arc::new(artifact::S3Store::new(settings)),
     };
     let webhooks = webhook::Targets::read()?;
     let queue = Arc::new(Notify::new());
@@ -113,7 +116,7 @@ pub(crate) async fn configure(
     if !webhooks.is_empty() {
         tokio::spawn(webhook::deliver(database.clone(), webhooks.clone(), outbox));
     }
-    Ok(Some(Jobs { database, store, webhooks, queue }))
+    Ok(Some(Jobs { database, store, redirect: artifacts.redirect, webhooks, queue }))
 }
 
 fn unavailable(error: impl std::fmt::Display) -> Failure {
@@ -295,6 +298,16 @@ impl App {
                     return jobs.status(&key.id, id).await;
                 }
 
+                // With an API key, a store with direct links can send the client there. A
+                // ticket is always answered here: a link to the store would outlive a single-use
+                // ticket and lose its filename.
+                if jobs.redirect
+                    && exchange.ticket.is_none()
+                    && let Some(location) = jobs.download_url(&key.id, id).await?
+                {
+                    return Ok(redirect(location));
+                }
+
                 // A stored PDF is held for its client like a rendered answer: the request stays
                 // admitted, and its bytes counted, until the client has taken it.
                 let admission = Arc::new(self.admit(&key)?);
@@ -394,6 +407,17 @@ impl Jobs {
         read_pdf(&self.database, self.store.as_ref(), project, id).await
     }
 
+    /// A presigned link to a succeeded job's PDF, valid for an hour; `None` when the PDF is kept
+    /// in the job's row, from before the artifact store, and must be served from here.
+    async fn download_url(&self, project: &str, id: &str) -> Result<Option<HeaderValue>, Failure> {
+        let Some(key) = committed_key(&self.database, project, id).await? else { return Ok(None) };
+        let expires_in = Duration::from_secs(artifact::REDIRECT_SECONDS);
+        Ok(self
+            .store
+            .download_url(&key, expires_in)
+            .and_then(|url| HeaderValue::from_str(&url).ok()))
+    }
+
     /// Whether the project has a job with this id.
     pub(super) async fn exists(&self, project: &str, id: &str) -> Result<bool, Failure> {
         let client = self.database.get().await.map_err(unavailable)?;
@@ -459,6 +483,39 @@ impl Jobs {
             }),
         ))
     }
+}
+
+/// The key a succeeded, unexpired job's commit recorded, or `None` when its PDF is in its row.
+async fn committed_key(
+    database: &Database,
+    project: &str,
+    id: &str,
+) -> Result<Option<String>, Failure> {
+    let client = database.get().await.map_err(unavailable)?;
+    let row = client
+        .query_opt(
+            "SELECT pdf IS NOT NULL AS legacy, artifact_key FROM pressjet_jobs
+             WHERE project = $1 AND id = $2 AND state = 'succeeded'
+               AND (expires_at IS NULL OR expires_at > clock_timestamp())",
+            &[&project, &id],
+        )
+        .await
+        .map_err(unavailable)?
+        .ok_or(Failure::new(404, "not_found"))?;
+    if row.get::<_, bool>("legacy") {
+        return Ok(None);
+    }
+    row.get::<_, Option<String>>("artifact_key").map(Some).ok_or(Failure::new(404, "not_found"))
+}
+
+/// A `302` to `location`, which holds a signature: it is not cached or passed on as a referrer.
+fn redirect(location: HeaderValue) -> Response {
+    let mut response = super::plain(StatusCode::FOUND);
+    let headers = response.headers_mut();
+    headers.insert(header::LOCATION, location);
+    headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    headers.insert(header::REFERRER_POLICY, HeaderValue::from_static("no-referrer"));
+    response
 }
 
 /// A succeeded job's PDF: from the row when it was written before the artifact store, else from

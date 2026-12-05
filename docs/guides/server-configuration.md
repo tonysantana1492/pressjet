@@ -72,9 +72,16 @@ reports the variable name.
 | --- | --- | --- |
 | `PRESSJET_JOBS_DATABASE_URL` | | PostgreSQL DSN on a Unix socket or loopback that turns on [durable jobs](../durable-jobs.md). Needs API keys. |
 | `PRESSJET_JOBS_WEBHOOKS_FILE` | | Path of the JSON file that maps projects to their completion webhooks. |
-| `PRESSJET_ARTIFACT_STORE` | `postgres` | Where succeeded jobs keep their PDFs: `postgres` (the table `pressjet_artifacts` in the jobs database) or `file` (under `PRESSJET_ARTIFACT_DIR`). Changing it does not move PDFs already stored; they stay readable only from the store that holds them. |
+| `PRESSJET_ARTIFACT_STORE` | `postgres` | Where succeeded jobs keep their PDFs: `postgres` (the table `pressjet_artifacts` in the jobs database), `file` (under `PRESSJET_ARTIFACT_DIR`) or `s3` (an S3-compatible bucket, from the `PRESSJET_S3_` variables). Changing it does not move PDFs already stored; they stay readable only from the store that holds them. |
 | `PRESSJET_ARTIFACT_DIR` | | Directory of the `file` store, created at start when missing. Each PDF is `<project>/<yyyy>/<mm>/<job id>.pdf`, written under a temporary name and renamed, so a reader never sees part of one. Every replica needs the same directory. |
 | `PRESSJET_ARTIFACT_RETENTION_DAYS` | `7` | Days a job's PDF is kept after it succeeds (0 to 36,500). A job's row stays at least 30 days after it finishes, and as long as its PDF, so `0` keeps both the PDF and its job for ever. Each job's expiry is fixed when it succeeds: a new value applies to jobs that succeed afterwards, not to those already stored. |
+| `PRESSJET_ARTIFACT_REDIRECT` | `false` | With `true`, `GET /v1/jobs/{id}/pdf` with an API key answers `302` to a presigned URL of the `s3` store, valid for one hour, so the PDF goes from the bucket to the client directly. The URL is signed for `PRESSJET_S3_ENDPOINT`, which clients must therefore reach. A `job-pdf` ticket is still answered with the bytes, so a single-use ticket stays single-use and keeps its filename. Needs `PRESSJET_ARTIFACT_STORE=s3`. |
+| `PRESSJET_S3_ENDPOINT` | | Base URL of the S3-compatible service, `http` or `https` with no path, such as `https://s3.eu-west-1.amazonaws.com` or `http://127.0.0.1:9000`. Required for `s3`. |
+| `PRESSJET_S3_BUCKET` | | The bucket, which must exist. Required for `s3`. Objects use the job keys, `<project>/<yyyy>/<mm>/<job id>.pdf`. |
+| `PRESSJET_S3_REGION` | `us-east-1` | The region requests are signed for. |
+| `PRESSJET_S3_ACCESS_KEY_ID` | | The access key. Required for `s3`; it needs `PutObject`, `GetObject` and `DeleteObject` on the bucket. |
+| `PRESSJET_S3_SECRET_ACCESS_KEY_FILE` | | Path of a file holding the secret access key on one line, read once at start. Required for `s3`. The key is never taken from the environment (`PRESSJET_S3_SECRET_ACCESS_KEY` stops the start) and never logged. |
+| `PRESSJET_S3_PATH_STYLE` | `true` | Address objects as `<endpoint>/<bucket>/<key>`, as MinIO and most self-hosted services expect. `false` puts the bucket in the host name, `<bucket>.<endpoint host>/<key>`. |
 
 ## Logs and metrics
 

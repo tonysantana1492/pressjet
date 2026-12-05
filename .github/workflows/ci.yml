@@ -497,6 +497,21 @@ jobs:
           python3 scripts/check-cloud-certificates.py --binary ./pressjet --archive
           python3 scripts/check-cloud-timestamped.py --binary ./pressjet
 
+  artifact-store:
+    name: S3-compatible artifact store with MinIO
+    runs-on: ubuntu-24.04
+    needs: binary
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: pressjet-binary
+      - run: |
+          chmod +x pressjet
+          python3 scripts/check-artifact-store.py ./pressjet
+
   factur-x:
     name: Factur-X PDF and XML validation
     runs-on: ubuntu-24.04

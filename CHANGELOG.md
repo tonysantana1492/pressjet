@@ -17,6 +17,13 @@ All notable changes are listed here. The format follows
   PDFs and their jobs for ever. Each job's expiry is fixed when it succeeds, so a new value
   applies to later jobs only. Rows written before keep their PDF in the row for seven days, so no
   data migration is needed. See `docs/durable-jobs.md`.
+- An S3-compatible artifact store, `PRESSJET_ARTIFACT_STORE=s3`, for AWS S3, MinIO and services
+  with the same API, configured with `PRESSJET_S3_ENDPOINT`, `PRESSJET_S3_BUCKET`,
+  `PRESSJET_S3_REGION`, `PRESSJET_S3_ACCESS_KEY_ID`, `PRESSJET_S3_SECRET_ACCESS_KEY_FILE` and
+  `PRESSJET_S3_PATH_STYLE`. Requests are signed with AWS Signature Version 4 and the secret key is
+  only read from a file. `PRESSJET_ARTIFACT_REDIRECT=true` answers an API-key download of a job's
+  PDF with a `302` to a presigned URL valid for one hour. `deploy/storage.compose.yml` runs
+  Pressjet with PostgreSQL and MinIO.
 - Single-use render tickets and links. `"singleUse": true` spends a ticket on its first successful
   answer (`409 ticket_used` afterwards). The durable jobs database remembers spent tickets for every
   replica; `PRESSJET_TICKET_SINGLE_USE=memory` remembers them in a single replica. `"link": true`

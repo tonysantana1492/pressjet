@@ -50,8 +50,9 @@ others' jobs.
 ## Where PDFs are kept
 
 A succeeded job's PDF goes to the artifact store chosen with `PRESSJET_ARTIFACT_STORE`: the table
-`pressjet_artifacts` in the jobs database (`postgres`, the default) or files under
-`PRESSJET_ARTIFACT_DIR` (`file`). See [server configuration](guides/server-configuration.md#durable-jobs).
+`pressjet_artifacts` in the jobs database (`postgres`, the default), files under
+`PRESSJET_ARTIFACT_DIR` (`file`) or an S3-compatible bucket (`s3`). See
+[server configuration](guides/server-configuration.md#durable-jobs).
 Each job has one key, `<project>/<yyyy>/<mm>/<job id>.pdf`. The worker stores the PDF first, then
 marks the job succeeded in the same database update that records the key, size and SHA-256, so a
 job is never succeeded without its PDF.
@@ -64,7 +65,11 @@ worker stopped between storing and committing leaves a key that nothing serves; 
 the same key again. The claim's lease is renewed before the upload, so a slow store does not let
 another replica render the job again; an upload that takes longer than the render timeout counts
 as a store that is down. An expired PDF the store will not delete is logged and tried again at the
-next cleanup, while the other expired PDFs, rows and tickets are still removed. Jobs finished
+next cleanup, while the other expired PDFs, rows and tickets are still removed. With `s3`, a
+connection that fails or times out and an answer of `5xx`, `408` or `429` mean the store is down;
+any other `4xx`, such as a wrong key (`403`) or a missing bucket (`404`), is a refusal and spends
+the attempt. With `PRESSJET_ARTIFACT_REDIRECT=true`, an API-key download of an `s3` PDF is a `302`
+to a presigned URL that works for one hour. Jobs finished
 before the artifact store keep their PDF in their row for seven days, as before, so an upgrade
 needs no data migration.
 
@@ -90,4 +95,12 @@ The integration check runs against a disposable database using the URL in
 ```sh
 python3 scripts/check-durable-jobs.py target/release/pressjet
 python3 scripts/check-durable-jobs.py target/release/pressjet --store file
+```
+
+The `s3` store is checked against MinIO and PostgreSQL from `deploy/storage.compose.yml`, which
+the check starts and removes itself (Docker with Compose is needed): 50 jobs, their objects and
+SHA-256, an API download, a redirect download and a MinIO outage.
+
+```sh
+python3 scripts/check-artifact-store.py target/release/pressjet
 ```

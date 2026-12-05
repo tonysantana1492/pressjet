@@ -1,0 +1,79 @@
+# Durable jobs with their PDFs in an S3-compatible bucket: Pressjet, PostgreSQL and MinIO.
+#
+#   PRESSJET_JOBS_POSTGRES_PASSWORD=... PRESSJET_PILOT_KEYS_FILE=./keys.json \
+#   PRESSJET_S3_SECRET_FILE=./s3-secret docker compose -f deploy/storage.compose.yml up -d
+#
+# PRESSJET_S3_SECRET_FILE holds the MinIO root password, which is also Pressjet's secret access
+# key, on one line. Both containers run as unprivileged users, so the file must be readable by
+# them (mode 0644 in a directory only you can open). See docs/self-hosting.md.
+services:
+  postgres:
+    image: postgres:17-alpine@sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73
+    command: ["postgres", "-c", "listen_addresses="]
+    environment:
+      POSTGRES_USER: pressjet
+      POSTGRES_DB: pressjet_jobs
+      POSTGRES_PASSWORD: ${PRESSJET_JOBS_POSTGRES_PASSWORD:?Set PRESSJET_JOBS_POSTGRES_PASSWORD}
+      POSTGRES_INITDB_ARGS: "--auth-local=scram-sha-256"
+    volumes:
+      - storage-db:/var/lib/postgresql/data
+      - storage-socket:/var/run/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h /var/run/postgresql -U pressjet -d pressjet_jobs"]
+      interval: 2s
+      timeout: 2s
+      retries: 15
+  minio:
+    image: bitnamilegacy/minio:2025.7.23-debian-12-r5@sha256:6dabb4a2088c9a79908de3bc05f4586c23ad2182c8908e7e3acbf61c1467fb20
+    environment:
+      MINIO_ROOT_USER: ${PRESSJET_S3_ACCESS_KEY_ID:-pressjet}
+      MINIO_ROOT_PASSWORD_FILE: /run/secrets/s3_secret
+      # Created at the first start.
+      MINIO_DEFAULT_BUCKETS: ${PRESSJET_S3_BUCKET:-pressjet-artifacts}
+    secrets:
+      - s3_secret
+    volumes:
+      - storage-objects:/bitnami/minio/data
+    # Clients follow PRESSJET_ARTIFACT_REDIRECT links here; put TLS in front before exposing it.
+    ports:
+      - "127.0.0.1:${PRESSJET_STORAGE_S3_PORT:-9000}:9000"
+    healthcheck:
+      test: ["CMD", "curl", "-fs", "http://127.0.0.1:9000/minio/health/live"]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+  pressjet:
+    build:
+      context: ..
+    depends_on:
+      postgres:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+    environment:
+      PRESSJET_API_KEYS_FILE: /etc/pressjet/keys.json
+      PRESSJET_JOBS_DATABASE_URL: "host=/var/run/postgresql user=pressjet dbname=pressjet_jobs password=${PRESSJET_JOBS_POSTGRES_PASSWORD:?Set PRESSJET_JOBS_POSTGRES_PASSWORD}"
+      PRESSJET_TEMPLATE_DIR: /srv/templates
+      PRESSJET_ARTIFACT_STORE: s3
+      PRESSJET_S3_ENDPOINT: http://minio:9000
+      PRESSJET_S3_BUCKET: ${PRESSJET_S3_BUCKET:-pressjet-artifacts}
+      PRESSJET_S3_ACCESS_KEY_ID: ${PRESSJET_S3_ACCESS_KEY_ID:-pressjet}
+      PRESSJET_S3_SECRET_ACCESS_KEY_FILE: /run/secrets/s3_secret
+      # A redirect sends clients to PRESSJET_S3_ENDPOINT, which they cannot reach as
+      # http://minio:9000; turn it on with an endpoint address clients and Pressjet share.
+      PRESSJET_ARTIFACT_REDIRECT: "false"
+    secrets:
+      - s3_secret
+    volumes:
+      - storage-socket:/var/run/postgresql
+      - ${PRESSJET_PILOT_KEYS_FILE:?Set PRESSJET_PILOT_KEYS_FILE}:/etc/pressjet/keys.json:ro
+      - ../docs/agents/examples:/srv/templates:ro
+    ports:
+      - "127.0.0.1:${PRESSJET_PILOT_PORT:-8093}:8080"
+secrets:
+  s3_secret:
+    file: ${PRESSJET_S3_SECRET_FILE:?Set PRESSJET_S3_SECRET_FILE}
+volumes:
+  storage-db:
+  storage-socket:
+  storage-objects:

@@ -118,7 +118,7 @@ def main():
                    "PRESSJET_TEMPLATE_DIR": str(templates), "PRESSJET_WORKERS": "1",
                    "PRESSJET_ACCESS_LOG": "false", "PRESSJET_TIMEOUT_MS": "5000"}
             env.pop("PRESSJET_API_KEY", None)
-            for name in ("PRESSJET_ARTIFACT_STORE", "PRESSJET_ARTIFACT_DIR"):
+            for name in [name for name in env if name.startswith(("PRESSJET_ARTIFACT_", "PRESSJET_S3_"))]:
                 env.pop(name, None)
             artifacts = temp / "artifacts"
             if args.store == "file":

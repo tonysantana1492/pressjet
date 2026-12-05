@@ -566,6 +566,35 @@ no-edits certification policy.
 
 Enable the [durable jobs pilot](durable-jobs.md) for HTML and stored templates with PostgreSQL.
 
+### Keep job PDFs in an S3-compatible bucket
+
+By default a job's PDF is kept in the jobs database. With `PRESSJET_ARTIFACT_STORE=s3` it goes to
+a bucket instead: AWS S3 or any service with the same API, such as MinIO. Requests are signed with
+AWS Signature Version 4 and no cloud SDK is involved. The secret key is read from the file named
+by `PRESSJET_S3_SECRET_ACCESS_KEY_FILE`, never from the environment, and never appears in logs or
+error answers. The [server configuration](guides/server-configuration.md#durable-jobs) lists every
+variable.
+
+`deploy/storage.compose.yml` runs Pressjet, PostgreSQL and MinIO together. The secret file holds
+the MinIO root password, which is also Pressjet's secret key. Both containers read it as
+unprivileged users, so give the file mode `0644` inside a directory only you can open:
+
+```sh
+mkdir -m 700 secrets
+openssl rand -hex 20 > secrets/s3-secret && chmod 644 secrets/s3-secret
+export PRESSJET_JOBS_POSTGRES_PASSWORD="$(openssl rand -hex 16)"
+PRESSJET_PILOT_KEYS_FILE="$PWD/keys.json" PRESSJET_S3_SECRET_FILE="$PWD/secrets/s3-secret" \
+  docker compose -f deploy/storage.compose.yml up --build -d
+```
+
+MinIO creates the bucket `pressjet-artifacts` at its first start. With AWS S3, create the bucket
+yourself and give the key `PutObject`, `GetObject` and `DeleteObject` on it.
+
+`PRESSJET_ARTIFACT_REDIRECT=true` answers an API-key download with a `302` to a presigned URL
+that works for an hour, so the PDF does not pass through Pressjet. The URL is signed for
+`PRESSJET_S3_ENDPOINT`, so turn it on only when clients reach that address too. In the compose
+file Pressjet reaches MinIO as `http://minio:9000`, which clients cannot, so it stays off there.
+
 ## Local API and website
 
 From the repository root:

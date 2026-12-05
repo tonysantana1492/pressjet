@@ -527,23 +527,31 @@ fn read_modes(authenticated: bool, signs: bool) -> Result<Config, String> {
     })
 }
 
-/// The durable jobs' artifact store: `PRESSJET_ARTIFACT_STORE` (`postgres` or `file`, with
-/// `PRESSJET_ARTIFACT_DIR`) and `PRESSJET_ARTIFACT_RETENTION_DAYS`.
+/// The durable jobs' artifact store: `PRESSJET_ARTIFACT_STORE` (`postgres`, `file` with
+/// `PRESSJET_ARTIFACT_DIR`, or `s3` with the `PRESSJET_S3_` variables),
+/// `PRESSJET_ARTIFACT_RETENTION_DAYS` and `PRESSJET_ARTIFACT_REDIRECT`.
 fn artifacts() -> Result<artifact::Settings, String> {
     let directory = env::var_os("PRESSJET_ARTIFACT_DIR").filter(|path| !path.is_empty());
-    let backend = match env::var("PRESSJET_ARTIFACT_STORE").as_deref() {
-        Err(_) | Ok("postgres") => {
-            if directory.is_some() {
-                return Err("PRESSJET_ARTIFACT_DIR needs PRESSJET_ARTIFACT_STORE=file".into());
-            }
-            artifact::Backend::Postgres
-        }
+    let store = env::var("PRESSJET_ARTIFACT_STORE");
+    if directory.is_some() && store.as_deref() != Ok("file") {
+        return Err("PRESSJET_ARTIFACT_DIR needs PRESSJET_ARTIFACT_STORE=file".into());
+    }
+    if store.as_deref() != Ok("s3")
+        && let Some(name) = S3_VARIABLES
+            .iter()
+            .find(|name| env::var_os(name).is_some_and(|value| !value.is_empty()))
+    {
+        return Err(format!("{name} needs PRESSJET_ARTIFACT_STORE=s3"));
+    }
+    let backend = match store.as_deref() {
+        Err(_) | Ok("postgres") => artifact::Backend::Postgres,
         Ok("file") => artifact::Backend::File(PathBuf::from(
             directory.ok_or("PRESSJET_ARTIFACT_STORE=file needs PRESSJET_ARTIFACT_DIR")?,
         )),
+        Ok("s3") => artifact::Backend::S3(s3()?),
         Ok(_) => {
             return Err(format!(
-                "{} (expected postgres or file)",
+                "{} (expected postgres, file or s3)",
                 invalid("PRESSJET_ARTIFACT_STORE")
             ));
         }
@@ -554,6 +562,125 @@ fn artifacts() -> Result<artifact::Settings, String> {
         0,
         36_500,
     )? as u32;
+    let redirect = flag("PRESSJET_ARTIFACT_REDIRECT", false)?;
+    if redirect && !matches!(backend, artifact::Backend::S3(_)) {
+        return Err("PRESSJET_ARTIFACT_REDIRECT needs PRESSJET_ARTIFACT_STORE=s3".into());
+    }
 
-    Ok(artifact::Settings { backend, retention_days })
+    Ok(artifact::Settings { backend, retention_days, redirect })
+}
+
+/// Every variable of the `s3` store, so one set for another store stops the start.
+const S3_VARIABLES: [&str; 7] = [
+    "PRESSJET_S3_ENDPOINT",
+    "PRESSJET_S3_BUCKET",
+    "PRESSJET_S3_REGION",
+    "PRESSJET_S3_ACCESS_KEY_ID",
+    "PRESSJET_S3_SECRET_ACCESS_KEY",
+    "PRESSJET_S3_SECRET_ACCESS_KEY_FILE",
+    "PRESSJET_S3_PATH_STYLE",
+];
+
+/// The bucket of the `s3` store. The secret key is read from the file named by
+/// `PRESSJET_S3_SECRET_ACCESS_KEY_FILE`, so it is never in the environment; no message names it.
+fn s3() -> Result<artifact::S3Settings, String> {
+    let required = |name: &str| {
+        env::var(name)
+            .ok()
+            .map(|value| value.trim().to_owned())
+            .filter(|value| !value.is_empty())
+            .ok_or_else(|| format!("PRESSJET_ARTIFACT_STORE=s3 needs {name}"))
+    };
+
+    let endpoint = required("PRESSJET_S3_ENDPOINT")?;
+    let endpoint = url::Url::parse(&endpoint)
+        .ok()
+        .filter(|url| {
+            matches!(url.scheme(), "http" | "https")
+                && url.host_str().is_some()
+                && url.username().is_empty()
+                && url.password().is_none()
+                && url.path() == "/"
+                && url.query().is_none()
+                && url.fragment().is_none()
+        })
+        .ok_or_else(|| {
+            format!(
+                "{} (expected an http or https URL with no path, such as \
+                 https://s3.eu-west-1.amazonaws.com)",
+                invalid("PRESSJET_S3_ENDPOINT")
+            )
+        })?;
+
+    // The bucket names S3 allows: 3 to 63 lowercase letters, digits, '.' and '-', starting and
+    // ending with a letter or digit.
+    let bucket = required("PRESSJET_S3_BUCKET")?;
+    let edges = [bucket.as_bytes()[0], bucket.as_bytes()[bucket.len() - 1]];
+    if !(3..=63).contains(&bucket.len())
+        || !bucket
+            .bytes()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || b".-".contains(&c))
+        || !edges.iter().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit())
+    {
+        return Err(format!(
+            "{} (expected 3 to 63 lowercase letters, digits, '.' or '-')",
+            invalid("PRESSJET_S3_BUCKET")
+        ));
+    }
+
+    let region = env::var("PRESSJET_S3_REGION")
+        .ok()
+        .map(|value| value.trim().to_owned())
+        .filter(|value| !value.is_empty())
+        .unwrap_or_else(|| "us-east-1".to_owned());
+    if region.len() > 32
+        || !region.bytes().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-')
+    {
+        return Err(format!(
+            "{} (expected lowercase letters, digits and '-', such as eu-west-1)",
+            invalid("PRESSJET_S3_REGION")
+        ));
+    }
+
+    let access_key_id = required("PRESSJET_S3_ACCESS_KEY_ID")?;
+    if access_key_id.len() > 128 || !access_key_id.bytes().all(|c| c.is_ascii_graphic()) {
+        return Err(format!(
+            "{} (expected up to 128 visible ASCII characters)",
+            invalid("PRESSJET_S3_ACCESS_KEY_ID")
+        ));
+    }
+
+    if env::var_os("PRESSJET_S3_SECRET_ACCESS_KEY").is_some_and(|value| !value.is_empty()) {
+        return Err("Put the S3 secret access key in a file and set \
+                    PRESSJET_S3_SECRET_ACCESS_KEY_FILE to its path, not \
+                    PRESSJET_S3_SECRET_ACCESS_KEY"
+            .into());
+    }
+    let path = required("PRESSJET_S3_SECRET_ACCESS_KEY_FILE")?;
+    let bytes = Zeroizing::new(std::fs::read(&path).map_err(|error| {
+        format!("{} ({})", invalid("PRESSJET_S3_SECRET_ACCESS_KEY_FILE"), error.kind())
+    })?);
+    let secret = std::str::from_utf8(&bytes)
+        .ok()
+        .map(|text| text.trim_end_matches(['\n', '\r']))
+        .filter(|text| {
+            !text.is_empty() && text.len() <= 1024 && text.bytes().all(|c| c.is_ascii_graphic())
+        })
+        .ok_or_else(|| {
+            format!(
+                "{} (expected one line of up to 1024 visible ASCII characters)",
+                invalid("PRESSJET_S3_SECRET_ACCESS_KEY_FILE")
+            )
+        })?;
+
+    Ok(artifact::S3Settings {
+        endpoint,
+        bucket,
+        region,
+        path_style: flag("PRESSJET_S3_PATH_STYLE", true)?,
+        credentials: artifact::Credentials {
+            access_key_id,
+            secret_access_key: Zeroizing::new(secret.to_owned()),
+        },
+    })
 }
