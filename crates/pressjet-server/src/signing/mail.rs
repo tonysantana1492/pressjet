@@ -11,7 +11,7 @@ use lettre::{Address, AsyncSmtpTransport, AsyncTransport, Message, Tokio1Executo
 use serde_json::json;
 use url::{Host, Url};
 
-use super::{assigned_invitation, database, digest, optional, otp, required};
+use super::{assigned_invitation, database, digest, email_access, optional, otp, required};
 
 const MAX_ATTEMPTS: i64 = 8;
 const SMTP_DEADLINE: Duration = Duration::from_secs(8);
@@ -185,7 +185,7 @@ impl Mail {
         Ok(Self { transport, mode: Mode::Smtp, origin, from, link_secret })
     }
 
-    pub async fn run(&self, db: &Pool) {
+    pub async fn run(&self, db: &Pool, account_email: bool) {
         let mut ticks = tokio::time::interval(Duration::from_millis(250));
         ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
         loop {
@@ -194,7 +194,73 @@ impl Mail {
                 eprintln!("PressJet signing mail could not access the notification queue");
                 tokio::time::sleep(Duration::from_secs(2)).await;
             }
+            if account_email && self.deliver_account_link(db).await.is_err() {
+                eprintln!("PressJet could not access the account email queue");
+                tokio::time::sleep(Duration::from_secs(2)).await;
+            }
         }
+    }
+
+    async fn deliver_account_link(&self, db: &Pool) -> Result<(), Box<dyn std::error::Error>> {
+        let connection = db.get().await?;
+        connection
+            .execute(
+                "DELETE FROM signing_cloud_email_attempts WHERE expires_at <= clock_timestamp()",
+                &[],
+            )
+            .await?;
+        let Some(job) = connection
+            .query_opt(
+                "WITH next AS (
+                SELECT id FROM signing_cloud_email_attempts
+                WHERE smtp = $1 AND NOT delivery_finished AND used_at IS NULL AND attempt < $2
+                  AND claim_until <= clock_timestamp() AND expires_at > clock_timestamp()
+                ORDER BY claim_until, id FOR UPDATE SKIP LOCKED LIMIT 1
+             )
+             UPDATE signing_cloud_email_attempts a
+             SET attempt = a.attempt + 1, claim_until = clock_timestamp() + interval '30 seconds'
+             FROM next WHERE a.id = next.id
+             RETURNING a.id, a.email, a.panel_origin, a.attempt",
+                &[&self.mode.smtp(), &MAX_ATTEMPTS],
+            )
+            .await?
+        else {
+            return Ok(());
+        };
+        drop(connection);
+        let id: &str = job.get(0);
+        let address: &str = job.get(1);
+        let origin: &str = job.get(2);
+        let attempt: i64 = job.get(3);
+        let link =
+            format!("{origin}/email-access#{id}.{}", email_access::proof(&self.link_secret, id));
+        let body = format!(
+            "Use this one-time link in the browser that requested it. It expires in 10 minutes.\n\n{link}\n\nIf you did not request this link, you can ignore this message.\n"
+        );
+        let message = address.parse::<Mailbox>().ok().and_then(|to| {
+            Message::builder()
+                .from(self.from.clone())
+                .to(to)
+                .subject("Your PressJet Cloud sign-in link")
+                .message_id(Some(format!("<{id}.access@{}>", self.from.email.domain())))
+                .body(body)
+                .ok()
+        });
+        let status = match message {
+            Some(message) => self.transmit(message, attempt).await,
+            None => "failed",
+        };
+        let delay = 2_i32.pow((attempt - 1).clamp(0, 7) as u32);
+        db.get()
+            .await?
+            .execute(
+                "UPDATE signing_cloud_email_attempts SET delivery_finished = $3,
+                 claim_until = clock_timestamp() + make_interval(secs => $4::int)
+             WHERE id = $1 AND attempt = $2 AND used_at IS NULL",
+                &[&id, &attempt, &(status != "queued"), &delay],
+            )
+            .await?;
+        Ok(())
     }
 
     async fn deliver_one(&self, db: &Pool) -> Result<(), Box<dyn std::error::Error>> {
@@ -362,6 +428,10 @@ impl Mail {
         else {
             return "failed";
         };
+        self.transmit(message, attempt).await
+    }
+
+    async fn transmit(&self, message: Message, attempt: i64) -> &'static str {
         match tokio::time::timeout(SMTP_DEADLINE, self.transport.send(message)).await {
             Ok(Ok(_)) => "accepted",
             Ok(Err(error)) if error.is_permanent() => "failed",

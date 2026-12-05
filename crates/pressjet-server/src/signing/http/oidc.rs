@@ -7,14 +7,14 @@ use axum::extract::{Path, Query, Request, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Redirect, Response};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
-use deadpool_postgres::Transaction;
 use serde::Deserialize;
 use serde_json::json;
 
 use super::super::{
     App, digest, new_id,
-    oidc::{self, Provider, Scope},
+    oidc::{self, Method, Provider, Scope},
 };
+use super::registration::{self, Signup};
 use super::{Failure, Result, read_body_limited, sessions};
 
 const ATTEMPT_SECONDS: i32 = 300;
@@ -42,32 +42,35 @@ fn browser_cookie(secure: bool, token: &str, seconds: i32) -> HeaderValue {
 pub(super) async fn start(
     State(app): State<Arc<App>>,
     Path(id): Path<String>,
+    Query(choice): Query<Choice>,
     headers: HeaderMap,
 ) -> Result<Response> {
     let provider = app.oidc.get(&id).ok_or_else(Failure::missing)?;
-    let (url, cookie) = begin(&app, provider, &headers, None).await?;
+    let (url, cookie) = begin(&app, provider, &headers, None, choice.method).await?;
     Ok(([(header::SET_COOKIE, cookie)], Redirect::to(&url)).into_response())
 }
 
 #[derive(Deserialize)]
+pub(super) struct Choice {
+    method: Option<Method>,
+}
+
+#[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct Signup {
+struct Registration {
     company_name: String,
     display_name: String,
+    method: Option<Method>,
 }
 
 pub(super) async fn register(State(app): State<Arc<App>>, request: Request) -> Result<Response> {
     let (_, provider) = oidc::signup_provider(&app.oidc).ok_or_else(Failure::missing)?;
     let headers = request.headers().clone();
     sessions::require_panel_origin(&app, &headers)?;
-    let (_, input): (_, Signup) = read_body_limited(&app, request, 4096).await?;
-    for name in [&input.company_name, &input.display_name] {
-        let name = name.trim();
-        if name.is_empty() || name.chars().count() > 120 || name.chars().any(char::is_control) {
-            return Err(Failure::bad("invalid_registration_name"));
-        }
-    }
-    let (url, cookie) = begin(&app, provider, &headers, Some(input)).await?;
+    let (_, input): (_, Registration) = read_body_limited(&app, request, 4096).await?;
+    let signup = Signup { company_name: input.company_name, display_name: input.display_name };
+    signup.validate()?;
+    let (url, cookie) = begin(&app, provider, &headers, Some(signup), input.method).await?;
     Ok(([(header::SET_COOKIE, cookie)], Json(json!({"authorizationUrl": url}))).into_response())
 }
 
@@ -76,8 +79,12 @@ async fn begin(
     provider: &Provider,
     headers: &HeaderMap,
     signup: Option<Signup>,
+    method: Option<Method>,
 ) -> Result<(String, HeaderValue)> {
     let secure = app.panel_origin.starts_with("https://");
+    let alias = method
+        .map(|method| provider.methods.alias(method).ok_or_else(Failure::missing))
+        .transpose()?;
     let state = new_id()?;
     let browser = new_id()?;
     let nonce = new_id()?;
@@ -117,7 +124,7 @@ async fn begin(
             ],
         )
         .await?;
-    let auth = provider.authorization_url(&state, &nonce, &verifier);
+    let auth = provider.authorization_url(&state, &nonce, &verifier, alias);
     Ok((auth.into(), browser_cookie(secure, &browser, ATTEMPT_SECONDS)))
 }
 
@@ -211,79 +218,26 @@ async fn finish(
             } else {
                 None
             };
-            let Some(workspace) = registered_workspace(&tx, &identity, registration).await? else {
+            let Some(workspace) = registration::workspace(&tx, &identity, registration).await?
+            else {
                 return Ok(Err(REGISTRATION_REQUIRED));
             };
             workspace
         }
     };
-    let inserted = tx.execute(
-        "INSERT INTO signing_panel_tokens
-            (token_sha, key_digest, project, kind, expires_at, member_id, member_access_version, oidc_binding)
-         SELECT $1,$2,m.workspace_id,'session',clock_timestamp() + make_interval(secs => $3::int),m.id,m.access_version,$4
-         FROM signing_cloud_members m WHERE m.workspace_id = $5 AND m.oidc_identity = $6 AND m.active",
-        &[&digest(session.as_bytes()), &&provider.session_key()[..], &sessions::SESSION_SECONDS,
-          &provider.binding, &workspace, &identity],
-    ).await?;
-    if inserted == 0 {
+    let previous: Option<&str> = attempt.get(2);
+    if !registration::session(
+        &tx,
+        &workspace,
+        &identity,
+        &session,
+        previous,
+        registration::Access::Oidc(provider),
+    )
+    .await?
+    {
         return Ok(Err(NO_MEMBERSHIP));
     }
-    let previous: Option<&str> = attempt.get(2);
-    tx.execute(
-        "DELETE FROM signing_panel_tokens WHERE token_sha = $1 AND kind = 'session'",
-        &[&previous],
-    )
-    .await?;
-    tx.execute("DELETE FROM signing_panel_tokens WHERE expires_at <= clock_timestamp()", &[])
-        .await?;
     tx.commit().await?;
     Ok(Ok(session))
-}
-
-async fn registered_workspace(
-    tx: &Transaction<'_>,
-    identity: &str,
-    signup: Option<(&str, &str)>,
-) -> Result<Option<String>> {
-    if signup.is_some() {
-        // Concurrent verified signups for the same identity share one organization.
-        tx.query_one("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", &[&identity]).await?;
-    }
-    if let Some(row) = tx
-        .query_opt(
-            "SELECT workspace_id FROM signing_cloud_registrations WHERE identity = $1",
-            &[&identity],
-        )
-        .await?
-    {
-        return Ok(Some(row.get(0)));
-    }
-    let Some((company, name)) = signup else { return Ok(None) };
-    let workspace = format!("cloud_{}", new_id()?);
-    let member = new_id()?;
-    tx.execute(
-        "INSERT INTO signing_cloud_organizations (id, display_name) VALUES ($1,$2)",
-        &[&workspace, &company],
-    )
-    .await?;
-    tx.execute(
-        "INSERT INTO signing_cloud_workspaces (id, organization_id) VALUES ($1,$1)",
-        &[&workspace],
-    )
-    .await?;
-    tx.execute(
-        "INSERT INTO signing_cloud_members (workspace_id, id, external_id, display_name, role, oidc_identity)
-         VALUES ($1,$2,$3,$4,'admin',$3)",
-        &[&workspace, &member, &identity, &name],
-    ).await?;
-    tx.execute(
-        "INSERT INTO signing_cloud_registrations (identity, workspace_id, owner_id) VALUES ($1,$2,$3)",
-        &[&identity, &workspace, &member],
-    ).await?;
-    tx.execute(
-        "INSERT INTO signing_cloud_member_events (workspace_id, member_id, actor, kind, role, active, oidc_changed)
-         VALUES ($1,$2,$3,'created','admin',true,true)",
-        &[&workspace, &member, &format!("member:{member}")],
-    ).await?;
-    Ok(Some(workspace))
 }

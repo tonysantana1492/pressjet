@@ -7,9 +7,11 @@ mod cloud_team;
 mod cloud_templates;
 mod cloud_webhooks;
 mod cloud_workflows;
+mod email_access;
 mod envelopes;
 mod oidc;
 mod personal;
+mod registration;
 mod revisions;
 mod sessions;
 mod usage_invoices;
@@ -545,6 +547,9 @@ pub(super) fn router(app: Arc<App>) -> Router {
         .route_layer(middleware::from_fn_with_state(app.clone(), sender_origin));
     let sessions = Router::new()
         .route("/register", get(registration_page))
+        .route("/email-access", get(email_access_page))
+        .route("/cloud/v1/email-access", post(email_access::start))
+        .route("/cloud/v1/email-access/confirm", post(email_access::confirm))
         .route("/cloud/v1/registration", post(oidc::register))
         .route("/workspace", get(workspace))
         .route("/workspace/signing", get(workspace_signing))
@@ -569,6 +574,7 @@ pub(super) fn router(app: Arc<App>) -> Router {
         .route("/sign", get(signing_page))
         .route("/firmar", get(signing_page))
         .route("/signing.js", get(|| async { asset(include_str!("ui/signing.js"), "text/javascript; charset=utf-8") }))
+        .route("/cloud-email-access.js", get(|| async { asset(include_str!("ui/cloud-email-access.js"), "text/javascript; charset=utf-8") }))
         .route("/cloud-registration.js", get(|| async { asset(include_str!("ui/cloud-registration.js"), "text/javascript; charset=utf-8") }))
         .route("/cloud-workflows.js", get(|| async { asset(include_str!("ui/cloud-workflows.js"), "text/javascript; charset=utf-8") }))
         .route("/cloud-organization.js", get(|| async { asset(include_str!("ui/cloud-organization.js"), "text/javascript; charset=utf-8") }))
@@ -689,23 +695,34 @@ fn html_text(value: &str) -> String {
 }
 
 fn sender_page(app: &App) -> Response {
-    let links: String = app
-        .oidc
-        .iter()
-        .map(|(id, provider)| {
-            format!(
-                "<a class=\"button secondary\" href=\"{}\">Sign in with {}</a>",
-                oidc::path(id, "start"),
+    let mut links = String::new();
+    for (id, provider) in &app.oidc {
+        let path = oidc::path(id, "start");
+        if provider.methods.enabled().next().is_none() {
+            links.push_str(&format!(
+                "<a class=\"button secondary\" href=\"{path}\">Sign in with {}</a>",
                 html_text(&provider.label),
-            )
-        })
-        .collect();
+            ));
+        } else {
+            for method in provider.methods.enabled() {
+                links.push_str(&format!(
+                    "<a class=\"button secondary\" href=\"{path}?method={}\">Sign in with {}</a>",
+                    method.key(),
+                    method.label(),
+                ));
+            }
+        }
+    }
+    if app.email_access.enabled() {
+        links
+            .push_str(r#"<a class="button secondary" href="/email-access">Sign in with email</a>"#);
+    }
     let options = if links.is_empty() {
         String::new()
     } else {
         format!("<div class=\"actions\">{links}</div>")
     };
-    let signup = if super::oidc::signup_provider(&app.oidc).is_some() {
+    let signup = if app.email_access.signup() || super::oidc::signup_provider(&app.oidc).is_some() {
         r#"<p>New to PressJet Cloud? <a href="/register">Create a company workspace</a></p>"#
     } else {
         ""
@@ -719,12 +736,44 @@ fn sender_page(app: &App) -> Response {
 }
 
 async fn registration_page(State(app): State<Arc<App>>) -> Response {
-    match super::oidc::signup_provider(&app.oidc) {
-        Some((_, provider)) => Html(
-            include_str!("ui/register.html").replace("{{provider}}", &html_text(&provider.label)),
-        )
-        .into_response(),
-        None => Failure::missing().into_response(),
+    let mut buttons = String::new();
+    if let Some((_, provider)) = super::oidc::signup_provider(&app.oidc) {
+        if provider.methods.enabled().next().is_none() {
+            buttons.push_str(&format!(
+                "<button class=\"secondary\" type=\"submit\" value=\"oidc\">Continue with {}</button>",
+                html_text(&provider.label),
+            ));
+        } else {
+            for method in provider.methods.enabled() {
+                buttons.push_str(&format!(
+                    "<button class=\"secondary\" type=\"submit\" value=\"{}\">Continue with {}</button>",
+                    method.key(), method.label(),
+                ));
+            }
+        }
+    }
+    if !app.email_access.signup() && buttons.is_empty() {
+        return Failure::missing().into_response();
+    }
+    let email = if app.email_access.signup() {
+        r#"<div class="form-fields"><label>Work email <input type="email" autocomplete="email" name="email" maxlength="254"></label>
+        <button class="secondary" type="submit" value="email">Continue with email</button></div>"#
+    } else {
+        ""
+    };
+    Html(
+        include_str!("ui/register.html")
+            .replace("{{email_option}}", email)
+            .replace("{{oidc_options}}", &buttons),
+    )
+    .into_response()
+}
+
+async fn email_access_page(State(app): State<Arc<App>>) -> Response {
+    if app.email_access.enabled() {
+        page(include_str!("ui/email-access.html"))
+    } else {
+        Failure::missing().into_response()
     }
 }
 

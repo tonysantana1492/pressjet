@@ -188,7 +188,7 @@ pub(super) async fn current_actor<'a>(app: &'a App, headers: &HeaderMap) -> Resu
         .await?
         .query_opt(
             "SELECT g.key_digest, g.project, g.member_id, g.member_access_version, g.display_name,
-                    g.role, t.oidc_binding, o.display_name
+                    g.role, t.oidc_binding, o.display_name, t.email_access
          FROM signing_panel_grants g JOIN signing_panel_tokens t USING (token_sha)
          LEFT JOIN signing_cloud_registrations r ON r.workspace_id = g.project AND r.owner_id = g.member_id
          LEFT JOIN signing_cloud_organizations o ON o.id = r.workspace_id AND g.role = 'admin'
@@ -197,6 +197,13 @@ pub(super) async fn current_actor<'a>(app: &'a App, headers: &HeaderMap) -> Resu
         )
         .await?
         .ok_or_else(|| unauthorized(LOGIN_NEEDED))?;
+    if row.get::<_, bool>(8) {
+        return if app.email_access.enabled() {
+            public_actor(&row)
+        } else {
+            Err(unauthorized(LOGIN_NEEDED))
+        };
+    }
     stored_actor(app, &row).map(|(actor, _)| actor)
 }
 

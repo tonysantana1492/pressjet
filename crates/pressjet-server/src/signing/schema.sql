@@ -485,6 +485,31 @@ CREATE INDEX IF NOT EXISTS signing_panel_expiry ON signing_panel_tokens (expires
 ALTER TABLE signing_panel_tokens ADD COLUMN IF NOT EXISTS member_id text;
 ALTER TABLE signing_panel_tokens ADD COLUMN IF NOT EXISTS member_access_version bigint;
 ALTER TABLE signing_panel_tokens ADD COLUMN IF NOT EXISTS oidc_binding text;
+ALTER TABLE signing_panel_tokens ADD COLUMN IF NOT EXISTS email_access boolean NOT NULL DEFAULT false;
+
+CREATE TABLE IF NOT EXISTS signing_cloud_email_attempts (
+    id text PRIMARY KEY,
+    identity text NOT NULL,
+    email text NOT NULL,
+    rate_key text NOT NULL,
+    panel_origin text NOT NULL,
+    smtp boolean NOT NULL,
+    browser_sha text NOT NULL,
+    previous_session_sha text,
+    signup_company text,
+    signup_name text,
+    created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    expires_at timestamptz NOT NULL,
+    claim_until timestamptz NOT NULL DEFAULT clock_timestamp(),
+    attempt bigint NOT NULL DEFAULT 0,
+    delivery_finished boolean NOT NULL DEFAULT false,
+    used_at timestamptz
+);
+
+CREATE INDEX IF NOT EXISTS signing_cloud_email_expiry ON signing_cloud_email_attempts (expires_at);
+CREATE INDEX IF NOT EXISTS signing_cloud_email_cooldown ON signing_cloud_email_attempts (rate_key, created_at);
+CREATE INDEX IF NOT EXISTS signing_cloud_email_pending ON signing_cloud_email_attempts (smtp, claim_until)
+    WHERE NOT delivery_finished AND used_at IS NULL;
 
 CREATE OR REPLACE VIEW signing_panel_grants AS
 SELECT t.token_sha, t.key_digest, t.project, t.kind, t.expires_at, t.member_id,

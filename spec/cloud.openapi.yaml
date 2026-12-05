@@ -25,6 +25,7 @@ paths:
               properties:
                 companyName: {type: string, minLength: 1, maxLength: 120}
                 displayName: {type: string, minLength: 1, maxLength: 120}
+                method: {type: string, enum: [google, microsoft]}
       responses:
         "200":
           description: Authorization URL and short-lived browser cookie for the authorization callback
@@ -38,6 +39,52 @@ paths:
         "400": {description: Invalid registration details}
         "403": {description: Panel origin required}
         "404": {description: Public registration is disabled}
+  /email-access:
+    post:
+      summary: Request a one-time email link for sign-in or registration
+      description: Requires the browser panel origin. Including signup details requests public registration.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email]
+              additionalProperties: false
+              properties:
+                email: {type: string, format: email, maxLength: 254}
+                signup:
+                  type: object
+                  required: [companyName, displayName]
+                  additionalProperties: false
+                  properties:
+                    companyName: {type: string, minLength: 1, maxLength: 120}
+                    displayName: {type: string, minLength: 1, maxLength: 120}
+      responses:
+        "202": {description: Request accepted and browser confirmation cookie issued}
+        "400": {description: Invalid email address or registration details}
+        "403": {description: Panel origin required}
+        "404": {description: This access mode is disabled}
+  /email-access/confirm:
+    post:
+      summary: Confirm a one-time email link from the same browser
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [token]
+              additionalProperties: false
+              properties:
+                token: {type: string}
+      responses:
+        "204": {description: Browser panel session opened}
+        "401": {description: Link is invalid, expired, used or belongs to another browser}
+        "403": {description: Panel origin required}
+        "404": {description: Email access is disabled}
   /templates:
     get:
       summary: List allowed registered document templates and their digests

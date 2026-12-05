@@ -362,6 +362,38 @@ a private organization and workspace for the account and opens the dashboard. A 
 registration with the same account reopens that workspace. Use `"publicSignup": false`
 to pause new registrations while continuing to accept existing public accounts.
 
+### Google, Microsoft and email access
+
+To offer Google and Microsoft through the same Keycloak realm, add both identity providers
+to that realm and register the broker callback shown by Keycloak in each provider's app
+configuration. For external companies, select the Microsoft account types your app should
+accept when registering it in Microsoft Entra. Configure the realm to verify email and keep
+its first-login account linking flow proof-based. Make sure the PressJet OAuth client
+includes the verified email claims in the ID token. Add the broker aliases to the existing
+public connection in `PRESSJET_SIGNING_OIDC_FILE`:
+
+```json
+"publicMethods": {"google": "google", "microsoft": "microsoft"}
+```
+
+PressJet sends the selected alias as the Keycloak identity-provider hint. Both buttons
+use the same PressJet callback and account identity from the realm. Existing configurations
+without aliases continue to show their configured sign-in label.
+[Keycloak identity brokering](https://www.keycloak.org/docs/26.8.0/server_admin/#_identity_broker) ·
+[Microsoft Entra app registration](https://learn.microsoft.com/en-us/entra/identity-platform/quickstart-register-app)
+
+For passwordless email, set `PRESSJET_CLOUD_EMAIL_ACCESS=signup` in both the signing
+server and the `pressjet signing mail` worker. Configure `PRESSJET_SIGNING_PANEL_ORIGIN`
+on the server and use the existing SMTP settings and shared signing link secret.
+The `signin` setting pauses new email registrations and keeps returning email sign-in
+available. Set `off` to disable email access and its sessions. A link expires after
+10 minutes and is confirmed once from the browser that requested it. The server limits
+delivery to one email per address per minute. Email accounts opened directly in PressJet
+use their own verified mailbox identity. Use the original method when returning to an
+existing workspace unless your identity broker has linked the social accounts.
+
+### Using a public workspace
+
 The administrator can upload a PDF from **Send for signature**, choose how many people
 must sign, assign their signature fields, send the agreement and view organization usage.
 Public registration grants access to the initial administrator. Additional team account

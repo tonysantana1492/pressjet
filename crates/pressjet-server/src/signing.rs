@@ -2,6 +2,7 @@
 
 mod billing;
 mod database;
+mod email_access;
 mod http;
 mod invoicing;
 mod mail;
@@ -101,6 +102,7 @@ struct App {
     body_timeout: std::time::Duration,
     trusted_proxy: Option<TrustedProxy>,
     mail_mode: mail::Mode,
+    email_access: email_access::Mode,
     /// Requests per client address, and per credential, that may reach the database.
     request_limit: RateLimit,
     limiter: Limiter,
@@ -292,9 +294,10 @@ pub fn command(mode: &str) -> Result<(), String> {
         database::initialize(&db).await.map_err(|error| error.to_string())?;
         if mode == "mail" {
             let mail = mail::Mail::from_environment(link_secret()?)?;
+            let email_access = email_access::Mode::read(mail::Mode::read(mail::Mode::Local)?)?;
             tokio::select! {
                 () = crate::stop_signal() => {}
-                () = mail.run(&db) => {}
+                () = mail.run(&db, email_access.enabled()) => {}
             }
             return Ok(());
         }
@@ -346,6 +349,7 @@ pub fn command(mode: &str) -> Result<(), String> {
             .map_err(|error| error.to_string())?;
         let link_secret = link_secret()?;
         let mail_mode = mail::Mode::read(mail::Mode::Off)?;
+        let email_access = email_access::Mode::read(mail_mode)?;
         if mail_mode.smtp() {
             mail::smtp_origin()?;
             if projects
@@ -378,7 +382,8 @@ pub fn command(mode: &str) -> Result<(), String> {
         let bound = listener.local_addr().map_err(|error| error.to_string())?;
         let (panel_origin, allow_panel_preview) = panel_origin(bound.port())?;
         let oidc = oidc::read(&panel_origin, &keys, &projects)?;
-        if allow_panel_preview && oidc::signup_provider(&oidc).is_some() {
+        if allow_panel_preview && (oidc::signup_provider(&oidc).is_some() || email_access.enabled())
+        {
             return Err("Public Cloud registration requires PRESSJET_SIGNING_PANEL_ORIGIN".into());
         }
         let app = Arc::new(App {
@@ -394,6 +399,7 @@ pub fn command(mode: &str) -> Result<(), String> {
             body_timeout: config.body_timeout,
             trusted_proxy: trusted_proxy.clone(),
             mail_mode,
+            email_access,
             request_limit,
             limiter: Limiter::default(),
             billing,
@@ -495,6 +501,7 @@ mod tests {
             body_timeout: std::time::Duration::from_secs(5),
             trusted_proxy,
             mail_mode: mail::Mode::Off,
+            email_access: email_access::Mode::Off,
             request_limit: limit,
             limiter: Limiter::default(),
             billing: billing::Billing::default(),

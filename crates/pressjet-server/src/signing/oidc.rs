@@ -39,6 +39,7 @@ struct Settings {
     label: String,
     project_key_id: Option<String>,
     public_signup: Option<bool>,
+    public_methods: Option<PublicMethods>,
     issuer: String,
     authorization_endpoint: String,
     token_endpoint: String,
@@ -51,6 +52,7 @@ struct Settings {
 pub(super) struct Provider {
     pub label: String,
     pub scope: Scope,
+    pub methods: PublicMethods,
     pub binding: String,
     pub issuer: String,
     authorization_endpoint: Url,
@@ -65,6 +67,51 @@ pub(super) struct Provider {
 pub(super) enum Scope {
     Workspace { id: String, key: Digest32 },
     Public { signup: bool },
+}
+
+#[derive(Clone, Copy, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub(super) enum Method {
+    Google,
+    Microsoft,
+}
+
+impl Method {
+    pub const ALL: [Self; 2] = [Self::Google, Self::Microsoft];
+
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::Google => "google",
+            Self::Microsoft => "microsoft",
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Google => "Google",
+            Self::Microsoft => "Microsoft",
+        }
+    }
+}
+
+#[derive(Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct PublicMethods {
+    google: Option<String>,
+    microsoft: Option<String>,
+}
+
+impl PublicMethods {
+    pub fn alias(&self, method: Method) -> Option<&str> {
+        match method {
+            Method::Google => self.google.as_deref(),
+            Method::Microsoft => self.microsoft.as_deref(),
+        }
+    }
+
+    pub fn enabled(&self) -> impl Iterator<Item = Method> + '_ {
+        Method::ALL.into_iter().filter(|&method| self.alias(method).is_some())
+    }
 }
 
 pub(super) fn signup_provider(providers: &Providers) -> Option<(&str, &Provider)> {
@@ -130,6 +177,21 @@ pub(super) fn read(
             }
             _ => return Err(invalid("specify either projectKeyId or publicSignup")),
         };
+        if settings.public_methods.is_some() && !matches!(scope, Scope::Public { .. }) {
+            return Err(invalid("publicMethods require a public connection"));
+        }
+        let methods = settings.public_methods.unwrap_or_default();
+        if methods.enabled().any(|method| {
+            !methods.alias(method).is_some_and(|alias| {
+                (1..=64).contains(&alias.len())
+                    && alias
+                        .bytes()
+                        .all(|byte| byte.is_ascii_alphanumeric() || b"-_".contains(&byte))
+            })
+        }) || methods.google.is_some() && methods.google == methods.microsoft
+        {
+            return Err(invalid("publicMethods must use distinct identity provider aliases"));
+        }
         let label = settings.label.trim();
         if label.is_empty() || label.chars().count() > 80 || label.chars().any(char::is_control) {
             return Err(invalid("label must contain 1 to 80 display characters"));
@@ -168,6 +230,7 @@ pub(super) fn read(
             Provider {
                 label: label.to_owned(),
                 scope,
+                methods,
                 binding,
                 issuer: settings.issuer,
                 authorization_endpoint,
@@ -215,7 +278,13 @@ impl Provider {
         format!("oidc:{}", fingerprint(&[&self.issuer, &self.client_id, subject]))
     }
 
-    pub fn authorization_url(&self, state: &str, nonce: &str, verifier: &str) -> Url {
+    pub fn authorization_url(
+        &self,
+        state: &str,
+        nonce: &str,
+        verifier: &str,
+        alias: Option<&str>,
+    ) -> Url {
         let mut url = self.authorization_endpoint.clone();
         let challenge = URL_SAFE_NO_PAD.encode(Sha256::digest(verifier));
         url.query_pairs_mut().extend_pairs([
@@ -231,6 +300,9 @@ impl Provider {
             ("code_challenge", &challenge),
             ("code_challenge_method", "S256"),
         ]);
+        if let Some(alias) = alias {
+            url.query_pairs_mut().append_pair("kc_idp_hint", alias);
+        }
         url
     }
 

@@ -171,15 +171,18 @@ def get(url, cookie=None):
         with_http.close()
 
 
-def begin(url, workspace="first", signup=None):
+def begin(url, workspace="first", signup=None, method=None, expected_alias=None):
     base = f"http://{url[0]}:{url[1]}"
     if signup is None:
-        status, authorization, cookies = get(f"{base}{ROUTES}/{workspace}/start")
+        query = "?" + urlencode({"method": method}) if method else ""
+        status, authorization, cookies = get(f"{base}{ROUTES}/{workspace}/start{query}")
         assert status == 303
     else:
-        reply, headers = call(url, "", "POST", REGISTRATION, signup, headers=TEAM["panel_origin"](url), with_headers=True)
+        payload = signup | ({"method": method} if method else {})
+        reply, headers = call(url, "", "POST", REGISTRATION, payload, headers=TEAM["panel_origin"](url), with_headers=True)
         authorization, cookies = reply["authorizationUrl"], [headers["Set-Cookie"]]
     assert "HttpOnly; SameSite=Lax" in cookies[0] and "Max-Age=300" in cookies[0]
+    assert parse_qs(urlsplit(authorization).query).get("kc_idp_hint") == ([expected_alias] if expected_alias else None)
     status, callback, _ = get(authorization)
     assert status == 303
     return callback, cookies[0].split(";", 1)[0]
@@ -294,7 +297,10 @@ def registration(binary, database, out):
         providers = json.loads(settings.read_text())
         definitions = dict(providers["second"])
         definitions.pop("projectKeyId")
-        providers["public"] = definitions | {"label": "Verified accounts", "clientId": "public-client", "publicSignup": True}
+        providers["public"] = definitions | {
+            "label": "Verified accounts", "clientId": "public-client", "publicSignup": True,
+            "publicMethods": {"google": "jet-google", "microsoft": "jet-microsoft"},
+        }
         settings.write_text(json.dumps(providers))
         signup = {"companyName": "  Río Norte & Co.  ", "displayName": "  María  "}
         # Each fixture run creates new registrations, including when CI reuses a database.
@@ -306,13 +312,19 @@ def registration(binary, database, out):
             call(url, "", "POST", REGISTRATION, signup, expected=403)
             call(url, "", "POST", REGISTRATION, signup, expected=403, headers={"Origin": "https://elsewhere.example.test"})
             call(url, "", "POST", REGISTRATION, signup | {"companyName": " "}, expected=400, headers=TEAM["panel_origin"](url))
-            finish(*begin(url, "public"), "oidc_registration_required")
+            html = call(url, "", "GET", "/register")
+            assert b"Continue with Google" in html and b"Continue with Microsoft" in html
+            call(url, "", "POST", REGISTRATION, signup | {"method": "arbitrary"}, expected=400,
+                 headers=TEAM["panel_origin"](url))
+            assert get(f"http://{url[0]}:{url[1]}{ROUTES}/first/start?method=google")[0] == 404
+            finish(*begin(url, "public", method="google", expected_alias="jet-google"), "oidc_registration_required")
 
             idp.scenario = {"sub": first_subject, "email_verified": False}
             finish(*begin(url, signup=signup), "oidc_email_unverified")
             idp.scenario = {"sub": first_subject}
             finish(*begin(url, "public"), "oidc_registration_required")
-            first, second = begin(url, signup=signup), begin(url, signup=signup)
+            first = begin(url, signup=signup, method="google", expected_alias="jet-google")
+            second = begin(url, signup=signup, method="microsoft", expected_alias="jet-microsoft")
             finish(first[0], second[1], "oidc_sign_in_failed")
             with ThreadPoolExecutor(max_workers=2) as executor:
                 sessions = list(executor.map(lambda pair: finish(*pair), (first, second)))
@@ -355,14 +367,14 @@ def registration(binary, database, out):
             call(url, "", "POST", TEAM["ENVELOPES"] + ":generate-and-send", {}, 403, headers | {"Idempotency-Key": "service-only"})
 
             idp.scenario = {"sub": second_subject}
-            another = finish(*begin(url, signup=signup))
+            another = finish(*begin(url, signup=signup, method="microsoft", expected_alias="jet-microsoft"))
             assert call(url, "", "GET", SESSION, headers=another)["project"] != profile["project"]
             assert not call(url, "", "GET", ORGANIZATION + "/usage", headers=another)["entries"]
             call(url, "", "GET", f"{TEAM['ENVELOPES']}/{envelope['envelopeId']}", expected=404, headers=another)
             call(url, "", "GET", uploaded["pdfUrl"], expected=404, headers=another)
 
             idp.scenario = {"sub": first_subject}
-            login = finish(*begin(url, "public"))
+            login = finish(*begin(url, "public", method="microsoft", expected_alias="jet-microsoft"))
             assert call(url, "", "GET", SESSION, headers=login)["organizationName"] == "Río Norte Legal"
             idp.scenario = {"sub": secrets.token_urlsafe()}
             before_shutdown = begin(url, signup={"companyName": "Third Company", "displayName": "Third"})
@@ -377,7 +389,7 @@ def registration(binary, database, out):
             assert call(url, "", "GET", SESSION, headers=finish(*begin(url, "public")))["project"] == profile["project"]
             idp.scenario = {"sub": secrets.token_urlsafe()}
             finish(*begin(url, "public"), "oidc_registration_required")
-    print("Verified public company registration, concurrent enrollment, tenant isolation, agreement sending and sign-in after restart.")
+    print("Verified Google and Microsoft public broker choices, concurrent enrollment, tenant isolation, agreement sending and returning sign-in.")
 
 
 if __name__ == "__main__":
