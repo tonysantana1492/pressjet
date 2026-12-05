@@ -232,9 +232,8 @@ fn style_advice(key: &str) -> String {
         "whiteSpace" | "wordBreak" | "wordWrap" => {
             "Line breaking is not configurable. Use \"\\n\" in a string for a forced break."
         }
-        "boxShadow" | "aspectRatio" | "filter" | "backgroundImage" => {
-            "The format has no such style. Remove it."
-        }
+        "shadow" | "dropShadow" => "Use boxShadow: \"0 4pt 12pt rgba(0, 0, 0, 0.25)\".",
+        "aspectRatio" | "filter" => "The format has no such style. Remove it.",
         "fixed" | "hideOnFirstPage" | "wrap" | "break" | "keepTogether" | "keepWithNext"
         | "pageNumberText" | "src" => {
             "It is a property, not a style: move it out of \"style\", beside it in \"properties\"."
@@ -590,7 +589,7 @@ impl Lint<'_> {
 
 /// The fix for a refusal the validator or the layout made.
 fn refusal_fix(reason: &str) -> &'static str {
-    const FIXES: [(&str, &str); 18] = [
+    const FIXES: [(&str, &str); 20] = [
         (
             "unknown font family",
             "Use Helvetica, Times-Roman, Courier or Archivo, a family installed on the server, or one sent in the request's fonts. A list such as \"Brand, Archivo, sans-serif\" takes the first it has.",
@@ -604,6 +603,14 @@ fn refusal_fix(reason: &str) -> &'static str {
         (
             "gradient",
             "Write linear-gradient(90deg, #0ea5e9, #6366f1) or radial-gradient(circle at 50% 50%, #ffffff, #e2e8f0): 2 to 16 CSS colors, each with an optional offset in percent.",
+        ),
+        (
+            "Shadow budget exceeded",
+            "Use fewer distinct shadow sizes or smaller blurs: every box of one size and shadow shares a mask.",
+        ),
+        (
+            "shadow",
+            "Write up to 4 outer shadows such as 0 4pt 12pt rgba(0, 0, 0, 0.25): x and y offsets, an optional blur from 0 to 64 and spread, in points, and a CSS color.",
         ),
         (
             "fontFeatureSettings",
@@ -1934,6 +1941,42 @@ mod tests {
             assert!(
                 refused["diagnostics"][0]["fix"].as_str().unwrap().contains("linear-gradient(")
             );
+        }
+    }
+
+    #[test]
+    fn box_shadows_are_checked_like_other_closed_values() {
+        let view = |shadow: Value| {
+            node("view", json!({ "style": { "height": 40, "boxShadow": shadow } }), vec![])
+        };
+
+        for sound in ["0 4pt 12pt rgba(0, 0, 0, 0.25)", "0 1pt 2pt 1pt #0003, 2 2 #000", "none"] {
+            assert_eq!(
+                report(&document(vec![view(json!(sound))]))["diagnostics"],
+                json!([]),
+                "{sound}"
+            );
+        }
+
+        let long = format!("0 0 {}#000", " ".repeat(512));
+        for wrong in [
+            json!("inset 0 0 4pt #000"),
+            json!("0 0 65pt #000"),
+            json!("1px 1px #000"),
+            json!(long),
+            json!(1),
+        ] {
+            let refused = report(&document(vec![view(wrong.clone())]));
+
+            assert_eq!(
+                findings(&refused),
+                [(
+                    "invalid_document".to_owned(),
+                    "/children/0/children/0/properties/style/boxShadow".to_owned()
+                )],
+                "{wrong}"
+            );
+            assert!(refused["diagnostics"][0]["fix"].as_str().unwrap().contains("0 4pt 12pt"));
         }
     }
 

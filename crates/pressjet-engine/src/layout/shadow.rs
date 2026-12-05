@@ -1,0 +1,549 @@
+//! CSS box shadows: a closed parser, the blurred mask of a rounded rectangle, and a cache that
+//! makes each distinct mask once per document.
+//!
+//! The grammar is a bounded subset of CSS `box-shadow`: up to [`MAXIMUM_SHADOWS`] outer shadows,
+//! each an x and a y offset, an optional blur and spread, all in points, and a CSS color written
+//! before or after the lengths. `none` is no shadow; `inset` and other units are refused.
+
+use std::collections::HashMap;
+
+use krilla::image::Image;
+
+use crate::layout::style::Color;
+
+/// The most shadows one node may have.
+pub const MAXIMUM_SHADOWS: usize = 4;
+/// The largest blur, in points.
+pub const MAXIMUM_BLUR: f32 = 64.0;
+/// The mask pixels a document may make, counting each distinct mask once.
+pub const MAXIMUM_SHADOW_PIXELS: u64 = 4_000_000;
+/// Why a document whose masks pass [`MAXIMUM_SHADOW_PIXELS`] is refused.
+pub const BUDGET: &str = "Shadow budget exceeded";
+
+/// The farthest a shadow may be offset or spread, in points.
+const MAXIMUM_OFFSET: f32 = 1_000.0;
+/// Mask pixels per point, lowered so the mask's longer side stays within [`MAXIMUM_MASK_SIDE`].
+const MASK_SCALE: f32 = 2.0;
+const MAXIMUM_MASK_SIDE: f32 = 512.0;
+/// Cache keys round sizes to quarter points.
+const STEPS_PER_POINT: f32 = 4.0;
+/// Samples per pixel along each axis when the rounded rectangle is rasterized.
+const SAMPLES: usize = 4;
+
+/// Why a shadow that is not lengths and a color is refused.
+const SHADOW: &str = "A shadow is an x and a y offset, an optional blur and spread in points, and a CSS color, such as 0 4pt 12pt rgba(0, 0, 0, 0.25)";
+const INSET: &str = "Inset shadows are not available";
+const COUNT: &str = "A node has at most 4 shadows";
+const BLUR: &str = "A shadow's blur is from 0 to 64pt";
+const OFFSET: &str = "A shadow's offsets and spread are within 1000pt";
+
+/// One outer shadow, in points: the box's shape moved by `x` and `y`, grown by `spread` on every
+/// side and blurred by `blur`, as CSS draws it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Shadow {
+    pub x: f32,
+    pub y: f32,
+    pub blur: f32,
+    pub spread: f32,
+    pub color: Color,
+}
+
+/// A node's `boxShadow`: its shadows, the first on top, and the JSON Pointer of the property, which
+/// names it when the document's masks pass their budget.
+#[derive(Debug, PartialEq)]
+pub struct BoxShadow {
+    pub shadows: Vec<Shadow>,
+    pub place: String,
+}
+
+impl Shadow {
+    pub fn parse_list(text: &str) -> Result<Vec<Shadow>, &'static str> {
+        let text = text.trim();
+
+        if text.eq_ignore_ascii_case("none") {
+            return Ok(Vec::new());
+        }
+
+        let mut shadows = Vec::new();
+
+        for item in pieces(text, |byte| byte == b',')? {
+            if item.is_empty() {
+                return Err(SHADOW);
+            }
+            if shadows.len() == MAXIMUM_SHADOWS {
+                return Err(COUNT);
+            }
+            shadows.push(Shadow::parse(item)?);
+        }
+
+        Ok(shadows)
+    }
+
+    /// One shadow: two to four lengths side by side, and at most one color before or after them.
+    fn parse(text: &str) -> Result<Shadow, &'static str> {
+        let mut lengths = Vec::with_capacity(4);
+        let mut color = None;
+        let mut last_length = None;
+
+        let words = pieces(text, |byte| byte.is_ascii_whitespace())?;
+
+        for (index, word) in words.into_iter().filter(|word| !word.is_empty()).enumerate() {
+            if word.eq_ignore_ascii_case("inset") {
+                return Err(INSET);
+            }
+
+            if let Some(length) = points(word) {
+                let apart = last_length.is_some_and(|last| last + 1 != index);
+
+                if apart || lengths.len() == 4 {
+                    return Err(SHADOW);
+                }
+                lengths.push(length);
+                last_length = Some(index);
+            } else if color.is_none() {
+                color = Some(Color::parse(word).ok_or(SHADOW)?);
+            } else {
+                return Err(SHADOW);
+            }
+        }
+
+        let [x, y, rest @ ..] = lengths.as_slice() else { return Err(SHADOW) };
+        let blur = rest.first().copied().unwrap_or(0.0);
+        let spread = rest.get(1).copied().unwrap_or(0.0);
+
+        if !(0.0..=MAXIMUM_BLUR).contains(&blur) {
+            return Err(BLUR);
+        }
+
+        if [*x, *y, spread].iter().any(|length| length.abs() > MAXIMUM_OFFSET) {
+            return Err(OFFSET);
+        }
+
+        Ok(Shadow { x: *x, y: *y, blur, spread, color: color.unwrap_or(Color::BLACK) })
+    }
+
+    /// Whether the shadow has no blur once rounded to the cache's quarter points: it is the shape
+    /// filled with the color, and needs no mask.
+    pub fn is_sharp(&self) -> bool {
+        steps(self.blur) == 0
+    }
+}
+
+/// A length in points: a number, or a number followed by `pt`.
+fn points(word: &str) -> Option<f32> {
+    let number = match word.len().checked_sub(2) {
+        Some(end) if word.is_char_boundary(end) && word[end..].eq_ignore_ascii_case("pt") => {
+            &word[..end]
+        }
+        _ => word,
+    };
+
+    number.parse::<f32>().ok().filter(|number| number.is_finite())
+}
+
+/// `text` split at each byte `separate` accepts outside parentheses, each piece trimmed.
+fn pieces(text: &str, separate: impl Fn(u8) -> bool) -> Result<Vec<&str>, &'static str> {
+    let mut pieces = Vec::new();
+    let mut depth = 0_u32;
+    let mut start = 0;
+
+    for (index, byte) in text.bytes().enumerate() {
+        match byte {
+            b'(' => depth += 1,
+            b')' => depth = depth.checked_sub(1).ok_or(SHADOW)?,
+            _ if depth == 0 && separate(byte) => {
+                pieces.push(text[start..index].trim());
+                start = index + 1;
+            }
+            _ => {}
+        }
+    }
+
+    if depth != 0 {
+        return Err(SHADOW);
+    }
+    pieces.push(text[start..].trim());
+
+    Ok(pieces)
+}
+
+/// A length in the cache's quarter points.
+fn steps(points: f32) -> u32 {
+    (points.max(0.0) * STEPS_PER_POINT).round() as u32
+}
+
+/// An 8-bit alpha mask, row by row from the top left.
+pub struct Mask {
+    pub width: u32,
+    pub height: u32,
+    pub alpha: Vec<u8>,
+}
+
+/// The pixel size of the mask of a `width` by `height` shape blurred by `blur`: it reaches `blur`
+/// points beyond the shape on every side.
+fn mask_size(width: f32, height: f32, blur: f32, scale: f32) -> (u32, u32) {
+    let side = |length: f32| ((length + 2.0 * blur) * scale).ceil().max(1.0) as u32;
+
+    (side(width), side(height))
+}
+
+/// An 8-bit alpha mask of a rounded rectangle blurred by `blur`, at `scale` pixels per point.
+///
+/// The rectangle is sampled 4 by 4 times per pixel, then blurred by three box blurs along each
+/// axis, the W3C approximation of a Gaussian of deviation `blur / 2`. The arithmetic is plain IEEE
+/// operations and integers, so every platform makes the same mask.
+pub fn mask(width: f32, height: f32, radius: [f32; 4], blur: f32, scale: f32) -> Mask {
+    let (mask_width, mask_height) = mask_size(width, height, blur, scale);
+    let (columns, rows) = (mask_width as usize, mask_height as usize);
+    let mut alpha = vec![0_u8; columns * rows];
+    let margin = blur * scale;
+    let shape = [margin, margin, margin + width * scale, margin + height * scale];
+
+    rasterize(&mut alpha, columns, shape, radius.map(|radius| radius * scale));
+
+    let deviation = blur / 2.0 * scale;
+    let size = (12.0 * deviation * deviation / 3.0 + 1.0).sqrt().round() as usize;
+
+    if size > 1 {
+        let passes = box_passes(size);
+        let mut line = vec![0_u8; columns.max(rows)];
+        let mut scratch = line.clone();
+
+        for row in alpha.chunks_exact_mut(columns) {
+            for (before, after) in passes {
+                box_blur(row, &mut scratch[..columns], before, after);
+            }
+        }
+
+        for column in 0..columns {
+            let line = &mut line[..rows];
+
+            for (row, value) in line.iter_mut().enumerate() {
+                *value = alpha[row * columns + column];
+            }
+            for (before, after) in passes {
+                box_blur(line, &mut scratch[..rows], before, after);
+            }
+            for (row, value) in line.iter().enumerate() {
+                alpha[row * columns + column] = *value;
+            }
+        }
+    }
+
+    Mask { width: mask_width, height: mask_height, alpha }
+}
+
+/// Fills `alpha` with the coverage of the rounded rectangle `shape` (left, top, right, bottom, in
+/// pixels) whose corner radii run clockwise from the top left.
+fn rasterize(alpha: &mut [u8], columns: usize, shape: [f32; 4], radii: [f32; 4]) {
+    let samples = SAMPLES as f32;
+    let full = (SAMPLES * SAMPLES) as u32;
+    let mut coverage = vec![0_u32; columns];
+
+    for (row, pixels) in alpha.chunks_exact_mut(columns).enumerate() {
+        coverage.fill(0);
+
+        for sample in 0..SAMPLES {
+            let y = row as f32 + (sample as f32 + 0.5) / samples;
+            let Some((left, right)) = span(shape, radii, y) else { continue };
+            // Sample `s` of the row sits at (s + 0.5) / SAMPLES.
+            let first = (left * samples - 0.5).ceil().max(0.0) as usize;
+            let end = ((right * samples - 0.5).floor() + 1.0).max(0.0) as usize;
+
+            for index in first..end.min(columns * SAMPLES) {
+                coverage[index / SAMPLES] += 1;
+            }
+        }
+
+        for (pixel, count) in pixels.iter_mut().zip(&coverage) {
+            *pixel = ((count * 255 + full / 2) / full) as u8;
+        }
+    }
+}
+
+/// Where the rounded rectangle crosses the row at height `y`, from its left edge to its right.
+fn span(shape: [f32; 4], radii: [f32; 4], y: f32) -> Option<(f32, f32)> {
+    let [left, top, right, bottom] = shape;
+    let [top_left, top_right, bottom_right, bottom_left] = radii;
+
+    if y < top || y > bottom {
+        return None;
+    }
+
+    // How far a corner of `radius` pulls the edge in, `depth` from the side it rounds.
+    let inset = |radius: f32, depth: f32| {
+        if depth >= radius {
+            return 0.0;
+        }
+        let rise = radius - depth;
+
+        radius - (radius * radius - rise * rise).max(0.0).sqrt()
+    };
+    let (from_top, from_bottom) = (y - top, bottom - y);
+    let side = |upper: f32, lower: f32| {
+        if from_top < upper {
+            inset(upper, from_top)
+        } else if from_bottom < lower {
+            inset(lower, from_bottom)
+        } else {
+            0.0
+        }
+    };
+
+    Some((left + side(top_left, bottom_left), right - side(top_right, bottom_right)))
+}
+
+/// The three box blurs that approximate a Gaussian with boxes of `size` pixels, as pixels before
+/// and after the output pixel. An even size cannot be centered: the first box leans left, the
+/// second right and the third is one pixel wider, as the W3C filter effects do.
+fn box_passes(size: usize) -> [(usize, usize); 3] {
+    let half = size / 2;
+
+    if size % 2 == 1 {
+        [(half, half); 3]
+    } else {
+        [(half, half - 1), (half - 1, half), (half, half)]
+    }
+}
+
+/// Replaces each value of `line` with the rounded mean of the box from `before` values before it
+/// to `after` values after it; values past either end count as zero.
+fn box_blur(line: &mut [u8], scratch: &mut [u8], before: usize, after: usize) {
+    let size = (before + after + 1) as u32;
+    let mut sum: u32 = line.iter().take(after + 1).map(|value| u32::from(*value)).sum();
+
+    for (index, mean) in scratch.iter_mut().enumerate() {
+        *mean = ((sum + size / 2) / size) as u8;
+
+        if let Some(value) = line.get(index + after + 1) {
+            sum += u32::from(*value);
+        }
+        if let Some(start) = index.checked_sub(before) {
+            sum -= u32::from(line[start]);
+        }
+    }
+
+    line.copy_from_slice(scratch);
+}
+
+/// A mask image drawn in the shadow's color, and where it goes.
+#[derive(Clone)]
+pub struct Painted {
+    pub image: Image,
+    /// The image's size in points.
+    pub size: (f32, f32),
+    /// The center of the shape in the image, in points from its top left corner.
+    pub center: (f32, f32),
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+struct Key {
+    width: u32,
+    height: u32,
+    radius: [u32; 4],
+    blur: u32,
+    color: [u8; 4],
+}
+
+/// The masks a document has drawn, by their shape, blur and color rounded to quarter points: the
+/// same shadow on 500 rows is one image. Each distinct mask counts against
+/// [`MAXIMUM_SHADOW_PIXELS`]; drawing it again is free.
+#[derive(Default)]
+pub struct ShadowCache {
+    images: HashMap<Key, Painted>,
+    pixels: u64,
+}
+
+impl ShadowCache {
+    /// The image of a `width` by `height` shape with corner `radius`, blurred by `blur` and
+    /// filled with `color` (red, green, blue and alpha), made once per document.
+    pub fn image(
+        &mut self,
+        width: f32,
+        height: f32,
+        radius: [f32; 4],
+        blur: f32,
+        color: [u8; 4],
+    ) -> Result<Painted, &'static str> {
+        let key = Key {
+            width: steps(width),
+            height: steps(height),
+            radius: radius.map(steps),
+            blur: steps(blur),
+            color,
+        };
+
+        if let Some(painted) = self.images.get(&key) {
+            return Ok(painted.clone());
+        }
+
+        // The mask is made from the rounded sizes, so the first shadow of a key does not decide
+        // how the others look.
+        let points = |steps: u32| steps as f32 / STEPS_PER_POINT;
+        let (width, height, blur) = (points(key.width), points(key.height), points(key.blur));
+        let scale = MASK_SCALE.min(MAXIMUM_MASK_SIDE / (width.max(height) + 2.0 * blur));
+        let (mask_width, mask_height) = mask_size(width, height, blur, scale);
+
+        self.pixels = self
+            .pixels
+            .checked_add(u64::from(mask_width) * u64::from(mask_height))
+            .filter(|pixels| *pixels <= MAXIMUM_SHADOW_PIXELS)
+            .ok_or(BUDGET)?;
+
+        let mask = mask(width, height, key.radius.map(points), blur, scale);
+        let [red, green, blue, opacity] = color.map(u32::from);
+        let pixels = mask
+            .alpha
+            .iter()
+            .flat_map(|alpha| {
+                let alpha = (u32::from(*alpha) * opacity + 127) / 255;
+
+                [red, green, blue, alpha].map(|channel| channel as u8)
+            })
+            .collect();
+        let painted = Painted {
+            image: Image::from_rgba8(pixels, mask.width, mask.height),
+            size: (mask.width as f32 / scale, mask.height as f32 / scale),
+            center: (blur + width / 2.0, blur + height / 2.0),
+        };
+
+        self.images.insert(key, painted.clone());
+
+        Ok(painted)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{BUDGET, Color, MAXIMUM_SHADOW_PIXELS, Shadow, ShadowCache, mask};
+
+    #[test]
+    fn parses_css_shadows_and_refuses_inset() {
+        let shadows =
+            Shadow::parse_list("0 4pt 12pt rgba(0,0,0,0.25), 0 1pt 2pt 1pt #0003").unwrap();
+        assert_eq!((shadows[0].y, shadows[0].blur, shadows[0].spread), (4.0, 12.0, 0.0));
+        assert_eq!(shadows[1].spread, 1.0);
+        assert_eq!(
+            Shadow::parse_list("inset 0 0 4pt #000"),
+            Err("Inset shadows are not available")
+        );
+        assert!(Shadow::parse_list("0 0 65pt #000").is_err());
+    }
+
+    #[test]
+    fn the_mask_is_opaque_inside_and_fades_to_nothing_within_the_blur() {
+        let mask = mask(100.0, 40.0, [0.0; 4], 8.0, 1.0);
+        let at = |x: u32, y: u32| mask.alpha[(y * mask.width + x) as usize];
+        assert_eq!(at(mask.width / 2, mask.height / 2), 255);
+        assert_eq!(at(0, 0), 0);
+        let edge = at(8, mask.height / 2); // on the rectangle's left edge
+        assert!((110..=145).contains(&edge));
+    }
+
+    #[test]
+    fn a_zero_blur_shadow_needs_no_mask() {
+        assert!(Shadow::parse_list("2pt 2pt #000").unwrap()[0].is_sharp());
+    }
+
+    #[test]
+    fn colors_go_before_or_after_the_lengths_and_default_to_black() {
+        let [first, second, third] =
+            Shadow::parse_list("#ff0000 1 2, 3pt -4PT 5pt -1pt rgba(0, 0, 255, 0.5), 0 0").unwrap()
+                [..]
+        else {
+            panic!()
+        };
+
+        assert_eq!(
+            first,
+            Shadow {
+                x: 1.0,
+                y: 2.0,
+                blur: 0.0,
+                spread: 0.0,
+                color: Color { red: 255, green: 0, blue: 0, alpha: 1.0 },
+            }
+        );
+        assert_eq!((second.x, second.y, second.spread, second.color.blue), (3.0, -4.0, -1.0, 255));
+        assert_eq!(third.color, Color::BLACK);
+        assert_eq!(Shadow::parse_list(" none "), Ok(Vec::new()));
+    }
+
+    #[test]
+    fn refuses_what_it_does_not_draw() {
+        for wrong in [
+            "",
+            "0",
+            "1 2 3 4 5 #000",
+            "1 #000 2",
+            "1 2 #000 #fff",
+            "1px 2px #000",
+            "1 2 -3 #000",
+            "1 2 nonsense",
+            "1 2 rgba(0, 0, 0",
+            "1 2 #000,",
+            "1 2 #000,,1 2 #000",
+            "1 2 inf #000",
+            "1001 0 #000",
+            "0 0 0 -1001 #000",
+        ] {
+            assert!(Shadow::parse_list(wrong).is_err(), "{wrong}");
+        }
+
+        let five = ["0 1pt #000"; 5].join(", ");
+        assert_eq!(Shadow::parse_list(&five), Err("A node has at most 4 shadows"));
+        assert_eq!(Shadow::parse_list(&five[..five.len() - 12]).map(|list| list.len()), Ok(4));
+        assert!(Shadow::parse_list("0 0 64pt #000").is_ok());
+        assert!(!Shadow::parse_list("0 0 0.2pt #000").unwrap()[0].is_sharp());
+        assert!(Shadow::parse_list("0 0 0.1pt #000").unwrap()[0].is_sharp());
+    }
+
+    #[test]
+    fn the_mask_is_symmetric_and_leaves_rounded_corners_out() {
+        let mask = mask(60.0, 40.0, [20.0, 0.0, 0.0, 0.0], 4.0, 2.0);
+        let at = |x: u32, y: u32| mask.alpha[(y * mask.width + x) as usize];
+        let (width, height) = (mask.width, mask.height);
+
+        assert_eq!((width, height), (136, 96));
+        // Mirror images across the vertical axis, away from the rounded corner.
+        for x in 0..width {
+            assert_eq!(at(x, height - 20), at(width - 1 - x, height - 20), "{x}");
+        }
+        // The square corner is covered; the rounded one is not.
+        assert!(at(width - 12, 12) > 100, "{}", at(width - 12, 12));
+        assert!(at(12, 12) < 3, "{}", at(12, 12));
+        assert_eq!(at(width / 2, height / 2), 255);
+    }
+
+    #[test]
+    fn the_cache_makes_each_mask_once_and_counts_it_against_the_budget() {
+        let mut cache = ShadowCache::default();
+        let first = cache.image(100.0, 40.0, [4.0; 4], 8.0, [0, 0, 0, 64]).unwrap();
+        // Within an eighth of a point the key is the same.
+        let again = cache.image(100.1, 39.9, [4.05; 4], 8.0, [0, 0, 0, 64]).unwrap();
+
+        assert_eq!(first.image, again.image);
+        assert_eq!(cache.pixels, 232 * 112);
+        assert_eq!(first.size, (116.0, 56.0));
+        assert_eq!(first.center, (58.0, 28.0));
+
+        let other = cache.image(100.0, 40.0, [4.0; 4], 8.0, [255, 0, 0, 64]).unwrap();
+        assert_ne!(first.image, other.image);
+
+        // A long box keeps its mask within 512 pixels.
+        let long = cache.image(2000.0, 20.0, [0.0; 4], 24.0, [0, 0, 0, 255]).unwrap();
+        assert_eq!(long.image.size().0, 512);
+
+        let mut cache = ShadowCache::default();
+        let mut refusal = Ok(());
+
+        for width in 1..=200 {
+            if let Err(reason) = cache.image(400.0 + width as f32, 400.0, [0.0; 4], 8.0, [0; 4]) {
+                refusal = Err(reason);
+                break;
+            }
+        }
+        assert_eq!(refusal, Err(BUDGET));
+        assert!(cache.pixels <= MAXIMUM_SHADOW_PIXELS);
+    }
+}

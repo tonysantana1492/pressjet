@@ -63,6 +63,28 @@ def gradients():
                      node("text", {}, "Each band above is decoration.")))
 
 
+def shadows():
+    """A PDF/A-2b and PDF/UA-1 page of box shadows: blurred, sharp, spread and layered shadows on
+    rounded boxes, a translucent box, and twenty rows that share one mask."""
+    def card(shadow, **style):
+        return node("view", {"style": {"height": 56, "borderRadius": 12, "backgroundColor": "#ffffff",
+                                       "boxShadow": shadow, **style}})
+
+    rows = [node("view", {"style": {"height": 10, "backgroundColor": "#f8fafc", "borderRadius": 3,
+                                    "boxShadow": "0 1pt 3pt rgba(15, 23, 42, 0.2)"}}) for _ in range(20)]
+    return node("document", {"conformance": ["pdf-a-2b", "pdf-ua-1"], "title": "Shadow fixture",
+                             "lang": "en", "created": "2026-01-01T00:00:00Z"},
+                node("page", {"style": {"padding": 32, "gap": 16}},
+                     node("text", {"role": "heading", "level": 1}, "Shadows"),
+                     card("0 4pt 12pt rgba(0, 0, 0, 0.25)"),
+                     card("0 1pt 2pt 1pt #0000004d, 0 12pt 24pt -4pt rgba(99, 102, 241, 0.4)"),
+                     card("6pt 6pt #1e293b", borderWidth="2 solid #1e293b", borderRadius=0),
+                     card("0 0 16pt 4pt rgba(14, 165, 233, 0.6)", backgroundColor="rgba(255, 255, 255, 0.5)",
+                          opacity=0.8),
+                     node("view", {"style": {"gap": 6}}, *rows),
+                     node("text", {}, "Each shadow above is decoration.")))
+
+
 def html():
     return {"version": 1, "profile": "pdf-ua-2", "created": "2026-01-01T00:00:00Z", "html": f"""<!doctype html>
 <html lang=en><head><title>Accessible inventory</title></head><body>
@@ -399,8 +421,9 @@ def main():
         check_profile("4", combined)
         check_profile("4f", [with_file])
         painted = render(binary, directory, "gradients", gradients())
-        check_profile("2b", [painted])
-        check_profile("ua1", [painted])
+        shadowed = render(binary, directory, "shadows", shadows())
+        check_profile("2b", [painted, shadowed])
+        check_profile("ua1", [painted, shadowed])
         unresolved = widget_fixture("pdf-ua-2")
         unresolved["html"] = unresolved["html"].replace('headers="medical status"', 'headers="missing"')
         refused(binary, directory, "unresolved-table", unresolved, "header reference must resolve")

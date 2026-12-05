@@ -11,6 +11,7 @@ mod hyphenate;
 mod linebreak;
 mod paginate;
 mod paint;
+mod shadow;
 pub mod style;
 mod table;
 mod table_grid;
@@ -1616,6 +1617,117 @@ mod tests {
         assert!(
             red > 240 && (115..=140).contains(&green) && (115..=140).contains(&blue),
             "{red} {green} {blue}"
+        );
+    }
+
+    #[test]
+    fn a_blurred_shadow_darkens_the_page_around_the_box_and_not_under_it() {
+        let image =
+            painted_view(json!({ "backgroundColor": "#ffffff", "boxShadow": "0 0 8pt #000000" }));
+        // 4 points below the bottom edge, half a blur out: darker than the page, lighter than black.
+        let [red, green, blue] = image.get_pixel(32 + 100, 32 + 100 + 4).0;
+
+        assert!((100..250).contains(&red) && red == green && green == blue, "{red} {green} {blue}");
+        assert_eq!(image.get_pixel(32 + 100, 32 + 100 + 12).0, [255, 255, 255]);
+
+        // Without a background the box shows the page: the shadow is not painted under it.
+        let image = painted_view(json!({ "boxShadow": "0 0 8pt #000000, 10pt 10pt #ff0000" }));
+        assert_eq!(image.get_pixel(32 + 100, 32 + 50).0, [255, 255, 255]);
+        // The sharp shadow is the box moved by its offsets, under the blurred one written first.
+        assert_eq!(image.get_pixel(32 + 209, 32 + 50).0, [255, 0, 0]);
+        assert_eq!(image.get_pixel(32 + 100, 32 + 109).0, [255, 0, 0]);
+        let [red, green, blue] = image.get_pixel(32 + 204, 32 + 50).0;
+        assert!(red < 255 && red > 150 && green == 0 && blue == 0, "{red} {green} {blue}");
+    }
+
+    /// The image XObjects of `pdf` that have a soft mask.
+    fn masked_images(pdf: &[u8]) -> usize {
+        let pdf = lopdf::Document::load_mem(pdf).expect("a readable PDF");
+
+        pdf.objects
+            .values()
+            .filter_map(|object| object.as_stream().ok())
+            .filter(|stream| {
+                stream.dict.get(b"Subtype").and_then(|subtype| subtype.as_name()).ok()
+                    == Some(b"Image".as_slice())
+                    && stream.dict.has(b"SMask")
+            })
+            .count()
+    }
+
+    #[test]
+    fn the_same_shadow_on_500_rows_is_one_mask_image() {
+        let row = node(
+            "view",
+            json!({ "style": { "height": 6, "backgroundColor": "#ffffff", "borderRadius": 2,
+                               "boxShadow": "0 1pt 3pt rgba(15, 23, 42, 0.25)" } }),
+            vec![],
+        );
+        let page = node(
+            "page",
+            json!({ "size": "LETTER", "style": { "padding": 32, "gap": 6 } }),
+            vec![row; 500],
+        );
+        let layout = node("document", json!({ "title": "Rows" }), vec![page]);
+        let limits = Limits { maximum_pages: 40, ..LIMITS };
+        let pdf = generate(Some(&layout), None, &limits).unwrap_or_else(|error| panic!("{error}"));
+
+        assert!(page_count(&pdf) > 1);
+        assert_eq!(masked_images(&pdf), 1);
+    }
+
+    #[test]
+    fn each_part_of_a_shadowed_box_split_over_two_pages_paints_its_own_shadow() {
+        let block = node("view", json!({ "style": { "height": 500 } }), vec![]);
+        let card = node(
+            "view",
+            json!({ "style": { "backgroundColor": "#ffffff", "borderRadius": 8,
+                               "boxShadow": "0 2pt 6pt rgba(0, 0, 0, 0.3)" } }),
+            vec![block.clone(), block],
+        );
+        let pdf = generate(Some(&document(vec![card])), None, &LIMITS)
+            .unwrap_or_else(|error| panic!("{error}"));
+        let parsed = lopdf::Document::load_mem(&pdf).expect("a readable PDF");
+
+        assert_eq!(page_count(&pdf), 2);
+        for (number, page) in parsed.get_pages() {
+            let content = parsed.get_page_content(page);
+
+            assert!(content.windows(3).any(|operator| operator == b" Do"), "page {number}");
+        }
+    }
+
+    #[test]
+    fn shadows_past_the_documents_pixel_budget_are_refused_at_their_node() {
+        let views: Vec<Value> = (0..24)
+            .map(|index| {
+                node(
+                    "view",
+                    json!({ "style": { "position": "absolute", "width": 500 + index, "height": 600,
+                                       "boxShadow": "0 0 64pt #000000" } }),
+                    vec![],
+                )
+            })
+            .collect();
+        let refusal = generate(Some(&document(views)), None, &LIMITS).unwrap_err();
+
+        assert!(
+            refusal.starts_with("Shadow budget exceeded at /children/0/children/"),
+            "{refusal}"
+        );
+        assert!(refusal.ends_with("/properties/style/boxShadow"), "{refusal}");
+    }
+
+    #[test]
+    fn an_invalid_shadow_is_refused_with_its_reason_and_place() {
+        let view = node("view", json!({ "style": { "boxShadow": "inset 0 0 4pt #000" } }), vec![]);
+        let refusal = generate(Some(&document(vec![view])), None, &LIMITS).unwrap_err();
+
+        assert!(
+            refusal.contains(
+                "Inset shadows are not available at /children/0/children/0/properties/style/boxShadow"
+            ),
+            "{refusal}"
         );
     }
 }

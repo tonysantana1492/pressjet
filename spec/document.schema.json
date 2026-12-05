@@ -409,6 +409,11 @@
           "maxLength": 1024,
           "description": "A CSS gradient painted over backgroundColor, inside the same rounded box: linear-gradient with an angle in deg, to a side or to a corner (\"linear-gradient(90deg, #0ea5e9, #6366f1)\"), or radial-gradient with circle or ellipse at a position in percentages or keywords (\"radial-gradient(circle at 25% 75%, #ffffff, #e2e8f0)\"). 2 to 16 stops, each a CSS color with an optional offset from 0% to 100%; a color's alpha fades its stop, and a transparent stop fades to the colors beside it. The gradient covers the border box; a view split across pages starts it again on each page's part. Any other value is refused. Not inherited."
         },
+        "boxShadow": {
+          "type": "string",
+          "maxLength": 512,
+          "description": "Up to 4 outer shadows, as CSS box-shadow, the first on top: \"0 4pt 12pt rgba(0, 0, 0, 0.25), 0 1pt 2pt #0000001a\". Each is an x and a y offset, an optional blur from 0 to 64 and an optional spread, in points (a number or a number with pt), and a CSS color before or after them (black when omitted). The shadow follows the box's corner radii, grown by the spread, and is never painted under the box itself. A box split across pages paints a whole shadow around each part. Blurred shadows are mask images shared by every shadow of the same size; a document may make at most 4,000,000 mask pixels. none is no shadow; inset and other units are refused. Not inherited."
+        },
         "position": {
           "type": "string",
           "enum": [

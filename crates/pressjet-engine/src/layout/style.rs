@@ -6,6 +6,7 @@ use serde_json::{Map, Value};
 
 use crate::fonts::{Family, Feature};
 use crate::layout::gradient::Gradient;
+use crate::layout::shadow::{BoxShadow, Shadow};
 use crate::layout::text::Decoration;
 
 /// Default font size in points.
@@ -295,6 +296,8 @@ pub struct Style {
     /// A gradient painted over `background`, inside the same rounded box. Behind a pointer so a
     /// style without one stays small.
     pub background_image: Option<Rc<Gradient>>,
+    /// Outer shadows painted under the box, behind a pointer for the same reason. Not inherited.
+    pub box_shadow: Option<Rc<BoxShadow>>,
     pub object_fit: ObjectFit,
     /// Applied when painting, about `transform_origin`; layout ignores it, as CSS does.
     pub transform: Vec<TransformStep>,
@@ -364,6 +367,7 @@ impl Default for Style {
             radius: [Length::ZERO; 4],
             background: None,
             background_image: None,
+            box_shadow: None,
             object_fit: ObjectFit::Fill,
             transform: Vec::new(),
             transform_origin: [Length::Fraction(0.5); 2],
@@ -738,6 +742,12 @@ impl Style {
             "backgroundColor" => self.background = text.and_then(Color::parse),
             "backgroundImage" => {
                 self.background_image = Some(Rc::new(Gradient::parse(text.unwrap_or_default())?));
+            }
+            "boxShadow" => {
+                let shadows = Shadow::parse_list(text.unwrap_or_default())?;
+
+                self.box_shadow = (!shadows.is_empty())
+                    .then(|| Rc::new(BoxShadow { shadows, place: String::new() }));
             }
             "position" => self.absolute = text == Some("absolute"),
             "top" | "right" | "bottom" | "left" => {

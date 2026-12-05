@@ -10,8 +10,8 @@ python3 bench/pdf-profiles/check-native.py target/release/pressjet --check-reade
 The suite renders native JSON and HTML fixtures with multiple pages, repeated heading titles,
 figures, lists, tables, quotations and links. It uses a pinned veraPDF image and also checks
 rejection of a missing alternative description, a destination on a non-heading node and
-incompatible profile combinations. A page of gradient backgrounds is validated against
-PDF/A-2b and PDF/UA-1. The reader checks use the MuPDF and PDFium Python
+incompatible profile combinations. A page of gradient backgrounds and a page of box
+shadows are validated against PDF/A-2b and PDF/UA-1. The reader checks use the MuPDF and PDFium Python
 packages to verify bookmarks, links and the bounds of tagged images. Machine validation is complemented by human reading-order and assistive-technology review.
 [veraPDF validation](https://docs.verapdf.org/validation/)
 

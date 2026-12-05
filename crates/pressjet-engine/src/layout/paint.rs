@@ -15,7 +15,7 @@ use krilla::color::rgb;
 use krilla::configure::{Accessibility, Configuration, ConfigurationBuilder};
 use krilla::destination::{NamedDestination, XyzDestination};
 use krilla::error::KrillaError;
-use krilla::geom::{Path, PathBuilder, Point, Rect, Transform};
+use krilla::geom::{Path, PathBuilder, Point, Rect, Size, Transform};
 use krilla::metadata::Metadata;
 use krilla::num::NormalizedF32;
 use krilla::outline::{Outline, OutlineNode};
@@ -31,6 +31,7 @@ use krilla::text::{GlyphId, KrillaGlyph};
 use crate::fonts::fonts;
 use crate::layout::anchors;
 use crate::layout::paginate::LaidPage;
+use crate::layout::shadow::{BoxShadow, ShadowCache};
 use crate::layout::style::{
     BOTTOM, BOTTOM_LEFT, BOTTOM_RIGHT, BorderStyle, Color, LEFT, Length, ObjectFit, RIGHT, Style,
     TOP, TOP_LEFT, TOP_RIGHT,
@@ -152,6 +153,89 @@ fn paint_background(surface: &mut Surface, node: &Node, bounds: Bounds) {
             rule: FillRule::NonZero,
         }));
         surface.draw_path(&path);
+    }
+}
+
+/// Paints the node's shadows outside its box, the first on top, as CSS outer shadows: each is the
+/// rounded box moved, grown by its spread and blurred, and none is painted under the box itself.
+/// A blurred shadow is its color drawn through a mask image the document shares with every
+/// shadow of the same size.
+fn paint_shadows(
+    surface: &mut Surface,
+    node: &Node,
+    bounds: Bounds,
+    box_shadow: &BoxShadow,
+    tags: &mut Tags,
+) {
+    let radii = corner_radii(node, bounds);
+    let opacity = node.style.opacity.unwrap_or(1.0).clamp(0.0, 1.0);
+
+    for shadow in box_shadow.shadows.iter().rev() {
+        let spread = shadow.spread;
+        let shape = Bounds {
+            x: bounds.x + shadow.x - spread,
+            y: bounds.y + shadow.y - spread,
+            width: bounds.width + 2.0 * spread,
+            height: bounds.height + 2.0 * spread,
+        };
+        let alpha = shadow.color.alpha * opacity;
+
+        if shape.width <= 0.0 || shape.height <= 0.0 || alpha <= 0.0 {
+            continue;
+        }
+
+        // A rounded corner grows and shrinks with the spread; a square one stays square.
+        let limit = 0.5 * shape.width.min(shape.height);
+        let shape_radii = radii
+            .map(|radius| if radius > 0.0 { (radius + spread).clamp(0.0, limit) } else { 0.0 });
+        let painted = if shadow.is_sharp() {
+            None
+        } else {
+            let color = shadow.color;
+            let rgba = [color.red, color.green, color.blue, (alpha * 255.0).round() as u8];
+
+            match tags.shadows.image(shape.width, shape.height, shape_radii, shadow.blur, rgba) {
+                Ok(painted) => Some(painted),
+                Err(reason) => {
+                    tags.refusal.get_or_insert_with(|| format!("{reason} at {}", box_shadow.place));
+                    return;
+                }
+            }
+        };
+        let (center_x, center_y) = (shape.x + shape.width / 2.0, shape.y + shape.height / 2.0);
+        let area = match &painted {
+            Some(painted) => Rect::from_xywh(
+                center_x - painted.center.0,
+                center_y - painted.center.1,
+                painted.size.0,
+                painted.size.1,
+            ),
+            None => Rect::from_xywh(shape.x, shape.y, shape.width, shape.height),
+        };
+        let Some(area) = area else { continue };
+        // The area the shadow covers, less the box: the two shapes filled even-odd.
+        let mut builder = PathBuilder::new();
+
+        builder.push_rect(area);
+        add_rounded(&mut builder, bounds, radii.map(|radius| (radius, radius)));
+
+        let Some(clip) = builder.finish() else { continue };
+
+        surface.push_clip_path(&clip, &FillRule::EvenOdd);
+
+        if let Some(painted) = painted {
+            if let Some(size) = Size::from_wh(painted.size.0, painted.size.1) {
+                surface.push_transform(&Transform::from_translate(area.left(), area.top()));
+                surface.draw_image(painted.image, size);
+                surface.pop();
+            }
+        } else if let Some(path) = rounded_path(shape, shape_radii) {
+            surface.set_stroke(None);
+            surface.set_fill(Some(fill(shadow.color, alpha)));
+            surface.draw_path(&path);
+        }
+
+        surface.pop();
     }
 }
 
@@ -939,6 +1023,10 @@ pub struct Tags {
     links: Vec<Link>,
     /// The glyphs of the text run being painted, kept to reuse its allocation.
     glyphs: Vec<KrillaGlyph>,
+    /// The shadow masks drawn so far, shared by every page.
+    shadows: ShadowCache,
+    /// Why painting cannot finish: the first shadow past the document's mask budget.
+    refusal: Option<String>,
 }
 
 struct Link {
@@ -1036,8 +1124,10 @@ fn paint_node(
         surface.push_transform(transform);
     }
 
+    let box_shadow = node.style.box_shadow.as_deref();
     let decorated = node.style.background.is_some()
         || node.style.background_image.is_some()
+        || box_shadow.is_some()
         || node.frame.border.iter().any(|width| *width > 0.0);
 
     if bounds.width > 0.0 && bounds.height > 0.0 && decorated {
@@ -1045,6 +1135,9 @@ fn paint_node(
             surface.start_tagged(ContentTag::Artifact(Artifact::with_kind(ArtifactType::Layout)));
         }
 
+        if let Some(box_shadow) = box_shadow {
+            paint_shadows(surface, node, bounds, box_shadow, tags);
+        }
         paint_background(surface, node, bounds);
         paint_borders(surface, node, bounds);
 
@@ -1386,6 +1479,8 @@ pub fn write(
         ua2: info.conformance.ua2,
         links: Vec::new(),
         glyphs: Vec::new(),
+        shadows: ShadowCache::default(),
+        refusal: None,
     };
     let destinations = anchors(pages);
     let by_name: HashMap<_, _> =
@@ -1401,6 +1496,9 @@ pub fn write(
         tags.page_height = page.height;
         paint_node(&mut surface, &page.node, 0.0, 0.0, &mut tags, tagged);
         surface.finish();
+        if let Some(refusal) = tags.refusal.take() {
+            return Err(refusal);
+        }
         for (annotation, link) in tags.links.drain(..).enumerate() {
             let mut heading = None;
             let target = if let Some(name) = link.href.strip_prefix('#') {
