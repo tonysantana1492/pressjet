@@ -27,7 +27,10 @@ use krilla::surface::Surface;
 use krilla::text::{GlyphId, KrillaGlyph};
 use roxmltree::{Document, Node, NodeId};
 
-use super::{Declared, Links, MAXIMUM_TEXT_BYTES, SVG_NAMESPACE, Sheet, is, referenced, url_id};
+use super::{
+    Declared, Links, MAXIMUM_TEXT_BYTES, SVG_NAMESPACE, Sheet, XML_NAMESPACE, is, referenced,
+    url_id,
+};
 use crate::fonts::{Family, fonts};
 use crate::layout::paint::SYNTHETIC_SLANT;
 use crate::layout::style::{Color, Hyphens};
@@ -35,11 +38,9 @@ use crate::layout::text::{Decoration, Glyph, Shaped, Span};
 
 pub(super) const FEATURE: &str = "Unsupported SVG text feature";
 const CLIPPED: &str = "SVG text cannot be clipped by a clip path in object bounding box units";
-/// Stands after a text's stand-in so that sibling selectors still meet a `text` element; usvg
-/// skips elements outside the SVG namespace. The stand-in itself is an `a`, which usvg builds as
-/// a group and the profile never lets authors write, so no `g` rule reaches it.
-const SIBLING: &str = "<text xmlns=\"urn:x-pressjet:text\"/>";
-const XML_NAMESPACE: &str = "http://www.w3.org/XML/1998/namespace";
+/// The element that stands for a text in usvg's tree: an `a`, which usvg builds as a group and
+/// which neither authors nor style selectors may name in the profile.
+const STAND_IN: &str = "a";
 /// The size of text that sets none, as CSS `medium`.
 const DEFAULT_SIZE: f32 = 16.0;
 const MAXIMUM_SIZE: f32 = 1_000.0;
@@ -164,7 +165,7 @@ pub(super) fn extract<'a, 'input>(
         let value = |name: &str, default: &'static str| {
             let value = declared.iter().find(|(set, _)| set == name).map_or(default, |(_, v)| v);
             // The value is written into a `style` attribute, so it must stay one value.
-            if [";", "/*", "!", "{", "}"].iter().any(|text| value.contains(text)) {
+            if [";", "/*", "!", "{", "}", "'", "\"", "\\"].iter().any(|text| value.contains(text)) {
                 return Err(FEATURE);
             }
             Ok(value.replace('&', "&amp;").replace('<', "&lt;").replace('"', "&quot;"))
@@ -180,7 +181,7 @@ pub(super) fn extract<'a, 'input>(
         let range = element.range();
         rewritten.push_str(&source[written..range.start]);
         rewritten.push_str(&format!(
-            "<a xmlns=\"{SVG_NAMESPACE}\" id=\"{text_id}{}\" style=\"{style}\"/>{SIBLING}",
+            "<{STAND_IN} xmlns=\"{SVG_NAMESPACE}\" id=\"{text_id}{}\" style=\"{style}\"/>",
             texts.len()
         ));
         written = range.end;
@@ -750,8 +751,8 @@ mod tests {
         for inner in [
             "<text transform='translate(10 0)' clip-path='url(#c)' opacity='0.5'>A</text>",
             "<text style='transform: translate(10 0); clip-path: url(#c); opacity: 0.5'>A</text>",
-            "<style>.r { transform: translate(10 0) } text.c { clip-path: url(#c) }
-             svg > text { opacity: 0.5 }</style><text class='r c'>A</text>",
+            "<style>.r { transform: translate(10 0) } .c { clip-path: url(#c) }
+             text { opacity: 0.5 }</style><text class='r c'>A</text>",
         ] {
             let text = vector(&format!("{clip}{inner}"));
             let group = stand_in(&text);
@@ -764,14 +765,18 @@ mod tests {
 
     #[test]
     fn style_rules_meet_the_text_as_written() {
-        // Rules for groups leave the stand-in alone, and sibling selectors still meet the text.
+        // Rules for groups, and an id rule written like a stand-in's id, leave the stand-in
+        // alone; the universal rule reaches text and shapes alike.
         let text = vector(
             "<style>g { opacity: 0.3 !important; transform: translate(5 5) !important }
-             text + rect { fill: #f00 }</style>
+             #pressjet-text-0, #pressjet-text-_-0 { opacity: 0.2 } * { fill: #f00 }</style>
              <text x='0' y='9'>A</text><rect width='1' height='1'/>",
         );
         let group = stand_in(&text);
         assert_eq!((group.opacity().get(), group.transform().tx), (1.0, 0.0));
+        assert!(!"pressjet-text-_-0".starts_with(&text.text_id));
+        let red = Color { red: 255, green: 0, blue: 0, alpha: 1.0 };
+        assert_eq!(text.texts[0].chunks[0].shaped.spans[0].color, red);
         let rect = text.tree.root().children().iter().find_map(|node| match node {
             usvg::Node::Path(path) => Some(path),
             _ => None,
@@ -799,6 +804,8 @@ mod tests {
             "<text transform='translate(1 0);fill:red'>A</text>",
             "<text clip-path='url(#u)} rect {fill:red'>A</text>",
             "<text transform='translate(1 0) /* x */'>A</text>",
+            "<text transform=\"translate(0 0) '\" clip-path='url(#u)'>A</text>",
+            "<text transform='translate(0 0) \\'>A</text>",
         ] {
             assert_eq!(refusal(inner), Some(super::FEATURE), "{inner}");
         }

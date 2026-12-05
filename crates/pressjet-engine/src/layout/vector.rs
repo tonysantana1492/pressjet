@@ -57,6 +57,7 @@ const MAXIMUM_NODES: usize = 2 * MAXIMUM_ELEMENTS + 1;
 
 const SVG_NAMESPACE: &str = "http://www.w3.org/2000/svg";
 const XLINK_NAMESPACE: &str = "http://www.w3.org/1999/xlink";
+const XML_NAMESPACE: &str = "http://www.w3.org/XML/1998/namespace";
 const ELEMENTS: [&str; 21] = [
     "svg",
     "g",
@@ -89,6 +90,9 @@ const UNSUPPORTED: &str =
     "Unsupported SVG element; use shapes, paths, groups, use, clip paths, gradients and text";
 const CYCLE: &str = "An SVG use must not refer to itself or to an element that contains it";
 const CLIPPED_AGAIN: &str = "Nothing in an SVG clip path may have a clip-path of its own";
+const SELECTOR: &str =
+    "Unsupported SVG style selector; use a type, class or id selector, *, or a comma list of them";
+const NAMESPACED: &str = "SVG attributes in the svg, xlink or xml namespace are limited to xlink:href, xml:space and xml:lang";
 /// The properties the engine reads from the cascade: those of text, and the group properties of
 /// texts and of what clip paths hold. Style rules that set none of them are left to usvg alone.
 const READ: [&str; 27] = [
@@ -138,6 +142,7 @@ impl Vector {
         let mut ids = HashMap::new();
         let mut bounding_clips = HashSet::new();
         let mut sheets = Vec::new();
+        let mut selected_ids = Vec::new();
         let mut has_text = false;
         for (index, element) in xml.descendants().filter(Node::is_element).enumerate() {
             if index >= MAXIMUM_ELEMENTS
@@ -156,13 +161,15 @@ impl Vector {
                     bounding_clips.insert(id);
                 }
             }
-            if is(element, "style")
-                && element
+            if is(element, "style") {
+                let sheet: String = element.children().filter_map(|child| child.text()).collect();
+                check_sheet(&sheet, &mut selected_ids)?;
+                if element
                     .attribute("type")
                     .is_none_or(|kind| kind.is_empty() || kind.eq_ignore_ascii_case("text/css"))
-            {
-                sheets
-                    .push(element.children().filter_map(|child| child.text()).collect::<String>());
+                {
+                    sheets.push(sheet);
+                }
             }
             has_text |= element.tag_name().name() == "text";
         }
@@ -178,7 +185,8 @@ impl Vector {
         }
 
         let (source, texts, text_id) = if has_text {
-            let text_id = text_id(&ids);
+            let text_id =
+                text_id(ids.keys().copied().chain(selected_ids.iter().map(String::as_str)));
             let (rewritten, texts) = text::extract(&xml, &links, source, &text_id)?;
             (Cow::Owned(rewritten), texts, text_id)
         } else {
@@ -266,9 +274,10 @@ impl Vector {
     }
 }
 
-/// A prefix no author id starts with: [`TEXT_ID`], made longer than every author id that does.
-fn text_id(ids: &HashMap<&str, Node>) -> String {
-    let longest = ids.keys().filter(|id| id.starts_with(TEXT_ID)).map(|id| id.len()).max();
+/// A prefix no author id starts with, of an element or in a style sheet's `#id` selector:
+/// [`TEXT_ID`], made longer than every author id that does.
+fn text_id<'i>(ids: impl Iterator<Item = &'i str>) -> String {
+    let longest = ids.filter(|id| id.starts_with(TEXT_ID)).map(str::len).max();
 
     match longest {
         Some(length) => format!("{TEXT_ID}{}-", "_".repeat(length + 1 - TEXT_ID.len())),
@@ -291,8 +300,18 @@ fn check_element(element: Node) -> Result<(), &'static str> {
     if !ELEMENTS.contains(&name) {
         return Err(UNSUPPORTED);
     }
-    if name == "style" && element.children().filter_map(|child| child.text()).any(at_rule) {
-        return Err("SVG style sheets take plain rules, without @import or other at-rules");
+    // usvg reads presentation attributes in these namespaces too, which the engine's checks and
+    // cascade would not see.
+    for attribute in element.attributes() {
+        let allowed = match attribute.namespace() {
+            Some(SVG_NAMESPACE) => false,
+            Some(XLINK_NAMESPACE) => attribute.name() == "href",
+            Some(XML_NAMESPACE) => matches!(attribute.name(), "space" | "lang"),
+            _ => true,
+        };
+        if !allowed {
+            return Err(NAMESPACED);
+        }
     }
     if matches!(name, "linearGradient" | "radialGradient")
         && element.children().filter(|child| is(*child, "stop")).count() > MAXIMUM_STOPS
@@ -306,20 +325,50 @@ fn is(node: Node, name: &str) -> bool {
     node.has_tag_name((SVG_NAMESPACE, name))
 }
 
-/// Whether a style sheet has an at-rule outside its comments.
-fn at_rule(sheet: &str) -> bool {
+/// Refuses a style sheet outside the profile: plain rules, without at-rules or nested blocks,
+/// whose selectors are each a type (other than `a`), class or id selector or `*`, alone or in a
+/// comma list. Such selectors match the element itself only, at a cost that does not grow with
+/// the document, and never the stand-ins of texts. Adds the ids `#id` selectors name to `named`.
+fn check_sheet(sheet: &str, named: &mut Vec<String>) -> Result<(), &'static str> {
+    let mut code = String::with_capacity(sheet.len());
     let mut rest = sheet;
-
     loop {
-        let (code, after) = rest.split_once("/*").unwrap_or((rest, ""));
-        if code.contains('@') {
-            return true;
-        }
+        let (before, after) = rest.split_once("/*").unwrap_or((rest, ""));
+        code.push_str(before);
+        code.push(' ');
         match after.split_once("*/") {
             Some((_, next)) => rest = next,
-            None => return false,
+            None => break,
         }
     }
+    if code.contains('@') {
+        return Err("SVG style sheets take plain rules, without @import or other at-rules");
+    }
+
+    let mut rest = code.as_str();
+    while let Some((selectors, after)) = rest.split_once('{') {
+        let (body, next) = after.split_once('}').ok_or(SELECTOR)?;
+        if body.contains('{') {
+            return Err(SELECTOR);
+        }
+        for selector in selectors.split(',').map(str::trim) {
+            let name = selector.strip_prefix(['.', '#']).unwrap_or(selector);
+            let simple = selector == "*"
+                || (selector != "a"
+                    && name.starts_with(|first: char| {
+                        first.is_ascii_alphabetic() || first == '_' || first == '-'
+                    })
+                    && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-'));
+            if !simple {
+                return Err(SELECTOR);
+            }
+            if let Some(id) = selector.strip_prefix('#') {
+                named.push(id.to_owned());
+            }
+        }
+        rest = next;
+    }
+    if rest.trim().is_empty() { Ok(()) } else { Err(SELECTOR) }
 }
 
 /// The element a `use` refers to, found as usvg finds it: by `href`, else `xlink:href`, up to the
@@ -1044,6 +1093,72 @@ mod tests {
         let started = std::time::Instant::now();
         assert_eq!(refusal(&svg), "SVG style budget exceeded");
         assert!(started.elapsed() < std::time::Duration::from_millis(500));
+    }
+
+    #[test]
+    fn style_selectors_name_one_type_class_or_id() {
+        let sheet = |rules: &str| {
+            format!(
+                "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 9 9'><style>{rules}</style><rect class='x' width='9' height='9'/></svg>"
+            )
+        };
+        let deep = format!("q {}rect {{ fill: red }}", "g ".repeat(14));
+        for rules in [
+            deep.as_str(),
+            "a + text + .c2 { clip-path: url(#k2) }",
+            "text + .c { fill: red }",
+            "g > rect { fill: red }",
+            "g rect { fill: red }",
+            "[id] { opacity: 0.15 }",
+            "[style] { opacity: 0.15 }",
+            "a { opacity: 0.15 !important }",
+            "rect:first-child { fill: red }",
+            "rect::before { fill: red }",
+            "rect.x { fill: red }",
+            "*.x { fill: red }",
+            "{ fill: red }",
+            "rect { fill: red } stray",
+            ".x { fill: red ",
+            "rect, , .x { fill: red }",
+            "\\72 ect { fill: red }",
+        ] {
+            let started = std::time::Instant::now();
+            assert_eq!(refusal(&sheet(rules)), super::SELECTOR, "{rules}");
+            assert!(started.elapsed() < std::time::Duration::from_millis(500));
+        }
+        for rules in [
+            "rect { fill: red }",
+            ".x, #y, clipPath, linearGradient { fill: red } * { stroke: none }",
+            "/* text + rect */ .x{fill:red}.y{fill:blue}",
+            "",
+        ] {
+            assert!(Vector::parse(&sheet(rules), &mut 20_000).is_ok(), "{rules}");
+        }
+    }
+
+    #[test]
+    fn attributes_in_svg_xlink_and_xml_namespaces_are_limited() {
+        let svg = |attribute: &str| {
+            format!(
+                "<svg xmlns='http://www.w3.org/2000/svg' xmlns:s='http://www.w3.org/2000/svg' xmlns:xlink='http://www.w3.org/1999/xlink' xmlns:i='urn:x-editor' viewBox='0 0 9 9'><rect id='r' width='9' height='9'/><use href='#r' {attribute}/></svg>"
+            )
+        };
+        for attribute in [
+            "xml:clip-path='url(#k)'",
+            "xlink:clip-path='url(#k)'",
+            "s:clip-path='url(#k)'",
+            "xml:id='k'",
+            "xlink:title='Logo'",
+        ] {
+            let started = std::time::Instant::now();
+            assert_eq!(refusal(&svg(attribute)), super::NAMESPACED, "{attribute}");
+            assert!(started.elapsed() < std::time::Duration::from_millis(500));
+        }
+        for attribute in
+            ["xlink:href='#r'", "xml:space='preserve'", "xml:lang='en'", "i:label='Logo'"]
+        {
+            assert!(Vector::parse(&svg(attribute), &mut 20_000).is_ok(), "{attribute}");
+        }
     }
 
     #[test]

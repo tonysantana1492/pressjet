@@ -69,9 +69,16 @@ names it and its place (`invalid_document`, see [errors](errors.md)). Nothing is
   - `linearGradient` and `radialGradient` with `stop`s (at most 64 each), gradient transforms and
     `spreadMethod="pad"`. `reflect` and `repeat` are refused: a PDF draws them with PostScript
     functions, which PDF/A forbids.
-  - `style` sheets with plain rules. `@import` and other at-rules are refused; comments may hold
+  - `style` sheets with plain rules whose selectors are each one type (`rect`), class (`.label`)
+    or id (`#logo`) selector, or `*`, alone or in a comma list (`.a, .b`). Combinators
+    (descendant, `>`, `+`, `~`), compound selectors (`rect.label`), attribute selectors,
+    pseudo-classes and pseudo-elements, and the `a` type selector are refused with
+    `Unsupported SVG style selector`, as are `@import` and other at-rules; comments may hold
     anything. An svg's style sheets hold at most 16 KB, and their rules times the elements,
     copies included, stay within 1,000,000.
+  - Attributes in the SVG, XLink and XML namespaces are limited to `xlink:href`, `xml:space` and
+    `xml:lang`; any other one (`xml:id`, `xlink:title`, a prefixed presentation attribute) is
+    refused. Attributes in other namespaces, such as an editor's, are ignored.
   - `text` and `tspan`, set as real text: it can be selected and searched, and its faces are
     embedded with the document's other text. One `x` and `y` per element, `font-size`,
     `font-family`, `font-weight`, `font-style` (and the `font` shorthand), `fill`,
