@@ -18,6 +18,15 @@ self.onmessage = async ({ data: request }) => {
       renderer = createRenderer(module, { maxInputBytes });
       inputLimit = maxInputBytes;
     }
+    if (request.mergeInput) {
+      self.postMessage({ input: await renderer.inspectMergeInput(request.mergeInput) });
+      return;
+    }
+    if (request.mergePdfs) {
+      const pdf = await renderer.mergePdfs(request.mergePdfs);
+      self.postMessage({ pdf }, [pdf.buffer]);
+      return;
+    }
     // Earlier modules can still generate the PDF while the inspection runtime is updated.
     const inspect = request.inspect === true
       && WebAssembly.Module.exports(module).some(({ name }) => name === "pressjet_abi_version");

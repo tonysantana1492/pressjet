@@ -147,6 +147,25 @@ pub fn merge_pdf_slices(documents: &[&[u8]], limits: &Limits) -> Result<Vec<u8>,
     merge_inputs(documents, limits)
 }
 
+/// Check the same input constraints as merging and report page count and form presence.
+pub fn merge_input_info(bytes: &[u8], limits: &Limits) -> Result<(usize, bool), String> {
+    let (source, pages) = load_merge_source(bytes, limits.maximum_pages)?;
+    let has_form = source.catalog().is_ok_and(|catalog| catalog.has(b"AcroForm"));
+    Ok((pages, has_form))
+}
+
+fn load_merge_source(bytes: &[u8], page_budget: usize) -> Result<(Document, usize), String> {
+    let source = load(bytes)?;
+    if crate::pdf_signature::protected_by_signature(&source) {
+        return Err("Merging requires unsigned PDFs".into());
+    }
+    let count = source.get_pages().len();
+    if count == 0 || count > page_budget {
+        return Err("Merged PDF page budget exceeded".into());
+    }
+    Ok((source, count))
+}
+
 fn merge_inputs(documents: &[impl AsRef<[u8]>], limits: &Limits) -> Result<Vec<u8>, String> {
     if documents.is_empty() || documents.len() > limits.maximum_pages {
         return Err("Invalid PDF document count".into());
@@ -158,15 +177,7 @@ fn merge_inputs(documents: &[impl AsRef<[u8]>], limits: &Limits) -> Result<Vec<u
     let mut tags = tags::Tags::default();
 
     for bytes in documents {
-        let source = load(bytes.as_ref())?;
-        if crate::pdf_signature::protected_by_signature(&source) {
-            return Err("Merging requires unsigned PDFs".into());
-        }
-        let count = source.get_pages().len();
-
-        if count == 0 || kids.len() + count > limits.maximum_pages {
-            return Err("Merged PDF page budget exceeded".into());
-        }
+        let (source, _) = load_merge_source(bytes.as_ref(), limits.maximum_pages - kids.len())?;
 
         if source.version == "2.0"
             || source

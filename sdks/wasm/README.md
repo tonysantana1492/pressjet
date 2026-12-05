@@ -79,6 +79,17 @@ An engine module built before this option refuses `inspect` instead of ignoring 
 - HTML lines are the line where the parser finished reading the start tag, so a tag split over
   several lines maps to its last line.
 
+## Combine existing PDFs
+
+With the WASM module from this package, `inspectMergeInput(pdfBytes)` reports a
+document's page count and whether it has an AcroForm. Pass the original
+`Uint8Array` inputs to `mergePdfs([first, second])` to combine them in order.
+The result is a `Uint8Array` containing a new PDF. Merge and preflight use the
+same engine as the native operation and require unsigned, unencrypted inputs.
+The browser budget is 16 MiB of source PDF bytes and 200 pages per packet.
+Bookmark and interactive form preservation follow the
+[merge operation's documented limits](../../docs/pdf-operations.md).
+
 ## Framework entry points
 
 Install the corresponding framework in the consuming application. The adapters use its server renderer to convert components to static HTML, then pass that HTML to the in-process Pressjet compiler. For scoped or external CSS, pass the compiled print stylesheet using `{ stylesheets: [css] }`. JavaScript event handlers and browser lifecycle hooks do not run during printing.

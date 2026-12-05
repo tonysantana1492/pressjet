@@ -1,7 +1,7 @@
 // Render PDFs on the visitor's device with the PressJet WebAssembly engine in a worker.
 let idleWorker;
 
-export function renderOnDevice(request) {
+export function renderOnDevice(request, transfer = []) {
   return new Promise((resolve, reject) => {
     const worker = idleWorker ?? new Worker(new URL("./render-worker.js", import.meta.url), { type: "module" });
     idleWorker = undefined;
@@ -25,7 +25,7 @@ export function renderOnDevice(request) {
       if (result.error) reject(Error(result.error));
       else resolve(result);
     };
-    worker.postMessage(request);
+    worker.postMessage(request, transfer);
   });
 }
 

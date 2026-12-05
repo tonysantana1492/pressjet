@@ -69,6 +69,7 @@ const { createRenderer } = await import(new URL("renderer.js", runtime));
 const wasm = await readFile(new URL("pressjet.wasm", runtime));
 const renderer = createRenderer(await WebAssembly.compile(wasm));
 const { pdf } = await renderer.renderDocument(layout);
+assert.deepEqual(await renderer.inspectMergeInput(pdf), { pages: 2, hasForm: true });
 const binary = Buffer.from(pdf).toString("latin1");
 assert.match(binary, /^%PDF-/);
 assert.match(binary, /\/AcroForm\b/);

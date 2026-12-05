@@ -29,7 +29,14 @@ export interface RenderResult {
   /** Present only when the render was asked to `inspect`. */
   inspection?: Inspection;
 }
+export interface MergeInputInfo {
+  pages: number;
+  /** The source catalog carries an AcroForm. */
+  hasForm: boolean;
+}
 export interface Renderer {
+  inspectMergeInput(pdf: Uint8Array): Promise<MergeInputInfo>;
+  mergePdfs(pdfs: readonly Uint8Array[]): Promise<Uint8Array>;
   renderDocument(layout: object, options?: InspectOptions | null): Promise<RenderResult>;
   renderHtml(html: string, options?: HtmlOptions | null): Promise<RenderResult>;
 }
