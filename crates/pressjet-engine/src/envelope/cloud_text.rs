@@ -1,7 +1,7 @@
 //! Metrics and font selection for text the Cloud service commits to paint.
 
 use crate::fonts::{Family, font_families, fonts};
-use crate::layout::style::{Color, TextAlign};
+use crate::layout::style::{Color, Hyphens, TextAlign};
 use crate::layout::text::{Shaped, Span};
 
 use super::fields::valid_signing_name;
@@ -40,6 +40,9 @@ fn shape(text: &str, family: &str) -> Option<Shaped> {
         decoration: Default::default(),
         href: None,
         lang: None,
+        hyphens: Hyphens::Manual,
+        hyphenation: None,
+        features: None,
     }]);
     (!shaped.glyphs.is_empty() && shaped.glyphs.iter().all(|glyph| glyph.id != 0)).then_some(shaped)
 }
