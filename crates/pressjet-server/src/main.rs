@@ -1041,8 +1041,18 @@ async fn serve(config: Arc<Config>, keys: KeyRing) -> std::io::Result<()> {
             tickets::VARIABLE
         )));
     }
+    let memory_uses = match std::env::var(tickets::SINGLE_USE_VARIABLE).as_deref() {
+        Ok("memory") => true,
+        Ok("") | Err(_) => false,
+        Ok(_) => {
+            return Err(std::io::Error::other(format!(
+                "{} is \"memory\" (one replica) or unset",
+                tickets::SINGLE_USE_VARIABLE
+            )));
+        }
+    };
     let mut app = server::App::new(config.clone(), pool.clone(), keys, templates, cuts.clone());
-    app.set_tickets(tickets);
+    app.set_tickets(tickets, memory_uses);
     app.start_jobs().await?;
     let app = Arc::new(app);
 

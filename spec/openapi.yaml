@@ -947,6 +947,36 @@ paths:
               schema:
                 $ref: '#/components/schemas/Problem'
 
+  /v1/tickets/{ticket}:
+    get:
+      summary: Open a link ticket
+      description: |
+        Runs the request a link ticket (`"link": true`) carries and answers the PDF inline, for an
+        `<iframe>`, a link or a download. The ticket is the credential; a single-use one is spent.
+      operationId: openTicketLink
+      security: []
+      parameters:
+        - name: ticket
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: The PDF
+          headers:
+            Content-Disposition:
+              description: '`inline`, with the ticket''s `filename` when it names one.'
+              schema: { type: string }
+          content:
+            application/pdf:
+              schema: { type: string, format: binary }
+        default:
+          description: Request refused
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+
   /v1/info:
     get:
       operationId: info
@@ -1028,6 +1058,14 @@ paths:
     get:
       operationId: downloadRenderJob
       summary: Download a completed project's PDF
+      description: |
+        With the project's key, or with a `job-pdf` render ticket for this job, as the bearer
+        credential or in the `ticket` query parameter (a plain link).
+      parameters:
+        - name: ticket
+          in: query
+          required: false
+          schema: { type: string }
       responses:
         "200":
           description: The rendered PDF
@@ -1514,7 +1552,7 @@ components:
         version: { const: 1 }
         operation:
           type: string
-          enum: [generate, html, preview, check, template-render]
+          enum: [generate, html, preview, check, template-render, job-pdf]
         template:
           type: string
           pattern: '^[a-z0-9][a-z0-9-]{0,63}$'
@@ -1532,6 +1570,26 @@ components:
           minimum: 1
           maximum: 3600
           default: 300
+        singleUse:
+          type: boolean
+          default: false
+          description: >-
+            Spent by its first successful answer. Needs the durable jobs database, or
+            `PRESSJET_TICKET_SINGLE_USE=memory` on a single replica; otherwise 501.
+        link:
+          type: boolean
+          default: false
+          description: >-
+            The ticket carries `body` (required, at most 4096 bytes) and opens as `url`
+            (`GET /v1/tickets/{ticket}`). Only for generate, html and template-render; not with
+            `origin`.
+        job:
+          type: string
+          description: The issuing project's durable job a `job-pdf` ticket opens.
+        filename:
+          type: string
+          pattern: '^[A-Za-z0-9_ -][A-Za-z0-9._ -]{0,99}$'
+          description: The file name a link or job PDF suggests in `Content-Disposition`.
     RenderTicket:
       type: object
       additionalProperties: false
@@ -1539,11 +1597,15 @@ components:
       properties:
         ticket: { type: string, pattern: '^pj_tk_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$' }
         expiresAt: { type: integer, description: Unix seconds }
-        method: { const: POST }
+        method: { type: string, enum: [POST, GET] }
         path: { type: string, examples: [/v1/templates/invoice/render] }
         body:
           type: string
-          description: The JSON text to send unchanged, when the ticket pinned a body.
+          description: The JSON text to send unchanged, when the ticket pinned a body (not for links).
+        url:
+          type: string
+          description: For a link or `job-pdf` ticket, the path to open, ticket included.
+        singleUse: { type: boolean }
     Problem:
       type: object
       required: [type, title, status, code, requestId]
@@ -1559,6 +1621,7 @@ components:
             - origin_not_allowed
             - ticket_expired
             - ticket_mismatch
+            - ticket_used
             - tickets_not_configured
             - not_found
             - method_not_allowed

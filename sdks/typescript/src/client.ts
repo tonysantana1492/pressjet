@@ -415,23 +415,32 @@ export class Pressjet {
     options: RequestOptions & { body?: unknown } = {},
   ): Promise<Uint8Array> {
     const { body, ...request } = options;
-    if (ticket.body !== undefined && body !== undefined) {
+    const sendsBody = ticket.method === "POST";
+    if (!sendsBody && body !== undefined) {
+      throw new TypeError("This ticket opens a stored PDF; it takes no body");
+    }
+    if (sendsBody && ticket.body !== undefined && body !== undefined) {
       throw new TypeError("This ticket pinned its body; send it as issued");
     }
-    if (ticket.body === undefined && body === undefined) {
+    if (sendsBody && ticket.body === undefined && body === undefined) {
       throw new TypeError("This ticket pinned no body; pass one");
     }
+    const content = !sendsBody ? {} : ticket.body === undefined ? { body } : { raw: ticket.body };
     const answer = await send(
       this.#config,
-      {
-        method: ticket.method,
-        path: ticket.path,
-        accept: "*/*",
-        ...(ticket.body === undefined ? { body } : { raw: ticket.body }),
-      },
+      { method: ticket.method, path: ticket.path, accept: "*/*", ...content },
       { ...request, headers: { ...request.headers, authorization: `Bearer ${ticket.ticket}` } },
     );
     return answer.body;
+  }
+
+  /**
+   * The full URL of a link or `job-pdf` ticket on this client's server, for an `<iframe>`, a
+   * link or `window.open`.
+   */
+  ticketUrl(ticket: RenderTicket): string {
+    if (ticket.url === undefined) throw new TypeError("This ticket is not a link; issue it with link: true");
+    return `${this.#config.baseUrl}${ticket.url}`;
   }
 
   /** What the server offers and its limits (`GET /v1/info`). */

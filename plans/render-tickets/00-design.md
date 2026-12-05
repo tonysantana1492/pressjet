@@ -113,3 +113,19 @@ narrow. The ticket keys stay in the server process; workers never receive them.
    with the browser snippet, `docs/guides/server-configuration.md`, `docs/self-hosting.md`,
    CHANGELOG.
 4. Helm chart (after #138): a `tickets.keys` secret value.
+
+## 6. Single use and links (2026-12-05)
+
+Tony chose: single use remembered in the durable jobs database when configured, or in memory with
+`PRESSJET_TICKET_SINGLE_USE=memory` for one replica, otherwise refused with 501; and both kinds
+of link.
+
+- `singleUse`: the claims carry a random `jti`. It is recorded in `pressjet_ticket_uses`
+  (`INSERT … ON CONFLICT DO NOTHING`, cleaned with the jobs) or in a process map right before the
+  render. It is given back when the request fails before its answer. A spent ticket gets
+  `409 ticket_used`.
+- `link`: the claims carry the pinned body (4 KiB at most, so the URL stays under 8 KiB proxy
+  limits). `GET /v1/tickets/{ticket}` runs it as the browser would have, inline, with
+  `no-store` and `no-referrer`. A link takes no `origin`.
+- `job-pdf`: the claims name a job of the issuing project. `GET /v1/jobs/{id}/pdf` accepts the
+  ticket in `?ticket=` or as the bearer, and no other job route accepts it.

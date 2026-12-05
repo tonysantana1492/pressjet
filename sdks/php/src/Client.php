@@ -93,7 +93,7 @@ class Client
 
     /** The operations a render ticket may carry. */
 
-    public const TICKET_OPERATIONS = ['generate', 'html', 'preview', 'check', 'template-render'];
+    public const TICKET_OPERATIONS = ['generate', 'html', 'preview', 'check', 'template-render', 'job-pdf'];
     private const RETRYABLE_STATUSES = [429, 502, 503, 504];
     private const BACKOFF_BASE = 0.5;
     private const BACKOFF_CAP = 8.0;
@@ -597,10 +597,12 @@ class Client
      * is `generate`, `html`, `preview`, `check` or `template-render`. `$settings` may hold
      * `template` (for `template-render`), `body` (the exact request the browser will send: the
      * ticket then accepts it only, and the answer's `body` is the text to send), `origin` (the
-     * browser origin, needed for CORS) and `expiresIn` (1 to 3600 seconds). Hand the whole answer
-     * (`ticket`, `expiresAt`, `method`, `path`, `body`) to the browser.
+     * browser origin, needed for CORS), `expiresIn` (1 to 3600 seconds), `singleUse` (spent by its
+     * first successful answer), `link` (the ticket carries `body` and opens as the answer's `url`),
+     * `job` (for `job-pdf`, the durable job whose PDF it opens) and `filename`. Hand the whole
+     * answer (`ticket`, `expiresAt`, `method`, `path`, `body`, `url`) to the browser.
      *
-     * @param array{template?: string, body?: mixed, origin?: string, expiresIn?: int} $settings
+     * @param array{template?: string, body?: mixed, origin?: string, expiresIn?: int, singleUse?: bool, link?: bool, job?: string, filename?: string} $settings
      *
      * @return array<string, mixed>
      *
@@ -614,7 +616,10 @@ class Client
             );
         }
 
-        $unknown = array_diff(array_keys($settings), ['template', 'body', 'origin', 'expiresIn']);
+        $unknown = array_diff(
+            array_keys($settings),
+            ['template', 'body', 'origin', 'expiresIn', 'singleUse', 'link', 'job', 'filename'],
+        );
         if ($unknown !== []) {
             throw new \InvalidArgumentException('Unknown ticket setting: ' . implode(', ', $unknown));
         }

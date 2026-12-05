@@ -17,6 +17,7 @@ enum ErrorCode: string
     case OriginNotAllowed = 'origin_not_allowed';
     case TicketExpired = 'ticket_expired';
     case TicketMismatch = 'ticket_mismatch';
+    case TicketUsed = 'ticket_used';
     case TicketsNotConfigured = 'tickets_not_configured';
     case NotFound = 'not_found';
     case MethodNotAllowed = 'method_not_allowed';

@@ -36,3 +36,8 @@ BEGIN
     END IF;
 END
 $jobs_verification_scope_migration$;
+-- Single-use render tickets already spent, shared by every replica until they expire.
+CREATE TABLE IF NOT EXISTS pressjet_ticket_uses (
+    jti text PRIMARY KEY,
+    expires_at timestamptz NOT NULL
+);

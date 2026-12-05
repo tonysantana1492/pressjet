@@ -18,6 +18,7 @@ class ErrorCode(StrEnum):
     ORIGIN_NOT_ALLOWED = "origin_not_allowed"
     TICKET_EXPIRED = "ticket_expired"
     TICKET_MISMATCH = "ticket_mismatch"
+    TICKET_USED = "ticket_used"
     TICKETS_NOT_CONFIGURED = "tickets_not_configured"
     NOT_FOUND = "not_found"
     METHOD_NOT_ALLOWED = "method_not_allowed"

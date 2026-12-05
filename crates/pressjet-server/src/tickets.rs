@@ -6,7 +6,9 @@
 //! MAC is HMAC-SHA256 under one of the deployment's ticket keys (`PRESSJET_TICKET_KEYS`). Nothing
 //! is stored, so any replica with the same keys accepts it until it expires.
 
+use std::collections::HashMap;
 use std::env;
+use std::sync::Mutex;
 
 use base64::Engine;
 use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
@@ -23,7 +25,13 @@ const DOMAIN: &[u8] = b"pressjet-ticket-v1\0";
 const KEY_BYTES: usize = 32;
 const MAXIMUM_KEYS: usize = 8;
 /// Longer than any ticket this server issues; a longer one is refused before any work.
-const MAXIMUM_TICKET_BYTES: usize = 2048;
+const MAXIMUM_TICKET_BYTES: usize = 8192;
+/// The largest body a link ticket carries, so its URL stays under common proxy limits.
+pub const MAXIMUM_LINK_BODY_BYTES: usize = 4096;
+/// The operation of a ticket that opens one durable job's PDF.
+pub const JOB_PDF: &str = "job-pdf";
+/// The variable that lets single-use tickets be remembered in memory, for one replica.
+pub const SINGLE_USE_VARIABLE: &str = "PRESSJET_TICKET_SINGLE_USE";
 pub const DEFAULT_LIFETIME_SECONDS: u64 = 300;
 pub const MAXIMUM_LIFETIME_SECONDS: u64 = 3600;
 
@@ -58,6 +66,18 @@ pub struct Claims {
     pub origin: Option<String>,
     /// Expiry, in Unix seconds.
     pub exp: u64,
+    /// A single-use ticket's id: its first successful answer spends it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub jti: Option<String>,
+    /// A link ticket's pinned body, so the ticket alone is the request (`GET /v1/tickets/…`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub body: Option<String>,
+    /// The durable job a `job-pdf` ticket opens.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub job: Option<String>,
+    /// The file name a link's answer suggests.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub filename: Option<String>,
 }
 
 impl Claims {
@@ -192,6 +212,56 @@ impl TicketKeys {
     }
 }
 
+/// The route a rendering ticket opens.
+pub fn path(operation: Operation, template: Option<&str>) -> String {
+    match template {
+        Some(id) => format!("/v1/templates/{id}/render"),
+        None => operation.path().to_owned(),
+    }
+}
+
+/// A file name safe to put in `Content-Disposition` as it is.
+pub fn valid_filename(name: &str) -> bool {
+    (1..=100).contains(&name.len())
+        && !name.starts_with('.')
+        && name.bytes().all(|byte| byte.is_ascii_alphanumeric() || b"._- ".contains(&byte))
+}
+
+/// A new random id for a single-use ticket.
+pub fn new_ticket_id() -> Result<String, String> {
+    let mut id = [0u8; 16];
+
+    getrandom::fill(&mut id).map_err(|_| "The system random source failed".to_string())?;
+
+    Ok(URL_SAFE_NO_PAD.encode(id))
+}
+
+/// Single-use tickets this process has seen spent, until they expire. Right for one replica only:
+/// with several, the durable jobs database remembers them for all.
+#[derive(Default)]
+pub struct MemoryUses(Mutex<HashMap<String, u64>>);
+
+impl MemoryUses {
+    /// Records the ticket as spent; false when it already was.
+    pub fn claim(&self, id: &str, expires: u64, now: u64) -> bool {
+        let mut spent = self.0.lock().expect("spent tickets");
+
+        spent.retain(|_, expiry| *expiry > now);
+
+        if spent.contains_key(id) {
+            return false;
+        }
+
+        spent.insert(id.to_owned(), expires);
+        true
+    }
+
+    /// Gives the ticket back, after a request that did not get its answer.
+    pub fn release(&self, id: &str) {
+        self.0.lock().expect("spent tickets").remove(id);
+    }
+}
+
 /// A new ticket key, base64, for `PRESSJET_TICKET_KEYS`.
 pub fn new_key() -> Result<String, String> {
     let mut secret = Zeroizing::new([0u8; KEY_BYTES]);
@@ -222,6 +292,10 @@ mod tests {
             sha256: Some(hex(&Sha256::digest(b"{\"version\":1}"))),
             origin: Some("https://app.example.com".into()),
             exp,
+            jti: None,
+            body: None,
+            job: None,
+            filename: None,
         }
     }
 
@@ -282,6 +356,27 @@ mod tests {
 
         wrong.kid = "00000000".into();
         assert_eq!(keys.check(&keys.issue(&wrong), 1), Err(Refusal::Invalid));
+    }
+
+    #[test]
+    fn a_single_use_ticket_is_spent_once_until_released_or_expired() {
+        let uses = MemoryUses::default();
+
+        assert!(uses.claim("a", 10, 1));
+        assert!(!uses.claim("a", 10, 2));
+        uses.release("a");
+        assert!(uses.claim("a", 10, 3));
+        // An expired entry is forgotten; the ticket itself is refused as expired by then.
+        assert!(uses.claim("a", 20, 10));
+        assert_ne!(new_ticket_id().unwrap(), new_ticket_id().unwrap());
+    }
+
+    #[test]
+    fn link_file_names_are_plain() {
+        assert!(valid_filename("invoice 604.pdf"));
+        for name in ["", ".hidden", "a\"b.pdf", "a/b.pdf", "a;b", &"x".repeat(101)] {
+            assert!(!valid_filename(name), "{name}");
+        }
     }
 
     #[test]
