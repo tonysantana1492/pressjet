@@ -1249,6 +1249,46 @@ mod tests {
     }
 
     #[test]
+    fn an_editor_style_sheet_over_many_paths_renders() {
+        use std::collections::HashSet;
+
+        // What drawing editors write: a class per color with a fill, a stroke and its width, and
+        // 1,400 paths that each name one of the 60 classes.
+        let classes: String = (0..60)
+            .map(|class| {
+                format!(
+                    ".cls-{class}{{fill:#{:06x};stroke:#1f2937;stroke-width:0.5}}",
+                    class * 0x040404
+                )
+            })
+            .collect();
+        let paths: String = (0..1_400)
+            .map(|path| {
+                let (left, top) = (path % 40 * 8, path / 40 * 8);
+                format!("<path class='cls-{}' d='M{left} {top}h6v6h-6z'/>", path % 60)
+            })
+            .collect();
+        let svg = format!(
+            "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 320 280'><style>{classes}</style>{paths}</svg>"
+        );
+        let graphic = node("svg", json!({ "src": svg }), vec![]);
+        let pdf = generate(Some(&document(vec![graphic])), None, &LIMITS).expect("a PDF");
+        let pdf = lopdf::Document::load_mem(&pdf).unwrap();
+        let content = pdf.get_page_content(pdf.get_pages()[&1]);
+        let operations = lopdf::content::Content::decode(&content).unwrap().operations;
+
+        // Each path is filled and stroked with the colors of its class.
+        let painted = operations.iter().filter(|op| op.operator == "B").count();
+        assert_eq!(painted, 1_400);
+        let fills: HashSet<String> = operations
+            .iter()
+            .filter(|op| op.operator == "rg")
+            .map(|op| format!("{:?}", op.operands))
+            .collect();
+        assert_eq!(fills.len(), 60);
+    }
+
+    #[test]
     fn svg_nodes_paint_vectors_and_refuse_embedded_images() {
         let graphic = |source: &str| node("svg", json!({ "src": source }), vec![]);
         let svg = "<svg xmlns='http://www.w3.org/2000/svg' width='96' height='40'>
