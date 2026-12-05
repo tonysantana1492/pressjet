@@ -220,6 +220,58 @@ const (
 	TextAlignJustify TextAlign = "justify"
 )
 
+// TextWrap decides how text breaks into lines.
+type TextWrap string
+
+// Text wrap values.
+const (
+	// TextWrapWrap, the default, fills each line in turn.
+	TextWrapWrap TextWrap = "wrap"
+	// TextWrapPretty chooses the breaks of a whole paragraph together, so no line is left much
+	// looser than the others.
+	TextWrapPretty TextWrap = "pretty"
+	// TextWrapBalance evens out the lines of a short text such as a heading.
+	TextWrapBalance TextWrap = "balance"
+)
+
+// Hyphens decides where words may break across lines.
+type Hyphens string
+
+// Hyphens values.
+const (
+	// HyphensManual, the default, breaks only at the soft hyphens (U+00AD) the text holds.
+	HyphensManual Hyphens = "manual"
+	// HyphensAuto also breaks at the syllables of the text's language: its own Lang, the nearest
+	// view's, or the document's.
+	HyphensAuto Hyphens = "auto"
+)
+
+// FontVariantNumeric decides how digits are drawn. It needs a face that has the feature.
+type FontVariantNumeric string
+
+// Font variant numeric values.
+const (
+	// FontVariantNumericNormal resets what an ancestor set.
+	FontVariantNumericNormal FontVariantNumeric = "normal"
+	// FontVariantNumericTabular gives every digit the same width, so columns of figures line up.
+	FontVariantNumericTabular FontVariantNumeric = "tabular-nums"
+	// FontVariantNumericOldstyle sits digits on and below the baseline.
+	FontVariantNumericOldstyle FontVariantNumeric = "oldstyle-nums"
+	// FontVariantNumericSlashedZero strikes the zero.
+	FontVariantNumericSlashedZero FontVariantNumeric = "slashed-zero"
+)
+
+// TextOverflow decides what marks text that [Style.MaxLines] cut short.
+type TextOverflow string
+
+// Text overflow values.
+const (
+	// TextOverflowClip, the default, leaves the lines out with no mark.
+	TextOverflowClip TextOverflow = "clip"
+	// TextOverflowEllipsis ends the last line kept with an ellipsis.
+	TextOverflowEllipsis TextOverflow = "ellipsis"
+)
+
 // Position decides whether a node takes part in the flex layout.
 type Position string
 
@@ -312,6 +364,21 @@ type Style struct {
 	LineHeight     *Length        `json:"lineHeight,omitempty"`
 	TextAlign      TextAlign      `json:"textAlign,omitempty"`
 	TextDecoration TextDecoration `json:"textDecoration,omitempty"`
+	// TextWrap decides how text breaks into lines; it is inherited.
+	TextWrap TextWrap `json:"textWrap,omitempty"`
+	// Hyphens decides where words may break across lines; it is inherited.
+	Hyphens Hyphens `json:"hyphens,omitempty"`
+	// FontFeatureSettings switches OpenType features on or sets them, by four-character tag:
+	// {"tnum": 1} turns tabular figures on, {"liga": 0} turns ligatures off. At most 16 tags,
+	// each from 0 to 99. It wins over FontVariantNumeric for the same tag, and is inherited.
+	FontFeatureSettings map[string]int `json:"fontFeatureSettings,omitempty"`
+	// FontVariantNumeric decides how digits are drawn; it is inherited.
+	FontVariantNumeric FontVariantNumeric `json:"fontVariantNumeric,omitempty"`
+	// MaxLines is the most lines a text node shows, 1 to 1000; the lines past them are left out.
+	// It is not inherited.
+	MaxLines int `json:"maxLines,omitempty"`
+	// TextOverflow marks text that MaxLines cut short. It is not inherited.
+	TextOverflow TextOverflow `json:"textOverflow,omitempty"`
 	// Orphans is the fewest lines of a paragraph left at the bottom of a page, 1 to 1000. The
 	// server default is 2; it is inherited.
 	Orphans int `json:"orphans,omitempty"`

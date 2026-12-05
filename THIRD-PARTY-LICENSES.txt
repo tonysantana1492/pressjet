@@ -5851,7 +5851,6 @@ Apache License 2.0 (Apache-2.0)
 
 Used by:
   - font-types 0.12.7 <https://github.com/googlefonts/fontations>
-  - read-fonts 0.41.0 <https://github.com/googlefonts/fontations>
   - read-fonts 0.46.0 <https://github.com/googlefonts/fontations>
   - read-fonts 0.47.0 <https://github.com/googlefonts/fontations>
   - skrifa 0.49.0 <https://github.com/googlefonts/fontations>
@@ -6304,6 +6303,7 @@ Used by:
   - hayro-postscript 0.2.0 <https://github.com/LaurenzV/hayro>
   - hayro-syntax 0.9.0 <https://github.com/LaurenzV/hayro>
   - hayro 0.9.0 <https://github.com/LaurenzV/hayro>
+  - hypher 0.1.8 <https://github.com/typst/hypher>
   - image-webp 0.2.4 <https://github.com/image-rs/image-webp>
   - image 0.25.10 <https://github.com/image-rs/image>
   - itoa 1.0.19 <https://github.com/dtolnay/itoa>
@@ -7936,7 +7936,7 @@ SOFTWARE.
 MIT License (MIT)
 
 Used by:
-  - harfrust 0.12.0 <https://github.com/harfbuzz/harfrust>
+  - harfrust 0.16.2 <https://github.com/harfbuzz/harfrust>
 
 The MIT License (MIT)
 

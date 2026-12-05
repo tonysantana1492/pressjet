@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { readFixtureJson } from "./fixtures.js";
 import { buildInvoice } from "./invoice.js";
+import { buildTypography } from "./typography.js";
 import { buildVerified } from "./verified.js";
 
 describe("conformance", () => {
@@ -18,5 +19,11 @@ describe("conformance", () => {
     const verified = readFixtureJson("verified.document.json");
     expect(buildVerified()).toStrictEqual(verified);
     expect(JSON.stringify(buildVerified())).toBe(JSON.stringify(verified));
+  });
+
+  it("builds the typography fixture, with line breaking, numeric and clamp properties, with the builders", () => {
+    const typography = readFixtureJson("typography.document.json");
+    expect(buildTypography()).toStrictEqual(typography);
+    expect(JSON.stringify(buildTypography())).toBe(JSON.stringify(typography));
   });
 });

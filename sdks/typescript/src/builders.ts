@@ -147,6 +147,9 @@ export function document(
   if (options.title !== undefined) properties.title = options.title;
   if (options.author !== undefined) properties.author = options.author;
   if (options.lang !== undefined) properties.lang = options.lang;
+  if (options.hyphenationExceptions !== undefined) {
+    properties.hyphenationExceptions = options.hyphenationExceptions;
+  }
   if (options.created !== undefined) {
     properties.created = options.created instanceof Date ? options.created.toISOString() : options.created;
   }

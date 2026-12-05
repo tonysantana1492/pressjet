@@ -6,6 +6,8 @@ mod engine;
 mod factur_x;
 mod fields;
 pub(crate) mod form_appearance;
+mod hyphenate;
+mod linebreak;
 mod paginate;
 mod paint;
 pub mod style;
@@ -607,6 +609,293 @@ mod tests {
 
         assert!(pdf.starts_with(b"%PDF-"));
         assert_eq!(page_count(&pdf), 1);
+    }
+
+    #[test]
+    fn text_wrap_changes_only_the_documents_that_ask_for_it() {
+        let limits = Limits { maximum_pages: 40, maximum_nodes: 5_000, ..LIMITS };
+        let lease: Value =
+            serde_json::from_str(include_str!("../../../../spec/fixtures/lease.document.json"))
+                .expect("the lease fixture");
+        let render = |wrap: Option<&str>| {
+            let mut layout = lease.clone();
+
+            if let Some(wrap) = wrap {
+                for page in layout["children"].as_array_mut().expect("pages") {
+                    page["properties"]["style"]["textWrap"] = json!(wrap);
+                }
+            }
+
+            generate(Some(&layout), None, &limits).expect("a PDF")
+        };
+        let plain = render(None);
+
+        assert!(plain == render(Some("wrap")), "the default wrap changed the PDF");
+        for wrap in ["pretty", "balance"] {
+            let wrapped = render(Some(wrap));
+
+            assert!(page_count(&wrapped) > 0);
+            assert!(wrapped != plain, "textWrap {wrap} left every line where it was");
+        }
+    }
+
+    /// The x of every glyph's left edge, in points from the left of the page, for each line of
+    /// each text node laid out in the first page.
+    fn glyph_columns(layout: &Value) -> Vec<Vec<f32>> {
+        fn visit(node: &crate::layout::tree::Node, x: f32, columns: &mut Vec<Vec<f32>>) {
+            let left = x + node.frame.left;
+
+            if let Some(text) = &node.text {
+                for line in node.lines.iter() {
+                    let (glyphs, _, range) = line.content(text.shaped());
+                    let mut pen = left + line.x;
+
+                    columns.push(
+                        glyphs[range]
+                            .iter()
+                            .map(|glyph| {
+                                let at = pen + glyph.x_offset;
+                                pen += glyph.advance;
+                                at
+                            })
+                            .collect(),
+                    );
+                }
+            }
+            for child in &node.children {
+                visit(child, left, columns);
+            }
+        }
+
+        let built = super::tree::build(Some(layout), &LIMITS, None).expect("a valid layout");
+        let pages = super::lay_out(built.pages, &LIMITS).expect("pages").pages;
+        let mut columns = Vec::new();
+
+        visit(&pages[0].node, 0.0, &mut columns);
+
+        columns
+    }
+
+    #[test]
+    fn tabular_figures_line_up_a_column_of_right_aligned_amounts() {
+        let column = |style: Value| {
+            let amount = |text: &str| {
+                let mut style = style.clone();
+                style["width"] = json!(200);
+                style["textAlign"] = json!("right");
+
+                node("text", json!({ "style": style }), vec![json!(text)])
+            };
+
+            document(vec![amount("1,111.11"), amount("8,888.88"), amount("1,181.81")])
+        };
+
+        let tabular = glyph_columns(&column(json!({ "fontVariantNumeric": "tabular-nums" })));
+        assert_eq!(tabular.len(), 3);
+        assert_eq!(tabular[0], tabular[1]);
+        assert_eq!(tabular[0], tabular[2]);
+
+        // The same column as inherited from the page, and as an explicit feature.
+        let mut inherited = column(json!({}));
+        inherited["children"][0]["properties"]["style"]["fontVariantNumeric"] =
+            json!("tabular-nums");
+        assert_eq!(glyph_columns(&inherited), tabular);
+        assert_eq!(
+            glyph_columns(&column(json!({ "fontFeatureSettings": { "tnum": 1 } }))),
+            tabular
+        );
+
+        // Proportional digits leave the columns ragged.
+        let proportional = glyph_columns(&column(json!({})));
+        assert_ne!(proportional[0], proportional[1]);
+    }
+
+    #[test]
+    fn a_feature_setting_wins_over_the_numeric_variant_for_its_tag() {
+        let amounts = |style: Value| {
+            let text = |text: &str| {
+                let mut style = style.clone();
+                style["width"] = json!(200);
+                style["textAlign"] = json!("right");
+
+                node("text", json!({ "style": style }), vec![json!(text)])
+            };
+
+            glyph_columns(&document(vec![text("1,111.11"), text("8,888.88")]))
+        };
+        let tabular = amounts(json!({ "fontVariantNumeric": "tabular-nums" }));
+        let overridden = amounts(
+            json!({ "fontVariantNumeric": "tabular-nums", "fontFeatureSettings": { "tnum": 0 } }),
+        );
+
+        assert_eq!(tabular[0], tabular[1]);
+        assert_ne!(overridden[0], overridden[1]);
+        assert_eq!(overridden, amounts(json!({})));
+    }
+
+    /// The `ActualText` of every marked-content sequence on the first page, in content order.
+    fn actual_texts(pdf: &[u8]) -> Vec<String> {
+        let pdf = lopdf::Document::load_mem(pdf).expect("a readable PDF");
+        let content = pdf.get_page_content(pdf.get_pages()[&1]);
+        let content = lopdf::content::Content::decode(&content).expect("a content stream");
+
+        content
+            .operations
+            .iter()
+            .filter(|operation| operation.operator == "BDC")
+            .filter_map(|operation| {
+                let properties = operation.operands.get(1)?.as_dict().ok()?;
+                let bytes = properties.get(b"ActualText").ok()?.as_str().ok()?;
+
+                Some(match bytes.strip_prefix(&[0xfe, 0xff]) {
+                    Some(utf16) => String::from_utf16(
+                        &utf16
+                            .as_chunks::<2>()
+                            .0
+                            .iter()
+                            .map(|pair| u16::from_be_bytes(*pair))
+                            .collect::<Vec<_>>(),
+                    )
+                    .expect("UTF-16 text"),
+                    None => bytes.iter().map(|byte| char::from(*byte)).collect(),
+                })
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_clamped_paragraph_is_read_whole_in_tagged_output() {
+        let sentence = "A long description that needs several lines at this width, cut short.";
+        let clamped = |max: u16, overflow: &str, children: Vec<Value>| {
+            let mut style = json!({ "width": 90, "maxLines": max });
+            if !overflow.is_empty() {
+                style["textOverflow"] = json!(overflow);
+            }
+
+            node("text", json!({ "style": style }), children)
+        };
+        let tagged = |paragraph: Value, profile: &str| {
+            let heading =
+                node("text", json!({ "role": "heading", "level": 1 }), vec![json!("Notes")]);
+            let mut layout = document(vec![heading, paragraph]);
+            layout["properties"] =
+                json!({ "title": "Fixture", "lang": "en", "conformance": profile });
+
+            generate(Some(&layout), None, &LIMITS).unwrap_or_else(|error| panic!("{error}"))
+        };
+        let shown = |paragraph: &Value| {
+            let mut layout = document(vec![paragraph.clone()]);
+            layout["properties"] = json!({ "title": "Fixture", "lang": "en" });
+
+            super::page_lines(Some(&layout), None, &LIMITS).expect("the page lines")[0].clone()
+        };
+        // "A " and "long": the line holds the start of both runs.
+        let (head, tail) = sentence.split_at(2);
+        let french = node("text", json!({ "lang": "fr" }), vec![json!(head)]);
+
+        for profile in ["pdf-ua-1", "pdf-ua-2"] {
+            for overflow in ["ellipsis", "clip", ""] {
+                let case = format!("{profile} {overflow:?}");
+
+                // The one line kept stands for the whole sentence.
+                let pdf = tagged(clamped(1, overflow, vec![json!(sentence)]), profile);
+                assert!(actual_texts(&pdf).iter().any(|text| text == sentence), "{case}");
+
+                // The last of two lines kept stands for the rest of the sentence.
+                let paragraph = clamped(2, overflow, vec![json!(sentence)]);
+                let first = shown(&paragraph)[0].clone();
+                let rest = actual_texts(&tagged(paragraph, profile));
+                assert!(
+                    rest.iter().any(|text| format!("{first} {text}") == sentence),
+                    "{case}: {first:?} and {rest:?}"
+                );
+
+                // Runs tagged one by one (here for their language): the last run kept stands
+                // for its own text and the text left out, the ellipsis for the text left out
+                // alone.
+                let paragraph = clamped(1, overflow, vec![french.clone(), json!(tail)]);
+                let line = shown(&paragraph)[0].clone();
+                let kept = match overflow {
+                    "ellipsis" => line.strip_suffix('\u{2026}').expect("an ellipsis ends the line"),
+                    _ => head,
+                };
+                let read = actual_texts(&tagged(paragraph, profile));
+                assert!(
+                    read.iter().any(|text| format!("{kept}{text}") == sentence),
+                    "{case}: {kept:?} and {read:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn text_that_fits_its_max_lines_renders_as_without_them() {
+        let render = |style: Value| {
+            let paragraph = node("text", json!({ "style": style }), vec![json!("Short")]);
+
+            generate(Some(&document(vec![paragraph])), None, &LIMITS).expect("a PDF")
+        };
+        let plain = render(json!({ "width": 200 }));
+
+        assert_eq!(
+            render(json!({ "width": 200, "maxLines": 1, "textOverflow": "ellipsis" })),
+            plain
+        );
+        assert_eq!(render(json!({ "width": 200, "textOverflow": "ellipsis" })), plain);
+        assert_ne!(render(json!({ "width": 20, "maxLines": 1, "textOverflow": "ellipsis" })), {
+            render(json!({ "width": 20, "maxLines": 1 }))
+        });
+    }
+
+    #[test]
+    fn hyphens_change_only_the_documents_that_ask_for_them() {
+        let limits = Limits { maximum_pages: 40, maximum_nodes: 5_000, ..LIMITS };
+        let lease: Value =
+            serde_json::from_str(include_str!("../../../../spec/fixtures/lease.document.json"))
+                .expect("the lease fixture");
+        let render = |hyphens: Option<&str>, exceptions: Option<Value>| {
+            let mut layout = lease.clone();
+
+            if let Some(hyphens) = hyphens {
+                for page in layout["children"].as_array_mut().expect("pages") {
+                    page["properties"]["style"]["hyphens"] = json!(hyphens);
+                }
+            }
+            if let Some(exceptions) = exceptions {
+                layout["properties"]["hyphenationExceptions"] = exceptions;
+            }
+
+            generate(Some(&layout), None, &limits).expect("a PDF")
+        };
+        let plain = render(None, None);
+
+        assert!(plain == render(Some("manual"), None), "manual hyphens changed the PDF");
+        assert!(
+            plain == render(None, Some(json!(["ten-ant"]))),
+            "unused exceptions changed the PDF"
+        );
+
+        let hyphenated = render(Some("auto"), None);
+        assert!(page_count(&hyphenated) > 0);
+        // Without the patterns, automatic hyphens validate and break nothing.
+        let hyphenation = cfg!(feature = "hyphenation");
+        assert!((hyphenated != plain) == hyphenation, "hyphens auto changed the wrong lines");
+        // Exceptions that keep every word of the lease whole leave its lines where they were.
+        let mut words = std::collections::BTreeSet::new();
+        let mut pending = vec![&lease];
+        while let Some(value) = pending.pop() {
+            match value {
+                Value::String(text) => words.extend(
+                    text.split(|character: char| !character.is_alphabetic())
+                        .filter(|word| word.chars().count() >= 5)
+                        .map(str::to_lowercase),
+                ),
+                Value::Array(items) => pending.extend(items),
+                Value::Object(fields) => pending.extend(fields.values()),
+                _ => {}
+            }
+        }
+        assert!(plain == render(Some("auto"), Some(json!(words))), "whole words were hyphenated");
     }
 
     #[test]

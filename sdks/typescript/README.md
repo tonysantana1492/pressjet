@@ -48,6 +48,9 @@ archive, or add the static package at the SDK's version with
 `npm install --force pressjet-linux-<arch>-musl@<version>`. npm refuses that package on glibc, so
 later installs that add or update it need `--force` again.
 
+From the first release after 0.1.0-beta.7, `pressjet-darwin-arm64` and `pressjet-darwin-x64` carry the
+macOS build (macOS 12 or later), and `pressjet` lists them as optional dependencies too.
+
 Keep optional dependencies enabled when installing. When bundling a Node app, keep the SDK and its native
 package external and ship both with the app. The main SDK import also works in browsers.
 

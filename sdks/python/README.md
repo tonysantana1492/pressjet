@@ -120,8 +120,9 @@ from pressjet import document, page, view, text, image, barcode, table, page_num
 - `Style` is a `TypedDict` with every style property of the schema, using its camelCase keys and
   `Literal` types for the allowed values, so editors and type checkers complete and check them.
   It includes `display` (`"flex"` or `"block"`), `boxSizing`, `marginVertical`,
-  `marginHorizontal`, `fontStyle`, `textDecoration`, `orphans`, `widows`, `transform`,
-  `transformOrigin`, the per-side borders (`borderTop`, or `borderLeftWidth`, `borderLeftColor`,
+  `marginHorizontal`, `fontStyle`, `textDecoration`, `orphans`, `widows`, the line breaking and
+  figure properties `textWrap`, `hyphens`, `fontFeatureSettings`, `fontVariantNumeric`, `maxLines`
+  and `textOverflow`, `transform`, `transformOrigin`, the per-side borders (`borderTop`, or `borderLeftWidth`, `borderLeftColor`,
   `borderLeftStyle` and so on) and `borderStyle` with `"none"` and `"hidden"`.
 - `fontFamily` and `size` are open strings: `FontFamily` suggests the built-in families
   (`BuiltInFontFamily`) but takes a CSS-style list such as `"Brand, Archivo, sans-serif"`, and

@@ -35,7 +35,16 @@ const TAGGED_BLOCK_KEYS = [
 ];
 const HEADER_NAME = /^[A-Za-z0-9_.:-]{1,64}$/;
 const PROPERTIES: Record<Kind, readonly string[]> = {
-  document: ["title", "author", "lang", "created", "conformance", "verification", "facturX"],
+  document: [
+    "title",
+    "author",
+    "lang",
+    "hyphenationExceptions",
+    "created",
+    "conformance",
+    "verification",
+    "facturX",
+  ],
   page: ["size", "style"],
   view: [...BOX_KEYS, ...TAGGED_BLOCK_KEYS, "tableColumns"],
   text: [...BOX_KEYS, ...TAGGED_BLOCK_KEYS, "pageNumberText", "href", "floatExclusion"],
@@ -101,6 +110,12 @@ const STYLE_KEYS: ReadonlySet<string> = new Set<keyof Style>([
   "letterSpacing",
   "lineHeight",
   "textAlign",
+  "textWrap",
+  "hyphens",
+  "fontFeatureSettings",
+  "fontVariantNumeric",
+  "maxLines",
+  "textOverflow",
   "textDecoration",
   "orphans",
   "widows",

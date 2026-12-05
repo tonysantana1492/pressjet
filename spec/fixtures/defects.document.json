@@ -92,6 +92,29 @@
             }
           },
           "children": []
+        },
+        {
+          "type": "text",
+          "properties": {
+            "style": {
+              "hyphens": "auto"
+            }
+          },
+          "children": [
+            "Hyphenation needs a language."
+          ]
+        },
+        {
+          "type": "text",
+          "properties": {
+            "style": {
+              "width": 150,
+              "textAlign": "justify"
+            }
+          },
+          "children": [
+            "An incomprehensibility of characteristically interdisciplinary responsibilities overwhelmed the administration."
+          ]
         }
       ]
     }

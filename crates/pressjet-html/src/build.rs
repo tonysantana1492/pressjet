@@ -13,7 +13,7 @@ use crate::css::{
 use crate::diagnostics::Diagnostics;
 use crate::dom::{Child, Element};
 
-/// Properties every element takes from its parent unless it sets its own.
+/// Properties every element takes from its parent unless it sets its own, with [`TYPOGRAPHY`].
 const INHERITED: [&str; 16] = [
     "color",
     "font-family",
@@ -33,8 +33,39 @@ const INHERITED: [&str; 16] = [
     "direction",
 ];
 
+/// The inherited typography properties. They are kept apart from [`INHERITED`] so that the
+/// elements of a document that sets none of them skip looking them up.
+const TYPOGRAPHY: [&str; 4] =
+    ["text-wrap", "hyphens", "font-feature-settings", "font-variant-numeric"];
+
+/// The properties a text clamp is read from; none is inherited. [`group`] names them in its
+/// match, which is what the compiler reads; a test keeps the two equal.
+#[cfg(test)]
+const CLAMP: [&str; 3] = ["line-clamp", "-webkit-line-clamp", "text-overflow"];
+
+/// Which of [`TYPOGRAPHY`] and the clamp properties (`CLAMP`, kept for the test) a property
+/// belongs to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Group {
+    Typography,
+    Clamp,
+    Other,
+}
+
+/// The group of a property, by one match rather than a search of both lists; a test keeps the
+/// match equal to the lists, which the skipped lookups of [`compute`] rely on.
+fn group(name: &str) -> Group {
+    match name {
+        "text-wrap" | "hyphens" | "font-feature-settings" | "font-variant-numeric" => {
+            Group::Typography
+        }
+        "line-clamp" | "-webkit-line-clamp" | "text-overflow" => Group::Clamp,
+        _ => Group::Other,
+    }
+}
+
 /// Properties the compiler reads; any other is reported once as ignored.
-const KNOWN: [&str; 81] = [
+const KNOWN: [&str; 88] = [
     "display",
     "float",
     "clear",
@@ -116,7 +147,24 @@ const KNOWN: [&str; 81] = [
     "direction",
     "content",
     "vertical-align",
+    "text-wrap",
+    "hyphens",
+    "font-feature-settings",
+    "font-variant-numeric",
+    "text-overflow",
+    "-webkit-line-clamp",
+    "line-clamp",
 ];
+
+/// The overflow properties: they are not applied, but a text clamp reads them.
+const OVERFLOW: [&str; 3] = ["overflow", "overflow-x", "overflow-y"];
+
+/// The computed values the clamp of a text leaves for the native style; no CSS property has
+/// these names.
+const MAX_LINES: &str = "-pressjet-max-lines";
+const TEXT_OVERFLOW: &str = "-pressjet-text-overflow";
+/// The declaration the clamp comes from, to name it when no text takes it.
+const CLAMP_SOURCE: &str = "-pressjet-clamp-source";
 
 /// Properties browsers apply that change nothing on a printed page.
 const HARMLESS: [&str; 21] = [
@@ -152,6 +200,11 @@ pub struct Computed {
     /// The elements whose font sizes apply to inherited CSS lengths.
     line_height_source: usize,
     letter_spacing_source: usize,
+    /// Whether one of the [`TYPOGRAPHY`] properties may be among the values: false when the
+    /// element neither declares nor inherits any, so their lookups can be skipped.
+    typography: bool,
+    /// Whether the values hold a text clamp ([`MAX_LINES`]).
+    clamp: bool,
 }
 
 impl Computed {
@@ -176,6 +229,7 @@ pub fn compute(
 ) -> Vec<Computed> {
     let mut computed: Vec<Computed> = Vec::with_capacity(elements.len());
     let mut ignored: Vec<String> = Vec::new();
+    let mut ignored_values: Vec<String> = Vec::new();
     let mut environments: Vec<Variables<'_>> = Vec::with_capacity(elements.len());
     let mut resolutions = css::Resolutions::default();
     // Each computed property is charged as it is set.
@@ -189,19 +243,27 @@ pub fn compute(
         let mut line_height_source = parent.map_or(index, |style| style.line_height_source);
         let mut letter_spacing_source = parent.map_or(index, |style| style.letter_spacing_source);
         let mut values: HashMap<String, String> = HashMap::new();
+        let mut overflow_ignored: Vec<&String> = Vec::new();
         let environment = element
             .parent
             .map(|parent| environments[parent].clone())
             .unwrap_or_default()
             .with(&declared[index]);
 
+        // Whether the element may hold a typography property, or declares a text clamp.
+        let mut typography = false;
+        let mut clamp_declared = false;
+
         if let Some(parent) = parent {
-            for name in INHERITED {
+            let typography_inherited = if parent.typography { &TYPOGRAPHY[..] } else { &[] };
+
+            for name in INHERITED.into_iter().chain(typography_inherited.iter().copied()) {
                 if let Some(value) = parent.values.get(name) {
                     budget.charge(cost(name, value));
                     values.insert(name.to_owned(), value.clone());
                 }
             }
+            typography = parent.typography;
         }
 
         for (name, declaration) in &declared[index] {
@@ -214,7 +276,11 @@ pub fn compute(
             let value = declaration.resolved(name, &environment, &mut resolutions, budget);
             let value = value.as_deref().unwrap_or("unset").trim();
             let keyword = match css::css_wide_keyword(value) {
-                Some("unset") if INHERITED.contains(&name.as_str()) => Some("inherit"),
+                Some("unset")
+                    if INHERITED.contains(&name.as_str()) || group(name) == Group::Typography =>
+                {
+                    Some("inherit")
+                }
                 Some("unset") => Some("initial"),
                 keyword => keyword,
             };
@@ -222,6 +288,8 @@ pub fn compute(
             if keyword == Some("inherit")
                 && let Some(value) = parent.and_then(|parent| parent.values.get(name))
             {
+                typography |= group(name) == Group::Typography;
+                clamp_declared |= group(name) == Group::Clamp;
                 budget.charge(cost(name, value));
                 values.insert(name.clone(), value.clone());
                 continue;
@@ -242,8 +310,21 @@ pub fn compute(
             };
 
             if !KNOWN.contains(&name.as_str()) && !HARMLESS.contains(&name.as_str()) {
-                if !ignored.contains(name) {
+                // A text clamp may still read the overflow; it is reported after that.
+                if OVERFLOW.contains(&name.as_str()) {
+                    overflow_ignored.push(name);
+                } else if !ignored.contains(name) {
                     ignored.push(name.clone());
+                }
+
+                continue;
+            }
+
+            if unsupported_value(name, value) {
+                let declaration = format!("{name}: {value}");
+
+                if !ignored_values.contains(&declaration) {
+                    ignored_values.push(declaration);
                 }
 
                 continue;
@@ -254,8 +335,27 @@ pub fn compute(
                 "letter-spacing" => letter_spacing_source = index,
                 _ => {}
             }
+            match group(name) {
+                Group::Typography => typography = true,
+                Group::Clamp => clamp_declared = true,
+                Group::Other => {}
+            }
             budget.charge(cost(name, value));
             values.insert(name.clone(), value.to_owned());
+        }
+
+        let (used_overflow, clamp) = if clamp_declared {
+            clamp_text(&declared[index], &mut values, &mut ignored_values, budget)
+        } else {
+            (false, false)
+        };
+
+        if !used_overflow {
+            for name in overflow_ignored {
+                if !ignored.contains(name) {
+                    ignored.push(name.clone());
+                }
+            }
         }
 
         let font_size = match values.get("font-size").map(String::as_str) {
@@ -275,7 +375,14 @@ pub fn compute(
 
         budget.charge(cost("font-size", &font_size_value));
         values.insert("font-size".to_owned(), font_size_value);
-        computed.push(Computed { values, font_size, line_height_source, letter_spacing_source });
+        computed.push(Computed {
+            values,
+            font_size,
+            line_height_source,
+            letter_spacing_source,
+            typography,
+            clamp,
+        });
         environments.push(environment);
         if budget.spent() {
             break;
@@ -290,7 +397,114 @@ pub fn compute(
         );
     }
 
+    for declaration in ignored_values {
+        diagnostics.warn(
+            "ignored_css",
+            format!("the declaration {declaration} is not supported in print and is ignored"),
+            "Use a value the print profile reads: see the HTML documentation's text section.",
+        );
+    }
+
     computed
+}
+
+/// Whether a declaration of a typography property holds a value the native style cannot take.
+/// Everything else is read (or ignored) as before.
+fn unsupported_value(name: &str, value: &str) -> bool {
+    let is = |keywords: &[&str]| !keywords.iter().any(|word| value.eq_ignore_ascii_case(word));
+
+    match name {
+        "text-wrap" => is(&["wrap", "pretty", "balance"]),
+        "hyphens" => is(&["auto", "manual", "none"]),
+        "font-variant-numeric" => is(&["normal", "tabular-nums", "oldstyle-nums", "slashed-zero"]),
+        "font-feature-settings" => css::font_feature_settings(value).is_none(),
+        _ => false,
+    }
+}
+
+/// The most lines `line-clamp` may keep, as the native style allows.
+const MAXIMUM_LINES: u16 = 1000;
+
+/// Turns `line-clamp` and `text-overflow` into the native clamp: `line-clamp: N` keeps N lines
+/// with an ellipsis, and an ellipsis on a `white-space: nowrap` box that hides its overflow keeps
+/// one. What fits neither is reported as an ignored declaration. Returns whether the box's
+/// `overflow` decided the result, so it is not reported as unread, and whether a clamp was set.
+fn clamp_text(
+    declared: &HashMap<String, Declared>,
+    values: &mut HashMap<String, String>,
+    ignored_values: &mut Vec<String>,
+    budget: &mut StyleBudget,
+) -> (bool, bool) {
+    let mut report = |name: &str, value: &str| {
+        let declaration = format!("{name}: {value}");
+
+        if !ignored_values.contains(&declaration) {
+            ignored_values.push(declaration);
+        }
+    };
+    let mut lines: Option<u16> = None;
+    let mut source = String::new();
+    let mut used_overflow = false;
+
+    if let Some((name, value)) = ["line-clamp", "-webkit-line-clamp"]
+        .into_iter()
+        .find_map(|name| values.get(name).map(|value| (name, value.trim())))
+    {
+        match value.parse::<u16>() {
+            Ok(count) if (1..=MAXIMUM_LINES).contains(&count) && !value.starts_with('+') => {
+                lines = Some(count);
+                source = format!("{name}: {value}");
+            }
+            _ if value.eq_ignore_ascii_case("none") => {}
+            _ => report(name, value),
+        }
+    }
+
+    match values.get("text-overflow").map(|value| value.trim()) {
+        Some(value) if value.eq_ignore_ascii_case("ellipsis") => {
+            if lines.is_none() {
+                used_overflow = overflow_x(declared).is_some();
+
+                if values.get("white-space").map(String::as_str) == Some("nowrap")
+                    && overflow_x(declared).is_some_and(|word| word.eq_ignore_ascii_case("hidden"))
+                {
+                    lines = Some(1);
+                    source = format!("text-overflow: {value}");
+                } else {
+                    report("text-overflow", value);
+                }
+            }
+        }
+        Some(value) if !value.eq_ignore_ascii_case("clip") => report("text-overflow", value),
+        _ => {}
+    }
+
+    if let Some(count) = lines {
+        let count = count.to_string();
+
+        budget.charge(PROPERTY_COST + MAX_LINES.len() + count.len());
+        budget.charge(PROPERTY_COST + TEXT_OVERFLOW.len() + "ellipsis".len());
+        budget.charge(PROPERTY_COST + CLAMP_SOURCE.len() + source.len());
+        values.insert(CLAMP_SOURCE.to_owned(), source);
+        values.insert(MAX_LINES.to_owned(), count);
+        values.insert(TEXT_OVERFLOW.to_owned(), "ellipsis".to_owned());
+    }
+
+    (used_overflow, lines.is_some())
+}
+
+/// The first word of the `overflow` that wins the cascade for the horizontal axis.
+fn overflow_x(declared: &HashMap<String, Declared>) -> Option<&str> {
+    [
+        declared
+            .get("overflow")
+            .and_then(|value| value.value.split_whitespace().next().map(|word| (value.rank, word))),
+        declared.get("overflow-x").map(|value| (value.rank, value.value.as_str())),
+    ]
+    .into_iter()
+    .flatten()
+    .max_by_key(|(rank, _)| *rank)
+    .map(|(_, word)| word)
 }
 
 /// Writes CSS values as native styles.
@@ -462,6 +676,20 @@ fn box_style(computed: &Computed, root: f32, parent: Option<&Computed>) -> Map<S
     native.style
 }
 
+/// The native clamp of an element's text, from the values [`clamp_text`] left on it.
+fn text_clamp(computed: &Computed) -> Map<String, Value> {
+    let mut clamp = Map::new();
+
+    if computed.clamp
+        && let Some(lines) = computed.get(MAX_LINES).and_then(|lines| lines.parse::<u16>().ok())
+    {
+        clamp.insert("maxLines".to_owned(), json!(lines));
+        clamp.insert("textOverflow".to_owned(), json!("ellipsis"));
+    }
+
+    clamp
+}
+
 /// The inherited text properties an element sets differently from its parent.
 fn text_style(computed: &Computed, parent: Option<&Computed>, native: &mut Native<'_>) {
     let changed = |name: &str| {
@@ -541,6 +769,48 @@ fn text_style(computed: &Computed, parent: Option<&Computed>, native: &mut Nativ
             native.set("letterSpacing", json!(0));
         } else {
             native.set_length("letter-spacing", "letterSpacing");
+        }
+    }
+
+    // An inherited property reset with `initial` is gone from the element but not from its
+    // parent: the native style needs the initial value written.
+    let set = |name: &str| {
+        changed(name)
+            || (computed.get(name).is_none() && parent.is_some_and(|p| p.get(name).is_some()))
+    };
+    let keyword = |name: &str, initial: &'static str| {
+        computed.get(name).map_or_else(|| initial.to_owned(), str::to_ascii_lowercase)
+    };
+
+    // Neither the element nor its parent holds a typography property in most documents.
+    if computed.typography || parent.is_some_and(|parent| parent.typography) {
+        if set("text-wrap") {
+            native.set("textWrap", json!(keyword("text-wrap", "wrap")));
+        }
+
+        if set("hyphens") {
+            // `none` also takes the soft hyphens out of the text (see Builder::unhyphenated).
+            let hyphens = if keyword("hyphens", "manual") == "auto" { "auto" } else { "manual" };
+
+            native.set("hyphens", json!(hyphens));
+        }
+
+        if set("font-variant-numeric") {
+            native.set("fontVariantNumeric", json!(keyword("font-variant-numeric", "normal")));
+        }
+
+        if set("font-feature-settings") {
+            let settings = computed
+                .get("font-feature-settings")
+                .and_then(css::font_feature_settings)
+                .unwrap_or_default();
+
+            native.set(
+                "fontFeatureSettings",
+                Value::Object(
+                    settings.into_iter().map(|(tag, value)| (tag, json!(value))).collect(),
+                ),
+            );
         }
     }
 
@@ -709,6 +979,8 @@ pub struct Context<'a> {
     pub labels: HashMap<&'a str, String>,
     pub anchor_ids: HashMap<&'a str, usize>,
     pub placed_floats: HashSet<usize>,
+    /// The elements whose text clamp a native text took.
+    pub clamped: HashSet<usize>,
     /// The document's inline SVGs, each rasterised once.
     pub svg_rasters: crate::svg::Rasters<'a>,
     /// For each element, how many of its earlier siblings are list items; counted when the
@@ -1309,7 +1581,9 @@ impl<'a> Context<'a> {
                 break;
             }
             match child {
-                Part::Text(text) => run.push(Inline::Text(text.to_owned())),
+                Part::Text(text) => {
+                    run.push(Inline::Text(self.unhyphenated(index, text.to_owned())))
+                }
                 Part::Element(child) => {
                     let display = self.style_of(child).display().to_owned();
                     let absolute = self.style_of(child).get("position") == Some("absolute");
@@ -1518,6 +1792,28 @@ impl<'a> Context<'a> {
         ]))
     }
 
+    /// Reports the text clamps no native text took: those of inline spans, of boxes that hold
+    /// other boxes, and of any other element, as one `ignored_css` warning each.
+    pub fn report_unclamped(&mut self) {
+        for (index, style) in self.computed.iter().enumerate() {
+            if style.clamp
+                && style.get(MAX_LINES).is_some()
+                && style.display() != "none"
+                && !self.clamped.contains(&index)
+            {
+                self.diagnostics.warn(
+                    "ignored_css",
+                    format!(
+                        "the declaration {} has no effect here: a clamp counts the lines of a \
+                         paragraph, heading or list item that holds only text, and is ignored",
+                        style.get(CLAMP_SOURCE).unwrap_or_default()
+                    ),
+                    "Put the clamp on the block that holds the text.",
+                );
+            }
+        }
+    }
+
     /// A running element as it is placed in a page margin box.
     pub fn running_block(&mut self, index: usize) -> Option<Value> {
         let (mut block, _) = self.block(index)?;
@@ -1608,7 +1904,8 @@ impl<'a> Context<'a> {
                         children.push(Inline::Image(image));
                     }
                 }
-                Part::Text(text) => children.push(Inline::Text(self.transform(index, text))),
+                Part::Text(text) => children
+                    .push(Inline::Text(self.unhyphenated(index, self.transform(index, text)))),
                 Part::Element(child) if self.elements[child].name == "br" => {
                     children.push(Inline::Break)
                 }
@@ -1627,6 +1924,19 @@ impl<'a> Context<'a> {
             .map(str::to_owned);
         let lang = element_language(self.elements[index].attribute("lang")).map(str::to_owned);
         Inline::Span { style, href, lang, children, source: index }
+    }
+
+    /// The text of an element with `hyphens: none`, which allows no break at a soft hyphen, as
+    /// the browsers show it: without them.
+    fn unhyphenated(&self, index: usize, text: String) -> String {
+        if !self.computed[index].typography {
+            return text;
+        }
+
+        match self.computed[index].get("hyphens") {
+            Some(value) if value.eq_ignore_ascii_case("none") => text.replace('\u{ad}', ""),
+            _ => text,
+        }
     }
 
     fn transform(&self, index: usize, text: &str) -> String {
@@ -2062,6 +2372,7 @@ impl<'a> Context<'a> {
         let parent = self.elements[index].parent.map(|parent| &self.computed[parent]);
         let mut style = box_style(computed, self.root_size, parent);
         let flex = matches!(display, "flex" | "inline-flex");
+        let clamp = text_clamp(computed);
 
         if display == "block"
             && computed.get("position") == Some("fixed")
@@ -2145,19 +2456,27 @@ impl<'a> Context<'a> {
         let merge = only_text && {
             let child = &children[0];
             // A child text block with its own typography needs its own inheritance boundary.
-            let child_has_typography = [
-                "fontFamily",
-                "fontSize",
-                "fontWeight",
-                "fontStyle",
-                "lineHeight",
-                "letterSpacing",
-            ]
-            .into_iter()
-            .any(|key| child["properties"]["style"].get(key).is_some());
-            let takes_place = child["properties"]["fixed"] == true || self.is_running(index);
+            let child_has_typography = || {
+                [
+                    "fontFamily",
+                    "fontSize",
+                    "fontWeight",
+                    "fontStyle",
+                    "lineHeight",
+                    "letterSpacing",
+                    "textWrap",
+                    "hyphens",
+                    "fontFeatureSettings",
+                    "fontVariantNumeric",
+                    "maxLines",
+                    "textOverflow",
+                ]
+                .into_iter()
+                .any(|key| child["properties"]["style"].get(key).is_some())
+            };
+            let takes_place = || child["properties"]["fixed"] == true || self.is_running(index);
 
-            adds_nothing(child) || (takes_place && !child_has_typography)
+            adds_nothing(child) || (takes_place() && !child_has_typography())
         };
 
         if merge {
@@ -2172,12 +2491,23 @@ impl<'a> Context<'a> {
             }
 
             style.remove("display");
+            if !clamp.is_empty() {
+                self.clamped.insert(index);
+            }
+            style.extend(clamp);
 
             if let Some(object) = text["properties"].as_object_mut() {
                 object.insert("style".into(), Value::Object(style));
             }
 
             return Some((text, trailing_break));
+        }
+
+        // A box that holds other boxes has no lines to clamp: its clamp is reported with the
+        // other elements that did not take it (see `report_unclamped`). An empty box has no text
+        // to clamp either, and its clamp is not reported.
+        if children.is_empty() && !clamp.is_empty() {
+            self.clamped.insert(index);
         }
 
         let has_spacing = is_in_flow(computed)
@@ -2332,6 +2662,19 @@ impl<'a> Context<'a> {
         style.insert("display".into(), json!("block"));
 
         let (mut body, _) = self.block_children(index);
+
+        // The item's text is the lines the clamp counts, when the body is one text.
+        if let [text] = body.as_mut_slice()
+            && text["type"] == "text"
+        {
+            let clamp = text_clamp(&computed);
+
+            if !clamp.is_empty() {
+                self.clamped.insert(index);
+                set_style(text, clamp);
+            }
+        }
+
         let kind = computed.get("list-style-type").unwrap_or("disc").to_owned();
         let number = self.item_number(index);
         let marker = list_marker(&kind).map(|marker| marker(number));
@@ -3347,8 +3690,32 @@ fn has_visible_text(value: &Value) -> bool {
 mod tests {
     use serde_json::{Map, Value};
 
-    use super::{Computed, list_items_before, list_items_before_quadratic, node};
+    use super::{
+        CLAMP, Computed, Group, HARMLESS, INHERITED, KNOWN, OVERFLOW, TYPOGRAPHY, group,
+        list_items_before, list_items_before_quadratic, node,
+    };
     use crate::dom::{MAXIMUM_ELEMENTS, parse};
+
+    /// The flags `compute` sets from `group` decide which lookups it skips, so the match must
+    /// name exactly the properties of the two lists, and every one of them must be read.
+    #[test]
+    fn the_property_groups_match_the_typography_and_clamp_lists() {
+        for name in TYPOGRAPHY.into_iter().chain(CLAMP) {
+            assert!(KNOWN.contains(&name), "{name} is not read");
+        }
+
+        for name in KNOWN.into_iter().chain(INHERITED).chain(HARMLESS).chain(OVERFLOW) {
+            let expected = if TYPOGRAPHY.contains(&name) {
+                Group::Typography
+            } else if CLAMP.contains(&name) {
+                Group::Clamp
+            } else {
+                Group::Other
+            };
+
+            assert_eq!(group(name), expected, "{name}");
+        }
+    }
 
     #[test]
     fn node_preserves_key_order() {

@@ -8,8 +8,30 @@ All notable changes are listed here. The format follows
 
 ### Added
 
+- Typography. Native styles `textWrap` (`wrap`, `pretty`, `balance`: optimal and balanced line
+  breaking), `hyphens` (`manual`, `auto`: automatic hyphenation by the text's `lang`, with the
+  document property `hyphenationExceptions` for words broken only where a `-` marks them),
+  `fontFeatureSettings` and `fontVariantNumeric` (OpenType features such as tabular figures),
+  `maxLines` and `textOverflow` (a line clamp with an ellipsis). `check` reports two new codes,
+  `loose_line` (a justified line whose spaces each widen by more than twice their own advance) and
+  `hyphens_without_language`. The TypeScript, Go, PHP and Python SDKs type the new properties and
+  codes, take `hyphenationExceptions` and a `lang` on views and text, and build the new
+  conformance fixture `spec/fixtures/typography.document.json`. A document that sets none of
+  these properties renders the same bytes as before.
+  HTML: `text-wrap`, `hyphens`, `font-feature-settings`, `font-variant-numeric`, `line-clamp`,
+  `-webkit-line-clamp` and `text-overflow: ellipsis` (on a `white-space: nowrap` box that hides its
+  overflow) are read and mapped to those native styles; `hyphens: none` also removes the soft
+  hyphens from the element's text. They were reported as `ignored_css` before, so an HTML document
+  that sets one changes its output (a paragraph with `hyphens: auto` and a `lang` now hyphenates,
+  as a browser prints it). Values outside the supported set are still reported as `ignored_css`,
+  now naming the declaration.
 - Release binaries for macOS 12 and later on Apple silicon (`aarch64-apple-darwin`) and Intel
   (`x86_64-apple-darwin`). CI builds and smoke-tests both on every pull request.
+- macOS packages for the SDKs: npm `pressjet-darwin-arm64` and `pressjet-darwin-x64`, which
+  `pressjet` lists as optional dependencies and finds on macOS, and Python wheels tagged
+  `macosx_12_0_arm64` and `macosx_12_0_x86_64` that install the `pressjet` command. CI installs
+  both from local packages on each macOS architecture. On macOS, workers run without the
+  `PRESSJET_WORKER_HEAP_MB` cap, which the system's allocator reservation would trip at startup.
 - `https://pressjet.dev/install.sh` installs `pressjet` on Linux and macOS without sudo, checks
   the release's SHA-256, and adds the MCP server and the `pressjet-pdf` skill to Claude Code,
   Codex and Cursor when they are installed. `https://pressjet.dev/get-started.md` is the setup
@@ -148,19 +170,19 @@ All notable changes are listed here. The format follows
   request without being cached. Output is unchanged.
 - **Breaking:** A font is refused, with a message naming what to fix, when its layout tables
   would make the shaper build more than 16 MiB of data ("the font's layout tables are too large"),
-  when it has more than 256 `kern`, `kerx` or `morx` subtables, when its features list more than
-  16 384 lookup indices together, or when GSUB or GPOS has more than 4 096 feature variation
-  records. Real fonts, including the Noto families, use under a fifth of each limit (the largest
-  of 405 Noto faces measured, Noto Serif Tibetan, 2.96 MiB of the 16 MiB), and reading a
-  font's tables is bounded by them. The request-font cache charges each face its file size plus
+  when it has more than 256 `kern`, `kerx`, `morx` or `mort` subtables, when its features list
+  more than 16 384 lookup indices together, or when GSUB or GPOS has more than 4 096 feature
+  variation or lookup variation records. Real fonts, including the Noto families, use under a
+  fifth of each limit (the largest of 302 Noto faces measured, Noto Serif Tibetan, 1.63 MiB of
+  the 16 MiB), and reading a font's tables is bounded by them. The request-font cache charges each face its file size plus
   the same bound.
 - Each face keeps up to 8 shape plans for right-to-left and non-Latin text besides its Latin
-  ones, and the shaping data charged to a face counts them (Noto Sans CJK 1.36 MiB, Noto Serif
-  Tibetan 2.96 MiB). Output is unchanged.
+  ones, and the shaping data charged to a face counts them (Noto Sans CJK 1.31 MiB, Noto Serif
+  Tibetan 1.63 MiB). Output is unchanged.
 - **Breaking:** The fonts of one request, together with those of a `FontCatalog` it renders
   with, may need at most 64 MiB of shaping data by the same bound; more is refused with "fonts
   need more than 64 MiB of shaping data" (`invalid_document`, HTTP 422). The largest real faces,
-  Noto Serif Tibetan, need under 3 MiB each, and any 32 different Noto faces fit together.
+  Noto Serif Tibetan, need under 2 MiB each, and any 32 different Noto faces fit together.
   Installed fonts do not count.
 - A document with 100 or more warnings and an error lost the error from its diagnostics and was
   rendered; it is now refused with that error.

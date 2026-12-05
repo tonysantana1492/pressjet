@@ -71,7 +71,9 @@ async function runLocal(
         if (error.code === "ENOENT") {
           return reject(
             new Error(
-              `Cannot find the Pressjet executable "${binary}". Install the platform package; on musl or on glibc older than 2.28, install pressjet-linux-<arch>-musl@${VERSION} (npm install --force pressjet-linux-${process.arch}-musl@${VERSION}). Or set PRESSJET_BINARY to its path.`,
+              process.platform === "darwin"
+                ? `Cannot find the Pressjet executable "${binary}". Install pressjet-darwin-${process.arch}@${VERSION}, or set PRESSJET_BINARY to its path.`
+                : `Cannot find the Pressjet executable "${binary}". Install the platform package; on musl or on glibc older than 2.28, install pressjet-linux-<arch>-musl@${VERSION} (npm install --force pressjet-linux-${process.arch}-musl@${VERSION}). Or set PRESSJET_BINARY to its path.`,
               { cause: error },
             ),
           );
