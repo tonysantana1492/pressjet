@@ -3,7 +3,7 @@
 let count = 0;
 
 export function enhanceSelect(select) {
-  if (select.dataset.enhanced) return;
+  if (select.dataset.enhanced || select.hasAttribute("data-native-select")) return;
   select.dataset.enhanced = "true";
   const id = "pj-select-" + ++count;
   const wrap = document.createElement("div");

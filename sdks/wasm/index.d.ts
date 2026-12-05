@@ -29,7 +29,17 @@ export interface RenderResult {
   /** Present only when the render was asked to `inspect`. */
   inspection?: Inspection;
 }
+export interface MergeInputInfo {
+  pages: number;
+  /** The source catalog carries an AcroForm. */
+  hasForm: boolean;
+}
 export interface Renderer {
+  inspectMergeInput(pdf: Uint8Array): Promise<MergeInputInfo>;
+  mergePdfs(pdfs: readonly Uint8Array[]): Promise<Uint8Array>;
+  assemblePages(pdfs: readonly Uint8Array[], selection: readonly { document: number; page: number; turns?: number }[]): Promise<Uint8Array>;
+  /** With null, create the unmasked reference. Regions use fractions of the displayed page. */
+  visualRedaction(pdf: Uint8Array, rectangles?: { page: number; x: number; y: number; width: number; height: number }[] | null): Promise<Uint8Array>;
   renderDocument(layout: object, options?: InspectOptions | null): Promise<RenderResult>;
   renderHtml(html: string, options?: HtmlOptions | null): Promise<RenderResult>;
 }

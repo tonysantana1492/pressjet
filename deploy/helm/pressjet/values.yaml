@@ -1,0 +1,286 @@
+# Pressjet Helm chart values. Every setting the server reads is documented in
+# docs/guides/server-configuration.md; this file only decides how they reach the pod.
+#
+# Secrets follow one pattern: give `existingSecret` (and optionally `key`) to use a Secret you
+# manage, or `value` / `content` to let the chart create one. Leave both empty to turn it off.
+
+image:
+  repository: ghcr.io/tonysantana1492/pressjet
+  # Defaults to the chart's appVersion.
+  tag: ""
+  # A digest (sha256:...) pins the image and takes precedence over the tag.
+  digest: ""
+  pullPolicy: IfNotPresent
+
+imagePullSecrets: []
+nameOverride: ""
+fullnameOverride: ""
+
+# Ignored when autoscaling is on. Must be 1 with the bundled jobs database.
+replicaCount: 2
+
+# API keys. Exactly one of keysFile or apiKey, unless disabled is true.
+auth:
+  # Runs without keys (PRESSJET_AUTH=disabled). Only for a private network you control:
+  # every caller may then use every operation.
+  disabled: false
+  # The key file (several keys, permissions, rate limits; see docs/self-hosting.md#api-keys).
+  # The server re-reads it when Kubernetes updates the mounted Secret, so rotating keys needs
+  # no restart.
+  keysFile:
+    existingSecret: ""
+    key: keys.json
+    # The file's JSON, for a chart-created Secret.
+    content: ""
+  # A single key of at least 32 characters (PRESSJET_API_KEY).
+  apiKey:
+    existingSecret: ""
+    key: api-key
+    value: ""
+
+# Server settings, passed as environment variables through a ConfigMap. Any PRESSJET_* variable
+# from docs/guides/server-configuration.md that is not a secret, a file or a socket goes here;
+# those have their own sections below and are refused here.
+config:
+  # One worker per CPU of the container's limit.
+  PRESSJET_WORKERS: "2"
+  # Behind an ingress controller or load balancer, list the address ranges its connections
+  # arrive from, or they all count as one client (PRESSJET_MAX_CONNECTIONS_PER_ADDRESS).
+  # PRESSJET_PROXY_ADDRESSES: "10.0.0.0/8"
+  # PRESSJET_WORKER_HEAP_MB: "512"
+  # PRESSJET_MAX_QUEUE: "32"
+  # PRESSJET_TIMEOUT_MS: "30000"
+
+# Environment variables added as they are (they may use valueFrom).
+extraEnv: []
+extraEnvFrom: []
+
+# Render tickets (docs/guides/render-tickets.md): a backend asks POST /v1/tickets for a
+# short-lived pj_tk_ ticket and a browser renders with it. The keys sign and check tickets: one or
+# more base64 secrets of 32 bytes, comma-separated, the first signing (`pressjet keys ticket`).
+# Every replica gets the same list, so tickets work on any pod. Needs API keys. Single-use
+# tickets need the durable jobs database (jobs.enabled); with one replica and no database, set
+# config.PRESSJET_TICKET_SINGLE_USE: memory instead.
+tickets:
+  keys:
+    existingSecret: ""
+    key: ticket-keys
+    value: ""
+
+# Prometheus metrics at GET /metrics, behind a bearer token of at least 32 characters.
+metrics:
+  enabled: false
+  token:
+    existingSecret: ""
+    key: metrics-token
+    value: ""
+  serviceMonitor:
+    # Needs the Prometheus Operator's CRDs.
+    enabled: false
+    interval: 30s
+    scrapeTimeout: 10s
+    labels: {}
+
+# PDF signing. See docs/pdf-signatures.md and docs/signing-api.md.
+signing:
+  # PKCS#12 certificate and key for /v1/sign. The Secret holds the base64 of the .p12 file
+  # under p12Key and its passphrase under passphraseKey.
+  certificate:
+    existingSecret: ""
+    p12Key: p12-base64
+    passphraseKey: passphrase
+    p12Base64: ""
+    passphrase: ""
+  # RFC 3161 time-stamp authority for levels B-T and above.
+  tsa:
+    url: ""
+    authorization:
+      existingSecret: ""
+      key: tsa-authorization
+      value: ""
+  # Seed of the Ed25519 key that signs verification codes (pressjet keys verification).
+  verificationKey:
+    existingSecret: ""
+    key: verification-key
+    value: ""
+  # Key ring for /v1/signing/* (envelope signing), mounted as a file.
+  envelopeKeys:
+    existingSecret: ""
+    key: signing-keys.json
+    content: ""
+  # PEM trust anchors for /v1/validate-signatures, mounted as a file.
+  trustAnchors:
+    existingConfigMap: ""
+    key: trust-anchors.pem
+    content: ""
+
+# Stored templates for /v1/templates/{id}/render (PRESSJET_TEMPLATE_DIR): up to 128 files named
+# <id>.template.json, 1 MiB each and 16 MiB in total, mounted read-only.
+templates:
+  enabled: false
+  # Template files by name, for a chart-created ConfigMap.
+  files: {}
+  #   invoice.template.json: |
+  #     {...}
+  # Or any volume source holding them. The server refuses symbolic links there, and a ConfigMap
+  # or Secret volume is made of them: for those, list the file names in fileNames so each is
+  # mounted on its own. A PersistentVolumeClaim or image volume is mounted whole.
+  volume: {}
+  #   configMap: { name: my-templates }
+  fileNames: []
+  #   - invoice.template.json
+
+# Deployment fonts (PRESSJET_FONTS_DIR): up to 64 .ttf/.otf files, mounted read-only.
+# A ConfigMap holds at most 1 MiB; use a Secret, a PVC or an image volume for larger sets.
+fonts:
+  enabled: false
+  # Any volume source, e.g. {configMap: {name: brand-fonts}}.
+  volume: {}
+
+# Durable jobs pilot (docs/durable-jobs.md). The server reaches PostgreSQL only over a Unix
+# socket or 127.0.0.1, so the database runs in the pod (bundled) or behind a proxy sidecar that
+# listens on 127.0.0.1 (external).
+jobs:
+  enabled: false
+  # bundled: PostgreSQL in the same pod, over a socket. One replica only; a pilot, not HA.
+  # external: your PostgreSQL, through jobs.external.proxy. Any number of replicas.
+  mode: bundled
+  database: pressjet_jobs
+  user: pressjet
+  # Use a random hexadecimal string: it is placed in a connection string as it is.
+  password:
+    existingSecret: ""
+    key: jobs-password
+    value: ""
+  # Completion webhooks: JSON mapping each project ID to {"url": ..., "secret": ...}.
+  webhooks:
+    existingSecret: ""
+    key: webhooks.json
+    content: ""
+  bundled:
+    image: postgres:17-alpine@sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73
+    persistence:
+      enabled: true
+      existingClaim: ""
+      storageClass: ""
+      size: 5Gi
+      accessModes: [ReadWriteOnce]
+    resources:
+      requests: { cpu: 100m, memory: 128Mi }
+      limits: { cpu: "1", memory: 512Mi }
+  external:
+    port: 5432
+    # The container that listens on 127.0.0.1:<port> and forwards to your database, with TLS
+    # on the way out: for example pgbouncer, cloud-sql-proxy or alloydb-auth-proxy.
+    proxy: {}
+    #   name: cloud-sql-proxy
+    #   image: gcr.io/cloud-sql-connectors/cloud-sql-proxy:2.14.3
+    #   args: ["--port=5432", "--address=127.0.0.1", "project:region:instance"]
+    #   securityContext: { runAsNonRoot: true, readOnlyRootFilesystem: true }
+
+# The optional reference HTML service (WeasyPrint), for requests with "engine": "reference".
+# It runs as a second container in the pod and talks to the server over a private socket.
+htmlReference:
+  enabled: false
+  image:
+    repository: ghcr.io/tonysantana1492/pressjet-html
+    # Defaults to the chart's appVersion; keep it equal to the server's.
+    tag: ""
+    digest: ""
+    pullPolicy: IfNotPresent
+  # PRESSJET_HTML_* settings of the service (docs/self-hosting.md#the-optional-reference-service).
+  config:
+    PRESSJET_HTML_NATIVE_ROWS: "1"
+    PRESSJET_HTML_MAX_BYTES: "16384"
+  resources:
+    requests: { cpu: 250m, memory: 256Mi }
+    limits: { cpu: "1", memory: 1Gi }
+
+service:
+  type: ClusterIP
+  port: 80
+  annotations: {}
+
+# Pressjet speaks plain HTTP: terminate TLS here or at your load balancer.
+ingress:
+  enabled: false
+  className: ""
+  annotations: {}
+  hosts:
+    - host: pdf.example.com
+      paths:
+        - path: /
+          pathType: Prefix
+  tls: []
+  #  - secretName: pdf-example-com-tls
+  #    hosts: [pdf.example.com]
+
+resources:
+  requests: { cpu: "1", memory: 512Mi }
+  limits: { cpu: "2", memory: 1Gi }
+
+autoscaling:
+  enabled: false
+  minReplicas: 2
+  maxReplicas: 10
+  targetCPUUtilizationPercentage: 70
+
+podDisruptionBudget:
+  enabled: true
+  maxUnavailable: 1
+
+# Lets in only the ingress sources below and lets out only DNS and extraEgress.
+networkPolicy:
+  enabled: false
+  # Peers allowed to reach the API port; empty allows every source.
+  ingressFrom: []
+  #  - namespaceSelector:
+  #      matchLabels: { kubernetes.io/metadata.name: ingress-nginx }
+  # Further egress rules: a time-stamp authority, webhook receivers, an external database.
+  extraEgress: []
+
+serviceAccount:
+  create: true
+  name: ""
+  annotations: {}
+
+podAnnotations: {}
+podLabels: {}
+
+podSecurityContext:
+  runAsNonRoot: true
+  seccompProfile: { type: RuntimeDefault }
+
+securityContext:
+  readOnlyRootFilesystem: true
+  allowPrivilegeEscalation: false
+  capabilities: { drop: ["ALL"] }
+
+# The probes run `pressjet healthcheck` inside the container: it connects over loopback, which
+# keeps reserved connections when every other slot is taken.
+readinessProbe:
+  periodSeconds: 5
+  timeoutSeconds: 5
+  failureThreshold: 3
+livenessProbe:
+  periodSeconds: 15
+  timeoutSeconds: 5
+  failureThreshold: 3
+
+# Above PRESSJET_TIMEOUT_MS, so jobs in progress finish during a rollout.
+terminationGracePeriodSeconds: 40
+
+priorityClassName: ""
+nodeSelector: {}
+tolerations: []
+affinity: {}
+topologySpreadConstraints: []
+
+extraVolumes: []
+extraVolumeMounts: []
+extraContainers: []
+initContainers: []
+
+# `helm test` asks the Service for /health.
+tests:
+  image: curlimages/curl:8.11.1

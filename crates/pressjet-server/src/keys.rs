@@ -135,7 +135,7 @@ pub fn operation_name(operation: Operation) -> &'static str {
     }
 }
 
-fn operation_from_name(name: &str) -> Option<Operation> {
+pub(crate) fn operation_from_name(name: &str) -> Option<Operation> {
     Operation::ALL.into_iter().find(|operation| operation_name(*operation) == name)
 }
 
@@ -194,7 +194,7 @@ fn strings(value: Option<&Value>, at: &str, name: &str) -> Result<Option<Vec<Str
         .map(Some)
 }
 
-fn valid_origin(origin: &str) -> bool {
+pub(crate) fn valid_origin(origin: &str) -> bool {
     let rest = origin.strip_prefix("https://").or_else(|| origin.strip_prefix("http://"));
 
     rest.is_some_and(|host| {
@@ -414,6 +414,10 @@ impl KeyRing {
 
     pub(crate) fn find_digest(&self, digest: &Digest32) -> Option<&Key> {
         self.keys.get(digest).map(Arc::as_ref)
+    }
+
+    pub(crate) fn find_id(&self, id: &str) -> Option<&Key> {
+        self.keys.values().find(|key| key.id == id).map(Arc::as_ref)
     }
 
     pub fn len(&self) -> usize {

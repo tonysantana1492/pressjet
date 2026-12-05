@@ -7,6 +7,7 @@
   <url><loc>https://pressjet.dev/use-cases/</loc></url>
   <url><loc>https://pressjet.dev/signing/</loc></url>
   <url><loc>https://pressjet.dev/playground/</loc></url>
+  <url><loc>https://pressjet.dev/packet-builder/</loc></url>
   <url><loc>https://pressjet.dev/get-started/</loc></url>
   <url><loc>https://pressjet.dev/blog/</loc></url>
   <url><loc>https://pressjet.dev/blog/accessible-invoice.html</loc></url>
@@ -18,4 +19,5 @@
   <url><loc>https://pressjet.dev/html-to-pdf/</loc></url>
   <url><loc>https://pressjet.dev/digital-signatures/</loc></url>
   <url><loc>https://pressjet.dev/template-builder/</loc></url>
+  <url><loc>https://pressjet.dev/redact-pdf/</loc></url>
 </urlset>

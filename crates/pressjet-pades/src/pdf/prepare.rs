@@ -188,6 +188,22 @@ pub struct PreparedPdf {
 }
 
 impl PreparedPdf {
+    /// Restores a saved unsigned preparation without letting a provider change its covered bytes.
+    pub fn resume_unsigned(bytes: Vec<u8>, range: [usize; 4]) -> Result<Self> {
+        let [start, left, right, tail] = range;
+        if start != 0
+            || right.checked_add(tail) != Some(bytes.len())
+            || left >= right
+            || right - left < 4
+            || (right - left - 2) % 2 != 0
+            || bytes.get(left) != Some(&b'<')
+            || bytes.get(right - 1) != Some(&b'>')
+            || !bytes[left + 1..right - 1].iter().all(|byte| *byte == b'0')
+        {
+            return Err(Error::Pdf("invalid unsigned signature checkpoint".into()));
+        }
+        Ok(Self { bytes, hole: (left, right) })
+    }
     /// `[0, start of hole, end of hole, rest]`, as written in `/ByteRange`.
     pub fn byte_range(&self) -> [usize; 4] {
         [0, self.hole.0, self.hole.1, self.bytes.len() - self.hole.1]

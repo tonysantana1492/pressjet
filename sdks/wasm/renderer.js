@@ -3,6 +3,8 @@ import { File, OpenFile, WASI } from "@bjorn3/browser_wasi_shim";
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 const maxBytes = 4 * 1024 * 1024;
+const maxPacketBytes = 16 * 1024 * 1024;
+const maxDocuments = 200;
 // WASM linear memory cannot shrink. Retire a large guest instead of retaining its peak.
 const maxIdleBytes = 32 * 1024 * 1024;
 
@@ -32,9 +34,10 @@ export function createRenderer(module, { maxInputBytes = maxBytes } = {}) {
   }
   if (!(module instanceof WebAssembly.Module)) throw new TypeError("Expected a compiled WebAssembly.Module");
   const exports = WebAssembly.Module.exports(module).map(({ name }) => name);
-  const reusable = exports.includes("pressjet_render");
+  const canRender = exports.includes("pressjet_render");
+  const reusable = canRender || exports.includes("pressjet_visual_redaction");
   // Reactors built before the inspect flag lack this export and read any non-zero flags as HTML.
-  const inspectable = reusable && exports.includes("pressjet_abi_version");
+  const inspectable = canRender && exports.includes("pressjet_abi_version");
   let current;
 
   async function instantiate() {
@@ -44,10 +47,7 @@ export function createRenderer(module, { maxInputBytes = maxBytes } = {}) {
     return { wasi, instance };
   }
 
-  async function render(mode, request, inspect = false) {
-    if (inspect && !inspectable) throw new Error("This engine module cannot inspect a render");
-    const input = encoder.encode(JSON.stringify(request));
-    if (input.length > maxInputBytes) throw new RangeError(`Render input exceeds ${maxInputBytes} bytes`);
+  async function invoke(mode, input, run) {
     const output = new File([]);
     const errors = new File([]);
     const files = [new OpenFile(new File(input)), new OpenFile(output), new OpenFile(errors)];
@@ -70,18 +70,13 @@ export function createRenderer(module, { maxInputBytes = maxBytes } = {}) {
     wasi.args = ["pressjet", mode];
     try {
       // Synchronous until all request descriptors are detached, including on exceptions.
-      // Flags: bit 0 an HTML request, bit 1 inspect the render.
-      const flags = (mode === "html" ? 1 : 0) | (inspect ? 2 : 0);
-      const status = reusable ? instance.exports.pressjet_render(flags) : wasi.start(instance);
+      const status = run(wasi, instance);
       const detail = decoder.decode(errors.data).trim();
-      if (status !== 0) throw new Error(detail || "Pressjet render failed");
-      if (!inspect) return { pdf: output.data, diagnostics: detail ? JSON.parse(detail) : [] };
-      const report = detail ? JSON.parse(detail) : null;
-      const isObject = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
-      if (!isObject(report) || !isObject(report.inspection) || !Array.isArray(report.diagnostics)) {
-        throw new Error("The engine module returned no inspection report");
+      if (status !== 0) {
+        const fallback = mode === "html" || mode === "generate" ? "Pressjet render failed" : "Pressjet operation failed";
+        throw new Error(detail || fallback);
       }
-      return { pdf: output.data, diagnostics: report.diagnostics, inspection: report.inspection };
+      return { bytes: output.data, detail };
     } catch (error) {
       if (current === pending) current = undefined;
       throw error;
@@ -90,6 +85,34 @@ export function createRenderer(module, { maxInputBytes = maxBytes } = {}) {
       if (current === pending && instance.exports.memory.buffer.byteLength > maxIdleBytes) current = undefined;
     }
   }
+  async function render(mode, request, inspect = false) {
+    if (reusable && !canRender) throw new Error("This engine module cannot render documents");
+    if (inspect && !inspectable) throw new Error("This engine module cannot inspect a render");
+    const input = encoder.encode(JSON.stringify(request));
+    if (input.length > maxInputBytes) throw new RangeError(`Render input exceeds ${maxInputBytes} bytes`);
+    // Flags: bit 0 an HTML request, bit 1 inspect the render.
+    const flags = (mode === "html" ? 1 : 0) | (inspect ? 2 : 0);
+    const { bytes: pdf, detail } = await invoke(mode, input, (wasi, instance) =>
+      reusable ? instance.exports.pressjet_render(flags) : wasi.start(instance));
+    if (!inspect) return { pdf, diagnostics: detail ? JSON.parse(detail) : [] };
+    const report = detail ? JSON.parse(detail) : null;
+    const isObject = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
+    if (!isObject(report) || !isObject(report.inspection) || !Array.isArray(report.diagnostics)) {
+      throw new Error("The engine module returned no inspection report");
+    }
+    return { pdf, diagnostics: report.diagnostics, inspection: report.inspection };
+  }
+
+  function requireMergeExport(name) {
+    if (!reusable || !exports.includes(name)) throw new Error("This engine module cannot assemble PDFs");
+  }
+
+  function pdfBytes(pdf) {
+    if (!(pdf instanceof Uint8Array) || !pdf.byteLength) throw new TypeError("Expected nonempty PDF bytes");
+    if (pdf.byteLength > maxPacketBytes) throw new RangeError("PDF input exceeds 16 MiB");
+    return pdf.byteLength;
+  }
+
   // The guest removes `inspectPages` from the request before it compiles or renders it.
   function inspection({ inspect = false, pages } = {}) {
     // `null` means no range, as `undefined` does.
@@ -102,7 +125,74 @@ export function createRenderer(module, { maxInputBytes = maxBytes } = {}) {
     }
     return { inspect: Boolean(inspect), fields: { inspectPages: { from, to } } };
   }
+  function packetBytes(pdfs, prefix = 0) {
+    if (!Array.isArray(pdfs) || !pdfs.length || pdfs.length > maxDocuments) {
+      throw new RangeError("Expected between 1 and 200 PDF documents");
+    }
+    const total = pdfs.reduce((sum, pdf) => sum + pdfBytes(pdf), 0);
+    if (total > maxPacketBytes) throw new RangeError("PDF input exceeds 16 MiB");
+    const packet = new Uint8Array(prefix + total + 4 * pdfs.length);
+    const header = new DataView(packet.buffer);
+    let offset = prefix;
+    for (const pdf of pdfs) {
+      header.setUint32(offset, pdf.byteLength, true);
+      packet.set(pdf, offset + 4);
+      offset += 4 + pdf.byteLength;
+    }
+    return packet;
+  }
+
   return {
+    async inspectMergeInput(pdf) {
+      const name = "pressjet_merge_preflight";
+      requireMergeExport(name);
+      pdfBytes(pdf);
+      const { bytes } = await invoke("merge-preflight", pdf, (_, instance) => instance.exports[name]());
+      return JSON.parse(decoder.decode(bytes));
+    },
+    async mergePdfs(pdfs) {
+      const name = "pressjet_merge";
+      requireMergeExport(name);
+      const { bytes } = await invoke("merge", packetBytes(pdfs), (_, instance) => instance.exports[name]());
+      return bytes;
+    },
+    async assemblePages(pdfs, selection) {
+      const name = "pressjet_assemble_pages";
+      requireMergeExport(name);
+      if (!Array.isArray(selection) || !selection.length || selection.length > maxDocuments) {
+        throw new RangeError("Select between 1 and 200 pages.");
+      }
+      const packet = packetBytes(pdfs, 4 + selection.length * 12);
+      const header = new DataView(packet.buffer);
+      header.setUint32(0, selection.length, true);
+      for (const [index, page] of selection.entries()) {
+        const { document, page: number, turns = 0 } = page;
+        if (!Number.isInteger(document) || document < 1 || document > pdfs.length
+          || !Number.isInteger(number) || number < 1 || number > maxDocuments
+          || !Number.isInteger(turns) || turns < 0 || turns > 3) {
+          throw new RangeError("Invalid document, page or rotation.");
+        }
+        const offset = 4 + index * 12;
+        header.setUint32(offset, document, true);
+        header.setUint32(offset + 4, number, true);
+        header.setUint32(offset + 8, turns, true);
+      }
+      const { bytes } = await invoke("assemble", packet, (_, instance) => instance.exports[name]());
+      return bytes;
+    },
+    async visualRedaction(pdf, rectangles = null) {
+      const name = "pressjet_visual_redaction";
+      if (!reusable || !exports.includes(name)) throw new Error("This engine module cannot redact PDFs");
+      pdfBytes(pdf);
+      const selection = encoder.encode(JSON.stringify(rectangles));
+      if (selection.length > 64 * 1024) throw new RangeError("Redaction selections exceed 64 KiB");
+      const bytes = new Uint8Array(4 + selection.length + pdf.length);
+      new DataView(bytes.buffer).setUint32(0, selection.length, true);
+      bytes.set(selection, 4);
+      bytes.set(pdf, 4 + selection.length);
+      const { bytes: result } = await invoke("visual-redaction", bytes, (_, instance) => instance.exports[name]());
+      return result;
+    },
     async renderDocument(layout, options) {
       const { inspect, fields } = inspection(options ?? {});
       return render("generate", { ...fields, version: 1, layout }, inspect);

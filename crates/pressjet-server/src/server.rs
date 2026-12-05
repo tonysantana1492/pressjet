@@ -8,6 +8,7 @@ mod admitted;
 mod artifacts;
 mod jobs;
 mod mcp_http;
+mod ticket_http;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
@@ -35,6 +36,7 @@ use crate::keys::{Key, KeyRing, Kind, RateLimit, operation_name};
 use crate::limiter::{Decision, Limiter};
 use crate::metrics::Metrics;
 use crate::pool::{Failure, Payload, Pool};
+use crate::tickets::{self, Claims, Refusal, TicketKeys};
 use admitted::{Admitted, ByteBudget, Slices};
 
 const JSON: &str = "application/json";
@@ -67,6 +69,11 @@ pub struct App {
     admitted_per_key: Arc<Mutex<HashMap<String, usize>>>,
     /// The key every request uses when authentication is disabled.
     anonymous: Option<Arc<Key>>,
+    /// The keys that sign and check render tickets; `None` makes `/v1/tickets` answer 501.
+    tickets: Option<TicketKeys>,
+    /// Spent single-use tickets, kept in memory when the operator allows it for one replica and
+    /// no jobs database keeps them for all.
+    ticket_uses: Option<tickets::MemoryUses>,
 }
 
 /// Releases the admission slot when the request ends, however it ends.
@@ -109,6 +116,8 @@ struct Exchange {
     key: Option<Arc<Key>>,
     /// The origin to echo in CORS headers, once a key allows it.
     cors_origin: Option<HeaderValue>,
+    /// The render ticket the request presented, in place of a key.
+    ticket: Option<Claims>,
     rate: Option<Decision>,
     bytes_in: usize,
     bytes_out: Option<usize>,
@@ -121,6 +130,10 @@ fn title(code: &str) -> &'static str {
         "unauthorized" => "Missing or unknown API key",
         "forbidden" => "This API key may not call this operation",
         "origin_not_allowed" => "This API key may not be used from this origin",
+        "ticket_expired" => "The render ticket has expired",
+        "ticket_mismatch" => "The render ticket does not allow this request",
+        "tickets_not_configured" => "This server has no render ticket keys",
+        "ticket_used" => "This single-use render ticket was already used",
         "not_found" => "No such endpoint",
         "method_not_allowed" => "Method not allowed",
         "unsupported_media_type" => "Use a supported request content type",
@@ -385,6 +398,50 @@ impl App {
             admitted: Arc::default(),
             admitted_per_key: Arc::default(),
             anonymous,
+            tickets: None,
+            ticket_uses: None,
+        }
+    }
+
+    /// Installs the keys that sign and check render tickets, and whether spent single-use
+    /// tickets may be remembered in this process's memory.
+    pub fn set_tickets(&mut self, tickets: Option<TicketKeys>, memory_uses: bool) {
+        self.tickets = tickets;
+        self.ticket_uses = memory_uses.then(tickets::MemoryUses::default);
+    }
+
+    /// Whether single-use tickets can be honored: the jobs database or this process remembers
+    /// the spent ones.
+    fn single_use_available(&self) -> bool {
+        self.jobs.is_some() || self.ticket_uses.is_some()
+    }
+
+    /// Spends the request's single-use ticket, if it presented one; returns its id so a request
+    /// that does not get its answer can give it back.
+    async fn spend_ticket(&self, exchange: &Exchange) -> Result<Option<String>, Failure> {
+        let Some((id, expires)) =
+            exchange.ticket.as_ref().and_then(|claims| Some((claims.jti.clone()?, claims.exp)))
+        else {
+            return Ok(None);
+        };
+        let spent = if let Some(jobs) = &self.jobs {
+            jobs.claim_ticket(&id, expires).await?
+        } else if let Some(uses) = &self.ticket_uses {
+            uses.claim(&id, expires, now_seconds())
+        } else {
+            return Err(Failure::new(501, "tickets_not_configured"));
+        };
+
+        if spent { Ok(Some(id)) } else { Err(Failure::new(409, "ticket_used")) }
+    }
+
+    async fn give_back_ticket(&self, id: Option<&str>) {
+        let Some(id) = id else { return };
+
+        if let Some(jobs) = &self.jobs {
+            jobs.release_ticket(id).await;
+        } else if let Some(uses) = &self.ticket_uses {
+            uses.release(id);
         }
     }
 
@@ -480,19 +537,9 @@ impl App {
     ) -> Result<Arc<Key>, Failure> {
         let key = match &self.anonymous {
             Some(anonymous) => anonymous.clone(),
-            None => {
-                let secret = headers
-                    .get(AUTHORIZATION)
-                    .and_then(|value| value.to_str().ok())
-                    .and_then(|value| value.trim().split_once(' '))
-                    .filter(|(scheme, _)| scheme.eq_ignore_ascii_case("bearer"))
-                    .map(|(_, secret)| secret.trim())
-                    .filter(|secret| !secret.is_empty());
-
-                secret
-                    .and_then(|secret| self.key_ring().find(secret))
-                    .ok_or(Failure::new(401, "unauthorized"))?
-            }
+            None => bearer(headers)
+                .and_then(|secret| self.key_ring().find(secret))
+                .ok_or(Failure::new(401, "unauthorized"))?,
         };
 
         exchange.key = Some(key.clone());
@@ -506,6 +553,97 @@ impl App {
         }
 
         if key.kind == Kind::Publishable && allowed_origin.is_none() {
+            return Err(Failure::new(403, "origin_not_allowed"));
+        }
+
+        Ok(key)
+    }
+
+    /// Like [`App::authenticate`], and also accepts a render ticket: the request then runs as the
+    /// ticket's issuer, narrowed to the one operation, template, body and origin it names.
+    fn authenticate_render(
+        &self,
+        headers: &HeaderMap,
+        exchange: &mut Exchange,
+    ) -> Result<Arc<Key>, Failure> {
+        match bearer(headers).filter(|secret| secret.starts_with(tickets::PREFIX)) {
+            Some(ticket) if self.anonymous.is_none() => {
+                self.authenticate_ticket(ticket, headers, exchange)
+            }
+            _ => self.authenticate(headers, exchange),
+        }
+    }
+
+    fn authenticate_ticket(
+        &self,
+        ticket: &str,
+        headers: &HeaderMap,
+        exchange: &mut Exchange,
+    ) -> Result<Arc<Key>, Failure> {
+        let unauthorized = || Failure::new(401, "unauthorized");
+        let keys = self.tickets.as_ref().ok_or_else(unauthorized)?;
+        let origin = headers.get(ORIGIN);
+        // An authentic ticket's own origin may read every refusal, so a page learns that its
+        // ticket expired or was revoked; a forged one gets no CORS headers.
+        let mut allow_origin = |claims: &Claims| {
+            let matches = claims
+                .origin
+                .as_deref()
+                .map(|expected| origin.and_then(|value| value.to_str().ok()) == Some(expected));
+            if matches == Some(true) {
+                exchange.cors_origin = origin.cloned();
+            }
+            matches
+        };
+        let claims = match keys.check(ticket, now_seconds()) {
+            Ok(claims) => claims,
+            Err(Refusal::Expired(claims)) => {
+                allow_origin(claims.as_ref());
+                return Err(Failure::new(401, "ticket_expired"));
+            }
+            Err(Refusal::Invalid) => return Err(unauthorized()),
+        };
+        let matches = allow_origin(&claims);
+        // The issuer must still be in the key ring: disabling or rotating it revokes its tickets.
+        let ring = self.key_ring();
+        let issuer = claims
+            .issuer()
+            .and_then(|digest| ring.find_digest(&digest))
+            .filter(|issuer| issuer.kind == Kind::Secret)
+            .ok_or_else(unauthorized)?;
+        // A `job-pdf` ticket runs no operation: it opens one stored job's PDF, which the jobs
+        // route checks.
+        let operation = if claims.op == tickets::JOB_PDF {
+            None
+        } else {
+            Some(
+                crate::keys::operation_from_name(&claims.op)
+                    .filter(|operation| tickets::OPERATIONS.contains(operation))
+                    .ok_or_else(unauthorized)?,
+            )
+        };
+
+        if operation.is_some_and(|operation| !issuer.allows(operation)) {
+            return Err(Failure::new(403, "forbidden"));
+        }
+
+        let key = Arc::new(Key {
+            cache_scope: issuer.cache_scope,
+            id: issuer.id.clone(),
+            kind: Kind::Secret,
+            operations: operation.into_iter().collect(),
+            allowed_origins: claims.origin.iter().cloned().collect(),
+            rate_limit: issuer.rate_limit,
+            maximum_concurrent: issuer.maximum_concurrent,
+            // Only a pinned body is content the backend approved, so only then are its codes
+            // signed for the issuer.
+            sign_verification_codes: issuer.sign_verification_codes && claims.sha256.is_some(),
+        });
+
+        exchange.key = Some(key.clone());
+        exchange.ticket = Some(claims);
+
+        if matches == Some(false) {
             return Err(Failure::new(403, "origin_not_allowed"));
         }
 
@@ -551,9 +689,14 @@ impl App {
             return Err(Failure::new(405, "method_not_allowed"));
         }
 
-        let key = self.authenticate(headers, exchange)?;
+        let key = self.authenticate_render(headers, exchange)?;
         if !key.allows(operation) {
-            return Err(Failure::new(403, "forbidden"));
+            let code = if exchange.ticket.is_some() { "ticket_mismatch" } else { "forbidden" };
+            return Err(Failure::new(403, code));
+        }
+        if exchange.ticket.as_ref().is_some_and(|claims| claims.template.as_deref() != template_id)
+        {
+            return Err(Failure::new(403, "ticket_mismatch"));
         }
 
         self.rate_limit(&key, exchange)?;
@@ -639,6 +782,13 @@ impl App {
             payload.body.len()
         };
 
+        // A pinned ticket opens only the exact bytes the backend approved.
+        if let Some(claims) = &exchange.ticket
+            && (multipart && claims.sha256.is_some() || !claims.accepts_body(&payload.body))
+        {
+            return Err(Failure::new(403, "ticket_mismatch"));
+        }
+
         if let Some(template) = template {
             payload.body = template.job(&payload.body);
         }
@@ -678,7 +828,8 @@ impl App {
         });
         let queued = tokio::time::Instant::now();
         let tenant = crate::pool::Tenant::new(&key.id, self.running_share());
-        let (bytes, served) = self
+        let spent = self.spend_ticket(exchange).await?;
+        let submitted = self
             .pool
             .submit_served(
                 operation,
@@ -688,7 +839,11 @@ impl App {
                 payload,
                 (admission.clone(), multipart_slot),
             )
-            .await?;
+            .await;
+        if submitted.is_err() {
+            self.give_back_ticket(spent.as_deref()).await;
+        }
+        let (bytes, served) = submitted?;
 
         let bytes = if level > pressjet_pades::Level::BB {
             finish_signature(bytes, level, config.signatures.clone()).await?
@@ -892,6 +1047,7 @@ impl App {
                 "ms": (elapsed.as_secs_f64() * 1000.0 * 10.0).round() / 10.0,
                 "bytesIn": exchange.bytes_in,
                 "bytesOut": exchange.bytes_out,
+                "ticket": exchange.ticket.is_some(),
             });
 
             println!("{line}");
@@ -899,6 +1055,52 @@ impl App {
 
         response
     }
+}
+
+/// The render ticket a request presents, in the `ticket` query parameter (a link) or as its
+/// bearer credential.
+fn presented_ticket(request: &Request) -> Option<String> {
+    let from_query = request.uri().query().and_then(|query| {
+        query.split('&').find_map(|pair| pair.strip_prefix("ticket=")).map(str::to_owned)
+    });
+
+    from_query.or_else(|| {
+        bearer(request.headers())
+            .filter(|secret| secret.starts_with(tickets::PREFIX))
+            .map(str::to_owned)
+    })
+}
+
+/// Headers for a PDF opened from a link: shown in the page (or saved under its name), never
+/// stored, and never leaking the link to the next site.
+fn link_headers(response: &mut Response, filename: Option<&str>) {
+    let headers = response.headers_mut();
+    let disposition = match filename {
+        Some(name) => format!("inline; filename=\"{name}\""),
+        None => "inline".to_owned(),
+    };
+
+    if let Ok(value) = HeaderValue::from_str(&disposition) {
+        headers.insert(axum::http::header::CONTENT_DISPOSITION, value);
+    }
+    headers.insert(CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    headers.insert(axum::http::header::REFERRER_POLICY, HeaderValue::from_static("no-referrer"));
+    headers.insert(axum::http::header::X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
+}
+
+/// The secret an `Authorization: Bearer` header presents.
+fn bearer(headers: &HeaderMap) -> Option<&str> {
+    headers
+        .get(AUTHORIZATION)
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.trim().split_once(' '))
+        .filter(|(scheme, _)| scheme.eq_ignore_ascii_case("bearer"))
+        .map(|(_, secret)| secret.trim())
+        .filter(|secret| !secret.is_empty())
+}
+
+fn now_seconds() -> u64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |elapsed| elapsed.as_secs())
 }
 
 /// Compares both values through their SHA-256 digests, so the time taken does not depend on how
@@ -937,6 +1139,7 @@ async fn handle(State(app): State<Arc<App>>, request: Request) -> Response {
         signing_operation: None,
         key: None,
         cors_origin: None,
+        ticket: None,
         rate: None,
         bytes_in: 0,
         bytes_out: None,
@@ -966,7 +1169,13 @@ async fn handle(State(app): State<Arc<App>>, request: Request) -> Response {
         return app.finish(response, &exchange);
     }
 
-    let result = if jobs::matches(path) {
+    let result = if path == "/v1/tickets" {
+        exchange.allow = "POST, OPTIONS";
+        app.issue_ticket(request, &mut exchange).await
+    } else if path.starts_with(ticket_http::LINKS) {
+        exchange.allow = "GET";
+        app.open_ticket_link(request, &mut exchange).await
+    } else if jobs::matches(path) {
         app.jobs_response(request, &mut exchange).await
     } else {
         app.render(request, &mut exchange).await
@@ -1011,6 +1220,22 @@ async fn finish_signature(
     level: pressjet_pades::Level,
     services: crate::config::SignatureServices,
 ) -> Result<axum::body::Bytes, Failure> {
+    complete_signature(bytes, level, services, Completion::Signature).await
+}
+
+#[derive(Clone, Copy)]
+pub(crate) enum Completion {
+    Signature,
+    CloudSeal,
+    PersonalArchive { verify_profile: bool },
+}
+
+pub(crate) async fn complete_signature(
+    bytes: axum::body::Bytes,
+    level: pressjet_pades::Level,
+    services: crate::config::SignatureServices,
+    completion: Completion,
+) -> Result<axum::body::Bytes, Failure> {
     use pressjet_pades::revocation::OnlineSource;
     use pressjet_pades::transport::{Destinations, HttpTransport, url_host};
     use pressjet_pades::tsp::HttpTimestampAuthority;
@@ -1038,12 +1263,58 @@ async fn finish_signature(
                 timeout,
             ),
         };
+        let trust = if !matches!(completion, Completion::Signature) {
+            services
+                .trust_anchors
+                .as_ref()
+                .map(|pem| {
+                    pressjet_pades::provider::read_certificates(pem.as_bytes())
+                        .map(pressjet_pades::TrustStore::new)
+                })
+                .transpose()?
+        } else {
+            None
+        };
         let services = pressjet_pades::Services {
             timestamps: Some(&authority),
             revocation: Some(&revocation),
-            trust: None,
+            trust: trust.as_ref(),
         };
-        pressjet_pades::finish(&bytes, level, services, &pressjet_pades::AlgorithmPolicy::default())
+        let policy = pressjet_pades::AlgorithmPolicy::default();
+        match completion {
+            Completion::PersonalArchive { verify_profile } => {
+                let archived =
+                    pressjet_pades::sign::archive_signed(&bytes, level, services, &policy)?;
+                if verify_profile {
+                    use pressjet_pades::pdf::inspect::EntryKind;
+                    let trust = trust.ok_or_else(|| {
+                        pressjet_pades::Error::Certificate(
+                            "approved archive trust is required".into(),
+                        )
+                    })?;
+                    let validation = pressjet_pades::validate(
+                        &archived,
+                        &pressjet_pades::ValidationPolicy::new(trust),
+                        None,
+                    )?;
+                    if !validation.valid
+                        || validation
+                            .signatures
+                            .iter()
+                            .filter(|item| item.kind == EntryKind::Signature)
+                            .any(|item| item.level.is_none_or(|actual| actual < level))
+                    {
+                        return Err(pressjet_pades::Error::Certificate(
+                            "the required archive profile did not validate".into(),
+                        ));
+                    }
+                }
+                Ok(archived)
+            }
+            Completion::Signature | Completion::CloudSeal => {
+                pressjet_pades::finish(&bytes, level, services, &policy)
+            }
+        }
     })
     .await
     .map_err(|_| Failure::new(500, "internal_error"))?;

@@ -15,17 +15,22 @@
 //! layout checker's findings. On failure the call returns 1 and stderr carries the error. Earlier
 //! hosts pass 0 or 1, which keep their meaning.
 //!
-//! `pressjet_abi_version()` returns 2 for this ABI. Modules built before the inspect flag lack the
+//! `pressjet_abi_version()` returns 4 for the renderer and 5 for the visual redaction reactor. Modules built before the inspect flag lack the
 //! export and read any non-zero flags as HTML, so a host asks for an inspection only when it is
 //! there.
+mod packet;
+#[cfg(feature = "document-rendering")]
 mod render;
 
 /// The request is an HTML request.
+#[cfg(feature = "document-rendering")]
 const HTML: u32 = 1;
 /// Inspect the render and report it on stderr.
+#[cfg(feature = "document-rendering")]
 const INSPECT: u32 = 2;
 
 // A stable symbol is required by the JavaScript SDK. The ABI takes no pointers.
+#[cfg(feature = "document-rendering")]
 #[allow(unsafe_code)]
 #[unsafe(no_mangle)]
 pub extern "C" fn pressjet_render(flags: u32) -> u32 {
@@ -35,18 +40,55 @@ pub extern "C" fn pressjet_render(flags: u32) -> u32 {
         Err(format!("Unknown render flags {flags:#x}").into())
     };
 
+    response_status(result)
+}
+
+fn response_status(result: Result<(), Box<dyn std::error::Error>>) -> u32 {
     match result {
         Ok(()) => 0,
         Err(error) => {
-            let _ = render::write_error(format!("{error}\n").as_bytes());
+            use std::io::Write;
+            let _ = writeln!(std::io::stderr().lock(), "{error}");
             1
         }
     }
 }
 
-/// The version of the `pressjet_render` ABI: 2 added the inspect flag (bit 1).
+/// Preflight the PDF from stdin. Writes page count and form presence as JSON.
+#[cfg(feature = "document-rendering")]
+#[allow(unsafe_code)]
+#[unsafe(no_mangle)]
+pub extern "C" fn pressjet_merge_preflight() -> u32 {
+    response_status(packet::preflight())
+}
+
+/// Merge length-prefixed PDFs from stdin and write the merged PDF to stdout.
+#[cfg(feature = "document-rendering")]
+#[allow(unsafe_code)]
+#[unsafe(no_mangle)]
+pub extern "C" fn pressjet_merge() -> u32 {
+    response_status(packet::merge())
+}
+
+/// Assemble individual page occurrences from a length-prefixed packet.
+#[cfg(feature = "document-rendering")]
+#[allow(unsafe_code)]
+#[unsafe(no_mangle)]
+pub extern "C" fn pressjet_assemble_pages() -> u32 {
+    response_status(packet::assemble())
+}
+
+/// Render a bounded visual redaction reference or masked copy.
+#[cfg(feature = "visual-redaction")]
+#[allow(unsafe_code)]
+#[unsafe(no_mangle)]
+pub extern "C" fn pressjet_visual_redaction() -> u32 {
+    response_status(packet::visual_redaction())
+}
+
+/// ABI 4 exposes render and packet functions. ABI 5 also identifies a redaction reactor.
 #[allow(unsafe_code)]
 #[unsafe(no_mangle)]
 pub extern "C" fn pressjet_abi_version() -> u32 {
-    2
+    if cfg!(feature = "visual-redaction") { 5 } else { 4 }
 }

@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Reports · PressJet Cloud</title>
+<link rel="stylesheet" href="/signing.css">
+<script src="/cloud-reports.js" defer></script>
+</head>
+<body>
+<main class="app-main">
+<p><a href="/workspace">Workspace</a></p>
+<div class="page-title"><h1>Agreement report</h1></div>
+<form id="report" class="card form-fields">
+<label>Scope <select name="scope"><option value="workspace">Current workspace</option>{{organization_scope}}</select></label>
+<label id="report-workspace" hidden>Workspace <select name="workspace"><option value="">All workspaces</option></select></label>
+<div class="actions">
+<label>Start date (UTC) <input name="from" type="date"></label>
+<label>End date (UTC) <input name="to" type="date"></label>
+<label>Template ID <input name="template" maxlength="64"></label>
+</div>
+<div class="actions"><button class="primary" type="submit">Run report</button></div>
+</form>
+<p id="report-status" role="status" class="notice-bar"></p>
+<section id="report-result" class="panel" hidden>
+<div class="actions"><button id="report-csv" type="button" class="secondary">Download CSV</button><button id="report-json" type="button" class="secondary">Download JSON</button></div>
+<dl id="report-metrics"></dl>
+</section>
+</main>
+</body>
+</html>

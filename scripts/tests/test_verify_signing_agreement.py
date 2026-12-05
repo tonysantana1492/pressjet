@@ -223,7 +223,7 @@ def test_other_event_kinds_hash_like_the_formula(kind, data, data_json):
 
 def test_an_unknown_format_is_refused():
     with pytest.raises(ValueError, match="format"):
-        verifier.check_format({"format": "pressjet-signing-evidence-v3"})
+        verifier.check_format({"format": "pressjet-signing-evidence-unknown"})
 
 
 def v1_evidence():

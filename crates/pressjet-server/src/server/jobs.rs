@@ -124,6 +124,11 @@ enum Endpoint<'a> {
     Usage,
 }
 
+/// Whether `id` has the shape of a job id.
+pub(super) fn valid_job_id(id: &str) -> bool {
+    valid_token(id, 32)
+}
+
 pub(super) fn matches(path: &str) -> bool {
     endpoint(path).is_some()
 }
@@ -154,7 +159,25 @@ impl App {
         let jobs = self.jobs.as_ref().ok_or(Failure::new(404, "not_found"))?;
         let path = request.uri().path().to_owned();
         let target = endpoint(&path).ok_or(Failure::new(404, "not_found"))?;
-        let key = self.authenticate(request.headers(), exchange)?;
+        // A job's PDF also opens with a `job-pdf` ticket for that job, in the query (a link) or
+        // the header; every other job route takes a key.
+        let ticket = match target {
+            Endpoint::Job(_, true) => super::presented_ticket(&request),
+            _ => None,
+        };
+        let key = match (&ticket, &target) {
+            (Some(ticket), Endpoint::Job(id, _)) => {
+                let key = self.authenticate_ticket(ticket, request.headers(), exchange)?;
+                let opens = exchange.ticket.as_ref().is_some_and(|claims| {
+                    claims.op == crate::tickets::JOB_PDF && claims.job.as_deref() == Some(*id)
+                });
+                if !opens {
+                    return Err(Failure::new(403, "ticket_mismatch"));
+                }
+                key
+            }
+            _ => self.authenticate(request.headers(), exchange)?,
+        };
         if key.kind != Kind::Secret {
             return Err(Failure::new(403, "forbidden"));
         }
@@ -245,13 +268,25 @@ impl App {
                 // admitted, and its bytes counted, until the client has taken it.
                 let admission = Arc::new(self.admit(&key)?);
                 let deadline = tokio::time::Instant::now() + self.config.timeout;
-                let pdf = jobs.pdf(&key.id, id).await?;
+                let spent = self.spend_ticket(exchange).await?;
+                let pdf = match jobs.pdf(&key.id, id).await {
+                    Ok(pdf) => pdf,
+                    Err(failure) => {
+                        self.give_back_ticket(spent.as_deref()).await;
+                        return Err(failure);
+                    }
+                };
 
                 exchange.bytes_out = Some(pdf.len());
 
                 let body = self.admitted_answer(&key, admission, pdf, deadline).await?;
+                let mut response = with_body(StatusCode::OK, "application/pdf", body);
 
-                Ok(with_body(StatusCode::OK, "application/pdf", body))
+                if let Some(claims) = &exchange.ticket {
+                    super::link_headers(&mut response, claims.filename.as_deref());
+                }
+
+                Ok(response)
             }
             Endpoint::Usage => {
                 exchange.allow = "GET";
@@ -336,6 +371,40 @@ impl Jobs {
         row.and_then(|row| row.get::<_, Option<Vec<u8>>>(0))
             .map(Bytes::from)
             .ok_or(Failure::new(404, "not_found"))
+    }
+
+    /// Whether the project has a job with this id.
+    pub(super) async fn exists(&self, project: &str, id: &str) -> Result<bool, Failure> {
+        let client = self.database.get().await.map_err(unavailable)?;
+        let row = client
+            .query_opt(
+                "SELECT 1 FROM pressjet_jobs WHERE project = $1 AND id = $2",
+                &[&project, &id],
+            )
+            .await
+            .map_err(unavailable)?;
+        Ok(row.is_some())
+    }
+
+    /// Records a single-use ticket as spent for every replica; false when it already was.
+    pub(super) async fn claim_ticket(&self, id: &str, expires: u64) -> Result<bool, Failure> {
+        let client = self.database.get().await.map_err(unavailable)?;
+        let inserted = client
+            .execute(
+                "INSERT INTO pressjet_ticket_uses (jti, expires_at) VALUES ($1, to_timestamp($2))
+                 ON CONFLICT (jti) DO NOTHING",
+                &[&id, &(expires as f64)],
+            )
+            .await
+            .map_err(unavailable)?;
+        Ok(inserted == 1)
+    }
+
+    /// Gives a single-use ticket back after a request that did not get its answer.
+    pub(super) async fn release_ticket(&self, id: &str) {
+        if let Ok(client) = self.database.get().await {
+            let _ = client.execute("DELETE FROM pressjet_ticket_uses WHERE jti = $1", &[&id]).await;
+        }
     }
 
     async fn status(&self, project: &str, id: &str) -> Result<Response, Failure> {
@@ -446,7 +515,8 @@ async fn cleanup(database: &Database) -> Result<(), Box<dyn std::error::Error + 
         .batch_execute(
             "UPDATE pressjet_jobs SET pdf = NULL
          WHERE pdf IS NOT NULL AND finished_at < now() - interval '7 days';
-         DELETE FROM pressjet_jobs WHERE finished_at < now() - interval '30 days';",
+         DELETE FROM pressjet_jobs WHERE finished_at < now() - interval '30 days';
+         DELETE FROM pressjet_ticket_uses WHERE expires_at < now();",
         )
         .await?;
     Ok(())

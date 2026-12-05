@@ -64,7 +64,9 @@ pub use layout::{
     generate_with_resources,
 };
 pub use limits::Limits;
-pub use merge::{merge_documents, merge_pdf_slices};
+pub use merge::{
+    PacketPage, assemble_pdf_pages, merge_documents, merge_input_info, merge_pdf_slices,
+};
 pub use operation::Operation;
 pub use overlay::overlay_pdf;
 pub use raster::{PageImage, Preview, preview_pdf_pages};
@@ -72,11 +74,17 @@ pub use redact::{
     RedactionError, RedactionOptions, RedactionPageReview, RedactionPlan, RedactionPlanKey,
     RedactionRegion, RedactionReviewReason, apply_redaction, apply_redaction_with, plan_redaction,
     plan_redaction_with, preview_redaction, preview_redaction_with, redact_flattened,
-    redact_flattened_with,
+    redact_flattened_with, visual_redaction_pdf,
 };
 pub use sign::{ApprovalChain, Identity, Signer, requested_level, sign_pdf, stamp_signing_time};
+pub use signing_flow::MAX_CLOUD_PDF_BYTES;
 pub use stamp::StampError;
 pub use template::{expand_template, template_text_fields, validate_template};
+
+/// Checks a small uploaded PNG before it can be served as signing artwork.
+pub fn validate_signing_png(bytes: &[u8]) -> Result<(), StampError> {
+    stamp::image::check_png(bytes)
+}
 
 /// The version of the request body format this engine reads (the `version` field).
 pub const PROTOCOL_VERSION: u32 = 1;

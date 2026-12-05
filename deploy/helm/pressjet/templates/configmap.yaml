@@ -1,0 +1,57 @@
+{{- $v := .Values }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "pressjet.fullname" . }}
+  labels:
+    {{- include "pressjet.labels" . | nindent 4 }}
+data:
+  {{- range $name, $value := $v.config }}
+  {{ $name }}: {{ toString $value | quote }}
+  {{- end }}
+  {{- if $v.auth.disabled }}
+  PRESSJET_AUTH: disabled
+  {{- end }}
+  {{- if $v.signing.tsa.url }}
+  PRESSJET_TSA_URL: {{ $v.signing.tsa.url | quote }}
+  {{- end }}
+{{- if and $v.templates.enabled $v.templates.files }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "pressjet.fullname" . }}-templates
+  labels:
+    {{- include "pressjet.labels" . | nindent 4 }}
+data:
+  {{- range $name, $content := $v.templates.files }}
+  {{- if not (regexMatch "^[a-z0-9][a-z0-9-]{0,63}\\.template\\.json$" $name) }}
+  {{- fail (printf "templates.files.%s: name it <id>.template.json, the id in lowercase letters, digits and hyphens" $name) }}
+  {{- end }}
+  {{ $name }}: {{ $content | quote }}
+  {{- end }}
+{{- end }}
+{{- if and $v.htmlReference.enabled $v.htmlReference.config }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "pressjet.fullname" . }}-html
+  labels:
+    {{- include "pressjet.labels" . | nindent 4 }}
+data:
+  {{- range $name, $value := $v.htmlReference.config }}
+  {{ $name }}: {{ toString $value | quote }}
+  {{- end }}
+{{- end }}
+{{- if and $v.signing.trustAnchors.content (not $v.signing.trustAnchors.existingConfigMap) }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "pressjet.fullname" . }}-trust-anchors
+  labels:
+    {{- include "pressjet.labels" . | nindent 4 }}
+data:
+  trust-anchors.pem: {{ $v.signing.trustAnchors.content | quote }}
+{{- end }}

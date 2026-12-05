@@ -22,8 +22,13 @@ it("uses only the static renderer on a glibc older than 2.28 or one it cannot re
   expect(rendererPackages("linux", "x64", "unknown")).toEqual(["pressjet-linux-x64-musl"]);
 });
 
+it("uses the macOS renderer on macOS", () => {
+  expect(rendererPackages("darwin", "arm64", undefined)).toEqual(["pressjet-darwin-arm64"]);
+  expect(rendererPackages("darwin", "x64", undefined)).toEqual(["pressjet-darwin-x64"]);
+});
+
 it("has no packaged renderer elsewhere", () => {
-  expect(rendererPackages("darwin", "arm64", undefined)).toEqual([]);
+  expect(rendererPackages("darwin", "ia32", undefined)).toEqual([]);
   expect(rendererPackages("linux", "ia32", "2.43")).toEqual([]);
   expect(rendererPackages("win32", "x64", undefined)).toEqual([]);
 });

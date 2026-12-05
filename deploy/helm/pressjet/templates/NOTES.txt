@@ -1,0 +1,33 @@
+Pressjet {{ .Chart.AppVersion }} is deployed as {{ include "pressjet.fullname" . }} in {{ .Release.Namespace }}.
+
+Check it from your machine:
+
+  kubectl -n {{ .Release.Namespace }} port-forward svc/{{ include "pressjet.fullname" . }} 8080:{{ .Values.service.port }}
+  curl http://127.0.0.1:8080/health
+  curl -H "Authorization: Bearer $PRESSJET_API_KEY" http://127.0.0.1:8080/v1/info
+
+{{- if .Values.ingress.enabled }}
+{{- range .Values.ingress.hosts }}
+
+Ingress: http{{ if $.Values.ingress.tls }}s{{ end }}://{{ .host }}
+{{- end }}
+{{- if not (hasKey .Values.config "PRESSJET_PROXY_ADDRESSES") }}
+
+WARNING: the ingress controller's connections all count as one client against
+PRESSJET_MAX_CONNECTIONS_PER_ADDRESS (64). Set config.PRESSJET_PROXY_ADDRESSES to the pod and node
+ranges they arrive from.
+{{- end }}
+{{- end }}
+{{- if and .Values.jobs.enabled (eq .Values.jobs.mode "bundled") }}
+
+Durable jobs use the PostgreSQL container in the pod (a pilot: one replica, no failover).
+{{- if .Values.jobs.bundled.persistence.enabled }}
+Its volume is kept after `helm uninstall`; delete the claim to drop the jobs.
+{{- else }}
+WARNING: jobs.bundled.persistence is off, so every restart of the pod loses the jobs.
+{{- end }}
+{{- end }}
+{{- if .Values.auth.disabled }}
+
+WARNING: auth.disabled is true: every caller that reaches the Service may use every operation.
+{{- end }}

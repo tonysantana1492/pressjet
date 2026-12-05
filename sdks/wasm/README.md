@@ -79,6 +79,25 @@ An engine module built before this option refuses `inspect` instead of ignoring 
 - HTML lines are the line where the parser finished reading the start tag, so a tag split over
   several lines maps to its last line.
 
+## Combine existing PDFs
+
+With the WASM module from this package, `inspectMergeInput(pdfBytes)` reports a
+document's page count and whether it has an AcroForm. Pass the original
+`Uint8Array` inputs to `mergePdfs([first, second])` to combine them in order.
+The result is a `Uint8Array` containing a new PDF. Merge and preflight use the
+same engine as the native operation and require unsigned, unencrypted inputs.
+The browser budget is 16 MiB of source PDF bytes and 200 pages per packet.
+Bookmark and interactive form preservation follow the
+[merge operation's documented limits](../../docs/pdf-operations.md).
+
+For page-level changes, `assemblePages(pdfs, [{ document: 1, page: 2, turns: 1 }])`
+accepts one-based document and page positions. `turns` adds clockwise quarter
+turns to the page's existing rotation. Repeat an entry to duplicate a page.
+The resulting file preserves page content and inherited resources, media box,
+crop box and rotation. Bookmarks, printed page labels and document metadata are
+omitted. Use unannotated pages from documents without interactive forms,
+accessibility tags, layers, attachments or declared output intents.
+
 ## Framework entry points
 
 Install the corresponding framework in the consuming application. The adapters use its server renderer to convert components to static HTML, then pass that HTML to the in-process Pressjet compiler. For scoped or external CSS, pass the compiled print stylesheet using `{ stylesheets: [css] }`. JavaScript event handlers and browser lifecycle hooks do not run during printing.
@@ -130,3 +149,12 @@ for prereleases and renders a PDF after installing the published package.
 To retry for an existing GitHub release, run the Release workflow on `main` with the release tag and
 `publish_wasm` enabled. A rerun checks the registry checksum and OIDC connection if the version
 is already available.
+
+### Optional visual redaction reactor
+
+Build the crate with `--no-default-features --features visual-redaction` to create the
+redaction-only module. Pass it to `createRenderer` and call `visualRedaction(source)` for the
+unmasked reference. Then call `visualRedaction(source, rectangles)` for the masked copy.
+The input PDF is kept by the caller and each rectangle uses the displayed page number and
+fractions of the displayed crop. A masked copy is image-only. See
+[the visual redaction guide](https://pressjet.dev/docs/guides/redaction/) for the review flow.

@@ -10,7 +10,7 @@ const LIMITS: Limits = Limits {
 };
 
 fn stamp(pdf: &[u8], request: &StampRequest<'_>, limits: &Limits) -> Result<Vec<u8>, StampError> {
-    stamp_with(pdf, request, limits, MAX_STAMP_IMAGES, limits.maximum_pixels)
+    stamp_with(pdf, request, limits, MAX_STAMP_PDF_BYTES, MAX_STAMP_IMAGES, limits.maximum_pixels)
 }
 
 pub(crate) fn build(
@@ -716,6 +716,34 @@ fn text_reads_upright_on_a_rotated_page() {
         assert!(right - left > 2.0 * (bottom - top), "rotation {rotation}: text is not upright");
         assert!(left >= bounds.0 && right <= bounds.0 + bounds.2, "rotation {rotation}");
         assert!(top >= bounds.1 && bottom <= bounds.1 + bounds.3, "rotation {rotation}");
+    }
+}
+
+#[test]
+fn unicode_marks_fit_shallow_boxes_on_rotated_and_cropped_pages() {
+    let bounds = (10.0, 20.0, 150.0, 20.0);
+    let mark = StampMark {
+        content: StampContent::Unicode("Μαρία Орлова".into()),
+        ..text_mark(bounds.0, bounds.1, bounds.2, bounds.3, "")
+    };
+    for rotation in [0, 90, 180, 270] {
+        let original = fixture(rotation, 1.0);
+        let request =
+            StampRequest { marks: std::slice::from_ref(&mark), ..StampRequest::default() };
+        let output = stamp(&original, &request, &LIMITS).unwrap();
+        let scale = 4.0;
+        let image = shown(&output, scale);
+        let before = shown(&original, scale);
+        let (left, top, right, bottom) = dark_extent(&image, scale, bounds).expect("text drawn");
+        assert!(right - left > 2.0 * (bottom - top), "rotation {rotation}: text is not upright");
+        for (x, y, pixel) in image.enumerate_pixels() {
+            if pixel != before.get_pixel(x, y) {
+                let x = x as f32 / scale;
+                let y = y as f32 / scale;
+                assert!((bounds.0..bounds.0 + bounds.2).contains(&x), "rotation {rotation}: {x}");
+                assert!((bounds.1..bounds.1 + bounds.3).contains(&y), "rotation {rotation}: {y}");
+            }
+        }
     }
 }
 

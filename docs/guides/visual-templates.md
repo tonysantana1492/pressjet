@@ -8,7 +8,12 @@ and accessibility. Form controls take their keyboard order from the authored doc
 when using PDF/UA. On mobile, use **Edit** to choose a block, **Properties** to edit it and
 **Preview** to inspect the PDF.
 
-Open **JSON variables** to set preview data. For a text block, enter a **Text from JSON key**
+Open **Preview data** to edit values as a tree, table or JSON. Duplicate a record to test
+another case and give it a distinct name. **Save records** saves a separate file with the
+named records and current selection. **Open records** loads that group. **Download active JSON**
+exports the selected record as an ordinary JSON object for the SDK. The template file only
+contains the document definition. Use **Undo template edit** for an authored block or page change
+and **Undo data** for a change to the current record. For a text block, enter a **Text from JSON key**
 to substitute a scalar. Set **Repeat for each item at key** to expand the block for each object
 in an array. Set **Show when JSON key is true** to make it conditional. Inside a repeat, keys
 refer to the current row. Repeated form field names use the row index, so each row can be filled

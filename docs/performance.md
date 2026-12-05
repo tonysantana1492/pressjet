@@ -62,6 +62,9 @@ For CPU regressions, use the [instruction and peak anonymous memory gate](../ben
 with its pinned processor, corpus and thresholds. That gate uses instructions and anonymous
 memory to reduce wall-time noise and records wall and CPU times separately.
 
+The [document workspace baseline](../bench/document-workspace/README.md) covers an overflowing
+invoice, an agreement with annexes and a fillable intake form in the website runtime.
+
 The [architecture](architecture.md) describes windowed pagination, reuse of resolved fonts and
 decoded images, bounded per-key caching, worker isolation and deadlines. Main also warms workers
 and recycles processes above the configured RSS threshold. Result caching and in-flight request

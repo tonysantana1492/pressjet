@@ -8,6 +8,7 @@
   },
   "devDependencies": {
     "esbuild": "0.28.2",
-    "monaco-editor": "0.52.2"
+    "monaco-editor": "0.52.2",
+    "pdfjs-dist": "6.5.438"
   }
 }

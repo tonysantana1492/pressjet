@@ -1,0 +1,2125 @@
+openapi: 3.1.0
+info:
+  title: PressJet Cloud signing API
+  version: "1"
+  description: PostgreSQL-backed Cloud signing endpoints on the PressJet signing service.
+servers:
+  - url: http://127.0.0.1:8091/cloud/v1
+security:
+  - sender: []
+  - workspaceSession: []
+paths:
+  /registration:
+    post:
+      summary: Start public company registration through the configured identity provider
+      description: Requires the browser panel origin. Direct Google and Microsoft registration requires a work email. PressJet creates the workspace after account and email verification.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [companyName, displayName]
+              additionalProperties: false
+              properties:
+                companyName: {type: string, minLength: 1, maxLength: 120}
+                displayName: {type: string, minLength: 1, maxLength: 120}
+                method: {type: string, enum: [google, microsoft]}
+                email: {type: string, format: email, maxLength: 254}
+      responses:
+        "200":
+          description: Authorization URL and short-lived browser cookie for the authorization callback
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [authorizationUrl]
+                properties:
+                  authorizationUrl: {type: string, format: uri}
+        "400": {description: Invalid registration details}
+        "403": {description: Panel origin required}
+        "404": {description: Public registration is disabled}
+  /email-access:
+    post:
+      summary: Request a one-time email link for sign-in or registration
+      description: Requires the browser panel origin. Including signup details requests public registration.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email]
+              additionalProperties: false
+              properties:
+                email: {type: string, format: email, maxLength: 254}
+                signup:
+                  type: object
+                  required: [companyName, displayName]
+                  additionalProperties: false
+                  properties:
+                    companyName: {type: string, minLength: 1, maxLength: 120}
+                    displayName: {type: string, minLength: 1, maxLength: 120}
+      responses:
+        "202": {description: Request accepted and browser confirmation cookie issued}
+        "400": {description: Invalid email address or registration details}
+        "403": {description: Panel origin required}
+        "404": {description: This access mode is disabled}
+  /email-access/confirm:
+    post:
+      summary: Confirm a one-time email link from the same browser
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [token]
+              additionalProperties: false
+              properties:
+                token: {type: string}
+      responses:
+        "204": {description: Browser panel session opened}
+        "401": {description: "Link is invalid, expired, used or belongs to another browser"}
+        "403": {description: Panel origin required}
+        "404": {description: Email access is disabled}
+  /templates:
+    get:
+      summary: List allowed registered document templates and their digests
+      responses:
+        "200": {description: Array of template metadata}
+  /envelope-templates:
+    get:
+      summary: List workspace templates and their latest published versions
+      responses:
+        "200": {description: Template identifiers and latest versions}
+  /envelope-templates/{id}/versions:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    post:
+      summary: Publish a frozen envelope template version
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/TemplateDefinition"}
+      responses:
+        "201": {description: Published definition and version}
+  /envelope-templates/{id}/versions/{version}:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+      - $ref: "#/components/parameters/Version"
+    get:
+      summary: Read a published envelope template
+      responses:
+        "200": {description: Immutable definition and version}
+  /envelope-templates/{id}/versions/{version}/preview:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+      - $ref: "#/components/parameters/Version"
+    post:
+      summary: Preview a published template without generating or sending an envelope
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [variables]
+              additionalProperties: false
+              properties:
+                variables: {type: object}
+      responses:
+        "200":
+          description: Preview PDF
+          content:
+            application/pdf:
+              schema: {type: string, format: binary}
+        "404": {description: Template unavailable in this workspace}
+        "422": {description: Invalid template layout or values}
+  /documents:
+    post:
+      summary: Validate and store a revision of a PDF with its signing fields
+      description: Unsigned AcroForms with saved appearances are flattened before review. The result contains formFlattened when a form was flattened.
+      parameters:
+        - $ref: "#/components/parameters/Intent"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [pdf, fields]
+              additionalProperties: false
+              properties:
+                pdf: {type: string, contentEncoding: base64}
+                fields: {$ref: "#/components/schemas/Fields"}
+      responses:
+        "201": {description: Stored immutable revision}
+  /documents:render:
+    post:
+      summary: Generate and store a revision of a registered document template
+      parameters:
+        - $ref: "#/components/parameters/Intent"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/Render"}
+      responses:
+        "201": {description: Stored immutable revision}
+  /documents/{id}/fields:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    post:
+      summary: Create another revision of the same PDF with revised fields
+      parameters:
+        - $ref: "#/components/parameters/Intent"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [fields]
+              properties:
+                fields: {$ref: "#/components/schemas/Fields"}
+      responses:
+        "201": {description: Stored immutable revision}
+  /documents/{id}/pdf:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    get:
+      summary: Download an immutable source revision
+      responses:
+        "200": {description: Original PDF}
+  /documents/{id}/pages/{page}:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+      - {name: page, in: path, required: true, schema: {type: integer, minimum: 1}}
+    get:
+      summary: Rasterize one source page for the field editor
+      parameters:
+        - name: thumbnail
+          in: query
+          description: Limit the preview to about 160 pixels on its longest side.
+          schema: {type: boolean, default: false}
+      responses:
+        "200": {description: PNG image}
+  /drafts:
+    post:
+      summary: Store a workspace draft with optional documents and recipients
+      requestBody:
+        $ref: "#/components/requestBodies/Envelope"
+      responses:
+        "201": {description: "Draft, with identifier, contents and version"}
+  /drafts/{id}:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    get:
+      summary: Read a draft
+      responses:
+        "200": {description: "Draft, with identifier, contents and version"}
+    put:
+      summary: Save a draft with an expected version
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [version, contents]
+              properties:
+                version: {type: integer, minimum: 1}
+                contents: {$ref: "#/components/schemas/EnvelopeInput"}
+      responses:
+        "200": {description: Updated draft and version}
+        "409": {description: Version changed or draft already sent}
+  /drafts/{id}/send:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    post:
+      summary: Send the stored draft revision
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [version]
+              properties:
+                version: {type: integer, minimum: 1}
+      responses:
+        "201": {description: Envelope identifier and review SHA-256}
+        "409": {description: Version changed}
+  /envelopes:
+    get:
+      summary: List workspace envelopes
+      parameters:
+        - {name: status, in: query, schema: {type: string, enum: [open, finalizing, available, declined, revoked, expired]}}
+        - {name: before, in: query, schema: {type: string}}
+        - name: q
+          in: query
+          description: Exact envelope ID or case-insensitive prefix of a recipient email address, up to 254 UTF-8 bytes.
+          schema: {type: string, maxLength: 254}
+      responses:
+        "200":
+          description: Envelopes in descending creation order and next cursor
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [envelopes, before]
+                properties:
+                  before: {type: [string, "null"]}
+                  envelopes:
+                    type: array
+                    maxItems: 50
+                    items:
+                      type: object
+                      required: [envelopeId, reviewSha256, status, templateId, createdAt, documentCount, recipients]
+                      properties:
+                        envelopeId: {type: string}
+                        reviewSha256: {type: string}
+                        status: {type: string}
+                        templateId: {type: string}
+                        createdAt: {type: string, format: date-time}
+                        documentCount: {type: integer, minimum: 1}
+                        recipients: {type: array, items: {type: string, format: email}}
+        "400": {description: Invalid search query}
+    post:
+      summary: Send an ordered set of frozen document revisions
+      parameters:
+        - $ref: "#/components/parameters/Intent"
+      requestBody:
+        $ref: "#/components/requestBodies/Envelope"
+      responses:
+        "201": {description: Envelope identifier and review SHA-256}
+        "409": {description: Changed review or reused intent}
+  /envelopes:generate-and-send:
+    post:
+      summary: Queue a durable template generation and envelope send
+      parameters:
+        - $ref: "#/components/parameters/Intent"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Generation"
+      responses:
+        "202": {description: Operation identifier and status location}
+        "409": {description: Template changed or intent reused}
+  /operations/{id}:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    get:
+      summary: Read a durable operation's status
+      responses:
+        "200": {description: "queued, running, available with envelope, or failed with error"}
+  /batches:preview:
+    post:
+      summary: Validate batch rows without scheduling sends
+      requestBody:
+        $ref: "#/components/requestBodies/Batch"
+      responses:
+        "200": {description: Preview results by row}
+  /batches:
+    post:
+      summary: Schedule a JSON or CSV batch
+      parameters:
+        - $ref: "#/components/parameters/Intent"
+      requestBody:
+        $ref: "#/components/requestBodies/Batch"
+      responses:
+        "202": {description: Batch identifier}
+  /batches/{id}:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    get:
+      summary: Read batch results by row
+      responses:
+        "200": {description: Operation status and errors for each row}
+  /batches/{id}/rows/{row}/retry:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+      - {name: row, in: path, required: true, schema: {type: integer, minimum: 1, maximum: 200}}
+    post:
+      summary: Retry an operation for a failed batch row
+      responses:
+        "200": {description: Original operation identifier}
+  /workflows:
+    get:
+      summary: List workspace workflows and their latest versions
+      responses:
+        "200": {description: Latest workflow versions}
+  /workflows/{id}/versions:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    post:
+      summary: Publish an immutable workflow graph
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/Workflow"}
+      responses:
+        "201": {description: Published graph and version}
+  /workflows/{id}/versions/{version}:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+      - $ref: "#/components/parameters/Version"
+    get:
+      summary: Read a workflow version
+      responses:
+        "200": {description: Immutable workflow graph}
+  /workflows/{id}/versions/{version}/runs:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+      - $ref: "#/components/parameters/Version"
+    post:
+      summary: Run a workflow version with variables and recipient assignments
+      parameters:
+        - $ref: "#/components/parameters/Intent"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [variables, recipients]
+              properties:
+                variables: {type: object}
+                recipients: {$ref: "#/components/schemas/Assignments"}
+      responses:
+        "202": {description: Run identifier and status location}
+  /workflow-runs/{id}:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    get:
+      summary: Read the executed workflow path and generation status
+      responses:
+        "200": {description: "Status, trace and optional envelope operation"}
+  /envelopes/{id}:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    get:
+      summary: Read envelope status, document order and active invitations
+      responses:
+        "200": {description: Sender envelope status}
+  /envelopes/{id}/duplicate:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    post:
+      summary: Copy an envelope's documents and routing to a new unsent draft
+      responses:
+        "201": {description: "Draft, with identifier, contents and version"}
+  /envelopes/{id}/deadline:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    patch:
+      summary: Change the signing deadline of an open Cloud agreement
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [expiresAt, expectedVersion]
+              additionalProperties: false
+              properties:
+                expiresAt: {type: string, format: date-time, description: A future time within 90 days}
+                expectedVersion: {type: integer, minimum: 1, description: Current deadlineVersion from the agreement}
+      responses:
+        "200": {description: Updated expiresAt and deadlineVersion}
+        "400": {description: Invalid deadline}
+        "409": {description: Envelope is closed or another edit changed the deadline version}
+  /envelopes/{id}/revoke:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    post:
+      summary: Revoke an open envelope
+      responses:
+        "200": {description: Revoked status}
+  /envelopes/{id}/recipients/{role}/reassign:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+      - $ref: "#/components/parameters/Role"
+    post:
+      summary: Replace an undecided recipient's email and rotate their invitation token
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [expectedEmail, email]
+              properties:
+                expectedEmail: {type: string, format: email}
+                email: {type: string, format: email}
+                expectedName: {type: string, maxLength: 64}
+                accessCodeSha256: {$ref: "#/components/schemas/Digest"}
+      responses:
+        "200": {description: Assigned role and address}
+        "409": {description: "Envelope closed, email changed or decision recorded"}
+  /envelopes/{id}/recipients/{role}/remind:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+      - $ref: "#/components/parameters/Role"
+    post:
+      summary: Queue an email reminder for an active recipient
+      responses:
+        "200": {description: Queued invitation delivery}
+  /envelopes/{id}/evidence:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    get:
+      summary: Download the completed CMS manifest
+      responses:
+        "200": {description: Signed evidence}
+  /envelopes/{id}/certificate:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    get:
+      summary: Download the signed completion certificate
+      responses:
+        "200": {description: Completion certificate PDF}
+  /envelopes/{id}/documents/{position}/{artifact}:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+      - $ref: "#/components/parameters/Position"
+      - $ref: "#/components/parameters/Artifact"
+    get:
+      summary: Download the original or final PDF at a position
+      responses:
+        "200": {description: PDF bytes}
+  /envelopes/{id}/thumbnail:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    get:
+      summary: Fetch a small PNG preview of the first agreement document
+      responses:
+        "200":
+          description: First-page preview
+          content:
+            image/png:
+              schema: {type: string, format: binary}
+        "404": {description: Agreement unavailable in the workspace}
+  /envelopes/{id}/events:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+      - $ref: "#/components/parameters/After"
+    get:
+      summary: Read durable envelope events
+      description: Includes first authorized recipient reviews as viewed and missed signing deadlines as expired.
+      responses:
+        "200": {description: Events and next cursor}
+  /envelopes/{id}/events/stream:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+      - $ref: "#/components/parameters/After"
+      - {name: Last-Event-ID, in: header, schema: {type: string}}
+    get:
+      summary: Replay and follow events as server-sent events
+      responses:
+        "200": {description: Event stream}
+  /envelopes/{id}/webhook-deliveries:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+      - name: after
+        in: query
+        schema: {type: string, pattern: '^[1-9][0-9]*:[a-zA-Z0-9_-]{1,64}$'}
+        description: Cursor returned by the last page of deliveries.
+    get:
+      summary: List the workspace's webhook deliveries for an envelope
+      responses:
+        "200":
+          description: Delivery history and next cursor
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [deliveries, after]
+                properties:
+                  after: {type: [string, "null"]}
+                  deliveries:
+                    type: array
+                    maxItems: 100
+                    items:
+                      type: object
+                      required: [eventId, type, targetId, status, attempts, targetEnabled, deliveredAt]
+                      properties:
+                        eventId: {type: integer, minimum: 1}
+                        type: {type: string}
+                        targetId: {type: string}
+                        status: {type: string, enum: [pending, delivered, failed]}
+                        attempts: {type: integer, minimum: 0}
+                        targetEnabled: {type: boolean}
+                        deliveredAt: {type: [string, "null"], format: date-time}
+        "400": {description: Invalid cursor}
+        "404": {description: Envelope unavailable in the workspace}
+  /envelopes/{id}/webhook-deliveries/{event}/{target}/retry:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+      - {name: event, in: path, required: true, schema: {type: integer, minimum: 1}}
+      - {name: target, in: path, required: true, schema: {type: string, pattern: '^[a-zA-Z0-9_-]{1,64}$'}}
+    post:
+      summary: Queue another attempt cycle for a failed delivery
+      responses:
+        "200":
+          description: Delivery queued
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [eventId, targetId, status]
+                properties:
+                  eventId: {type: integer, minimum: 1}
+                  targetId: {type: string}
+                  status: {const: pending}
+        "404": {description: Delivery unavailable in the workspace}
+        "409": {description: The delivery has no matching active destination or is still pending or delivered}
+  /reports/envelopes:
+    get:
+      summary: Summarize and export workspace or organization envelope activity by send date
+      parameters:
+        - {name: from, in: query, schema: {type: string, format: date-time}}
+        - {name: to, in: query, schema: {type: string, format: date-time}}
+        - {name: template, in: query, schema: {type: string}}
+        - {name: format, in: query, schema: {type: string, enum: [json, csv]}}
+        - {name: scope, in: query, schema: {type: string, enum: [workspace, organization], default: workspace}}
+        - {name: workspace, in: query, schema: {type: string}}
+      responses:
+        "200":
+          description: Filtered agreement activity report
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [from, to, template, workspace, scope, metrics]
+                properties:
+                  from: {type: [string, "null"], format: date-time}
+                  to: {type: [string, "null"], format: date-time}
+                  template: {type: [string, "null"]}
+                  workspace: {type: [string, "null"]}
+                  scope: {type: string, enum: [workspace, organization]}
+                  metrics: {$ref: "#/components/schemas/AgreementMetrics"}
+            text/csv:
+              schema: {type: string}
+        "400": {description: Invalid report filters or date range}
+        "403": {description: Organization administrator required for organization reports}
+        "404": {description: Requested workspace unavailable}
+  /envelopes/{id}/embed-sessions:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    post:
+      summary: Start an embedded signing session for one active recipient
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [role, origin]
+              properties:
+                role: {type: string}
+                origin: {type: string, description: Exact origin in the workspace integration grant}
+      responses:
+        "201":
+          description: Recipient URL for the authorized iframe origin
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [id, url, expiresIn, origin]
+                properties:
+                  id: {type: string}
+                  url: {type: string, format: uri}
+                  expiresIn: {type: integer, minimum: 0, maximum: 600}
+                  origin: {type: string}
+        "403": {description: Workspace edit access or configured embed origin required}
+        "404": {description: Recipient unavailable or not active}
+  /embed-sessions/{id}:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    delete:
+      summary: Revoke an embedded signing session in the workspace
+      responses:
+        "204": {description: Session revoked}
+        "404": {description: Session unavailable in the workspace}
+  /forms:
+    get:
+      security:
+        - sender: []
+      summary: List public agreement forms in the workspace
+      responses:
+        "200": {description: Up to 100 recent forms with their status and submission limits}
+    post:
+      security:
+        - sender: []
+      summary: Publish a public agreement form tied to an envelope template version
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [title, templateId, templateVersion, fields, emailField, visitorRole, expiresInHours, maxSubmissions]
+              properties:
+                title: {type: string, minLength: 1, maxLength: 120}
+                templateId: {type: string, description: Published envelope template ID}
+                templateVersion: {type: integer, minimum: 1}
+                fields:
+                  type: array
+                  minItems: 1
+                  maxItems: 32
+                  items: {$ref: "#/components/schemas/PublicFormField"}
+                emailField: {type: string, description: Key of a required email field}
+                visitorRole: {type: string, description: Template signer role that uses email_otp}
+                defaults: {type: object, additionalProperties: true}
+                recipients: {$ref: "#/components/schemas/Assignments"}
+                expiresInHours: {type: integer, minimum: 1, maximum: 720}
+                maxSubmissions: {type: integer, minimum: 1, maximum: 1000}
+      responses:
+        "201":
+          description: Published form ID and hosted URL
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [id, url]
+                properties:
+                  id: {type: string}
+                  url: {type: string, format: uri}
+        "404": {description: Template version unavailable in the workspace}
+        "409": {description: Signing email delivery is disabled}
+  /forms/{id}:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    delete:
+      security:
+        - sender: []
+      summary: Close a public form to new submissions
+      responses:
+        "204": {description: Form closed}
+        "404": {description: Form unavailable in the workspace}
+  /public-forms/{id}:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    get:
+      security: []
+      summary: Read the title and fields for a public agreement form
+      responses:
+        "200":
+          description: Public form field definitions
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [title, fields]
+                properties:
+                  title: {type: string}
+                  fields: {type: array, items: {$ref: "#/components/schemas/PublicFormField"}}
+        "404": {description: Form unavailable}
+    post:
+      security: []
+      summary: Submit values from the hosted form to generate and send an agreement
+      description: Requires the browser panel origin. Reuse the same idempotency key and body to recover the original receipt.
+      parameters:
+        - $ref: "#/components/parameters/Intent"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [values]
+              additionalProperties: false
+              properties:
+                values:
+                  type: object
+                  additionalProperties: {type: [string, number, boolean]}
+      responses:
+        "202":
+          description: Private submission receipt and polling location
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [submissionId, location]
+                properties:
+                  submissionId: {type: string}
+                  location: {type: string}
+        "404": {description: Form unavailable}
+        "409": {description: "Form limit reached, delivery disabled or idempotency conflict"}
+  /public-forms/{id}/submissions/{submission}:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+      - {name: submission, in: path, required: true, schema: {type: string}}
+    get:
+      security: []
+      summary: Read progress using the private submission receipt
+      responses:
+        "200":
+          description: Submission progress
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status]
+                properties:
+                  status: {type: string, enum: [queued, running, available, failed]}
+        "404": {description: Receipt unavailable for this form}
+  /team/invitations:
+    get:
+      summary: List pending invitations for a publicly registered workspace
+      security:
+        - workspaceSession: []
+      parameters:
+        - {name: after, in: query, schema: {type: string}}
+      responses:
+        "200":
+          description: Pending invitations and next cursor
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [invitations, after]
+                properties:
+                  invitations: {type: array, maxItems: 100, items: {$ref: "#/components/schemas/TeamInvitation"}}
+                  after: {type: [string, "null"]}
+        "403": {description: Team administrator required}
+        "404": {description: Invitations unavailable in this workspace}
+    post:
+      summary: Queue an email invitation to a publicly registered workspace
+      security:
+        - workspaceSession: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [email, displayName, role]
+              properties:
+                email: {type: string, format: email, maxLength: 254}
+                displayName: {type: string, minLength: 1, maxLength: 120}
+                role: {$ref: "#/components/schemas/TeamRole"}
+      responses:
+        "201":
+          description: Invitation queued
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/TeamInvitation"}
+        "403": {description: Team administrator and panel origin required}
+        "404": {description: Invitations unavailable in this workspace}
+        "409": {description: The email already has a membership or pending invitation}
+  /team/invitations/{id}:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    delete:
+      summary: Revoke a pending team invitation
+      security:
+        - workspaceSession: []
+      responses:
+        "204": {description: Invitation revoked}
+        "403": {description: Team administrator and panel origin required}
+        "404": {description: Pending invitation unavailable in this workspace}
+  /team/invitations/verify:
+    post:
+      summary: Request browser-bound verification for the invited mailbox
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [token]
+              properties:
+                token: {type: string}
+      responses:
+        "202": {description: Verification email queued and browser confirmation cookie issued}
+        "401": {description: "Invitation is invalid, revoked, used or expired"}
+        "403": {description: Panel origin required}
+        "404": {description: Email access is disabled}
+        "429": {description: A verification message was recently requested}
+  /security/authenticator:
+    get:
+      summary: Read the signed-in member's authenticator state
+      security:
+        - workspaceSession: []
+      responses:
+        "200": {description: Enrollment and verification state}
+    post:
+      summary: Begin browser-bound authenticator setup
+      security:
+        - workspaceSession: []
+      responses:
+        "200": {description: Setup key and authenticator URI}
+        "409": {description: An authenticator is already enrolled}
+  /security/authenticator/verify:
+    post:
+      summary: Verify an authenticator code or one-time recovery code
+      security:
+        - workspaceSession: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [code]
+              additionalProperties: false
+              properties:
+                code: {type: string, maxLength: 32}
+      responses:
+        "200": {description: Verified session and recovery codes on first enrollment}
+        "403": {description: Invalid or previously used code}
+        "429": {description: Verification temporarily unavailable}
+  /security/policy:
+    post:
+      summary: Set member MFA and verified decision requirements
+      description: Requires recent MFA for a workspace administrator session.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [requireMfa]
+              additionalProperties: false
+              properties:
+                requireMfa: {type: boolean}
+                requireVerifiedDecisions: {type: boolean}
+      responses:
+        "200": {description: Effective workspace security policy}
+  /security/integration-keys:
+    get:
+      summary: List workspace integration key metadata
+      security:
+        - workspaceSession: []
+      responses:
+        "200": {description: "Key labels, scope, expiration and active state"}
+        "403": {description: Workspace administrator and recent MFA required}
+    post:
+      summary: Issue an expiring workspace integration bearer key
+      description: The token is returned once. Read access excludes active invitation links.
+      security:
+        - workspaceSession: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [label, scope, expiresInDays]
+              properties:
+                label: {type: string, minLength: 1, maxLength: 80}
+                scope: {type: string, enum: [read, send]}
+                expiresInDays: {type: integer, minimum: 1, maximum: 365}
+      responses:
+        "201": {description: "Key ID, metadata and token"}
+        "403": {description: Workspace administrator and recent MFA required}
+        "409": {description: Too many active keys}
+  /security/integration-keys/{id}:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    delete:
+      summary: Revoke a workspace integration key
+      security:
+        - workspaceSession: []
+      responses:
+        "204": {description: The key is no longer active in the workspace}
+        "403": {description: Workspace administrator and recent MFA required}
+  /security/agreement-policy:
+    get:
+      summary: Read the workspace consent and regulated-record policy
+      responses:
+        "200": {description: "Current version, consent and regulated-record requirement"}
+    put:
+      summary: Publish a versioned consent and regulated-record policy
+      description: Updates apply to future envelopes. Workspace administrator sessions require recent MFA.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [version, requireRegulatedRecords]
+              properties:
+                version: {type: integer, minimum: 0}
+                consent: {type: [string, "null"], maxLength: 6000}
+                requireRegulatedRecords: {type: boolean}
+      responses:
+        "200": {description: New version}
+        "409": {description: Stale version or email delivery required}
+  /security/release:
+    get:
+      summary: Check the installed and latest published versions
+      responses:
+        "200": {description: Installed version and the latest published tag when available}
+  /security/events:
+    get:
+      summary: List workspace security events
+      parameters:
+        - $ref: "#/components/parameters/After"
+      responses:
+        "200": {description: Paginated workspace security audit}
+  /privacy/subjects:export:
+    post:
+      summary: Export recipient records for an exact email in the current workspace
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email]
+              additionalProperties: false
+              properties:
+                email: {type: string, format: email}
+                after: {type: string}
+      responses:
+        "200": {description: Recipient records and next cursor}
+        "403": {description: Administrator with recent MFA required}
+  /privacy/envelopes/{id}/hold:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    put:
+      summary: Set or release a retention hold for one envelope
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [held]
+              additionalProperties: false
+              properties:
+                held: {type: boolean}
+      responses:
+        "200": {description: Updated hold status}
+        "404": {description: Envelope unavailable in this workspace}
+  /privacy/requests:
+    get:
+      summary: List workspace recipient erasure requests
+      parameters:
+        - {name: after, in: query, schema: {type: string}}
+      responses:
+        "200": {description: Erasure requests and next cursor}
+    post:
+      summary: Schedule eligible recipient erasure after seven days
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [participantId, expectedEmail]
+              additionalProperties: false
+              properties:
+                participantId: {type: string}
+                expectedEmail: {type: string, format: email}
+      responses:
+        "202": {description: Erasure request identifier and eligibility date}
+        "409": {description: Envelope held or recipient data still retained}
+  /privacy/requests/{id}:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    delete:
+      summary: Cancel a pending erasure request
+      responses:
+        "204": {description: Request canceled}
+        "404": {description: Pending request unavailable in this workspace}
+  /security/audit:
+    get:
+      summary: Read a workspace's linked audit log and current checkpoint
+      description: Workspace administrators and dedicated audit reader keys can access the feed. Each entry carries its canonical JSON bytes as a string, previous SHA-256 and resulting SHA-256.
+      parameters:
+        - $ref: "#/components/parameters/After"
+      responses:
+        "200": {description: Up to 100 entries and the checkpoint from the same database snapshot}
+        "409": {description: Requested cursor is ahead of the workspace log}
+  /security/eid:
+    get:
+      summary: Check whether hosted recipient identity verification is enabled for the workspace
+      responses:
+        "200": {description: Availability for the authenticated sender}
+  /security/regulated-signers:
+    get:
+      summary: List active and independently confirmed workspace signers
+      responses:
+        "200": {description: Signers eligible for regulated records}
+    put:
+      summary: Confirm a member's verified identity and email
+      description: A workspace administrator must independently verify identity and the member must already have an authenticator.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [memberId, email]
+              properties:
+                memberId: {type: string}
+                email: {type: string, format: email}
+      responses:
+        "200": {description: Confirmed signing identity}
+  /security/regulated-signers/{id}:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    delete:
+      summary: Withdraw a signing identity confirmation
+      responses:
+        "204": {description: Identity confirmation withdrawn}
+  /certificate-policies:
+    get:
+      summary: List certificate assurance policies enabled for the workspace
+      responses:
+        "200": {description: Approved provider choices and their available policy}
+  /workspace/settings:
+    get:
+      summary: Read workspace signing options
+      description: Requires a workspace administrator or service integration key.
+      responses:
+        "200": {description: Settings version and current workspace signing options}
+    put:
+      summary: Update branding, embed origins and public verification
+      description: Requires a workspace administrator or service integration key and the current settings version.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [version, brandName, accent, embedOrigins, publicVerification]
+              additionalProperties: false
+              properties:
+                version: {type: integer, minimum: 0}
+                brandName: {type: string, maxLength: 80}
+                accent: {type: string, enum: [orange, blue, green, violet]}
+                embedOrigins: {type: array, maxItems: 32, uniqueItems: true, items: {type: string}}
+                publicVerification: {type: boolean}
+                logoPng: {type: string, contentEncoding: base64, description: PNG logo up to 128 KiB}
+                removeLogo: {type: boolean}
+                artifactRetentionDays: {type: [integer, "null"], minimum: 7, maximum: 3650}
+      responses:
+        "200": {description: Updated settings version}
+        "409": {description: Settings version changed}
+  /verify:
+    post:
+      security: []
+      summary: Check if a SHA-256 fingerprint matches a published signed PDF
+      description: Requires a request from the signing panel origin. Applies to envelopes opened with public verification enabled while the workspace still permits it.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [sha256]
+              additionalProperties: false
+              properties:
+                sha256: {$ref: "#/components/schemas/Digest"}
+      responses:
+        "200":
+          description: Whether the supplied hash matched
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [verified]
+                properties:
+                  verified: {type: boolean}
+  /workspaces:
+    get:
+      summary: List workspaces accessible to the current email session
+      security:
+        - workspaceSession: []
+      responses:
+        "200":
+          description: Authorized workspaces and the current workspace ID
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [workspaces, current]
+                properties:
+                  current: {type: string}
+                  workspaces:
+                    type: array
+                    items:
+                      type: object
+                      required: [id, displayName]
+                      properties:
+                        id: {type: string}
+                        displayName: {type: string}
+        "404": {description: Workspace selection unavailable for this session}
+  /workspaces/switch:
+    post:
+      summary: Switch the current email session to another authorized workspace
+      security:
+        - workspaceSession: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [workspaceId]
+              properties:
+                workspaceId: {type: string}
+      responses:
+        "204": {description: Workspace changed without extending the session}
+        "403": {description: Panel origin required}
+        "404": {description: Workspace unavailable for this session}
+  /team/members:
+    get:
+      summary: List members in an administered workspace
+      parameters:
+        - {name: after, in: query, schema: {type: string}}
+        - {name: externalId, in: query, schema: {type: string, minLength: 1, maxLength: 255}}
+      responses:
+        "200":
+          description: Members and next cursor
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [members, after]
+                properties:
+                  members: {type: array, maxItems: 100, items: {$ref: "#/components/schemas/TeamMember"}}
+                  after: {type: [string, "null"]}
+        "403": {description: Team administrator required}
+    post:
+      summary: Add a team member to an operator-configured workspace
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [displayName, role]
+              anyOf:
+                - required: [externalId]
+                - required: [oidc]
+              properties:
+                externalId: {type: string, minLength: 1, maxLength: 255, pattern: '^[!-~]+$'}
+                displayName: {type: string, minLength: 1, maxLength: 120}
+                role: {$ref: "#/components/schemas/TeamRole"}
+                oidc: {$ref: "#/components/schemas/OidcAccount"}
+      responses:
+        "201":
+          description: Active member
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/TeamMember"}
+        "403": {description: Team administrator required}
+        "409": {description: This account already belongs to the workspace}
+  /team/members/{id}:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    put:
+      summary: Update a member's name, permissions and sign-in connection with a version check
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [version, displayName, role, active]
+              properties:
+                version: {type: integer, minimum: 1}
+                displayName: {type: string, minLength: 1, maxLength: 120}
+                role: {$ref: "#/components/schemas/TeamRole"}
+                active: {type: boolean}
+                oidc:
+                  description: Link an account, pass null to unlink or omit to preserve the current link.
+                  oneOf:
+                    - $ref: "#/components/schemas/OidcAccount"
+                    - type: "null"
+      responses:
+        "200":
+          description: Updated member
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/TeamMember"}
+        "403": {description: Team administrator required}
+        "404": {description: Member unavailable in this workspace}
+        "409": {description: "Member version changed, the OIDC account is already linked, or workspace owner access is protected"}
+  /team/members/{id}/panel-links:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    post:
+      security:
+        - sender: []
+      summary: Issue a single-use browser sign-in link for an active member
+      responses:
+        "201":
+          description: Sign-in URL and lifetime in seconds
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [url, expiresIn]
+                properties:
+                  url: {type: string, format: uri}
+                  expiresIn: {type: integer, const: 300}
+        "403": {description: Team administration grant required on the calling service credential}
+        "404": {description: Active member unavailable in this workspace}
+  /team/events:
+    parameters:
+      - $ref: "#/components/parameters/After"
+    get:
+      summary: Read member changes in an administered workspace
+      responses:
+        "200":
+          description: Access history and next cursor
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [events, after]
+                properties:
+                  after: {type: [integer, "null"]}
+                  events:
+                    type: array
+                    maxItems: 100
+                    items:
+                      type: object
+                      required: [cursor, memberId, actor, type, role, active, occurredAt, oidcChanged]
+                      properties:
+                        cursor: {type: integer, minimum: 1}
+                        memberId: {type: string}
+                        actor: {type: string}
+                        type: {type: string, enum: [created, updated]}
+                        role: {$ref: "#/components/schemas/TeamRole"}
+                        active: {type: boolean}
+                        occurredAt: {type: string, format: date-time}
+                        oidcChanged: {type: boolean}
+        "403": {description: Team administrator required}
+  /organization:
+    get:
+      summary: Inspect an administered organization's workspaces and subscription status
+      responses:
+        "200": {description: "Organization, workspace list, subscription status and optional monthly plan usage"}
+    put:
+      summary: Update the organization display name with a version check
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [displayName, version]
+              properties:
+                displayName: {type: string, maxLength: 120}
+                version: {type: integer, minimum: 1}
+      responses:
+        "200": {description: Updated organization name and version}
+  /organization/usage:
+    get:
+      summary: Read the immutable usage ledger for an administered organization
+      parameters:
+        - {name: after, in: query, schema: {type: string}}
+      responses:
+        "200":
+          description: Sent-document usage and next cursor
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [organizationId, entries, after]
+                properties:
+                  organizationId: {type: string}
+                  after: {type: [string, "null"]}
+                  entries:
+                    type: array
+                    maxItems: 100
+                    items:
+                      type: object
+                      required: [envelopeId, workspaceId, documentsSent, occurredAt]
+                      properties:
+                        envelopeId: {type: string}
+                        workspaceId: {type: string}
+                        documentsSent: {type: integer, minimum: 1, maximum: 16}
+                        occurredAt: {type: string, format: date-time}
+  /organization/usage/months/{month}:
+    parameters:
+      - name: month
+        in: path
+        required: true
+        schema: {type: string, pattern: '^[0-9]{4}-(0[1-9]|1[0-2])$'}
+    get:
+      summary: Review a UTC month's locally calculated usage subtotal
+      responses:
+        "200":
+          description: Rated usage and any saved draft for the organization and Stripe mode
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [month, closed, envelopes, documents, currency, unitAmount, amount, invoice]
+                properties:
+                  month: {type: string}
+                  closed: {type: boolean}
+                  envelopes: {type: integer, minimum: 0}
+                  documents: {type: integer, minimum: 0}
+                  currency: {type: [string, "null"]}
+                  unitAmount: {type: [integer, "null"]}
+                  amount: {type: integer, minimum: 0, description: Subtotal in currency minor units}
+                  invoice:
+                    oneOf:
+                      - $ref: "#/components/schemas/UsageInvoice"
+                      - type: "null"
+        "403": {description: Organization administrator required}
+    post:
+      summary: Export a closed month's subtotal to one Stripe draft for the organization and mode
+      responses:
+        "200":
+          description: Saved Stripe draft with its usage item
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/UsageInvoice"}
+        "403": {description: Organization administrator required}
+        "409": {description: "Month or customer ineligible, or an earlier Stripe attempt requires reconciliation"}
+        "502": {description: Stripe could not complete the draft}
+        "503": {description: Stripe usage invoicing is disabled}
+  /organization/checkout:
+    post:
+      summary: Initiate an organization subscription through Stripe Checkout
+      parameters:
+        - $ref: "#/components/parameters/Intent"
+      responses:
+        "200": {description: Hosted Checkout URL}
+        "503": {description: Checkout is disabled}
+  /billing/stripe/webhook:
+    post:
+      security: []
+      summary: Receive and reconcile signed Stripe subscription events
+      parameters:
+        - {name: Stripe-Signature, in: header, required: true, schema: {type: string}}
+      responses:
+        "204": {description: Event recorded or already processed}
+  /invitation:
+    get:
+      security:
+        - invitation: []
+      summary: Read the authorized envelope review and each document's fields
+      responses:
+        "200": {description: "Review identifier, review hash, participant kind and consent"}
+    post:
+      security:
+        - invitation: []
+      summary: Record one recipient decision
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [action, revisionId, pdfSha256, consent]
+              properties:
+                action: {type: string, enum: [accept, decline]}
+                revisionId: {type: string, description: Copy from the invitation review}
+                pdfSha256: {$ref: "#/components/schemas/Digest"}
+                name: {type: [string, "null"], maxLength: 64, description: Single-line Unicode supported by the signing service's fonts.}
+                initials: {type: [string, "null"], maxLength: 12, description: Single-line Unicode that fits the assigned fields.}
+                consent: {type: boolean}
+                consentVersion: {type: [string, "null"]}
+                signatureMeaning: {type: string, enum: [signature, authorship, responsibility, review, approval, witness, decline], description: Required when the review reports verifyDecision.}
+                priorAcceptanceId: {type: [string, "null"]}
+                signatureDrawing:
+                  type: array
+                  minItems: 1
+                  maxItems: 32
+                  description: Optional signature strokes for ordinary Cloud signing, up to 1024 points in total.
+                  items:
+                    type: array
+                    minItems: 2
+                    maxItems: 1024
+                    items:
+                      type: array
+                      minItems: 2
+                      maxItems: 2
+                      items: {type: integer, minimum: 0, maximum: 1000}
+                hostedSignatureId:
+                  type: string
+                  description: Ready hosted signature from the same browser and invitation.
+                certificateSignature:
+                  type: object
+                  additionalProperties: false
+                  required: [requestId, signature]
+                  properties:
+                    requestId: {type: string}
+                    signature: {type: string, contentEncoding: base64, maxLength: 4096}
+                reason: {type: string, maxLength: 512, description: Required when an approver declines}
+                fieldValues:
+                  type: array
+                  maxItems: 256
+                  description: Values entered by this signer, identified by PDF position and anchor. Text and choice labels can use Unicode supported by the signing service's fonts.
+                  items: {$ref: "#/components/schemas/FieldValue"}
+      responses:
+        "200": {description: Recorded decision receipt}
+        "403": {description: Read-only recipient or verification required}
+  /invitation/certificate/hosted:
+    post:
+      summary: Start browser-bound eID Easy certificate signing
+      security:
+        - invitation: []
+      responses:
+        "200": {description: "Session ID, status, hosted URL and browser cookie"}
+        "403": {description: Panel origin required}
+        "404": {description: Hosted signing unavailable for this invitation}
+        "502": {description: Provider temporarily unavailable}
+  /invitation/certificate/hosted/{id}:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    get:
+      summary: Check a hosted signature after the signer returns
+      description: Supply the same invitation bearer and browser cookie. Submit the ID after the state becomes ready.
+      security:
+        - invitation: []
+      responses:
+        "200": {description: Signature session ID and state}
+        "404": {description: Session unavailable for this invitation and browser}
+  /invitation/certificate/prepare:
+    post:
+      security:
+        - invitation: []
+      summary: Prepare the digest for the invited signer with a pinned RSA certificate
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [reviewSha256, name, certificate]
+              properties:
+                reviewSha256: {$ref: "#/components/schemas/Digest"}
+                name: {type: string, maxLength: 128}
+                certificate: {type: string, contentEncoding: base64, maxLength: 16384, description: Public DER certificate}
+                chain: {type: array, maxItems: 6, items: {type: string, contentEncoding: base64, maxLength: 16384}}
+      responses:
+        "200": {description: Request ID and base64 SHA-256 digest for RSA PKCS#1 v1.5}
+        "403": {description: Invitation verification required}
+        "404": {description: Invitation unavailable or signing stage not yet active}
+        "409": {description: "Certificate, review hash or prepared request does not match"}
+  /invitation/certificate/csc:
+    post:
+      security:
+        - invitation: []
+      summary: Obtain an authorized CSC signature over this recipient's prepared digest
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [provider, requestId, credentialId, accessToken, sad]
+              properties:
+                provider: {type: string, description: Configured provider ID}
+                requestId: {type: string, description: ID provided by certificate preparation}
+                credentialId: {type: string, maxLength: 4096}
+                accessToken: {type: string, maxLength: 4096, writeOnly: true}
+                sad: {type: string, maxLength: 4096, writeOnly: true}
+      responses:
+        "200":
+          description: Raw signature to submit as certificateSignature with the invitation decision
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [requestId, signature]
+                properties:
+                  requestId: {type: string}
+                  signature: {type: string, contentEncoding: base64, maxLength: 4096}
+        "403": {description: Invitation verification required}
+        "404": {description: Prepared request or provider unavailable for the invitation}
+        "409": {description: Authorization already used with no reusable result}
+        "502": {description: Provider rejected authorization or result unavailable}
+  /invitation/certificate/csc/authorize:
+    post:
+      security:
+        - invitation: []
+      summary: Start CSC credential authorization for the prepared recipient signature
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [provider, requestId]
+              additionalProperties: false
+              properties:
+                provider: {type: string}
+                requestId: {type: string}
+      responses:
+        "200":
+          description: Authorization identifier and optional provider URL
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [id, url]
+                properties:
+                  id: {type: string}
+                  url: {type: [string, "null"], format: uri}
+        "403": {description: Email verification required}
+        "404": {description: Provider or prepared signing request unavailable}
+        "409": {description: Authorization already consumed without a recoverable signature}
+  /invitation/certificate/csc/authorizations/{id}:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    get:
+      security:
+        - invitation: []
+      summary: Read the authorized recipient's CSC signing result
+      responses:
+        "200":
+          description: Provider authorization status and signature when ready
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [requestId, status, signature]
+                properties:
+                  requestId: {type: string}
+                  status: {type: string, enum: [waiting, processing, ready, denied, failed]}
+                  signature: {type: [string, "null"], contentEncoding: base64}
+        "404": {description: Authorization unavailable for this invitation}
+  /invitation/challenge:
+    post:
+      security:
+        - invitation: []
+      summary: Start email or decision-specific recipient verification
+      parameters:
+        - {name: decisionSha256, in: query, schema: {$ref: "#/components/schemas/Digest"}, description: Hash of the exact decision JSON. Requires X-PressJet-Access from initial recipient verification.}
+        - {name: X-PressJet-Access, in: header, schema: {type: string}}
+      responses:
+        "202": {description: Code delivery queued or recently requested}
+  /invitation/challenge/verify:
+    post:
+      security:
+        - invitation: []
+      summary: Verify an email code or out-of-band recipient code
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [code]
+              properties:
+                code: {type: string, pattern: "^(?:[0-9]{8}|[A-Za-z0-9_-]{32})$"}
+                decisionSha256: {$ref: "#/components/schemas/Digest"}
+      responses:
+        "200": {description: Access token to send in X-PressJet-Access with the invitation bearer}
+        "403": {description: "Incorrect, expired or already consumed code"}
+  /invitation/eid:
+    post:
+      summary: Start hosted eID Easy identity verification in the invitation browser
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                decisionSha256: {$ref: "#/components/schemas/Digest"}
+      responses:
+        "200": {description: "Attempt ID, hosted authorization URL and same-browser session cookie"}
+        "403": {description: The browser must be on the PressJet panel origin}
+        "404": {description: Invitation cannot be verified}
+  /invitation/eid/{id}:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    get:
+      summary: Read the eID Easy outcome from the original invitation browser
+      responses:
+        "200":
+          description: Status and access proof after successful verification
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status, accessToken]
+                properties:
+                  status: {type: string, enum: [waiting, processing, verified, denied]}
+                  accessToken: {type: [string, "null"]}
+        "404": {description: "Unknown, expired or browser-mismatched verification"}
+  /invitation/decision-authenticator:
+    post:
+      summary: Verify a fresh authenticator code for one regulated decision
+      description: Requires the matching invitation bearer and the confirmed member's workspace session from the panel origin.
+      security:
+        - invitation: []
+          workspaceSession: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [code, decisionSha256]
+              properties:
+                code: {type: string, pattern: "^[0-9]{6}$"}
+                decisionSha256: {$ref: "#/components/schemas/Digest"}
+      responses:
+        "200": {description: Decision-specific verification recorded}
+        "403": {description: The signing account or authenticator code was rejected}
+        "429": {description: Verification temporarily unavailable}
+  /invitation/delegate:
+    post:
+      security:
+        - invitation: []
+      summary: Delegate an assigned decision to a new email recipient
+      parameters:
+        - name: X-PressJet-Access
+          in: header
+          required: true
+          schema: {type: string}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email]
+              additionalProperties: false
+              properties:
+                email: {type: string, format: email, maxLength: 254}
+      responses:
+        "200": {description: Old invitation revoked and replacement invitation queued}
+        "400": {description: Invalid email or an email already in the envelope}
+        "403": {description: Sender permission or current email verification required}
+        "404": {description: No active undecided assignment for this invitation}
+  /invitation/evidence:
+    get:
+      security:
+        - invitation: []
+      summary: Download the completed CMS manifest
+      responses:
+        "200": {description: Signed evidence}
+  /invitation/certificate:
+    get:
+      security:
+        - invitation: []
+      summary: Download the signed completion certificate
+      responses:
+        "200": {description: Completion certificate PDF}
+  /invitation/documents/{position}/{artifact}:
+    parameters:
+      - $ref: "#/components/parameters/Position"
+      - $ref: "#/components/parameters/Artifact"
+    get:
+      security:
+        - invitation: []
+      summary: Read an authorized original or final PDF at a position
+      parameters:
+        - name: page
+          in: query
+          description: With the original artifact, request a one-based page as a PNG.
+          schema: {type: integer, minimum: 1}
+      responses:
+        "200":
+          description: PDF bytes, or a PNG for an original page preview
+          content:
+            application/pdf:
+              schema: {type: string, format: binary}
+            image/png:
+              schema: {type: string, format: binary}
+webhooks:
+  envelopeEvent:
+    post:
+      summary: Deliver an event to a configured workspace destination
+      security: []
+      parameters:
+        - name: PressJet-Webhook-Timestamp
+          in: header
+          required: true
+          description: UNIX seconds when this delivery attempt was signed.
+          schema: {type: string, pattern: '^[0-9]+$'}
+        - name: PressJet-Webhook-Signature
+          in: header
+          required: true
+          description: HMAC-SHA-256 of the timestamp, a period and the raw request body, encoded as unpadded base64url with a v1= prefix.
+          schema: {type: string, pattern: '^v1=[a-zA-Z0-9_-]{43}$'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [id, type, envelopeId, occurredAt, url]
+              properties:
+                id: {type: integer, minimum: 1}
+                type: {type: string}
+                envelopeId: {type: string}
+                occurredAt: {type: string, format: date-time}
+                url: {type: string, format: uri-reference}
+      responses:
+        "2XX": {description: Delivery acknowledged}
+components:
+  securitySchemes:
+    sender: {type: http, scheme: bearer}
+    workspaceSession: {type: apiKey, in: cookie, name: __Host-pressjet-panel}
+    invitation: {type: http, scheme: bearer}
+  parameters:
+    Id: {name: id, in: path, required: true, schema: {type: string}}
+    Position: {name: position, in: path, required: true, schema: {type: integer, minimum: 1}}
+    Artifact: {name: artifact, in: path, required: true, schema: {type: string, enum: [original, pdf]}}
+    After: {name: after, in: query, schema: {type: integer, minimum: 0}}
+    Intent: {name: Idempotency-Key, in: header, required: true, schema: {type: string, minLength: 1, maxLength: 128}}
+    Version: {name: version, in: path, required: true, schema: {type: integer, minimum: 1}}
+    Role: {name: role, in: path, required: true, schema: {type: string}}
+  requestBodies:
+    Batch:
+      required: true
+      content:
+        application/json:
+          schema:
+            oneOf:
+              - type: object
+                additionalProperties: false
+                required: [rows]
+                properties:
+                  rows: {type: array, minItems: 1, maxItems: 200, items: {$ref: "#/components/schemas/Generation"}}
+              - type: object
+                additionalProperties: false
+                required: [csv, envelopeTemplate]
+                properties:
+                  csv: {type: string}
+                  envelopeTemplate: {$ref: "#/components/schemas/TemplateVersion"}
+    Envelope:
+      required: true
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/EnvelopeInput"}
+  schemas:
+    UsageInvoice:
+      type: object
+      required: [state, operationId, documents, amount, currency, stripeInvoiceId]
+      properties:
+        state: {type: string, enum: [pending, draft, reconciliation_required]}
+        operationId: {type: string}
+        documents: {type: integer, minimum: 1}
+        amount: {type: integer, minimum: 1, description: Subtotal in currency minor units}
+        currency: {type: string}
+        stripeInvoiceId: {type: [string, "null"]}
+    TeamRole: {type: string, enum: [admin, sender, viewer]}
+    OidcAccount:
+      type: object
+      additionalProperties: false
+      required: [provider, subject]
+      properties:
+        provider: {type: string, minLength: 1, maxLength: 64, pattern: '^[a-z0-9-]+$'}
+        subject: {type: string, minLength: 1, maxLength: 255, pattern: '^[!-~]+$'}
+    AgreementMetrics:
+      type: object
+      required: [sent, completed, open, declined, revoked, expired, finalizing, meanCompletionSeconds, documentsSent, completionRate, documentsCompleted, pendingSignatures]
+      properties:
+        sent: {type: integer, minimum: 0}
+        completed: {type: integer, minimum: 0}
+        open: {type: integer, minimum: 0}
+        declined: {type: integer, minimum: 0}
+        revoked: {type: integer, minimum: 0}
+        expired: {type: integer, minimum: 0}
+        finalizing: {type: integer, minimum: 0}
+        meanCompletionSeconds: {type: [number, "null"]}
+        documentsSent: {type: integer, minimum: 0}
+        completionRate: {type: [number, "null"], minimum: 0, maximum: 1}
+        documentsCompleted: {type: integer, minimum: 0}
+        pendingSignatures: {type: integer, minimum: 0}
+    PublicFormField:
+      type: object
+      required: [key, label, kind, required]
+      additionalProperties: false
+      properties:
+        key: {type: string}
+        label: {type: string, minLength: 1, maxLength: 120}
+        kind: {type: string, enum: [text, email, number, checkbox]}
+        required: {type: boolean}
+    TeamInvitation:
+      type: object
+      required: [id, email, displayName, role, expiresAt, delivery]
+      properties:
+        id: {type: string}
+        email: {type: string, format: email}
+        displayName: {type: string}
+        role: {$ref: "#/components/schemas/TeamRole"}
+        expiresAt: {type: string, format: date-time}
+        delivery: {type: string, enum: [queued, accepted, failed]}
+    TeamMember:
+      type: object
+      required: [id, externalId, displayName, role, active, version, oidcLinked]
+      properties:
+        id: {type: string}
+        externalId: {type: string}
+        displayName: {type: string}
+        role: {$ref: "#/components/schemas/TeamRole"}
+        active: {type: boolean}
+        version: {type: integer, minimum: 1}
+        oidcLinked: {type: boolean}
+        workspaceOwner: {type: boolean, const: true}
+    TemplateVersion:
+      type: object
+      additionalProperties: false
+      required: [id, version]
+      properties:
+        id: {type: string}
+        version: {type: integer, minimum: 1}
+    TemplateDefinition:
+      type: object
+      additionalProperties: false
+      required: [roles]
+      oneOf:
+        - required: [templateId, templateSha256]
+          not: {anyOf: [{required: [document]}, {required: [primaryDocument]}]}
+        - required: [document]
+          not: {anyOf: [{required: [templateId]}, {required: [templateSha256]}, {required: [primaryDocument]}]}
+        - required: [primaryDocument]
+          not: {anyOf: [{required: [templateId]}, {required: [templateSha256]}, {required: [document]}]}
+      properties:
+        document:
+          type: object
+          required: [title, body]
+          additionalProperties: false
+          properties:
+            title: {type: string, maxLength: 120}
+            body: {type: string, description: "Plain text with variable placeholders such as {{company}}"}
+        primaryDocument: {$ref: "#/components/schemas/Document"}
+        templateId: {type: string}
+        templateSha256: {$ref: "#/components/schemas/Digest"}
+        additionalDocuments: {type: array, maxItems: 15, items: {$ref: "#/components/schemas/Document"}}
+        reminderAfterMinutes: {$ref: "#/components/schemas/ReminderDelay"}
+        reminderEveryMinutes: {$ref: "#/components/schemas/ReminderInterval"}
+        expiresInDays: {$ref: "#/components/schemas/SigningDeadlineDays"}
+        roles:
+          type: array
+          minItems: 1
+          maxItems: 128
+          items:
+            type: object
+            additionalProperties: false
+            required: [role, kind]
+            properties:
+              role: {type: string}
+              kind: {$ref: "#/components/schemas/RecipientKind"}
+              stage: {$ref: "#/components/schemas/RecipientStage"}
+              auth: {type: string, enum: [link, email_otp, external_code, eid_easy], default: link}
+              delegationAllowed: {$ref: "#/components/schemas/DelegationAllowed"}
+    Assignments:
+      type: array
+      maxItems: 128
+      items:
+        type: object
+        additionalProperties: false
+        required: [role, email]
+        properties:
+          role: {type: string}
+          email: {type: string, format: email}
+          expectedName: {type: string, maxLength: 64}
+          accessCodeSha256: {$ref: "#/components/schemas/Digest"}
+    Generation:
+      oneOf:
+        - type: object
+          additionalProperties: false
+          required: [templateId, templateSha256, data, recipients]
+          properties:
+            templateId: {type: string}
+            templateSha256: {$ref: "#/components/schemas/Digest"}
+            data: {type: object}
+            additionalDocuments: {type: array, maxItems: 15, items: {$ref: "#/components/schemas/Document"}}
+            recipients: {$ref: "#/components/schemas/Recipients"}
+            sendAt: {type: string, format: date-time}
+            reminderAfterMinutes: {$ref: "#/components/schemas/ReminderDelay"}
+            reminderEveryMinutes: {$ref: "#/components/schemas/ReminderInterval"}
+            expiresInDays: {$ref: "#/components/schemas/SigningDeadlineDays"}
+        - type: object
+          additionalProperties: false
+          required: [envelopeTemplate, variables, recipients]
+          properties:
+            envelopeTemplate: {$ref: "#/components/schemas/TemplateVersion"}
+            variables: {type: object}
+            recipients: {$ref: "#/components/schemas/Assignments"}
+            sendAt: {type: string, format: date-time}
+    Workflow:
+      type: object
+      additionalProperties: false
+      required: [entry, steps]
+      properties:
+        entry: {type: string}
+        steps:
+          type: object
+          minProperties: 1
+          maxProperties: 64
+          additionalProperties:
+            oneOf:
+              - type: object
+                additionalProperties: false
+                required: [type, variable, compare, value, "yes", "no"]
+                properties:
+                  type: {const: condition}
+                  variable: {type: string}
+                  compare: {enum: [equals, greaterThan, lessThan]}
+                  value: {type: [string, number, boolean, "null"]}
+                  "yes": {type: string}
+                  "no": {type: string}
+              - type: object
+                additionalProperties: false
+                required: [type, template]
+                properties:
+                  type: {const: send}
+                  template: {$ref: "#/components/schemas/TemplateVersion"}
+              - type: object
+                additionalProperties: false
+                required: [type]
+                properties:
+                  type: {const: finish}
+    Digest: {type: string, pattern: "^[0-9a-f]{64}$"}
+    Render:
+      type: object
+      additionalProperties: false
+      required: [templateId, templateSha256, data]
+      properties:
+        templateId: {type: string}
+        templateSha256: {$ref: "#/components/schemas/Digest"}
+        data: {type: object}
+    Document:
+      type: object
+      additionalProperties: false
+      required: [revisionId, pdfSha256]
+      properties:
+        revisionId: {type: string}
+        pdfSha256: {$ref: "#/components/schemas/Digest"}
+    Fields:
+      type: array
+      maxItems: 256
+      items: {$ref: "#/components/schemas/CloudField"}
+    CloudField:
+      type: object
+      additionalProperties: false
+      required: [anchorId, role, page, x, y, width, height]
+      properties:
+        anchorId: {type: string, pattern: "^[A-Za-z0-9_:-]{1,64}$"}
+        role: {type: string, pattern: "^[A-Za-z0-9_:-]{1,64}$"}
+        mark:
+          type: string
+          default: signature
+          enum: [signature, initials, signerName, signedDate, date, text, number, email, checkbox, dropdown, radio]
+        label: {type: string, maxLength: 80}
+        required: {type: boolean, default: true}
+        options:
+          type: array
+          description: Dropdown and radio labels. These must fit in the field's box.
+          minItems: 2
+          maxItems: 20
+          uniqueItems: true
+          items: {type: string, minLength: 1, maxLength: 64}
+        page: {type: integer, minimum: 1}
+        x: {type: number, minimum: 0}
+        y: {type: number, minimum: 0}
+        width: {type: number, minimum: 44}
+        height: {type: number, minimum: 20}
+    FieldValue:
+      type: object
+      additionalProperties: false
+      required: [document, anchorId, value]
+      properties:
+        document: {type: integer, minimum: 1, maximum: 16}
+        anchorId: {type: string, pattern: "^[A-Za-z0-9_:-]{1,64}$"}
+        value:
+          type: [string, boolean]
+          description: Booleans represent checkboxes. Send decimal values as strings and dates in YYYY-MM-DD.
+    RecipientKind:
+      type: string
+      enum: [signer, approver, witness, reader, cc]
+      description: Signers and witnesses need signature fields. Only signers, witnesses and approvers record a decision. Readers can review and download PDFs. CC recipients get the completed PDFs.
+    RecipientStage:
+      type: integer
+      minimum: 0
+      maximum: 128
+      description: Required for everyone except CC. Witnesses follow all signers. Readers use an existing decision stage. CC recipients omit this property or set it to 0 for delivery after publication.
+    DelegationAllowed:
+      type: boolean
+      default: false
+      description: Enables delegation for a signer, approver or witness using email_otp.
+    Recipients:
+      type: array
+      maxItems: 128
+      items:
+        type: object
+        additionalProperties: false
+        required: [role, email, kind]
+        properties:
+          role: {type: string, maxLength: 64}
+          email: {type: string, format: email, maxLength: 254}
+          kind: {$ref: "#/components/schemas/RecipientKind"}
+          stage: {$ref: "#/components/schemas/RecipientStage"}
+          auth: {type: string, enum: [link, email_otp, external_code, eid_easy], default: link}
+          delegationAllowed: {$ref: "#/components/schemas/DelegationAllowed"}
+          certificateSha256: {$ref: "#/components/schemas/Digest"}
+          expectedName: {type: string, maxLength: 64, description: Name assigned by the sender for a signing step. Required for eid_easy.}
+          accessCodeSha256: {$ref: "#/components/schemas/Digest"}
+          memberId: {type: string, description: Confirmed workspace signer for a regulated record}
+          signatureMeaning: {type: string, enum: [signature, authorship, responsibility, review, approval, witness]}
+    ReminderDelay:
+      type: integer
+      minimum: 1
+      maximum: 10080
+      description: Send the first reminder this many minutes after the stage opens. Requires email delivery.
+    ReminderInterval:
+      type: integer
+      minimum: 60
+      maximum: 10080
+      description: Repeat the reminder at this interval after delivery while the recipient remains undecided. Requires reminderAfterMinutes.
+    SigningDeadlineDays:
+      type: integer
+      minimum: 1
+      maximum: 90
+      default: 7
+      description: Number of days to sign after the agreement is sent.
+    EnvelopeInput:
+      type: object
+      additionalProperties: false
+      required: [documents, recipients]
+      properties:
+        documents:
+          type: array
+          maxItems: 16
+          items: {$ref: "#/components/schemas/Document"}
+        recipients: {$ref: "#/components/schemas/Recipients"}
+        reminderAfterMinutes: {$ref: "#/components/schemas/ReminderDelay"}
+        reminderEveryMinutes: {$ref: "#/components/schemas/ReminderInterval"}
+        expiresInDays: {$ref: "#/components/schemas/SigningDeadlineDays"}
+        regulatedRecords: {type: boolean, description: Require independently confirmed accounts and a separate authenticator check for each decision}
+        certificatePolicy: {type: string, enum: [advanced, qualified]}
+        certificateProvider: {type: string, description: Workspace-approved CSC provider or eid_easy for hosted signing}

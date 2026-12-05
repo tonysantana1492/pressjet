@@ -62,6 +62,30 @@ pub(super) fn text_form(document: &mut Document, width: f32, height: f32, text: 
     form(document, width, height, resources, content.into_bytes())
 }
 
+/// Paint a signature as vector strokes inside the assigned box.
+pub(super) fn ink_form(
+    document: &mut Document,
+    width: f32,
+    height: f32,
+    drawing: &crate::envelope::cloud_fields::SignatureDrawing,
+) -> ObjectId {
+    let mut content = String::from("q 0.10 0.20 0.32 RG 1.2 w 1 J 1 j\n");
+    let fitted_width = (width - 6.0).min((height - 6.0) * 3.0);
+    let fitted_height = fitted_width / 3.0;
+    let left = (width - fitted_width) / 2.0;
+    let bottom = (height - fitted_height) / 2.0;
+    for stroke in &drawing.0 {
+        for (index, [x, y]) in stroke.iter().copied().enumerate() {
+            push_number(&mut content, left + fitted_width * f32::from(x) / 1000.0);
+            push_number(&mut content, bottom + fitted_height * f32::from(1000 - y) / 1000.0);
+            content.push_str(if index == 0 { "m " } else { "l " });
+        }
+        content.push_str("S\n");
+    }
+    content.push_str("Q\n");
+    form(document, width, height, Dictionary::new(), content.into_bytes())
+}
+
 /// A page-sized form with `text` along the page's diagonal, see-through and centred.
 pub(super) fn watermark_form(
     document: &mut Document,

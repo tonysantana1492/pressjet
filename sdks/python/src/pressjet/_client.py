@@ -318,6 +318,10 @@ class Verification:
     """Whether the code was printed from the ``layout`` sent; ``None`` when none was sent."""
 
 
+TICKET_OPERATIONS = ("generate", "html", "preview", "check", "template-render", "job-pdf")
+"""The operations a render ticket may carry."""
+
+
 class _Operations:
     """Builds each operation's request and parses its answer; shared by both clients."""
 
@@ -531,6 +535,37 @@ class _Operations:
     @staticmethod
     def health() -> Call[dict[str, Any]]:
         return Call("GET", "/health", None, _object)
+
+    @staticmethod
+    def create_ticket(
+        operation: str,
+        template: str | None,
+        body: Any,
+        origin: str | None,
+        expires_in: int | None,
+        single_use: bool = False,
+        link: bool = False,
+        job: str | None = None,
+        filename: str | None = None,
+    ) -> Call[dict[str, Any]]:
+        if operation not in TICKET_OPERATIONS:
+            raise ValueError(f"a ticket carries one of {', '.join(TICKET_OPERATIONS)}")
+        if expires_in is not None and not 1 <= expires_in <= 3600:
+            raise ValueError("expires_in is 1 to 3600 seconds")
+        request: dict[str, Any] = {"version": 1, "operation": operation}
+        for name, value in (
+            ("template", template),
+            ("body", body),
+            ("origin", origin),
+            ("expiresIn", expires_in),
+            ("singleUse", single_use or None),
+            ("link", link or None),
+            ("job", job),
+            ("filename", filename),
+        ):
+            if value is not None:
+                request[name] = value
+        return Call("POST", "/v1/tickets", request, _object)
 
 
 class Client:
@@ -818,6 +853,39 @@ class Client:
             pdf, owner_password, user_password, permissions, encrypt_metadata
         )
         return self._run(call, timeout, headers)
+
+    def create_ticket(
+        self,
+        operation: str,
+        *,
+        template: str | None = None,
+        body: Any = None,
+        origin: str | None = None,
+        expires_in: int | None = None,
+        single_use: bool = False,
+        link: bool = False,
+        job: str | None = None,
+        filename: str | None = None,
+        timeout: float | None = None,
+        headers: Mapping[str, str] | None = None,
+    ) -> dict[str, Any]:
+        """A render ticket (``POST /v1/tickets``), asked for with this client's secret key.
+
+        ``operation`` is one of ``generate``, ``html``, ``preview``, ``check``,
+        ``template-render`` (which names its ``template``) and ``job-pdf`` (which names its
+        ``job``). With ``body`` the ticket accepts that exact request only, and the answer's
+        ``body`` is the text the browser must send. ``origin`` is the browser origin, needed for
+        CORS. ``single_use`` spends the ticket on its first successful answer. ``link`` makes the
+        ticket carry ``body`` and open as the answer's ``url``; ``filename`` names the file a link
+        or job PDF suggests. Hand the whole answer to the browser.
+        """
+        return self._run(
+            _Operations.create_ticket(
+                operation, template, body, origin, expires_in, single_use, link, job, filename
+            ),
+            timeout,
+            headers,
+        )
 
     def info(
         self,
@@ -1114,6 +1182,39 @@ class AsyncClient:
             pdf, owner_password, user_password, permissions, encrypt_metadata
         )
         return await self._run(call, timeout, headers)
+
+    async def create_ticket(
+        self,
+        operation: str,
+        *,
+        template: str | None = None,
+        body: Any = None,
+        origin: str | None = None,
+        expires_in: int | None = None,
+        single_use: bool = False,
+        link: bool = False,
+        job: str | None = None,
+        filename: str | None = None,
+        timeout: float | None = None,
+        headers: Mapping[str, str] | None = None,
+    ) -> dict[str, Any]:
+        """A render ticket (``POST /v1/tickets``), asked for with this client's secret key.
+
+        ``operation`` is one of ``generate``, ``html``, ``preview``, ``check``,
+        ``template-render`` (which names its ``template``) and ``job-pdf`` (which names its
+        ``job``). With ``body`` the ticket accepts that exact request only, and the answer's
+        ``body`` is the text the browser must send. ``origin`` is the browser origin, needed for
+        CORS. ``single_use`` spends the ticket on its first successful answer. ``link`` makes the
+        ticket carry ``body`` and open as the answer's ``url``; ``filename`` names the file a link
+        or job PDF suggests. Hand the whole answer to the browser.
+        """
+        return await self._run(
+            _Operations.create_ticket(
+                operation, template, body, origin, expires_in, single_use, link, job, filename
+            ),
+            timeout,
+            headers,
+        )
 
     async def info(
         self,

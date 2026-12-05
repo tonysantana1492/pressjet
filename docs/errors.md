@@ -28,7 +28,11 @@ The SDKs raise these as typed errors with the same fields, and retry the ones ma
 | --- | --- | --- | --- |
 | <a id="unauthorized"></a>`unauthorized` | 401 | No `Authorization: Bearer` key, or one the server does not know. | Check the key and that it is not disabled. |
 | <a id="forbidden"></a>`forbidden` | 403 | The key may not call this operation. | Add the operation to the key's `operations`. |
-| <a id="origin-not-allowed"></a>`origin_not_allowed` | 403 | A publishable key was used without an allowed `Origin`. | Add the origin to the key's `allowedOrigins`, or call from your server with a secret key. |
+| <a id="origin-not-allowed"></a>`origin_not_allowed` | 403 | A publishable key was used without an allowed `Origin`, or a render ticket from another origin than the one it names. | Add the origin to the key's `allowedOrigins`, or call from your server with a secret key. For a ticket, issue it with the page's `origin`. |
+| <a id="ticket-expired"></a>`ticket_expired` | 401 | The render ticket's `expiresAt` has passed. | Ask your backend for a new ticket. |
+| <a id="ticket-mismatch"></a>`ticket_mismatch` | 403 | The render ticket names another operation, template or body than the request: a pinned body must be sent byte for byte as issued. | Send the ticket's `body` unchanged to its `path`, or issue a ticket for this request. See [Render tickets](guides/render-tickets.md). |
+| <a id="ticket-used"></a>`ticket_used` | 409 | The single-use render ticket already got its answer. | Ask your backend for a new ticket. |
+| <a id="tickets-not-configured"></a>`tickets_not_configured` | 501 | The server has no render ticket keys, or a single-use ticket was asked for where nothing can remember spent tickets. | Set `PRESSJET_TICKET_KEYS` (`pressjet keys ticket` makes one). For single use, configure the durable jobs database, or `PRESSJET_TICKET_SINGLE_USE=memory` on a single replica. |
 | <a id="not-found"></a>`not_found` | 404 | No such endpoint. | See [spec/openapi.yaml](../spec/openapi.yaml). |
 | <a id="method-not-allowed"></a>`method_not_allowed` | 405 | Operations take `POST`. | |
 | <a id="unsupported-media-type"></a>`unsupported_media_type` | 415 | The body is not `application/json`. | Set `Content-Type: application/json`. |

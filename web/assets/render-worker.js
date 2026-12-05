@@ -3,23 +3,53 @@ import { expandTemplate } from "./runtime/template.js";
 
 import { invoiceBatchLayout } from "./invoice-batch.js";
 
-const modulePromise = WebAssembly.compileStreaming(
-  fetch(new URL("./runtime/pressjet.wasm", import.meta.url)),
-);
+const modules = new Map();
+function loadModule(filename) {
+  if (!modules.has(filename)) {
+    modules.set(filename, WebAssembly.compileStreaming(fetch(new URL("./runtime/" + filename, import.meta.url))));
+  }
+  return modules.get(filename);
+}
 
 let renderer;
 let inputLimit;
 self.onmessage = async ({ data: request }) => {
   try {
-    const module = await modulePromise;
+    if (request.visualRedaction) {
+      const redactRenderer = createRenderer(await loadModule("redaction.wasm"));
+      const { source, rectangles } = request.visualRedaction;
+      const pdf = await redactRenderer.visualRedaction(source, rectangles);
+      self.postMessage({ pdf }, [pdf.buffer]);
+      return;
+    }
+    const module = await loadModule("pressjet.wasm");
     const started = performance.now();
     const maxInputBytes = (request.layout || request.invoiceBatch ? 4 : 2) * 1024 * 1024;
     if (inputLimit !== maxInputBytes) {
       renderer = createRenderer(module, { maxInputBytes });
       inputLimit = maxInputBytes;
     }
-    const { pdf, diagnostics } = typeof request.html === "string"
-      ? await renderer.renderHtml(request.html)
+    if (request.mergeInput) {
+      self.postMessage({ input: await renderer.inspectMergeInput(request.mergeInput) });
+      return;
+    }
+    if (request.mergePdfs) {
+      const pdf = await renderer.mergePdfs(request.mergePdfs);
+      self.postMessage({ pdf }, [pdf.buffer]);
+      return;
+    }
+    if (request.assemblePages) {
+      const { pdfs, selection } = request.assemblePages;
+      const pdf = await renderer.assemblePages(pdfs, selection);
+      self.postMessage({ pdf }, [pdf.buffer]);
+      return;
+    }
+    // Earlier modules can still generate the PDF while the inspection runtime is updated.
+    const inspect = request.inspect === true
+      && WebAssembly.Module.exports(module).some(({ name }) => name === "pressjet_abi_version");
+    const options = inspect ? { inspect } : undefined;
+    const { pdf, diagnostics, inspection } = typeof request.html === "string"
+      ? await renderer.renderHtml(request.html, options)
       : await renderer.renderDocument(
           request.layout ?? (request.invoiceBatch
             ? invoiceBatchLayout(
@@ -29,9 +59,10 @@ self.onmessage = async ({ data: request }) => {
                 expandTemplate,
               )
             : expandTemplate(request.template, request.data)),
+          options,
         );
     const elapsed = performance.now() - started;
-    self.postMessage({ pdf, elapsed, diagnostics }, [pdf.buffer]);
+    self.postMessage({ pdf, elapsed, diagnostics, ...(inspection && { inspection }) }, [pdf.buffer]);
   } catch (error) {
     self.postMessage({ error: String(error.message || error) });
   }

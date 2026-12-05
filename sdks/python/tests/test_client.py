@@ -747,3 +747,85 @@ def test_async_verify(server: FakeServer) -> None:
 
     assert asyncio.run(run()) == pressjet.Verification(valid=True, signature="absent")
     assert server.received[0].json() == {"version": 1, "code": "PJV1:a:b:1/1", "layout": HELLO}
+
+
+def test_create_ticket_sends_the_request_and_returns_the_ticket(server: FakeServer) -> None:
+    answer = {
+        "ticket": "pj_tk_a.b",
+        "expiresAt": 1800000000,
+        "method": "POST",
+        "path": "/v1/templates/invoice/render",
+        "body": '{"version":1,"data":{}}',
+    }
+    server.reply(Reply(201, json.dumps(answer).encode(), {"Content-Type": "application/json"}))
+    with client_for(server) as client:
+        ticket = client.create_ticket(
+            "template-render",
+            template="invoice",
+            body={"version": 1, "data": {}},
+            origin="https://app.example.com",
+            expires_in=120,
+        )
+    assert ticket == answer
+    [request] = server.received
+    assert request.path == "/v1/tickets"
+    assert request.json() == {
+        "version": 1,
+        "operation": "template-render",
+        "template": "invoice",
+        "body": {"version": 1, "data": {}},
+        "origin": "https://app.example.com",
+        "expiresIn": 120,
+    }
+
+
+def test_create_ticket_sends_links_jobs_and_single_use(server: FakeServer) -> None:
+    answer = {
+        "ticket": "pj_tk_a.b",
+        "expiresAt": 1,
+        "method": "GET",
+        "path": "/v1/jobs/abc/pdf",
+        "url": "/v1/jobs/abc/pdf?ticket=pj_tk_a.b",
+        "singleUse": True,
+    }
+    server.reply(Reply(201, json.dumps(answer).encode(), {"Content-Type": "application/json"}))
+    with client_for(server) as client:
+        assert (
+            client.create_ticket("job-pdf", job="abc", single_use=True, filename="invoice.pdf")
+            == answer
+        )
+    assert server.received[0].json() == {
+        "version": 1,
+        "operation": "job-pdf",
+        "singleUse": True,
+        "job": "abc",
+        "filename": "invoice.pdf",
+    }
+
+
+def test_create_ticket_refuses_what_no_ticket_carries(server: FakeServer) -> None:
+    with client_for(server) as client:
+        with pytest.raises(ValueError):
+            client.create_ticket("sign")
+        with pytest.raises(ValueError):
+            client.create_ticket("generate", expires_in=3601)
+    assert server.received == []
+
+
+def test_ticket_refusals_are_typed(server: FakeServer) -> None:
+    server.reply(problem(501, "tickets_not_configured", "No ticket keys"))
+    with client_for(server) as client, pytest.raises(APIError) as raised:
+        client.create_ticket("generate")
+    assert raised.value.code == ErrorCode.TICKETS_NOT_CONFIGURED
+
+
+def test_async_create_ticket(server: FakeServer) -> None:
+    answer = {"ticket": "pj_tk_a.b", "expiresAt": 1, "method": "POST", "path": "/v1/generate"}
+    server.reply(Reply(201, json.dumps(answer).encode(), {"Content-Type": "application/json"}))
+
+    async def run() -> dict[str, object]:
+        async with AsyncClient(api_key="pj_sk_unit", base_url=server.url) as client:
+            return await client.create_ticket("generate")
+
+    assert asyncio.run(run()) == answer
+    assert server.received[0].json() == {"version": 1, "operation": "generate"}

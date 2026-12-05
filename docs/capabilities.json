@@ -176,6 +176,7 @@
         "HTTP SDKs",
         "CLI",
         "Rust",
+        "WASM",
         "MCP"
       ],
       "published": {
@@ -184,13 +185,15 @@
       },
       "source": [
         "crates/pressjet-engine/src/merge.rs",
-        "crates/pressjet-engine/src/merge/tags.rs"
+        "crates/pressjet-engine/src/merge/tags.rs",
+        "crates/pressjet-wasm/src/packet.rs"
       ],
       "checks": [
         "crates/pressjet-engine/src/merge.rs",
-        "crates/pressjet-server/tests/service.rs"
+        "crates/pressjet-server/tests/service.rs",
+        "tools/site/check-render.mjs"
       ],
-      "notes": "Assemble unsigned PDFs. Tagged merge and signed-input refusals are development behavior; check the deployed version.",
+      "notes": "Assemble unsigned PDFs. Tagged merge and signed-input refusals are development behavior; check the deployed version. The current WASM module supports local packet preflight and merge.",
       "openapi": [
         "/v1/merge"
       ]
@@ -529,6 +532,29 @@
         "/v1/jobs/{id}",
         "/v1/jobs/{id}/pdf",
         "/v1/jobs/usage"
+      ]
+    },
+    {
+      "id": "render-tickets",
+      "name": "Render tickets for browsers",
+      "surfaces": [
+        "HTTP",
+        "HTTP SDKs",
+        "CLI"
+      ],
+      "published": {},
+      "source": [
+        "crates/pressjet-server/src/tickets.rs",
+        "crates/pressjet-server/src/server/ticket_http.rs"
+      ],
+      "checks": [
+        "crates/pressjet-server/tests/service.rs",
+        "crates/pressjet-server/src/tickets.rs"
+      ],
+      "notes": "Stateless HMAC tickets issued with a secret key; one operation, optionally one template, body and origin; single-use, links and durable job PDFs.",
+      "openapi": [
+        "/v1/tickets",
+        "/v1/tickets/{ticket}"
       ]
     },
     {

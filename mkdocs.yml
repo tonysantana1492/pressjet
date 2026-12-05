@@ -50,6 +50,8 @@ nav:
   - Signing:
       - Electronic signing workflows: signing-workflows.md
       - Native signing: signing.md
+      - PressJet Cloud: cloud.md
+      - Cloud deployment validation: cloud-validation.md
       - Signing with your own database: signing-library.md
       - Sender and signer pages: signing-pages.md
       - Signing API: signing-api.md
@@ -64,6 +66,7 @@ nav:
       - Permanently redact a PDF: guides/redaction.md
       - Native Rust SDK: guides/rust.md
       - Browser and edge: guides/browser.md
+      - Render from the browser with tickets: guides/render-tickets.md
       - AI agents and MCP: agents/README.md
   - Deploy and operate:
       - Architecture: architecture.md

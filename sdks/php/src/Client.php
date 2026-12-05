@@ -90,6 +90,10 @@ class Client
     public const DEFAULT_MAX_RESPONSE_BYTES = 128 * 1024 * 1024;
 
     private const PROTOCOL_VERSION = 1;
+
+    /** The operations a render ticket may carry. */
+
+    public const TICKET_OPERATIONS = ['generate', 'html', 'preview', 'check', 'template-render', 'job-pdf'];
     private const RETRYABLE_STATUSES = [429, 502, 503, 504];
     private const BACKOFF_BASE = 0.5;
     private const BACKOFF_CAP = 8.0;
@@ -586,6 +590,46 @@ class Client
         return new Signing(
             fn(string $path, string $body, ?RequestOptions $options): string => $this->send('POST', $path, $body, $options)->body,
         );
+    }
+
+    /**
+     * A render ticket (`POST /v1/tickets`), asked for with this client's secret key. `$operation`
+     * is `generate`, `html`, `preview`, `check` or `template-render`. `$settings` may hold
+     * `template` (for `template-render`), `body` (the exact request the browser will send: the
+     * ticket then accepts it only, and the answer's `body` is the text to send), `origin` (the
+     * browser origin, needed for CORS), `expiresIn` (1 to 3600 seconds), `singleUse` (spent by its
+     * first successful answer), `link` (the ticket carries `body` and opens as the answer's `url`),
+     * `job` (for `job-pdf`, the durable job whose PDF it opens) and `filename`. Hand the whole
+     * answer (`ticket`, `expiresAt`, `method`, `path`, `body`, `url`) to the browser.
+     *
+     * @param array{template?: string, body?: mixed, origin?: string, expiresIn?: int, singleUse?: bool, link?: bool, job?: string, filename?: string} $settings
+     *
+     * @return array<string, mixed>
+     *
+     * @throws PressjetException
+     */
+    public function createTicket(string $operation, array $settings = [], ?RequestOptions $options = null): array
+    {
+        if (!in_array($operation, self::TICKET_OPERATIONS, true)) {
+            throw new \InvalidArgumentException(
+                'A ticket carries one of ' . implode(', ', self::TICKET_OPERATIONS),
+            );
+        }
+
+        $unknown = array_diff(
+            array_keys($settings),
+            ['template', 'body', 'origin', 'expiresIn', 'singleUse', 'link', 'job', 'filename'],
+        );
+        if ($unknown !== []) {
+            throw new \InvalidArgumentException('Unknown ticket setting: ' . implode(', ', $unknown));
+        }
+
+        $lifetime = $settings['expiresIn'] ?? null;
+        if ($lifetime !== null && (!is_int($lifetime) || $lifetime < 1 || $lifetime > 3600)) {
+            throw new \InvalidArgumentException('expiresIn is 1 to 3600 seconds');
+        }
+
+        return $this->json($this->post('/v1/tickets', ['operation' => $operation] + $settings, $options));
     }
 
     /**

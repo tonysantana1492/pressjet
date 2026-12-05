@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <meta name="theme-color" content="#f7f5ee">
+    <title>Redact PDF · PressJet</title>
+    <meta name="description" content="Mark areas to redact, review the masked pages, and save a flattened copy locally with PressJet.">
+    <meta property="og:type" content="website">
+    <meta property="og:title" content="Redact PDF · PressJet">
+    <meta property="og:description" content="Mark areas to redact, review the masked pages, and save a flattened copy locally with PressJet.">
+    <meta property="og:url" content="https://pressjet.dev/redact-pdf/">
+    <meta property="og:image" content="https://pressjet.dev/assets/pressjet-social-invoice-batch.jpg">
+    <meta property="og:site_name" content="PressJet">
+    <meta name="twitter:card" content="summary_large_image">
+    <meta name="twitter:image" content="https://pressjet.dev/assets/pressjet-social-invoice-batch.jpg">
+    <link rel="canonical" href="https://pressjet.dev/redact-pdf/">
+    <link rel="icon" href="../pressjet-icon.svg">
+    <link rel="stylesheet" href="../assets/site.css">
+    <link rel="stylesheet" href="../assets/press.css">
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Caveat:wght@500;600;700&amp;family=Permanent+Marker&amp;display=swap">
+    <link rel="stylesheet" href="../packet-builder/packet.css">
+    <link rel="stylesheet" href="redact.css">
+  </head>
+  <body class="press">
+    <!-- site-header -->
+    <a class="skip" href="#main">Skip to content</a>
+    <header class="site-header">
+      <div class="bar">
+        <a class="brand" href="../"><img src="../pressjet-icon.svg" alt="" width="34" height="34" />PressJet</a>
+        <nav class="site-nav" aria-label="Main"><a href="../benchmarks/">Benchmarks</a><a href="../use-cases/">Use cases</a><a href="../features/">Features</a><a href="../signing/">Signing</a><a href="../playground/">Playground</a><a href="../docs/">Docs</a><a href="../blog/">Blog</a></nav>
+        <div class="header-actions">
+          <a class="gh" href="https://github.com/tonysantana1492/pressjet">GitHub<span class="ext" aria-hidden="true"></span></a>
+          <a class="btn ink sm" href="../get-started/">Get started</a>
+          <button class="menu-toggle" type="button" aria-expanded="false" aria-controls="mobile-menu" aria-label="Open menu"><svg class="open" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg><svg class="close" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+        </div>
+      </div>
+      <nav class="mobile-menu" id="mobile-menu" aria-label="Main menu" hidden><a class="item" href="../benchmarks/">Benchmarks</a><a class="item" href="../use-cases/">Use cases</a><a class="item" href="../features/">Features</a><a class="item" href="../signing/">Signing</a><a class="item" href="../playground/">Playground</a><a class="item" href="../docs/">Docs</a><a class="item" href="../blog/">Blog</a><div class="row"><a class="btn sm" href="https://github.com/tonysantana1492/pressjet">GitHub<span class="ext" aria-hidden="true"></span></a><a class="btn sm" href="../beta.html">Install beta</a></div></nav>
+    </header>
+    <!-- /site-header -->
+    <main id="main" class="wrap packet">
+      <nav class="masthead tool-mast" aria-label="Breadcrumb">
+        <span class="crumbs"><a href="../">PressJet</a><i aria-hidden="true">/</i><a href="../playground/">Playground</a><i aria-hidden="true">/</i><b aria-current="page">Redact PDF</b></span>
+        <span class="news"><span>mark</span><span class="star" aria-hidden="true">✦</span><span>review</span><span class="star" aria-hidden="true">✦</span><span>runs on this device</span></span>
+        <a class="log" href="../packet-builder/">Packet builder →</a>
+      </nav>
+
+      <div class="packet-heading">
+        <div>
+          <h1 class="pj-h1">Redact <em>PDF</em><span class="pj-dot">.</span></h1>
+          <p>Mark sensitive areas and review the masked pages. Your PDF stays on this device.</p>
+        </div>
+        <div class="packet-actions">
+          <label class="btn accent">Choose PDF <input id="redact-file" type="file" accept=".pdf,application/pdf" class="sr-only"></label>
+          <button class="btn" id="redact-cancel" type="button" hidden>Cancel</button>
+        </div>
+      </div>
+      <p class="packet-notice">Redaction creates an image-only copy. Selectable text, links, interactive fields, tags, and attachments are removed from every page. Use an unsigned PDF without password protection.</p>
+      <p id="redact-status" class="packet-status" role="status"></p>
+      <div class="packet-workspace redact-workspace" id="redact-workspace" hidden>
+        <section class="packet-panel" aria-labelledby="redact-page-label">
+          <div class="packet-bar">
+            <h2 id="redact-page-label">Source page</h2>
+            <span id="redact-file-name"></span>
+          </div>
+          <div class="packet-actions redact-pages">
+            <button class="btn xs" id="redact-prev" type="button">Previous</button>
+            <label>Page <input id="redact-page-number" type="number" min="1" required></label>
+            <button class="btn xs" id="redact-next" type="button">Next</button>
+            <button class="btn xs" id="redact-draw" type="button" aria-pressed="false">Draw a region</button>
+          </div>
+          <div class="redact-surface" id="redact-surface" hidden>
+            <div class="packet-page" id="redact-pdf-page"></div>
+            <div class="redact-masks" id="redact-masks" aria-hidden="true"></div>
+          </div>
+        </section>
+        <section class="packet-panel" aria-labelledby="redact-region-label">
+          <div class="packet-bar"><h2 id="redact-region-label">Regions</h2></div>
+          <div id="redact-edit">
+            <details>
+              <summary>Add by coordinates</summary>
+              <form id="redact-form" class="redact-coordinates">
+                <label>Left % <input name="left" type="number" min="0" max="99" step="any" value="10" required></label>
+                <label>Top % <input name="top" type="number" min="0" max="99" step="any" value="10" required></label>
+                <label>Width % <input name="width" type="number" min=".1" max="100" step="any" value="20" required></label>
+                <label>Height % <input name="height" type="number" min=".1" max="100" step="any" value="10" required></label>
+                <button class="btn xs" type="submit">Add region</button>
+              </form>
+            </details>
+            <ol id="redact-regions" class="packet-list"></ol>
+            <div class="packet-actions">
+              <button class="btn ink" id="redact-prepare" type="button" disabled>Preview redacted copy</button>
+            </div>
+          </div>
+          <div id="redact-review" hidden>
+            <p id="redact-review-status" role="status"></p>
+            <div class="packet-actions">
+              <button class="btn xs" id="redact-reviewed" type="button">Mark page reviewed</button>
+              <button class="btn xs" id="redact-back" type="button">Edit regions</button>
+            </div>
+            <label class="redact-accept"><input type="checkbox" id="redact-accept" disabled> I checked the copy for visible sensitive content.</label>
+            <a class="btn accent" id="redact-download" download="redacted.pdf" hidden>Download redacted PDF</a>
+          </div>
+        </section>
+      </div>
+    </main>
+    <!-- site-footer -->
+    <footer class="site-footer">
+      <div class="wrap">
+        <div class="footer-cols">
+          <div class="footer-about">
+            <a class="brand" href="../"><img src="../pressjet-icon.svg" alt="" width="30" height="30" />PressJet</a>
+            <span>A self-hosted engine that turns JSON and HTML into signed, accessible PDFs.</span>
+          </div>
+          <nav aria-label="Product"><b>Product</b><a href="../features/">Features</a><a href="../signing/">Signing</a><a href="../benchmarks/">Benchmarks</a><a href="../playground/">Playground</a><a href="../template-builder/">Template builder</a></nav>
+          <nav aria-label="Developers"><b>Developers</b><a href="../get-started/">Get started</a><a href="../beta.html">Install beta</a><a href="../docs/">Docs</a><a href="../html-to-pdf/">HTML to PDF</a><a href="https://github.com/tonysantana1492/pressjet">GitHub</a></nav>
+          <nav aria-label="Learn"><b>Learn</b><a href="../use-cases/">Use cases</a><a href="../digital-signatures/">Digital signatures</a><a href="../blog/">Blog</a><a href="https://github.com/sponsors/tonysantana1492">Sponsor</a></nav>
+        </div>
+        <div class="footer-base"><span>© 2026 Tony Santana. PressJet is a project by <a href="https://tonysantana.dev" rel="author">Tony Santana</a>.</span><a href="../assets/NOTICES.txt">Logo and font notices</a></div>
+      </div>
+    </footer>
+    <!-- /site-footer -->
+    <script type="module" src="../assets/common.js"></script>
+    <script type="module" src="redact.js"></script>
+  </body>
+</html>

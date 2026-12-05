@@ -1,0 +1,5 @@
+# The default deployment with a chart-created key file.
+auth:
+  keysFile:
+    content: |
+      {"keys": [{"id": "ci-backend", "hash": "sha256:0000000000000000000000000000000000000000000000000000000000000000"}]}

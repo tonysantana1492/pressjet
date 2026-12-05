@@ -10,9 +10,9 @@
 <script src="/signing.js" defer></script>
 </head>
 <body>
-<main id="recipient" class="signer-app">
+<main id="recipient" class="signer-app" data-embed-origin="{{embed_origin}}" data-eid-widget="{{eid_widget}}">
 <header class="signer-top">
-<div class="brand"><img src="/pressjet-icon.svg" alt="" width="36" height="36"><span>PressJet Sign</span></div>
+<div class="brand"><img id="sign-brand-logo" src="/pressjet-icon.svg" alt="" width="36" height="36"><span id="sign-brand">PressJet Sign</span></div>
 <span class="meta"><svg class="pj-icon" viewBox="0 0 48 48" aria-hidden="true"><path class="bs" d="M15 22v-6a9 9 0 0 1 18 0v6" stroke-width="6"/><rect class="f" x="8" y="20" width="32" height="24" rx="9"/><circle class="w" cx="24" cy="30" r="3.5"/><rect class="w" x="22.5" y="31" width="3" height="7" rx="1.5"/></svg>Private link</span>
 </header>
 
@@ -41,6 +41,27 @@
 </div>
 </section>
 
+<section id="verify" class="view" hidden aria-labelledby="verify-title">
+<div class="grow panel">
+<h1 id="verify-title">Verify your email</h1>
+<p id="verify-instructions">The sender requires a verification code before you can open the agreement.</p>
+<div class="actions"><button type="button" id="send-code">Email my code</button></div>
+<div id="regulated-login" class="actions" hidden>
+<a class="button secondary" href="/?next=workspace" target="_blank" rel="noopener">Sign into your workspace</a>
+<button type="button" id="regulated-resume">Continue after signing in</button>
+</div>
+<div id="eid-login" class="actions" hidden>
+<button type="button" id="eid-start">Verify with eID Easy</button>
+<a id="eid-link" target="_blank" rel="noopener noreferrer" hidden>Open eID Easy in a new tab</a>
+<p id="eid-feedback" role="status"></p>
+</div>
+<form id="verify-form" class="card panel">
+<label>Verification code <input id="verification-code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{8}" maxlength="8" required></label>
+<button type="submit">Verify</button>
+</form>
+</div>
+</section>
+
 <section id="review" class="view" hidden aria-labelledby="review-title">
 <div class="doc-head">
 <span class="ring" id="ring"><span id="ring-label">0/0</span></span>
@@ -48,12 +69,31 @@
 <button type="button" class="round" id="open-menu" aria-label="More options" aria-haspopup="dialog"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg></button>
 </div>
 <p class="prior" id="prior" hidden></p>
-<div class="doc-frame"><iframe title="Agreement to review" id="pdf"></iframe></div>
-<div>
+<label id="document-choice" hidden>Document <select id="review-document"></select></label>
+<div class="field-guide" id="field-guide" hidden>
+<div class="actions">
+<label>Assigned field <select id="review-field"></select></label>
+<button type="button" class="secondary" id="invitation-next-field">Next field</button>
+<button type="button" class="secondary" id="fill-review-field" aria-haspopup="dialog" hidden>Complete field</button>
+</div>
+<p class="field-guide-status" id="invitation-field-status" role="status"></p>
+</div>
+<div class="actions guided-pages" id="guided-pages" hidden>
+<button type="button" class="secondary" id="previous-document-page">Previous page</button>
+<button type="button" class="secondary" id="next-document-page">Next page</button>
+<span id="document-page-status" role="status"></span>
+<a class="button secondary" id="open-original-pdf" target="_blank" rel="noopener" hidden>Open full PDF</a>
+</div>
+<div class="doc-frame" id="native-document"><iframe title="Agreement to review" id="pdf"></iframe></div>
+<figure class="guided-page" id="guided-page" hidden>
+<img id="guided-page-image" alt="">
+<span id="guided-field-box" aria-hidden="true" hidden></span>
+</figure>
+<div id="signature-places">
 <p class="kicker">Where your name goes</p>
 <ol class="places" id="places"></ol>
 </div>
-<div class="dock-space"></div>
+<div class="dock-space" id="dock-space"></div>
 <div class="dock" id="dock">
 <div class="txt"><span id="dock-kicker">Read it, then sign</span><b id="dock-title">Create your signature</b></div>
 <button type="button" id="open-sheet" aria-haspopup="dialog">Sign</button>
@@ -63,13 +103,43 @@
 <dialog class="sheet" id="sheet" aria-labelledby="sheet-title">
 <span class="grip" aria-hidden="true"></span>
 <div class="sheet-head">
-<div><h2 id="sheet-title">Your signature</h2><p>Your typed name is placed on every marked page.</p></div>
+<div><h2 id="sheet-title">Your signature</h2><p id="sheet-description">Your typed name is placed on every marked page.</p></div>
 <button type="button" class="round" id="close-sheet" aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
 </div>
 <form id="decision">
-<div class="sig-preview" aria-hidden="true"><span class="x">×</span><div class="typed"><span class="name" id="preview-name">Your name</span><span class="ini" id="preview-initials" hidden></span></div><span class="note">Preview of the text added to the PDF</span></div>
+<div class="sig-preview" id="signature-preview" aria-hidden="true"><span class="x">×</span><div class="typed"><span class="name" id="preview-name">Your name</span><span class="ini" id="preview-initials" hidden></span></div><span class="note">Preview of the text added to the PDF</span></div>
+<fieldset id="signature-options" hidden>
+<legend>Signature style</legend>
+<label>Appearance <select id="signature-style"><option value="type">Type your signature</option><option value="draw">Draw your signature</option></select></label>
+<div id="drawing-area" hidden>
+<canvas id="signature-canvas" width="600" height="200" aria-label="Draw your signature here using a mouse or touch"></canvas>
+<button id="clear-signature" type="button" class="secondary">Clear drawing</button>
+</div>
+</fieldset>
 <label>Full name<input id="name" autocomplete="name" maxlength="64" required></label>
 <label id="initials-field" hidden>Initials<small>Placed on the pages marked for initials</small><input id="initials" maxlength="12" autocapitalize="characters"></label>
+<div id="decision-fields" class="decision-fields" hidden></div>
+<fieldset id="certificate-signing" hidden>
+<legend>Sign with your certificate</legend>
+<div id="hosted-signature" class="form-fields" hidden>
+<button type="button" class="secondary" id="hosted-signature-start">Sign with eID Easy</button>
+<a id="hosted-signature-link" class="button secondary" target="_blank" rel="noopener noreferrer" hidden>Open eID Easy in a new tab</a>
+</div>
+<div id="remote-certificate" class="form-fields" hidden>
+<label>Remote signing provider <select id="remote-provider"></select></label>
+<button type="button" class="secondary" id="remote-prepare">Prepare remote signature</button>
+<a id="remote-open" class="button secondary" target="_blank" rel="noopener noreferrer" hidden>Open signing provider</a>
+</div>
+<div id="manual-certificate-signing">
+<button type="button" class="secondary" id="eid-sign" hidden>Use an eID card</button>
+<iframe id="eid-frame" title="eID Easy certificate signing" width="100%" height="280" referrerpolicy="no-referrer" hidden></iframe>
+<label>Public certificate in DER format<input type="file" id="public-certificate" accept=".der,.cer"></label>
+<label>Intermediate certificates in DER format (optional)<input type="file" id="certificate-chain" accept=".der,.cer" multiple></label>
+<button type="button" class="secondary" id="prepare-certificate">Download digest</button>
+<label>Signature file<input type="file" id="certificate-signature"></label>
+</div>
+<p id="certificate-note" role="status"></p>
+</fieldset>
 <label class="check"><input id="consent" type="checkbox"><span id="consent-text"></span></label>
 <button type="submit" class="primary wide" id="adopt">Sign agreement</button>
 </form>
@@ -79,14 +149,23 @@
 <span class="grip" aria-hidden="true"></span>
 <div class="menu-list" id="menu-list">
 <button type="button" id="original"><svg class="pj-icon" width="26" height="26" viewBox="0 0 48 48" aria-hidden="true"><circle class="b" cx="24" cy="22" r="20"/><path class="f" d="M20 6h8v15h7.5L24 34 12.5 21H20z"/><rect class="f" x="8" y="38" width="32" height="6" rx="3"/></svg>Download PDF</button>
-<hr>
+<hr id="decision-menu-rule">
+<button type="button" id="delegate-open" hidden>Delegate your step</button>
 <button type="button" class="bad" id="decline-open"><svg class="pj-icon red" width="26" height="26" viewBox="0 0 48 48" aria-hidden="true"><circle class="b" cx="28" cy="28" r="17"/><circle class="f" cx="21" cy="21" r="17"/><rect class="w" x="12" y="19" width="18" height="4" rx="2"/></svg>Decline to sign</button>
 </div>
 <div class="confirm" id="decline-confirm" hidden>
 <b>Decline this agreement?</b>
 <p class="lede">The sender is told, and this link stops working. You can't undo this.</p>
+<label id="decline-reason-field" hidden>Reason <textarea id="decline-reason" maxlength="512" rows="3"></textarea></label>
 <div class="row"><button type="button" class="secondary" id="decline-cancel">Keep it</button><button type="button" class="danger" id="decline">Decline</button></div>
 </div>
+<form class="confirm" id="delegate-form" hidden>
+<b>Delegate this step?</b>
+<p class="lede">We’ll email an invitation to the new recipient and close this link.</p>
+<label>New recipient email <input id="delegate-email" type="email" maxlength="254" required></label>
+<div class="row"><button type="button" class="secondary" id="delegate-cancel">Cancel</button><button type="submit" class="primary">Send invitation</button></div>
+<p id="delegate-feedback" class="notice-bar" role="status"></p>
+</form>
 </dialog>
 
 <section id="sealing" class="view" hidden>
@@ -104,6 +183,7 @@
 <div class="bottom">
 <div id="downloads" class="bottom" hidden>
 <button type="button" data-download="pdf">Download signed agreement</button>
+<div class="actions" id="document-downloads"></div>
 <button type="button" class="secondary" data-download="evidence">Download proof of signing (.p7m)</button>
 <p class="fineprint">The proof file lets anyone check the signatures later.</p>
 </div>

@@ -785,6 +785,62 @@ final class ClientTest extends TestCase
         self::assertNull(ApiException::parseRetryAfter(null));
     }
 
+    public function testCreateTicketSendsTheRequestAndReturnsTheTicket(): void
+    {
+        $answer = [
+            'ticket' => 'pj_tk_a.b',
+            'expiresAt' => 1800000000,
+            'method' => 'POST',
+            'path' => '/v1/templates/invoice/render',
+            'body' => '{"version":1,"data":{}}',
+        ];
+        $transport = new FakeTransport(self::json($answer));
+        $ticket = self::client($transport)->createTicket('template-render', [
+            'template' => 'invoice',
+            'body' => ['version' => 1, 'data' => new \stdClass()],
+            'origin' => 'https://app.example.com',
+            'expiresIn' => 120,
+        ]);
+        self::assertSame($answer, $ticket);
+        $request = $transport->requests[0];
+        self::assertSame('http://pressjet.test/v1/tickets', $request->url);
+        self::assertSame(
+            '{"version":1,"operation":"template-render","template":"invoice","body":{"version":1,"data":{}},"origin":"https://app.example.com","expiresIn":120}',
+            $request->body,
+        );
+    }
+
+    public function testCreateTicketSendsLinksAndSingleUse(): void
+    {
+        $answer = ['ticket' => 'pj_tk_a.b', 'expiresAt' => 1, 'method' => 'GET', 'path' => '/v1/tickets/x', 'url' => '/v1/tickets/pj_tk_a.b'];
+        $transport = new FakeTransport(self::json($answer));
+        self::client($transport)->createTicket('generate', [
+            'body' => ['version' => 1, 'layout' => ['type' => 'document']],
+            'link' => true,
+            'singleUse' => true,
+            'filename' => 'invoice.pdf',
+        ]);
+        self::assertSame(
+            '{"version":1,"operation":"generate","body":{"version":1,"layout":{"type":"document"}},"link":true,"singleUse":true,"filename":"invoice.pdf"}',
+            $transport->requests[0]->body,
+        );
+        self::assertSame('ticket_used', ErrorCode::TicketUsed->value);
+    }
+
+    public function testCreateTicketRefusesWhatNoTicketCarries(): void
+    {
+        $transport = new FakeTransport();
+        foreach ([['sign', []], ['generate', ['expiresIn' => 3601]], ['generate', ['other' => 1]]] as [$operation, $settings]) {
+            try {
+                self::client($transport)->createTicket($operation, $settings);
+                self::fail("{$operation} was accepted");
+            } catch (\InvalidArgumentException) {
+            }
+        }
+        self::assertSame([], $transport->requests);
+        self::assertSame('tickets_not_configured', ErrorCode::TicketsNotConfigured->value);
+    }
+
     /**
      * @param array<string, string> $headers
      */

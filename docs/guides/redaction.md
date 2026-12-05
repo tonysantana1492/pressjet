@@ -2,6 +2,25 @@
 
 Use the local PressJet CLI to remove sensitive content from an unsigned PDF. It renders every page at 144 dpi, replaces the selected pixels with black, and writes a new image-only PDF. The output contains no source text layer, tags, bookmarks, interactive fields, attachments, metadata, optional layers, thumbnails, or incremental revisions. Visible material outside the selected regions is preserved as pixels. Keep the original if you need its selectable text, form fields, or accessibility structure.
 
+## Mark regions in the browser
+
+Open [Redact PDF](https://pressjet.dev/redact-pdf/) and choose an unsigned, unencrypted PDF.
+Draw regions on the displayed pages or enter their coordinates as percentages from the top left.
+The same raster pipeline renders the reference and the masked copy. Review each page of the copy
+and confirm the sensitive areas are covered before downloading it. The download uses the exact
+bytes of the reviewed preview. The source PDF stays on your device.
+
+The browser tool accepts a 16 MiB source and up to 12 million rendered pixels. It uses a separate
+WASM module loaded on demand. Try the native CLI for larger documents, text or image selectors,
+and saved plans. To stage the browser module locally, use the following command before building
+the site runtime.
+
+```sh
+cargo build --release --locked --target wasm32-wasip1 -p pressjet-wasm --lib \
+  --no-default-features --features visual-redaction --target-dir target/wasm-redaction
+scripts/build-site-runtime.sh
+```
+
 ## Inspect a plan before applying it
 
 Create `selectors.json` with the selections you need. This example searches for an exact phrase on every page, matches a case-sensitive regular expression on page 2, and masks an image and a rectangle on page 1.

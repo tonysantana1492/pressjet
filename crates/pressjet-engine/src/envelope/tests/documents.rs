@@ -390,11 +390,14 @@ fn the_signing_painter_respects_the_supplied_image_limit() {
     let request = crate::stamp::StampRequest { images: &images, marks: &marks, watermark: None };
     let pdf = support::letter();
     let limits = limits();
+    let max_pdf_bytes = crate::stamp::MAX_STAMP_PDF_BYTES;
     assert_eq!(
-        crate::stamp::stamp_with(&pdf, &request, &limits, 32, limits.maximum_pixels),
+        crate::stamp::stamp_with(&pdf, &request, &limits, max_pdf_bytes, 32, limits.maximum_pixels),
         Err(StampError::LimitExceeded)
     );
-    assert!(crate::stamp::stamp_with(&pdf, &request, &limits, 64, 64_000_000).is_ok());
+    assert!(
+        crate::stamp::stamp_with(&pdf, &request, &limits, max_pdf_bytes, 64, 64_000_000).is_ok()
+    );
 }
 
 /// A letter page with a signature and an initials box for the client and a signature for the

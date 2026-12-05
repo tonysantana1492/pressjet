@@ -1,10 +1,11 @@
 """Add a verified release executable to an otherwise universal SDK wheel.
 
-    package-python-wheel.py <universal wheel> <x86_64|aarch64> <gnu|musl> <executable> <output dir>
+    package-python-wheel.py <universal wheel> <x86_64|aarch64> <gnu|musl|darwin> <executable> <output dir>
 
-The glibc build (gnu, glibc 2.28 and later) makes a manylinux_2_28 wheel; the static build (musl)
-a musllinux_1_2 wheel. Each binary gets exactly one platform tag, so pip on glibc picks the glibc
-build and pip on musl the static one.
+The glibc build (gnu, glibc 2.28 and later) makes a manylinux_2_28 wheel, the static build (musl)
+a musllinux_1_2 wheel and the macOS build (darwin, macOS 12 and later) a macosx_12_0 wheel. Each
+binary gets exactly one platform tag, so pip on glibc picks the glibc build, pip on musl the
+static one and pip on macOS the macOS one.
 """
 import shutil
 import subprocess
@@ -17,10 +18,16 @@ wheel = Path(wheel).resolve()
 output = Path(output).resolve()
 root = Path(__file__).resolve().parents[1]
 
-if (architecture not in {"x86_64", "aarch64"} or libc not in {"gnu", "musl"}
+if (architecture not in {"x86_64", "aarch64"} or libc not in {"gnu", "musl", "darwin"}
         or not wheel.name.endswith("-py3-none-any.whl")):
-    sys.exit("Expected a universal Pressjet wheel and an x86_64 or aarch64, gnu or musl release binary")
-platform = f"manylinux_2_28_{architecture}" if libc == "gnu" else f"musllinux_1_2_{architecture}"
+    sys.exit("Expected a universal Pressjet wheel and an x86_64 or aarch64, gnu, musl or darwin release binary")
+if libc == "darwin":
+    # Python's macOS platform tags name Apple silicon arm64.
+    platform = f"macosx_12_0_{'arm64' if architecture == 'aarch64' else architecture}"
+    system = "Operating System :: MacOS"
+else:
+    platform = f"manylinux_2_28_{architecture}" if libc == "gnu" else f"musllinux_1_2_{architecture}"
+    system = "Operating System :: POSIX :: Linux"
 
 with TemporaryDirectory() as tmp:
     subprocess.run([sys.executable, "-m", "wheel", "unpack", "--dest", tmp, wheel], check=True)
@@ -52,7 +59,7 @@ with TemporaryDirectory() as tmp:
     headers = headers.replace(
         "License-Expression: Apache-2.0",
         "License-Expression: Apache-2.0 AND LicenseRef-FSL-1.1-ALv2",
-    ).replace("Operating System :: OS Independent", "Operating System :: POSIX :: Linux")
+    ).replace("Operating System :: OS Independent", system)
     license_headers = "\n".join(f"License-File: renderer/{name}" for name in sorted(licenses))
     metadata.write_text(f"{headers}\n{license_headers}\n\n{body}")
 

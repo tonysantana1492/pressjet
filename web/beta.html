@@ -11,6 +11,8 @@
     <link rel="icon" href="pressjet-icon.svg" />
     <link rel="preload" href="assets/fonts/Geist-Variable.woff2" as="font" type="font/woff2" crossorigin />
     <link rel="stylesheet" href="assets/site.css" />
+    <link rel="stylesheet" href="assets/press.css" />
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Caveat:wght@500;600;700&amp;family=Permanent+Marker&amp;display=swap" />
     <link rel="stylesheet" href="assets/article.css" />
     <link rel="stylesheet" href="assets/code.css" />
     <link
@@ -56,7 +58,7 @@
       content="PressJet logo and an invoice rendering benchmark."
     />
   </head>
-  <body data-nav="">
+  <body class="press" data-nav="">
     <!-- site-header -->
     <a class="skip" href="#main">Skip to content</a>
     <header class="site-header">
@@ -73,6 +75,12 @@
     </header>
     <!-- /site-header -->
     <main id="main" class="wrap story">
+      <nav class="masthead story-mast" aria-label="Breadcrumb">
+        <span class="crumbs"><a href="./">PressJet</a><i aria-hidden="true">/</i><b aria-current="page">Install beta</b></span>
+        <span class="news"><span>Linux x86-64</span><span class="star" aria-hidden="true">✦</span><span>ARM64</span><span class="star" aria-hidden="true">✦</span><span>Docker</span><span class="star" aria-hidden="true">✦</span><span>Vercel</span></span>
+        <a class="log" href="https://github.com/tonysantana1492/pressjet/blob/main/CHANGELOG.md">Release notes →</a>
+      </nav>
+
       <div class="storyhead">
         <div class="kicker"><span class="dot"></span>v0.1.0-beta.7</div>
         <h1>Install PressJet Beta 7.</h1>

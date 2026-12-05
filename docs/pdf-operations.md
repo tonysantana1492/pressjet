@@ -6,6 +6,7 @@ The [capability matrix](capabilities.md) identifies interfaces and release versi
 | Operation | Behavior and boundaries | Implementation and checks |
 | --- | --- | --- |
 | Merge and append | Combine unsigned, unencrypted PDFs in order. On main, merge preserves available structure trees, including a single document root for tagged inputs. Merging creates a new document. Profile claims and interactive forms need separate handling. | [Merge and tests](../crates/pressjet-engine/src/merge.rs) · [Tag merge](../crates/pressjet-engine/src/merge/tags.rs) · [HTTP use](api/operations.md#merge-pdfs) |
+| Organize pages | The browser packet builder reorders, duplicates, rotates, inserts, extracts and splits selected pages locally. The new PDF retains page content, font and image resources, inherited page size and crop, and existing rotation plus any requested turns. Bookmarks, page labels and document metadata are omitted. Signed or encrypted files and inputs with tags, forms, optional content layers, embedded files or output intents are refused. Selected pages with annotations are also refused. | [Page assembly and checks](../crates/pressjet-engine/src/merge/pages.rs) · [Browser tool](https://pressjet.dev/packet-builder/) |
 | Overlay and watermark | Place text, images, vector marks or barcodes on selected pages. Positions use displayed top-left coordinates. Marks are artifacts in tagged PDFs. The operation refuses signed, encrypted and permissions-restricted inputs. | [Overlay and tests](../crates/pressjet-engine/src/overlay.rs) · [HTTP use](api/operations.md#paint-marks-over-pdf-pages) |
 | Rasterize and preview | Rasterize existing PDFs with Hayro, or render JSON and preview its pages. Scale and page caps affect cost and output. This is page imaging. | [Raster and tests](../crates/pressjet-engine/src/raster.rs) · [Preview endpoint](api/render.md#get-a-png-preview) |
 | Redact | Plan, preview and apply a document-bound redaction. A preview masks proposed areas for review. Applying reconstructs a flattened PDF from redacted page pixels, so interactive forms, tags and selectable text are lost. Run untrusted inputs in the bounded CLI child process. | [Redaction guide](guides/redaction.md) · [Implementation](../crates/pressjet-engine/src/redact.rs) · [Reader checks](../scripts/check-redaction.py) |
@@ -16,3 +17,7 @@ The [capability matrix](capabilities.md) identifies interfaces and release versi
 
 A visible signature, stamp or barcode can be copied as artwork. Treat the signed PDF bytes or
 the separately verified evidence as authoritative for their respective claims.
+
+The [local document processing pilots](../tools/document-workspace/processing.md) cover
+reviewing scanned text before adding a search layer and comparing a lossless optimization
+candidate against the source's text, links, structure and rendered pages.

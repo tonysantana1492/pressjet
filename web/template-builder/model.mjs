@@ -75,7 +75,7 @@ function scalar(value) {
 }
 
 /** Expand an editor template to the native document format. The WASM engine handles layout. */
-export function expandVisualTemplate(template, data) {
+export function expandVisualTemplate(template, data, { origins } = {}) {
   if (!object(data)) throw new Error("Variables must be a JSON object.");
   const checked = readTemplate(template);
   const step = budget(MAX_WORK);
@@ -88,18 +88,28 @@ export function expandVisualTemplate(template, data) {
     if (remaining < 0) throw new Error("Expanded template exceeds 4 MiB.");
   };
   const root = describe(checked.root, "", 0, step);
-  function emit(instruction, row, context, output) {
+  const locations = origins && new WeakMap();
+  if (locations) {
+    const content = (instruction) => instruction.directive ? content(instruction.child) : instruction;
+    root.children.forEach((instruction, pageIndex) => {
+      const page = content(instruction);
+      locations.set(page, { pageIndex, blockIndex: -1 });
+      page.children.forEach((block, blockIndex) => locations.set(content(block), { pageIndex, blockIndex }));
+    });
+  }
+  function emit(instruction, row, context, output, dataPath, inherited) {
     step();
     if (instruction.directive) {
       const value = field(instruction.key, row);
       if (instruction.directive === "when") {
         if (typeof value !== "boolean") throw new Error("A condition needs a JSON boolean.");
-        if (value) emit(instruction.child, row, context, output);
+        if (value) emit(instruction.child, row, context, output, dataPath, inherited);
       } else {
         if (!Array.isArray(value) || value.length > MAX_ROWS) throw new Error("A repeat needs an array of at most 1,000 objects.");
         for (const [index, item] of value.entries()) {
           if (!object(item)) throw new Error("Each item in a repeat must be an object.");
-          emit(instruction.child, item, [...context, index + 1], output);
+          emit(instruction.child, item, [...context, index + 1], output,
+            origins ? [...dataPath, instruction.key, index] : dataPath, inherited);
         }
       }
       return;
@@ -128,25 +138,41 @@ export function expandVisualTemplate(template, data) {
     }
     charge(properties, kind.length + 51);
     const children = [];
-    source.forEach((child) => emit(child, row, context, children));
+    const origin = locations?.get(instruction) ?? inherited;
+    source.forEach((child) => emit(child, row, context, children, dataPath, origin));
     const value = { type: kind, properties, children };
+    if (origins && origin) origins.set(value, { ...origin, dataPath });
     if (visibleLabel && typeof properties.label === "string") {
       emitNode();
       emitNode();
       charge(properties.label, 135);
-      output.push({ type: "view", properties: { style: { gap: 4, marginBottom: 9 } }, children: [
+      const wrapper = { type: "view", properties: { style: { gap: 4, marginBottom: 9 } }, children: [
         { type: "text", properties: { style: { fontSize: 10 } }, children: [properties.label] },
         value,
-      ] });
+      ] };
+      if (origins && origin) origins.set(wrapper, { ...origin, dataPath });
+      output.push(wrapper);
     } else {
       output.push(value);
     }
   }
   const output = [];
-  emit(root, data, [], output);
+  emit(root, data, [], output, []);
   const layout = output[0];
   if (!layout.children.length) throw new Error("The expanded template needs a page.");
   return layout;
+}
+
+/** Return the template selection that owns a node of the generated layout. */
+export function templateOrigin(layout, origins, pointer) {
+  if (!/^(?:\/children\/\d+)+$/.test(pointer)) return undefined;
+  let node = layout;
+  let origin;
+  for (const index of pointer.split("/children/").slice(1)) {
+    node = node?.children?.[Number(index)];
+    if (node && origins.has(node)) origin = origins.get(node);
+  }
+  return origin;
 }
 
 /** Split a block tuple from its conditions for the editor's property panel. */

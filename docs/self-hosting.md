@@ -29,7 +29,9 @@ lists the operations, fonts and limits the server offers.
 
 The [Compose manifest](../deploy/docker-compose.yml) provides a starting point for the API.
 The [Kubernetes example](../deploy/kubernetes.yaml) includes worker sizing, secret references,
-readiness and liveness probes, and CPU and memory settings. Use separate Compose configurations
+readiness and liveness probes, and CPU and memory settings. The [Helm chart](../deploy/helm/pressjet/README.md)
+deploys the same server and, from its values, durable jobs, stored templates, fonts, signing, the
+reference HTML service, an ingress, autoscaling, metrics and a network policy. Use separate Compose configurations
 for [durable jobs](durable-jobs.md), the [reference HTML worker](#the-optional-reference-service)
 or the [signing pilot](signing.md). Match the configuration to the
 [artifact version](release-notes.md) that you deploy.
@@ -179,6 +181,11 @@ them only on requests whose `Origin` is in the key's list and only for the key's
 answers carry `Access-Control-Allow-Origin`. Preflight requests all get the same answer, so they
 reveal nothing about which origins have keys. Give them a modest rate limit, because
 anyone can copy a key from a page.
+
+**Render tickets.** To let a page render without holding any key, your backend asks for a
+short-lived `pj_tk_` ticket with its secret key (`POST /v1/tickets`). The ticket opens one operation,
+and can be limited to one template, one exact body and one origin. Set `PRESSJET_TICKET_KEYS` first.
+See [Render from the browser with tickets](guides/render-tickets.md).
 
 `PRESSJET_AUTH=disabled` turns authentication off entirely. Use it only on a private network that
 nothing untrusted can reach; the server warns at start. With a signing certificate configured it

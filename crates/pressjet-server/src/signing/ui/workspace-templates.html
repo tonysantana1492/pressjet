@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Templates and forms · PressJet Cloud</title>
+<link rel="icon" href="/pressjet-icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/signing.css">
+<script src="/cloud-workspace-templates.js" defer></script>
+</head>
+<body>
+<header class="app-top"><a class="brand" href="/workspace"><img src="/pressjet-icon.svg" width="36" height="36" alt=""><span>Workspace</span></a></header>
+<main class="app-main panel">
+<div class="page-title"><h1>Templates and forms</h1></div>
+<details class="card" open>
+<summary>Create an agreement template</summary>
+<form id="template-form" class="form-fields">
+<div class="split">
+<label>Template identifier <input name="key" maxlength="64" pattern="[A-Za-z0-9_:\-]+" required></label>
+<label>Document title <input name="title" maxlength="120" required></label>
+</div>
+<label>Agreement text <textarea name="body" rows="7" maxlength="12000" required placeholder="This agreement is between {{customer}} and Example Co."></textarea></label>
+<p>Use <code>{{customer}}</code> to insert a value for each agreement. Publish another version with the same identifier to update the template.</p>
+<div id="template-roles" class="panel"></div>
+<div class="actions"><button id="add-role" class="secondary" type="button">Add recipient role</button><button class="primary" type="submit">Publish version</button></div>
+<p class="notice-bar" id="template-status" role="status"></p>
+</form>
+</details>
+<section class="card panel" aria-labelledby="published-title">
+<h2 id="published-title">Published templates</h2>
+<label>Template and version <select id="published-template"><option value="">Select a template</option></select></label>
+<p class="notice-bar" id="published-status" role="status"></p>
+<div id="template-actions" hidden>
+<details>
+<summary>Generate one agreement</summary>
+<form id="send-from-template" class="form-fields">
+<div id="send-values" class="form-fields"></div>
+<div id="send-recipients" class="form-fields"></div>
+<div class="actions"><button id="template-preview-button" class="secondary" type="button">Preview PDF</button><button class="primary" type="submit">Send for signature</button></div>
+<iframe id="template-preview" title="Agreement preview" hidden></iframe>
+<p class="notice-bar" id="send-status" role="status"></p>
+</form>
+</details>
+<details>
+<summary>Publish a public form</summary>
+<form id="publish-form" class="form-fields">
+<label>Form title <input name="title" maxlength="120" required></label>
+<label>Role assigned to the visitor <select name="visitorRole" required></select></label>
+<div class="actions">
+<label>Hours until the form closes <input name="hours" type="number" min="1" max="720" value="168" required></label>
+<label>Submission limit <input name="limit" type="number" min="1" max="1000" value="100" required></label>
+</div>
+<div id="form-recipients" class="form-fields"></div>
+<div id="visitor-fields" class="panel"></div>
+<button id="add-visitor-field" class="secondary" type="button">Add form field</button>
+<div class="actions"><button class="primary" type="submit">Publish form</button></div>
+<p class="notice-bar" id="public-form-status" role="status"></p>
+</form>
+</details>
+<details>
+<summary>Send in bulk</summary>
+<form id="batch-form" class="form-fields">
+<p id="batch-columns"></p>
+<label>CSV file <input name="file" type="file" accept=".csv,text/csv"></label>
+<label>Or paste CSV <textarea name="csv" rows="6" maxlength="524288"></textarea></label>
+<div class="actions"><button class="secondary" type="submit">Preview rows</button><button id="send-batch" class="primary" type="button" disabled>Queue valid rows</button></div>
+<p class="notice-bar" id="batch-status" role="status"></p>
+<ol id="batch-rows"></ol>
+</form>
+</details>
+</div>
+</section>
+<section class="card panel" aria-labelledby="forms-title">
+<h2 id="forms-title">Public links</h2>
+<p class="notice-bar" id="form-list-status" role="status"></p>
+<ul id="form-list"></ul>
+</section>
+</main>
+</body>
+</html>

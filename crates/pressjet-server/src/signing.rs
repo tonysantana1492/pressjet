@@ -1,8 +1,16 @@
 //! The first-party signing pilot. Authenticated senders and invitees use distinct routes.
 
+mod billing;
+mod certificate_providers;
 mod database;
+mod email_access;
 mod http;
+mod invoicing;
 mod mail;
+mod oidc;
+mod otp;
+mod plans;
+mod webhooks;
 
 use std::collections::{HashMap, HashSet};
 use std::env;
@@ -30,16 +38,40 @@ use crate::template_registry::{self, Registry};
 /// How long a request may wait for a free database connection.
 const DATABASE_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
 
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Project {
     project: String,
     templates: Vec<String>,
     #[serde(default, rename = "signerUi", deserialize_with = "read_signer_ui")]
     signer_ui: Option<SignerUi>,
+    organization: Option<String>,
+    #[serde(default, rename = "embedOrigins")]
+    embed_origins: Vec<String>,
+    #[serde(default, rename = "organizationAdmin")]
+    organization_admin: bool,
+    #[serde(default, rename = "teamAdmin")]
+    team_admin: bool,
+    #[serde(rename = "stripeCustomerId")]
+    stripe_customer_id: Option<String>,
 }
 
-#[derive(PartialEq, Eq)]
+impl Project {
+    fn registered(project: String) -> Self {
+        Self {
+            project,
+            templates: Vec::new(),
+            signer_ui: None,
+            organization: None,
+            embed_origins: Vec::new(),
+            organization_admin: false,
+            team_admin: false,
+            stripe_customer_id: None,
+        }
+    }
+}
+
+#[derive(Clone, PartialEq, Eq)]
 struct SignerUi {
     url: Url,
     origin: String,
@@ -79,6 +111,7 @@ struct App {
     db: Database,
     keys: KeyRing,
     projects: HashMap<String, Project>,
+    audit_readers: HashMap<String, String>,
     signer_origins: HashSet<String>,
     panel_origin: String,
     allow_panel_preview: bool,
@@ -87,10 +120,48 @@ struct App {
     link_secret: Vec<u8>,
     body_timeout: std::time::Duration,
     trusted_proxy: Option<TrustedProxy>,
-    notify_by_email: bool,
+    mail_mode: mail::Mode,
+    email_access: email_access::Mode,
     /// Requests per client address, and per credential, that may reach the database.
     request_limit: RateLimit,
     limiter: Limiter,
+    billing: billing::Billing,
+    certificate_providers: certificate_providers::Providers,
+    eid_identity: Option<http::eid_identity::Config>,
+    hosted_signature: Option<http::hosted_signature::Config>,
+    personal_archive_level: pressjet_pades::Level,
+    invoicing: invoicing::UsageBilling,
+    plans: plans::Plans,
+    oidc: oidc::Providers,
+}
+
+fn cloud_signature_level(
+    name: &str,
+    services: &crate::config::SignatureServices,
+) -> Result<pressjet_pades::Level, String> {
+    use pressjet_pades::Level;
+    let level = match optional(name)? {
+        Some(value) => Level::parse(&value)
+            .ok_or_else(|| format!("Invalid {name} (expected B-B, B-T, B-LT or B-LTA)"))?,
+        None => Level::BB,
+    };
+    if level > Level::BB
+        && !services
+            .timestamp_url
+            .as_deref()
+            .is_some_and(|url| crate::webhook_transport::target(url).is_some())
+    {
+        return Err(format!("{name} requires a secure PRESSJET_TSA_URL"));
+    }
+    if level >= Level::BLT
+        && (services.trust_anchors.is_none()
+            || services.revocation_hosts.as_ref().is_none_or(Vec::is_empty))
+    {
+        return Err(format!(
+            "{name} requires PRESSJET_TRUST_ANCHORS and PRESSJET_REVOCATION_HOSTS"
+        ));
+    }
+    Ok(level)
 }
 
 /// Header on which the reverse proxy proves it is the source of `X-Real-IP`.
@@ -160,6 +231,21 @@ fn invitation(secret: &[u8], id: &str) -> String {
     mac.update(b"pressjet-signing-invitation-v1\0");
     mac.update(id.as_bytes());
     URL_SAFE_NO_PAD.encode(mac.finalize().into_bytes())
+}
+
+fn assigned_invitation(secret: &[u8], id: &str, nonce: Option<&str>, version: i32) -> String {
+    let raw = match nonce {
+        Some(nonce) => invitation(secret, &format!("{id}:{nonce}")),
+        None => invitation(secret, id),
+    };
+    // Older servers recognize 43-character links only, so a rolling deployment
+    // cannot let those servers process an invitation with a policy they lack.
+    match version {
+        4 => format!("v4_{raw}"),
+        3 => format!("v3_{raw}"),
+        2 => format!("v2_{raw}"),
+        _ => raw,
+    }
 }
 
 /// Runs a signing job for `project`. With `verification_codes`, the verification codes its
@@ -236,6 +322,10 @@ fn panel_origin(local_port: u16) -> Result<(String, bool), String> {
 
 pub fn command(mode: &str) -> Result<(), String> {
     let mut config = config::read_signing(mode == "serve", mode == "worker")?;
+    let connections = config::integer("PRESSJET_SIGNING_DB_CONNECTIONS", 12, 4, 128)?;
+    let threads = config::integer("PRESSJET_SIGNING_RUNTIME_THREADS", 2, 1, 32)?;
+    let parallel =
+        config::integer("PRESSJET_CLOUD_COMMAND_SLOTS", 1, 1, config.workers.min(connections / 2))?;
     let mut database: tokio_postgres::Config =
         required("PRESSJET_SIGNING_DATABASE_URL")?
             .parse()
@@ -249,25 +339,25 @@ pub fn command(mode: &str) -> Result<(), String> {
         })
         || database.get_hostaddrs().iter().any(|address| !address.is_loopback())
     {
-        return Err("The signing pilot requires PostgreSQL on loopback or a Unix socket".into());
+        return Err("The signing service requires PostgreSQL on loopback or a Unix socket".into());
     }
     database.connect_timeout(std::time::Duration::from_secs(5));
     let db = Database::builder(Manager::new(database, NoTls))
-        .max_size(12)
+        .max_size(connections)
         // A request that cannot get a connection soon is answered 503 instead of queueing.
         .wait_timeout(Some(DATABASE_WAIT))
         .runtime(Runtime::Tokio1)
         .build()
         .map_err(|error| error.to_string())?;
     let runtime = tokio::runtime::Builder::new_multi_thread()
-        .worker_threads(2)
+        .worker_threads(threads)
         .enable_all()
         .build()
         .map_err(|error| error.to_string())?;
     runtime.block_on(async {
         database::initialize(&db).await.map_err(|error| error.to_string())?;
         if mode == "mail" {
-            let mail = mail::LocalMail::from_environment(link_secret()?)?;
+            let mail = mail::Mail::from_environment(link_secret()?)?;
             tokio::select! {
                 () = crate::stop_signal() => {}
                 () = mail.run(&db) => {}
@@ -278,6 +368,9 @@ pub fn command(mode: &str) -> Result<(), String> {
             if config.signer.is_none() {
                 return Err("The signing worker requires a PKCS#12 identity".into());
             }
+            let seal_level = cloud_signature_level("PRESSJET_CLOUD_SEAL_LEVEL", &config.signatures)?;
+            let personal_level = cloud_signature_level("PRESSJET_CLOUD_PERSONAL_ARCHIVE_LEVEL", &config.signatures)?;
+            let signatures = config.signatures.clone();
             // Leave time to publish before the database lease expires.
             config.timeout = config.timeout.min(std::time::Duration::from_secs(60));
             config.cache_bytes = 0;
@@ -285,7 +378,9 @@ pub fn command(mode: &str) -> Result<(), String> {
             pool.warm().await;
             tokio::select! {
                 () = crate::stop_signal() => {}
-                () = database::close_pending(&db, &pool) => {}
+                () = database::close_pending(&db, &pool, seal_level, personal_level, &signatures) => {}
+                () = database::maintain_retention(&db) => {}
+                () = database::publish_expirations(&db) => {}
             }
             pool.close();
             return Ok(());
@@ -295,6 +390,31 @@ pub fn command(mode: &str) -> Result<(), String> {
         let projects: HashMap<String, Project> =
             serde_json::from_str(&required("PRESSJET_SIGNING_PROJECTS")?)
                 .map_err(|error| format!("Invalid PRESSJET_SIGNING_PROJECTS: {error}"))?;
+        let audit_readers: HashMap<String, String> = optional("PRESSJET_CLOUD_AUDIT_READERS")?
+            .map(|value| serde_json::from_str(&value))
+            .transpose()
+            .map_err(|error| format!("Invalid PRESSJET_CLOUD_AUDIT_READERS: {error}"))?
+            .unwrap_or_default();
+        if audit_readers.iter().any(|(key, project)| project.is_empty() || projects.contains_key(key)) {
+            return Err("Audit reader keys must have a workspace and no signing project grant".into());
+        }
+        if projects.values().any(|project| {
+            project.embed_origins.len() > 32
+                || project.embed_origins.iter().any(|origin| http::embed::origin(origin).is_none())
+        }) {
+            return Err("embedOrigins must contain exact HTTPS or loopback HTTP origins".into());
+        }
+        let billing = billing::Billing::from_environment()?;
+        let invoicing = invoicing::UsageBilling::read(billing.live, projects.values())?;
+        let plans = plans::Plans::read(projects.values())?;
+        billing::register_workspaces(&db, projects.values())
+            .await
+            .map_err(|error| error.to_string())?;
+        let webhook_targets = webhooks::Targets::read().map_err(|error| error.to_string())?;
+        webhook_targets
+            .register(&db, projects.values())
+            .await
+            .map_err(|error| error.to_string())?;
         let mut by_project = HashMap::new();
         for grant in projects.values() {
             if let Some(previous) = by_project.insert(&grant.project, grant.signer_ui.as_ref())
@@ -310,11 +430,18 @@ pub fn command(mode: &str) -> Result<(), String> {
         let templates = template_registry::load(Path::new(&required("PRESSJET_TEMPLATE_DIR")?))
             .map_err(|error| error.to_string())?;
         let link_secret = link_secret()?;
-        let notify_by_email = match env::var("PRESSJET_SIGNING_EMAIL").as_deref() {
-            Err(_) | Ok("off") => false,
-            Ok("local") => true,
-            Ok(_) => return Err("PRESSJET_SIGNING_EMAIL must be off or local".into()),
-        };
+        let mail_mode = mail::Mode::read(mail::Mode::Off)?;
+        let email_access = email_access::Mode::read(mail_mode)?;
+        if mail_mode.smtp() {
+            mail::smtp_origin()?;
+            if projects
+                .values()
+                .filter_map(|grant| grant.signer_ui.as_ref())
+                .any(|ui| ui.url.scheme() != "https")
+            {
+                return Err("Signing projects must use HTTPS signerUi in smtp mode".into());
+            }
+        }
         let trusted_proxy = trusted_proxy(
             optional("PRESSJET_SIGNING_TRUSTED_PROXY_IP")?.as_deref(),
             optional("PRESSJET_SIGNING_PROXY_SECRET")?.as_deref(),
@@ -336,10 +463,26 @@ pub fn command(mode: &str) -> Result<(), String> {
             .map_err(|error| error.to_string())?;
         let bound = listener.local_addr().map_err(|error| error.to_string())?;
         let (panel_origin, allow_panel_preview) = panel_origin(bound.port())?;
+        let oidc = oidc::read(&panel_origin, &keys, &projects)?;
+        let certificate_providers = certificate_providers::read(&panel_origin)?;
+        let eid_identity = http::eid_identity::Config::read(&panel_origin)?;
+        let hosted_signature = http::hosted_signature::Config::read(&panel_origin)?;
+        let personal_archive_level = cloud_signature_level("PRESSJET_CLOUD_PERSONAL_ARCHIVE_LEVEL", &config.signatures)?;
+        if oidc::signup_providers(&oidc).any(|provider| provider.method.is_some())
+            && !mail_mode.enabled()
+        {
+            return Err("Direct public signup requires signing email delivery".into());
+        }
+        if allow_panel_preview
+            && (oidc::signup_providers(&oidc).next().is_some() || email_access.enabled())
+        {
+            return Err("Public Cloud registration requires PRESSJET_SIGNING_PANEL_ORIGIN".into());
+        }
         let app = Arc::new(App {
             db,
             keys,
             projects,
+            audit_readers,
             signer_origins,
             panel_origin,
             allow_panel_preview,
@@ -348,9 +491,18 @@ pub fn command(mode: &str) -> Result<(), String> {
             link_secret,
             body_timeout: config.body_timeout,
             trusted_proxy: trusted_proxy.clone(),
-            notify_by_email,
+            mail_mode,
+            email_access,
             request_limit,
             limiter: Limiter::default(),
+            billing,
+            certificate_providers,
+            eid_identity,
+            hosted_signature,
+            personal_archive_level,
+            invoicing,
+            plans,
+            oidc,
         });
         eprintln!("PressJet signing listening on {bound}");
         if trusted_proxy.is_none() {
@@ -381,15 +533,19 @@ pub fn command(mode: &str) -> Result<(), String> {
             // This listener's cuts are not reported anywhere.
             cuts: Arc::default(),
         };
+        let commands = tokio::spawn(http::cloud_commands::run(app.clone(), parallel));
+        let webhooks = tokio::spawn(webhook_targets.run(app.db.clone()));
         let router = http::router(app);
-        crate::listener::serve(
+        let result = crate::listener::serve(
             listener,
             |peer| router.clone().layer(axum::Extension(ConnectInfo(peer))),
             limits,
             crate::stop_signal(),
         )
-        .await
-        .map_err(|error| error.to_string())?;
+        .await;
+        commands.abort();
+        webhooks.abort();
+        result.map_err(|error| error.to_string())?;
         renderer.close();
         Ok(())
     })
@@ -433,6 +589,7 @@ mod tests {
             db,
             keys: KeyRing::single("0123456789abcdef0123456789abcdef", None),
             projects: HashMap::new(),
+            audit_readers: HashMap::new(),
             signer_origins: HashSet::new(),
             panel_origin: "http://127.0.0.1".into(),
             allow_panel_preview: false,
@@ -441,9 +598,18 @@ mod tests {
             link_secret: vec![0; 32],
             body_timeout: std::time::Duration::from_secs(5),
             trusted_proxy,
-            notify_by_email: false,
+            mail_mode: mail::Mode::Off,
+            email_access: email_access::Mode::Off,
             request_limit: limit,
             limiter: Limiter::default(),
+            billing: billing::Billing::default(),
+            certificate_providers: certificate_providers::Providers::default(),
+            eid_identity: None,
+            hosted_signature: None,
+            personal_archive_level: pressjet_pades::Level::BB,
+            invoicing: invoicing::UsageBilling::default(),
+            plans: plans::Plans::default(),
+            oidc: oidc::Providers::new(),
         })
     }
 

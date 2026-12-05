@@ -44,3 +44,6 @@ Code editor (assets/runtime/monaco/)
 Monaco Editor 0.52.2, copyright Microsoft Corporation, MIT license. Installed
 from npm by scripts/build-site-runtime.sh; the license is copied to
 assets/runtime/licenses/monaco-editor.txt.
+
+PDF.js by Mozilla and contributors, Apache License 2.0. License in
+assets/runtime/licenses/pdfjs.txt.

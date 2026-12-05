@@ -1,6 +1,17 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import { expandVisualTemplate, makePage, makeTemplate, parseFile, readTemplate, tableFromText } from "../../web/template-builder/model.mjs";
+import { expandVisualTemplate, makePage, makeTemplate, parseFile, readTemplate, tableFromText, templateOrigin } from "../../web/template-builder/model.mjs";
+
+import { readRecords } from "../../web/template-builder/records.mjs";
+
+const recordSet = {
+  kind: "pressjet-preview-records", version: 1, selected: 1,
+  records: [{ name: "Default", json: "{}" }, { name: "Large", json: '{"id":9007199254740999}' }],
+};
+assert.deepEqual(readRecords(JSON.stringify(recordSet)), { records: recordSet.records, selected: 1 });
+assert.throws(() => readRecords(JSON.stringify({ ...recordSet, selected: 2 })), /records file/);
+assert.throws(() => readRecords(JSON.stringify({ ...recordSet, records: [null, null] })), /Invalid preview record/);
+assert.throws(() => readRecords(JSON.stringify({ ...recordSet, records: Array(2).fill(recordSet.records[0]) })), /unique/);
 
 const seed = makeTemplate();
 const first = seed.root[2];
@@ -33,6 +44,26 @@ assert.deepEqual(expandVisualTemplate(legacy, { credit: 24 }).children[0].childr
 assert.throws(() => expandVisualTemplate(legacy, {}), /Missing JSON/);
 assert.throws(() => expandVisualTemplate({ version: 1, root: ["document", ["page", ["when", "ok", ["unknown"]]]] }, { ok: false }), /Invalid/);
 
+// A conditional can disappear and a repeating block can emit several layout nodes.
+const originsTemplate = makeTemplate();
+originsTemplate.root[2].splice(2, Infinity,
+  ["when", "skip", ["text", {}, "Hidden"]],
+  ["each", "rows", ["view", {},
+    ["each", "items", ["text", {}, ["field", "name"]]],
+    ["field", { kind: "text", name: "note", label: "Note", visibleLabel: true }],
+  ]],
+);
+const originData = { skip: false, rows: [{ items: [{ name: "A" }] }, { items: [{ name: "B" }, { name: "C" }] }] };
+const origins = new WeakMap();
+const originLayout = expandVisualTemplate(originsTemplate, originData, { origins });
+assert.deepEqual(originLayout, expandVisualTemplate(originsTemplate, originData));
+assert.deepEqual(templateOrigin(originLayout, origins, "/children/0"), { pageIndex: 0, blockIndex: -1, dataPath: [] });
+assert.deepEqual(templateOrigin(originLayout, origins, "/children/0/children/1/children/1/children/0"),
+  { pageIndex: 0, blockIndex: 1, dataPath: ["rows", 1, "items", 1] });
+assert.deepEqual(templateOrigin(originLayout, origins, "/children/0/children/1/children/2/children/0"),
+  { pageIndex: 0, blockIndex: 1, dataPath: ["rows", 1] });
+assert.equal(templateOrigin(originLayout, origins, ""), undefined);
+
 // Public examples use the compact v1 envelope. The editor still saves its own format.
 const readExample = async (name) => JSON.parse(await readFile(new URL("../../docs/examples/files/" + name, import.meta.url)));
 const publicTemplate = await readExample("shipping-labels.template.json");
@@ -49,6 +80,7 @@ const { createRenderer } = await import(new URL("renderer.js", runtime));
 const wasm = await readFile(new URL("pressjet.wasm", runtime));
 const renderer = createRenderer(await WebAssembly.compile(wasm));
 const { pdf } = await renderer.renderDocument(layout);
+assert.deepEqual(await renderer.inspectMergeInput(pdf), { pages: 2, hasForm: true });
 const binary = Buffer.from(pdf).toString("latin1");
 assert.match(binary, /^%PDF-/);
 assert.match(binary, /\/AcroForm\b/);
@@ -67,3 +99,15 @@ assert.equal(response.error, undefined);
 assert.deepEqual(Buffer.from(response.pdf), Buffer.from(pdf));
 
 console.log("Visual templates validate legacy import, conditional and repeated data, forms, limits, and identical WASM preview bytes.");
+
+
+const { comparePageText } = await import("../../web/template-builder/compare-model.mjs");
+const repaginated = comparePageText(
+  ["Invoice total 30", "Chair Desk", "Terms"],
+  ["Invoice total 30 Lamp", "Chair", "Desk", "Terms"],
+);
+assert.deepEqual(repaginated.changes, [{ before: "", after: "Lamp", beforePages: [], afterPages: [1] }]);
+assert.deepEqual(repaginated.pairs.at(-1), { before: 3, after: 4 });
+assert.deepEqual(comparePageText(["Name Ana, email A"], ["Name Bea, email B"]).changes.map(change => change.after), ["Bea,", "B"]);
+assert.equal(comparePageText([""], [""]).textAvailable, false);
+assert.throws(() => comparePageText(Array(201).fill(""), [""]), /200 pages/);

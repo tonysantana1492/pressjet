@@ -8,6 +8,30 @@ All notable changes are listed here. The format follows
 
 ### Added
 
+- Single-use render tickets and links. `"singleUse": true` spends a ticket on its first successful
+  answer (`409 ticket_used` afterwards). The durable jobs database remembers spent tickets for every
+  replica; `PRESSJET_TICKET_SINGLE_USE=memory` remembers them in a single replica. `"link": true`
+  makes a ticket carry its body (4 KiB at most) and open as a plain URL,
+  `GET /v1/tickets/{ticket}`, for an `<iframe>`, a link or a download, with an optional
+  `filename`. A `job-pdf` ticket opens one durable job's PDF as
+  `/v1/jobs/{id}/pdf?ticket=…`. The SDKs take the new fields, and TypeScript adds `ticketUrl`.
+- Render tickets. A backend calls `POST /v1/tickets` with its secret key and gets a short-lived
+  `pj_tk_` ticket. The ticket lets a browser render one operation (`generate`, `html`, `preview`,
+  `check` or `template-render`) directly. It can also be limited to one template, one exact body
+  and one origin, and expires in 5 minutes by default (1 hour at most). The PDF no longer has to
+  pass through the backend, and a copied ticket opens nothing else. Tickets are stateless HMAC
+  tokens under `PRESSJET_TICKET_KEYS` (`pressjet keys ticket`), checked by every replica, and
+  revoked by disabling the issuing key. New codes: `ticket_expired`, `ticket_mismatch` and
+  `tickets_not_configured`. The TypeScript, Python, Go and PHP SDKs add `createTicket`
+  (`create_ticket`, `CreateTicket`), and TypeScript adds `renderWithTicket` for the page. See
+  `docs/guides/render-tickets.md`.
+- A Helm chart in `deploy/helm/pressjet` for Kubernetes 1.29 or later. Its values turn on API
+  keys from a Secret (re-read without a restart), any server setting, durable jobs (PostgreSQL in
+  the pod, or yours behind a loopback proxy sidecar), stored templates, fonts, signing, the
+  reference HTML service as a sidecar, an ingress, autoscaling, a disruption budget, metrics with a
+  `ServiceMonitor` and a network policy. It refuses at render time the combinations the server would
+  refuse at start. CI lints it, renders every example and installs it in kind. `tickets.keys`
+  sets `PRESSJET_TICKET_KEYS` for render tickets.
 - Typography. Native styles `textWrap` (`wrap`, `pretty`, `balance`: optimal and balanced line
   breaking), `hyphens` (`manual`, `auto`: automatic hyphenation by the text's `lang`, with the
   document property `hyphenationExceptions` for words broken only where a `-` marks them),
@@ -27,6 +51,11 @@ All notable changes are listed here. The format follows
   now naming the declaration.
 - Release binaries for macOS 12 and later on Apple silicon (`aarch64-apple-darwin`) and Intel
   (`x86_64-apple-darwin`). CI builds and smoke-tests both on every pull request.
+- macOS packages for the SDKs: npm `pressjet-darwin-arm64` and `pressjet-darwin-x64`, which
+  `pressjet` lists as optional dependencies and finds on macOS, and Python wheels tagged
+  `macosx_12_0_arm64` and `macosx_12_0_x86_64` that install the `pressjet` command. CI installs
+  both from local packages on each macOS architecture. On macOS, workers run without the
+  `PRESSJET_WORKER_HEAP_MB` cap, which the system's allocator reservation would trip at startup.
 - `https://pressjet.dev/install.sh` installs `pressjet` on Linux and macOS without sudo, checks
   the release's SHA-256, and adds the MCP server and the `pressjet-pdf` skill to Claude Code,
   Codex and Cursor when they are installed. `https://pressjet.dev/get-started.md` is the setup
@@ -165,19 +194,19 @@ All notable changes are listed here. The format follows
   request without being cached. Output is unchanged.
 - **Breaking:** A font is refused, with a message naming what to fix, when its layout tables
   would make the shaper build more than 16 MiB of data ("the font's layout tables are too large"),
-  when it has more than 256 `kern`, `kerx` or `morx` subtables, when its features list more than
-  16 384 lookup indices together, or when GSUB or GPOS has more than 4 096 feature variation
-  records. Real fonts, including the Noto families, use under a fifth of each limit (the largest
-  of 405 Noto faces measured, Noto Serif Tibetan, 2.96 MiB of the 16 MiB), and reading a
-  font's tables is bounded by them. The request-font cache charges each face its file size plus
+  when it has more than 256 `kern`, `kerx`, `morx` or `mort` subtables, when its features list
+  more than 16 384 lookup indices together, or when GSUB or GPOS has more than 4 096 feature
+  variation or lookup variation records. Real fonts, including the Noto families, use under a
+  fifth of each limit (the largest of 302 Noto faces measured, Noto Serif Tibetan, 1.63 MiB of
+  the 16 MiB), and reading a font's tables is bounded by them. The request-font cache charges each face its file size plus
   the same bound.
 - Each face keeps up to 8 shape plans for right-to-left and non-Latin text besides its Latin
-  ones, and the shaping data charged to a face counts them (Noto Sans CJK 1.36 MiB, Noto Serif
-  Tibetan 2.96 MiB). Output is unchanged.
+  ones, and the shaping data charged to a face counts them (Noto Sans CJK 1.31 MiB, Noto Serif
+  Tibetan 1.63 MiB). Output is unchanged.
 - **Breaking:** The fonts of one request, together with those of a `FontCatalog` it renders
   with, may need at most 64 MiB of shaping data by the same bound; more is refused with "fonts
   need more than 64 MiB of shaping data" (`invalid_document`, HTTP 422). The largest real faces,
-  Noto Serif Tibetan, need under 3 MiB each, and any 32 different Noto faces fit together.
+  Noto Serif Tibetan, need under 2 MiB each, and any 32 different Noto faces fit together.
   Installed fonts do not count.
 - A document with 100 or more warnings and an error lost the error from its diagnostics and was
   rendered; it is now refused with that error.

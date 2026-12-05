@@ -8,6 +8,8 @@
     <link rel="icon" href="../pressjet-icon.svg" />
     <link rel="preload" href="../assets/fonts/Geist-Variable.woff2" as="font" type="font/woff2" crossorigin />
     <link rel="stylesheet" href="../assets/site.css" />
+    <link rel="stylesheet" href="../assets/press.css" />
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Caveat:wght@500;600;700&amp;family=Permanent+Marker&amp;display=swap" />
     <link rel="canonical" href="https://pressjet.dev/get-started/" />
     <meta name="description" content="Run PressJet with Docker or the Linux binary, check that it is up, render your first invoice and install the SDK for Node, Python, Go, PHP or the browser." />
     <meta property="og:type" content="website" />
@@ -19,7 +21,7 @@
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:image" content="https://pressjet.dev/assets/pressjet-social-invoice-batch.jpg" />
   </head>
-  <body data-nav="get-started">
+  <body class="press" data-nav="get-started">
     <!-- site-header -->
     <a class="skip" href="#main">Skip to content</a>
     <header class="site-header">
@@ -36,18 +38,48 @@
     </header>
     <!-- /site-header -->
     <main id="main">
-      <section class="wrap narrow stack page-head" style="gap: 14px; padding-bottom: 20px">
-        <h1 class="display" style="font-size: clamp(42px, 5vw, 64px)">Generate your <em>first PDF</em><span class="dot">.</span></h1>
-        <p class="lede">Try a sample in your browser, run the PDF API locally, or deploy it to Vercel.</p>
-        <div class="quick-actions">
-          <a class="btn accent" href="../playground/">Try in your browser</a>
-          <a class="btn" href="#local">Run the API locally</a>
-          <a class="btn" href="../beta.html#vercel">Deploy the API to Vercel</a>
+      <section class="press-head" aria-labelledby="start-title">
+        <div class="wrap">
+          <nav class="masthead" aria-label="Breadcrumb">
+            <span class="crumbs"><a href="../">PressJet</a><i aria-hidden="true">/</i><b aria-current="page">Get started</b></span>
+            <span class="news"><span>browser</span><span class="star" aria-hidden="true">✦</span><span>local API</span><span class="star" aria-hidden="true">✦</span><span>Vercel</span></span>
+            <a class="log" href="../beta.html">Install beta →</a>
+          </nav>
+          <div class="press-hero start-hero">
+            <div class="press-hero-copy">
+              <span class="pj-eyebrow">Three ways in, pick one</span>
+              <h1 class="pj-h1" id="start-title">Generate your <em>first PDF</em><span class="pj-dot">.</span></h1>
+              <p class="pj-lede">Try a sample in your browser, run the PDF API locally, or deploy it to Vercel.</p>
+              <div class="press-hero-cta">
+                <a class="pj-key" href="../playground/">Try in your browser <span class="key-arrow" aria-hidden="true">→</span></a>
+                <a class="pj-btn" href="#local">Run the API locally</a>
+                <a class="pj-btn" href="../beta.html#vercel"><svg width="14" height="12" viewBox="0 0 24 21" aria-hidden="true"><path fill="currentColor" d="M12 0l12 21H0z" /></svg>Deploy the API to Vercel</a>
+              </div>
+            </div>
+            <figure class="press-hero-art start-art" aria-label="A terminal that starts PressJet, checks the API and saves invoice.pdf">
+              <div class="pj-console">
+                <div class="pj-console-bar"><i></i><i></i><i></i><span>~ · zsh</span></div>
+                <ol class="pj-console-body" aria-hidden="true">
+                  <li><span class="c-prompt">$</span> docker run … pressjet:0.1.0-beta.7</li>
+                  <li class="c-dim">listening on 127.0.0.1:8080</li>
+                  <li><span class="c-prompt">$</span> curl …/health</li>
+                  <li>{"status":<span class="c-str">"ok"</span>}</li>
+                  <li><span class="c-prompt">$</span> curl …/v1/html --output invoice.pdf</li>
+                  <li><span class="c-ok">✓</span> invoice.pdf <span class="c-dim">1 page · A4</span></li>
+                  <li><span class="c-prompt">$</span> <span class="pj-cursor"></span></li>
+                </ol>
+              </div>
+              <div class="note-ink start-note" aria-hidden="true">
+                <svg width="50" height="36" viewBox="0 0 50 36" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M48 32C30 34 12 26 6 6" /><path d="M2 15L6 5l10 4" /></svg>
+                <span class="pj-ink">three commands,<br />one invoice</span>
+              </div>
+            </figure>
+          </div>
         </div>
       </section>
 
       <section class="wrap narrow stack quickstart-body" id="local" aria-labelledby="run-title">
-        <h2 class="h3" id="run-title">Choose how to run PressJet</h2>
+        <h2 class="pj-h2" id="run-title">Choose how to run PressJet<span class="pj-dot">.</span></h2>
         <div class="seg" role="tablist" aria-label="Run mode" data-tabs="run" data-manual>
           <button type="button" role="tab" aria-selected="true" data-value="docker">Docker</button>
           <button type="button" role="tab" aria-selected="false" data-value="binary">Linux binary</button>

@@ -355,8 +355,7 @@ impl Shaped {
     }
 
     /// Breaks the text into lines no wider than `width` and positions them.
-    #[cfg(test)]
-    pub fn lines(&self, width: f32, align: TextAlign) -> Vec<Line> {
+    pub(crate) fn lines(&self, width: f32, align: TextAlign) -> Vec<Line> {
         self.lines_with_float(width, align, None)
     }
 

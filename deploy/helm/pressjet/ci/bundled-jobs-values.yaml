@@ -1,0 +1,23 @@
+# The durable jobs pilot with its database in the pod and inline secrets.
+replicaCount: 1
+auth:
+  apiKey:
+    value: ci-key-ci-key-ci-key-ci-key-ci-key-0001
+jobs:
+  enabled: true
+  mode: bundled
+  password:
+    value: 0123456789abcdef0123456789abcdef
+  webhooks:
+    content: '{"ci-project": {"url": "https://hooks.example.com/pressjet", "secret": "c2VjcmV0c2VjcmV0c2VjcmV0c2VjcmV0c2VjcmV0MDA"}}'
+templates:
+  enabled: true
+  files:
+    invoice.template.json: '{"version": 1}'
+tickets:
+  keys:
+    value: "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=,ICEiIyQlJicoKSorLC0uLzAxMjM0NTY3ODk6Ozw9Pj8="
+metrics:
+  enabled: true
+  token:
+    value: ci-metrics-token-ci-metrics-token-0001

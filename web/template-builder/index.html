@@ -23,6 +23,8 @@
         <input type="file" id="import" aria-label="Import template" accept=".json,application/json" class="visually-hidden">
       </label>
       <button id="save" type="button">Save template</button>
+      <button id="keep-revision" type="button" disabled>Keep for comparison</button>
+      <button id="compare-revision" type="button" disabled>Compare revisions</button>
       <a class="primary button" id="download" download="document.pdf" hidden>Download PDF</a>
     </div>
   </header>
@@ -38,6 +40,10 @@
     <div class="workspace">
       <aside class="outline" id="outline" aria-label="Document structure">
         <div class="section-title"><h2>Pages</h2><button id="add-page" aria-label="Add page" type="button">+</button></div>
+        <div class="row-actions">
+          <button id="template-undo" type="button" disabled>Undo template edit</button>
+          <button id="template-redo" type="button" disabled>Redo template edit</button>
+        </div>
         <nav id="pages" aria-label="Page selection"></nav>
         <div class="section-title"><h2>Blocks</h2></div>
         <div id="blocks"></div>
@@ -47,6 +53,7 @@
           <button data-insert="table">Table</button><button data-insert="header">Header</button>
           <button data-insert="footer">Footer</button><button data-insert="field">Form field</button>
           <button data-insert="signature">Signature field</button>
+          <button data-insert="view">Container</button><button data-insert="barcode">Barcode</button>
         </fieldset>
       </aside>
       <section class="preview-region" id="preview-panel" aria-labelledby="preview-title">
@@ -54,19 +61,94 @@
           <h2 id="preview-title">PDF preview</h2>
           <a class="button" id="open-preview" target="_blank" rel="noopener" hidden>Open PDF in a new tab</a>
         </div>
+        <details id="render-inspector" class="render-inspector" hidden>
+          <summary id="diagnostic-summary">Diagnostics</summary>
+          <div id="diagnostic-list"></div>
+        </details>
+        <div id="preview-nav" class="row-actions preview-nav" hidden>
+          <button type="button" id="page-prev">Previous</button>
+          <form id="page-form">
+            <label for="pdf-page">PDF page</label>
+            <input id="pdf-page" type="number" min="1" step="1" required />
+            <button type="submit">Go</button>
+          </form>
+          <button type="button" id="page-next">Next</button>
+          <span id="preview-page-status" role="status"></span>
+        </div>
+        <div class="preview-sheet" id="rendered-page" hidden></div>
         <iframe id="preview" title="Current PDF preview"></iframe>
       </section>
       <aside class="properties" id="properties" aria-label="Editing properties">
         <div class="section-title"><h2 id="inspector-title" tabindex="-1">Document</h2></div>
         <div id="inspector"></div>
-        <details class="variables">
-          <summary>JSON variables</summary>
-          <label for="data">Preview data</label>
-          <textarea id="data" spellcheck="false" rows="8">{}</textarea>
+        <details class="variables" id="data-panel">
+          <summary>Preview data</summary>
+          <div class="preview-records" id="preview-records">
+            <label for="record-select">Record</label>
+            <select id="record-select" data-native-select></select>
+            <label for="record-name">Record name</label>
+            <input id="record-name" type="text" maxlength="80" required />
+            <div class="row-actions">
+              <button id="record-copy" type="button">Duplicate record</button>
+              <button id="record-remove" type="button">Remove record</button>
+              <button id="record-restore" type="button">Restore removed record</button>
+            </div>
+            <div class="row-actions">
+              <label class="button import" for="record-open">Open records
+                <input id="record-open" class="visually-hidden" type="file" aria-label="Open preview records" accept=".json,application/json" />
+              </label>
+              <button id="record-save" type="button">Save records</button>
+              <button id="record-data" type="button">Download active JSON</button>
+            </div>
+            <p id="record-status" role="status"></p>
+          </div>
+          <div class="row-actions data-tools">
+            <button id="data-visual" type="button" aria-pressed="true">Visual</button>
+            <button id="data-raw" type="button" aria-pressed="false">JSON</button>
+            <button id="data-undo" type="button">Undo data</button>
+            <button id="data-redo" type="button">Redo data</button>
+          </div>
+          <p id="data-status" role="status"></p>
+          <div id="data-values"></div>
+          <div id="data-source" hidden>
+            <label for="data">Preview data (JSON)</label>
+            <textarea id="data" spellcheck="false" rows="8">{}</textarea>
+          </div>
         </details>
       </aside>
     </div>
   </main>
+  <dialog id="comparison" class="comparison" aria-labelledby="compare-title">
+    <div class="section-title">
+      <h2 id="compare-title">Compare revisions</h2>
+      <form method="dialog"><button>Close</button></form>
+    </div>
+    <p id="compare-status" role="status"></p>
+    <div class="row-actions compare-actions" id="compare-actions" hidden>
+      <label>Page pair <select id="compare-pair"></select></label>
+      <label>Zoom <select id="compare-zoom"><option value="1">Fit</option><option value="1.5">150%</option><option value="2">200%</option></select></label>
+      <button id="compare-report" type="button">Download JSON report</button>
+    </div>
+    <div class="compare-pages" id="compare-pages" hidden>
+      <section><h3>Kept revision</h3><div id="compare-before" class="compare-page"></div></section>
+      <section><h3>Current revision</h3><div id="compare-after" class="compare-page"></div></section>
+    </div>
+    <p id="compare-visual" role="status"></p>
+    <details id="compare-text" hidden>
+      <summary id="compare-text-summary">Text changes</summary>
+      <ol id="compare-changes"></ol>
+    </details>
+    <details id="compare-notes" hidden>
+      <summary>Comments</summary>
+      <form id="compare-note-form" class="compare-note">
+        <label>Revision <select id="compare-note-side"><option value="after">Current revision</option><option value="before">Kept revision</option></select></label>
+        <label>Author <input id="compare-author" maxlength="80" required></label>
+        <label>Comment <textarea id="compare-comment" maxlength="2000" rows="2" required></textarea></label>
+        <button type="submit">Add comment to page</button>
+      </form>
+      <ul id="compare-note-list"></ul>
+    </details>
+  </dialog>
   <script type="module" src="editor.mjs"></script>
 </body>
 </html>

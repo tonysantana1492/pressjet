@@ -8,6 +8,8 @@
     <link rel="icon" href="../pressjet-icon.svg" />
     <link rel="preload" href="../assets/fonts/Geist-Variable.woff2" as="font" type="font/woff2" crossorigin />
     <link rel="stylesheet" href="../assets/site.css" />
+    <link rel="stylesheet" href="../assets/press.css" />
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Caveat:wght@500;600;700&amp;family=Permanent+Marker&amp;display=swap" />
     <link rel="canonical" href="https://pressjet.dev/features/" />
     <meta name="description" content="Flexbox layout, print HTML, pagination, vector barcodes, page verification, PAdES signatures, PDF/A and PDF/UA, layout checks and an MCP server, in one engine." />
     <meta property="og:type" content="website" />
@@ -19,7 +21,7 @@
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:image" content="https://pressjet.dev/assets/pressjet-social-invoice-batch.jpg" />
   </head>
-  <body data-nav="features">
+  <body class="press" data-nav="features">
     <!-- site-header -->
     <a class="skip" href="#main">Skip to content</a>
     <header class="site-header">
@@ -36,19 +38,28 @@
     </header>
     <!-- /site-header -->
     <main id="main">
-      <section class="wrap split page-head" style="gap: 24px">
-        <div class="stack" style="gap: 14px; max-width: 720px">
-          <span class="kicker">Features</span>
-          <h1 class="display" style="font-size: clamp(42px, 5vw, 68px)">PDF generation, <em>signing and validation</em><span class="dot">.</span></h1>
-          <p class="lede">Layout, pages, barcodes, signatures and standards, in one engine. No plugins to install. Open a feature for its guide or example.</p>
-        </div>
-        <nav class="pills" aria-label="Feature groups">
+      <section class="press-head" aria-labelledby="features-title">
+        <div class="wrap">
+          <nav class="masthead" aria-label="Breadcrumb">
+            <span class="crumbs"><a href="../">PressJet</a><i aria-hidden="true">/</i><b aria-current="page">Features</b></span>
+            <span class="news"><span>layout</span><span class="star" aria-hidden="true">✦</span><span>signing</span><span class="star" aria-hidden="true">✦</span><span>standards</span><span class="star" aria-hidden="true">✦</span><span>quality checks</span><span class="star" aria-hidden="true">✦</span><span>agents</span></span>
+            <a class="log" href="https://github.com/tonysantana1492/pressjet/blob/main/CHANGELOG.md">Changelog →</a>
+          </nav>
+          <div class="press-hero features-hero">
+            <div class="press-hero-copy">
+              <span class="pj-eyebrow">One engine, no plugins</span>
+              <h1 class="pj-h1" id="features-title">PDF generation, <em>signing and validation</em><span class="pj-dot">.</span></h1>
+              <p class="pj-lede">Layout, pages, barcodes, signatures and standards, in one engine. No plugins to install. Open a feature for its guide or example.</p>
+              <nav class="pills" aria-label="Feature groups">
           <a href="#layout"><svg class="icon s26 tone-sky" aria-hidden="true"><use href="../assets/icons.svg#template" /></svg>Layout and pages</a>
           <a href="#codes"><svg class="icon s26 tone-plum" aria-hidden="true"><use href="../assets/icons.svg#barcode" /></svg>Marks and codes</a>
           <a href="#trust"><svg class="icon s26 tone-green" aria-hidden="true"><use href="../assets/icons.svg#seal" /></svg>Trust and standards</a>
           <a href="#quality"><svg class="icon s26 tone-sun" aria-hidden="true"><use href="../assets/icons.svg#verify" /></svg>Quality checks</a>
           <a href="#agents"><svg class="icon s26 tone-ember" aria-hidden="true"><use href="../assets/icons.svg#ai" /></svg>Agents and editors</a>
         </nav>
+            </div>
+          </div>
+        </div>
       </section>
 
       <section class="wrap stack" id="layout" style="padding-block: 32px; gap: 18px">
