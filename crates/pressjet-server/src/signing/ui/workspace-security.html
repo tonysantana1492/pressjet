@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Account security · PressJet Cloud</title>
+<link rel="stylesheet" href="/signing.css">
+<script src="/cloud-workspace-security.js" defer></script>
+</head>
+<body>
+<main class="app-main panel">
+<h1>Account security</h1>
+<p id="security-status" class="notice-bar" role="status"></p>
+<p><a id="continue-workspace" href="/workspace" hidden>Open workspace</a></p>
+<button id="add-authenticator" type="button" hidden>Add an authenticator</button>
+<div id="authenticator-setup" class="card" hidden>
+<p>In your authenticator app, add a time-based account and enter this setup key.</p>
+<p><code id="authenticator-key"></code></p>
+<a id="authenticator-link">Open the authenticator app</a>
+</div>
+<form id="authenticator-verify" class="card form-fields" hidden>
+<label id="factor-label" for="authenticator-code">Authenticator or recovery code</label>
+<input id="authenticator-code" name="code" maxlength="32" autocomplete="one-time-code" required>
+<button type="submit" class="primary">Verify</button>
+</form>
+<section id="recovery-codes" class="card" hidden>
+<h2>Recovery codes</h2>
+<p>Save these codes in a secure place before opening your workspace. Each code can be used once if you lose access to your authenticator.</p>
+<pre id="codes"></pre>
+</section>
+<form id="workspace-security-policy" class="card form-fields" hidden>
+<h2>Workspace policy</h2>
+<label class="check"><input type="checkbox" name="requireMfa"> Require an authenticator for all members</label>
+<label class="check"><input type="checkbox" name="requireVerifiedDecisions"> Verify recipients again before recording a decision on new agreements</label>
+<button type="submit">Save policy</button>
+<p><a href="/workspace/privacy">Recipient privacy and retention holds</a></p>
+</form>
+<button id="security-sign-out" type="button">Sign out</button>
+</main>
+</body>
+</html>

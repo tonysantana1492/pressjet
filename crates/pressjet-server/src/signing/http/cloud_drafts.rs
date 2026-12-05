@@ -129,7 +129,7 @@ pub async fn duplicate(
     let db = app.db.get().await?;
     let row = db.query_opt(
         "SELECT e.id, (SELECT jsonb_agg(jsonb_build_object('role', p.signing_role,'email',p.email,
-            'kind',p.participant_kind,'stage',COALESCE(p.routing_stage, 0),'auth',p.recipient_auth)
+            'kind',p.participant_kind,'stage',COALESCE(p.routing_stage, 0),'auth',p.recipient_auth,'expectedName',p.expected_name)
             || CASE WHEN p.delegation_allowed THEN jsonb_build_object('delegationAllowed',true) ELSE '{}'::jsonb END
             || CASE WHEN p.certificate_sha IS NOT NULL THEN jsonb_build_object('certificateSha256',p.certificate_sha) ELSE '{}'::jsonb END
             || CASE WHEN p.expected_name IS NOT NULL THEN jsonb_build_object('expectedName',p.expected_name) ELSE '{}'::jsonb END

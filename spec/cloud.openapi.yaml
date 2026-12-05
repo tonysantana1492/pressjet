@@ -440,6 +440,8 @@ paths:
               properties:
                 expectedEmail: {type: string, format: email}
                 email: {type: string, format: email}
+                expectedName: {type: string, maxLength: 64}
+                accessCodeSha256: {$ref: "#/components/schemas/Digest"}
       responses:
         "200": {description: Assigned role and address}
         "409": {description: "Envelope closed, email changed or decision recorded"}
@@ -816,6 +818,129 @@ paths:
         "403": {description: Panel origin required}
         "404": {description: Email access is disabled}
         "429": {description: A verification message was recently requested}
+  /security/authenticator:
+    get:
+      summary: Read the signed-in member's authenticator state
+      security:
+        - workspaceSession: []
+      responses:
+        "200": {description: Enrollment and verification state}
+    post:
+      summary: Begin browser-bound authenticator setup
+      security:
+        - workspaceSession: []
+      responses:
+        "200": {description: Setup key and authenticator URI}
+        "409": {description: An authenticator is already enrolled}
+  /security/authenticator/verify:
+    post:
+      summary: Verify an authenticator code or one-time recovery code
+      security:
+        - workspaceSession: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [code]
+              additionalProperties: false
+              properties:
+                code: {type: string, maxLength: 32}
+      responses:
+        "200": {description: Verified session and recovery codes on first enrollment}
+        "403": {description: Invalid or previously used code}
+        "429": {description: Verification temporarily unavailable}
+  /security/policy:
+    post:
+      summary: Set member MFA and verified decision requirements
+      description: Requires recent MFA for a workspace administrator session.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [requireMfa]
+              additionalProperties: false
+              properties:
+                requireMfa: {type: boolean}
+                requireVerifiedDecisions: {type: boolean}
+      responses:
+        "200": {description: Effective workspace security policy}
+  /security/events:
+    get:
+      summary: List workspace security events
+      parameters:
+        - $ref: "#/components/parameters/After"
+      responses:
+        "200": {description: Paginated workspace security audit}
+  /privacy/subjects:export:
+    post:
+      summary: Export recipient records for an exact email in the current workspace
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email]
+              additionalProperties: false
+              properties:
+                email: {type: string, format: email}
+                after: {type: string}
+      responses:
+        "200": {description: Recipient records and next cursor}
+        "403": {description: Administrator with recent MFA required}
+  /privacy/envelopes/{id}/hold:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    put:
+      summary: Set or release a retention hold for one envelope
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [held]
+              additionalProperties: false
+              properties:
+                held: {type: boolean}
+      responses:
+        "200": {description: Updated hold status}
+        "404": {description: Envelope unavailable in this workspace}
+  /privacy/requests:
+    get:
+      summary: List workspace recipient erasure requests
+      parameters:
+        - {name: after, in: query, schema: {type: string}}
+      responses:
+        "200": {description: Erasure requests and next cursor}
+    post:
+      summary: Schedule eligible recipient erasure after seven days
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [participantId, expectedEmail]
+              additionalProperties: false
+              properties:
+                participantId: {type: string}
+                expectedEmail: {type: string, format: email}
+      responses:
+        "202": {description: Erasure request identifier and eligibility date}
+        "409": {description: Envelope held or recipient data still retained}
+  /privacy/requests/{id}:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    delete:
+      summary: Cancel a pending erasure request
+      responses:
+        "204": {description: Request canceled}
+        "404": {description: Pending request unavailable in this workspace}
   /workspace/settings:
     get:
       summary: Read workspace signing options
@@ -1171,6 +1296,7 @@ paths:
                 initials: {type: [string, "null"], maxLength: 12, description: Single-line Unicode that fits the assigned fields.}
                 consent: {type: boolean}
                 consentVersion: {type: [string, "null"]}
+                signatureMeaning: {type: string, enum: [signature, approval, witness, decline], description: Required when the review reports verifyDecision.}
                 priorAcceptanceId: {type: [string, "null"]}
                 signatureDrawing:
                   type: array
@@ -1313,14 +1439,17 @@ paths:
     post:
       security:
         - invitation: []
-      summary: Queue an email verification code for the invited recipient
+      summary: Start email or decision-specific recipient verification
+      parameters:
+        - {name: decisionSha256, in: query, schema: {$ref: "#/components/schemas/Digest"}, description: Hash of the exact decision JSON. Requires X-PressJet-Access from initial recipient verification.}
+        - {name: X-PressJet-Access, in: header, schema: {type: string}}
       responses:
         "202": {description: Code delivery queued or recently requested}
   /invitation/challenge/verify:
     post:
       security:
         - invitation: []
-      summary: Exchange a one-time email code for an invitation access token
+      summary: Verify an email code or out-of-band recipient code
       requestBody:
         required: true
         content:
@@ -1330,7 +1459,8 @@ paths:
               additionalProperties: false
               required: [code]
               properties:
-                code: {type: string, pattern: "^[0-9]{8}$"}
+                code: {type: string, pattern: "^(?:[0-9]{8}|[A-Za-z0-9_-]{32})$"}
+                decisionSha256: {$ref: "#/components/schemas/Digest"}
       responses:
         "200": {description: Access token to send in X-PressJet-Access with the invitation bearer}
         "403": {description: "Incorrect, expired or already consumed code"}
@@ -1560,7 +1690,7 @@ components:
               role: {type: string}
               kind: {$ref: "#/components/schemas/RecipientKind"}
               stage: {$ref: "#/components/schemas/RecipientStage"}
-              auth: {type: string, enum: [link, email_otp], default: link}
+              auth: {type: string, enum: [link, email_otp, external_code], default: link}
               delegationAllowed: {$ref: "#/components/schemas/DelegationAllowed"}
     Assignments:
       type: array
@@ -1572,6 +1702,8 @@ components:
         properties:
           role: {type: string}
           email: {type: string, format: email}
+          expectedName: {type: string, maxLength: 64}
+          accessCodeSha256: {$ref: "#/components/schemas/Digest"}
     Generation:
       oneOf:
         - type: object
@@ -1706,10 +1838,11 @@ components:
           email: {type: string, format: email, maxLength: 254}
           kind: {$ref: "#/components/schemas/RecipientKind"}
           stage: {$ref: "#/components/schemas/RecipientStage"}
-          auth: {type: string, enum: [link, email_otp], default: link}
+          auth: {type: string, enum: [link, email_otp, external_code], default: link}
           delegationAllowed: {$ref: "#/components/schemas/DelegationAllowed"}
           certificateSha256: {$ref: "#/components/schemas/Digest"}
           expectedName: {type: string, maxLength: 64, description: Name assigned by the sender for a signing step}
+          accessCodeSha256: {$ref: "#/components/schemas/Digest"}
     ReminderDelay:
       type: integer
       minimum: 1

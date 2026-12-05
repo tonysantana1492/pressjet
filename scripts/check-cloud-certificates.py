@@ -2,7 +2,7 @@
 """Exercise two independently held certificates using one Cloud envelope."""
 import argparse
 import base64
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from hashlib import sha256
 from http.client import HTTPConnection
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -186,12 +186,14 @@ def oauth_signature(url, token, request, received):
 
 
 
-def run(binary, database, out, verify_evidence=False):
+def run(binary, database, out, verify_evidence=False, archive=False):
     alice, bob = identities(out)
     env, owner, _, _, grants = TEAM["fixture"](out, database)
     p12 = CLOUD["identity"](out)
     worker = env | {"PRESSJET_SIGNING_P12_BASE64": p12, "PRESSJET_SIGNING_P12_PASSPHRASE": "local-fixture"}
-    with csc_provider(out, grants["first"]["project"], alice) as (config, received), process(
+    timestamp = runpy.run_path(str(Path(__file__).with_name("check-cloud-timestamped.py")))
+    authority_context = timestamp["timestamp_authority"](out) if archive else nullcontext((None, []))
+    with authority_context as (authority, queries), csc_provider(out, grants["first"]["project"], alice) as (config, received), process(
         binary, "serve", env | {"PRESSJET_CLOUD_CSC_PROVIDERS_FILE": str(config)}, out,
     ) as url:
         contents = CLOUD["contents"](url, owner, 1)
@@ -227,6 +229,11 @@ def run(binary, database, out, verify_evidence=False):
             receipt = call(url, token, "POST", INVITE, body)
             assert receipt["certificate"]["sha256"] == identity["pin"]
             assert receipt == call(url, token, "POST", INVITE, body)
+        trust = out / "people-ca.pem"
+        if archive:
+            worker.update(PRESSJET_CLOUD_PERSONAL_ARCHIVE_LEVEL="B-T", PRESSJET_TSA_URL=authority)
+            trust = out / "archive-ca.pem"
+            trust.write_bytes((out / "people-ca.pem").read_bytes() + (out / "cert.pem").read_bytes())
         with process(binary, "worker", worker, out):
             CLOUD["until_ready"](url, owner, path)
             result = call(url, owner, "GET", path + "/documents/1/pdf")
@@ -235,9 +242,12 @@ def run(binary, database, out, verify_evidence=False):
             original = call(url, owner, "GET", path + "/documents/1/original")
             assert result.startswith(original)
             validation = subprocess.check_output([binary, "signatures", "validate", final, "--trust",
-                                                  out / "people-ca.pem", "--revocation", "off", "--json"])
+                                                  trust, "--revocation", "off", "--json"])
             report = json.loads(validation)
-            assert report["valid"] and len(report["signatures"]) == 2
+            assert report["valid"] and len(report["signatures"]) == (3 if archive else 2), report
+            if archive:
+                assert len(queries) == 1
+                assert sum(entry["level"] == "B-T" for entry in report["signatures"]) >= 2, report
             assert all(identity["name"] in str(validation) for identity in (alice, bob))
             completion = call(url, owner, "GET", path + "/certificate")
             assert completion.startswith(b"%PDF-")
@@ -276,6 +286,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--binary", type=Path, required=True)
     parser.add_argument("--verify-evidence", action="store_true", help="Also verify the evidence independently with pyHanko")
+    parser.add_argument("--archive", action="store_true", help="Append a locally trusted archive timestamp")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="pressjet-personal-") as out:
-        run(args.binary.resolve(), os.environ["PRESSJET_SIGNING_DATABASE_URL"], Path(out), args.verify_evidence)
+        run(args.binary.resolve(), os.environ["PRESSJET_SIGNING_DATABASE_URL"], Path(out), args.verify_evidence, args.archive)

@@ -361,7 +361,8 @@ impl Mail {
         let audience = connection
             .query_opt(
                 "SELECT p.email, p.token_sha, e.signer_ui, p.invitation_nonce, challenge.nonce, p.participant_kind,
-                       p.expected_name, NULLIF(settings.brand_name, '')
+                       p.expected_name, NULLIF(settings.brand_name, ''),
+                       e.require_verified_decisions OR p.recipient_auth='external_code'
              FROM signing_participants p JOIN signing_envelopes e ON e.id = p.envelope_id
              JOIN signing_participant_turns turn ON turn.id = p.id
              JOIN signing_notifications n ON n.participant_id = p.id AND n.kind = $2 AND n.generation = $3
@@ -391,7 +392,7 @@ impl Mail {
             "failed"
         } else if let Some(row) = audience {
             let address: &str = row.get(0);
-            let token = assigned_invitation(&self.link_secret, participant, row.get(3));
+            let token = assigned_invitation(&self.link_secret, participant, row.get(3), row.get(8));
             if self.mode.check(address).is_err() {
                 "failed"
             } else if digest(token.as_bytes()) != row.get::<_, &str>(1) {

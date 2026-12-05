@@ -367,8 +367,16 @@ fn seal_cloud(
         if let Some(personal) = personal_pdf {
             // Certificate signatures already carry the visible marks. Rewriting any page
             // before certification would invalidate previous participants' signatures.
-            let signed = crate::images::decode_base64(Some(personal))?;
-            let sha = digest(&signed);
+            let signed = crate::images::decode_base64(personal.get("pdf").or(Some(personal)))?;
+            let revision = match personal.get("signedRevisionBytes") {
+                Some(length) => length
+                    .as_u64()
+                    .and_then(|length| usize::try_from(length).ok())
+                    .and_then(|length| signed.get(..length))
+                    .ok_or_else(invalid)?,
+                None => &signed,
+            };
+            let sha = digest(revision);
             let updated = actors.iter().max_by_key(|(actor, _)| actor["signingStage"].as_i64());
             if originals.len() != 1
                 || actors.is_empty()
@@ -378,7 +386,7 @@ fn seal_cloud(
             {
                 return Err(invalid());
             }
-            document["finalPdfSha256"] = json!(sha);
+            document["finalPdfSha256"] = json!(digest(&signed));
             append_pdf(&mut output, &signed)?;
             continue;
         }

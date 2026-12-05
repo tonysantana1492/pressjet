@@ -11,8 +11,10 @@ mod csc_authorization;
 mod email_access;
 pub(super) mod embed;
 mod envelopes;
+mod mfa;
 mod oidc;
 mod personal;
+pub(super) mod privacy;
 mod public_forms;
 mod registration;
 mod revisions;
@@ -318,8 +320,9 @@ async fn rate_limit(
 
 fn token_sha(headers: &HeaderMap) -> Result<String> {
     let token = bearer(headers)?;
-    if token.len() != 43
-        || !token.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-' || c == b'_')
+    let raw = token.strip_prefix("v2_").filter(|_| token.len() == 46).unwrap_or(token);
+    if raw.len() != 43
+        || !raw.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-' || c == b'_')
     {
         return Err(Failure::missing());
     }
@@ -608,6 +611,12 @@ pub(super) fn router(app: Arc<App>) -> Router {
         .route("/cloud/v1/team/members", get(cloud_team::list).post(cloud_team::create))
         .route("/cloud/v1/team/members/{id}", axum::routing::put(cloud_team::edit))
         .route("/cloud/v1/team/events", get(cloud_team::events))
+        .route("/cloud/v1/security/policy", post(mfa::policy))
+        .route("/cloud/v1/security/events", get(mfa::events))
+        .route("/cloud/v1/privacy/subjects:export", post(privacy::export))
+        .route("/cloud/v1/privacy/envelopes/{id}/hold", axum::routing::put(privacy::hold))
+        .route("/cloud/v1/privacy/requests", get(privacy::list).post(privacy::schedule))
+        .route("/cloud/v1/privacy/requests/{id}", axum::routing::delete(privacy::cancel))
         .route("/cloud/v1/team/invitations", get(team_invites::list).post(team_invites::create))
         .route("/cloud/v1/team/invitations/{id}", axum::routing::delete(team_invites::revoke))
         .route(
@@ -637,6 +646,13 @@ pub(super) fn router(app: Arc<App>) -> Router {
         .route("/cloud/v1/email-access/confirm", post(email_access::confirm))
         .route("/cloud/v1/registration", post(oidc::register))
         .route("/workspace", get(workspace))
+        .route("/workspace/privacy", get(workspace_privacy))
+        .route(
+            "/workspace/security",
+            get(|| async { page(include_str!("ui/workspace-security.html")) }),
+        )
+        .route("/cloud/v1/security/authenticator", get(mfa::status).post(mfa::start))
+        .route("/cloud/v1/security/authenticator/verify", post(mfa::verify))
         .route("/workspace/signing", get(workspace_signing))
         .route("/workspace/workflows", get(workspace_workflows))
         .route("/workspace/templates", get(workspace_templates))
@@ -702,6 +718,24 @@ pub(super) fn router(app: Arc<App>) -> Router {
             "/cloud-verification.js",
             get(|| async {
                 asset(include_str!("ui/cloud-verification.js"), "text/javascript; charset=utf-8")
+            }),
+        )
+        .route(
+            "/cloud-workspace-privacy.js",
+            get(|| async {
+                asset(
+                    include_str!("ui/cloud-workspace-privacy.js"),
+                    "text/javascript; charset=utf-8",
+                )
+            }),
+        )
+        .route(
+            "/cloud-workspace-security.js",
+            get(|| async {
+                asset(
+                    include_str!("ui/cloud-workspace-security.js"),
+                    "text/javascript; charset=utf-8",
+                )
             }),
         )
         .route(
@@ -782,6 +816,9 @@ async fn workspace(State(app): State<Arc<App>>, headers: HeaderMap) -> Response 
             .replacen("{{signing_label}}", label, 1)
             .replacen("{{workflows_link}}", workflows, 1)
             .replacen("{{email_workspaces}}", if actor.email_identity.is_some() { "true" } else { "false" }, 1)
+            .replacen("{{account_security}}", if actor.member.is_some() {
+                r#"<a class="button secondary" href="/workspace/security">Account security</a>"#
+            } else { "" }, 1)
             .replacen("{{project}}", &name, 1)).into_response()
     })
     .await
@@ -817,6 +854,17 @@ async fn workspace_settings_page(State(app): State<Arc<App>>, headers: HeaderMap
     workspace_page(&app, &headers, "/?next=workspace", |actor| {
         if actor.member.is_none() || actor.team_admin() {
             page(include_str!("ui/workspace-settings.html"))
+        } else {
+            StatusCode::FORBIDDEN.into_response()
+        }
+    })
+    .await
+}
+
+async fn workspace_privacy(State(app): State<Arc<App>>, headers: HeaderMap) -> Response {
+    workspace_page(&app, &headers, "/?next=workspace", |actor| {
+        if actor.team_admin() {
+            page(include_str!("ui/workspace-privacy.html"))
         } else {
             StatusCode::FORBIDDEN.into_response()
         }
@@ -886,6 +934,7 @@ async fn workspace_page(
 ) -> Response {
     match sessions::current_actor(app, headers).await {
         Ok(actor) => render(&actor),
+        Err(Failure(_, mfa::REQUIRED, _)) => Redirect::to("/workspace/security").into_response(),
         Err(Failure(StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN, ..)) => {
             Redirect::to(sign_in).into_response()
         }

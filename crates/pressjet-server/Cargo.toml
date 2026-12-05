@@ -38,6 +38,7 @@ libc = "0.2"
 serde = { version = "1", features = ["derive"] }
 # Template numeric bindings must round decimal input like JSON.parse.
 serde_json = { workspace = true, features = ["float_roundtrip", "raw_value"] }
+sha1 = "0.11"
 sha2.workspace = true
 subtle = "2"
 time = { version = "0.3", features = ["parsing"] }

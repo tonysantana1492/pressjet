@@ -263,10 +263,16 @@ def check_cloud_receipts(signed):
         if (receipt["action"] != "accept" or receipt["priorAcceptanceId"] != anchors.get(stage - 1)
                 or receipt["envelopeId"] != signed["envelopeId"] or receipt["revisionId"] != signed["envelopeId"]
                 or receipt["pdfSha256"] != signed["reviewSha256"] or not valid_cloud_text(receipt["name"])
-                or receipt["accessMethod"] not in ("invitation-link", "invitation-link+email-otp")
+                or receipt["accessMethod"] not in ("invitation-link", "invitation-link+email-otp", "invitation-link+external-code")
                 or (receipt["consentVersion"], receipt["consent"]) != consent.get(receipt["kind"])
                 or (receipt["role"] in initials and not valid_cloud_text(receipt.get("initials"), 12))):
             raise ValueError("A Cloud receipt does not match the recorded review.")
+        if "signatureMeaning" in receipt or "verifiedDecisionSha256" in receipt:
+            meaning = {"signer": "signature", "approver": "approval", "witness": "witness"}
+            if (receipt.get("signatureMeaning") != meaning.get(receipt["kind"])
+                    or receipt["accessMethod"] == "invitation-link"
+                    or not HEX64.fullmatch(receipt.get("verifiedDecisionSha256", ""))):
+                raise ValueError("A verified decision has inconsistent signature evidence.")
         assigned = {key: field for key, field in placed if field["role"] == receipt["role"]
                     and field["mark"] in CLOUD_DATA_FIELDS}
         values = receipt.get("fieldValues", [])
@@ -281,11 +287,12 @@ def check_cloud_receipts(signed):
             raise ValueError("A Cloud receipt is missing a required field.")
 
 
-def verify_individual_signatures(pdf, receipts, trust):
+def verify_individual_signatures(pdf, receipts, trust, archive_profile=None, timestamp_trust=()):
     if not trust:
         raise ValueError("Supply the signers' trust anchors with --signer-trust-anchor.")
     with pdf.open("rb") as source:
-        report = verify(source, trust, revision_hashes=True)
+        report = verify(source, trust, revision_hashes=True, archive_profile=archive_profile,
+                        timestamp_trust=timestamp_trust)
     if not report["accepted"]:
         raise ValueError("An individual certificate or its PDF revision did not verify.")
     fields = {item["field"]: item for item in report["signatures"]}
@@ -324,7 +331,8 @@ def check_cloud(signed, pdfs, originals, trust, signer_hashes, personal_trust=()
             raise ValueError(f"Document {position} does not match its final digest.")
         if originals and original_sha != digest(originals[position - 1]):
             raise ValueError(f"Original document {position} does not match the recorded review.")
-        reports.append(verify_individual_signatures(pdf, signed["acceptances"], personal_trust)
+        reports.append(verify_individual_signatures(pdf, signed["acceptances"], personal_trust,
+                                                     signed.get("certificateArchiveProfile"), [*trust, *personal_trust])
                        if personal else verify_certified_pdf(pdf, trust, signer_hashes))
     if len({item["revisionId"] for item in review}) != len(review):
         raise ValueError("Duplicate revision in the document manifest.")

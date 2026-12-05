@@ -405,6 +405,7 @@ jobs:
           python3 scripts/check-cloud-signing.py --binary ./pressjet
           python3 scripts/check-cloud-agreement-tools.py --binary ./pressjet
           python3 scripts/check-cloud-self-service.py --binary ./pressjet
+          python3 scripts/check-cloud-governance.py --binary ./pressjet
           python3 scripts/check-cloud-fields.py --binary ./pressjet
           python3 scripts/check-cloud-unicode.py --binary ./pressjet --cjk-font /usr/share/fonts/truetype/droid/DroidSansFallbackFull.ttf
           python3 scripts/check-cloud-webhooks.py --binary ./pressjet
@@ -418,6 +419,7 @@ jobs:
           python3 scripts/check-cloud-invoicing.py --binary ./pressjet
           python3 scripts/check-cloud-plans.py --binary ./pressjet
           python3 scripts/check-cloud-certificates.py --binary ./pressjet
+          python3 scripts/check-cloud-certificates.py --binary ./pressjet --archive
           python3 scripts/check-cloud-timestamped.py --binary ./pressjet
 
   factur-x:

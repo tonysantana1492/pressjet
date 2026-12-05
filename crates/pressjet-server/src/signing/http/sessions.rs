@@ -168,15 +168,32 @@ fn profile(actor: &Actor<'_>) -> Value {
     profile
 }
 
-pub(super) async fn current_actor<'a>(app: &'a App, headers: &HeaderMap) -> Result<Actor<'a>> {
-    let token = cookie_token(headers, true)
+pub(super) struct FactorState {
+    pub enrolled: bool,
+    pub required: bool,
+    pub verified: bool,
+}
+
+pub(super) fn session_token<'a>(app: &App, headers: &'a HeaderMap) -> Result<&'a str> {
+    cookie_token(headers, true)
         .filter(|_| app.allow_panel_preview || app.panel_origin.starts_with("https://"))
         .or_else(|| {
             (!app.panel_origin.starts_with("https://"))
                 .then(|| cookie_token(headers, false))
                 .flatten()
         })
-        .ok_or_else(|| unauthorized(LOGIN_NEEDED))?;
+        .ok_or_else(|| unauthorized(LOGIN_NEEDED))
+}
+
+pub(super) async fn current_actor<'a>(app: &'a App, headers: &HeaderMap) -> Result<Actor<'a>> {
+    let (actor, factor) = account(app, session_token(app, headers)?).await?;
+    if (factor.enrolled || factor.required) && !factor.verified {
+        return Err(Failure::new(StatusCode::FORBIDDEN, super::mfa::REQUIRED));
+    }
+    Ok(actor)
+}
+
+pub(super) async fn account<'a>(app: &'a App, token: &str) -> Result<(Actor<'a>, FactorState)> {
     let row = app
         .db
         .get()
@@ -184,25 +201,31 @@ pub(super) async fn current_actor<'a>(app: &'a App, headers: &HeaderMap) -> Resu
         .query_opt(
             "SELECT g.key_digest, g.project, g.member_id, g.member_access_version, g.display_name,
                     g.role, t.oidc_binding, o.display_name, t.email_access,
-                    COALESCE(r.owner_id = g.member_id,false), m.oidc_identity
-         FROM signing_panel_grants g JOIN signing_panel_tokens t USING (token_sha)
+                    COALESCE(r.owner_id = g.member_id,false), m.oidc_identity,
+                    COALESCE(f.enrolled,false), COALESCE(p.require_mfa,false), t.mfa_verified_at IS NOT NULL
+         FROM signing_panel_scoped_grants g JOIN signing_panel_tokens t USING (token_sha)
          LEFT JOIN signing_cloud_registrations r ON r.workspace_id = g.project
          LEFT JOIN signing_cloud_workspaces w ON w.id = r.workspace_id
          LEFT JOIN signing_cloud_organizations o ON o.id = w.organization_id AND g.role IS NOT NULL
          LEFT JOIN signing_cloud_members m ON m.workspace_id = g.project AND m.id = g.member_id
+         LEFT JOIN signing_cloud_authenticators f ON f.project=g.project AND f.member_id=g.member_id
+         LEFT JOIN signing_cloud_security_policies p ON p.project=g.project AND g.member_id IS NOT NULL
          WHERE g.token_sha = $1 AND g.kind = 'session' AND g.expires_at > clock_timestamp()",
             &[&digest(token.as_bytes())],
         )
         .await?
         .ok_or_else(|| unauthorized(LOGIN_NEEDED))?;
-    if row.get::<_, bool>(8) {
-        return if app.email_access.enabled() {
-            public_actor(&row)
-        } else {
-            Err(unauthorized(LOGIN_NEEDED))
-        };
-    }
-    stored_actor(app, &row).map(|(actor, _)| actor)
+    let factor =
+        FactorState { enrolled: row.get(11), required: row.get(12), verified: row.get(13) };
+    let actor = if row.get::<_, bool>(8) {
+        if !app.email_access.enabled() {
+            return Err(unauthorized(LOGIN_NEEDED));
+        }
+        public_actor(&row)?
+    } else {
+        stored_actor(app, &row)?.0
+    };
+    Ok((actor, factor))
 }
 
 pub(super) async fn workspaces(
@@ -252,7 +275,8 @@ pub(super) async fn switch_workspace(
     // against the session so a concurrent revocation cannot restore access.
     let updated = app.db.get().await?.execute(
         "UPDATE signing_panel_tokens t
-         SET project = target.workspace_id, member_id = target.id, member_access_version = target.access_version
+         SET project = target.workspace_id, member_id = target.id, member_access_version = target.access_version,
+             mfa_verified_at = CASE WHEN t.project=target.workspace_id THEN t.mfa_verified_at END
          FROM signing_cloud_members target
          JOIN signing_cloud_registrations r ON r.workspace_id = target.workspace_id
          WHERE t.token_sha = $1 AND t.kind = 'session' AND t.email_access AND t.expires_at > clock_timestamp()

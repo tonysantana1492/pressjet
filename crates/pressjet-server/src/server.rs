@@ -1011,14 +1011,21 @@ async fn finish_signature(
     level: pressjet_pades::Level,
     services: crate::config::SignatureServices,
 ) -> Result<axum::body::Bytes, Failure> {
-    finish_signature_with_trust(bytes, level, services, false).await
+    complete_signature(bytes, level, services, Completion::Signature).await
 }
 
-pub(crate) async fn finish_signature_with_trust(
+#[derive(Clone, Copy)]
+pub(crate) enum Completion {
+    Signature,
+    CloudSeal,
+    PersonalArchive,
+}
+
+pub(crate) async fn complete_signature(
     bytes: axum::body::Bytes,
     level: pressjet_pades::Level,
     services: crate::config::SignatureServices,
-    configured_trust: bool,
+    completion: Completion,
 ) -> Result<axum::body::Bytes, Failure> {
     use pressjet_pades::revocation::OnlineSource;
     use pressjet_pades::transport::{Destinations, HttpTransport, url_host};
@@ -1047,7 +1054,7 @@ pub(crate) async fn finish_signature_with_trust(
                 timeout,
             ),
         };
-        let trust = if configured_trust {
+        let trust = if !matches!(completion, Completion::Signature) {
             services
                 .trust_anchors
                 .as_ref()
@@ -1064,7 +1071,15 @@ pub(crate) async fn finish_signature_with_trust(
             revocation: Some(&revocation),
             trust: trust.as_ref(),
         };
-        pressjet_pades::finish(&bytes, level, services, &pressjet_pades::AlgorithmPolicy::default())
+        let policy = pressjet_pades::AlgorithmPolicy::default();
+        match completion {
+            Completion::PersonalArchive => {
+                pressjet_pades::sign::archive_signed(&bytes, level, services, &policy)
+            }
+            Completion::Signature | Completion::CloudSeal => {
+                pressjet_pades::finish(&bytes, level, services, &policy)
+            }
+        }
     })
     .await
     .map_err(|_| Failure::new(500, "internal_error"))?;

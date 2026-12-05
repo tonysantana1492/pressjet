@@ -90,9 +90,9 @@ function addRole(name = "", stage = "", otp = false) {
   order.min = 0;
   order.max = 32;
   order.required = true;
-  const verification = input("otp", "checkbox");
-  verification.checked = otp;
-  row(roleList, [labelled("Role name", role), labelled("Action", kind), labelled("Stage", order), labelled("Verify by email", verification)]);
+  const verification = select("auth", [["link", "Invitation link"], ["email_otp", "Email verification code"], ["external_code", "Privately shared code"]]);
+  verification.value = otp ? "email_otp" : "link";
+  row(roleList, [labelled("Role name", role), labelled("Action", kind), labelled("Stage", order), labelled("Recipient verification", verification)]);
 }
 
 function addField(name = "", type = "text", required = true) {
@@ -117,8 +117,20 @@ function rows(container) {
   ));
 }
 
-function assignments(container) {
-  return Array.from(container.querySelectorAll("input"), node => ({role: node.name, email: node.value.trim()}));
+async function assignments(container) {
+  return Promise.all(Array.from(container.children, async row => {
+    const email = row.querySelector('input[type="email"]');
+    const expectedName = row.querySelector('[name="expectedName"]')?.value.trim();
+    const code = row.querySelector('[name="code"]')?.value.trim();
+    const assignment = {role:email.name, email:email.value.trim()};
+    if (expectedName) assignment.expectedName = expectedName;
+    if (code) {
+      const bytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(code));
+      assignment.accessCodeSha256 = Array.from(new Uint8Array(bytes),
+        byte => byte.toString(16).padStart(2, "0")).join("");
+    }
+    return assignment;
+  }));
 }
 
 function ref() {
@@ -132,10 +144,32 @@ function variables() {
 
 function fillRecipients(container, omitted) {
   container.replaceChildren(...version.definition.roles.filter(role => role.role !== omitted).map(role => {
+    const row = document.createElement("div");
+    row.className = "form-fields";
     const email = input(role.role, "email");
     email.required = true;
     email.maxLength = 254;
-    return labelled(role.role + " email", email);
+    row.append(labelled(role.role + " email", email));
+    if (container.id !== "send-recipients" || !role.auth || role.auth === "link") return row;
+    const name = input("expectedName", "text");
+    name.maxLength = 64;
+    row.append(labelled(role.role + " full name", name));
+    if (role.auth !== "external_code") return row;
+    const code = input("code", "text");
+    code.required = true;
+    code.maxLength = 32;
+    code.pattern = "[A-Za-z0-9_-]{32}";
+    code.autocomplete = "off";
+    const generate = document.createElement("button");
+    generate.type = "button";
+    generate.textContent = "Generate code";
+    generate.addEventListener("click", () => {
+      const bytes = crypto.getRandomValues(new Uint8Array(24));
+      code.value = btoa(String.fromCharCode(...bytes)).replaceAll("+", "-").replaceAll("/", "_");
+      code.select();
+    });
+    row.append(labelled(role.role + " private code", code), generate);
+    return row;
   }));
 }
 
@@ -203,15 +237,21 @@ async function loadSelected() {
   const fields = variables();
   el("send-values").replaceChildren(...fields.map(key => labelled(key, input(key, "text"))));
   fillRecipients(el("send-recipients"));
-  const visits = current.definition.roles.filter(role => role.kind === "signer" && role.auth === "email_otp");
+  const external = current.definition.roles.some(role => role.auth === "external_code");
+  const visits = external ? [] : current.definition.roles.filter(role => role.kind === "signer" && role.auth === "email_otp");
   publicForm.elements.visitorRole.replaceChildren(...visits.map(role => new Option(role.role, role.role)));
   publicForm.querySelector('button[type="submit"]').disabled = visits.length === 0;
   fillRecipients(el("form-recipients"), publicForm.elements.visitorRole.value);
   formFields.replaceChildren();
   fields.filter(key => key !== "email").forEach(key => addField(key));
-  el("batch-columns").textContent = "CSV columns: " + [...current.definition.roles.map(role => "recipient." + role.role),
+  el("batch-columns").textContent = "CSV columns: " + [...current.definition.roles.flatMap(role => [
+    "recipient." + role.role,
+    ...(role.auth === "external_code" ? ["recipientName." + role.role, "recipientCodeSha256." + role.role] : []),
+  ]),
     ...fields.map(key => "data." + key)].join(", ");
-  status("published-status", visits.length ? "" : "A public form needs a signer role that verifies their email.");
+  status("published-status", visits.length ? "" : external
+    ? "Templates with privately shared codes are available for direct sends and batches."
+    : "A public form needs a signer role that verifies their email.");
   el("template-actions").hidden = false;
 }
 
@@ -260,7 +300,7 @@ addRole("company", 2);
 bind(el("template-form"), "template-status", async form => {
   const values = form.elements;
   const roles = rows(roleList).map(item => ({role: item.role, kind: item.kind, stage: Number(item.stage),
-    ...(item.otp ? {auth: "email_otp"} : {})}));
+    auth:item.auth}));
   const published = await request("/envelope-templates/" + encodeURIComponent(values.key.value.trim()) + "/versions", "POST",
     {document: {title: values.title.value.trim(), body: values.body.value}, roles});
   await loadTemplates(published);
@@ -269,7 +309,7 @@ bind(el("template-form"), "template-status", async form => {
 
 bind(el("send-from-template"), "send-status", async () => {
   const submitted = await idempotent("/envelopes:generate-and-send",
-    {envelopeTemplate: ref(), variables: draftValues(), recipients: assignments(el("send-recipients"))});
+    {envelopeTemplate: ref(), variables: draftValues(), recipients: await assignments(el("send-recipients"))});
   await watch("/operations/" + submitted.operationId, data => {
     const finished = ["available", "failed"].includes(data.status);
     status("send-status", data.status === "available" ? "Agreement sent. Find it under Agreements." :
@@ -286,7 +326,7 @@ bind(publicForm, "public-form-status", async form => {
   }
   const {url} = await request("/forms", "POST", {title: form.elements.title.value.trim(), templateId: version.id,
     templateVersion: version.version, visitorRole: form.elements.visitorRole.value, fields, emailField: "email",
-    recipients: assignments(el("form-recipients")), expiresInHours: Number(form.elements.hours.value),
+    recipients: await assignments(el("form-recipients")), expiresInHours: Number(form.elements.hours.value),
     maxSubmissions: Number(form.elements.limit.value)});
   const link = document.createElement("a");
   link.href = url;

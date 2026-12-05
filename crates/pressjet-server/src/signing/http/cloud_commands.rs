@@ -59,10 +59,14 @@ struct TemplateVersion {
 }
 
 #[derive(Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(super) struct Assignment {
     pub role: String,
     pub email: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expected_name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub access_code_sha256: Option<String>,
 }
 
 pub async fn generate(
@@ -143,30 +147,32 @@ async fn normalize(
                 return Err(Failure::missing());
             }
             let count = published.recipients.len();
-            let mut email: HashMap<_, _> =
-                published.recipients.into_iter().map(|item| (item.role, item.email)).collect();
-            if email.len() != count || count != definition.roles.len() {
+            let mut assignments: HashMap<_, _> =
+                published.recipients.into_iter().map(|item| (item.role.clone(), item)).collect();
+            if assignments.len() != count || count != definition.roles.len() {
                 return Err(Failure::bad("invalid_recipient_roles"));
             }
             let recipients = definition
                 .roles
                 .into_iter()
                 .map(|role| {
-                    let email = email
+                    let assignment = assignments
                         .remove(&role.role)
                         .ok_or_else(|| Failure::bad("invalid_recipient_roles"))?;
                     Ok(Recipient {
                         role: role.role,
-                        email,
+                        email: assignment.email,
                         kind: role.kind,
                         stage: role.stage,
                         auth: role.auth,
                         delegation_allowed: role.delegation_allowed,
                         certificate_sha256: None,
-                        expected_name: None,
+                        expected_name: assignment.expected_name,
+                        access_code_sha256: assignment.access_code_sha256,
                     })
                 })
                 .collect::<Result<Vec<_>>>()?;
+            super::cloud::check_cloud_recipients(&recipients, app.mail_mode.enabled())?;
             let data = if let Some(document) = &definition.document {
                 document.render_data(&published.variables)?
             } else {
@@ -447,6 +453,8 @@ enum Column {
     Text(String),
     Json(String),
     Recipient(String),
+    RecipientName(String),
+    RecipientCodeHash(String),
 }
 
 impl BatchInput {
@@ -470,7 +478,10 @@ impl CsvBatch {
             .map(|label| {
                 let (prefix, key) = label.split_once('.').ok_or_else(invalid)?;
                 if !super::cloud::identifier(key)
-                    || !headers.insert((prefix == "recipient", key.to_owned()))
+                    || !headers.insert((
+                        if prefix == "json" { "data" } else { prefix }.to_owned(),
+                        key.to_owned(),
+                    ))
                 {
                     return Err(invalid());
                 }
@@ -478,6 +489,8 @@ impl CsvBatch {
                     "data" => Ok(Column::Text(key.to_owned())),
                     "json" => Ok(Column::Json(key.to_owned())),
                     "recipient" => Ok(Column::Recipient(key.to_owned())),
+                    "recipientName" => Ok(Column::RecipientName(key.to_owned())),
+                    "recipientCodeSha256" => Ok(Column::RecipientCodeHash(key.to_owned())),
                     _ => Err(invalid()),
                 }
             })
@@ -494,7 +507,7 @@ impl CsvBatch {
                 return Value::Null;
             }
             let mut variables = serde_json::Map::new();
-            let mut recipients = Vec::new();
+            let mut recipients = std::collections::BTreeMap::<&str, serde_json::Map<String, Value>>::new();
             for (column, cell) in columns.iter().zip(record.iter()) {
                 match column {
                     Column::Text(key) => { variables.insert(key.clone(), json!(cell)); }
@@ -502,9 +515,19 @@ impl CsvBatch {
                         let Ok(value) = serde_json::from_str(cell) else { return Value::Null; };
                         variables.insert(key.clone(), value);
                     }
-                    Column::Recipient(role) => recipients.push(json!({"role": role, "email": cell.trim()})),
+                    Column::Recipient(role) => { recipients.entry(role).or_default().insert("email".into(), json!(cell.trim())); }
+                    Column::RecipientName(role) => {
+                        if !cell.trim().is_empty() { recipients.entry(role).or_default().insert("expectedName".into(), json!(cell.trim())); }
+                    }
+                    Column::RecipientCodeHash(role) => {
+                        if !cell.trim().is_empty() { recipients.entry(role).or_default().insert("accessCodeSha256".into(), json!(cell.trim())); }
+                    }
                 }
             }
+            let recipients: Vec<_> = recipients.into_iter().map(|(role, mut assignment)| {
+                assignment.insert("role".into(), json!(role));
+                assignment
+            }).collect();
             json!({"envelopeTemplate": template, "variables": variables, "recipients": recipients})
         }).collect())
     }

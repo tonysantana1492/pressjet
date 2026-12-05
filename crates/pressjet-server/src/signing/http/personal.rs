@@ -86,7 +86,7 @@ pub(super) async fn prepare(
         .ok_or_else(Failure::missing)?;
     let participant: &str = row.get(3);
     let pin: &str = row.get(4);
-    if row.get::<_, &str>(7) == "email_otp"
+    if row.get::<_, &str>(7) != "link"
         && !cloud_access::proof_matches(&app, participant, row.get(8), access.as_deref())
     {
         return Err(Failure::new(StatusCode::FORBIDDEN, "access_challenge_required"));
@@ -258,7 +258,7 @@ pub(super) async fn csc_sign(
     if !provider.workspaces.iter().any(|allowed| allowed == workspace) {
         return Err(Failure::missing());
     }
-    if row.get::<_, &str>(2) == "email_otp"
+    if row.get::<_, &str>(2) != "link"
         && !cloud_access::proof_matches(&app, row.get(1), row.get(4), access.as_deref())
     {
         return Err(Failure::new(StatusCode::FORBIDDEN, "access_challenge_required"));

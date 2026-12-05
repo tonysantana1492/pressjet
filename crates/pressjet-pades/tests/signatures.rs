@@ -653,3 +653,42 @@ fn shadow_attacks_that_redefine_signed_content_fail() {
         "annotations exceed what an approval allows by default"
     );
 }
+
+#[test]
+fn archives_all_signers_without_changing_their_committed_revisions() {
+    use pressjet_pades::pdf::inspect::EntryKind;
+    use pressjet_pades::sign::archive_signed;
+
+    let pki = pki();
+    let algorithms = AlgorithmPolicy::default();
+    let first = sign(
+        &sample_pdf(1),
+        &options("First signer"),
+        Level::BB,
+        rsa_signer(),
+        Services::default(),
+        &algorithms,
+    ).unwrap();
+    let second = sign(
+        &first,
+        &options("Second signer"),
+        Level::BB,
+        &pki.signer(KeySpec::P256),
+        Services::default(),
+        &algorithms,
+    ).unwrap();
+    for level in [Level::BT, Level::BLT, Level::BLTA] {
+        let archived = archive_signed(&second, level, services(pki), &algorithms).unwrap();
+        assert!(archived.starts_with(&second));
+        let entries = signatures(&archived).unwrap();
+        assert_eq!(entries[0].revision_end, first.len());
+        assert_eq!(entries[1].revision_end, second.len());
+        let online = (level == Level::BT)
+            .then_some(pki as &dyn pressjet_pades::revocation::RevocationSource);
+        let report = validate(&archived, &policy(pki), online).unwrap();
+        assert!(report.valid, "{level:?}: {report:#?}");
+        let signers: Vec<_> = report.signatures.iter().filter(|entry| entry.kind == EntryKind::Signature).collect();
+        assert_eq!(signers.len(), 2);
+        assert!(signers.iter().all(|signer| signer.level == Some(level)), "{level:?}: {report:#?}");
+    }
+}

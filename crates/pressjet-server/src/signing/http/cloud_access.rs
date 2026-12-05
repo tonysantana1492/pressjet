@@ -1,17 +1,27 @@
 use std::sync::Arc;
 
 use axum::Json;
-use axum::extract::{Extension, Request, State};
+use axum::extract::{Extension, Query, Request, State};
 use axum::http::{HeaderMap, Method, StatusCode};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
+use hmac::{Hmac, KeyInit, Mac};
 use serde::Deserialize;
 use serde_json::{Value, json};
+use sha2::Sha256;
 
-use super::super::{App, new_id, otp};
+use super::super::{App, digest, new_id, otp};
 use super::{Failure, InvitationOrigin, Result, read_body, token_sha};
 
 const HEADER: &str = "x-pressjet-access";
+
+pub(super) fn external_code(secret: &[u8], envelope: &str, hash: &str) -> String {
+    let mut mac = Hmac::<Sha256>::new_from_slice(secret).expect("valid HMAC key");
+    mac.update(b"pressjet-cloud-external-invitation-v1\0");
+    mac.update(envelope.as_bytes());
+    mac.update(hash.as_bytes());
+    digest(&mac.finalize().into_bytes())
+}
 
 pub(super) fn proof_matches(
     app: &App,
@@ -55,9 +65,9 @@ async fn check(app: &App, headers: &HeaderMap) -> Result<()> {
         .get()
         .await?
         .query_opt(
-            "SELECT p.id, c.nonce, c.verified_at + interval '20 minutes' > clock_timestamp()
+            "SELECT p.id, c.nonce, c.verified_at + interval '20 minutes' > clock_timestamp(), p.recipient_auth
          FROM signing_participants p LEFT JOIN signing_otp_challenges c ON c.participant_id = p.id
-         WHERE p.token_sha = $1 AND p.recipient_auth = 'email_otp'",
+         WHERE p.token_sha = $1 AND p.recipient_auth <> 'link'",
             &[&hash],
         )
         .await?;
@@ -69,24 +79,48 @@ async fn check(app: &App, headers: &HeaderMap) -> Result<()> {
     {
         return Ok(());
     }
-    Err(Failure::new(StatusCode::FORBIDDEN, "access_challenge_required"))
+    Err(Failure(
+        StatusCode::FORBIDDEN,
+        "access_challenge_required",
+        json!({"method":row.get::<_, &str>(3)}),
+    ))
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct DecisionChallenge {
+    decision_sha256: Option<String>,
 }
 
 pub async fn challenge(
     State(app): State<Arc<App>>,
     Extension(InvitationOrigin(origin)): Extension<InvitationOrigin>,
     headers: HeaderMap,
+    Query(input): Query<DecisionChallenge>,
 ) -> Result<(StatusCode, Json<Value>)> {
     let hash = token_sha(&headers)?;
+    if input.decision_sha256.as_deref().is_some_and(|value| !super::personal::fingerprint(value)) {
+        return Err(Failure::bad("invalid_decision_hash"));
+    }
     let mut db = app.db.get().await?;
     let tx = db.transaction().await?;
     let row = tx.query_opt(
-        "SELECT p.id FROM signing_participants p JOIN signing_envelopes e ON e.id = p.envelope_id
-         WHERE p.token_sha = $1 AND p.recipient_auth = 'email_otp' AND e.notify_by_email
+        "SELECT p.id, p.recipient_auth, e.require_verified_decisions AND e.status='open' AND p.decision IS NULL,
+           CASE WHEN c.verified_at + interval '20 minutes' > clock_timestamp() THEN c.nonce END
+         FROM signing_participants p JOIN signing_envelopes e ON e.id = p.envelope_id
+         LEFT JOIN signing_otp_challenges c ON c.participant_id=p.id
+         WHERE p.token_sha = $1 AND (p.recipient_auth = 'email_otp' AND e.notify_by_email
+              OR p.recipient_auth='external_code' AND $3::text IS NOT NULL)
            AND ($2::text IS NULL OR e.signer_origin = $2) FOR UPDATE OF e",
-        &[&hash, &origin],
+        &[&hash, &origin, &input.decision_sha256],
     ).await?.ok_or_else(Failure::missing)?;
     let id: &str = row.get(0);
+    let method: &str = row.get(1);
+    if input.decision_sha256.is_some()
+        && (!row.get::<_, bool>(2) || !proof_matches(&app, id, row.get(3), access_proof(&headers)))
+    {
+        return Err(Failure::new(StatusCode::FORBIDDEN, "access_challenge_required"));
+    }
     let available = tx.query_opt(
         "SELECT 1 FROM signing_participants p JOIN signing_envelopes e ON e.id = p.envelope_id
          JOIN signing_participant_turns turn ON turn.id = p.id LEFT JOIN signing_artifacts a ON a.envelope_id = e.id
@@ -101,14 +135,15 @@ pub async fn challenge(
     let nonce = new_id()?;
     let changed = tx
         .execute(
-            "INSERT INTO signing_otp_challenges (participant_id, nonce) VALUES ($1,$2)
+            "INSERT INTO signing_otp_challenges (participant_id, nonce, decision_sha) VALUES ($1,$2,$3)
          ON CONFLICT (participant_id) DO UPDATE SET nonce = $2, requested_at = clock_timestamp(),
-         expires_at = clock_timestamp() + interval '10 minutes', attempts = 0, verified_at = NULL
-         WHERE signing_otp_challenges.requested_at <= clock_timestamp() - interval '60 seconds'",
-            &[&id, &nonce],
+         expires_at = clock_timestamp() + interval '10 minutes', attempts = 0, verified_at = NULL, decision_sha=$3
+         WHERE signing_otp_challenges.requested_at <= clock_timestamp() - interval '60 seconds'
+            OR ($3::text IS NOT NULL AND signing_otp_challenges.verified_at IS NOT NULL)",
+            &[&id, &nonce, &input.decision_sha256],
         )
         .await?;
-    if changed > 0 {
+    if changed > 0 && method == "email_otp" {
         tx.execute(
             "INSERT INTO signing_notifications (participant_id, kind) VALUES ($1, 'otp')
              ON CONFLICT (participant_id, kind) DO UPDATE SET status = 'queued', attempt = 0,
@@ -118,13 +153,17 @@ pub async fn challenge(
         .await?;
     }
     tx.commit().await?;
-    Ok((StatusCode::ACCEPTED, Json(json!({"status": "queued"}))))
+    Ok((
+        StatusCode::ACCEPTED,
+        Json(json!({"status": if method == "email_otp" { "queued" } else { "ready" }})),
+    ))
 }
 
 #[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Verify {
     code: String,
+    decision_sha256: Option<String>,
 }
 
 pub async fn verify(
@@ -137,19 +176,47 @@ pub async fn verify(
     let invalid = || Failure::new(StatusCode::FORBIDDEN, "invalid_verification_code");
     let mut db = app.db.get().await?;
     let tx = db.transaction().await?;
-    let row = tx.query_opt(
-        "SELECT p.id, c.nonce FROM signing_otp_challenges c JOIN signing_participants p ON p.id = c.participant_id
+    tx.execute(
+        "INSERT INTO signing_otp_challenges (participant_id, nonce)
+         SELECT p.id, $3 FROM signing_participants p
          JOIN signing_envelopes e ON e.id = p.envelope_id
-         WHERE p.token_sha = $1 AND p.recipient_auth = 'email_otp' AND ($2::text IS NULL OR e.signer_origin = $2)
-           AND c.expires_at > clock_timestamp() AND c.verified_at IS NULL AND c.attempts < 5 FOR UPDATE OF c",
-        &[&hash, &origin],
+         JOIN signing_participant_turns turn ON turn.id = p.id
+         LEFT JOIN signing_artifacts a ON a.envelope_id=e.id
+         WHERE p.token_sha=$1 AND p.recipient_auth='external_code'
+           AND ($2::text IS NULL OR e.signer_origin=$2) AND turn.unblocked AND $4::text IS NULL
+           AND (CASE WHEN e.status='available' THEN a.published_at + interval '7 days'
+                     WHEN e.status IN ('open','finalizing') THEN e.expires_at END) > clock_timestamp()
+           AND (p.participant_kind <> 'cc' OR e.status='available')
+         ON CONFLICT (participant_id) DO UPDATE SET nonce=$3, requested_at=clock_timestamp(),
+            expires_at=clock_timestamp()+interval '10 minutes', attempts=0, verified_at=NULL, decision_sha=NULL
+         WHERE signing_otp_challenges.expires_at <= clock_timestamp()
+           AND COALESCE(signing_otp_challenges.verified_at + interval '20 minutes', '-infinity') <= clock_timestamp()",
+        &[&hash, &origin, &new_id()?, &submitted.decision_sha256],
+    ).await?;
+    let row = tx.query_opt(
+        "SELECT p.id, c.nonce, p.external_code_sha, e.id FROM signing_otp_challenges c JOIN signing_participants p ON p.id = c.participant_id
+         JOIN signing_envelopes e ON e.id = p.envelope_id
+         WHERE p.token_sha = $1 AND p.recipient_auth <> 'link' AND ($2::text IS NULL OR e.signer_origin = $2)
+           AND c.expires_at > clock_timestamp() AND c.verified_at IS NULL AND c.attempts < 5
+           AND c.decision_sha IS NOT DISTINCT FROM $3::text FOR UPDATE OF c",
+        &[&hash, &origin, &submitted.decision_sha256],
     ).await?.ok_or_else(invalid)?;
     let id: &str = row.get(0);
     let nonce: &str = row.get(1);
-    let matched = crate::server::same_bytes(
-        otp::code(&app.link_secret, id, nonce).as_bytes(),
-        submitted.code.as_bytes(),
-    );
+    let matched = match row.get::<_, Option<&str>>(2) {
+        Some(expected) => {
+            super::sessions::token_is_well_formed(&submitted.code)
+                && crate::server::same_bytes(
+                    expected.as_bytes(),
+                    external_code(&app.link_secret, row.get(3), &digest(submitted.code.as_bytes()))
+                        .as_bytes(),
+                )
+        }
+        None => crate::server::same_bytes(
+            otp::code(&app.link_secret, id, nonce).as_bytes(),
+            submitted.code.as_bytes(),
+        ),
+    };
     tx.execute(
         "UPDATE signing_otp_challenges SET attempts = attempts + 1,
             verified_at = CASE WHEN $1 THEN clock_timestamp() ELSE NULL END WHERE participant_id = $2",

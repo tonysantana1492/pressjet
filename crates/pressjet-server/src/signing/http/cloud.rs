@@ -14,7 +14,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use super::super::{
-    App, Project, database, digest, invitation, mail, new_id, unbundle, worker_job,
+    App, Project, database, digest, mail, new_id, unbundle, worker_job,
 };
 use super::{
     Actor, Failure, InvitationOrigin, Result, actor, attachment, cloud_access, editing_actor,
@@ -291,6 +291,8 @@ pub(super) struct Recipient {
     pub certificate_sha256: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub expected_name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub access_code_sha256: Option<String>,
 }
 
 pub(super) fn omit_false(value: &bool) -> bool {
@@ -307,6 +309,7 @@ pub(super) enum RecipientAuth {
     #[default]
     Link,
     EmailOtp,
+    ExternalCode,
 }
 
 impl RecipientAuth {
@@ -314,6 +317,7 @@ impl RecipientAuth {
         match self {
             Self::Link => "link",
             Self::EmailOtp => "email_otp",
+            Self::ExternalCode => "external_code",
         }
     }
 }
@@ -368,10 +372,21 @@ pub(super) async fn open_envelope(
     Ok(result)
 }
 
-fn check_cloud_recipients(recipients: &[Recipient], mail_enabled: bool) -> Result<()> {
+pub(super) fn check_cloud_recipients(recipients: &[Recipient], mail_enabled: bool) -> Result<()> {
     use std::collections::HashMap;
     let mut by_email: HashMap<String, Vec<&Recipient>> = HashMap::new();
+    let mut codes = HashSet::new();
     for recipient in recipients {
+        let valid_code = match (recipient.auth, &recipient.access_code_sha256) {
+            (RecipientAuth::ExternalCode, Some(hash)) => {
+                super::personal::fingerprint(hash) && codes.insert(hash)
+            }
+            (RecipientAuth::ExternalCode, None) | (_, Some(_)) => false,
+            (_, None) => true,
+        };
+        if !valid_code {
+            return Err(Failure::bad("invalid_recipient_access_code"));
+        }
         if recipient.expected_name.as_deref().is_some_and(|name| {
             name != name.trim()
                 || name.chars().count() > 64
@@ -389,19 +404,20 @@ fn check_cloud_recipients(recipients: &[Recipient], mail_enabled: bool) -> Resul
     for people in by_email.values().filter(|people| people.len() > 1) {
         let mut stages = HashSet::new();
         let mut names = HashSet::new();
-        if !mail_enabled
-            || people.iter().any(|person| {
-                person.kind != Kind::Signer
-                    || person.auth != RecipientAuth::EmailOtp
-                    || person.delegation_allowed
-                    || person.certificate_sha256.is_some()
-                    || !stages.insert(person.stage)
-                    || !person
-                        .expected_name
-                        .as_ref()
-                        .is_some_and(|name| names.insert(name.to_lowercase()))
-            })
-        {
+        let dedicated = people.iter().all(|person| person.auth == RecipientAuth::ExternalCode);
+        if people.iter().any(|person| {
+            person.kind != Kind::Signer
+                || person.delegation_allowed
+                || (!dedicated
+                    && (!mail_enabled
+                        || person.auth != RecipientAuth::EmailOtp
+                        || person.certificate_sha256.is_some()
+                        || !stages.insert(person.stage)))
+                || !person
+                    .expected_name
+                    .as_ref()
+                    .is_some_and(|name| names.insert(name.to_lowercase()))
+        }) {
             return Err(Failure::bad("distinct_recipients_required"));
         }
     }
@@ -531,19 +547,34 @@ pub(super) async fn open_in_transaction(
             return Err(Failure::invalid("unsupported_certificate_envelope", Value::Null));
         }
     }
+    // Shared locks allow concurrent sends, and serialize the first policy activation with
+    // the snapshot stored on each envelope even if there was no policy row before.
+    tx.query_one("SELECT pg_advisory_xact_lock_shared(hashtextextended($1, 7721))", &[&sender.project]).await?;
+    let reauthenticate: bool = tx.query_opt(
+        "SELECT require_verified_decisions FROM signing_cloud_security_policies WHERE project=$1",
+        &[&sender.project],
+    ).await?.is_some_and(|row| row.get(0));
+    if reauthenticate
+        && input
+            .recipients
+            .iter()
+            .any(|person| person.kind.decides() && person.auth == RecipientAuth::Link)
+    {
+        return Err(Failure::bad("verified_recipient_required"));
+    }
     let id = new_id()?;
     let review = serde_json::to_vec(&input.documents).map_err(|_| Failure::internal())?;
     let sha = digest(&review);
     tx.execute(
         "INSERT INTO signing_envelopes (id, project, revision_id, notify_by_email, signer_ui, signer_origin,
-                                        review_sha, cloud_intent, cloud_body_sha, smtp_delivery, reminder_after_minutes, sent_by_member_id, public_verification, artifact_retention_days)
+                                        review_sha, cloud_intent, cloud_body_sha, smtp_delivery, reminder_after_minutes, sent_by_member_id, public_verification, artifact_retention_days, require_verified_decisions)
          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,
                  COALESCE((SELECT public_verification FROM signing_cloud_workspace_settings WHERE project = $2),false),
-                 (SELECT artifact_retention_days FROM signing_cloud_workspace_settings WHERE project = $2))",
+                 (SELECT artifact_retention_days FROM signing_cloud_workspace_settings WHERE project = $2), $13)",
         &[&id, &sender.project, &revision_ids[0], &app.mail_mode.enabled(),
           &sender.signer_ui.as_ref().map(|ui| ui.url.as_str()),
           &sender.signer_ui.as_ref().map(|ui| ui.origin.as_str()), &sha, &intent, &body_sha, &app.mail_mode.smtp(),
-          &input.reminder_after_minutes, &owner],
+          &input.reminder_after_minutes, &owner, &reauthenticate],
     ).await?;
     for (position, revision) in revision_ids.into_iter().enumerate() {
         tx.execute(
@@ -555,15 +586,20 @@ pub(super) async fn open_in_transaction(
     }
     for (position, recipient) in input.recipients.iter().enumerate() {
         let participant = new_id()?;
-        let token_sha = digest(invitation(&app.link_secret, &participant).as_bytes());
+        let protected = reauthenticate || recipient.auth == RecipientAuth::ExternalCode;
+        let token_sha = digest(super::super::assigned_invitation(&app.link_secret, &participant, None, protected).as_bytes());
         let stage = (recipient.kind != Kind::Cc).then_some(recipient.stage);
+        let code = recipient
+            .access_code_sha256
+            .as_deref()
+            .map(|hash| cloud_access::external_code(&app.link_secret, &id, hash));
         tx.execute(
             "INSERT INTO signing_participants
-             (id, envelope_id, position, email, token_sha, signing_role, routing_stage, participant_kind, recipient_auth, delegation_allowed, certificate_sha, expected_name)
-             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)",
+             (id, envelope_id, position, email, token_sha, signing_role, routing_stage, participant_kind, recipient_auth, delegation_allowed, certificate_sha, expected_name, external_code_sha)
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)",
             &[&participant, &id, &(position as i32), &recipient.email, &token_sha,
               &recipient.role, &stage, &recipient.kind.name(), &recipient.auth.name(), &recipient.delegation_allowed,
-              &recipient.certificate_sha256, &recipient.expected_name],
+              &recipient.certificate_sha256, &recipient.expected_name, &code],
         ).await?;
     }
     if let Some(owner) = owner {
@@ -1004,6 +1040,8 @@ pub async fn report(
 struct Reassign {
     expected_email: String,
     email: String,
+    expected_name: Option<String>,
+    access_code_sha256: Option<String>,
 }
 
 async fn lock_open(
@@ -1043,16 +1081,13 @@ async fn change_recipient(
     participant: &str,
     email: &str,
 ) -> Result<()> {
-    if tx.query_opt(
-        "SELECT 1 FROM signing_participants assigned
-         JOIN signing_participants other ON assigned.envelope_id = other.envelope_id AND other.id <> assigned.id
-         WHERE assigned.id = $1 AND lower(other.email) = lower($2)",
-        &[&participant, &email],
-    ).await?.is_some() {
-        return Err(Failure::bad("distinct_recipients_required"));
-    }
     let nonce = new_id()?;
-    let token = super::super::assigned_invitation(secret, participant, Some(&nonce));
+    let protected: bool = tx.query_one(
+        "SELECT e.require_verified_decisions OR p.recipient_auth='external_code'
+         FROM signing_participants p JOIN signing_envelopes e ON e.id=p.envelope_id WHERE p.id=$1",
+        &[&participant],
+    ).await?.get(0);
+    let token = super::super::assigned_invitation(secret, participant, Some(&nonce), protected);
     tx.execute(
         "UPDATE signing_participants SET email = $1, invitation_nonce = $2, token_sha = $3 WHERE id = $4",
         &[&email, &nonce, &digest(token.as_bytes()), &participant],
@@ -1091,7 +1126,10 @@ pub async fn reassign(
     email_mode.check(&input.email).map_err(Failure::bad)?;
     let row = tx
         .query_opt(
-        "SELECT p.id, p.email, p.decision IS NULL, routes.unblocked AND p.participant_kind <> 'cc', p.certificate_sha IS NOT NULL
+        "SELECT p.id, p.email, p.decision IS NULL, routes.unblocked AND p.participant_kind <> 'cc', p.certificate_sha IS NOT NULL,
+                p.recipient_auth,p.expected_name,p.routing_stage,
+                p.participant_kind='signer' AND NOT p.delegation_allowed
+                    AND (p.certificate_sha IS NULL OR p.recipient_auth='external_code')
          FROM signing_participants p JOIN signing_participant_turns routes ON p.id = routes.id
          WHERE p.envelope_id = $1 AND p.signing_role = $2",
             &[&id, &role],
@@ -1106,14 +1144,57 @@ pub async fn reassign(
         return Err(Failure::conflict("certificate_recipient_pinned"));
     }
     let reply = json!({"role": role, "email": input.email});
-    if current == input.email {
+    if current == input.email && input.expected_name.is_none() && input.access_code_sha256.is_none()
+    {
         return Ok(Json(reply));
     }
     if current != input.expected_email {
         return Err(Failure::conflict("recipient_changed"));
     }
     let participant: &str = row.get(0);
+    let method: &str = row.get(5);
+    let name = input.expected_name.as_deref().or(row.get::<_, Option<&str>>(6));
+    if name.is_some_and(|name| {
+        name != name.trim()
+            || name.chars().count() > 64
+            || !pressjet_engine::envelope::cloud_fields::valid_cloud_name(name)
+    }) {
+        return Err(Failure::bad("invalid_recipient_name"));
+    }
+    if row.get::<_, bool>(4) && input.expected_name.is_some() {
+        return Err(Failure::conflict("certificate_recipient_pinned"));
+    }
+    let code = match (&input.access_code_sha256, method) {
+        (Some(hash), "external_code") if super::personal::fingerprint(hash) => {
+            Some(cloud_access::external_code(&app.link_secret, &id, hash))
+        }
+        (None, "external_code") if current == input.email => None,
+        (None, method) if method != "external_code" => None,
+        _ => return Err(Failure::bad("invalid_recipient_access_code")),
+    };
+    let conflicting = tx.query_one(
+        "SELECT EXISTS (SELECT 1 FROM signing_participants other
+         WHERE other.envelope_id=$1 AND other.id<>$2 AND (
+            ($6::text IS NOT NULL AND other.external_code_sha=$6)
+            OR (lower(other.email)=lower($3) AND (
+                $4::text IS NULL OR other.expected_name IS NULL OR lower(other.expected_name)=lower($4)
+                OR other.participant_kind<>'signer' OR other.delegation_allowed
+                OR ($5='external_code' AND other.recipient_auth<>'external_code')
+                OR ($5='email_otp' AND (other.recipient_auth<>'email_otp'
+                     OR other.routing_stage=$7 OR other.certificate_sha IS NOT NULL))
+                OR $5='link' OR NOT $8))))",
+        &[&id, &participant, &input.email, &name, &method, &code,
+          &row.get::<_, Option<i32>>(7), &row.get::<_, bool>(8)],
+    ).await?.get::<_, bool>(0);
+    if conflicting {
+        return Err(Failure::bad("distinct_recipients_required"));
+    }
     change_recipient(&tx, &app.link_secret, participant, &input.email).await?;
+    tx.execute(
+        "UPDATE signing_participants SET expected_name=$2,external_code_sha=COALESCE($3,external_code_sha)
+         WHERE id=$1",
+        &[&participant, &name, &code],
+    ).await?;
     if email_mode.enabled() && row.get::<_, bool>(3) {
         requeue_invitation(&tx, participant).await?;
     }
@@ -1170,6 +1251,14 @@ pub async fn delegate(
     let current: &str = row.get(1);
     if current.eq_ignore_ascii_case(&input.email) {
         return Err(Failure::bad("delegation_same_recipient"));
+    }
+    if tx.query_opt(
+        "SELECT 1 FROM signing_participants assigned
+         JOIN signing_participants other ON assigned.envelope_id = other.envelope_id AND other.id <> assigned.id
+         WHERE assigned.id = $1 AND lower(other.email) = lower($2)",
+        &[&participant, &input.email],
+    ).await?.is_some() {
+        return Err(Failure::bad("distinct_recipients_required"));
     }
     change_recipient(&tx, &app.link_secret, participant, &input.email).await?;
     requeue_invitation(&tx, participant).await?;

@@ -355,6 +355,30 @@ pub fn finish(
     Ok(bytes)
 }
 
+/// Archives an already signed PDF using incremental updates only. A document timestamp
+/// proves existence for all prior signatures without altering any signer's revision.
+pub fn archive_signed(
+    pdf: &[u8],
+    level: Level,
+    services: Services,
+    policy: &AlgorithmPolicy,
+) -> Result<Vec<u8>> {
+    if level == Level::BB {
+        return Ok(pdf.to_vec());
+    }
+    let entries = signatures(pdf)?;
+    if !entries.iter().any(|entry| entry.kind == EntryKind::Signature)
+        || entries.iter().any(|entry| !entry.problems.is_empty())
+    {
+        return Err(Error::Pdf("An archive requires well-formed signatures".into()));
+    }
+    let authority = services
+        .timestamps
+        .ok_or_else(|| Error::Timestamp("Archive needs a time-stamp authority".into()))?;
+    let timestamped = add_document_timestamp(pdf, authority, policy)?;
+    add_long_term(timestamped, level, services, policy)
+}
+
 fn add_long_term(
     mut bytes: Vec<u8>,
     level: Level,

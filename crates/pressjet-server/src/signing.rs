@@ -131,6 +131,35 @@ struct App {
     oidc: oidc::Providers,
 }
 
+fn cloud_signature_level(
+    name: &str,
+    services: &crate::config::SignatureServices,
+) -> Result<pressjet_pades::Level, String> {
+    use pressjet_pades::Level;
+    let level = match optional(name)? {
+        Some(value) => Level::parse(&value)
+            .ok_or_else(|| format!("Invalid {name} (expected B-B, B-T, B-LT or B-LTA)"))?,
+        None => Level::BB,
+    };
+    if level > Level::BB
+        && !services
+            .timestamp_url
+            .as_deref()
+            .is_some_and(|url| crate::webhook_transport::target(url).is_some())
+    {
+        return Err(format!("{name} requires a secure PRESSJET_TSA_URL"));
+    }
+    if level >= Level::BLT
+        && (services.trust_anchors.is_none()
+            || services.revocation_hosts.as_ref().is_none_or(Vec::is_empty))
+    {
+        return Err(format!(
+            "{name} requires PRESSJET_TRUST_ANCHORS and PRESSJET_REVOCATION_HOSTS"
+        ));
+    }
+    Ok(level)
+}
+
 /// Header on which the reverse proxy proves it is the source of `X-Real-IP`.
 const PROXY_SECRET_HEADER: &str = "x-pressjet-proxy-secret";
 
@@ -200,11 +229,14 @@ fn invitation(secret: &[u8], id: &str) -> String {
     URL_SAFE_NO_PAD.encode(mac.finalize().into_bytes())
 }
 
-fn assigned_invitation(secret: &[u8], id: &str, nonce: Option<&str>) -> String {
-    match nonce {
+fn assigned_invitation(secret: &[u8], id: &str, nonce: Option<&str>, protected: bool) -> String {
+    let raw = match nonce {
         Some(nonce) => invitation(secret, &format!("{id}:{nonce}")),
         None => invitation(secret, id),
-    }
+    };
+    // Older servers recognize 43-character links only, so a rolling deployment
+    // cannot let those servers process an invitation with a policy they lack.
+    if protected { format!("v2_{raw}") } else { raw }
 }
 
 /// Runs a signing job for `project`. With `verification_codes`, the verification codes its
@@ -327,20 +359,8 @@ pub fn command(mode: &str) -> Result<(), String> {
             if config.signer.is_none() {
                 return Err("The signing worker requires a PKCS#12 identity".into());
             }
-            let level = match optional("PRESSJET_CLOUD_SEAL_LEVEL")? {
-                Some(value) => pressjet_pades::Level::parse(&value)
-                    .ok_or("Invalid PRESSJET_CLOUD_SEAL_LEVEL (expected B-B, B-T, B-LT or B-LTA)")?,
-                None => pressjet_pades::Level::BB,
-            };
-            if level > pressjet_pades::Level::BB && !config.signatures.timestamp_url.as_deref().is_some_and(|url| {
-                crate::webhook_transport::target(url).is_some()
-            }) {
-                return Err("Cloud time-stamped seals require a secure PRESSJET_TSA_URL".into());
-            }
-            if level >= pressjet_pades::Level::BLT && (config.signatures.trust_anchors.is_none()
-                || config.signatures.revocation_hosts.as_ref().is_none_or(Vec::is_empty)) {
-                return Err("Cloud B-LT and B-LTA require PRESSJET_TRUST_ANCHORS and PRESSJET_REVOCATION_HOSTS".into());
-            }
+            let seal_level = cloud_signature_level("PRESSJET_CLOUD_SEAL_LEVEL", &config.signatures)?;
+            let personal_level = cloud_signature_level("PRESSJET_CLOUD_PERSONAL_ARCHIVE_LEVEL", &config.signatures)?;
             let signatures = config.signatures.clone();
             // Leave time to publish before the database lease expires.
             config.timeout = config.timeout.min(std::time::Duration::from_secs(60));
@@ -349,7 +369,7 @@ pub fn command(mode: &str) -> Result<(), String> {
             pool.warm().await;
             tokio::select! {
                 () = crate::stop_signal() => {}
-                () = database::close_pending(&db, &pool, level, &signatures) => {}
+                () = database::close_pending(&db, &pool, seal_level, personal_level, &signatures) => {}
                 () = database::maintain_retention(&db) => {}
             }
             pool.close();

@@ -38,6 +38,8 @@ const messages = {
   invalid_delegation_policy: "Delegation is available to recipients who verify their email and record a decision.",
   delegation_not_allowed: "The sender has disabled delegation for this invitation.",
   delegation_same_recipient: "Enter a different email address to delegate this step.",
+  invalid_recipient_access_code: "Use a different 32-character generated code for each protected recipient.",
+  verified_recipient_required: "This workspace requires recipient verification for each decision.",
   invalid_verification_code: "This verification code is incorrect or expired.",
   invalid_field_value: "Check that the field value is valid and fits in its box.",
   invalid_signing_fields: "Check each field setting and make sure the choices fit in the field.",
@@ -130,9 +132,13 @@ async function request(path, options = {}) {
     const code = data.error?.code;
     const details = data.error?.details;
     const suffix = typeof details === "string" ? ` ${details}` : "";
-    throw Object.assign(new Error((messages[code] ?? `Something went wrong (${response.status}).`) + suffix), {status: response.status, code});
+    throw Object.assign(new Error((messages[code] ?? `Something went wrong (${response.status}).`) + suffix), {status: response.status, code, details});
   }
   return response;
+}
+async function sha256(text) {
+  const bytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+  return Array.from(new Uint8Array(bytes), byte => byte.toString(16).padStart(2, "0")).join("");
 }
 async function json(path, options) { return (await request(path, options)).json(); }
 function clearPreview() {
@@ -1029,6 +1035,10 @@ function sender() {
     if (!registered && !templates.length) notice("This project has no signing templates yet.");
   };
   const signInFeedback = (error) => {
+    if (error?.code === "second_factor_required") {
+      location.replace("/workspace/security");
+      return;
+    }
     element("sign-in-feedback").hidden = !error;
     if (!error) return;
     const browserBlocked = error.status === 403 && !signInProblems[error.code];
@@ -1159,6 +1169,30 @@ function sender() {
       .map((input) => [input.name, input.value]));
     const named = element("recipient-names");
     const previousNames = new Map([...named.querySelectorAll("input")].map(input => [input.name, input.value]));
+    const codes = element("recipient-access-codes");
+    const previousCodes = new Map([...codes.querySelectorAll("input")].map(input => [input.name, input.value]));
+    codes.replaceChildren(...roles.map(role => {
+      const row = document.createElement("div");
+      const label = document.createElement("label");
+      label.textContent = "Private code for " + roleLabel(role);
+      const input = document.createElement("input");
+      input.name = role;
+      input.value = previousCodes.get(role) ?? "";
+      input.autocomplete = "off";
+      input.maxLength = 32;
+      input.pattern = "[A-Za-z0-9_-]{32}";
+      const generate = document.createElement("button");
+      generate.type = "button";
+      generate.textContent = "Generate code";
+      generate.addEventListener("click", () => {
+        const bytes = crypto.getRandomValues(new Uint8Array(24));
+        input.value = btoa(String.fromCharCode(...bytes)).replaceAll("+", "-").replaceAll("/", "_");
+        input.select();
+      });
+      label.append(input);
+      row.append(label, generate);
+      return row;
+    }));
     named.replaceChildren(...roles.map(role => {
       const label = document.createElement("label");
       label.textContent = roleLabel(role) + " full name";
@@ -1323,6 +1357,7 @@ function sender() {
       .map((input) => input.value.trim());
     const names = [...element("recipient-names").querySelectorAll("input")]
       .map((input) => input.value.trim());
+    const privateCodes = [...element("recipient-access-codes").querySelectorAll("input")].map(input => input.value.trim());
     const signingStages = [...element("recipients").querySelectorAll("select")]
       .map((select) => Number(select.value));
     const approver = element("approver-email").value.trim();
@@ -1349,11 +1384,12 @@ function sender() {
     });
     for (const group of seen.values()) {
       if (group.length === 1) continue;
-      if (auth !== "email_otp" || allowDelegation.checked || personalCertificates.checked
+      const dedicated = group.every(index => privateCodes[index]);
+      if ((!dedicated && (auth !== "email_otp" || allowDelegation.checked || personalCertificates.checked
+          || new Set(group.map(index => signingStages[index])).size !== group.length))
         || group.some(index => !names[index])
-        || new Set(group.map(index => names[index].toLowerCase())).size !== group.length
-        || new Set(group.map(index => signingStages[index])).size !== group.length) {
-        throw new Error("For a shared mailbox, use different names and stages, require email verification, and turn off delegation.");
+        || new Set(group.map(index => names[index].toLowerCase())).size !== group.length) {
+        throw new Error("For a shared mailbox, use different names and private codes. With email codes, use separate stages and turn off delegation.");
       }
     }
     for (const recipient of extras) {
@@ -1378,6 +1414,13 @@ function sender() {
       role, email: recipients[index], kind: "signer", stage: signingStages[index] + Number(!!approver), auth, ...delegation,
       ...(names[index] ? {expectedName: names[index]} : {}),
     }));
+    for (const [index, code] of privateCodes.entries()) {
+      if (!code) continue;
+      if (!/^[A-Za-z0-9_-]{32}$/.test(code)) throw new Error(messages.invalid_recipient_access_code);
+      people[index].auth = "external_code";
+      delete people[index].delegationAllowed;
+      people[index].accessCodeSha256 = await sha256(code);
+    }
     if (personalCertificates.checked) {
       const fingerprints = [...certificatePins.querySelectorAll("input")];
       people.forEach((person, index) => { person.certificateSha256 = fingerprints[index].value.toLowerCase(); });
@@ -1922,6 +1965,21 @@ async function recipient() {
     outcome({art: "missing", title: "Something", rest: "changed.", body: messages[view.status] ?? "", receipt: false});
     return false;
   };
+  let pendingDecision;
+  function verifyView(method, decision = false) {
+    const external = method === "external_code";
+    element("verify-title").textContent = decision ? "Confirm your decision" : external ? "Enter your access code" : "Verify your email";
+    element("verify-instructions").textContent = external
+      ? "Enter the code the sender shared with you privately."
+      : decision ? "Enter the new code sent to your email to confirm this decision."
+        : "The sender requires a verification code before you can open the agreement.";
+    element("send-code").hidden = external || decision;
+    const input = element("verification-code");
+    input.inputMode = external ? "text" : "numeric";
+    input.pattern = external ? "[A-Za-z0-9_-]{32}" : "[0-9]{8}";
+    input.maxLength = external ? 32 : 8;
+    showView("verify");
+  }
   const failure = (error) => {
     if (sealing) showView(view?.status === "open" && !view.decision ? "review" : "outcome");
     sealing = false;
@@ -1931,7 +1989,8 @@ async function recipient() {
       pdfReady = false;
       clearPreview();
       closeDialogs();
-      showView("verify");
+      pendingDecision = undefined;
+      verifyView(error.details?.method);
       return;
     }
     if (error.code === "not_found" || error.status === 404) {
@@ -2071,11 +2130,18 @@ async function recipient() {
   });
   bind(element("verify-form"), "submit", async () => {
     const proof = await json("/cloud/v1/invitation/challenge/verify", {
-      method: "POST", body: JSON.stringify({code: element("verification-code").value.trim()}),
+      method: "POST", body: JSON.stringify({code: element("verification-code").value.trim(),
+        decisionSha256: pendingDecision?.sha256}),
     });
     accessProof = proof.accessToken;
     element("verification-code").value = "";
-    await follow.start();
+    if (pendingDecision) {
+      const pending = pendingDecision;
+      pendingDecision = undefined;
+      await submitDecision(pending.body, pending.accept);
+    } else {
+      await follow.start();
+    }
   });
   const decide = async (action) => {
     const accept = action === "accept";
@@ -2097,11 +2163,17 @@ async function recipient() {
       priorAcceptanceId: view.priorAcceptance?.receiptId ?? null,
       consentVersion: accept ? view.consentVersion : null,
       consent: accept && element("consent").checked,
+      signatureMeaning: view.verifyDecision
+        ? (!accept ? "decline" : approver() ? "approval" : witness() ? "witness" : "signature")
+        : undefined,
       reason,
       certificateSignature,
       signatureDrawing: accept && wantsDrawing() ? pad.strokes : undefined,
       fieldValues: accept && values.length ? values.map(read => read()).filter(item => item.value !== "") : undefined,
     });
+    await submitDecision(body, accept);
+  };
+  const submitDecision = async (body, accept) => {
     closeDialogs();
     sealing = true;
     showView("sealing");
@@ -2109,6 +2181,19 @@ async function recipient() {
       await json(base, {method: "POST", body});
       embeddedEvent(accept ? "signed" : "declined");
     } catch (error) {
+      if (error.code === "decision_challenge_required") {
+        const sha256 = error.details.decisionSha256;
+        try {
+          await json("/cloud/v1/invitation/challenge?decisionSha256=" + encodeURIComponent(sha256), {method:"POST"});
+          sealing = false;
+          pendingDecision = {sha256, body, accept};
+          verifyView(error.details.method, true);
+          return;
+        } catch (challengeError) {
+          failure(challengeError);
+          return;
+        }
+      }
       failure(error);
       return;
     }

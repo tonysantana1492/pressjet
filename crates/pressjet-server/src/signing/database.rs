@@ -104,13 +104,14 @@ pub async fn close_pending(
     db: &Database,
     pool: &Pool,
     level: pressjet_pades::Level,
+    personal_level: pressjet_pades::Level,
     services: &crate::config::SignatureServices,
 ) {
     let mut tick = tokio::time::interval(Duration::from_millis(250));
     tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     loop {
         tick.tick().await;
-        if let Err(error) = close_one(db, pool, level, services).await {
+        if let Err(error) = close_one(db, pool, level, personal_level, services).await {
             // Jobs and their history remain in PostgreSQL across process restarts.
             eprintln!("PressJet signing worker: {error}");
             tokio::time::sleep(Duration::from_secs(2)).await;
@@ -126,6 +127,9 @@ pub(super) async fn maintain_retention(db: &Database) {
         if let Err(error) = purge_expired_artifacts(db).await {
             eprintln!("PressJet signing retention: {error}");
         }
+        if super::http::privacy::erase_due(db).await.is_err() {
+            eprintln!("PressJet signing privacy: could not process pending erasure requests");
+        }
     }
 }
 
@@ -136,7 +140,7 @@ async fn purge_expired_artifacts(db: &Database) -> Result<(), Box<dyn std::error
         .query(
             "WITH due AS (
              SELECT id FROM signing_envelopes WHERE artifact_expires_at <= clock_timestamp()
-               AND artifacts_purged_at IS NULL ORDER BY artifact_expires_at,id
+               AND artifacts_purged_at IS NULL AND NOT privacy_hold ORDER BY artifact_expires_at,id
                FOR UPDATE SKIP LOCKED LIMIT 32
          )
          UPDATE signing_envelopes e SET artifacts_purged_at = clock_timestamp()
@@ -193,9 +197,10 @@ async fn close_one(
     db: &Database,
     pool: &Pool,
     level: pressjet_pades::Level,
+    personal_level: pressjet_pades::Level,
     services: &crate::config::SignatureServices,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    let seconds = if level > pressjet_pades::Level::BB { 360_i32 } else { 90 };
+    let seconds = if level.max(personal_level) > pressjet_pades::Level::BB { 360_i32 } else { 90 };
     let connection = db.get().await?;
     let Some(job) = connection.query_opt(
         "WITH next AS (
@@ -215,7 +220,7 @@ async fn close_one(
     let generation: i64 = job.get(1);
     drop(connection);
 
-    let result = create_artifacts(db, pool, &id, level, services).await;
+    let result = create_artifacts(db, pool, &id, level, personal_level, services).await;
     let Some(Artifacts { evidence, pdf, documents, certificate }) = result.ok() else {
         db.get()
             .await?
@@ -317,6 +322,7 @@ async fn create_artifacts(
     pool: &Pool,
     id: &str,
     level: pressjet_pades::Level,
+    personal_level: pressjet_pades::Level,
     services: &crate::config::SignatureServices,
 ) -> Result<Artifacts, Box<dyn std::error::Error>> {
     let connection = db.get().await?;
@@ -393,7 +399,30 @@ async fn create_artifacts(
             request["signatureDrawings"] = json!(drawings);
         }
         if let Some(pdf) = personal {
-            request["personalPdf"] = json!(STANDARD.encode(pdf.get::<_, &[u8]>(0)));
+            let original: Vec<u8> = pdf.get(0);
+            let signed_revision_bytes = original.len();
+            let archived = if personal_level > pressjet_pades::Level::BB {
+                let final_pdf = tokio::time::timeout(
+                    Duration::from_secs(210),
+                    crate::server::complete_signature(
+                        original.into(),
+                        personal_level,
+                        services.clone(),
+                        crate::server::Completion::PersonalArchive,
+                    ),
+                )
+                .await?
+                .map_err(|failure| {
+                    format!("Cloud certificate archive failed ({})", failure.code)
+                })?;
+                request["evidence"]["certificateArchiveProfile"] = json!(personal_level);
+                final_pdf
+            } else {
+                Bytes::from(original)
+            };
+            request["personalPdf"] = json!({
+                "pdf":STANDARD.encode(archived), "signedRevisionBytes":signed_revision_bytes,
+            });
         }
         let body = serde_json::to_vec(&json!([request, originals]))?;
         let (evidence, output) = run_seal(pool, row.get(0), body).await?;
@@ -462,7 +491,12 @@ async fn finish_timestamped_artifacts(
         let pdf = take_pdf(&mut output)?;
         let finished = tokio::time::timeout_at(
             deadline,
-            crate::server::finish_signature_with_trust(pdf, level, services.clone(), true),
+            crate::server::complete_signature(
+                pdf,
+                level,
+                services.clone(),
+                crate::server::Completion::CloudSeal,
+            ),
         )
         .await?
         .map_err(|failure| format!("Cloud seal profile failed ({})", failure.code))?;

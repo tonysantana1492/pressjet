@@ -104,7 +104,9 @@ pub(super) async fn publish(
         role.role == form.visitor_role
             && role.kind == Kind::Signer
             && role.auth == RecipientAuth::EmailOtp
-    }) || form.recipients.len() + 1 != definition.roles.len()
+    }) || definition.roles.iter().any(|role| role.auth == RecipientAuth::ExternalCode)
+        || form.recipients.iter().any(|person| person.access_code_sha256.is_some())
+        || form.recipients.len() + 1 != definition.roles.len()
         || form.recipients.iter().any(|item| {
             item.role == form.visitor_role
                 || !fixed.insert(&item.role)
@@ -278,7 +280,12 @@ pub(super) async fn submit(
         .ok_or_else(Failure::internal)?
         .to_owned();
     let mut recipients = form.recipients;
-    recipients.push(Assignment { role: form.visitor_role, email });
+    recipients.push(Assignment {
+        role: form.visitor_role,
+        email,
+        expected_name: None,
+        access_code_sha256: None,
+    });
     let emails: Vec<_> = recipients.iter().map(|item| item.email.clone()).collect();
     pressjet_engine::envelope::check_recipients(&emails, emails.len()).map_err(super::shared)?;
     let submission = new_id()?;

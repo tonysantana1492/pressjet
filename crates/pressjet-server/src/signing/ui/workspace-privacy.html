@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Recipient privacy · PressJet Cloud</title>
+<link rel="stylesheet" href="/signing.css">
+<script src="/cloud-workspace-privacy.js" defer></script>
+</head>
+<body>
+<main class="app-main panel">
+<p><a href="/workspace/security">Account security</a></p>
+<h1>Recipient privacy</h1>
+<form id="privacy-search" class="card form-fields">
+<label>Recipient email <input type="email" name="email" maxlength="254" required></label>
+<button type="submit">Find recipient records</button>
+</form>
+<p id="privacy-status" class="notice-bar" role="status"></p>
+<div id="privacy-results"></div>
+<div class="actions">
+<button id="privacy-more" type="button" hidden>Next results</button>
+<button id="privacy-download" type="button" hidden>Download this page as JSON</button>
+</div>
+<section class="card">
+<h2>Erasure requests</h2>
+<p>Scheduled requests can be canceled during the seven-day grace period. Holds and signed files can prevent erasure.</p>
+<div id="privacy-requests"></div>
+<button id="privacy-requests-more" type="button" hidden>Next requests</button>
+</section>
+</main>
+</body>
+</html>

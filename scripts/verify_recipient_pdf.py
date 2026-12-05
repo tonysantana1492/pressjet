@@ -10,14 +10,15 @@ from pyhanko.keys import load_certs_from_pemder
 from pyhanko.pdf_utils.misc import PdfError
 from pyhanko.pdf_utils.reader import PdfFileReader
 from pyhanko.sign.fields import MDPPerm
-from pyhanko.sign.validation import validate_pdf_signature
+from pyhanko.sign.validation import validate_pdf_signature, validate_pdf_timestamp
 from pyhanko.sign.validation.errors import SignatureValidationError
 from pyhanko.sign.validation.pdf_embedded import read_certification_data
 from pyhanko.sign.validation.status import SignatureCoverageLevel
 from pyhanko_certvalidator import ValidationContext
 
 
-def verify(source, trust_roots, require_certification=False, revision_hashes=False):
+def verify(source, trust_roots, require_certification=False, revision_hashes=False,
+           archive_profile=None, timestamp_trust=()):
     reader = PdfFileReader(source)
     certification = read_certification_data(reader)
     permission = certification.permission if certification else None
@@ -51,6 +52,17 @@ def verify(source, trust_roots, require_certification=False, revision_hashes=Fal
             results[-1]["revisionSha256"] = revision.hexdigest()
 
     complete = any(item["coverage"] == SignatureCoverageLevel.ENTIRE_FILE.name for item in results)
+    if archive_profile:
+        stamps = reader.embedded_timestamp_signatures
+        required = 2 if archive_profile == "B-LTA" else 1
+        if archive_profile not in ("B-T", "B-LT", "B-LTA") or len(stamps) < required:
+            raise ValueError("The PDF has insufficient document timestamps for its archive profile.")
+        stamp = validate_pdf_timestamp(stamps[-1], ValidationContext(
+            trust_roots=timestamp_trust, allow_fetching=False))
+        coverage = (SignatureCoverageLevel.ENTIRE_REVISION if archive_profile == "B-LT"
+                    else SignatureCoverageLevel.ENTIRE_FILE)
+        complete = (bool(results) and stamp.intact and stamp.valid and stamp.trusted
+                    and stamp.docmdp_ok is not False and stamp.coverage >= coverage)
     certified = permission == MDPPerm.NO_CHANGES and any(
         item["authorSignature"] and item["modificationPolicy"] for item in results
     )

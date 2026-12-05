@@ -665,3 +665,98 @@ CREATE TABLE IF NOT EXISTS signing_cloud_csc_authorizations (
 ALTER TABLE signing_cloud_csc_authorizations ADD COLUMN IF NOT EXISTS binding text;
 CREATE INDEX IF NOT EXISTS signing_cloud_csc_authorization_expiry
     ON signing_cloud_csc_authorizations (expires_at,id) WHERE status = 'waiting';
+
+ALTER TABLE signing_panel_tokens ADD COLUMN IF NOT EXISTS mfa_verified_at timestamptz;
+
+CREATE TABLE IF NOT EXISTS signing_cloud_security_policies (
+    project text PRIMARY KEY,
+    require_mfa boolean NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS signing_cloud_authenticators (
+    project text NOT NULL,
+    member_id text NOT NULL,
+    salt text NOT NULL UNIQUE,
+    enrolled boolean NOT NULL DEFAULT false,
+    enrollment_session text,
+    enrollment_expires_at timestamptz NOT NULL DEFAULT clock_timestamp() + interval '10 minutes',
+    last_step bigint NOT NULL DEFAULT -1,
+    attempts integer NOT NULL DEFAULT 0,
+    attempt_window timestamptz NOT NULL DEFAULT clock_timestamp(),
+    PRIMARY KEY (project, member_id),
+    FOREIGN KEY (project, member_id) REFERENCES signing_cloud_members (workspace_id, id)
+);
+
+CREATE TABLE IF NOT EXISTS signing_cloud_recovery_codes (
+    project text NOT NULL,
+    member_id text NOT NULL,
+    code_sha text NOT NULL,
+    PRIMARY KEY (project, member_id, code_sha),
+    FOREIGN KEY (project, member_id) REFERENCES signing_cloud_authenticators ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS signing_cloud_security_events (
+    cursor bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    project text NOT NULL,
+    actor text NOT NULL,
+    kind text NOT NULL,
+    occurred_at timestamptz NOT NULL DEFAULT clock_timestamp()
+);
+CREATE INDEX IF NOT EXISTS signing_cloud_security_events_scope
+    ON signing_cloud_security_events (project, cursor);
+
+ALTER TABLE signing_participants ADD COLUMN IF NOT EXISTS external_code_sha text;
+DO $signing_external_code$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='signing_participants'::regclass
+                   AND conname='signing_recipient_access_method') THEN
+        ALTER TABLE signing_participants DROP CONSTRAINT IF EXISTS signing_participants_recipient_auth_check;
+        ALTER TABLE signing_participants ADD CONSTRAINT signing_recipient_access_method
+            CHECK (recipient_auth IN ('link','email_otp','external_code')
+                   AND (recipient_auth='external_code')=(external_code_sha IS NOT NULL));
+    END IF;
+END
+$signing_external_code$;
+
+ALTER TABLE signing_cloud_security_policies ADD COLUMN IF NOT EXISTS require_verified_decisions boolean NOT NULL DEFAULT false;
+ALTER TABLE signing_envelopes ADD COLUMN IF NOT EXISTS require_verified_decisions boolean NOT NULL DEFAULT false;
+ALTER TABLE signing_otp_challenges ADD COLUMN IF NOT EXISTS decision_sha text;
+
+CREATE INDEX IF NOT EXISTS signing_privacy_participant_email
+    ON signing_participants (lower(email), id);
+ALTER TABLE signing_envelopes ADD COLUMN IF NOT EXISTS privacy_hold boolean NOT NULL DEFAULT false;
+ALTER TABLE signing_participants ADD COLUMN IF NOT EXISTS identity_erased_at timestamptz;
+
+CREATE TABLE IF NOT EXISTS signing_cloud_privacy_requests (
+    id text PRIMARY KEY,
+    project text NOT NULL,
+    envelope_id text NOT NULL,
+    participant_id text NOT NULL REFERENCES signing_participants (id),
+    requested_by text NOT NULL,
+    created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    eligible_at timestamptz NOT NULL DEFAULT clock_timestamp() + interval '7 days',
+    status text NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','canceled','completed','blocked')),
+    resolved_at timestamptz,
+    FOREIGN KEY (project,envelope_id) REFERENCES signing_envelopes (project,id)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS signing_cloud_privacy_active
+    ON signing_cloud_privacy_requests (participant_id) WHERE status IN ('pending','completed');
+CREATE INDEX IF NOT EXISTS signing_cloud_privacy_due
+    ON signing_cloud_privacy_requests (eligible_at,id) WHERE status='pending';
+CREATE INDEX IF NOT EXISTS signing_cloud_privacy_scope
+    ON signing_cloud_privacy_requests (project,id);
+
+ALTER TABLE signing_cloud_security_events ADD COLUMN IF NOT EXISTS target text;
+
+-- Older panel readers must not authorize accounts which require a second factor.
+CREATE OR REPLACE VIEW signing_panel_scoped_grants AS
+SELECT t.token_sha, t.key_digest, t.project, t.kind, t.expires_at, t.member_id,
+       t.member_access_version, m.display_name, m.role
+FROM signing_panel_tokens t LEFT JOIN signing_cloud_members m ON m.workspace_id=t.project
+    AND m.id=t.member_id AND m.active AND m.access_version=t.member_access_version;
+
+CREATE OR REPLACE VIEW signing_panel_grants AS
+SELECT g.* FROM signing_panel_scoped_grants g
+LEFT JOIN signing_cloud_authenticators a ON a.project=g.project AND a.member_id=g.member_id
+LEFT JOIN signing_cloud_security_policies p ON p.project=g.project AND g.member_id IS NOT NULL
+WHERE g.kind='ticket' OR NOT (COALESCE(a.enrolled,false) OR COALESCE(p.require_mfa,false));
