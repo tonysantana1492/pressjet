@@ -345,42 +345,55 @@ outstanding authorization attempts and OIDC sessions after restart.
 
 ## Public company registration
 
-Add one public connection to `PRESSJET_SIGNING_OIDC_FILE`. Use the same issuer,
-endpoints, confidential client and token authentication settings as the workspace
-example above. Replace `projectKeyId` with `"publicSignup": true` and register the
-callback for this connection ID. For an ID of `public`, use
-`https://sign.example.test/v1/signing/oidc/public/callback` with your configured
-`PRESSJET_SIGNING_PANEL_ORIGIN`. Use a provider that supports customer sign-in and
-includes `email` and a boolean `email_verified` in its RS256 ID tokens for
-`openid email`. PressJet uses the issuer, client and subject as the account identity
-and requires a verified email for access.
+Configure public access in `PRESSJET_SIGNING_OIDC_FILE`. A generic public provider
+uses the workspace example above with `publicSignup` in place of `projectKeyId`.
+Its RS256 ID token must report a verified email. Register the callback using the
+panel origin and the provider's configuration ID.
 [OpenID Connect claims](https://openid.net/specs/openid-connect-core-1_0.html#StandardClaims)
 
-The sign-in page links to `/register`. The company enters its name and the administrator's
-name before continuing to the identity provider. After verification, PressJet creates
-a private organization and workspace for the account and opens the dashboard. A repeated
-registration with the same account reopens that workspace. Use `"publicSignup": false`
-to pause new registrations while continuing to accept existing public accounts.
+### Google and Microsoft sign-in
 
-### Google, Microsoft and email access
-
-To offer Google and Microsoft through the same Keycloak realm, add both identity providers
-to that realm and register the broker callback shown by Keycloak in each provider's app
-configuration. For external companies, select the Microsoft account types your app should
-accept when registering it in Microsoft Entra. Configure the realm to verify email and keep
-its first-login account linking flow proof-based. Make sure the PressJet OAuth client
-includes the verified email claims in the ID token. Add the broker aliases to the existing
-public connection in `PRESSJET_SIGNING_OIDC_FILE`:
+Register a web OAuth client with each provider. Add them to
+`PRESSJET_SIGNING_OIDC_FILE` using the client ID and secret supplied by each portal.
+PressJet uses the provider's authorize, token and signing-key endpoints directly.
 
 ```json
-"publicMethods": {"google": "google", "microsoft": "microsoft"}
+{
+  "google": {
+    "publicProvider": "google",
+    "publicSignup": true,
+    "clientId": "example.apps.googleusercontent.com",
+    "clientSecret": "replace-with-the-google-client-secret"
+  },
+  "microsoft": {
+    "publicProvider": "microsoft",
+    "publicSignup": true,
+    "clientId": "replace-with-the-microsoft-client-id",
+    "clientSecret": "replace-with-the-microsoft-client-secret"
+  }
+}
 ```
 
-PressJet sends the selected alias as the Keycloak identity-provider hint. Both buttons
-use the same PressJet callback and account identity from the realm. Existing configurations
-without aliases continue to show their configured sign-in label.
-[Keycloak identity brokering](https://www.keycloak.org/docs/26.8.0/server_admin/#_identity_broker) ·
-[Microsoft Entra app registration](https://learn.microsoft.com/en-us/entra/identity-platform/quickstart-register-app)
+With a panel origin of `https://sign.example.test`, register these web redirect URIs:
+
+- Google uses `https://sign.example.test/v1/signing/oidc/google/callback`.
+- Microsoft uses `https://sign.example.test/v1/signing/oidc/microsoft/callback`.
+  Select an app registration supporting accounts in any organizational directory and
+  personal Microsoft accounts to permit both through the common endpoint.
+
+[Google OpenID Connect](https://developers.google.com/identity/openid-connect/openid-connect) ·
+[Microsoft OpenID Connect](https://learn.microsoft.com/en-us/entra/identity-platform/v2-protocols-oidc)
+
+On `/register`, the administrator enters the company name, their name and work email.
+After the provider authenticates their account, PressJet delivers a one-time verification
+link using its signing mail worker. Opening the link in the same browser creates the
+private workspace and administrator. Enable signing email delivery and run
+`pressjet signing mail` for direct signups. Returning accounts use their original
+provider and its signed issuer and subject to reopen the workspace. Microsoft accounts
+are scoped by tenant. Set `publicSignup` to `false` on each connection to pause new
+registrations while keeping sign-in available.
+
+### Email sign-in
 
 For passwordless email, set `PRESSJET_CLOUD_EMAIL_ACCESS=signup` in both the signing
 server and the `pressjet signing mail` worker. Configure `PRESSJET_SIGNING_PANEL_ORIGIN`
@@ -390,7 +403,7 @@ available. Set `off` to disable email access and its sessions. A link expires af
 10 minutes and is confirmed once from the browser that requested it. The server limits
 delivery to one email per address per minute. Email accounts opened directly in PressJet
 use their own verified mailbox identity. Use the original method when returning to an
-existing workspace unless your identity broker has linked the social accounts.
+existing workspace.
 
 ### Using a public workspace
 

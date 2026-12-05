@@ -12,7 +12,7 @@ paths:
   /registration:
     post:
       summary: Start public company registration through the configured identity provider
-      description: Requires the browser panel origin. The callback creates the workspace after account verification.
+      description: Requires the browser panel origin. Direct Google and Microsoft registration requires a work email. PressJet creates the workspace after account and email verification.
       security: []
       requestBody:
         required: true
@@ -26,6 +26,7 @@ paths:
                 companyName: {type: string, minLength: 1, maxLength: 120}
                 displayName: {type: string, minLength: 1, maxLength: 120}
                 method: {type: string, enum: [google, microsoft]}
+                email: {type: string, format: email, maxLength: 254}
       responses:
         "200":
           description: Authorization URL and short-lived browser cookie for the authorization callback

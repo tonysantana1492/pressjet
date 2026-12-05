@@ -1,4 +1,4 @@
-//! Workspace OIDC clients. Only operator-configured endpoints are used for outbound requests.
+//! OIDC clients for workspace providers and direct public sign-in.
 
 use std::collections::{BTreeMap, HashMap};
 use std::time::Duration;
@@ -36,25 +36,25 @@ enum TokenAuth {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Settings {
-    label: String,
+    label: Option<String>,
     project_key_id: Option<String>,
     public_signup: Option<bool>,
-    public_methods: Option<PublicMethods>,
-    issuer: String,
-    authorization_endpoint: String,
-    token_endpoint: String,
-    jwks_uri: String,
+    public_provider: Option<Method>,
+    issuer: Option<String>,
+    authorization_endpoint: Option<String>,
+    token_endpoint: Option<String>,
+    jwks_uri: Option<String>,
     client_id: String,
     client_secret: String,
-    token_auth: TokenAuth,
+    token_auth: Option<TokenAuth>,
 }
 
 pub(super) struct Provider {
     pub label: String,
     pub scope: Scope,
-    pub methods: PublicMethods,
+    pub method: Option<Method>,
     pub binding: String,
-    pub issuer: String,
+    issuer: String,
     authorization_endpoint: Url,
     token_endpoint: Url,
     jwks_uri: Url,
@@ -69,7 +69,7 @@ pub(super) enum Scope {
     Public { signup: bool },
 }
 
-#[derive(Clone, Copy, Deserialize)]
+#[derive(Clone, Copy, Deserialize, Eq, PartialEq)]
 #[serde(rename_all = "lowercase")]
 pub(super) enum Method {
     Google,
@@ -77,8 +77,6 @@ pub(super) enum Method {
 }
 
 impl Method {
-    pub const ALL: [Self; 2] = [Self::Google, Self::Microsoft];
-
     pub fn key(self) -> &'static str {
         match self {
             Self::Google => "google",
@@ -92,32 +90,26 @@ impl Method {
             Self::Microsoft => "Microsoft",
         }
     }
-}
-
-#[derive(Default, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub(super) struct PublicMethods {
-    google: Option<String>,
-    microsoft: Option<String>,
-}
-
-impl PublicMethods {
-    pub fn alias(&self, method: Method) -> Option<&str> {
-        match method {
-            Method::Google => self.google.as_deref(),
-            Method::Microsoft => self.microsoft.as_deref(),
+    fn endpoints(self) -> [&'static str; 4] {
+        match self {
+            Self::Google => [
+                "https://accounts.google.com",
+                "https://accounts.google.com/o/oauth2/v2/auth",
+                "https://oauth2.googleapis.com/token",
+                "https://www.googleapis.com/oauth2/v3/certs",
+            ],
+            Self::Microsoft => [
+                "https://login.microsoftonline.com/{tenantid}/v2.0",
+                "https://login.microsoftonline.com/common/oauth2/v2.0/authorize",
+                "https://login.microsoftonline.com/common/oauth2/v2.0/token",
+                "https://login.microsoftonline.com/common/discovery/v2.0/keys",
+            ],
         }
     }
-
-    pub fn enabled(&self) -> impl Iterator<Item = Method> + '_ {
-        Method::ALL.into_iter().filter(|&method| self.alias(method).is_some())
-    }
 }
 
-pub(super) fn signup_provider(providers: &Providers) -> Option<(&str, &Provider)> {
-    providers.iter().find_map(|(id, provider)| {
-        matches!(provider.scope, Scope::Public { signup: true }).then_some((id.as_str(), provider))
-    })
+pub(super) fn signup_providers(providers: &Providers) -> impl Iterator<Item = &Provider> {
+    providers.values().filter(|provider| provider.signup())
 }
 
 fn bounded_ascii(value: &str, max: usize) -> bool {
@@ -169,30 +161,28 @@ pub(super) fn read(
                 Scope::Workspace { id: project.project.clone(), key: key.cache_scope }
             }
             (None, Some(signup)) => {
-                if providers.values().any(|provider| matches!(provider.scope, Scope::Public { .. }))
-                {
-                    return Err(invalid("only one public provider can be configured"));
+                if providers.values().any(|provider| {
+                    matches!(provider.scope, Scope::Public { .. })
+                        && provider.method == settings.public_provider
+                }) {
+                    return Err(invalid(
+                        "only one public connection per sign-in method is allowed",
+                    ));
                 }
                 Scope::Public { signup }
             }
             _ => return Err(invalid("specify either projectKeyId or publicSignup")),
         };
-        if settings.public_methods.is_some() && !matches!(scope, Scope::Public { .. }) {
-            return Err(invalid("publicMethods require a public connection"));
+        let method = settings.public_provider;
+        if method.is_some() && !matches!(scope, Scope::Public { .. }) {
+            return Err(invalid("publicProvider requires publicSignup"));
         }
-        let methods = settings.public_methods.unwrap_or_default();
-        if methods.enabled().any(|method| {
-            !methods.alias(method).is_some_and(|alias| {
-                (1..=64).contains(&alias.len())
-                    && alias
-                        .bytes()
-                        .all(|byte| byte.is_ascii_alphanumeric() || b"-_".contains(&byte))
-            })
-        }) || methods.google.is_some() && methods.google == methods.microsoft
-        {
-            return Err(invalid("publicMethods must use distinct identity provider aliases"));
-        }
-        let label = settings.label.trim();
+        let label = settings
+            .label
+            .as_deref()
+            .map(str::trim)
+            .or_else(|| method.map(Method::label))
+            .unwrap_or_default();
         if label.is_empty() || label.chars().count() > 80 || label.chars().any(char::is_control) {
             return Err(invalid("label must contain 1 to 80 display characters"));
         }
@@ -201,13 +191,42 @@ pub(super) fn read(
         {
             return Err(invalid("clientId and clientSecret must be nonempty visible ASCII"));
         }
-        endpoint(&settings.issuer, local).ok_or_else(|| invalid("invalid issuer URL"))?;
-        let authorization_endpoint = endpoint(&settings.authorization_endpoint, local)
-            .ok_or_else(|| invalid("invalid authorizationEndpoint URL"))?;
-        let token_endpoint = endpoint(&settings.token_endpoint, local)
-            .ok_or_else(|| invalid("invalid tokenEndpoint URL"))?;
-        let jwks_uri =
-            endpoint(&settings.jwks_uri, local).ok_or_else(|| invalid("invalid jwksUri URL"))?;
+        let fixed = method.map(Method::endpoints);
+        let configured = [
+            settings.issuer.as_deref(),
+            settings.authorization_endpoint.as_deref(),
+            settings.token_endpoint.as_deref(),
+            settings.jwks_uri.as_deref(),
+        ];
+        let mut addresses = Vec::with_capacity(4);
+        for (index, override_url) in configured.into_iter().enumerate() {
+            let default = fixed.map(|endpoints| endpoints[index]);
+            let address =
+                override_url.or(default).ok_or_else(|| invalid("missing OIDC endpoint"))?;
+            let validated = address.replace("{tenantid}", "00000000-0000-0000-0000-000000000000");
+            let url =
+                endpoint(&validated, local).ok_or_else(|| invalid("invalid OIDC endpoint"))?;
+            if default.is_some_and(|value| address != value)
+                && !(local && matches!(url.host_str(), Some("127.0.0.1" | "localhost" | "[::1]")))
+            {
+                return Err(invalid(
+                    "direct provider endpoints can only be overridden on loopback",
+                ));
+            }
+            let templated_issuer = method == Some(Method::Microsoft) && index == 0;
+            if templated_issuer != address.contains("{tenantid}")
+                || templated_issuer && !address.ends_with("/{tenantid}/v2.0")
+            {
+                return Err(invalid("invalid Microsoft issuer template"));
+            }
+            addresses.push((address.to_owned(), url));
+        }
+        let [(issuer, _), (_, authorization_endpoint), (_, token_endpoint), (_, jwks_uri)] =
+            addresses.try_into().map_err(|_| invalid("missing OIDC endpoint"))?;
+        let token_auth = settings
+            .token_auth
+            .or(method.map(|_| TokenAuth::ClientSecretPost))
+            .ok_or_else(|| invalid("tokenAuth is required"))?;
         // Fingerprint the security configuration so outstanding callbacks and sessions can be
         // invalidated by removing or reconfiguring a provider. Secret rotation preserves sessions.
         let redirect_uri = format!("{panel_origin}/v1/signing/oidc/{id}/callback");
@@ -217,8 +236,8 @@ pub(super) fn read(
                 Scope::Workspace { id, .. } => id,
                 Scope::Public { .. } => "",
             },
-            settings.project_key_id.as_deref().unwrap_or(""),
-            &settings.issuer,
+            settings.project_key_id.as_deref().or_else(|| method.map(Method::key)).unwrap_or(""),
+            &issuer,
             &settings.client_id,
             authorization_endpoint.as_str(),
             token_endpoint.as_str(),
@@ -230,16 +249,16 @@ pub(super) fn read(
             Provider {
                 label: label.to_owned(),
                 scope,
-                methods,
+                method,
                 binding,
-                issuer: settings.issuer,
+                issuer,
                 authorization_endpoint,
                 token_endpoint,
                 jwks_uri,
                 redirect_uri,
                 client_id: settings.client_id,
                 client_secret: Zeroizing::new(settings.client_secret),
-                token_auth: settings.token_auth,
+                token_auth,
             },
         );
     }
@@ -274,17 +293,26 @@ impl Provider {
         }
     }
 
-    pub fn external_id(&self, subject: &str) -> String {
-        format!("oidc:{}", fingerprint(&[&self.issuer, &self.client_id, subject]))
+    pub fn signup(&self) -> bool {
+        matches!(self.scope, Scope::Public { signup: true })
     }
 
-    pub fn authorization_url(
-        &self,
-        state: &str,
-        nonce: &str,
-        verifier: &str,
-        alias: Option<&str>,
-    ) -> Url {
+    pub fn external_id(&self, subject: &str) -> String {
+        self.identity(&self.issuer, subject)
+    }
+
+    fn identity(&self, issuer: &str, subject: &str) -> String {
+        format!("oidc:{}", fingerprint(&[issuer, &self.client_id, subject]))
+    }
+
+    fn allowed_issuer(&self, actual: &str, expected: &str) -> bool {
+        actual == expected
+            || (self.method == Some(Method::Google)
+                && expected == "https://accounts.google.com"
+                && actual == "accounts.google.com")
+    }
+
+    pub fn authorization_url(&self, state: &str, nonce: &str, verifier: &str) -> Url {
         let mut url = self.authorization_endpoint.clone();
         let challenge = URL_SAFE_NO_PAD.encode(Sha256::digest(verifier));
         url.query_pairs_mut().extend_pairs([
@@ -293,20 +321,32 @@ impl Provider {
             ("response_type", "code"),
             (
                 "scope",
-                if matches!(self.scope, Scope::Public { .. }) { "openid email" } else { "openid" },
+                if self.method.is_none() && matches!(self.scope, Scope::Public { .. }) {
+                    "openid email"
+                } else {
+                    "openid"
+                },
             ),
             ("state", state),
             ("nonce", nonce),
             ("code_challenge", &challenge),
             ("code_challenge_method", "S256"),
         ]);
-        if let Some(alias) = alias {
-            url.query_pairs_mut().append_pair("kc_idp_hint", alias);
-        }
         url
     }
 
-    pub fn authenticate(&self, code: &str, verifier: &str, nonce: &str) -> LoginResult<String> {
+    pub fn authenticate(
+        &self,
+        code: &str,
+        verifier: &str,
+        nonce: &str,
+        callback_issuer: Option<&str>,
+    ) -> LoginResult<String> {
+        if self.method != Some(Method::Microsoft)
+            && callback_issuer.is_some_and(|actual| !self.allowed_issuer(actual, &self.issuer))
+        {
+            return Err("oidc_sign_in_failed");
+        }
         let agent = crate::webhook_transport::agent(Duration::from_secs(5));
         let mut form = form_urlencoded::Serializer::new(String::new());
         form.extend_pairs([
@@ -357,10 +397,34 @@ impl Provider {
         {
             return Err(TOKEN_REJECTED);
         }
+        // The tenant claim narrows issuer and key selection. It never selects a URL
+        // to fetch, and is covered by the ID token signature checked below.
+        let tenant = if self.method == Some(Method::Microsoft) {
+            if header.kid.is_none() {
+                return Err(TOKEN_REJECTED);
+            }
+            Some(microsoft_tenant(&token.id_token)?)
+        } else {
+            None
+        };
+        let issuer = match &tenant {
+            Some(tenant) => self.issuer.replace("{tenantid}", tenant),
+            None => self.issuer.clone(),
+        };
+        if callback_issuer.is_some_and(|actual| !self.allowed_issuer(actual, &issuer)) {
+            return Err("oidc_sign_in_failed");
+        }
         let response =
             agent.get(self.jwks_uri.as_str()).call().map_err(|_| PROVIDER_UNAVAILABLE)?;
         let jwks: Keys = read_json(response, PROVIDER_UNAVAILABLE)?;
-        let mut candidates = jwks.keys.iter().filter(|jwk| jwk.matches(header.kid.as_deref()));
+        let mut candidates = jwks.keys.iter().filter(|jwk| {
+            jwk.matches(header.kid.as_deref())
+                && tenant.as_ref().is_none_or(|id| {
+                    jwk.issuer
+                        .as_ref()
+                        .is_some_and(|key_issuer| key_issuer.replace("{tenantid}", id) == issuer)
+                })
+        });
         let jwk = candidates.next().ok_or(TOKEN_REJECTED)?;
         if candidates.next().is_some() {
             return Err(TOKEN_REJECTED);
@@ -374,7 +438,11 @@ impl Provider {
         let key =
             DecodingKey::from_rsa_components(modulus, exponent).map_err(|_| TOKEN_REJECTED)?;
         let mut validation = Validation::new(Algorithm::RS256);
-        validation.set_issuer(&[&self.issuer]);
+        if self.method == Some(Method::Google) && issuer == "https://accounts.google.com" {
+            validation.set_issuer(&[&issuer, "accounts.google.com"]);
+        } else {
+            validation.set_issuer(&[&issuer]);
+        }
         validation.set_audience(&[&self.client_id]);
         validation.set_required_spec_claims(&["iss", "aud", "exp", "sub"]);
         validation.validate_nbf = true;
@@ -395,7 +463,8 @@ impl Provider {
         {
             return Err(TOKEN_REJECTED);
         }
-        if matches!(self.scope, Scope::Public { .. })
+        if self.method.is_none()
+            && matches!(self.scope, Scope::Public { .. })
             && !(email_verified == Some(Value::Bool(true))
                 && email.as_ref().and_then(Value::as_str).is_some_and(|email| {
                     email.len() <= 320
@@ -408,8 +477,27 @@ impl Provider {
         {
             return Err("oidc_email_unverified");
         }
-        Ok(sub)
+        Ok(self.identity(&issuer, &sub))
     }
+}
+
+#[derive(Deserialize)]
+struct MicrosoftTenant {
+    tid: String,
+}
+
+fn microsoft_tenant(token: &str) -> LoginResult<String> {
+    let payload = token.split('.').nth(1).ok_or(TOKEN_REJECTED)?;
+    let decoded = URL_SAFE_NO_PAD.decode(payload).map_err(|_| TOKEN_REJECTED)?;
+    let MicrosoftTenant { tid } = serde_json::from_slice(&decoded).map_err(|_| TOKEN_REJECTED)?;
+    if tid.len() != 36
+        || tid.bytes().enumerate().any(|(n, byte)| {
+            if [8, 13, 18, 23].contains(&n) { byte != b'-' } else { !byte.is_ascii_hexdigit() }
+        })
+    {
+        return Err(TOKEN_REJECTED);
+    }
+    Ok(tid)
 }
 
 fn single_audience(value: &Value, client: &str) -> bool {
@@ -456,6 +544,7 @@ struct Keys {
 #[derive(Deserialize)]
 struct Jwk {
     kty: String,
+    issuer: Option<String>,
     kid: Option<String>,
     alg: Option<String>,
     #[serde(rename = "use")]

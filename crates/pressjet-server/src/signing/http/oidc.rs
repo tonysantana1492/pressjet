@@ -15,7 +15,7 @@ use super::super::{
     oidc::{self, Method, Provider, Scope},
 };
 use super::registration::{self, Signup};
-use super::{Failure, Result, read_body_limited, sessions};
+use super::{Failure, Result, email_access, read_body_limited, sessions};
 
 const ATTEMPT_SECONDS: i32 = 300;
 const LOGIN_FAILED: &str = "oidc_sign_in_failed";
@@ -42,17 +42,11 @@ fn browser_cookie(secure: bool, token: &str, seconds: i32) -> HeaderValue {
 pub(super) async fn start(
     State(app): State<Arc<App>>,
     Path(id): Path<String>,
-    Query(choice): Query<Choice>,
     headers: HeaderMap,
 ) -> Result<Response> {
     let provider = app.oidc.get(&id).ok_or_else(Failure::missing)?;
-    let (url, cookie) = begin(&app, provider, &headers, None, choice.method).await?;
+    let (url, cookie) = begin(&app, provider, &headers, None).await?;
     Ok(([(header::SET_COOKIE, cookie)], Redirect::to(&url)).into_response())
-}
-
-#[derive(Deserialize)]
-pub(super) struct Choice {
-    method: Option<Method>,
 }
 
 #[derive(Deserialize)]
@@ -61,16 +55,27 @@ struct Registration {
     company_name: String,
     display_name: String,
     method: Option<Method>,
+    email: Option<String>,
 }
 
 pub(super) async fn register(State(app): State<Arc<App>>, request: Request) -> Result<Response> {
-    let (_, provider) = oidc::signup_provider(&app.oidc).ok_or_else(Failure::missing)?;
+    if oidc::signup_providers(&app.oidc).next().is_none() {
+        return Err(Failure::missing());
+    }
     let headers = request.headers().clone();
     sessions::require_panel_origin(&app, &headers)?;
     let (_, input): (_, Registration) = read_body_limited(&app, request, 4096).await?;
+    let provider = oidc::signup_providers(&app.oidc)
+        .find(|provider| provider.method == input.method)
+        .ok_or_else(Failure::missing)?;
     let signup = Signup { company_name: input.company_name, display_name: input.display_name };
     signup.validate()?;
-    let (url, cookie) = begin(&app, provider, &headers, Some(signup), input.method).await?;
+    let email = if provider.method.is_some() {
+        Some(email_access::address(&app, input.email.as_deref().unwrap_or_default())?)
+    } else {
+        None
+    };
+    let (url, cookie) = begin(&app, provider, &headers, Some((signup, email))).await?;
     Ok(([(header::SET_COOKIE, cookie)], Json(json!({"authorizationUrl": url}))).into_response())
 }
 
@@ -78,13 +83,9 @@ async fn begin(
     app: &App,
     provider: &Provider,
     headers: &HeaderMap,
-    signup: Option<Signup>,
-    method: Option<Method>,
+    signup: Option<(Signup, Option<String>)>,
 ) -> Result<(String, HeaderValue)> {
     let secure = app.panel_origin.starts_with("https://");
-    let alias = method
-        .map(|method| provider.methods.alias(method).ok_or_else(Failure::missing))
-        .transpose()?;
     let state = new_id()?;
     let browser = new_id()?;
     let nonce = new_id()?;
@@ -109,8 +110,8 @@ async fn begin(
         .execute(
             "INSERT INTO signing_oidc_attempts
                 (state_sha, browser_sha, provider_binding, nonce, verifier, previous_session_sha,
-                 expires_at, signup_company, signup_name)
-             VALUES ($1,$2,$3,$4,$5,$6,clock_timestamp() + make_interval(secs => $7::int),$8,$9)",
+                 expires_at, signup_company, signup_name, signup_email)
+             VALUES ($1,$2,$3,$4,$5,$6,clock_timestamp() + make_interval(secs => $7::int),$8,$9,$10)",
             &[
                 &digest(state.as_bytes()),
                 &digest(browser.as_bytes()),
@@ -119,12 +120,13 @@ async fn begin(
                 &verifier,
                 &previous_session,
                 &ATTEMPT_SECONDS,
-                &signup.as_ref().map(|input| input.company_name.trim()),
-                &signup.as_ref().map(|input| input.display_name.trim()),
+                &signup.as_ref().map(|(input, _)| input.company_name.trim()),
+                &signup.as_ref().map(|(input, _)| input.display_name.trim()),
+                &signup.as_ref().and_then(|(_, email)| email.as_deref()),
             ],
         )
         .await?;
-    let auth = provider.authorization_url(&state, &nonce, &verifier, alias);
+    let auth = provider.authorization_url(&state, &nonce, &verifier);
     Ok((auth.into(), browser_cookie(secure, &browser, ATTEMPT_SECONDS)))
 }
 
@@ -136,6 +138,11 @@ pub(super) struct Callback {
     iss: Option<String>,
 }
 
+enum Completion {
+    Session(String),
+    VerifyEmail(HeaderValue),
+}
+
 pub(super) async fn callback(
     State(app): State<Arc<App>>,
     Path(id): Path<String>,
@@ -145,7 +152,7 @@ pub(super) async fn callback(
     let provider = app.oidc.get(&id).ok_or_else(Failure::missing)?;
     let secure = app.panel_origin.starts_with("https://");
     match finish(&app, &id, provider, secure, &headers, query).await? {
-        Ok(session) => {
+        Ok(Completion::Session(session)) => {
             // Load the public shell first. Its same-origin session request can read a Strict
             // cookie even when the authorization redirect originated on another site.
             let mut response = Redirect::to("/?next=workspace").into_response();
@@ -153,6 +160,12 @@ pub(super) async fn callback(
                 header::SET_COOKIE,
                 sessions::cookie(secure, &session, sessions::SESSION_SECONDS),
             );
+            response.headers_mut().append(header::SET_COOKIE, browser_cookie(secure, "", 0));
+            Ok(response)
+        }
+        Ok(Completion::VerifyEmail(cookie)) => {
+            let mut response = Redirect::to("/email-access?verify=1").into_response();
+            response.headers_mut().append(header::SET_COOKIE, cookie);
             response.headers_mut().append(header::SET_COOKIE, browser_cookie(secure, "", 0));
             Ok(response)
         }
@@ -167,7 +180,7 @@ async fn finish(
     secure: bool,
     headers: &HeaderMap,
     query: Callback,
-) -> Result<std::result::Result<String, &'static str>> {
+) -> Result<std::result::Result<Completion, &'static str>> {
     let Some(state) = query.state.as_deref().filter(|value| sessions::token_is_well_formed(value))
     else {
         return Ok(Err(LOGIN_FAILED));
@@ -175,13 +188,10 @@ async fn finish(
     let Some(browser) = sessions::named_cookie(headers, browser_cookie_name(secure)) else {
         return Ok(Err(LOGIN_FAILED));
     };
-    if query.iss.as_ref().is_some_and(|issuer| issuer != &provider.issuer) {
-        return Ok(Err(LOGIN_FAILED));
-    }
     let attempt = app.db.get().await?.query_opt(
         "DELETE FROM signing_oidc_attempts
          WHERE state_sha = $1 AND browser_sha = $2 AND provider_binding = $3 AND expires_at > clock_timestamp()
-         RETURNING nonce, verifier, previous_session_sha, signup_company, signup_name",
+         RETURNING nonce, verifier, previous_session_sha, signup_company, signup_name, signup_email",
         &[&digest(state.as_bytes()), &digest(browser.as_bytes()), &provider.binding],
     ).await?;
     let Some(attempt) = attempt else { return Ok(Err(LOGIN_FAILED)) };
@@ -197,19 +207,19 @@ async fn finish(
     let verifier: String = attempt.get(1);
     let instance = app.clone();
     let provider_id = id.to_owned();
-    let subject = tokio::task::spawn_blocking(move || {
-        instance.oidc[&provider_id].authenticate(&code, &verifier, &nonce)
+    let identity = tokio::task::spawn_blocking(move || {
+        instance.oidc[&provider_id].authenticate(&code, &verifier, &nonce, query.iss.as_deref())
     })
     .await
     .map_err(|_| Failure::new(StatusCode::BAD_GATEWAY, "oidc_authentication_failed"))?;
-    let subject = match subject {
-        Ok(subject) => subject,
+    let identity = match identity {
+        Ok(identity) => identity,
         Err(reason) => return Ok(Err(reason)),
     };
     let session = new_id()?;
     let mut connection = app.db.get().await?;
     let tx = connection.transaction().await?;
-    let identity = provider.external_id(&subject);
+    let previous: Option<&str> = attempt.get(2);
     let workspace = match &provider.scope {
         Scope::Workspace { id, .. } => id.clone(),
         Scope::Public { signup } => {
@@ -218,14 +228,29 @@ async fn finish(
             } else {
                 None
             };
-            let Some(workspace) = registration::workspace(&tx, &identity, registration).await?
-            else {
-                return Ok(Err(REGISTRATION_REQUIRED));
-            };
-            workspace
+            let direct = provider.method.is_some();
+            let immediate = registration.filter(|_| !direct);
+            match registration::workspace(&tx, &identity, immediate).await? {
+                Some(workspace) => workspace,
+                None => {
+                    let Some((names, email)) =
+                        registration.zip(attempt.get::<_, Option<&str>>(5)).filter(|_| direct)
+                    else {
+                        return Ok(Err(REGISTRATION_REQUIRED));
+                    };
+                    let Some(cookie) = email_access::verify_signup(
+                        app, &tx, provider, &identity, names, email, previous,
+                    )
+                    .await?
+                    else {
+                        return Ok(Err("oidc_email_cooldown"));
+                    };
+                    tx.commit().await?;
+                    return Ok(Ok(Completion::VerifyEmail(cookie)));
+                }
+            }
         }
     };
-    let previous: Option<&str> = attempt.get(2);
     if !registration::session(
         &tx,
         &workspace,
@@ -239,5 +264,5 @@ async fn finish(
         return Ok(Err(NO_MEMBERSHIP));
     }
     tx.commit().await?;
-    Ok(Ok(session))
+    Ok(Ok(Completion::Session(session)))
 }

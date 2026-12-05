@@ -4,11 +4,12 @@ use axum::Json;
 use axum::extract::{Request, State};
 use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
+use deadpool_postgres::Transaction;
 use lettre::Address;
 use serde::Deserialize;
 use serde_json::json;
 
-use super::super::{App, digest, email_access, new_id};
+use super::super::{App, digest, email_access, new_id, oidc::Provider};
 use super::registration::{self, Signup};
 use super::{Failure, Result, read_body_limited, sessions};
 
@@ -49,36 +50,25 @@ pub(super) async fn start(State(app): State<Arc<App>>, request: Request) -> Resu
         }
         signup.validate()?;
     }
-    let address = input.email.trim();
-    let invalid = || Failure::bad("invalid_account_email");
-    if address.len() > 254 || !address.bytes().all(|byte| byte.is_ascii_graphic()) {
-        return Err(invalid());
-    }
-    app.mail_mode.check(address).map_err(|_| invalid())?;
-    let parsed: Address = address.parse().map_err(|_| invalid())?;
-    let email = format!("{}@{}", parsed.user(), parsed.domain().to_ascii_lowercase());
+    let email = address(&app, &input.email)?;
     let identity = format!("email:{}", digest(email.as_bytes()));
-    let rate_key = digest(email.to_ascii_lowercase().as_bytes());
-    let attempt = new_id()?;
+    let signup =
+        input.signup.as_ref().map(|names| (names.company_name.trim(), names.display_name.trim()));
     let mut connection = app.db.get().await?;
     let tx = connection.transaction().await?;
-    tx.query_one("SELECT pg_advisory_xact_lock(hashtextextended($1, 1))", &[&rate_key]).await?;
-    // Unknown sign-ins return the same response as queued requests. The rate limit also
-    // applies to completed requests, so consuming a link cannot bypass the mail cooldown.
-    tx.execute(
-        "INSERT INTO signing_cloud_email_attempts
-           (id, identity, email, rate_key, panel_origin, smtp, browser_sha, previous_session_sha,
-            signup_company, signup_name, expires_at)
-         SELECT $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,clock_timestamp() + make_interval(secs => $11::int)
-         WHERE ($9::text IS NOT NULL OR EXISTS(SELECT 1 FROM signing_cloud_registrations WHERE identity = $2))
-           AND NOT EXISTS(SELECT 1 FROM signing_cloud_email_attempts
-                          WHERE rate_key = $4 AND created_at > clock_timestamp() - interval '60 seconds')",
-        &[&attempt, &identity, &email, &rate_key, &app.panel_origin, &app.mail_mode.smtp(),
-          &digest(browser.as_bytes()), &previous,
-          &input.signup.as_ref().map(|signup| signup.company_name.trim()),
-          &input.signup.as_ref().map(|signup| signup.display_name.trim()),
-          &email_access::LINK_SECONDS],
-    ).await?;
+    enqueue(
+        &app,
+        &tx,
+        Challenge {
+            email: &email,
+            identity: &identity,
+            browser: &browser,
+            previous: previous.as_deref(),
+            signup,
+            oidc_binding: None,
+        },
+    )
+    .await?;
     tx.commit().await?;
     Ok((
         StatusCode::ACCEPTED,
@@ -88,6 +78,84 @@ pub(super) async fn start(State(app): State<Arc<App>>, request: Request) -> Resu
         .into_response())
 }
 
+pub(super) fn social_enabled(app: &App) -> bool {
+    app.oidc.values().any(|provider| provider.method.is_some() && provider.signup())
+}
+
+pub(super) fn address(app: &App, email: &str) -> Result<String> {
+    let address = email.trim();
+    let invalid = || Failure::bad("invalid_account_email");
+    if address.len() > 254 || !address.bytes().all(|byte| byte.is_ascii_graphic()) {
+        return Err(invalid());
+    }
+    app.mail_mode.check(address).map_err(|_| invalid())?;
+    let parsed: Address = address.parse().map_err(|_| invalid())?;
+    Ok(format!("{}@{}", parsed.user(), parsed.domain().to_ascii_lowercase()))
+}
+
+struct Challenge<'a> {
+    email: &'a str,
+    identity: &'a str,
+    browser: &'a str,
+    previous: Option<&'a str>,
+    signup: Option<(&'a str, &'a str)>,
+    oidc_binding: Option<&'a str>,
+}
+
+async fn enqueue(app: &App, tx: &Transaction<'_>, challenge: Challenge<'_>) -> Result<bool> {
+    let rate_key = digest(challenge.email.to_ascii_lowercase().as_bytes());
+    let attempt = new_id()?;
+    let browser_sha = digest(challenge.browser.as_bytes());
+    let (company, name) = challenge.signup.unzip();
+    tx.query_one("SELECT pg_advisory_xact_lock(hashtextextended($1, 1))", &[&rate_key]).await?;
+    // Consuming a link leaves its cooldown in place.
+    let queued = tx.execute(
+        "INSERT INTO signing_cloud_email_attempts
+           (id, identity, email, rate_key, panel_origin, smtp, browser_sha, previous_session_sha,
+            signup_company, signup_name, expires_at, oidc_binding)
+         SELECT $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,clock_timestamp() + make_interval(secs => $11::int),$12
+         WHERE ($9::text IS NOT NULL OR EXISTS(SELECT 1 FROM signing_cloud_registrations WHERE identity = $2))
+           AND NOT EXISTS(SELECT 1 FROM signing_cloud_email_attempts
+                          WHERE rate_key = $4 AND created_at > clock_timestamp() - interval '60 seconds')",
+        &[&attempt, &challenge.identity, &challenge.email, &rate_key, &app.panel_origin,
+          &app.mail_mode.smtp(), &browser_sha, &challenge.previous, &company, &name,
+          &email_access::LINK_SECONDS, &challenge.oidc_binding],
+    ).await?;
+    Ok(queued != 0)
+}
+
+pub(super) async fn verify_signup(
+    app: &App,
+    tx: &Transaction<'_>,
+    provider: &Provider,
+    identity: &str,
+    names: (&str, &str),
+    email: &str,
+    previous: Option<&str>,
+) -> Result<Option<HeaderValue>> {
+    let browser = new_id()?;
+    let queued = enqueue(
+        app,
+        tx,
+        Challenge {
+            email,
+            identity,
+            browser: &browser,
+            previous,
+            signup: Some(names),
+            oidc_binding: Some(&provider.binding),
+        },
+    )
+    .await?;
+    Ok(queued.then(|| {
+        browser_cookie(
+            app.panel_origin.starts_with("https://"),
+            &browser,
+            email_access::LINK_SECONDS,
+        )
+    }))
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Confirmation {
@@ -95,7 +163,7 @@ struct Confirmation {
 }
 
 pub(super) async fn confirm(State(app): State<Arc<App>>, request: Request) -> Result<Response> {
-    if !app.email_access.enabled() {
+    if !app.email_access.enabled() && !social_enabled(&app) {
         return Err(Failure::missing());
     }
     let secure = sessions::require_panel_origin(&app, request.headers())?;
@@ -121,31 +189,34 @@ pub(super) async fn confirm(State(app): State<Arc<App>>, request: Request) -> Re
             "UPDATE signing_cloud_email_attempts SET used_at = clock_timestamp()
          WHERE id = $1 AND browser_sha = $2 AND panel_origin = $3 AND smtp = $4
            AND expires_at > clock_timestamp() AND used_at IS NULL
-         RETURNING identity, previous_session_sha, signup_company, signup_name",
+         RETURNING identity, previous_session_sha, signup_company, signup_name, oidc_binding",
             &[&id, &browser, &app.panel_origin, &app.mail_mode.smtp()],
         )
         .await?
         .ok_or_else(invalid)?;
     let identity: &str = attempt.get(0);
-    let signup = if app.email_access.signup() {
-        attempt.get::<_, Option<&str>>(2).zip(attempt.get::<_, Option<&str>>(3))
-    } else {
-        None
+    let names = attempt.get::<_, Option<&str>>(2).zip(attempt.get::<_, Option<&str>>(3));
+    let (access, signup) = match attempt.get::<_, Option<&str>>(4) {
+        Some(binding) => {
+            let provider = app
+                .oidc
+                .values()
+                .find(|provider| {
+                    provider.binding == binding && provider.method.is_some() && provider.signup()
+                })
+                .ok_or_else(invalid)?;
+            (registration::Access::Oidc(provider), Some(names.ok_or_else(invalid)?))
+        }
+        None if app.email_access.enabled() => {
+            (registration::Access::Email, names.filter(|_| app.email_access.signup()))
+        }
+        None => return Err(invalid()),
     };
     let Some(workspace) = registration::workspace(&tx, identity, signup).await? else {
         tx.commit().await?;
         return Err(invalid());
     };
-    if !registration::session(
-        &tx,
-        &workspace,
-        identity,
-        &session,
-        attempt.get(1),
-        registration::Access::Email,
-    )
-    .await?
-    {
+    if !registration::session(&tx, &workspace, identity, &session, attempt.get(1), access).await? {
         tx.commit().await?;
         return Err(invalid());
     }

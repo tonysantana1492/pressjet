@@ -88,6 +88,7 @@ const signInProblems = {
   oidc_provider_unavailable: ["Your sign-in provider is unavailable.", "Try again in a moment."],
   oidc_token_rejected: ["Your sign-in could not be verified.", "Try again or contact your workspace administrator."],
   oidc_registration_required: ["This account does not have a company workspace yet.", "Choose Create a company workspace to register."],
+  oidc_email_cooldown: ["A verification link was recently requested.", "Check your email or wait a minute before starting again."],
   oidc_email_unverified: ["Verify your email address with your sign-in provider.", "Once your email is verified, return to PressJet and try again."],
   oidc_membership_required: ["This account cannot open the workspace.", "Ask your workspace administrator to link your sign-in account."],
 };

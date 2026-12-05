@@ -9,6 +9,7 @@ import http.client
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
+import re
 from pathlib import Path
 import runpy
 import secrets
@@ -25,6 +26,8 @@ REGISTRATION = "/cloud/v1/registration"
 ORGANIZATION = "/cloud/v1/organization"
 MEMBERS, SESSION, call, process = (TEAM[name] for name in ("MEMBERS", "SESSION", "call", "process"))
 IDP_SECRET = "local-client-fixture"
+MICROSOFT_TENANT = "12345678-1234-1234-1234-123456789012"
+MICROSOFT_OTHER_TENANT = "abcdef01-1234-1234-1234-123456789012"
 
 
 def encoded(data):
@@ -59,6 +62,9 @@ class Provider(BaseHTTPRequestHandler):
         url = urlsplit(self.path)
         if url.path == "/keys":
             return self.response(200, {"keys": [self.server.jwk]})
+        if url.path == "/microsoft-keys":
+            issuer = self.server.scenario.get("key_issuer", self.server.origin + "/{tenantid}/v2.0")
+            return self.response(200, {"keys": [self.server.jwk | {"issuer": issuer}]})
         if url.path != "/authorize":
             return self.response(404)
         authorization = {name: value[0] for name, value in parse_qs(url.query).items()}
@@ -68,7 +74,10 @@ class Provider(BaseHTTPRequestHandler):
         code = secrets.token_urlsafe(32)
         with self.server.lock:
             self.server.codes[code] = authorization.copy() | self.server.scenario.copy()
-        query = urlencode({"code": code, "state": authorization["state"], "iss": self.server.origin})
+        issuer = self.server.origin
+        if authorization["client_id"] == "microsoft-client":
+            issuer += "/" + self.server.scenario.get("tid", MICROSOFT_TENANT) + "/v2.0"
+        query = urlencode({"code": code, "state": authorization["state"], "iss": issuer})
         self.response(303, Location=authorization["redirect_uri"] + "?" + query)
 
     def do_POST(self):
@@ -99,6 +108,10 @@ class Provider(BaseHTTPRequestHandler):
             "exp": now + 300, "nonce": authorization["nonce"],
             "at_hash": encoded(sha256(access_token.encode()).digest()[:16]),
         } | {name: authorization[name] for name in ("sub", "iss", "aud", "nonce", "exp") if name in authorization}
+        if client == "microsoft-client":
+            tenant = authorization.get("tid", MICROSOFT_TENANT)
+            claims["tid"] = tenant
+            claims["iss"] = authorization.get("iss", self.server.origin + "/" + tenant + "/v2.0")
         if client == "public-client":
             claims["email"] = authorization.get("email", "verified@example.test")
             claims["email_verified"] = authorization.get("email_verified", True)
@@ -171,18 +184,16 @@ def get(url, cookie=None):
         with_http.close()
 
 
-def begin(url, workspace="first", signup=None, method=None, expected_alias=None):
+def begin(url, workspace="first", signup=None):
     base = f"http://{url[0]}:{url[1]}"
     if signup is None:
-        query = "?" + urlencode({"method": method}) if method else ""
-        status, authorization, cookies = get(f"{base}{ROUTES}/{workspace}/start{query}")
+        status, authorization, cookies = get(f"{base}{ROUTES}/{workspace}/start")
         assert status == 303
     else:
-        payload = signup | ({"method": method} if method else {})
-        reply, headers = call(url, "", "POST", REGISTRATION, payload, headers=TEAM["panel_origin"](url), with_headers=True)
+        reply, headers = call(url, "", "POST", REGISTRATION, signup, headers=TEAM["panel_origin"](url), with_headers=True)
         authorization, cookies = reply["authorizationUrl"], [headers["Set-Cookie"]]
     assert "HttpOnly; SameSite=Lax" in cookies[0] and "Max-Age=300" in cookies[0]
-    assert parse_qs(urlsplit(authorization).query).get("kc_idp_hint") == ([expected_alias] if expected_alias else None)
+    assert "kc_idp_hint" not in parse_qs(urlsplit(authorization).query)
     status, callback, _ = get(authorization)
     assert status == 303
     return callback, cookies[0].split(";", 1)[0]
@@ -297,10 +308,7 @@ def registration(binary, database, out):
         providers = json.loads(settings.read_text())
         definitions = dict(providers["second"])
         definitions.pop("projectKeyId")
-        providers["public"] = definitions | {
-            "label": "Verified accounts", "clientId": "public-client", "publicSignup": True,
-            "publicMethods": {"google": "jet-google", "microsoft": "jet-microsoft"},
-        }
+        providers["public"] = definitions | {"label": "Verified accounts", "clientId": "public-client", "publicSignup": True}
         settings.write_text(json.dumps(providers))
         signup = {"companyName": "  Río Norte & Co.  ", "displayName": "  María  "}
         # Each fixture run creates new registrations, including when CI reuses a database.
@@ -312,19 +320,13 @@ def registration(binary, database, out):
             call(url, "", "POST", REGISTRATION, signup, expected=403)
             call(url, "", "POST", REGISTRATION, signup, expected=403, headers={"Origin": "https://elsewhere.example.test"})
             call(url, "", "POST", REGISTRATION, signup | {"companyName": " "}, expected=400, headers=TEAM["panel_origin"](url))
-            html = call(url, "", "GET", "/register")
-            assert b"Continue with Google" in html and b"Continue with Microsoft" in html
-            call(url, "", "POST", REGISTRATION, signup | {"method": "arbitrary"}, expected=400,
-                 headers=TEAM["panel_origin"](url))
-            assert get(f"http://{url[0]}:{url[1]}{ROUTES}/first/start?method=google")[0] == 404
-            finish(*begin(url, "public", method="google", expected_alias="jet-google"), "oidc_registration_required")
+            finish(*begin(url, "public"), "oidc_registration_required")
 
             idp.scenario = {"sub": first_subject, "email_verified": False}
             finish(*begin(url, signup=signup), "oidc_email_unverified")
             idp.scenario = {"sub": first_subject}
             finish(*begin(url, "public"), "oidc_registration_required")
-            first = begin(url, signup=signup, method="google", expected_alias="jet-google")
-            second = begin(url, signup=signup, method="microsoft", expected_alias="jet-microsoft")
+            first, second = begin(url, signup=signup), begin(url, signup=signup)
             finish(first[0], second[1], "oidc_sign_in_failed")
             with ThreadPoolExecutor(max_workers=2) as executor:
                 sessions = list(executor.map(lambda pair: finish(*pair), (first, second)))
@@ -367,14 +369,14 @@ def registration(binary, database, out):
             call(url, "", "POST", TEAM["ENVELOPES"] + ":generate-and-send", {}, 403, headers | {"Idempotency-Key": "service-only"})
 
             idp.scenario = {"sub": second_subject}
-            another = finish(*begin(url, signup=signup, method="microsoft", expected_alias="jet-microsoft"))
+            another = finish(*begin(url, signup=signup))
             assert call(url, "", "GET", SESSION, headers=another)["project"] != profile["project"]
             assert not call(url, "", "GET", ORGANIZATION + "/usage", headers=another)["entries"]
             call(url, "", "GET", f"{TEAM['ENVELOPES']}/{envelope['envelopeId']}", expected=404, headers=another)
             call(url, "", "GET", uploaded["pdfUrl"], expected=404, headers=another)
 
             idp.scenario = {"sub": first_subject}
-            login = finish(*begin(url, "public", method="microsoft", expected_alias="jet-microsoft"))
+            login = finish(*begin(url, "public"))
             assert call(url, "", "GET", SESSION, headers=login)["organizationName"] == "Río Norte Legal"
             idp.scenario = {"sub": secrets.token_urlsafe()}
             before_shutdown = begin(url, signup={"companyName": "Third Company", "displayName": "Third"})
@@ -389,7 +391,95 @@ def registration(binary, database, out):
             assert call(url, "", "GET", SESSION, headers=finish(*begin(url, "public")))["project"] == profile["project"]
             idp.scenario = {"sub": secrets.token_urlsafe()}
             finish(*begin(url, "public"), "oidc_registration_required")
-    print("Verified Google and Microsoft public broker choices, concurrent enrollment, tenant isolation, agreement sending and returning sign-in.")
+    print("Verified public company registration, concurrent enrollment, tenant isolation, agreement sending and sign-in after restart.")
+
+
+
+def direct_registration(binary, database, out):
+    native = TEAM["CLOUD"]["FIXTURES"]
+    with provider(out) as idp, native["inbox"]() as mailbox:
+        env, _, _, _ = configuration(out, idp, database)
+        settings = Path(env["PRESSJET_SIGNING_OIDC_FILE"])
+        definitions = json.loads(settings.read_text())
+        for method in ("google", "microsoft"):
+            config = dict(definitions["second"])
+            config.pop("projectKeyId")
+            definitions[method] = config | {
+                "label": method.capitalize(), "publicProvider": method, "publicSignup": True,
+                "clientId": method + "-client",
+            }
+        definitions["microsoft"]["issuer"] += "/{tenantid}/v2.0"
+        definitions["microsoft"]["jwksUri"] = idp.origin + "/microsoft-keys"
+        settings.write_text(json.dumps(definitions))
+        origin = env["PRESSJET_SIGNING_PANEL_ORIGIN"]
+        env.update(PRESSJET_SIGNING_EMAIL="local", PRESSJET_SIGNING_ORIGIN=origin,
+                   PRESSJET_CLOUD_EMAIL_ACCESS="off",
+                   PRESSJET_SIGNING_SMTP_PORT=str(mailbox.server_address[1]))
+        email = lambda: "direct-" + secrets.token_hex(8) + "@example.test"
+        first = {"companyName": "Google Team", "displayName": "Google Owner", "method": "google", "email": email()}
+        second = {"companyName": "Microsoft Team", "displayName": "Microsoft Owner", "method": "microsoft", "email": email()}
+
+        def confirm(url, signup):
+            callback, cookie = begin(url, signup=signup)
+            status, location, cookies = get(callback, cookie)
+            assert status == 303 and location == "/email-access?verify=1", (status, location)
+            assert cookies[0].startswith("pressjet-email=")
+            access = cookies[0].split(";", 1)[0]
+            message = mailbox.messages.get(timeout=15)
+            assert message["To"].addresses[0].addr_spec == signup["email"]
+            match = re.search(re.escape(origin) + r"/email-access#([\w-]{32}\.[\w-]{43})", message.get_content())
+            assert match is not None
+            token = {"token": match[1]}
+            confirm_route = "/cloud/v1/email-access/confirm"
+            panel = TEAM["panel_origin"](url)
+            call(url, "", "GET", SESSION, expected=401, headers={"Cookie": access})
+            call(url, "", "POST", confirm_route, token, 401, panel)
+            _, headers = call(url, "", "POST", confirm_route, token, 204, panel | {"Cookie": access}, with_headers=True)
+            session = {"Cookie": next(value.split(";", 1)[0] for value in headers.get_all("Set-Cookie")
+                                      if value.startswith("pressjet-panel="))}
+            call(url, "", "POST", confirm_route, token, 401, panel | {"Cookie": access})
+            return call(url, "", "GET", SESSION, headers=session)
+
+        with process(binary, "serve", env, out) as url, process(binary, "mail", env, out):
+            index = call(url, "", "GET", "/")
+            assert b'Sign in with Google' in index and b'Sign in with Microsoft' in index
+            assert b'/oidc/google/start' in index and b'/oidc/microsoft/start' in index
+            assert b'Work email' in call(url, "", "GET", "/register")
+            assert b'id="email-request" class="form-fields" hidden' in call(url, "", "GET", "/email-access")
+            call(url, "", "POST", REGISTRATION, first | {"email": ""}, 400, TEAM["panel_origin"](url))
+
+            finish(*begin(url, "google"), "oidc_registration_required")
+            google = confirm(url, first)
+            assert google["organizationName"] == "Google Team"
+            assert call(url, "", "GET", SESSION, headers=finish(*begin(url, "google"))) == google
+
+            for scenario in (
+                {"tid": "no-guid"},
+                {"iss": idp.origin + "/" + MICROSOFT_OTHER_TENANT + "/v2.0"},
+                {"key_issuer": idp.origin + "/" + MICROSOFT_OTHER_TENANT + "/v2.0"},
+            ):
+                idp.scenario = scenario
+                finish(*begin(url, "microsoft"), "oidc_token_rejected")
+            idp.scenario = {}
+            finish(*begin(url, "microsoft"), "oidc_registration_required")
+            microsoft = confirm(url, second)
+            assert microsoft["organizationName"] == "Microsoft Team" and microsoft["project"] != google["project"]
+            assert call(url, "", "GET", SESSION, headers=finish(*begin(url, "microsoft"))) == microsoft
+
+            idp.scenario = {"tid": MICROSOFT_OTHER_TENANT,
+                            "key_issuer": idp.origin + "/" + MICROSOFT_OTHER_TENANT + "/v2.0"}
+            finish(*begin(url, "microsoft"), "oidc_registration_required")
+            other = confirm(url, second | {"email": email(), "companyName": "Second Microsoft Tenant"})
+            assert other["project"] not in (microsoft["project"], google["project"])
+        definitions["google"]["publicSignup"] = False
+        definitions["microsoft"]["publicSignup"] = False
+        settings.write_text(json.dumps(definitions))
+        idp.scenario = {}
+        with process(binary, "serve", env, out) as url:
+            assert call(url, "", "GET", SESSION, headers=finish(*begin(url, "google"))) == google
+            assert call(url, "", "GET", SESSION, headers=finish(*begin(url, "microsoft"))) == microsoft
+            call(url, "", "POST", REGISTRATION, second, 404, TEAM["panel_origin"](url))
+    print("Verified direct Google and Microsoft enrollment, first-login email verification, returning accounts and Microsoft tenant/key isolation.")
 
 
 if __name__ == "__main__":
@@ -400,3 +490,5 @@ if __name__ == "__main__":
         run(args.binary.resolve(), os.environ["PRESSJET_SIGNING_DATABASE_URL"], Path(scratch))
     with tempfile.TemporaryDirectory(prefix="pressjet-registration-") as scratch:
         registration(args.binary.resolve(), os.environ["PRESSJET_SIGNING_DATABASE_URL"], Path(scratch))
+    with tempfile.TemporaryDirectory(prefix="pressjet-direct-oidc-") as scratch:
+        direct_registration(args.binary.resolve(), os.environ["PRESSJET_SIGNING_DATABASE_URL"], Path(scratch))

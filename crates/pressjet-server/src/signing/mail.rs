@@ -185,7 +185,7 @@ impl Mail {
         Ok(Self { transport, mode: Mode::Smtp, origin, from, link_secret })
     }
 
-    pub async fn run(&self, db: &Pool, account_email: bool) {
+    pub async fn run(&self, db: &Pool) {
         let mut ticks = tokio::time::interval(Duration::from_millis(250));
         ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
         loop {
@@ -194,7 +194,7 @@ impl Mail {
                 eprintln!("PressJet signing mail could not access the notification queue");
                 tokio::time::sleep(Duration::from_secs(2)).await;
             }
-            if account_email && self.deliver_account_link(db).await.is_err() {
+            if self.deliver_account_link(db).await.is_err() {
                 eprintln!("PressJet could not access the account email queue");
                 tokio::time::sleep(Duration::from_secs(2)).await;
             }

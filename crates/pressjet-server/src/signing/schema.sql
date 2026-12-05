@@ -506,6 +506,8 @@ CREATE TABLE IF NOT EXISTS signing_cloud_email_attempts (
     used_at timestamptz
 );
 
+ALTER TABLE signing_cloud_email_attempts ADD COLUMN IF NOT EXISTS oidc_binding text;
+
 CREATE INDEX IF NOT EXISTS signing_cloud_email_expiry ON signing_cloud_email_attempts (expires_at);
 CREATE INDEX IF NOT EXISTS signing_cloud_email_cooldown ON signing_cloud_email_attempts (rate_key, created_at);
 CREATE INDEX IF NOT EXISTS signing_cloud_email_pending ON signing_cloud_email_attempts (smtp, claim_until)
@@ -529,6 +531,7 @@ CREATE TABLE IF NOT EXISTS signing_oidc_attempts (
 
 ALTER TABLE signing_oidc_attempts ADD COLUMN IF NOT EXISTS signup_company text;
 ALTER TABLE signing_oidc_attempts ADD COLUMN IF NOT EXISTS signup_name text;
+ALTER TABLE signing_oidc_attempts ADD COLUMN IF NOT EXISTS signup_email text;
 
 CREATE INDEX IF NOT EXISTS signing_oidc_attempts_expiry ON signing_oidc_attempts (expires_at);
 CREATE INDEX IF NOT EXISTS signing_oidc_attempts_browser ON signing_oidc_attempts (browser_sha);

@@ -9,7 +9,7 @@ registration.addEventListener("submit", async (event) => {
   const method = event.submitter?.value;
   if (!method) return;
   const {companyName, displayName, email} = Object.fromEntries(new FormData(registration));
-  if (method === "email" && !email?.trim()) {
+  if (method !== "oidc" && !email?.trim()) {
     registrationError.textContent = "Enter your email address.";
     registrationError.hidden = false;
     registration.elements.email.focus();
@@ -26,7 +26,7 @@ registration.addEventListener("submit", async (event) => {
       headers: {"Content-Type": "application/json", "X-PressJet-Panel": "1"},
       body: JSON.stringify(byEmail
         ? {email, signup: {companyName, displayName}}
-        : {companyName, displayName, ...(method === "oidc" ? {} : {method})}),
+        : {companyName, displayName, ...(method === "oidc" ? {} : {method, email})}),
     });
     const payload = await response.json();
     if (response.ok) {

@@ -294,10 +294,9 @@ pub fn command(mode: &str) -> Result<(), String> {
         database::initialize(&db).await.map_err(|error| error.to_string())?;
         if mode == "mail" {
             let mail = mail::Mail::from_environment(link_secret()?)?;
-            let email_access = email_access::Mode::read(mail::Mode::read(mail::Mode::Local)?)?;
             tokio::select! {
                 () = crate::stop_signal() => {}
-                () = mail.run(&db, email_access.enabled()) => {}
+                () = mail.run(&db) => {}
             }
             return Ok(());
         }
@@ -382,7 +381,13 @@ pub fn command(mode: &str) -> Result<(), String> {
         let bound = listener.local_addr().map_err(|error| error.to_string())?;
         let (panel_origin, allow_panel_preview) = panel_origin(bound.port())?;
         let oidc = oidc::read(&panel_origin, &keys, &projects)?;
-        if allow_panel_preview && (oidc::signup_provider(&oidc).is_some() || email_access.enabled())
+        if oidc::signup_providers(&oidc).any(|provider| provider.method.is_some())
+            && !mail_mode.enabled()
+        {
+            return Err("Direct public signup requires signing email delivery".into());
+        }
+        if allow_panel_preview
+            && (oidc::signup_providers(&oidc).next().is_some() || email_access.enabled())
         {
             return Err("Public Cloud registration requires PRESSJET_SIGNING_PANEL_ORIGIN".into());
         }

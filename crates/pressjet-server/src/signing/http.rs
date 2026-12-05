@@ -697,21 +697,11 @@ fn html_text(value: &str) -> String {
 fn sender_page(app: &App) -> Response {
     let mut links = String::new();
     for (id, provider) in &app.oidc {
-        let path = oidc::path(id, "start");
-        if provider.methods.enabled().next().is_none() {
-            links.push_str(&format!(
-                "<a class=\"button secondary\" href=\"{path}\">Sign in with {}</a>",
-                html_text(&provider.label),
-            ));
-        } else {
-            for method in provider.methods.enabled() {
-                links.push_str(&format!(
-                    "<a class=\"button secondary\" href=\"{path}?method={}\">Sign in with {}</a>",
-                    method.key(),
-                    method.label(),
-                ));
-            }
-        }
+        links.push_str(&format!(
+            "<a class=\"button secondary\" href=\"{}\">Sign in with {}</a>",
+            oidc::path(id, "start"),
+            html_text(&provider.label),
+        ));
     }
     if app.email_access.enabled() {
         links
@@ -722,11 +712,12 @@ fn sender_page(app: &App) -> Response {
     } else {
         format!("<div class=\"actions\">{links}</div>")
     };
-    let signup = if app.email_access.signup() || super::oidc::signup_provider(&app.oidc).is_some() {
-        r#"<p>New to PressJet Cloud? <a href="/register">Create a company workspace</a></p>"#
-    } else {
-        ""
-    };
+    let signup =
+        if app.email_access.signup() || super::oidc::signup_providers(&app.oidc).next().is_some() {
+            r#"<p>New to PressJet Cloud? <a href="/register">Create a company workspace</a></p>"#
+        } else {
+            ""
+        };
     Html(
         include_str!("ui/sender.html")
             .replace("{{signup_link}}", signup)
@@ -736,31 +727,30 @@ fn sender_page(app: &App) -> Response {
 }
 
 async fn registration_page(State(app): State<Arc<App>>) -> Response {
-    let mut buttons = String::new();
-    if let Some((_, provider)) = super::oidc::signup_provider(&app.oidc) {
-        if provider.methods.enabled().next().is_none() {
-            buttons.push_str(&format!(
-                "<button class=\"secondary\" type=\"submit\" value=\"oidc\">Continue with {}</button>",
-                html_text(&provider.label),
-            ));
-        } else {
-            for method in provider.methods.enabled() {
-                buttons.push_str(&format!(
-                    "<button class=\"secondary\" type=\"submit\" value=\"{}\">Continue with {}</button>",
-                    method.key(), method.label(),
-                ));
-            }
-        }
-    }
-    if !app.email_access.signup() && buttons.is_empty() {
+    let providers: Vec<_> = super::oidc::signup_providers(&app.oidc).collect();
+    if !app.email_access.signup() && providers.is_empty() {
         return Failure::missing().into_response();
     }
-    let email = if app.email_access.signup() {
-        r#"<div class="form-fields"><label>Work email <input type="email" autocomplete="email" name="email" maxlength="254"></label>
-        <button class="secondary" type="submit" value="email">Continue with email</button></div>"#
+    let email = if app.email_access.signup()
+        || providers.iter().any(|provider| provider.method.is_some())
+    {
+        r#"<label>Work email <input type="email" autocomplete="email" name="email" maxlength="254"></label>"#
     } else {
         ""
     };
+    let mut buttons = String::new();
+    for provider in providers {
+        buttons.push_str(&format!(
+            "<button class=\"secondary\" type=\"submit\" value=\"{}\">Continue with {}</button>",
+            provider.method.map_or("oidc", super::oidc::Method::key),
+            html_text(&provider.label),
+        ));
+    }
+    if app.email_access.signup() {
+        buttons.push_str(
+            r#"<button class="secondary" type="submit" value="email">Continue with email</button>"#,
+        );
+    }
     Html(
         include_str!("ui/register.html")
             .replace("{{email_option}}", email)
@@ -770,8 +760,10 @@ async fn registration_page(State(app): State<Arc<App>>) -> Response {
 }
 
 async fn email_access_page(State(app): State<Arc<App>>) -> Response {
-    if app.email_access.enabled() {
-        page(include_str!("ui/email-access.html"))
+    if app.email_access.enabled() || email_access::social_enabled(&app) {
+        let visibility = if app.email_access.enabled() { "" } else { " hidden" };
+        Html(include_str!("ui/email-access.html").replace("{{request_visibility}}", visibility))
+            .into_response()
     } else {
         Failure::missing().into_response()
     }

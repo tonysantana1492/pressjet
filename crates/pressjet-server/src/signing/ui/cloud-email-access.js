@@ -5,10 +5,17 @@ const confirm = document.getElementById("email-confirm");
 const status = document.getElementById("email-access-status");
 const error = document.getElementById("email-access-error");
 const token = location.hash.slice(1);
+if (new URLSearchParams(location.search).get("verify") === "1") {
+  document.getElementById("email-title").textContent = "Verify your email";
+  status.textContent = "Open the verification link in this browser to create your workspace.";
+  status.hidden = false;
+  form.hidden = true;
+}
 if (token) {
   history.replaceState(null, "", location.pathname);
   form.hidden = true;
   confirm.hidden = false;
+  status.hidden = true;
 }
 
 async function submit(button, path, data) {
