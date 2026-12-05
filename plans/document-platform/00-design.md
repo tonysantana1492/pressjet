@@ -1,6 +1,6 @@
 # Document platform: design
 
-Status: proposed 2026-12-04 · Branch `feat/document-platform` · Base and PR target `main` (`bdad1e4`) ·
+Status: in progress since 2026-12-04 · Delivered as a sequence of pull requests (§7) · Base `main` (`bdad1e4`) ·
 Plans: `01-typography.md`, `02-paint-and-vector.md`, `03-charts.md`, `04-templates.md`,
 `05-runtimes-and-authoring.md`, `06-platform-scale.md`, `07-proof-and-performance.md`.
 
@@ -33,8 +33,8 @@ measured on the development host on 2026-11-30.
 | G10 | HTML templating | Liquid | None | 04 |
 | G11 | Template gallery | 36 validated templates | 3 starters | 04 |
 | G12 | Tailwind | `tw()` | Recipe planned, not shipped | 05 |
-| G13 | In-process Python and Go | wasmtime and wazero | Python example only; Go is HTTP only | 05 |
-| G14 | Cloudflare Workers | Tested; module at most 3.5 MiB gzipped | Local edge example; module is 11.0 MB uncompressed | 05 |
+| G13 | In-process Python and Go | wasmtime and wazero | Python example only; Go is HTTP only | 05, phase 2 |
+| G14 | Cloudflare Workers | Tested; module at most 3.5 MiB gzipped | Local edge example; module is 11.0 MB uncompressed | 05, phase 2 |
 | G15 | Output storage | S3 upload, saved documents, retention | Durable jobs keep the PDF in PostgreSQL | 06 |
 | G16 | Control plane | Organizations, keys, usage, quotas | Loopback SQLite console | 06 |
 | G17 | Public proof | Conformance page built from CI evidence | Evidence only inside the repository | 07 |
@@ -88,7 +88,7 @@ Text highlight (`Span.background`) already exists and is not a gap.
 5. `unsafe_code = "deny"` stays. New dependencies must pass `cargo deny check` (`deny.toml`).
 6. `pressjet-engine`, `pressjet-html` and `pressjet` are published: public signatures only grow.
 7. English in code, comments, tests and docs. `CHANGELOG.md` gets one entry per plan.
-8. This branch names no other PDF product in code, comments, tests, file names, commits or
+8. These pull requests name no other PDF product in code, comments, tests, file names, commits or
    documentation it adds.
 
 ## 6. Conventions used by the plans
@@ -107,17 +107,37 @@ Text highlight (`Span.background`) already exists and is not a gap.
   helper `shaped(text: &str) -> Shaped`, `layout/mod.rs` has `document(children: Vec<Value>) -> Value`.
 - Commits follow Conventional Commits, one per task.
 
-## 7. Order and gates
+## 7. Pull requests, order and gates
 
-Plans 01–03 touch the engine and can run in sequence in that order; 04 depends on nothing in
-01–03; 05 depends on 01–04 being in the WASM build; 06 is independent; 07 runs last.
+Each part lands as its own pull request so it can be reviewed, tested against users' corpora and
+reverted on its own. Pull requests are stacked: each one targets the previous until it merges.
+
+| Pull request | Scope | Branch |
+|---|---|---|
+| 1 | Typography (plan 01) | `feat/typography` |
+| 2 | Gradients, shadows, SVG (plan 02) and charts (plan 03) | `feat/document-platform` |
+| 3 | Templates and gallery (plan 04) | next |
+| 4 | Engine features and Tailwind (plan 05, Tasks 1 and 6) | next |
+| 5 | Platform: storage, batches, tenancy (plan 06) | next |
+| 6 | Short documents, capability matrix, conformance page (plan 07) | next |
+| Phase 2 | `core` WASM module, Workers, in-process Python and Go, cross-runtime byte identity (plan 05, Tasks 2–5 and 7) | later |
+
+Phase 2 waits until the engine has settled: promising byte-identical output across five runtimes
+multiplies the test matrix of every engine change, and the HTTP server, the container and the
+existing WASM package already reach those environments. Gaps G13 and G14 stay open until then.
+
+Every pull request is offered to users who run their own document corpus against it before it
+merges, and their results are recorded in its description.
+
+Plans 01–03 touch the engine and run in sequence in that order; 04 depends on nothing in 01–03;
+06 is independent; 07 runs last.
 
 | After plan | Gate |
 |---|---|
 | every task | task tests, `$CARGO fmt --all --check`, `$CARGO clippy --workspace --all-targets -- -D warnings` |
 | 01, 02, 03 | Gate A, perf check, `python3 scripts/check-spec.py`, the four SDK test suites |
 | 04 | gallery build, veraPDF on all 36 templates |
-| 05 | cross-runtime byte identity on the corpus, Workers size budget |
+| 05 | engine feature matrix (`scripts/check-engine-features.sh`), `tw()` tests; phase 2 adds cross-runtime byte identity and the Workers size budget |
 | 06 | `python3 scripts/check-durable-jobs.py`, new `scripts/check-artifact-store.py`, `scripts/check-tenancy.py` |
 | 07 | G18 targets met in paired runs, or the fixture is listed with its measured cause |
 

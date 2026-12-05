@@ -8,6 +8,9 @@
 
 **Tech Stack:** Rust 1.100 (`wasm32-wasip1`), wasmtime (Python), wazero (Go), Node 22, workerd through Miniflare.
 
+**Delivery:** Tasks 1 and 6 ship in pull request 4. Tasks 2, 3, 4, 5 and 7 are phase 2 and wait
+until the engine has settled (`00-design.md` §7).
+
 **Spec:** `plans/document-platform/00-design.md` (gaps G12–G14).
 
 ## Global Constraints
@@ -43,7 +46,7 @@
 - [ ] **Step 4: Run** the check, `$CARGO test --workspace`, Gate A. Expected: PASS, default build byte-identical.
 - [ ] **Step 5: Commit.** `refactor(engine): optional features for signing, redaction, raster, forms, charts and hyphenation`
 
-### Task 2: The `core` WASM module and the size budget
+### Task 2 (phase 2): The `core` WASM module and the size budget
 
 **Files:**
 - Modify: `crates/pressjet-wasm/Cargo.toml` (`[features] full = [engine defaults]`, `default = ["full"]`; engine dependency with `default-features = false, features = ["charts", "hyphenation", "forms"]`), `crates/pressjet-wasm/src/lib.rs` (new export), `sdks/wasm/scripts/stage.mjs` (stages `pressjet.wasm` and `pressjet-core.wasm`), `sdks/wasm/package.json` (export `"./core.wasm"`), `sdks/wasm/renderer.js` (option `engine: "full" | "core"`), `.github/workflows/wasm-preview.yml`
@@ -58,7 +61,7 @@
 - [ ] **Step 4: Budget.** `python3 scripts/check-wasm-size.py sdks/wasm/dist/pressjet-core.wasm --max-gzip-bytes 3670016` in `wasm-preview.yml`. If the first measurement is above the budget, list the ten largest crates with `twiggy top` in the task notes and gate the heaviest remaining one; do not raise the budget.
 - [ ] **Step 5: Commit.** `feat(wasm): core engine module with a gzipped size budget`
 
-### Task 3: Cloudflare Workers, tested
+### Task 3 (phase 2): Cloudflare Workers, tested
 
 **Files:**
 - Create: `sdks/wasm/examples/cloudflare/wrangler.jsonc`, `sdks/wasm/examples/cloudflare/src/index.mjs`, `sdks/wasm/tests/workerd.mjs`, `docs/guides/cloudflare-workers.md`
@@ -70,7 +73,7 @@
 - [ ] **Step 4: Run** and write the measured numbers into the guide with the date and versions. Expected: PASS.
 - [ ] **Step 5: Commit.** `feat(wasm): Cloudflare Workers example checked under workerd`
 
-### Task 4: In-process rendering from Python
+### Task 4 (phase 2): In-process rendering from Python
 
 **Files:**
 - Create: `sdks/python/src/pressjet/local.py`, `sdks/python/tests/test_local.py`
@@ -98,7 +101,7 @@ Errors are the SDK's existing exception types, built from the guest's diagnostic
 - [ ] **Step 4: Run.** Expected: PASS.
 - [ ] **Step 5: Commit.** `feat(python): in-process LocalRenderer on wasmtime`
 
-### Task 5: In-process rendering from Go
+### Task 5 (phase 2): In-process rendering from Go
 
 **Files:**
 - Create: `sdks/go/local/go.mod` (module `github.com/tonysantana1492/pressjet/sdks/go/local`, requires `github.com/tetratelabs/wazero`), `sdks/go/local/renderer.go`, `sdks/go/local/renderer_test.go`, `sdks/go/local/engine/pressjet.wasm` (staged by `scripts/package-sdks.sh`, not committed), `sdks/go/local/README.md`
@@ -166,7 +169,7 @@ Check the hex values against the Tailwind 4 default palette before fixing them i
 - [ ] **Step 4: Run** the SDK suite and its type check. Expected: PASS.
 - [ ] **Step 5: Commit.** `feat(typescript): tw() lowers Tailwind classes to native styles`
 
-### Task 7: Cross-runtime byte identity
+### Task 7 (phase 2): Cross-runtime byte identity
 
 **Files:**
 - Create: `scripts/check-runtime-parity.py`, `scripts/tests/test_check_runtime_parity.py`
