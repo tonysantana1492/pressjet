@@ -20,7 +20,9 @@ use crate::barcode::{Format, Spec, Symbol, encode};
 use crate::fonts::{Family, fonts};
 use crate::images::{ImageAssets, Picture, PixelBudget, decode_base64};
 use crate::layout::engine::ChildScan;
+use crate::layout::gradient::Gradient;
 use crate::layout::hyphenate::{Exceptions, Hyphenation};
+use crate::layout::shadow::Shadow;
 use crate::layout::style::{
     BOTTOM, Color, Container, DEFAULT_FONT_SIZE, Hyphens, Length, LineClamp, Style, TextAlign,
     TextWrap, feature_settings, max_lines,
@@ -74,6 +76,8 @@ pub(crate) const STYLE_KEYS: &[&str] = &[
     "textOverflow",
     "color",
     "backgroundColor",
+    "backgroundImage",
+    "boxShadow",
     "position",
     "top",
     "bottom",
@@ -114,6 +118,14 @@ pub(crate) const STYLE_KEYS: &[&str] = &[
 
 const MAXIMUM_DEPTH: usize = 32;
 const MAXIMUM_STYLE_TEXT: usize = 160;
+/// The longest `backgroundImage`, in UTF-16 code units.
+const MAXIMUM_GRADIENT_TEXT: usize = 1024;
+/// Why a `backgroundImage` that is not a short enough string is refused.
+const GRADIENT_TEXT: &str = "backgroundImage is a gradient of at most 1024 characters";
+/// The longest `boxShadow`, in UTF-16 code units.
+const MAXIMUM_SHADOW_TEXT: usize = 512;
+/// Why a `boxShadow` that is not a short enough string is refused.
+const SHADOW_TEXT: &str = "boxShadow is a list of shadows of at most 512 characters";
 const MAXIMUM_NUMBER: f64 = 100_000.0;
 const MAXIMUM_TEXT: usize = 100_000;
 
@@ -918,6 +930,26 @@ fn style_problem(style: &Map<String, Value>) -> Option<(String, &'static str)> {
             return max_lines(value).err().map(|reason| (key.clone(), reason));
         }
 
+        if key == "backgroundImage" {
+            return value
+                .as_str()
+                .filter(|text| utf16_length(text) <= MAXIMUM_GRADIENT_TEXT)
+                .ok_or(GRADIENT_TEXT)
+                .and_then(Gradient::parse)
+                .err()
+                .map(|reason| (key.clone(), reason));
+        }
+
+        if key == "boxShadow" {
+            return value
+                .as_str()
+                .filter(|text| utf16_length(text) <= MAXIMUM_SHADOW_TEXT)
+                .ok_or(SHADOW_TEXT)
+                .and_then(Shadow::parse_list)
+                .err()
+                .map(|reason| (key.clone(), reason));
+        }
+
         let valid = match value {
             Value::Number(number) => number
                 .as_f64()
@@ -1432,6 +1464,16 @@ impl<'a> Builder<'a> {
         let mut style =
             Style::resolve(properties.get("style").and_then(Value::as_object), container)
                 .map_err(|reason| self.at(reason, "/properties/style"))?;
+
+        // A request whose shadows pass the document's mask budget is refused at the property.
+        if let Some(shadow) = style
+            .extras
+            .as_mut()
+            .and_then(Rc::get_mut)
+            .and_then(|extras| extras.box_shadow.as_mut())
+        {
+            shadow.place = format!("{}/properties/style/boxShadow", self.pointer());
+        }
 
         style.inherit(parent_style);
 
