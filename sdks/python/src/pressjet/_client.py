@@ -14,6 +14,7 @@ from types import TracebackType
 from typing import Any, Literal, TypeAlias, TypedDict, TypeVar, cast
 
 from ._builders import BinaryData, encode_binary
+from ._documents import AsyncDocuments, Documents, _Calls
 from ._errors import PressjetError
 from ._signing import AsyncSigning, Signing
 from ._transport import (
@@ -600,6 +601,11 @@ class Client:
         """The stateless signing calls (``/v1/signing/*``); see ``Signing``."""
         return Signing(self._run)
 
+    @property
+    def documents(self) -> Documents:
+        """Saved documents: renders the server keeps for the key's project; see ``Documents``."""
+        return Documents(self._run, _Calls(_layout_body, _html_body))
+
     def _run(self, call: Call[T], timeout: float | None, headers: Mapping[str, str] | None) -> T:
         response = self._operations.transport.send(
             call.method,
@@ -953,6 +959,11 @@ class AsyncClient:
     def signing(self) -> AsyncSigning:
         """The stateless signing calls (``/v1/signing/*``); see ``AsyncSigning``."""
         return AsyncSigning(self._run)
+
+    @property
+    def documents(self) -> AsyncDocuments:
+        """Saved documents; see ``AsyncDocuments``."""
+        return AsyncDocuments(self._run, _Calls(_layout_body, _html_body))
 
     async def _run(
         self, call: Call[T], timeout: float | None, headers: Mapping[str, str] | None

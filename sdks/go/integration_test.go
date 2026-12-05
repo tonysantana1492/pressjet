@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"os"
@@ -334,5 +335,44 @@ func TestIntegrationSigning(t *testing.T) {
 	}
 	if view.Status != "open" || view.Role != "cliente" {
 		t.Fatalf("view %+v", view)
+	}
+}
+
+func TestIntegrationDocuments(t *testing.T) {
+	client := integrationClient(t)
+	ctx := context.Background()
+	documents := client.Documents()
+	stored, err := documents.Generate(ctx, invoiceDocument(t), map[string]string{"customer": "acme"})
+	var problem *pressjet.Error
+	if errors.As(err, &problem) && problem.Code == pressjet.CodeStorageUnavailable {
+		t.Skip("the server has no database for documents")
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(stored.ID, "doc_") || stored.Metadata["customer"] != "acme" {
+		t.Fatalf("unexpected document %+v", stored)
+	}
+	read, err := documents.Get(ctx, stored.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(read, stored) {
+		t.Fatalf("read %+v, stored %+v", read, stored)
+	}
+	pdf, err := documents.PDF(ctx, stored.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sum := sha256.Sum256(pdf)
+	if int64(len(pdf)) != stored.Bytes || hex.EncodeToString(sum[:]) != stored.SHA256 {
+		t.Fatalf("the PDF is not the stored one: %d bytes", len(pdf))
+	}
+	if err := documents.Delete(ctx, stored.ID); err != nil {
+		t.Fatal(err)
+	}
+	_, err = documents.Get(ctx, stored.ID)
+	if !errors.As(err, &problem) || problem.Code != pressjet.CodeNotFound || problem.Status != 404 {
+		t.Fatalf("a deleted document answered %v", err)
 	}
 }

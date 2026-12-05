@@ -39,7 +39,7 @@ export interface TransportConfig {
 
 /** What to send. */
 export interface HttpRequest {
-  method: "GET" | "POST";
+  method: "GET" | "POST" | "DELETE";
   path: string;
   accept: string;
   body?: unknown;

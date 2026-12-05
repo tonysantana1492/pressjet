@@ -46,6 +46,7 @@ from ._client import (
     Verification,
     VerificationSignature,
 )
+from ._documents import AsyncDocuments, DocumentList, Documents, StoredDocument
 from ._errors import (
     APIError,
     ErrorCode,
@@ -134,6 +135,7 @@ __all__ = [
     "Anchor",
     "AssociatedFile",
     "AsyncClient",
+    "AsyncDocuments",
     "AsyncSigning",
     "BarcodeFormat",
     "BarcodeNode",
@@ -155,8 +157,10 @@ __all__ = [
     "Diagnostic",
     "DiagnosticCode",
     "Document",
+    "DocumentList",
     "DocumentNode",
     "DocumentProperties",
+    "Documents",
     "Effect",
     "EncryptionPermission",
     "Envelope",
@@ -206,6 +210,7 @@ __all__ = [
     "SigningField",
     "SigningFieldInput",
     "Spacing",
+    "StoredDocument",
     "Style",
     "TableCell",
     "TableColumn",

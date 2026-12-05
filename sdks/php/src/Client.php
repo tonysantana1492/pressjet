@@ -593,6 +593,20 @@ class Client
     }
 
     /**
+     * Saved documents: renders the server keeps for the key's project (`"store": true`), and
+     * `/v1/documents`. Needs a secret key and a server with the durable jobs database.
+     */
+    public function documents(): Documents
+    {
+        return new Documents(
+            fn(string $path, array $payload, ?RequestOptions $options): array => $this->json($this->post($path, $payload, $options)),
+            fn(string $method, string $path, ?RequestOptions $options): string => $this->send($method, $path, null, $options)->body,
+            fn(Document $document, array $fonts): array => ['layout' => $document] + self::fonts($fonts),
+            fn(string $html, array $settings): array => self::htmlPayload($html, $settings),
+        );
+    }
+
+    /**
      * A render ticket (`POST /v1/tickets`), asked for with this client's secret key. `$operation`
      * is `generate`, `html`, `preview`, `check` or `template-render`. `$settings` may hold
      * `template` (for `template-render`), `body` (the exact request the browser will send: the

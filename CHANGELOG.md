@@ -31,7 +31,8 @@ All notable changes are listed here. The format follows
   `GET /v1/documents`, `GET`/`DELETE /v1/documents/{id}` and `GET /v1/documents/{id}/pdf` list,
   read, delete and download them, for the key's project only. Documents expire with
   `PRESSJET_ARTIFACT_RETENTION_DAYS`. Without the durable jobs database `store` answers
-  `409 storage_unavailable`; requests without it are unchanged.
+  `409 storage_unavailable`; requests without it are unchanged. The four SDKs add a
+  `documents` group.
 - Single-use render tickets and links. `"singleUse": true` spends a ticket on its first successful
   answer (`409 ticket_used` afterwards). The durable jobs database remembers spent tickets for every
   replica; `PRESSJET_TICKET_SINGLE_USE=memory` remembers them in a single replica. `"link": true`

@@ -115,6 +115,29 @@ Envelopes, revisions and events are opaque. A method that takes one sends back t
 received; typed access is a view over that value, never a rebuild. The usual retries apply, because
 the routes keep no state. See [Signing with your own database](signing-library.md).
 
+## Saved documents
+
+The documents group wraps `"store": true` and the `/v1/documents` routes: `pressjet.documents` in
+TypeScript, `client.Documents()` in Go, `$client->documents()` in PHP and `client.documents` in
+Python. Its three storing methods take the same input as the plain calls and send `"store": true`
+with the optional `metadata` (at most 16 labels, keys of 1 to 64 characters and values of at most
+256); they return the document instead of the PDF.
+
+| Method | Route | Returns |
+| --- | --- | --- |
+| `generate` | `POST /v1/generate` with `store` | `{ id, bytes, sha256, pages, url, createdAt, expiresAt, metadata }` |
+| `html` | `POST /v1/html` with `store` | the document |
+| `renderTemplate` | `POST /v1/templates/{id}/render` with `store` | the document |
+| `get` | `GET /v1/documents/{id}` | the document |
+| `pdf` | `GET /v1/documents/{id}/pdf` | PDF bytes |
+| `delete` | `DELETE /v1/documents/{id}` | nothing |
+| `list({ after?, limit? })` | `GET /v1/documents` | `{ documents, next }`; pass `next` as `after` |
+
+Document ids are checked against `doc_` and 32 hexadecimal digits before a request is sent.
+Storing is not idempotent: a retry after a lost answer may keep a second document. A server
+without the durable jobs database refuses with `storage_unavailable`, which the integration case
+treats as a skip.
+
 ## Errors
 
 - `PressjetError` (or the idiomatic equivalent) for every problem answer, with `status`, `code`,

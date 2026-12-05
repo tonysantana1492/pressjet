@@ -26,6 +26,7 @@ enum ErrorCode: string
     case RequestTimeout = 'request_timeout';
     case RateLimited = 'rate_limited';
     case ServerBusy = 'server_busy';
+    case StorageUnavailable = 'storage_unavailable';
     case ShuttingDown = 'shutting_down';
     case HtmlNotConfigured = 'html_not_configured';
     case SigningNotConfigured = 'signing_not_configured';

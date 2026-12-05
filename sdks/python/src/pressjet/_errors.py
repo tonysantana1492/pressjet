@@ -27,6 +27,7 @@ class ErrorCode(StrEnum):
     REQUEST_TIMEOUT = "request_timeout"
     RATE_LIMITED = "rate_limited"
     SERVER_BUSY = "server_busy"
+    STORAGE_UNAVAILABLE = "storage_unavailable"
     SHUTTING_DOWN = "shutting_down"
     HTML_NOT_CONFIGURED = "html_not_configured"
     SIGNING_NOT_CONFIGURED = "signing_not_configured"

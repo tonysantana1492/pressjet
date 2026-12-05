@@ -16,6 +16,7 @@ import {
 } from "./answers.js";
 import { toBase64Input } from "./base64.js";
 import type { PressjetElement } from "./components.js";
+import { Documents } from "./documents.js";
 import { type FetchLike, type HttpRequest, type RequestOptions, send, type TransportConfig } from "./http.js";
 import { isBrowser, readEnvironment } from "./runtime.js";
 import { readTicket, ticketBody, type RenderTicket, type TicketRequest } from "./tickets.js";
@@ -166,6 +167,9 @@ export class Pressjet {
   /** The stateless signing routes, for keeping envelopes in your own database. */
   readonly signing: Signing;
 
+  /** Saved documents: renders the server keeps for the key's project. */
+  readonly documents: Documents;
+
   /** Creates a client; options fall back to the environment, then to the defaults. */
   constructor(options: PressjetOptions = {}) {
     const baseUrl = options.baseUrl ?? readEnvironment("PRESSJET_URL") ?? DEFAULT_BASE_URL;
@@ -182,6 +186,11 @@ export class Pressjet {
     this.signing = new Signing((path, body, request) =>
       this.#json({ method: "POST", path, accept: JSON_TYPE, body }, request),
     );
+    this.documents = new Documents({
+      send: (request, call) => send(this.#config, request, call),
+      documentBody,
+      htmlBody,
+    });
   }
 
   /** The server origin this client talks to. */

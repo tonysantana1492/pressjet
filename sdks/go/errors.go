@@ -29,6 +29,7 @@ const (
 	CodeRequestTimeout       ErrorCode = "request_timeout"
 	CodeRateLimited          ErrorCode = "rate_limited"
 	CodeServerBusy           ErrorCode = "server_busy"
+	CodeStorageUnavailable   ErrorCode = "storage_unavailable"
 	CodeShuttingDown         ErrorCode = "shutting_down"
 	CodeHtmlNotConfigured    ErrorCode = "html_not_configured"
 	CodeSigningNotConfigured ErrorCode = "signing_not_configured"

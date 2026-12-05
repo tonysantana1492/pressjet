@@ -34,6 +34,8 @@ export const ErrorCode = {
   RateLimited: "rate_limited",
   /** Every worker is busy; retried automatically. */
   ServerBusy: "server_busy",
+  /** The server has no database to keep documents in. */
+  StorageUnavailable: "storage_unavailable",
   /** The server is stopping. */
   ShuttingDown: "shutting_down",
   /** The server has no HTML compiler. */

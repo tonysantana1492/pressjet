@@ -43,6 +43,13 @@ export {
 } from "./client.js";
 export { type RenderTicket, type TicketOperation, type TicketRequest } from "./tickets.js";
 export {
+  Documents,
+  type DocumentList,
+  type ListDocumentsOptions,
+  type StoreOptions,
+  type StoredDocument,
+} from "./documents.js";
+export {
   Barcode,
   Document,
   Image,
