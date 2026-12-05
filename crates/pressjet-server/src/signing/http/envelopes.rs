@@ -317,7 +317,6 @@ pub async fn view(
         "fields": row.get::<_, Value>(3), "pages": row.get::<_, Value>(4),
         "role": role, "decision": decision, "priorAcceptance": prior,
         "consentVersion": CONSENT_VERSION, "consent": CONSENT,
-        "verifyDecision": row.get::<_, bool>(19),
     });
     if let Some(review) = row.get::<_, Option<&str>>(9) {
         let id: &str = row.get(8);
@@ -336,6 +335,9 @@ pub async fn view(
         response["revisionId"] = json!(id);
         response["pdfSha256"] = json!(review);
         response["kind"] = json!(kind);
+        if row.get::<_, bool>(19) && matches!(kind, "signer" | "approver" | "witness") {
+            response["verifyDecision"] = json!(true);
+        }
         if row.get::<_, bool>(18) {
             response["artifactsExpired"] = json!(true);
         }
