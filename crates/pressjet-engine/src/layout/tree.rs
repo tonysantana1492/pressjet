@@ -1466,7 +1466,12 @@ impl<'a> Builder<'a> {
                 .map_err(|reason| self.at(reason, "/properties/style"))?;
 
         // A request whose shadows pass the document's mask budget is refused at the property.
-        if let Some(shadow) = style.box_shadow.as_mut().and_then(Rc::get_mut) {
+        if let Some(shadow) = style
+            .extras
+            .as_mut()
+            .and_then(Rc::get_mut)
+            .and_then(|extras| extras.box_shadow.as_mut())
+        {
             shadow.place = format!("{}/properties/style/boxShadow", self.pointer());
         }
 

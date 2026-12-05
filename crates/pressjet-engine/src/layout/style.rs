@@ -262,6 +262,15 @@ impl LineHeight {
     }
 }
 
+/// Paints few styles have, kept apart from [`Style`] so the many that lack them stay small.
+#[derive(Clone, Debug, Default)]
+pub struct PaintExtras {
+    /// A gradient painted over `background`, inside the same rounded box.
+    pub background_image: Option<Gradient>,
+    /// Outer shadows painted under the box.
+    pub box_shadow: Option<BoxShadow>,
+}
+
 #[derive(Clone, Debug)]
 pub struct Style {
     pub display: Display,
@@ -293,11 +302,9 @@ pub struct Style {
     pub border_style: [BorderStyle; 4],
     pub radius: [Length; 4],
     pub background: Option<Color>,
-    /// A gradient painted over `background`, inside the same rounded box. Behind a pointer so a
-    /// style without one stays small.
-    pub background_image: Option<Rc<Gradient>>,
-    /// Outer shadows painted under the box, behind a pointer for the same reason. Not inherited.
-    pub box_shadow: Option<Rc<BoxShadow>>,
+    /// The rarer paints, read only when painting: a gradient and shadows. Behind one pointer so a
+    /// style without them stays small. Not inherited.
+    pub extras: Option<Rc<PaintExtras>>,
     pub object_fit: ObjectFit,
     /// Applied when painting, about `transform_origin`; layout ignores it, as CSS does.
     pub transform: Vec<TransformStep>,
@@ -366,8 +373,7 @@ impl Default for Style {
             border_style: [BorderStyle::Solid; 4],
             radius: [Length::ZERO; 4],
             background: None,
-            background_image: None,
-            box_shadow: None,
+            extras: None,
             object_fit: ObjectFit::Fill,
             transform: Vec::new(),
             transform_origin: [Length::Fraction(0.5); 2],
@@ -741,13 +747,16 @@ impl Style {
             "color" => self.color = text.and_then(Color::parse),
             "backgroundColor" => self.background = text.and_then(Color::parse),
             "backgroundImage" => {
-                self.background_image = Some(Rc::new(Gradient::parse(text.unwrap_or_default())?));
+                let gradient = Gradient::parse(text.unwrap_or_default())?;
+
+                self.set_extras(|extras| extras.background_image = Some(gradient));
             }
             "boxShadow" => {
                 let shadows = Shadow::parse_list(text.unwrap_or_default())?;
+                let shadow =
+                    (!shadows.is_empty()).then(|| BoxShadow { shadows, place: String::new() });
 
-                self.box_shadow = (!shadows.is_empty())
-                    .then(|| Rc::new(BoxShadow { shadows, place: String::new() }));
+                self.set_extras(|extras| extras.box_shadow = shadow);
             }
             "position" => self.absolute = text == Some("absolute"),
             "top" | "right" | "bottom" | "left" => {
@@ -915,6 +924,17 @@ impl Style {
     }
 
     /// Fills the inheritable properties this style left unset from its parent.
+    /// Changes the style's rarer paints, and drops them when none is left.
+    fn set_extras(&mut self, change: impl FnOnce(&mut PaintExtras)) {
+        let mut extras = self.extras.take().map(Rc::unwrap_or_clone).unwrap_or_default();
+
+        change(&mut extras);
+
+        if extras.background_image.is_some() || extras.box_shadow.is_some() {
+            self.extras = Some(Rc::new(extras));
+        }
+    }
+
     pub fn inherit(&mut self, parent: &Style) {
         self.color = self.color.or(parent.color);
         self.font_family = self.font_family.or(parent.font_family);

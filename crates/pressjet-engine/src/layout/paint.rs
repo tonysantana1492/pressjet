@@ -16,6 +16,7 @@ use krilla::configure::{Accessibility, Configuration, ConfigurationBuilder};
 use krilla::destination::{NamedDestination, XyzDestination};
 use krilla::error::KrillaError;
 use krilla::geom::{Path, PathBuilder, Point, Rect, Size, Transform};
+use krilla::mask::{Mask, MaskType};
 use krilla::metadata::Metadata;
 use krilla::num::NormalizedF32;
 use krilla::outline::{Outline, OutlineNode};
@@ -128,7 +129,8 @@ fn polygon(points: &[(f32, f32)]) -> Option<Path> {
 
 /// Paints the background color, then the gradient over it, both filling the rounded box.
 fn paint_background(surface: &mut Surface, node: &Node, bounds: Bounds) {
-    let (color, gradient) = (node.style.background, node.style.background_image.as_deref());
+    let gradient = node.style.extras.as_deref().and_then(|extras| extras.background_image.as_ref());
+    let color = node.style.background;
 
     if color.is_none() && gradient.is_none() {
         return;
@@ -159,7 +161,9 @@ fn paint_background(surface: &mut Surface, node: &Node, bounds: Bounds) {
 /// Paints the node's shadows outside its box, the first on top, as CSS outer shadows: each is the
 /// rounded box moved, grown by its spread and blurred, and none is painted under the box itself.
 /// A blurred shadow is its color drawn through a mask image the document shares with every
-/// shadow of the same size.
+/// shadow of the same size. Kept out of line: few nodes have shadows.
+#[cold]
+#[inline(never)]
 fn paint_shadows(
     surface: &mut Surface,
     node: &Node,
@@ -191,10 +195,7 @@ fn paint_shadows(
         let painted = if shadow.is_sharp() {
             None
         } else {
-            let color = shadow.color;
-            let rgba = [color.red, color.green, color.blue, (alpha * 255.0).round() as u8];
-
-            match tags.shadows.image(shape.width, shape.height, shape_radii, shadow.blur, rgba) {
+            match tags.shadows.image(shape.width, shape.height, shape_radii, shadow.blur) {
                 Ok(painted) => Some(painted),
                 Err(reason) => {
                     tags.refusal.get_or_insert_with(|| format!("{reason} at {}", box_shadow.place));
@@ -223,15 +224,36 @@ fn paint_shadows(
 
         surface.push_clip_path(&clip, &FillRule::EvenOdd);
 
+        surface.set_stroke(None);
+        surface.set_fill(Some(fill(shadow.color, alpha)));
+
         if let Some(painted) = painted {
-            if let Some(size) = Size::from_wh(painted.size.0, painted.size.1) {
+            // The color fills the image's area through the mask. Both are drawn at the area's
+            // origin, so every use of one mask writes the same mask group.
+            let size = Size::from_wh(painted.size.0, painted.size.1);
+            let local = Rect::from_xywh(0.0, 0.0, painted.size.0, painted.size.1);
+
+            if let Some((size, local)) = size.zip(local) {
+                let mask = {
+                    let mut builder = surface.stream_builder();
+                    let mut inner = builder.surface();
+
+                    inner.draw_image(painted.image, size);
+                    inner.finish();
+                    builder.finish()
+                };
+
                 surface.push_transform(&Transform::from_translate(area.left(), area.top()));
-                surface.draw_image(painted.image, size);
+                surface.push_mask(Mask::new(mask, MaskType::Alpha));
+                let mut builder = PathBuilder::new();
+                builder.push_rect(local);
+                if let Some(path) = builder.finish() {
+                    surface.draw_path(&path);
+                }
+                surface.pop();
                 surface.pop();
             }
         } else if let Some(path) = rounded_path(shape, shape_radii) {
-            surface.set_stroke(None);
-            surface.set_fill(Some(fill(shadow.color, alpha)));
             surface.draw_path(&path);
         }
 
@@ -1124,10 +1146,8 @@ fn paint_node(
         surface.push_transform(transform);
     }
 
-    let box_shadow = node.style.box_shadow.as_deref();
     let decorated = node.style.background.is_some()
-        || node.style.background_image.is_some()
-        || box_shadow.is_some()
+        || node.style.extras.is_some()
         || node.frame.border.iter().any(|width| *width > 0.0);
 
     if bounds.width > 0.0 && bounds.height > 0.0 && decorated {
@@ -1135,7 +1155,9 @@ fn paint_node(
             surface.start_tagged(ContentTag::Artifact(Artifact::with_kind(ArtifactType::Layout)));
         }
 
-        if let Some(box_shadow) = box_shadow {
+        if let Some(box_shadow) =
+            node.style.extras.as_deref().and_then(|extras| extras.box_shadow.as_ref())
+        {
             paint_shadows(surface, node, bounds, box_shadow, tags);
         }
         paint_background(surface, node, bounds);

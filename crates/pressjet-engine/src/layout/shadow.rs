@@ -6,8 +6,9 @@
 //! before or after the lengths. `none` is no shadow; `inset` and other units are refused.
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
-use krilla::image::Image;
+use krilla::image::{BitsPerComponent, CustomImage, Image, ImageColorspace};
 
 use crate::layout::style::Color;
 
@@ -19,6 +20,8 @@ pub const MAXIMUM_BLUR: f32 = 64.0;
 pub const MAXIMUM_SHADOW_PIXELS: u64 = 4_000_000;
 /// Why a document whose masks pass [`MAXIMUM_SHADOW_PIXELS`] is refused.
 pub const BUDGET: &str = "Shadow budget exceeded";
+/// Why a mask the image library cannot take is refused; it takes every mask this module makes.
+const MASK: &str = "A shadow mask could not be made";
 
 /// The farthest a shadow may be offset or spread, in points.
 const MAXIMUM_OFFSET: f32 = 1_000.0;
@@ -50,7 +53,7 @@ pub struct Shadow {
 
 /// A node's `boxShadow`: its shadows, the first on top, and the JSON Pointer of the property, which
 /// names it when the document's masks pass their budget.
-#[derive(Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct BoxShadow {
     pub shadows: Vec<Shadow>,
     pub place: String,
@@ -326,7 +329,42 @@ fn box_blur(line: &mut [u8], scratch: &mut [u8], before: usize, after: usize) {
     line.copy_from_slice(scratch);
 }
 
-/// A mask image drawn in the shadow's color, and where it goes.
+/// A mask as an image: its alpha is the mask and its gray is unused, so the image is drawn as an
+/// alpha mask whatever the shadow's color.
+#[derive(Clone, Hash)]
+struct AlphaImage {
+    gray: Arc<[u8]>,
+    alpha: Arc<[u8]>,
+    size: (u32, u32),
+}
+
+impl CustomImage for AlphaImage {
+    fn color_channel(&self) -> &[u8] {
+        &self.gray
+    }
+
+    fn alpha_channel(&self) -> Option<&[u8]> {
+        Some(&self.alpha)
+    }
+
+    fn bits_per_component(&self) -> BitsPerComponent {
+        BitsPerComponent::Eight
+    }
+
+    fn size(&self) -> (u32, u32) {
+        self.size
+    }
+
+    fn icc_profile(&self) -> Option<&[u8]> {
+        None
+    }
+
+    fn color_space(&self) -> ImageColorspace {
+        ImageColorspace::Luma
+    }
+}
+
+/// A mask image and where it goes. The shadow's color is filled through it.
 #[derive(Clone)]
 pub struct Painted {
     pub image: Image,
@@ -342,11 +380,10 @@ struct Key {
     height: u32,
     radius: [u32; 4],
     blur: u32,
-    color: [u8; 4],
 }
 
-/// The masks a document has drawn, by their shape, blur and color rounded to quarter points: the
-/// same shadow on 500 rows is one image. Each distinct mask counts against
+/// The masks a document has drawn, by their shape and blur rounded to quarter points: the same
+/// shadow on 500 rows, in any color or opacity, is one image. Each distinct mask counts against
 /// [`MAXIMUM_SHADOW_PIXELS`]; drawing it again is free.
 #[derive(Default)]
 pub struct ShadowCache {
@@ -355,22 +392,20 @@ pub struct ShadowCache {
 }
 
 impl ShadowCache {
-    /// The image of a `width` by `height` shape with corner `radius`, blurred by `blur` and
-    /// filled with `color` (red, green, blue and alpha), made once per document.
+    /// The mask of a `width` by `height` shape with corner `radius`, blurred by `blur`, made once
+    /// per document.
     pub fn image(
         &mut self,
         width: f32,
         height: f32,
         radius: [f32; 4],
         blur: f32,
-        color: [u8; 4],
     ) -> Result<Painted, &'static str> {
         let key = Key {
             width: steps(width),
             height: steps(height),
             radius: radius.map(steps),
             blur: steps(blur),
-            color,
         };
 
         if let Some(painted) = self.images.get(&key) {
@@ -391,18 +426,11 @@ impl ShadowCache {
             .ok_or(BUDGET)?;
 
         let mask = mask(width, height, key.radius.map(points), blur, scale);
-        let [red, green, blue, opacity] = color.map(u32::from);
-        let pixels = mask
-            .alpha
-            .iter()
-            .flat_map(|alpha| {
-                let alpha = (u32::from(*alpha) * opacity + 127) / 255;
-
-                [red, green, blue, alpha].map(|channel| channel as u8)
-            })
-            .collect();
+        let size = (mask.width, mask.height);
+        let gray = vec![0; mask.alpha.len()].into();
+        let image = AlphaImage { gray, alpha: mask.alpha.into(), size };
         let painted = Painted {
-            image: Image::from_rgba8(pixels, mask.width, mask.height),
+            image: Image::from_custom(image, false).map_err(|_| MASK)?,
             size: (mask.width as f32 / scale, mask.height as f32 / scale),
             center: (blur + width / 2.0, blur + height / 2.0),
         };
@@ -518,27 +546,28 @@ mod tests {
     #[test]
     fn the_cache_makes_each_mask_once_and_counts_it_against_the_budget() {
         let mut cache = ShadowCache::default();
-        let first = cache.image(100.0, 40.0, [4.0; 4], 8.0, [0, 0, 0, 64]).unwrap();
+        let first = cache.image(100.0, 40.0, [4.0; 4], 8.0).unwrap();
         // Within an eighth of a point the key is the same.
-        let again = cache.image(100.1, 39.9, [4.05; 4], 8.0, [0, 0, 0, 64]).unwrap();
+        let again = cache.image(100.1, 39.9, [4.05; 4], 8.0).unwrap();
 
         assert_eq!(first.image, again.image);
         assert_eq!(cache.pixels, 232 * 112);
         assert_eq!(first.size, (116.0, 56.0));
         assert_eq!(first.center, (58.0, 28.0));
 
-        let other = cache.image(100.0, 40.0, [4.0; 4], 8.0, [255, 0, 0, 64]).unwrap();
-        assert_ne!(first.image, other.image);
+        let wider = cache.image(101.0, 40.0, [4.0; 4], 8.0).unwrap();
+        assert_ne!(first.image, wider.image);
+        assert_eq!(cache.pixels, 232 * 112 + 234 * 112);
 
         // A long box keeps its mask within 512 pixels.
-        let long = cache.image(2000.0, 20.0, [0.0; 4], 24.0, [0, 0, 0, 255]).unwrap();
+        let long = cache.image(2000.0, 20.0, [0.0; 4], 24.0).unwrap();
         assert_eq!(long.image.size().0, 512);
 
         let mut cache = ShadowCache::default();
         let mut refusal = Ok(());
 
         for width in 1..=200 {
-            if let Err(reason) = cache.image(400.0 + width as f32, 400.0, [0.0; 4], 8.0, [0; 4]) {
+            if let Err(reason) = cache.image(400.0 + width as f32, 400.0, [0.0; 4], 8.0) {
                 refusal = Err(reason);
                 break;
             }

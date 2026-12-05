@@ -1677,6 +1677,37 @@ mod tests {
     }
 
     #[test]
+    fn shadows_of_one_size_in_any_color_or_opacity_share_one_mask() {
+        let card = |shadow: &str, opacity: f64| {
+            node(
+                "view",
+                json!({ "style": { "height": 40, "backgroundColor": "#ffffff", "opacity": opacity,
+                                   "boxShadow": shadow } }),
+                vec![],
+            )
+        };
+        let cards = vec![
+            card("0 0 8pt #ff0000", 1.0),
+            card("0 0 8pt rgba(0, 0, 255, 0.5)", 1.0),
+            card("0 0 8pt #00ff00", 0.5),
+        ];
+        let pdf = generate(Some(&document(cards)), None, &LIMITS)
+            .unwrap_or_else(|error| panic!("{error}"));
+
+        assert_eq!(masked_images(&pdf), 1);
+
+        // Each shadow keeps its own color through the shared mask.
+        let image =
+            painted_view(json!({ "backgroundColor": "#ffffff", "boxShadow": "0 0 8pt #ff0000" }));
+        let [red, green, blue] = image.get_pixel(32 + 100, 32 + 100 + 4).0;
+        assert!(red == 255 && green < 250 && green == blue, "{red} {green} {blue}");
+        let image = painted_view(json!({ "backgroundColor": "#ffffff", "opacity": 0.5,
+                                         "boxShadow": "0 0 8pt #0000ff" }));
+        let [red, green, blue] = image.get_pixel(32 + 100, 32 + 100 + 4).0;
+        assert!(blue == 255 && red < 250 && red == green, "{red} {green} {blue}");
+    }
+
+    #[test]
     fn each_part_of_a_shadowed_box_split_over_two_pages_paints_its_own_shadow() {
         let block = node("view", json!({ "style": { "height": 500 } }), vec![]);
         let card = node(
