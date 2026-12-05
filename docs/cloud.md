@@ -32,12 +32,21 @@ A sender can reassign an undecided recipient on an open envelope by providing th
 and replacement email addresses. This rotates the invitation. With email enabled,
 the sender can also request a reminder for an active recipient.
 
-With email delivery enabled, set `reminderAfterMinutes` on a send request or a published
-template to schedule one follow-up per decision maker, from the opening of their stage.
-The delay accepts 1 to 10,080 minutes. The worker sends the reminder if the initial
-invitation was accepted by the relay and the recipient remains undecided. A manual
-reminder replaces a pending automatic reminder. The sender can track reminder status and
-receives a `reminded` event after the relay accepts an automatic reminder.
+With email delivery enabled, set `reminderAfterMinutes` on a send request or published
+template to schedule a first reminder 1 to 10,080 minutes after each decision maker's
+stage opens. Set `reminderEveryMinutes` to 60 through 10,080 minutes to repeat after a
+reminder is accepted by the relay. The worker waits for the initial invitation's delivery,
+continues only while the recipient is due to respond, and stops at the signing deadline or
+on completion, decline or revocation. A manual reminder postpones the next recurring delivery
+by one interval. With a single reminder it replaces the scheduled delivery. Each accepted
+automatic delivery records `reminded` with its reminder number.
+
+Use `expiresInDays` to set the initial signing deadline to 1 through 90 days. The default is
+seven days. Find the current `expiresAt` and `deadlineVersion` on the envelope details.
+On an open agreement, send `PATCH /cloud/v1/envelopes/{id}/deadline` with an RFC 3339
+`expiresAt` value in the next 90 days and `expectedVersion` set to the last read version.
+This returns the new deadline and version. It preserves active invitation links, records
+`deadline_changed` in history and the audit chain, and refuses stale edits and closed agreements.
 
 For a verification code by email, set `auth: "email_otp"` for a recipient in an envelope
 or template role. After opening the link, request a code at
@@ -699,6 +708,37 @@ bound to the digest of the prepared revision. The callback exchanges the code an
 the credential-scoped token as the bearer for `signHash`. The invitation session reads
 the signature result and submits the decision through the regular signing flow. An
 installation can leave this option off and continue to use the service-token and SAD API.
+
+### Hosted recipient identity through eID Easy
+
+Enable the hosted identity check by placing a private JSON file at
+`PRESSJET_CLOUD_EIDEASY_IDENTITY_FILE` on every signing HTTP replica. Register
+`{panelOrigin}/cloud/eid/callback` with your eID Easy application and enable the national
+eID or mobile identity methods you want to accept. Use the method codes returned in
+`current_login_method`. Use `https://test.eideasy.com` for sandbox and
+`https://id.eideasy.com` for production.
+
+```json
+{
+  "origin": "https://test.eideasy.com",
+  "clientId": "your-client-id",
+  "clientSecret": "your-client-secret",
+  "workspaces": ["workspace-id"],
+  "methods": ["ee-id-login"]
+}
+```
+
+Choose **Verify signers' legal names with eID Easy** in the sender panel, or send
+`auth: "eid_easy"` with the correct `expectedName` for the decision maker. The recipient
+uses the hosted identity page and returns to the PressJet invitation. PressJet checks the
+provider-reported given and family name against the expected name, allowing case and
+whitespace differences. The verified session is bound to the same browser and invitation
+for 20 minutes. If the workspace requires verification at the point of decision, the
+recipient verifies again against the exact decision digest. Receipts include the
+verification method. Identity numbers, dates of birth and provider tokens are transient.
+Keep names as they appear on the identity credential. This option is for the first-party
+signing page and verifies identity for the agreement; personal certificate signing has its own controls.
+See the [eID Easy hosted identity flow](https://docs.eideasy.com/authentication/eideasy-authentication-page-flow).
 
 ### ID cards through eID Easy
 

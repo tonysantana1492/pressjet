@@ -130,6 +130,17 @@ pub(super) async fn maintain_retention(db: &Database) {
         if super::http::privacy::erase_due(db).await.is_err() {
             eprintln!("PressJet signing privacy: could not process pending erasure requests");
         }
+        if let Ok(connection) = db.get().await
+            && connection
+                .execute(
+                    "DELETE FROM signing_cloud_eid_attempts WHERE expires_at<=clock_timestamp()",
+                    &[],
+                )
+                .await
+                .is_err()
+        {
+            eprintln!("PressJet signing identity: could not remove expired verification attempts");
+        }
     }
 }
 

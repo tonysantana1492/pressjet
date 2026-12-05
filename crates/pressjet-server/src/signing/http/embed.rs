@@ -56,7 +56,8 @@ pub(super) async fn issue(
          FROM signing_participants p JOIN signing_envelopes e ON e.id = p.envelope_id
          JOIN signing_participant_turns turn ON turn.id = p.id
          WHERE e.id = $4 AND e.project = $5 AND p.signing_role = $6 AND e.review_sha IS NOT NULL
-           AND NOT e.regulated_records AND p.decision IS NULL AND turn.unblocked AND p.participant_kind IN ('signer','witness','approver')
+           AND NOT e.regulated_records AND p.recipient_auth<>'eid_easy'
+           AND p.decision IS NULL AND turn.unblocked AND p.participant_kind IN ('signer','witness','approver')
            AND e.status = 'open' AND e.expires_at > clock_timestamp()
          RETURNING GREATEST(0, floor(extract(epoch FROM expires_at - statement_timestamp())))::integer",
         &[&id, &digest(token.as_bytes()), &input.origin, &envelope, &actor.workspace.project,

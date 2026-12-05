@@ -127,6 +127,7 @@ struct App {
     limiter: Limiter,
     billing: billing::Billing,
     certificate_providers: certificate_providers::Providers,
+    eid_identity: Option<http::eid_identity::Config>,
     personal_archive_level: pressjet_pades::Level,
     invoicing: invoicing::UsageBilling,
     plans: plans::Plans,
@@ -239,6 +240,7 @@ fn assigned_invitation(secret: &[u8], id: &str, nonce: Option<&str>, version: i3
     // Older servers recognize 43-character links only, so a rolling deployment
     // cannot let those servers process an invitation with a policy they lack.
     match version {
+        4 => format!("v4_{raw}"),
         3 => format!("v3_{raw}"),
         2 => format!("v2_{raw}"),
         _ => raw,
@@ -461,6 +463,7 @@ pub fn command(mode: &str) -> Result<(), String> {
         let (panel_origin, allow_panel_preview) = panel_origin(bound.port())?;
         let oidc = oidc::read(&panel_origin, &keys, &projects)?;
         let certificate_providers = certificate_providers::read(&panel_origin)?;
+        let eid_identity = http::eid_identity::Config::read(&panel_origin)?;
         let personal_archive_level = cloud_signature_level("PRESSJET_CLOUD_PERSONAL_ARCHIVE_LEVEL", &config.signatures)?;
         if oidc::signup_providers(&oidc).any(|provider| provider.method.is_some())
             && !mail_mode.enabled()
@@ -491,6 +494,7 @@ pub fn command(mode: &str) -> Result<(), String> {
             limiter: Limiter::default(),
             billing,
             certificate_providers,
+            eid_identity,
             personal_archive_level,
             invoicing,
             plans,
@@ -596,6 +600,7 @@ mod tests {
             limiter: Limiter::default(),
             billing: billing::Billing::default(),
             certificate_providers: certificate_providers::Providers::default(),
+            eid_identity: None,
             personal_archive_level: pressjet_pades::Level::BB,
             invoicing: invoicing::UsageBilling::default(),
             plans: plans::Plans::default(),

@@ -8,6 +8,7 @@ import runpy
 import shutil
 import tempfile
 import time
+from datetime import datetime, timedelta, timezone
 
 ROOT = Path(__file__).resolve().parents[1]
 CLOUD = runpy.run_path(str(ROOT / "scripts/check-cloud-signing.py"))
@@ -97,7 +98,64 @@ def run(binary, database, container, out):
             assert status["reminderEmailStatus"] == "skipped"
             events = call(url, sender, "GET", manual_path + "/events")["events"]
             assert [event["data"].get("automatic") for event in events if event["type"] == "reminded"] == [None]
-    print("Verified stage-based reminders, recovery across mail restart and cancellation after signing.")
+
+        recurring = body | {"reminderEveryMinutes": 60, "expiresInDays": 14}
+        assert send(url, sender, ENVELOPES, recurring | {"reminderEveryMinutes": 0},
+                    "invalid-repeat", 422)["error"]["code"] == "invalid_reminder_interval"
+        assert send(url, sender, ENVELOPES, recurring | {"expiresInDays": 91},
+                    "invalid-deadline", 422)["error"]["code"] == "invalid_signing_deadline"
+        envelope = send(url, sender, ENVELOPES, recurring, "recurring")["envelopeId"]
+        assert re.fullmatch(r"[A-Za-z0-9_-]{32}", envelope)
+        path = f"{ENVELOPES}/{envelope}"
+        original = call(url, sender, "GET", path)
+        now = datetime.now(timezone.utc)
+        assert timedelta(days=13, hours=23) < datetime.fromisoformat(original["expiresAt"]) - now <= timedelta(days=14)
+        changed = {"expiresAt": (now + timedelta(days=3)).isoformat(), "expectedVersion": original["deadlineVersion"]}
+        assert call(url, sender, "PATCH", path + "/deadline", changed)["deadlineVersion"] == 2
+        assert call(url, sender, "PATCH", path + "/deadline", changed, 409)["error"]["code"] == "deadline_changed"
+        assert call(url, sender, "PATCH", path + "/deadline", {"expiresAt": now.isoformat(), "expectedVersion": 2},
+                    400)["error"]["code"] == "invalid_signing_deadline"
+        extension = {"expiresAt": (now + timedelta(days=5)).isoformat(), "expectedVersion": 2}
+        saved = call(url, sender, "PATCH", path + "/deadline", extension)
+        assert saved["deadlineVersion"] == 3 and call(url, sender, "GET", path)["expiresAt"] == saved["expiresAt"]
+        events = call(url, sender, "GET", path + "/events")["events"]
+        assert len([event for event in events if event["type"] == "deadline_changed"]) == 2
+        assert call(url, sender, "POST", path + "/duplicate", expected=201)["contents"]["reminderEveryMinutes"] == 60
+
+        with process(binary, "mail", mail_env, out):
+            first = inbox.token(addresses["cliente"], invite, ui)
+            for _ in range(80):
+                if participants()[0]["invitationEmailStatus"] == "accepted":
+                    break
+                time.sleep(.025)
+            assert participants()[0]["invitationEmailStatus"] == "accepted"
+        message_ids = []
+        for number in (1, 2):
+            make_due()
+            with process(binary, "mail", mail_env, out):
+                message = inbox.messages.get(timeout=15)
+                assert str(message["Subject"]) == reminder
+                assert f"#{first}" in message.get_content()
+                message_ids.append(message["Message-ID"])
+                for _ in range(120):
+                    current = participants()
+                    if current[0].get("remindersSent") == number:
+                        break
+                    time.sleep(.025)
+                assert current[0]["remindersSent"] == number
+                assert current[0]["reminderEmailStatus"] == "scheduled"
+                assert "reminderEmailStatus" not in current[1]
+                inbox.quiet()
+        assert message_ids[0] != message_ids[1]
+        sql(f"UPDATE signing_envelopes SET expires_at=clock_timestamp()-interval '1 minute' WHERE id='{envelope}'")
+        assert call(url, sender, "PATCH", path + "/deadline", changed | {"expectedVersion": 3}, 409)["error"][
+            "code"] == "envelope_closed"
+        make_due()
+        with process(binary, "mail", mail_env, out):
+            inbox.quiet()
+        assert call(url, sender, "GET", path)["status"] == "expired"
+        assert participants()[0]["remindersSent"] == 2
+    print("Verified single and recurring reminders across worker restarts, stage isolation, editable deadlines and expiry.")
 
 
 if __name__ == "__main__":

@@ -45,8 +45,11 @@ pub async fn gate(State(app): State<Arc<App>>, request: Request, next: Next) -> 
     if request.method() == Method::OPTIONS
         || matches!(
             request.uri().path(),
-            "/cloud/v1/invitation/challenge" | "/cloud/v1/invitation/challenge/verify"
+            "/cloud/v1/invitation/challenge"
+                | "/cloud/v1/invitation/challenge/verify"
+                | "/cloud/v1/invitation/eid"
         )
+        || request.uri().path().starts_with("/cloud/v1/invitation/eid/")
     {
         return next.run(request).await;
     }
@@ -85,16 +88,29 @@ async fn check(app: &App, headers: &HeaderMap) -> Result<()> {
         super::regulated::account(app, headers, row.get(4), member).await?;
         return Ok(());
     }
+    let method: &str = row.get(3);
+    if method == "eid_easy" {
+        if let Ok(browser) = super::eid_identity::browser(app, headers) {
+            let db = app.db.get().await?;
+            if let Some(proof) =
+                super::eid_identity::verified(&db, row.get(0), &hash, &browser).await?
+                && proof_matches(app, row.get(0), proof.get(0), access_proof(headers))
+            {
+                return Ok(());
+            }
+        }
+        return Err(Failure(
+            StatusCode::FORBIDDEN,
+            "access_challenge_required",
+            json!({"method":method}),
+        ));
+    }
     if row.get::<_, Option<bool>>(2) == Some(true)
         && proof_matches(app, row.get(0), row.get(1), access_proof(headers))
     {
         return Ok(());
     }
-    Err(Failure(
-        StatusCode::FORBIDDEN,
-        "access_challenge_required",
-        json!({"method":row.get::<_, &str>(3)}),
-    ))
+    Err(Failure(StatusCode::FORBIDDEN, "access_challenge_required", json!({"method":method})))
 }
 
 #[derive(Deserialize)]
@@ -207,7 +223,7 @@ pub async fn verify(
     let row = tx.query_opt(
         "SELECT p.id, c.nonce, p.external_code_sha, e.id FROM signing_otp_challenges c JOIN signing_participants p ON p.id = c.participant_id
          JOIN signing_envelopes e ON e.id = p.envelope_id
-         WHERE p.token_sha = $1 AND p.recipient_auth <> 'link' AND ($2::text IS NULL OR e.signer_origin = $2)
+         WHERE p.token_sha = $1 AND p.recipient_auth IN ('email_otp','external_code') AND ($2::text IS NULL OR e.signer_origin = $2)
            AND c.attempts < 5
            AND (c.expires_at > clock_timestamp() OR (p.external_code_sha IS NOT NULL
                 AND $3::text IS NULL AND c.verified_at + interval '20 minutes' > clock_timestamp()))

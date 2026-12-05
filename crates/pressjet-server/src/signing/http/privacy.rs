@@ -227,13 +227,16 @@ pub(in crate::signing) async fn erase_due(db: &super::super::Database) -> Result
             ).await?;
             tx.execute(
                 "UPDATE signing_cloud_events SET data=data - ARRAY['name','email','previousEmail','reason','ipAddress',
-                 'ipAddressSource','userAgent','initials','fieldValues','signatureDrawingSha256','certificate']
+                 'ipAddressSource','userAgent','initials','fieldValues','signatureDrawingSha256','certificate','identityMethod']
                  WHERE envelope_id=$1 AND data->>'participantId'=$2",
                 &[&envelope, &participant],
             ).await?;
-            for table in
-                ["signing_otp_challenges", "signing_notifications", "signing_cloud_embed_sessions"]
-            {
+            for table in [
+                "signing_otp_challenges",
+                "signing_notifications",
+                "signing_cloud_embed_sessions",
+                "signing_cloud_eid_attempts",
+            ] {
                 tx.execute(
                     &format!("DELETE FROM {table} WHERE participant_id=$1"),
                     &[&participant],

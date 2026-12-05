@@ -157,7 +157,9 @@ pub async fn status(
                 e.review_sha, p.participant_kind, p.invitation_nonce,
                 CASE WHEN reminder.status = 'queued' AND reminder.attempt = 0 THEN 'scheduled' ELSE reminder.status END,
                 COALESCE(a.published_at + interval '7 days' > clock_timestamp(), false), e.sent_by_member_id,
-                signing_cloud_invitation_version(e.regulated_records,e.certificate_policy,e.require_verified_decisions,p.recipient_auth)
+                signing_cloud_invitation_version(e.regulated_records,e.certificate_policy,e.require_verified_decisions,p.recipient_auth),
+                to_char(e.expires_at AT TIME ZONE 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"'), e.deadline_version,
+                e.reminder_every_minutes, reminder.reminders_sent
          FROM signing_envelopes e JOIN signing_participants p ON p.envelope_id = e.id
          JOIN signing_participant_turns turn ON turn.id = p.id
          LEFT JOIN signing_artifacts a ON a.envelope_id = e.id
@@ -216,6 +218,10 @@ pub async fn status(
                         reminder
                     });
                 }
+                if row.get::<_, Option<i32>>(24).is_some() {
+                    participant["remindersSent"] =
+                        json!(row.get::<_, Option<i32>>(25).unwrap_or(0));
+                }
             }
             participant
         })
@@ -233,6 +239,8 @@ pub async fn status(
         response["invitations"] = json!(invitations);
         response["reviewSha256"] = json!(review);
         response["documents"] = json!(cloud::documents(&connection, &id, false).await?);
+        response["expiresAt"] = json!(row.get::<_, &str>(22));
+        response["deadlineVersion"] = json!(row.get::<_, i64>(23));
     }
     if let Some(member) = row.get::<_, Option<&str>>(20) {
         response["sentByMemberId"] = json!(member);
@@ -478,6 +486,7 @@ pub async fn decide(
     let panel_session = super::sessions::session_token(&app, request.headers())
         .ok()
         .map(|token| digest(token.as_bytes()));
+    let eid_browser = super::eid_identity::browser(&app, request.headers()).ok();
     let (body, mut value): (_, Value) = read_body(&app, request).await?;
     let members = value.as_object_mut().ok_or_else(|| Failure::bad("invalid_json"))?;
     let reason = members.remove("reason");
@@ -557,13 +566,21 @@ pub async fn decide(
     }
     let access_method: &str = participant.get(8);
     let authenticated = access_method != "link";
+    let eid_identity = if access_method == "eid_easy" {
+        let browser = eid_browser
+            .as_deref()
+            .ok_or_else(|| Failure::new(StatusCode::FORBIDDEN, "access_challenge_required"))?;
+        super::eid_identity::verified(&tx, participant.get(0), &hash, browser).await?
+    } else {
+        None
+    };
+    let access_nonce = if access_method == "eid_easy" {
+        eid_identity.as_ref().map(|proof| proof.get::<_, &str>(0))
+    } else {
+        participant.get(9)
+    };
     if authenticated
-        && !cloud_access::proof_matches(
-            &app,
-            participant.get(0),
-            participant.get(9),
-            access.as_deref(),
-        )
+        && !cloud_access::proof_matches(&app, participant.get(0), access_nonce, access.as_deref())
     {
         return Err(Failure::new(StatusCode::FORBIDDEN, "access_challenge_required"));
     }
@@ -613,7 +630,13 @@ pub async fn decide(
                 json!({"decisionSha256":body_sha}),
             ));
         }
-    } else if verified_decision && participant.get::<_, Option<&str>>(12) != Some(&body_sha) {
+    } else if verified_decision
+        && (if access_method == "eid_easy" {
+            eid_identity.as_ref().and_then(|proof| proof.get::<_, Option<&str>>(1))
+        } else {
+            participant.get::<_, Option<&str>>(12)
+        }) != Some(&body_sha)
+    {
         return Err(Failure(
             StatusCode::FORBIDDEN,
             "decision_challenge_required",
@@ -731,11 +754,15 @@ pub async fn decide(
         "receiptId": new_id()?, "role": role, "action": if accept {"accept"} else {"decline"},
         "envelopeId": id, "revisionId": input.revision_id, "pdfSha256": input.pdf_sha256,
         "name": name, "email": participant.get::<_, &str>(2), "participantId": existing,
-        "accessMethod": match access_method { "email_otp" => "invitation-link+email-otp", "external_code" => "invitation-link+external-code", _ => "invitation-link" },
+        "accessMethod": match access_method { "email_otp" => "invitation-link+email-otp", "external_code" => "invitation-link+external-code",
+            "eid_easy" => "invitation-link+eid-easy", _ => "invitation-link" },
         "consentVersion": input.consent_version,
         "consent": accept.then_some(consent),
         "priorAcceptanceId": prior, "acceptedAt": accepted_at,
     });
+    if let Some(identity) = &eid_identity {
+        receipt["identityMethod"] = json!(identity.get::<_, &str>(2));
+    }
     if regulated {
         receipt["accessMethod"] = json!("invitation-link+confirmed-account+authenticator");
         receipt["confirmedMemberId"] = json!(participant.get::<_, Option<&str>>(14));

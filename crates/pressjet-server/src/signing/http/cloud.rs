@@ -315,6 +315,7 @@ pub(super) enum RecipientAuth {
     Link,
     EmailOtp,
     ExternalCode,
+    EidEasy,
 }
 
 impl RecipientAuth {
@@ -323,6 +324,7 @@ impl RecipientAuth {
             Self::Link => "link",
             Self::EmailOtp => "email_otp",
             Self::ExternalCode => "external_code",
+            Self::EidEasy => "eid_easy",
         }
     }
 }
@@ -334,6 +336,10 @@ pub(super) struct Open {
     pub recipients: Vec<Recipient>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reminder_after_minutes: Option<i32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reminder_every_minutes: Option<i32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expires_in_days: Option<i32>,
     #[serde(default, skip_serializing_if = "omit_false")]
     pub regulated_records: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -342,9 +348,19 @@ pub(super) struct Open {
     pub certificate_provider: Option<String>,
 }
 
-pub(super) fn validate_reminder(minutes: Option<i32>) -> Result<()> {
+pub(super) fn validate_schedule(
+    minutes: Option<i32>,
+    repeat: Option<i32>,
+    days: Option<i32>,
+) -> Result<()> {
     if minutes.is_some_and(|value| !(1..=10_080).contains(&value)) {
         return Err(Failure::invalid("invalid_reminder_delay", Value::Null));
+    }
+    if repeat.is_some_and(|value| minutes.is_none() || !(60..=10_080).contains(&value)) {
+        return Err(Failure::invalid("invalid_reminder_interval", Value::Null));
+    }
+    if days.is_some_and(|value| !(1..=90).contains(&value)) {
+        return Err(Failure::invalid("invalid_signing_deadline", Value::Null));
     }
     Ok(())
 }
@@ -397,6 +413,11 @@ pub(super) fn check_cloud_recipients(recipients: &[Recipient], mail_enabled: boo
         };
         if !valid_code {
             return Err(Failure::bad("invalid_recipient_access_code"));
+        }
+        if recipient.auth == RecipientAuth::EidEasy
+            && (!recipient.kind.decides() || recipient.expected_name.is_none())
+        {
+            return Err(Failure::bad("eid_identity_name_required"));
         }
         if recipient.expected_name.as_deref().is_some_and(|name| {
             name != name.trim()
@@ -493,7 +514,11 @@ pub(super) async fn open_in_transaction(
     for recipient in &input.recipients {
         app.mail_mode.check(&recipient.email).map_err(Failure::bad)?;
     }
-    validate_reminder(input.reminder_after_minutes)?;
+    validate_schedule(
+        input.reminder_after_minutes,
+        input.reminder_every_minutes,
+        input.expires_in_days,
+    )?;
     if !app.mail_mode.enabled()
         && (input.reminder_after_minutes.is_some()
             || input.recipients.iter().any(|recipient| recipient.auth == RecipientAuth::EmailOtp))
@@ -559,6 +584,12 @@ pub(super) async fn open_in_transaction(
         }
     }
     super::assurance::validate(app, &sender.project, &input)?;
+    let eid_identity = input.recipients.iter().any(|person| person.auth == RecipientAuth::EidEasy);
+    if eid_identity
+        && !app.eid_identity.as_ref().is_some_and(|config| config.allows(&sender.project))
+    {
+        return Err(Failure::conflict("eid_identity_unavailable"));
+    }
     // Shared locks allow concurrent sends, and serialize the first policy activation with
     // the snapshot stored on each envelope even if there was no policy row before.
     tx.query_one(
@@ -586,16 +617,16 @@ pub(super) async fn open_in_transaction(
     let sha = digest(&review);
     tx.execute(
         "INSERT INTO signing_envelopes (id, project, revision_id, notify_by_email, signer_ui, signer_origin,
-                                        review_sha, cloud_intent, cloud_body_sha, smtp_delivery, reminder_after_minutes, sent_by_member_id, public_verification, artifact_retention_days, require_verified_decisions, regulated_records, certificate_policy, certificate_provider)
-         VALUES ($1,$2,$3,$4,CASE WHEN NOT $14 THEN $5::text END,CASE WHEN NOT $14 THEN $6::text END,$7,$8,$9,$10,$11,$12,
+                                        review_sha, cloud_intent, cloud_body_sha, smtp_delivery, reminder_after_minutes, sent_by_member_id, public_verification, artifact_retention_days, require_verified_decisions, regulated_records, certificate_policy, certificate_provider, reminder_every_minutes, expires_at)
+         VALUES ($1,$2,$3,$4,CASE WHEN NOT ($14 OR $19) THEN $5::text END,CASE WHEN NOT ($14 OR $19) THEN $6::text END,$7,$8,$9,$10,$11,$12,
                  (NOT $14 AND COALESCE((SELECT public_verification FROM signing_cloud_workspace_settings WHERE project = $2),false)),
                  CASE WHEN NOT $14 THEN (SELECT artifact_retention_days FROM signing_cloud_workspace_settings WHERE project = $2) END,
-                 $13,$14,$15,$16)",
+                 $13,$14,$15,$16,$17,clock_timestamp()+make_interval(hours => 24*COALESCE($18::int,7)))",
         &[&id, &sender.project, &revision_ids[0], &app.mail_mode.enabled(),
           &sender.signer_ui.as_ref().map(|ui| ui.url.as_str()),
           &sender.signer_ui.as_ref().map(|ui| ui.origin.as_str()), &sha, &intent, &body_sha, &app.mail_mode.smtp(),
           &input.reminder_after_minutes, &owner, &reauthenticate, &input.regulated_records,
-          &input.certificate_policy, &input.certificate_provider],
+          &input.certificate_policy, &input.certificate_provider, &input.reminder_every_minutes, &input.expires_in_days, &eid_identity],
     ).await?;
     for (position, revision) in revision_ids.into_iter().enumerate() {
         tx.execute(
@@ -607,7 +638,9 @@ pub(super) async fn open_in_transaction(
     }
     for (position, recipient) in input.recipients.iter().enumerate() {
         let participant = new_id()?;
-        let version = if input.regulated_records || input.certificate_policy.is_some() {
+        let version = if recipient.auth == RecipientAuth::EidEasy {
+            4
+        } else if input.regulated_records || input.certificate_policy.is_some() {
             3
         } else if reauthenticate || recipient.auth == RecipientAuth::ExternalCode {
             2
@@ -1133,6 +1166,8 @@ async fn change_recipient(
     ).await?;
     tx.execute("DELETE FROM signing_otp_challenges WHERE participant_id = $1", &[&participant])
         .await?;
+    tx.execute("DELETE FROM signing_cloud_eid_attempts WHERE participant_id=$1", &[&participant])
+        .await?;
     tx.execute(
         "UPDATE signing_notifications SET generation = generation + 1, status = 'skipped'
                 WHERE participant_id = $1 AND kind = 'otp'",
@@ -1140,11 +1175,12 @@ async fn change_recipient(
     )
     .await?;
     tx.execute(
-        "UPDATE signing_notifications n SET generation = generation + 1, attempt = 0,
+        "UPDATE signing_notifications n SET generation = generation + 1, attempt = 0, status = 'queued',
             claim_until = clock_timestamp() + make_interval(mins => e.reminder_after_minutes)
          FROM signing_participants p JOIN signing_envelopes e ON e.id = p.envelope_id
          WHERE n.participant_id = p.id AND n.participant_id = $1 AND n.kind = 'reminder'
-           AND n.status = 'queued' AND e.reminder_after_minutes IS NOT NULL",
+           AND (n.status = 'queued' OR e.reminder_every_minutes IS NOT NULL)
+           AND e.reminder_after_minutes IS NOT NULL",
         &[&participant],
     )
     .await?;
@@ -1221,7 +1257,7 @@ pub async fn reassign(
                 OR ($5='external_code' AND other.recipient_auth<>'external_code')
                 OR ($5='email_otp' AND (other.recipient_auth<>'email_otp'
                      OR other.routing_stage=$7 OR other.certificate_sha IS NOT NULL))
-                OR $5='link' OR NOT $8))))",
+                OR $5 IN ('link','eid_easy') OR other.recipient_auth='eid_easy' OR NOT $8))))",
         &[&id, &participant, &input.email, &name, &method, &code,
           &row.get::<_, Option<i32>>(7), &row.get::<_, bool>(8)],
     ).await?.get::<_, bool>(0);
@@ -1335,9 +1371,14 @@ pub async fn remind(
     if recent.is_none() {
         requeue_invitation(&tx, participant).await?;
         tx.execute(
-            "UPDATE signing_notifications SET status = 'skipped' WHERE participant_id = $1
-             AND kind = 'reminder' AND status = 'queued'",
-            &[&participant],
+            "UPDATE signing_notifications n SET
+                 status = CASE WHEN e.reminder_every_minutes IS NULL THEN 'skipped' ELSE 'queued' END,
+                 claim_until = CASE WHEN e.reminder_every_minutes IS NULL THEN n.claim_until
+                      ELSE clock_timestamp()+make_interval(mins => e.reminder_every_minutes) END,
+                 generation = n.generation + 1, attempt = 0
+             FROM signing_envelopes e WHERE e.id = $2 AND n.participant_id = $1
+               AND n.kind = 'reminder' AND (n.status = 'queued' OR e.reminder_every_minutes IS NOT NULL)",
+            &[&participant, &id],
         )
         .await?;
         database::cloud_event(
@@ -1350,4 +1391,51 @@ pub async fn remind(
     }
     tx.commit().await?;
     Ok(Json(json!({"status": "queued"})))
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Deadline {
+    expires_at: String,
+    expected_version: i64,
+}
+
+pub(super) async fn deadline(
+    State(app): State<Arc<App>>,
+    Path(id): Path<String>,
+    request: Request,
+) -> Result<Json<Value>> {
+    let actor = editing_actor(&app, request.headers()).await?;
+    let (_, input): (_, Deadline) = read_body(&app, request).await?;
+    let expires_at = time::OffsetDateTime::parse(
+        &input.expires_at,
+        &time::format_description::well_known::Rfc3339,
+    )
+    .map_err(|_| Failure::bad("invalid_signing_deadline"))?
+    .unix_timestamp();
+    let mut connection = app.db.get().await?;
+    let tx = connection.transaction().await?;
+    lock_open(&tx, &id, &actor.workspace.project).await?;
+    let row = tx.query_one(
+        "SELECT deadline_version,to_char(expires_at AT TIME ZONE 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"')
+         FROM signing_envelopes WHERE id=$1", &[&id],
+    ).await?;
+    if row.get::<_, i64>(0) != input.expected_version {
+        return Err(Failure::conflict("deadline_changed"));
+    }
+    let result = tx.query_opt(
+        "UPDATE signing_envelopes SET expires_at=to_timestamp($2::bigint),deadline_version=deadline_version+1
+         WHERE id=$1 AND to_timestamp($2::bigint)>clock_timestamp()
+           AND to_timestamp($2::bigint)<=clock_timestamp()+interval '2160 hours'
+         RETURNING deadline_version,to_char(expires_at AT TIME ZONE 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"')",
+        &[&id,&expires_at],
+    ).await?.ok_or_else(|| Failure::bad("invalid_signing_deadline"))?;
+    let deadline =
+        json!({"expiresAt":result.get::<_, &str>(1), "deadlineVersion":result.get::<_, i64>(0)});
+    let mut event = deadline.clone();
+    event["previousExpiresAt"] = json!(row.get::<_, &str>(1));
+    event["actor"] = json!(super::mfa::principal(&actor));
+    database::cloud_event(&tx, &id, "deadline_changed", &event).await?;
+    tx.commit().await?;
+    Ok(Json(deadline))
 }

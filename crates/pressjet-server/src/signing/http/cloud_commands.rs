@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use super::super::{App, Project, digest, new_id, unbundle, worker_job};
-use super::cloud::{Document, Open, Recipient, lock_intent, open_envelope, validate_reminder};
+use super::cloud::{Document, Open, Recipient, lock_intent, open_envelope, validate_schedule};
 use super::cloud_templates::{self, Definition};
 use super::{Failure, Result, editing_actor, idempotency_key, read_body, runtime_project};
 
@@ -32,6 +32,10 @@ struct Generate {
     send_at: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     reminder_after_minutes: Option<i32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    reminder_every_minutes: Option<i32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    expires_in_days: Option<i32>,
 }
 
 #[derive(Deserialize)]
@@ -124,7 +128,11 @@ async fn normalize(
             if generate.workspace_document || generate.primary_document.is_some() {
                 return Err(Failure::bad("invalid_generation_request"));
             }
-            validate_reminder(generate.reminder_after_minutes)?;
+            validate_schedule(
+                generate.reminder_after_minutes,
+                generate.reminder_every_minutes,
+                generate.expires_in_days,
+            )?;
             let entry = app
                 .templates
                 .get(&generate.template_id)
@@ -196,6 +204,8 @@ async fn normalize(
                     recipients,
                     send_at: published.send_at,
                     reminder_after_minutes: definition.reminder_after_minutes,
+                    reminder_every_minutes: definition.reminder_every_minutes,
+                    expires_in_days: definition.expires_in_days,
                 },
                 job,
             ))
@@ -366,6 +376,8 @@ async fn execute(app: &App, row: &tokio_postgres::Row, id: &str, workspace: &str
             documents,
             recipients: request.recipients,
             reminder_after_minutes: request.reminder_after_minutes,
+            reminder_every_minutes: request.reminder_every_minutes,
+            expires_in_days: request.expires_in_days,
             regulated_records: false,
             certificate_policy: None,
             certificate_provider: None,

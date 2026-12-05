@@ -114,7 +114,10 @@ pub(super) async fn publish(
         role.role == form.visitor_role
             && role.kind == Kind::Signer
             && role.auth == RecipientAuth::EmailOtp
-    }) || definition.roles.iter().any(|role| role.auth == RecipientAuth::ExternalCode)
+    }) || definition
+        .roles
+        .iter()
+        .any(|role| matches!(role.auth, RecipientAuth::ExternalCode | RecipientAuth::EidEasy))
         || form.recipients.iter().any(|person| person.access_code_sha256.is_some())
         || form.recipients.len() + 1 != definition.roles.len()
         || form.recipients.iter().any(|item| {

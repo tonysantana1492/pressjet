@@ -136,7 +136,7 @@ pub async fn duplicate(
                 'memberId',p.regulated_member_id,'signatureMeaning',p.regulated_meaning) ELSE '{}'::jsonb END
             ORDER BY p.position)
           FROM signing_participants p WHERE p.envelope_id = e.id), e.reminder_after_minutes,
-          e.regulated_records,e.certificate_policy,e.certificate_provider
+          e.regulated_records,e.certificate_policy,e.certificate_provider,e.reminder_every_minutes
          FROM signing_envelopes e WHERE e.id = $1 AND e.project = $2 AND e.review_sha IS NOT NULL",
         &[&id, &sender.project],
     ).await?.ok_or_else(Failure::missing)?;
@@ -156,6 +156,9 @@ pub async fn duplicate(
     let mut contents = json!({"documents": documents, "recipients": recipients});
     if let Some(minutes) = row.get::<_, Option<i32>>(2) {
         contents["reminderAfterMinutes"] = json!(minutes);
+    }
+    if let Some(minutes) = row.get::<_, Option<i32>>(6) {
+        contents["reminderEveryMinutes"] = json!(minutes);
     }
     if row.get::<_, bool>(3) {
         contents["regulatedRecords"] = json!(true);

@@ -341,6 +341,9 @@ impl Mail {
                 JOIN signing_participants p ON p.id = n.participant_id
                 JOIN signing_envelopes e ON e.id = p.envelope_id
                 WHERE n.status = 'queued' AND n.claim_until <= clock_timestamp() AND e.smtp_delivery = $1
+                  AND (n.kind <> 'reminder' OR e.status <> 'open' OR e.expires_at <= clock_timestamp()
+                       OR NOT EXISTS (SELECT 1 FROM signing_notifications i
+                          WHERE i.participant_id = p.id AND i.kind = 'invitation' AND i.status = 'queued'))
                 ORDER BY n.claim_until, n.participant_id, n.kind FOR UPDATE OF n SKIP LOCKED LIMIT 1
              )
              UPDATE signing_notifications n
@@ -438,11 +441,12 @@ impl Mail {
         let updated = tx
             .query_opt(
                 "UPDATE signing_notifications n SET status = $4,
+                 reminders_sent = n.reminders_sent + CASE WHEN $2 = 'reminder' AND $4 = 'accepted' THEN 1 ELSE 0 END,
                  claim_until = clock_timestamp() + make_interval(secs => $5::int)
              FROM signing_participants p
              WHERE n.participant_id = $1 AND p.id = n.participant_id AND n.kind = $2
                AND n.attempt = $3 AND n.status = 'queued' AND n.generation = $6
-             RETURNING p.envelope_id, p.signing_role",
+             RETURNING p.envelope_id, p.signing_role, n.reminders_sent",
                 &[&participant, &kind, &attempt, &status, &wait_seconds, &generation],
             )
             .await?;
@@ -452,7 +456,17 @@ impl Mail {
         {
             database::cloud_event(&tx, assignment.get(0), "reminded", &json!({
                 "participantId": participant, "role": assignment.get::<_, &str>(1), "automatic": true,
+                "reminderNumber": assignment.get::<_, i32>(2),
             })).await?;
+            tx.execute(
+                "UPDATE signing_notifications n SET status='queued', attempt=0, generation=n.generation+1,
+                    claim_until=clock_timestamp()+make_interval(mins => e.reminder_every_minutes)
+                 FROM signing_participants p JOIN signing_envelopes e ON e.id=p.envelope_id
+                 WHERE n.participant_id=p.id AND p.id=$1 AND n.kind='reminder' AND n.status='accepted'
+                   AND p.decision IS NULL AND e.status='open' AND e.expires_at > clock_timestamp()
+                   AND e.reminder_every_minutes IS NOT NULL",
+                &[&participant],
+            ).await?;
         }
         tx.commit().await?;
         Ok(())

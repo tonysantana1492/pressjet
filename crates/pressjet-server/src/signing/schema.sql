@@ -170,6 +170,11 @@ $signing_ui_migration$;
 ALTER TABLE signing_envelopes ADD COLUMN IF NOT EXISTS review_sha text;
 ALTER TABLE signing_envelopes ADD COLUMN IF NOT EXISTS reminder_after_minutes integer
     CHECK (reminder_after_minutes IS NULL OR (reminder_after_minutes BETWEEN 1 AND 10080 AND notify_by_email));
+ALTER TABLE signing_envelopes ADD COLUMN IF NOT EXISTS reminder_every_minutes integer
+    CHECK (reminder_every_minutes IS NULL OR (reminder_every_minutes BETWEEN 60 AND 10080
+           AND reminder_after_minutes IS NOT NULL));
+ALTER TABLE signing_envelopes ADD COLUMN IF NOT EXISTS deadline_version bigint NOT NULL DEFAULT 1;
+ALTER TABLE signing_notifications ADD COLUMN IF NOT EXISTS reminders_sent integer NOT NULL DEFAULT 0;
 CREATE INDEX IF NOT EXISTS signing_cloud_envelopes_created
     ON signing_envelopes (project, created_at DESC, id DESC) WHERE review_sha IS NOT NULL;
 ALTER TABLE signing_envelopes ADD COLUMN IF NOT EXISTS cloud_intent text;
@@ -709,7 +714,7 @@ ALTER TABLE signing_participants ADD COLUMN IF NOT EXISTS external_code_sha text
 DO $signing_external_code$
 BEGIN
     IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='signing_participants'::regclass
-                   AND conname='signing_recipient_access_method') THEN
+                   AND conname IN ('signing_recipient_access_method','signing_recipient_eid_access')) THEN
         ALTER TABLE signing_participants DROP CONSTRAINT IF EXISTS signing_participants_recipient_auth_check;
         ALTER TABLE signing_participants ADD CONSTRAINT signing_recipient_access_method
             CHECK (recipient_auth IN ('link','email_otp','external_code')
@@ -824,10 +829,12 @@ BEGIN
             jsonb_build_object('role',NEW.role,'active',NEW.active,'identityChanged',NEW.oidc_changed));
     WHEN 'signing_cloud_events' THEN
         SELECT project INTO STRICT workspace FROM signing_envelopes WHERE id=NEW.envelope_id;
-        PERFORM signing_cloud_append_audit(workspace,'envelope',NEW.kind,NULL,NEW.envelope_id,
+        PERFORM signing_cloud_append_audit(workspace,'envelope',NEW.kind,NEW.data->>'actor',NEW.envelope_id,
             jsonb_strip_nulls(jsonb_build_object(
                 'participantId',NEW.data->'participantId','receiptId',NEW.data->'receiptId',
-                'signatureMeaning',NEW.data->'signatureMeaning','evidenceSha256',NEW.data->'evidenceSha256'
+                'signatureMeaning',NEW.data->'signatureMeaning','evidenceSha256',NEW.data->'evidenceSha256',
+                'previousExpiresAt',NEW.data->'previousExpiresAt','expiresAt',NEW.data->'expiresAt',
+                'deadlineVersion',NEW.data->'deadlineVersion','reminderNumber',NEW.data->'reminderNumber'
             )));
     WHEN 'signing_panel_tokens' THEN
         IF NEW.kind='session' THEN
@@ -859,7 +866,7 @@ ALTER TABLE signing_participants ADD COLUMN IF NOT EXISTS regulated_meaning text
 CREATE OR REPLACE FUNCTION signing_cloud_invitation_version(
     regulated boolean, credential_policy text, verified boolean, method text
 ) RETURNS integer LANGUAGE sql IMMUTABLE AS $fn$
-    SELECT CASE WHEN regulated OR credential_policy IS NOT NULL THEN 3
+    SELECT CASE WHEN method='eid_easy' THEN 4 WHEN regulated OR credential_policy IS NOT NULL THEN 3
                 WHEN verified OR method='external_code' THEN 2 ELSE 1 END
 $fn$;
 
@@ -881,3 +888,43 @@ CREATE TABLE IF NOT EXISTS signing_cloud_regulated_proofs (
     decision_sha text NOT NULL,
     verified_at timestamptz NOT NULL DEFAULT clock_timestamp()
 );
+
+DO $eid_access$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='signing_participants'::regclass
+                   AND conname='signing_recipient_eid_access') THEN
+        ALTER TABLE signing_participants DROP CONSTRAINT signing_recipient_access_method;
+        ALTER TABLE signing_participants ADD CONSTRAINT signing_recipient_eid_access
+            CHECK (recipient_auth IN ('link','email_otp','external_code','eid_easy')
+                AND (recipient_auth='external_code')=(external_code_sha IS NOT NULL)
+                AND (recipient_auth<>'eid_easy' OR
+                    (expected_name IS NOT NULL AND participant_kind IN ('signer','approver','witness'))));
+    END IF;
+END
+$eid_access$;
+
+CREATE TABLE IF NOT EXISTS signing_cloud_eid_attempts (
+    id text PRIMARY KEY,
+    participant_id text NOT NULL REFERENCES signing_participants(id),
+    invitation_sha text NOT NULL,
+    browser_sha text NOT NULL,
+    state_sha text NOT NULL UNIQUE,
+    decision_sha text,
+    status text NOT NULL DEFAULT 'waiting' CHECK (status IN ('waiting','processing','verified','denied')),
+    verified_at timestamptz,
+    method text,
+    expires_at timestamptz NOT NULL DEFAULT clock_timestamp()+interval '10 minutes',
+    UNIQUE (participant_id,browser_sha)
+);
+CREATE INDEX IF NOT EXISTS signing_cloud_eid_expiry ON signing_cloud_eid_attempts(expires_at);
+
+CREATE OR REPLACE VIEW signing_cloud_eid_recipients AS
+SELECT p.id,p.token_sha,p.expected_name,e.id AS envelope_id,e.project,
+       (e.require_verified_decisions AND e.status='open' AND p.decision IS NULL) AS decision_challenge
+FROM signing_participants p JOIN signing_envelopes e ON e.id=p.envelope_id
+JOIN signing_participant_turns turn ON turn.id=p.id
+LEFT JOIN signing_artifacts a ON a.envelope_id=e.id
+WHERE p.recipient_auth='eid_easy' AND p.identity_erased_at IS NULL AND turn.unblocked
+  AND ((e.status IN ('open','finalizing') AND e.expires_at>clock_timestamp())
+     OR (e.status='available' AND e.artifacts_purged_at IS NULL
+             AND a.published_at+interval '7 days'>clock_timestamp()));

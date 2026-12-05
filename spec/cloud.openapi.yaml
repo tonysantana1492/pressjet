@@ -416,6 +416,26 @@ paths:
       summary: Copy an envelope's documents and routing to a new unsent draft
       responses:
         "201": {description: "Draft, with identifier, contents and version"}
+  /envelopes/{id}/deadline:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    patch:
+      summary: Change the signing deadline of an open Cloud agreement
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [expiresAt, expectedVersion]
+              additionalProperties: false
+              properties:
+                expiresAt: {type: string, format: date-time, description: A future time within 90 days}
+                expectedVersion: {type: integer, minimum: 1, description: Current deadlineVersion from the agreement}
+      responses:
+        "200": {description: Updated expiresAt and deadlineVersion}
+        "400": {description: Invalid deadline}
+        "409": {description: Envelope is closed or another edit changed the deadline version}
   /envelopes/{id}/revoke:
     parameters:
       - $ref: "#/components/parameters/Id"
@@ -950,6 +970,11 @@ paths:
       responses:
         "200": {description: Up to 100 entries and the checkpoint from the same database snapshot}
         "409": {description: Requested cursor is ahead of the workspace log}
+  /security/eid:
+    get:
+      summary: Check whether hosted recipient identity verification is enabled for the workspace
+      responses:
+        "200": {description: Availability for the authenticated sender}
   /security/regulated-signers:
     get:
       summary: List active and independently confirmed workspace signers
@@ -1506,6 +1531,39 @@ paths:
       responses:
         "200": {description: Access token to send in X-PressJet-Access with the invitation bearer}
         "403": {description: "Incorrect, expired or already consumed code"}
+  /invitation/eid:
+    post:
+      summary: Start hosted eID Easy identity verification in the invitation browser
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                decisionSha256: {$ref: "#/components/schemas/Digest"}
+      responses:
+        "200": {description: "Attempt ID, hosted authorization URL and same-browser session cookie"}
+        "403": {description: The browser must be on the PressJet panel origin}
+        "404": {description: Invitation cannot be verified}
+  /invitation/eid/{id}:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    get:
+      summary: Read the eID Easy outcome from the original invitation browser
+      responses:
+        "200":
+          description: Status and access proof after successful verification
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status, accessToken]
+                properties:
+                  status: {type: string, enum: [waiting, processing, verified, denied]}
+                  accessToken: {type: [string, "null"]}
+        "404": {description: "Unknown, expired or browser-mismatched verification"}
   /invitation/decision-authenticator:
     post:
       summary: Verify a fresh authenticator code for one regulated decision
@@ -1742,6 +1800,8 @@ components:
         templateSha256: {$ref: "#/components/schemas/Digest"}
         additionalDocuments: {type: array, maxItems: 15, items: {$ref: "#/components/schemas/Document"}}
         reminderAfterMinutes: {$ref: "#/components/schemas/ReminderDelay"}
+        reminderEveryMinutes: {$ref: "#/components/schemas/ReminderInterval"}
+        expiresInDays: {$ref: "#/components/schemas/SigningDeadlineDays"}
         roles:
           type: array
           minItems: 1
@@ -1754,7 +1814,7 @@ components:
               role: {type: string}
               kind: {$ref: "#/components/schemas/RecipientKind"}
               stage: {$ref: "#/components/schemas/RecipientStage"}
-              auth: {type: string, enum: [link, email_otp, external_code], default: link}
+              auth: {type: string, enum: [link, email_otp, external_code, eid_easy], default: link}
               delegationAllowed: {$ref: "#/components/schemas/DelegationAllowed"}
     Assignments:
       type: array
@@ -1781,6 +1841,8 @@ components:
             recipients: {$ref: "#/components/schemas/Recipients"}
             sendAt: {type: string, format: date-time}
             reminderAfterMinutes: {$ref: "#/components/schemas/ReminderDelay"}
+            reminderEveryMinutes: {$ref: "#/components/schemas/ReminderInterval"}
+            expiresInDays: {$ref: "#/components/schemas/SigningDeadlineDays"}
         - type: object
           additionalProperties: false
           required: [envelopeTemplate, variables, recipients]
@@ -1902,10 +1964,10 @@ components:
           email: {type: string, format: email, maxLength: 254}
           kind: {$ref: "#/components/schemas/RecipientKind"}
           stage: {$ref: "#/components/schemas/RecipientStage"}
-          auth: {type: string, enum: [link, email_otp, external_code], default: link}
+          auth: {type: string, enum: [link, email_otp, external_code, eid_easy], default: link}
           delegationAllowed: {$ref: "#/components/schemas/DelegationAllowed"}
           certificateSha256: {$ref: "#/components/schemas/Digest"}
-          expectedName: {type: string, maxLength: 64, description: Name assigned by the sender for a signing step}
+          expectedName: {type: string, maxLength: 64, description: Name assigned by the sender for a signing step. Required for eid_easy.}
           accessCodeSha256: {$ref: "#/components/schemas/Digest"}
           memberId: {type: string, description: Confirmed workspace signer for a regulated record}
           signatureMeaning: {type: string, enum: [signature, authorship, responsibility, review, approval, witness]}
@@ -1913,7 +1975,18 @@ components:
       type: integer
       minimum: 1
       maximum: 10080
-      description: Schedule one email reminder if the recipient remains undecided this many minutes after their stage opens. Requires email delivery.
+      description: Send the first reminder this many minutes after the stage opens. Requires email delivery.
+    ReminderInterval:
+      type: integer
+      minimum: 60
+      maximum: 10080
+      description: Repeat the reminder at this interval after delivery while the recipient remains undecided. Requires reminderAfterMinutes.
+    SigningDeadlineDays:
+      type: integer
+      minimum: 1
+      maximum: 90
+      default: 7
+      description: Number of days to sign after the agreement is sent.
     EnvelopeInput:
       type: object
       additionalProperties: false
@@ -1925,6 +1998,8 @@ components:
           items: {$ref: "#/components/schemas/Document"}
         recipients: {$ref: "#/components/schemas/Recipients"}
         reminderAfterMinutes: {$ref: "#/components/schemas/ReminderDelay"}
+        reminderEveryMinutes: {$ref: "#/components/schemas/ReminderInterval"}
+        expiresInDays: {$ref: "#/components/schemas/SigningDeadlineDays"}
         regulatedRecords: {type: boolean, description: Require independently confirmed accounts and a separate authenticator check for each decision}
         certificatePolicy: {type: string, enum: [advanced, qualified]}
         certificateProvider: {type: string, description: Workspace-approved CSC provider for the selected assurance policy}

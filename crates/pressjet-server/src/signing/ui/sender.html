@@ -136,9 +136,12 @@
 <label>Final copy email <input type="email" id="cc-email" maxlength="254" placeholder="records@company.com"></label>
 <p>This recipient gets the final PDFs when the agreement is complete.</p>
 <label><input type="checkbox" id="email-verification"> Require a verification code by email</label>
+<label id="eid-setting" hidden><input type="checkbox" id="eid-verification"> Verify signers' legal names with eID Easy</label>
 <label><input type="checkbox" id="allow-delegation" disabled> Let decision makers delegate after email verification</label>
 <label>Automatic reminder delay in minutes <input type="number" id="reminder-after" min="1" max="10080" step="1" inputmode="numeric"></label>
-<p>With email delivery enabled, the service sends one reminder to undecided recipients after their stage opens.</p>
+<label>Repeat every (minutes) <input type="number" id="reminder-every" min="60" max="10080" step="1" inputmode="numeric"></label>
+<p>Set a first reminder delay to enable reminders. Leave the repeat interval empty for a single reminder.</p>
+<label>Signing deadline in days <input type="number" id="deadline-days" min="1" max="90" step="1" placeholder="7"></label>
 <label>PDF attachments <input type="file" id="attachments" accept="application/pdf,.pdf" multiple></label>
 <div class="actions" id="attachment-previews"></div>
 </details>
@@ -179,6 +182,15 @@
 <button class="secondary" type="button" id="refresh" hidden>Try again</button>
 <button class="ghost push" type="button" id="revoke" hidden>Cancel request</button>
 </div>
+<p id="agreement-deadline" hidden></p>
+<details id="deadline-action" hidden>
+<summary>Change signing deadline</summary>
+<form id="deadline-form">
+<label>Deadline (local time) <input id="deadline-input" type="datetime-local" required></label>
+<button class="secondary" type="submit">Save deadline</button>
+<p id="deadline-feedback" role="status"></p>
+</form>
+</details>
 </section>
 
 <details id="resume-tools" class="more" hidden>

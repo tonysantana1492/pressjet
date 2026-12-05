@@ -50,6 +50,11 @@
 <a class="button secondary" href="/?next=workspace" target="_blank" rel="noopener">Sign into your workspace</a>
 <button type="button" id="regulated-resume">Continue after signing in</button>
 </div>
+<div id="eid-login" class="actions" hidden>
+<button type="button" id="eid-start">Verify with eID Easy</button>
+<a id="eid-link" target="_blank" rel="noopener noreferrer" hidden>Open eID Easy in a new tab</a>
+<p id="eid-feedback" role="status"></p>
+</div>
 <form id="verify-form" class="card panel">
 <label>Verification code <input id="verification-code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{8}" maxlength="8" required></label>
 <button type="submit">Verify</button>

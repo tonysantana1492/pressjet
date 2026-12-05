@@ -13,7 +13,7 @@ use serde_json::{Value, json};
 use super::super::{App, Project, digest, unbundle, worker_job};
 use super::cloud::{
     Document, Kind, RecipientAuth, identifier, lock_intent, omit_false, valid_delegation,
-    valid_routes, validate_reminder,
+    valid_routes, validate_schedule,
 };
 use super::{Failure, Result, editing_actor, managing_actor, project, read_body_limited};
 
@@ -50,6 +50,10 @@ pub(super) struct Definition {
     pub additional_documents: Vec<Document>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reminder_after_minutes: Option<i32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reminder_every_minutes: Option<i32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expires_in_days: Option<i32>,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -164,7 +168,11 @@ pub async fn publish(
     let actor = managing_actor(&app, request.headers()).await?;
     let sender = &actor.workspace;
     let (_, mut definition): (_, Definition) = read_body_limited(&app, request, 64 * 1024).await?;
-    validate_reminder(definition.reminder_after_minutes)?;
+    validate_schedule(
+        definition.reminder_after_minutes,
+        definition.reminder_every_minutes,
+        definition.expires_in_days,
+    )?;
     let mut roles = HashSet::new();
     if !identifier(&key)
         || !(1..=super::cloud::MAX_RECIPIENTS).contains(&definition.roles.len())

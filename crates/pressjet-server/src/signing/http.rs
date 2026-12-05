@@ -10,6 +10,7 @@ mod cloud_templates;
 mod cloud_webhooks;
 mod cloud_workflows;
 mod csc_authorization;
+pub(super) mod eid_identity;
 mod email_access;
 pub(super) mod embed;
 mod envelopes;
@@ -324,7 +325,8 @@ async fn rate_limit(
 fn token_sha(headers: &HeaderMap) -> Result<String> {
     let token = bearer(headers)?;
     let raw = token
-        .strip_prefix("v3_")
+        .strip_prefix("v4_")
+        .or_else(|| token.strip_prefix("v3_"))
         .or_else(|| token.strip_prefix("v2_"))
         .filter(|_| token.len() == 46)
         .unwrap_or(token);
@@ -520,6 +522,8 @@ pub(super) fn router(app: Arc<App>) -> Router {
             post(cloud_access::verify).options(|| async { StatusCode::NO_CONTENT }),
         )
         .route("/cloud/v1/invitation/decision-authenticator", post(regulated::verify))
+        .route("/cloud/v1/invitation/eid", post(eid_identity::start))
+        .route("/cloud/v1/invitation/eid/{id}", get(eid_identity::result))
         .route(
             "/cloud/v1/invitation/delegate",
             post(cloud::delegate).options(|| async { StatusCode::NO_CONTENT }),
@@ -593,6 +597,7 @@ pub(super) fn router(app: Arc<App>) -> Router {
             post(cloud_webhooks::retry),
         )
         .route("/cloud/v1/envelopes/{envelope_id}/revoke", post(envelopes::revoke))
+        .route("/cloud/v1/envelopes/{envelope_id}/deadline", axum::routing::patch(cloud::deadline))
         .route(
             "/cloud/v1/envelopes/{envelope_id}/recipients/{role}/reassign",
             post(cloud::reassign),
@@ -621,6 +626,7 @@ pub(super) fn router(app: Arc<App>) -> Router {
         .route("/cloud/v1/security/policy", post(mfa::policy))
         .route("/cloud/v1/security/events", get(mfa::events))
         .route("/cloud/v1/security/audit", get(audit::list))
+        .route("/cloud/v1/security/eid", get(eid_identity::availability))
         .route("/cloud/v1/certificate-policies", get(assurance::options))
         .route("/cloud/v1/security/regulated-signers", get(regulated::list).put(regulated::confirm))
         .route(
@@ -647,6 +653,8 @@ pub(super) fn router(app: Arc<App>) -> Router {
         .route("/verify", get(|| async { page(include_str!("ui/verify.html")) }))
         .route("/cloud/csc/callback/{provider}", get(csc_authorization::callback))
         .route("/cloud/csc/return", get(|| async { page(include_str!("ui/csc-return.html")) }))
+        .route("/cloud/eid/callback", get(eid_identity::callback))
+        .route("/cloud/eid/return", get(|| async { page(include_str!("ui/eid-return.html")) }))
         .route("/cloud/brand/{project}/{hash}", get(workspace_settings::logo))
         .route("/cloud/v1/verify", post(workspace_settings::verify))
         .route("/forms/{id}", get(|| async { page(include_str!("ui/public-form.html")) }))

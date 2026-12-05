@@ -60,6 +60,12 @@ const messages = {
   webhook_delivery_not_retryable: "The delivery status changed or its destination is inactive. Refresh the history.",
   email_delivery_disabled: "Enable email delivery on the signing service to use verification codes or reminders.",
   invalid_reminder_delay: "Enter a delay between 1 and 10,080 minutes.",
+  invalid_reminder_interval: "Set a first reminder and a repeat interval between 60 and 10,080 minutes.",
+  invalid_signing_deadline: "Choose a deadline in the next 90 days.",
+  deadline_changed: "Someone changed the deadline. Close and reopen the editor to review the latest date.",
+  eid_identity_name_required: "Enter each signer's full legal name to require eID Easy verification.",
+  eid_identity_unavailable: "eID Easy identity verification is unavailable for this workspace.",
+  eid_identity_in_progress: "The identity provider is still checking your response. Try again shortly.",
   signature_initials_invalid: "Enter initials that fit in the marked boxes.",
   consent_required: "Confirm that you have reviewed the agreement and agree to sign it.",
   layout_invalid: "The template has layout errors.",
@@ -792,6 +798,7 @@ function sender() {
   let confirmedSigners = new Map();
   regulated.addEventListener("change", () => { purposeRows.hidden = !regulated.checked; });
   const emailVerification = element("email-verification");
+  const eidVerification = element("eid-verification");
   const allowDelegation = element("allow-delegation");
   const refreshDelegation = () => {
     allowDelegation.disabled = !emailVerification.checked;
@@ -852,10 +859,37 @@ function sender() {
     element("json-field").hidden = !template || Array.isArray(template.textFields);
     element("data").required = !element("json-field").hidden;
   };
+  let currentDeadline;
+  let editingDeadlineVersion;
+  const deadlineAction = element("deadline-action");
+  const deadlineFeedback = element("deadline-feedback");
+  bind(deadlineAction, "toggle", () => {
+    if (!deadlineAction.open || !currentDeadline?.expiresAt) return;
+    editingDeadlineVersion = currentDeadline.deadlineVersion;
+    const date = new Date(currentDeadline.expiresAt);
+    element("deadline-input").value = new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+    deadlineFeedback.textContent = "";
+  });
+  bind(element("deadline-form"), "submit", async () => {
+    const expiresAt = new Date(element("deadline-input").value).toISOString();
+    const envelope = id;
+    const result = await json(`/cloud/v1/envelopes/${encodeURIComponent(envelope)}/deadline`, {
+      method: "PATCH", body: JSON.stringify({expiresAt, expectedVersion: editingDeadlineVersion}),
+    });
+    if (id !== envelope) return;
+    currentDeadline = result;
+    deadlineAction.open = false;
+    await follow.start();
+  }, error => { if (error) deadlineFeedback.textContent = error.message; });
   const follow = monitor(
     () => json(base()),
     (data) => {
       element("refresh").hidden = true;
+      currentDeadline = data;
+      const deadlineDisplay = element("agreement-deadline");
+      deadlineDisplay.hidden = !data.expiresAt;
+      if (data.expiresAt) deadlineDisplay.textContent = `Signing deadline: ${new Date(data.expiresAt).toLocaleString()}`;
+      deadlineAction.hidden = !data.expiresAt || data.status !== "open" || readOnly;
       deliveryHistory.show(!readOnly && Array.isArray(data.documents));
       const state = element("state");
       const active = data.documents || data.participants[0]?.signingStage
@@ -898,6 +932,7 @@ function sender() {
         detail.textContent = `${roleLabel(participant.role, participant.kind)} · ${schedule}`;
         if (data.notifyByEmail && participant.kind !== "cc") detail.textContent += ` · Invitation: ${invite ?? "Waiting for its stage"}`;
         if (reminder) detail.textContent += ` · Reminder: ${reminder}`;
+        if (participant.remindersSent) detail.textContent += ` · ${participant.remindersSent} sent`;
         if (copy) detail.textContent += ` · Signed copy: ${copy}`;
         who.append(name, detail);
         const pill = document.createElement("span");
@@ -945,6 +980,9 @@ function sender() {
     element("state").textContent = "";
     element("mail-status").replaceChildren();
     element("progress").hidden = true;
+    deadlineAction.open = false;
+    deadlineAction.hidden = true;
+    element("agreement-deadline").hidden = true;
     for (const field of ["invitation", "revoke", "downloads", "refresh"]) {
       element(field).hidden = true;
     }
@@ -1045,11 +1083,13 @@ function sender() {
     element("template").replaceChildren(...options);
     element("template-choice").hidden = templates.length === 1;
     const registered = Boolean(profile.organizationName);
-    const [signers, providers] = await Promise.all([
+    const [signers, providers, identity] = await Promise.all([
       json("/cloud/v1/security/regulated-signers"), json("/cloud/v1/certificate-policies"),
+      json("/cloud/v1/security/eid"),
     ]);
     confirmedSigners = new Map(signers.signers.map(item => [item.email.toLowerCase(), item]));
     element("regulated-options").hidden = !signers.signers.length;
+    element("eid-setting").hidden = !identity.available;
     element("certificate-policy-row").hidden = !providers.options.length;
     selectedPolicy.replaceChildren(new Option("Use the assigned certificate", ""),
       ...providers.options.map(item => new Option(item.label + " · " + item.policy, JSON.stringify(item))));
@@ -1377,15 +1417,22 @@ function sender() {
     }));
   });
 
+  const signingSchedule = () => {
+    return Object.fromEntries([
+      ["reminderAfterMinutes", element("reminder-after").valueAsNumber],
+      ["reminderEveryMinutes", element("reminder-every").valueAsNumber],
+      ["expiresInDays", element("deadline-days").valueAsNumber],
+    ].filter(([, value]) => Number.isFinite(value)));
+  };
   bind(element("save-template"), "click", async () => {
     const id = element("save-template-id");
     if (!id.value.trim() || !id.reportValidity()) throw new Error("Enter a template identifier.");
     const stages = [...element("recipients").querySelectorAll(".signing-stage")].map(select => Number(select.value));
     const roles = draft.roles.map((role, index) => ({role, kind:"signer", stage:stages[index],
-      ...(emailVerification.checked ? {auth:"email_otp"} : {})}));
+      ...(eidVerification.checked ? {auth:"eid_easy"} : emailVerification.checked ? {auth:"email_otp"} : {})}));
     const {revisionId, pdfSha256} = draft.revision;
     const published = await json("/cloud/v1/envelope-templates/" + encodeURIComponent(id.value.trim()) + "/versions", {
-      method: "POST", body: JSON.stringify({primaryDocument:{revisionId,pdfSha256}, roles}),
+      method: "POST", body: JSON.stringify({primaryDocument:{revisionId,pdfSha256}, roles, ...signingSchedule()}),
     });
     notice("Template " + published.id + " version " + published.version + " published.");
   }, error => { if (error) notice(error.message); });
@@ -1400,8 +1447,11 @@ function sender() {
       .map((select) => Number(select.value));
     const approver = element("approver-email").value.trim();
     const auth = emailVerification.checked ? "email_otp" : "link";
-    const reminderAfterMinutes = element("reminder-after").valueAsNumber;
-    const reminders = Number.isFinite(reminderAfterMinutes) ? {reminderAfterMinutes} : {};
+    const reminders = signingSchedule();
+    if (eidVerification.checked && names.some(name => !name)) throw new Error(messages.eid_identity_name_required);
+    if (eidVerification.checked && (regulated.checked || privateCodes.some(Boolean))) {
+      throw new Error("Choose eID Easy, a private code or a confirmed workspace account for each signer.");
+    }
     const delegation = auth === "email_otp" && allowDelegation.checked ? {delegationAllowed: true} : {};
     const extras = [
       ["approver", 1],
@@ -1422,6 +1472,7 @@ function sender() {
     });
     for (const group of seen.values()) {
       if (group.length === 1) continue;
+      if (eidVerification.checked) throw new Error(messages.distinct_recipients_required);
       const dedicated = group.every(index => privateCodes[index]);
       if ((!dedicated && (auth !== "email_otp" || allowDelegation.checked || personalCertificates.checked
           || new Set(group.map(index => signingStages[index])).size !== group.length))
@@ -1450,6 +1501,7 @@ function sender() {
     }
     const people = draft.roles.map((role, index) => ({
       role, email: recipients[index], kind: "signer", stage: signingStages[index] + Number(!!approver), auth, ...delegation,
+      ...(eidVerification.checked ? {auth:"eid_easy", delegationAllowed:false} : {}),
       ...(names[index] ? {expectedName: names[index]} : {}),
     }));
     for (const [index, code] of privateCodes.entries()) {
@@ -2027,15 +2079,17 @@ async function recipient() {
   let pendingDecision;
   function verifyView(method, decision = false) {
     const external = method === "external_code";
+    const eid = method === "eid_easy";
     const authenticator = method === "authenticator";
     element("regulated-login").hidden = true;
-    element("verify-form").hidden = false;
-    element("verify-title").textContent = decision ? "Confirm your decision" : external ? "Enter your access code" : "Verify your email";
-    element("verify-instructions").textContent = authenticator ? "Enter a fresh six-digit code from your authenticator app to confirm this decision." : external
+    element("eid-login").hidden = !eid;
+    element("verify-form").hidden = eid;
+    element("verify-title").textContent = decision ? "Confirm your decision" : eid ? "Verify your identity" : external ? "Enter your access code" : "Verify your email";
+    element("verify-instructions").textContent = eid ? "Complete the identity check in eID Easy, then return to this tab." : authenticator ? "Enter a fresh six-digit code from your authenticator app to confirm this decision." : external
       ? "Enter the code the sender shared with you privately."
       : decision ? "Enter the new code sent to your email to confirm this decision."
         : "The sender requires a verification code before you can open the agreement.";
-    element("send-code").hidden = external || decision;
+    element("send-code").hidden = external || decision || eid;
     const input = element("verification-code");
     input.inputMode = external ? "text" : "numeric";
     input.pattern = external ? "(?:[A-Za-z0-9_]|-){32}" : authenticator ? "[0-9]{6}" : "[0-9]{8}";
@@ -2049,6 +2103,7 @@ async function recipient() {
       element("verify-title").textContent = "Sign into your workspace";
       element("verify-instructions").textContent = messages.regulated_signer_session_required;
       element("verify-form").hidden = true;
+      element("eid-login").hidden = true;
       element("send-code").hidden = true;
       element("regulated-login").hidden = false;
       showView("verify");
@@ -2084,6 +2139,53 @@ async function recipient() {
   };
   const follow = monitor(() => json(base), render, failure);
   bind(element("regulated-resume"), "click", () => follow.start());
+
+  let eidSequence = 0;
+  const eidFeedback = element("eid-feedback");
+  const eidLink = element("eid-link");
+  async function waitForEid(id, current) {
+    for (let attempt = 0; attempt < 300 && current === eidSequence; attempt++) {
+      await new Promise(resolve => setTimeout(resolve, 1500));
+      if (current !== eidSequence) return;
+      const result = await json("/cloud/v1/invitation/eid/" + encodeURIComponent(id));
+      if (current !== eidSequence) return;
+      if (result.status === "waiting" || result.status === "processing") continue;
+      if (!result.accessToken) throw new Error("Identity verification was declined or the verified name did not match. Try again or contact the sender.");
+      accessProof = result.accessToken;
+      eidLink.hidden = true;
+      eidFeedback.textContent = "";
+      if (pendingDecision) {
+        const pending = pendingDecision;
+        pendingDecision = undefined;
+        await submitDecision(pending.body, pending.accept);
+      } else {
+        await follow.start();
+      }
+      return;
+    }
+    if (current === eidSequence) throw new Error("The verification session ended. Start again to continue.");
+  }
+  bind(element("eid-start"), "click", async () => {
+    const page = window.open("about:blank", "_blank");
+    if (page) page.opener = null;
+    const current = ++eidSequence;
+    eidLink.hidden = true;
+    let flow;
+    try {
+      flow = await json("/cloud/v1/invitation/eid", {method:"POST",
+        body:JSON.stringify({decisionSha256: pendingDecision?.sha256})});
+    } catch (error) {
+      page?.close();
+      throw error;
+    }
+    eidLink.href = flow.url;
+    eidLink.hidden = Boolean(page);
+    if (page) page.location.replace(flow.url);
+    eidFeedback.textContent = "Waiting for identity verification.";
+    waitForEid(flow.id, current).catch(error => {
+      if (current === eidSequence) eidFeedback.textContent = error.message;
+    });
+  }, error => { if (error) eidFeedback.textContent = error.message; });
 
   async function remoteResult(authorization) {
     for (let attempt = 0; attempt < 300 && remoteAuthorization === authorization; attempt++) {
@@ -2263,6 +2365,12 @@ async function recipient() {
       }
       if (error.code === "decision_challenge_required") {
         const sha256 = error.details.decisionSha256;
+        if (error.details.method === "eid_easy") {
+          sealing = false;
+          pendingDecision = {sha256, body, accept};
+          verifyView("eid_easy", true);
+          return;
+        }
         try {
           await json("/cloud/v1/invitation/challenge?decisionSha256=" + encodeURIComponent(sha256), {method:"POST"});
           sealing = false;

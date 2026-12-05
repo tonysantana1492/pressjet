@@ -263,7 +263,7 @@ def check_cloud_receipts(signed):
         if (receipt["action"] != "accept" or receipt["priorAcceptanceId"] != anchors.get(stage - 1)
                 or receipt["envelopeId"] != signed["envelopeId"] or receipt["revisionId"] != signed["envelopeId"]
                 or receipt["pdfSha256"] != signed["reviewSha256"] or not valid_cloud_text(receipt["name"])
-                or receipt["accessMethod"] not in ("invitation-link", "invitation-link+email-otp", "invitation-link+external-code",
+                or receipt["accessMethod"] not in ("invitation-link", "invitation-link+email-otp", "invitation-link+external-code", "invitation-link+eid-easy",
                                                "invitation-link+confirmed-account+authenticator")
                 or (receipt["consentVersion"], receipt["consent"]) != consent.get(receipt["kind"])
                 or (receipt["role"] in initials and not valid_cloud_text(receipt.get("initials"), 12))):
